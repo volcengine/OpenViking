@@ -85,7 +85,7 @@ const CONFIG_STATUS: &[HelpCommand] = help_commands![
 ];
 
 const IMPORT_EXPORT_SESSIONS: &[HelpCommand] = help_commands![
-    "import", "export", "backup", "restore", "backup-account", "restore-account", "snapshot", "session", "privacy"
+    "import", "export", "backup", "restore", "snapshot", "session", "privacy"
 ];
 
 const INTERACTIVE_ADMIN: &[HelpCommand] = help_commands![
@@ -878,40 +878,16 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
         }],
     },
     CommandHelpSpec {
-        path: &["backup-account"],
-        purpose: "Back up account users, roles, groups, memberships, and frozen settings to an independent JSONL file without API keys.",
-        examples: &[HelpItem {
-            label: "ov backup-account ./backups/account.jsonl",
-            description: "Save registry metadata separately from the OVPack data archive.",
-        }],
-        next_steps: &[HelpItem {
-            label: "ov backup ./backups/data.ovpack",
-            description: "Back up content separately during the same maintenance window.",
-        }],
-    },
-    CommandHelpSpec {
-        path: &["restore-account"],
-        purpose: "Merge an independent account JSONL snapshot into the current initialized account, preserving existing keys.",
-        examples: &[HelpItem {
-            label: "ov restore-account ./backups/account.jsonl",
-            description: "Restore users and groups before restoring content.",
-        }],
-        next_steps: &[HelpItem {
-            label: "ov restore ./backups/data.ovpack --on-conflict overwrite",
-            description: "Restore content after reviewing target data and frozen restrictions.",
-        }],
-    },
-    CommandHelpSpec {
         path: &["backup"],
-        purpose: "Create a restore-only backup .ovpack for public OpenViking scopes.",
+        purpose: "Back up data or account metadata in a restore-only .ovpack.",
         examples: &[
             HelpItem {
                 label: "ov backup ./openviking-backup.ovpack --include-vectors",
                 description: "Create a backup with vectors when compatible.",
             },
             HelpItem {
-                label: "ov backup ./full-backup --include-account",
-                description: "Create account.jsonl and data.ovpack together in a new directory.",
+                label: "ov backup ./account.ovpack --type account",
+                description: "Back up users, groups, memberships, and frozen settings without API keys.",
             },
         ],
         next_steps: &[HelpItem {
@@ -939,7 +915,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["restore"],
-        purpose: "Restore a backup .ovpack to its original public scope roots.",
+        purpose: "Restore a backup .ovpack, inferring its type unless --type is supplied.",
         examples: &[HelpItem {
             label: "ov restore ./openviking-backup.ovpack --on-conflict fail",
             description: "Restore only if there are no conflicts.",

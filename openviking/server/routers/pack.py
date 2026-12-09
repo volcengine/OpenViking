@@ -26,6 +26,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack_tasks import build_store_part_resolver
+from openviking.storage.ovpack.domains import normalize_backup_type
 from openviking.storage.ovpack.format import normalize_max_part_size
 from openviking_cli.exceptions import InvalidArgumentError
 
@@ -51,6 +52,7 @@ class BackupRequest(BaseModel):
     include_vectors: bool = False
     wait: bool = True
     max_part_size: Optional[int] = None
+    type: Literal["data", "account", "full"] = "data"
 
 
 class ImportRequest(BaseModel):
@@ -82,6 +84,7 @@ class RestoreRequest(BaseModel):
     on_conflict: Optional[Literal["fail", "overwrite", "skip"]] = None
     vector_mode: Optional[Literal["auto", "recompute", "require"]] = None
     wait: bool = True
+    type: Optional[Literal["data", "account", "full"]] = None
 
 
 def _validate_pack_upload_input(body: ImportRequest | RestoreRequest) -> bool:
@@ -185,7 +188,15 @@ async def backup_ovpack(
 ):
     """Back up the current account as a single .ovpack stream or multi-part OVPack bundle."""
     service = get_service()
-    include_vectors = bool(body.include_vectors) if body is not None else False
+    backup_type = body.type if body is not None else "data"
+    normalize_backup_type(backup_type)
+    include_vectors = (
+        body.include_vectors
+        if body is not None and "include_vectors" in body.model_fields_set
+        else None
+    )
+    if backup_type == "account" and include_vectors is not None:
+        raise InvalidArgumentError("include_vectors is not valid for type account")
     wait = body.wait if body is not None else True
     max_part_size = normalize_max_part_size(body.max_part_size) if body is not None else None
 
@@ -193,6 +204,7 @@ async def backup_ovpack(
         args = {
             "include_vectors": include_vectors,
             "max_part_size": max_part_size,
+            "backup_type": backup_type,
         }
         if not wait:
             result = await service.pack_tasks.submit("backup", args, ctx)
@@ -202,7 +214,7 @@ async def backup_ovpack(
 
     if not wait:
         result = await service.pack_tasks.submit(
-            "backup", {"include_vectors": include_vectors}, ctx
+            "backup", {"include_vectors": include_vectors, "backup_type": backup_type}, ctx
         )
         return Response(status="ok", result=result)
 
@@ -214,6 +226,7 @@ async def backup_ovpack(
             temp_file,
             ctx=ctx,
             include_vectors=include_vectors,
+            backup_type=backup_type,
         )
 
         def cleanup():
@@ -301,12 +314,25 @@ async def restore_ovpack(
     """Restore single backup .ovpack file or multi-part backup OVPack bundle."""
     service = get_service()
     is_bundle = _validate_pack_upload_input(body)
+    data_options = sorted(body.model_fields_set & {"on_conflict", "vector_mode"})
+    if body.type is not None:
+        normalize_backup_type(body.type)
+    # Infer the effective domain before queueing too, so invalid account options
+    # return 400 immediately rather than failing later in a background task.
+    store = TempUploadStore.build(request.app.state.config)
+    upload_id = body.manifest_temp_file_id if is_bundle else body.temp_file_id
+    inspected = await store.resolve_for_consume(upload_id, ctx)
+    try:
+        service.pack._restore_fs(inspected.local_path, body.type, data_options, bundle=is_bundle)
+    finally:
+        await inspected.cleanup()
     if not body.wait:
-        args = body.model_dump(exclude={"wait"}, exclude_none=True)
+        args = body.model_dump(exclude={"wait", "type"}, exclude_none=True)
+        args["backup_type"] = body.type
+        args["data_options"] = data_options
         result = await service.pack_tasks.submit("restore", args, ctx)
         return Response(status="ok", result=result)
 
-    store = TempUploadStore.build(request.app.state.config)
     if is_bundle:
         assert body.manifest_temp_file_id is not None
         assert body.part_temp_file_ids is not None
@@ -320,6 +346,8 @@ async def restore_ovpack(
                 expected_part_count=len(body.part_temp_file_ids),
                 on_conflict=body.on_conflict,
                 vector_mode=body.vector_mode,
+                backup_type=body.type,
+                data_options=data_options,
             )
         finally:
             await manifest_resolved.cleanup()
@@ -333,62 +361,13 @@ async def restore_ovpack(
             ctx=ctx,
             on_conflict=body.on_conflict,
             vector_mode=body.vector_mode,
+            backup_type=body.type,
+            data_options=data_options,
         )
     finally:
         await resolved.cleanup()
 
     return Response(status="ok", result={"uri": result})
-
-
-class RestoreAccountRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    temp_file_id: str
-
-
-@router.post("/account/backup")
-@require_auth_root_or_admin
-async def backup_account(request: Request, ctx: RequestContext = Depends(get_request_context)):
-    """Download an independent credential-free account snapshot."""
-    temp_file = os.path.join(tempfile.gettempdir(), f"account_{os.urandom(16).hex()}.jsonl")
-
-    def cleanup():
-        if os.path.exists(temp_file):
-            os.unlink(temp_file)
-
-    try:
-        await get_service().pack.backup_account(temp_file, ctx=ctx)
-        return FileResponse(
-            temp_file,
-            media_type="application/x-ndjson",
-            filename="openviking-account.jsonl",
-            background=BackgroundTask(cleanup),
-        )
-    except Exception as exc:
-        cleanup()
-        mapped = map_exception(exc)
-        if mapped is not None:
-            raise mapped from exc
-        raise
-
-
-@router.post("/account/restore")
-@require_auth_root_or_admin
-async def restore_account(
-    request: Request,
-    body: RestoreAccountRequest,
-    ctx: RequestContext = Depends(get_request_context),
-):
-    """Restore registry metadata without reading or writing a data package."""
-    if not body.temp_file_id.strip():
-        raise InvalidArgumentError("temp_file_id must be a non-empty string.")
-    store = TempUploadStore.build(request.app.state.config)
-    resolved = await store.resolve_for_consume(body.temp_file_id, ctx)
-    try:
-        result = await get_service().pack.restore_account(resolved.local_path, ctx=ctx)
-    finally:
-        await resolved.cleanup()
-    return Response(status="ok", result=result)
 
 
 @router.get("/download/{task_id}")

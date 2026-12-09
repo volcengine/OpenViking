@@ -1153,39 +1153,47 @@ async def test_data_backup_transport_has_no_account_snapshot(tmp_path, multipart
     else:
         payload = client._stream_to_file.call_args.kwargs["json"]
     assert payload == {
-        "include_vectors": False,
+        "type": "data",
     }
 
 
 @pytest.mark.asyncio
-async def test_independent_account_transport(tmp_path):
+async def test_unified_account_transport(tmp_path):
     client = AsyncHTTPClient(url="http://localhost:1933")
     client._stream_to_file = AsyncMock()
-    path = tmp_path / "openviking-account.jsonl"
-    assert await client.backup_account(str(tmp_path)) == str(path)
-    client._stream_to_file.assert_awaited_once_with("POST", "/api/v1/pack/account/backup", path)
+    path = tmp_path / "openviking-backup.ovpack"
+    assert await client.backup_ovpack(str(tmp_path), type="account") == str(path)
+    client._stream_to_file.assert_awaited_once_with(
+        "POST", "/api/v1/pack/backup", path, json={"type": "account"}
+    )
     path.write_bytes(b"snapshot")
     client._upload_temp_file = AsyncMock(return_value="upload")
     client._request = AsyncMock(
-        return_value=httpx.Response(200, json={"status": "ok", "result": {"account_id": "target"}})
+        return_value=httpx.Response(200, json={"status": "ok", "result": {"uri": "viking://"}})
     )
-    assert await client.restore_account(str(path)) == {"account_id": "target"}
+    assert await client.restore_ovpack(str(path)) == "viking://"
     client._request.assert_awaited_once_with(
-        "POST", "/api/v1/pack/account/restore", json={"temp_file_id": "upload"}
+        "POST", "/api/v1/pack/restore", json={"temp_file_id": "upload"}
     )
-    with pytest.raises(ValueError, match="not a file"):
-        await client.restore_account(str(tmp_path))
+    with pytest.raises(FileNotFoundError, match="not found"):
+        await client.restore_ovpack(str(tmp_path / "missing.ovpack"))
     assert client._upload_temp_file.await_count == 1
 
 
 def test_sync_account_methods_delegate(tmp_path):
     client = SyncHTTPClient(url="http://localhost:1933")
-    client._async_client.backup_account = AsyncMock(return_value="account.jsonl")
-    client._async_client.restore_account = AsyncMock(return_value={"account_id": "target"})
-    assert client.backup_account(str(tmp_path)) == "account.jsonl"
-    assert client.restore_account("account.jsonl") == {"account_id": "target"}
-    client._async_client.backup_account.assert_awaited_once_with(str(tmp_path))
-    client._async_client.restore_account.assert_awaited_once_with("account.jsonl")
+    client._async_client.backup_ovpack = AsyncMock(return_value="account.ovpack")
+    client._async_client.restore_ovpack = AsyncMock(return_value="viking://")
+    assert client.backup_ovpack(str(tmp_path), type="account") == "account.ovpack"
+    assert (
+        client.restore_ovpack("account.ovpack", type="data", vector_mode="recompute") == "viking://"
+    )
+    client._async_client.backup_ovpack.assert_awaited_once_with(
+        str(tmp_path), include_vectors=None, max_part_size=None, type="account"
+    )
+    client._async_client.restore_ovpack.assert_awaited_once_with(
+        "account.ovpack", on_conflict=None, vector_mode="recompute", type="data"
+    )
 
 
 @pytest.mark.asyncio

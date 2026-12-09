@@ -1180,36 +1180,31 @@ describe("OpenVikingClient", () => {
     }
   });
 
-  it("uses independent account snapshot endpoints", async () => {
+  it("uses unified account OVPack endpoints", async () => {
     const directory = await mkdtemp(join(tmpdir(), "openviking-pack-account-"));
     try {
-      const path = join(directory, "openviking-account.jsonl");
+      const path = join(directory, "openviking-backup.ovpack");
       const fetcher = vi
         .fn<typeof fetch>()
         .mockResolvedValueOnce(new Response("snapshot"))
         .mockResolvedValueOnce(ok({ temp_file_id: "upload" }))
         .mockResolvedValueOnce(
-          ok({ account_id: "target", users: 1, groups: 0, memberships: 0 }),
+          ok({ uri: "viking://" }),
         );
       const client = new OpenVikingClient({
         baseUrl: "https://example.com",
         fetch: fetcher,
       });
-      expect(await client.backupAccount(directory)).toBe(path);
+      expect(await client.backupOVPack(directory, undefined, { type: "account" })).toBe(path);
       expect(String(fetcher.mock.calls[0]![0])).toContain(
-        "/api/v1/pack/account/backup",
+        "/api/v1/pack/backup",
       );
       expect(await readFile(path, "utf8")).toBe("snapshot");
       const backup = JSON.parse(String(fetcher.mock.calls[0]![1]?.body));
-      expect(backup).toEqual({});
-      expect(await client.restoreAccount(path)).toEqual({
-        account_id: "target",
-        users: 1,
-        groups: 0,
-        memberships: 0,
-      });
+      expect(backup).toEqual({ type: "account" });
+      expect(await client.restoreOVPack(path)).toBe("viking://");
       expect(String(fetcher.mock.calls[2]![0])).toContain(
-        "/api/v1/pack/account/restore",
+        "/api/v1/pack/restore",
       );
       const restore = JSON.parse(String(fetcher.mock.calls[2]![1]?.body));
       expect(restore).toEqual({

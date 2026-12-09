@@ -8,20 +8,20 @@ Provides ovpack export/import and backup/restore operations (single-file and mul
 
 from __future__ import annotations
 
-import asyncio
+import os
+import zipfile
 from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
 
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.ovpack.accounts import (
-    AccountRestore,
     capture_account_snapshot,
-    read_account_snapshot,
-    write_account_snapshot,
 )
+from openviking.storage.ovpack.domains import normalize_backup_type, restore_type
 from openviking.storage.ovpack.format import (
     OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
     OVPACK_DEFAULT_PART_SIZE_BYTES,
 )
+from openviking.storage.ovpack.manifest import parse_bundle_manifest, read_manifest
 from openviking.storage.ovpack.operations import (
     backup_ovpack as local_backup_ovpack,
 )
@@ -46,9 +46,11 @@ from openviking.storage.ovpack.operations import (
 from openviking.storage.ovpack.operations import (
     restore_ovpack_bundle as local_restore_ovpack_bundle,
 )
+from openviking.storage.ovpack.validation import base_name_from_entries
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import (
     FailedPreconditionError,
+    InvalidArgumentError,
     NotInitializedError,
     PermissionDeniedError,
 )
@@ -84,27 +86,19 @@ class PackService:
             raise FailedPreconditionError("Account backup requires a configured account store")
         return await capture_account_snapshot(self._account_manager, ctx)
 
-    async def backup_account(self, to: str, ctx: RequestContext) -> str:
-        """Back up registry metadata independently of content and vector storage."""
-        self._account_maintenance_ctx(ctx)
-        snapshot = await self._capture_account(ctx)
-        return await asyncio.to_thread(write_account_snapshot, to, snapshot)
-
-    async def restore_account(self, file_path: str, ctx: RequestContext) -> dict[str, Any]:
-        """Merge a complete validated account snapshot into the current account."""
-        self._account_maintenance_ctx(ctx)
-        if self._account_manager is None:
-            raise FailedPreconditionError("Account restore requires a configured account store")
-        snapshot = await asyncio.to_thread(read_account_snapshot, file_path)
-        restore = AccountRestore(self._account_manager, ctx, snapshot)
-        current_users = await restore.restore_identities()
-        await restore.restore_frozen_files(current_users)
-        return {
-            "account_id": ctx.account_id,
-            "users": len(snapshot["users"]),
-            "groups": len(snapshot["groups"]),
-            "memberships": sum(len(group["members"]) for group in snapshot["groups"]),
-        }
+    def _restore_fs(self, path, backup_type, data_options, *, bundle=False):
+        if backup_type is not None:
+            normalize_backup_type(backup_type)
+        if bundle:
+            if os.path.isdir(path):
+                path = os.path.join(path, "manifest.json")
+            with open(path, "rb") as stream:
+                manifest = parse_bundle_manifest(stream.read(), path)
+        else:
+            with zipfile.ZipFile(path) as archive:
+                manifest = read_manifest(archive, base_name_from_entries(archive.infolist()))
+        selected = restore_type(manifest, backup_type, data_options)
+        return None if selected == "account" else self._ensure_initialized()
 
     def set_viking_fs(self, viking_fs: VikingFS) -> None:
         """Set VikingFS instance (for deferred initialization)."""
@@ -196,19 +190,26 @@ class PackService:
         self,
         to: str,
         ctx: RequestContext,
-        include_vectors: bool = False,
+        include_vectors: bool | None = None,
+        backup_type: str = "data",
     ) -> str:
         """Back up the current account as a single restore-only .ovpack file."""
-        viking_fs = self._ensure_initialized()
         maintenance_ctx = self._account_maintenance_ctx(ctx)
+        normalize_backup_type(backup_type)
+        if backup_type == "account" and include_vectors is not None:
+            raise InvalidArgumentError("include_vectors is not valid for type account")
+        viking_fs = None if backup_type == "account" else self._ensure_initialized()
+        snapshot = await self._capture_account(ctx) if backup_type == "account" else None
         return await local_backup_ovpack(
             viking_fs,
             to,
             ctx=maintenance_ctx,
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
-            include_vectors=include_vectors,
+            include_vectors=bool(include_vectors),
             max_single_file_bytes=self.max_single_file_bytes,
+            backup_type=backup_type,
+            account_snapshot=snapshot,
         )
 
     async def backup_ovpack_bundle(
@@ -216,22 +217,29 @@ class PackService:
         ctx: RequestContext,
         *,
         max_part_size: Optional[int] = None,
-        include_vectors: bool = False,
+        include_vectors: bool | None = None,
+        backup_type: str = "data",
         on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
         output_dir: str | None = None,
     ) -> dict[str, Any]:
         """Back up the current account as a multi-part OVPack v3 bundle."""
-        viking_fs = self._ensure_initialized()
         maintenance_ctx = self._account_maintenance_ctx(ctx)
+        normalize_backup_type(backup_type)
+        if backup_type == "account" and include_vectors is not None:
+            raise InvalidArgumentError("include_vectors is not valid for type account")
+        viking_fs = None if backup_type == "account" else self._ensure_initialized()
+        snapshot = await self._capture_account(ctx) if backup_type == "account" else None
         return await local_backup_ovpack_bundle(
             viking_fs,
             ctx=maintenance_ctx,
             max_part_size=max_part_size or self.default_part_size_bytes,
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
-            include_vectors=include_vectors,
+            include_vectors=bool(include_vectors),
             on_part_ready=on_part_ready,
             output_dir=output_dir,
+            backup_type=backup_type,
+            account_snapshot=snapshot,
         )
 
     async def import_ovpack(
@@ -292,10 +300,17 @@ class PackService:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+        backup_type: str | None = None,
+        data_options=(),
     ) -> str:
         """Restore a single backup .ovpack file to its original public scope roots."""
-        viking_fs = self._ensure_initialized()
         maintenance_ctx = self._account_maintenance_ctx(ctx)
+        data_options = set(data_options) | {
+            key
+            for key, value in (("on_conflict", on_conflict), ("vector_mode", vector_mode))
+            if value is not None
+        }
+        viking_fs = self._restore_fs(file_path, backup_type, data_options)
         return await local_restore_ovpack(
             viking_fs,
             file_path,
@@ -305,6 +320,10 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
+            backup_type=backup_type,
+            account_manager=self._account_manager,
+            account_ctx=ctx,
+            data_options=data_options,
         )
 
     async def restore_ovpack_bundle(
@@ -317,10 +336,17 @@ class PackService:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+        backup_type: str | None = None,
+        data_options=(),
     ) -> str:
         """Restore a multi-part backup OVPack v3 bundle to its original public scope roots."""
-        viking_fs = self._ensure_initialized()
         maintenance_ctx = self._account_maintenance_ctx(ctx)
+        data_options = set(data_options) | {
+            key
+            for key, value in (("on_conflict", on_conflict), ("vector_mode", vector_mode))
+            if value is not None
+        }
+        viking_fs = self._restore_fs(manifest_path, backup_type, data_options, bundle=True)
         return await local_restore_ovpack_bundle(
             viking_fs,
             manifest_path,
@@ -332,4 +358,8 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
+            backup_type=backup_type,
+            account_manager=self._account_manager,
+            account_ctx=ctx,
+            data_options=data_options,
         )

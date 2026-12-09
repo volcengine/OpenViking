@@ -3,13 +3,21 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
-fn cli_account_commands_are_independent() {
-    let cli = Cli::try_parse_from(["ov", "backup-account", "account.jsonl"]).unwrap();
-    assert!(matches!(cli.command, Commands::BackupAccount { to } if to == "account.jsonl"));
-    let cli = Cli::try_parse_from(["ov", "restore-account", "account.jsonl"]).unwrap();
+fn cli_account_domains_use_existing_commands() {
+    let cli = Cli::try_parse_from(["ov", "backup", "account.ovpack", "--type", "account"]).unwrap();
     assert!(
-        matches!(cli.command, Commands::RestoreAccount { file_path } if file_path == "account.jsonl")
+        matches!(cli.command, Commands::Backup { backup_type, include_vectors: None, .. } if backup_type == "account")
     );
+    let cli = Cli::try_parse_from(["ov", "restore", "account.ovpack"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Restore {
+            backup_type: None,
+            on_conflict: None,
+            vector_mode: None,
+            ..
+        }
+    ));
     assert!(
         Cli::try_parse_from([
             "ov",
@@ -25,13 +33,13 @@ fn cli_account_commands_are_independent() {
 }
 
 #[test]
-fn cli_combined_backup_keeps_independent_account_commands() {
+fn cli_account_backup_and_data_restore() {
     let cli = Cli::try_parse_from([
         "ov",
         "backup",
-        "full-backup",
-        "--include-account",
-        "--include-vectors",
+        "account-backup",
+        "--type",
+        "account",
         "--max-part-size",
         "256MB",
     ])
@@ -40,21 +48,37 @@ fn cli_combined_backup_keeps_independent_account_commands() {
         cli.command,
         Commands::Backup {
             to: Some(to),
-            include_account: true,
-            include_vectors: true,
+            backup_type,
+            include_vectors: None,
             max_part_size: Some(268_435_456),
             wait: true,
             ..
-        } if to == "full-backup"
+        } if to == "account-backup" && backup_type == "account"
     ));
     let cli = Cli::try_parse_from(["ov", "backup", "data.ovpack"]).unwrap();
     assert!(matches!(
         cli.command,
         Commands::Backup {
-            include_account: false,
+            backup_type,
             ..
-        }
+        } if backup_type == "data"
     ));
+    let cli = Cli::try_parse_from([
+        "ov",
+        "restore",
+        "data.ovpack",
+        "--type",
+        "data",
+        "--vector-mode",
+        "recompute",
+    ])
+    .unwrap();
+    assert!(
+        matches!(cli.command, Commands::Restore { backup_type: Some(domain), vector_mode: Some(mode), .. } if domain == "data" && mode == "recompute")
+    );
+    assert!(Cli::try_parse_from(["ov", "backup", "x", "--include-account"]).is_err());
+    assert!(Cli::try_parse_from(["ov", "backup", "x", "--type", "full"]).is_ok());
+    assert!(Cli::try_parse_from(["ov", "restore", "x", "--type", "full"]).is_ok());
 }
 
 #[test]

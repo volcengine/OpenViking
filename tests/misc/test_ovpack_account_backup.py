@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Independent account snapshot portability, authorization, and route contracts."""
+"""Unified account OVPack portability, authorization, and batch contracts."""
 
 import copy
 import json
@@ -37,6 +37,7 @@ binding_fs = transfer_fixtures.binding_fs
 indexed_fs = transfer_fixtures.indexed_fs
 MANIFEST = "openviking-backup/_ovpack/manifest.json"
 REGISTRY_WRITE_METHODS = (
+    "restore_batch",
     "restore_user_without_key",
     "set_role",
     "create_group",
@@ -91,15 +92,18 @@ async def test_independent_account_roundtrip_peer_freshness_and_single_preflight
         await peer.create_group("default", "peer-team")
         await peer.add_group_members("default", "peer-team", ["peer"])
         service = pack_service(None, manager)
-        path = await service.backup_account(str(tmp_path), context())
+        path = await service.backup_ovpack(str(tmp_path), context(), backup_type="account")
     finally:
         await peer.close()
 
-    with open(path, encoding="utf-8") as stream:
-        records = [json.loads(line) for line in stream]
+    with zipfile.ZipFile(path) as archive:
+        records = [
+            json.loads(line)
+            for line in archive.read("openviking-backup/_ovpack/account.jsonl").splitlines()
+        ]
+        assert json.loads(archive.read(MANIFEST))["type"] == "account"
     assert records[0] == {"kind": "openviking.account", "version": 1, "account_id": "default"}
     assert "secret" not in json.dumps(records) and "api_key" not in json.dumps(records)
-    assert read_account_snapshot(path) == await capture_account_snapshot(manager, context())
 
     operator_key = await manager.create_account("target", "restore-operator")
     user_b_key = await manager.register_user("target", "userB")
@@ -122,8 +126,8 @@ async def test_independent_account_roundtrip_peer_freshness_and_single_preflight
         AsyncMock(side_effect=AssertionError("redundant frozen state read")),
     )
 
-    result = await service.restore_account(path, context("target", "restore-operator"))
-    assert result == {"account_id": "target", "users": 4, "groups": 3, "memberships": 3}
+    result = await service.restore_ovpack(path, context("target", "restore-operator"))
+    assert result == "viking://"
     states.assert_awaited_once()
     groups.assert_awaited_once()
     assert (await manager.get_user_membership("target", "userA"))["role"] == Role.ADMIN
@@ -187,7 +191,9 @@ async def test_account_and_data_backup_restore_are_independent(
     maintenance = PackService._account_maintenance_ctx(context())
     await fs.write_file_bytes("viking://resources/doc.txt", b"T1", ctx=maintenance)
     service = pack_service(fs, manager, backend)
-    account = await service.backup_account(str(tmp_path / "account.jsonl"), context())
+    account = await service.backup_ovpack(
+        str(tmp_path / "account.ovpack"), context(), backup_type="account"
+    )
     archive_path = tmp_path / "backup.ovpack"
     await service.backup_ovpack(str(archive_path), context())
     with zipfile.ZipFile(archive_path) as archive:
@@ -196,7 +202,7 @@ async def test_account_and_data_backup_restore_are_independent(
 
     await manager.create_account("target", "restore-operator")
     ctx = context("target", "restore-operator")
-    await service.restore_account(account, ctx)
+    await service.restore_ovpack(account, ctx)
     before = await capture_account_snapshot(manager, ctx)
     monkeypatch.setattr("openviking.storage.ovpack.operations.vectorize_file", AsyncMock())
     monkeypatch.setattr(
@@ -232,8 +238,9 @@ async def test_account_and_data_backup_restore_are_independent(
 )
 async def test_invalid_snapshot_fails_before_any_write(manager, tmp_path, mutate, monkeypatch):
     await seed_registry(manager)
-    service = pack_service(None, manager)
-    path = await service.backup_account(str(tmp_path / "account.jsonl"), context())
+    path = write_account_snapshot(
+        str(tmp_path / "account.jsonl"), await capture_account_snapshot(manager, context())
+    )
     with open(path, encoding="utf-8") as stream:
         rows = [json.loads(line) for line in stream]
     mutate(rows)
@@ -242,7 +249,7 @@ async def test_invalid_snapshot_fails_before_any_write(manager, tmp_path, mutate
     for name in REGISTRY_WRITE_METHODS:
         monkeypatch.setattr(manager, name, AsyncMock(side_effect=AssertionError("registry write")))
     with pytest.raises(InvalidArgumentError):
-        await service.restore_account(path, context())
+        await AccountRestore(manager, context(), read_account_snapshot(path)).restore_identities()
 
 
 @pytest.mark.parametrize(
@@ -269,11 +276,13 @@ async def test_restore_authorization_global_and_precondition_guards(
     bare = PackService()
     for role in (Role.USER, Role.GLOBAL):
         with pytest.raises(PermissionDeniedError):
-            await bare.backup_account(str(tmp_path / "a.jsonl"), context(role=role))
+            await bare.backup_ovpack(
+                str(tmp_path / "a.ovpack"), context(role=role), backup_type="account"
+            )
         with pytest.raises(PermissionDeniedError):
-            await bare.restore_account("missing.jsonl", context(role=role))
+            await bare.restore_ovpack("missing.ovpack", context(role=role))
     with pytest.raises(FailedPreconditionError, match="configured account store"):
-        await bare.backup_account(str(tmp_path / "a.jsonl"), context())
+        await bare.backup_ovpack(str(tmp_path / "a.ovpack"), context(), backup_type="account")
 
     # GLOBAL creation/membership requires ROOT; GLOBAL role transitions are forbidden.
     await manager.register_user("default", "global", Role.GLOBAL)
@@ -301,8 +310,8 @@ async def test_restore_authorization_global_and_precondition_guards(
 
     # Peer pending deletion blocks capture and restore before any write.
     await manager.register_user("default", "pending")
-    archive = await pack_service(None, manager).backup_account(
-        str(tmp_path / "snap.jsonl"), context()
+    archive = await pack_service(None, manager).backup_ovpack(
+        str(tmp_path / "snap.ovpack"), context(), backup_type="account"
     )
     peer = build_api_key_manager(root_key="root-secret", viking_fs=registry_fs)
     await peer.load()
@@ -321,7 +330,7 @@ async def test_restore_authorization_global_and_precondition_guards(
                 manager, name, AsyncMock(side_effect=AssertionError("registry write"))
             )
         with pytest.raises(FailedPreconditionError, match="pending deletion"):
-            await pack_service(None, manager).restore_account(archive, context())
+            await pack_service(None, manager).restore_ovpack(archive, context())
     finally:
         await peer.close()
 
@@ -336,8 +345,9 @@ async def test_interrupted_restore_replay_and_atomic_publish_failure(
     manager, tmp_path, monkeypatch
 ):
     await seed_registry(manager)
-    service = pack_service(None, manager)
-    path = await service.backup_account(str(tmp_path / "a.jsonl"), context())
+    path = write_account_snapshot(
+        str(tmp_path / "a.jsonl"), await capture_account_snapshot(manager, context())
+    )
     original = Path(path).read_bytes()
 
     def fail_replace(*args):
@@ -350,18 +360,75 @@ async def test_interrupted_restore_replay_and_atomic_publish_failure(
     assert Path(path).read_bytes() == original and list(tmp_path.iterdir()) == [Path(path)]
 
     await manager.create_account("target", "operator")
-    create = manager.restore_user_without_key
+    create = manager.restore_batch
+    sleep = AsyncMock()
+    monkeypatch.setattr("openviking.storage.ovpack.accounts.asyncio.sleep", sleep)
 
     async def interrupted(*args):
         await create(*args)
         raise OSError("interrupted registry write")
 
-    monkeypatch.setattr(manager, "restore_user_without_key", interrupted)
+    monkeypatch.setattr(manager, "restore_batch", interrupted)
     with pytest.raises(OSError):
-        await service.restore_account(path, context("target"))
-    monkeypatch.setattr(manager, "restore_user_without_key", create)
-    await service.restore_account(path, context("target"))
+        await AccountRestore(
+            manager, context("target"), read_account_snapshot(path)
+        ).restore_identities()
+    sleep.assert_not_awaited()
+    monkeypatch.setattr(manager, "restore_batch", create)
+    restore = AccountRestore(manager, context("target"), read_account_snapshot(path))
+    current_users = await restore.restore_identities()
+    await restore.restore_frozen_files(current_users)
     assert await manager.get_group_members("target", "team") == ["reader", "userA"]
+
+
+@pytest.mark.asyncio
+async def test_restore_bounds_users_and_large_group_members_to_100(manager, tmp_path, monkeypatch):
+    users = [
+        {"user_id": f"u{index:03}", "role": "user", "frozen_files": []} for index in range(201)
+    ]
+    snapshot = {
+        "version": 1,
+        "account_id": "source",
+        "users": users,
+        "groups": [
+            {"group_id": "large", "members": [user["user_id"] for user in users]},
+            {"group_id": "empty", "members": []},
+        ],
+    }
+    path = write_account_snapshot(str(tmp_path / "batch.jsonl"), snapshot)
+    batches = []
+    events = []
+    original = manager.restore_batch
+
+    async def observed(account_id, operation, records):
+        batches.append((operation, len(records)))
+        await original(account_id, operation, records)
+        events.append(("committed", operation, len(records)))
+
+    async def sleep(seconds):
+        events.append(("sleep", seconds))
+
+    monkeypatch.setattr(manager, "restore_batch", observed)
+    monkeypatch.setattr("openviking.storage.ovpack.accounts.asyncio.sleep", sleep)
+    await AccountRestore(manager, context(), read_account_snapshot(path)).restore_identities()
+    assert batches == [
+        ("create_user", 100),
+        ("create_user", 100),
+        ("create_user", 1),
+        ("create_group", 2),
+        ("add_member", 100),
+        ("add_member", 100),
+        ("add_member", 1),
+    ]
+    assert events == [
+        event
+        for operation, rows in batches
+        for event in [("committed", operation, rows), ("sleep", 0.1)]
+    ]
+    assert await manager.get_group_members("default", "large") == [
+        user["user_id"] for user in users
+    ]
+    assert await manager.get_group_members("default", "empty") == []
 
 
 @pytest.mark.asyncio
@@ -371,10 +438,10 @@ async def test_account_http_routes_auth_and_temp_cleanup(monkeypatch, fail):
         app=SimpleNamespace(state=SimpleNamespace(config=None, api_key_manager=object()))
     )
     with pytest.raises(PermissionDeniedError):
-        await pack.backup_account(req, context(role=Role.USER))
+        await pack.backup_ovpack(req, pack.BackupRequest(type="account"), context(role=Role.USER))
     with pytest.raises(PermissionDeniedError):
-        await pack.restore_account(
-            req, pack.RestoreAccountRequest(temp_file_id="upload"), context(role=Role.USER)
+        await pack.restore_ovpack(
+            req, pack.RestoreRequest(temp_file_id="upload"), context(role=Role.USER)
         )
     with pytest.raises(ValidationError):
         pack.BackupRequest(include_account=True)
@@ -383,20 +450,22 @@ async def test_account_http_routes_auth_and_temp_cleanup(monkeypatch, fail):
 
     paths = []
 
-    async def fake_backup(path, ctx):
+    async def fake_backup(path, ctx, **kwargs):
         paths.append(Path(path))
         Path(path).write_text('{"kind":"openviking.account"}\n', encoding="utf-8")
         if fail:
             raise InvalidArgumentError("invalid snapshot")
 
-    restore = AsyncMock(return_value={"account_id": "default", "users": 1})
+    restore = AsyncMock(return_value="viking://")
     if fail:
         restore.side_effect = InvalidArgumentError("bad record")
     monkeypatch.setattr(
         pack,
         "get_service",
         lambda: SimpleNamespace(
-            pack=SimpleNamespace(backup_account=fake_backup, restore_account=restore)
+            pack=SimpleNamespace(
+                backup_ovpack=fake_backup, restore_ovpack=restore, _restore_fs=lambda *a, **kw: None
+            )
         ),
     )
     resolved = SimpleNamespace(local_path="account.jsonl", cleanup=AsyncMock())
@@ -406,18 +475,16 @@ async def test_account_http_routes_auth_and_temp_cleanup(monkeypatch, fail):
     ctx = context()
     if fail:
         with pytest.raises(InvalidArgumentError):
-            await pack.backup_account(req, ctx)
+            await pack.backup_ovpack(req, pack.BackupRequest(type="account"), ctx)
         with pytest.raises(InvalidArgumentError):
-            await pack.restore_account(req, pack.RestoreAccountRequest(temp_file_id="upload"), ctx)
+            await pack.restore_ovpack(req, pack.RestoreRequest(temp_file_id="upload"), ctx)
     else:
-        response = await pack.backup_account(req, ctx)
-        assert response.media_type == "application/x-ndjson"
-        assert response.filename == "openviking-account.jsonl"
+        response = await pack.backup_ovpack(req, pack.BackupRequest(type="account"), ctx)
+        assert response.media_type == "application/zip"
+        assert response.filename == "openviking-backup.ovpack"
         assert paths[0].exists()
         await response.background()
-        result = await pack.restore_account(
-            req, pack.RestoreAccountRequest(temp_file_id="upload"), ctx
-        )
-        assert result.result["account_id"] == "default"
+        result = await pack.restore_ovpack(req, pack.RestoreRequest(temp_file_id="upload"), ctx)
+        assert result.result["uri"] == "viking://"
     assert not paths[0].exists()
-    resolved.cleanup.assert_awaited_once()
+    assert resolved.cleanup.await_count == 2

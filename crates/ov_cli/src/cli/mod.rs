@@ -1154,15 +1154,15 @@ pub(crate) enum Commands {
     },
     /// [Data] Back up public OpenViking scopes as a restore-only .ovpack
     Backup {
-        /// Output .ovpack path, bundle directory, or new directory with --include-account
+        /// Output .ovpack path or bundle directory
         #[arg(value_name = "output", required_if_eq("wait", "true"))]
         to: Option<String>,
         /// Include dense vector snapshot when compatible metadata is available
-        #[arg(long, default_value_t = false, help_heading = "Common options")]
-        include_vectors: bool,
-        /// Back up account JSONL and data together into a new directory (requires --wait true)
-        #[arg(long, default_value_t = false, help_heading = "Common options")]
-        include_account: bool,
+        #[arg(long, num_args = 0..=1, default_missing_value = "true", help_heading = "Common options")]
+        include_vectors: Option<bool>,
+        /// Business domains to back up (full is reserved and not implemented)
+        #[arg(long = "type", default_value = "data", value_parser = ["data", "account", "full"])]
+        backup_type: String,
         /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
             long,
@@ -1225,6 +1225,9 @@ pub(crate) enum Commands {
         /// Input backup .ovpack file, bundle directory, or manifest.json path
         #[arg(value_name = "path")]
         file_path: String,
+        /// Business domains to restore (default: infer from package; full is not implemented)
+        #[arg(long = "type", value_parser = ["data", "account", "full"])]
+        backup_type: Option<String>,
         /// Conflict policy: fail, overwrite, or skip
         #[arg(
             long,
@@ -1250,17 +1253,6 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         wait: bool,
-    },
-    /// [Data] Back up users, roles, groups, memberships, and frozen settings without API keys
-    BackupAccount {
-        /// Output JSONL file path or existing directory
-        #[arg(value_name = "output")]
-        to: String,
-    },
-    /// [Data] Merge an independent account JSONL snapshot into the current account
-    RestoreAccount {
-        #[arg(value_name = "path")]
-        file_path: String,
     },
     // --- Interactive Tools ---
     /// [Interactive] Interactive TUI file explorer

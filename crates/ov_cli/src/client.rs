@@ -14,8 +14,8 @@ use crate::base_client::ProgressGuard;
 use crate::error::{Error, Result};
 
 mod pack_download;
-use pack_download::{DownloadLimiter, validate_download_mbps};
 pub(crate) use pack_download::parse_download_mbps;
+use pack_download::{DownloadLimiter, validate_download_mbps};
 
 /// Drop null-valued keys (and an empty `args` object) from a request body before
 /// sending it. Older, stricter servers use `extra="forbid"` and reject any field
@@ -247,7 +247,10 @@ impl HttpClient {
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response> {
         if self.pack_download_http.is_none() {
-            return self.base.send_request(request, "HTTP download request failed").await;
+            return self
+                .base
+                .send_request(request, "HTTP download request failed")
+                .await;
         }
         // Limit header/server-preparation waits, but exclude deliberate pacing
         // from the download timeout. Each subsequent network read is bounded.
@@ -855,12 +858,7 @@ impl HttpClient {
         Ok(result)
     }
 
-    pub async fn rm(
-        &self,
-        uri: &str,
-        recursive: bool,
-        wait: bool,
-    ) -> Result<serde_json::Value> {
+    pub async fn rm(&self, uri: &str, recursive: bool, wait: bool) -> Result<serde_json::Value> {
         let params = vec![
             ("uri".to_string(), uri.to_string()),
             ("recursive".to_string(), recursive.to_string()),
@@ -1684,7 +1682,10 @@ impl HttpClient {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("ovpack");
-        let temp_path = parent.join(format!(".{file_name}.{}.tmp", uuid::Uuid::new_v4().simple()));
+        let temp_path = parent.join(format!(
+            ".{file_name}.{}.tmp",
+            uuid::Uuid::new_v4().simple()
+        ));
 
         let write_result: Result<()> = async {
             let mut file = tokio::fs::File::create(&temp_path).await?;
@@ -1886,7 +1887,10 @@ impl HttpClient {
 
         body["wait"] = json!(false);
         let progress = show_progress.then(|| {
-            ProgressGuard::new("Preparing multi-part OVPack on server", "OVPack download failed")
+            ProgressGuard::new(
+                "Preparing multi-part OVPack on server",
+                "OVPack download failed",
+            )
         });
         let submitted: Value = self.post(endpoint, &body).await?;
         let task_id = submitted["task_id"]
@@ -1928,7 +1932,9 @@ impl HttpClient {
         }
 
         let manifest_meta = &bundle_result["manifest"];
-        let manifest_filename = manifest_meta["filename"].as_str().unwrap_or("manifest.json");
+        let manifest_filename = manifest_meta["filename"]
+            .as_str()
+            .unwrap_or("manifest.json");
         let manifest_download_path = manifest_meta["download_path"]
             .as_str()
             .ok_or_else(|| Error::Parse("Missing manifest download_path".into()))?;
@@ -1987,9 +1993,8 @@ impl HttpClient {
             .headers(self.base.build_headers())
             .json(&body)
             .query(&[("profile", "0")]);
-        let progress = show_progress.then(|| {
-            ProgressGuard::new("Preparing OVPack on server", "OVPack download failed")
-        });
+        let progress = show_progress
+            .then(|| ProgressGuard::new("Preparing OVPack on server", "OVPack download failed"));
         let response = self.send_pack_download(request).await?;
 
         let status = response.status();
@@ -2036,8 +2041,8 @@ impl HttpClient {
             body["wait"] = json!(false);
             return self.post(endpoint, &body).await;
         }
-        let processing = show_progress
-            .then(|| ProgressGuard::new(message, "OVPack processing failed"));
+        let processing =
+            show_progress.then(|| ProgressGuard::new(message, "OVPack processing failed"));
         let result = self.post(endpoint, &body).await?;
         if let Some(processing) = processing {
             processing.finish("OVPack processing complete");
@@ -2076,11 +2081,18 @@ impl HttpClient {
     pub async fn backup_ovpack(
         &self,
         to: Option<&str>,
-        include_vectors: bool,
+        include_vectors: Option<bool>,
+        backup_type: &str,
         max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
-        let body = serde_json::json!({"include_vectors": include_vectors});
+        if backup_type == "full" {
+            return Err(Error::Client("OVPack type full is not implemented".into()));
+        }
+        let mut body = serde_json::json!({"type": backup_type});
+        if let Some(include_vectors) = include_vectors {
+            body["include_vectors"] = json!(include_vectors);
+        }
         self.request_pack(
             "/api/v1/pack/backup",
             body,
@@ -2090,72 +2102,6 @@ impl HttpClient {
             show_progress,
         )
         .await
-    }
-
-    /// Coordinate independent account and data requests into one local backup.
-    /// Publish the directory only after both succeed; no account fields are sent
-    /// to the data endpoint or added to the data manifest.
-    pub async fn backup_with_account(
-        &self,
-        to: &str,
-        include_vectors: bool,
-        max_part_size: Option<u64>,
-        show_progress: bool,
-    ) -> Result<Value> {
-        let destination = Path::new(to);
-        if destination.file_name().is_none() {
-            return Err(Error::Client(
-                "Output must be a new backup directory path".into(),
-            ));
-        }
-        match tokio::fs::symlink_metadata(destination).await {
-            Ok(_) => {
-                return Err(Error::Client(format!(
-                    "Combined backup output already exists: {}",
-                    destination.display()
-                )));
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-        let parent = destination
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        tokio::fs::create_dir_all(parent).await?;
-        // TempDir removes incomplete account/data files on error or cancellation.
-        // Keep it beside the destination so publishing uses a same-filesystem rename.
-        let staging = tempfile::Builder::new()
-            .prefix(".openviking-backup-")
-            .tempdir_in(parent)?;
-        let account_file = staging.path().join("account.jsonl");
-        self.backup_account(&account_file.to_string_lossy()).await?;
-        let data_name = if max_part_size.is_some() {
-            "data"
-        } else {
-            "data.ovpack"
-        };
-        let data_path = staging.path().join(data_name);
-        let data_result = self
-            .backup_ovpack(
-                Some(&data_path.to_string_lossy()),
-                include_vectors,
-                max_part_size,
-                show_progress,
-            )
-            .await?;
-        tokio::fs::rename(staging.path(), destination).await?;
-        let mut result = json!({
-            "directory": destination.to_string_lossy(),
-            "account_file": destination.join("account.jsonl").to_string_lossy(),
-            "data_path": destination.join(data_name).to_string_lossy(),
-        });
-        for key in ["total_parts", "bundle_id", "task_id"] {
-            if let Some(value) = data_result.get(key) {
-                result[key] = value.clone();
-            }
-        }
-        Ok(result)
     }
 
     fn detect_pack_bundle(path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
@@ -2193,14 +2139,16 @@ impl HttpClient {
             .as_array()
             .ok_or_else(|| Error::Client("Missing parts list in OVPack bundle manifest".into()))?;
         if parts.is_empty() {
-            return Err(Error::Client("OVPack bundle manifest contains no parts".into()));
+            return Err(Error::Client(
+                "OVPack bundle manifest contains no parts".into(),
+            ));
         }
         let bundle_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
         let mut part_paths = Vec::with_capacity(parts.len());
         for part in parts {
-            let filename = part["filename"]
-                .as_str()
-                .ok_or_else(|| Error::Client("Missing filename in OVPack bundle manifest part".into()))?;
+            let filename = part["filename"].as_str().ok_or_else(|| {
+                Error::Client("Missing filename in OVPack bundle manifest part".into())
+            })?;
             let part_path = Self::resolve_bundle_child_path(bundle_dir, filename, true)?;
             part_paths.push(part_path);
         }
@@ -2220,7 +2168,10 @@ impl HttpClient {
                 .await?;
             let mut part_ids = Vec::with_capacity(part_paths.len());
             for part_path in &part_paths {
-                part_ids.push(self.upload_pack_file(part_path, wait, show_progress).await?);
+                part_ids.push(
+                    self.upload_pack_file(part_path, wait, show_progress)
+                        .await?,
+                );
             }
             body["manifest_temp_file_id"] = json!(manifest_id);
             body["part_temp_file_ids"] = json!(part_ids);
@@ -2261,16 +2212,25 @@ impl HttpClient {
     pub async fn restore_ovpack(
         &self,
         file_path: &str,
+        backup_type: Option<&str>,
         on_conflict: Option<&str>,
         vector_mode: Option<&str>,
         wait: bool,
         show_progress: bool,
     ) -> Result<serde_json::Value> {
-        let conflict_policy = on_conflict.unwrap_or("fail");
-        let mut body = serde_json::json!({
-            "on_conflict": conflict_policy,
-            "vector_mode": vector_mode.unwrap_or("auto"),
-        });
+        if backup_type == Some("full") {
+            return Err(Error::Client("OVPack type full is not implemented".into()));
+        }
+        let mut body = serde_json::json!({});
+        if let Some(backup_type) = backup_type {
+            body["type"] = json!(backup_type);
+        }
+        if let Some(on_conflict) = on_conflict {
+            body["on_conflict"] = json!(on_conflict);
+        }
+        if let Some(vector_mode) = vector_mode {
+            body["vector_mode"] = json!(vector_mode);
+        }
         self.upload_pack_input(Path::new(file_path), wait, show_progress, &mut body)
             .await?;
         self.post_pack_operation(
@@ -2283,45 +2243,12 @@ impl HttpClient {
         .await
     }
 
-    pub async fn backup_account(&self, to: &str) -> Result<Value> {
-        let request = self
-            .pack_http()
-            .post(format!("{}/api/v1/pack/account/backup", self.base.base_url))
-            .headers(self.base.build_headers())
-            .query(&[("profile", "0")]);
-        let response = self.send_pack_download(request).await?;
-        let status = response.status();
-        if !status.is_success() {
-            let bytes = tokio::time::timeout(self.timeout, response.bytes())
-                .await
-                .map_err(|_| Error::Timeout("Waiting for account backup error".into()))?
-                .map_err(|e| Error::from_reqwest("Failed to read error response", e))?;
-            return Err(crate::base_client::api_error_from_body(&bytes, status));
-        }
-        let path = Path::new(to);
-        let final_path = if path.is_dir() {
-            path.join("openviking-account.jsonl")
-        } else {
-            path.to_path_buf()
-        };
-        let mut limiter = DownloadLimiter::new(self.pack_download_bytes_per_second);
-        self.stream_response_to_file(response, &final_path, None, &mut limiter)
-            .await?;
-        Ok(json!({"file": final_path.to_string_lossy()}))
-    }
-
-    pub async fn restore_account(&self, file_path: &str) -> Result<Value> {
-        let temp_file_id = self
-            .upload_pack_file(Path::new(file_path), true, false)
-            .await?;
-        self.post(
-            "/api/v1/pack/account/restore",
-            &json!({"temp_file_id": temp_file_id}),
-        )
-        .await
-    }
-
-    async fn upload_pack_file(&self, path: &Path, wait: bool, show_progress: bool) -> Result<String> {
+    async fn upload_pack_file(
+        &self,
+        path: &Path,
+        wait: bool,
+        show_progress: bool,
+    ) -> Result<String> {
         if !path.exists() {
             return Err(Error::Client(format!(
                 "Local ovpack file not found: {}",
@@ -2329,13 +2256,17 @@ impl HttpClient {
             )));
         }
         if !path.is_file() {
-            return Err(Error::Client(format!("Path is not a file: {}", path.display())));
+            return Err(Error::Client(format!(
+                "Path is not a file: {}",
+                path.display()
+            )));
         }
 
         let uploader = if wait {
             self.create_uploader()
         } else {
-            self.create_uploader().with_upload_mode(Some("shared".into()))
+            self.create_uploader()
+                .with_upload_mode(Some("shared".into()))
         };
         if show_progress {
             uploader.upload_temp_file_with_progress(path, false).await
@@ -2679,10 +2610,7 @@ impl HttpClient {
         self.get(&path, &[]).await
     }
 
-    pub async fn privacy_resolve_selector(
-        &self,
-        selector: &str,
-    ) -> Result<serde_json::Value> {
+    pub async fn privacy_resolve_selector(&self, selector: &str) -> Result<serde_json::Value> {
         self.post(
             "/api/v1/privacy-configs/resolve",
             &serde_json::json!({"selector": selector}),
@@ -2769,10 +2697,7 @@ impl HttpClient {
             .await
     }
 
-    pub async fn privacy_delete_selector(
-        &self,
-        selector: &str,
-    ) -> Result<serde_json::Value> {
+    pub async fn privacy_delete_selector(&self, selector: &str) -> Result<serde_json::Value> {
         self.delete_with_body(
             "/api/v1/privacy-configs/selector",
             &serde_json::json!({"selector": selector}),
@@ -2780,10 +2705,7 @@ impl HttpClient {
         .await
     }
 
-    pub async fn privacy_scan(
-        &self,
-        body: &serde_json::Value,
-    ) -> Result<serde_json::Value> {
+    pub async fn privacy_scan(&self, body: &serde_json::Value) -> Result<serde_json::Value> {
         self.post("/api/v1/privacy-configs/scan", body).await
     }
 
@@ -3033,16 +2955,22 @@ mod tests {
     use tokio::sync::oneshot;
 
     #[tokio::test]
-    async fn independent_account_download_publishes_file_and_preserves_it_on_http_error() {
+    async fn account_ovpack_download_preserves_existing_file_on_http_error() {
         let directory = tempfile::tempdir().unwrap();
         let body = "{\"kind\":\"openviking.account\",\"version\":1,\"account_id\":\"acme\"}\n";
         let base_url = spawn_test_response("200 OK", body).await;
         let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
         let result = client
-            .backup_account(directory.path().to_str().unwrap())
+            .backup_ovpack(
+                Some(directory.path().to_str().unwrap()),
+                None,
+                "account",
+                None,
+                false,
+            )
             .await
             .unwrap();
-        let destination = directory.path().join("openviking-account.jsonl");
+        let destination = directory.path().join("openviking-backup.ovpack");
         assert_eq!(result["file"], destination.to_str().unwrap());
         assert_eq!(std::fs::read_to_string(&destination).unwrap(), body);
 
@@ -3053,10 +2981,22 @@ mod tests {
         .await;
         let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
         let error = client
-            .backup_account(destination.to_str().unwrap())
+            .backup_ovpack(
+                Some(destination.to_str().unwrap()),
+                None,
+                "account",
+                None,
+                false,
+            )
             .await
             .unwrap_err();
-        assert!(matches!(error, crate::error::Error::Api { status: Some(403), .. }));
+        assert!(matches!(
+            error,
+            crate::error::Error::Api {
+                status: Some(403),
+                ..
+            }
+        ));
         assert_eq!(std::fs::read_to_string(&destination).unwrap(), body);
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
@@ -3340,9 +3280,19 @@ mod tests {
             if marked {
                 assert_eq!(result.unwrap()["file"], destination.to_str().unwrap());
                 assert_eq!(std::fs::read(&destination).unwrap(), b"exported archive");
-                assert!(requests[1].to_ascii_lowercase().contains("x-gateway-token: gateway-secret"));
+                assert!(
+                    requests[1]
+                        .to_ascii_lowercase()
+                        .contains("x-gateway-token: gateway-secret")
+                );
             } else {
-                assert!(matches!(result.unwrap_err(), crate::error::Error::Api { status: Some(401), .. }));
+                assert!(matches!(
+                    result.unwrap_err(),
+                    crate::error::Error::Api {
+                        status: Some(401),
+                        ..
+                    }
+                ));
                 assert_eq!(std::fs::read(&destination).unwrap(), b"previous export");
             }
         }
@@ -3396,7 +3346,11 @@ mod tests {
             .unwrap();
         assert_eq!(config.compile_name, compile_name);
         assert_eq!(
-            client.run_compile(compile_name, None).await.unwrap().task_id,
+            client
+                .run_compile(compile_name, None)
+                .await
+                .unwrap()
+                .task_id,
             "cmp_2"
         );
         server.await.unwrap();
@@ -3429,12 +3383,23 @@ mod tests {
             .expect_err("HTTP error should fail download");
         let progress = take_test_progress().expect("download progress should be recorded");
 
-        assert!(matches!(error, crate::error::Error::Api { status: Some(500), .. }));
+        assert!(matches!(
+            error,
+            crate::error::Error::Api {
+                status: Some(500),
+                ..
+            }
+        ));
         assert!(progress.is_finished());
         assert_eq!(progress.message(), "OVPack download failed");
 
         // Bundle filename resolution rejects traversal and absolute paths on both upload and download.
-        for bad in ["../escape.ovpack", "/etc/passwd", "sub/part-0001.ovpack", r"sub\part.ovpack"] {
+        for bad in [
+            "../escape.ovpack",
+            "/etc/passwd",
+            "sub/part-0001.ovpack",
+            r"sub\part.ovpack",
+        ] {
             assert!(
                 HttpClient::resolve_bundle_child_path(destination.path(), bad, false).is_err(),
                 "expected download path rejection for {bad}"
@@ -3472,7 +3437,13 @@ mod tests {
             .unwrap();
         let start = Instant::now();
         capped_client
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(
+                Some(single_path.to_str().unwrap()),
+                Some(false),
+                "data",
+                None,
+                false,
+            )
             .await
             .unwrap();
         let capped_elapsed = start.elapsed();
@@ -3485,14 +3456,26 @@ mod tests {
             .clone()
             .with_pack_download_mbps(0.0)
             .unwrap()
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(
+                Some(single_path.to_str().unwrap()),
+                Some(false),
+                "data",
+                None,
+                false,
+            )
             .await
             .unwrap();
         assert!(start.elapsed() < capped_elapsed);
         assert_eq!(std::fs::read(&single_path).unwrap(), body2);
 
         let error = capped_client
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(
+                Some(single_path.to_str().unwrap()),
+                Some(false),
+                "data",
+                None,
+                false,
+            )
             .await
             .unwrap_err();
         assert!(matches!(error, crate::error::Error::Timeout(_)));
@@ -3546,7 +3529,10 @@ mod tests {
         assert!(start.elapsed() >= Duration::from_millis(640));
         assert_eq!(result["total_parts"], 2);
         for filename in ["part-0001.ovpack", "part-0002.ovpack"] {
-            assert_eq!(std::fs::read(bundle_dir.path().join(filename)).unwrap(), part);
+            assert_eq!(
+                std::fs::read(bundle_dir.path().join(filename)).unwrap(),
+                part
+            );
         }
         assert_eq!(
             std::fs::read(bundle_dir.path().join("manifest.json")).unwrap(),
@@ -3613,7 +3599,9 @@ mod tests {
         (format!("http://{addr}"), request_rx)
     }
 
-    async fn spawn_gateway_challenge_server(marked: bool) -> (String, oneshot::Receiver<Vec<String>>) {
+    async fn spawn_gateway_challenge_server(
+        marked: bool,
+    ) -> (String, oneshot::Receiver<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("test server should bind");
@@ -3635,7 +3623,11 @@ mod tests {
                 let (status, marker, body) = if attempt == 0 {
                     (
                         "401 Unauthorized",
-                        if marked { "X-VikingBot-Gateway: true\r\n" } else { "" },
+                        if marked {
+                            "X-VikingBot-Gateway: true\r\n"
+                        } else {
+                            ""
+                        },
                         r#"{"detail":"X-Gateway-Token header required"}"#,
                     )
                 } else {

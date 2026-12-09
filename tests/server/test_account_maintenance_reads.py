@@ -216,6 +216,22 @@ async def test_redis_maintenance_reads_bypass_cache_and_status_avoids_count(auth
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [None, RuntimeError("failed"), asyncio.CancelledError()])
+async def test_redis_restore_batch_invalidates_account_after_commit_or_failure(failure):
+    writer = object.__new__(RedisMySQLAccountStore)
+    writer._mysql = SimpleNamespace(restore_batch=AsyncMock(side_effect=failure))
+    writer._bump_generation = AsyncMock()
+    records = [{"user_id": "alice", "role": "user"}]
+    if failure is None:
+        await writer.restore_batch("acme", "create_user", records)
+    else:
+        with pytest.raises(type(failure)):
+            await writer.restore_batch("acme", "create_user", records)
+    writer._mysql.restore_batch.assert_awaited_once_with("acme", "create_user", records)
+    writer._bump_generation.assert_awaited_once_with("acme", None)
+
+
+@pytest.mark.asyncio
 async def test_maintenance_concurrency_limit_release_and_nonblocking_regular_reads(
     authority, monkeypatch
 ):

@@ -1333,11 +1333,12 @@ export class OpenVikingClient {
   /** Back up public scopes to a local restore-only OVPack file or multi-part bundle directory. */
   async backupOVPack(
     to: string,
-    includeVectors = false,
+    includeVectors?: boolean,
     options: ExportPackOptions = {},
   ): Promise<string> {
     const body = compact({
       include_vectors: includeVectors,
+      type: options.type,
     });
     if (options.maxPartSize !== undefined) {
       return this.downloadPackBundle(
@@ -1435,6 +1436,7 @@ export class OpenVikingClient {
       {
         body: compact({
           ...uploadFields,
+          type: options.type,
           on_conflict: options.onConflict,
           vector_mode: options.vectorMode,
         }),
@@ -1442,39 +1444,6 @@ export class OpenVikingClient {
     );
     return result.uri;
   }
-  /** Download an independent credential-free account JSONL snapshot. */
-  async backupAccount(
-    to: string,
-    options: RequestOptions = {},
-  ): Promise<string> {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const info = await fs.stat(to).catch(() => undefined);
-    const output = info?.isDirectory()
-      ? path.join(to, "openviking-account.jsonl")
-      : to;
-    return this.downloadToFile(
-      "/api/v1/pack/account/backup",
-      {},
-      output,
-      options.signal,
-    );
-  }
-
-  /** Merge metadata from a standalone account snapshot into the current account. */
-  async restoreAccount(
-    source: string,
-  ): Promise<import("./types.js").AccountRestoreResult> {
-    const local = await nodePathToBlob(source, { allowDirectory: false });
-    if (!local)
-      throw new TypeError(
-        "OpenViking: restoreAccount requires an existing Node.js local file",
-      );
-    return this.request("POST", "/api/v1/pack/account/restore", {
-      body: { temp_file_id: await this.upload(local.blob, local.filename) },
-    });
-  }
-
   /** Save named inputs without execution; compile_name is required and returned unchanged. */
   createCompileTask(
     input: CompileInput & { compile_name: string },

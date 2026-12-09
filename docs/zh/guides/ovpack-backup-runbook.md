@@ -20,8 +20,8 @@
   支持对应参数。准备下载示例需要的 `curl`、`jq` 和 `shasum`。
 - 预留服务端临时/归档存储及本地备份空间。Dense 数据、文件大小、压缩和临时文件都影响
   容量。256 MB 分片参数不是进程内存上限；大文件可能独占更大的分片。
-- 独立的 `backup-account` JSONL 文件保存用户、角色、用户组、成员关系和冻结设置，
-  数据包 manifest 不内嵌账号快照。
+- `--type account` 保存用户、角色、用户组、成员关系和冻结设置。
+  数据使用默认的 `--type data` 另行备份。
   API Key 注册表、服务配置及其他所需基础设施仍需另行备份。OVPack 包含受支持
   的 resources、用户内容（包括 session）及 agent 内容，不是全实例备份。
   即使源存储加密，导出包内容仍是明文。
@@ -127,25 +127,21 @@ v3 导出的是可迁移标量白名单。所需字段不在白名单时，先�
 
 ## 4. 生成服务端归档
 
-需要同步联合下载时，可用一条 CLI 命令和一个尚不存在的输出目录：
+同步下载数据分片：
 
 ```bash
-ov backup ./backups/full --include-account --include-vectors --max-part-size 256MB
+ov backup ./backups/data --include-vectors --max-part-size 256MB
 ```
 
-结果包含 `full/account.jsonl`、`full/data/manifest.json` 及数据分片。
-账号和数据均下载成功后才生成最终目录；仍须完成上文相同的停写与审计步骤。
-恢复时用 `restore-account` 处理账号文件，用 `restore` 处理 `data/` 子目录。
-联合选项要求 `--wait true`。
+结果包含 `data/manifest.json` 和保存数据及向量的 OVPack 分片。
+账号另用 `ov backup ./backups/account.ovpack --type account` 备份。
+仍须完成上文停写与审计步骤，用 `ov restore ./backups/data --on-conflict overwrite`
+恢复数据包。
 
-下方异步流程仍将账号采集与数据任务分别执行。
-在身份和内容管理保持停写时，先把账号快照保存到分片目录之外并记录 checksum，
-再异步提交带 dense 向量的数据分片备份：
+在身份和内容管理保持停写时，异步提交数据分片备份：
 
 ```bash
 mkdir -p ./backups
-ov backup-account ./backups/account.jsonl
-shasum -a 256 ./backups/account.jsonl
 ov backup --include-vectors --max-part-size 256MB --wait false
 ```
 
@@ -225,8 +221,6 @@ done < ./backup-evidence/parts.tsv
 
 ```bash
 OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
-  ov restore-account ./backups/account.jsonl
-OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
   ov restore ./backups/openviking --on-conflict overwrite --vector-mode require
 ```
 
@@ -253,9 +247,9 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 避免静默重新 embedding。恢复不提供现有业务账号原子替换保证。
 目标保持停写；恢复失败可能留下部分数据。
 
-`restore-account` 会补建用户并恢复角色、组成员和冻结设置；核对这些身份数据。
+账号恢复会补建用户并恢复角色、组成员和冻结设置；核对这些身份数据。
 补建用户没有 API Key，先由管理员生成目标密钥再检查用户子树。已有密钥保留，
-源 API Key 不会恢复。没有独立账号文件时，仍需按源 `user_id` 手动注册用户。
+源 API Key 不会恢复。纯数据包需要按源 `user_id` 手动注册用户，或使用账号 OVPack。
 存在待删除用户时拒绝账号备份。账号恢复在完整 JSONL 校验后、首次注册表写入前，
 直接按游标分批读取当前账号状态并预检一次（绕过 Redis）。SQL 存储默认每批 1,000 行，
 每个存储实例最多同时执行 1 个维护读取，每批结束后归还连接。
@@ -264,8 +258,8 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 多个 worker 各自限流，下载带宽限制不控制这些查询；完整元数据仍在内存中组装。
 身份管理也应保持停写：
 这些读取与内容恢复没有共享事务。
-恢复后的冻结限制可能阻止数据恢复。先通过管理员 API 解除相关文件限制，恢复数据后
-再应用保存的冻结设置。账号 JSONL、其 checksum 和数据包作为独立产物一起保留。
+账号恢复先完整预检，再恢复用户/组，最后应用冻结设置。
+账号写入每批最多 100 条，每批提交成功后异步等待 100ms。包和校验记录一起保留。
 
 核对恢复后的文件/侧边文件字节、manifest 文件与记录计数、代表性可迁移标量/tag、
 向量是否可用，以及已知查询的检索结果。对恢复后的索引子树执行 `ov system consistency`。

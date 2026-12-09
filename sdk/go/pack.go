@@ -38,8 +38,13 @@ func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOpt
 
 // BackupOVPack backs up public scopes into a local restore-only .ovpack file or multi-part bundle directory.
 func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions) (string, error) {
-	includeVectors := opts != nil && opts.IncludeVectors
-	payload := map[string]any{"include_vectors": includeVectors}
+	payload := map[string]any{}
+	if opts != nil {
+		setString(payload, "type", opts.Type)
+		if opts.IncludeVectors || opts.IncludeVectorsSet {
+			payload["include_vectors"] = opts.IncludeVectors
+		}
+	}
 	if opts != nil && opts.MaxPartSize > 0 {
 		payload["max_part_size"] = opts.MaxPartSize
 		return c.downloadPackBundle(ctx, "/api/v1/pack/backup", payload, to)
@@ -413,6 +418,7 @@ func (c *Client) RestoreOVPack(ctx context.Context, filePath string, opts *Impor
 		return "", err
 	}
 	if opts != nil {
+		setString(payload, "type", opts.Type)
 		setString(payload, "on_conflict", opts.OnConflict)
 		setString(payload, "vector_mode", opts.VectorMode)
 	}
@@ -421,38 +427,6 @@ func (c *Client) RestoreOVPack(ctx context.Context, filePath string, opts *Impor
 	}
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/pack/restore", nil, payload, &result)
 	return result.URI, err
-}
-
-// AccountRestoreResult describes the metadata merged into the target account.
-type AccountRestoreResult struct {
-	AccountID   string `json:"account_id"`
-	Users       int    `json:"users"`
-	Groups      int    `json:"groups"`
-	Memberships int    `json:"memberships"`
-}
-
-// BackupAccount downloads an independent credential-free account JSONL snapshot.
-func (c *Client) BackupAccount(ctx context.Context, to string) (string, error) {
-	if to == "" {
-		to = "."
-	}
-	if info, err := os.Stat(to); err == nil && info.IsDir() {
-		to = filepath.Join(to, "openviking-account.jsonl")
-	}
-	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/account/backup", nil, to, "")
-	return to, err
-}
-
-// RestoreAccount merges metadata from a standalone snapshot into the current account.
-func (c *Client) RestoreAccount(ctx context.Context, filePath string) (*AccountRestoreResult, error) {
-	tempID, err := c.uploadPackFile(ctx, filePath)
-	if err != nil {
-		return nil, err
-	}
-	var result AccountRestoreResult
-	err = c.doJSON(ctx, http.MethodPost, "/api/v1/pack/account/restore", nil,
-		map[string]any{"temp_file_id": tempID}, &result)
-	return &result, err
 }
 
 func (c *Client) uploadPackFile(ctx context.Context, filePath string) (string, error) {

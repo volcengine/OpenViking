@@ -26,8 +26,8 @@ service if the operation fails or the operator disconnects.
   file size, compression, and temporary files all affect capacity. The 256 MB
   part setting is not a process memory bound; a large file can occupy its own
   larger part.
-- The independent `backup-account` JSONL file includes users, roles, groups,
-  memberships, and frozen-file settings; data manifests contain no account snapshot.
+- `--type account` includes users, roles, groups, memberships, and frozen-file settings.
+  Back up content separately with the default `--type data`.
   Back up API-key registries, service
   configuration, and other required infrastructure separately. OVPack contains supported
   resources, user content (including sessions), and agent content, not a whole
@@ -153,26 +153,21 @@ before treating this backup as sufficient.
 
 ## 4. Generate the server archive
 
-For a synchronous combined download, use one CLI command with a new output directory:
+For a synchronous data multipart download:
 
 ```bash
-ov backup ./backups/full --include-account --include-vectors --max-part-size 256MB
+ov backup ./backups/data --include-vectors --max-part-size 256MB
 ```
 
-This produces `full/account.jsonl` and `full/data/manifest.json` plus the data
-parts. The directory is published only when both account and data downloads
-succeed; it still requires the same pause and audit steps above. Restore the
-account file with `restore-account` and the `data/` directory with `restore`.
-The combined option requires `--wait true`.
+This produces `data/manifest.json` and OVPack parts containing data and vectors.
+Back up identity metadata separately with `ov backup ./backups/account.ovpack --type account`.
+The same pause and audit steps apply. Restore the data bundle with
+`ov restore ./backups/data --on-conflict overwrite`.
 
-For the asynchronous workflow below, keep the account capture and data task separate.
-While identity and content writers are paused, save the account snapshot outside the
-bundle directory and record its checksum. Then submit the data backup with dense vectors:
+While identity and content writers are paused, submit the data backup asynchronously:
 
 ```bash
 mkdir -p ./backups
-ov backup-account ./backups/account.jsonl
-shasum -a 256 ./backups/account.jsonl
 ov backup --include-vectors --max-part-size 256MB --wait false
 ```
 
@@ -263,8 +258,6 @@ using `overwrite`:
 
 ```bash
 OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
-  ov restore-account ./backups/account.jsonl
-OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
   ov restore ./backups/openviking --on-conflict overwrite --vector-mode require
 ```
 
@@ -295,12 +288,12 @@ incompatible/missing vectors instead of silently re-embedding. The restore does
 not provide an atomic replacement guarantee for an existing business account.
 Keep target writers paused; a failed restore may leave partial data.
 
-`restore-account` restores missing users, roles, memberships, and frozen settings;
+Account restore restores missing users, roles, memberships, and frozen settings;
 verify these records. Newly restored users have no API key: generate target keys
 before checking their subtrees. Existing keys survive; source keys are not
-restored. Data backups without a separate account file need manual user registration.
+restored. Data-only backups need manual user registration or an account OVPack.
 Account backup rejects pending-deletion users. Account restore checks current account
-state once after complete JSONL validation and before the first registry write, using
+state after complete package/JSONL validation and before registry writes, using
 direct keyset batch reads (bypassing Redis). SQL providers default to 1,000 rows
 per batch and one concurrent maintenance read per store instance; connections
 are released between batches. Configure `maintenance_batch_size` and
@@ -309,9 +302,9 @@ mapping for RedisMySQL). Each worker has its own limiter; download bandwidth
 limits do not pace these queries. The complete metadata is still assembled in
 memory. Keep identity writers paused as well:
 these reads and the content restore have no shared transaction.
-Restored frozen restrictions can block content restore. Unfreeze affected files through
-the administrator API before restoring data, then reapply the saved restrictions.
-Retain the account JSONL file, its checksum, and the data bundle together as separate artifacts.
+Account restore applies frozen settings after identities. Registry writes use
+batches of at most 100 rows, with a 100ms asynchronous pause after each successful commit.
+Retain the OVPack bundle and its checksums together.
 
 Check restored file/sidecar bytes, manifest file and record counts, representative
 portable scalars/tags, vector availability, and retrieval using known queries.

@@ -331,8 +331,8 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 Back up the current account as a restore-only `.ovpack` file. The backup includes
 `viking://resources`, all `viking://user/{user_id}` content, and `viking://agent`. Sessions
 are included through the user namespace under `user/{user_id}/sessions`. It
-excludes internal runtime data such as `temp` and `queue`. Account registry metadata is
-saved separately through `backup_account`; it is never embedded in the data manifest.
+excludes internal runtime data such as `temp` and `queue`. `type=account` includes
+registry metadata only.
 Files under user privacy-config directories are included and can contain
 external-service secrets. Only ROOT or ADMIN can call this endpoint. Set
 `include_vectors=true` to include compatible
@@ -346,6 +346,13 @@ Backup reads live files and does not provide an atomic point-in-time snapshot.
 Callers that require strict consistency should pause writes during the backup window.
 
 Data backup works without a configured account store, including async and multi-part backups.
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| type | string | No | data | `data` or `account`; `full` is reserved and returns 501 UNIMPLEMENTED |
+| include_vectors | boolean | No | false | Optional dense snapshot for data; explicitly supplying it for account returns 400 |
+| max_part_size | integer | No | - | Maximum uncompressed payload bytes per v3 part |
+| wait | boolean | No | true | Set false to submit an asynchronous backup |
 
 ```
 POST /api/v1/pack/backup
@@ -378,19 +385,16 @@ CLI:
 ```bash
 ov backup ./backups/openviking.ovpack
 ov backup ./backups/openviking.ovpack --include-vectors
-ov backup-account ./backups/account.jsonl
-ov backup ./backups/full --include-account
-ov backup ./backups/full-sharded --include-account --max-part-size 256MB
+ov backup ./backups/account.ovpack --type account
+ov backup ./backups/account-sharded --type account --max-part-size 256MB
 ```
 
-`--include-account` is a CLI orchestration option. It first calls the independent
-account backup endpoint, then the data backup endpoint, using the same client
-identity. It requires `--wait true` and a new output directory. The CLI publishes
-`account.jsonl` alongside `data.ovpack`, or a `data/` multi-part directory, only
-after both succeed. The captures have no shared snapshot transaction.
-Data manifests contain no account snapshot, and the HTTP data backup request
-does not accept `include_account`. Restore the account file with `restore-account`
-and the data file or subdirectory with `restore`.
+`type` selects business domains: `data` (backup default) or `account`.
+`full` is reserved: backup and restore return HTTP 501 `UNIMPLEMENTED`
+with the message `OVPack type full is not implemented`, before task submission or writes.
+All use the existing OVPack stream, v3 multipart, and asynchronous task APIs.
+`include_vectors` defaults to false for data. Explicitly supplying
+it for account backup, including false, returns HTTP 400.
 
 **Response**
 
@@ -408,24 +412,38 @@ The Go SDK and CLI write the stream to the requested path and return or print th
 
 ---
 
-### backup_account / restore_account
+### Account packages
 
-Account registry metadata is an independent UTF-8 JSONL artifact. Both endpoints are
-synchronous, require ROOT or ADMIN in the current account, and require a configured
-account store. Content and vector storage are not required.
+Use the existing endpoints with `type`. Account metadata requires a configured
+account store and ROOT or ADMIN. Account-only operations do not access content
+or vector stores; asynchronous downloads use the existing artifact storage.
 
 ```text
-POST /api/v1/pack/account/backup
-POST /api/v1/pack/account/restore
+POST /api/v1/pack/backup
+POST /api/v1/pack/restore
 ```
 
-Backup takes no body and returns `application/x-ndjson` with filename
-`openviking-account.jsonl`. Restore takes `{"temp_file_id":"<uploaded-jsonl-id>"}` after
-upload through `/api/v1/resources/temp_upload` and returns:
+Backup requests:
 
 ```json
-{"status":"ok","result":{"account_id":"target","users":1,"groups":1,"memberships":1}}
+{"type":"account","wait":false}
+{"type":"account","max_part_size":268435456,"wait":false}
 ```
+
+Restore infers `type` from the manifest when omitted. An explicit type must
+match the package. `on_conflict` and `vector_mode` are
+data-only: supplying either for an effective account restore, including null,
+returns HTTP 400 before task submission.
+
+```json
+{"temp_file_id":"<id>","wait":false}
+{"temp_file_id":"<id>","type":"data","on_conflict":"overwrite","vector_mode":"recompute","wait":false}
+```
+
+The manifest records the business `type` and checksums. `_ovpack/account.jsonl`
+is independent of index records; multipart archives carry ordered fragments
+with per-part and aggregate checksums. Existing data packages without `type`
+remain data packages. Account packages do not contain content, vectors, or ACL records.
 
 Example artifact (group records must precede their membership records):
 
@@ -436,25 +454,32 @@ Example artifact (group records must precede their membership records):
 {"type":"membership","group_id":"team","user_id":"alice"}
 ```
 
-The full file is validated before any registry write. User, group, and membership
-counts, file sizes, and individual record sizes have no fixed snapshot limit.
+The full file is validated before any registry write. Single-file archives use
+the existing size limit; use `max_part_size` for larger snapshots.
 Credentials and extra record fields are rejected. Empty groups are preserved.
 Existing user keys and target-only users/groups survive; saved users regain their
 roles and saved groups regain exact membership. Newly created users have no API key.
 The header's source account records provenance; the authenticated target account
 determines the destination. Target state is read once directly from the account
-provider before mutation, bypassing Redis caches. Reads and writes are not an atomic
+provider before mutation, bypassing Redis caches. Registry writes use batches of
+at most 100 rows, with an asynchronous 100ms pause after each successful commit.
+Reads and writes are not an atomic
 transaction; interrupted restores may leave partial registry changes and can be retried.
 See the [guide](../guides/09-ovpack.md) for GLOBAL and frozen-setting restrictions.
 
 ```bash
-ov backup-account ./backups/account.jsonl
-ov restore-account ./backups/account.jsonl
+ov backup ./backups/account.ovpack --type account
+ov restore ./backups/account.ovpack
+ov restore ./backups/account-sharded
 ```
 
-SDK methods: Python `backup_account(to)` / `restore_account(file_path)`,
-Go `BackupAccount(ctx, to)` / `RestoreAccount(ctx, filePath)`,
-TypeScript `backupAccount(to)` / `restoreAccount(source)`.
+SDKs use the existing methods: Python `backup_ovpack(to, type="account")`,
+Go `BackupOVPack(ctx, to, &PackOptions{Type: "account"})`,
+TypeScript `backupOVPack(to, undefined, {type: "account"})`.
+Restore methods accept the same optional domain selection.
+
+Account restore validates the complete package, restores users and groups,
+then applies frozen settings. Data is backed up and restored separately.
 
 ---
 
@@ -476,13 +501,14 @@ remains a scope-root-level skip, but the complete manifest, content checksums,
 and vector metadata are validated before it can return. Corrupt backups fail
 even with `skip`.
 
-Data restore leaves the account registry unchanged and does not read a sibling account
-snapshot. Restore identities separately with `restore_account`, then restore content.
+Data restore leaves the account registry unchanged. Account restore replays identity
+metadata and applies frozen settings without restoring content.
 See the [OVPack guide](../guides/09-ovpack.md) for merge semantics and frozen-file restrictions.
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | temp_file_id | string | Yes | - | Temporary upload file ID |
+| type | string | No | package type | `data` or `account`; must match the package; `full` returns 501 UNIMPLEMENTED |
 | on_conflict | string | No | fail | Conflict policy: `fail`, `overwrite`, or `skip` |
 | vector_mode | string | No | auto | Vector handling: `auto`, `recompute`, or `require` |
 

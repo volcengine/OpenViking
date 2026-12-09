@@ -48,21 +48,18 @@ export type UploadSource = string;
 /** Options shared by OVPack export and backup operations. */
 export interface ExportPackOptions extends RequestOptions {
   maxPartSize?: number;
+  /** full is reserved and currently returns UNIMPLEMENTED. */
+  type?: "data" | "account" | "full";
 }
 
 /** Options shared by OVPack import and restore operations. */
 export interface ImportPackOptions {
+  /** full is reserved and currently returns UNIMPLEMENTED. */
+  type?: "data" | "account" | "full";
   onConflict?: PackConflictPolicy;
   vectorMode?: PackVectorMode;
 }
 
-/** Counts of identities and memberships applied from an account snapshot. */
-export interface AccountRestoreResult {
-  account_id: string;
-  users: number;
-  groups: number;
-  memberships: number;
-}
 
 /** Options for creating a filesystem snapshot. */
 export interface GitCommitOptions {
