@@ -679,4 +679,6 @@ export default {
   "筛选命令、群聊或事件…": "Filter commands, chats or events…",
   "使用": "Workspace",
   "调度与渠道": "Routing & channels",
+  "筛选计划名称或目标…": "Filter schedules or targets…",
+  "没有匹配的计划。": "No matching schedules.",
 };

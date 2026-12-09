@@ -1030,9 +1030,9 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     h('div', { class: 'router-control-box' },
       h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, 'Runtime'), runtimeGroup),
       h('div', { class: 'router-control-split' },
-        h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("推理档位")), effortGroup),
-        h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("调度模式")), schedulerGroup)),
-      h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("模型")), modelBtn)),
+        h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("模型")), modelBtn),
+        h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("推理档位")), effortGroup)),
+      h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("调度模式")), schedulerGroup)),
     status);
   const schedulerLabel = (mode) => (mode === 'inbox' ? t("直答") : SCHEDULER_TEXT[mode]?.[0] ?? mode);
 
@@ -1369,7 +1369,7 @@ async function renderChannels(seq) {
 const CONNECTOR_STATE = localized(() => ({ connected: [t("已连接"), 'ok'], offline: [t("实例未运行"), 'bad'], unknown: [t("未知"), ''], stopped: [t("未连接"), 'warn'], reconnecting: [t("重连中"), 'warn'] }));
 function stateChip(item) {
   const [text, tone] = CONNECTOR_STATE[item?.state] ?? [t("未连接（{0}）", item?.state ?? t("未知")), 'warn'];
-  return h('span', { class: `chip ${tone}` }, text);
+  return h('span', { class: `chip ${tone}` }, h('span', { class: `dot ${tone}`.trim() }), text);
 }
 
 function chatsBySource(chats, source) {
@@ -1383,11 +1383,11 @@ async function renderChannelList(seq) {
   const data = channels.value;
   const sources = chats.status === 'fulfilled' ? chats.value.sources ?? {} : null;
   const connected = data.connectors.filter((item) => item.state === 'connected').length;
-  const stat = (label, value) => h('div', { class: 'ch-stat' }, h('span', { class: 'num' }, value ?? '—'), h('small', {}, label));
+  const stat = (label, value) => h('div', { class: 'ch-stat' }, h('small', {}, label), h('span', { class: 'num' }, value ?? '—'));
   const heads = new Map();
   show(
     pageHead(t("消息渠道"), [instanceName(), t("{0} 个渠道", data.connectors.length), t("{0} 个已连接", connected)],
-      h('button', { class: 'btn', onclick: (event) => openAddChannel(event.currentTarget) }, t("＋ 添加渠道"))),
+      h('button', { class: 'btn', type: 'button', onclick: (event) => openAddChannel(event.currentTarget) }, svgIcon(ICON_PLUS, 'btn-icon'), t("添加渠道"))),
     data.reachable && !data.failure ? null : h('div', { class: 'banner bad' }, t("实例的 /health 读不到，下面的连接状态无法确认。")),
     chats.status === 'rejected' ? h('div', { class: 'banner warn' }, t("会话统计读取失败：{0}", errorText(chats.reason))) : null,
     h('div', { class: 'channel-grid' }, data.connectors.map((item) => {
@@ -1433,7 +1433,9 @@ function channelCardHead(item, displayName, lark) {
   return [
     h('span', { class: 'bot-avatar' }, avatar, h('span', { class: 'bot-badge', title: channelLabel(item.id) }, channelLogo(item.id, 'xs'))),
     h('div', { class: 'grow' },
-      h('b', { title: named || name }, name),
+      h('div', { class: 'channel-card-title' },
+        h('b', { title: named || name }, name),
+        item.primary ? h('span', { class: 'chip' }, t("主渠道")) : null),
       h('div', { class: 'muted', title: item.primary ? t("owner 私聊走这里") : '' }, `${channelLabel(item.id)} · ${role}`),
       item.account && !bot?.name ? h('div', { class: 'muted mono-line', title: item.account }, item.account) : null),
     stateChip(item),
@@ -1472,7 +1474,7 @@ async function renderChannel(seq, source) {
   let filter = 'all';
   let query = '';
   const profile = h('div', {});
-  const tabs = h('div', { class: 'tabs flush', role: 'tablist' });
+  const tabs = h('div', { class: 'pill-tabs', role: 'tablist' });
   const list = h('div', { class: 'chat-list' });
   const foot = h('div', { class: 'panel-foot' });
   const search = h('input', { type: 'search', placeholder: t("搜索会话名称"), 'aria-label': t("搜索会话名称"), oninput: () => { query = search.value.trim().toLowerCase(); draw(); } });
@@ -1496,7 +1498,7 @@ async function renderChannel(seq, source) {
     const { rows, larkChats } = merged();
     const count = (key) => (key === 'all' ? rows.length : rows.filter((row) => row.type === key).length);
     tabs.replaceChildren(...CHAT_FILTERS.filter(([key]) => key === 'all' || count(key)).map(([key, text]) => h('button', {
-      class: `tab ${filter === key ? 'active' : ''}`, role: 'tab', 'aria-selected': String(filter === key),
+      class: `pill-tab ${filter === key ? 'active' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(filter === key),
       onclick: () => { filter = key; draw(); } }, text, h('span', { class: 'tab-count num' }, count(key)))));
     const shown = rows.filter((row) => (filter === 'all' || row.type === filter) && (!query || chatName(row).toLowerCase().includes(query)));
     list.replaceChildren(...(shown.length ? shown.map((chat) => h('a', { class: 'chat-row', href: `#/channels/${encodeURIComponent(source)}/${encodeURIComponent(chat.id)}` },
@@ -1537,7 +1539,7 @@ async function renderChannel(seq, source) {
     chats.status === 'rejected' ? h('div', { class: 'banner bad' }, t("会话读取失败：{0}", errorText(chats.reason))) : null,
     profile,
     h('section', { class: 'panel panel-gap' },
-      h('div', { class: 'log-bar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)),
+      h('div', { class: 'panel-toolbar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)),
       list, foot));
   drawProfile();
   draw();
@@ -1596,11 +1598,14 @@ async function renderChat(seq, source, chatId, before = null, previous = []) {
     h('div', { class: 'grid-side chat-layout' },
       h('section', { class: 'panel' }, thread),
       h('aside', {},
-        h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, t("会话信息"))),
-          kvRow(t("类型"), CHAT_TYPES[data.type] ?? '—'),
-          data.type === 'p2p' && data.peer ? kvRow(t("对方"), data.peer) : null,
-          kvRow(t("收到的消息"), h('span', { class: 'num' }, t("{0} 条", data.received))),
-          kvRow(t("会话 ID"), h('span', { class: 'mono small-id', title: data.id }, data.id)),
+        h('section', { class: 'panel overview-card' },
+          h('div', { class: 'panel-head' },
+            h('div', { class: 'panel-head-title' }, h('span', { class: 'panel-icon info' }, svgIcon(ICON_CHAT)), h('h2', {}, t("会话信息")))),
+          h('div', { class: 'memory-card-box' },
+            kvRow(t("类型"), CHAT_TYPES[data.type] ?? '—'),
+            data.type === 'p2p' && data.peer ? kvRow(t("对方"), data.peer) : null,
+            kvRow(t("收到的消息"), h('span', { class: 'num' }, t("{0} 条", data.received))),
+            kvRow(t("会话 ID"), h('span', { class: 'version-pill small-id', title: data.id }, data.id))),
           h('div', { class: 'panel-foot' }, t("只含机器人收到和发出的消息，来自实例本地记录。机器人加入前或没收到的消息不在这里。"))))));
   if (!before) thread.scrollTop = thread.scrollHeight;
 }
@@ -1710,6 +1715,7 @@ function memoryRecordTable(records) {
   const input = h('input', { type: 'search', placeholder: t("搜索发送人或会话"), 'aria-label': t("搜索发送人或会话") });
   const select = (label, all, options) => createSelect({
     label,
+    className: 'select-sm',
     options: [['', all], ...options],
     onChange: refresh,
   });
@@ -1815,8 +1821,17 @@ async function renderOpenViking(seq) {
   }[data.state] ?? [t("未知"), '', ''];
   const { sync, stored, soul } = data;
   const lastStored = stored ? Math.max(stored.mail?.lastAt ?? 0, stored.meetings?.lastAt ?? 0) : 0;
-  const panel = (title, action, ...rows) => h('section', { class: 'panel' },
-    h('div', { class: 'panel-head' }, h('h2', {}, title), action), rows);
+  const panel = (icon, tone, title, action, ...rows) => {
+    const content = rows.flat().filter(Boolean);
+    const body = content.length && content.every((node) => node.classList?.contains('list-row'))
+      ? h('div', { class: 'memory-card-box' }, content)
+      : content;
+    return h('section', { class: 'panel overview-card' },
+      h('div', { class: 'panel-head' },
+        h('div', { class: 'panel-head-title' }, h('span', { class: `panel-icon ${tone}`.trim() }, svgIcon(icon)), h('h2', {}, title)),
+        action),
+      body);
+  };
   const link = (label, handler, attrs = {}) => h('button', {
     class: 'memory-link', type: 'button', 'aria-haspopup': 'dialog', onclick: (event) => handler(event.currentTarget), ...attrs,
   }, label);
@@ -1827,7 +1842,7 @@ async function renderOpenViking(seq) {
   ] : h('div', { class: 'panel-body muted' }, t("还没有同步记录"));
   const showSync = (button) => openDrawer(t("会话同步"), h('div', { class: 'section' }, syncFields(),
     sync ? kvRow(t("上次归档"), sync.archivedAt ? time(sync.archivedAt, { date: true }) : t("暂无时间记录")) : null), button);
-  const soulSource = () => soul.uri ? h('code', { class: 'attached-uri' }, soul.uri) : t("默认位置");
+  const soulSource = () => soul.uri ? h('code', { class: 'version-pill' }, soul.uri) : t("默认位置");
   const soulStatus = soul.kind === 'default' ? t("未确认") : soul.readable === true ? t("可读取") : soul.readable === false ? t("读取不到") : t("未确认");
   const showSoul = (button) => {
     const client = api();
@@ -1840,20 +1855,24 @@ async function renderOpenViking(seq) {
     (button) => openMemoryArchive(kind, title, button), { 'aria-label': t("浏览{0}，{1}", title, count(stored?.[kind]?.count, unit)) }));
 
   show(
-    pageHead(t("记忆"), [t("{0} 从 OpenViking 取了什么、存了什么", instanceName())], h('span', { class: `chip ${conn[1]}` }, conn[0])),
+    pageHead(t("记忆"), [t("{0} 从 OpenViking 取了什么、存了什么", instanceName())],
+      h('span', { class: `chip ${conn[1]}` }, h('span', { class: `dot ${conn[1]}`.trim() }), conn[0])),
     conn[2] ? h('div', { class: `banner ${conn[1] === 'bad' ? 'bad' : ''}` }, conn[2]) : null,
     h('div', { class: 'memory-cards' },
-      panel(t("会话同步"), link(t("查看状态 ›"), showSync), syncFields()),
-      panel(t("已存进 OpenViking"), null, stored ? [
+      panel(ICON_SYNC, 'info', t("会话同步"), link(t("查看状态 ›"), showSync), syncFields()),
+      panel(ICON_DATABASE, 'ok', t("已存进 OpenViking"), null, stored ? [
         archiveRow('meetings', t("会议纪要"), t("篇")), archiveRow('mail', t("邮件"), t("封")),
         kvRow(t("最近归档"), h('span', { class: 'num' }, time(lastStored))),
       ] : h('div', { class: 'panel-body muted' }, t("没有可用的 OpenViking 配置"))),
-      panel(t("人设"), link(t("查看人设 ›"), showSoul), kvRow(t("来源"), soulSource()),
-        kvRow(t("状态"), h('span', { class: `chip ${soulStatus === t("可读取") ? 'ok' : ''}` }, soulStatus)), kvRow(t("修改生效"), t("新会话或重启后")))),
+      panel(ICON_SPARK, 'orange', t("人设"), link(t("查看人设 ›"), showSoul), kvRow(t("来源"), soulSource()),
+        kvRow(t("状态"), h('span', { class: `chip ${soulStatus === t("可读取") ? 'ok' : ''}` }, soulStatus === t("可读取") ? h('span', { class: 'dot ok' }) : null, soulStatus)), kvRow(t("修改生效"), t("新会话或重启后")))),
     h('section', { class: 'panel memory-attached', 'aria-labelledby': 'memory-attached-title' },
       h('div', { class: 'memory-attached-head' },
-        h('h2', { id: 'memory-attached-title' }, t("附给模型的记忆")),
-        h('p', { class: 'muted' }, t("查看每条消息附带的偏好文件数和自动召回结果。"))),
+        h('div', { class: 'panel-head-title' },
+          h('span', { class: 'panel-icon' }, svgIcon(ICON_LAYERS)),
+          h('div', {},
+            h('h2', { id: 'memory-attached-title' }, t("附给模型的记忆")),
+            h('p', { class: 'muted' }, t("查看每条消息附带的偏好文件数和自动召回结果。"))))),
       memoryRecordTable(data.attached)));
 }
 
@@ -1877,23 +1896,50 @@ async function renderTimers(seq) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const banner = data.state === 'error' ? h('div', { class: 'banner bad' }, t("读取定时任务失败。"))
     : data.state === 'not_configured' ? h('div', { class: 'banner' }, t("定时任务存在 OpenViking 里，但这个实例没有可用的 OpenViking 配置。")) : null;
+  let query = '';
+  const tbody = h('tbody');
+  const emptyFiltered = h('div', { class: 'empty', hidden: true }, t("没有匹配的计划。"));
+  const tableWrap = h('div', { class: 'table-scroll' }, h('table', {},
+    h('thead', {}, h('tr', {}, h('th', {}, t("任务")), h('th', {}, t("计划")), h('th', {}, t("投递到")), h('th', {}, t("下次触发")), h('th', {}, t("操作")))),
+    tbody));
+  const search = h('input', {
+    type: 'search', placeholder: t("筛选计划名称或目标…"), 'aria-label': t("筛选计划名称或目标…"),
+    oninput: () => { query = search.value.trim().toLowerCase(); drawRows(); },
+  });
+
+  function drawRows() {
+    const shown = data.timers.filter((timer) => !query
+      || `${timer.title} ${timer.text ?? ''} ${deliveryText(timer.delivery)}`.toLowerCase().includes(query));
+    tbody.replaceChildren(...shown.map((timer) => {
+      const open = (event) => openTimer(timer, event.currentTarget.closest('tr'));
+      return h('tr', { class: 'clickable', tabindex: '0', onclick: open, onkeydown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(event); } } },
+        h('td', { class: 'title' }, timer.title, timer.text ? h('span', { class: 'timer-title-sub' }, timer.text) : null),
+        h('td', {}, h('span', { class: 'chip' }, scheduleText(timer.schedule))),
+        h('td', { class: 'muted' }, deliveryBadge(timer.delivery)),
+        h('td', { class: 'num' }, time(timer.nextRunAt, { date: true })),
+        h('td', {}, h('span', { class: 'row-link' }, t("查看详情 ›"))));
+    }));
+    tableWrap.hidden = !shown.length;
+    emptyFiltered.hidden = Boolean(shown.length);
+  }
+  if (data.timers.length) drawRows();
+
   show(
     pageHead(t("定时任务"), [instanceName(), t("时间以 {0} 显示", zone), data.storage === 'ov' ? t("存于 OpenViking") : t("存于实例数据库")],
       refreshButton(() => render())),
     banner,
     h('section', { class: 'panel timers-panel' },
-      h('div', { class: 'panel-head' }, h('h2', {}, t("生效计划")), h('span', { class: 'muted num' }, t("{0} 项", data.timers.length))),
-      data.timers.length ? h('div', { class: 'table-scroll' }, h('table', {},
-        h('thead', {}, h('tr', {}, h('th', {}, t("任务")), h('th', {}, t("计划")), h('th', {}, t("投递到")), h('th', {}, t("下次触发")), h('th', {}, t("操作")))),
-        h('tbody', {}, data.timers.map((timer) => {
-          const open = (event) => openTimer(timer, event.currentTarget.closest('tr'));
-          return h('tr', { class: 'clickable', tabindex: '0', onclick: open, onkeydown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(event); } } },
-            h('td', { class: 'title' }, timer.title),
-            h('td', {}, h('span', { class: 'chip' }, scheduleText(timer.schedule))),
-            h('td', { class: 'muted' }, deliveryBadge(timer.delivery)),
-            h('td', { class: 'num' }, time(timer.nextRunAt, { date: true })),
-            h('td', {}, h('span', { class: 'row-link' }, t("查看详情 ›"))));
-        })))) : h('div', { class: 'empty' }, t("没有生效中的计划。")),
+      h('div', { class: 'panel-head' },
+        h('div', { class: 'panel-head-title' }, h('span', { class: 'panel-icon info' }, svgIcon(ICON_CLOCK)), h('h2', {}, t("生效计划")),
+          h('span', { class: 'chip num' }, t("{0} 项", data.timers.length))),
+        data.timers.length ? h('div', { class: 'timers-head-right' },
+          h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)) : null),
+      data.timers.length ? [tableWrap, emptyFiltered]
+        : h('div', { class: 'panel-body' },
+          h('div', { class: 'column-empty' },
+            h('div', { class: 'column-empty-ico' }, svgIcon(ICON_CLOCK)),
+            h('b', {}, t("没有生效中的计划。")),
+            h('span', {}, t("创建和取消计划可在助手私聊中操作。")))),
       h('div', { class: 'panel-foot' }, t("创建和取消计划可在助手私聊中操作。"))));
 }
 
@@ -2384,7 +2430,7 @@ async function reloadInstances() {
 }
 const setupPage = createSetupPage({ h, client, show, pageHead, errorText, onInstancesChanged: reloadInstances });
 // Start, stop, restart, upgrade and the log of an instance. When a job it followed has ended, the overview reads again.
-const serviceControl = createServiceControl({ h, client, show, pageHead, errorText, time, clock, kvRow, instanceName,
+const serviceControl = createServiceControl({ h, client, show, pageHead, refreshButton, errorText, time, clock, kvRow, instanceName,
   instances: () => state.instances, alive: (seq) => seq === state.seq,
   onSettled: () => { if (state.page === 'status' && drawer.hidden) render(); }, onUnauthorized: () => showLogin() });
 
@@ -2473,6 +2519,13 @@ const ICON_SERVER = '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3"
 const ICON_CHANNELS = '<path d="M4.9 19.1a10 10 0 0 1 0-14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M19.1 4.9a10 10 0 0 1 0 14.2"/><circle cx="12" cy="12" r="2"/>';
 const ICON_REFRESH = '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>';
 const ICON_BOLT = '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/>';
+const ICON_PLUS = '<path d="M12 5v14M5 12h14"/>';
+const ICON_CHAT = '<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8M8 12h5"/>';
+const ICON_CLOCK = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
+const ICON_SYNC = '<path d="M21 12a9 9 0 0 0-15.5-6.3L3 8M3 3v5h5M3 12a9 9 0 0 0 15.5 6.3L21 16M21 21v-5h-5"/>';
+const ICON_DATABASE = '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>';
+const ICON_SPARK = '<path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z"/>';
+const ICON_LAYERS = '<path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>';
 
 function chevronIcon() {
   const el = document.createElementNS(SVG, 'svg');
@@ -2702,12 +2755,14 @@ function showLogin(refused = Boolean(storage.getItem(KEY_STORE)), draftKey = '')
   input.value = draftKey;
   const button = h('button', { class: 'btn primary', type: 'submit' }, t("进入"));
   const note = h('div', { class: 'login-note', role: 'alert' }, refused ? t("这个 key 不对，或已经在服务器上换过。") : '');
+  const brandClone = document.querySelector('.brand-mark')?.cloneNode(true);
   show(h('form', { class: 'login panel', onsubmit: async (event) => {
     event.preventDefault();
     button.disabled = true;
     storage.setItem(KEY_STORE, input.value.trim());
     await start();
   } },
+  brandClone ? h('div', { class: 'login-brand' }, brandClone, h('span', { class: 'brand-text' }, h('b', {}, 'SuperAgent'), h('small', {}, 'OpenViking'))) : null,
   h('h1', {}, t("SuperAgent 管理台")),
   h('p', { class: 'muted' }, t("这个管理台开启了远程访问，需要 API key。在运行 SuperAgent 的机器上执行 "), h('span', { class: 'mono' }, 'ovsa console auth --show'), t(" 查看。")),
   h('div', { class: 'login-row' }, input, button), note, languagePicker((next) => {
