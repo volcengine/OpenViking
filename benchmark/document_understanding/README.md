@@ -23,7 +23,7 @@ Current Understanding API scores on the two public benchmarks, OmniDocBench and 
 ![PureDocBench scores](docs/images/scores/puredocbench-en.png)
 
 - 🔍 **Side-by-side showcases**: hard parsing details with model-output comparisons → [docs/showcase_en.md](docs/showcase_en.md)
-- 🧪 **Reproduction steps**: follow the Quick Start below to re-parse and re-score with your own API key
+- 🧪 **Reproduction steps**: follow the [Quick Start](#quick-start) below to re-parse and re-score with your own API key
 - 📋 **Methodology & versions**: pinned evaluator commits, dataset SHAs, image digests, scoring formulas → [docs/reproducibility_en.md](docs/reproducibility_en.md)
 
 > Scores drift as models and datasets evolve; the numbers above are a reference from the public endpoint on 2026-12-09 with default parameters. Treat your own fresh run as ground truth.
