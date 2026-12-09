@@ -120,6 +120,14 @@ class AccountUserState(TypedDict):
     deleting: bool
 
 
+class AccountStateExport(TypedDict):
+    """Credential-free account state from authoritative storage."""
+
+    status: Literal["active", "deleting"]
+    users: dict[str, AccountUserState]
+    groups: dict[str, list[str]]
+
+
 class UsersPage(TypedDict):
     users: list[UserSummary]
     total: int
