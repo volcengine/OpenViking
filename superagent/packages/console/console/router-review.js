@@ -114,7 +114,8 @@ export function routerReviewView({
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
         if (!key?.startsWith(prefix)) continue;
-        const match = /^(\d+):[^:]+:[^:]+:[^:]+:(.+)$/.exec(key.slice(prefix.length));
+        // A settlement annotation for a Worker task belongs to the retired view.
+        const match = /^(\d+):(?:routing:t\d+:\d+|decision:-:-):(.+)$/.exec(key.slice(prefix.length));
         if (!match) continue;
         try {
           const values = JSON.parse(localStorage.getItem(key));

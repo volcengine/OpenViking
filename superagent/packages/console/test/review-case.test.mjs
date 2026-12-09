@@ -43,6 +43,7 @@ test('a review attributes a terminal tool only to the input it explicitly settle
   db.close();
   for (const [i, [outcome, , , exact]] of cases.entries()) {
     const result = readReviewCase({ id:'primary', dataDir }, { seq:i+1 });
+    assert.equal(result.caseId, `primary:${i+1}:decision:-:-`);
     assert.equal(result.coverage.exactAction, exact);
     assert.equal(result.decisionPoint.timestampSource, exact && i !== 4 ? 'tool_call' : outcome ? 'ledger' : 'ingress');
     assert.equal(result.coverage.runtimeInputExcerpt, i === 1);
@@ -74,6 +75,10 @@ test('a late routing receipt identifies the Worker while keeping the earlier evi
   event('agent.turn_started', 20, { input:storedInput });
   event('agent.steered', 24, { input:'short message…' });
   event('agent.steered', 35, { input:'after' });
+  db.prepare("INSERT INTO decisions VALUES (1,'e1','lark','delivered',60,NULL)").run();
+  const reply = { toolId:'reply', toolName:'reply_message' };
+  event('agent.tool_called', 55, { ...reply, input:'{"decision_id":"e1"}' });
+  event('agent.tool', 56, { ...reply, output:'Sent' }, 'COMPLETED');
   for (const [toolId, output, status] of [
     ['unrelated', 'Created t45: follow up on t44', 'COMPLETED'],
     ['failed', 'Created t44: reply', 'FAILED'],
@@ -103,9 +108,12 @@ test('a late routing receipt identifies the Worker while keeping the earlier evi
   }
   db.close();
   const result = readReviewCase({ id:'primary', dataDir }, { seq:1 });
+  assert.equal(result.caseId, 'primary:1:routing:t44:1');
   assert.equal(result.decisionPoint.tool?.toolId, 'success');
   assert.equal(result.decisionPoint.ts, 30);
   assert.equal(result.decisionPoint.timestampSource, 'task_link');
+  assert.deepEqual(result.decisionPoint.ledger, { outcome:'delivered', at:60, coveredBy:null });
+  assert.ok(result.router.actionEvidence.some((record) => record.toolId === 'reply'));
   assert.deepEqual(result.router.observed.map((record) => record.input), [
     { text: 'Bearer [REDACTED]…', clipped: true },
     { text: 'short message…', clipped: false },

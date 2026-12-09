@@ -7,7 +7,7 @@ import { timelineScroll } from './timeline-scroll.js';
 
 const decisions = localized(() => ({
   create: t("新建 Worker"), route: t("路由到已有 Worker"), reopen: t("重开 Worker 任务"),
-  delegated: t("已委派 Worker"), silent: t("不回复"), delivered: t("已记录外发"), missing: t("缺少决策"),
+  silent: t("不回复"), delivered: t("已记录外发"), missing: t("缺少决策"),
   unsettled: t("未找到处理结果"),
 }));
 const labels = localized(() => [['reasonable',t("合理")],['unreasonable',t("不合理")],['insufficient',t("证据不足")]]);
@@ -203,7 +203,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
         const payload = {
           version: 1, caseId: result.caseId, source: sourceId,
           modelInput: {
-            status:'review_only', checkpoint:result.checkpoint, cutoff:result.decisionPoint.ts, anchor:result.anchor,
+            status:'review_only', cutoff:result.decisionPoint.ts, anchor:result.anchor,
             observedRuntimeExcerpts:result.router.observed, coverage:result.coverage,
           },
         };
@@ -232,7 +232,6 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
         h('textarea', {class:'trace-browser-search', rows:'3', 'aria-label':t("判定依据记录"),
           placeholder:t("写下依据、未观察到的条件或替代动作"), oninput:(event)=>change('note',event.target.value)}, values.note ?? ''),
         feedback,
-        note(t("这份标注对应消息 #") + result.anchor.seq + t(" 的") + (result.checkpoint === 'routing' ? t("接单时刻") : t("处理结果记录时刻")) + '。'),
         h('div',{class:'trace-browser-actions'},button(t("导出已记录输入"),()=>save(false)),button(t("导出审阅包"),()=>save(true))),
         note(t("审阅包保存当前展示的上下文和分页位置。输入只包含现有证据，仍需补齐历史上下文才能精确复放。")));
     }
@@ -250,7 +249,6 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
 
     function actionLabel(result) {
       const point = result.decisionPoint;
-      if (result.checkpoint === 'decision' && point.ledger?.coveredBy) return t("与另一条消息一起处理");
       if (point.tool?.tool) {
         const tools = { stay_silent:t("不回复"), reply_message:t("回复消息"), send_message:t("发送消息"),
           notify_owner:t("通知负责人"), task_create:t("新建 Worker"), task_route:decisions[point.selected] || t("路由到 Worker") };

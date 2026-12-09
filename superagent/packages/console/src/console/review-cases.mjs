@@ -171,7 +171,6 @@ function successfulReturn(call, events) {
 }
 
 function matchesRouting(call, target, anchor, events) {
-  if (!target) return false;
   const args = parseJson(call.input?.text);
   if (!Array.isArray(args?.trigger_ids) || !args.trigger_ids.includes(anchor.event_id)) return false;
   const output = successfulReturn(call, events)?.output?.text;
@@ -201,13 +200,12 @@ function readFromDatabase(reader, options) {
   const decision = reader.get('SELECT * FROM decisions WHERE seq=? AND connector_instance=? AND event_id=?', seq, scope.connector, anchor.event_id);
   const targets = tasksAt(reader, seq);
   const target = options.task ? targets.find((row) => row.id === options.task && (!options.round || row.round === options.round)) : targets[0];
-  const checkpoint = options.checkpoint ?? (target ? 'routing' : 'decision');
-  const recordedAt = (checkpoint === 'routing' ? target?.at : decision?.decided_at_ms) ?? null;
+  const recordedAt = (target ? target.at : decision?.decided_at_ms) ?? null;
   const terminalTools = decision?.outcome === 'silent' ? ['stay_silent']
     : decision?.outcome === 'delivered' ? ['reply_message', 'send_message', 'notify_owner'] : [];
   const candidates = direct.filter((event) => {
     if (event.kind !== 'agent.tool_called') return false;
-    if (checkpoint === 'routing') return matchesRouting(event, target, anchor, direct);
+    if (target) return matchesRouting(event, target, anchor, direct);
     if (decision?.covered_by || !terminalTools.includes(event.tool) || parseJson(event.input?.text)?.decision_id !== anchor.event_id) return false;
     // CLI events can be journaled after the action has already settled.
     const receipt = toolReturn(event, direct);
@@ -235,12 +233,12 @@ function readFromDatabase(reader, options) {
         ['agent.tool','agent.tool_completed'].includes(event.kind) && event.output?.text)));
   const attached = evidence.filter((event) => event.kind === 'memory.attached' && before(event));
   const sideEffects = reader.all('SELECT * FROM outbox WHERE inbound_seq=? ORDER BY id LIMIT 101', seq).map(outbound);
-  const disposition = checkpoint === 'routing' && target ? target.relation :
-    (targets.length && decision?.outcome === 'silent' ? 'delegated' : (decision?.outcome ?? 'unsettled'));
-  const timestampSource = useToolTime ? 'tool_call' : recordedAt == null ? 'ingress' : checkpoint === 'routing' ? 'task_link' : 'ledger';
+  const disposition = target?.relation ?? decision?.outcome ?? 'unsettled';
+  const timestampSource = useToolTime ? 'tool_call' : recordedAt == null ? 'ingress' : target ? 'task_link' : 'ledger';
+  // Keep the original default IDs so browser annotations remain readable.
+  const caseId = [options.instanceId, seq, target ? 'routing' : 'decision', target?.id ?? '-', target?.round ?? '-'].join(':');
   return {
-    version: 1, instanceId: options.instanceId, caseId: [options.instanceId, seq, checkpoint, target?.id ?? '-', target?.round ?? '-'].join(':'),
-    checkpoint, scope, anchor: message(anchor), decisionPoint: {
+    version: 1, instanceId: options.instanceId, caseId, scope, anchor: message(anchor), decisionPoint: {
       ts: cutoff, timestampSource,
       selected: disposition, tool: action, ledger: decision ? {
         outcome: decision.outcome, at: decision.decided_at_ms, coveredBy: decision.covered_by,

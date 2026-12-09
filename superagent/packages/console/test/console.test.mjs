@@ -1431,7 +1431,7 @@ test('a secondary batch member has a focused trace and shared input evidence wit
 
 test('the decision evidence endpoint validates its lookup and returns missing cases', async () => {
   await withConsole(async ({ get }) => {
-    for (const query of ['', 'seq=1&task=t1', 'seq=1&round=1', 'task=invalid', 'seq=1&checkpoint=invalid']) {
+    for (const query of ['', 'seq=1&task=t1', 'seq=1&round=1', 'task=invalid', 'seq=1&phase=invalid']) {
       assert.equal((await get('/api/instances/alpha/review-case?' + query)).status, 400);
     }
     assert.equal((await get('/api/instances/alpha/review-case?seq=999')).status, 404);

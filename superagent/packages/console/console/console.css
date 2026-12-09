@@ -1039,7 +1039,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .source-form button { justify-self: start; }
 .nav a[hidden] { display: none; }
 
-/* One message and one decision checkpoint stay in focus while reviewing. */
+/* Keep one message in focus while reviewing. */
 .review-status { font-size: var(--type-meta); }
 .review-status:empty { display: none; }
 .review-lookup { margin: 0 0 12px; }
