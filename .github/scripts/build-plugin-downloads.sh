@@ -35,6 +35,7 @@ case "${OUT}" in /*) ;; *) OUT="${PWD}/${OUT}" ;; esac
 
 bash "${SCRIPTS}/stamp-installer-version.sh" "${SHARED}/install.sh" "${VERSION}" "${OUT}/memory-plugin-shared/install.sh"
 cp "${SHARED}/bootstrap.sh" "${OUT}/memory-plugin-shared/bootstrap.sh"
+cp "${SHARED}/bootstrap.ps1" "${OUT}/memory-plugin-shared/bootstrap.ps1"
 # The onboarding guide has agents fetch this one file and run it with node.
 cp "${SHARED}/import-history.mjs" "${OUT}/memory-plugin-shared/import-history.mjs"
 # The Windows launcher, and the installer engine both launchers download and
