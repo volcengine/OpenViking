@@ -221,9 +221,13 @@ async def test_actor_peer_view_stat_does_not_count_hidden_peer_roots(actor_ctx):
     vector_store = _CountingVectorStore()
     fs = VikingFS(agfs=_MemoryAGFS(), vector_store=vector_store)
 
-    user_root = await fs.stat("viking://user/support_bot", ctx=actor_ctx)
-    peer_collection = await fs.stat("viking://user/support_bot/peers", ctx=actor_ctx)
-    user_resources = await fs.stat("viking://user/support_bot/resources", ctx=actor_ctx)
+    user_root = await fs.stat("viking://user/support_bot", ctx=actor_ctx, extra_fields=("count",))
+    peer_collection = await fs.stat(
+        "viking://user/support_bot/peers", ctx=actor_ctx, extra_fields=("count",)
+    )
+    user_resources = await fs.stat(
+        "viking://user/support_bot/resources", ctx=actor_ctx, extra_fields=("count",)
+    )
 
     assert "count" not in user_root
     assert "count" not in peer_collection

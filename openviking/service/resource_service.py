@@ -709,7 +709,7 @@ class ResourceService:
         try:
             if not await self._viking_fs.exists(root_uri, ctx=ctx):
                 return True
-            stat = await self._viking_fs.stat(root_uri, ctx=ctx, skip_count=True)
+            stat = await self._viking_fs.stat_raw(root_uri, ctx=ctx)
             if not isinstance(stat, dict) or not stat.get("isDir"):
                 return False
             entries = await self._viking_fs.ls(
@@ -1636,7 +1636,7 @@ class ResourceService:
         # that the target is empty before deleting it.
         target_preexisting = await self._viking_fs.exists(root_uri, ctx=ctx)
         if to_is_directory and target_preexisting:
-            target_stat = await self._viking_fs.stat(root_uri, ctx=ctx, skip_count=True)
+            target_stat = await self._viking_fs.stat_raw(root_uri, ctx=ctx)
             if not target_stat.get("isDir"):
                 raise FailedPreconditionError(
                     "Target URI already exists as a file and cannot be used as a "

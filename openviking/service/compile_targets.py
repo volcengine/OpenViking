@@ -1252,9 +1252,7 @@ class CompileLifecycle:
     async def _source_has_files(self, uri: str, ctx: RequestContext) -> bool:
         """Confirm a zero vector count against the filesystem before skipping a run."""
         path = self._fs._uri_to_path(uri, ctx=ctx)
-        entries = await self._fs._async_agfs.tree_directory(
-            path, show_hidden=False, node_limit=1
-        )
+        entries = await self._fs._async_agfs.tree_directory(path, show_hidden=False, node_limit=1)
         return bool(entries)
 
     async def _sources_are_empty(self, task: Any) -> bool:
@@ -1267,7 +1265,7 @@ class CompileLifecycle:
         for uri in from_dirs:
             if classify_uri(uri).is_system:
                 raise InvalidArgumentError("Compile source must not be in the system namespace")
-            info = await self._fs.stat(uri, ctx=ctx, skip_count=False)
+            info = await self._fs.stat(uri, ctx=ctx, extra_fields=("count",))
             if not info.get("isDir"):
                 raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
             count = info.get("count")

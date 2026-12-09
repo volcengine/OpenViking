@@ -13,6 +13,7 @@ from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     may_include_hidden_actor_peers,
     resolve_uri,
+    uri_leaf_name,
 )
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
@@ -285,15 +286,7 @@ async def download(
             raise mapped from e
         raise
 
-    # Try to get filename from stat
-    filename = "download"
-    try:
-        stat = await service.fs.stat(uri, ctx=_ctx, skip_count=True)
-        if stat and "name" in stat:
-            filename = stat["name"]
-    except Exception:
-        pass
-    filename = quote(filename)
+    filename = quote(uri_leaf_name(uri) or "download")
     return FastAPIResponse(
         content=content,
         media_type="application/octet-stream",

@@ -182,7 +182,7 @@ def _index_scalar_overrides(
 
 async def _root_exists(viking_fs, root_uri: str, ctx: RequestContext) -> bool:
     try:
-        await viking_fs.stat(root_uri, ctx=ctx, skip_count=True)
+        await viking_fs.stat_raw(root_uri, ctx=ctx)
         return True
     except (NotFoundError, FileNotFoundError):
         return False
@@ -190,7 +190,7 @@ async def _root_exists(viking_fs, root_uri: str, ctx: RequestContext) -> bool:
 
 async def _ensure_parent_exists(viking_fs, parent: str, ctx: RequestContext) -> None:
     try:
-        await viking_fs.stat(parent, ctx=ctx, skip_count=True)
+        await viking_fs.stat_raw(parent, ctx=ctx)
     except Exception:
         await viking_fs.mkdir(parent, ctx=ctx)
 
@@ -1237,7 +1237,7 @@ async def _write_restore_members(
             continue
 
         try:
-            target_stat = await viking_fs.stat(target_uri, ctx=ctx, skip_count=True)
+            target_stat = await viking_fs.stat_raw(target_uri, ctx=ctx)
         except (NotFoundError, FileNotFoundError):
             target_stat = None
 

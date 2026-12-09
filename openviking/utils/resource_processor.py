@@ -476,7 +476,7 @@ class ResourceProcessor:
                 )
             await fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
             if await fs.exists(root_uri, ctx=ctx):
-                stat = await fs.stat(root_uri, ctx=ctx, skip_count=True)
+                stat = await fs.stat_raw(root_uri, ctx=ctx)
                 if not stat.get("isDir"):
                     raise FailedPreconditionError(
                         "Incomplete update target already contains a file"

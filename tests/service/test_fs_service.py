@@ -168,13 +168,32 @@ async def test_stat_optionally_skips_count_and_reports_lock(request_context, loc
     viking_fs.vector_store = SimpleNamespace(count=count)
 
     default = await service.stat(uri, request_context)
-    selected = await service.stat(uri, request_context, skip_count=True, include_lock_status=True)
+    with_count = await service.stat(uri, request_context, extra_fields=("count",))
+    with_lock = await service.stat(uri, request_context, extra_fields=("locked",))
 
-    assert default["count"] == 2
+    assert "count" not in default
     assert "isLocked" not in default
-    assert "count" not in selected
-    assert selected["isLocked"] is False
+    assert with_count["count"] == 2
+    assert "isLocked" not in with_count
+    assert "count" not in with_lock
+    assert with_lock["isLocked"] is False
     count.assert_awaited_once()
+
+    # stat_raw skips resource ACL, count, and lock lookups while preserving user isolation.
+    resolve_many = AsyncMock(side_effect=AssertionError("stat_raw must not query resource ACL"))
+    viking_fs.acl_manager = SimpleNamespace(
+        is_enabled=AsyncMock(return_value=True),
+        resolve_many=resolve_many,
+    )
+    raw = await viking_fs.stat_raw(uri, ctx=request_context)
+    assert raw["uri"] == uri
+    assert raw["isDir"] is True
+    assert "access" not in raw
+    assert "count" not in raw
+    resolve_many.assert_not_awaited()
+
+    with pytest.raises(PermissionDeniedError):
+        await viking_fs.stat_raw("viking://user/other/memories/private.md", ctx=request_context)
 
 
 @pytest.mark.asyncio
@@ -195,7 +214,7 @@ async def test_stat_resolves_record_id_before_namespace_policy(
     lookup = AsyncMock(return_value=[{"uri": resolved_uri}])
     viking_fs.vector_store = SimpleNamespace(get=lookup)
 
-    result = await service.stat(record_id, ctx, include_lock_status=True)
+    result = await service.stat(record_id, ctx, extra_fields=("id", "locked"))
 
     assert result["uri"] == resolved_uri
     assert result["isDir"] is False
@@ -1780,7 +1799,7 @@ async def test_system_stat_suppresses_vector_fields(request_context, local_fs_se
     count = AsyncMock(return_value=3)
     viking_fs.vector_store = SimpleNamespace(count=count)
 
-    result = await service.stat(uri, ctx=ctx)
+    result = await service.stat(uri, ctx=ctx, extra_fields=("id", "count"))
 
     assert result["uri"] == uri
     assert result["isDir"] is True
@@ -2109,7 +2128,7 @@ async def test_directory_index_visibility(monkeypatch, request_context, error, v
     uri = "viking://resources/output"
     fs = FSService()
     vfs = AsyncMock(_uri_to_path=lambda uri, **_: uri)
-    vfs.stat.return_value = {"isDir": True}
+    vfs.stat_raw.return_value = {"isDir": True}
     vfs.read_file.side_effect = FileNotFoundError()
     monkeypatch.setattr(fs, "_viking_fs", vfs)
     records = AsyncMock(return_value=[])
