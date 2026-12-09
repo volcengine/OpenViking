@@ -56,7 +56,7 @@ benchmark/document_understanding/
 | PureDocBench Digital | 1,475 | [digital.jsonl](examples/puredocbench/digital.jsonl) |
 | PureDocBench Real | 1,475 | [real.jsonl](examples/puredocbench/real.jsonl) |
 | 单页示例 | 1 | [pages.jsonl](examples/pages.jsonl) |
-| **典型案例素材** | 7 | [examples/cases/](examples/cases/) · [7 个展示案例](docs/showcase.md)（展示用，非可运行清单） |
+| 典型案例原图 | 7 | [examples/cases/](examples/cases/) · 配合 [典型案例页](docs/showcase.md) 对比展示 |
 
 直接使用这些清单即可，无需自行下载或上传图片。
 
