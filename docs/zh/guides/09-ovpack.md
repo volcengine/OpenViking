@@ -293,7 +293,7 @@ def migrate_project():
         client.close()
 ```
 
-全量备份：
+数据备份和恢复：
 
 ```python
 client.backup_ovpack(to="./backups/account.ovpack", type="account")
@@ -343,7 +343,7 @@ fmt.Println(importedURI)
 backupPath, err := client.BackupOVPack(
     ctx,
     "./backups/openviking.ovpack",
-    &openviking.PackOptions{IncludeVectors: true, IncludeAccount: true},
+    &openviking.PackOptions{Type: "data", IncludeVectors: true},
 )
 if err != nil {
     return err
@@ -355,7 +355,6 @@ restoredURI, err := client.RestoreOVPack(
     &openviking.ImportPackOptions{
         OnConflict: "overwrite",
         VectorMode: "auto",
-        AccountMode: "restore",
     },
 )
 if err != nil {
@@ -363,6 +362,10 @@ if err != nil {
 }
 fmt.Println(restoredURI)
 ```
+
+账号元数据备份使用 `&openviking.PackOptions{Type: "account"}`，恢复使用
+`&openviking.ImportPackOptions{Type: "account"}`，不传数据选项。
+`Type: "full"` 为保留值，返回 UNIMPLEMENTED。
 
 ## HTTP API
 

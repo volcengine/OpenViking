@@ -56,12 +56,9 @@ async fn server(expected: Value) -> (HttpClient, tokio::task::JoinHandle<()>) {
 async fn backup_domains_share_one_request_and_one_file() {
     for (domain, vectors, expected) in [
         ("account", None, json!({"type": "account"})),
-        (
-            "data",
-            Some(true),
-            json!({"type": "data", "include_vectors": true}),
-        ),
-        ("data", None, json!({"type": "data"})),
+        ("data", Some(true), json!({"include_vectors": true})),
+        ("data", Some(false), json!({"include_vectors": false})),
+        ("data", None, json!({})),
     ] {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("backup.ovpack");

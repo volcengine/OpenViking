@@ -338,7 +338,7 @@ def migrate_project():
         client.close()
 ```
 
-Full backup:
+Data backup and restore:
 
 ```python
 client.backup_ovpack(to="./backups/account.ovpack", type="account")
@@ -388,7 +388,7 @@ Full backup:
 backupPath, err := client.BackupOVPack(
     ctx,
     "./backups/openviking.ovpack",
-    &openviking.PackOptions{IncludeVectors: true, IncludeAccount: true},
+    &openviking.PackOptions{Type: "data", IncludeVectors: true},
 )
 if err != nil {
     return err
@@ -400,7 +400,6 @@ restoredURI, err := client.RestoreOVPack(
     &openviking.ImportPackOptions{
         OnConflict: "overwrite",
         VectorMode: "auto",
-        AccountMode: "restore",
     },
 )
 if err != nil {
@@ -408,6 +407,10 @@ if err != nil {
 }
 fmt.Println(restoredURI)
 ```
+
+For account metadata, use `&openviking.PackOptions{Type: "account"}` for backup
+and `&openviking.ImportPackOptions{Type: "account"}` for restore, without data
+options. `Type: "full"` is reserved and returns UNIMPLEMENTED.
 
 ## HTTP API
 

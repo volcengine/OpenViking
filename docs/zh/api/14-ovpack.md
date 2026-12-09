@@ -419,15 +419,22 @@ POST /api/v1/pack/restore
 
 ```json
 {"type":"account","wait":false}
+```
+
+```json
 {"type":"account","max_part_size":268435456,"wait":false}
 ```
 
 恢复省略 `type` 时按 manifest 推断，显式指定的类型必须与包内类型一致。
-`on_conflict` 和 `vector_mode` 仅用于数据；有效恢复类型为 account 时显式传入
-任一参数（包括 null）均在入队前返回 HTTP 400。
+`on_conflict` 和 `vector_mode` 仅用于数据；显式指定 `type=account` 时传入
+任一参数（包括 null）均在入队前返回 HTTP 400。省略类型的异步恢复由 worker
+读取包并校验，非法参数记录为任务失败；提交任务时不下载上传文件。
 
 ```json
 {"temp_file_id":"<id>","wait":false}
+```
+
+```json
 {"temp_file_id":"<id>","type":"data","on_conflict":"overwrite","vector_mode":"recompute","wait":false}
 ```
 

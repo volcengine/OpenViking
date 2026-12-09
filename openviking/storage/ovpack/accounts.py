@@ -9,7 +9,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from openviking.core.identifiers import (
     validate_account_id,
@@ -206,10 +206,18 @@ class AccountRestore:
     Frozen settings are restored after identities and memberships.
     """
 
-    def __init__(self, manager, ctx: RequestContext, snapshot: dict[str, Any]):
+    def __init__(
+        self,
+        manager,
+        ctx: RequestContext,
+        snapshot: dict[str, Any],
+        *,
+        before_write: Callable[[], Awaitable[None]] | None = None,
+    ):
         self.manager = manager
         self.ctx = ctx
         self.snapshot = validate_account_snapshot(snapshot)
+        self._before_write = before_write
 
     async def preflight(self):
         manager, ctx = self.manager, self.ctx
@@ -262,18 +270,23 @@ class AccountRestore:
         # Read authoritative target state once, immediately before registry mutation.
         current_users, current_groups = await self.preflight()
 
-        def user_changes():
+        def user_changes(phase):
             for user in self.snapshot["users"]:
                 current = current_users.get(user["user_id"])
                 if current is None:
-                    operation = "create_user"
+                    operation, user_phase = "create_user", "create"
                 elif current["role"] != user["role"]:
                     operation = "set_role"
+                    user_phase = "promote" if user["role"] == Role.ADMIN else "demote"
                 else:
                     continue
-                yield operation, {"user_id": user["user_id"], "role": user["role"]}
+                if user_phase == phase:
+                    yield operation, {"user_id": user["user_id"], "role": user["role"]}
 
-        await self._write_batches(user_changes())
+        # Finish all creations and promotions before any demotion, even when the
+        # replacement admin sorts last or is in a later 100-record transaction.
+        for phase in ("create", "promote", "demote"):
+            await self._write_batches(user_changes(phase))
         await self._write_batches(
             ("create_group", {"group_id": group["group_id"]})
             for group in self.snapshot["groups"]
@@ -299,14 +312,21 @@ class AccountRestore:
         batch: list[AccountRestoreRecord] = []
         for next_operation, record in changes:
             if batch and (next_operation != operation or len(batch) == ACCOUNT_RESTORE_BATCH_SIZE):
-                await self.manager.restore_batch(self.ctx.account_id, operation, batch)
-                await asyncio.sleep(0.1)
+                await self._write_batch(operation, batch)
                 batch = []
             operation = next_operation
             batch.append(record)
         if batch:
-            await self.manager.restore_batch(self.ctx.account_id, operation, batch)
-            await asyncio.sleep(0.1)
+            await self._write_batch(operation, batch)
+
+    async def _write_batch(
+        self, operation: AccountRestoreOperation, batch: list[AccountRestoreRecord]
+    ) -> None:
+        if self._before_write is not None:
+            await self._before_write()
+            self._before_write = None
+        await self.manager.restore_batch(self.ctx.account_id, operation, batch)
+        await asyncio.sleep(0.1)
 
     async def restore_frozen_files(self, current_users: dict[str, AccountUserState]) -> None:
         """Replay restrictions using preflight state; identity writes preserve it."""

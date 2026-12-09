@@ -317,15 +317,10 @@ async def restore_ovpack(
     data_options = sorted(body.model_fields_set & {"on_conflict", "vector_mode"})
     if body.type is not None:
         normalize_backup_type(body.type)
-    # Infer the effective domain before queueing too, so invalid account options
-    # return 400 immediately rather than failing later in a background task.
-    store = TempUploadStore.build(request.app.state.config)
-    upload_id = body.manifest_temp_file_id if is_bundle else body.temp_file_id
-    inspected = await store.resolve_for_consume(upload_id, ctx)
-    try:
-        service.pack._restore_fs(inspected.local_path, body.type, data_options, bundle=is_bundle)
-    finally:
-        await inspected.cleanup()
+    if body.type == "account" and data_options:
+        raise InvalidArgumentError(
+            "Data options are not valid for type account: " + ", ".join(data_options)
+        )
     if not body.wait:
         args = body.model_dump(exclude={"wait", "type"}, exclude_none=True)
         args["backup_type"] = body.type
@@ -333,6 +328,7 @@ async def restore_ovpack(
         result = await service.pack_tasks.submit("restore", args, ctx)
         return Response(status="ok", result=result)
 
+    store = TempUploadStore.build(request.app.state.config)
     if is_bundle:
         assert body.manifest_temp_file_id is not None
         assert body.part_temp_file_ids is not None

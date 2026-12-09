@@ -1140,21 +1140,21 @@ async def test_export_and_backup_ovpack_append_default_suffixes(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("multipart", [False, True])
-async def test_data_backup_transport_has_no_account_snapshot(tmp_path, multipart):
+@pytest.mark.parametrize("vectors", [None, False, True])
+async def test_data_backup_transport_has_no_account_snapshot(tmp_path, multipart, vectors):
     client = AsyncHTTPClient(url="http://localhost:1933")
     client._export_pack_bundle = AsyncMock(return_value="bundle")
     client._stream_to_file = AsyncMock()
     await client.backup_ovpack(
         str(tmp_path / "backup"),
+        include_vectors=vectors,
         max_part_size=10 if multipart else None,
     )
     if multipart:
         payload = client._export_pack_bundle.call_args.args[1]
     else:
         payload = client._stream_to_file.call_args.kwargs["json"]
-    assert payload == {
-        "type": "data",
-    }
+    assert payload == ({} if vectors is None else {"include_vectors": vectors})
 
 
 @pytest.mark.asyncio

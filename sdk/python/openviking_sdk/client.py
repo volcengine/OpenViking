@@ -2558,7 +2558,9 @@ class AsyncHTTPClient:
         type: str = "data",
     ) -> str:
         """Back up data or account metadata; full is reserved and returns UNIMPLEMENTED."""
-        request_data: Dict[str, Any] = {"type": type}
+        request_data: Dict[str, Any] = {}
+        if type != "data":
+            request_data["type"] = type
         if include_vectors is not None:
             request_data["include_vectors"] = include_vectors
         if max_part_size is not None:

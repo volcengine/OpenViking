@@ -427,16 +427,24 @@ Backup requests:
 
 ```json
 {"type":"account","wait":false}
+```
+
+```json
 {"type":"account","max_part_size":268435456,"wait":false}
 ```
 
 Restore infers `type` from the manifest when omitted. An explicit type must
 match the package. `on_conflict` and `vector_mode` are
-data-only: supplying either for an effective account restore, including null,
-returns HTTP 400 before task submission.
+data-only: supplying either for an explicit `type=account` restore, including
+null, returns HTTP 400 before task submission. When type is inferred, asynchronous
+restore validates the package in the worker and records invalid options as a task
+failure. Submission does not download the uploaded archive.
 
 ```json
 {"temp_file_id":"<id>","wait":false}
+```
+
+```json
 {"temp_file_id":"<id>","type":"data","on_conflict":"overwrite","vector_mode":"recompute","wait":false}
 ```
 

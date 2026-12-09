@@ -1517,12 +1517,13 @@ async def restore_ovpack(
                 read_archive_account, [(file_path, base_name, manifest)]
             )
             if account_manager is None:
-                raise FailedPreconditionError(
-                    "Account restore requires a configured account store"
-                )
-            account_restore = AccountRestore(account_manager, account_ctx or ctx, snapshot)
-            if on_write is not None:
-                await on_write(root_uri, False)
+                raise FailedPreconditionError("Account restore requires a configured account store")
+            account_restore = AccountRestore(
+                account_manager,
+                account_ctx or ctx,
+                snapshot,
+                before_write=(lambda: on_write(root_uri, False)) if on_write is not None else None,
+            )
             users = await account_restore.restore_identities()
             await account_restore.restore_frozen_files(users)
             return root_uri
@@ -1907,12 +1908,13 @@ async def restore_ovpack_bundle(
                 expected=bundle_manifest.get("account"),
             )
             if account_manager is None:
-                raise FailedPreconditionError(
-                    "Account restore requires a configured account store"
-                )
-            account_restore = AccountRestore(account_manager, account_ctx or ctx, snapshot)
-            if on_write is not None:
-                await on_write(root_uri, False)
+                raise FailedPreconditionError("Account restore requires a configured account store")
+            account_restore = AccountRestore(
+                account_manager,
+                account_ctx or ctx,
+                snapshot,
+                before_write=(lambda: on_write(root_uri, False)) if on_write is not None else None,
+            )
             users = await account_restore.restore_identities()
             await account_restore.restore_frozen_files(users)
             return root_uri

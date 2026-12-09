@@ -8,6 +8,7 @@ Provides ovpack export/import and backup/restore operations (single-file and mul
 
 from __future__ import annotations
 
+import asyncio
 import os
 import zipfile
 from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
@@ -95,14 +96,25 @@ class PackService:
             with open(path, "rb") as stream:
                 manifest = parse_bundle_manifest(stream.read(), path)
         else:
-            with zipfile.ZipFile(path) as archive:
-                manifest = read_manifest(archive, base_name_from_entries(archive.infolist()))
+            try:
+                with zipfile.ZipFile(path) as archive:
+                    manifest = read_manifest(archive, base_name_from_entries(archive.infolist()))
+            except zipfile.BadZipFile as exc:
+                raise InvalidArgumentError("Invalid OVPack ZIP archive.") from exc
         selected = restore_type(manifest, backup_type, data_options)
         return None if selected == "account" else self._ensure_initialized()
 
     def set_viking_fs(self, viking_fs: VikingFS) -> None:
         """Set VikingFS instance (for deferred initialization)."""
         self._viking_fs = viking_fs
+
+    @staticmethod
+    async def _restore_archive(operation, *args, **kwargs):
+        """Map ZIP errors from manifest inspection and payload validation alike."""
+        try:
+            return await operation(*args, **kwargs)
+        except zipfile.BadZipFile as exc:
+            raise InvalidArgumentError("Invalid OVPack ZIP archive.") from exc
 
     def set_dependencies(
         self,
@@ -310,8 +322,9 @@ class PackService:
             for key, value in (("on_conflict", on_conflict), ("vector_mode", vector_mode))
             if value is not None
         }
-        viking_fs = self._restore_fs(file_path, backup_type, data_options)
-        return await local_restore_ovpack(
+        viking_fs = await asyncio.to_thread(self._restore_fs, file_path, backup_type, data_options)
+        return await self._restore_archive(
+            local_restore_ovpack,
             viking_fs,
             file_path,
             ctx=maintenance_ctx,
@@ -346,8 +359,11 @@ class PackService:
             for key, value in (("on_conflict", on_conflict), ("vector_mode", vector_mode))
             if value is not None
         }
-        viking_fs = self._restore_fs(manifest_path, backup_type, data_options, bundle=True)
-        return await local_restore_ovpack_bundle(
+        viking_fs = await asyncio.to_thread(
+            self._restore_fs, manifest_path, backup_type, data_options, bundle=True
+        )
+        return await self._restore_archive(
+            local_restore_ovpack_bundle,
             viking_fs,
             manifest_path,
             ctx=maintenance_ctx,

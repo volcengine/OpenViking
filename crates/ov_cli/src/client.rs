@@ -2084,7 +2084,10 @@ impl HttpClient {
         if backup_type == "full" {
             return Err(Error::Client("OVPack type full is not implemented".into()));
         }
-        let mut body = serde_json::json!({"type": backup_type});
+        let mut body = serde_json::json!({});
+        if backup_type != "data" {
+            body["type"] = json!(backup_type);
+        }
         if let Some(include_vectors) = include_vectors {
             body["include_vectors"] = json!(include_vectors);
         }
