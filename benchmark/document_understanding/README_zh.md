@@ -7,7 +7,7 @@
 仓库已内置两个评测集的完整图片地址清单。准备好 API Key 与运行环境后，直接执行解析与评分命令，即可用服务当次输出计算得分。脚本自动提交图片地址、等待异步解析、下载 Markdown，并获取官方评测代码与标注进行评分。除完整评测集外，也可直接解析单个文档，见[解析自己的文档](#可选解析自己的文档)。
 
 - [Understanding API 文档](https://openviking.ai/understanding-api)
-- [评测集一览](#评测集一览) · [快速开始](#快速开始) · [环境准备](#准备环境和-api-key) · [OmniDocBench](#运行-omnidocbench) · [PureDocBench](#运行-puredocbench) · [结果核验](#查看和核验结果) · [参数与配置](#参数与配置)
+- [评测集一览](#评测集一览) · [快速开始](#快速开始) · [典型案例](docs/showcase.md) · [环境准备](#准备环境和-api-key) · [OmniDocBench](#运行-omnidocbench) · [PureDocBench](#运行-puredocbench) · [结果核验](#查看和核验结果) · [参数与配置](#参数与配置)
 - [失败处理](docs/troubleshooting.md) · [复现依据](docs/reproducibility.md) · [PureDocBench 指南](docs/puredocbench.md)
 
 ## 项目结构
@@ -24,6 +24,8 @@ benchmark/document_understanding/
 ├── examples/                    # 内置评测集图片地址清单
 │   ├── omnidocbench.jsonl
 │   ├── pages.jsonl              # 单页示例
+│   ├── cases.jsonl              # 典型案例集（10 页）
+│   ├── cases/                   # 典型案例原图
 │   └── puredocbench/{clean,digital,real}.jsonl
 ├── docs/                        # 详细说明
 ```
@@ -37,6 +39,7 @@ benchmark/document_understanding/
 | PureDocBench Digital | 1,475 | [digital.jsonl](examples/puredocbench/digital.jsonl) |
 | PureDocBench Real | 1,475 | [real.jsonl](examples/puredocbench/real.jsonl) |
 | 单页示例 | 1 | [pages.jsonl](examples/pages.jsonl) |
+| 典型案例集 | 10 | [cases.jsonl](examples/cases.jsonl) · [案例说明](docs/showcase.md) |
 
 直接使用这些清单即可，无需自行下载或上传图片。
 

@@ -7,7 +7,7 @@ This benchmark evaluates OpenViking's document-understanding capability on two p
 The repository ships with complete image manifests for both datasets. Once you have an API key and a working environment, you can run parse and score commands directly; the script submits URLs, waits for async parsing, downloads Markdown, and fetches the official evaluator code and ground truth for scoring. You can also parse individual documents outside the benchmarks — see [Parse your own documents](#parse-your-own-documents).
 
 - [Understanding API documentation](https://openviking.ai/understanding-api)
-- [Datasets](#datasets) · [Quick start](#quick-start) · [Prerequisites](#prerequisites-and-api-key) · [OmniDocBench](#run-omnidocbench) · [PureDocBench](#run-puredocbench) · [Inspecting results](#inspecting-and-verifying-results) · [Options](#options-and-configuration)
+- [Datasets](#datasets) · [Quick start](#quick-start) · [Showcases](docs/showcase.md) · [Prerequisites](#prerequisites-and-api-key) · [OmniDocBench](#run-omnidocbench) · [PureDocBench](#run-puredocbench) · [Inspecting results](#inspecting-and-verifying-results) · [Options](#options-and-configuration)
 - [Troubleshooting](docs/troubleshooting.md) · [Reproducibility notes](docs/reproducibility.md) · [PureDocBench guide](docs/puredocbench.md)
 
 ## Layout
@@ -24,6 +24,8 @@ benchmark/document_understanding/
 ├── examples/                    # bundled image manifests
 │   ├── omnidocbench.jsonl
 │   ├── pages.jsonl              # single-page smoke example
+│   ├── cases.jsonl              # curated showcase set (10 pages)
+│   ├── cases/                   # showcase source images
 │   └── puredocbench/{clean,digital,real}.jsonl
 ├── docs/                        # detailed guides
 ```
@@ -37,6 +39,7 @@ benchmark/document_understanding/
 | PureDocBench Digital | 1,475 | [digital.jsonl](examples/puredocbench/digital.jsonl) |
 | PureDocBench Real | 1,475 | [real.jsonl](examples/puredocbench/real.jsonl) |
 | Single-page example | 1 | [pages.jsonl](examples/pages.jsonl) |
+| Curated showcases | 10 | [cases.jsonl](examples/cases.jsonl) · [showcase notes](docs/showcase.md) |
 
 Use the manifests as-is; you do not need to download or upload any images yourself.
 
