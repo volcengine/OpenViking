@@ -17,6 +17,7 @@ from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
     AccountRestoreOperation,
     AccountRestoreRecord,
+    AccountStateExport,
     DeletionRecord,
     TrustedAuthSnapshot,
     UserSummary,
@@ -402,11 +403,8 @@ class APIKeyManager:
     async def get_user_membership(self, account_id, user_id):
         return await self._store.get_user_membership(account_id, user_id)
 
-    async def get_account_user_states(self, account_id):
-        return await self._store.get_account_user_states(account_id)
-
-    async def get_account_status(self, account_id):
-        return await self._store.get_account_status(account_id)
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        return await self._store.export_account_state(account_id)
 
     @deprecated(
         "get_user_for_management is a FileStore compatibility path and will be removed.",
@@ -512,9 +510,6 @@ class APIKeyManager:
 
     async def get_group_members(self, account_id, group_id):
         return await self._store.get_group_members(account_id, group_id)
-
-    async def get_group_memberships(self, account_id):
-        return await self._store.get_group_memberships(account_id)
 
     async def add_group_members(self, account_id, group_id, user_ids):
         return await self._store.add_group_members(account_id, group_id, user_ids)
