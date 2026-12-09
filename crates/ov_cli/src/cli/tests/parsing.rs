@@ -193,6 +193,7 @@ fn cli_parses_grep_context_lines() {
         "2",
         "-b",
         "3",
+        "--strict",
         "needle",
     ])
     .expect("grep context should parse");
@@ -202,11 +203,13 @@ fn cli_parses_grep_context_lines() {
             uri,
             after_context,
             before_context,
+            strict,
             ..
         } => {
             assert_eq!(uri, ["viking://resources", "viking://~/resources"]);
             assert_eq!(after_context, 2);
             assert_eq!(before_context, 3);
+            assert!(strict);
         }
         _ => panic!("expected grep command"),
     }
@@ -908,6 +911,38 @@ fn compile_creation_and_named_execution_are_distinct() {
                 ..
             } if compile_name == name
         ));
+    }
+}
+
+#[test]
+fn compile_name_normalizes_spaces() {
+    let parsed = Cli::try_parse_from([
+        "ov",
+        "compile",
+        "create",
+        "--compile-name",
+        "  research summary  ",
+        "--from",
+        "viking://resources/a",
+        "--to",
+        "viking://resources/b",
+        "--skill",
+        "viking://agent/skills/wiki",
+    ])
+    .unwrap();
+    assert!(matches!(
+        parsed.command,
+        Commands::Compile {
+            command: Some(CompileCommands::Create { compile_name, .. }),
+            ..
+        } if compile_name == "research_summary"
+    ));
+    let parsed = Cli::try_parse_from(["ov", "compile", "--compile-name", "研发 周报"]).unwrap();
+    assert!(
+        matches!(parsed.command, Commands::Compile { compile_name: Some(value), .. } if value == "研发_周报")
+    );
+    for name in ["日报\n", "日报\t"] {
+        assert!(Cli::try_parse_from(["ov", "compile", "--compile-name", name]).is_err());
     }
 }
 

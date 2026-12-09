@@ -285,6 +285,12 @@ impl PathLockManager {
                 });
             }
             owner_registry.invalidate_expired(Instant::now(), Self::lease_validity(&self.config));
+            if source
+                .and_then(|source| owner_registry.entries.get(source))
+                .is_some_and(|entry| entry.abandoned)
+            {
+                break Err(PathLockError::InvalidRequest("pathlock handoff was abandoned".into()));
+            }
             if let Some((lease_ref, ownership_ref)) = owner_capability {
                 if !owner_registry.capability_matches(lease_ref, ownership_ref) {
                     break Err(PathLockError::InvalidRequest(format!(
@@ -396,6 +402,10 @@ impl PathLockManager {
                 };
             }
 
+            if let Some(source) = source.filter(|s| owner_registry.entries.contains_key(*s)) {
+                self.lease_registry.unpublish(source, &owner)?;
+                owner_registry.rollback_insert(source);
+            }
             break Ok(OwnedPathLockLease {
                 lease,
                 ownership_ref,

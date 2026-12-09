@@ -27,6 +27,7 @@ import {
   fetchCompileTask,
   isCompileName,
   lookupSubmission,
+  normalizeCompileName,
   saveCompileSchedule,
   updateCompileConfig,
 } from '#/features/workbench/compile/lib/api'
@@ -245,7 +246,7 @@ export function CompileForm({
         ? ''
         : !planName.trim()
           ? t('schedule.nameRequired')
-          : !isCompileName(planName.trim())
+          : !isCompileName(normalizeCompileName(planName))
             ? t('schedule.nameInvalid')
             : '',
     args: (() => {
@@ -430,7 +431,7 @@ export function CompileForm({
         await finish(
           await saveCompileSchedule(
             request(),
-            planName.trim(),
+            normalizeCompileName(planName),
             `${Date.now()}:${id}`,
             controller.signal,
           ),

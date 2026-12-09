@@ -855,6 +855,7 @@ pub async fn grep(
     level_limit: i32,
     tags: &[String],
     show_tags: bool,
+    strict: bool,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -870,6 +871,7 @@ pub async fn grep(
             level_limit,
             tags,
             show_tags || !tags.is_empty(),
+            strict,
         )
         .await?;
     output_grep_results(&result, output_format, compact, show_tags);
@@ -910,9 +912,22 @@ fn render_grep_output_for_table_with_tags(
     let mut lines = Vec::new();
     let text_width = search_card_text_width();
 
+    let notice = object
+        .get("notice")
+        .and_then(Value::as_str)
+        .filter(|notice| !notice.trim().is_empty());
+    if let Some(notice) = notice {
+        lines.push(theme::warning(notice).to_string());
+        lines.push(String::new());
+    }
+
     if matches.is_empty() {
-        lines.push(theme::muted("No matches found.").to_string());
-        lines.push(theme::body("Try a broader pattern or search a wider --uri.").to_string());
+        if notice.is_some() {
+            lines.push(theme::muted("No matches returned.").to_string());
+        } else {
+            lines.push(theme::muted("No matches found.").to_string());
+            lines.push(theme::body("Try a broader pattern or search a wider --uri.").to_string());
+        }
         append_profile_lines(profile, &mut lines);
         return Some(lines.join("\n"));
     }
@@ -1547,6 +1562,23 @@ mod tests {
 
         assert!(rendered.contains("No matches found."));
         assert!(rendered.contains("Try a broader pattern or search a wider --uri."));
+    }
+
+    #[test]
+    fn grep_table_output_shows_notice_for_empty_and_nonempty_matches() {
+        let notice = "This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.";
+        for matches in [json!([]), json!([{"line": 1, "content": "needle"}])] {
+            let result = json!({"matches": matches, "notice": notice});
+            let rendered = strip_ansi(
+                &render_grep_output_for_table(&result, OutputFormat::Table).expect("grep"),
+            );
+            assert!(rendered.starts_with(notice));
+            assert_eq!(rendered.matches(notice).count(), 1);
+            if matches.as_array().unwrap().is_empty() {
+                assert!(rendered.contains("No matches returned."));
+                assert!(!rendered.contains("Try a broader pattern"));
+            }
+        }
     }
 
     #[test]

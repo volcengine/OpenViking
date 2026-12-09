@@ -13,13 +13,14 @@ The following directories and their subdirectories are licensed under **Apache-2
 - `crates/ragfs/` and `crates/ragfs-python/` — Rust RAGFS filesystem and its Python bindings (`ragfs_python`), see [crates/ragfs/LICENSE](./crates/ragfs/LICENSE) and [crates/ragfs-python/LICENSE](./crates/ragfs-python/LICENSE)
 - `agent-plugins/` — Agent Plugins 1.0 portable package, see [agent-plugins/LICENSE](./agent-plugins/LICENSE)
 - `examples/` — Agent plugins, extensions, bridges, and runnable examples (excluding `examples/hermes-plugin/`), see [examples/LICENSE](./examples/LICENSE) and each package's `LICENSE`
+- `examples/hermes-plugin/node/` — Node bridge package of the Hermes plugin (`@openviking/hermes-plugin`), which contains no upstream Hermes code, see [examples/hermes-plugin/node/LICENSE](./examples/hermes-plugin/node/LICENSE)
 - `integrations/frameworks/langchain/` — LangChain/LangGraph adapter (`langchain-openviking`) and its runnable examples, see [integrations/frameworks/langchain/LICENSE](./integrations/frameworks/langchain/LICENSE)
 
 ## MIT
 
 The following packages are licensed under **MIT**:
 
-- `examples/hermes-plugin/` — Retains its upstream MIT license, see [examples/hermes-plugin/LICENSE](./examples/hermes-plugin/LICENSE)
+- `examples/hermes-plugin/` (excluding `examples/hermes-plugin/node/`) — Retains its upstream MIT license, see [examples/hermes-plugin/LICENSE](./examples/hermes-plugin/LICENSE)
 - `integrations/frameworks/microsoft-agent-framework/` — Microsoft Agent Framework adapter (`openviking-ms-agent-framework`), see [integrations/frameworks/microsoft-agent-framework/LICENSE](./integrations/frameworks/microsoft-agent-framework/LICENSE) (its runnable examples in `examples/` use Apache-2.0)
 
 ## Third-Party and Upstream Notices

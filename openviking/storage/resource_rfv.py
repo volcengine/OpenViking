@@ -109,7 +109,7 @@ async def build_rfv_snapshot(
     if formal_inventory is not None:
         resolved_root_is_dir = bool(formal_inventory[0])
     if resolved_root_is_dir is None and not recursive:
-        stat = await viking_fs.stat(root, ctx=ctx, skip_count=True)
+        stat = await viking_fs.stat_raw(root, ctx=ctx)
         resolved_root_is_dir = bool(stat.get("isDir", stat.get("is_dir")))
     include_direct_children = bool(resolved_root_is_dir) and not recursive
 
@@ -118,7 +118,7 @@ async def build_rfv_snapshot(
             return formal_inventory
         is_dir = resolved_root_is_dir
         if is_dir is None:
-            stat = await viking_fs.stat(root, ctx=ctx, skip_count=True)
+            stat = await viking_fs.stat_raw(root, ctx=ctx)
             is_dir = bool(stat.get("isDir", stat.get("is_dir")))
         if not is_dir:
             return is_dir, [], True
@@ -168,9 +168,7 @@ async def build_rfv_snapshot(
     if not complete:
         raise ValueError("cannot build RFV snapshot from an incomplete formal tree")
 
-    nodes: dict[str, tuple[str, bool]] = (
-        {"": (root, root_is_dir)} if root_exists else {}
-    )
+    nodes: dict[str, tuple[str, bool]] = {"": (root, root_is_dir)} if root_exists else {}
     sidecars: dict[tuple[str, int], str] = {}
     source_metadata_uri: str | None = None
     for raw in raw_entries:

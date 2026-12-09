@@ -100,7 +100,7 @@ async def _discover_memory_types(
         if not is_directory:
             path = f"{directory}/{schema.filename_template.lstrip('/')}"
         try:
-            stat = await viking_fs.stat(path, ctx=ctx, skip_count=True)
+            stat = await viking_fs.stat_raw(path, ctx=ctx)
         except NotFoundError:
             continue
         if bool(stat.get("isDir")) == is_directory:
@@ -222,7 +222,7 @@ class MemoryCompileRunner:
         ).rstrip("/")
         memory_type = _memory_type_from_target(uri)
         await self._fs.ensure_write_access(uri, ctx)
-        stat = await self._fs.stat(uri, ctx, skip_count=True)
+        stat = await self._fs.stat(uri, ctx)
         if not stat.get("isDir"):
             raise InvalidArgumentError("Memory-mode Compile target must be a directory")
         canonical = str(stat.get("uri") or uri).rstrip("/")

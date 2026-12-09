@@ -709,7 +709,7 @@ class ResourceService:
         try:
             if not await self._viking_fs.exists(root_uri, ctx=ctx):
                 return True
-            stat = await self._viking_fs.stat(root_uri, ctx=ctx, skip_count=True)
+            stat = await self._viking_fs.stat_raw(root_uri, ctx=ctx)
             if not isinstance(stat, dict) or not stat.get("isDir"):
                 return False
             entries = await self._viking_fs.ls(
@@ -1636,7 +1636,7 @@ class ResourceService:
         # that the target is empty before deleting it.
         target_preexisting = await self._viking_fs.exists(root_uri, ctx=ctx)
         if to_is_directory and target_preexisting:
-            target_stat = await self._viking_fs.stat(root_uri, ctx=ctx, skip_count=True)
+            target_stat = await self._viking_fs.stat_raw(root_uri, ctx=ctx)
             if not target_stat.get("isDir"):
                 raise FailedPreconditionError(
                     "Target URI already exists as a file and cannot be used as a "
@@ -2757,6 +2757,7 @@ class ResourceService:
         owner_lease_ref: Optional[Dict[str, Any]] = None,
         request_id: Optional[str] = None,
         before_hash: Optional[str] = None,
+        as_item: bool = False,
     ) -> Dict[str, Any]:
         """Add skill to OpenViking.
 
@@ -2769,6 +2770,9 @@ class ResourceService:
             Processing result
         """
         self._ensure_initialized()
+        validate_item_declaration(as_item)
+        if as_item:
+            await self.require_item_support(ctx)
         if not target_uri:
             from openviking.server.dependencies import get_server_config
 
@@ -2832,6 +2836,7 @@ class ResourceService:
                             owner_lease_ref=owner_lease_ref,
                             request_id=request_id,
                             before_hash=before_hash,
+                            as_item=as_item,
                         )
                     else:
                         result = await self._skill_processor.process_skill(
@@ -2847,6 +2852,7 @@ class ResourceService:
                             owner_lease_ref=owner_lease_ref,
                             request_id=request_id,
                             before_hash=before_hash,
+                            as_item=as_item,
                         )
                 if isinstance(result, dict) and "root_uri" not in result and result.get("uri"):
                     result["root_uri"] = result["uri"]

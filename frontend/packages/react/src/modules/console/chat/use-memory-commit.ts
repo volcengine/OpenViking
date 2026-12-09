@@ -152,6 +152,7 @@ export function useMemoryCommit({
     actionStatus,
     automaticTaskId,
     automaticTask,
+    locale,
     setSubmissions,
   });
 

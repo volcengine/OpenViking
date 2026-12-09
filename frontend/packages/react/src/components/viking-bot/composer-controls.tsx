@@ -1,6 +1,6 @@
 import { Button, Tooltip } from '@arco-design/web-react';
 
-import type { SenderProps } from '@ark-design/ui/sender';
+import type { SenderProps } from '@openviking/agentic-ui/sender';
 import { useId, type ButtonHTMLAttributes, type MouseEvent } from 'react';
 import SendSvg from '../../../../icons/svg/viking-bot/send.svg?react';
 import AttachSvg from '../../../../icons/svg/viking-bot/attach.svg?react';

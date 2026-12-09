@@ -51,4 +51,35 @@ test('public confirmation preserves every row and reports editing without submit
   }
 });
 
+test('confirmation cancellation uses the host callback and respects disabled states', async () => {
+  let cancelled = 0;
+  let confirmed = 0;
+  const render = (extra = {}) =>
+    h(VikingBotConfirmation, {
+      rows,
+      onCancel: () => cancelled++,
+      onConfirm: () => confirmed++,
+      ...extra,
+    });
+  const view = await mount(render());
+  try {
+    const close = () =>
+      view.container.querySelector('.ov-viking-bot__interaction-close');
+    assert.ok(close());
+    await click(close());
+    assert.equal(cancelled, 1);
+    assert.equal(confirmed, 0);
+    for (const blocked of [{ disabled: true }, { submitting: true }]) {
+      await view.render(render(blocked));
+      assert.equal(close().disabled, true);
+      await click(close());
+      assert.equal(cancelled, 1);
+    }
+    await view.render(render({ onCancel: undefined }));
+    assert.equal(close(), null);
+  } finally {
+    await view.unmount();
+  }
+});
+
 afterEach(() => initI18n('en'));

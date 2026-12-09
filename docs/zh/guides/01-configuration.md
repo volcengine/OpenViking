@@ -1307,8 +1307,18 @@ Grep 引擎配置，用于内容模式搜索。这些设置为服务端配置，
 
 | 参数 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
-| `engine` | str | 搜索引擎模式：`"auto"` 在可用时使用 VikingDB BM25 召回，不可用时回退到本地文件系统搜索；`"fs"` 强制仅使用本地文件系统搜索。 | `"auto"` |
-| `switch_to_remote_threshold` | int | 切换到 VikingDB BM25 召回的 L2 记录数阈值。当搜索范围内的 L2 文件数达到此阈值时，使用 VikingDB BM25 进行第一阶段召回；否则使用本地文件系统搜索。设为 `0` 表示始终使用 VikingDB BM25。必须 ≥ 0。 | `10000` |
+| `engine` | str | `"fs"` 使用文件系统搜索；`"auto"` 在范围内记录数达到阈值且全文检索可用时使用全文候选；`"fulltext"` 跳过数量判断，优先尝试可用的全文检索。`"auto"` 和 `"fulltext"` 在全文能力不可用或召回失败时回退文件系统搜索。 | `"auto"` |
+| `switch_to_remote_threshold` | int | `"auto"` 模式的记录数阈值，统计当前账户、搜索 URI 及其子树范围内的记录，不限定 L2。计数大于等于阈值时选择可用的全文检索。设为 `0` 跳过计数，必须 ≥ 0；在 `"fs"` 和 `"fulltext"` 模式下不生效。 | `10000` |
+
+希望小范围搜索也尝试全文检索时，可以配置：
+
+```json
+{"grep": {"engine": "fulltext"}}
+```
+
+Session 搜索、需要内容投影或受委托数据访问范围约束的请求仍走文件系统。全文检索只提供候选文件，grep 最终仍对文件原文执行正则匹配。
+
+自定义 `CollectionAdapter` 可以通过 `supports_fulltext_grep = True` 启用此路径。需要在写入时存储 `content` 的 Adapter 可以设置 `USE_CONTENT_FIELD = True`；内容存储与全文读取能力相互独立。可选的 `fulltext_available()` 钩子返回 `True` 或 `False` 表示实际服务是否就绪；默认返回 `None`，沿用现有集合元数据检查和缓存。`fulltext_candidate_limit` 限制当前账户 Adapter 的候选召回数量，默认值为 `100000`；候选数达到实际预算时，grep 结果会包含 `candidate_limit_reached`。已有的 `prepare_content_for_write()` 钩子在写入向量库边界准备内容，grep 仍对文件原文匹配。
 
 对于 VikingDB / Volcengine FullText grep，OpenViking 会写入 `content` text 字段用于 BM25 召回。源上下文中保留完整内容，仅在最终写入向量库 adapter payload 时将该字段截断到 **1 MB**，以满足后端 payload 限制。SQL 后端（`opengauss`、`pgvector`）也存储 `content`，其中 pgvector 的 grep 使用文件系统回退；`local`、`cuvs`、`http` 不写入该字段。
 
@@ -2069,10 +2079,12 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 
 <details>
 <summary><b>volcengine vikingDB</b></summary>
-支持火山引擎云上部署的 VikingDB
+`volcengine` 后端可连接两种托管 VikingDB 服务，两者使用相同的后端类型和配置字段。
 
-连接 BytePlus 时，使用 `console_host` 和 `data_host` 分别指定 AK/SK 管理面与数据面端点。
-完整配置见 [BytePlus VikingDB 配置指南](28-byteplus-vikingdb.md)。
+- **火山引擎 VikingDB**（中国大陆服务）
+- **BytePlus VikingDB**（全球服务）。请将 `console_host` 和 `data_host` 设置为 BytePlus 主机名，配置示例见 [BytePlus VikingDB 配置指南](28-byteplus-vikingdb.md)。
+
+**火山引擎 VikingDB（中国大陆服务）**
 
 ```json
 {

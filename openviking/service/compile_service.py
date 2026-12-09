@@ -152,7 +152,7 @@ class CompileCreateRequest(CompileInputs):
     """Save complete inputs under a caller-supplied configuration name unique to its creator within the account."""
 
     compile_name: CompileName = Field(
-        description="Case-sensitive name using Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
+        description="Case-sensitive name using Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Spaces and full-width spaces are converted to underscores. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
     )
 
 
@@ -1046,7 +1046,7 @@ class CompileService:
         owner_user_id: str | None = None,
     ) -> dict[str, Any]:
         """Load the selected owner's config. An action of None checks ownership scope only."""
-        validate_compile_name(compile_name)
+        compile_name = validate_compile_name(compile_name)
         lifecycle = self._require_lifecycle()
         record = await lifecycle.get_config(
             ctx.account_id,
@@ -1222,10 +1222,10 @@ class CompileService:
         if scope == "account" and ctx.role != Role.ADMIN:
             raise PermissionDeniedError("Account Compile listing requires ADMIN")
         if compile_name is not None:
-            validate_compile_name(compile_name)
+            compile_name = validate_compile_name(compile_name)
         if cursor is not None:
             if scope == "user":
-                validate_compile_name(cursor)
+                cursor = validate_compile_name(cursor)
             elif ":" not in cursor:
                 raise InvalidArgumentError("Account Compile cursor must include an owner")
         lifecycle = self._require_lifecycle()
@@ -1399,7 +1399,7 @@ class CompileService:
             if uri in reuse_sources:
                 continue
             try:
-                stat = await self._fs.stat(uri, ctx, skip_count=True)
+                stat = await self._fs.stat(uri, ctx)
             except NotFoundError as exc:
                 raise NotFoundError(
                     uri,
@@ -1412,16 +1412,16 @@ class CompileService:
             if not stat.get("isDir"):
                 raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
         if not reuse_skill:
-            skill_stat = await self._fs.stat(request.skill, ctx, skip_count=True)
+            skill_stat = await self._fs.stat(request.skill, ctx)
             if not skill_stat.get("isDir"):
                 raise InvalidArgumentError("skill must resolve to a Skill directory or SKILL.md")
-            skill_file = await self._fs.stat(f"{request.skill}/SKILL.md", ctx, skip_count=True)
+            skill_file = await self._fs.stat(f"{request.skill}/SKILL.md", ctx)
             if skill_file.get("isDir"):
                 raise InvalidArgumentError("Skill directory must contain a SKILL.md file")
         if not reuse_target:
             await self._fs.ensure_write_access(request.to, ctx)
             try:
-                target_stat = await self._fs.stat(request.to, ctx, skip_count=True)
+                target_stat = await self._fs.stat(request.to, ctx)
             except NotFoundError:
                 pass
             else:

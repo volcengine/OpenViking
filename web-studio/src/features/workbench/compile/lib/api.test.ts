@@ -6,6 +6,8 @@ import {
   fetchCompileConfig,
   fetchCompileConfigs,
   fetchCompileSkills,
+  isCompileName,
+  normalizeCompileName,
   saveCompileSchedule,
   updateCompileConfig,
   fetchCompileTask,
@@ -160,6 +162,27 @@ describe('Compile scheduling APIs', () => {
       signal: undefined,
       query: { compile_name: 'wiki-plan' },
     })
+  })
+
+  it.each([
+    ['team-wiki_2', true],
+    ['每日编译', true],
+    ['-leading', false],
+    ['has space', false],
+    ['a'.repeat(64), true],
+    ['a'.repeat(65), false],
+    ['汉'.repeat(32), true],
+    ['汉'.repeat(33), false],
+  ])('validates compile name %s', (name, valid) => {
+    expect(isCompileName(name)).toBe(valid)
+  })
+
+  it.each([
+    ['  research summary  ', 'research_summary'],
+    ['研发  周报', '研发_周报'],
+    ['weekly-wiki', 'weekly-wiki'],
+  ])('normalizes compile name %s', (name, expected) => {
+    expect(normalizeCompileName(name)).toBe(expected)
   })
 })
 

@@ -50,6 +50,12 @@ export type CompileConfigUpdate = {
 type NamedCompileConfig = { compile_name: string }
 type ConfigTiming = { next_triggered_slot?: string | null }
 
+// Mirrors the server's CompileName normalization and pattern; the server remains authoritative.
+export const normalizeCompileName = (name: string) =>
+  name
+    .split(/[ \u3000]+/)
+    .filter(Boolean)
+    .join('_')
 const COMPILE_NAME =
   /^(?:[A-Za-z0-9_][A-Za-z0-9_-]{0,63}|[\p{Script=Han}A-Za-z0-9_][\p{Script=Han}A-Za-z0-9_-]{0,31})$/u
 export const isCompileName = (name: string) => COMPILE_NAME.test(name)

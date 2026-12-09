@@ -24,6 +24,7 @@ class _VectorMixin:
         uris: List[str],
         ctx: Optional[RequestContext] = None,
         *,
+        recursive: bool = False,
         preserve_item_root: str | None = None,
     ) -> None:
         """Delete records with specified URIs from vector store.
@@ -36,7 +37,11 @@ class _VectorMixin:
         real_ctx = self._ctx_or_default(ctx)
 
         try:
-            options = {"preserve_item_root": preserve_item_root} if preserve_item_root else {}
+            options: dict[str, Any] = {}
+            if recursive:
+                options["recursive"] = True
+            if preserve_item_root:
+                options["preserve_item_root"] = preserve_item_root
             await vector_store.delete_uris(real_ctx, uris, **options)
             for uri in uris:
                 logger.debug("Deleted from vector store: %s", safe_uri_for_log(str(uri)))
@@ -53,6 +58,7 @@ class _VectorMixin:
         ctx: Optional[RequestContext] = None,
         source_uris: List[str] | None = None,
         source_expected_levels: Mapping[str, set[int]] | None = None,
+        target_exists: bool = True,
     ) -> Optional["_PreparedVectorTransfer"]:
         """Read all vector transfer dependencies before filesystem writes."""
         vector_store = self._get_vector_store()
@@ -65,6 +71,7 @@ class _VectorMixin:
             recursive=recursive,
             target_entry_exists=partial(self.exists, ctx=ctx),  # type: ignore[attr-defined]
             source_uris=source_uris,
+            target_exists=target_exists,
             **(
                 {"source_expected_levels": source_expected_levels}
                 if source_expected_levels is not None

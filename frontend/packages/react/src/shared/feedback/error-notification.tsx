@@ -1,12 +1,15 @@
 import { getBuiltInLabels } from './built-in-labels.js';
-import { FloatingNotification } from './floating-notification.js';
-import { createPortal } from 'react-dom';
-import { CopyError } from './copy-error.js';
-
+import { CopyError, readErrorDiagnostics } from './copy-error.js';
 import { NotificationScopeContext } from './notification-context.js';
 import {
-  useContext,
+  StackedNotification,
+  type NotificationItem,
+} from '../primitives/notification/stacked-notification.js';
+import {
   useCallback,
+  useContext,
+  useEffect,
+  useId,
   useMemo,
   useState,
   type ReactNode,
@@ -36,6 +39,7 @@ export function ErrorNotification({
 }) {
   const locale = useLocale(localeProp);
   const text = getBuiltInLabels();
+  const noticeId = useId();
   const [dismissed, setDismissed] = useState<{ identity: unknown }>();
   const owner = useContext(NotificationScopeContext);
   const hidden =
@@ -54,27 +58,87 @@ export function ErrorNotification({
     ),
     [error, identity, locale, actions],
   );
-  if (hidden || owner?.active === false) {
+  const diagnostics = useMemo(() => readErrorDiagnostics(error), [error]);
+  const body = children ?? text.unavailable;
+  const bodyText = typeof body === 'string' ? body : undefined;
+  const showRequestId = Boolean(
+    diagnostics.requestId &&
+    (!bodyText || !bodyText.includes(diagnostics.requestId)),
+  );
+  const showLogId = Boolean(
+    diagnostics.logId &&
+    diagnostics.logId !== diagnostics.requestId &&
+    (!bodyText || !bodyText.includes(diagnostics.logId)),
+  );
+  const content = useMemo(
+    () =>
+      showRequestId || showLogId ? (
+        <>
+          <div className="ov-error-notification__body">{body}</div>
+          {showRequestId && (
+            <div className="ov-error-notification__meta">
+              {text.requestId}: {diagnostics.requestId}
+            </div>
+          )}
+          {showLogId && (
+            <div className="ov-error-notification__meta">
+              Log ID: {diagnostics.logId}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="ov-error-notification__body">{body}</div>
+      ),
+    [
+      body,
+      diagnostics.logId,
+      diagnostics.requestId,
+      showLogId,
+      showRequestId,
+      text.requestId,
+    ],
+  );
+  const notice = useMemo<NotificationItem>(
+    () => ({
+      id: noticeId,
+      type: 'error',
+      title,
+      content,
+      btn: buttons,
+      duration: 3000,
+      closable: true,
+    }),
+    [noticeId, title, content, buttons],
+  );
+  const useScopedStack = Boolean(owner && owner.locale === locale);
+  const visible = !hidden && owner?.active !== false;
+  useEffect(() => {
+    if (!useScopedStack || !owner) {
+      return;
+    }
+    if (!visible) {
+      owner.unregisterNotice(noticeId);
+      return;
+    }
+    owner.registerNotice(noticeId, notice, dismiss);
+    return () => {
+      owner.unregisterNotice(noticeId);
+    };
+  }, [useScopedStack, owner, visible, noticeId, notice, dismiss]);
+
+  if (!visible || useScopedStack) {
     return null;
   }
-  const notification = (
-    <FloatingNotification
-      title={title}
-      content={children ?? text.unavailable}
-      btn={buttons}
-      type="error"
-      duration={3000}
-      dismiss={dismiss}
+  return (
+    <StackedNotification
+      locale={locale}
+      notices={[notice]}
+      onRemove={dismiss}
+      moreLabel={text.moreNotices}
+      collapseLabel={text.collapseNotices}
       closeLabel={text.closeNotification}
     />
   );
-  const container = owner?.locale === locale ? owner.container : undefined;
-  return container
-    ? createPortal(notification, container)
-    : createPortal(
-        <div className="ov-request-notices">{notification}</div>,
-        document.body,
-      );
 }
 
 /** The Client already parses transport errors; UI keeps only their readable reason. */

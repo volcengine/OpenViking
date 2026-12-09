@@ -38,6 +38,12 @@ OpenCode shares the unified installer with the other OpenViking plugins. It asks
 curl -fsSL https://openviking.ai/install | bash
 ```
 
+On Windows (Beta), in PowerShell:
+
+```powershell
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
 The installer copies the plugin into `~/.config/opencode/plugins/` as a local file plugin, writes the `openviking` MCP server entry into `~/.config/opencode/opencode.json`, and configures `~/.openviking/ovcli.conf`.
 
 ## Installation Method 2: Published Package

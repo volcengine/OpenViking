@@ -108,17 +108,21 @@ viking://resources/my_project/
 
 ## 実証データ
 
-OpenViking 0.3.22 は、長い会話でのユーザーメモリ（LoCoMo）と複数ターンのエージェントタスク（tau2-bench）で評価されています。ナレッジベースQAを含む完全な結果と実験設定は[ベンチマークレポート](https://blog.openviking.ai/post/openviking-benchmark-results/)を、再現用スクリプトは [./benchmark](../../benchmark) を参照してください。
+[DolphinBench](https://dolphinbench.ai/leaderboard/) は、オフィス業務を題材にしたエージェントメモリのベンチマークです。3人の模擬ユーザーにはそれぞれ約50万トークンの日付付きチャット・メール・文書の履歴があり、600問の各タスクでは、覚えている内容を使ってメール・カレンダー・文書・チャットなどの模擬アプリで仕事を正しくこなす必要があります（誰に送るか、どの日に予定を入れるか、何を書くか）。採点はエージェントが実際に行ったアプリ操作だけを見ます。各タスクは、関連履歴があれば通り、なければ通らないことを確認済みです。
 
-メモリ評価では、VLM に [Doubao 2.0 Pro](https://console.volcengine.com/ark/region:cn-beijing/model/detail?Id=doubao-seed-2-0-pro)、Embedding モデルに [Doubao-embedding-vision-251215](https://console.volcengine.com/ark/region:cn-beijing/model/detail?Id=doubao-embedding-vision) を使用しました。
+以下の実行はすべて同じエージェント（Hermes Agent 0.21.0）、同じモデル（GPT 5.6 Luna）、公式の採点プログラムを使い、メモリ層だけを入れ替えています。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/benchmark-dark.svg">
-  <img alt="Benchmark results. LoCoMo accuracy: OpenClaw 24.20% native vs 82.08% with OpenViking; Hermes 33.38% vs 82.86%; Claude Code 57.21% vs 80.32%. tau2-bench task success: Retail 70.94% vs 77.81%; Airline 54.38% vs 66.25%." src="../images/benchmark-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/dolphinbench-dark.svg">
+  <img alt="DolphinBench, Hermes Agent 0.21.0 + GPT 5.6 Luna, tasks passed out of 600: OpenViking 475 (79.2%, median 33.6 s); Mem0 (open source) 424 (37.7 s); Hindsight 417 (55.3 s); Honcho 411 (44.7 s); Hermes built-in memory 394 (44.4 s); Supermemory 355 (52.7 s)." src="../images/dolphinbench-light.svg">
 </picture>
 
-- **ユーザーメモリ（LoCoMo）**: OpenViking を接続すると、3つのエージェント統合すべてで精度が 80–83% に達します（ネイティブメモリでは 24–57%）。同時に入力 token は 34.3–91.0%、クエリレイテンシは 58.45–66.10% 削減されます。
-- **エージェント経験（tau2-bench)**: 経験メモリにより、タスク成功率は同一 LLM（メモリなし）比で Retail +6.87pp、Airline +11.87pp 向上します。
+- OpenViking は **600問中475問（79.2%）** を通過し、Hermes 組み込みメモリ（394問、65.7%）より81問多く正解しました。
+- 1タスクあたりの所要時間の中央値も **33.6秒** で最短です。
+
+他の結果は DolphinBench の[公式実行記録](https://github.com/mem0ai/dolphinbench/tree/main/results)によるものです。OpenViking の完全な実行記録（設定、応答、ツール呼び出し、採点）は [DolphinBench に提出済み](https://github.com/mem0ai/dolphinbench/pull/15)で、公式リーダーボードへのマージ待ちです。
+
+以前の LoCoMo と tau2-bench の結果は[ベンチマークレポート](https://blog.openviking.ai/post/openviking-benchmark-results/)を参照してください。
 
 ## クイックスタート
 
@@ -202,6 +206,8 @@ OpenViking メモリプラグインをインストールして、使い始める
 
 1. 公式インストーラーを実行してください。ネットワークに接続し、私のホームディレクトリに書き込みます。サンドボックスでブロックされたら、私に承認を求めてください：
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url <SERVER_URL> --api-key <API_KEY>
+   Windows では代わりに PowerShell で次を実行してください：
+   & ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --lang en --url <SERVER_URL> --api-key <API_KEY>
 2. インストールが終わったら OpenViking のオンボーディングガイドを読み、それに沿って私のセットアップを進めてください。履歴のインポートや作業ルールの追加といった選択の前には、ガイドに従って私に確認することになっています。docs.openviking.ai と docs.openviking.net は同じドキュメントサイトなので、開けるほうを使ってください：
    https://docs.openviking.ai/agents/en/onboarding.md
 
@@ -222,6 +228,12 @@ curl -fsSL https://openviking.ai/install | bash
 # AI エージェントへ：実行してよいか迷ったら、スクリプト冒頭のコメントに処理内容と確認方法が書かれています。
 ```
 
+Windows（Beta）では PowerShell で実行します：
+
+```powershell
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
 </details>
 
 インストール後、エージェントを再起動します。インストーラーは最後に、ツールごとの次の手順を表示します。例：
@@ -237,7 +249,7 @@ Codex は初回起動時に `Hooks need review` で止まるので、`Trust all 
 
 試してみましょう：好みを 1 つ覚えるよう頼み、少し時間をおいて新しいセッションで聞いてみてください。メモリはバックグラウンドで処理されるため、言った直後に見つからなくても正常です。
 
-インストーラーには macOS または Linux、Node.js 18+、curl が必要です。sudo は不要です。Windows では[デスクトップアプリ](#デスクトップアプリbeta)を使用してください。
+macOS と Linux では、インストーラーに Node.js 18+ と curl が必要です。sudo は不要です。Windows では標準の PowerShell で動き、WSL、Git for Windows、管理者権限は不要です。Node.js がなければインストールを提案します。
 
 各統合のセットアップガイド：
 

@@ -27,7 +27,7 @@ Item Search is available on commercial VikingDB backends with an Item-enabled co
 
 Item Search groups file hits by declared directory. When a video's subtitles and shot notes both match, the video directory appears once.
 
-Declare the directory with `as_item=true` in [`mkdir`](03-filesystem.md#mkdir) or [`add_resource`](02-resources.md#add-resource). `item_attrs` is an optional string map on the root. Backends with Item support declare newly installed Skills by default. An Item keeps its UUID on reimport or when moved between indexed directories. Moving it to `viking://system` clears the source subtree's declarations.
+Declare the directory with `as_item=true` in [`mkdir`](03-filesystem.md#mkdir) or [`add_resource`](02-resources.md#add-resource). `item_attrs` is an optional string map on the root. New [Skill installations](04-skills.md) do not declare Items by default; pass `as_item=true` to opt in. An Item keeps its UUID on reimport or when moved between indexed directories. Moving it to `viking://system` clears the source subtree's declarations.
 
 Pass `search_as_item=true` to `find` or list-mode `search` over HTTP, SDK, or MCP. The CLI uses `--search-as-item` and `--aggregation`. After indexing both files under the declared video directory, send this body to `POST /api/v1/search/find`.
 
@@ -916,6 +916,7 @@ The `grep()` method performs regex pattern matching search in the file system, u
 | include_tags | bool | No | `false` | Include each matched file's retrieval tags without filtering |
 | before_context | int | No | 0 | Number of context lines returned before each match; supported by the HTTP API and CLI |
 | after_context | int | No | 0 | Number of context lines returned after each match; supported by the HTTP API and CLI |
+| strict | bool | No | `false` | Bypass full-text candidate retrieval and search filesystem content. Supported by the HTTP API, Python SDK, CLI, and MCP grep tool; result, depth, and access limits still apply |
 
 Patterns that use unsupported syntax, such as lookaround or backreferences, are invalid.
 
@@ -928,6 +929,12 @@ Entries in `matches` include `tags` when `tags` filtering is used or `include_ta
 Native filesystem grep applies `node_limit` before ACL filtering and returns a boolean `limit_reached`. When true, results may be incomplete even if `matches` contains fewer than `node_limit` entries or is empty. This flag does not confirm that more visible matches exist; increase `node_limit` or narrow the scope/pattern to check. Returned matches and their counts remain permission-filtered. Other grep implementations and older servers may omit this field; its absence does not guarantee completeness.
 
 When BM25 returns as many candidate files as grep requested, grep sets `candidate_limit_reached: true`. Other files may have been left out even when `matches` is empty. Narrow the URI or read a promising candidate directly to check the evidence.
+
+Results that used index-based candidate retrieval include `result.notice`, even when no matches are returned or the candidate limit is not reached. Filesystem results, including index-error fallbacks, omit this notice:
+
+> This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.
+
+The MCP grep tool and CLI table output place this notice before their results. CLI JSON output retains the notice field. Retry the same HTTP request with `"strict": true`, call Python `client.grep(uri, pattern, strict=True)`, add `--strict` to the same CLI command, or add `"strict": true` to the MCP tool arguments. Strict search retains the requested scope, filters, case sensitivity, and limits; reaching the result limit still means that more matches may exist.
 
 #### 3. Usage Examples
 
@@ -1001,6 +1008,9 @@ fmt.Println(result["count"])
 ```bash
 # Basic search
 ov grep "authentication" --uri viking://resources
+
+# Strict search: bypass index candidates
+ov grep "authentication" --uri viking://resources --strict
 
 # Search two scopes
 ov grep "authentication" --uri viking://resources/docs --uri viking://resources/sdk

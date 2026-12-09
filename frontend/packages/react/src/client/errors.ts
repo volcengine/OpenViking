@@ -14,6 +14,8 @@ export class OvClientError extends Error {
   readonly details?: unknown;
   /** 服务端请求标识，便于与服务端日志对应。 */
   readonly requestId?: string;
+  /** 服务端链路日志标识（如 x-tt-logid），与 requestId 独立保留。 */
+  readonly logId?: string;
   /** 原始响应体，便于诊断无法归一的响应。 */
   readonly responseBody?: unknown;
 
@@ -23,6 +25,7 @@ export class OvClientError extends Error {
     statusCode?: number;
     details?: unknown;
     requestId?: string;
+    logId?: string;
     responseBody?: unknown;
     cause?: unknown;
   }) {
@@ -35,6 +38,7 @@ export class OvClientError extends Error {
     this.statusCode = options.statusCode;
     this.details = options.details;
     this.requestId = options.requestId;
+    this.logId = options.logId;
     this.responseBody = options.responseBody;
   }
 }

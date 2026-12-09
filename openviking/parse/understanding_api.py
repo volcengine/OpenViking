@@ -702,6 +702,11 @@ class UnderstandingAPI(BaseParser):
                     )
                     last_status = status
                 if status == "completed":
+                    from openviking.observability.reporting.runtime import (
+                        report_understanding_usage,
+                    )
+
+                    report_understanding_usage(response_id, body)
                     return body
                 if status == "failed":
                     raise RuntimeError(f"understanding failed: {self._error_message(body)}")
