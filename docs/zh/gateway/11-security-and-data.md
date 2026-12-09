@@ -74,7 +74,7 @@ SQLite 文件只有运行网关的系统用户能读取；Redis 由网络和 ACL
 上游的 Base URL 由配置上游的人决定。默认（`upstream_egress: any`）网关可以连接任何地址，包括它所在内网的地址。只应访问公网服务商的共享部署可以设置 `upstream_egress: public`：
 
 - 保存上游时（`PUT`，以及导入 VLM 设置，此时跳过该上游），Base URL 不是 `https`，或者主机名是私有、回环、链路本地（包括云元数据地址 `169.254.169.254`）、共享、组播、保留或未指定的 IP 地址时，返回 422 `upstream_address_blocked`。`127.1` 这类简写或十进制的 IPv4 写法同样被拒绝；内嵌 IPv4 地址的 IPv6 地址（IPv4 映射、NAT64 `64:ff9b::/96`、6to4、Teredo）按内嵌的 IPv4 地址判断。
-- 网关建立连接时，再做一次同样的 Base URL 检查；域名的 DNS 解析结果中只要有一个这样的地址，也在连接之前拒绝：模型请求返回 403 `upstream_address_blocked`，上游测试结果为 `reason: "upstream_address_blocked"`。打开这个设置之前保存的上游同样受限。
+- 网关建立连接时，再做一次同样的 Base URL 检查；对于未列入部署配置 `upstream_egress_exempt_hosts` 的域名，DNS 解析结果中只要有一个这样的地址，也在连接之前拒绝：模型请求返回 403 `upstream_address_blocked`，上游测试结果为 `reason: "upstream_address_blocked"`。打开这个设置之前保存的上游同样受限。
 - 配置中的 `default_upstreams` 也必须符合这条规则，否则网关不会启动。
 
 对 OpenViking（`openviking_url`）的调用从不受限，OpenViking 可以继续使用内网地址。

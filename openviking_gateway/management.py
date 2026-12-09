@@ -79,7 +79,7 @@ DETAILS = {
     "user_key_unreadable": "OpenViking stores only a hash of this user's API key; paste the key.",
     "unknown_policy": "The context profile does not exist.",
     "unknown_upstream": "An upstream does not exist.",
-    "upstream_address_blocked": "This gateway reaches only public https upstreams.",
+    "upstream_address_blocked": "The gateway blocked this upstream address under its HTTPS egress policy.",
     "vlm_import_unavailable": "This gateway cannot read OpenViking model settings.",
     "vlm_import_forbidden": "Importing OpenViking model settings requires the management key "
     "or, without one, OpenViking root.",

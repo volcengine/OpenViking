@@ -54,7 +54,8 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 | `log_retention_days` | 两者 | `30` | 1 及以上 | 存储中的请求日志保留天数；stdout 和文件的保留期限由日志采集系统管理 |
 | `max_body_bytes` | 两者 | `268435456`（256 MiB） | 1,024 及以上 | 请求和上传的大小上限，单位为字节 |
 | `upstream_timeout_seconds` | 两者 | `600` | 大于 0 | 网关等待服务商的秒数：等回复开始（建立连接、发送请求、收到响应头），以及之后等回复的每一部分。持续有数据的回复不会被切断，无论持续多久。等待超时时，客户端收到 504 `upstream_timeout`；已经开始的流以一条错误事件结束 |
-| `upstream_egress` | 两者 | `any` | `any`、`public` | 网关可以连接哪些上游地址。`public` 要求 Base URL 使用 `https`，并拒绝任何不能在公网路由的地址：保存上游时检查协议和 IP 字面量主机名，连接时再检查一次并检查域名的 DNS 解析结果，命中时返回 403 `upstream_address_blocked`。不符合规则的 `default_upstreams` 会让网关启动失败。对 OpenViking 的调用不受影响，见[上游地址](11-security-and-data.md#upstream-egress) |
+| `upstream_egress` | 两者 | `any` | `any`、`public` | `public` 要求使用 HTTPS。保存上游和加载默认上游时检查 IP 字面量，建立连接时检查 URL 和 DNS 解析结果。被拦截的模型请求返回 403 `upstream_address_blocked`。见[上游地址](11-security-and-data.md#upstream-egress) |
+| `upstream_egress_exempt_hosts` | 两者 | `[]` | ASCII DNS 主机名数组，逐项精确匹配 | 在 `public` 模式下，这些主机名可以解析到非公网地址。匹配时忽略大小写和末尾的一个点，仅对列出的主机生效。IP 字面量、通配符、URL 和端口均无效。仍须使用 HTTPS 并校验证书。 |
 | `prepare_timeout_seconds` | 两者 | `0` | 0 及以上 | 网关为请求补充记忆（查找会话、召回、画像、工具）最多花费的秒数，超过后不带记忆转发请求，并标记 `prepare_timeout`。压缩摘要请求的时间不计入。`0` 表示不限制 |
 | `summary_timeout_seconds` | 两者 | `0` | 0 及以上 | 一次压缩摘要请求的总秒数，见[摘要怎么生成](05-long-conversations.md#how-the-summary-is-written)。`0` 表示使用 `upstream_timeout_seconds` |
 | `openviking_budget_seconds` | 两者 | `0` | 0 及以上 | 每个请求一个从到达时开始计算的截止时间，覆盖密钥检查、召回、用户画像和工具列表；见[OpenViking 异常](12-troubleshooting.md#openviking-is-degraded)。`0` 表示各调用沿用自己的超时 |
@@ -136,6 +137,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 - 文件中的值也可以写成 `"$VAR"`，从环境变量中取值。
 - `encryption` 块只能写在文件里。
 - `client_rules`、`storage`、`default_upstreams` 和 `default_profile` 用 JSON 传整段配置，例如 `OPENVIKING_GATEWAY_CLIENT_RULES='{"auxiliary_patterns":{"add":["You are the Acme title writer"]}}'` 或 `OPENVIKING_GATEWAY_DEFAULT_PROFILE='{"max_tokens":2400}'`。
+- 环境变量 `OPENVIKING_GATEWAY_UPSTREAM_EGRESS_EXEMPT_HOSTS` 接受 JSON 数组，例如 `["ark.cn-beijing.volces.com"]`。
 - 容器通常不需要配置文件，用环境变量设置需要的字段即可。
 
 ## 校验 {#validation}

@@ -74,7 +74,7 @@ With `trusted_host_headers: true`, request records take `resource_id` and `reque
 An upstream's Base URL is chosen by whoever configures upstreams. By default (`upstream_egress: any`) the gateway connects to any address, including ones inside its own network. A shared deployment that should reach only public providers sets `upstream_egress: public`:
 
 - Saving an upstream (`PUT`, and VLM import, which skips it) refuses a Base URL that is not `https`, or whose host is an IP address that is private, loopback, link-local (including the cloud metadata address `169.254.169.254`), shared, multicast, reserved or unspecified, with 422 `upstream_address_blocked`. Short and decimal IPv4 forms such as `127.1` are refused too, and an IPv6 address that carries an IPv4 one (IPv4-mapped, NAT64 `64:ff9b::/96`, 6to4, Teredo) is judged by that IPv4 address.
-- When the gateway connects, the same Base URL check runs again, and a host name whose DNS answer contains any such address is refused before a connection is made: model requests get 403 `upstream_address_blocked`, and upstream tests report `reason: "upstream_address_blocked"`. This also covers an upstream saved before the setting was turned on.
+- The gateway repeats the Base URL check before connecting. For each hostname outside the operator’s `upstream_egress_exempt_hosts` list, it checks every address in the DNS answer. A blocked model request returns 403 `upstream_address_blocked`, and an upstream test reports `reason: "upstream_address_blocked"`. These checks also cover previously saved upstreams.
 - `default_upstreams` in the configuration must meet the same rule, or the gateway does not start.
 
 Calls to OpenViking (`openviking_url`) are never restricted, so OpenViking can stay on a private address.

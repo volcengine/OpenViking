@@ -38,6 +38,8 @@ Operators can set `default_upstreams` in the gateway configuration for clients t
 - Keep the object keys, such as `ark-chat`, stable: each key is the upstream ID frozen into conversations and used to route later turns.
 - For managed credentials, write `"api_key": "$ARK_API_KEY"` and inject `ARK_API_KEY` from a Secret through `extraEnv` in Helm deployments. The gateway expands environment references when loading the file; keep plaintext API keys out of ConfigMaps.
 
+Under `upstream_egress: public`, model endpoints must use HTTPS. If a trusted provider uses private DNS, the operator can add its exact hostname to `upstream_egress_exempt_hosts`. For example, `["ark.cn-beijing.volces.com"]` lets the gateway reach Ark at its private address while validating its TLS certificate. This setting applies across the deployment. See [Upstream addresses](11-security-and-data.md#upstream-egress).
+
 ## Add an upstream {#add-an-upstream}
 
 1. On the **Upstreams** tab, choose **Add upstream**. The **New upstream** editor opens with four sections: **Endpoint**, **Credentials**, **Models** and **Routing**.

@@ -244,7 +244,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 模型 | 404 或 405 | `model_request_rejected` | `false` |
 | 两者 | 400 或 422 | `model_request_rejected` | `false` |
 | 两者 | 401 或 403 | `upstream_key_rejected` | `false` |
-| 两者 | `upstream_egress: public` 下上游不是 `https`，或主机名是或解析到了非公网地址，不建立连接 | `upstream_address_blocked` | `false` |
+| 两者 | `upstream_egress: public` 下上游不是 `https`，或地址被[上游地址策略](../gateway/11-security-and-data.md#upstream-egress)拦截，不建立连接 | `upstream_address_blocked` | `false` |
 | 两者 | 网络错误、超时、重定向、5xx 或其他状态码 | `upstream_unavailable` | `false` |
 
 连接测试返回 `passed`，说明地址可达，已存凭证也有效。`models_unavailable` 和 `rate_limited` 只能说明地址可达，Studio 显示为中性色的 **连接可用**；要验证 API Key，请再做一次模型测试。Coding Plan 授权只拦截模型测试，未授权的 Coding Plan 上游照样可以做连接测试。模型测试通过说明所选模型完成了本次请求，不代表其他模型也可用，也不会授权使用 Coding Plan。
@@ -264,7 +264,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 401 或 403 | `upstream_key_rejected` | `false` |
 | 429 | `rate_limited` | `false` |
 | 其他 2xx：不是合法 JSON、没有 `data` 列表，或响应体超过 1 MiB | `invalid_response` | `false` |
-| `upstream_egress: public` 下上游不是 `https`，或主机名是或解析到了非公网地址，不建立连接 | `upstream_address_blocked` | `false` |
+| `upstream_egress: public` 下上游不是 `https`，或地址被[上游地址策略](../gateway/11-security-and-data.md#upstream-egress)拦截，不建立连接 | `upstream_address_blocked` | `false` |
 | 网络错误、超时、重定向或其他 HTTP 状态码 | `upstream_unavailable` | `false` |
 
 失败时 `models` 为空列表。合法响应带 `has_more: true` 时，返回首页 ID，并标记 `ok: true`、`truncated: true`。2xx 响应体超过 1,048,576 字节时，返回 `ok: false`、`reason: "invalid_response"`、`models: []` 和 `truncated: true`，不会导入不完整的 JSON。上游不存在时返回 HTTP 404；只读调用方在发出任何服务商请求之前收到 HTTP 403。
@@ -413,7 +413,7 @@ OpenViking 返回的其他 HTTP 错误记为 `openviking_http_<status>`；网关
 | 400 | `peer_invalid` | gateway | `X-OpenViking-Actor-Peer` 不是合法的 Peer ID。 |
 | 403 | `policy_unavailable` | gateway | 密钥绑定的上下文配置已不存在。 |
 | 403 | `upstream_url_not_allowed` | gateway | `X-OpenViking-Upstream-URL` 不是密钥绑定的任何上游。 |
-| 403 | `upstream_address_blocked` | gateway | `upstream_egress: public` 下上游不是 `https`，或主机名是或解析到了非公网地址，没有发出任何请求。 |
+| 403 | `upstream_address_blocked` | gateway | `upstream_egress: public` 下上游不是 `https`，或地址被[上游地址策略](../gateway/11-security-and-data.md#upstream-egress)拦截，没有发出任何请求。 |
 | 404 | `no_matching_upstream` | gateway | 密钥绑定的已启用上游中，没有一个提供这个协议和模型。 |
 | 404 | `upstream_endpoint_mismatch` | gateway | 上游是另一路径的完整请求地址。 |
 | 404、403 | `response_unknown`、`response_upstream_disallowed` | gateway | 查询的 Responses 响应不属于这把密钥，或它的上游已不再允许使用。 |

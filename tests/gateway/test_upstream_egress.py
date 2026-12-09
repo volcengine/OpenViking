@@ -1,11 +1,19 @@
-"""upstream_egress "public": model upstreams use https and reach only global addresses."""
+"""Public egress checks the HTTPS URL and the addresses returned by the resolver."""
 
 import socket
+import ssl
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import aiohttp
 import pytest
 import pytest_asyncio
+from aiohttp import web
+from aiohttp.test_utils import RawTestServer
 from conftest import serve_gateway
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from pydantic import ValidationError
 
 from openviking_gateway import proxy
@@ -60,6 +68,95 @@ async def public(running_gateway, monkeypatch):
 
 def upstream(base_url):
     return {"name": "new", "protocol": "chat", "base_url": base_url, "api_key": "k"}
+
+
+@pytest.fixture
+def tls_contexts(tmp_path):
+    """Trust a certificate for model.test only in this test's client context."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "model.test")])
+    now = datetime.now(timezone.utc)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName("model.test")]), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    certfile = tmp_path / "cert.pem"
+    certfile.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    keyfile = tmp_path / "key.pem"
+    keyfile.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(certfile, keyfile)
+    return server, ssl.create_default_context(cafile=certfile)
+
+
+@pytest.mark.parametrize("gateway_config", [{"upstream_egress_exempt_hosts": ["MODEL.TEST."]}])
+async def test_private_https_is_reachable_only_by_an_exempt_name(public, tls_contexts):
+    async def reply(request):
+        return web.Response(text="ok")
+
+    server_tls, client_tls = tls_contexts
+    server = RawTestServer(reply)
+    await server.start_server(ssl=server_tls)
+    try:
+        http = public.app.state.upstream_http
+        public.answers["model.test"] = ["127.0.0.1"]
+        url = f"https://model.test:{server.port}/"
+        async with http.get(url, ssl=client_tls) as response:
+            assert response.status == 200 and await response.text() == "ok"
+        # The normal trust store rejects the test certificate, including for a listed host.
+        with pytest.raises(aiohttp.ClientConnectorCertificateError):
+            await http.get(url)
+        with pytest.raises(proxy.UpstreamBlocked):
+            await http.get(url.replace("https:", "http:"))
+        for host in ["child.model.test", "model.test.example", "other.test"]:
+            public.answers[host] = ["127.0.0.1"]
+            with pytest.raises(proxy.UpstreamBlocked):
+                await http.get(f"https://{host}:{server.port}/", ssl=client_tls)
+    finally:
+        await server.close()
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "",
+        "*.test",
+        ".test",
+        "model..test",
+        "-model.test",
+        "a" * 64 + ".test",
+        "mödél.test",
+        "https://model.test",
+        "model.test:443",
+        "model.test/path",
+        "127.0.0.1",
+        "127.1",
+        "0x7f000001",
+        "::1",
+    ],
+)
+def test_exempt_hosts_require_exact_dns_names(host):
+    with pytest.raises(ValidationError, match="upstream_egress_exempt_hosts"):
+        GatewayConfig(upstream_egress_exempt_hosts=[host])
+
+
+def test_exempt_hosts_environment_takes_a_json_list(monkeypatch):
+    monkeypatch.setenv("OPENVIKING_GATEWAY_UPSTREAM_EGRESS_EXEMPT_HOSTS", '["Ark.Example."]')
+    cfg = GatewayConfig(upstream_egress_exempt_hosts=["file.example"])
+    assert cfg.upstream_egress_exempt_hosts == ["ark.example"]
 
 
 @pytest.mark.parametrize(
@@ -165,7 +262,10 @@ async def test_any_is_the_default_and_shares_the_openviking_session(running_gate
 def test_public_validates_default_upstreams_at_startup():
     upstream = {"name": "d", "protocol": "chat", "api_key": "k"}
     for base_url in ["http://models.example.com/v1", "https://192.168.0.10/v1"]:
-        settings = {"default_upstreams": {"d": {**upstream, "base_url": base_url}}}
+        settings = {
+            "default_upstreams": {"d": {**upstream, "base_url": base_url}},
+            "upstream_egress_exempt_hosts": ["models.example.com"],
+        }
         GatewayConfig.model_validate(settings)
         with pytest.raises(ValidationError, match="default_upstreams.d"):
             GatewayConfig.model_validate({**settings, "upstream_egress": "public"})

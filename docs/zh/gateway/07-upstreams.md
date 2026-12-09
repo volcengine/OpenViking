@@ -38,6 +38,8 @@ description: 添加和配置 OpenViking 网关转发请求的模型服务地址�
 - 保持对象的 key（例如 `ark-chat`）稳定：它就是冻结到对话中、供后续轮次路由使用的上游 ID。
 - 托管凭证写成 `"api_key": "$ARK_API_KEY"`，Helm 部署通过 `extraEnv` 从 Secret 注入 `ARK_API_KEY`。网关加载文件时展开环境变量引用，不要把明文 API 密钥写进 ConfigMap。
 
+启用 `upstream_egress: public` 后，模型接口必须使用 HTTPS。如果受信服务商的域名解析到内网地址，运维可以把该域名加入部署配置 `upstream_egress_exempt_hosts`。例如，`["ark.cn-beijing.volces.com"]` 允许网关连接方舟的内网地址，并照常校验 TLS 证书。此设置对整个网关部署生效。见[上游地址](11-security-and-data.md#upstream-egress)。
+
 ## 添加上游 {#add-an-upstream}
 
 1. 在**上游**标签页点**添加上游**，打开**新建上游**编辑页。页面分为**接口**、**凭证**、**模型**和**路由**四部分。

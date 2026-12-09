@@ -6,11 +6,12 @@ import json
 import logging
 import os
 import re
+import socket
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .models import Policy, Upstream, egress_problem
 
@@ -20,6 +21,23 @@ ENVIRONMENT_PREFIX = "OPENVIKING_GATEWAY_"
 PUBLIC_OPENVIKING_URLS = frozenset({"https://api.vikingdb.cn-beijing.volces.com/openviking"})
 # Both hosts mount the gateway here; public_url is the origin in front of it.
 MOUNT_PATH = "/gateway"
+DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def exempt_hostname(value: str) -> str:
+    host = value.lower().removesuffix(".")
+    if (
+        not value.isascii()
+        or len(host) > 253
+        or not all(DNS_LABEL.fullmatch(label) for label in host.split("."))
+    ):
+        raise ValueError("expected an exact ASCII DNS hostname")
+    # inet_aton also recognizes short, decimal, octal and hexadecimal IPv4 literals.
+    try:
+        socket.inet_aton(host)
+    except OSError:
+        return host
+    raise ValueError("expected a DNS hostname, found an IP address")
 
 
 def normalize_url(value: str) -> str:
@@ -132,8 +150,11 @@ class GatewayConfig(BaseModel):
     log_retention_days: int = Field(default=30, ge=1)
     max_body_bytes: int = Field(default=256 * 1024**2, ge=1024)
     upstream_timeout_seconds: float = Field(default=600, gt=0)
-    # "public": upstreams must use https and reach only globally routable addresses.
+    # "public": HTTPS only. Listed DNS names may resolve to private addresses.
     upstream_egress: Literal["any", "public"] = "any"
+    upstream_egress_exempt_hosts: list[Annotated[str, AfterValidator(exempt_hostname)]] = Field(
+        default_factory=list
+    )
     # Memory preparation past this many seconds is dropped and the request forwarded as it
     # came; a compaction summary call does not count. 0 means no limit.
     prepare_timeout_seconds: float = Field(default=0, ge=0)
@@ -188,7 +209,12 @@ class GatewayConfig(BaseModel):
         return value
 
     @field_validator(
-        "client_rules", "storage", "default_upstreams", "default_profile", mode="before"
+        "client_rules",
+        "storage",
+        "default_upstreams",
+        "default_profile",
+        "upstream_egress_exempt_hosts",
+        mode="before",
     )
     @classmethod
     def parse_json(cls, value):

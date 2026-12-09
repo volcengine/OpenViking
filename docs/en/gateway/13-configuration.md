@@ -54,7 +54,8 @@ An embedded and a standalone gateway share most fields; they differ in which fil
 | `log_retention_days` | Both | `30` | 1 or more | Days to keep request logs in storage; stdout and file retention is managed by the log collector |
 | `max_body_bytes` | Both | `268435456` (256 MiB) | 1,024 or more | Size limit for requests and uploads, in bytes |
 | `upstream_timeout_seconds` | Both | `600` | More than 0 | Seconds the gateway waits on the provider: for a reply to start (connecting, sending the request, receiving the headers), and then for each further part of the reply. A reply that keeps arriving is not cut off, however long it runs. When the wait runs out the client gets 504 `upstream_timeout`, or an error event at the end of a stream that has started |
-| `upstream_egress` | Both | `any` | `any`, `public` | Which upstream addresses the gateway connects to. `public` requires `https` Base URLs and refuses any address that is not globally routable: an IP-literal host when an upstream is saved and again when the gateway connects, and a host name whose DNS answer holds such an address when the gateway connects, with 403 `upstream_address_blocked`. `default_upstreams` that break the rule stop the gateway at startup. Calls to OpenViking are not affected; see [Upstream addresses](11-security-and-data.md#upstream-egress) |
+| `upstream_egress` | Both | `any` | `any`, `public` | `public` requires HTTPS. It checks IP literals when saving upstreams and loading defaults, then checks the URL and DNS answers at connection time. A blocked model request returns 403 `upstream_address_blocked`. See [Upstream addresses](11-security-and-data.md#upstream-egress) |
+| `upstream_egress_exempt_hosts` | Both | `[]` | Array of exact ASCII DNS hostnames | In `public` mode, these names may resolve to non-public addresses. Matching ignores case and one trailing dot. Entries apply to the named host only. IP literals, wildcards, URLs and ports are invalid. HTTPS and certificate verification still apply. |
 | `prepare_timeout_seconds` | Both | `0` | 0 or more | Seconds the gateway may spend adding memory to a request (session lookup, recall, profile, tools) before it forwards the request without memory, flagged `prepare_timeout`. A compaction summary call does not count. `0` means no limit |
 | `summary_timeout_seconds` | Both | `0` | 0 or more | Total seconds for one compaction summary call; see [How the summary is written](05-long-conversations.md#how-the-summary-is-written). `0` means `upstream_timeout_seconds` |
 | `openviking_budget_seconds` | Both | `0` | 0 or more | One deadline per request, counted from its arrival, for the key check, recall, the profile and the tool list; see [OpenViking is degraded](12-troubleshooting.md#openviking-is-degraded). `0` keeps each call's own timeout |
@@ -136,6 +137,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 - A value in the file can also be a `"$VAR"` reference, resolved from the environment.
 - The `encryption` block can only be set in the file.
 - `client_rules`, `storage`, `default_upstreams` and `default_profile` take whole sections as JSON, for example `OPENVIKING_GATEWAY_CLIENT_RULES='{"auxiliary_patterns":{"add":["You are the Acme title writer"]}}'` or `OPENVIKING_GATEWAY_DEFAULT_PROFILE='{"max_tokens":2400}'`.
+- The `OPENVIKING_GATEWAY_UPSTREAM_EGRESS_EXEMPT_HOSTS` variable takes a JSON array, for example `["ark.cn-beijing.volces.com"]`.
 - Containers usually need no file: set the fields they need as variables.
 
 ## Validation {#validation}

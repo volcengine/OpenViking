@@ -7,7 +7,7 @@ import json
 import logging
 import socket
 import time
-from contextlib import nullcontext
+from contextlib import asynccontextmanager
 from typing import NamedTuple
 from urllib.parse import quote, unquote_plus
 
@@ -77,14 +77,17 @@ class UpstreamBlocked(aiohttp.ClientError):
 
 
 class PublicResolver(AbstractResolver):
-    """Resolves upstream hosts; an answer with any address that is not global is refused."""
+    """Require globally routable DNS answers except for operator-configured hostnames."""
 
-    def __init__(self):
+    def __init__(self, exempt_hosts: list[str]):
         self.inner = DefaultResolver()
+        self.exempt_hosts = frozenset(exempt_hosts)
 
     async def resolve(self, host, port=0, family=socket.AF_INET):
         hosts = await self.inner.resolve(host, port, family)
-        if not all(routable(item["host"]) for item in hosts):
+        if host.lower().removesuffix(".") not in self.exempt_hosts and not all(
+            routable(item["host"]) for item in hosts
+        ):
             raise UpstreamBlocked(host)
         return hosts
 
@@ -99,18 +102,26 @@ async def refuse_private_literal(_session, _context, params):
         raise UpstreamBlocked(params.url.raw_host)
 
 
-def upstream_session(config, http):
+@asynccontextmanager
+async def upstream_session(config, http):
     """The session for model upstreams: OpenViking's own unless upstream_egress is "public"."""
     if config.upstream_egress == "any":
-        return nullcontext(http)
+        yield http
+        return
     trace = aiohttp.TraceConfig()
     trace.on_request_start.append(refuse_private_literal)
-    return aiohttp.ClientSession(
-        auto_decompress=False,
-        trust_env=False,
-        connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512, resolver=PublicResolver()),
-        trace_configs=[trace],
-    )
+    resolver = PublicResolver(config.upstream_egress_exempt_hosts)
+    try:
+        async with aiohttp.ClientSession(
+            auto_decompress=False,
+            trust_env=False,
+            connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512, resolver=resolver),
+            trace_configs=[trace],
+        ) as session:
+            yield session
+    finally:
+        # aiohttp closes only resolvers it creates itself.
+        await resolver.close()
 
 
 async def open_upstream(http, method, url, wait, total=None, **kwargs):
@@ -130,7 +141,10 @@ async def open_upstream(http, method, url, wait, total=None, **kwargs):
 def upstream_failure(error):
     """The model-route error for a failed upstream call; never the exception's own text."""
     if isinstance(error, UpstreamBlocked):
-        return GatewayError("upstream_address_blocked", "Model upstream address is not public")
+        return GatewayError(
+            "upstream_address_blocked",
+            "Model upstream address is blocked by the gateway egress policy",
+        )
     # aiohttp's ServerTimeoutError is a ClientError too: the timeout check comes first.
     if isinstance(error, asyncio.TimeoutError):
         return GatewayError("upstream_timeout", "Model upstream did not answer in time")
