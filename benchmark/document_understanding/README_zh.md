@@ -181,7 +181,7 @@ OmniDocBench 的 Overall 由文本、表格、公式三项计算，阅读顺序�
 | 提交节奏 | `--submit-interval N`，默认至少间隔 `1` 秒；并发与提交频率分别控制 |
 | 并发 | `--concurrency N`，默认 `2`；一个名额覆盖提交、轮询、下载 |
 | 批量 URL | URL 每行一个存入 `urls.txt`，执行 `python run.py parse urls.txt predictions/custom --concurrency 2` |
-| JSONL 清单 | 每行一个 JSON，`image` 为文件名、`file_url` 为公网直链；格式见下方 [自定义文档](#可选解析自定义文档)，`examples/pages.jsonl` 为单页示例 |
+| JSONL 清单 | 每行一个 JSON，`image` 为文件名、`file_url` 为公网直链；格式见下方 [自定义文档](#解析自定义文档)，`examples/pages.jsonl` 为单页示例 |
 | 认证 | 设置环境变量 `UNDERSTANDING_API_KEY`；否则按提示输入 |
 | 服务地址 | 默认 `https://api.vikingdb.cn-beijing.volces.com/understanding-api`，可通过 `UNDERSTANDING_BASE` 覆盖 |
 | 失败回补 | `--failed-retries N`，默认 `2`，设为 `0` 关闭 |
@@ -189,7 +189,7 @@ OmniDocBench 的 Overall 由文本、表格、公式三项计算，阅读顺序�
 
 若服务方给出其他入口，先设置 `UNDERSTANDING_BASE` 再执行命令。无需修改脚本源码。评测输入必须保留官方文件名；URL 末尾不是原始文件名时请使用下方 [JSONL 清单格式](#jsonl-清单格式)。
 
-## 可选：解析自定义文档
+## 解析自定义文档
 
 如需测试任意 PDF 或图片，将文件上传到对象存储或其他 HTTP 服务取得公网直链，即可直接解析：
 
