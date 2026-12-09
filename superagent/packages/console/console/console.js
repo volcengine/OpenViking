@@ -112,7 +112,7 @@ function logo(runtime, size = '') {
     : runtimeLabel(runtime).slice(0, 1));
 }
 
-const CHANNEL_BRAND = new Set(['lark', 'weixin']);
+const CHANNEL_BRAND = new Set(['lark', 'weixin', 'email', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk']);
 // A mailbox Connector is `email-<name>`; the rest are named after their IM.
 const channelType = (id) => (/^email-/.test(id) ? 'email' : id);
 function channelLabel(id) {

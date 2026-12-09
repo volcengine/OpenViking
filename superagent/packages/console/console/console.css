@@ -1341,9 +1341,9 @@ main[data-page="instances"] { max-width: 820px; margin-inline: auto; }
 .ui-select.channel-picker-select { width: 100%; }
 .ui-select.channel-picker-select .select-trigger { height: var(--control-large); border-radius: var(--radius-medium); background: var(--surface-inset); }
 .ui-select.channel-picker-select .select-value { display: inline-flex; align-items: center; gap: 8px; }
-.ui-select.channel-picker-select .logo.xs { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; }
-.ui-select.channel-picker-select .logo.xs img { width: 14px; height: 14px; }
-.ui-select.channel-picker-select .select-menu { width: 100%; max-width: 100%; }
+.ui-select.channel-picker-select .logo.xs { width: 24px; height: 24px; border-radius: 6px; font-size: 11px; }
+.ui-select.channel-picker-select .logo.xs img { width: 16px; height: 16px; }
+.ui-select.channel-picker-select .select-menu { width: 100%; max-width: 100%; max-height: min(480px, 68vh); }
 .instance-manage-sub { color: var(--faint); font-size: var(--type-label); }
 
 .stepper { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 20px; }

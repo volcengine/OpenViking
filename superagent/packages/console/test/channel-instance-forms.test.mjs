@@ -168,6 +168,15 @@ test('add-channel API gates writes on apiKey and adds sync channels (dingtalk + 
   assert.equal(catalog.channels.find((c) => c.id === 'lark')?.connected, true);
   assert.equal(catalog.channels.find((c) => c.id === 'dingtalk')?.connected, false);
 
+  // Every built-in channel ships an authentic SVG brand logo served by Console
+  for (const ch of catalog.channels) {
+    const res = await fetch(`${srv.url}brand/${ch.id}.svg`);
+    assert.equal(res.status, 200, `brand/${ch.id}.svg should return 200`);
+    assert.match(res.headers.get('content-type') || '', /image\/svg\+xml/);
+    const svg = await res.text();
+    assert.ok(svg.includes('<svg'), `brand/${ch.id}.svg should contain <svg`);
+  }
+
   // Add DingTalk
   const dtRes = await inst.addChannel({
     revision: catalog.revision,
