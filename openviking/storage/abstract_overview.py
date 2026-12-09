@@ -535,6 +535,8 @@ async def write_abstract_overview(
     Exact equality is checked under the lock so stable refreshes do not touch
     modification times or create noisy Git diffs. A missing abstract input
     allows a directory to publish an overview without creating an empty L0.
+    An abstract-specific source takes precedence over the existing overview's
+    source, including on later refreshes of the abstract.
     """
 
     if is_stale is not None and await is_stale():
@@ -618,7 +620,7 @@ async def write_abstract_overview(
             else None
         )
         abstract_metadata = merged_metadata
-        if abstract_source is not None and "source" not in merged_metadata:
+        if abstract_source is not None and "source" not in (metadata or {}):
             abstract_metadata = {**merged_metadata, "source": abstract_source}
         rendered_abstract = (
             render_abstract_overview(ContextLevel.ABSTRACT, dir_uri, abstract, abstract_metadata)

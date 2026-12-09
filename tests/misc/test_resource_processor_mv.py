@@ -807,9 +807,28 @@ async def test_directory_semantic_ingest_commits_plan_before_summarizer(monkeypa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("source_format", "document_scope"), [("docx", "document"), ("zip", None)])
+@pytest.mark.parametrize(
+    ("source_uri", "source_format", "ingest_args", "document_scope"),
+    [
+        ("https://example.com/guide.docx", "docx", {}, "document"),
+        (
+            "https://example.larkoffice.com/docx/guide",
+            "docx",
+            {"enable_nested_import": True},
+            None,
+        ),
+        (
+            "https://example.larkoffice.com/wiki/guide",
+            "wiki",
+            {"enable_nested_import": True, "nested_depth": 2},
+            None,
+        ),
+        ("https://example.com/guide.zip", "zip", {}, None),
+    ],
+    ids=["single-document", "nested-feishu-docx", "nested-feishu-wiki", "zip"],
+)
 async def test_url_import_passes_source_to_queued_semantic_plan(
-    monkeypatch, watch_vfs, tmp_path, source_format, document_scope
+    monkeypatch, watch_vfs, tmp_path, source_uri, source_format, ingest_args, document_scope
 ):
     from openviking.parse.base import NodeType, ParseResult, ResourceNode
     from openviking.parse.output import LocalParseOutputStore
@@ -818,16 +837,18 @@ async def test_url_import_passes_source_to_queued_semantic_plan(
     from openviking_cli.session.user_id import UserIdentifier
 
     root_uri = "viking://resources/doc"
-    source_uri = f"https://example.com/guide.{source_format}"
     ctx = RequestContext(user=UserIdentifier("acct", "alice"), role=Role.ADMIN)
     _patch_viking_fs(monkeypatch, watch_vfs)
     monkeypatch.setattr("openviking.parse.tree_builder.get_viking_fs", lambda: watch_vfs)
     store = LocalParseOutputStore(local_root=str(tmp_path / "document-artifact"))
     artifact = await store.create_artifact()
     await store.write_bytes(artifact, "guide/chapter/body.md", b"Chapter content")
+    if ingest_args.get("enable_nested_import"):
+        await store.write_bytes(artifact, "guide/linked-document/body.md", b"Linked document")
 
     processor = ResourceProcessor(vikingdb=_DummyVikingDB(), media_storage=None)
     processor._build_parse_output_store = MagicMock(return_value=store)
+    processor._feishu_source_config_kwargs = AsyncMock(side_effect=lambda ctx, kwargs: kwargs)
     processor._get_media_processor = MagicMock(
         return_value=SimpleNamespace(
             process=AsyncMock(
@@ -851,6 +872,7 @@ async def test_url_import_passes_source_to_queued_semantic_plan(
         summarize=True,
         build_index=False,
         defer_post_processing=True,
+        **ingest_args,
     )
     assert result["status"] == "success", result
     prepared = result["_post_process"]
