@@ -8,6 +8,7 @@ All queues are managed through NamedQueue.
 import asyncio
 import atexit
 import threading
+import time
 from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Set, Union
 
 from openviking.observability.log_safety import safe_path_for_log, short_hash
@@ -43,6 +44,7 @@ def init_queue_manager(
     max_concurrent_external_task: int = 10,
     *,
     middlewares: Sequence[QueueMiddleware] = (),
+    drain_timeout_seconds: float = 5.0,
 ) -> "QueueManager":
     """Initialize QueueManager singleton.
 
@@ -71,6 +73,7 @@ def init_queue_manager(
         max_concurrent_session_commit=max_concurrent_session_commit,
         max_concurrent_external_task=max_concurrent_external_task,
         middlewares=middlewares,
+        drain_timeout_seconds=drain_timeout_seconds,
     )
     return _instance
 
@@ -120,6 +123,7 @@ class QueueManager:
         max_concurrent_external_task: int = 10,
         *,
         middlewares: Sequence[QueueMiddleware] = (),
+        drain_timeout_seconds: float = 5.0,
     ):
         """Initialize QueueManager."""
         self._agfs = agfs
@@ -132,6 +136,10 @@ class QueueManager:
         self._max_concurrent_reindex = max_concurrent_reindex
         self._max_concurrent_session_commit = max_concurrent_session_commit
         self._max_concurrent_external_task = max_concurrent_external_task
+        self._drain_timeout_seconds = drain_timeout_seconds
+        self._shutdown_deadline: Optional[float] = None
+        self._single_deliveries: Dict[str, asyncio.Task] = {}
+        self._single_drain_tasks: Set[asyncio.Task] = set()
         self._queues: Dict[str, NamedQueue] = {}
         self._started = False
         self._queue_threads: Dict[str, threading.Thread] = {}
@@ -163,6 +171,7 @@ class QueueManager:
             raise RuntimeError("QueueManager requires a VLM resolver before semantic workers start")
 
         self._started = True
+        self._shutdown_deadline = None
 
         # Start queue workers for existing queues
         for queue in list(self._queues.values()):
@@ -330,8 +339,18 @@ class QueueManager:
                 while not stop_event.is_set():
                     try:
                         queue_size = loop.run_until_complete(queue.size())
+                        if stop_event.is_set():
+                            break
                         if queue.has_dequeue_handler() and queue_size > 0:
-                            data = loop.run_until_complete(queue.dequeue())
+                            task = loop.create_task(queue.dequeue())
+                            self._single_deliveries[queue.name] = task
+                            # 停止信号可能先于登记到达，单并发仍使用原 dequeue 路径。
+                            if stop_event.is_set():
+                                self._arm_single_drain(task)
+                            try:
+                                data = loop.run_until_complete(task)
+                            finally:
+                                self._single_deliveries.pop(queue.name, None)
                             if data is not None:
                                 logger.debug(
                                     "Dequeued message from %s", short_hash(str(queue.name))
@@ -406,10 +425,18 @@ class QueueManager:
             active_tasks = {t for t in active_tasks if not t.done()}
 
             # While capacity remains, keep draining the queue
-            while len(active_tasks) < max_concurrent:
+            while len(active_tasks) < max_concurrent and not stop_event.is_set():
                 if not queue.has_dequeue_handler():
                     break
-                data = await queue.dequeue_raw()
+                try:
+                    data = await queue.dequeue_raw()
+                except Exception as exc:
+                    logger.info(
+                        "Queue receive failed queue=%s error_type=%s",
+                        short_hash(str(queue.name)),
+                        type(exc).__name__,
+                    )
+                    break
                 if data is None:
                     break
                 task = asyncio.create_task(process_one(data))
@@ -424,10 +451,13 @@ class QueueManager:
 
         # Drain remaining in-flight tasks on shutdown (with timeout)
         if active_tasks:
+            deadline = self._shutdown_deadline
+            if deadline is None:
+                deadline = time.monotonic() + self._drain_timeout_seconds
             try:
                 await asyncio.wait_for(
                     asyncio.gather(*active_tasks, return_exceptions=True),
-                    timeout=5.0,
+                    timeout=max(0.0, deadline - time.monotonic()),
                 )
             except asyncio.TimeoutError as _log_error:
                 logger.info(
@@ -440,16 +470,42 @@ class QueueManager:
                     t.cancel()
                 await asyncio.gather(*active_tasks, return_exceptions=True)
 
+    def _arm_single_drain(self, task: asyncio.Task) -> None:
+        """在所属事件循环按共同截止时间取消一次，保留 handler 的清理机会。"""
+        if task.done() or task in self._single_drain_tasks:
+            return
+        self._single_drain_tasks.add(task)
+        deadline = self._shutdown_deadline
+        if deadline is None:
+            deadline = time.monotonic() + self._drain_timeout_seconds
+        handle = task.get_loop().call_later(max(0.0, deadline - time.monotonic()), task.cancel)
+
+        def finished(_task: asyncio.Task) -> None:
+            handle.cancel()
+            self._single_drain_tasks.discard(_task)
+
+        task.add_done_callback(finished)
+
     def stop_workers(self) -> None:
         """Drain consumers while retaining queue clients and handlers for reuse."""
+        if self._shutdown_deadline is None:
+            self._shutdown_deadline = time.monotonic() + self._drain_timeout_seconds
         # Stop queue workers
         for stop_event in self._queue_stop_events.values():
             stop_event.set()
+        for task in list(self._single_deliveries.values()):
+            loop = task.get_loop()
+            try:
+                loop.call_soon_threadsafe(self._arm_single_drain, task)
+            except RuntimeError:
+                if not loop.is_closed():
+                    raise
         if self.EMBEDDING not in self._queue_threads:
             self._embedding_worker_stopped.set()
         alive_workers = []
+        cleanup_deadline = self._shutdown_deadline + 10.0
         for name, thread in self._queue_threads.items():
-            thread.join(timeout=10.0)
+            thread.join(timeout=max(0.0, cleanup_deadline - time.monotonic()))
             if thread.is_alive():
                 logger.info("Worker thread %s did not exit in time", short_hash(str(name)))
                 alive_workers.append(name)
