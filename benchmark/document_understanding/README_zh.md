@@ -12,7 +12,7 @@
 
 ## 结果速览
 
-按本仓库默认配置在火山引擎公网 Understanding API 端点（2026-12-09）跑出的结果：
+使用本仓库默认配置、于 2026-12-09 调用火山引擎公网 Understanding API 端点跑出的参考结果：
 
 **OmniDocBench v1.6 Full · Overall 98.58**
 
@@ -154,7 +154,7 @@ python run.py parse examples/puredocbench/real.jsonl predictions/real --concurre
 python run.py score real predictions/real
 ```
 
-三组均分为 Clean、Digital、Real 的 Overall 算术平均值。数据来源、固定版本与评分过程见 [PureDocBench 指南](docs/puredocbench.md)。
+三组均分为 Clean、Digital、Real 三个 track 的 Overall 算术平均值。数据来源、固定版本与评分过程见 [PureDocBench 指南](docs/puredocbench.md)。
 
 ## 查看和核验结果
 
@@ -162,11 +162,11 @@ python run.py score real predictions/real
 
 | 文件位置 | 内容 |
 | --- | --- |
-| `predictions/<组名>/*.md` | 服务返回的逐页 Markdown |
-| `predictions/<组名>/.tasks/` | 任务 ID 与断点续跑状态 |
-| `predictions/<组名>/.events.jsonl` | 提交、失败与结果哈希记录 |
-| `runs/<组名>/<运行时间>/scores.json` | Overall 与分项得分 |
-| `runs/<组名>/<运行时间>/` | 本次评分配置和评测产物，应完整保留 |
+| `predictions/<track>/*.md` | 服务返回的逐页 Markdown |
+| `predictions/<track>/.tasks/` | 任务 ID 与断点续跑状态 |
+| `predictions/<track>/.events.jsonl` | 提交、失败与结果哈希记录 |
+| `runs/<track>/<运行时间>/scores.json` | Overall 与分项得分 |
+| `runs/<track>/<运行时间>/` | 本次评分配置和评测产物，应完整保留 |
 
 OmniDocBench 的 track 参数为 `omni`，PureDocBench 为 `clean`、`digital`、`real`。
 
