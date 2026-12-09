@@ -133,28 +133,6 @@ export function buildContextSearchBody(cfg = {}, options = {}) {
   const decayProtection = String(cfg.recallEventsDecayProtection ?? "").trim();
   if (decayProtection && decayProtection !== "off") body.events_time_decay_protection = decayProtection;
 
-  // Tri-state semantics: null/undefined omits extra_scopes so the server or
-  // cloud proxy applies its default policy; an explicit array (including `[]`
-  // to disable auxiliary scopes) is sent verbatim to override the server.
-  if (Array.isArray(cfg.recallExtraScopes)) {
-    const scopes = [];
-    for (const item of cfg.recallExtraScopes) {
-      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-      const targetUri = String(item.uri ?? item.target_uri ?? "").trim();
-      if (!targetUri) continue;
-      const scope = { target_uri: targetUri };
-      const scopeType = String(item.type ?? "").trim();
-      if (scopeType) scope.type = scopeType;
-      const rawQuota = item.quota ?? item.limit;
-      if (rawQuota !== undefined && rawQuota !== null && rawQuota !== "") {
-        const quota = Math.floor(Number(rawQuota));
-        if (Number.isFinite(quota)) scope.limit = Math.max(1, Math.min(10, quota));
-      }
-      scopes.push(scope);
-    }
-    body.extra_scopes = scopes;
-  }
-
   const sessionId = String(options.sessionId || "").trim();
   if (sessionId) {
     body.session_id = sessionId;
@@ -435,7 +413,7 @@ function formatFallback(items, cfg, log = () => {}) {
   return { rendered: lines.join("\n"), contentCount, hintCount, budgetUsed };
 }
 
-const DOWNGRADE_MEMO_TTL_MS = 6 * 60 * 60 * 1000;
+const LEGACY_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 function stateFile(name, cfg = {}) {
   const override = String(cfg.stateDir || process.env.OPENVIKING_STATE_DIR || "").trim();
@@ -454,65 +432,32 @@ async function writeJsonFile(path, value) {
 }
 
 /**
- * For the short while a server keeps rejecting a recall request field, remember
- * the rejection so later turns skip the doomed request. Each field has its own
- * file under the state directory.
+ * Remember when the server rejects `peer_scope`. Dropping the field widens
+ * recall from the caller's own peer to the whole user root, so doctor reads
+ * this file back and warns.
  */
-export function downgradeMemoPath(file) {
-  return stateFile(file);
+export function peerScopeMemoPath() {
+  return stateFile("peer-scope.json");
 }
 
-export async function readDowngradeMemo(path, now = Date.now()) {
+export async function readPeerScopeDowngrade(path = peerScopeMemoPath(), now = Date.now()) {
   const cached = await readJsonFile(path);
   if (!cached?.legacyUntil || Number(cached.legacyUntil) <= now) return null;
   return cached;
 }
 
-export async function markDowngradeMemo(path, scope, status, now = Date.now()) {
+export async function markPeerScopeDowngrade(scope, status, path = peerScopeMemoPath(), now = Date.now()) {
   await writeJsonFile(path, {
-    legacyUntil: now + DOWNGRADE_MEMO_TTL_MS,
+    legacyUntil: now + LEGACY_CACHE_TTL_MS,
     scope: String(scope || ""),
     status: Number(status) || 0,
     at: now,
   });
 }
 
-/**
- * Remember when the server rejects `peer_scope`. Dropping the field widens
- * recall from the caller's own peer to the whole user root, so doctor reads
- * this file back and warns.
- */
-export function peerScopeMemoPath() {
-  return downgradeMemoPath("peer-scope.json");
-}
-
-export async function readPeerScopeDowngrade(path = peerScopeMemoPath(), now = Date.now()) {
-  return readDowngradeMemo(path, now);
-}
-
-export async function markPeerScopeDowngrade(scope, status, path = peerScopeMemoPath(), now = Date.now()) {
-  return markDowngradeMemo(path, scope, status, now);
-}
-
-function extraScopesMemoPath() {
-  return downgradeMemoPath("extra-scopes.json");
-}
-
 function looksLikeUnknownField(res) {
   const text = JSON.stringify(res?.error ?? res?.result ?? res?.detail ?? "").toLowerCase();
   return text.includes("extra") || text.includes("mode") || text.includes("unexpected");
-}
-
-// The kernel reports every request-validation failure with the location named
-// `body.extra_scopes...`, so the location alone cannot tell the cases apart.
-// Its marker for an unknown field — pydantic type `extra_forbidden`, message
-// "Extra inputs are not permitted" — is what says the field itself is not
-// permitted; a rejected value inside our own payload lacks the marker and is a
-// configuration error that must keep failing loudly.
-function looksLikeExtraScopesUnknownField(res) {
-  const text = JSON.stringify(res?.error ?? res?.result ?? res?.detail ?? "").toLowerCase();
-  return text.includes("extra_scopes")
-    && (text.includes("extra_forbidden") || text.includes("extra inputs are not permitted"));
 }
 
 // Recalled text is the user's own history. Without a provenance boundary a model
@@ -558,25 +503,10 @@ export async function fetchAssembledContext(fetchJSON, cfg, query, options = {})
 
   const body = buildContextSearchBody(cfg, options);
   body.query = query;
-  const memoPath = options.extraScopesMemoPath || extraScopesMemoPath();
-  if ("extra_scopes" in body && await readDowngradeMemo(memoPath)) {
-    delete body.extra_scopes;
-  }
-  const post = () => fetchJSON("/api/v1/search/search", {
+  const res = await fetchJSON("/api/v1/search/search", {
     method: "POST",
     body: JSON.stringify(body),
   }, { actorPeerId, timeoutMs: contextRequestTimeoutMs(cfg, body) });
-
-  let res = await post();
-  if (!res.ok && "extra_scopes" in body && (res.status === 400 || res.status === 422)
-    && looksLikeExtraScopesUnknownField(res)) {
-    // Unknown field: remember the downgrade so the turns that follow skip the request.
-    const status = res.status || 0;
-    await markDowngradeMemo(memoPath, "extra_scopes", status);
-    log("recall_extra_scopes_downgrade", { status });
-    delete body.extra_scopes;
-    res = await post();
-  }
 
   if (!res.ok) {
     const status = res.status || 0;
@@ -615,10 +545,6 @@ export function normalizeContextEntry(entry = {}) {
     category: String(entry.category || entry.type || "memory").trim() || "memory",
     detail: String(entry.detail || entry.mode || "").trim(),
     score: Number(entry.score) || 0,
-    ...(typeof entry.scope_type === "string" && entry.scope_type.trim()
-      ? { scope_type: entry.scope_type.trim() }
-      : {}),
-    tags: Array.isArray(entry.tags) ? entry.tags.filter((tag) => typeof tag === "string") : [],
     text: String(
       entry.text || entry.content || entry.summary || entry.abstract || entry.uri || "",
     ).trim(),
@@ -698,7 +624,7 @@ export async function postRecall(fetchJSON, body, opts = {}) {
 
   // A remembered downgrade is still a downgrade: recall runs wider than the
   // caller asked for, so the memo doubles as the doctor's evidence.
-  if (!strict && request.peer_scope && await readDowngradeMemo(memoPath)) {
+  if (!strict && request.peer_scope && await readPeerScopeDowngrade(memoPath)) {
     delete request.peer_scope;
   }
 
@@ -719,7 +645,7 @@ export async function postRecall(fetchJSON, body, opts = {}) {
 
   const downgraded = { ...request };
   delete downgraded.peer_scope;
-  await markDowngradeMemo(memoPath, String(request.peer_scope), res.status || 0);
+  await markPeerScopeDowngrade(String(request.peer_scope), res.status || 0, memoPath);
   log("recall_peer_scope_downgrade", { status: res.status || 0 });
   return fetchJSON("/api/v1/search/recall", {
     method: "POST",

@@ -1880,10 +1880,10 @@ async def test_extra_scope_drops_ledger_cooled_uris(monkeypatch):
             return {cooled_uri}
 
         async def record(self, entries):
-            del entries
+            _ = entries
 
     async def fake_load(**kwargs):
-        del kwargs
+        _ = kwargs
         return _Ledger()
 
     monkeypatch.setattr(pipeline_module.RecallLedger, "load", staticmethod(fake_load))

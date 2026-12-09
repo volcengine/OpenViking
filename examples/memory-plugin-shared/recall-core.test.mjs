@@ -11,9 +11,7 @@ import {
   buildRecallBlockDetailed,
   contextRequestTimeoutMs,
   estimateTokens,
-  normalizeContextEntry,
   postRecall,
-  readDowngradeMemo,
   readPeerScopeDowngrade,
 } from "../agent-hook-plugin/lib/recall-core.mjs";
 
@@ -107,116 +105,6 @@ test("context requests omit defaults owned by the server", () => {
   assert.equal(body.score_threshold, 0.35);
   assert.equal(body.session_id, "cx-defaults");
   assert.equal(body.dedup_turns, 5);
-});
-
-test("context requests map recallExtraScopes with tri-state semantics", () => {
-  const body = buildContextSearchBody({
-    recallExtraScopes: [
-      { type: "SHARED_DOCS", uri: " viking://resources/shared-docs/ ", quota: 7 },
-    ],
-  });
-
-  assert.deepEqual(body.extra_scopes, [
-    { type: "SHARED_DOCS", target_uri: "viking://resources/shared-docs/", limit: 7 },
-  ]);
-  assert.deepEqual(
-    buildContextSearchBody({
-      recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs/" }],
-    }).extra_scopes,
-    [{ type: "SHARED_DOCS", target_uri: "viking://resources/shared-docs/" }],
-  );
-  // Explicit [] disables server defaults; null/undefined omits the field.
-  assert.deepEqual(buildContextSearchBody({ recallExtraScopes: [] }).extra_scopes, []);
-  assert.equal(buildContextSearchBody({ recallExtraScopes: null }).extra_scopes, undefined);
-  assert.equal(buildContextSearchBody({}).extra_scopes, undefined);
-});
-
-test("context requests clamp extra scope quota", () => {
-  const clamped = buildContextSearchBody({
-    recallExtraScopes: [
-      { type: "SHARED_DOCS", uri: "viking://resources/shared-docs", quota: 99 },
-    ],
-  });
-  assert.equal(clamped.extra_scopes[0].limit, 10);
-});
-
-test("context recall retries a field-not-permitted extra_scopes 400 once and later turns skip it", async () => {
-  const memoPath = await tempPath("extra-scopes.json");
-  const cfg = { recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs" }] };
-  const message = "Invalid request parameters: body.extra_scopes: Extra inputs are not permitted";
-  const kernelUnknownField = {
-    ok: false,
-    status: 400,
-    error: { code: "INVALID_ARGUMENT", message, details: { validation_errors: [
-      { loc: ["body", "extra_scopes"], message: "Extra inputs are not permitted", type: "extra_forbidden" },
-    ] } },
-  };
-  const firstCalls = [];
-  const block = await buildRecallBlock(async (_path, init) => {
-    firstCalls.push(JSON.parse(init.body));
-    if (firstCalls.length === 1) return kernelUnknownField;
-    return { ok: true, result: { rendered: "assembled body", entries: [{ uri: "viking://a" }], stats: {} } };
-  }, cfg, "hello", { extraScopesMemoPath: memoPath });
-
-  assert.equal(firstCalls.length, 2);
-  assert.ok(Array.isArray(firstCalls[0].extra_scopes));
-  assert.equal(firstCalls[1].extra_scopes, undefined);
-  assert.match(block, /assembled body/);
-  assert.ok((await readDowngradeMemo(memoPath)).legacyUntil > Date.now());
-
-  const laterCalls = [];
-  await buildRecallBlock(async (_path, init) => {
-    laterCalls.push(JSON.parse(init.body));
-    return { ok: true, result: { rendered: "assembled body", entries: [{ uri: "viking://a" }], stats: {} } };
-  }, cfg, "hello", { extraScopesMemoPath: memoPath });
-  assert.equal(laterCalls.length, 1);
-  assert.equal(laterCalls[0].extra_scopes, undefined);
-});
-
-test("context recall keeps a rejected extra_scopes value failing loudly", async () => {
-  const memoPath = await tempPath("extra-scopes.json");
-  const calls = [];
-  // Same kernel shape and the same `body.extra_scopes...` location as the
-  // unknown field, but the marker names a rejected value, not the field.
-  const message = "Invalid request parameters: body.extra_scopes.0.target_uri: Value error, target URI is not reachable";
-  const result = await buildRecallBlockDetailed(async (_path, init) => {
-    calls.push(JSON.parse(init.body));
-    return {
-      ok: false,
-      status: 400,
-      error: { code: "INVALID_ARGUMENT", message, details: { validation_errors: [
-        { loc: ["body", "extra_scopes", 0, "target_uri"], message, type: "value_error" },
-      ] } },
-    };
-  }, { recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs" }] }, "hello", { extraScopesMemoPath: memoPath });
-
-  assert.equal(calls.length, 1);
-  assert.ok(Array.isArray(calls[0].extra_scopes));
-  assert.equal(result.stage, "request_rejected");
-  assert.equal(result.error, `OpenViking auto recall failed (HTTP 400): ${message}`);
-  assert.equal(await readDowngradeMemo(memoPath), null);
-});
-
-test("context recall returns an unrelated 400 without dropping the extra scope", async () => {
-  const memoPath = await tempPath("extra-scopes.json");
-  const calls = [];
-  const result = await buildRecallBlockDetailed(async (_path, init) => {
-    calls.push(JSON.parse(init.body));
-    return { ok: false, status: 400, error: "score_threshold must be a number" };
-  }, { recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs" }] }, "hello", { extraScopesMemoPath: memoPath });
-
-  assert.equal(calls.length, 1);
-  assert.ok(Array.isArray(calls[0].extra_scopes));
-  assert.equal(result.stage, "request_rejected");
-  assert.equal(await readDowngradeMemo(memoPath), null);
-});
-
-test("normalizeContextEntry keeps only string tags", () => {
-  assert.deepEqual(
-    normalizeContextEntry({ uri: "viking://a", tags: ["priority=high", 3, null, "other"] }).tags,
-    ["priority=high", "other"],
-  );
-  assert.deepEqual(normalizeContextEntry({ uri: "viking://a" }).tags, []);
 });
 
 test("coding-agent fallback recall explicitly uses the 0.35 threshold", () => {

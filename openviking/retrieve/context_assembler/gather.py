@@ -556,6 +556,8 @@ async def gather_candidates(
         candidates.sort(key=_rank_key, reverse=True)
         return candidates
 
+    active: List[Tuple[str, int]] = []
+    total = 0
     rerank_groups: List[List[Candidate]] = []
     rerank_thresholds: List[Optional[float]] = []
     capped = 0

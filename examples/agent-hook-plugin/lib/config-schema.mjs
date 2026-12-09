@@ -105,14 +105,6 @@ export const KNOBS = [
     env: "OPENVIKING_RECALL_EXCLUDE_URIS",
     capability: "recall",
   },
-  // Optional client-side override for auxiliary recall scopes, each an object
-  // `{ type?, uri, quota? }` (e.g. `{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs/", quota: 5 }`).
-  // `null` (default) omits `extra_scopes` so the server / cloud proxy applies its
-  // default policy; `[]` explicitly disables auxiliary scopes; a non-empty array
-  // replaces the server default. A server that predates `extra_scopes` rejects
-  // the field once; the client retries without it and memoises the downgrade in
-  // state/extra-scopes.json.
-  { name: "recallExtraScopes", type: "scopes", default: null, env: "OPENVIKING_RECALL_EXTRA_SCOPES", capability: "recall" },
 
   // Digest compression, off unless asked for. Claude Code reads this as the
   // tri-state off/client/server/auto through `normalizeRewriteMode`; Codex reads
@@ -358,35 +350,6 @@ export function coerceKnobValue(knob, raw, fallback) {
         : typeof raw === "string" ? raw.split(",") : null;
       if (!items) return fallback;
       return items.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean);
-    }
-    case "scopes": {
-      let items = raw;
-      if (typeof raw === "string") {
-        const trimmed = raw.trim();
-        if (!trimmed) return fallback;
-        try {
-          items = JSON.parse(trimmed);
-        } catch {
-          return fallback;
-        }
-      }
-      if (!Array.isArray(items)) return fallback;
-      const normalized = [];
-      for (const item of items) {
-        if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-        const uri = String(item.uri ?? item.target_uri ?? "").trim();
-        if (!uri) continue;
-        const entry = { uri };
-        const type = String(item.type ?? "").trim();
-        if (type) entry.type = type;
-        const rawQuota = item.quota ?? item.limit;
-        if (rawQuota !== undefined && rawQuota !== null && rawQuota !== "") {
-          const quota = Math.floor(Number(rawQuota));
-          if (Number.isFinite(quota)) entry.quota = Math.max(1, Math.min(10, quota));
-        }
-        normalized.push(entry);
-      }
-      return normalized;
     }
     default: {
       const text = String(raw ?? "").trim();
