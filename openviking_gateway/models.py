@@ -236,6 +236,22 @@ class Upstream(BaseModel):
         return value
 
 
+class HostUpstream(Upstream):
+    """One credentialed upstream supplied by the host for this request."""
+
+    id: str = Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")
+    name: str = ""
+    auth_mode: Literal["managed"] = "managed"
+    api_key: str = Field(min_length=1, max_length=1024, pattern=r"^[!-~]+$", repr=False)
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_ascii_url(cls, value: str) -> str:
+        if not value.isascii():
+            raise ValueError("base_url must be ASCII")
+        return value
+
+
 class UpstreamTestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     model: str | None = Field(default=None, min_length=1, max_length=256)
