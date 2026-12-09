@@ -359,7 +359,7 @@ async def test_interrupted_registry_restore_can_be_replayed(manager, tmp_path, m
     assert await manager.get_group_members("target", "team") == ["reader", "userA"]
 
 
-def test_snapshot_size_limits(monkeypatch, tmp_path):
+def test_snapshot_publish_failure_preserves_existing_file(monkeypatch, tmp_path):
     snapshot = {
         "version": 1,
         "account_id": "acme",
@@ -369,28 +369,43 @@ def test_snapshot_size_limits(monkeypatch, tmp_path):
     path = tmp_path / "a.jsonl"
     write_account_snapshot(str(path), snapshot)
     original = path.read_bytes()
-    monkeypatch.setattr("openviking.storage.ovpack.accounts.MAX_ACCOUNT_FILE_BYTES", 20)
-    with pytest.raises(InvalidArgumentError, match="size limit"):
+
+    def fail_publish(*args):
+        raise OSError("publish failed")
+
+    monkeypatch.setattr("openviking.storage.ovpack.accounts.os.replace", fail_publish)
+    with pytest.raises(OSError, match="publish failed"):
         write_account_snapshot(str(path), snapshot)
     assert path.read_bytes() == original and list(tmp_path.iterdir()) == [path]
-    with pytest.raises(InvalidArgumentError, match="size limit"):
-        read_account_snapshot(str(path))
+    assert read_account_snapshot(str(path)) == snapshot
 
 
-def test_jsonl_reader_enforces_record_size_limit(monkeypatch, tmp_path):
+@pytest.mark.parametrize("padding_bytes,group_count", [(1024 * 1024, 0), (2 * 1024 * 1024, 127)])
+def test_snapshot_roundtrip_exceeds_former_byte_limits(
+    monkeypatch, tmp_path, padding_bytes, group_count
+):
     path = tmp_path / "a.jsonl"
-    write_account_snapshot(
-        str(path),
-        {
-            "version": 1,
-            "account_id": "acme",
-            "users": [{"user_id": "a", "role": "user", "frozen_files": []}],
-            "groups": [{"group_id": "g", "members": ["a"]}],
-        },
-    )
-    monkeypatch.setattr("openviking.storage.ovpack.accounts.MAX_ACCOUNT_LINE_BYTES", 20)
-    with pytest.raises(InvalidArgumentError, match="size limit"):
-        read_account_snapshot(str(path))
+    snapshot = {
+        "version": 1,
+        "account_id": "acme",
+        "users": [{"user_id": "a", "role": "user", "frozen_files": []}],
+        "groups": [{"group_id": f"group-{index}", "members": []} for index in range(group_count)],
+    }
+    dumps = json.dumps
+    padding = " " * padding_bytes
+
+    def padded_json(*args, **kwargs):
+        # Valid JSON whitespace crosses the old byte limits with a small registry.
+        return dumps(*args, **kwargs) + padding
+
+    with monkeypatch.context() as patch:
+        patch.setattr("openviking.storage.ovpack.accounts.json.dumps", padded_json)
+        write_account_snapshot(str(path), snapshot)
+    with path.open("rb") as stream:
+        assert len(next(stream)) > 1024 * 1024
+    if group_count:
+        assert path.stat().st_size > 256 * 1024 * 1024
+    assert read_account_snapshot(str(path)) == snapshot
 
 
 @pytest.mark.asyncio

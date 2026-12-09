@@ -297,8 +297,8 @@ roles cannot be changed in place, including by ROOT. Restore cannot demote the
 executing ADMIN. Adding frozen restrictions still requires a USER target;
 restored frozen files still block subsequent content changes. Administrators must unfreeze
 affected files before data restore and reapply those settings afterward.
-User, group, and membership counts have no fixed limit. Snapshots allow 256 MiB per
-file and 1 MiB per JSONL record. Each membership is a separate record; empty groups
+User, group, and membership counts, file sizes, and JSONL record sizes have no
+fixed snapshot limit. Each membership is a separate record; empty groups
 are preserved. Maintenance reads include the complete account without truncating users.
 Backup reads user roles, frozen settings, and
 pending-deletion state together; a user pending deletion rejects the backup.

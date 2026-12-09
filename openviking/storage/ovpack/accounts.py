@@ -24,12 +24,10 @@ from openviking_cli.exceptions import (
 )
 
 ACCOUNT_SNAPSHOT_KIND = "openviking.account"
-MAX_ACCOUNT_FILE_BYTES = 256 * 1024 * 1024
-MAX_ACCOUNT_LINE_BYTES = 1024 * 1024
 
 
 def write_account_snapshot(to: str, snapshot: dict[str, Any]) -> str:
-    """Write bounded JSONL atomically; never publish a partial snapshot."""
+    """Write JSONL atomically; never publish a partial snapshot."""
     validate_account_snapshot(snapshot)
     path = Path(to)
     if path.is_dir():
@@ -38,18 +36,11 @@ def write_account_snapshot(to: str, snapshot: dict[str, Any]) -> str:
     fd, temporary = tempfile.mkstemp(prefix=f".{path.name}-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as stream:
-            total = 0
 
             def emit(record):
-                nonlocal total
                 line = (
                     json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
                 ).encode("utf-8")
-                total += len(line)
-                if len(line) > MAX_ACCOUNT_LINE_BYTES or total > MAX_ACCOUNT_FILE_BYTES:
-                    raise InvalidArgumentError(
-                        "Account snapshot exceeds the file or record size limit"
-                    )
                 stream.write(line)
 
             emit(
@@ -73,15 +64,11 @@ def write_account_snapshot(to: str, snapshot: dict[str, Any]) -> str:
 
 
 def read_account_snapshot(file_path: str) -> dict[str, Any]:
-    """Read bounded records and validate all references before registry writes."""
+    """Read JSONL records and validate all references before registry writes."""
     users, groups = [], {}
-    total = 0
     snapshot = None
     with open(file_path, "rb") as stream:
-        while line := stream.readline(MAX_ACCOUNT_LINE_BYTES + 1):
-            total += len(line)
-            if len(line) > MAX_ACCOUNT_LINE_BYTES or total > MAX_ACCOUNT_FILE_BYTES:
-                raise InvalidArgumentError("Account snapshot exceeds the file or record size limit")
+        for line in stream:
             try:
                 record = json.loads(line)
             except (ValueError, UnicodeError) as exc:

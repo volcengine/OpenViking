@@ -437,8 +437,8 @@ Example artifact (group records must precede their membership records):
 ```
 
 The full file is validated before any registry write. User, group, and membership
-counts have no fixed limit. Files are limited to 256 MiB and individual records
-to 1 MiB. Credentials and extra record fields are rejected. Empty groups are preserved.
+counts, file sizes, and individual record sizes have no fixed snapshot limit.
+Credentials and extra record fields are rejected. Empty groups are preserved.
 Existing user keys and target-only users/groups survive; saved users regain their
 roles and saved groups regain exact membership. Newly created users have no API key.
 The header's source account records provenance; the authenticated target account
