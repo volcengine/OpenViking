@@ -60,7 +60,7 @@ export function wikiConfirmation(
     if (cardType === 'compile_name' && request.kind === 'text') {
       const name = request.initialValue;
       if (name && validCompileName(normalizeCompileName(name)))
-        answer = { kind: 'text', value: normalizeCompileName(name) };
+        answer = { kind: 'text', value: name };
     } else if (cardType === 'compile_source' && request.kind === 'text') {
       const candidates = payload.suggested_values;
       if (
