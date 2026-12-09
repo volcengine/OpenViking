@@ -42,7 +42,7 @@ function decisionCapsuleLabel(message, formatDuration) {
   if (kind === 'worker') return t("派发 {0}", message.workers.join('、'));
   if (kind === 'delivered') {
     const dur = message.durationMs ? formatDuration(message.durationMs) : '';
-    return dur ? t("已回复 · {0}", dur) : t("投递结算");
+    return dur ? t("已回复 · {0}", dur) : t("已回复");
   }
   return DECISION_TYPES[kind]();
 }
@@ -50,7 +50,7 @@ function decisionCapsuleLabel(message, formatDuration) {
 export function conversationsView({
   h, instance, instanceId, sourceId, errorText, alive, reviewPage, renderTurnTrace,
   createSelect, channelLabel, channelLogo, formatTime, formatDuration, dayLabel,
-  initial, onStateChange, onCountChange,
+  initial, onStateChange, onCountChange, lookupForm,
 }) {
   const statusEl = (cls = '') => h('div', { class: `muted conv-status ${cls}`.trim(), role: 'status' });
 
@@ -97,7 +97,7 @@ export function conversationsView({
   const dirStatus = statusEl('conv-dir-status');
   const dirMore = h('button', { type: 'button', class: 'btn small conv-dir-more', hidden: true, onclick: () => void loadDirectory({ reset: false }) }, t("加载更多会话"));
 
-  const sidebar = h('aside', { class: 'panel conv-sidebar', 'aria-label': t("会话目录") },
+  const sidebar = h('aside', { class: 'conv-sidebar', 'aria-label': t("会话目录") },
     h('div', { class: 'conv-dir-head' },
       h('form', { class: 'conv-dir-search-wrap', onsubmit: (event) => event.preventDefault() }, dirSearch),
       channelWrap,
@@ -118,6 +118,7 @@ export function conversationsView({
   let activeKey = null;
   let activeItem = null;
   let inspectorTab = 'review'; // 'review' | 'trace'
+  let reviewToolsOpen = false;
   let pendingHighlightSeq = null;
   let pendingFocusInput = null;
   let pendingInspectorIdentity = null;
@@ -219,8 +220,10 @@ export function conversationsView({
 
   const prevBtn = h('button', { type: 'button', class: 'btn small', disabled: true, onclick: () => void locate(-1) }, t("上一条"));
   const nextBtn = h('button', { type: 'button', class: 'btn small', disabled: true, onclick: () => void locate(1) }, t("下一条"));
-  const feedMore = h('button', { type: 'button', class: 'history-link', hidden: true, onclick: () => void loadMessages() }, t("加载更早消息"));
+  const feedMoreBtn = h('button', { type: 'button', class: 'btn small conv-load-older-btn', onclick: () => void loadMessages() }, t("加载更早消息"));
+  const feedMoreWrap = h('div', { class: 'conv-load-older', hidden: true }, feedMoreBtn);
   const feedCount = h('span', { class: 'muted num conv-feed-count' });
+  const stageChatId = h('span', { class: 'version-pill small-id conv-stage-id', hidden: true });
   const locationStatus = statusEl('conv-location-status');
   const feedError = statusEl('conv-feed-error');
   const jumpLatestBar = h('div', { class: 'conv-jump-latest', hidden: true },
@@ -230,20 +233,23 @@ export function conversationsView({
   const feed = h('ol', { class: 'conv-stream timeline-viewport', 'aria-label': t("会话消息流") });
   const scroll = timelineScroll(feed, { loadOlder: () => { if (feedCursor && !locating && !feedLoading) void loadMessages(); } });
 
-  const stageBar = h('div', { class: 'conv-stage-bar' },
-    h('div', { class: 'conv-stage-filters' }, topicSelect.el, msgFilter.el),
-    h('div', { class: 'conv-stage-locator' }, decisionSelect.el, prevBtn, nextBtn),
-    h('div', { class: 'conv-stage-meta' }, feedMore, feedCount));
+  const topicWrap = h('div', { class: 'conv-head-topic', hidden: true }, topicSelect.el);
+  const stageBar = h('div', { class: 'conv-stage-bar', hidden: true },
+    h('div', { class: 'conv-stage-bar-group' }, msgFilter.el, decisionSelect.el, prevBtn, nextBtn),
+    lookupForm ? h('div', { class: 'conv-stage-bar-lookup' }, lookupForm) : null,
+    h('div', { class: 'conv-stage-meta' }, stageChatId, feedCount));
 
-  const stage = h('section', { class: 'panel conv-stage', 'aria-label': t("会话消息流") },
+  const stage = h('section', { class: 'conv-stage', 'aria-label': t("会话消息流") },
     stageHead,
     stageBar,
     jumpLatestBar,
     h('div', { class: 'conv-stage-feedback' }, locationStatus, feedError),
+    feedMoreWrap,
     feed);
 
-  // ---- Right pane: On-demand Dual-Tab Inspector Drawer
+  // ---- Right pane: On-demand Dual-Tab Slide-Over Inspector Drawer
   const inspectorTitle = h('h2', { tabindex: '-1' }, t("审查与轨迹"));
+  const inspectorSub = h('span', { class: 'muted num conv-inspector-sub' });
   const closeInspectorBtn = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t("关闭抽屉"), onclick: () => hideInspector(true) }, '✕');
   const tabReviewBtn = h('button', {
     type: 'button', class: 'tab active', role: 'tab', 'aria-selected': 'true',
@@ -257,12 +263,21 @@ export function conversationsView({
   const reviewSlot = h('div', { class: 'conv-inspector-pane' });
   const traceSlot = h('div', { class: 'conv-inspector-pane', hidden: true });
   const inspectorBody = h('div', { class: 'conv-inspector-body', tabindex: '0' }, reviewSlot, traceSlot);
-  const inspector = h('aside', { id: 'conv-inspector', class: 'panel conv-inspector', 'aria-label': t("决策与执行轨迹"), hidden: true },
-    h('header', { class: 'conv-inspector-head' }, inspectorTitle, closeInspectorBtn),
+  const inspectorScrim = h('div', { class: 'conv-scrim', hidden: true, onclick: () => hideInspector(true) });
+  const inspector = h('aside', { id: 'conv-inspector', class: 'conv-inspector', 'aria-label': t("决策与执行轨迹"), hidden: true },
+    h('header', { class: 'conv-inspector-head' },
+      h('div', { class: 'conv-inspector-title-wrap' }, inspectorTitle, inspectorSub),
+      closeInspectorBtn),
     inspectorTabs,
     inspectorBody);
 
-  const root = h('div', { class: 'conv-workbench' }, sidebar, stage, inspector);
+  const root = h('div', { class: 'panel conv-workbench' }, sidebar, stage, inspectorScrim, inspector);
+  root.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !inspector.hidden) {
+      event.stopPropagation();
+      hideInspector(true);
+    }
+  });
 
   function syncUrl() {
     const params = {};
@@ -307,41 +322,36 @@ export function conversationsView({
       onclick: () => root.classList.remove('mobile-stage'),
     }, t("‹ 会话列表"));
     const typeLabel = CHAT_TYPE_LABELS[currentChat.chatType]?.() ?? t("会话");
-    const inspectorOpen = !inspector.hidden;
-    const toggleBtn = h('button', {
+    const toolsBtn = h('button', {
       type: 'button',
-      class: `btn small ${inspectorOpen ? 'active-toggle' : ''}`.trim(),
-      'aria-expanded': String(inspectorOpen),
-      'aria-controls': 'conv-inspector',
+      class: `btn small conv-tools-toggle ${reviewToolsOpen ? 'active-toggle' : ''}`.trim(),
+      'aria-expanded': String(reviewToolsOpen),
       onclick: () => {
-        if (!inspector.hidden) {
-          hideInspector(false);
-          return;
-        }
-        const latestInbound = [...entries.values()].reverse().find((item) => !isBot(item));
-        if (latestInbound) openInspectorForItem(latestInbound, { tab: 'review', focus: true });
-        else if (entries.size) openInspectorForItem([...entries.values()].at(-1), { tab: 'review', focus: true });
+        reviewToolsOpen = !reviewToolsOpen;
+        stageBar.hidden = !reviewToolsOpen;
+        root.classList.toggle('review-tools-open', reviewToolsOpen);
+        renderStageHead();
       },
-    }, inspectorOpen ? t("收起抽屉") : t("审查与轨迹"));
+    }, t("筛选与定位"));
 
-    const stats = [];
-    if (currentChat.received != null) stats.push(t("收到 {0} 条", currentChat.received));
-    if (currentChat.sent != null) stats.push(t("外发 {0} 条", currentChat.sent));
-    if (currentChat.chatType === 'p2p' && currentChat.peer) stats.push(t("对方 {0}", currentChat.peer));
+    const totalMsgs = (currentChat.received ?? 0) + (currentChat.sent ?? 0);
+    const subtitleParts = [
+      channelLabel(currentChat.source, currentChat.connector),
+      typeLabel,
+      totalMsgs > 0 ? t("{0} 条消息", totalMsgs) : null,
+    ].filter(Boolean);
+    stageChatId.textContent = currentChat.chat || '';
+    stageChatId.title = currentChat.chat || '';
+    stageChatId.hidden = !currentChat.chat;
 
     stageHead.replaceChildren(
       h('div', { class: 'conv-stage-head-main' },
         mobileBack,
         channelLogo(currentChat.source || currentChat.connector, 'sm'),
         h('div', { class: 'conv-stage-title-wrap' },
-          h('div', { class: 'conv-stage-title-row' },
-            h('strong', { class: 'conv-stage-title', title: chatDisplayName(currentChat) }, chatDisplayName(currentChat)),
-            h('span', { class: 'chip' }, typeLabel),
-            h('span', { class: 'muted conv-stage-channel' }, channelLabel(currentChat.source, currentChat.connector))),
-          h('div', { class: 'conv-stage-sub num' },
-            stats.length ? h('span', { class: 'muted' }, stats.join(' · ')) : null,
-            h('span', { class: 'version-pill small-id', title: currentChat.chat }, currentChat.chat)))),
-      h('div', { class: 'conv-stage-head-actions' }, toggleBtn));
+          h('strong', { class: 'conv-stage-title', title: `${chatDisplayName(currentChat)}${currentChat.chat ? ` (${currentChat.chat})` : ''}` }, chatDisplayName(currentChat)),
+          h('div', { class: 'conv-stage-sub muted num' }, subtitleParts.join(' · ')))),
+      h('div', { class: 'conv-stage-head-actions' }, topicWrap, toolsBtn));
   }
 
   function renderDirectory() {
@@ -400,13 +410,11 @@ export function conversationsView({
             h('strong', { class: 'conv-dir-name', title: name }, name),
             h('time', { class: 'conv-dir-time num' }, item.lastAt ? formatTime(item.lastAt) : '')),
           h('div', { class: 'conv-dir-preview' },
-            item.preview ? `${item.previewFromBot ? `${t("Bot")}：` : ''}${item.preview}` : t("（无文本）")),
-          h('div', { class: 'conv-dir-badges' },
-            item.chatType === 'p2p' ? h('span', { class: 'conv-mini-tag' }, t("私聊"))
-              : item.chatType === 'doc_comment' ? h('span', { class: 'conv-mini-tag' }, t("文档")) : null,
+            item.preview || t("（无文本）")),
+          (item.chatType === 'doc_comment' || item.threadCount > 0 || item.missingCount > 0) ? h('div', { class: 'conv-dir-badges' },
+            item.chatType === 'doc_comment' ? h('span', { class: 'conv-mini-tag' }, t("文档")) : null,
             item.threadCount > 0 ? h('span', { class: 'conv-mini-tag num' }, t("{0} 话题", item.threadCount)) : null,
-            item.missingCount > 0 ? h('span', { class: 'conv-mini-tag warn num' }, t("缺决 {0}", item.missingCount)) : null,
-            h('span', { class: 'conv-dir-count num' }, t("{0} 条", totalMsgs)))));
+            item.missingCount > 0 ? h('span', { class: 'conv-mini-tag warn num' }, t("缺决 {0}", item.missingCount)) : null) : null));
       }));
     }
     dirMore.hidden = dirNextOffset == null;
@@ -456,6 +464,8 @@ export function conversationsView({
 
   function renderTopicOptions() {
     const value = currentScope === 'thread' && currentThread ? `thread:${currentThread}` : currentScope;
+    const hasThreads = chatThreads.length > 0 || currentScope !== 'all';
+    topicWrap.hidden = !hasThreads;
     const options = [
       ['all', t("全部话题")],
       ['main', t("仅主会话")],
@@ -465,7 +475,7 @@ export function conversationsView({
       options.push([`thread:${currentThread}`, currentThread]);
     }
     topicSelect.setOptions(options, value);
-    topicSelect.setDisabled(!currentChat);
+    topicSelect.setDisabled(!currentChat || !hasThreads);
   }
 
   function syncLocator() {
@@ -489,28 +499,34 @@ export function conversationsView({
     const name = bot ? botLabel : person(item);
 
     if (bot) {
+      const linkedExcerpt = linked?.content?.text
+        ? String(linked.content.text).replace(/\s+/g, ' ').trim().slice(0, 44)
+        : '';
       return h('li', {
         class: `conv-bubble-row bot ${selected ? 'conv-bubble-selected' : ''} ${item.recalled ? 'recalled' : ''}`.trim(),
         'data-timeline-key': key,
       },
-      h('article', { class: 'conv-bubble bot' },
-        h('header', { class: 'conv-bubble-head' },
-          h('span', { class: 'conv-bot-avatar', 'aria-hidden': 'true' }, botLabel.slice(0, 1)),
-          h('strong', {}, name),
+      h('div', { class: 'conv-msg bot' },
+        h('div', { class: 'conv-msg-meta' },
+          item.recalled ? h('span', { class: 'chip' }, t("已撤回")) : null,
+          item.status === 'UNCERTAIN' ? h('span', { class: 'chip warn' }, t("发送结果不确定"))
+            : h('span', { class: 'conv-sent-mark', title: t("已送达") }, '✓'),
           h('time', { class: 'muted num' }, displayTime(item.at, { hour: '2-digit', minute: '2-digit' })),
-          deliveryChip(item),
-          item.recalled ? h('span', { class: 'chip' }, t("已撤回")) : null),
-        linked ? h('button', {
-          type: 'button', class: 'conv-reply-ref',
-          onclick: () => focusSeqInFeed(inputSeq, { open: true }),
-        }, t("回复 {0} · #{1}", person(linked), inputSeq))
-          : inputSeq != null ? h('button', {
+          h('strong', {}, name),
+          h('span', { class: 'conv-bot-avatar', 'aria-hidden': 'true' }, botLabel.slice(0, 1))),
+        h('article', { class: 'conv-bubble bot' },
+          linked ? h('button', {
             type: 'button', class: 'conv-reply-ref',
-            onclick: () => openInspectorForItem(item, { tab: 'review', focus: true }),
-          }, t("关联消息 #{0}", inputSeq)) : null,
-        readableText(h, item.content?.text || t("无文本正文")),
-        item.content?.clipped ? h('p', { class: 'muted conv-clipped-note' }, t("显示内容已截断")) : null,
-        h('footer', { class: 'conv-bubble-foot' },
+            onclick: () => focusSeqInFeed(inputSeq, { open: true }),
+          }, h('span', { class: 'conv-reply-who' }, t("回复 {0}", person(linked))),
+          linkedExcerpt ? h('span', { class: 'conv-reply-snippet' }, linkedExcerpt) : null)
+            : inputSeq != null ? h('button', {
+              type: 'button', class: 'conv-reply-ref',
+              onclick: () => openInspectorForItem(item, { tab: 'review', focus: true }),
+            }, t("关联消息 #{0}", inputSeq)) : null,
+          readableText(h, item.content?.text || t("无文本正文")),
+          item.content?.clipped ? h('p', { class: 'muted conv-clipped-note' }, t("显示内容已截断")) : null),
+        h('div', { class: 'conv-msg-actions' },
           h('span', { class: 'conv-mark-tag muted' }, isMarked(bySeq.get(inputSeq)) ? t("有标注") : ''),
           h('button', {
             type: 'button',
@@ -518,7 +534,7 @@ export function conversationsView({
             'aria-expanded': String(selected),
             'aria-controls': 'conv-inspector',
             onclick: () => openInspectorForItem(item, { tab: 'review', focus: true }),
-          }, inputSeq != null ? t("查看审阅 ›") : t("查看回复 ›")))));
+          }, inputSeq != null ? t("查看决策与轨迹 ›") : t("查看回复 ›")))));
     }
 
     const kind = decisionType(item);
@@ -529,8 +545,8 @@ export function conversationsView({
       'data-timeline-key': key,
       'data-seq': String(item.seq),
     },
-    h('article', { class: 'conv-bubble in' },
-      h('header', { class: 'conv-bubble-head' },
+    h('div', { class: 'conv-msg in' },
+      h('div', { class: 'conv-msg-meta' },
         h('strong', { title: !item.sender ? item.senderId : null }, name),
         isOtherBot ? h('span', { class: 'chip' }, t("机器人")) : null,
         h('time', { class: 'muted num' }, displayTime(item.at, { hour: '2-digit', minute: '2-digit' })),
@@ -544,11 +560,12 @@ export function conversationsView({
             void reloadFlow();
           },
         }, t("话题")) : null),
-      readableText(h, item.content?.text || t("无文本正文")),
-      item.content?.clipped ? h('p', { class: 'muted conv-clipped-note' }, t("显示内容已截断")) : null,
-      item.reactions?.length ? h('div', { class: 'conv-reactions' },
-        item.reactions.map((emoji) => h('span', { class: 'chip' }, t("{0} 回应 {1}", botLabel, emoji)))) : null,
-      h('footer', { class: 'conv-bubble-foot' },
+      h('article', { class: 'conv-bubble in' },
+        readableText(h, item.content?.text || t("无文本正文")),
+        item.content?.clipped ? h('p', { class: 'muted conv-clipped-note' }, t("显示内容已截断")) : null,
+        item.reactions?.length ? h('div', { class: 'conv-reactions' },
+          item.reactions.map((emoji) => h('span', { class: 'chip' }, t("{0} 回应 {1}", botLabel, emoji)))) : null),
+      h('div', { class: 'conv-msg-actions' },
         h('button', {
           type: 'button',
           class: `decision-capsule ${tone}`.trim(),
@@ -679,6 +696,7 @@ export function conversationsView({
     reviewSlot.replaceChildren();
     traceSlot.replaceChildren();
     inspector.hidden = true;
+    inspectorScrim.hidden = true;
     root.classList.remove('has-inspector');
     renderStageHead();
     scroll.restore(position, { prepend: true });
@@ -706,8 +724,11 @@ export function conversationsView({
     inspectorTab = tab;
 
     selectRow(key);
-    inspectorTitle.textContent = inputSeq == null ? t("Bot 回复") : t("消息 #{0}", inputSeq);
+    const sender = !bot ? person(item) : (inputSeq != null && bySeq.has(inputSeq) ? person(bySeq.get(inputSeq)) : null);
+    inspectorTitle.textContent = sender ? t("{0} 的消息", sender) : t("Bot 回复");
+    inspectorSub.textContent = inputSeq != null ? `#${inputSeq}` : '';
     root.classList.add('has-inspector');
+    inspectorScrim.hidden = false;
     inspector.hidden = false;
     renderStageHead();
     syncTabButtons();
@@ -771,7 +792,9 @@ export function conversationsView({
     inspectorTab = tab;
 
     inspectorTitle.textContent = identity.kind === 'task' ? t("任务 {0}", identity.value) : t("消息 #{0}", identity.value);
+    inspectorSub.textContent = identity.kind === 'task' ? '' : `#${identity.value}`;
     root.classList.add('has-inspector');
+    inspectorScrim.hidden = false;
     inspector.hidden = false;
     renderStageHead();
     syncTabButtons();
@@ -850,8 +873,8 @@ export function conversationsView({
     const token = feedGen;
     const cursor = aroundSeq != null ? null : feedCursor;
     feedLoading = true;
-    feedMore.disabled = true;
-    feedMore.textContent = t("加载中…");
+    feedMoreBtn.disabled = true;
+    feedMoreBtn.textContent = t("加载中…");
     feedError.textContent = '';
     syncLocator();
     feed.setAttribute('aria-busy', 'true');
@@ -885,8 +908,8 @@ export function conversationsView({
       for (const [k, v] of [...older, ...existing]) entries.set(k, v);
       feedCursor = page.next ?? null;
       if (aroundSeq != null) feedHasNewer = Boolean(page.hasNewer);
-      feedMore.hidden = feedCursor == null;
-      feedMore.textContent = t("加载更早消息");
+      feedMoreWrap.hidden = feedCursor == null;
+      feedMoreBtn.textContent = t("加载更早消息");
       renderMessages();
       feedCount.textContent = t("已加载 {0} 条", entries.size);
 
@@ -915,14 +938,14 @@ export function conversationsView({
       if (alive() && token === feedGen) {
         if (!entries.size) feedCount.textContent = '';
         feedError.textContent = errorText(err);
-        feedMore.hidden = false;
-        feedMore.textContent = t("重试读取消息");
+        feedMoreWrap.hidden = false;
+        feedMoreBtn.textContent = t("重试读取消息");
       }
       return false;
     } finally {
       if (token === feedGen) {
         feedLoading = false;
-        feedMore.disabled = false;
+        feedMoreBtn.disabled = false;
         feed.removeAttribute('aria-busy');
         syncLocator();
       }
@@ -945,7 +968,7 @@ export function conversationsView({
     msgFilter.setDisabled(!currentChat);
     feedCount.textContent = '';
     feedError.textContent = '';
-    feedMore.hidden = true;
+    feedMoreWrap.hidden = true;
     jumpLatestBar.hidden = true;
     renderTopicOptions();
     renderStageHead();

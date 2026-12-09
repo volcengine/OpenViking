@@ -1425,4 +1425,9 @@ export default {
   "打开后展示原始工具调用、JSON 细节与底层系统事件": "Show raw tool calls, JSON payloads, and low-level system events",
   "显示执行细节": "Show execution details",
   "搜索消息、发送人、任务或工具…": "Search messages, senders, tasks, or tools…",
+  "已回复": "Replied",
+  "筛选与定位": "Filter & locate",
+  "回复 {0}": "Replying to {0}",
+  "查看决策与轨迹 ›": "View decision & trace ›",
+  "{0} 的消息": "Message from {0}",
 };

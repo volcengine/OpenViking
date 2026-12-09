@@ -2321,25 +2321,42 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
     chat: chat?.id || undefined,
     seq: seq ?? undefined,
   }) : null;
-  const summary = h('summary', { class: 'trace-turn-head' },
-    h('span', { class: 'trace-turn-caret', 'aria-hidden': 'true' }, '▸'),
-    h('span', { class: 'trace-debug-id num', title: t("回合首条活动 ID") }, `#${turn.firstId}`),
-    h('span', { class: 'when num' }, time(turn.at)),
-    channelIco,
-    !focus && jumpHref && chat?.id
-      ? h('a', { class: 'trace-chat', href: jumpHref, title: t("在所有会话中查看消息与决策"), onclick: (e) => e.stopPropagation() }, chatLabel(chat))
-      : h('b', { class: 'trace-chat' }, chatLabel(chat)),
-    runtimeMeta ? h('span', { class: 'trace-meta-pill' }, runtimeMeta) : null,
-    h('span', { class: 'grow' }),
-    tools ? h('span', { class: 'muted num' }, t("{0} 次工具", tools)) : null,
-    tools && usage ? h('span', { class: 'faint', 'aria-hidden': 'true' }, '·') : null,
-    usage ? h('span', { class: 'muted num' }, usage) : null,
-    meta.contextWindow != null ? h('span', { class: 'muted num' }, t("窗口 ") + tokens(meta.contextWindow)) : null,
-    Number.isFinite(meta.costUsd) ? h('span', { class: 'muted num' }, `$${meta.costUsd.toFixed(4)}`) : null,
-    running ? h('span', { class: 'chip info' }, h('span', { class: 'spin' }), t("进行中"))
-      : !turn.end ? h('span', { class: 'chip' }, t("记录不全"))
-        : h('span', { class: `chip ${failed ? 'bad' : issue ? 'warn' : 'ok'}` }, failed ? t("失败") : `${issue ? t("有异常 · ") : ''}${duration(meta.durationMs ?? (turn.endAt - turn.at))}`),
-    !focus && jumpHref ? h('a', { class: 'trace-focus', href: jumpHref, title: t("在所有会话中查看消息与决策"), onclick: (e) => e.stopPropagation() }, t("会话 ›")) : null);
+  const statusChip = running ? h('span', { class: 'chip info' }, h('span', { class: 'spin' }), t("进行中"))
+    : !turn.end ? h('span', { class: 'chip' }, t("记录不全"))
+      : h('span', { class: `chip ${failed ? 'bad' : issue ? 'warn' : 'ok'}` }, failed ? t("失败") : `${issue ? t("有异常 · ") : ''}${duration(meta.durationMs ?? (turn.endAt - turn.at))}`);
+  const summary = focus
+    ? h('summary', { class: 'trace-turn-head trace-turn-head-focus' },
+      h('div', { class: 'trace-focus-row' },
+        h('span', { class: 'trace-turn-caret', 'aria-hidden': 'true' }, '▸'),
+        channelIco,
+        h('b', { class: 'trace-chat' }, chatLabel(chat)),
+        h('span', { class: 'when num' }, time(turn.at)),
+        h('span', { class: 'grow' }),
+        statusChip),
+      h('div', { class: 'trace-focus-meta num' },
+        h('span', { class: 'trace-debug-id', title: t("回合首条活动 ID") }, `#${turn.firstId}`),
+        runtimeMeta ? h('span', { class: 'trace-meta-pill' }, runtimeMeta) : null,
+        tools ? h('span', { class: 'muted' }, t("{0} 次工具", tools)) : null,
+        usage ? h('span', { class: 'muted' }, usage) : null,
+        meta.contextWindow != null ? h('span', { class: 'muted' }, t("窗口 ") + tokens(meta.contextWindow)) : null,
+        Number.isFinite(meta.costUsd) ? h('span', { class: 'muted' }, `$${meta.costUsd.toFixed(4)}`) : null))
+    : h('summary', { class: 'trace-turn-head' },
+      h('span', { class: 'trace-turn-caret', 'aria-hidden': 'true' }, '▸'),
+      h('span', { class: 'trace-debug-id num', title: t("回合首条活动 ID") }, `#${turn.firstId}`),
+      h('span', { class: 'when num' }, time(turn.at)),
+      channelIco,
+      jumpHref && chat?.id
+        ? h('a', { class: 'trace-chat', href: jumpHref, title: t("在所有会话中查看消息与决策"), onclick: (e) => e.stopPropagation() }, chatLabel(chat))
+        : h('b', { class: 'trace-chat' }, chatLabel(chat)),
+      runtimeMeta ? h('span', { class: 'trace-meta-pill' }, runtimeMeta) : null,
+      h('span', { class: 'grow' }),
+      tools ? h('span', { class: 'muted num' }, t("{0} 次工具", tools)) : null,
+      tools && usage ? h('span', { class: 'faint', 'aria-hidden': 'true' }, '·') : null,
+      usage ? h('span', { class: 'muted num' }, usage) : null,
+      meta.contextWindow != null ? h('span', { class: 'muted num' }, t("窗口 ") + tokens(meta.contextWindow)) : null,
+      Number.isFinite(meta.costUsd) ? h('span', { class: 'muted num' }, `$${meta.costUsd.toFixed(4)}`) : null,
+      statusChip,
+      jumpHref ? h('a', { class: 'trace-focus', href: jumpHref, title: t("在所有会话中查看消息与决策"), onclick: (e) => e.stopPropagation() }, t("会话 ›")) : null);
   const turnKey = `turn:${turn.key}`;
   const isOpen = focus || running ? !openKeys.has(`closed:${turnKey}`) : (openKeys.has(turnKey) || (defaultOpen && !openKeys.has(`closed:${turnKey}`)));
   const el = h('details', { class: `trace-turn ${running ? 'running' : ''} ${issue ? 'issue' : ''}`.trim(), 'data-key': turn.key, 'data-timeline-key': turn.key },
@@ -3127,13 +3144,14 @@ function renderConversations(seq) {
     formatDuration: duration,
     dayLabel,
     initial,
+    lookupForm,
     onStateChange: (params) => writeConversationsParams(params),
     onCountChange: (total) => { countLabel.textContent = t("{0} 个会话", total); },
   });
 
   show(
     pageHead(t("所有会话"), [instanceName(), countLabel],
-      h('div', { class: 'head-actions' }, lookupForm, refreshButton(() => render()))),
+      h('div', { class: 'head-actions' }, refreshButton(() => render()))),
     view.el);
 }
 
@@ -3721,6 +3739,7 @@ function switchIcon(type) {
 
 function renderSourcePicker(picker = document.getElementById('source-picker')) {
   const control = createSelect({ label: t("数据来源"), value: sourceState.id,
+    className: 'select-sm select-up',
     options: [['', t("本机")], ...sourceState.options.map(({ id, label }) => [id, label])],
     onChange: changeSource, iconFor: (id) => switchIcon(id ? 'remote' : 'local') });
   const manage = h('button', { type: 'button', class: 'icon-btn sources-manage', 'aria-label': t("管理远程来源"),
