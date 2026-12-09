@@ -1,7 +1,7 @@
 """QueueFS v1 enqueue envelope; metadata stays outside the application payload."""
 
 import struct
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 
 def validate_message_keys(group_key: str | None, serial_key: str | None) -> None:
@@ -13,10 +13,10 @@ def validate_message_keys(group_key: str | None, serial_key: str | None) -> None
 
 
 def encode_enqueue(
-    payload: bytes, group_key: str | None, serial_key: str | None
+    payload: bytes, group_key: str | None, serial_key: str | None, message_id: str | None = None
 ) -> tuple[str, bytes]:
     validate_message_keys(group_key, serial_key)
-    message_id = uuid4()
+    message_id = UUID(message_id) if message_id is not None else uuid4()
     kind, key = (2, group_key) if group_key is not None else (3, serial_key)
     value = key.encode() if key is not None else b""
     tlv = struct.pack("!HHI", kind, 1, len(value)) + value if key is not None else b""

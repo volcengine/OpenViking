@@ -225,9 +225,17 @@ class NamedQueue:
         payload = data.encode("utf-8")
 
         async def write_and_commit() -> str:
-            if ctx.group_key is not None or ctx.serial_key is not None:
-                msg_id, frame = encode_enqueue(payload, ctx.group_key, ctx.serial_key)
-                await self._async_agfs.write(f"{self.path}/enqueue_ext", frame)
+            stable_id = (
+                ctx.payload.get("_queue_message_id") if isinstance(ctx.payload, dict) else None
+            )
+            if ctx.group_key is not None or ctx.serial_key is not None or stable_id is not None:
+                msg_id, frame = encode_enqueue(payload, ctx.group_key, ctx.serial_key, stable_id)
+                try:
+                    await self._async_agfs.write(f"{self.path}/enqueue_ext", frame)
+                except AGFSAlreadyExistsError:
+                    if stable_id is None:
+                        raise
+                    # 原持久意图补发使用相同 ID，丢失回执不产生第二条消息。
             else:
                 msg_id = await self._async_agfs.write(f"{self.path}/enqueue", payload)
             ctx.committed = True

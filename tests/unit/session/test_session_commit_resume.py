@@ -14,6 +14,8 @@ from openviking.service.task_store import PersistentTaskStore
 from openviking.service.task_tracker import TaskStatus, TaskTracker, set_task_tracker
 from openviking.session.memory_policy import MemoryPolicy
 from openviking.session.session import Session, SessionMeta
+from openviking.storage.errors import LockAcquisitionError
+from openviking.storage.queuefs.process_result import ProcessOutcome
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 from openviking.storage.queuefs.session_commit_processor import SessionCommitProcessor
 from tests.test_task_tracker import _FakeAgfs
@@ -90,6 +92,99 @@ class _MemoryVikingFS:
             path[len(prefix) :].split("/")[0] for path in self.files if path.startswith(prefix)
         }
         return [{"name": name} for name in sorted(names)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("filename", [".meta.json", "messages.jsonl"])
+async def test_session_load_waits_for_live_snapshot_publication(filename):
+    uri = "viking://user/default/sessions/session-1"
+    message = Message(id="message-1", role="user", parts=[TextPart("saved question")])
+    storage = _MemoryVikingFS(
+        {
+            f"{uri}/messages.jsonl": message.to_jsonl(),
+            f"{uri}/.meta.json": json.dumps({"message_count": 1, "commit_count": 0}),
+        }
+    )
+    mutex = asyncio.Lock()
+
+    async def acquire(*args, **kwargs):
+        await mutex.acquire()
+        return {"kind": "session"}
+
+    async def release(lease):
+        if lease.get("kind") == "session":
+            mutex.release()
+
+    storage._async_agfs.pathlock_acquire_exact.side_effect = acquire
+    storage._async_agfs.pathlock_acquire_exact_batch.return_value = {"kind": "files"}
+    storage._async_agfs.pathlock_release.side_effect = release
+    writer = Session(viking_fs=storage, session_id="session-1", session_uri=uri)
+    reader = Session(viking_fs=storage, session_id="session-1", session_uri=uri)
+    writing, finish = asyncio.Event(), asyncio.Event()
+    original = storage.files[f"{uri}/{filename}"]
+
+    async def publish():
+        async with writer._state_lock("messages.jsonl", ".meta.json"):
+            storage.files[f"{uri}/{filename}"] = ""
+            writing.set()
+            await finish.wait()
+            storage.files[f"{uri}/{filename}"] = original
+
+    write_task = asyncio.create_task(publish())
+    await writing.wait()
+    read_task = asyncio.create_task(reader.load())
+    try:
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert not read_task.done()
+    finally:
+        finish.set()
+        await write_task
+        await asyncio.gather(read_task, return_exceptions=True)
+    assert read_task.exception() is None
+    assert [item.id for item in reader.messages] == [message.id]
+    assert reader.meta.pending_tokens == message.estimated_tokens
+
+
+@pytest.mark.asyncio
+async def test_phase2_lock_contention_retains_archive_and_original_task(monkeypatch):
+    tracker = TaskTracker(_TaskStore())
+    owner = {"account_id": "default", "user_id": "default"}
+    await tracker.create("session_commit", task_id="task-1", **owner)
+    await tracker.start("task-1", **owner)
+    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    files = {}
+    session = Session(viking_fs=_MemoryVikingFS(files), session_id="session-1")
+    archive_uri = session.uri + "/history/archive_001"
+    busy = LockAcquisitionError("lock acquire timed out after 0ms")
+    monkeypatch.setattr(session, "_prepare_phase2_archive_messages", AsyncMock(side_effect=busy))
+    with pytest.raises(LockAcquisitionError):
+        await session._run_memory_extraction(
+            task_id="task-1",
+            archive_uri=archive_uri,
+            messages=[],
+            first_message_id="",
+            last_message_id="",
+            memory_policy=None,
+        )
+    assert f"{archive_uri}/.failed.json" not in files
+    processor = SessionCommitProcessor(SimpleNamespace())
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.session_commit_processor.get_task_tracker", lambda: tracker
+    )
+    monkeypatch.setattr(processor, "_process", AsyncMock(side_effect=busy))
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.session_commit_processor.asyncio.sleep", AsyncMock()
+    )
+    msg = SessionCommitMsg(
+        task_id="task-1",
+        session_id="session-1",
+        session_uri=session.uri,
+        archive_uri=archive_uri,
+        user={**owner, "agent_id": "default"},
+    )
+    assert (await processor.on_dequeue(msg.to_dict())).outcome is ProcessOutcome.RETRY
+    assert (await tracker.get("task-1", **owner)).status is TaskStatus.RUNNING
 
 
 @pytest.mark.asyncio

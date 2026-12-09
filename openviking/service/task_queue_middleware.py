@@ -96,7 +96,9 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
         except BaseException as exc:
             if ctx.committed:
                 record_enqueued_work(ctx.queue, metadata.work_id)
-            elif registration is WorkRegistration.CREATED:
+            elif registration is WorkRegistration.CREATED and not ctx.payload.get(
+                "_task_recoverable_publish"
+            ):
                 if isinstance(exc, asyncio.CancelledError):
                     await run_to_completion(
                         lambda: self._tracker.discard_work(

@@ -1163,7 +1163,9 @@ class SQLTaskWorkStore(TaskWorkStore):
         user_id: str,
     ) -> StoreOperationResult:
         Task = self._models.Task
-        async with self._transaction(execution_task=task_id) as session:
+        async with self._transaction(
+            execution_task=None if patch.is_enqueue_confirmation() else task_id
+        ) as session:
             row = await self._load_task(
                 session,
                 task_id,

@@ -78,6 +78,18 @@ async def create_task(tracker: TaskTracker, task_id: str = "task-1") -> None:
         await tracker.start(task.task_id, **OWNER)
 
 
+async def test_recoverable_publication_keeps_registered_work_after_unknown_reply(tracked_queue):
+    queue, tracker, transport = tracked_queue
+    await create_task(tracker)
+    transport.write.side_effect = ConnectionError("enqueue reply lost")
+    with bind_task_context("task-1", "account", "user"), pytest.raises(ConnectionError):
+        await queue.enqueue(
+            {"_task_work_id": "publication-work", "_task_recoverable_publish": True}
+        )
+    assert await tracker.get_work_state("task-1", "publication-work", **OWNER) is WorkState.PENDING
+    assert (await tracker.get("task-1", **OWNER)).status is TaskStatus.RUNNING
+
+
 async def enqueue_task(queue, tracker, transport, task_id="task-1"):
     await create_task(tracker, task_id)
     with bind_task_context(task_id, "account", "user"):

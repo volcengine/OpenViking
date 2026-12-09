@@ -93,6 +93,14 @@ class TaskPatch:
             frozenset(str(work_id) for work_id in self.add_enqueue_complete_work_ids if work_id),
         )
 
+    def is_enqueue_confirmation(self) -> bool:
+        """发布端仅追加确认，不借控制写入修改执行者的检查点。"""
+        return (
+            bool(self.add_enqueue_complete_work_ids)
+            and not self.clear_fields
+            and all(getattr(self, name) is None for name in _TASK_PATCHABLE_FIELDS)
+        )
+
     def is_empty(self) -> bool:
         return (
             self.result is None

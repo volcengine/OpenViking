@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Queue consumer for restart-safe Session Phase 2 work."""
 
+import asyncio
 import json
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
@@ -12,6 +13,7 @@ from openviking.observability.context import (
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_tracker import get_task_tracker
 from openviking.service.task_work_index import bind_task_context_from_message
+from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
@@ -119,6 +121,9 @@ class SessionCommitProcessor(DequeueHandlerBase):
         with bind_task_context_from_message(data):
             try:
                 processed = await self._process(msg, ctx)
+            except LockAcquisitionError:
+                await asyncio.sleep(1)
+                return ProcessResult.retry()
             except Exception as exc:
                 return ProcessResult.failed(str(exc))
         return ProcessResult.success() if processed else ProcessResult.retry()

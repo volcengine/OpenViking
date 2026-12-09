@@ -631,7 +631,9 @@ class PersistentTaskStore(TaskWorkStore):
             _apply_task_patch(task, patch)
             return StoreOperationResult.applied()
 
-        return await self._mutate_task(task_id, account_id, user_id, mutate)
+        return await self._mutate_task(
+            task_id, account_id, user_id, mutate, control=patch.is_enqueue_confirmation()
+        )
 
     async def record_event(
         self,

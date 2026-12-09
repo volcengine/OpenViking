@@ -60,6 +60,29 @@ class Handler(DequeueHandlerBase):
         return ProcessResult.success(data)
 
 
+@pytest.mark.parametrize("backend", ["memory", "sqlite"])
+async def test_unknown_publication_reply_reuses_one_native_message_id(tmp_path, backend):
+    from uuid import uuid4
+
+    import ragfs_python
+
+    client = ragfs_python.RAGFSBindingClient()
+    client.mount("queuefs", "/queue", {"backend": backend, "db_path": str(tmp_path / "queue.db")})
+    queue = NamedQueue(client, "/queue", "publication")
+    stable_id = str(uuid4())
+    payload = {"_queue_message_id": stable_id, "archive": "archive_001"}
+    try:
+        assert await queue.enqueue(payload, group_key="session") == stable_id
+        assert await queue.enqueue(payload, group_key="session") == stable_id
+        first = await queue.dequeue_raw()
+        assert first["id"] == stable_id and json.loads(first["data"]) == payload
+        assert await queue.dequeue_raw() is None
+        await queue.ack(stable_id, first)
+        assert await queue.dequeue_raw() is None
+    finally:
+        client.close()
+
+
 @pytest.mark.parametrize("key", ["serial_key", "group_key"])
 async def test_keyed_enqueue_native_receipt_and_payload(key):
     import ragfs_python

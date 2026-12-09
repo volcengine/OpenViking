@@ -75,6 +75,48 @@ async def claim(store, token):
 
 
 @pytest.mark.asyncio
+async def test_enqueue_confirmation_after_claim_is_control_only_and_fences_stale_writer(store):
+    old = await claim(store, "receipt-1")
+    current = await claim(store, "receipt-2")
+    marker = frozenset({"work"})
+    result = await store.patch_task(
+        "task", TaskPatch(add_enqueue_complete_work_ids=marker), **OWNER
+    )
+    assert result.is_applied
+    for field in ("result", "stage", "meta", "auth", "clear_fields"):
+        value = (
+            frozenset({"auth"})
+            if field == "clear_fields"
+            else "unsafe"
+            if field == "stage"
+            else {"unsafe": True}
+        )
+        with pytest.raises(StaleTaskExecution):
+            await store.patch_task(
+                "task", TaskPatch(add_enqueue_complete_work_ids=marker, **{field: value}), **OWNER
+            )
+    with bind_work_execution(old), pytest.raises(StaleTaskExecution):
+        await store.patch_task("task", TaskPatch(add_enqueue_complete_work_ids=marker), **OWNER)
+    current.verify(await store.get_work("task", "work", **OWNER))
+    task = await store.get_task("task", **OWNER)
+    assert task.auth == {"enqueue_complete_work_ids": ["work"]}
+    assert task.result is None and task.stage is None
+
+
+@pytest.mark.asyncio
+async def test_publication_recovery_cannot_fail_a_claimed_task(store):
+    from openviking.service.session_commit_recovery import SessionCommitRecovery
+
+    current = await claim(store, "receipt-current")
+    tracker = TaskTracker(store)
+    task = await store.get_task("task", **OWNER)
+    await SessionCommitRecovery(None)._fail_unclaimed(tracker, task, "missing publication")
+    current.verify(await store.get_work("task", "work", **OWNER))
+    after = await store.get_task("task", **OWNER)
+    assert after.error is None and after.status is task.status
+
+
+@pytest.mark.asyncio
 async def test_cancel_before_recovery_claim_retains_cleanup_and_fences_old_owner(
     store, monkeypatch
 ):
