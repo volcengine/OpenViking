@@ -4,10 +4,9 @@
 import * as hostJsonConfig from "../../lib/install/host-json-config.mjs";
 import { runRegistration } from "../host-shell.mjs";
 import { HOST_SKILLS, harness } from "../catalog.mjs";
-import { BusyDirectoryError, WriteBeforeConfirmError } from "../context.mjs";
+import { WriteBeforeConfirmError } from "../context.mjs";
 import { InstallerExit } from "../errors.mjs";
 import { pluginId } from "./claude.mjs";
-import { quitAndRerun } from "./opencode.mjs";
 import { assembleAgentIntegration, installHostSkills, skillsPredateOwnership, uninstallHostSkills } from "../steps/agent-integration.mjs";
 import { nodeCommand, uninstallCommand } from "../self-copy.mjs";
 
@@ -101,15 +100,7 @@ export function createConfigHost(def) {
       return fatalOnError(ctx, async () => {
         const adopt = Boolean(def.adoptSkills) && skillsPredateOwnership(ctx, client(sel));
         await ctx.bundle.ensure();
-        let root;
-        try {
-          root = await deps.assemble(ctx, { host: def.kind, destName: client(sel) });
-        } catch (error) {
-          // A running agent holds its integration directory (Windows): the old one stays, the other hosts go on.
-          if (!(error instanceof BusyDirectoryError)) throw error;
-          ctx.notDone(quitAndRerun(ctx, label(sel), error.dir));
-          return { status: "failed" };
-        }
+        const root = await deps.assemble(ctx, { host: def.kind, destName: client(sel) });
         def.writeConfigs(ctx, sel, root);
         def.beforeSkills?.(ctx, sel, root);
         installHostSkills(ctx, client(sel), ctx.platform.path.join(root, "skills"), sel.paths.skills, { adopt });
