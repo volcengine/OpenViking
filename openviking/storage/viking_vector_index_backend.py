@@ -68,7 +68,6 @@ from openviking.utils.tags import (
 from openviking.utils.time_decay import parse_duration_ms
 from openviking.utils.time_utils import get_current_timestamp
 from openviking_cli.exceptions import (
-    FailedPreconditionError,
     InvalidArgumentError,
     PermissionDeniedError,
     UnimplementedError,
@@ -1495,21 +1494,6 @@ class VikingVectorIndexBackend:
         except ValueError as exc:
             raise InvalidArgumentError(str(exc)) from exc
 
-    async def read_export_item_declaration(
-        self, uri: str, *, ctx: RequestContext
-    ) -> Dict[str, Any] | None:
-        """Return stored Item fields for VikingDB, or None if the index needs no correction."""
-        backend = await self._get_backend_for_context(ctx)
-        if backend._mode not in {"vikingdb", "volcengine"}:
-            return None
-        # Without a proposed UUID, declare_item is a strict, read-only L0 lookup.
-        root = await self.catalog_execute({"op": "declare_item", "uri": uri}, ctx=ctx)
-        if not root["has_root_record"]:
-            raise FailedPreconditionError("Cannot verify the stored Item root record for OVPack")
-        if not root.get("item_uuid"):
-            return {}
-        return {"item_uuids": [root["item_uuid"]], "item_attrs": root.get("item_attrs") or []}
-
     def set_vector_config_resolver(self, resolver) -> None:
         self._vector_config_resolver = resolver
 
@@ -1547,8 +1531,15 @@ class VikingVectorIndexBackend:
         self._resolved_backends[account_id] = backend
         return backend
 
+    async def account_exports_item_declarations(self, account_id: str) -> bool:
+        backend = await self.get_account_backend(account_id)
+        return backend._adapter.ovpack_exports_item_declarations
+
     async def account_uses_content_field(self, account_id: str) -> bool:
         return (await self.get_account_backend(account_id))._adapter.USE_CONTENT_FIELD
+
+    async def account_uses_local_index(self, account_id: str) -> bool:
+        return (await self.get_account_backend(account_id))._mode in {"local", "cuvs"}
 
     async def release_account(self, account_id: str) -> None:
         """Release derived resources after account data cleanup; never drop a collection."""
@@ -3079,7 +3070,9 @@ class VikingVectorIndexBackend:
         backend = await self._get_backend_for_context(ctx)
         preserve_root_id = (
             vector_record_id(ctx.account_id, preserve_item_root, level=0)
-            if not recursive and preserve_item_root and backend._adapter.supports_item_search
+            if not recursive
+            and preserve_item_root
+            and backend._mode in {"local", "cuvs", "vikingdb", "volcengine"}
             else None
         )
         deleted_count = 0

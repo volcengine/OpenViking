@@ -41,7 +41,7 @@ CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
 - `entries[].path` 是相对导出 root 的路径；`""` 表示 root 目录本身。
 - 文件条目包含 `size` 和 `sha256`；`content_sha256` 覆盖按路径排序后的文件列表（`path`、`size`、`sha256`）。
 - `_ovpack/index_records.jsonl` 保存可迁移的索引标量。`include_vectors=true` 时，`_ovpack/dense.f32` 保存纯 dense float32 向量快照和 embedding 元数据；底层 `VectorIndex.IndexType` 为 hybrid 时不支持向量快照导出。
-- OVPack v3 在索引标量中保存目录自身声明的 Item UUID 和属性，不保存继承来的 UUID，也不要求开启向量快照。
+- 使用本地原生索引时，OVPack v3 在索引标量中保存目录自身声明的 Item UUID 和属性，不保存继承来的 UUID，也不要求开启向量快照。
 - `id`、`uri`、`account_id`、`created_at`、`updated_at`、`active_count` 等运行态字段会在目标环境重新生成，不从包内恢复。
 - OVPack 不额外设置包大小、文件数量或目录深度上限；实际可处理规模由 ZIP、存储后端和运行环境决定。
 

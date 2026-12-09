@@ -100,6 +100,7 @@ from openviking.storage.ovpack.vectors import (
     ensure_dense_snapshot_supported,
     restore_vector_snapshot_from_zip,
 )
+from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
 from openviking.utils.embedding_utils import vectorize_directory_meta, vectorize_file
 from openviking_cli.exceptions import ConflictError, InvalidArgumentError, NotFoundError
 from openviking_cli.utils.logger import get_logger
@@ -1746,6 +1747,11 @@ async def import_ovpack_bundle(
             # Submit recomputation only after all bundle files have been applied.
             if pending_vectorization and changes is not None:
                 await changes.finish()
+            local_index = (
+                bool(pending_vectorization)
+                and isinstance(vector_store, VikingVectorIndexBackend)
+                and await vector_store.account_uses_local_index(ctx.account_id)
+            )
             for part_index, index_map, written_entries in pending_vectorization:
                 await _enqueue_direct_vectorization(
                     viking_fs,
@@ -1754,7 +1760,7 @@ async def import_ovpack_bundle(
                     index_records=index_map,
                     entries=written_entries,
                     include_root=(part_index == 1),
-                    indexed_directories_only=True,
+                    indexed_directories_only=local_index,
                 )
     logger.debug("Successfully imported OVPack bundle to %s", safe_uri_for_log(str(root_uri)))
     return root_uri
@@ -1865,6 +1871,11 @@ async def restore_ovpack_bundle(
                         pending_vectorization.append((restored_entries, index_map))
             if pending_vectorization and changes is not None:
                 await changes.finish()
+            local_index = (
+                bool(pending_vectorization)
+                and isinstance(vector_store, VikingVectorIndexBackend)
+                and await vector_store.account_uses_local_index(ctx.account_id)
+            )
             for restored_entries, index_map in pending_vectorization:
                 await _apply_restore_recompute(
                     viking_fs,
@@ -1872,7 +1883,7 @@ async def restore_ovpack_bundle(
                     restored_entries,
                     index_map,
                     ctx,
-                    indexed_directories_only=True,
+                    indexed_directories_only=local_index,
                 )
     logger.debug("Successfully restored OVPack backup bundle")
     return root_uri

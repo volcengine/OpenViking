@@ -88,16 +88,12 @@ class AddResourceOptions(_ExtraOptions, total=False):
     tag_mode: Literal["replace", "append", "clear"]
 
 
-class _SkillOptions(_ExtraOptions, total=False):
+class AddSkillOptions(_ExtraOptions, total=False):
     telemetry: Any
     target_uri: str
 
 
-class AddSkillOptions(_SkillOptions, total=False):
-    as_item: bool
-
-
-class UpdateSkillOptions(_SkillOptions, total=False):
+class UpdateSkillOptions(AddSkillOptions, total=False):
     source_metadata: Dict[str, Any]
 
 

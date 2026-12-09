@@ -19,6 +19,7 @@ class LocalCollectionAdapter(CollectionAdapter):
     """Adapter for local embedded vectordb backend."""
 
     supports_item_search = True
+    ovpack_exports_item_declarations = True
 
     DEFAULT_LOCAL_PROJECT_NAME = "vectordb"
 

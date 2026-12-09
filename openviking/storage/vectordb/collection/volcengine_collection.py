@@ -14,9 +14,6 @@ from openviking.storage.vectordb.collection.result import (
     SearchResult,
     parse_remote_search_result,
 )
-from openviking.storage.vectordb.collection.vikingdb_item_collection import (
-    VikingDBItemCollectionMixin,
-)
 from openviking.storage.vectordb.collection.vikingdb_query_scope import (
     is_account_sharded,
     is_search_or_agg,
@@ -94,7 +91,7 @@ def get_or_create_volcengine_collection(config: Dict[str, Any], meta_data: Dict[
     )
 
 
-class VolcengineCollection(VikingDBItemCollectionMixin, ICollection):
+class VolcengineCollection(ICollection):
     def __init__(
         self,
         ak: str,
@@ -307,11 +304,9 @@ class VolcengineCollection(VikingDBItemCollectionMixin, ICollection):
         safe_data = self._sanitize_payload(data)
         if isinstance(safe_data, dict) and "filter" in safe_data:
             safe_data["filter"] = self._normalize_date_time_filter(safe_data["filter"])
-        if is_account_sharded(self.meta_data):
-            if is_search_or_agg(path):
+        if is_search_or_agg(path):
+            if is_account_sharded(self.meta_data):
                 safe_data = with_account_partition(safe_data)
-            elif safe_data.get("partition_by") is not None:
-                safe_data = self._prepare_data_request(path, safe_data)
         response = self.data_client.do_req("POST", path, req_body=safe_data)
         if response.status_code != 200:
             error = self._build_response_error(response, path)
@@ -326,12 +321,6 @@ class VolcengineCollection(VikingDBItemCollectionMixin, ICollection):
             if raise_for_status:
                 raise ConnectionError(f"Request to {path} failed: invalid JSON response")
             return {}
-
-    def _item_metadata(self) -> Dict[str, Any] | None:
-        return self.meta_data if "Fields" in self.meta_data else None
-
-    def _item_post(self, path: str, data: Dict[str, Any]):
-        return self._data_post(path, data, raise_for_status=True)
 
     def _data_get(self, path: str, params: Dict[str, Any]):
         response = self.data_client.do_req("GET", path, req_params=params)
@@ -446,31 +435,27 @@ class VolcengineCollection(VikingDBItemCollectionMixin, ICollection):
         return self._console_post(data, action="DeleteVikingdbIndex")
 
     def upsert_data(self, data_list: List[Dict[str, Any]], ttl: int = 0):
-        has_item = any(row.get("item_uuids") for row in data_list)
         path = "/api/vikingdb/data/upsert"
         data = {
             "project": self.project_name,
             "collection_name": self.collection_name,
             "data": data_list,
             "ttl": ttl,
-            "ignore_unknown_fields": not has_item,
+            "ignore_unknown_fields": True,
         }
-        return self._data_post(path, data, raise_for_status=has_item)
+        return self._data_post(path, data)
 
-    def update_data(self, data_list: List[Dict[str, Any]], *, partition_by: str | None = None):
+    def update_data(self, data_list: List[Dict[str, Any]]):
         path = "/api/vikingdb/data/update"
-        has_item = any(row.get("item_uuids") for row in data_list)
         data = {
             "project": self.project_name,
             "collection_name": self.collection_name,
             "data": data_list,
-            "ignore_unknown_fields": not has_item,
+            "ignore_unknown_fields": True,
         }
-        if partition_by is not None and is_account_sharded(self.meta_data):
-            data["partition_by"] = partition_by
-        return self._data_post(path, data, raise_for_status=has_item)
+        return self._data_post(path, data)
 
-    def fetch_data(self, primary_keys: List[Any], *, partition_by: str | None = None) -> FetchDataInCollectionResult:
+    def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
         path = "/api/vikingdb/data/fetch_in_collection"
         data = {
             "project": self.project_name,
@@ -478,21 +463,17 @@ class VolcengineCollection(VikingDBItemCollectionMixin, ICollection):
             "ids": primary_keys,
             "ignore_unknown_fields": True,
         }
-        if partition_by is not None and is_account_sharded(self.meta_data):
-            data["partition_by"] = partition_by
         resp_data = self._data_post(path, data)
         # print(resp_data)
         return self._parse_fetch_result(resp_data)
 
-    def delete_data(self, primary_keys: List[Any], *, partition_by: str | None = None):
+    def delete_data(self, primary_keys: List[Any]):
         path = "/api/vikingdb/data/delete"
         data = {
             "project": self.project_name,
             "collection_name": self.collection_name,
             "ids": primary_keys,
         }
-        if partition_by is not None and is_account_sharded(self.meta_data):
-            data["partition_by"] = partition_by
         return self._data_post(path, data, raise_for_status=True)
 
     def delete_all_data(self):

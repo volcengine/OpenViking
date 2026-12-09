@@ -8,7 +8,6 @@ from copy import deepcopy
 from typing import Any, Dict
 
 from openviking.storage.vectordb.collection.collection import Collection
-from openviking.storage.vectordb.collection.vikingdb_item_collection import supports_item_catalog
 from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
     VolcengineApiKeyCollection,
 )
@@ -31,7 +30,6 @@ class VolcengineCollectionAdapter(CollectionAdapter):
     _STRING_FIELD_BYTE_LIMIT = VIKINGDB_STRING_FIELD_BYTE_LIMIT
     _TEXT_FIELD_BYTE_LIMIT = VIKINGDB_TEXT_FIELD_BYTE_LIMIT
     USE_CONTENT_FIELD = True
-    supports_partition_scope = True
     supports_fulltext_grep = True
     enable_path_glob = True
 
@@ -67,11 +65,8 @@ class VolcengineCollectionAdapter(CollectionAdapter):
         for field, expected in (("ProjectName", project_name), ("CollectionName", collection_name)):
             if self._collection_meta.get(field, expected) != expected:
                 raise ValueError(f"Volcengine collection_meta {field} does not match configuration")
-
-    @property
-    def supports_item_search(self) -> bool:
-        # Unknown schema permits explicit requests; the service validates the operation.
-        return "Fields" not in self._collection_meta or supports_item_catalog(self._collection_meta)
+        self.supports_partition_scope = bool(api_key)
+        self.supports_item_search = self._uses_api_key_auth()
 
     @classmethod
     def from_config(cls, config: Any):
@@ -159,7 +154,6 @@ class VolcengineCollectionAdapter(CollectionAdapter):
         candidate = self._new_collection_handle()
         meta = candidate.get_meta_data() or {}
         if meta and meta.get("CollectionName"):
-            self._collection_meta = deepcopy(meta)
             self._collection = candidate
 
     def _create_backend_collection(self, meta: Dict[str, Any]) -> Collection:
@@ -170,12 +164,10 @@ class VolcengineCollectionAdapter(CollectionAdapter):
             )
         payload = dict(meta)
         payload.update(self._meta())
-        collection = get_or_create_volcengine_collection(
+        return get_or_create_volcengine_collection(
             config=self._config(),
             meta_data=payload,
         )
-        self._collection_meta = deepcopy(payload)
-        return collection
 
     def _sanitize_scalar_index_fields(
         self,

@@ -352,7 +352,11 @@ class VolcengineApiKeyCollection(VikingDBItemCollectionMixin, ICollection):
             **self._base_data_payload(),
             "data": data_list,
             "ttl": ttl,
-            "ignore_unknown_fields": not any(row.get("item_uuids") for row in data_list),
+            # Explicit declarations require Item fields. Automatic Skill declarations
+            # are optional for older API-key collections without schema metadata.
+            "ignore_unknown_fields": not any(
+                row.get("item_uuids") and row.get("context_type") != "skill" for row in data_list
+            ),
         }
         return self._data_post(path, data)
 
@@ -361,7 +365,7 @@ class VolcengineApiKeyCollection(VikingDBItemCollectionMixin, ICollection):
         data = {
             **self._base_data_payload(),
             "data": data_list,
-            "ignore_unknown_fields": not any(row.get("item_uuids") for row in data_list),
+            "ignore_unknown_fields": True,
         }
         if partition_by is not None:
             data["partition_by"] = partition_by

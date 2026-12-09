@@ -54,9 +54,6 @@ def _attrs(values: Any) -> list[str]:
 
 
 class VikingDBItemCollectionMixin:
-    def _item_post(self, path: str, data: Dict[str, Any]):
-        return self._data_post(path, data)
-
     def _item_metadata(self) -> Dict[str, Any] | None:
         return self.meta_data
 
@@ -110,7 +107,7 @@ class VikingDBItemCollectionMixin:
         if type(max_groups) is not int or max_groups <= 0:
             raise ValueError("Item group limit must be a positive integer")
 
-        meta = self.meta_data if "Fields" in self.meta_data else self._item_metadata()
+        meta = self._item_metadata()
         if meta is not None and not supports_item_catalog(meta):
             raise NotImplementedError(
                 "VikingDB Item search requires a pre-created account-partitioned collection "
@@ -157,7 +154,7 @@ class VikingDBItemCollectionMixin:
             request["dense_vector"] = dense_vector
             if sparse_vector:
                 request["sparse_vector"] = sparse_vector
-        return _parse_item_groups(self._item_post(path, request), score_threshold, path)
+        return _parse_item_groups(self._data_post(path, request), score_threshold, path)
 
     def _fetch_item_roots(self, scope: str, uris: list[str]) -> dict[str, dict[str, Any]]:
         paths = {_id(scope, uri): uri for uri in uris}
@@ -173,7 +170,7 @@ class VikingDBItemCollectionMixin:
             }
             if self._item_metadata() is None:
                 request["ignore_unknown_fields"] = True
-            result = self._item_post("/api/vikingdb/data/fetch_in_collection", request)
+            result = self._data_post("/api/vikingdb/data/fetch_in_collection", request)
             if not isinstance(result.get("fetch"), list):
                 raise VikingDBException("Invalid VikingDB Catalog fetch response")
             for item in result["fetch"]:
@@ -223,7 +220,7 @@ class VikingDBItemCollectionMixin:
         groups: dict[str, dict[str, Any]] = {}
         offset = 0
         while True:
-            result = self._item_post(
+            result = self._data_post(
                 "/api/vikingdb/data/search/scalar",
                 {
                     **request,

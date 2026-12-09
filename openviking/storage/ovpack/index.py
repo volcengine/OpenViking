@@ -36,8 +36,6 @@ PORTABLE_VECTOR_SCALAR_FIELDS = [
     "name",
     "description",
     "tags",
-    "item_uuids",
-    "item_attrs",
     "abstract",
     "md5",
 ]
@@ -48,12 +46,7 @@ def portable_scalars(record: dict[str, Any]) -> dict[str, Any]:
     return {
         field: record[field]
         for field in PORTABLE_VECTOR_SCALAR_FIELDS
-        if field != "uri"
-        and record.get(field) is not None
-        and (
-            field not in {"item_uuids", "item_attrs"}
-            or (record.get("level") == 0 and record.get("item_uuids"))
-        )
+        if field != "uri" and record.get(field) is not None
     }
 
 
@@ -81,14 +74,18 @@ async def call_vector_filter(
     ctx: RequestContext,
     *,
     include_vectors: bool = False,
+    include_item_fields: bool = False,
 ) -> list[dict[str, Any]]:
     if not vector_store or not hasattr(vector_store, "filter"):
         return []
 
+    fields = EXPORT_VECTOR_FIELDS if include_vectors else PORTABLE_VECTOR_SCALAR_FIELDS
+    if include_item_fields:
+        fields = [*fields, "item_uuids", "item_attrs"]
     kwargs = {
         "filter": Eq("uri", uri),
         "limit": 10,
-        "output_fields": EXPORT_VECTOR_FIELDS if include_vectors else PORTABLE_VECTOR_SCALAR_FIELDS,
+        "output_fields": fields,
     }
     try:
         return await vector_store.filter(**kwargs, ctx=ctx)
@@ -137,27 +134,33 @@ async def index_records_for_uri(
 ) -> list[dict[str, Any]]:
     if is_skill_history_uri(uri):
         return []
-    records = await call_vector_filter(vector_store, uri, ctx, include_vectors=include_vectors)
+    include_item_fields = (
+        is_dir
+        and isinstance(vector_store, VikingVectorIndexBackend)
+        and await vector_store.account_exports_item_declarations(ctx.account_id)
+    )
+    records = await call_vector_filter(
+        vector_store,
+        uri,
+        ctx,
+        include_vectors=include_vectors,
+        include_item_fields=include_item_fields,
+    )
     records_by_level = {record_level(record): record for record in records}
     texts = await directory_vector_texts(viking_fs, uri, ctx) if is_dir else {}
 
     index_records: list[dict[str, Any]] = []
     for level in sorted(records_by_level):
         source_record = records_by_level[level]
-        scalars = portable_scalars(source_record)
-        if (
-            is_dir
-            and scalars.get("item_uuids")
-            and isinstance(vector_store, VikingVectorIndexBackend)
-        ):
-            own = await vector_store.read_export_item_declaration(
-                source_record.get("uri") or uri, ctx=ctx
-            )
-            if own is not None:
-                scalars.pop("item_uuids", None)
-                scalars.pop("item_attrs", None)
-                scalars.update(own)
-        item = {"level": level, "scalars": scalars}
+        item = {
+            "level": level,
+            "scalars": portable_scalars(source_record),
+        }
+        if include_item_fields and level == 0 and source_record.get("item_uuids"):
+            scalars = item["scalars"]
+            scalars["item_uuids"] = source_record["item_uuids"]
+            if source_record.get("item_attrs") is not None:
+                scalars["item_attrs"] = source_record["item_attrs"]
         text = texts.get(level)
         if text:
             item["text"] = text
