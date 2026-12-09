@@ -50,7 +50,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 | `request_log_backup_count` | 两者 | `168` | 0 及以上 | `file` 输出保留的旧文件数；`0` 表示全部保留 |
 | `request_log_limit` | 两者 | `10000` | 1 及以上 | 概览读取的记录上限，也是 Redis 每个账号保留的请求日志条数；SQLite 写入不按此条数裁剪。每次读取概览都会扫描已加载记录。容量规划可先按 Redis 每 10,000 条约 10 MB 估计，实际大小取决于逐次调用元数据。不负责 stdout/file 日志的保留 |
 | `snapshot_interval_seconds` | 两者 | `0` | 0 及以上 | 写一行本进程计数的[状态行](../guides/22-gateway-operations.md#status-line)的间隔秒数。`0` 表示不写 |
-| `trusted_host_headers` | 两者 | `false` | `true`, `false` | 把网关前置服务发来的 `X-OpenViking-Resource-Id` 和 `X-OpenViking-Request-Source` 记为 `resource_id` 和 `request_source`；资源 ID 还用来区分 OpenViking 熔断、工具列表和封存密钥的缓存；见[宿主集成约定](../guides/22-gateway-operations.md#host-integration-contract)。只有客户端无法直接访问网关时才打开，见[来自宿主的请求头](11-security-and-data.md#headers-from-a-host) |
+| `trusted_host_headers` | 两者 | `false` | `true`, `false` | 把网关前置服务发来的 `X-OpenViking-Resource-Id` 和 `X-OpenViking-Request-Source` 记为 `resource_id` 和 `request_source`，并采纳 `X-OpenViking-Probe`；资源 ID 还用来区分 OpenViking 熔断、工具列表和封存密钥的缓存；见[宿主集成约定](../guides/22-gateway-operations.md#host-integration-contract)。只有客户端无法直接访问网关时才打开，见[来自宿主的请求头](11-security-and-data.md#headers-from-a-host) |
 | `log_retention_days` | 两者 | `30` | 1 及以上 | 存储中的请求日志保留天数；stdout 和文件的保留期限由日志采集系统管理 |
 | `max_body_bytes` | 两者 | `268435456`（256 MiB） | 1,024 及以上 | 请求和上传的大小上限，单位为字节 |
 | `upstream_timeout_seconds` | 两者 | `600` | 大于 0 | 网关等待服务商的秒数：等回复开始（建立连接、发送请求、收到响应头），以及之后等回复的每一部分。持续有数据的回复不会被切断，无论持续多久。等待超时时，客户端收到 504 `upstream_timeout`；已经开始的流以一条错误事件结束 |

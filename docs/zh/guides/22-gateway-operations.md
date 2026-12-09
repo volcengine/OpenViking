@@ -385,9 +385,10 @@ Redis 部署使用 `RollingUpdate`，配置 `maxUnavailable: 0`、`maxSurge: 1`�
 | `X-OpenViking-Request-Id` | 可选：宿主自己为请求分配的 ID，须匹配 `[A-Za-z0-9._:/-]{1,128}`。网关把它用作自己的 `request_id`，宿主日志和网关记录因此共用一个关联键。缺失时网关自行生成；不合法时替换为生成的 ID，记录中加上 `request_id_rejected: true` |
 | `X-OpenViking-Resource-Id` | 可选：宿主希望写入记录的 ID（`[A-Za-z0-9._:-]{1,128}`），仅在 `trusted_host_headers: true` 时记为 `resource_id`。它还用来区分 OpenViking 熔断、缓存的工具列表和封存密钥的缓存，适用于一个网关服务多个 OpenViking 服务的场景 |
 | `X-OpenViking-Request-Source` | 可选：调用方类型（`[a-z0-9_-]{1,32}`），仅在 `trusted_host_headers: true` 时记为 `request_source` |
+| `X-OpenViking-Probe` | 可选：宿主自己的连通性检查设为 `true`。仅在 `trusted_host_headers: true` 时生效：这个请求是一次普通的模型调用，无论指向哪个对话，网关都不为它添加上下文或工具，也不写回它的任何内容；记录带 `probe: true` |
 | 其他请求头 | 客户端自己的请求头，例如 `X-OpenViking-Session` 和 `X-OpenViking-Context`，原样透传 |
 
-设置这三个可选请求头时，要覆盖客户端可能发来的同名值。网关把请求转发给服务商之前，会去掉所有 `X-OpenViking-*` 请求头、客户端凭证和逐跳请求头；也会去掉服务商响应中的所有 `X-OpenViking-*` 响应头，因此服务商无法伪造下面这些响应头。
+设置这些可选请求头时，要覆盖客户端可能发来的同名值，并去掉客户端发来的 `X-OpenViking-Probe`。网关把请求转发给服务商之前，会去掉所有 `X-OpenViking-*` 请求头、客户端凭证和逐跳请求头；也会去掉服务商响应中的所有 `X-OpenViking-*` 响应头，因此服务商无法伪造下面这些响应头。
 
 模型路由的每个响应都会给宿主带回这些响应头：
 

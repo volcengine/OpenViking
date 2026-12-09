@@ -227,9 +227,140 @@ async def test_new_request_headers_never_reach_the_upstream(running_gateway):
     app, client, _, issued, captured, _ = running_gateway
     app.state.config.trusted_host_headers = True
     response = await client.post(
-        "/v1/chat/completions", headers=bearer(issued, **HOST_HEADERS), json=CHAT
+        "/v1/chat/completions",
+        headers=bearer(issued, **HOST_HEADERS, **{"X-OpenViking-Probe": "true"}),
+        json=CHAT,
     )
     assert response.status_code == 200
     (_, _, headers) = captured[-1]
     assert not [name for name in headers if name.lower().startswith("x-openviking-")]
     assert "X-Request-ID" not in headers and "x-request-id" not in headers
+
+
+async def enable_context(client, admin):
+    """A profile that recalls, adds the profile and offers gateway tools."""
+    response = await client.put(
+        "/admin/policies/default", headers=admin, json={"name": "Full", "gateway_tools": True}
+    )
+    assert response.status_code == 200, response.text
+
+
+def openviking_calls(app):
+    calls = []
+
+    async def handler(request):
+        if request.path.startswith("/api/"):
+            calls.append(request.path)
+
+    app.state.test_backend["handler"] = handler
+    return calls
+
+
+def enhanced(sent):
+    """Whether the gateway added its tools or recalled context to a body it sent upstream."""
+    body = json.loads(sent)
+    return bool(body.get("tools")), "Memory data" in json.dumps(body)
+
+
+@pytest.mark.parametrize(
+    "gateway_config",
+    [
+        {"request_log_sink": "stdout"},
+        {"request_log_sink": "stdout", "trusted_host_headers": True},
+    ],
+    ids=["untrusted", "trusted"],
+)
+async def test_probe_is_a_plain_model_call_when_trusted(running_gateway, capsys):
+    app, client, admin, issued, captured, writes = running_gateway
+    trusted = app.state.config.trusted_host_headers
+    await enable_context(client, admin)
+    calls = openviking_calls(app)
+    capsys.readouterr()
+    response = await client.post(
+        "/v1/chat/completions",
+        headers=bearer(issued, **{"X-OpenViking-Probe": "true", "X-OpenViking-Session": "p"}),
+        json={**CHAT, "max_tokens": 16},
+    )
+    assert response.status_code == 200
+    (_, sent, _) = captured[-1]
+    if trusted:
+        assert enhanced(sent) == (False, False)
+        assert json.loads(sent)["messages"] == CHAT["messages"]
+        assert calls == []
+    else:
+        assert enhanced(sent) == (True, True)
+        assert "/api/v1/search/search" in calls
+    assert only_record(capsys).get("probe") is (True if trusted else None)
+    assert bool(writes) is not trusted
+
+
+@pytest.mark.parametrize("gateway_config", [{"trusted_host_headers": True}])
+@pytest.mark.parametrize("probe", [False, True])
+async def test_probe_cannot_end_in_a_cut_gateway_tool_call(running_gateway, probe):
+    app, client, admin, issued, _, _ = running_gateway
+    await enable_context(client, admin)
+
+    async def backend(request):
+        if request.path != "/v1/messages":
+            return None
+        body = await request.json()
+        content = (
+            [{"type": "tool_use", "id": "t-1", "name": "openviking_find", "input": {}}]
+            if body.get("tools")
+            else [{"type": "text", "text": "pong"}]
+        )
+        return web.json_response(
+            {
+                "id": "msg-1",
+                "type": "message",
+                "role": "assistant",
+                "model": "model",
+                "content": content,
+                "stop_reason": "max_tokens",
+                "usage": {"input_tokens": 10, "output_tokens": 16},
+            }
+        )
+
+    app.state.test_backend["handler"] = backend
+    headers = {"X-OpenViking-Session": "fresh", **({"X-OpenViking-Probe": "true"} if probe else {})}
+    response = await client.post(
+        "/v1/messages",
+        headers=bearer(issued, **headers),
+        json={
+            "model": "model",
+            "max_tokens": 16,
+            "messages": [{"role": "user", "content": "ping"}],
+        },
+    )
+    if probe:
+        assert response.status_code == 200
+        assert response.json()["content"] == [{"type": "text", "text": "pong"}]
+    else:
+        assert response.status_code == 502 and response.json()["reason"] == "tool_call_invalid"
+
+
+@pytest.mark.parametrize("gateway_config", [{"trusted_host_headers": True}])
+async def test_probe_leaves_a_conversation_with_tools_as_it_was(running_gateway):
+    app, client, admin, issued, captured, writes = running_gateway
+    await enable_context(client, admin)
+    session = {"X-OpenViking-Session": "s1"}
+    turns = [CHAT["messages"][0]]
+
+    async def send(text, **headers):
+        turns.append({"role": "user", "content": text})
+        response = await client.post(
+            "/v1/chat/completions",
+            headers=bearer(issued, **session, **headers),
+            json={**CHAT, "messages": list(turns)},
+        )
+        assert response.status_code == 200
+        turns.append({"role": "assistant", "content": "hello"})
+        return captured[-1][1]
+
+    turns.clear()
+    assert enhanced(await send("Hello there")) == (True, True)
+    saved = len(writes)
+    assert enhanced(await send("ping", **{"X-OpenViking-Probe": "true"})) == (False, False)
+    assert len(writes) == saved
+    assert enhanced(await send("And now?")) == (True, True)
+    assert len(writes) > saved

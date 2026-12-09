@@ -67,7 +67,7 @@ SQLite 文件只有运行网关的系统用户能读取；Redis 由网络和 ACL
 
 ### 来自宿主的请求头 {#headers-from-a-host}
 
-`trusted_host_headers: true` 时，请求记录从请求头 `X-OpenViking-Resource-Id` 和 `X-OpenViking-Request-Source` 取得 `resource_id` 和 `request_source`。资源 ID 还用来区分 OpenViking 熔断、缓存的工具列表和封存密钥的缓存，因此同一网关后面账号名和用户名重复的多个 OpenViking 服务互不共享这些状态。网关无法分辨这些请求头是谁设置的，能直接访问网关的客户端就可以往自己的记录里写入任意值，或使用其他资源的熔断和缓存的工具列表。只有网络策略只允许网关前面的宿主访问网关时，才打开这个设置；并让宿主覆盖这些请求头，而不是透传客户端发来的值。`X-OpenViking-Request-Id` 对任何调用方都会采用，它只用于标识请求，不授予任何权限。
+`trusted_host_headers: true` 时，请求记录从请求头 `X-OpenViking-Resource-Id` 和 `X-OpenViking-Request-Source` 取得 `resource_id` 和 `request_source`，`X-OpenViking-Probe: true` 让这个请求成为一次普通的模型调用：无论它指向哪个对话，网关都不为它添加上下文或工具，也不写回它的任何内容。资源 ID 还用来区分 OpenViking 熔断、缓存的工具列表和封存密钥的缓存，因此同一网关后面账号名和用户名重复的多个 OpenViking 服务互不共享这些状态。网关无法分辨这些请求头是谁设置的，能直接访问网关的客户端就可以往自己的记录里写入任意值，或使用其他资源的熔断和缓存的工具列表。只有网络策略只允许网关前面的宿主访问网关时，才打开这个设置；并让宿主覆盖这些请求头，而不是透传客户端发来的值。`X-OpenViking-Request-Id` 对任何调用方都会采用，它只用于标识请求，不授予任何权限。
 
 ## 保留期限 {#retention}
 

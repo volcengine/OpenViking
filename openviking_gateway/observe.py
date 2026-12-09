@@ -105,6 +105,8 @@ HOST_HEADERS = {
     "resource_id": ("x-openviking-resource-id", re.compile(r"[A-Za-z0-9._:-]{1,128}")),
     "request_source": ("x-openviking-request-source", re.compile(r"[a-z0-9_-]{1,32}")),
 }
+# A host's connectivity check: a plain model call, nothing added or saved, recorded as ``probe``.
+PROBE_HEADER = "x-openviking-probe"
 # The cause is transient, so a client may retry at once. A host that would send the request
 # elsewhere reads X-OpenViking-Upstream-Attempted instead.
 RETRY_AFTER = {"store_unavailable", "gateway_overloaded"}
@@ -248,6 +250,8 @@ class RequestRecord:
         for field in HOST_HEADERS:
             if value := host_header(app.state.config, request.headers, field):
                 self.metrics[field] = value
+        if app.state.config.trusted_host_headers and request.headers.get(PROBE_HEADER) == "true":
+            self.metrics["probe"] = True
 
     @contextlib.contextmanager
     def stage(self, name):

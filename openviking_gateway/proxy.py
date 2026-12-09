@@ -634,9 +634,12 @@ class ProxyRequest:
             )
             # Sealing copies only a body it changed.
             replaced = self.body is not original
+        # A host's connectivity check is a plain model call: the kernel adds nothing to
+        # it and keeps nothing of it, whatever conversation it names.
         if (
             self.protocol
             and self.body
+            and not self.metrics.get("probe")
             and tool_protocol(self.protocol).enhanced_supported(self.body)
             and not self.request.headers.get("content-encoding")
         ):
