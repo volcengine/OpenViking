@@ -2069,12 +2069,12 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 
 <details>
 <summary><b>volcengine vikingDB</b></summary>
-`volcengine` 后端可连接两家云上 VikingDB 服务。两者使用相同的后端类型和配置字段，适用的地域不同：
+`volcengine` 后端可连接两种托管 VikingDB 服务，两者使用相同的后端类型和配置字段。
 
-- **火山引擎 VikingDB**：适用于中国地区。
-- **BytePlus VikingDB**：适用于中国以外的地区，需要将 `console_host` 和 `data_host` 设置为 BytePlus 主机名，配置示例见 [BytePlus VikingDB 配置指南](28-byteplus-vikingdb.md)。
+- **火山引擎 VikingDB**（中国大陆服务）
+- **BytePlus VikingDB**（全球服务）。请将 `console_host` 和 `data_host` 设置为 BytePlus 主机名，配置示例见 [BytePlus VikingDB 配置指南](28-byteplus-vikingdb.md)。
 
-**火山引擎 VikingDB（中国地区）**
+**火山引擎 VikingDB（中国大陆服务）**
 
 ```json
 {

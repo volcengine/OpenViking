@@ -133,9 +133,9 @@ index_meta = {
 |---------|-------------|
 | `local` | Local persistence |
 | `http` | HTTP remote service |
-| `volcengine` | Volcengine VikingDB |
+| `volcengine` | Volcengine VikingDB (Mainland China service) |
 
-The `volcengine` backend also connects to BytePlus VikingDB, which serves regions outside China. Set `console_host` and `data_host` to the BytePlus hosts; see [BytePlus VikingDB setup](../guides/28-byteplus-vikingdb.md).
+The `volcengine` backend also connects to BytePlus VikingDB (Global service). Set `console_host` and `data_host` to the BytePlus hosts as shown in [BytePlus VikingDB setup](../guides/28-byteplus-vikingdb.md).
 
 ## Vector Synchronization
 

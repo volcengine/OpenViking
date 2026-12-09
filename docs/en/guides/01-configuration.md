@@ -2113,12 +2113,12 @@ Default local mode
 
 <details>
 <summary><b>volcengine vikingDB</b></summary>
-The `volcengine` backend connects to cloud-hosted VikingDB from either of two providers. They use the same backend type and configuration fields, and serve different regions:
+The `volcengine` backend supports two managed VikingDB services. Both use the same backend type and configuration fields.
 
-- **Volcengine VikingDB**: for deployments in China.
-- **BytePlus VikingDB**: for deployments outside China. Set `console_host` and `data_host` to the BytePlus hosts.
+- **Volcengine VikingDB** (Mainland China service)
+- **BytePlus VikingDB** (Global service). Set `console_host` and `data_host` to the BytePlus hosts.
 
-**BytePlus VikingDB (outside China)**
+**BytePlus VikingDB (Global service)**
 
 ```json
 {
