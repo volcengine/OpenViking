@@ -67,6 +67,7 @@ def child_env(provider):
         "COMMIT_TOKEN_THRESHOLD": setting("commit_token_threshold"),
         "RECALL_PEER_SCOPE": "actor" if setting("recall_scope") == "peer" else "all",
         "RECALL_COMPRESS": setting("recall_compress"),
+        "RECALL_TRACK_USAGE": "1" if setting("recall_track_usage") else "0",
         "RECALL_PREFER_ABSTRACT": "1" if setting("recall_prefer_abstract") else "0",
         "CAPTURE_TOOL_RESULTS": "1", "TIMEOUT_MS": "6000",
     }

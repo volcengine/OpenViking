@@ -13,7 +13,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isCaptureEnabled } from "./shared/capture-utils.mjs";
 import { createLogger } from "./shared/debug-log.mjs";
-import { runStage, type Outcome } from "./shared/flow/index.mjs";
+import { runStage, reportStageUsage, type Outcome, type Output } from "./shared/flow/index.mjs";
+import { toolUsageSources, usageTurnId } from "./shared/usage-tracking.mjs";
+import { readHookState } from "./shared/agent-hook-runtime.mjs";
 import { EXTENSION_VERSION, loadConfig, buildBridgeProxyConfig, type OVConfig } from "./config.js";
 import { OVClient } from "./client.js";
 import piHost, { ovSessionIdFor } from "./host.mjs";
@@ -96,6 +98,10 @@ export default async function (pi: ExtensionAPI) {
   let compactedInRun = false;
   let startReason = "";
   let started = false;
+  let openingUsage: Output["usage"];
+  let openingForRun = "";
+  let recallUsage: Output["usage"];
+  const pendingToolUsage = new Map<string, { name: string; args: Record<string, unknown> }>();
   let startPromise: Promise<void> | null = null;
   let watermark = 0;
   let dropped = 0;
@@ -106,7 +112,8 @@ export default async function (pi: ExtensionAPI) {
   const run = (ctx: any, event: string, extra: Record<string, unknown> = {}, outcome: Outcome = {}) => runStage(
     host,
     event,
-    { sessionId: piSessionId || ctx?.sessionManager?.getSessionId?.(), cwd, ...extra },
+    { sessionId: piSessionId || ctx?.sessionManager?.getSessionId?.(), cwd,
+      ...(flowCfg.recallTrackUsage ? { eventId: [...branchOf(ctx)].reverse().find((entry: any) => entry.type === "message" && entry.message?.role === "user")?.id } : {}), ...extra },
     { cfg: flowCfg, outcome },
   );
 
@@ -184,7 +191,12 @@ export default async function (pi: ExtensionAPI) {
   ): void => {
     if (!bridge || closed || toolsRegistered) return;
     if (state.connected) {
-      toolNames.push(...registerMcpTools(pi, bridge));
+      toolNames.push(...registerMcpTools(pi, bridge, flowCfg.recallTrackUsage ? {
+        onToolResult: async (name, args, result, callId, toolCtx) => {
+          pendingToolUsage.set(callId, { name, args });
+          if (pendingToolUsage.size > 256) pendingToolUsage.delete(pendingToolUsage.keys().next().value!);
+        },
+      } : undefined));
       toolsRegistered = true;
       toolsReady = toolNames.length > 0;
       logger.log("mcp_tools", { registered: toolNames.length });
@@ -245,6 +257,7 @@ export default async function (pi: ExtensionAPI) {
       });
       if (closed) return;
       opening = output.context || "";
+      openingUsage = output.usage;
 
       // Join the handshake and publish whatever the server listed (also needed
       // for pi -c continuations, which never fire session_start).
@@ -327,6 +340,9 @@ export default async function (pi: ExtensionAPI) {
     }
     const additions = parts.join("\n\n");
     if (!additions) return;
+    // The current user entry may not exist until pi builds its provider view.
+    // Keep this delivery pending so profile and recall use that same turn ID.
+    if (flowCfg.recallTrackUsage) openingForRun = additions;
 
     return {
       systemPrompt: event.systemPrompt + "\n\n" + additions,
@@ -351,6 +367,7 @@ export default async function (pi: ExtensionAPI) {
       pendingPrompt = null;
       const output = await run(ctx, "context", { prompt });
       recall.setBlock(output.context || null);
+      recallUsage = output.usage;
     }
 
     // The entry IDs are an optional optimization for replaying the recall
@@ -389,6 +406,17 @@ export default async function (pi: ExtensionAPI) {
       const at = messages.findIndex((message: any) => message?.role === "compactionSummary") + 1;
       messages.splice(at, 0, { role: "user", content: [{ type: "text", text: note }], timestamp: Date.now() });
     }
+    if (flowCfg.recallTrackUsage && recallUsage) {
+      const newestUser = [...messages].reverse().find((message: any) => message.role === "user");
+      const text = typeof newestUser?.content === "string" ? newestUser.content
+        : (newestUser?.content || []).filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n");
+      await reportStageUsage(host, flowCfg, recallUsage, text);
+    }
+    if (flowCfg.recallTrackUsage && openingUsage && openingForRun) {
+      const state = await readHookState(host.id, piSessionId);
+      const turn = state.promptEventId || state.promptAt || userEntryIds.at(-1) || usageTurnId(openingForRun);
+      await reportStageUsage(host, flowCfg, { ...openingUsage, turnId: usageTurnId(ovSessionId, "turn", turn) }, openingForRun);
+    }
     return { messages };
   });
 
@@ -406,9 +434,28 @@ export default async function (pi: ExtensionAPI) {
   // Sealing first, so the notice below is added to the sealed result and is
   // kept even when the result had to be withheld.
   if (seal) pi.on("tool_result", async (event, _ctx) => seal.onToolResult(event));
-  pi.on("tool_result", async (event, _ctx) => {
+  pi.on("tool_result", async (event, ctx) => {
     const notice = noticeVikingUriToolResult(event);
-    if (!notice) return;
+    if (flowCfg.recallTrackUsage) {
+      const callId = String(event.toolCallId || "");
+      const pending = pendingToolUsage.get(callId);
+      pendingToolUsage.delete(callId);
+      if (pending) {
+        // This event already includes this plugin's sealing result. Withheld
+        // content is marked as an error and must not reserve a usage count.
+        const final = { ...event, ...notice };
+        const sources = toolUsageSources(pending.name, pending.args, final);
+        if (sources.length) {
+          const state = await readHookState(host.id, piSessionId);
+          const turn = [...branchOf(ctx)].reverse().find((entry: any) => entry.type === "message" && entry.message?.role === "user")?.id
+            || state.promptEventId || state.promptAt || callId;
+          await reportStageUsage(host, flowCfg, {
+            sources, sessionId: ovSessionId, stateKey: piSessionId, cwd,
+            turnId: usageTurnId(ovSessionId, "turn", turn),
+          }, final.content.map((part: any) => part.type === "text" ? part.text : part.data || "").join("\n"));
+        }
+      }
+    }
     return notice;
   });
 
@@ -451,7 +498,10 @@ export default async function (pi: ExtensionAPI) {
     if (!started || bypassed || closed) return;
     compactedInRun = true;
     const output = await run(ctx, "session_compact", { branch: branchOf(ctx) });
-    if (output.context) opening = output.context;
+    if (output.context) {
+      opening = output.context;
+      openingUsage = output.usage;
+    }
   });
 
   // --- session_shutdown ---

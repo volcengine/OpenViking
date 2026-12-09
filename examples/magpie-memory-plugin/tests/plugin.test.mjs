@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import test from "node:test";
-import { injectContext, loadConfig, recallRequest } from "../runtime.mjs";
+import { injectContext, loadConfig, recallRequest, settleSession } from "../runtime.mjs";
+import { registerMcpTools } from "../tools.mjs";
+import { captureContext, flowPayload } from "../capture.mjs";
 import { estimateTokens } from "../shared/profile-inject.mjs";
 import { buildOvHeaders } from "../shared/ov-http.mjs";
 import { connectionScope } from "../scope.mjs";
@@ -29,7 +31,7 @@ async function fixture(t, handler = () => ({ rendered: "viking://~/memories/pref
       res.end(JSON.stringify({ jsonrpc: "2.0", id: call.body.id, result })); return;
     }
     const profileRead = url.pathname === "/api/v1/content/read" && url.searchParams.get("uri")?.endsWith("/profile.md");
-    if (!profileRead && !url.pathname.startsWith("/api/v1/search/")) {
+    if (!profileRead && !url.pathname.startsWith("/api/v1/search/") && !url.pathname.endsWith("/batch_set_tags")) {
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify({ status: "ok", result: url.pathname === "/api/v1/system/status" ? { user: "test-user" } : [] })); return;
     }
@@ -58,6 +60,93 @@ function context(patch = {}) {
 }
 const body = () => ({ model: "test-model", stream: true, tools: [{ type: "function", function: { name: "test" } }],
   messages: [{ role: "user", content: "Which language do I prefer?" }] });
+
+test("usage tracking defaults off and explicit environment values override host and file options", async (t) => {
+  const f = await fixture(t);
+  assert.equal((await loadConfig(f.env)).recallTrackUsage, false);
+  await f.save({ plugin: { magpie: { recallTrackUsage: true } } });
+  assert.equal((await loadConfig(f.env)).recallTrackUsage, true);
+  assert.equal((await loadConfig({ ...f.env, OPENVIKING_RECALL_TRACK_USAGE: "false" }, { recallTrackUsage: true })).recallTrackUsage, false);
+  assert.equal((await loadConfig({ ...f.env, OPENVIKING_RECALL_TRACK_USAGE: "true" }, { recallTrackUsage: false })).recallTrackUsage, true);
+});
+
+test("usage reports only delivered recall bodies once per anchored turn including replay", async (t) => {
+  const kept = "viking://~/memories/kept.md", cut = "viking://~/memories/cut.md";
+  let f;
+  f = await fixture(t, async (call, res) => {
+    if (call.path.endsWith("batch_set_tags")) {
+      assert.deepEqual(call.body.tags, ["use_count+=1"]);
+      assert.equal(call.body.mode, "append");
+      assert.equal(call.body.recursive, false);
+      const directory = join(f.dir, "state", "recall");
+      const file = (await readdir(directory)).find(name => name.endsWith(".json"));
+      const state = JSON.parse(await readFile(join(directory, file), "utf8"));
+      assert.ok(Object.values(state.decisions).some(decision => Object.values(decision.usageTurns || {}).some(uris => uris.includes(kept))));
+      res.statusCode = 503;
+      return {};
+    }
+    return {
+    rendered: `<memory uri="${kept}">Use TypeScript.</memory>\n<memory uri="${cut}" detail="uri"></memory>`,
+    entries: [{ uri: kept }, { uri: cut }],
+    };
+  }, "Profile fact.");
+  const cfg = await loadConfig(f.env, { recallTrackUsage: true, recallMaxTokens: 160 });
+  const captured = captureContext(body(), context(), cfg);
+  const scope = flowPayload(body(), captured.ctx, cfg, captured.conversation).scope;
+  const first = await recallRequest(body(), context(), f.env, cfg);
+  assert.match(JSON.stringify(first), /Use TypeScript/);
+  await settleSession(scope);
+  assert.deepEqual(f.calls.filter(c => c.path.endsWith("batch_set_tags")).map(c => c.body.uris),
+    [["viking://user/test-user/memories/profile.md", kept]]);
+  await Promise.all([recallRequest(body(), context(), f.env, cfg), recallRequest(body(), context(), f.env, cfg)]);
+  await settleSession(scope);
+  assert.equal(f.calls.filter(c => c.path.endsWith("batch_set_tags")).length, 1);
+  const next = body();
+  next.messages.push({ role: "assistant", content: "Okay" }, { role: "user", content: "Which language next?" });
+  await recallRequest(next, context(), f.env, cfg);
+  await settleSession(scope);
+  assert.deepEqual(f.calls.filter(c => c.path.endsWith("batch_set_tags")).at(-1).body.uris, [kept]);
+});
+
+test("native MCP usage follows delivery, counts content and preserves best effort failures", { timeout: 5000 }, async (t) => {
+  const uri = "viking://~/memories/tool.md", rule = "viking://~/memories/rule.md";
+  let delivered = 0;
+  let complete;
+  const reportsDone = new Promise(resolve => { complete = resolve; });
+  const f = await fixture(t, (call, res) => {
+    assert.deepEqual(call.body.tags, ["use_count+=1"]);
+    assert.equal(call.body.mode, "append");
+    assert.equal(call.body.recursive, false);
+    assert.equal(call.headers["x-openviking-actor-peer"], "configured-peer");
+    assert.ok(delivered > 0);
+    if (f.calls.length === 4) complete();
+    res.statusCode = 503;
+    return {};
+  });
+  await f.save({ actor_peer_id: "configured-peer", plugin: { magpie: { mcpEnabled: true, recallTrackUsage: true } } });
+  const cfg = loadConfig(f.env);
+  const tool = await registerMcpTools(cfg, { fetchImpl: async (_url, init) => {
+    const message = JSON.parse(init.body);
+    const name = message.params?.name, args = message.params?.arguments || {};
+    const result = message.method === "tools/list" ? { tools: ["find", "read", "rule_search", "list"].map(name => ({ name, inputSchema: { type: "object" } })) }
+      : name === "find" ? { content: [{ type: "text", text: `- [memory] ${uri}\n  Search fact.\n- [memory] viking://~/memories/pointer.md` }] }
+      : name === "read" ? args.uri.endsWith("missing.md") ? { isError: true, content: [{ type: "text", text: "Not found" }] }
+        : { content: [{ type: "text", text: "Read fact.\nSecond line." }] }
+      : name === "rule_search" ? { content: [{ type: "text", text: `## [rule] Example\n\nConstraint:\nRule fact.\nCompiled Rule URI: ${rule}` }] }
+      : name === "list" ? { content: [{ type: "text", text: "[file] listing.md - Listing fact.\n[file] pointer.md" }] } : {};
+    return Response.json({ jsonrpc: "2.0", id: message.id, result });
+  } });
+  const ctx = { abort: new AbortController().signal };
+  assert.match((await tool.find.execute({ query: "facts" }, ctx)).content[0].text, /Search fact/); delivered++;
+  assert.equal((await tool.read.execute({ uri }, ctx)).content[0].text, "Read fact.\nSecond line."); delivered++;
+  assert.match((await tool.rule_search.execute({ task_context: "deploy" }, ctx)).content[0].text, /Rule fact/); delivered++;
+  await tool.list.execute({ uri: "viking://~/memories" }, ctx); delivered++;
+  assert.equal((await tool.read.execute({ uri: "viking://~/memories/missing.md" }, ctx)).isError, true);
+  const aborted = new AbortController(); aborted.abort();
+  await assert.rejects(tool.read.execute({ uri }, { abort: aborted.signal }), { code: "cancelled" });
+  await reportsDone;
+  assert.deepEqual(f.calls.filter(c => c.path.endsWith("batch_set_tags")).map(c => c.body.uris), [[uri], [uri], [rule], ["viking://~/memories/listing.md"]]);
+});
 
 test("model adapter traffic is native even when user nativeAgents is empty", async (t) => {
   const f = await fixture(t);
@@ -324,16 +413,22 @@ test("host cancellation discards completed search while profile is still pending
   const f = await fixture(t, async () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     searchReturned = true;
-    return { rendered: "Completed search memory" };
+    return { rendered: '<memory uri="viking://~/memories/cancelled.md">Completed search memory</memory>',
+      entries: [{ uri: "viking://~/memories/cancelled.md" }] };
   }, async () => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     return "Late profile memory";
   });
   const ctx = context({ session: "", options: { gatewayTimeoutMs: 3000 }, signal: AbortSignal.timeout(500) });
-  assert.equal(await recallRequest(body(), ctx, f.env), undefined);
+  const cfg = loadConfig(f.env, { recallTrackUsage: true });
+  const captured = captureContext(body(), ctx, cfg);
+  const scope = flowPayload(body(), captured.ctx, cfg, captured.conversation).scope;
+  assert.equal(await recallRequest(body(), ctx, f.env, cfg), undefined);
+  await settleSession(scope);
   assert.ok(searchReturned);
   assert.equal(ctx.signal.aborted, true);
   assert.deepEqual(ctx.reports, [["unavailable", 0]]);
+  assert.equal(f.calls.filter(call => call.path.endsWith("batch_set_tags")).length, 0);
 });
 
 test("host budget validation and elapsed setup time prevent requests below the HTTP minimum", async (t) => {

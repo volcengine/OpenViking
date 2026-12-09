@@ -2,6 +2,8 @@ import { PluginError } from "./config.mjs";
 import { createLogger } from "./shared/debug-log.mjs";
 import { toMcpProxyConfig } from "./shared/mcp-proxy-config.mjs";
 import { createOpenVikingMcpProxy } from "./shared/mcp-proxy-core.mjs";
+import { createOvHttp } from "./shared/ov-http.mjs";
+import { deliveredUris, reportUsage, usageTurnId } from "./shared/usage-tracking.mjs";
 
 // Magpie gives the whole plugin 20 seconds to load, including model management.
 const MAX_DISCOVERY_MS = 15000;
@@ -11,6 +13,8 @@ export async function registerMcpTools(cfg, { readConfig = () => cfg, fetchImpl 
   if (!cfg.enabled || !cfg.mcpEnabled) return {};
   const replies = new Map();
   const signals = new Map();
+  const usageSources = new Map();
+  const usageState = {};
   const discovery = new AbortController();
   let loading = true;
   let sequence = 0;
@@ -33,6 +37,10 @@ export async function registerMcpTools(cfg, { readConfig = () => cfg, fetchImpl 
         });
       },
       loggerFactory: createLogger,
+      onToolUsage(message, sources) {
+        usageSources.set(message.id, sources);
+        return true;
+      },
       stdout: {
         write(line, done) {
           const message = JSON.parse(line);
@@ -48,7 +56,7 @@ export async function registerMcpTools(cfg, { readConfig = () => cfg, fetchImpl 
       },
     });
 
-    async function call(method, params, signal) {
+    async function call(method, params, signal, delivered) {
       if (signal?.aborted) throw new PluginError("cancelled");
       const id = ++sequence;
       replies.set(id, null);
@@ -62,10 +70,12 @@ export async function registerMcpTools(cfg, { readConfig = () => cfg, fetchImpl 
           const code = response.error.data?.status;
           throw new PluginError(code === 401 || code === 403 ? "unauthorized" : "unavailable", code || 0);
         }
+        if (delivered) { delivered.sources = usageSources.get(id) || []; delivered.id = id; }
         return response.result;
       } finally {
         replies.delete(id);
         signals.delete(id);
+        usageSources.delete(id);
       }
     }
 
@@ -95,7 +105,19 @@ export async function registerMcpTools(cfg, { readConfig = () => cfg, fetchImpl 
       async execute(args, ctx = {}) {
         const current = readConfig();
         if (!current.enabled || !current.mcpEnabled) throw new PluginError("disabled");
-        return call("tools/call", { name, arguments: args }, ctx.abort);
+        const delivered = current.recallTrackUsage ? {} : undefined;
+        const output = await call("tools/call", { name, arguments: args }, ctx.abort, delivered);
+        if (ctx.abort?.aborted) throw new PluginError("cancelled");
+        if (delivered?.sources.length) {
+          const visible = JSON.stringify(output);
+          const sources = delivered.sources.map(source => ({ ...source, text: JSON.stringify(source.text).slice(1, -1) }));
+          const fetchJSON = createOvHttp(current, { extraHeaders: current.extraHeaders, minTimeoutMs: 100,
+            resolveActorPeerId: () => current.peerId || "" });
+          // The in-process host stays alive: reserve synchronously without delaying tool delivery.
+          void reportUsage(fetchJSON, current, { uris: deliveredUris(visible, sources), state: usageState,
+            turnId: usageTurnId(delivered.id), actorPeerId: current.peerId || "" });
+        }
+        return output;
       },
     }]));
   } catch {

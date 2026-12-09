@@ -11,7 +11,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-import requests
 
 import openviking.storage.viking_fs as fs_module
 from openviking.core.context import Context
@@ -1456,6 +1455,10 @@ async def test_embedding_handler_honors_existing_record_id_override(monkeypatch)
         is_closing = False
         uses_content_field = False
 
+        async def get_strict(self, ids, *, ctx):
+            captured["read_ids"] = ids
+            return [{"id": ids[0], "search_tags": ["use_count=3"]}]
+
         async def upsert(self, data, *, ctx, options=UpsertOptions()):
             captured["data"] = dict(data)
             return data["id"]
@@ -1473,6 +1476,8 @@ async def test_embedding_handler_honors_existing_record_id_override(monkeypatch)
     await TextEmbeddingHandler(_CapturingVikingDB()).on_dequeue(payload)
 
     assert captured["data"]["id"] == "id-from-vector-db"
+    assert captured["read_ids"] == ["id-from-vector-db"]
+    assert "use_count=3" in captured["data"]["search_tags"]
     assert "_upsert_record_id" not in captured["data"]
 
 
@@ -1641,9 +1646,7 @@ def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
 
     def _raise_transport_error(**kwargs):
         del kwargs
-        raise TransportError(
-            "Request to /api/vikingdb/data/upsert failed: connection refused"
-        )
+        raise TransportError("Request to /api/vikingdb/data/upsert failed: connection refused")
 
     client = VikingDBClient("https://vikingdb.example.com")
     monkeypatch.setattr(client._client, "request", _raise_transport_error)

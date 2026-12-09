@@ -26,6 +26,7 @@ export const contextBlock = (source, body) => (
 async function profile(ctx, cfg = ctx.cfg, options = {}) {
   return buildAgentProfile(ctx.fetchJSON, cfg, ctx.cwd, {
     peer: ctx.peer, userOnly: ctx.host.facts?.peer === "counterpart", ...options,
+    onUsageSources: sources => ctx.usageSources?.push(...sources),
   }).catch((error) => {
     ctx.logError("profile", error);
     return null;
@@ -48,6 +49,9 @@ export async function archiveBlock(ctx, maxBytes, owed = false) {
   const cut = truncateToBytes(overview, maxBytes);
   if (cut !== overview) {
     overview = `${cut}\nMore detail: read viking://~/sessions/${ctx.sessionId}/history/ with the OpenViking MCP read tool.`;
+  }
+  if (ctx.cfg.recallTrackUsage && context.latest_archive_uri && cut.trim()) {
+    ctx.usageSources?.push({ uri: `${context.latest_archive_uri.replace(/\/$/, "")}/.overview.md`, text: cut });
   }
   return `<session-archive>\n  <archive-overview>${overview}</archive-overview>\n</session-archive>`;
 }

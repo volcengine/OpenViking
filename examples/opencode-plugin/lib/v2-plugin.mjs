@@ -4,7 +4,7 @@ import { createOpencodeHost } from "../host.mjs"
 import { loadConfig, resolveDataDir } from "./config.mjs"
 import { createOpenVikingV2McpConfig, openVikingSkillsDir } from "./mcp-config.mjs"
 import { createRepoContext } from "./repo-context.mjs"
-import { runStage, toolCall } from "./shared/flow/index.mjs"
+import { runStage, toolCall, reportStageUsage } from "./shared/flow/index.mjs"
 import { initLogger, log } from "./utils.mjs"
 
 const METADATA_KEY = "openviking"
@@ -126,10 +126,10 @@ export async function startV2Plugin(ctx, { pluginRoot }) {
       try {
         if (!event?.sessionID || !event?.messageID) return
         const payload = await payloadFor(event.sessionID, { messageID: event.messageID, prompt: event.prompt?.text })
-        const { context } = await runStage(host, "prompt", payload, { cfg: config })
+        const { context, usage } = await runStage(host, "prompt", payload, { cfg: config })
         if (!context) return
         event.metadata = event.metadata && typeof event.metadata === "object" ? event.metadata : {}
-        event.metadata[METADATA_KEY] = { context: [context] }
+        event.metadata[METADATA_KEY] = { context: [context], ...(usage ? { usage } : {}) }
       } catch (error) {
         logHookError("session.prompt", error)
       }
@@ -138,6 +138,13 @@ export async function startV2Plugin(ctx, { pluginRoot }) {
     await ctx.session.hook("context", async (event) => {
       try {
         injectV2Context(event, repoContext)
+        const retainedTurns = config.recallTrackUsage
+          ? (event.messages || []).map(message => message?.metadata?.[METADATA_KEY]?.usage?.turnId).filter(Boolean) : []
+        if (config.recallTrackUsage) for (const message of event.messages || []) {
+          const usage = message?.metadata?.[METADATA_KEY]?.usage
+          if (usage) await reportStageUsage(host, config, { ...usage, retainedTurns },
+            (message.content || []).filter(part => part.type === "text").map(part => part.text || "").join("\n"))
+        }
       } catch (error) {
         logHookError("session.context", error)
       }

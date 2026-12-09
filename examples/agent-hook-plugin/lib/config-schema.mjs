@@ -68,6 +68,7 @@ export const KNOBS = [
   { name: "workspacePeer", type: "bool", default: true, env: "OPENVIKING_WORKSPACE_PEER", capability: "peer" },
 
   // ── recall ────────────────────────────────────────────────────────────
+  { name: "recallTrackUsage", type: "bool", default: false, env: "OPENVIKING_RECALL_TRACK_USAGE", capability: "recall" },
   {
     name: "autoRecall",
     type: "bool",

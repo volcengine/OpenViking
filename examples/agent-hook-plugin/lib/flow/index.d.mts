@@ -12,3 +12,4 @@ export function runStage(
   options?: { detached?: boolean; cfg?: Record<string, any>; outcome?: Outcome },
 ): Promise<Output>;
 export function toolCall(host: Host, payload: Record<string, any>, event?: string): Output;
+export function reportStageUsage(host: Host, cfg: Record<string, any>, usage: Output["usage"], text: string): Promise<void>;

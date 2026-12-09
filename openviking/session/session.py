@@ -51,6 +51,7 @@ from openviking.session.archive_store import (
     ArchiveStore,
     _ArchiveMessagesCorruptError,
     extract_abstract_from_summary,
+    merge_archive_metadata,
 )
 from openviking.session.archive_store import (
     is_storage_not_found as _is_storage_not_found,
@@ -538,7 +539,6 @@ class Session:
         )
 
         self._messages: List[Message] = []
-        self._archive_meta_merge_lock = asyncio.Lock()
         self._compression: SessionCompression = SessionCompression()
         self._stats: SessionStats = SessionStats()
         self._meta = SessionMeta(
@@ -1206,25 +1206,9 @@ class Session:
         """Merge archive metadata so Phase 2 cannot erase Phase 1 planning data."""
         if not self._viking_fs:
             return
-        # Summary generation and memory extraction run concurrently. Serialize
-        # their read/merge/write cycles so overview token metadata, retention
-        # planning and extraction progress cannot overwrite one another.
-        async with self._archive_meta_merge_lock:
-            meta: Dict[str, Any] = {}
-            try:
-                content = await self._viking_fs.read_file(f"{archive_uri}/.meta.json", ctx=self.ctx)
-                parsed = json.loads(content)
-                if isinstance(parsed, dict):
-                    meta = parsed
-            except Exception:
-                pass
-            meta.update(updates)
-            await self._viking_fs.write_file(
-                uri=f"{archive_uri}/.meta.json",
-                content=json.dumps(meta, ensure_ascii=False).encode("utf-8"),
-                ctx=self.ctx,
-                lease_ref=lease_ref,
-            )
+        await merge_archive_metadata(
+            self._viking_fs, self.ctx, archive_uri, updates, lease_ref=lease_ref
+        )
 
     @staticmethod
     def _retention_plan_meta(
@@ -3297,6 +3281,7 @@ class Session:
             "latest_archive_overview": (
                 latest_archive["overview"] if include_latest_overview else ""
             ),
+            "latest_archive_uri": latest_archive["archive_uri"] if include_latest_overview else "",
             "pre_archive_abstracts": [],  # 保持 API 向后兼容，返回空数组
             "messages": [m.to_dict() for m in merged_messages],
             "estimatedTokens": message_tokens + archive_tokens,

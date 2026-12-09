@@ -56,7 +56,7 @@ from openviking.storage.viking_vector_index_backend import (
 from openviking.telemetry import bind_ingestion_source_type, bind_telemetry, resolve_telemetry
 from openviking.utils.circuit_breaker import CircuitBreakerOpen
 from openviking.utils.log_correlation import log_correlation
-from openviking.utils.tags import merge_search_tags
+from openviking.utils.tags import merge_search_tags, preserve_use_count_tag
 from openviking.utils.time_utils import get_current_timestamp
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import get_logger
@@ -982,6 +982,9 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         inserted_data = FieldPatch(merge_fields, merge_modes).apply(
                             {**base, **inserted_data}
                         )
+                        inserted_data["search_tags"] = preserve_use_count_tag(
+                            base.get("search_tags"), inserted_data.get("search_tags")
+                        )
                         if extracted_memory_type:
                             inserted_data["search_tags"] = merge_search_tags(
                                 inserted_data.get("search_tags"),
@@ -995,6 +998,12 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                     f"record_id={inserted_data.get('id')} "
                                     f"missing_fields={missing_fields}"
                                 )
+                    if embedding_msg.action is IndexAction.UPSERT and existing_record_id:
+                        prior = await self._vikingdb.get_strict([inserted_data["id"]], ctx=ctx)
+                        if prior:
+                            inserted_data["search_tags"] = preserve_use_count_tag(
+                                prior[0].get("search_tags"), inserted_data.get("search_tags")
+                            )
                     upsert_options = normalize_upsert_options(
                         {**raw_upsert_options, "partial_update": False}
                     )

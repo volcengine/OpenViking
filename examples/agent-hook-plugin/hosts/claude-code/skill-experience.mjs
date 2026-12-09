@@ -11,6 +11,10 @@
 import { readFileSync } from "node:fs";
 import { basename, normalize, sep } from "node:path";
 import { loadAgentHookConfig, makeAgentFetchJSON, runHookStage } from "../../lib/agent-hook-runtime.mjs";
+import { reportStageUsage } from "../../lib/flow/index.mjs";
+import { usageTurnId } from "../../lib/usage-tracking.mjs";
+import { eventSessionId, nativeSessionId } from "../../lib/flow/tool.mjs";
+import { readHookState } from "../../lib/agent-hook-runtime.mjs";
 import { createLogger } from "../../lib/debug-log.mjs";
 import { stringifyHookJson } from "../../lib/hook-io.mjs";
 import host from "./host.mjs";
@@ -147,6 +151,17 @@ runHookStage({
   const query = `skill ${skillName} usage experience`;
   const items = await findExperiences(cfg, query);
   const context = buildContext(skillName, items);
+  if (cfg.recallTrackUsage && context) {
+    const nativeId = nativeSessionId(host, "PostToolUse", input);
+    const sessionId = eventSessionId(host, {}, nativeId);
+    const state = await readHookState(host.id, nativeId);
+    const turn = state.promptEventId || state.promptAt || input.tool_use_id || usageTurnId(path, query);
+    const sources = items.filter(item => (item.abstract || item.overview || "").trim())
+      .map(item => ({ uri: item.uri, text: String(item.abstract || item.overview).replace(/\s+/g, " ").trim() }));
+    await reportStageUsage(host, cfg, {
+      sources, stateKey: nativeId, sessionId, cwd: process.cwd(), turnId: usageTurnId(sessionId, "turn", turn),
+    }, context);
+  }
   log("done", { skillName, count: items.length });
   return context;
 }).catch((err) => { logError("uncaught", err); approve(); });

@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -152,6 +152,54 @@ test("prompt context reaches the user message once, with only the newest start b
   assert.equal(message.content[0].text, start)
   assert.deepEqual(older.content, [])
   assert.deepEqual(event.system, [{ type: "text", text: "repo prompt" }])
+})
+
+test("long context replay retains usage deduplication across plugin restarts", async () => {
+  const writes = []
+  await withMockOpenViking(async (req, res) => {
+    if (req.url === "/api/v1/content/batch_set_tags") writes.push(await readRequestBody(req))
+    writeJson(res, { status: "ok", result: { items: [], failed: [] } })
+  }, async (url) => {
+    await withPluginEnv(url, async (dir) => {
+      const event = {
+        system: [],
+        messages: Array.from({ length: 257 }, (_, index) => ({
+          role: "user", content: [{ type: "text", text: `question ${index}` }],
+          metadata: { openviking: {
+            context: [`memory ${index}`],
+            usage: { sources: [{ uri: "viking://resources/a.md", text: `memory ${index}` }],
+              turnId: `turn-${index}`, sessionId: "oc-history", stateKey: "history", cwd: "/repo/a" },
+          } },
+        })),
+      }
+      let fixture = contextFixture()
+      let cleanup = await startV2Plugin(fixture.ctx, { pluginRoot })
+      await fixture.hooks.context(event)
+      assert.equal(writes.length, 257)
+      await fixture.hooks.context(event)
+      assert.equal(writes.length, 257)
+      await cleanup()
+      fixture = contextFixture()
+      cleanup = await startV2Plugin(fixture.ctx, { pluginRoot })
+      await fixture.hooks.context(event)
+      assert.equal(writes.length, 257)
+      event.messages = [event.messages.at(-1), {
+        role: "user", content: [{ type: "text", text: "new question" }],
+        metadata: { openviking: { context: ["new memory"], usage: {
+          sources: [{ uri: "viking://resources/b.md", text: "new memory" }],
+          turnId: "new-turn", sessionId: "oc-history", stateKey: "history", cwd: "/repo/a",
+        } } },
+      }]
+      await fixture.hooks.context(event)
+      assert.equal(writes.length, 258)
+      const state = JSON.parse(await readFile(join(dir, "hook-state", "opencode", "history.json"), "utf8"))
+      assert.equal(state.usageRetainedTurns.length, 2)
+      assert.ok(Object.keys(state.usageTurns).length <= 258)
+      await fixture.hooks.context(event)
+      assert.equal(writes.length, 258)
+      await cleanup()
+    }, { recallTrackUsage: true })
+  })
 })
 
 test("execution ends capture each message once and session deletion commits", async () => {

@@ -173,3 +173,21 @@ def preserve_memory_type_tag(
         if not tag.startswith("memory_type=")
     ]
     return [existing_memory_type, *user_tags] if existing_memory_type is not None else user_tags
+
+
+def preserve_use_count_tag(
+    existing: Iterable[str] | None, incoming: Iterable[str] | None
+) -> list[str]:
+    """Automatic indexing keeps usage metadata; explicit set_tags may still reset it."""
+    tags = normalize_search_tags(incoming, discard_invalid=True)
+    count = next(
+        (
+            tag
+            for tag in normalize_search_tags(existing, discard_invalid=True)
+            if tag.startswith("use_count=")
+        ),
+        None,
+    )
+    if count is None:
+        return tags
+    return [tag for tag in tags if not tag.startswith("use_count=")] + [count]

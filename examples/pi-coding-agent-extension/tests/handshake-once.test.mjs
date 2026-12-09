@@ -50,12 +50,14 @@ const MANAGED_ENV = [
   "OV_DEBUG_LOG",
   "OPENVIKING_PENDING_DIR",
   "OPENVIKING_HOOK_STATE_DIR",
+  "OPENVIKING_RECALL_TRACK_USAGE",
 ];
 
 async function startServer() {
   const initializes = [];
   const requests = [];
-  const gate = { rest: null, result: {} };
+  const tags = [];
+  const gate = { rest: null, result: {}, mcp: null };
   const server = createServer((req, res) => {
     const chunks = [];
     req.on("data", (chunk) => chunks.push(chunk));
@@ -64,21 +66,36 @@ async function startServer() {
       requests.push(`${req.method} ${path}`);
       if (path === "/mcp") {
         let method = null;
+        let message;
         try {
-          method = JSON.parse(Buffer.concat(chunks).toString("utf8"))?.method ?? null;
+          message = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          method = message?.method ?? null;
         } catch {
           // A malformed body is still a post worth ignoring, not a crash.
         }
         if (method === "initialize") initializes.push(Date.now());
+        if (gate.mcp && message) {
+          if (message.id === undefined) { res.writeHead(202).end(); return; }
+          const result = method === "initialize"
+            ? { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } }
+            : method === "tools/list"
+              ? { tools: [{ name: "read", inputSchema: { type: "object" } }] }
+              : gate.mcp;
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+          return;
+        }
         res.writeHead(403, { "content-type": "application/json" });
         res.end(JSON.stringify({ detail: "root key cannot reach /mcp" }));
         return;
       }
       await gate.rest;
+      if (path.endsWith("/batch_set_tags")) tags.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
       // Everything the REST half touches: the profile fetch, recall, capture.
       // An empty result keeps each of them a no-op.
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ status: "ok", result: gate.result }));
+      const result = typeof gate.result === "function" ? gate.result(req) : gate.result;
+      res.end(JSON.stringify({ status: "ok", result }));
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -87,6 +104,7 @@ async function startServer() {
     url: `http://127.0.0.1:${port}`,
     initializes,
     requests,
+    tags,
     gate,
     close: () => new Promise((resolve) => server.close(resolve)),
   };
@@ -96,10 +114,11 @@ async function startServer() {
 function fakePi() {
   const handlers = new Map();
   const tools = [];
+  const definitions = new Map();
   return {
     pi: {
       on(event, handler) { handlers.set(event, handler); },
-      registerTool(tool) { tools.push(tool?.name); },
+      registerTool(tool) { tools.push(tool?.name); definitions.set(tool.name, tool); },
       registerCommand() {},
       appendEntry() {},
       getAllTools() { return []; },
@@ -107,6 +126,7 @@ function fakePi() {
     },
     handlers,
     tools,
+    definitions,
   };
 }
 
@@ -126,7 +146,7 @@ function fakeCtx(notified = [], statuses = []) {
 }
 
 /** Boot one extension instance against a throwaway config and a fake server. */
-async function withExtension(t, fn) {
+async function withExtension(t, fn, plugin = {}) {
   const server = await startServer();
   const dir = await mkdtemp(join(tmpdir(), "ov-pi-handshake-"));
   const saved = Object.fromEntries(MANAGED_ENV.map((name) => [name, process.env[name]]));
@@ -138,7 +158,7 @@ async function withExtension(t, fn) {
   process.env.OPENVIKING_CONFIG_FILE = join(dir, "ov.conf");
   process.env.OPENVIKING_PENDING_DIR = join(dir, "pending");
   process.env.OPENVIKING_HOOK_STATE_DIR = join(dir, "state");
-  await writeFile(join(dir, "ovcli.conf"), JSON.stringify({ plugin: { pi: {} } }), "utf8");
+  await writeFile(join(dir, "ovcli.conf"), JSON.stringify({ plugin: { pi: plugin } }), "utf8");
 
   t.after(async () => {
     for (const [name, value] of Object.entries(saved)) {
@@ -155,7 +175,7 @@ async function withExtension(t, fn) {
   const mod = await import(pathToFileURL(join(EXTENSION_DIR, "index.ts")).href);
   assert.equal(typeof mod.default, "function");
 
-  const { pi, handlers, tools } = fakePi();
+  const { pi, handlers, tools, definitions } = fakePi();
   await mod.default(pi);
   const notified = [];
   const statuses = [];
@@ -163,6 +183,7 @@ async function withExtension(t, fn) {
     server,
     handlers,
     tools,
+    definitions,
     notified,
     statuses,
     ctx: fakeCtx(notified, statuses),
@@ -324,3 +345,65 @@ for (const plugin of [{ autoCapture: false }, { autoCapture: false, takeoverEnab
     });
   });
 }
+
+test("recall and MCP delivery count a URI once per user entry, including repeated prompts", async (t) => {
+  await withExtension(t, async ({ server, handlers, ctx, definitions, shutdown }) => {
+    const uri = "viking://resources/deployment.md";
+    const text = "deployment settings";
+    server.gate.mcp = { content: [{ type: "text", text }] };
+    server.gate.result = (req) => req.url.startsWith("/api/v1/search/search")
+      ? { rendered: `<memory uri="${uri}" detail="full">${text}</memory>`, entries: [{ uri, text, detail: "full" }] }
+      : {};
+    const branch = [];
+    ctx.sessionManager.getBranch = () => branch;
+    ctx.sessionManager.buildContextEntries = () => branch;
+    for (const id of ["user-1", "user-2"]) {
+      await handlers.get("before_agent_start")({ prompt: "remember deployment settings", systemPrompt: "BASE", messageType: "user" }, ctx);
+      branch.push({ id, type: "message", message: { role: "user", content: "remember deployment settings" } });
+      const context = () => handlers.get("context")({ messages: branch.map((entry) => ({ ...entry.message })) }, ctx);
+      assert.match(JSON.stringify((await context()).messages), /deployment settings/);
+      const result = await definitions.get("openviking_read").execute(id + "-read", { uris: [uri] }, undefined, undefined, ctx);
+      await handlers.get("tool_result")({ toolCallId: id + "-read", toolName: "openviking_read", ...result }, ctx);
+      await context();
+      assert.equal(server.tags.length, branch.length, "recall, read and provider retries share the user entry ID");
+    }
+    assert.deepEqual(server.tags.map((body) => body.uris), [[uri], [uri]]);
+    await shutdown();
+  }, { recallTrackUsage: true, autoCapture: false, skillCatalog: false });
+});
+
+test("compaction retains provenance for the refreshed profile and archive on the next run", async (t) => {
+  await withExtension(t, async ({ server, handlers, ctx, shutdown }) => {
+    const profileUri = "viking://user/default/memories/profile.md";
+    const archiveUri = "viking://user/default/sessions/pi-pi-session-handshake/history/archive_1";
+    let profile = "alpha profile";
+    server.gate.result = (req) => {
+      const url = new URL(req.url, server.url);
+      if (url.pathname.endsWith("/content/read")) return url.searchParams.get("uri") === profileUri ? profile : "";
+      if (url.pathname.endsWith("/system/status")) return { user: "default" };
+      if (url.pathname.endsWith("/fs/ls")) return [];
+      if (url.pathname.endsWith("/context")) return { latest_archive_overview: "new archive overview", latest_archive_uri: archiveUri };
+      return {};
+    };
+    const branch = [];
+    ctx.sessionManager.getBranch = () => branch;
+    ctx.sessionManager.buildContextEntries = () => branch;
+    const turn = async (id) => {
+      const opening = await handlers.get("before_agent_start")({ prompt: id, systemPrompt: "BASE", messageType: "user" }, ctx);
+      branch.push({ id, type: "message", message: { role: "user", content: id } });
+      await handlers.get("context")({ messages: branch.map((entry) => ({ ...entry.message })) }, ctx);
+      return opening;
+    };
+    assert.match((await turn("user-1")).systemPrompt, /alpha profile/);
+    assert.deepEqual(server.tags.flatMap((body) => body.uris), [profileUri]);
+    profile = "beta profile";
+    await handlers.get("session_compact")({}, ctx);
+    const second = await turn("user-2");
+    assert.match(second.systemPrompt, /beta profile/);
+    assert.match(second.systemPrompt, /new archive overview/);
+    assert.deepEqual(server.tags.flatMap((body) => body.uris), [profileUri, archiveUri + "/.overview.md", profileUri]);
+    await handlers.get("context")({ messages: branch.map((entry) => ({ ...entry.message })) }, ctx);
+    assert.equal(server.tags.length, 2, "provider retries do not recount the opening");
+    await shutdown();
+  }, { recallTrackUsage: true, mcpEnabled: false, autoCapture: false, resumeArchiveInject: true, skillCatalog: false });
+});

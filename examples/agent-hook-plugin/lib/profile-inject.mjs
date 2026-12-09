@@ -545,8 +545,32 @@ export async function buildProfileBlock(fetchJSON, totalBudgetTokens, actorPeerI
 
   const prefCount = scopes.reduce((n, s) => n + s.prefs.length, 0);
   const entCount = scopes.reduce((n, s) => n + s.ents.length, 0);
+  const sources = [];
+  if (options.recallTrackUsage) {
+    for (const match of block.matchAll(/<user-profile uri="([^"]+)">([\s\S]*?)<\/user-profile>/g)) {
+      if (match[2].trim() && !match[2].includes(PEER_PROFILE_POINTER)) sources.push({ uri: match[1], text: match[0] });
+    }
+    const addListing = (root, entries, lines) => {
+      const start = lines.indexOf(`  ${root}/`);
+      if (start < 0) return;
+      const end = lines.findIndex((line, i) => i > start && /^  viking:\/\//.test(line));
+      const section = lines.slice(start + 1, end < 0 ? lines.length : end);
+      for (const entry of entries) {
+        if (!entry.abstract?.trim()) continue;
+        const prefix = `    - ${entry.name} — `;
+        const line = section.find(line => line.startsWith(prefix));
+        if (line && block.includes(line)) sources.push({ uri: `${root}/${entry.name}`, text: line });
+      }
+    };
+    if (memoryLines.length) for (const scope of scopes) {
+      addListing(scope.prefUri, scope.prefs, listings.lines);
+      addListing(scope.entUri, scope.ents, listings.lines);
+    }
+    if (skillLines.length) for (const group of skillGroups) addListing(group[0].root, group, skillLines);
+  }
   return {
     block,
+    ...(options.recallTrackUsage ? { sources } : {}),
     chars: block.length,
     tokens: estimateTokens(block),
     profileUri: user.profileUri,

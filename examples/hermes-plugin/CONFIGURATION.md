@@ -12,6 +12,7 @@ memory:
     recall_limit: 6
     recall_score_threshold: 0.15
     recall_timeout_seconds: 4
+    recall_track_usage: false
     profile_token_budget: 6000
     commit_token_threshold: 20000
 ```
@@ -35,11 +36,12 @@ Quick Local uses `${OPENVIKING_QUICK_LOCAL_API_KEY}` and explicit `default` acco
 | `recall_score_threshold` | 0.15 | Minimum relevance score. |
 | `recall_timeout_seconds` | 4 | Recall request deadline; capped at 6 seconds within the process budget. |
 | `recall_compress` | `off` | `off`, `server`, or `auto`; no local compressor. |
+| `recall_track_usage` | false | Count URI content retained in automatic context and successful MCP tool results, once per URI per turn; also accepts `recallTrackUsage`. |
 | `recall_prefer_abstract` | false | Prefer summaries when enabled. |
 | `profile_token_budget` | 6000 | Session/peer profile budget. |
 | `commit_token_threshold` | 20000 | Server session policy token threshold. |
 
-Their `OPENVIKING_<SETTING>` forms override YAML. The four retired keys listed in the README no longer affect behavior. The server also receives the shared idle commit policy; idle extraction requires server-side `memory.session_auto_commit.enabled`.
+Their `OPENVIKING_<SETTING>` forms override YAML. `OPENVIKING_RECALL_TRACK_USAGE=false` explicitly disables a YAML opt-in. Usage reporting sends `POST /api/v1/content/batch_set_tags` with `tags: ["use_count+=1"]`, `mode: "append"` and `recursive: false`, in batches of at most 50 URIs with a one-second timeout and no retry. Retained URI content is counted at most once per turn; URI pointers and content dropped by the context budget are excluded. The four retired keys listed in the README no longer affect behavior. The server also receives the shared idle commit policy; idle extraction requires server-side `memory.session_auto_commit.enabled`.
 
 ## State and isolation
 

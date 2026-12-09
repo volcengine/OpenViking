@@ -52,7 +52,7 @@ test("preserves valid arguments and forwards the bare tool name and cancellation
   assert.deepEqual(args, before);
   const { signal } = new AbortController();
   await tool.execute("call-1", args, signal);
-  assert.deepEqual(calls, [["read", args, { signal }]]);
+  assert.deepEqual(calls, [["read", args, { signal, callId: "call-1" }]]);
 });
 
 test("enforces additionalProperties and required fields without adding defaults", () => {

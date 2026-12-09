@@ -93,6 +93,24 @@ function makeProxy({
   };
 }
 
+test("opt-in MCP tracking counts delivered read content once and leaves protocol output unchanged", async () => {
+  await withServer((_req, res, entry) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    if (entry.url.endsWith("batch_set_tags")) {
+      res.end(JSON.stringify({ status: "ok", result: { items: entry.body.uris.map(uri => ({ uri, tags_updated: true })), failed: [] } }));
+    } else res.end(JSON.stringify(jsonRpc(entry.body.id, { content: [{ type: "text", text: "the file body" }] })));
+  }, async ({ url, requests }) => {
+    const { proxy, messages } = makeProxy({ url, configOverrides: { recallTrackUsage: true } });
+    const message = { jsonrpc: "2.0", id: "call1", method: "tools/call", params: { name: "read", arguments: { uri: "viking://resources/a.md" } } };
+    await proxy.handleMessage(message);
+    await proxy.handleMessage(message);
+    const reports = requests.filter(request => request.url.endsWith("batch_set_tags"));
+    assert.equal(reports.length, 1);
+    assert.deepEqual(reports[0].body, { uris: ["viking://resources/a.md"], tags: ["use_count+=1"], mode: "append", recursive: false });
+    assert.equal((await messages()).length, 2);
+  });
+});
+
 for (const [label, lineEnding] of [["CRLF", "\r\n"], ["LF", "\n"], ["CR", "\r"]]) {
   test(`captures initialize session id and forwards ${label} SSE JSON-RPC response`, async () => {
     await withServer((_req, res, entry) => {

@@ -127,6 +127,7 @@ export type ToolCall =
 
 /** What the flow answers an event with. */
 export interface Output {
+  usage?: { sources: { uri: string; text: string }[]; sessionId: string; stateKey: string; cwd: string; turnId: string; actorPeerId?: string; retainedTurns?: string[] };
   /** Context for the model. */
   context?: string;
   /** The tool call must not run; the reason is for the model. */

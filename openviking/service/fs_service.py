@@ -63,6 +63,7 @@ from openviking.service.task_work_index import (
     get_enqueued_work_ids,
     get_task_context,
 )
+from openviking.session.archive_store import archive_tag_root, read_archive_tags
 from openviking.session.memory.account_templates import (
     validate_account_memory_template_transfer,
 )
@@ -299,16 +300,28 @@ class FSService:
         *,
         collect_file_abstracts: Optional[Dict[str, str]] = None,
     ) -> List[Dict[str, Any]]:
-        """Attach indexed search_tags (and optionally L2 file abstracts) to entries."""
+        """Attach indexed or archive tags (and optionally L2 file abstracts) to entries."""
         if not entries:
             return entries
         tags_by_uri: Dict[str, List[str]] = {}
+        archive_tags: Dict[str, List[str]] = {}
+        for entry in entries:
+            uri = str(entry.get("uri") or "")
+            root = archive_tag_root(uri)
+            if root and entry.get("access") != "container":
+                if root not in archive_tags:
+                    archive_tags[root] = await read_archive_tags(
+                        self._ensure_initialized(), ctx, root
+                    )
+                tags_by_uri[uri] = archive_tags[root]
         if self._vikingdb:
             uris = list(
                 dict.fromkeys(
                     str(entry["uri"])
                     for entry in entries
-                    if entry.get("uri") and entry.get("access") != "container"
+                    if entry.get("uri")
+                    and entry.get("access") != "container"
+                    and not archive_tag_root(str(entry["uri"]))
                 )
             )
             if uris:
@@ -339,7 +352,9 @@ class FSService:
                     not l2_records or all("abstract" in record for record in l2_records)
                 )
                 for entry in entries:
-                    if entry.get("access") == "container":
+                    if entry.get("access") == "container" or archive_tag_root(
+                        str(entry.get("uri") or "")
+                    ):
                         continue
                     uri = str(entry.get("uri") or "")
                     is_dir = bool(entry.get("isDir", False))
@@ -1354,7 +1369,7 @@ class FSService:
         *,
         check_access: bool = True,
     ) -> Dict[str, List[str]]:
-        """Return vector-backed retrieval tags for each URI."""
+        """Return retrieval tags from vector records or archive metadata for each URI."""
         unique_uris = list(dict.fromkeys(uris))
         if not unique_uris:
             return {}
@@ -2028,6 +2043,9 @@ class FSService:
         return attrs
 
     async def _tags_attr(self, uri: str, ctx: RequestContext, *, is_dir: bool) -> list[str]:
+        archive_root = archive_tag_root(uri)
+        if archive_root:
+            return await read_archive_tags(self._ensure_initialized(), ctx, archive_root)
         if not self._vikingdb:
             return []
 

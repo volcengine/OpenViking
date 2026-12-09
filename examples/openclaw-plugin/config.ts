@@ -61,6 +61,8 @@ export type ParsedMemoryOpenVikingConfig = {
   captureMode: "semantic" | "keyword";
   captureMaxLength: number;
   autoRecall: boolean;
+  /** Count URI content delivered by prompt and tool paths. Default off. */
+  recallTrackUsage: boolean;
   autoRecallTimeoutMs: number;
   recallCompress: "off" | "server" | "auto";
   recallLimit: number;
@@ -85,7 +87,7 @@ const DEFAULT_BASE_URL = "http://127.0.0.1:1933";
 const ACTIVE_CONFIG_KEYS = [
   "mode", "contextManagementMode", "baseUrl", "apiKey", "headers", "accountId", "userId",
   "peer_role", "peer_prefix", "timeoutMs", "autoCapture", "captureMode", "captureMaxLength",
-  "autoRecall", "autoRecallTimeoutMs", "recallCompress", "recallLimit", "recallScoreThreshold",
+  "autoRecall", "recallTrackUsage", "autoRecallTimeoutMs", "recallCompress", "recallLimit", "recallScoreThreshold",
   "recallMaxContentChars", "recallPreferAbstract", "recallTokenBudget", "commitTokenThreshold",
   "bypassSessionPatterns", "emitStandardDiagnostics",
 ];
@@ -282,6 +284,9 @@ export const memoryOpenVikingConfigSchema = {
       captureMode: cfg.captureMode === "keyword" ? "keyword" : "semantic",
       captureMaxLength: integer(cfg.captureMaxLength, 24000, 200, 200000),
       autoRecall: cfg.autoRecall !== false,
+      recallTrackUsage: getEnv("OPENVIKING_RECALL_TRACK_USAGE")?.trim()
+        ? ["true", "1", "yes", "on"].includes(getEnv("OPENVIKING_RECALL_TRACK_USAGE")!.trim().toLowerCase())
+        : cfg.recallTrackUsage === true,
       autoRecallTimeoutMs: integer(cfg.autoRecallTimeoutMs, 15000, 1000, 300000),
       recallCompress: compress,
       recallLimit: integer(cfg.recallLimit, 6, 1),
@@ -298,6 +303,7 @@ export const memoryOpenVikingConfigSchema = {
   uiHints: {
     baseUrl: { label: "OpenViking Base URL", placeholder: DEFAULT_BASE_URL },
     apiKey: { label: "OpenViking API Key", sensitive: true, placeholder: "${OPENVIKING_API_KEY}" },
+    recallTrackUsage: { label: "Track URI Usage", help: "Count URI content delivered by prompt and tool paths. Off by default." },
     peer_role: { label: "Memory Scope", placeholder: "sender",
       help: '"sender" (default) isolates each sender; "none" shares user memory; "assistant" scopes recall and capture to the agent.' },
     peer_prefix: { label: "Peer Prefix", help: "Only used when Memory Scope is assistant. Prefix added to the peer id derived from the OpenClaw agent id." },

@@ -119,6 +119,7 @@ const pi = {
       session: sessionId ? ovSessionIdFor(sessionId) : undefined,
       cwd: payload.cwd || undefined,
       prompt: typeof payload.prompt === "string" ? payload.prompt.trim() : "",
+      eventId: payload.eventId ? String(payload.eventId) : "",
       legacyCursor: sessionId ? branchCursor(branch, ovSessionIdFor(sessionId), Boolean(payload.forked)) : undefined,
     };
     if (event === "session_compact") return { ...read, resumed: "compact" };

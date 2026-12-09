@@ -51,6 +51,8 @@ These are MCP tools in OpenClaw's `bundle-mcp` tool-policy category, also covere
 
 An explicitly configured `none` stays `none`. Under `assistant`, recall and capture still use the agent peer and optional `peer_prefix`, but MCP tools carry no agent peer because OpenClaw's connection resolver does not receive the agent ID. Changing peer mode does not move existing memories.
 
+Set `recallTrackUsage: true` to count URI content finally delivered by automatic recall, profiles, and MCP tool results. It is off by default. `OPENVIKING_RECALL_TRACK_USAGE=true|false` overrides the plugin setting. Reporting uses the existing `batch_set_tags` API, and failures do not interrupt a reply or tool result.
+
 Configuration stays in `openclaw.json` and the plugin's existing environment variables. Shared `ovcli.conf` plugin settings and workspace overrides do not apply. Capture state and offline queues live under the OpenClaw state directory, separately from coding-host plugins.
 
 Messages and tool calls go to the configured OpenViking server. Server-side model/provider configuration determines further processing. API keys and tenant identity are supplied through request headers. Prefer a SecretRef for the key and keep credentials out of logs and reports.

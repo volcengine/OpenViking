@@ -41,6 +41,7 @@ magpie plugin add ./examples/magpie-memory-plugin
       "autoRecall": true,
       "autoCapture": true,
       "mcpEnabled": true,
+      "recallTrackUsage": false,
       "recallPeerScope": "all",
       "recallContextTimeoutMs": 2000
     }
@@ -62,9 +63,23 @@ Magpie Options 的 `memoryEnabled` 和 `modelsEnabled` 分别控制上下文与�
 模型管理。旧独立模型插件的迁移、权限和恢复参见[模型管理](models/README_CN.md)。
 
 Options 可覆盖 `autoRecall`、`autoCapture`、`mcpEnabled`、
-`captureWithoutSession`、`recallMaxTokens`、`recallContextTimeoutMs` 和
+`captureWithoutSession`、`recallMaxTokens`、`recallContextTimeoutMs`、`recallTrackUsage` 和
 `nativeAgents`，优先级为宿主 Options → `plugin.magpie` → 共享 `plugin`。
 连接身份始终由文件决定。升级保留显式关闭项；工具和采集默认开启。
+
+`recallTrackUsage` 默认 `false`。在 Options 或 `plugin.magpie` 中设为 `true`，
+可为自动召回和服务端 MCP 工具最终交付的 URI 内容增加使用计数。Magpie 进程环境的
+`OPENVIKING_RECALL_TRACK_USAGE=true` 或 `false` 覆盖宿主选项和文件配置。
+只有保留的非空 Profile、摘要、读取正文和规则正文计数，URI 指针、失败结果和
+丢弃的内容不计数。召回账本保存来源 URI、保留片段及锚点计数预留；同一用户轮次
+的重试和历史重放只计一次，无宿主会话 ID 的完整历史也按锚点去重。
+工具回调没有稳定的用户轮次 ID，因此每次工具调用单独计数。
+
+通过最终交付/取消检查后，上报复用 `POST /api/v1/content/batch_set_tags`，
+传 `tags: ["use_count+=1"]`、`mode: "append"` 和 `recursive: false`，
+每批最多 50 个 URI，HTTP 超时 1 秒且不重试。发请求前预留 URI，响应不确定时
+同轮不会再次尝试。上报失败仍交付原有模型请求或工具结果；接口检查写权限，
+服务端只更新已有索引记录的 URI。
 
 ## 召回与位置重放
 

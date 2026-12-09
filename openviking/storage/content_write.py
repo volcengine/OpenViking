@@ -56,6 +56,7 @@ from openviking.service.task_work_index import (
     bind_task_context,
     get_task_context,
 )
+from openviking.session.archive_store import archive_tag_root, update_archive_tags
 from openviking.session.memory.account_templates import normalize_account_memory_template_write
 from openviking.session.memory.memory_updater import MemoryUpdater
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
@@ -1558,7 +1559,12 @@ class ContentWriteCoordinator:
                     )
                     stat = await self._safe_stat(target_uri, ctx=namespace_ctx)
                     root_stat_cache[target_uri] = stat
-                    root_uri = await self._resolve_root_uri(
+                    archive_root = archive_tag_root(target_uri)
+                    if archive_root and recursive:
+                        raise InvalidArgumentError(
+                            "Recursive archive tag updates are not supported"
+                        )
+                    root_uri = archive_root or await self._resolve_root_uri(
                         target_uri, ctx=namespace_ctx, stat_cache=root_stat_cache
                     )
                     return target_uri, bool(stat.get("isDir")), root_uri
@@ -1574,9 +1580,12 @@ class ContentWriteCoordinator:
 
             flat_items: list[tuple[str, bool, str, str, list[int] | None]] = []
             recursive_items: list[str] = []
+            archive_items: dict[str, list[str]] = defaultdict(list)
             for item_uri, is_dir, root_uri in preflight_items:
                 if mode == "replace" and not normalized_tags:
                     _ok(item_uri, [], 1, root_uri)
+                elif archive_tag_root(item_uri):
+                    archive_items[root_uri].append(item_uri)
                 elif is_dir and recursive:
                     recursive_items.append(item_uri)
                 else:
@@ -1595,6 +1604,20 @@ class ContentWriteCoordinator:
                     else:
                         vec_uri, levels = item_uri, None
                     flat_items.append((item_uri, is_dir, root_uri, vec_uri, levels))
+
+            async def _apply_archive(root_uri: str) -> None:
+                try:
+                    await update_archive_tags(
+                        self._viking_fs, ctx, root_uri, normalized_tags, storage_mode
+                    )
+                except Exception as exc:
+                    for item_uri in archive_items[root_uri]:
+                        _fail(item_uri, exc)
+                else:
+                    for item_uri in archive_items[root_uri]:
+                        _ok(item_uri, [root_uri], 0, root_uri)
+
+            await bounded_map(list(archive_items), _apply_archive, concurrency=8)
 
             if flat_items:
                 try:

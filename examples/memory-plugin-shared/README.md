@@ -13,6 +13,36 @@ This directory holds the memory-plugin installer, the sync script, release tooli
 - `host-table.mjs`: prints the host table of the capability reference from the host modules (`node host-table.mjs --lang en|zh`).
 - Tests: `flow.test.mjs` (the flow), `hosts.test.mjs` (every host module), `hook-entry.test.mjs`, the library's unit tests, the installer tests (`install-*.test.mjs`), and `release-marketplace.test.mjs` for the release scripts under `.github/scripts/`. `testing/support.mjs` holds their helpers.
 
+## URI content usage tracking
+
+`recallTrackUsage` defaults to `false`. To enable it for shared hook hosts, OpenCode, DSH or pi, set it in `ovcli.conf`:
+
+```json
+{"plugin":{"recallTrackUsage":true}}
+```
+
+`OPENVIKING_RECALL_TRACK_USAGE=true` enables the same option; an explicit `false` overrides the file setting. OpenClaw uses `recallTrackUsage` in its plugin configuration, Hermes uses `recall_track_usage` (also accepts the camel-case name), and Magpie accepts its native Options or `plugin.magpie` setting.
+
+Despite the historical `recall` prefix, this switch covers every OpenViking model-delivery channel: recalled content, profile and directory/skill summaries, retained archive content, experience hints, and successful tool results containing URI content. URI-only pointers, empty or withheld results, unrelated URI references inside documents, and content removed by the final output budget are excluded. Attribution stays with the retained source fragment; a digest reports only its cited sources.
+
+Plugins use the existing `POST /api/v1/content/batch_set_tags` endpoint with `tags: ["use_count+=1"]`, `mode: "append"` and `recursive: false`, at most 50 URIs per request. The endpoint retains its normal write-permission requirement and non-atomic tag arithmetic. Read-only resources appear in `failed`; successful items with `tags_updated: false` are classified as skipped. Shared hooks, Hermes and OpenClaw expose these outcomes through their usage logs; Magpie currently has no separate usage-report log. Metadata updates retain content and vectors, and no index is created for unindexed targets.
+
+Session archive roots and their abstract/overview sidecars share tags stored in the archive's existing `.meta.json`; counting does not create a vector index. Other unindexed targets retain their existing skipped behavior.
+
+Reporting is best effort, uses a one-second HTTP timeout, and never blocks a successful model/tool result on a telemetry failure. A URI is attempted once per known user turn; failed or uncertain requests are not retried. Hosts whose tools expose no user-turn identity use the tool-call identity, so separate calls can contribute separate counts. Historical prompt replay does not trigger a second report; OpenCode retains deduplication for the history still present in its context. Counts describe plugin delivery, not whether the model adopted or cited the information.
+
+Run the real TraeX end-to-end example from the repository root:
+
+```bash
+PYTHONPATH=. .venv/bin/python scripts/check-uri-usage-e2e.py
+```
+
+It requires a logged-in `traex` (or `traecli`), Node.js, and the repository's Python dependencies. It starts this checkout's real OpenViking HTTP/MCP server with isolated data, temporarily configures the actual Codex-format prompt Hook and MCP proxy, and runs the real Agent three times. Each run reads a resource and archive twice; markers that are absent from the prompt must appear in the Agent's answer. The check asserts `use_count` is `0` by default, `1` after enabling tracking, and `2` on the next Agent invocation. OpenViking embedding/summary models use deterministic fixtures, so this checks delivery and counting rather than retrieval quality.
+
+The printed artifact directory holds `evidence.json`, real Agent `*.events.jsonl`, plugin logs, and HTTP `requests.jsonl`. The temporary service stops on completion; no personal CLI or OpenViking configuration is changed. This automation uses `--dangerously-bypass-hook-trust` to run the reviewed temporary Hook.
+
+Inspect a stored count with `ov attrs '<uri>'`. Automatic index refreshes preserve `use_count`; an explicit `set-tags --mode replace` or `--mode clear` may reset it. Turning the switch off prevents new reports and retains existing counts.
+
 ```bash
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.

@@ -2,7 +2,7 @@ import { resolveConfig } from "./config.mjs";
 import { promptText } from "./decode.mjs";
 import host from "./host.mjs";
 import { fillHistorySession, mountOpenVikingMcp } from "./mcp.mjs";
-import { runStage } from "./shared/flow/index.mjs";
+import { runStage, reportStageUsage } from "./shared/flow/index.mjs";
 import { mountOpenVikingSkills } from "./skills.mjs";
 import { guardVikingUri, noticeVikingUri } from "./uri-guard.mjs";
 
@@ -59,7 +59,10 @@ export function apply(ctx, input = {}) {
     await untilAborted((async () => {
       const output = await run("agent/created", agent.session, { resumed: source, idle: agent.status === "idle" });
       const message = host.emit("agent/created", output);
-      if (message && !signal?.aborted && agent.status === "idle") agent.inject(message);
+      if (message && !signal?.aborted && agent.status === "idle") {
+        agent.inject(message);
+        await reportStageUsage(host, configFor(agent.session?.header?.cwd || process.cwd()), output.usage, output.context);
+      }
     })(), signal);
     return undefined;
   });
@@ -75,7 +78,9 @@ export function apply(ctx, input = {}) {
     const message = host.emit("agent/pre-step", output);
     // Keep the rest of the decision: goal-round-driver marks its entries with
     // `startsRequestSeries`, and rebuilding the object would drop that flag.
-    return message && !signal.aborted ? { ...decision, messages: [...decision.messages, message] } : decision;
+    if (!message || signal.aborted) return decision;
+    await reportStageUsage(host, configFor(agent.session?.header?.cwd || process.cwd()), output.usage, output.context);
+    return { ...decision, messages: [...decision.messages, message] };
   }, { prepend: true });
 
   ctx.on("session/event", (session, event) => {

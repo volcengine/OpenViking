@@ -27,6 +27,7 @@ export function buildMcpConfig(config) {
     OPENVIKING_DEBUG_LOG: config.debugLogPath || "",
   };
   if (config.recallPeerScope) env.OPENVIKING_RECALL_PEER_SCOPE = config.recallPeerScope;
+  env.OPENVIKING_RECALL_TRACK_USAGE = String(config.recallTrackUsage === true);
   if (config.timeoutMs) env.OPENVIKING_TIMEOUT_MS = String(config.timeoutMs);
   return {
     transport: "stdio",

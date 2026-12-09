@@ -160,6 +160,7 @@ _CONFIG_SCHEMA = [
     _cfg_field("recall_score_threshold", "Minimum relevance score for automatic recall", type="number", minimum=0.0, maximum=1.0, step=0.01, default=0.15),
     _cfg_field("profile_token_budget", "Maximum session-start memory tokens injected", type="integer", minimum=500, maximum=50000, default=6000),
     _cfg_field("recall_timeout_seconds", "Total timeout for recall (seconds)", **_NUM, default=4.0),
+    _cfg_field("recall_track_usage", "Count URI content delivered through automatic recall and MCP tools", type="boolean", default=False),
     _cfg_field("recall_prefer_abstract", "Use abstracts instead of full L2 reads", type="boolean", default=False),
 ]
 # Typed settings (config.yaml primary, env override) keyed by config key.
@@ -1251,6 +1252,7 @@ class OpenVikingMemoryProvider(MemoryProvider):
         # Hermes copies the calling context into recall/sync workers. A later
         # speaker must not change an earlier queued turn's identity.
         self._turn_peer: ContextVar[Optional[str]] = ContextVar("openviking_turn_peer", default=None)
+        self._usage_turn: ContextVar[Optional[str]] = ContextVar("openviking_usage_turn", default=None)
         self._session_id, self._turn_count, self._hermes_home = "", 0, ""
         self._hermes_home_bound = False
         # (conn snapshot, user): keyed on the snapshot so every client built from it
@@ -1557,6 +1559,7 @@ class OpenVikingMemoryProvider(MemoryProvider):
         self._gateway_user_id_alt = str(kwargs.get("user_id_alt") or "").strip()
         self._user_id = _gateway_peer_id(self._gateway_platform, self._gateway_user_id_alt or self._gateway_user_id)
         self._turn_peer.set(None)
+        self._usage_turn.set(None)
         self._agent_context = str(kwargs.get("agent_context") or "primary")
         self._writes_enabled = self._agent_context not in _NON_PRIMARY_AGENT_CONTEXTS
         if not self._writes_enabled:
@@ -1764,6 +1767,7 @@ class OpenVikingMemoryProvider(MemoryProvider):
         return _gateway_peer_id(self._gateway_platform, sender)
 
     def on_turn_start(self, turn_number: int, message: str, **kwargs) -> None:
+        self._usage_turn.set(f"{self._run_id}:{turn_number}")
         self._turn_peer.set(self._sender_peer(kwargs["author_id"]) if "author_id" in kwargs else self._user_id)
 
     def _current_sender_peer(self) -> str:
@@ -1808,7 +1812,8 @@ class OpenVikingMemoryProvider(MemoryProvider):
         if env_value is not None and env_value.strip():
             value, source = env_value, spec["env_var"]
         else:
-            value, source = provider_config.get(key, default), f"memory.openviking.{key}"
+            alias = provider_config.get("recallTrackUsage", default) if key == "recall_track_usage" else default
+            value, source = provider_config.get(key, alias), f"memory.openviking.{key}"
         if value is None and default is None:
             return None  # No policy override on installations that predate the presets.
         parsed = str(value).strip().lower() if "choices" in spec else cls._parse_setting_value(value, spec["type"])
@@ -2171,6 +2176,7 @@ class OpenVikingMemoryProvider(MemoryProvider):
         config, env = self._profile_config_and_env()
         return {
             "session_id": session_id or self._session_id,
+            "turn_id": self._usage_turn.get() or "",
             "agent_context": self._agent_context,
             "sender": self._current_sender_peer(),
             "agent": self._agent if self._gateway_platform != "cli" else "",
@@ -2190,9 +2196,11 @@ class OpenVikingMemoryProvider(MemoryProvider):
 
     def sync_turn(self, user_content: str, assistant_content: str, *, session_id: str = "",
                   messages: Optional[List[Dict[str, Any]]] = None, turn_author: Optional[dict] = None) -> None:
-        # Hermes strips /skill scaffolding from user_content; a turn with no user words left is not captured.
+        # Skill-only turns still deliver MCP results, but must not capture the expanded skill body.
         if not user_content:
-            return
+            config, env = self._profile_config_and_env()
+            if not messages or not self._setting("recall_track_usage", config, env=env):
+                return
         self._ensure_client()  # preserve Quick Local start/restart; flow queues unavailable writes
         selected = self._extract_current_turn_messages(messages, user_content, assistant_content)
         start = next((i for i, message in enumerate(messages or []) if selected and message is selected[0]), None)
@@ -2206,7 +2214,7 @@ class OpenVikingMemoryProvider(MemoryProvider):
         message_ids = self._message_ids(messages)[start:start + len(selected)] if start is not None else []
         payload = self._flow_payload(session_id=session_id, messages=selected, message_start=start,
                                      message_ids=message_ids, event_id=uuid.uuid4().hex, sender=sender)
-        self._flow.run("turnEnd", payload)
+        self._flow.run("turnEnd" if user_content else "usage", payload)
 
     @staticmethod
     def _message_ids(messages) -> list[str]:

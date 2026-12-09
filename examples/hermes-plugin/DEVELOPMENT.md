@@ -7,13 +7,15 @@ The provider translates Hermes callbacks into the shared flow:
 | `initialize` | background `start` |
 | `on_turn_start` | remember sender in a ContextVar |
 | `prefetch` | synchronous `prompt` |
-| `sync_turn` | synchronous `turnEnd`, already on Hermes's ordered worker |
+| `sync_turn` | synchronous `turnEnd`, or usage-only `toolResult` for skill-only turns, already on Hermes's ordered worker |
 | `on_pre_compress` | `compactSoon` |
 | `on_session_end` | `end` |
 | compression switch | new `start` with `resumed: compact` |
 | reset/branch/resume switch | old `end`, new `start` |
 
 `_flow.py` resolves Hermes's Node executable without installing, constructs a fixed environment, and invokes the bridge's `run.mjs <event>` from `node_modules/@openviking/hermes-plugin` with a JSON payload on stdin. The process returns context on stdout and is killed/reaped on timeout. `node/host.mjs` declares counterpart peers, no transcript, first-prompt profile injection, explicit session-history arguments, and no detached writes. `node/decode.mjs` carries canonical OpenAI messages into the shared capture formatter, preserving tool calls/results and stable transcript prefix hashes.
+
+With usage tracking enabled, the host pairs `assistant.tool_calls` with `tool.tool_call_id` in the completed turn and reports delivered `mcp__openviking__*` content through the shared usage helper. This uses the same session, turn ID, peer and state as automatic recall, so repeated tools and recall overlap count once. Capture-disabled and non-primary turns still report delivery; skill-only turns use an internal `usage` event mapped to `toolResult`, which sends no capture messages or commits. Tracking requires Hermes to supply the canonical messages to `sync_turn`; the provider does not intercept HTTP MCP traffic or install a Hermes core hook.
 
 `__init__.py` retains profile and connection resolution, Quick Local startup, legacy pending-marker recovery and native memory mirroring. `get_tool_schemas()` is an empty implementation required by Hermes's abstract provider interface. Tools are discovered over HTTP MCP through the profile's configuration. Runtime never writes that configuration.
 

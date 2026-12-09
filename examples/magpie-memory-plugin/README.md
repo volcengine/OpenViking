@@ -46,6 +46,7 @@ changing its environment.
       "autoRecall": true,
       "autoCapture": true,
       "mcpEnabled": true,
+      "recallTrackUsage": false,
       "recallPeerScope": "all",
       "recallContextTimeoutMs": 2000
     }
@@ -72,10 +73,27 @@ administration. See [model management](models/README.md) for setup, permissions
 and recovery, including migration from the old standalone model package.
 
 Options may override `autoRecall`, `autoCapture`, `mcpEnabled`,
-`captureWithoutSession`, `recallMaxTokens`, `recallContextTimeoutMs` and
+`captureWithoutSession`, `recallMaxTokens`, `recallContextTimeoutMs`, `recallTrackUsage` and
 `nativeAgents`. These override `plugin.magpie`, then shared `plugin` settings.
 Connection identity always comes from the file. Explicit disabled switches
 remain disabled when upgrading. Tools and capture now default to enabled.
+
+`recallTrackUsage` defaults to `false`. Enable it in Options or `plugin.magpie`
+to count URI content delivered by automatic recall and server MCP tools.
+`OPENVIKING_RECALL_TRACK_USAGE=true` or `false` in Magpie's process environment
+overrides both host and file settings. Only retained nonempty profile, summary,
+read and Rule bodies count; URI pointers, failures and discarded content do not.
+The recall ledger stores source URIs, retained fragments and per-anchor usage
+reservations, so retries and history replay count each URI once per user turn,
+including sessionless histories. Tool callbacks have no stable user-turn ID,
+so each tool invocation is counted separately.
+
+Reporting follows the final delivery/cancellation gate and uses
+`POST /api/v1/content/batch_set_tags` with `tags: ["use_count+=1"]`,
+`mode: "append"` and `recursive: false`, at most 50 URIs per batch, a 1-second
+HTTP timeout and no retry. URI reservations precede HTTP requests; uncertain
+responses are not retried. Failed reports preserve the original model/tool
+output. The endpoint checks write access and only updates indexed URIs.
 
 ## Recall and positional replay
 

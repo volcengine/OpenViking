@@ -1,6 +1,8 @@
 import { loadConfig } from "./config.mjs";
 import host from "./host.mjs";
 import { runStage } from "./shared/flow/index.mjs";
+import { makeAgentFetchJSON } from "./shared/agent-hook-runtime.mjs";
+import { deliveredUris, reportUsage, usageTurnId } from "./shared/usage-tracking.mjs";
 import { resolveEffectivePeerId } from "./shared/workspace-peer.mjs";
 import { recallDigest, withRecallLedger } from "./recall-ledger.mjs";
 import { bypassedSession, connectionScope, dataDirectory, flowConfig } from "./scope.mjs";
@@ -58,7 +60,8 @@ async function recall(body, ctx, cfg, payload, conversation, startedAt) {
     const anchor = anchors[latest];
     if (fresh && !Object.hasOwn(decisions, anchor)) {
       const block = result.context ? memoryBlock(result.context) : "";
-      decisions[anchor] = { block, outcome: block ? "ready" : budget < 100 ? "unavailable" : "empty" };
+      decisions[anchor] = { block, outcome: block ? "ready" : budget < 100 ? "unavailable" : "empty",
+        ...(cfg.recallTrackUsage ? { sources: (result.usage?.sources || []).filter(source => deliveredUris(block, [source]).length) } : {}) };
     }
     const output = replayContext(body, ctx.protocol, conversation, decisions);
     return { body: output, outcome: output ? "ready" : decisions[anchor]?.outcome || "skipped" };
@@ -67,8 +70,22 @@ async function recall(body, ctx, cfg, payload, conversation, startedAt) {
   const ledgerScope = ctx.session ? connectionScope(cfg, ctx, model)
     : recallDigest(JSON.stringify([payload.scope, model, cfg.recallPeerScope]));
   const output = await withRecallLedger(dataDirectory(cfg), ledgerScope, ctx.signal, decide);
+  ctx.signal?.throwIfAborted();
   ctx.report?.(output.outcome, output.body ? Buffer.byteLength(JSON.stringify(output.body)) - Buffer.byteLength(JSON.stringify(body)) : 0);
-  return output.body;
+  return { ...output, ledgerScope };
+}
+
+async function reportRecallUsage(cfg, payload, conversation, output) {
+  if (!cfg.recallTrackUsage || !output?.body) return;
+  const { fetchJSON, effectivePeer } = makeAgentFetchJSON(cfg, host.read("prompt", payload).cwd || "", { minTimeoutMs: host.minRequestMs });
+  await withRecallLedger(dataDirectory(cfg), output.ledgerScope, undefined, async (decisions, saveState) => {
+    for (const index of conversation.users) {
+      const anchor = conversation.anchors[index], decision = decisions[anchor];
+      if (!decision?.block) continue;
+      await reportUsage(fetchJSON, cfg, { uris: deliveredUris(decision.block, decision.sources),
+        turnId: usageTurnId(output.ledgerScope, anchor), state: decision, saveState, actorPeerId: effectivePeer.peerId });
+    }
+  }).catch(() => {});
 }
 
 export async function recallRequest(body, original, env = process.env, resolvedConfig, startedAt = performance.now()) {
@@ -120,7 +137,11 @@ export async function recallRequest(body, original, env = process.env, resolvedC
           const canCapture = await prepareCapture(body, ctx, cfg, conversation, first);
           original.state.capture = canCapture ? { body: structuredClone(body), ctx: { ...ctx, state: undefined, signal: undefined, report: undefined }, scope: payload.scope,
             options: structuredClone(original.options || {}) } : undefined;
-          finish(await recall(body, queued, scoped, payload, conversation, startedAt));
+          const output = await recall(body, queued, scoped, payload, conversation, startedAt);
+          signal.throwIfAborted();
+          finish(output?.body);
+          // Usage follows the final delivery gate without consuming the hook deadline.
+          await reportRecallUsage(scoped, payload, conversation, output);
           if (signal.aborted || !canCapture || await nativeOwner(cfg, ctx, body)) return;
           const current = resolvedConfig || await loadConfig(env, original.options || {});
           if (!current.enabled || !current.autoCapture || connectionScope(current, ctx) !== payload.scope) return;

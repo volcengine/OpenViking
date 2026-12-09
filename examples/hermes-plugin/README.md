@@ -47,4 +47,6 @@ Turns captured while the local server starts are queued for replay at the next s
 
 Automatic context needs Node and the bridge. If either is missing, or the bridge version differs from the plugin's, the plugin logs one warning naming `hermes memory setup openviking` and skips automatic capture/recall; HTTP MCP tools continue to work. Setup that cannot install the bridge says so and still saves the connection and tools. Each Node process is killed and reaped within seven seconds, below Hermes's eight-second prefetch cap.
 
+Usage counts for delivered URI content are opt-in: set `memory.openviking.recall_track_usage: true` or `OPENVIKING_RECALL_TRACK_USAGE=true`. The default is `false`; an explicit environment value overrides YAML. Automatic context reports retained profile and recall content through the shared flow. When a turn completes, Hermes's canonical messages also report successful HTTP MCP tool results, including skill-only turns and turns whose capture is disabled. A URI is counted once per turn across both paths; errors, empty results and URI pointers are excluded.
+
 See [CONFIGURATION.md](CONFIGURATION.md) for settings and credentials and [DEVELOPMENT.md](DEVELOPMENT.md) for architecture and validation.

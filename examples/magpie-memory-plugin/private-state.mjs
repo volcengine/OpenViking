@@ -54,15 +54,19 @@ export async function withPrivateState(directory, scope, signal, operation, { in
     try { state = before ? JSON.parse(before) : initial(); }
     catch { throw invalidLedger(); }
     if (!validate(state)) throw invalidLedger();
-    const result = await operation(state);
-    const after = JSON.stringify(state);
-    if (after !== before) {
-      if (Buffer.byteLength(after) > maxBytes) throw invalidLedger();
-      signal?.throwIfAborted();
-      await writeFile(staging, after, { mode: 0o600, flag: "wx" });
-      if (await readFile(join(lock, "owner"), "utf8") !== token) throw invalidLedger();
-      await rename(staging, path);
-    }
+    const save = async () => {
+      const after = JSON.stringify(state);
+      if (after !== before) {
+        if (Buffer.byteLength(after) > maxBytes) throw invalidLedger();
+        signal?.throwIfAborted();
+        await writeFile(staging, after, { mode: 0o600, flag: "wx" });
+        if (await readFile(join(lock, "owner"), "utf8") !== token) throw invalidLedger();
+        await rename(staging, path);
+        before = after;
+      }
+    };
+    const result = await operation(state, save);
+    await save();
     return result;
   } finally {
     await rm(staging, { force: true });
