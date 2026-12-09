@@ -5,13 +5,17 @@
 import asyncio
 import json
 import logging
+import socket
 import time
+from contextlib import nullcontext
 from typing import NamedTuple
 from urllib.parse import quote, unquote_plus
 
 import aiohttp
 import async_timeout
 import orjson
+from aiohttp.abc import AbstractResolver
+from aiohttp.resolver import DefaultResolver
 from fastapi import HTTPException
 from fastapi.responses import Response, StreamingResponse
 from pydantic import ValidationError
@@ -22,7 +26,7 @@ from openviking.observability.log_safety import short_hash
 from .billing import UpstreamBilling
 from .client import PEER_HEADER
 from .kernel import Budget
-from .models import KEY_PLACEHOLDER, Policy, validation_detail
+from .models import KEY_PLACEHOLDER, Policy, egress_problem, routable, validation_detail
 from .observe import GatewayError, RequestRecord, degrade, elapsed_ms, error_code
 from .protocols import HEARTBEAT_SECONDS, SSEDecoder, heartbeat, parse_body
 from .sealing import (
@@ -68,6 +72,47 @@ PRIMARY_PATH = {
 }
 
 
+class UpstreamBlocked(aiohttp.ClientError):
+    """An upstream address upstream_egress "public" refuses; no connection was made."""
+
+
+class PublicResolver(AbstractResolver):
+    """Resolves upstream hosts; an answer with any address that is not global is refused."""
+
+    def __init__(self):
+        self.inner = DefaultResolver()
+
+    async def resolve(self, host, port=0, family=socket.AF_INET):
+        hosts = await self.inner.resolve(host, port, family)
+        if not all(routable(item["host"]) for item in hosts):
+            raise UpstreamBlocked(host)
+        return hosts
+
+    async def close(self):
+        await self.inner.close()
+
+
+async def refuse_private_literal(_session, _context, params):
+    # The connector resolves no IP literal, so PublicResolver never sees one; an upstream
+    # stored before the switch to "public" may still use http.
+    if egress_problem(str(params.url)):
+        raise UpstreamBlocked(params.url.raw_host)
+
+
+def upstream_session(config, http):
+    """The session for model upstreams: OpenViking's own unless upstream_egress is "public"."""
+    if config.upstream_egress == "any":
+        return nullcontext(http)
+    trace = aiohttp.TraceConfig()
+    trace.on_request_start.append(refuse_private_literal)
+    return aiohttp.ClientSession(
+        auto_decompress=False,
+        trust_env=False,
+        connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512, resolver=PublicResolver()),
+        trace_configs=[trace],
+    )
+
+
 async def open_upstream(http, method, url, wait, total=None, **kwargs):
     """Start a model call that waits at most ``wait`` seconds at a time on the upstream.
 
@@ -84,6 +129,8 @@ async def open_upstream(http, method, url, wait, total=None, **kwargs):
 
 def upstream_failure(error):
     """The model-route error for a failed upstream call; never the exception's own text."""
+    if isinstance(error, UpstreamBlocked):
+        return GatewayError("upstream_address_blocked", "Model upstream address is not public")
     # aiohttp's ServerTimeoutError is a ClientError too: the timeout check comes first.
     if isinstance(error, asyncio.TimeoutError):
         return GatewayError("upstream_timeout", "Model upstream did not answer in time")
@@ -465,7 +512,7 @@ class ProxyRequest:
             rest = self.fallbacks(self.upstream)
             try:
                 self.response = await open_upstream(
-                    self.app.state.http,
+                    self.app.state.upstream_http,
                     self.request.method,
                     self.target,
                     self.config.upstream_timeout_seconds,
@@ -746,7 +793,7 @@ class ProxyRequest:
         value, status = None, None
         complete, failure = False, ""
         try:
-            async with self.app.state.http.post(
+            async with self.app.state.upstream_http.post(
                 target,
                 data=orjson.dumps(body),
                 headers=headers,
@@ -995,7 +1042,7 @@ class ProxyRequest:
                 "tool_continuation", self.upstream, payload, self.headers
             )
             return await open_upstream(
-                self.app.state.http,
+                self.app.state.upstream_http,
                 "POST",
                 self.target,
                 self.config.upstream_timeout_seconds,

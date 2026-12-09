@@ -69,6 +69,16 @@ The full rules, including the management API, are in the [access matrix](../api/
 
 With `trusted_host_headers: true`, request records take `resource_id` and `request_source` from the `X-OpenViking-Resource-Id` and `X-OpenViking-Request-Source` request headers, and `X-OpenViking-Probe: true` makes the request a plain model call: the gateway adds no context or tools to it and saves nothing of it, whichever conversation it names. The resource ID also keys the OpenViking circuit, the cached tool list and the sealed-secret cache, so OpenViking servers behind one gateway whose account and user names repeat share none of them. The gateway cannot tell who set these headers, so a client that reaches the gateway directly could write any value into its own records, or use another resource's circuit and cached tool list. Turn the setting on only when a network policy admits nothing but the host in front of the gateway, and have the host replace these headers rather than pass the client's through. `X-OpenViking-Request-Id` is adopted from any caller; it only names the request and grants nothing.
 
+### Upstream addresses {#upstream-egress}
+
+An upstream's Base URL is chosen by whoever configures upstreams. By default (`upstream_egress: any`) the gateway connects to any address, including ones inside its own network. A shared deployment that should reach only public providers sets `upstream_egress: public`:
+
+- Saving an upstream (`PUT`, and VLM import, which skips it) refuses a Base URL that is not `https`, or whose host is an IP address that is private, loopback, link-local (including the cloud metadata address `169.254.169.254`), shared, multicast, reserved or unspecified, with 422 `upstream_address_blocked`. Short and decimal IPv4 forms such as `127.1` are refused too, and an IPv6 address that carries an IPv4 one (IPv4-mapped, NAT64 `64:ff9b::/96`, 6to4, Teredo) is judged by that IPv4 address.
+- When the gateway connects, the same Base URL check runs again, and a host name whose DNS answer contains any such address is refused before a connection is made: model requests get 403 `upstream_address_blocked`, and upstream tests report `reason: "upstream_address_blocked"`. This also covers an upstream saved before the setting was turned on.
+- `default_upstreams` in the configuration must meet the same rule, or the gateway does not start.
+
+Calls to OpenViking (`openviking_url`) are never restricted, so OpenViking can stay on a private address.
+
 ## Retention {#retention}
 
 Gateway data expires on its own. SQLite runs an hourly cleanup job; Redis uses key TTLs:

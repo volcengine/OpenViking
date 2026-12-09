@@ -33,7 +33,7 @@ from .management import (
 )
 from .observe import VIKING_DETAILS, GatewayError, RequestRecord, degrade
 from .protocols import configure_rules
-from .proxy import ProxyRequest, filtered_headers, resolve_binding
+from .proxy import ProxyRequest, filtered_headers, resolve_binding, upstream_session
 from .sealing import Sealer
 from .sinks import FileSink, Stats, snapshot_loop
 from .storage import (
@@ -158,12 +158,15 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
         try:
             await store.initialize()
             await management.initialize()
-            async with aiohttp.ClientSession(
-                auto_decompress=False,
-                trust_env=False,
-                connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512),
-            ) as http:
-                app.state.http = http
+            async with (
+                aiohttp.ClientSession(
+                    auto_decompress=False,
+                    trust_env=False,
+                    connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512),
+                ) as http,
+                upstream_session(config, http) as upstream_http,
+            ):
+                app.state.http, app.state.upstream_http = http, upstream_http
                 app.state.viking = VikingClient(
                     http,
                     openviking_url,

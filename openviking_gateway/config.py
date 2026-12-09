@@ -12,7 +12,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .models import Policy, Upstream
+from .models import Policy, Upstream, egress_problem
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +132,8 @@ class GatewayConfig(BaseModel):
     log_retention_days: int = Field(default=30, ge=1)
     max_body_bytes: int = Field(default=256 * 1024**2, ge=1024)
     upstream_timeout_seconds: float = Field(default=600, gt=0)
+    # "public": upstreams must use https and reach only globally routable addresses.
+    upstream_egress: Literal["any", "public"] = "any"
     # Memory preparation past this many seconds is dropped and the request forwarded as it
     # came; a compaction summary call does not count. 0 means no limit.
     prepare_timeout_seconds: float = Field(default=0, ge=0)
@@ -159,6 +161,10 @@ class GatewayConfig(BaseModel):
             raise ValueError("tenancy 'key' requires management_api: false")
         if self.request_log_sink == "file" and not self.request_log_path:
             raise ValueError("request_log_sink 'file' requires request_log_path")
+        if self.upstream_egress == "public":
+            for name, upstream in self.default_upstreams.items():
+                if problem := egress_problem(upstream.base_url):
+                    raise ValueError(f"default_upstreams.{name}: {problem}")
         return self
 
     @model_validator(mode="before")

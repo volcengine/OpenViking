@@ -54,6 +54,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 | `log_retention_days` | 两者 | `30` | 1 及以上 | 存储中的请求日志保留天数；stdout 和文件的保留期限由日志采集系统管理 |
 | `max_body_bytes` | 两者 | `268435456`（256 MiB） | 1,024 及以上 | 请求和上传的大小上限，单位为字节 |
 | `upstream_timeout_seconds` | 两者 | `600` | 大于 0 | 网关等待服务商的秒数：等回复开始（建立连接、发送请求、收到响应头），以及之后等回复的每一部分。持续有数据的回复不会被切断，无论持续多久。等待超时时，客户端收到 504 `upstream_timeout`；已经开始的流以一条错误事件结束 |
+| `upstream_egress` | 两者 | `any` | `any`、`public` | 网关可以连接哪些上游地址。`public` 要求 Base URL 使用 `https`，并拒绝任何不能在公网路由的地址：保存上游时检查协议和 IP 字面量主机名，连接时再检查一次并检查域名的 DNS 解析结果，命中时返回 403 `upstream_address_blocked`。不符合规则的 `default_upstreams` 会让网关启动失败。对 OpenViking 的调用不受影响，见[上游地址](11-security-and-data.md#upstream-egress) |
 | `prepare_timeout_seconds` | 两者 | `0` | 0 及以上 | 网关为请求补充记忆（查找会话、召回、画像、工具）最多花费的秒数，超过后不带记忆转发请求，并标记 `prepare_timeout`。压缩摘要请求的时间不计入。`0` 表示不限制 |
 | `summary_timeout_seconds` | 两者 | `0` | 0 及以上 | 一次压缩摘要请求的总秒数，见[摘要怎么生成](05-long-conversations.md#how-the-summary-is-written)。`0` 表示使用 `upstream_timeout_seconds` |
 | `openviking_budget_seconds` | 两者 | `0` | 0 及以上 | 每个请求一个从到达时开始计算的截止时间，覆盖密钥检查、召回、用户画像和工具列表；见[OpenViking 异常](12-troubleshooting.md#openviking-is-degraded)。`0` 表示各调用沿用自己的超时 |

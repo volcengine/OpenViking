@@ -244,6 +244,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 模型 | 404 或 405 | `model_request_rejected` | `false` |
 | 两者 | 400 或 422 | `model_request_rejected` | `false` |
 | 两者 | 401 或 403 | `upstream_key_rejected` | `false` |
+| 两者 | `upstream_egress: public` 下上游不是 `https`，或主机名是或解析到了非公网地址，不建立连接 | `upstream_address_blocked` | `false` |
 | 两者 | 网络错误、超时、重定向、5xx 或其他状态码 | `upstream_unavailable` | `false` |
 
 连接测试返回 `passed`，说明地址可达，已存凭证也有效。`models_unavailable` 和 `rate_limited` 只能说明地址可达，Studio 显示为中性色的 **连接可用**；要验证 API Key，请再做一次模型测试。Coding Plan 授权只拦截模型测试，未授权的 Coding Plan 上游照样可以做连接测试。模型测试通过说明所选模型完成了本次请求，不代表其他模型也可用，也不会授权使用 Coding Plan。
@@ -263,6 +264,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 401 或 403 | `upstream_key_rejected` | `false` |
 | 429 | `rate_limited` | `false` |
 | 其他 2xx：不是合法 JSON、没有 `data` 列表，或响应体超过 1 MiB | `invalid_response` | `false` |
+| `upstream_egress: public` 下上游不是 `https`，或主机名是或解析到了非公网地址，不建立连接 | `upstream_address_blocked` | `false` |
 | 网络错误、超时、重定向或其他 HTTP 状态码 | `upstream_unavailable` | `false` |
 
 失败时 `models` 为空列表。合法响应带 `has_more: true` 时，返回首页 ID，并标记 `ok: true`、`truncated: true`。2xx 响应体超过 1,048,576 字节时，返回 `ok: false`、`reason: "invalid_response"`、`models: []` 和 `truncated: true`，不会导入不完整的 JSON。上游不存在时返回 HTTP 404；只读调用方在发出任何服务商请求之前收到 HTTP 403。
@@ -289,6 +291,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | `litellm_no_api_base` | LiteLLM 凭证没有 `api_base`。在 OpenViking 配置中补上后重新导入。 |
 | `litellm_unsupported_route` | LiteLLM 路由不使用 OpenAI Chat Completions API，例如 `gemini/`、`bedrock/` 或 `vertex_ai/`。请手动把这个服务商添加为上游。 |
 | `invalid_configuration` | 凭证构不成有效的上游，例如 base URL 无效。 |
+| `upstream_address_blocked` | `upstream_egress: public` 下 base URL 不是 `https`，或使用非公网 IP 地址。 |
 
 ## 网关密钥 {#gateway-keys}
 
@@ -376,6 +379,7 @@ curl -X POST "$SERVER_URL/gateway/admin/keys?account_id=team" \
 | 400 | `user_required` | root 签发密钥时没有提供 `user_id` 或 `openviking_key`。指定密钥归属的用户。 |
 | 404 | `not_found` | 对象不存在，或者调用方看不到它。 |
 | 422 | `invalid_configuration` | 请求体或 Base URL 不合法。错误信息不会回显提交的凭证。 |
+| 422 | `upstream_address_blocked` | `upstream_egress: public` 下上游的 Base URL 不是 `https`，或使用非公网 IP 地址，见[上游地址](../gateway/11-security-and-data.md#upstream-egress)。 |
 | 403 | `vlm_import_forbidden` | 调用方没有导入权限，以 `/access` 的 `can_import_vlm` 为准。 |
 | 404 | `vlm_import_unavailable` | 独立网关读不到服务端的模型配置，请手动添加上游。 |
 | 503 | `openviking_unavailable`、`openviking_unreachable`、`openviking_timeout` | 网关连不上 OpenViking，或它没有及时应答。检查 OpenViking 是否运行；独立网关还要检查 `openviking_url`（`gateway.conf` 或 `OPENVIKING_GATEWAY_OPENVIKING_URL`）。 |
@@ -409,6 +413,7 @@ OpenViking 返回的其他 HTTP 错误记为 `openviking_http_<status>`；网关
 | 400 | `peer_invalid` | gateway | `X-OpenViking-Actor-Peer` 不是合法的 Peer ID。 |
 | 403 | `policy_unavailable` | gateway | 密钥绑定的上下文配置已不存在。 |
 | 403 | `upstream_url_not_allowed` | gateway | `X-OpenViking-Upstream-URL` 不是密钥绑定的任何上游。 |
+| 403 | `upstream_address_blocked` | gateway | `upstream_egress: public` 下上游不是 `https`，或主机名是或解析到了非公网地址，没有发出任何请求。 |
 | 404 | `no_matching_upstream` | gateway | 密钥绑定的已启用上游中，没有一个提供这个协议和模型。 |
 | 404 | `upstream_endpoint_mismatch` | gateway | 上游是另一路径的完整请求地址。 |
 | 404、403 | `response_unknown`、`response_upstream_disallowed` | gateway | 查询的 Responses 响应不属于这把密钥，或它的上游已不再允许使用。 |

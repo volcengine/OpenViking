@@ -795,7 +795,7 @@ async def test_summary_call_is_limited_by_summary_timeout(configured, total):
 
     app = SimpleNamespace(
         state=SimpleNamespace(
-            http=SimpleNamespace(post=post),
+            upstream_http=SimpleNamespace(post=post),
             config=SimpleNamespace(
                 upstream_timeout_seconds=600, summary_timeout_seconds=configured
             ),

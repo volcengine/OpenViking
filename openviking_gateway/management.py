@@ -27,12 +27,20 @@ from .models import (
     Policy,
     Upstream,
     UpstreamTestRequest,
+    egress_problem,
     validation_detail,
 )
 from .observe import host_header
 from .overview import overview_summary
 from .protocols import text_content
-from .proxy import default_policy, fill_key, upstream_headers, upstream_key, upstream_url
+from .proxy import (
+    UpstreamBlocked,
+    default_policy,
+    fill_key,
+    upstream_headers,
+    upstream_key,
+    upstream_url,
+)
 from .records import RecordKind as K
 from .storage import delete_account_data, delete_user_data, digest
 from .tool_catalog import select_tools
@@ -72,10 +80,16 @@ DETAILS = {
     "user_key_unreadable": "OpenViking stores only a hash of this user's API key; paste the key.",
     "unknown_policy": "The context profile does not exist.",
     "unknown_upstream": "An upstream does not exist.",
+    "upstream_address_blocked": "This gateway reaches only public https upstreams.",
     "vlm_import_unavailable": "This gateway cannot read OpenViking model settings.",
     "vlm_import_forbidden": "Importing OpenViking model settings requires the management key "
     "or, without one, OpenViking root.",
 }
+
+
+def blocked_egress(app, base_url):
+    """Why upstream_egress refuses an upstream base_url; empty when it does not."""
+    return app.state.config.upstream_egress == "public" and egress_problem(base_url)
 
 
 def stored_upstream_request(upstream, url):
@@ -301,6 +315,9 @@ async def import_vlm_objects(app, account_id):
             # Validation errors can include secrets from the input; never expose them.
             skipped.append({"id": identifier, "reason": "invalid_configuration"})
             continue
+        if blocked_egress(app, value["base_url"]):
+            skipped.append({"id": identifier, "reason": "upstream_address_blocked"})
+            continue
         await management.save(account_id, "upstreams", identifier, value)
         row = {"id": identifier, "name": value["name"]}
         (
@@ -437,6 +454,8 @@ def register_management(app):
                 value = await read_body(
                     request, model, lambda payload: keep_upstream_secrets(payload, previous)
                 )
+                if problem := blocked_egress(app, value.base_url):
+                    fail(422, "upstream_address_blocked", problem)
             else:
                 value = await read_body(request, model)
             saved = await management.save(who.account_id, kind, identifier, value.model_dump())
@@ -601,7 +620,7 @@ def register_management(app):
                     pass
             payload = upstream_test_payload(upstream, data.model, tools)
         try:
-            async with app.state.http.request(
+            async with app.state.upstream_http.request(
                 "POST" if generating else "GET",
                 target,
                 data=orjson.dumps(payload) if payload is not None else None,
@@ -677,6 +696,8 @@ def register_management(app):
                         **({"truncated": True} if len(shown) < len(raw) or truncated else {}),
                     }
                 return result
+        except UpstreamBlocked:
+            return {"ok": False, "reason": "upstream_address_blocked", "url": url, "kind": kind}
         except (aiohttp.ClientError, asyncio.TimeoutError):
             return {"ok": False, "reason": "upstream_unavailable", "url": url, "kind": kind}
 
@@ -700,7 +721,7 @@ def register_management(app):
                 raise
             return {**result, "reason": "upstream_key_missing"}
         try:
-            async with app.state.http.get(
+            async with app.state.upstream_http.get(
                 target,
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(
@@ -736,6 +757,8 @@ def register_management(app):
                 if body.get("has_more"):
                     result["truncated"] = True
                 return {**result, "ok": True, "reason": "passed", "models": list(models)}
+        except UpstreamBlocked:
+            return {**result, "reason": "upstream_address_blocked"}
         except (aiohttp.ClientError, asyncio.TimeoutError):
             return {**result, "reason": "upstream_unavailable"}
 

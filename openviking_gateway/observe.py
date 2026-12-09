@@ -53,6 +53,7 @@ REASONS = {
     "peer_invalid": Reason(400, "gateway", "config_error"),
     "policy_unavailable": Reason(403, "gateway", "config_error"),
     "upstream_url_not_allowed": Reason(403, "gateway", "gateway_internal"),
+    "upstream_address_blocked": Reason(403, "gateway", "config_error"),
     "no_matching_upstream": Reason(404, "gateway", "gateway_internal"),
     "upstream_endpoint_mismatch": Reason(404, "gateway", "config_error"),
     "response_unknown": Reason(404, "gateway", "config_error"),

@@ -244,6 +244,7 @@ The two tests read the provider's response differently:
 | Model | 404 or 405 | `model_request_rejected` | `false` |
 | Both | 400 or 422 | `model_request_rejected` | `false` |
 | Both | 401 or 403 | `upstream_key_rejected` | `false` |
+| Both | With `upstream_egress: public`, the upstream is not `https`, or its host is or resolved to an address that is not public; no connection is made | `upstream_address_blocked` | `false` |
 | Both | Network error, timeout, redirect, 5xx or any other status | `upstream_unavailable` | `false` |
 
 A connection test that returns `passed` confirms reachability and the stored credentials. `models_unavailable` and `rate_limited` confirm only that the address is reachable; Studio shows them as **Connected** with a neutral badge. Run a model test to check the key. Coding Plan approval applies only to model tests, so a connection test of an unapproved Coding Plan upstream is still sent. A passed model test confirms that the selected model completed this request. It does not verify other models or authorize Coding Plan use.
@@ -263,6 +264,7 @@ The result contains `{ok, reason, url, kind: "models", models, status?, truncate
 | 401 or 403 | `upstream_key_rejected` | `false` |
 | 429 | `rate_limited` | `false` |
 | Other 2xx: invalid JSON, no `data` list, or a body larger than 1 MiB | `invalid_response` | `false` |
+| With `upstream_egress: public`, the upstream is not `https`, or its host is or resolved to an address that is not public; no connection is made | `upstream_address_blocked` | `false` |
 | Network error, timeout, redirect, or any other HTTP status | `upstream_unavailable` | `false` |
 
 Failures return an empty `models` list. A valid response with `has_more: true` returns the first page's IDs with `ok: true` and `truncated: true`. A 2xx body larger than 1,048,576 bytes returns `ok: false`, `reason: "invalid_response"`, `models: []` and `truncated: true`; partial JSON is not imported. A missing upstream returns HTTP 404, and read-only callers receive HTTP 403 before any provider request.
@@ -289,6 +291,7 @@ Each imported upstream gets the fixed ID `vlm-<credential id>`, so importing aga
 | `litellm_no_api_base` | The LiteLLM credential has no `api_base`. Add it in the OpenViking configuration and import again. |
 | `litellm_unsupported_route` | The LiteLLM route does not use the OpenAI Chat Completions API, such as `gemini/`, `bedrock/` or `vertex_ai/`. Add that provider as an upstream by hand. |
 | `invalid_configuration` | The credential does not make a valid upstream, for example because the base URL is invalid. |
+| `upstream_address_blocked` | With `upstream_egress: public`, the base URL is not `https` or names a non-public IP address. |
 
 ## Gateway keys {#gateway-keys}
 
@@ -376,6 +379,7 @@ Check `reason`, not the text of `detail`. When the server does not have the gate
 | 400 | `user_required` | Root issued a key without `user_id` or `openviking_key`. Name the user the key is for. |
 | 404 | `not_found` | The object does not exist, or the caller cannot see it. |
 | 422 | `invalid_configuration` | The request body or Base URL is invalid. The error never repeats submitted credentials. |
+| 422 | `upstream_address_blocked` | With `upstream_egress: public`, the upstream's Base URL is not `https` or names a non-public IP address; see [Upstream addresses](../gateway/11-security-and-data.md#upstream-egress). |
 | 403 | `vlm_import_forbidden` | The caller may not import; `can_import_vlm` in `/access` is authoritative. |
 | 404 | `vlm_import_unavailable` | A standalone gateway cannot read the server's model settings. Add upstreams by hand. |
 | 503 | `openviking_unavailable`, `openviking_unreachable`, `openviking_timeout` | The gateway cannot reach OpenViking, or it did not answer in time. Check that OpenViking is running; for a standalone gateway, also check `openviking_url` (in `gateway.conf` or `OPENVIKING_GATEWAY_OPENVIKING_URL`). |
@@ -409,6 +413,7 @@ An error the gateway produces on a model route (`/gateway/v1/*`, `/gateway/api/v
 | 400 | `peer_invalid` | gateway | `X-OpenViking-Actor-Peer` is not a valid peer ID. |
 | 403 | `policy_unavailable` | gateway | The key's context profile no longer exists. |
 | 403 | `upstream_url_not_allowed` | gateway | `X-OpenViking-Upstream-URL` names no upstream bound to the key. |
+| 403 | `upstream_address_blocked` | gateway | With `upstream_egress: public`, the upstream is not `https`, or its host is or resolves to an address that is not public; nothing is sent. |
 | 404 | `no_matching_upstream` | gateway | No enabled upstream bound to the key serves this protocol and model. |
 | 404 | `upstream_endpoint_mismatch` | gateway | The upstream is an exact endpoint for another path. |
 | 404, 403 | `response_unknown`, `response_upstream_disallowed` | gateway | The stored Responses response is not this key's, or its upstream is no longer allowed. |
