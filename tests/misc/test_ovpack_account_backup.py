@@ -86,6 +86,28 @@ async def account_archive(service, directory, bundle=False):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("state", [None, {"status": "deleting", "users": {}, "groups": {}}])
+@pytest.mark.parametrize("operation", ["backup", "restore"])
+async def test_missing_and_deleting_account_exports_block_before_writes(
+    manager, monkeypatch, state, operation
+):
+    export = AsyncMock(return_value=state)
+    monkeypatch.setattr(manager, "export_account_state", export)
+    with pytest.raises(FailedPreconditionError, match="active registered"):
+        if operation == "backup":
+            await capture_account_snapshot(manager, context())
+        else:
+            snapshot = {"version": 1, "account_id": "source", "users": [], "groups": []}
+            before_write = AsyncMock()
+            await AccountRestore(
+                manager, context(), snapshot, before_write=before_write
+            ).restore_identities()
+    if operation == "restore":
+        before_write.assert_not_awaited()
+    export.assert_awaited_once_with("default")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("bundle", [False, True])
 async def test_roundtrip_peer_freshness_credentials_and_write_markers(
     manager, registry_fs, tmp_path, monkeypatch, bundle
