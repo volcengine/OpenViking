@@ -55,23 +55,12 @@ export function createConfigHost(def) {
   const client = (sel) => sel.id;
   const label = (sel) => sel.label || harness(sel.id)?.label || sel.id;
   const integration = (ctx, sel) => ctx.paths.integration(client(sel));
-  // Per run: the hosts whose config files were left unchanged, which validation then does not hold against the run.
-  const leftUnchanged = new WeakMap();
 
-  /**
-   * A failing step stops the run with exit 1, as the bash installer's set -e did; a config file the user must fix
-   * or close first is Not done for this host, and the run goes on.
-   */
-  async function fatalOnError(ctx, sel, body, { uninstall = false } = {}) {
+  /** A failing step stops the run with exit 1, as the bash installer's set -e did. */
+  async function fatalOnError(ctx, body) {
     try {
       return await body();
     } catch (error) {
-      if (error instanceof hostJsonConfig.ConfigFileError) {
-        ctx.notDone(configFileProblem(ctx, label(sel), error, { uninstall }));
-        if (!leftUnchanged.has(ctx)) leftUnchanged.set(ctx, new Set());
-        leftUnchanged.get(ctx).add(client(sel));
-        return { status: "failed" };
-      }
       // An InstallerExit (a bundle that failed its checksum) ends the run.
       if (error instanceof WriteBeforeConfirmError || error instanceof InstallerExit) throw error;
       // `reported`: the step already printed what went wrong.
@@ -109,7 +98,7 @@ export function createConfigHost(def) {
     },
 
     async install(ctx, sel) {
-      return fatalOnError(ctx, sel, async () => {
+      return fatalOnError(ctx, async () => {
         const adopt = Boolean(def.adoptSkills) && skillsPredateOwnership(ctx, client(sel));
         await ctx.bundle.ensure();
         let root;
@@ -130,24 +119,19 @@ export function createConfigHost(def) {
     },
 
     async uninstall(ctx, sel) {
-      return fatalOnError(ctx, sel, async () => {
+      return fatalOnError(ctx, async () => {
         def.removeConfigs(ctx, sel);
         uninstallHostSkills(ctx, client(sel), sel.paths.skills);
         ctx.remove(integration(ctx, sel));
         ctx.info(def.removedMessage(ctx, sel));
         return { status: "done" };
-      }, { uninstall: true });
+      });
     },
 
     async validate(ctx, sel) {
       const { path, isWindows } = ctx.platform;
       const id = client(sel);
       const root = integration(ctx, sel);
-      if (leftUnchanged.get(ctx)?.has(id)) {
-        const line = `${id}: ${ctx.t("not configured; see Not done", "未配置；见“未完成”")}`;
-        ctx.warn(line);
-        return { level: "warn", agentFatal: false, problems: [line] };
-      }
       const problem = (message) => {
         const line = `${id}: ${message}`;
         ctx.warn(line);
@@ -207,29 +191,6 @@ export function createConfigHost(def) {
 
     registrations,
   };
-}
-
-/** What went wrong with a host's config file and what to do, for the Not done list. */
-export function configFileProblem(ctx, label, error, { uninstall = false } = {}) {
-  const { t } = ctx;
-  const file = ctx.platform.shortPath(error.file);
-  const again = uninstall ? t("run the uninstall again", "重新运行卸载") : t("run the installer again", "重新运行本安装脚本");
-  if (error.reason === "invalid") {
-    return t(
-      `${label}: ${file} is not plain JSON (${error.detail}), so it was left unchanged. Fix or remove its comments or invalid JSON and ${again}.`,
-      `${label}：${file} 不是标准 JSON（${error.detail}），因此未做修改。请修正或删除其中的注释或无效 JSON 后${again}。`,
-    );
-  }
-  if (error.reason === "readonly") {
-    return t(
-      `${label}: ${file} is read-only, so it was left unchanged. Make it writable and ${again}.`,
-      `${label}：${file} 是只读文件，因此未做修改。请取消只读后${again}。`,
-    );
-  }
-  return t(
-    `${label}: ${file} could not be written; it is read-only or open in another program. Close ${label} and ${again}.`,
-    `${label}：无法写入 ${file}，它是只读的或正被其他程序打开。请关闭 ${label} 后${again}。`,
-  );
 }
 
 function safeRead(ctx, file) {

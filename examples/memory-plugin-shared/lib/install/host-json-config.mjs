@@ -34,33 +34,6 @@ import {
 // have always imported them from here.
 export { ownsHook, renderHost, renderRegistrations } from "./registrations.mjs";
 
-// What Windows answers for a file another program holds open or that has the read-only attribute.
-const REFUSED = new Set(["EPERM", "EACCES", "EBUSY"]);
-
-/**
- * A config file left as it was: `reason` "invalid" (not strict JSON, such as JSONC), "readonly" (its mode says
- * so) or "locked" (refused, most likely held open by another program). The installer reports it for that host and
- * goes on with the others.
- */
-export class ConfigFileError extends Error {
-  constructor(file, reason, detail) {
-    super(`Cannot safely update ${file}: ${detail}`);
-    this.name = "ConfigFileError";
-    this.code = "OV_CONFIG_FILE";
-    this.file = file;
-    this.reason = reason;
-    this.detail = detail;
-  }
-}
-
-function isReadOnly(file) {
-  try { return (fs.statSync(file).mode & 0o200) === 0; } catch { return false; }
-}
-
-function refused(file, error) {
-  return REFUSED.has(error?.code) ? new ConfigFileError(file, isReadOnly(file) ? "readonly" : "locked", error.message) : error;
-}
-
 /**
  * The file's top-level object, `{}` when it is absent or empty.
  *
@@ -74,7 +47,6 @@ export function readJson(file) {
     raw = fs.readFileSync(file, "utf8").replace(/^\uFEFF/u, "");
   } catch (error) {
     if (error.code === "ENOENT") return {};
-    if (REFUSED.has(error.code)) throw refused(file, error);
     throw new Error(`Cannot safely update ${file}: ${error.message}`);
   }
   if (!raw.trim()) return {};
@@ -82,10 +54,10 @@ export function readJson(file) {
   try {
     parsed = JSON.parse(raw);
   } catch (error) {
-    throw new ConfigFileError(file, "invalid", error.message);
+    throw new Error(`Cannot safely update ${file}: ${error.message}`);
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new ConfigFileError(file, "invalid", "top-level value must be an object");
+    throw new Error(`Cannot safely update ${file}: top-level value must be an object`);
   }
   return parsed;
 }
@@ -96,21 +68,9 @@ function atomicWrite(file, value, { backup = true, os }) {
   let previous = "";
   try { previous = fs.readFileSync(file, "utf8"); } catch {}
   if (previous === next) return;
-  try {
-    if (previous && backup) fs.writeFileSync(`${file}.bak`, previous, { mode: 0o600 });
-    // On win32 the rename is retried while the agent or an editor holds the file.
-    writeFileAtomicSync(file, next, { mode: 0o600, platform: os, fs });
-  } catch (error) {
-    throw refused(file, error);
-  }
-}
-
-/** Put back what `file` held before (`null`: it did not exist); best effort, after a later write failed. */
-function restore(file, previous, os) {
-  try {
-    if (previous === null) fs.rmSync(file, { force: true });
-    else writeFileAtomicSync(file, previous, { mode: 0o600, platform: os, fs });
-  } catch {}
+  if (previous && backup) fs.writeFileSync(`${file}.bak`, previous, { mode: 0o600 });
+  // On win32 the rename is retried while the agent or an editor holds the file.
+  writeFileAtomicSync(file, next, { mode: 0o600, platform: os, fs });
 }
 
 /**
@@ -139,16 +99,8 @@ export function writeHostJsonConfigs({ kind, hooksPath, mcpPath, root, clientId,
   // Both files are read before either is written, so one that does not parse leaves the other as it was.
   const hooksConfig = mergeJsonHooks(readJson(hooksPath), hooks, { kind });
   const mcpConfig = mergeJsonMcp(readJson(mcpPath), server);
-  let hooksBefore = null;
-  try { hooksBefore = fs.readFileSync(hooksPath, "utf8"); } catch {}
   atomicWrite(hooksPath, hooksConfig, { os });
-  try {
-    atomicWrite(mcpPath, mcpConfig, { os });
-  } catch (error) {
-    // An mcp.json that cannot be written (open in the host, read-only) leaves hooks.json as it was too.
-    restore(hooksPath, hooksBefore, os);
-    throw error;
-  }
+  atomicWrite(mcpPath, mcpConfig, { os });
 
   // The record of this machine's install stays in native paths: only what a
   // host reads is written with forward slashes.

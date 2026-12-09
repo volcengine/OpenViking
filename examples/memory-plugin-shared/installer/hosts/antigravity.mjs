@@ -121,15 +121,7 @@ export function createAntigravityHost({ assembleAgentIntegration = sharedSteps.a
       const p = platform.path;
       const facts = runs.get(ctx) || { nodeOnPath: nodeOnPath(ctx), agyVersion: null };
       await ctx.bundle?.ensure();
-      let root;
-      try {
-        root = await assembleAgentIntegration(ctx, { host: CLIENT, destName: CLIENT });
-      } catch (error) {
-        // A running agent holds its integration directory (Windows): the old one stays, the other hosts go on.
-        if (!(error instanceof BusyDirectoryError)) throw error;
-        ctx.notDone(quitAndRerun(ctx, "Antigravity", error.dir));
-        return { status: "failed" };
-      }
+      const root = await assembleAgentIntegration(ctx, { host: CLIENT, destName: CLIENT });
       const pluginDir = sel.paths.plugin;
       const configDir = p.dirname(p.dirname(pluginDir));
       const version = ctx.readJson(p.join(root, "plugin.json")).version;
