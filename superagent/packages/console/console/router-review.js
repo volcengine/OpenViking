@@ -36,18 +36,21 @@ function messageStatus(message) {
 }
 
 export function routerReviewView({
-  h, instance, instanceId, sourceId, errorText, alive, reviewPage,
+  h, instance, instanceId, sourceId, errorText, alive, reviewPage, createSelect,
   overview, initialScope, initialChannel = '', onScopeChange, channelLabel,
 }) {
   const status = (className = '') => h('div', { class: 'muted review-status ' + className, role: 'status' });
-  const select = (name) => h('select', { 'aria-label': name, disabled: true });
-  const channel = select(t("选择渠道"));
-  const group = select(t("选择会话"));
-  const topic = select(t("选择话题"));
-  const filter = select(t("筛选已加载的消息"));
-  const option = (value, label) => h('option', { value, title: label }, label);
-  filter.append(...[['all', t("全部消息")], ['bot', t("只看 Bot")],
-    ['unmarked', t("未标注")], ['worker', t("关联 Worker")]].map(([value, label]) => option(value, label)));
+  const select = (label, onChange, options = [], value, placeholder = label) => {
+    const control = createSelect({ label, onChange, options, value, placeholder, className: 'select-sm' });
+    control.setDisabled(true);
+    return control;
+  };
+  const channel = select(t("选择渠道"), changeChannel);
+  const group = select(t("选择会话"), (key) => chooseScope(groups.get(key)?.[0]));
+  const topic = select(t("选择话题"), changeTopic);
+  const filter = select(t("筛选已加载的消息"), changeFilter, [
+    ['all', t("全部消息")], ['bot', t("只看 Bot")], ['unmarked', t("未标注")], ['worker', t("关联 Worker")],
+  ], 'all');
   const scopeStatus = status();
   const feedStatus = status();
   const scopeMore = h('button', { type: 'button', class: 'btn small', hidden: true }, t("加载更多会话和话题"));
@@ -61,8 +64,9 @@ export function routerReviewView({
   const sideTitle = h('h2', { tabindex: '-1' });
   const closeReview = h('button', { type: 'button', class: 'btn small', onclick: () => hideReview(true) }, t("关闭审查"));
   evidence.append(h('header', { class: 'review-side-head' }, sideTitle, closeReview), sideContent);
-  const decision = select(t("定位决策类型"));
-  decision.append(option('', t("选择决策类型")), ...Object.entries(DECISION_TYPES).map(([value, label]) => option(value, label())));
+  const decision = select(t("定位决策类型"), changeDecision, [
+    ['', t("选择决策类型")], ...Object.entries(DECISION_TYPES).map(([value, label]) => [value, label()]),
+  ]);
   const previous = h('button', { type: 'button', class: 'btn small', disabled: true, onclick: () => void locate(-1) }, t("上一条"));
   const next = h('button', { type: 'button', class: 'btn small', disabled: true, onclick: () => void locate(1) }, t("下一条"));
   const locationStatus = status('review-location-status');
@@ -73,8 +77,8 @@ export function routerReviewView({
     'aria-expanded': 'false', onclick: () => setFiltersOpen(filterPanel.hidden),
   }, t("筛选"));
   const scopeSummary = h('span', { class: 'review-flow-scope-summary' });
-  const messageFilter = h('label', { hidden: true }, t("消息"), filter);
-  const locator = h('div', { class: 'review-flow-locator', hidden: true }, decision, previous, next);
+  const messageFilter = h('div', { class: 'review-flow-field', hidden: true }, t("消息"), filter.el);
+  const locator = h('div', { class: 'review-flow-locator', hidden: true }, decision.el, previous, next);
   const groups = new Map();
   const channels = new Map();
   const catalogs = new Map();
@@ -261,7 +265,7 @@ export function routerReviewView({
   }
 
   function syncLocator() {
-    decision.disabled = !entries.size || feedMore.disabled;
+    decision.setDisabled(!entries.size || feedMore.disabled);
     previous.disabled = next.disabled = !decision.value || locating || feedMore.disabled;
   }
 
@@ -299,7 +303,7 @@ export function routerReviewView({
         return;
       }
       if (filter.value !== 'all') {
-        filter.value = 'all';
+        filter.setValue('all');
         updateScopeSummary();
         renderMessages();
       }
@@ -376,33 +380,30 @@ export function routerReviewView({
     const currentGroup = scope && groups.get(groupKey(scope));
     const chatName = scope ? scopeName(currentGroup?.find((item) => item.name) ?? scope)
       : overview && !selectedChannel ? t("全部会话") : t("选择会话");
-    const topicLabel = scope?.view && scope.view !== 'all' ? topic.selectedOptions[0]?.textContent : null;
-    const messageKind = scope && filter.value !== 'all' ? filter.selectedOptions[0]?.textContent : null;
+    const topicLabel = scope?.view && scope.view !== 'all' ? topic.label : null;
+    const messageKind = scope && filter.value !== 'all' ? filter.label : null;
     const description = [channelName, chatName, topicLabel, messageKind].filter(Boolean).join(' · ');
     scopeSummary.textContent = description;
     scopeSummary.title = description;
   }
 
   function renderScopeOptions() {
-    channel.replaceChildren(option('', t("全部渠道")), ...[...channels].map(([id, source]) => option(id, channelLabel(source, id))));
-    channel.value = selectedChannel;
-    channel.disabled = !channels.size;
+    channel.setOptions([['', t("全部渠道")],
+      ...[...channels].map(([id, source]) => [id, channelLabel(source, id)])], selectedChannel);
+    channel.setDisabled(!channels.size);
     const choices = visibleGroups().map(([key, scopes]) => {
       const chat = scopes.find((item) => item.name) ?? scopes[0];
       const label = scopeName(chat);
-      return option(key, !selectedChannel ? channelLabel(chat.source, chat.connector) + ' · ' + label : label);
+      return [key, !selectedChannel ? channelLabel(chat.source, chat.connector) + ' · ' + label : label];
     });
-    const overviewOption = overview && !selectedChannel ? t("全部会话") : t("选择会话");
-    const placeholder = option('', overviewOption);
-    placeholder.disabled = !(overview && !selectedChannel) && choices.length > 0;
-    group.replaceChildren(placeholder, ...choices);
-    group.value = scope ? groupKey(scope) : '';
-    group.disabled = !choices.length;
+    const groupOptions = overview && !selectedChannel ? [['', t("全部会话")], ...choices] : choices;
+    group.setOptions(groupOptions, scope ? groupKey(scope) : '');
+    group.setDisabled(!choices.length);
     const scopes = groups.get(group.value) ?? [];
-    topic.replaceChildren(option('all', t("全部话题")), option('main', t("主会话")),
-      ...scopes.filter((item) => item.thread).map((item) => option('thread:' + item.thread, topicName(item))));
-    topic.value = scope?.view === 'thread' ? 'thread:' + scope.thread : scope?.view ?? 'all';
-    topic.disabled = !scope;
+    const topicValue = scope?.view === 'thread' ? 'thread:' + scope.thread : scope?.view ?? 'all';
+    topic.setOptions([['all', t("全部话题")], ['main', t("主会话")],
+      ...scopes.filter((item) => item.thread).map((item) => ['thread:' + item.thread, topicName(item)])], topicValue);
+    topic.setDisabled(!scope);
     updateScopeSummary();
   }
 
@@ -410,7 +411,7 @@ export function routerReviewView({
     hideReview();
     locatorRun += 1;
     locating = false;
-    decision.value = '';
+    decision.setValue('');
     locationStatus.textContent = '';
     scope = item ? { ...item, view, thread: view === 'thread' ? item.thread : null } : null;
     feedCursor = null;
@@ -418,7 +419,7 @@ export function routerReviewView({
     entries.clear();
     bySeq.clear();
     syncLocator();
-    filter.value = 'all';
+    filter.setValue('all');
     renderScopeOptions();
     feedBody.hidden = !scope && Boolean(overview) && !selectedChannel;
     if (overview) {
@@ -426,7 +427,7 @@ export function routerReviewView({
       if (!overview.element.hidden) overview.open();
     }
     onScopeChange?.(scope, selectedChannel);
-    filter.disabled = !scope;
+    filter.setDisabled(!scope);
     messageFilter.hidden = !scope;
     locator.hidden = !scope;
     feedStatus.textContent = '';
@@ -500,8 +501,8 @@ export function routerReviewView({
     }
   }
 
-  channel.onchange = () => {
-    selectedChannel = channel.value;
+  function changeChannel(value) {
+    selectedChannel = value;
     if (!scope || (selectedChannel && scope.connector !== selectedChannel)) {
       const first = selectedChannel || !overview ? visibleGroups()[0]?.[1][0] : null;
       chooseScope(first);
@@ -511,28 +512,26 @@ export function routerReviewView({
     }
     renderCatalogStatus();
     if (scopedCatalog && selectedChannel && catalogFor(selectedChannel).next === undefined) void loadScopes();
-  };
-  group.onchange = () => chooseScope(groups.get(group.value)?.[0]);
-  topic.onchange = () => {
-    const value = topic.value;
+  }
+  function changeTopic(value) {
     if (value.startsWith('thread:')) chooseScope(groups.get(group.value).find(({ thread }) => thread === value.slice(7)), 'thread');
     else chooseScope(groups.get(group.value)[0], value);
-  };
-  filter.onchange = () => {
+  }
+  function changeFilter() {
     updateScopeSummary();
     readLabels();
     renderMessages();
     scroll.latest();
-  };
-  decision.onchange = () => {
-    if (decision.value) void locate(-1, true);
+  }
+  function changeDecision(value) {
+    if (value) void locate(-1, true);
     else {
       locatorRun += 1;
       locating = false;
       locationStatus.textContent = '';
       syncLocator();
     }
-  };
+  }
   feedMore.onclick = loadMessages;
   scopeMore.onclick = () => loadScopes();
   feedBody.append(
@@ -540,8 +539,9 @@ export function routerReviewView({
     feed);
   filterPanel.append(
     h('div', { class: 'review-flow-toolbar' },
-      h('label', {}, t("渠道"), channel), h('label', {}, t("会话"), group),
-      h('label', {}, t("话题"), topic), messageFilter, scopeMore),
+      h('div', { class: 'review-flow-field' }, t("渠道"), channel.el),
+      h('div', { class: 'review-flow-field' }, t("会话"), group.el),
+      h('div', { class: 'review-flow-field' }, t("话题"), topic.el), messageFilter, scopeMore),
     scopeStatus);
   layout.append(h('section', { class: 'panel review-flow', 'aria-label': t("会话消息流") },
     h('div', { class: 'review-flow-controls' },

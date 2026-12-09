@@ -343,6 +343,12 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       });
     }
 
+    function showReadError(error) {
+      if (error?.status === 401) { onUnauthorized(); return; }
+      problem = error?.code === 'log_unreadable' ? t("读不到日志文件。") : t("读取失败：{0}", errorText(error));
+      applyFilter();
+    }
+
     async function loadOlder(fromButton = false) {
       if (reading || !previous || !alive(seq)) return;
       reading = true;
@@ -353,6 +359,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       try {
         const page = await readLogs({ stream, before: previous });
         if (!alive(seq) || reqGen !== gen) return;
+        problem = null;
         const position = scroll.capture();
         const added = logRows(page.lines);
         list.prepend(...added);
@@ -366,9 +373,8 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
           if (lastAdded) list.scrollTop += lastAdded.getBoundingClientRect().bottom -
             list.getBoundingClientRect().top - list.clientHeight;
         }
-        problem = null;
       } catch (error) {
-        if (alive(seq) && reqGen === gen) problem = errorText(error);
+        if (alive(seq) && reqGen === gen) showReadError(error);
       } finally {
         reading = false;
         more.disabled = false;
@@ -404,11 +410,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
         if (!page.continues) scroll.latest();
         else scroll.restore(position);
       } catch (error) {
-        if (!alive(seq)) return;
-        if (error?.status === 401) { onUnauthorized(); return; }
-        if (reqGen !== gen) return;
-        problem = error?.code === 'log_unreadable' ? t("读不到日志文件。") : t("读取失败：{0}", errorText(error));
-        applyFilter();
+        if (alive(seq) && reqGen === gen) showReadError(error);
       } finally {
         reading = false;
         if (alive(seq)) drawChrome();

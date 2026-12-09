@@ -32,7 +32,7 @@ export function reviewLookup(h, select, value = '') {
   return form;
 }
 
-export function createReviewCasePage({ h, errorText, select, channelLabel }) {
+export function createReviewCasePage({ h, errorText, select, channelLabel, createSelect }) {
   return function reviewPage({ identity, instance, sourceId, alive, scopeLabel, topicLabel, senderLabel, onLabelChange }) {
     const initial = identity?.value && (identity.kind === 'seq' ? { seq: identity.value }
       : identity.kind === 'task' ? { task: identity.value, round: identity.round } : null);
@@ -193,12 +193,13 @@ export function createReviewCasePage({ h, errorText, select, channelLabel }) {
       }
       return card(t("记录你的判断"),
         options('decision', t("Router 的决策是否合理")),
-        h('label', {}, t("期望的 Router 动作 "), h('select', {
-          onchange: (event) => change('expectedAction', event.target.value),
-        }, [['', t("未选择")], ['reply', t("直接回复")], ['wait', t("等待更多信息")], ['silent', t("保持静默")],
-          ['create', t("新建 Worker")], ['route', t("路由到已有 Worker")], ['reopen', t("重开已有任务")],
-          ['other', t("其他（写入依据）")]].map(([value, label]) =>
-          h('option', { value, selected: (values.expectedAction || '') === value }, label)))),
+        h('div', { class: 'review-boundary' }, t("期望的 Router 动作 "), createSelect({
+          label: t("期望的 Router 动作 "), className: 'select-sm select-up', value: values.expectedAction || '',
+          options: [['', t("未选择")], ['reply', t("直接回复")], ['wait', t("等待更多信息")], ['silent', t("保持静默")],
+            ['create', t("新建 Worker")], ['route', t("路由到已有 Worker")], ['reopen', t("重开已有任务")],
+            ['other', t("其他（写入依据）")]],
+          onChange: (value) => change('expectedAction', value),
+        }).el),
         (result.targets.length > 0 || values.delegation) && options('delegation', t("Worker 的选择与任务范围是否合理")),
         h('textarea', {class:'trace-browser-search', rows:'3', 'aria-label':t("判定依据记录"),
           placeholder:t("写下依据、未观察到的条件或替代动作"), oninput:(event)=>change('note',event.target.value)}, values.note ?? ''),
@@ -255,11 +256,12 @@ export function createReviewCasePage({ h, errorText, select, channelLabel }) {
             () => select('task', identity.value, round.round), {'aria-pressed':String(round.round === result.selectedTask?.round)}))));
       const actions = h('div', {class:'review-view-switch', 'aria-label':t("审查内容"), role:'group'},
         views.map(([id, label]) => button(label, () => chooseView(id), {'aria-pressed':String(view === id)})));
-      const boundary = result.targets.length > 0 ? h('label', {class:'review-boundary'}, t("审查时刻"),
-        h('select', {onchange:(event) => {
-          checkpoint = event.target.value; offsets = [0]; load();
-        }}, [['routing',t("Worker 接单时")],['decision',t("Router 结算时")]].map(([value,label]) =>
-          h('option', {value,selected:result.checkpoint === value}, label)))) : null;
+      const boundary = result.targets.length > 0 ? h('div', { class: 'review-boundary' }, t("审查时刻"),
+        createSelect({
+          label: t("审查时刻"), className: 'select-sm', value: result.checkpoint,
+          options: [['routing', t("Worker 接单时")], ['decision', t("Router 结算时")]],
+          onChange: (value) => { checkpoint = value; offsets = [0]; load(); },
+        }).el) : null;
       const sections = [];
       if (view === 'before') {
         sections.push(reviewContext(result), card(t("Router 实际读到的片段"),

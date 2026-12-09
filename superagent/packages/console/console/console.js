@@ -444,7 +444,7 @@ function renderConversation(seq) {
   const alive = () => seq === state.seq;
   const view = routerReviewView({
     h, instance, instanceId: state.instance, sourceId: sourceState.id || 'local', errorText, alive,
-    reviewPage: renderReviewPage, overview: conversationOverview(instance, alive),
+    reviewPage: renderReviewPage, createSelect, overview: conversationOverview(instance, alive),
     ...readReviewSelection(), channelLabel: reviewChannelLabel,
     onScopeChange: (scope, channel) => writeReviewSelection('conversation', scope, channel),
   });
@@ -2255,7 +2255,7 @@ async function renderActivity(seq) {
 function openReviewCase(kind, value, round) {
   location.hash = reviewHref(kind, value, round);
 }
-const renderReviewPage = createReviewCasePage({ h, errorText, select: openReviewCase, channelLabel: reviewChannelLabel });
+const renderReviewPage = createReviewCasePage({ h, errorText, select: openReviewCase, channelLabel: reviewChannelLabel, createSelect });
 
 function renderRouterReview(seq) {
   const instance = api();
@@ -2273,7 +2273,7 @@ function renderRouterReview(seq) {
     return;
   }
   show(header, routerReviewView({
-    h, instance, instanceId: state.instance, sourceId, errorText, alive, reviewPage: renderReviewPage,
+    h, instance, instanceId: state.instance, sourceId, errorText, alive, reviewPage: renderReviewPage, createSelect,
     ...readReviewSelection(), channelLabel: reviewChannelLabel,
     onScopeChange: (scope, channel) => writeReviewSelection('router-review', scope, channel),
   }).element);
@@ -2503,7 +2503,7 @@ function chevronIcon() {
 }
 
 let selectSeq = 0;
-function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange, className = '', iconFor }) {
+function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange, className = '', iconFor, placeholder }) {
   const id = `ui-select-${++selectSeq}`;
   let current = value;
   const caption = h('span', { class: 'select-value' });
@@ -2515,13 +2515,7 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
     class: 'select-menu', id: `${id}-menu`, role: 'listbox', 'aria-label': label, tabindex: '-1', hidden: true,
   });
   const el = h('div', { class: `ui-select ${className}`.trim() }, trigger, menu);
-  const items = options.map(([optValue, text], index) => h('li', {
-    class: 'select-option', role: 'option', id: `${id}-opt-${index}`,
-    'aria-selected': String(optValue === current),
-    onclick: () => choose(optValue),
-    onpointermove: () => { if (activeIndex() !== index) setActive(index); },
-  }, h('b', {}, iconFor?.(optValue), text), checkMark()));
-  menu.append(...items);
+  let items = [];
 
   const activeIndex = () => items.findIndex((item) => item.classList.contains('active'));
   function setActive(index) {
@@ -2531,13 +2525,17 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
     menu.setAttribute('aria-activedescendant', items[at].id);
     items[at].scrollIntoView({ block: 'nearest' });
   }
+  const selected = () => options.find(([v]) => v === current);
+  const selectedLabel = () => selected()?.[1] ?? placeholder ?? options[0]?.[1] ?? '';
   function sync() {
-    const match = options.find(([v]) => v === current) ?? options[0];
-    caption.replaceChildren(...(match ? [iconFor?.(match[0]), document.createTextNode(match[1])].filter(Boolean) : []));
+    const match = selected() ?? (placeholder === undefined ? options[0] : null);
+    const text = selectedLabel();
+    caption.replaceChildren(...[match && iconFor?.(match[0]), document.createTextNode(text)].filter(Boolean));
+    caption.title = text;
     items.forEach((item, i) => item.setAttribute('aria-selected', String(options[i][0] === current)));
   }
   function open() {
-    if (!menu.hidden) return;
+    if (!menu.hidden || trigger.disabled || !items.length) return;
     closeOpenSelects(el);
     menu.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
@@ -2562,8 +2560,28 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
     sync();
   }
 
+  function setOptions(next, nextValue = current) {
+    const active = options[activeIndex()]?.[0];
+    options = next;
+    current = nextValue;
+    items = options.map(([optValue, text], index) => h('li', {
+      class: 'select-option', role: 'option', id: `${id}-opt-${index}`, title: text,
+      onclick: () => choose(optValue),
+      onpointermove: () => { if (activeIndex() !== index) setActive(index); },
+    }, h('b', {}, iconFor?.(optValue), text), checkMark()));
+    menu.replaceChildren(...items);
+    sync();
+    if (menu.hidden) return;
+    if (items.length) setActive(Math.max(0, options.findIndex(([v]) => v === (active ?? current))));
+    else close({ focus: true });
+  }
+  function setDisabled(value) {
+    if (value) close({ focus: true });
+    trigger.disabled = value;
+  }
+
   el._closeSelect = close;
-  sync();
+  setOptions(options);
   trigger.addEventListener('click', () => (menu.hidden ? open() : close()));
   trigger.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -2588,7 +2606,7 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
     act();
   });
 
-  return { el, get value() { return current; }, setValue };
+  return { el, get value() { return current; }, get label() { return selectedLabel(); }, setValue, setOptions, setDisabled };
 }
 
 function closeOpenSelects(except) {
@@ -2797,6 +2815,7 @@ function renderSourcePicker(picker = document.getElementById('source-picker')) {
     onChange: changeSource, iconFor: (id) => switchIcon(id ? 'remote' : 'local') });
   const manage = h('button', { type: 'button', class: 'icon-btn sources-manage', 'aria-label': t("管理远程来源"),
     title: t("管理远程来源"), onclick: () => openSourceManager(manage) }, switchIcon('add'));
+  if (state.drawerReturn?.classList.contains('sources-manage')) state.drawerReturn = manage;
   picker.hidden = false;
   picker.replaceChildren(control.el, manage);
 }
