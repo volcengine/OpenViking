@@ -391,6 +391,7 @@ class ModelAttempt:
     def __init__(self, controller: ModelAimd, requeues: int):
         self._controller = controller
         self._requeues = requeues
+        self.floor_failures = 0
         self.error: Exception | None = None
         self._reserved_epoch: int | None = None
 
@@ -410,6 +411,7 @@ class ModelAttempt:
                 self.release()
                 raise ModelCallDeferred()
             self._reserved_epoch = None
+        start_window = window.limit
         token = skip_rate_limit_backoff.set(True)
         try:
             result = await invoke(*args, **kwargs)
@@ -417,7 +419,14 @@ class ModelAttempt:
             if all_routes_rate_limited(exc):
                 if self.error is None:
                     self.error = exc
-                window._limited(epoch, self._requeues, cause=exc)
+                if start_window == 1:
+                    self.floor_failures += 1
+                window._limited(
+                    epoch,
+                    self._requeues,
+                    cause=exc,
+                    floor_failures=self.floor_failures if start_window == 1 else 0,
+                )
                 raise ModelRateLimited(exc) from exc
             raise
         else:

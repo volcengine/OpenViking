@@ -50,6 +50,28 @@ def test_floor_backoff_uses_floor_failures_with_jitter_and_ignores_stale_feedbac
     assert window.cooldown_until == 22.5
 
 
+async def test_model_attempt_starts_floor_backoff_after_the_window_one_call_fails(monkeypatch):
+    from openviking.utils import model_aimd
+
+    monkeypatch.setattr(model_aimd.time, "monotonic", lambda: 10.0)
+    monkeypatch.setattr("openviking.utils.model_retry.random.uniform", lambda *_: 1.2)
+    window = model_aimd.ModelAimd(2)
+
+    async def limited():
+        raise ModelError(ModelErrorKind.RATE_LIMIT_ERROR, "429")
+
+    previous_count = 0
+    for requeues, expected_count, expected_until in [(8, 0, 11.0), (9, 1, 16.0), (10, 2, 22.0)]:
+        window.cooldown_until = 0
+        attempt = window.attempt(requeues)
+        attempt.floor_failures = previous_count
+        with pytest.raises(model_aimd.ModelRateLimited):
+            await attempt.call(limited)
+        assert attempt.floor_failures == expected_count
+        assert window.cooldown_until == expected_until
+        previous_count = attempt.floor_failures
+
+
 async def test_rate_limit_halves_once_per_epoch_and_successes_increase_window():
     from openviking.utils.model_aimd import ModelAimd, ModelRateLimited
 

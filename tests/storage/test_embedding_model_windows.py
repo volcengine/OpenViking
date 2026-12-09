@@ -107,6 +107,11 @@ async def test_model_window_rate_limit_requeues_same_work_in_existing_queue(prov
     from openviking.storage.queuefs.process_result import ProcessOutcome
 
     monkeypatch.setattr("openviking.utils.model_aimd.MODEL_RATE_LIMIT_COOLDOWN_SECONDS", 0)
+    floor_attempts = []
+    monkeypatch.setattr(
+        "openviking.utils.model_retry.rate_limit_retry_delay",
+        lambda attempt: floor_attempts.append(attempt) or 0,
+    )
     client = ragfs_python.RAGFSBindingClient()
     client.mount("queuefs", "/queue", {"backend": "memory"})
     manager = QueueManager(client)
@@ -117,7 +122,7 @@ async def test_model_window_rate_limit_requeues_same_work_in_existing_queue(prov
     msg = EmbeddingMsg("fail", {"account_id": "a", "uri": "viking://resources/a", "level": 2})
     try:
         await queue.enqueue(msg)
-        for generation in (1, 2):
+        for generation in (1, 2, 3):
             delivery = await queue.dequeue_raw()
             result = await queue.process_dequeued(delivery)
             assert result.outcome is ProcessOutcome.REQUEUED
@@ -126,8 +131,24 @@ async def test_model_window_rate_limit_requeues_same_work_in_existing_queue(prov
             replacement = EmbeddingMsg.from_json(snapshot[0]["data"])
             assert replacement.id == msg.id
             assert replacement.failure_requeue_count == generation
+            assert replacement._model_floor_failures == generation
             assert provider._cache["a"].model_window._epoch == generation
             assert provider._cache["a"].model_window._active == 0
+        delivery = await queue.dequeue_raw()
+        result = await queue.process_dequeued(delivery)
+        assert result.outcome is ProcessOutcome.FAILED
+        await queue.settle_dequeued(delivery, result)
+        assert await queue.size() == 0
+        assert floor_attempts == [1, 2, 3, 4]
+        fresh = EmbeddingMsg("fail", {"account_id": "a", "uri": "viking://resources/fresh"})
+        await queue.enqueue(fresh)
+        delivery = await queue.dequeue_raw()
+        result = await queue.process_dequeued(delivery)
+        assert result.outcome is ProcessOutcome.REQUEUED
+        await queue.settle_dequeued(delivery, result)
+        replacement = EmbeddingMsg.from_json((await queue.snapshot())[0]["data"])
+        assert replacement._model_floor_failures == 1
+        assert floor_attempts == [1, 2, 3, 4, 1]
         other = await provider.try_admit("b", 0)
         assert not other.window.cooling_down
         other.close()

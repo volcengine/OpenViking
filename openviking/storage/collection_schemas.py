@@ -899,6 +899,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
 
                 # Generate embedding vector(s)
                 if embedder:
+                    attempt = None
                     try:
                         import time as _time
 
@@ -917,6 +918,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                 if admission is not None
                                 else self._model_window.attempt(embedding_msg.failure_requeue_count)
                             )
+                            attempt.floor_failures = embedding_msg._model_floor_failures
                             invoke = partial(attempt.call, embed_compat)
                         purpose = embedding_msg.context_data.get("context_type", "unknown")
                         with (
@@ -976,6 +978,8 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             isinstance(embed_err, ModelRateLimited)
                             and self._vikingdb.has_queue_manager
                         ):
+                            if attempt is not None:
+                                embedding_msg._model_floor_failures = attempt.floor_failures
                             from openviking.storage.queuefs.model_requeue import (
                                 model_delivery_id,
                                 retry_queue_io,
