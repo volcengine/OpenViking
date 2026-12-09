@@ -81,7 +81,9 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
       outcome = await executeCommand({ name: body.command, arg: body.value.trim() }, runtime, { expectedRevision: body.revision });
     } catch (error) {
       logger.warn('console_router_command_failed', { command: body.command, error: safeError(error) });
-      outcome = { ok: false, text: '未能应用设置。请查看运行日志，确认实例状态后重试。' };
+      // The reason goes back too: a runtime that could not start says why.
+      const reason = safeError(error).replace(/\s+/g, ' ').trim().slice(0, 300);
+      outcome = { ok: false, text: '未能应用设置。请查看运行日志，确认实例状态后重试。', ...(reason ? { details: { reason } } : {}) };
     }
     record(body.command, outcome.ok);
     const latest = await runtime.snapshot({ catalog: 'cached' });

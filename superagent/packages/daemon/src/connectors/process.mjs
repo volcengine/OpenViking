@@ -580,6 +580,8 @@ export class ConnectorManager {
         running: state === 'running',
         capabilities: connector.manifest?.capabilities ?? [],
         version: connector.manifest?.version ?? null,
+        // Which bot account this Connector runs as, so the console can tell them apart.
+        account: connector.self?.id ?? null,
         ...(state === 'restarting' ? {
           failures: connector.failures,
           error: connector.lastError,
