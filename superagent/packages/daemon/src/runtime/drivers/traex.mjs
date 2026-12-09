@@ -30,7 +30,7 @@ export function createTraexDriver(options) {
 
   const router = new TraexQuotaRouter(quota);
   const file = path.join(dataDir, 'traex-quota.json');
-  let catalogue = [];
+  let catalogue = null;
   let stop = () => {};
   return createAppServerDriver(traexDialect, options, {
     start(listModels) {
@@ -47,8 +47,8 @@ export function createTraexDriver(options) {
         }
         if (!listing) {
           listing = true;
-          void listModels().catch(() => []).then((models) => {
-            if (active) catalogue = models;
+          void listModels().catch(() => null).then((models) => {
+            if (active && models !== null) catalogue = { models, refreshedAt: performance.now() };
             listing = false;
           });
         }
@@ -58,7 +58,7 @@ export function createTraexDriver(options) {
       stop = () => {
         active = false;
         clearInterval(timer);
-        catalogue = [];
+        catalogue = null;
         router.update(null);
       };
       refresh();
@@ -68,7 +68,11 @@ export function createTraexDriver(options) {
       // After a turn override, explicitly put the native thread back on its
       // initial default rather than letting the previous turn's model linger.
       const original = preferred.model ? preferred : { ...preferred, model: initialModel };
-      const selected = router.choose(original, catalogue);
+      // A failed refresh is not evidence that a model was removed. Use the
+      // last successful list for at most two polling intervals.
+      const models = catalogue && performance.now() - catalogue.refreshedAt <= 2 * quota.pollMs
+        ? catalogue.models : [];
+      const selected = router.choose(original, models);
       return selected === preferred ? undefined : selected;
     },
   });

@@ -61,6 +61,27 @@ test('uses a strict threshold and keeps the backup until a new quota window is o
   assert.equal(step(32_000, raw(32_000, 3, 60_000)), preferred);
 });
 
+test('tries another eligible backup without a primary reading after routing away', () => {
+  let now = 5_000;
+  const router = new TraexQuotaRouter(config, () => now);
+  function step(time, snapshot, available = catalogue) {
+    now = time;
+    router.update(parseQuotaSnapshot(snapshot, now));
+    return router.choose(preferred, available);
+  }
+  function withoutPrimary(time, backupUsed) {
+    const snapshot = raw(time, 85, 30_000, backupUsed);
+    delete snapshot.daily.primary;
+    return snapshot;
+  }
+  assert.equal(step(5_000, withoutPrimary(5_000, 10)), preferred);
+  assert.deepEqual(step(6_000, raw(6_000, 85, 30_000)), backup);
+  assert.deepEqual(step(7_000, withoutPrimary(7_000, 95)), spare);
+  assert.deepEqual(step(8_000, raw(8_000, 85, 30_000)), backup);
+  assert.deepEqual(step(9_000, withoutPrimary(9_000, 10), [catalogue[1]]), spare);
+  assert.equal(step(31_000, raw(31_000, 7, 60_000)), preferred);
+});
+
 test('stale or missing observations cannot start an automatic switch', () => {
   const router = new TraexQuotaRouter(config, () => 20_000);
   router.update(parseQuotaSnapshot(raw(9_000, 85, 60_000), 20_000));

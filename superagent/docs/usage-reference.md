@@ -567,7 +567,11 @@ strictly above the threshold and a listed backup is at or below it. It clears
 the switch only after a fresh observation from a new quota window confirms
 recovery. Missing, old, or invalid data cannot initiate a switch or prove a
 reset. An already selected backup can keep serving during a feed outage if it
-is still offered by TraeX; if no usable backup is known, normal selection applies.
+is still offered by TraeX. If that backup becomes unavailable or exceeds the
+threshold, the router tries the next eligible backup even if primary usage is
+missing. If no usable backup is known, normal selection applies. Failed model
+list refreshes keep the last successful list for up to two polling intervals;
+a successful empty list takes effect immediately.
 The setting defaults to disabled, the threshold to 80, and the polling interval
 to 60,000 ms (range 1,000–300,000). Turns do not wait for polling.
 

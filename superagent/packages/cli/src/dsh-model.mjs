@@ -198,7 +198,7 @@ async function collectModelDraft({ env, prompter, agent, deployment, seed = null
   const wizard = await loadWizard();
   const draft = await wizard.collectDshModelDraft({
     prompter,
-    bin: dshBin(env, deployment),
+    bin: dshBin(env, deployment, agent),
     env,
     seed,
     known,
@@ -213,7 +213,7 @@ async function addModelInteractively({ env, stdout, prompter, agent, deployment,
   if (!collected) return false;
   const { wizard, payload } = collected;
   const written = await wizard.writeDshModelDraft({
-    dataDir: agent.dataDir, draft: payload, bin: dshBin(env, deployment), env,
+    dataDir: agent.dataDir, draft: payload, bin: dshBin(env, deployment, agent), env,
     dshHomeMode: agent.dshHomeMode, homeDir: dshHostHome(env),
   });
   const id = wizard.canonicalModelId(payload);
@@ -328,7 +328,7 @@ async function editModelInteractively({ env, stdout, prompter, agent, deployment
     return false;
   }
   const written = await writeModelEdit({
-    dataDir: agent.dataDir, draft: payload, previous: target, bin: dshBin(env, deployment), env,
+    dataDir: agent.dataDir, draft: payload, previous: target, bin: dshBin(env, deployment, agent), env,
     dshHomeMode: agent.dshHomeMode, homeDir: dshHostHome(env),
   });
   const id = `${payload.route}/${payload.model}`;

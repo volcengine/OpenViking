@@ -141,6 +141,65 @@ describe('TraeX runtime on the app-server driver', () => {
     child.complete();
   });
 
+  it('keeps the last good model list after a failed refresh but replaces it on a valid empty reply', async (t) => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'ovsa-traex-catalogue-'));
+    t.after(() => rm(dataDir, { recursive: true, force: true }));
+    const pollMs = 60_000;
+    const observedAt = Date.now();
+    const resetsAt = observedAt + pollMs;
+    await writeFile(path.join(dataDir, 'traex-quota.json'), JSON.stringify({
+      version: 1, observedAt,
+      daily: { primary: { usedPercent: 95, resetsAt }, backup: { usedPercent: 10, resetsAt } },
+    }));
+    const env = newAgent(undefined, { model: 'gpt-primary' }, {
+      dataDir,
+      traexQuotaRouting: parseTraexQuotaRouting({ enabled: true, pollMs, models: [
+        { model: 'gpt-primary', quotaKey: 'primary' }, { model: 'gpt-backup', quotaKey: 'backup' },
+      ] }),
+    });
+    t.after(() => env.agent.stop());
+    // Drive quota refreshes explicitly. Keep a real timer handle so the
+    // driver's unref and shutdown paths still run unchanged.
+    const realSetInterval = globalThis.setInterval;
+    let refresh;
+    const interval = t.mock.method(globalThis, 'setInterval', (callback, delay, ...args) => {
+      if (delay !== pollMs) return realSetInterval(callback, delay, ...args);
+      refresh = callback;
+      return realSetInterval(callback, delay, ...args);
+    });
+    let child;
+    try {
+      child = await handshake(env);
+    } finally {
+      interval.mock.restore();
+    }
+    assert.equal(typeof refresh, 'function');
+    const listings = () => child.ofMethod('model/list');
+    const requestRefresh = () => {
+      const count = listings().length;
+      refresh();
+      const requests = listings();
+      assert.equal(requests.length, count + 1);
+      return requests.at(-1).id;
+    };
+    const selected = () => env.agent.driver.selectTurnSettings()?.model;
+    const offered = [{ id: 'gpt-backup', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }] }];
+    child.feed({ id: listings()[0].id, result: { data: offered } });
+    await waitFor(() => selected() === 'gpt-backup');
+
+    child.feed({ id: requestRefresh(), error: { code: -32603, message: 'temporary model list failure' } });
+    await flush();
+    await deliver(env.agent, 'keep using the available backup');
+    assert.equal(child.ofMethod('turn/start').at(-1).params.model, 'gpt-backup');
+    child.complete();
+
+    child.feed({ id: requestRefresh(), result: { data: [] } });
+    await flush();
+    await deliver(env.agent, 'the server no longer offers the backup');
+    assert.equal(child.ofMethod('turn/start').at(-1).params.model, 'gpt-primary');
+    child.complete();
+  });
+
   it('exposes app-server reasoning efforts as TraeX effort controls', async () => {
     const env = newAgent();
     const child = await handshake(env);

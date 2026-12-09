@@ -2154,6 +2154,9 @@ async function setupFlow({
     // TODO(2027-03-31): Remove this implicit legacy pin no later than this date;
     // explicit soulUri values remain untouched as user configuration.
     agent.soulUri = current?.soulUri ?? (current ? LEGACY_OV_SOUL_URI : OV_SOUL_URI);
+    // Setup only runs the dsh found on this machine (PATH or DSH_BIN). A
+    // console-pinned managed copy is dropped once setup saves the instance.
+    delete agent.dshVersion;
     if (state.runtime?.id === 'dsh') {
       agent.dshHomeMode = state.dshHomeMode;
       agent.dshSkillRoots = [...state.dshSkillRoots];
@@ -2646,6 +2649,7 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
       ? `${t('model：', 'Model: ')}${before.model} → ${after.model}`
       : `${t('运行时：', 'Runtime: ')}${before.model} → ${after.model}`);
   }
+  if (before.dshVersion && !after.dshVersion) changes.push(t(`DSH：托管 ${before.dshVersion} → 本机 dsh`, `DSH: managed ${before.dshVersion} → local dsh`));
   const beforeDshMode = before.dshHomeMode ?? 'isolated';
   const afterDshMode = after.dshHomeMode ?? 'isolated';
   if (beforeDshMode !== afterDshMode) {

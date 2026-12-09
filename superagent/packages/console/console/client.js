@@ -218,6 +218,7 @@ export class ConsoleError extends Error {
 
 export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globalThis.fetch } = {}) {
   function url(path, query = {}) {
+    query ??= {};
     const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value != null));
     return `${baseUrl}${path}${params.size ? `?${params}` : ''}`;
   }
@@ -280,6 +281,8 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
         status: () => get(`${base}/status`),
         /** @returns {Promise<Runtime>} */
         runtime: () => get(`${base}/runtime`),
+        dsh: () => get(`${base}/dsh`),
+        saveDsh: payload => get(`${base}/dsh`, null, payload),
         /** @returns {Promise<Conversation>} */
         conversation: ({ before } = {}) => get(`${base}/conversation`, { before }),
         /**

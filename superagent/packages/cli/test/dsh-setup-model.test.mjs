@@ -28,7 +28,7 @@ function dshRuntime(overrides = {}) {
     id: 'dsh', label: 'DeepSeek Harness', model: 'dsh',
     bin: '/opt/dsh/bin/dsh', binEnv: 'DSH_BIN', installed: true, available: true,
     route: '', fallbackRoute: 'deepseek-official/deepseek-flash',
-    note: 'SDK bridge compatible (0.2.2-rc.1); the built-in route deepseek-official/deepseek-flash needs DEEPSEEK_API_KEY',
+    note: 'SDK bridge compatible (0.2.2-rc.5); the built-in route deepseek-official/deepseek-flash needs DEEPSEEK_API_KEY',
     ...overrides,
   };
 }

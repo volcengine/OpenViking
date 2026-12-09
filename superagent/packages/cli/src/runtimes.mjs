@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { dshInvocation } from '../../../managed-dsh.cjs';
+
 import { execFile as execFileCallback } from '../../daemon/src/platform/index.mjs';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -244,8 +246,7 @@ export async function detectRuntimes({
   if (opencode) runtimes.push(opencode);
   runtimes.push(await detectAgy({ env, execFileImpl, probe: agyProbe }));
   runtimes.push(await detectQoder({ env: spawnEnv, execFileImpl }));
-  const dsh = await detectDsh({ env, execFileImpl, probe: dshProbe });
-  runtimes.push(dsh);
+  runtimes.push(await detectDsh({ env, execFileImpl, probe: dshProbe }));
   runtimes.push(await detectCopilot({ env, execFileImpl, probe: copilotProbe }));
   runtimes.push(await detectDroid({ env, execFileImpl, probe: droidProbe }));
   return runtimes;
@@ -330,16 +331,18 @@ export async function detectDsh({
     result.note = explicit
       ? t(`找不到可执行文件：${explicit}（既不是绝对路径，也不在 PATH 里）`,
         `Cannot find the executable ${explicit}: it is neither an absolute path nor on PATH`)
-      : t('未安装：需要 dsh 0.2.x 和 Node 24.9+', 'Not installed: requires dsh 0.2.x and Node 24.9+');
+      : t('未安装：请先自行安装 dsh 0.2.2-rc.5（npm i -g @deepseek-ai/dsh@0.2.2-rc.5，Node 24.22.3）',
+        'Not installed: install dsh 0.2.2-rc.5 yourself first (npm i -g @deepseek-ai/dsh@0.2.2-rc.5, Node 24.22.3)');
     return result;
   }
-  let version = await run(execFileImpl, bin, ['--version'], env);
+  const invocation = dshInvocation(bin, ['--version']);
+  let version = await run(execFileImpl, invocation.command, invocation.args, env);
   for (let attempt = 0; attempt < 2 && version.ok && !version.stdout.trim(); attempt += 1) {
     // DSH Desktop's Electron launcher occasionally answers nothing on a cold
     // start (the same binary prints a version on the next try); retry twice
     // with a short pause before calling the install broken.
     await new Promise((resolve) => setTimeout(resolve, 250));
-    version = await run(execFileImpl, bin, ['--version'], env);
+    version = await run(execFileImpl, invocation.command, invocation.args, env);
   }
   if (!version.ok) {
     result.note = t(`无法执行：${bin}`, `Cannot execute: ${bin}`);

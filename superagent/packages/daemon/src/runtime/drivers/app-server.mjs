@@ -367,7 +367,7 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
       attached.peer.notify('initialized', {});
       if (link === attached) turnPolicy?.start(async () => {
         const result = await request(attached, 'model/list', {});
-        return parseAppServerModels(result?.data);
+        return Array.isArray(result?.data) ? parseAppServerModels(result.data) : null;
       });
       return { version: String(initialized?.userAgent ?? '') };
     },

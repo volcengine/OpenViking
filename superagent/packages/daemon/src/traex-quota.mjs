@@ -81,8 +81,18 @@ export class TraexQuotaRouter {
       this.exceededUntil = 0;
       return preferred;
     }
-    if (main?.usedPercent > threshold) {
+    const primaryAboveThreshold = main?.usedPercent > threshold;
+    // A feed outage or a same-window dip alone does not invalidate the backup.
+    const current = this.backup && !(entryFor(this.backup)?.usedPercent > threshold)
+      ? settingsFor(this.backup) : null;
+    if (primaryAboveThreshold) {
       this.exceededUntil = Math.max(this.exceededUntil, main.resetsAt);
+    } else if (current) {
+      return current;
+    }
+    // Once routed away, try another confirmed backup if the current one no
+    // longer qualifies, even if the snapshot has no current primary usage.
+    if (primaryAboveThreshold || this.backup) {
       for (const route of alternatives) {
         const entry = entryFor(route);
         const settings = settingsFor(route);
@@ -92,11 +102,6 @@ export class TraexQuotaRouter {
         }
       }
     }
-    // Missing data or a same-window dip isn't evidence of recovery. Retain an
-    // already confirmed backup unless the catalogue or its fresh quota rules it out.
-    if (this.backup && !(entryFor(this.backup)?.usedPercent > threshold)) {
-      return settingsFor(this.backup) ?? preferred;
-    }
-    return preferred;
+    return current ?? preferred;
   }
 }
