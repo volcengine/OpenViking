@@ -3,7 +3,7 @@
 
 import http from 'node:http';
 import { safeError } from './logger.mjs';
-import { CONSOLE_ROUTER_PATH } from './console-router.mjs';
+import { CONSOLE_ROUTER_PATH, CONSOLE_TASK_STOP } from './console-router.mjs';
 
 // Local-only observation surface: /api/activity JSON feed plus health probes.
 // Observation routes are GET-only and same-origin. Router controls are a
@@ -79,8 +79,8 @@ export async function startHttpApi({ config, store, logger, serviceSnapshot, con
         return;
       }
 
-      if (consoleRouter && url.pathname === CONSOLE_ROUTER_PATH && !url.searchParams.size) {
-        const { status, body } = await consoleRouter(request);
+      if (consoleRouter && (url.pathname === CONSOLE_ROUTER_PATH || CONSOLE_TASK_STOP.test(url.pathname)) && !url.searchParams.size) {
+        const { status, body } = await consoleRouter(request, url);
         send(response, status, 'application/json; charset=utf-8', body);
         return;
       }

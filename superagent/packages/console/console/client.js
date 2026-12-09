@@ -316,6 +316,8 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         task: (taskId) => get(`${base}/tasks/${encodeURIComponent(taskId)}`),
         /** @returns {Promise<TaskSession>} */
         taskSession: (taskId) => get(`${base}/tasks/${encodeURIComponent(taskId)}/session`),
+        /** Stops a running, queued, or waiting task. */
+        stopTask: (taskId, body = {}) => get(`${base}/tasks/${encodeURIComponent(taskId)}/stop`, undefined, body),
         reviewFlow: (options) => get(`${base}/review-flow`, options),
         reviewInbox: (options) => get(`${base}/review-inbox`, options),
         reviewCase: (options) => get(`${base}/review-case`, options),

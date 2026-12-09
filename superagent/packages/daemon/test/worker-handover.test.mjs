@@ -97,6 +97,18 @@ describe('recentTranscript', () => {
     assert.ok(entries.every((entry) => entry.role !== 'worker' || entry.text.length <= 1_201));
     assert.deepEqual(recentTranscript(path.join(dir, 'missing.jsonl'), 'pi'), []);
     assert.deepEqual(recentTranscript(pi, 'dsh'), []);
+    const agy = writeSession(dir, 'transcript_full.jsonl', [
+      { step_index: 1, type: 'USER_INPUT', source: 'USER_EXPLICIT', content: '[task t244] export frontend\nmore details' },
+      { step_index: 2, type: 'PLANNER_RESPONSE', source: 'MODEL', thinking: 'internal', tool_calls: [{ name: 'run_command', args: { CommandLine: 'git status' } }] },
+      { step_index: 3, type: 'GENERIC', source: 'MODEL', content: 'tool result ignored' },
+      { step_index: 4, type: 'SYSTEM_MESSAGE', source: 'SYSTEM', content: 'system notice ignored' },
+      { step_index: 5, type: 'PLANNER_RESPONSE', source: 'MODEL', content: 'Checked git status; creating the PR now.' },
+    ]);
+    assert.deepEqual(recentTranscript(agy, 'agy'), [
+      { role: 'input', text: '[task t244] export frontend (…)' },
+      { role: 'tool', text: 'run_command {"CommandLine":"git status"}' },
+      { role: 'worker', text: 'Checked git status; creating the PR now.' },
+    ]);
   });
 });
 
@@ -108,9 +120,9 @@ function fakeExecutor(sessions) {
     turns,
     supports: (runtime) => ['pi', 'codex', 'traex', 'claude'].includes(runtime),
     transcriptFile: (runtime, taskId, sessionId) => sessions.get(`${runtime}:${sessionId}`) ?? null,
-    start({ task, prompt }) {
+    start({ task, prompt, onSession }) {
       let finish;
-      const turn = { task, prompt };
+      const turn = { task, prompt, onSession };
       turn.done = new Promise((resolve) => { finish = resolve; });
       turn.finish = (result = { text: '' }) => finish(result);
       turns.push(turn);
@@ -306,5 +318,20 @@ describe('worker runtime handover', () => {
     assert.deepEqual(tasks.handovers('t1').map((row) => `${row.from_runtime}→${row.to_runtime}`), ['codex→pi', 'pi→codex']);
     assert.equal(tasks.get('t1').status, 'failed');
     assert.equal(executor.turns.length, 9);
+  });
+
+  it('persists last_session mid-turn via onSession without prematurely setting native_session', async (t) => {
+    const { tasks, executor, create } = setup(t);
+    create('live session visibility');
+    const turn = executor.turns[0];
+    assert.equal(tasks.get('t1').native_session, null);
+    assert.equal(tasks.get('t1').last_session, null);
+    turn.onSession('conv-live-123');
+    assert.equal(tasks.get('t1').last_session, 'conv-live-123');
+    assert.equal(tasks.get('t1').native_session, null);
+    turn.finish({ text: 'done', nativeSession: 'conv-live-123' });
+    await settle();
+    assert.equal(tasks.get('t1').native_session, 'conv-live-123');
+    assert.equal(tasks.get('t1').last_session, 'conv-live-123');
   });
 });

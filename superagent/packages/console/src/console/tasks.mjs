@@ -120,7 +120,7 @@ export function readTask(agent, taskId) {
       })),
       finalReport: finalReport ? { state: finalReport.state, draft: clip(finalReport.draft, 6_000), at: finalReport.created_at_ms } : null,
       timeline,
-      hasSession: Boolean(task.native_session),
+      hasSession: Boolean(taskSessionId(reader, task)),
     };
   });
 }
@@ -128,19 +128,35 @@ export function readTask(agent, taskId) {
 const TIMELINE_KINDS = ['task.created', 'task.turn_started', 'task.turn_completed', 'task.reported', 'task.reopened',
   'task.ended', 'task.runtime_switched'];
 
+// Resumable checkpoint first, then the last/live session reported by a turn,
+// then the preassigned session_id for runtimes that take `--session-id` from
+// the start of their first turn.
+function taskSessionId(reader, task) {
+  // Until the next turn starts, all stored IDs belong to the previous runtime.
+  if (reader.has('task_handovers') && reader.get(
+    'SELECT 1 FROM task_handovers WHERE task_id = ? AND turn = ? LIMIT 1', task.id, task.turns)) return null;
+  if (task.native_session) return task.native_session;
+  if (task.last_session) return task.last_session;
+  if (task.turns > 0 && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) return task.session_id;
+  return null;
+}
+
 // A task's worker session, as far as its runtime's session file still holds it.
 export function readTaskSession(agent, taskId, { env = agent.sessionEnv ?? process.env } = {}) {
-  const task = withDatabase(agent, (reader) => (reader.has('tasks')
-    ? reader.get('SELECT id, runtime, native_session FROM tasks WHERE id = ?', taskId) : null));
-  if (!task) return null;
-  if (!task.native_session) return { runtime: task.runtime, state: 'none', entries: [] };
-  const file = sessionFile({ dataDir: agent.dataDir }, env, task.runtime, task.id, task.native_session);
-  if (!file) return { runtime: task.runtime, state: 'missing', entries: [] };
-  const entries = recentTranscript(file, task.runtime, {
+  const session = withDatabase(agent, (reader) => {
+    const task = reader.has('tasks') && reader.get('SELECT * FROM tasks WHERE id = ?', taskId);
+    return task ? { runtime: task.runtime, sessionId: taskSessionId(reader, task) } : null;
+  });
+  if (!session) return null;
+  const { runtime, sessionId } = session;
+  if (!sessionId) return { runtime, state: 'none', entries: [] };
+  const file = sessionFile({ dataDir: agent.dataDir, qoderSite: env.OV_SUPERAGENT_QODER_SITE }, env, runtime, taskId, sessionId);
+  if (!file) return { runtime, state: 'missing', entries: [] };
+  const entries = recentTranscript(file, runtime, {
     entries: 40, entryChars: 2_000, toolChars: 160, inputChars: 2_000, chars: 40_000,
   });
   return {
-    runtime: task.runtime,
+    runtime,
     state: entries.length ? 'ok' : 'unsupported',
     entries,
   };

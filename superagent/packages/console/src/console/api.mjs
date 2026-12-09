@@ -23,7 +23,7 @@ import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
 import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readInputMemoryDetail } from './openviking.mjs';
-import { callRouter } from './router.mjs';
+import { callRouter, stopTask } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
@@ -50,9 +50,10 @@ function int(query, name) {
   return Number(value);
 }
 
+const CHAT_ID = /^[A-Za-z0-9_:.@+-]{1,160}$/;
 const PARAMS = {
   ':task': '(t\\d{1,6})',
-  ':chat': '([A-Za-z0-9_:.@-]{1,160})',
+  ':chat': '([^/]{1,480})',
   ':archive': '(mail|meetings)',
 };
 
@@ -71,9 +72,9 @@ const ROUTES = [
     if (input != null && (page.before != null || page.after != null)) throw new ApiError(400, 'invalid_query');
     return readActivity(agent, { ...page, input });
   }],
-  ['tasks', ({ agent }) => readTasks(agent)],
-  ['tasks/:task', ({ agent, params }) => found(readTask(agent, params[0]), 'task_not_found')],
-  ['tasks/:task/session', ({ agent, params }) => found(readTaskSession(agent, params[0]), 'task_not_found')],
+  ['tasks', ({ agent, writable }) => ({ ...readTasks(agent), writable })],
+  ['tasks/:task', ({ agent, params, writable }) => ({ ...found(readTask(agent, params[0]), 'task_not_found'), writable })],
+  ['tasks/:task/session', ({ agent, params, env }) => found(readTaskSession(agent, params[0], { env: agent.sessionEnv ?? env }), 'task_not_found')],
   ['review-inbox', ({ agent, query }) => {
     const { connector, chat, thread } = Object.fromEntries(query);
     if ((chat != null && connector == null) || (thread != null && chat == null)
@@ -108,7 +109,12 @@ const ROUTES = [
   // The bot's avatar, or with ?chat= that group's.
   ['channels/lark/avatar', async ({ agent, query, lark, fetchImpl }) => found(await lark.avatar(agent, query.get('chat'), fetchImpl))],
   ['chats', ({ agent }) => readChats(agent)],
-  ['chats/:chat', ({ agent, params, query }) => found(readChat(agent, params[0], { before: int(query, 'before') }), 'chat_not_found')],
+  ['chats/:chat', ({ agent, params, query }) => {
+    let chatId;
+    try { chatId = decodeURIComponent(params[0]); } catch { throw new ApiError(404, 'not_found'); }
+    if (!CHAT_ID.test(chatId)) throw new ApiError(404, 'not_found');
+    return found(readChat(agent, chatId, { before: int(query, 'before') }), 'chat_not_found');
+  }],
   ['openviking', ({ agent, env, fetchImpl }) => readOpenViking(agent, { env, fetchImpl })],
   ['openviking/input-memory', ({ agent, query }) => {
     const id = int(query, 'activity');
@@ -141,6 +147,7 @@ const ROUTES = [
 // POST /api/instances/:id/service/start|stop|restart|upgrade starts the job and
 // answers { job }; upgrade with { all: true } upgrades every instance.
 const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
+const TASK_STOP = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/tasks\/(t\d{1,6})\/stop$/;
 const SERVICE_ACTION = new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/service/(${SERVICE_ACTIONS.join('|')})$`);
 const CHANNEL_WRITE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/channels(?:\/(catalog|flows)(?:\/([0-9a-f]{16})(?:\/(input|cancel))?)?)?$/;
 const NEW_INSTANCE = /^\/api\/setup\/new-instance\/(preflight|check-ov|check-dsh|flows)(?:\/([0-9a-f]{16})(?:\/(input|cancel))?)?$/;
@@ -253,6 +260,13 @@ export function createConsoleApi({
       if (scheduler) return service.changeScheduler(agent, body);
       if (jobs?.busy?.()) throw new ApiError(409, 'busy');
       return callRouter(agent, fetchImpl, body);
+    }
+    const [, taskTarget, taskId] = (method === 'POST' && TASK_STOP.exec(url.pathname)) || [];
+    if (taskId) {
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
+      const agent = found(listInstances(env).find((item) => item.id === taskTarget), 'instance_not_found');
+      return stopTask(agent, fetchImpl, taskId, body);
     }
     const [, target, action] = (method === 'POST' && SERVICE_ACTION.exec(url.pathname)) || [];
     if (action) {

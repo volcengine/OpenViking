@@ -195,6 +195,9 @@ async function readThroughTunnel(socket, entry, source, pathname, url, token) {
       return legacy;
     }
   }
+  if (result.status === 200 && typeof result.body?.writable === 'boolean') {
+    result.body.writable = false;
+  }
   return result;
 }
 
