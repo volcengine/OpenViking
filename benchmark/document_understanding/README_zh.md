@@ -12,7 +12,7 @@
 
 ## 结果速览
 
-使用本仓库默认配置、于 2026-12-09 调用火山引擎公网 Understanding API 端点跑出的参考结果：
+在 OmniDocBench 与 PureDocBench 两个公开评测集上，Understanding API 当前版本的实测结果：
 
 **OmniDocBench v1.6 Full · Overall 98.58**
 

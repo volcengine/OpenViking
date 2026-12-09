@@ -12,7 +12,7 @@ The repository ships with complete image manifests for both datasets. Once you h
 
 ## Results at a glance
 
-Reference scores produced with this repository's default configuration against the public Volcengine Understanding API endpoint (2026-12-09):
+Current Understanding API scores on the two public benchmarks, OmniDocBench and PureDocBench:
 
 **OmniDocBench v1.6 Full · Overall 98.58**
 
