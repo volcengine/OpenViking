@@ -4,7 +4,7 @@ import asyncio
 import json
 import sys
 from copy import deepcopy
-from types import MappingProxyType, SimpleNamespace
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -2777,8 +2777,7 @@ def test_langgraph_middleware_does_not_duplicate_active_messages_in_context():
     assert "OpenViking active duplicate assistant turn" not in recalled_content
 
 
-@pytest.mark.parametrize("runtime_field", ["config", "execution_info"])
-def test_langgraph_middleware_uses_runtime_thread_id(runtime_field):
+def test_langgraph_middleware_uses_runtime_thread_id():
     client = InMemoryOpenVikingClient(
         {"viking://~/memories/profile.md": "Runtime thread users prefer teal."}
     )
@@ -2789,13 +2788,7 @@ def test_langgraph_middleware_uses_runtime_thread_id(runtime_field):
     captured_request = {}
 
     class Runtime:
-        config = None
-        execution_info = None
-
-    if runtime_field == "config":
-        Runtime.config = {"configurable": {"thread_id": "runtime-thread"}}
-    else:
-        Runtime.execution_info = SimpleNamespace(thread_id="runtime-thread")
+        config = {"configurable": {"thread_id": "runtime-thread"}}
 
     class Request:
         state = {}
@@ -2906,19 +2899,17 @@ def test_langgraph_middleware_captures_latest_only_state_each_turn():
         client=client,
         session_id_resolver=lambda state, runtime: "middleware-latest-only",
     )
-    # Explicitly exercise messages without IDs; newer langchain-core generates
-    # fresh IDs by default, which represent distinct deliveries.
     first_turn = [
-        HumanMessage(content="Remember latest first.", id=None),
-        AIMessage(content="Latest first stored.", id=None),
+        HumanMessage(content="Remember latest first."),
+        AIMessage(content="Latest first stored."),
     ]
     replayed_first_turn = [
-        HumanMessage(content="Remember latest first.", id=None),
-        AIMessage(content="Latest first stored.", id=None),
+        HumanMessage(content="Remember latest first."),
+        AIMessage(content="Latest first stored."),
     ]
     second_turn = [
-        HumanMessage(content="Remember latest second.", id=None),
-        AIMessage(content="Latest second stored.", id=None),
+        HumanMessage(content="Remember latest second."),
+        AIMessage(content="Latest second stored."),
     ]
 
     middleware.after_agent({"messages": first_turn}, runtime=None)

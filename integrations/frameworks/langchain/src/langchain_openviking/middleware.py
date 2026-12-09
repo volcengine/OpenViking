@@ -591,7 +591,6 @@ class OpenVikingContextMiddleware(AgentMiddleware[OpenVikingCaptureState]):
             _nested_get(getattr(runtime, "context", None), "thread_id"),
             _nested_get(getattr(runtime, "config", None), "configurable", "thread_id"),
             _nested_get(getattr(runtime, "config", None), "configurable", "session_id"),
-            _nested_get(getattr(runtime, "execution_info", None), "thread_id"),
         ]
         for candidate in candidates:
             resolved = _normalize_session_id(candidate)
