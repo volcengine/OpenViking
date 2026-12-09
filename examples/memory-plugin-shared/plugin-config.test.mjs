@@ -316,11 +316,11 @@ test("recallExtraScopes defaults to null (omitted), supports [] to disable, and 
     assert.deepEqual(buildContextSearchBody(load()).extra_scopes, []);
 
     process.env.OPENVIKING_RECALL_EXTRA_SCOPES = JSON.stringify([
-      { type: "TEAM_EXPERIENCE", uri: "viking://resources/team-experiences/", quota: 99 },
+      { type: "SHARED_DOCS", uri: "viking://resources/shared-docs/", quota: 99 },
     ]);
     const overridden = buildContextSearchBody(load());
     assert.deepEqual(overridden.extra_scopes, [
-      { type: "TEAM_EXPERIENCE", target_uri: "viking://resources/team-experiences/", limit: 10 },
+      { type: "SHARED_DOCS", target_uri: "viking://resources/shared-docs/", limit: 10 },
     ]);
     delete process.env.OPENVIKING_RECALL_EXTRA_SCOPES;
   });

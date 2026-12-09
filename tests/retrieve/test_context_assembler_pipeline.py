@@ -1731,7 +1731,7 @@ async def test_extra_scope_entries_serve_beyond_the_category_quotas():
             purpose="coding",
             peer_scope="actor",
             max_tokens=10000,
-            extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=5, type="TEAM_EXPERIENCE")],
+            extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=5, type="SHARED_DOCS")],
         ),
     )
 
@@ -1744,8 +1744,8 @@ async def test_extra_scope_entries_serve_beyond_the_category_quotas():
     assert Counter(entry.category for entry in result.entries)["resources"] == 8
     assert result.stats["quotas"]["resources"] == 3
     by_uri = {entry.uri: entry for entry in result.entries}
-    assert by_uri[f"{SCOPE_TARGET}/0.md"].scope_type == "TEAM_EXPERIENCE"
-    assert by_uri[f"{SCOPE_TARGET}/0.md"].to_dict()["scope_type"] == "TEAM_EXPERIENCE"
+    assert by_uri[f"{SCOPE_TARGET}/0.md"].scope_type == "SHARED_DOCS"
+    assert by_uri[f"{SCOPE_TARGET}/0.md"].to_dict()["scope_type"] == "SHARED_DOCS"
     assert "extra_scopes" not in result.stats
 
 

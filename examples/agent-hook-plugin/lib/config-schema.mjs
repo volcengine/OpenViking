@@ -106,7 +106,7 @@ export const KNOBS = [
     capability: "recall",
   },
   // Optional client-side override for auxiliary recall scopes, each an object
-  // `{ type, uri, quota? }` (e.g. `{ type: "TEAM_EXPERIENCE", uri: "...", quota: 5 }`).
+  // `{ type?, uri, quota? }` (e.g. `{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs/", quota: 5 }`).
   // `null` (default) omits `extra_scopes` so the server / cloud proxy applies its
   // default policy; `[]` explicitly disables auxiliary scopes; a non-empty array
   // replaces the server default. A server that predates `extra_scopes` rejects

@@ -43,8 +43,6 @@ export OPENVIKING_RECALL_COMPRESS=off
 
 ### 从额外目录召回
 
-`OPENVIKING_RECALL_EXTRA_SCOPES` 或 `plugin.recallExtraScopes` 用于在常规召回之外覆盖额外召回范围（对象数组，每项含 `type`、`uri` 及可选 `quota`（默认 `3`，范围 `1`–`10`），例如 `[{"type": "TEAM_EXPERIENCE", "uri": "viking://resources/team-experiences/", "quota": 3}]`）。未配置（默认 `null`）时不发送 `extra_scopes`，由服务端/云端代理应用默认策略；显式配为空数组 `[]` 可关闭额外召回；配为非空数组则整体覆盖服务端默认。所有基于共享插件代码的集成和 Hermes 外部插件都读取该配置。
+`OPENVIKING_RECALL_EXTRA_SCOPES` 或 `plugin.recallExtraScopes` 用于在常规召回之外覆盖额外召回范围（对象数组，每项含可选 `type`、`uri` 及可选 `quota`（默认 `3`，范围 `1`–`10`），例如 `[{"type": "SHARED_DOCS", "uri": "viking://resources/shared-docs/", "quota": 3}]`）。未配置（默认 `null`）时不发送 `extra_scopes`，由服务端/云端代理应用默认策略；显式配为空数组 `[]` 可关闭额外召回；配为非空数组则整体覆盖服务端默认。所有基于共享插件代码的集成和 Hermes 外部插件都读取该配置。
 
 不支持 `extra_scopes` 字段的旧服务端会拒绝一次请求。插件随后去掉该字段重试一次，并把这次降级记录到 `~/.openviking/state/extra-scopes.json`（保留六小时），后续请求不再发送该字段，而不是反复失败。
-
-当召回条目带有 `team_standard=true` 标签时，插件会在注入内容的最后（所有压缩之后）追加一句固定提示：该条目是团队规范，必须遵守；如果回复中的做法与之冲突，需要在回复开头说明并引用该规范页面的 URI。

@@ -516,7 +516,7 @@ async def test_context_mode_extra_scope_searches_its_own_target(
             "query": "decision",
             "mode": "context",
             "peer_scope": "actor",
-            "extra_scopes": [{"type": "TEAM_EXPERIENCE", "target_uri": scope_target}],
+            "extra_scopes": [{"type": "SHARED_DOCS", "target_uri": scope_target}],
         },
     )
 
@@ -527,7 +527,7 @@ async def test_context_mode_extra_scope_searches_its_own_target(
     assert scope_calls[0]["limit"] == 3
     by_uri = {entry["uri"]: entry for entry in result["entries"]}
     assert by_uri[f"{scope_target}/decision.md"]["tags"] == ["team=platform"]
-    assert by_uri[f"{scope_target}/decision.md"]["scope_type"] == "TEAM_EXPERIENCE"
+    assert by_uri[f"{scope_target}/decision.md"]["scope_type"] == "SHARED_DOCS"
     assert by_uri["viking://user/default/memories/events/plan.md"]["tags"] == []
     assert "scope_type" not in by_uri["viking://user/default/memories/events/plan.md"]
     assert "extra_scopes" not in result["stats"]

@@ -15,8 +15,6 @@ DEFAULT_COMPILE_INSTRUCTION = (
     "into the outputs required by the Skill."
 )
 DEFAULT_SIMPLE_AGENT_ITERATIONS = 150
-MAX_TEAM_STANDARDS = 50
-MAX_TEAM_STANDARD_URI_CHARS = 512
 COMPILE_STAGING_ROOT = "__compile_staging__"
 COMPILE_DRAFT_ROOT = f"{COMPILE_STAGING_ROOT}/drafts"
 OKF_VERSION = "0.1"
@@ -81,8 +79,6 @@ class SanitizedCompileRequest(BaseModel):
     loop_turn: int | None = Field(default=None, ge=DEFAULT_SIMPLE_AGENT_ITERATIONS)
     # First task ID of an existing compile conversation, or None to start one.
     conversation_id: str | None = None
-    # Team standard documents whose text the compiled outputs must copy verbatim.
-    team_standards: list[str] | None = None
 
 
 def has_directory_plan(changes: dict[str, Any] | None) -> bool:
@@ -200,8 +196,6 @@ __all__ = [
     "CompileSessionRequest",
     "CompileTask",
     "DEFAULT_COMPILE_INSTRUCTION",
-    "MAX_TEAM_STANDARDS",
-    "MAX_TEAM_STANDARD_URI_CHARS",
     "OKF_VERSION",
     "SanitizedCompileRequest",
     "TERMINAL_STATUSES",

@@ -1258,9 +1258,9 @@ class CompileLifecycle:
         return bool(entries)
 
     @staticmethod
-    def _team_standards_uris(request: Mapping[str, Any]) -> list[str]:
-        """Extract normalized, deduplicated team_standards URIs from task request args."""
-        raw = (request.get("args") or {}).get("team_standards")
+    def _watch_uris(request: Mapping[str, Any]) -> list[str]:
+        """Extract normalized, deduplicated watch_uris from task request args."""
+        raw = (request.get("args") or {}).get("watch_uris")
         if not isinstance(raw, list):
             return []
         result: list[str] = []
@@ -1275,7 +1275,7 @@ class CompileLifecycle:
     async def _sources_are_empty(self, task: Any) -> bool:
         """Return True only when every source directory has no indexed or stored files."""
         request = task.meta["request"]
-        if self._team_standards_uris(request):
+        if self._watch_uris(request):
             return False
         from_dirs = request.get("from") or []
         if not from_dirs:
@@ -1442,10 +1442,10 @@ class CompileLifecycle:
                 if not meta["skill_snapshot_id"]:
                     raise FailedPreconditionError("Compile Skill snapshot is unavailable")
             await self._save_run(task, run)
-        team_standards = self._team_standards_uris(request)
+        watch_uris = self._watch_uris(request)
         if meta["start_snapshot"] is None:
             if compile_name:
-                paths = list(dict.fromkeys([request["to"], *request["from"], *team_standards]))
+                paths = list(dict.fromkeys([request["to"], *request["from"], *watch_uris]))
             else:
                 paths = [request["to"]]
             async with self._locked_output(request["to"], ctx) as lease:
@@ -1499,18 +1499,15 @@ class CompileLifecycle:
             if diff_dirs
             else []
         )
-        team_standards_changed = False
+        watch_uris_changed = False
         if (
             incremental
             and not full_dirs
             and not changes
-            and team_standards
+            and watch_uris
             and plan["base"]
             and plan["head"]
         ):
-            watch_uris = list(
-                dict.fromkeys([*team_standards, f"{request['to'].rstrip('/')}/团队标准"])
-            )
             watch_paths = [
                 self._fs._uri_to_tree_path(uri, ctx=ctx).strip("/") for uri in watch_uris
             ]
@@ -1529,7 +1526,7 @@ class CompileLifecycle:
                 head=plan["head"],
                 paths=diff_query_paths,
             )
-            team_standards_changed = any(
+            watch_uris_changed = any(
                 changed_path == wp or changed_path.startswith(wp + "/")
                 for changed_path, _ in (diff_entries or [])
                 for wp in watch_paths
@@ -1544,7 +1541,7 @@ class CompileLifecycle:
                 "phase": "running",
                 "plan": plan,
                 "baseline": None,
-                "noop": incremental and not full_dirs and not changes and not team_standards_changed,
+                "noop": incremental and not full_dirs and not changes and not watch_uris_changed,
             },
         )
 

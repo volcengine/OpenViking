@@ -43,8 +43,6 @@ Query expansion, retrieval, and digest compression run in sequence. Query expans
 
 ### Recall from an extra scope
 
-`OPENVIKING_RECALL_EXTRA_SCOPES` or `plugin.recallExtraScopes` optionally overrides auxiliary recall scopes as a JSON array of `{ type, uri, quota? }` objects (`quota` defaults to `3`, range `1`–`10`; for example `[{"type": "TEAM_EXPERIENCE", "uri": "viking://resources/team-experiences/", "quota": 3}]`). Leaving it unset (`null`, the default) omits `extra_scopes` so the server or cloud proxy applies its default policy; setting it to `[]` explicitly disables auxiliary recall; setting a non-empty array replaces the server default. Every integration built on the shared plugin code and the Hermes external plugin read this setting.
+`OPENVIKING_RECALL_EXTRA_SCOPES` or `plugin.recallExtraScopes` optionally overrides auxiliary recall scopes as a JSON array of `{ type?, uri, quota? }` objects (`quota` defaults to `3`, range `1`–`10`; for example `[{"type": "SHARED_DOCS", "uri": "viking://resources/shared-docs/", "quota": 3}]`). Leaving it unset (`null`, the default) omits `extra_scopes` so the server or cloud proxy applies its default policy; setting it to `[]` explicitly disables auxiliary recall; setting a non-empty array replaces the server default. Every integration built on the shared plugin code and the Hermes external plugin read this setting.
 
 A server that predates `extra_scopes` rejects the field once. The plugin then retries the same request without it and records the downgrade in `~/.openviking/state/extra-scopes.json` for six hours, so later requests skip the rejected field instead of failing.
-
-When a recalled entry is tagged `team_standard=true`, the plugin appends one fixed sentence to the injected block after all compression: the entry is a binding team standard, and a reply whose approach conflicts with it must say so up front and cite that page's URI.

@@ -181,7 +181,7 @@ async def test_context_mode_validates_and_forwards_extra_scopes(monkeypatch):
         query="notes",
         mode="context",
         extra_scopes=[
-            {"type": "TEAM_EXPERIENCE", "target_uri": "viking://~/team-notes", "limit": 5, "min_score": 0.2},
+            {"type": "SHARED_DOCS", "target_uri": "viking://~/team-notes", "limit": 5, "min_score": 0.2},
             {"target_uri": "viking://user/test_user/other-notes"},
         ],
     )
@@ -192,7 +192,7 @@ async def test_context_mode_validates_and_forwards_extra_scopes(monkeypatch):
             target_uri="viking://user/test_user/team-notes",
             limit=5,
             min_score=0.2,
-            type="TEAM_EXPERIENCE",
+            type="SHARED_DOCS",
         ),
         ExtraScope(
             target_uri="viking://user/test_user/other-notes",

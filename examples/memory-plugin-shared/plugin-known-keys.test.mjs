@@ -93,18 +93,18 @@ test("recallExtraScopes resolves through layers, supports [] and clamps quota", 
     layers: [{
       name: "file",
       data: {
-        recallExtraScopes: [{ type: "TEAM_EXPERIENCE", uri: "viking://resources/old/", quota: 0 }],
+        recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/old/", quota: 0 }],
       },
     }],
     env: {
       OPENVIKING_RECALL_EXTRA_SCOPES: JSON.stringify([
-        { type: "TEAM_EXPERIENCE", uri: "viking://resources/team-experiences/", quota: 3 },
+        { type: "SHARED_DOCS", uri: "viking://resources/shared-docs/", quota: 3 },
       ]),
     },
   });
 
   assert.deepEqual(settings.recallExtraScopes, [
-    { type: "TEAM_EXPERIENCE", uri: "viking://resources/team-experiences/", quota: 3 },
+    { type: "SHARED_DOCS", uri: "viking://resources/shared-docs/", quota: 3 },
   ]);
 
   const disabled = resolveKnobs({

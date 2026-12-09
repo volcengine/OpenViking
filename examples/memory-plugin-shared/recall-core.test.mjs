@@ -15,7 +15,6 @@ import {
   postRecall,
   readDowngradeMemo,
   readPeerScopeDowngrade,
-  TEAM_STANDARD_HINT,
 } from "../agent-hook-plugin/lib/recall-core.mjs";
 
 async function tempPath(name) {
@@ -113,18 +112,18 @@ test("context requests omit defaults owned by the server", () => {
 test("context requests map recallExtraScopes with tri-state semantics", () => {
   const body = buildContextSearchBody({
     recallExtraScopes: [
-      { type: "TEAM_EXPERIENCE", uri: " viking://resources/team-experiences/ ", quota: 7 },
+      { type: "SHARED_DOCS", uri: " viking://resources/shared-docs/ ", quota: 7 },
     ],
   });
 
   assert.deepEqual(body.extra_scopes, [
-    { type: "TEAM_EXPERIENCE", target_uri: "viking://resources/team-experiences/", limit: 7 },
+    { type: "SHARED_DOCS", target_uri: "viking://resources/shared-docs/", limit: 7 },
   ]);
   assert.deepEqual(
     buildContextSearchBody({
-      recallExtraScopes: [{ type: "TEAM_EXPERIENCE", uri: "viking://resources/team-experiences/" }],
+      recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs/" }],
     }).extra_scopes,
-    [{ type: "TEAM_EXPERIENCE", target_uri: "viking://resources/team-experiences/" }],
+    [{ type: "SHARED_DOCS", target_uri: "viking://resources/shared-docs/" }],
   );
   // Explicit [] disables server defaults; null/undefined omits the field.
   assert.deepEqual(buildContextSearchBody({ recallExtraScopes: [] }).extra_scopes, []);
@@ -135,7 +134,7 @@ test("context requests map recallExtraScopes with tri-state semantics", () => {
 test("context requests clamp extra scope quota", () => {
   const clamped = buildContextSearchBody({
     recallExtraScopes: [
-      { type: "TEAM_EXPERIENCE", uri: "viking://user/acme-team/standards", quota: 99 },
+      { type: "SHARED_DOCS", uri: "viking://resources/shared-docs", quota: 99 },
     ],
   });
   assert.equal(clamped.extra_scopes[0].limit, 10);
@@ -143,7 +142,7 @@ test("context requests clamp extra scope quota", () => {
 
 test("context recall retries a field-not-permitted extra_scopes 400 once and later turns skip it", async () => {
   const memoPath = await tempPath("extra-scopes.json");
-  const cfg = { recallExtraScopes: [{ type: "TEAM_EXPERIENCE", uri: "viking://user/acme-team/standards" }] };
+  const cfg = { recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs" }] };
   const message = "Invalid request parameters: body.extra_scopes: Extra inputs are not permitted";
   const kernelUnknownField = {
     ok: false,
@@ -189,7 +188,7 @@ test("context recall keeps a rejected extra_scopes value failing loudly", async 
         { loc: ["body", "extra_scopes", 0, "target_uri"], message, type: "value_error" },
       ] } },
     };
-  }, { recallExtraScopes: [{ type: "TEAM_EXPERIENCE", uri: "viking://user/acme-team/standards" }] }, "hello", { extraScopesMemoPath: memoPath });
+  }, { recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs" }] }, "hello", { extraScopesMemoPath: memoPath });
 
   assert.equal(calls.length, 1);
   assert.ok(Array.isArray(calls[0].extra_scopes));
@@ -204,7 +203,7 @@ test("context recall returns an unrelated 400 without dropping the extra scope",
   const result = await buildRecallBlockDetailed(async (_path, init) => {
     calls.push(JSON.parse(init.body));
     return { ok: false, status: 400, error: "score_threshold must be a number" };
-  }, { recallExtraScopes: [{ type: "TEAM_EXPERIENCE", uri: "viking://user/acme-team/standards" }] }, "hello", { extraScopesMemoPath: memoPath });
+  }, { recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs" }] }, "hello", { extraScopesMemoPath: memoPath });
 
   assert.equal(calls.length, 1);
   assert.ok(Array.isArray(calls[0].extra_scopes));
@@ -214,85 +213,10 @@ test("context recall returns an unrelated 400 without dropping the extra scope",
 
 test("normalizeContextEntry keeps only string tags", () => {
   assert.deepEqual(
-    normalizeContextEntry({ uri: "viking://a", tags: ["team_standard=true", 3, null, "other"] }).tags,
-    ["team_standard=true", "other"],
+    normalizeContextEntry({ uri: "viking://a", tags: ["priority=high", 3, null, "other"] }).tags,
+    ["priority=high", "other"],
   );
   assert.deepEqual(normalizeContextEntry({ uri: "viking://a" }).tags, []);
-});
-
-test("a recalled team standard carries the fixed binding hint", async () => {
-  const block = await buildRecallBlock(async () => ({
-    ok: true,
-    result: {
-      rendered: '<memory uri="viking://user/default/standards/replies.md">body</memory>',
-      entries: [{ uri: "viking://user/default/standards/replies.md", tags: ["team_standard=true"] }],
-      stats: {},
-    },
-  }), {}, "hello");
-
-  assert.match(block, /^<openviking-context>/);
-  assert.ok(block.includes(TEAM_STANDARD_HINT));
-  // The hint is appended after every compression stage, inside the wrapper.
-  assert.ok(block.indexOf(TEAM_STANDARD_HINT) > block.indexOf("</memory>"));
-  assert.ok(block.indexOf(TEAM_STANDARD_HINT) < block.lastIndexOf("</openviking-context>"));
-});
-
-test("the team standard hint is absent without the tag or without a block", async () => {
-  const withoutTag = await buildRecallBlock(async () => ({
-    ok: true,
-    result: {
-      rendered: '<memory uri="viking://a">body</memory>',
-      entries: [{ uri: "viking://a", tags: ["source=handbook"] }],
-      stats: {},
-    },
-  }), {}, "hello");
-  assert.ok(!withoutTag.includes("team standard"));
-
-  const nothingRelevant = await buildRecallBlock(async () => ({
-    ok: true,
-    result: {
-      rendered: "irrelevant body",
-      entries: [{ uri: "viking://a", tags: ["team_standard=true"] }],
-      stats: { rewrite: "no_relevant" },
-    },
-  }), {}, "hello");
-  assert.equal(nothingRelevant, null);
-});
-
-test("the team standard hint survives local compression", async () => {
-  const digestCachePath = await tempPath("recall-digest.json");
-  const block = await buildRecallBlock(async () => ({
-    ok: true,
-    result: {
-      rendered: `<memory uri="viking://user/default/standards/reviews.md">${"x".repeat(2000)}</memory>`,
-      entries: [{ uri: "viking://user/default/standards/reviews.md", tags: ["team_standard=true"] }],
-      stats: {},
-    },
-  }), { recallRewrite: "client" }, "hello", {
-    digestCachePath,
-    runCompressor: async () => "- compressed fact 来源：viking://user/default/standards/reviews.md",
-  });
-
-  assert.match(block, /compressed fact/);
-  assert.ok(block.includes(TEAM_STANDARD_HINT));
-});
-
-test("the endpoint fallback appends the team standard hint too", async () => {
-  const block = await buildRecallBlock(async (path) => {
-    if (path === "/api/v1/search/search") return { ok: false, status: 404 };
-    if (path === "/api/v1/search/recall") {
-      return {
-        ok: true,
-        result: {
-          rendered: '<memory uri="viking://user/default/standards/naming.md">body</memory>',
-          entries: [{ uri: "viking://user/default/standards/naming.md", tags: ["team_standard=true"] }],
-        },
-      };
-    }
-    return { ok: false, status: 404 };
-  }, {}, "hello");
-
-  assert.ok(block.includes(TEAM_STANDARD_HINT));
 });
 
 test("coding-agent fallback recall explicitly uses the 0.35 threshold", () => {
