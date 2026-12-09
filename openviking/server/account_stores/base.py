@@ -36,6 +36,11 @@ class AccountStore(ABC):
     @abstractmethod
     async def get_account(self, account_id: str) -> AccountSummary | None: ...
 
+    async def get_account_status(self, account_id: str) -> str | None:
+        """Fresh maintenance status; SQL providers avoid the summary's user count."""
+        account = await self.get_account(account_id)
+        return account["status"] if account is not None else None
+
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         """Read one user's write restrictions."""
         return ()

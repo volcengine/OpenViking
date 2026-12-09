@@ -739,6 +739,9 @@ class RedisMySQLAccountStore(AccountStore):
     async def get_account(self, account_id: str) -> AccountSummary | None:
         return await self._read_mysql(lambda: self._mysql.get_account(account_id))
 
+    async def get_account_status(self, account_id: str) -> str | None:
+        return await self._read_mysql(lambda: self._mysql.get_account_status(account_id))
+
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         return await self._read_mysql(lambda: self._mysql.get_frozen_files(account_id, user_id))
 

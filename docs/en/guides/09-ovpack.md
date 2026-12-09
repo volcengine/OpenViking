@@ -302,8 +302,17 @@ file and 1 MiB per JSONL record. Each membership is a separate record; empty gro
 are preserved. Maintenance reads include the complete account without truncating users.
 Backup reads user roles, frozen settings, and
 pending-deletion state together; a user pending deletion rejects the backup.
-FileStore reads persisted users once; SQL providers batch user and group/member
-reads, and RedisMySQL bypasses Redis for these maintenance reads. These reads
+FileStore reads persisted users once. MySQL/PostgreSQL scan users, groups, and
+memberships with keyset cursors and a default batch size of 1,000 rows; each
+batch releases its database connection. Account status checks do not count users.
+`server.account_store.params.maintenance_batch_size` sets the batch size and
+`maintenance_concurrency` limits simultaneous maintenance reads per store
+instance (default: 1, shared by backup and restore preflight). For RedisMySQL,
+set both options inside `server.account_store.params.mysql`; these reads bypass
+Redis. Waiting for admission does not occupy a database connection, and online
+authentication does not use this limiter. Multiple workers/instances each have
+their own limit. The complete result is still assembled in memory; the batch
+size is not a total account-size or memory limit. These reads
 do not form an atomic snapshot. Pause identity management as well as content
 writes during backup/restore. Registry and content writes have no shared
 transaction or automatic rollback; failures can leave partial identity changes.

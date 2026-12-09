@@ -301,7 +301,13 @@ before checking their subtrees. Existing keys survive; source keys are not
 restored. Data backups without a separate account file need manual user registration.
 Account backup rejects pending-deletion users. Account restore checks current account
 state once after complete JSONL validation and before the first registry write, using
-direct batch reads (bypassing Redis). Keep identity writers paused as well:
+direct keyset batch reads (bypassing Redis). SQL providers default to 1,000 rows
+per batch and one concurrent maintenance read per store instance; connections
+are released between batches. Configure `maintenance_batch_size` and
+`maintenance_concurrency` in `server.account_store.params` (inside its `mysql`
+mapping for RedisMySQL). Each worker has its own limiter; download bandwidth
+limits do not pace these queries. The complete metadata is still assembled in
+memory. Keep identity writers paused as well:
 these reads and the content restore have no shared transaction.
 Restored frozen restrictions can block content restore. Unfreeze affected files through
 the administrator API before restoring data, then reapply the saved restrictions.

@@ -257,7 +257,12 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 补建用户没有 API Key，先由管理员生成目标密钥再检查用户子树。已有密钥保留，
 源 API Key 不会恢复。没有独立账号文件时，仍需按源 `user_id` 手动注册用户。
 存在待删除用户时拒绝账号备份。账号恢复在完整 JSONL 校验后、首次注册表写入前，
-直接批量读取当前账号状态并预检一次（绕过 Redis）。身份管理也应保持停写：
+直接按游标分批读取当前账号状态并预检一次（绕过 Redis）。SQL 存储默认每批 1,000 行，
+每个存储实例最多同时执行 1 个维护读取，每批结束后归还连接。
+通过 `server.account_store.params` 中的 `maintenance_batch_size` 和
+`maintenance_concurrency` 配置；RedisMySQL 放在其 `mysql` 子配置内。
+多个 worker 各自限流，下载带宽限制不控制这些查询；完整元数据仍在内存中组装。
+身份管理也应保持停写：
 这些读取与内容恢复没有共享事务。
 恢复后的冻结限制可能阻止数据恢复。先通过管理员 API 解除相关文件限制，恢复数据后
 再应用保存的冻结设置。账号 JSONL、其 checksum 和数据包作为独立产物一起保留。

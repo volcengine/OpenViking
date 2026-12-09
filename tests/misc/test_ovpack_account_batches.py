@@ -90,7 +90,7 @@ async def test_snapshot_roundtrip_includes_memberships_beyond_old_count_limit(tm
     states = {user: {"role": "user", "frozen_files": (), "deleting": False} for user in members}
     groups = {f"group-{index}": members for index in range(1000)}
     manager = SimpleNamespace(
-        get_account=AsyncMock(return_value={"status": "active"}),
+        get_account_status=AsyncMock(return_value="active"),
         get_account_user_states=AsyncMock(return_value=states),
         get_group_memberships=AsyncMock(return_value=groups),
         require_writable=lambda: None,

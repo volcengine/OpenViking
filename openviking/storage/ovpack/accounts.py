@@ -176,8 +176,7 @@ def validate_account_snapshot(value: object) -> dict[str, Any]:
 
 async def capture_account_snapshot(manager, ctx: RequestContext) -> dict[str, Any]:
     """Read complete fresh maintenance metadata without credentials or point reads."""
-    account = await manager.get_account(ctx.account_id)
-    if account is None or account["status"] != "active":
+    if await manager.get_account_status(ctx.account_id) != "active":
         raise FailedPreconditionError("Backup requires an active registered account")
     states = await manager.get_account_user_states(ctx.account_id)
     users = []
@@ -223,8 +222,7 @@ class AccountRestore:
         if ctx.role not in {Role.ADMIN, Role.ROOT}:
             raise PermissionDeniedError("Account restore requires ROOT or ADMIN")
         manager.require_writable()
-        account = await manager.get_account(ctx.account_id)
-        if account is None or account["status"] != "active":
+        if await manager.get_account_status(ctx.account_id) != "active":
             raise FailedPreconditionError("Restore requires an active registered target account")
         current_users = await manager.get_account_user_states(ctx.account_id)
         roles = {}
