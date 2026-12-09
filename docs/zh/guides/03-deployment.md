@@ -402,6 +402,11 @@ docker compose up -d
 如需自行构建镜像，请显式传入 OpenViking 版本。把 `<VERSION>` 替换为发布版本号：
 `docker build --build-arg OPENVIKING_VERSION=<VERSION> -t openviking:latest .`
 
+### 部署到 Weeny Cloud
+
+参考 [Weeny Cloud 部署指南](https://weeny.cloud/recipes/openviking)，使用持久化存储和私有 HTTPS 地址部署 OpenViking。
+创建账户前，请先在 `ov.conf` 中配置嵌入模型和视觉语言模型。使用 Web Studio 或 API 客户端时，还需要具备访问该私有路由的权限。
+
 ### Kubernetes + Helm
 
 这是开源服务的 Helm chart，与私有交付包的 ovadmin / Operator 流程不同。chart 参数见 [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md)。

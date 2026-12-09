@@ -407,6 +407,13 @@ For public HTTPS access, see the [Public Access Guide](12-public-access.md).
 To build the image yourself, pass an explicit OpenViking version. Replace `<VERSION>` with a release number:
 `docker build --build-arg OPENVIKING_VERSION=<VERSION> -t openviking:latest .`
 
+### Deploy on Weeny Cloud
+
+Follow the [Weeny Cloud deployment guide](https://weeny.cloud/recipes/openviking)
+to run OpenViking with persistent storage and a private HTTPS URL. Configure your
+embedding and vision-language models in `ov.conf` before creating an account.
+Web Studio and API clients also need access to the private route.
+
 ### Kubernetes + Helm
 
 This chart deploys the open-source service and is separate from the private delivery ovadmin / Operator workflow. See the [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md) for chart parameters.
