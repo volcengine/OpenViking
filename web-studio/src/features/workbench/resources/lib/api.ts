@@ -11,6 +11,7 @@ import {
   postContentWrite,
   postResourcesCp,
   postResourcesMv,
+  unwrapOvResponse,
 } from '#/shared/api/ov-client/index'
 import {
   fetchFind,
@@ -62,26 +63,33 @@ export async function fetchFsList(
   const normalizedUri = normalizeDirUri(uri)
 
   try {
-    const result = await getOvResult<FSListResult>(
-      getFsLs({
-        query: {
-          uri: normalizedUri,
-          output: options.output ?? 'agent',
-          show_all_hidden: options.showAllHidden ?? true,
-          node_limit: options.nodeLimit,
-          limit: options.limit,
-          abs_limit: options.absLimit,
-          recursive: options.recursive,
-          simple: options.simple,
-          sort_by: options.sortBy ?? 'mtime',
-          sort_order: options.sortOrder ?? 'desc',
-        },
-      }),
-    )
+    const response = await getFsLs({
+      query: {
+        uri: normalizedUri,
+        output: options.output ?? 'agent',
+        show_all_hidden: options.showAllHidden ?? true,
+        node_limit: options.nodeLimit,
+        offset: options.offset,
+        limit: options.limit,
+        abs_limit: options.absLimit,
+        recursive: options.recursive,
+        simple: options.simple,
+        sort_by: options.sortBy ?? 'mtime',
+        sort_order: options.sortOrder ?? 'desc',
+      } as Parameters<typeof getFsLs>[0]['query'] & { offset?: number },
+    })
+    const result = unwrapOvResponse<FSListResult>(response)
+    const hasMore =
+      (response.data as { has_more?: boolean } | null)?.has_more === true
 
     return {
       uri: normalizedUri,
       entries: normalizeFsEntries(result, normalizedUri),
+      // Normalization hides summary files; offsets count the raw server entries.
+      nextOffset:
+        hasMore && result.length > 0
+          ? (options.offset ?? 0) + result.length
+          : undefined,
     }
   } catch (error) {
     throw toVikingApiError(error)

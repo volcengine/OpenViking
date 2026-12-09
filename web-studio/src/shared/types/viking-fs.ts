@@ -23,6 +23,7 @@ export interface VikingListQueryOptions {
   output?: 'agent' | 'original'
   showAllHidden?: boolean
   nodeLimit?: number
+  offset?: number
   limit?: number | null
   absLimit?: number
   recursive?: boolean
@@ -49,6 +50,7 @@ export interface VikingReadQueryOptions {
 export interface VikingListResult {
   uri: string
   entries: Array<VikingFsEntry>
+  nextOffset?: number
 }
 
 export interface VikingTreeResult {
