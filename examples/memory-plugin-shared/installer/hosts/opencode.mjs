@@ -8,7 +8,7 @@ import { updateOpencodeConfig } from "../../lib/install/jsonc-edit.mjs";
 import { BusyDirectoryError, WriteBeforeConfirmError, busyOr } from "../context.mjs";
 import { retryTransient } from "../platform.mjs";
 import { commandPath, nodeCommand } from "../self-copy.mjs";
-import { assembleAgentIntegration, removeLeftover, syncSharedRuntime } from "../steps/agent-integration.mjs";
+import { assembleAgentIntegration, syncSharedRuntime } from "../steps/agent-integration.mjs";
 
 export { BusyDirectoryError };
 
@@ -147,7 +147,7 @@ export function createOpencodeHost(deps = sharedSteps) {
           try {
             ctx.swapDir(staged, dest, { aside: p.join(configDir, `.openviking-plugin.${process.pid}.previous`) });
           } catch (error) {
-            removeLeftover(ctx, staged);
+            ctx.remove(staged);
             throw error;
           }
         }

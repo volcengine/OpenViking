@@ -11,7 +11,6 @@ import { renderAntigravityPlugin as renderPluginFiles } from "../../lib/install/
 import { stripJsonc } from "../../lib/install/jsonc-edit.mjs";
 import { runRegistration } from "../host-shell.mjs";
 import { isTransientNodeLink } from "../platform.mjs";
-import { removeLeftover } from "../steps/agent-integration.mjs";
 import { versionAtLeast } from "./claude.mjs";
 import {
   BusyDirectoryError,
@@ -164,7 +163,7 @@ export function createAntigravityHost({ assembleAgentIntegration = sharedSteps.a
       try {
         ctx.swapDir(staged, pluginDir, { aside: p.join(configDir, `.${PLUGIN_ID}.${process.pid}.previous`) });
       } catch (error) {
-        removeLeftover(ctx, staged);
+        ctx.remove(staged);
         if (!(error instanceof BusyDirectoryError)) throw error;
         ctx.notDone(quitAndRerun(ctx, "Antigravity", pluginDir));
         return { status: "failed" };

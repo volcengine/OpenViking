@@ -8,7 +8,7 @@ import { quitAndRerun } from "../hosts/opencode.mjs";
 import {
   marketplacePluginRegistrations, powershellArg, renderMarketplaceHooks as renderHooksForOs, renderMarketplaceManifest,
 } from "../../lib/install/registrations.mjs";
-import { copyAgentIntegration, removeLeftover } from "./agent-integration.mjs";
+import { copyAgentIntegration } from "./agent-integration.mjs";
 
 const MARKETPLACE_NAME = "openviking";
 export const PLUGIN_ID = `${PLUGIN_NAME}@${MARKETPLACE_NAME}`;
@@ -118,7 +118,7 @@ export async function installMarketplaceHost(ctx, { host, clis, qoderExec = true
   try {
     ctx.swapDir(`${final.integration}.tmp`, final.integration);
   } catch (error) {
-    removeLeftover(ctx, `${final.integration}.tmp`);
+    ctx.remove(`${final.integration}.tmp`);
     // A running host holds its integration directory (Windows): the old one stays, the other hosts go on.
     if (!(error instanceof BusyDirectoryError)) throw error;
     ctx.notDone(quitAndRerun(ctx, label, error.dir));

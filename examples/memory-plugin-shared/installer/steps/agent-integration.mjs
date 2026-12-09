@@ -20,14 +20,6 @@ function copyFilter(platform) {
   return (src) => !SKIPPED_NAMES.has(platform.path.basename(src));
 }
 
-/**
- * Remove a staged copy after a failed swap. Best effort: an antivirus scanner may still hold a file just copied, and
- * that must not replace the error the caller reports (a BusyDirectoryError is Not done, anything else is fatal).
- */
-export function removeLeftover(ctx, target) {
-  try { ctx.remove(target); } catch {}
-}
-
 /** Copies through a staged directory, keeping the integration.json an earlier install recorded. */
 export function copyAgentIntegration(ctx, host, destName, dest = null, source = ctx.bundle?.dir?.("agent-hook-plugin")) {
   const { platform, t } = ctx;
@@ -55,7 +47,7 @@ export function copyAgentIntegration(ctx, host, destName, dest = null, source = 
     ctx.swapDir(tmp, target);
   } catch (error) {
     // The old tree stays (a running agent holds it on Windows); the staged copy goes.
-    removeLeftover(ctx, tmp);
+    ctx.remove(tmp);
     throw error;
   }
   return target;
@@ -83,7 +75,7 @@ export function assembleAgentIntegration(ctx, { host, destName = host, bundleRoo
     try {
       ctx.swapDir(tmp, installDest);
     } catch (error) {
-      removeLeftover(ctx, tmp);
+      ctx.remove(tmp);
       throw error;
     }
   }

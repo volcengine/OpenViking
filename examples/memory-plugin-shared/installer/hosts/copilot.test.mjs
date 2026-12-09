@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { BusyDirectoryError, createContext } from "../context.mjs";
+import { createContext } from "../context.mjs";
 import { createPlatform } from "../platform.mjs";
 import { memoryProbe } from "../../testing/memory-probe.mjs";
 import copilot, { otherOpenVikingHookFiles } from "./copilot.mjs";
@@ -50,45 +50,6 @@ test("a config file that is not plain JSON is Not done for the host, not fatal, 
   assert.ok(!fs.existsSync(sel.paths.hooks));
   const validation = await copilot.validate(ctx, sel);
   assert.equal(validation.agentFatal, false);
-});
-
-/** A confirmed context over a fresh home on the running OS, installing from this checkout. */
-function realCtx(t) {
-  const home = fs.mkdtempSync(path.join(tmpdir(), "ov-copilot-"));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-  const os = process.platform === "win32" ? "win32" : "linux";
-  const platform = createPlatform({ os, env: { ...process.env, HOME: home, USERPROFILE: home, OPENVIKING_HOME: "", COPILOT_HOME: "" } });
-  const bundle = { mode: "dev", root: EXAMPLES, plannedRoot: EXAMPLES, ensure: async () => EXAMPLES, dir: (s) => path.join(EXAMPLES, s) };
-  const ctx = createContext({ platform, io: quiet, bundle, state: { sourceMode: "dev" } });
-  ctx.confirm();
-  return { ctx, sel: selection(platform, "copilot") };
-}
-
-/** The integration directory is held (swap refused) and, as an antivirus scanner may, its staged copy cannot be removed. */
-function holdIntegration(ctx, { cleanupFails = false } = {}) {
-  const dir = ctx.paths.integration("copilot");
-  const { swapDir, remove } = ctx;
-  let refused = false;
-  ctx.swapDir = (staged, dest, opts) => {
-    if (dest === dir) {
-      refused = true;
-      throw new BusyDirectoryError(dest, Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" }));
-    }
-    return swapDir(staged, dest, opts);
-  };
-  ctx.remove = (target) => {
-    if (cleanupFails && refused && target === `${dir}.tmp`) throw Object.assign(new Error(`EPERM: operation not permitted, rmdir '${target}'`), { code: "EPERM" });
-    return remove(target);
-  };
-}
-
-// A staged copy that could not be removed replaced the BusyDirectoryError, and the host became fatal again.
-test("a held integration directory stays Not done when its staged copy cannot be removed either", async (t) => {
-  const { ctx, sel } = realCtx(t);
-  holdIntegration(ctx, { cleanupFails: true });
-  assert.deepEqual(await copilot.install(ctx, sel), { status: "failed" });
-  assert.equal(ctx.records.notDone.length, 1);
-  assert.match(ctx.records.notDone[0], /^GitHub Copilot is using \S*agent-integrations[\\/]copilot\. Quit GitHub Copilot and run the installer again\.$/u);
 });
 
 test("win32: the other-hook-file scan matches our own file in any letter case", () => {
