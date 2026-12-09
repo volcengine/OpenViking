@@ -138,31 +138,22 @@ async def prefetch_contents(
     candidates: Sequence[Candidate],
 ) -> Dict[str, str]:
     """Read every candidate body once, concurrently, tolerating failures."""
-    wanted: List[Candidate] = []
+    groups: Dict[int, tuple[Any, List[tuple[Candidate, str]]]] = {}
     seen: set[str] = set()
     for candidate in candidates:
         uri = content_uri_for(candidate)
         if uri in seen:
             continue
         seen.add(uri)
-        wanted.append(candidate)
-    if not wanted:
-        return {}
+        groups.setdefault(id(candidate.read_ctx), (candidate.read_ctx, []))[1].append(
+            (candidate, uri)
+        )
 
-    groups: Dict[int, tuple[Any, List[Candidate]]] = {}
-    for candidate in wanted:
-        key = id(candidate.read_ctx)
-        if key not in groups:
-            groups[key] = (candidate.read_ctx, [])
-        groups[key][1].append(candidate)
-
-    async def read_group(read_ctx: Any, group: List[Candidate]) -> Dict[str, str]:
-        group_uris = [content_uri_for(candidate) for candidate in group]
+    async def read_group(read_ctx: Any, items: List[tuple[Candidate, str]]) -> Dict[str, str]:
         try:
-            # Candidates already passed retrieval acl_filter; reuse read_visible_many
-            # to load privacy settings once and skip duplicate per-hit ACL scrolls.
+            # Candidates already passed retrieval acl_filter; batch via read_visible_many.
             raw_map = await service.fs.read_visible_many(
-                group_uris,
+                [uri for _, uri in items],
                 ctx=read_ctx,
                 concurrency=READ_CONCURRENCY,
                 acl_checked=True,
@@ -170,12 +161,8 @@ async def prefetch_contents(
         except Exception:
             raw_map = {}
         out: Dict[str, str] = {}
-        for candidate, uri in zip(group, group_uris, strict=True):
-            raw = raw_map.get(uri)
-            if raw is None:
-                out[uri] = ""
-                continue
-            content = _decode(raw)
+        for candidate, uri in items:
+            content = _decode(raw_map.get(uri, ""))
             if content and _is_memory_uri(uri) and not candidate.is_directory:
                 try:
                     content = MemoryFileUtils.read(content, uri=uri).content
@@ -184,11 +171,8 @@ async def prefetch_contents(
             out[uri] = content
         return out
 
-    group_maps = await asyncio.gather(
-        *(read_group(read_ctx, group) for read_ctx, group in groups.values())
-    )
     contents: Dict[str, str] = {}
-    for group_map in group_maps:
+    for group_map in await asyncio.gather(*(read_group(c, items) for c, items in groups.values())):
         contents.update(group_map)
     return contents
 
