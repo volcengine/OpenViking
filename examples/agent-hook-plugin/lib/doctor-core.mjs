@@ -95,7 +95,7 @@ export function unsetEnvHint(name, platform = process.platform) {
 }
 
 /** Where the release process publishes the Windows launcher, install.ps1. */
-export const WINDOWS_LAUNCHER_URL = "https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1";
+export const WINDOWS_LAUNCHER_URL = "https://openviking.ai/install.ps1";
 
 /** The one-line installer for a harness: install.ps1 on Windows, install.sh elsewhere. */
 export function installHint(harness, platform = process.platform) {

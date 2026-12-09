@@ -9,7 +9,7 @@ curl -fsSL https://openviking.ai/install | bash
 On Windows (Beta), in PowerShell:
 
 ```powershell
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 ```
 
 The installer asks which harnesses to install and for your OpenViking credentials. To install from a repository checkout instead, run `bash examples/memory-plugin-shared/install.sh --harness <cursor|trae|trae-cn|zcode|kimicode|codebuddy|qoder|copilot|antigravity>` from its root; on Windows, run `node examples\memory-plugin-shared\installer\install.mjs` with the same options.

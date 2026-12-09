@@ -31,7 +31,7 @@ Install the OpenViking context plugin and help me start using it. OpenViking is 
 1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
    On Windows, run this in PowerShell instead:
-   & ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
 2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
    https://docs.openviking.ai/agents/en/onboarding.md
 
@@ -44,7 +44,7 @@ Install the OpenViking context plugin and help me start using it. OpenViking is 
 1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
    On Windows, run this in PowerShell instead:
-   & ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
 2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
    https://docs.openviking.ai/agents/en/onboarding-team.md
 
@@ -57,7 +57,7 @@ On Windows the agent runs the PowerShell command in step 1; Windows support is i
 
 **Self-hosted server.** Replace the URL with your server's address. Use a user key; a root key can't read or write memories. For a local server without authentication, pass `--api-key ''`.
 
-**About the key.** The installer accepts the key only as a command-line argument, so the key appears in this conversation and in your agent's local session history and logs. The guide tells the agent never to repeat it or write it anywhere. The plugins don't yet remove the key from the conversations they save, and the first save after the restart includes the install conversation: on the personal edition in Codex, where the hooks are trusted partway through, and on the team edition, where you come back to the install conversation after the restart, this install conversation, key included, is saved to your own OpenViking account, and memory extraction relies on the server's privacy masking. On the personal edition in Claude Code you open a new session after the restart and never go back to the install conversation, which avoids it. If you'd rather not paste the key into a chat, run `curl -fsSL https://openviking.ai/install | bash` in a terminal yourself (on Windows, `irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex` in PowerShell), then send your agent the prompt under [Already installed](#already-installed).
+**About the key.** The installer accepts the key only as a command-line argument, so the key appears in this conversation and in your agent's local session history and logs. The guide tells the agent never to repeat it or write it anywhere. The plugins don't yet remove the key from the conversations they save, and the first save after the restart includes the install conversation: on the personal edition in Codex, where the hooks are trusted partway through, and on the team edition, where you come back to the install conversation after the restart, this install conversation, key included, is saved to your own OpenViking account, and memory extraction relies on the server's privacy masking. On the personal edition in Claude Code you open a new session after the restart and never go back to the install conversation, which avoids it. If you'd rather not paste the key into a chat, run `curl -fsSL https://openviking.ai/install | bash` in a terminal yourself (on Windows, `irm https://openviking.ai/install.ps1 | iex` in PowerShell), then send your agent the prompt under [Already installed](#already-installed).
 
 ## Already installed
 

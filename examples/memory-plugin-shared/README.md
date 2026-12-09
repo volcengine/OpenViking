@@ -25,13 +25,13 @@ curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness claude,cod
 On Windows, in PowerShell:
 
 ```powershell
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 
 # Without prompts:
-& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --harness claude,codex --url <server-url> --api-key <api-key>
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --harness claude,codex --url <server-url> --api-key <api-key>
 
 # From cmd, keeping the installer's exit code:
-powershell -NoProfile -Command "irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex; exit $LASTEXITCODE"
+powershell -NoProfile -Command "irm https://openviking.ai/install.ps1 | iex; exit $LASTEXITCODE"
 # The same from PowerShell, a CI step or bash (single quotes keep $LASTEXITCODE for the inner PowerShell):
-powershell -NoProfile -Command 'irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex; exit $LASTEXITCODE'
+powershell -NoProfile -Command 'irm https://openviking.ai/install.ps1 | iex; exit $LASTEXITCODE'
 ```
