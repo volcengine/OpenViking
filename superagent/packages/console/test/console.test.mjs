@@ -1366,6 +1366,9 @@ test('review flow orders scoped inbound and Bot deliveries, without duplicates o
       { connector: 'slack', source: 'slack' },
     ]);
     assert.ok(catalog.scopes.every(({ connector }) => connector === 'lark'));
+    assert.equal(catalog.scopes[0].lastPreview, 'Lark message');
+    assert.equal(catalog.scopes[0].lastAt, null);
+    assert.equal(catalog.scopes[0].peerName ?? null, null);
     const slack = await get(catalogPath + '?connector=slack');
     assert.equal(slack.status, 200);
     assert.deepEqual(slack.body.scopes.map(({ connector, chat, thread }) => [connector, chat, thread]),

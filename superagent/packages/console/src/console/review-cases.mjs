@@ -296,6 +296,14 @@ export function readReviewInbox(agent, { before = null, connector = null, chat =
           const first = reader.get('SELECT content, mentions_json, message_type FROM connector_events WHERE seq=?', firstSeq);
           scope.threadPreview = field(messageText(first).replace(/\s+/g, ' '), 56)?.text;
         }
+        const latest = reader.get('SELECT * FROM connector_events WHERE seq=?', scope.seq);
+        if (latest) {
+          scope.lastAt = latest.create_time_ms || latest.received_at_ms || null;
+          scope.lastPreview = field(messageText(latest).replace(/\s+/g, ' ').trim(), 72)?.text ?? null;
+          if (!scope.name && scope.chatType === 'p2p' && latest.event_json) {
+            scope.peerName = parseJson(latest.event_json, {})?.actor?.name ?? null;
+          }
+        }
         return scope;
       });
       const nextBefore = rows.length > REVIEW_PAGE ? rows[REVIEW_PAGE - 1].seq : null;
