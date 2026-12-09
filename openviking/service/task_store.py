@@ -348,7 +348,6 @@ class TaskWorkStore(Protocol):
         delta: int,
         account_id: str,
         user_id: str,
-        only_if_running: bool = False,
     ) -> StoreOperationResult: ...
 
     async def record_work_error(
@@ -613,7 +612,7 @@ class PersistentTaskStore(TaskWorkStore):
         account_id: str,
         user_id: str,
     ) -> StoreOperationResult:
-        def mutate(task: TaskRecord, work_set: _WorkSet) -> StoreOperationResult:
+        def mutate(task: TaskRecord, _work_set: _WorkSet) -> StoreOperationResult:
             if task.status not in ACTIVE_TASK_STATUSES:
                 return _task_state_rejection(task.status.value, "Task cannot be patched")
             if patch.is_empty():
@@ -676,11 +675,12 @@ class PersistentTaskStore(TaskWorkStore):
                 task.status = TaskStatus.CANCELLING
                 self._cancel_pending_and_inline_work(work_set)
             if task.status is not TaskStatus.CANCELLING:
-                task.auth = {
-                    key: deepcopy(task.auth[key])
-                    for key in ("enqueue_complete_work_ids",)
-                    if key in task.auth
-                }
+                enqueue_markers = task.auth.get("enqueue_complete_work_ids")
+                task.auth = (
+                    {"enqueue_complete_work_ids": deepcopy(enqueue_markers)}
+                    if enqueue_markers
+                    else {}
+                )
             finalize_task(task, work_set.works.values())
             return StoreOperationResult.applied()
 
@@ -956,7 +956,6 @@ class PersistentTaskStore(TaskWorkStore):
         delta: int,
         account_id: str,
         user_id: str,
-        only_if_running: bool = False,
     ) -> StoreOperationResult:
         def mutate(task: TaskRecord, work: Optional[WorkRecord]) -> _WorkMutationResult:
             if work is None or not work.is_open():
@@ -972,8 +971,6 @@ class PersistentTaskStore(TaskWorkStore):
                 work.state = WorkState.CANCELLED
                 work.finished_at = time.time()
             else:
-                if only_if_running and work.state is WorkState.PENDING:
-                    return _WorkMutationResult(False, work, StoreOperationResult.noop())
                 work.state = WorkState.PENDING
                 work.requeue_count += max(delta, 0)
                 work.started_at = None

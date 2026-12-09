@@ -60,22 +60,6 @@ class Handler(DequeueHandlerBase):
         return ProcessResult.success(data)
 
 
-async def test_queue_handlers_bind_offline_model_scope_without_leaking_to_online(transport):
-    from openviking.utils.model_aimd import offline_vlm_calls, raise_semantic_model_errors
-
-    class OfflineHandler(DequeueHandlerBase):
-        async def on_dequeue(self, data):
-            assert offline_vlm_calls.get()
-            assert raise_semantic_model_errors.get()
-            return ProcessResult.success()
-
-    queue = NamedQueue(object(), "/queue", "SessionCommit", dequeue_handler=OfflineHandler())
-    assert not offline_vlm_calls.get()
-    await queue.process_dequeued({"id": "work", "data": "{}"})
-    assert not offline_vlm_calls.get()
-    assert not raise_semantic_model_errors.get()
-
-
 @pytest.mark.parametrize("key", ["serial_key", "group_key"])
 async def test_keyed_enqueue_native_receipt_and_payload(key):
     import ragfs_python

@@ -146,22 +146,6 @@ def test_embedding_msg_roundtrip_uses_action_specific_payload(
     assert "record_ids" not in serialized
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_embedding_floor_failures_roundtrip_and_missing_counter_defaults_to_zero(legacy):
-    data = (
-        {"message": "body", "context_data": _CONTEXT}
-        if legacy
-        else EmbeddingMsg("body", _CONTEXT).to_dict()
-    )
-    message = EmbeddingMsg.from_dict(data)
-    assert message._model_floor_failures == 0
-    assert "_model_floor_failures" not in message.to_dict()
-    message._model_floor_failures = 2
-    restored = EmbeddingMsg.from_json(message.to_json())
-    assert restored._model_floor_failures == 2
-    assert restored.failure_requeue_count == 0
-
-
 def test_embed_payload_rejects_patch_for_upsert():
     with pytest.raises(ValueError, match="upsert.*field patch"):
         EmbeddingMsg.for_embed(

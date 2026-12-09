@@ -7,7 +7,6 @@ const FIXED_HEADER_LEN: usize = 28;
 const REQUIRED: u16 = 1;
 const GROUP_KEY: u16 = 2;
 const SERIAL_KEY: u16 = 3;
-const RETRY_OF: u16 = 4;
 const MAX_HEADER_LEN: usize = 65_536;
 
 pub(super) fn decode(data: &[u8]) -> Result<Message> {
@@ -29,7 +28,6 @@ pub(super) fn decode(data: &[u8]) -> Result<Message> {
     }
     let mut group_key = None;
     let mut serial_key = None;
-    let mut retry_of = None;
     let mut offset = FIXED_HEADER_LEN;
     while offset < header_len {
         if header_len - offset < 8 {
@@ -57,12 +55,6 @@ pub(super) fn decode(data: &[u8]) -> Result<Message> {
                     .map_err(|_| invalid())?
                     .to_string(),
             );
-        } else if kind == RETRY_OF {
-            let original = Uuid::from_slice(value).map_err(|_| invalid())?;
-            if flags != REQUIRED || retry_of.is_some() || original.is_nil() || original == id {
-                return Err(invalid());
-            }
-            retry_of = Some(original.to_string());
         } else if flags & REQUIRED != 0 {
             return Err(Error::NotSupported(format!(
                 "unsupported required enqueue_ext TLV: {kind}"
@@ -74,7 +66,6 @@ pub(super) fn decode(data: &[u8]) -> Result<Message> {
     message.id = id.to_string();
     message.group_key = group_key;
     message.serial_key = serial_key;
-    message.retry_of = retry_of;
     message.validate_keys()?;
     Ok(message)
 }

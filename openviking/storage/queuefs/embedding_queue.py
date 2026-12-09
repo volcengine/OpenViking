@@ -17,7 +17,7 @@ class EmbeddingQueue(NamedQueue):
     Supports direct enqueue and dequeue of EmbeddingMsg objects.
     """
 
-    async def enqueue(self, msg: Optional[EmbeddingMsg], *, delivery_id=None, retry_of=None) -> str:
+    async def enqueue(self, msg: Optional[EmbeddingMsg]) -> str:
         """Serialize EmbeddingMsg object and store in queue."""
         if msg is None:
             logger.info("Embedding message is None, skipping enqueuing")
@@ -26,12 +26,7 @@ class EmbeddingQueue(NamedQueue):
         logger.debug(
             "Enqueued embedding message: uri=%s", type(msg.context_data.get("uri", "")).__name__
         )
-        payload = msg.to_dict()
-        serial_key = msg._model_retry_serial_key or msg.id
-        payload["_model_retry_serial"] = serial_key
-        return await super().enqueue(
-            payload, serial_key=serial_key, message_id=delivery_id, retry_of=retry_of
-        )
+        return await super().enqueue(msg.to_dict())
 
     async def dequeue(self) -> Optional[EmbeddingMsg]:
         """Get message from queue and deserialize to EmbeddingMsg object."""

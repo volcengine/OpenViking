@@ -1216,16 +1216,6 @@ class TaskTracker:
         work = await self._store.get_work(task_id, work_id, account_id=account_id, user_id=user_id)
         return work.state if work is not None else None
 
-    async def get_work_states(
-        self, task_id: str, work_ids: Collection[str], *, account_id: str, user_id: str
-    ) -> dict[str, WorkState]:
-        if not work_ids:
-            return {}
-        works = await self._store.get_works(
-            task_id, work_ids, account_id=account_id, user_id=user_id
-        )
-        return {work_id: work.state for work_id, work in works.items()}
-
     async def start_work(
         self,
         task_id: str,
@@ -1289,16 +1279,13 @@ class TaskTracker:
         delta: int = 1,
         account_id: str,
         user_id: str,
-        only_if_running: bool = False,
     ) -> None:
-        options = {"only_if_running": True} if only_if_running else {}
         mutation = await self._store.requeue_work(
             task_id,
             work_id,
             delta=delta,
             account_id=account_id,
             user_id=user_id,
-            **options,
         )
         await self._emit_terminal(task_id, account_id, user_id, mutation)
 

@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 const CREATE_QUEUE_ID: &str = "queuefs.create_queue.v2";
 const REMOVE_QUEUE_ID: &str = "queuefs.remove_queue.v3";
-const ENQUEUE_ID: &str = "queuefs.enqueue.v5";
+const ENQUEUE_ID: &str = "queuefs.enqueue.v4";
 const DEQUEUE_ID: &str = "queuefs.dequeue.v4";
 const PEEK_ID: &str = "queuefs.peek.v2";
 const STATUS_ID: &str = "queuefs.status.v2";
@@ -286,7 +286,6 @@ impl CacheQueueStorage {
                     bytes(payload),
                     bytes(unix_secs(SystemTime::now()).to_string()),
                     bytes(group),
-                    bytes(msg.retry_of.as_deref().unwrap_or("")),
                 ],
             )
             .await?,
@@ -377,15 +376,6 @@ impl CacheQueueStorage {
             processing: usize::try_from(integer(values[1].clone())?)
                 .map_err(|_| Error::internal("redis processing count is invalid"))?,
         })
-    }
-
-    pub(super) async fn has_delivery(&self, queue_name: &str, id: &str) -> Result<bool> {
-        let keys = QueueKeys::new(&self.key_prefix, queue_name);
-        self.runtime
-            .get(&format!("{}{id}", keys.message_prefix))
-            .await
-            .map(|payload| payload.is_some())
-            .map_err(|error| cache_error("delivery receipt", error))
     }
 
     pub(super) async fn list_unacked(&self, queue_name: &str) -> Result<Vec<Message>> {

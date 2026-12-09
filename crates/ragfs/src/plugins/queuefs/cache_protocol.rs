@@ -113,10 +113,7 @@ end
 if ARGV[5] ~= 'p' then
     redis.call('HSET', message_group, ARGV[2], ARGV[5])
 end
-local replaces_active = ARGV[6] ~= '' and
-    redis.call('HGET', message_group, ARGV[6]) == ARGV[5] and
-    redis.call('ZSCORE', processing, ARGV[6]) ~= false
-push_pending(ARGV[2], ARGV[5], replaces_active)
+push_pending(ARGV[2], ARGV[5], false)
 redis.call('HSET', meta, 'last_updated', ARGV[4])
 return 1
 "#

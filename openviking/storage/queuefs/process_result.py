@@ -28,8 +28,6 @@ class ProcessResult:
     value: Any = None
     error: Optional[str] = None
     errors: Optional[Tuple[Union[str, dict], ...]] = None
-    retry_settlement: bool = False
-    replacement_exists: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.outcome, ProcessOutcome):
@@ -60,18 +58,12 @@ class ProcessResult:
         return cls(ProcessOutcome.FAILED, error=error, errors=errors)
 
     @classmethod
-    def requeued(
-        cls, *, retry_settlement: bool = False, replacement_exists: bool = False
-    ) -> "ProcessResult":
-        return cls(
-            ProcessOutcome.REQUEUED,
-            retry_settlement=retry_settlement,
-            replacement_exists=replacement_exists,
-        )
+    def requeued(cls) -> "ProcessResult":
+        return cls(ProcessOutcome.REQUEUED)
 
     @classmethod
-    def retry(cls, *, retry_settlement: bool = False) -> "ProcessResult":
-        return cls(ProcessOutcome.RETRY, retry_settlement=retry_settlement)
+    def retry(cls) -> "ProcessResult":
+        return cls(ProcessOutcome.RETRY)
 
     @classmethod
     def cancelled(cls) -> "ProcessResult":

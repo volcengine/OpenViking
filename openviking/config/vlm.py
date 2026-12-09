@@ -16,7 +16,7 @@ from openviking.config.account_config import AccountConfig
 from openviking.config.manager import ConfigChangeEvent, RuntimeConfigManager
 from openviking.config.scope import ScopeKind
 from openviking.models.vlm.token_usage import TokenUsageTracker
-from openviking.utils.model_aimd import OfflineVLMQueue, offline_vlm_calls
+from openviking.utils.model_aimd import OfflineModelQueue, offline_model_calls
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from openviking_cli.utils.config.vlm_config import VLMConfig
@@ -80,7 +80,7 @@ class _VLMResource:
     borrowers: int = 0
     retired: bool = False
     closed: bool = False
-    offline_queue: OfflineVLMQueue | None = None
+    offline_queue: OfflineModelQueue | None = None
 
     def close_if_idle(self) -> None:
         if self.retired and not self.borrowers and not self.closed:
@@ -180,7 +180,7 @@ class AccountVLMProvider:
         self._bindings: dict[_RequestKey, _VLMResource] = {}
         self._resources: dict[_ResourceKey, _VLMResource] = {}
         self._retired: set[_VLMResource] = set()
-        self._offline_queues: dict[str, tuple[OfflineVLMQueue, set[_VLMResource]]] = {}
+        self._offline_queues: dict[str, tuple[OfflineModelQueue, set[_VLMResource]]] = {}
         self._usage: dict[str, TokenUsageTracker] = {}
         self._planner_usage: dict[str, TokenUsageTracker] = {}
         self._lock = threading.RLock()
@@ -333,14 +333,14 @@ class AccountVLMProvider:
         resource = await self._borrow(handle._account_id, handle._role)
         handle._refresh(resource)
         try:
-            if offline_vlm_calls.get():
+            if offline_model_calls.get():
                 queue = self._offline_queue_for(resource)
                 return await queue.call(getattr(resource.config, method), *args, **kwargs)
             return await getattr(resource.config, method)(*args, **kwargs)
         finally:
             self._release(resource)
 
-    def _offline_queue_for(self, resource: _VLMResource) -> OfflineVLMQueue:
+    def _offline_queue_for(self, resource: _VLMResource) -> OfflineModelQueue:
         with self._lock:
             if self._closed:
                 raise asyncio.CancelledError("Account VLM provider is closed")
@@ -370,7 +370,7 @@ class AccountVLMProvider:
             entry = self._offline_queues.get(fingerprint)
             if entry is None:
                 entry = (
-                    OfflineVLMQueue(
+                    OfflineModelQueue(
                         resource.config.max_concurrent,
                         resource_id=fingerprint[:12],
                         model_name="|".join(
@@ -388,7 +388,7 @@ class AccountVLMProvider:
             queue, resources = entry
             resources.add(resource)
             # Shared endpoints honor the most restrictive live configuration.
-            queue.configure(min(item.config.max_concurrent for item in resources))
+            queue.configure(max(item.config.max_concurrent for item in resources))
             resource.offline_queue = queue
             return queue
 
@@ -402,7 +402,7 @@ class AccountVLMProvider:
                 continue
             resources.discard(resource)
             if resources:
-                queue.configure(min(item.config.max_concurrent for item in resources))
+                queue.configure(max(item.config.max_concurrent for item in resources))
             else:
                 queue.close()
                 self._offline_queues.pop(key)

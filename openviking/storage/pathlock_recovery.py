@@ -129,7 +129,6 @@ async def adopt_or_reacquire(
     *,
     ctx: Any,
     fallback_requests: Callable[[], Awaitable[Requests]] | None = None,
-    on_reacquired: Callable[[], None] | None = None,
 ) -> Any:
     """Recover complete coverage, retaining the durable handoff's logical owner.
 
@@ -191,8 +190,6 @@ async def adopt_or_reacquire(
             len(requests),
             type(_log_error).__name__,
         )
-        if on_reacquired is not None:
-            on_reacquired()
         return lease
     except LockAcquisitionError as blocked:
         if not handoff.get("holder_id"):

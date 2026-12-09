@@ -56,7 +56,6 @@ from openviking.storage.viking_vector_index_backend import (
 from openviking.telemetry import bind_ingestion_source_type, bind_telemetry, resolve_telemetry
 from openviking.utils.circuit_breaker import CircuitBreakerOpen
 from openviking.utils.log_correlation import log_correlation
-from openviking.utils.model_aimd import ModelCallDeferred
 from openviking.utils.tags import merge_search_tags
 from openviking.utils.time_utils import get_current_timestamp
 from openviking_cli.session.user_id import UserIdentifier
@@ -493,9 +492,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
     _request_stats_order: List[str] = []
     _max_cached_stats = 1024
 
-    def __init__(
-        self, vikingdb: VikingVectorIndexBackend, embedding_provider=None, *, model_window=None
-    ):
+    def __init__(self, vikingdb: VikingVectorIndexBackend, embedding_provider=None):
         """Initialize the text embedding handler.
 
         Args:
@@ -503,7 +500,6 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         """
         self._vikingdb = vikingdb
         self._embedding_provider = embedding_provider
-        self._model_window = model_window
         self._breaker_open_last_log_at: Dict[str, float] = {}
         self._breaker_open_log_interval = 30.0
 
@@ -691,100 +687,16 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             raise RuntimeError(f"failed to create missing vector record: {record_id}")
         return {"id": record_id, "status": "created"}
 
-    async def try_admit(self, data):
-        try:
-            message = EmbeddingMsg.from_dict(json.loads(data["data"]))
-        except Exception:
-            return None
-        if (
-            not message._model_retry_serial_key
-            or message.action not in {IndexAction.UPSERT, IndexAction.MERGE}
-            or not isinstance(message.message, (str, list))
-        ):
-            return None
-        prepare = getattr(self._embedding_provider, "try_admit", None)
-        if prepare is None:
-            return None
-        try:
-            result = await prepare(
-                message.context_data["account_id"], message.failure_requeue_count
-            )
-        except Exception as exc:
-            from openviking.storage.queuefs.model_requeue import is_permanent_queue_error
-
-            if is_permanent_queue_error(exc):
-                raise
-            result = False
-        if result is False:
-            from openviking.service.task_domain import TERMINAL_TASK_STATUSES, WorkState
-            from openviking.service.task_tracker import get_task_tracker
-            from openviking.service.task_work_index import extract_task_metadata
-
-            metadata = extract_task_metadata(data)
-            if metadata is not None:
-                tracker = get_task_tracker()
-                owner = {"account_id": metadata.account_id, "user_id": metadata.user_id}
-                task = await tracker.get(metadata.task_id, **owner)
-                if (
-                    task is None
-                    or task.status in TERMINAL_TASK_STATUSES
-                    or task.status.value == "cancelling"
-                ):
-                    return None
-                states = await tracker.get_work_states(
-                    metadata.task_id, [metadata.work_id], **owner
-                )
-                if states.get(metadata.work_id) in {
-                    WorkState.DONE,
-                    WorkState.FAILED,
-                    WorkState.CANCELLED,
-                }:
-                    return None
-        return result
-
     async def on_dequeue(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
         """Process dequeued message and add embedding vector(s)."""
         if not data:
             return ProcessResult.success()
 
-        import json
-
         try:
-            payload = json.loads(data["data"])
-            message = EmbeddingMsg.from_dict(payload)
+            message = EmbeddingMsg.from_json(data["data"])
         except Exception as exc:
             return self._embedding_failed(None, f"Invalid embedding message: {exc}")
-        from openviking.utils.embedding_admission import (
-            bind_embedding_admission,
-            current_embedding_admission,
-            embedding_admission_prepared,
-        )
-
-        admission = current_embedding_admission.get()
-        if not embedding_admission_prepared.get():
-            try:
-                admission = await self.try_admit(data)
-            except Exception as exc:
-                return self._embedding_failed(
-                    message, str(exc), error=exc, kind=model_error_kind(exc)
-                )
-            if admission is False:
-                return ProcessResult.retry(retry_settlement=True)
-            with bind_embedding_admission(admission):
-                return await self.on_dequeue(data)
-        adaptive = (
-            (admission is not None or self._model_window is not None)
-            and bool(message._model_retry_serial_key)
-            and message.action in {IndexAction.UPSERT, IndexAction.MERGE}
-        )
-        if adaptive and self._vikingdb.has_queue_manager:
-            from openviking.storage.queuefs.model_requeue import has_model_replacement
-
-            replacement = await has_model_replacement(self._vikingdb.embedding_queue, message)
-            if replacement:
-                return ProcessResult.requeued(retry_settlement=True, replacement_exists=True)
-            adaptive = replacement is not None
-        return await self._apply_message(message, delivery=data, adaptive=adaptive)
+        return await self._apply_message(message, delivery=data)
 
     async def write_embedding(self, message: EmbeddingMsg) -> bool:
         """Apply a vector mutation in the caller, including any model call."""
@@ -830,9 +742,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             data, ctx=ctx, options=options, _commit_guard=commit_guard
         )
 
-    async def _apply_message(
-        self, embedding_msg: EmbeddingMsg, *, delivery=None, adaptive=False
-    ) -> ProcessResult:
+    async def _apply_message(self, embedding_msg: EmbeddingMsg, *, delivery=None) -> ProcessResult:
         queue_stats_id = embedding_msg.telemetry_id if delivery is not None else ""
         request_failed_message: Optional[str] = None
         execute_started_at: float | None = None
@@ -892,14 +802,10 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 provider = self._embedding_provider
                 if provider is None:
                     raise RuntimeError("Account embedding provider is not initialized")
-                from openviking.utils.embedding_admission import current_embedding_admission
-
-                admission = current_embedding_admission.get() if delivery is not None else None
-                embedder = admission if admission is not None else provider.bind(account_id)
+                embedder = provider.bind(account_id)
 
                 # Generate embedding vector(s)
                 if embedder:
-                    attempt = None
                     try:
                         import time as _time
 
@@ -909,24 +815,20 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             bind_dashboard_token_source_type,
                         )
 
-                        invoke = embed_compat
-                        if adaptive or admission is not None:
-                            from functools import partial
-
-                            attempt = (
-                                admission.attempt
-                                if admission is not None
-                                else self._model_window.attempt(embedding_msg.failure_requeue_count)
-                            )
-                            attempt.floor_failures = embedding_msg._model_floor_failures
-                            invoke = partial(attempt.call, embed_compat)
                         purpose = embedding_msg.context_data.get("context_type", "unknown")
+                        if delivery is not None:
+                            from openviking.utils.model_aimd import offline_model_scope
+
+                            model_scope = offline_model_scope()
+                        else:
+                            model_scope = nullcontext()
                         with (
+                            model_scope,
                             bind_ingestion_source_type(embedding_msg.source_type),
                             bind_embedding_purpose(purpose),
                             bind_dashboard_token_source_type(embedding_msg.dashboard_source_type),
                         ):
-                            result = await invoke(
+                            result = await embed_compat(
                                 embedder,
                                 embedding_msg.message,
                                 is_query=False,
@@ -949,10 +851,8 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             wait = getattr(embed_err, "retry_after", 0)
                             if wait > 0:
                                 await asyncio.sleep(wait)
-                            self._merge_request_stats(queue_stats_id, requeue_count=1)
-                            if adaptive:
-                                return ProcessResult.retry(retry_settlement=True)
                             await self._reenqueue_embedding_msg(embedding_msg)
+                            self._merge_request_stats(queue_stats_id, requeue_count=1)
                             return ProcessResult.requeued()
                         execute_status = "error"
                         logger.error(
@@ -968,49 +868,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             kind=model_error_kind(embed_err),
                             error=embed_err,
                         )
-                    except ModelCallDeferred:
-                        execute_status = "deferred"
-                        return ProcessResult.retry(retry_settlement=True)
                     except Exception as embed_err:
-                        from openviking.utils.model_aimd import ModelRateLimited
-
-                        if (
-                            isinstance(embed_err, ModelRateLimited)
-                            and self._vikingdb.has_queue_manager
-                        ):
-                            if attempt is not None:
-                                embedding_msg._model_floor_failures = attempt.floor_failures
-                            from openviking.storage.queuefs.model_requeue import (
-                                model_delivery_id,
-                                retry_queue_io,
-                            )
-
-                            if embedding_msg.failure_requeue_count < await provider.max_retries(
-                                account_id
-                            ):
-                                embedding_msg.failure_requeue_count += 1
-                                context = get_task_context()
-                                if context and context.work_id:
-                                    embedding_msg._task_work_id = context.work_id
-                                queue = self._vikingdb.embedding_queue
-                                delivery_id = model_delivery_id(
-                                    queue.name,
-                                    embedding_msg.id,
-                                    embedding_msg.failure_requeue_count,
-                                )
-                                from uuid import UUID
-
-                                predecessor = UUID(delivery["id"]) if delivery.get("id") else None
-                                await retry_queue_io(
-                                    lambda: queue.enqueue(
-                                        embedding_msg,
-                                        delivery_id=delivery_id,
-                                        retry_of=predecessor,
-                                    )
-                                )
-                                execute_status = "requeued"
-                                self._merge_request_stats(queue_stats_id, requeue_count=1)
-                                return ProcessResult.requeued(retry_settlement=True)
                         error_msg = self._embedding_error_msg(
                             embedding_msg,
                             f"Failed to generate embedding: {embed_err}",

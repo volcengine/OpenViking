@@ -39,7 +39,6 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
 
     def __init__(self) -> None:
         self._enqueue_locks = KeyedAsyncLockPool()
-        self._process_locks = KeyedAsyncLockPool()
 
     @property
     def _tracker(self) -> "TaskTracker":
@@ -135,17 +134,6 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
         if not metadata.account_id or not metadata.user_id:
             raise TaskWorkRejected(f"Task {metadata.task_id} work is missing owner metadata")
 
-        key = (metadata.account_id, metadata.user_id, metadata.task_id, metadata.work_id)
-        async with self._process_locks.acquire(key):
-            return await self._process_tracked(ctx, call_next, metadata)
-
-    async def _process_tracked(
-        self,
-        ctx: ProcessContext,
-        call_next: ProcessNext,
-        metadata: "QueueTaskMetadata",
-    ) -> ProcessResult:
-
         owner = {"account_id": metadata.account_id, "user_id": metadata.user_id}
         started: StoreOperationResult | None = None
         registering = False
@@ -211,19 +199,7 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                         **owner,
                     )
                     raise
-            if result.retry_settlement or (
-                ctx.queue == "Embedding"
-                and result.outcome not in (ProcessOutcome.REQUEUED, ProcessOutcome.RETRY)
-            ):
-                from openviking.storage.queuefs.model_requeue import retry_queue_io
-
-                async def persist():
-                    await self._persist_result(metadata, result)
-                    return True
-
-                await retry_queue_io(persist)
-            else:
-                await self._persist_result(metadata, result)
+            await self._persist_result(metadata, result)
             return result
         except BaseException:
             # Unhandled handler exceptions keep Work open with its diagnostic error.
@@ -257,10 +233,9 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
             await self._tracker.mark_work_requeued(
                 metadata.task_id,
                 metadata.work_id,
-                delta=0 if result.replacement_exists else 1,
+                delta=1,
                 account_id=metadata.account_id,
                 user_id=metadata.user_id,
-                **({"only_if_running": True} if result.retry_settlement else {}),
             )
         elif isinstance(result.value, dict) and result.value.get("skipped"):
             await self._tracker.discard_work(

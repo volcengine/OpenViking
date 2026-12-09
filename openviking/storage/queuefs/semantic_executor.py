@@ -46,9 +46,9 @@ from openviking.utils.content_hash import content_md5
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
 from openviking.utils.model_aimd import (
-    ModelRateLimited,
-    offline_model_scope,
+    explicit_model_error_kind,
     raise_semantic_model_errors,
+    record_summary_degradation,
 )
 from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.utils import VikingURI
@@ -227,7 +227,6 @@ class SemanticTreeExecutor:
         file_vector_actions: Optional[Dict[str, str]] = None,
         file_ingest_options: Optional[Dict[str, IngestOptions | Dict[str, Any]]] = None,
         semantic_plan: Optional["SemanticPlan"] = None,
-        semantic_message_id: str = "",
         telemetry_id: str | None = None,
         source_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
         source_raw_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
@@ -280,20 +279,6 @@ class SemanticTreeExecutor:
         self._aggregate_directory = aggregate_directory
         self._copy_source_uri = copy_source_uri
         self._write_embedding = write_embedding
-        self._embedding_dispatch = write_embedding
-        if (
-            semantic_plan is not None
-            and get_task_context() is not None
-            and not self._skip_vectorization
-            and write_embedding is None
-        ):
-            from openviking.storage.queuefs import get_queue_manager
-            from openviking.storage.queuefs.semantic_embedding import SemanticEmbeddingWriter
-
-            manager = get_queue_manager()
-            self._embedding_dispatch = SemanticEmbeddingWriter(
-                manager.get_queue(manager.EMBEDDING), semantic_plan, semantic_message_id
-            )
         self._task_context = None if write_embedding is not None else get_task_context()
         self._telemetry = get_current_telemetry()
         self._telemetry_id = telemetry_id
@@ -405,10 +390,8 @@ class SemanticTreeExecutor:
         }
 
     def _handle_node_failure(self, uri: str, error: Exception) -> None:
-        if (
-            self._write_embedding is not None
-            or raise_semantic_model_errors.get()
-            or isinstance(error, ModelRateLimited)
+        if self._write_embedding is not None or (
+            raise_semantic_model_errors.get() and explicit_model_error_kind(error) is None
         ):
             raise error
         if self._context_type == "skill":
@@ -669,7 +652,6 @@ class SemanticTreeExecutor:
             else detach_task_context()
         )
         with (
-            offline_model_scope(),
             bind_telemetry(self._telemetry),
             bind_ingestion_source_type(self._source_type),
             bind_dashboard_token_source_type(self._dashboard_source_type),
@@ -1317,6 +1299,7 @@ class SemanticTreeExecutor:
                 type(e).__name__,
             )
             self._handle_node_failure(file_path, e)
+            record_summary_degradation(e, summary_type="file", account_id=self._ctx.account_id)
             summary_dict = {"name": file_name, "summary": ""}
             semantic_succeeded = False
         finally:
@@ -1342,8 +1325,8 @@ class SemanticTreeExecutor:
             use_summary = self._is_code_repo and bool(summary_dict.get("summary"))
             try:
                 vectorize_kwargs: Dict[str, Any] = {}
-                if self._embedding_dispatch is not None:
-                    vectorize_kwargs["write_embedding"] = self._embedding_dispatch
+                if self._write_embedding is not None:
+                    vectorize_kwargs["write_embedding"] = self._write_embedding
                 if file_content is not None:
                     vectorize_kwargs["file_content"] = file_content
                 if self._telemetry_id is not None:
@@ -1376,8 +1359,6 @@ class SemanticTreeExecutor:
                     file_md5=file_md5,
                     **vectorize_kwargs,
                 )
-                if not enqueued and self._semantic_plan is not None:
-                    raise RuntimeError("Planned file vectorization was not dispatched")
                 if enqueued and slot is not None:
                     self._scheduled_vector_record_ids.add(slot.record_id)
                     self._stats.indexed_records += 1
@@ -1387,10 +1368,9 @@ class SemanticTreeExecutor:
                     safe_path_for_log(str(file_path)),
                     type(e).__name__,
                 )
-                if self._context_type != "skill" or raise_semantic_model_errors.get():
+                if self._context_type != "skill":
                     raise
                 self._handle_node_failure(file_path, e)
-                semantic_succeeded = False
         await self._on_file_done(
             parent_uri,
             file_path,
@@ -1668,7 +1648,7 @@ class SemanticTreeExecutor:
         except AbstractOverviewFormatError:
             raise
         except Exception as e:
-            if directory_refresh or isinstance(e, ModelRateLimited):
+            if directory_refresh:
                 raise
             logger.debug(
                 "Failed to generate overview for %s: %s",
@@ -1678,6 +1658,7 @@ class SemanticTreeExecutor:
             if aggregation := self._parent_aggregation_stats.get(dir_uri):
                 aggregation.status = "failed"
             self._handle_node_failure(dir_uri, e)
+            record_summary_degradation(e, summary_type="directory", account_id=self._ctx.account_id)
         else:
             slots = {}
             if self._semantic_plan is not None:
@@ -1688,6 +1669,8 @@ class SemanticTreeExecutor:
             if need_vectorize and not self._skip_vectorization:
                 try:
                     directory_vector_kwargs: Dict[str, Any] = {}
+                    if self._write_embedding is not None:
+                        directory_vector_kwargs["write_embedding"] = self._write_embedding
                     include_abstract = abstract is not None
                     include_overview = overview is not None
                     if not include_overview:
@@ -1741,8 +1724,6 @@ class SemanticTreeExecutor:
                                 1: content_md5((overview or "").encode("utf-8")),
                             },
                         }
-                    if self._embedding_dispatch is not None:
-                        directory_vector_kwargs["write_embedding"] = self._embedding_dispatch
                     if self._telemetry_id is not None:
                         directory_vector_kwargs["telemetry_id"] = self._telemetry_id
                     if include_abstract or include_overview:
@@ -1768,22 +1749,15 @@ class SemanticTreeExecutor:
                             ),
                             **directory_vector_kwargs,
                         )
-                    expected_levels = {
-                        level
-                        for level, include in ((0, include_abstract), (1, include_overview))
-                        if include
-                    }
-                    if self._semantic_plan is not None and not expected_levels.issubset(
-                        enqueued_levels
-                    ):
-                        raise RuntimeError("Planned directory vectorization was not dispatched")
+                    else:
+                        enqueued_levels = set()
                 except Exception as e:
                     logger.debug(
                         "Failed to schedule vectorization for %s: %s",
                         safe_uri_for_log(str(dir_uri)),
                         type(e).__name__,
                     )
-                    if self._context_type != "skill" or raise_semantic_model_errors.get():
+                    if self._context_type != "skill":
                         raise
                     self._handle_node_failure(dir_uri, e)
 
@@ -1807,8 +1781,8 @@ class SemanticTreeExecutor:
                         }
                     ),
                     **(
-                        {"write_embedding": self._embedding_dispatch}
-                        if self._embedding_dispatch is not None
+                        {"write_embedding": self._write_embedding}
+                        if self._write_embedding is not None
                         else {}
                     ),
                     ctx=self._ctx,
@@ -1820,8 +1794,6 @@ class SemanticTreeExecutor:
                 )
                 if enqueued:
                     enqueued_levels.add(level)
-                elif self._semantic_plan is not None:
-                    raise RuntimeError("Planned directory field update was not dispatched")
 
             if self._semantic_plan is not None:
                 self._scheduled_vector_record_ids.update(

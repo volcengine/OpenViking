@@ -14,7 +14,6 @@ from openviking.models.model_error import (
     model_error_from_exception,
     model_error_kind,
 )
-from openviking.utils.model_aimd import all_routes_rate_limited, skip_rate_limit_backoff
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -201,6 +200,8 @@ def _retry_limit(
     is_retryable: Callable[[Exception], bool],
     model_errors_only: bool,
 ) -> int:
+    from openviking.utils.model_aimd import all_routes_rate_limited, skip_rate_limit_backoff
+
     if skip_rate_limit_backoff.get() and all_routes_rate_limited(error):
         return 0
     model_error = model_error_from_exception(error)

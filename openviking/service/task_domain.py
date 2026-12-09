@@ -592,7 +592,5 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
     if task.status != TaskStatus.CANCELLED:
         task.stage = task.status.value
         task.auth = {}
-    else:
-        task.auth.pop("semantic_progress", None)
     task.processing_seconds = processing_seconds(works)
     return True

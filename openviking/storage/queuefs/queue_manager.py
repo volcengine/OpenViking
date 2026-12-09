@@ -11,7 +11,6 @@ import threading
 from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Set, Union
 
 from openviking.observability.log_safety import safe_path_for_log, short_hash
-from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
 from openviking_cli.utils.logger import get_logger
 
@@ -336,18 +335,15 @@ class QueueManager:
         When max_concurrent > 1, items are fetched and processed in parallel
         (up to max_concurrent at a time). Otherwise items are processed one by one.
         """
-        from openviking.storage.queuefs.model_requeue import queue_retry_stopped
-
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-        retry_stop_token = queue_retry_stopped.set(stop_event.is_set)
         poll_interval = (
             self._REQUEUE_POLL_INTERVAL
             if queue.name in {self.SESSION_COMMIT, self.EXTERNAL_TASK}
             else self._poll_interval
         )
         try:
-            if max_concurrent > 1 or queue.name == self.EMBEDDING:
+            if max_concurrent > 1:
                 loop.run_until_complete(
                     self._worker_async_concurrent(queue, stop_event, max_concurrent)
                 )
@@ -393,7 +389,6 @@ class QueueManager:
                     type(_log_error).__name__,
                 )
             loop.close()
-            queue_retry_stopped.reset(retry_stop_token)
             if queue.name == self.EMBEDDING:
                 # No more deliveries can start and active handlers have exited,
                 # including protected writes. Pending messages remain durable.
@@ -414,14 +409,11 @@ class QueueManager:
         sem = asyncio.Semaphore(max_concurrent)
         active_tasks: Set[asyncio.Task] = set()
 
-        async def process_one(data: Dict[str, Any], admission=None) -> None:
-            from openviking.utils.embedding_admission import bind_embedding_admission
-
+        async def process_one(data: Dict[str, Any]) -> None:
             async with sem:
                 try:
-                    with bind_embedding_admission(admission):
-                        result = await queue.process_dequeued(data)
-                        await queue.settle_dequeued(data, result)
+                    result = await queue.process_dequeued(data)
+                    await queue.settle_dequeued(data, result)
                 except Exception as e:
                     # The message remains in processing and will be recovered.
                     logger.info(
@@ -434,32 +426,14 @@ class QueueManager:
             # Prune completed tasks
             active_tasks = {t for t in active_tasks if not t.done()}
 
-            # Scan one bounded pass past blocked models, without admitting their Work.
-            blocked = scheduled = False
-            seen = set()
-            scanned = 0
-            scan_limit = max(32, 4 * max_concurrent)
-            while len(active_tasks) < max_concurrent and scanned < scan_limit:
+            # While capacity remains, keep draining the queue
+            while len(active_tasks) < max_concurrent:
                 if not queue.has_dequeue_handler():
                     break
                 data = await queue.dequeue_raw()
                 if data is None:
                     break
-                scanned += 1
-                prepare = getattr(queue, "try_admit", None)
-                admission = await prepare(data) if prepare is not None else None
-                if admission is False:
-                    await queue.settle_dequeued(data, ProcessResult.retry(retry_settlement=True))
-                    blocked = True
-                    message_id = data.get("id")
-                    if message_id in seen:
-                        break
-                    seen.add(message_id)
-                    continue
-                task = asyncio.create_task(process_one(data, admission))
-                if getattr(admission, "close", None) is not None:
-                    task.add_done_callback(lambda _task, permit=admission: permit.close())
-                scheduled = True
+                task = asyncio.create_task(process_one(data))
                 active_tasks.add(task)
                 logger.debug(
                     "Dispatched concurrent task for %s (active=%s)",
@@ -467,9 +441,7 @@ class QueueManager:
                     len(active_tasks),
                 )
 
-            await asyncio.sleep(
-                max(1.0, poll_interval) if blocked and not scheduled else poll_interval
-            )
+            await asyncio.sleep(poll_interval)
 
         # Drain remaining in-flight tasks on shutdown (with timeout)
         if active_tasks:
