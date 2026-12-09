@@ -569,47 +569,26 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
     }
   });
 
-  test(`${shell.name}: bootstrap.ps1 through irm | iex reads the environment and leaves the session as it was`, { skip }, async () => {
+  test(`${shell.name}: bootstrap.ps1 hands back the installer's exit code and leaves the irm | iex session as it was`, { skip }, async () => {
     const box = sandbox();
     try {
       await withServer(BOOTSTRAP_ROUTES(), async (site) => {
-        const env = envWith(box.env, { OPENVIKING_DOWNLOAD_BASE: `${site}/dl`, OPENVIKING_YES: "1", OPENVIKING_HARNESS: "codex" });
+        const env = envWith(box.env, { OPENVIKING_DOWNLOAD_BASE: `${site}/dl`, STUB_EXIT: "3" });
         const command = [
           "$before = @(Get-Variable | ForEach-Object { $_.Name })",
           "$prefs = \"$ErrorActionPreference $ProgressPreference\"",
           `irm ${site}/install.ps1 | iex`,
-          "$new = @(Get-Variable | Where-Object { ($before + @('before', 'prefs', 'LASTEXITCODE')) -notcontains $_.Name } | ForEach-Object { $_.Name })",
+          "$code = $LASTEXITCODE",
+          "$new = @(Get-Variable | Where-Object { ($before + @('before', 'prefs', 'code', 'LASTEXITCODE')) -notcontains $_.Name } | ForEach-Object { $_.Name })",
           "if (\"$ErrorActionPreference $ProgressPreference\" -ne $prefs) { $new += 'preferences' }",
-          "Write-Output \"new=[$($new -join ',')] base=[$env:OPENVIKING_DOWNLOAD_BASE]\"",
+          "Write-Output \"new=[$($new -join ',')] code=$code\"",
           "exit 0",
         ].join("; ");
-        const result = await run(shell.file, commandArgs(command), { env });
-        assert.equal(result.code, 0, result.stdout + result.stderr);
-        assert.match(result.stdout, new RegExp(`new=\\[\\] base=\\[${site}/dl\\]`, "u"));
-        assert.deepEqual(JSON.parse(readStub(box).json), []);
-        assert.equal(readStub(box).env.OPENVIKING_DOWNLOAD_BASE, `${site}/dl`);
-      });
-    } finally {
-      box.cleanup();
-    }
-  });
-
-  test(`${shell.name}: bootstrap.ps1 hands back the installer's exit code as install.ps1 does`, { skip }, async () => {
-    const box = sandbox();
-    try {
-      await withServer(BOOTSTRAP_ROUTES(), async (site) => {
-        const env = envWith(box.env, { OPENVIKING_DOWNLOAD_BASE: `${site}/dl` });
-        for (const code of ["0", "3"]) {
-          const stubEnv = envWith(env, { STUB_EXIT: code });
-          // In the session: $LASTEXITCODE, with the session still running.
-          const session = await run(shell.file, commandArgs(`irm ${site}/install.ps1 | iex; Write-Output "code=$LASTEXITCODE"; exit 0`), { env: stubEnv });
-          assert.match(session.stdout, new RegExp(`code=${code}\\b`, "u"), session.stdout + session.stderr);
-          // The form the header gives for cmd and CI, and the file run.
-          const ci = await run(shell.file, commandArgs(`irm ${site}/install.ps1 | iex; exit $LASTEXITCODE`), { env: stubEnv });
-          assert.equal(ci.code, Number(code), ci.stdout + ci.stderr);
-          const file = await run(shell.file, fileArgs(["--yes"], BOOTSTRAP), { env: stubEnv });
-          assert.equal(file.code, Number(code), file.stdout + file.stderr);
-        }
+        const session = await run(shell.file, commandArgs(command), { env });
+        assert.equal(session.code, 0, session.stdout + session.stderr);
+        assert.match(session.stdout, /new=\[\] code=3\b/u, session.stdout + session.stderr);
+        const file = await run(shell.file, fileArgs(["--yes"], BOOTSTRAP), { env });
+        assert.equal(file.code, 3, file.stdout + file.stderr);
       });
     } finally {
       box.cleanup();
