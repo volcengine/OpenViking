@@ -547,7 +547,9 @@ class MCPService:
         try:
             async with httpx2.AsyncClient(headers=headers, timeout=timeout) as http_client:
                 async with Client(
-                    streamable_http_client(url, http_client=http_client),
+                    streamable_http_client(
+                        url, http_client=http_client, max_sse_event_size=10 * 1024 * 1024
+                    ),
                     read_timeout_seconds=timeout_seconds,
                 ) as client:
                     yield client

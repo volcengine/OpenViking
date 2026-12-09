@@ -916,6 +916,8 @@ async def search(
     abstract, and score. ``mode="context"`` returns an injection-ready,
     token-budgeted context block. List results include matched tags; assembled
     context does not expose tag metadata.
+    To retrieve only Live Context nodes, use ``mode="list"``,
+    ``tags=["node_type=live_context"]``, and ``level=[2]``.
     ``target_uri`` is only supported in list mode. ``read_content`` only expands
     stored content; use ``read`` explicitly to execute a Live Context node.
     On commercial VikingDB, list mode with ``search_as_item=true`` returns Item roots with max scores.
