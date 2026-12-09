@@ -40,3 +40,21 @@ async def test_local_index_rejects_item_mkdir_and_allows_ordinary_mkdir(client):
 
     ordinary = await client.post("/api/v1/fs/mkdir", json={"uri": uri})
     assert ordinary.status_code == 200, ordinary.text
+
+    skill_payload = {
+        "data": {
+            "name": "opt-in-skill",
+            "description": "Skill item opt-in test",
+            "content": "# Skill",
+        }
+    }
+    bad_skill = await client.post("/api/v1/skills", json={**skill_payload, "as_item": "true"})
+    assert bad_skill.status_code == 400, bad_skill.text
+    assert bad_skill.json()["error"]["code"] == "INVALID_ARGUMENT"
+
+    rejected_skill = await client.post("/api/v1/skills", json={**skill_payload, "as_item": True})
+    assert rejected_skill.status_code == 501, rejected_skill.text
+    assert rejected_skill.json()["error"]["code"] == "UNIMPLEMENTED"
+
+    ordinary_skill = await client.post("/api/v1/skills", json=skill_payload)
+    assert ordinary_skill.status_code == 200, ordinary_skill.text

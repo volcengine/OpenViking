@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from openviking.storage.expr import Eq
+from openviking.storage.vectordb.collection import vikingdb_clients, volcengine_clients
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
 from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
     VolcengineApiKeyCollection,
@@ -13,6 +14,12 @@ from openviking.storage.vectordb.collection.volcengine_api_key_collection import
 from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
     VikingDBPrivateCollectionAdapter,
 )
+
+
+@pytest.fixture(autouse=True)
+def _stub_http_client(monkeypatch):
+    monkeypatch.setattr(vikingdb_clients, "HttpClient", Mock())
+    monkeypatch.setattr(volcengine_clients, "HttpClient", Mock())
 
 
 @pytest.mark.parametrize(
@@ -146,6 +153,18 @@ def test_ordinary_writes_do_not_fetch_catalog_rows():
     )
     assert (skill["item_uuid"], skill["index_with_root"]) == ("new-item", True)
     collection.data_client.do_req.assert_not_called()
+
+    response = collection.data_client.do_req.return_value
+    response.status_code = 200
+    response.json.return_value = {"result": {}}
+    collection.upsert_data([{"context_type": "skill", "item_uuids": ["new-item"]}])
+    assert (
+        collection.data_client.do_req.call_args.kwargs["req_body"]["ignore_unknown_fields"] is False
+    )
+    collection.update_data([{"id": "k", "item_uuids": ["new-item"]}], partition_by="a")
+    assert (
+        collection.data_client.do_req.call_args.kwargs["req_body"]["ignore_unknown_fields"] is False
+    )
 
 
 @pytest.mark.parametrize(
