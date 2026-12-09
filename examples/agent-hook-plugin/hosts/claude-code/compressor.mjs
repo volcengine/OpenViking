@@ -9,16 +9,18 @@
  * means no digest, and the caller injects the unrewritten context block.
  */
 
-import { spawn } from "node:child_process";
-import { readFile, mkdir, rename, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { readFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
+
+import { writeFileAtomic } from "../../lib/atomic-write.mjs";
+import { spawnCli } from "../../lib/cli-launch.mjs";
+import { userOvDir } from "../../lib/home.mjs";
 
 const PROBE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const PROBE_TIMEOUT_MS = 4000;
 
 function statePath(name) {
-  return join(homedir(), ".openviking", "state", name);
+  return join(userOvDir(), "state", name);
 }
 
 async function readJson(path) {
@@ -28,9 +30,7 @@ async function readJson(path) {
 async function writeJson(path, value) {
   try {
     await mkdir(dirname(path), { recursive: true });
-    const tmp = `${path}.tmp`;
-    await writeFile(tmp, JSON.stringify(value));
-    await rename(tmp, path);
+    await writeFileAtomic(path, JSON.stringify(value));
   } catch { /* best effort */ }
 }
 
@@ -52,10 +52,10 @@ function childEnv() {
 
 function runCommand(command, args, { timeoutMs, input = "" }) {
   return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(command, args, { env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
-    } catch {
+    // Through cli-launch: on Windows an npm-installed `claude` is a `.cmd`
+    // shim, which a shell-less spawn cannot start (ENOENT).
+    const { child, error } = spawnCli(command, args, { env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    if (error || !child) {
       resolve({ ok: false, stdout: "", code: -1 });
       return;
     }

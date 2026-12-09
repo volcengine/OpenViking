@@ -97,7 +97,7 @@ If TOS secrets are not fully configured, the workflow skips uploading and report
 
 ### Memory Plugin Downloads on the Docs Site
 
-The installer and the memory plugins are downloaded from the documentation site, not from the TOS release bucket. Both docs deployments (`17. Docs` to GitHub Pages at `docs.openviking.ai`, `19. Docs TOS Deploy` to `docs.openviking.net`) run `.github/scripts/build-plugin-downloads.sh` and publish its output under `/dl`, with the same layout as the release bucket: `memory-plugin-shared/install.sh` and `bootstrap.sh`, `releases/latest/memory-plugin-marketplace.zip`, `plugins/claude/marketplace.json` with `plugins/claude/openviking-memory-<plugin version>.zip`, `plugins/memory-plugins.git`, and `releases/latest/channels.json`, which the install site's version check reads.
+The installer and the memory plugins are downloaded from the documentation site, not from the TOS release bucket. Both docs deployments (`17. Docs` to GitHub Pages at `docs.openviking.ai`, `19. Docs TOS Deploy` to `docs.openviking.net`) run `.github/scripts/build-plugin-downloads.sh` and publish its output under `/dl`, with the same layout as the release bucket: `memory-plugin-shared/install.sh`, `install.ps1`, `installer.zip` and `bootstrap.sh`, `releases/latest/memory-plugin-marketplace.zip`, `plugins/claude/marketplace.json` with `plugins/claude/openviking-memory-<plugin version>.zip`, `plugins/memory-plugins.git`, and `releases/latest/channels.json`, which the install site's version check reads.
 
 They deploy on every push to `main` that changes the docs, a plugin, the installer or `.github/scripts`, so a plugin change is published when it is merged, without a tag or a GitHub Release. The published installer reports `<date>-<commit>` as its version. To publish a plugin fix, merge it with the version bumps that `.github/scripts/check-plugin-version-bumps.sh` requires; to roll back, revert the change on `main` and bump the versions again. Both workflows can also be started by hand from `main`.
 
@@ -105,7 +105,7 @@ The TOS release bucket keeps receiving the same files with each release for inst
 
 ### Memory Plugin Hotfix and Rollback on TOS
 
-Installs that point at the TOS release bucket read its stable paths: `plugins/claude/marketplace.json` (Claude Code), `plugins/memory-plugins.git` (Codex and TraeCode CLI), `releases/latest/memory-plugin-marketplace.zip` (every other host), `releases/latest/channels.json` (install version resolution), and `memory-plugin-shared/install.sh` and `bootstrap.sh`. One run of the workflow builds all of them from the commit of the tag it is given.
+Installs that point at the TOS release bucket read its stable paths: `plugins/claude/marketplace.json` (Claude Code), `plugins/memory-plugins.git` (Codex and TraeCode CLI), `releases/latest/memory-plugin-marketplace.zip` (every other host), `releases/latest/channels.json` (install version resolution), and `memory-plugin-shared/install.sh`, `install.ps1`, `installer.zip` and `bootstrap.sh`. One run of the workflow builds all of them from the commit of the tag it is given.
 
 To publish a plugin hotfix there without a product release:
 

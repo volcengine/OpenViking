@@ -4,7 +4,7 @@ Give Kimi Code CLI OpenViking context across projects and sessions. After instal
 
 ## Install
 
-Prerequisites: macOS or Linux, Node.js 18+, and Kimi Code CLI. The installer guides you through the OpenViking connection settings; select **Kimi Code** when it asks which agents to set up. It is preselected when `kimi` is on `PATH` or `~/.kimi-code` exists.
+Prerequisites: Node.js 18+ (22+ on Windows), and Kimi Code CLI. The installer guides you through the OpenViking connection settings; select **Kimi Code** when it asks which agents to set up. It is preselected when `kimi` is on `PATH` or `~/.kimi-code` exists.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
@@ -15,10 +15,19 @@ Older installers use **Custom URL** for BytePlus.
 
 Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 Start a new Kimi Code session after installation.
 
@@ -60,9 +69,17 @@ The verified host contract and versions are recorded in [`hosts/kimicode/DESIGN.
 
 Re-run the install command to upgrade. To uninstall, run:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness kimicode
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --uninstall --yes --harness kimicode
+```
+
+:::
 
 Uninstall removes the managed plugin, its entry in `installed.json`, and the runtime files. Other plugins are left alone.
 

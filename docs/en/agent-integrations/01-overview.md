@@ -49,6 +49,24 @@ Agents that can install a plugin can also use the gateway. To decide between the
 
 The coding hosts above, OpenClaw, Hermes, and [magpie](./16-capability-reference.md#magpie) share one plugin flow for recall, session-start context, capture, commits, and offline retries. Each host connects its own events and uses the shared `viking://` guard when its tool hooks support it. Installation, identity, tools, and available lifecycle events still differ; see [Host differences](./16-capability-reference.md#host-differences).
 
+## Install the plugins {#install-the-plugins}
+
+One installer sets up Claude Code, Codex, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, DeepSeek Harness, OpenCode, pi, ZCode, Kimi Code and Antigravity. It finds the agents on your machine, asks for your OpenViking connection, and lists every change before it makes one:
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
+:::
+
+On Windows it works in the PowerShell that ships with the system, without WSL or Git for Windows, and offers to install Node.js if it is missing. Options and details are in [Unified installer](./16-capability-reference.md#_3-1-2-unified-installer).
+
 ## Compare integrations side by side
 
 For the shared-flow baseline, how each host differs from it, and how the other integrations compare on tools, recall, commits, compaction, and outages, see the [Capability Reference](./16-capability-reference.md).

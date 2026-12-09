@@ -6,7 +6,7 @@
 
 ## 安装
 
-前置条件：macOS 或 Linux、Node.js 18+，以及 GitHub Copilot CLI。安装过程中会引导配置 OpenViking 连接信息；询问要接入哪些 Agent 时选择 **GitHub Copilot**。`~/.copilot`（或 `$COPILOT_HOME`）存在时会默认选中它。
+前置条件：Node.js 18+（Windows 上为 22+），以及 GitHub Copilot CLI。安装过程中会引导配置 OpenViking 连接信息；询问要接入哪些 Agent 时选择 **GitHub Copilot**。`~/.copilot`（或 `$COPILOT_HOME`）存在时会默认选中它。
 
 连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
 
@@ -17,10 +17,19 @@
 
 服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
+
+:::
 
 安装后新建一个 Copilot 会话生效。
 
@@ -65,9 +74,17 @@ Copilot 注册 `sessionStart`、`userPromptSubmitted`、`agentStop`、`preCompac
 
 重新运行安装命令即可升级。卸载：
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness copilot
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --uninstall --yes --harness copilot
+```
+
+:::
 
 卸载只移除 OpenViking 的 hook、`openviking` MCP 服务、它安装的 skill 以及运行时文件，其他配置保持不变。
 
@@ -82,8 +99,6 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 | skill 列出两次 | 未设置 `COPILOT_HOME` 时，Copilot 还会读取 `~/.agents/skills`。删除那里的重复副本。 |
 | MCP 连不上 | 检查 `~/.openviking/ovcli.conf` 中的 URL/API Key，然后新建会话。 |
 | 需要详细诊断 | 以 `OPENVIKING_DEBUG=1` 启动 Copilot，查看 `~/.openviking/logs/copilot-hooks.log`。 |
-
-不支持 Windows：安装器是 bash 脚本，而且 Copilot 在 Windows 上用 PowerShell 运行 hook 命令。
 
 ## 参见
 

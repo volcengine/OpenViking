@@ -1,5 +1,5 @@
 name: openviking
-version: 3.0.0
+version: 3.0.1
 description: "Durable context for Hermes with shared capture, recall, native memory mirroring and server MCP tools."
 pip_dependencies:
   - httpx

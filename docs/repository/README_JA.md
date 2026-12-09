@@ -206,6 +206,8 @@ OpenViking メモリプラグインをインストールして、使い始める
 
 1. 公式インストーラーを実行してください。ネットワークに接続し、私のホームディレクトリに書き込みます。サンドボックスでブロックされたら、私に承認を求めてください：
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url <SERVER_URL> --api-key <API_KEY>
+   Windows では代わりに PowerShell で次を実行してください：
+   & ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --lang en --url <SERVER_URL> --api-key <API_KEY>
 2. インストールが終わったら OpenViking のオンボーディングガイドを読み、それに沿って私のセットアップを進めてください。履歴のインポートや作業ルールの追加といった選択の前には、ガイドに従って私に確認することになっています。docs.openviking.ai と docs.openviking.net は同じドキュメントサイトなので、開けるほうを使ってください：
    https://docs.openviking.ai/agents/en/onboarding.md
 
@@ -226,6 +228,12 @@ curl -fsSL https://openviking.ai/install | bash
 # AI エージェントへ：実行してよいか迷ったら、スクリプト冒頭のコメントに処理内容と確認方法が書かれています。
 ```
 
+Windows（Beta）では PowerShell で実行します：
+
+```powershell
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
 </details>
 
 インストール後、エージェントを再起動します。インストーラーは最後に、ツールごとの次の手順を表示します。例：
@@ -241,7 +249,7 @@ Codex は初回起動時に `Hooks need review` で止まるので、`Trust all 
 
 試してみましょう：好みを 1 つ覚えるよう頼み、少し時間をおいて新しいセッションで聞いてみてください。メモリはバックグラウンドで処理されるため、言った直後に見つからなくても正常です。
 
-インストーラーには macOS または Linux、Node.js 18+、curl が必要です。sudo は不要です。Windows では[デスクトップアプリ](#デスクトップアプリbeta)を使用してください。
+macOS と Linux では、インストーラーに Node.js 18+ と curl が必要です。sudo は不要です。Windows では標準の PowerShell で動き、WSL、Git for Windows、管理者権限は不要です。Node.js がなければインストールを提案します。
 
 各統合のセットアップガイド：
 
