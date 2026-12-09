@@ -480,6 +480,10 @@ The console at [http://127.0.0.1:3737/](http://127.0.0.1:3737/) is served by `su
 
 Activity events persist in the same SQLite ledger and are not deleted by ordinary state cleanup. Listener records close on process takeover or normal shutdown, retaining historical starts while only the current listener appears active. Each daemon's `/api/activity` returns redacted source/session references, cognitive epochs, and clipped bodies, not Feishu chat/message IDs, native session IDs, idempotency keys, or raw events.
 
+### Router settings
+
+In **实例设置**, a writable local Console can edit the Router runtime, model, reasoning effort and scheduling mode. Edits require a Console API key and the corresponding daemon or restart capability. Model and effort changes apply from the next turn. Changing the scheduling mode saves the manifest and restarts the selected instance.
+
 ### Trace browsing
 
 The Console opens **路由观测 → 实时事件** (`#/activity`) at its main URL and updates from the selected instance while the browser tab is visible. Switch to **消息与决策** (`#/conversation`) to see received messages alongside each Router decision, Worker assignment and delivery result. Select a conversation and topic in the same view to read the retained message flow and open decision evidence beside it. Individual messages link to their event trace and decision evidence. The **会话回看** sidebar entry (`#/router-review`) opens the dedicated review view directly. In **会话回看**, expand **筛选** to choose a channel, chat, topic or message filter. Collapse the filters to read more of the conversation while keeping decision navigation visible. Separate connector instances remain distinct even when their chat names match. **后台任务** shows Worker native sessions from supported runtimes, including TraeX history appends. In **记忆**, inspect attachment events and memory blocks retained in a Router input, then open the exact input in its trace. **实例日志** loads older output above the current position and follows the latest output at the bottom. Use the sidebar appearance buttons to switch between system, light and dark mode. See the [Router evaluation evidence guide](router-evaluation-evidence.md).

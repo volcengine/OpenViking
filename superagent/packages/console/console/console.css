@@ -796,6 +796,20 @@ main[data-page="setup"] { max-width: 860px; }
 .worker-settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .worker-settings .list-row { border-bottom: 0; min-width: 0; }
 .worker-settings .list-row:not(:last-child) { border-right: 1px solid var(--line); }
+.router-change { display: grid; gap: 11px; }
+.router-choice-field { min-width: 0; position: relative; border: 0; margin: 0; padding: 0; }
+.router-choice-field legend { padding: 0; margin-bottom: 10px; font-weight: 650; }
+.router-choice-field .instance-trigger { height: auto; min-height: 40px; padding-block: 8px; }
+.router-choice-menu { width: 100%; max-width: none; }
+.router-choice-menu .instance-option { width: 100%; border: 0; background: transparent; text-align: left; }
+.router-choice-menu .instance-option:is(:hover, :focus-visible) { background: var(--hover); }
+.router-choice-menu .instance-option b { white-space: normal; }
+.router-change p { margin: 0; line-height: 1.6; }
+.router-change p:empty { display: none; }
+.router-change-actions { display: flex; gap: 8px; margin-top: 5px; }
+.router-change-feedback { white-space: pre-line; overflow-wrap: anywhere; }
+.router-change-feedback.ok { color: var(--green); }
+.router-change-feedback.bad { color: var(--red); }
 @media (max-width: 760px) {
   .router-settings { grid-template-columns: 1fr; }
   .router-settings .list-row:nth-child(odd) { border-right: 0; }
