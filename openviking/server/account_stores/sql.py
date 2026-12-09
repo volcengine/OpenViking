@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -18,7 +19,7 @@ from uuid import uuid4
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import and_, bindparam, case, delete, func, select, update
+from sqlalchemy import and_, bindparam, case, delete, func, insert, or_, select, tuple_, update
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import (
@@ -27,12 +28,16 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.orm import undefer
 
 from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH
 from openviking.observability.reporting.facts import report_registry_change
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
+    AccountRestoreOperation,
+    AccountRestoreRecord,
     AccountSummary,
+    AccountUserState,
     AuthSnapshot,
     DeletionRecord,
     GroupSummary,
@@ -42,6 +47,7 @@ from openviking.server.account_stores.models import (
     frozen_file_uri,
     update_frozen_files,
     validate_frozen_files,
+    validate_restore_batch,
 )
 from openviking.server.account_stores.sql_schema import (
     Account,
@@ -234,6 +240,15 @@ class SQLAccountStore(AccountStore):
         bootstrap_default_account: bool = True,
     ) -> None:
         values = dict(params or {})
+        self._maintenance_batch_size = values.pop("maintenance_batch_size", 1000)
+        self._maintenance_concurrency = values.pop("maintenance_concurrency", 1)
+        for name, value in (
+            ("maintenance_batch_size", self._maintenance_batch_size),
+            ("maintenance_concurrency", self._maintenance_concurrency),
+        ):
+            if type(value) is not int or value < 1:
+                raise InvalidArgumentError(f"{name} must be a positive integer")
+        self._maintenance_semaphore = None
         self._bootstrap_default_account = bootstrap_default_account
         try:
             self._service_name = normalize_service_name(service_name)
@@ -508,6 +523,30 @@ class SQLAccountStore(AccountStore):
             ).one_or_none()
         return self._account_summary(*row) if row else None
 
+    @asynccontextmanager
+    async def _maintenance_read(self):
+        """Admit scans on the SQL loop, before taking a pooled connection."""
+        loop = asyncio.get_running_loop()
+        semaphore = self._maintenance_semaphore
+        if semaphore is None or semaphore[0] is not loop:
+            semaphore = (loop, asyncio.Semaphore(self._maintenance_concurrency))
+            self._maintenance_semaphore = semaphore
+        async with semaphore[1]:
+            yield
+
+    async def get_account_status(self, account_id: str) -> str | None:
+        """Maintenance existence/status probe without counting users."""
+        async with self._maintenance_read(), self._session_factory() as session:
+            row = (
+                await session.execute(
+                    select(Account.deletion_task_id).where(
+                        Account.service_name == self._service_name,
+                        Account.account_id == account_id,
+                    )
+                )
+            ).one_or_none()
+        return ("deleting" if row[0] else "active") if row is not None else None
+
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         async with self._session_factory() as session:
             value = await session.scalar(
@@ -550,6 +589,52 @@ class SQLAccountStore(AccountStore):
             user_id: validate_frozen_files(json.loads(value) if value is not None else [], user_id)
             for user_id, value in rows
         }
+
+    async def get_account_user_states(self, account_id: str) -> dict[str, AccountUserState]:
+        """Collect complete metadata in bounded keyset pages, without credentials."""
+        states = {}
+        async with self._maintenance_read():
+            async with self._session_factory() as session:
+                account_pk = await session.scalar(
+                    select(Account.account_pk).where(
+                        Account.service_name == self._service_name,
+                        Account.account_id == account_id,
+                    )
+                )
+            if account_pk is None:
+                return states
+            statement = (
+                select(
+                    User.user_id,
+                    User.role,
+                    User.frozen_files,
+                    User.deletion_task_id.is_not(None),
+                )
+                .where(
+                    User.service_name == self._service_name,
+                    User.account_pk == account_pk,
+                )
+                .order_by(User.user_id)
+                .limit(self._maintenance_batch_size)
+            )
+            cursor = None
+            while True:
+                page = statement if cursor is None else statement.where(User.user_id > cursor)
+                async with self._session_factory() as session:
+                    rows = (await session.execute(page)).all()
+                for user_id, role, value, deleting in rows:
+                    states[user_id] = AccountUserState(
+                        role=role,
+                        frozen_files=validate_frozen_files(
+                            json.loads(value) if value is not None else [], user_id
+                        ),
+                        deleting=bool(deleting),
+                    )
+                if len(rows) < self._maintenance_batch_size:
+                    break
+                cursor = rows[-1][0]
+                await asyncio.sleep(0)
+        return states
 
     async def set_frozen_file(
         self, account_id: str, user_id: str, path: str, frozen: bool
@@ -660,6 +745,169 @@ class SQLAccountStore(AccountStore):
                 )
         except IntegrityError as exc:
             raise AlreadyExistsError(account_id, "account") from exc
+
+    async def restore_batch(
+        self,
+        account_id: str,
+        operation: AccountRestoreOperation,
+        records: list[AccountRestoreRecord],
+    ) -> None:
+        """Commit at most 100 identity/membership rows under one account lock."""
+        validate_restore_batch(operation, records)
+        for record in records:
+            if "user_id" in record:
+                _validate(
+                    record["user_id"],
+                    validate_user_id,
+                    "user_id",
+                    64 if operation == "create_user" else _SQL_IDENTIFIER_MAX_LENGTH,
+                )
+            if "group_id" in record:
+                _validate(
+                    record["group_id"],
+                    lambda value: validate_identifier_part(value, "group_id"),
+                    "group_id",
+                    _SQL_IDENTIFIER_MAX_LENGTH,
+                )
+            if operation == "create_user":
+                _validate_creation_role(record["role"])
+            elif operation == "set_role":
+                _validate_role(record["role"])
+            elif operation == "set_frozen_file":
+                frozen_file_uri(record["user_id"], record["path"])
+        if not records:
+            return
+        try:
+            async with self._transaction() as session:
+                account = await self._lock_account(session, account_id)
+                self._require_active(account)
+                scope = {"service_name": self._service_name, "account_pk": account.account_pk}
+                if operation in {"create_user", "create_group"}:
+                    model = User if operation == "create_user" else Group
+                    # Core executemany avoids one INSERT/returned auto-increment key
+                    # per ORM object; later membership batches read the real keys.
+                    await session.execute(
+                        insert(model.__table__), [{**scope, **record} for record in records]
+                    )
+                elif operation == "set_role":
+                    users = await self._restore_batch_users(session, account, records)
+                    for record in records:
+                        user_id, role = record["user_id"], record["role"]
+                        user = users.get(user_id)
+                        if user is None:
+                            raise NotFoundError(user_id, "user")
+                        self._require_active(user)
+                        if user.role == Role.GLOBAL:
+                            raise InvalidArgumentError(
+                                "GLOBAL identities cannot change roles; delete and recreate instead."
+                            )
+                        if role != Role.ADMIN:
+                            await self._protect_last_admin(session, account, user)
+                        user.role = role
+                        # Keep last-admin checks authoritative for the next row,
+                        # including several demotions in the same transaction.
+                        await session.flush()
+                elif operation == "set_frozen_file":
+                    users = await self._restore_batch_users(session, account, records, frozen=True)
+                    for record in records:
+                        user_id, frozen = record["user_id"], record["frozen"]
+                        user = users.get(user_id)
+                        if user is None:
+                            raise NotFoundError(user_id, "user")
+                        if frozen:
+                            self._require_active(user)
+                            if user.role != Role.USER:
+                                raise PermissionDeniedError("Frozen files require a USER target")
+                        paths = update_frozen_files(
+                            json.loads(user.frozen_files) if user.frozen_files is not None else [],
+                            user_id,
+                            frozen_file_uri(user_id, record["path"]),
+                            frozen,
+                        )
+                        user.frozen_files = json.dumps(paths) if paths else None
+                else:
+                    await self._restore_batch_members(session, account, operation, records)
+        except IntegrityError as exc:
+            kind = "user" if operation == "create_user" else "group"
+            raise AlreadyExistsError("account restore batch", kind) from exc
+
+    async def _restore_batch_users(self, session, account, records, *, frozen=False):
+        return {
+            user.user_id: user
+            for user in (
+                await session.scalars(
+                    select(User)
+                    .options(*([undefer(User.frozen_files)] if frozen else []))
+                    .where(
+                        User.service_name == self._service_name,
+                        User.account_pk == account.account_pk,
+                        User.user_id.in_([record["user_id"] for record in records]),
+                    )
+                    .order_by(User.user_pk)
+                    .with_for_update()
+                )
+            ).all()
+        }
+
+    async def _restore_batch_members(self, session, account, operation, records):
+        groups = {
+            group.group_id: group
+            for group in (
+                await session.scalars(
+                    select(Group)
+                    .where(
+                        Group.service_name == self._service_name,
+                        Group.account_pk == account.account_pk,
+                        Group.group_id.in_([record["group_id"] for record in records]),
+                    )
+                    .order_by(Group.group_pk)
+                    .with_for_update()
+                )
+            ).all()
+        }
+        users = await self._restore_batch_users(session, account, records)
+        pairs = set()
+        for record in records:
+            group = groups.get(record["group_id"])
+            if group is None:
+                raise NotFoundError(record["group_id"], "group")
+            user = users.get(record["user_id"])
+            if operation == "add_member":
+                if user is None:
+                    raise NotFoundError(record["user_id"], "user")
+                self._require_active(user)
+            if user is not None:
+                pairs.add((group.group_pk, user.user_pk))
+        if not pairs:
+            return
+        predicate = (
+            GroupMember.service_name == self._service_name,
+            GroupMember.account_pk == account.account_pk,
+            tuple_(GroupMember.group_pk, GroupMember.user_pk).in_(sorted(pairs)),
+        )
+        if operation == "remove_member":
+            await session.execute(delete(GroupMember).where(*predicate))
+        else:
+            existing = set(
+                (
+                    await session.execute(
+                        select(GroupMember.group_pk, GroupMember.user_pk).where(*predicate)
+                    )
+                ).all()
+            )
+            if added := pairs - existing:
+                await session.execute(
+                    insert(GroupMember.__table__),
+                    [
+                        {
+                            "service_name": self._service_name,
+                            "account_pk": account.account_pk,
+                            "group_pk": group_pk,
+                            "user_pk": user_pk,
+                        }
+                        for group_pk, user_pk in sorted(added)
+                    ],
+                )
 
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
         _validate(user_id, validate_user_id, "user_id")
@@ -1172,6 +1420,89 @@ class SQLAccountStore(AccountStore):
                     )
                 ).all()
             )
+
+    async def get_group_memberships(self, account_id: str) -> dict[str, list[str]]:
+        """Page groups and memberships separately using their existing indexes."""
+        groups: dict[str, list[str]] = {}
+        async with self._maintenance_read():
+            async with self._session_factory() as session:
+                account = await self._account_for_read(session, account_id)
+            group_statement = (
+                select(Group.group_id)
+                .where(
+                    Group.service_name == self._service_name,
+                    Group.account_pk == account.account_pk,
+                )
+                .order_by(Group.group_id)
+                .limit(self._maintenance_batch_size)
+            )
+            group_cursor = None
+            while True:
+                page = group_statement
+                if group_cursor is not None:
+                    page = page.where(Group.group_id > group_cursor)
+                async with self._session_factory() as session:
+                    rows = (await session.execute(page)).all()
+                for (group_id,) in rows:
+                    groups[group_id] = []
+                if len(rows) < self._maintenance_batch_size:
+                    break
+                group_cursor = rows[-1][0]
+                await asyncio.sleep(0)
+            # Driving this query from GroupMember lets the composite primary key
+            # provide the cursor order without sorting the entire joined account.
+            statement = (
+                select(GroupMember.group_pk, GroupMember.user_pk, Group.group_id, User.user_id)
+                .select_from(GroupMember)
+                .join(
+                    Group,
+                    and_(
+                        Group.service_name == GroupMember.service_name,
+                        Group.account_pk == GroupMember.account_pk,
+                        Group.group_pk == GroupMember.group_pk,
+                    ),
+                )
+                .join(
+                    User,
+                    and_(
+                        User.service_name == GroupMember.service_name,
+                        User.account_pk == GroupMember.account_pk,
+                        User.user_pk == GroupMember.user_pk,
+                    ),
+                )
+                .where(
+                    GroupMember.service_name == self._service_name,
+                    GroupMember.account_pk == account.account_pk,
+                )
+                .order_by(GroupMember.group_pk, GroupMember.user_pk)
+                .limit(self._maintenance_batch_size)
+            )
+            cursor = None
+            while True:
+                page = statement
+                if cursor is not None:
+                    # Expand the lexicographic comparison so MySQL can range-scan
+                    # every part of the composite primary key.
+                    page = page.where(
+                        or_(
+                            GroupMember.group_pk > cursor[0],
+                            and_(
+                                GroupMember.group_pk == cursor[0],
+                                GroupMember.user_pk > cursor[1],
+                            ),
+                        )
+                    )
+                async with self._session_factory() as session:
+                    rows = (await session.execute(page)).all()
+                for _, _, group_id, user_id in rows:
+                    groups.setdefault(group_id, []).append(user_id)
+                if len(rows) < self._maintenance_batch_size:
+                    break
+                cursor = rows[-1][:2]
+                await asyncio.sleep(0)
+        for members in groups.values():
+            members.sort()
+        return dict(sorted(groups.items()))
 
     async def get_user_group_ids(self, account_id: str, user_id: str) -> tuple[str, ...]:
         async with self._session_factory() as session:

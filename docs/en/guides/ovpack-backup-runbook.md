@@ -26,8 +26,10 @@ service if the operation fails or the operator disconnects.
   file size, compression, and temporary files all affect capacity. The 256 MB
   part setting is not a process memory bound; a large file can occupy its own
   larger part.
-- Back up account registration, API-key registries, service configuration, and
-  any other required infrastructure separately. OVPack contains supported
+- `--type account` includes users, roles, groups, memberships, and frozen-file settings.
+  Back up content separately with the default `--type data`.
+  Back up API-key registries, service
+  configuration, and other required infrastructure separately. OVPack contains supported
   resources, user content (including sessions), and agent content, not a whole
   instance backup. Exported content is plaintext even with storage encryption.
 - Use an empty local destination. Store operational evidence separately from the
@@ -47,7 +49,8 @@ mkdir -p ./backup-evidence ./backups/openviking
 Use the deployment's maintenance controls to stop application writes and new
 mutating submissions across **every instance**. Pause watch/connector producers,
 scheduled reindex, session commits, import/restore, and direct SDK/CLI/storage
-writers. Also stop read-triggered scalar/counter updates or other maintenance
+writers. Pause management writes to users, roles, memberships, and frozen settings.
+Also stop read-triggered scalar/counter updates or other maintenance
 that changes the data being backed up.
 
 Keep workers available to finish previously accepted work, including semantic
@@ -150,9 +153,21 @@ before treating this backup as sufficient.
 
 ## 4. Generate the server archive
 
-Submit an asynchronous multipart backup with dense vectors:
+For a synchronous data multipart download:
 
 ```bash
+ov backup ./backups/data --include-vectors --max-part-size 256MB
+```
+
+This produces `data/manifest.json` and OVPack parts containing data and vectors.
+Back up identity metadata separately with `ov backup ./backups/account.ovpack --type account`.
+The same pause and audit steps apply. Restore the data bundle with
+`ov restore ./backups/data --on-conflict overwrite`.
+
+While identity and content writers are paused, submit the data backup asynchronously:
+
+```bash
+mkdir -p ./backups
 ov backup --include-vectors --max-part-size 256MB --wait false
 ```
 
@@ -273,9 +288,23 @@ incompatible/missing vectors instead of silently re-embedding. The restore does
 not provide an atomic replacement guarantee for an existing business account.
 Keep target writers paused; a failed restore may leave partial data.
 
-Register target users with the source `user_id` values before checking their
-subtrees. User directories do not create account registrations; source API keys
-are not restored.
+Account restore restores missing users, roles, memberships, and frozen settings;
+verify these records. Newly restored users have no API key: generate target keys
+before checking their subtrees. Existing keys survive; source keys are not
+restored. Data-only backups need manual user registration or an account OVPack.
+Account backup rejects pending-deletion users. Account restore checks current account
+state after complete package/JSONL validation and before registry writes, using
+direct keyset batch reads (bypassing Redis). SQL providers default to 1,000 rows
+per batch and one concurrent maintenance read per store instance; connections
+are released between batches. Configure `maintenance_batch_size` and
+`maintenance_concurrency` in `server.account_store.params` (inside its `mysql`
+mapping for RedisMySQL). Each worker has its own limiter; download bandwidth
+limits do not pace these queries. The complete metadata is still assembled in
+memory. Keep identity writers paused as well:
+these reads and the content restore have no shared transaction.
+Account restore applies frozen settings after identities. Registry writes use
+batches of at most 100 rows, with a 100ms asynchronous pause after each successful commit.
+Retain the OVPack bundle and its checksums together.
 
 Check restored file/sidecar bytes, manifest file and record counts, representative
 portable scalars/tags, vector availability, and retrieval using known queries.

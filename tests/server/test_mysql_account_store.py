@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import threading
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -18,13 +19,18 @@ from sqlalchemy import text
 
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.mysql_schema import Account
+from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
+from openviking.storage.ovpack.accounts import AccountRestore
 from openviking_cli.exceptions import (
     AlreadyExistsError,
     FailedPreconditionError,
+    InvalidArgumentError,
     NotFoundError,
+    PermissionDeniedError,
     UnauthenticatedError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.fixture
@@ -97,6 +103,173 @@ async def test_mysql_preprovisioned_low_privilege_startup_and_reload(mysql_accou
                 with pytest.raises(pymysql.err.OperationalError) as denied:
                     cursor.execute("CREATE TABLE forbidden_test_table (id BIGINT)")
                 assert denied.value.args[0] == 1142
+
+
+async def test_mysql_restore_batches_atomic_bounds_keys_and_last_admin(mysql_accounts):
+    writer = await mysql_accounts()
+    key = await writer.create_account("acme", "admin")
+    with pytest.raises(AlreadyExistsError):
+        await writer.restore_batch(
+            "acme",
+            "create_user",
+            [
+                {"user_id": "rolled-back", "role": "user"},
+                {"user_id": "admin", "role": "user"},
+            ],
+        )
+    assert await writer.get_user("acme", "rolled-back") is None
+    users = [{"user_id": f"u{i:03}", "role": "user"} for i in range(100)]
+    with pytest.raises(InvalidArgumentError, match="at most 100"):
+        await writer.restore_batch("acme", "create_user", users + [users[0]])
+    await writer.restore_batch("acme", "create_user", users)
+    assert await writer.get_user_key_fingerprint("acme", "u000") is None
+    assert (await writer.resolve_identity(key)).user_id == "admin"
+
+    await writer.set_role("acme", "u000", "admin")
+    with pytest.raises(FailedPreconditionError, match="last active account admin"):
+        await writer.restore_batch(
+            "acme",
+            "set_role",
+            [
+                {"user_id": "admin", "role": "user"},
+                {"user_id": "u000", "role": "user"},
+            ],
+        )
+    assert (await writer.get_user("acme", "admin"))["role"] == "admin"
+    assert (await writer.get_user("acme", "u000"))["role"] == "admin"
+
+    await writer.restore_batch(
+        "acme", "create_group", [{"group_id": "large"}, {"group_id": "empty"}]
+    )
+    members = [{"group_id": "large", "user_id": user["user_id"]} for user in users]
+    with pytest.raises(NotFoundError):
+        await writer.restore_batch(
+            "acme",
+            "add_member",
+            [
+                members[0],
+                {"group_id": "large", "user_id": "missing"},
+            ],
+        )
+    assert await writer.get_group_members("acme", "large") == []
+    await writer.restore_batch("acme", "add_member", members)
+    await writer.restore_batch("acme", "add_member", members)
+    assert await writer.get_group_members("acme", "large") == [u["user_id"] for u in users]
+    await writer.restore_batch(
+        "acme",
+        "remove_member",
+        [
+            members[0],
+            {"group_id": "large", "user_id": "missing"},
+        ],
+    )
+    assert await writer.get_group_members("acme", "large") == [u["user_id"] for u in users[1:]]
+    assert await writer.get_group_members("acme", "empty") == []
+
+    with pytest.raises(PermissionDeniedError, match="USER target"):
+        await writer.restore_batch(
+            "acme",
+            "set_frozen_file",
+            [
+                {"user_id": "u002", "path": "settings/locked.md", "frozen": True},
+                {"user_id": "admin", "path": "settings/locked.md", "frozen": True},
+            ],
+        )
+    assert await writer.get_frozen_files("acme", "u002") == ()
+    await writer.restore_batch(
+        "acme",
+        "set_frozen_file",
+        [
+            {"user_id": "u002", "path": "settings/locked.md", "frozen": True},
+            {"user_id": "u002", "path": "settings/other.md", "frozen": True},
+        ],
+    )
+    assert await writer.get_frozen_files("acme", "u002") == (
+        "viking://user/u002/settings/locked.md",
+        "viking://user/u002/settings/other.md",
+    )
+
+
+@pytest.mark.parametrize("replacement", ["create", "promote", "mixed"])
+async def test_mysql_restore_replaces_sole_admin_across_batches(mysql_accounts, replacement):
+    manager = await mysql_accounts()
+    await manager.create_account("acme", "a-admin")
+    users = [{"user_id": f"z{i:03}", "role": "admin", "frozen_files": []} for i in range(101)]
+    existing = users if replacement == "promote" else users[-1:] if replacement == "mixed" else []
+    for offset in range(0, len(existing), 100):
+        await manager.restore_batch(
+            "acme",
+            "create_user",
+            [{"user_id": u["user_id"], "role": "user"} for u in existing[offset : offset + 100]],
+        )
+    snapshot = {
+        "version": 1,
+        "account_id": "source",
+        "groups": [],
+        "users": [
+            {"user_id": "a-admin", "role": "user", "frozen_files": []},
+            *users,
+        ],
+    }
+    ctx = RequestContext(user=UserIdentifier("acme", "a-admin"), role=Role.ROOT)
+    await AccountRestore(manager, ctx, snapshot).restore_identities()
+    states = await manager.get_account_user_states("acme")
+    assert states["a-admin"]["role"] == "user"
+    assert all(states[u["user_id"]]["role"] == "admin" for u in users)
+    # A snapshot without any replacement must still fail the last-admin guard.
+    for user in snapshot["users"]:
+        user["role"] = "user"
+    before_write = AsyncMock()
+    batches = AsyncMock(wraps=manager.restore_batch)
+    manager.restore_batch = batches
+    with pytest.raises(FailedPreconditionError, match="last active account admin"):
+        await AccountRestore(manager, ctx, snapshot, before_write=before_write).restore_identities()
+    before_write.assert_not_awaited()
+    batches.assert_not_awaited()
+    assert await manager.get_account_user_states("acme") == states
+
+
+async def test_mysql_restore_batch_rechecks_deletion_and_tenant_scope(mysql_accounts, mysql_params):
+    writer = await mysql_accounts()
+    await writer.create_account("acme", "admin")
+    await writer.create_account("other", "foreign")
+    await writer.create_group("acme", "team")
+    peer = await mysql_accounts(service_name="foreign")
+    await peer.create_account("acme", "foreign")
+    with pytest.raises(NotFoundError):
+        await writer.restore_batch(
+            "acme", "add_member", [{"group_id": "team", "user_id": "foreign"}]
+        )
+    # Previously provisioned rows may use the schema's longer identifier limit.
+    long_id = "trusted-" + "x" * 80
+    pymysql = pytest.importorskip("pymysql")
+    with pymysql.connect(**mysql_params, autocommit=True) as db, db.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO ov_accounts_users(service_name, account_pk, user_id, role) "
+            "SELECT service_name, account_pk, %s, 'user' FROM ov_accounts "
+            "WHERE service_name=%s AND account_id='acme'",
+            (long_id, writer._store._service_name),
+        )
+    await writer.restore_batch("acme", "set_role", [{"user_id": long_id, "role": "admin"}])
+    member = [{"group_id": "team", "user_id": long_id}]
+    await writer.restore_batch("acme", "add_member", member)
+    assert await writer.get_group_members("acme", "team") == [long_id]
+    await writer.restore_batch("acme", "remove_member", member)
+    await writer._store.create_user("acme", "pending", "user")
+    await writer._store.begin_deletion(
+        "acme", "pending", task_id="pending", owner_account_id="acme", owner_user_id="admin"
+    )
+    with pytest.raises(FailedPreconditionError):
+        await writer.restore_batch(
+            "acme", "add_member", [{"group_id": "team", "user_id": "pending"}]
+        )
+    assert await writer.get_group_members("acme", "team") == []
+    await writer._store.begin_deletion(
+        "acme", None, task_id="pending-account", owner_account_id="acme", owner_user_id="admin"
+    )
+    with pytest.raises(FailedPreconditionError):
+        await writer.restore_batch("acme", "create_user", [{"user_id": "new", "role": "user"}])
+    assert await writer.get_user("acme", "new") is None
 
 
 @pytest.mark.parametrize("mode", ["hash", "encrypted"])

@@ -18,6 +18,7 @@ from openviking.pyagfs.protocols import CacheRuntimeHandleProtocol
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
     AccountSummary,
+    AccountUserState,
     AuthSnapshot,
     DeletionRecord,
     GroupSummary,
@@ -738,11 +739,17 @@ class RedisMySQLAccountStore(AccountStore):
     async def get_account(self, account_id: str) -> AccountSummary | None:
         return await self._read_mysql(lambda: self._mysql.get_account(account_id))
 
+    async def get_account_status(self, account_id: str) -> str | None:
+        return await self._read_mysql(lambda: self._mysql.get_account_status(account_id))
+
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         return await self._read_mysql(lambda: self._mysql.get_frozen_files(account_id, user_id))
 
     async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
         return await self._read_mysql(lambda: self._mysql.list_frozen_files(account_id))
+
+    async def get_account_user_states(self, account_id: str) -> dict[str, AccountUserState]:
+        return await self._read_mysql(lambda: self._mysql.get_account_user_states(account_id))
 
     async def set_frozen_file(
         self, account_id: str, user_id: str, path: str, frozen: bool
@@ -793,6 +800,13 @@ class RedisMySQLAccountStore(AccountStore):
     async def list_accounts(self, **kwargs) -> list[AccountSummary]:
         return await self._read_mysql(lambda: self._mysql.list_accounts(**kwargs))
 
+    async def restore_batch(self, account_id, operation, records) -> None:
+        # One generation bump invalidates every identity affected by this transaction,
+        # including attempts cancelled after the MySQL commit.
+        await self._mutate_account(
+            account_id, lambda: self._mysql.restore_batch(account_id, operation, records)
+        )
+
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
         await self._mutate_account(
             account_id,
@@ -839,6 +853,10 @@ class RedisMySQLAccountStore(AccountStore):
 
     async def get_group_members(self, account_id: str, group_id: str) -> list[str]:
         return await self._read_mysql(lambda: self._mysql.get_group_members(account_id, group_id))
+
+    async def get_group_memberships(self, account_id: str) -> dict[str, list[str]]:
+        # Maintenance reads must not depend on Redis invalidation or TTL.
+        return await self._read_mysql(lambda: self._mysql.get_group_memberships(account_id))
 
     async def add_group_members(self, account_id: str, group_id: str, user_ids: list[str]) -> bool:
         user_ids = list(dict.fromkeys(user_ids))

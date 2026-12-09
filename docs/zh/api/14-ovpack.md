@@ -328,13 +328,24 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 将当前账号的内容备份为只能通过 restore 恢复的 `.ovpack` 文件。备份包含
 `viking://resources`、所有 `viking://user/{user_id}` 和 `viking://agent`。Session 会通过 user 命名空间下的
-`user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据，也不包含
-用户账号或用于登录 OpenViking 的 API Key。用户 privacy 配置目录会包含在备份中，其中可能有外部服务密钥。该接口仅允许 ROOT 或 ADMIN 调用。
+`user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据。
+`type=account` 只保存账号注册表。
+用户 privacy 配置目录会包含在数据备份中，
+其中可能有外部服务密钥。该接口仅允许 ROOT 或 ADMIN 调用。
 设置 `include_vectors=true` 时，会额外导出兼容的纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝导出向量快照。
 
 ZIP 包含导出文件的内容，本身不提供备份加密。含 `agent` 的备份需要支持该范围的服务端来恢复。新版服务端仍可恢复仅含 `resources` 和 `user` 的 OVPack v3 备份。
 
 备份是在线逐文件读取，不保证同一时刻的原子快照。需要严格一致性时，调用方应在备份窗口暂停写入。
+
+数据备份无需配置账号存储，异步和分片备份也是如此。
+
+| 参数 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| type | string | 否 | data | `data` 或 `account`；`full` 预留，返回 501 UNIMPLEMENTED |
+| include_vectors | boolean | 否 | false | data 可选 dense 快照；account 显式传入时返回 400 |
+| max_part_size | integer | 否 | - | v3 每个分片的最大未压缩载荷字节数 |
+| wait | boolean | 否 | true | 传 false 提交异步备份 |
 
 ```
 POST /api/v1/pack/backup
@@ -367,7 +378,16 @@ CLI：
 ```bash
 ov backup ./backups/openviking.ovpack
 ov backup ./backups/openviking.ovpack --include-vectors
+ov backup ./backups/account.ovpack --type account
+ov backup ./backups/account-sharded --type account --max-part-size 256MB
 ```
+
+`type` 选择业务域：`data`（备份默认）或 `account`。
+`full` 仅预留：备份和恢复均在任务入队或写入前返回 HTTP 501 `UNIMPLEMENTED`，
+错误信息为 `OVPack type full is not implemented`（full 尚未实现）。
+两者复用现有 OVPack 字节流、v3 分片和异步任务接口。
+data 的 `include_vectors` 默认为 false；account 备份显式传入该参数
+（包括 false）返回 HTTP 400。
 
 **响应**
 
@@ -385,6 +405,76 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 
 ---
 
+### 账号包
+
+在现有接口通过 `type=account` 选择账号。账号操作要求当前账号的 ROOT 或 ADMIN
+权限及已配置的账号存储。账号操作不访问内容与向量库；异步下载沿用现有产物存储。
+
+```text
+POST /api/v1/pack/backup
+POST /api/v1/pack/restore
+```
+
+备份请求：
+
+```json
+{"type":"account","wait":false}
+```
+
+```json
+{"type":"account","max_part_size":268435456,"wait":false}
+```
+
+恢复省略 `type` 时按 manifest 推断，显式指定的类型必须与包内类型一致。
+`on_conflict` 和 `vector_mode` 仅用于数据；显式指定 `type=account` 时传入
+任一参数（包括 null）均在入队前返回 HTTP 400。省略类型的异步恢复由 worker
+读取包并校验，非法参数记录为任务失败；提交任务时不下载上传文件。
+
+```json
+{"temp_file_id":"<id>","wait":false}
+```
+
+```json
+{"temp_file_id":"<id>","type":"data","on_conflict":"overwrite","vector_mode":"recompute","wait":false}
+```
+
+manifest 记录业务 `type` 与校验。`_ovpack/account.jsonl` 不耦合向量记录；
+分片按顺序存储账号片段，校验各片段及拼接后的完整快照。
+旧数据包未声明 `type` 时按 data 处理。账号包不包含内容、向量或 ACL 记录。
+
+文件格式示例（组记录必须先于该组的成员记录）：
+
+```jsonl
+{"kind":"openviking.account","version":1,"account_id":"source"}
+{"type":"user","user_id":"alice","role":"user","frozen_files":[]}
+{"type":"group","group_id":"team"}
+{"type":"membership","group_id":"team","user_id":"alice"}
+```
+
+恢复在注册表写入前完整校验文件。单包沿用现有大小上限，较大快照使用分片。
+拒绝凭证和额外记录字段，保留空组。
+已有用户密钥和目标独有用户/组保留；快照用户恢复角色，快照组恢复精确成员。
+补建用户没有 API Key。头部源账号仅记录来源，当前认证账号决定恢复目标。
+首次修改前直接从账号存储读取目标状态，绕过 Redis 缓存，每批最多写入 100 条，
+每批提交成功后异步等待 100ms。
+读取和写入不组成原子事务，中断可能留下部分身份修改，可使用同一文件重试。
+GLOBAL 和冻结设置限制见 [指南](../guides/09-ovpack.md)。
+
+```bash
+ov backup ./backups/account.ovpack --type account
+ov restore ./backups/account.ovpack
+ov restore ./backups/account-sharded
+```
+
+SDK 沿用现有方法：Python `backup_ovpack(to, type="account")`，
+Go `BackupOVPack(ctx, to, &PackOptions{Type: "account"})`，
+TypeScript `backupOVPack(to, undefined, {type: "account"})`；
+恢复方法也接受可选类型。
+
+账号恢复先完整校验包，再恢复用户和组，最后应用冻结设置。数据单独备份和恢复。
+
+---
+
 ### restore_ovpack
 
 将 `backup_ovpack` 生成的备份包恢复到目标账号内对应的 URI 根目录。普通 import 不接受备份包。
@@ -398,14 +488,16 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 `skip` 仍是 scope root 级跳过，但返回前也会完整校验 manifest、内容 checksum 和向量元数据。
 损坏的备份不会因为 `skip` 而返回成功。
 
-OVPack 不创建用户账号或恢复 API Key。新环境恢复后，需要使用包内相同的 `user_id` 创建用户，
-并使用目标环境新生成的 API Key。
+数据恢复不修改账号注册表，也不读取旁边的账号快照文件。
+账号恢复只恢复身份和冻结设置。
+身份合并及冻结文件限制见 [OVPack 指南](../guides/09-ovpack.md)。
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | temp_file_id | string | 否 | - | 单文件备份 `.ovpack` 临时上传文件 ID（与多文件参数互斥） |
 | manifest_temp_file_id | string | 否 | - | 多文件备份 `manifest.json` 的临时上传文件 ID（需与 `part_temp_file_ids` 同时传入） |
 | part_temp_file_ids | string[] | 否 | - | 按 `part_index` 顺序排列的各分片 `.ovpack` 临时上传文件 ID 列表 |
+| type | string | 否 | 包内类型 | `data` 或 `account`；必须与包内类型一致；`full` 返回 501 UNIMPLEMENTED |
 | on_conflict | string | 否 | fail | 冲突策略：`fail`、`overwrite` 或 `skip` |
 | vector_mode | string | 否 | auto | 向量处理方式：`auto`、`recompute` 或 `require` |
 | wait | boolean | 否 | true | 是否等待处理完成；传 `false` 时需使用 `upload_mode=shared` 上传 |

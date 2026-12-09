@@ -26,8 +26,14 @@ checksum，保证包内容没有偏离 manifest；如果攻击者能同时篡改
 - 当前账号下所有 `viking://user/{user_id}` 内容
 - `viking://agent`
 
-`backup/restore` 仅允许 ROOT 或 ADMIN 调用，并以账号为边界访问所有用户内容。备份包不包含
-用户账号和服务端 API Key 注册表。用户文件仍属于内容树，包括可能存放外部凭证的 privacy 配置，因此需要保护归档。
+`backup/restore` 仅允许 ROOT 或 ADMIN 调用，并以账号为边界访问所有用户内容。
+使用 `ov backup <file.ovpack> --type account` 保存当前账号的用户 ID、
+用户角色（user/admin/global）、用户组、组成员关系及冻结文件设置；
+默认 `--type data` 只保存数据，账号和数据分别备份。
+API Key、密钥哈希、OAuth token、ROOT 密钥、服务配置
+和插件角色定义不包含在身份快照中；没有账号存储的嵌入式/dev 部署可生成内容备份，
+但显式要求备份账号时会报错。
+用户文件仍属于内容树，包括可能存放外部凭证的 privacy 配置，因此需要保护归档。
 
 Session 通过 user 命名空间一起迁移，路径为
 `viking://user/{user_id}/sessions/{session_id}`。`viking://session/...`
@@ -201,7 +207,60 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 
 如果目标 account 已存在，使用它的 admin key，不要重复创建。如果其中已有业务数据，不要直接照抄这条恢复命令：先暂停写入、备份目标，并比对包内路径和目标内容，明确允许覆盖或删除的内容，或使用独立的干净目标。`overwrite` 会替换同路径内容，并删除备份声明 scope 内包中没有的旧路径；文件与目录的类型冲突可能删除已有子树。`fail` 检查 scope 根是否存在，不是逐文件冲突预检；`skip` 在 scope 已存在时跳过整次恢复。每次备份/恢复均以 account 为边界；其他 account 需要使用对应身份分别处理。
 
-恢复内容后，再按备份中的相同 `user_id` 注册其余用户。用户目录已存在不代表用户账号已创建。目标会生成新 API Key，不会恢复源 key；切换客户端前，应使用各目标用户的 key 验证读取。
+使用 `--type` 选择 data 或 account，分别生成数据包或账号包，数据向量快照按需附带。
+`--type full` 仅预留，当前会抛出 `OVPack type full is not implemented`（尚未实现）。
+
+manifest 声明 `data` 或 `account` 与校验；账号保存到
+`_ovpack/account.jsonl`，大快照按顺序分片。数据和可选向量沿用原有结构。
+备份默认 data，恢复省略类型时按包推断。data 默认不带向量。
+采集没有跨存储快照事务，需要一致性时仍须暂停身份和内容写入。
+
+分别备份和恢复账号与数据：
+
+```bash
+ov backup ./backups/account.ovpack --type account
+ov backup ./backups/openviking.ovpack
+# 切换到已初始化目标账号的管理员配置后：
+ov restore ./backups/account.ovpack
+ov restore ./backups/openviking.ovpack --on-conflict overwrite
+# 更换 Embedding 模型：重算向量。
+ov restore ./backups/openviking.ovpack --vector-mode recompute --on-conflict overwrite
+```
+
+账号操作要求配置账号存储及 ROOT 或 ADMIN 权限，无需初始化内容和向量存储。
+账号操作支持现有异步任务，产物传输仍使用配置的临时存储。
+account 备份显式传入 `include_vectors`，或 account 恢复显式传入
+`on_conflict` / `vector_mode`，均返回 HTTP 400（包括 false/null）。
+账号恢复在当前目标账号补建缺失用户并恢复角色、组成员关系和冻结设置。
+JSONL 头部的源 `account_id` 用于记录来源，不切换目标账号；
+可以恢复到另一个已初始化账号。目标已有用户的 API Key 保留，角色修改会即时影响
+其授权。补建的用户没有 API Key；通过管理员的 regenerate-key API 生成目标密钥后再切换客户端。
+显式 data 恢复不会回放账号元数据。恢复时显式指定的类型必须与包内类型一致。
+
+身份恢复是合并：目标后来新增的用户和组保留；包内同名组的成员会精确恢复为快照列表，
+包内用户恢复为保存的角色。内容仍按 `on_conflict` 处理。因此 T1 备份 A，T2 删除 A、
+创建 B，T3 overwrite 恢复后，A 身份和数据恢复，B 身份保留；B 在声明 scope 内的
+包外数据会删除。A 的旧密钥不会重新生效。
+
+完整 JSONL 文件、身份结构和引用在修改注册表前校验；在首次身份修改前
+执行一次账号状态、删除状态和权限预检，并复用读取结果恢复身份。ADMIN 不得通过恢复
+创建 GLOBAL 用户、改变其冻结设置或增删其组成员关系；GLOBAL 不能原地转换为其他角色，
+ROOT 也不能绕过该限制。恢复不会降级正在执行的 ADMIN 操作人。
+新冻结设置仍要求 USER 目标，已恢复的冻结文件仍会阻止后续内容修改；
+账号恢复在身份之后应用冻结设置。
+单包沿用现有大小上限，较大快照使用分片。
+成员关系逐条保存，空组也保留。维护读取包含完整账号，不会按用户数量截断。
+备份批量读取用户角色、冻结设置和待删除状态，存在待删除用户时拒绝备份。
+FileStore 只重读一次持久化用户文件。MySQL/PostgreSQL 使用游标分批读取用户、组和成员关系，
+默认每批 1,000 行，每批结束后归还数据库连接；账号状态检查不统计用户总数。
+`server.account_store.params.maintenance_batch_size` 配置批大小，
+`maintenance_concurrency` 限制同一存储实例的同时维护读取数（默认 1，备份和恢复预检共用）。
+RedisMySQL 将这两个选项放在 `server.account_store.params.mysql` 内，维护读取绕过 Redis。
+等待并发名额不占用数据库连接，在线鉴权不使用这个限流器；多个 worker/实例各自计数。
+完整结果仍在内存中组装，批大小不是账号总量或进程内存上限。多次读取不构成原子快照。
+备份和恢复期间也应暂停身份管理写入。注册表和内容没有跨存储事务或自动回滚，
+账号写入每批最多 100 条，每批提交成功后异步等待 100ms，等待期间不持有该批事务和锁。
+失败可能留下部分身份修改；排除失败原因后使用同一 OVPack 重试。
 
 ## Python SDK
 
@@ -234,13 +293,15 @@ def migrate_project():
         client.close()
 ```
 
-全量备份：
+数据备份和恢复：
 
 ```python
+client.backup_ovpack(to="./backups/account.ovpack", type="account")
 client.backup_ovpack(
     to="./backups/openviking.ovpack",
     include_vectors=True,
 )
+client.restore_ovpack(file_path="./backups/account.ovpack")
 client.restore_ovpack(
     file_path="./backups/openviking.ovpack",
     on_conflict="overwrite",
@@ -282,7 +343,7 @@ fmt.Println(importedURI)
 backupPath, err := client.BackupOVPack(
     ctx,
     "./backups/openviking.ovpack",
-    &openviking.PackOptions{IncludeVectors: true},
+    &openviking.PackOptions{Type: "data", IncludeVectors: true},
 )
 if err != nil {
     return err
@@ -301,6 +362,10 @@ if err != nil {
 }
 fmt.Println(restoredURI)
 ```
+
+账号元数据备份使用 `&openviking.PackOptions{Type: "account"}`，恢复使用
+`&openviking.ImportPackOptions{Type: "account"}`，不传数据选项。
+`Type: "full"` 为保留值，返回 UNIMPLEMENTED。
 
 ## HTTP API
 
@@ -484,7 +549,8 @@ id, uri, account_id, owner_user_id, owner_space,
 created_at, updated_at, active_count
 ```
 
-用户归属从 `viking://user/{user_id}` 路径重建；用户账号和 API Key 不属于 OVPack 内容。
+用户归属从 `viking://user/{user_id}` 路径重建；`--type account` 的 OVPack 保存身份快照，
+export/import 和数据 backup/restore 不迁移身份。API Key 不属于身份快照。
 
 如果使用 `--include-vectors`，会额外导出纯 dense 向量和 embedding 元数据。导入时即使恢复
 dense 快照，也会按目标 URI、目标账号和当前时间重建运行态字段。hybrid index 当前不支持

@@ -571,12 +571,18 @@ type ListTasksOptions struct {
 
 // PackOptions controls ovpack export/backup.
 type PackOptions struct {
+	// Type selects data or account; full is reserved and returns UNIMPLEMENTED.
+	Type           string
 	IncludeVectors bool
-	MaxPartSize    int64
+	// IncludeVectorsSet distinguishes an explicitly supplied false from omission.
+	IncludeVectorsSet bool
+	MaxPartSize       int64
 }
 
 // ImportPackOptions controls ovpack import/restore.
 type ImportPackOptions struct {
+	// Type selects data or account; full is reserved and returns UNIMPLEMENTED.
+	Type       string
 	OnConflict string
 	VectorMode string
 }

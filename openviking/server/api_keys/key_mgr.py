@@ -15,9 +15,12 @@ from openviking.observability.reporting.facts import (
 )
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
+    AccountRestoreOperation,
+    AccountRestoreRecord,
     DeletionRecord,
     TrustedAuthSnapshot,
     UserSummary,
+    validate_restore_batch,
 )
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking_cli.exceptions import (
@@ -244,6 +247,42 @@ class APIKeyManager:
         )
         return key
 
+    async def restore_batch(
+        self,
+        account_id: str,
+        operation: AccountRestoreOperation,
+        records: list[AccountRestoreRecord],
+    ) -> None:
+        """Restore bounded batches without issuing credentials."""
+        self.require_writable()
+        validate_restore_batch(operation, records)
+        frozen_users = (
+            {record["user_id"] for record in records} if operation == "set_frozen_file" else set()
+        )
+        if self._data_policies is not None:
+            for user_id in frozen_users:
+                self._data_policies.invalidate_frozen(account_id, user_id)
+        try:
+            await self._store.restore_batch(account_id, operation, records)
+        finally:
+            if self._data_policies is not None:
+                for user_id in frozen_users:
+                    self._data_policies.invalidate_frozen(account_id, user_id)
+        if operation in {"create_user", "set_role"}:
+            for record in records:
+                _report_registry_change(
+                    "membership_change",
+                    account_id,
+                    record["user_id"],
+                    "created" if operation == "create_user" else "updated",
+                    role=record["role"],
+                    **(
+                        {"registration_source": "backup_restore"}
+                        if operation == "create_user"
+                        else {}
+                    ),
+                )
+
     async def regenerate_key(self, account_id, user_id, seed=None, *, expected_api_key=None):
         if not self._issue_user_keys:
             raise FailedPreconditionError("Personal API keys are disabled in trusted mode")
@@ -363,6 +402,12 @@ class APIKeyManager:
     async def get_user_membership(self, account_id, user_id):
         return await self._store.get_user_membership(account_id, user_id)
 
+    async def get_account_user_states(self, account_id):
+        return await self._store.get_account_user_states(account_id)
+
+    async def get_account_status(self, account_id):
+        return await self._store.get_account_status(account_id)
+
     @deprecated(
         "get_user_for_management is a FileStore compatibility path and will be removed.",
         category=None,
@@ -467,6 +512,9 @@ class APIKeyManager:
 
     async def get_group_members(self, account_id, group_id):
         return await self._store.get_group_members(account_id, group_id)
+
+    async def get_group_memberships(self, account_id):
+        return await self._store.get_group_memberships(account_id)
 
     async def add_group_members(self, account_id, group_id, user_ids):
         return await self._store.add_group_members(account_id, group_id, user_ids)

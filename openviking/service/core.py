@@ -626,6 +626,7 @@ class OpenVikingService:
         """Bind account capabilities without taking ownership of the auth plugin."""
         from openviking.ttl.wiring import build_ttl_adapter, install_ttl_hook, set_ttl_adapter
 
+        self._pack_service.set_account_manager(manager)
         if manager is not None:
             assert self._privacy_config_service is not None
             manager.bind_data_policy_service(self._privacy_config_service.data_policies)
@@ -655,6 +656,7 @@ class OpenVikingService:
 
     def detach_runtime(self) -> None:
         """Remove host callbacks after draining, before their owners close."""
+        self._pack_service.set_account_manager(None)
         self._pack_tasks.upload_store = None
         self._pack_tasks.resolve_role = None
         self._pack_tasks.resolve_groups = None
