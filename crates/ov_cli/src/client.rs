@@ -2076,13 +2076,24 @@ impl HttpClient {
     pub async fn backup_ovpack(
         &self,
         to: Option<&str>,
-        include_vectors: bool,
+        include_vectors: Option<bool>,
+        backup_type: &str,
         max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
+        if backup_type == "full" {
+            return Err(Error::Client("OVPack type full is not implemented".into()));
+        }
+        let mut body = serde_json::json!({});
+        if backup_type != "data" {
+            body["type"] = json!(backup_type);
+        }
+        if let Some(include_vectors) = include_vectors {
+            body["include_vectors"] = json!(include_vectors);
+        }
         self.request_pack(
             "/api/v1/pack/backup",
-            serde_json::json!({"include_vectors": include_vectors}),
+            body,
             to,
             "openviking-backup",
             max_part_size,
@@ -2194,16 +2205,25 @@ impl HttpClient {
     pub async fn restore_ovpack(
         &self,
         file_path: &str,
+        backup_type: Option<&str>,
         on_conflict: Option<&str>,
         vector_mode: Option<&str>,
         wait: bool,
         show_progress: bool,
     ) -> Result<serde_json::Value> {
-        let conflict_policy = on_conflict.unwrap_or("fail");
-        let mut body = serde_json::json!({
-            "on_conflict": conflict_policy,
-            "vector_mode": vector_mode.unwrap_or("auto"),
-        });
+        if backup_type == Some("full") {
+            return Err(Error::Client("OVPack type full is not implemented".into()));
+        }
+        let mut body = serde_json::json!({});
+        if let Some(backup_type) = backup_type {
+            body["type"] = json!(backup_type);
+        }
+        if let Some(on_conflict) = on_conflict {
+            body["on_conflict"] = json!(on_conflict);
+        }
+        if let Some(vector_mode) = vector_mode {
+            body["vector_mode"] = json!(vector_mode);
+        }
         self.upload_pack_input(Path::new(file_path), wait, show_progress, &mut body)
             .await?;
         self.post_pack_operation(
@@ -2916,6 +2936,9 @@ impl HttpClient {
 mod resource_wait_tests;
 
 #[cfg(test)]
+mod account_backup_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{HttpClient, TimeoutConfig};
     use crate::base_client::{spawn_test_response, take_test_progress};
@@ -2923,6 +2946,47 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::sync::oneshot;
+
+    #[tokio::test]
+    async fn account_ovpack_download_preserves_existing_file_on_http_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let body = "{\"kind\":\"openviking.account\",\"version\":1,\"account_id\":\"acme\"}\n";
+        let base_url = spawn_test_response("200 OK", body).await;
+        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+        let result = client
+            .backup_ovpack(
+                Some(directory.path().to_str().unwrap()),
+                None,
+                "account",
+                None,
+                false,
+            )
+            .await
+            .unwrap();
+        let destination = directory.path().join("openviking-backup.ovpack");
+        assert_eq!(result["file"], destination.to_str().unwrap());
+        assert_eq!(std::fs::read_to_string(&destination).unwrap(), body);
+
+        let base_url = spawn_test_response(
+            "403 Forbidden",
+            r#"{"error":{"code":"PERMISSION_DENIED","message":"admin required"}}"#,
+        )
+        .await;
+        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+        let error = client
+            .backup_ovpack(
+                Some(destination.to_str().unwrap()),
+                None,
+                "account",
+                None,
+                false,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(error, crate::error::Error::Api { status: Some(403), .. }));
+        assert_eq!(std::fs::read_to_string(&destination).unwrap(), body);
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
 
     #[tokio::test]
     async fn admin_group_members_send_singleton_json_to_collection_route() {
@@ -3335,7 +3399,13 @@ mod tests {
             .unwrap();
         let start = Instant::now();
         capped_client
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(
+                Some(single_path.to_str().unwrap()),
+                Some(false),
+                "data",
+                None,
+                false,
+            )
             .await
             .unwrap();
         let capped_elapsed = start.elapsed();
@@ -3348,14 +3418,26 @@ mod tests {
             .clone()
             .with_pack_download_mbps(0.0)
             .unwrap()
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(
+                Some(single_path.to_str().unwrap()),
+                Some(false),
+                "data",
+                None,
+                false,
+            )
             .await
             .unwrap();
         assert!(start.elapsed() < capped_elapsed);
         assert_eq!(std::fs::read(&single_path).unwrap(), body2);
 
         let error = capped_client
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(
+                Some(single_path.to_str().unwrap()),
+                Some(false),
+                "data",
+                None,
+                false,
+            )
             .await
             .unwrap_err();
         assert!(matches!(error, crate::error::Error::Timeout(_)));

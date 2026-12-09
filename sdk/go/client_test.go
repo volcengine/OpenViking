@@ -1209,6 +1209,53 @@ func TestBackupOVPackDoesNotPublishInterruptedDownload(t *testing.T) {
 	}
 }
 
+func TestUnifiedAccountSnapshot(t *testing.T) {
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/resources/temp_upload" {
+			writeOK(t, w, map[string]any{"temp_file_id": "upload"})
+			return
+		}
+		switch r.URL.Path {
+		case "/api/v1/pack/backup":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if len(body) != 1 || body["type"] != "account" {
+				t.Fatalf("unexpected backup body: %v", body)
+			}
+			_, _ = w.Write([]byte("snapshot"))
+		case "/api/v1/pack/restore":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if len(body) != 1 || body["temp_file_id"] != "upload" {
+				t.Fatalf("unexpected restore body: %v", body)
+			}
+			writeOK(t, w, map[string]any{"uri": "viking://"})
+		default:
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	defer closeServer()
+	directory := t.TempDir()
+	path, err := client.BackupOVPack(context.Background(), directory, &PackOptions{Type: "account"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != filepath.Join(directory, "openviking-backup.ovpack") {
+		t.Fatalf("unexpected output path: %s", path)
+	}
+	result, err := client.RestoreOVPack(context.Background(), path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != "viking://" {
+		t.Fatalf("unexpected restore result: %+v", result)
+	}
+}
+
 func TestSessionExistsHandlesNotFound(t *testing.T) {
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(t, w, http.StatusNotFound, "NOT_FOUND", map[string]any{"type": "session"})
