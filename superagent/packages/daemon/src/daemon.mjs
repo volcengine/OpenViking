@@ -11,7 +11,10 @@ import { AgentRuntime } from './agent-runtime.mjs';
 import { Harness } from './harness.mjs';
 import { MessageInbox } from './inbox.mjs';
 import { TaskManager } from './tasks.mjs';
-import { WorkerExecutor } from './worker-executor.mjs';
+import { WorkerExecutor, codexSessionFile } from './worker-executor.mjs';
+import { AgentInformation } from './agent-information.mjs';
+import { CodexUsage } from './codex-usage.mjs';
+import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
@@ -96,6 +99,10 @@ export class PersonalAgentDaemon {
     this.decisionPolicy = null;
     this.httpServer = null;
     this.startedAt = Date.now();
+    this.agentInformation = new AgentInformation({
+      codex: new CodexUsage({ startedAt: this.startedAt, findRollout: (id) => codexSessionFile(process.env, id) }),
+      claude: new ClaudeUsage({ startedAt: this.startedAt }),
+    });
     this.ready = false;
     this.shuttingDown = false;
     // The /tasks cards being redrawn by their refresh button (refreshCard).
@@ -340,6 +347,8 @@ export class PersonalAgentDaemon {
         },
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         onAvailable: () => { this.harness?.onAvailable(); },
+        onAgentSession: ({ runtime, sessionId }) => this.agentInformation.track(runtime, 'primary', sessionId),
+        onAgentUsage: ({ runtime, usage }) => this.agentInformation.record(runtime, 'primary', usage),
         onRuntimeSelected: (runtime) => this.failurePolicy?.onRuntimeSelected(runtime),
         refreshPolicy: (config, { keepLastOnError = false } = {}) => loadSoul(config, ovClient, {
           logger: this.logger, keepLastOnError, ...(keepLastOnError ? { attempts: 1 } : {}),
@@ -389,6 +398,8 @@ export class PersonalAgentDaemon {
           logger: this.logger.child({ component: 'worker' }),
           settings: router,
           preferences: (task) => this.workerPreferences(task),
+          onAgentSession: (runtime, sessionId) => this.agentInformation.track(runtime, 'worker', sessionId),
+          onAgentUsage: (runtime, usage) => this.agentInformation.record(runtime, 'worker', usage),
         });
         // What workers run on, apart from the router.
         this.workerSettings = new WorkerSettings({
@@ -543,6 +554,9 @@ export class PersonalAgentDaemon {
           logger: this.logger,
           serviceSnapshot: (options) => this.serviceSnapshot(options),
           consoleRouter,
+          agentInformation: () => this.agentInformation.snapshot({
+            runtime: this.agentRuntime.runtime, model: this.agentRuntime.model,
+          }),
         });
       }
       await this.connectors.startSubscription(

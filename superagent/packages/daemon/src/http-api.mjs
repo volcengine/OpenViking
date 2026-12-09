@@ -5,7 +5,7 @@ import http from 'node:http';
 import { safeError } from './logger.mjs';
 import { CONSOLE_ROUTER_PATH } from './console-router.mjs';
 
-// Local-only observation surface: /api/activity JSON feed plus health probes.
+// Local-only observation surface: activity, usage, and health probes.
 // Observation routes are GET-only and same-origin. Router controls are a
 // separate loopback route authenticated by a per-daemon token.
 
@@ -56,7 +56,7 @@ function send(response, status, contentType, body, extraHeaders = {}) {
 
 // serviceSnapshot: ({ includeState }) => { healthy, ready, body } — owned by
 // the daemon, which holds the subscriber/runtime state this surface reports.
-export async function startHttpApi({ config, store, logger, serviceSnapshot, consoleRouter }) {
+export async function startHttpApi({ config, store, logger, serviceSnapshot, consoleRouter, agentInformation }) {
   const server = http.createServer(async (request, response) => {
     try {
       if (!requestIsSameOrigin(request)) {
@@ -86,6 +86,11 @@ export async function startHttpApi({ config, store, logger, serviceSnapshot, con
       }
       if (request.method !== 'GET') {
         send(response, 405, 'application/json; charset=utf-8', { error: 'method_not_allowed' }, { allow: 'GET' });
+        return;
+      }
+
+      if (url.pathname === '/api/usage' && url.search === '' && agentInformation) {
+        send(response, 200, 'application/json; charset=utf-8', await agentInformation());
         return;
       }
 

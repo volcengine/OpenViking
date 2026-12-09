@@ -96,12 +96,33 @@ function connectorStates(agent, health) {
   });
 }
 
+async function fetchAgentInformation(agent, fetchImpl) {
+  try {
+    const response = await fetchImpl(`http://127.0.0.1:${agent.port}/api/usage`, {
+      redirect: 'error', signal: AbortSignal.timeout(2_000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return Array.isArray(data?.usage) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 // Status: what /status says in chat, plus the instance's health.
 export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
-  const health = await fetchHealth(agent, fetchImpl);
+  const [health, agentInformation] = await Promise.all([
+    fetchHealth(agent, fetchImpl),
+    fetchAgentInformation(agent, fetchImpl),
+  ]);
   const liveRouter = health.body?.router ?? null;
   const data = withDatabase(agent, (reader) => {
     const router = routerSettings(reader, liveRouter);
+    const usageModel = agentInformation?.runtime === router.runtime ? agentInformation?.model : null;
+    // Older health responses omit Router settings. Usage can still identify a default model.
+    if (!liveRouter && !router.model && usageModel && !isRuntimeDefaultModel(router.runtime, usageModel)) {
+      router.resolvedModel = usageModel;
+    }
     const counts = taskCounts(reader);
     const worker = agent.scheduler === 'workers' ? workerSettings(reader, router) : null;
     const running = counts.running ?? 0;
@@ -135,6 +156,7 @@ export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
     },
     routerState: routerState(health),
     connectors: connectorStates(agent, health),
+    agentInformation,
     ...data,
   };
 }

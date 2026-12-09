@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { agentToolEnv, agentToolServer } from '../../actions/api.mjs';
 import { CLAUDE_PREFLIGHT_FLAGS, parseClaudeModels, sanitizeClaudeEnv } from '../../claude-runtime.mjs';
+import { createClaudeUsageRecorder } from '../../claude-usage.mjs';
 import { BoundedLineReader, lineTypeFromPrefix, stringFieldFromPrefix } from '../../line-reader.mjs';
 import { safeError as safe } from '../../logger.mjs';
 import { claudeIsolationSettings, isOpenViking } from '../../ov-isolation.mjs';
@@ -247,6 +248,7 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
     try { message = JSON.parse(line); } catch { return; }
     if (!message || typeof message !== 'object') return;
     const { type } = message;
+    link.usage?.line(message);
     if (type === 'control_response') {
       controlAnswered(message);
     } else if (type === 'control_request' && message.request_id != null) {
@@ -398,6 +400,7 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
         controls: new Map(),
         catalogue: null,
         turn: null,
+        usage: host.agentUsage ? createClaudeUsageRecorder(host.agentUsage) : null,
       };
       // Rejects when the process ends its session before any prompt.
       attached.loaded = new Promise((_, reject) => { attached.unloadable = reject; });
@@ -421,8 +424,9 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
     },
 
     detach(error) {
-      const { controls, turn } = link;
+      const { controls, turn, usage } = link;
       link = null;
+      usage?.close();
       for (const pending of [...controls.values()]) pending.reject(error);
       for (const { reject } of turn?.cancels ?? []) reject(error);
     },

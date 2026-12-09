@@ -186,6 +186,45 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   }
 }
 
+test('the overview reads usage alongside Router settings and prefers the live Router model', async () => {
+  let liveRouter = null;
+  const agentInformation = {
+    runtime: 'codex', model: 'live-model',
+    usage: [{
+      runtime: 'codex', startedAt: NOW - 90_000, status: 'available', totalTokens: 123,
+      primary: { requests: 2, input: 100, cachedInput: 90, output: 8 },
+      worker: { requests: 1, input: 12, cachedInput: 8, output: 3 },
+    }],
+  };
+  await withConsole(async ({ get, dataDir }) => {
+    const url = '/api/instances/alpha/status';
+    const { status, body } = await get(url);
+    assert.equal(status, 200);
+    assert.deepEqual(body.agentInformation, agentInformation);
+    assert.equal(body.router.model, 'gpt-5.6-sol');
+    assert.equal(body.router.resolvedModel, null);
+
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.prepare('DELETE FROM meta WHERE key = ?').run('setting:codex_model');
+    db.close();
+    const { body: fallback } = await get(url);
+    assert.equal(fallback.router.model, null);
+    assert.equal(fallback.router.resolvedModel, 'live-model');
+
+    liveRouter = { runtime: 'codex', resolvedModel: 'current-model', defaultEffort: 'high' };
+    const { body: live } = await get(url);
+    assert.equal(live.router.resolvedModel, 'current-model');
+    assert.equal(live.router.defaultEffort, 'high');
+    assert.equal(live.worker.resolvedModel, 'current-model');
+    assert.equal(live.worker.defaultEffort, 'high');
+    assert.deepEqual(live.agentInformation, agentInformation);
+  }, { onHealth(request, response) {
+    if (request.url !== '/api/usage' && !liveRouter) return HEALTHY(request, response);
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(request.url === '/api/usage' ? agentInformation : { status: 'ready', router: liveRouter }));
+  } });
+});
+
 test('console reads an instance\'s status, conversation, tasks, settings, channels and timers from its database', async () => {
   await withConsole(async ({ get, dataDir, before }) => {
     const { body: list } = await get('/api/instances');
@@ -197,6 +236,7 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(status.queued, 1);
     assert.equal(status.router.runtime, 'codex');
     assert.equal(status.router.model, 'gpt-5.6-sol');
+    assert.equal(status.agentInformation, null);
     assert.deepEqual(status.tasks.slots, { used: 1, of: 3, reserved: 0, reservedOf: 1 });
     assert.deepEqual(status.connectors.map((item) => [item.id, item.state, item.primary]),
       [['lark', 'connected', true], ['weixin', 'reconnecting', false]]);
@@ -1046,8 +1086,10 @@ test('console router controls use the instance daemon, reject stale edits, and g
     };
     const config = { dataDir, host: '127.0.0.1', port: 0, scheduler: 'workers' };
     const recorded = [];
+    const agentInformation = { runtime: 'codex', model, usage: [] };
     const daemon = await startHttpApi({
-      config, logger, store: {}, consoleRouter: createConsoleRouter({
+      config, logger, store: {}, agentInformation: () => agentInformation,
+      consoleRouter: createConsoleRouter({
         config, runtime, logger, ready: () => true, available: () => ({ codex: { available: true } }),
         record: (command, ok) => recorded.push([command, ok]),
       }),
@@ -1058,6 +1100,11 @@ test('console router controls use the instance daemon, reject stale edits, and g
       manifestValue.agents[0].port = port;
       fs.writeFileSync(manifest, JSON.stringify(manifestValue));
       assert.equal((await fetch(`http://127.0.0.1:${port}${CONSOLE_ROUTER_PATH}`)).status, 403);
+      const usageUrl = `http://127.0.0.1:${port}/api/usage`;
+      const usage = await fetch(usageUrl);
+      assert.equal(usage.status, 200);
+      assert.deepEqual(await usage.json(), agentInformation);
+      assert.equal((await fetch(usageUrl, { method: 'POST' })).status, 405);
       const base = '/api/instances/alpha/router';
       assert.equal((await post(base, {}, { 'content-type': 'application/json' })).status, 401);
       const headers = { authorization: `Bearer ${apiKey}` };
@@ -1235,4 +1282,3 @@ test('console surfaces resolved default models, default efforts, and worker inhe
       : globalThis.fetch(url, init)),
   });
 });
-
