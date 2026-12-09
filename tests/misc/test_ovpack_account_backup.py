@@ -86,6 +86,28 @@ async def account_archive(service, directory, bundle=False):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("state", [None, {"status": "deleting", "users": {}, "groups": {}}])
+@pytest.mark.parametrize("operation", ["backup", "restore"])
+async def test_missing_and_deleting_account_exports_block_before_writes(
+    manager, monkeypatch, state, operation
+):
+    export = AsyncMock(return_value=state)
+    monkeypatch.setattr(manager, "export_account_state", export)
+    with pytest.raises(FailedPreconditionError, match="active registered"):
+        if operation == "backup":
+            await capture_account_snapshot(manager, context())
+        else:
+            snapshot = {"version": 1, "account_id": "source", "users": [], "groups": []}
+            before_write = AsyncMock()
+            await AccountRestore(
+                manager, context(), snapshot, before_write=before_write
+            ).restore_identities()
+    if operation == "restore":
+        before_write.assert_not_awaited()
+    export.assert_awaited_once_with("default")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("bundle", [False, True])
 async def test_roundtrip_peer_freshness_credentials_and_write_markers(
     manager, registry_fs, tmp_path, monkeypatch, bundle
@@ -136,12 +158,8 @@ async def test_roundtrip_peer_freshness_credentials_and_write_markers(
     await manager.create_group("target", "team")
     await manager.add_group_members("target", "team", ["userB", "reader"])
     await manager.create_group("target", "target-only")
-    states, groups = (
-        AsyncMock(wraps=manager.get_account_user_states),
-        AsyncMock(wraps=manager.get_group_memberships),
-    )
-    monkeypatch.setattr(manager, "get_account_user_states", states)
-    monkeypatch.setattr(manager, "get_group_memberships", groups)
+    export = AsyncMock(wraps=manager.export_account_state)
+    monkeypatch.setattr(manager, "export_account_state", export)
     monkeypatch.setattr(
         manager, "list_frozen_files", AsyncMock(side_effect=AssertionError("reread"))
     )
@@ -155,8 +173,7 @@ async def test_roundtrip_peer_freshness_credentials_and_write_markers(
     restore = service.restore_ovpack_bundle if bundle else service.restore_ovpack
     ctx, on_write = context("target", "restore-operator"), AsyncMock()
     assert await restore(path, ctx, on_write=on_write) == "viking://"
-    states.assert_awaited_once()
-    groups.assert_awaited_once()
+    export.assert_awaited_once_with("target")
     on_write.assert_awaited_once_with("viking://", False)
     assert await manager.get_group_members("target", "team") == ["reader", "userA"]
     assert await manager.get_group_members("target", "empty") == []
@@ -402,12 +419,13 @@ async def test_account_backup_roundtrip_without_registered_admin(
             await mgr.ensure_trusted_identities({"trusted": {"gateway-admin"}})
             # Trusted ingress asserts ADMIN; the registry independently stores USER.
             ctx = context("trusted", "gateway-admin", Role.ADMIN)
-            assert (await mgr.get_account_user_states("trusted"))["gateway-admin"][
-                "role"
-            ] == Role.USER
+            assert (
+                ((await mgr.export_account_state("trusted"))["users"])["gateway-admin"]["role"]
+                == Role.USER
+            )
         else:
             ctx = context(role=Role.ROOT)
-            assert await mgr.get_account_user_states("default") == {}
+            assert (await mgr.export_account_state("default"))["users"] == {}
         service = pack_service(None, mgr)
         backup = await service.backup_ovpack(
             str(tmp_path / "account.ovpack"), ctx, backup_type="account"
@@ -428,7 +446,7 @@ async def test_preflight_blocks_all_admin_demotions_before_any_batch(manager, mo
         "create_user",
         [{"user_id": f"admin{i:03}", "role": "admin"} for i in range(100)],
     )
-    before = await manager.get_account_user_states("default")
+    before = (await manager.export_account_state("default"))["users"]
     snapshot = {
         "version": 1,
         "account_id": "source",
@@ -444,7 +462,7 @@ async def test_preflight_blocks_all_admin_demotions_before_any_batch(manager, mo
         ).restore_identities()
     write.assert_not_awaited()
     before_write.assert_not_awaited()
-    assert await manager.get_account_user_states("default") == before
+    assert (await manager.export_account_state("default"))["users"] == before
 
 
 @pytest.mark.asyncio
@@ -457,7 +475,7 @@ async def test_preflight_does_not_count_an_admin_pending_deletion(manager):
         owner_account_id="default",
         owner_user_id="operator",
     )
-    before = await manager.get_account_user_states("default")
+    before = (await manager.export_account_state("default"))["users"]
     snapshot = {
         "version": 1,
         "account_id": "source",
@@ -470,12 +488,12 @@ async def test_preflight_does_not_count_an_admin_pending_deletion(manager):
             manager, context(role=Role.ROOT), snapshot, before_write=before_write
         ).restore_identities()
     before_write.assert_not_awaited()
-    assert await manager.get_account_user_states("default") == before
+    assert (await manager.export_account_state("default"))["users"] == before
 
 
 @pytest.mark.asyncio
 async def test_preflight_rejects_long_new_user_before_creating_prior_batches(manager, monkeypatch):
-    before = await manager.get_account_user_states("default")
+    before = (await manager.export_account_state("default"))["users"]
     snapshot = {
         "version": 1,
         "account_id": "source",
@@ -493,10 +511,10 @@ async def test_preflight_rejects_long_new_user_before_creating_prior_batches(man
         ).restore_identities()
     write.assert_not_awaited()
     before_write.assert_not_awaited()
-    assert await manager.get_account_user_states("default") == before
+    assert (await manager.export_account_state("default"))["users"] == before
     snapshot["users"] = [{"user_id": "z" * 64, "role": "user", "frozen_files": []}]
     await AccountRestore(manager, context(), snapshot).restore_identities()
-    assert "z" * 64 in await manager.get_account_user_states("default")
+    assert "z" * 64 in (await manager.export_account_state("default"))["users"]
 
 
 @pytest.mark.asyncio
@@ -523,7 +541,7 @@ async def test_file_restore_promotes_replacement_before_demoting_sole_admin(mana
     await AccountRestore(
         manager, context("target", "a-admin", Role.ROOT), snapshot
     ).restore_identities()
-    states = await manager.get_account_user_states("target")
+    states = (await manager.export_account_state("target"))["users"]
     assert states["a-admin"]["role"] == "user"
     assert all(states[user["user_id"]]["role"] == "admin" for user in users)
 

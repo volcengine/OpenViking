@@ -170,11 +170,11 @@ def validate_account_snapshot(value: object) -> dict[str, Any]:
 
 async def capture_account_snapshot(manager, ctx: RequestContext) -> dict[str, Any]:
     """Read complete fresh maintenance metadata without credentials or point reads."""
-    if await manager.get_account_status(ctx.account_id) != "active":
+    state = await manager.export_account_state(ctx.account_id)
+    if state is None or state["status"] != "active":
         raise FailedPreconditionError("Backup requires an active registered account")
-    states = await manager.get_account_user_states(ctx.account_id)
     users = []
-    for user_id, user in states.items():
+    for user_id, user in state["users"].items():
         if user["deleting"]:
             raise FailedPreconditionError("Cannot back up a user pending deletion")
         users.append(
@@ -185,7 +185,7 @@ async def capture_account_snapshot(manager, ctx: RequestContext) -> dict[str, An
             }
         )
     groups = []
-    for group_id, members in (await manager.get_group_memberships(ctx.account_id)).items():
+    for group_id, members in state["groups"].items():
         members = sorted(members)
         groups.append({"group_id": group_id, "members": members})
     return validate_account_snapshot(
@@ -224,9 +224,10 @@ class AccountRestore:
         if ctx.role not in {Role.ADMIN, Role.ROOT}:
             raise PermissionDeniedError("Account restore requires ROOT or ADMIN")
         manager.require_writable()
-        if await manager.get_account_status(ctx.account_id) != "active":
+        state = await manager.export_account_state(ctx.account_id)
+        if state is None or state["status"] != "active":
             raise FailedPreconditionError("Restore requires an active registered target account")
-        current_users = await manager.get_account_user_states(ctx.account_id)
+        current_users = state["users"]
         roles = {}
         for user in self.snapshot["users"]:
             user_id, role = user["user_id"], user["role"]
@@ -271,7 +272,7 @@ class AccountRestore:
             final_roles = {user["user_id"]: user["role"] for user in self.snapshot["users"]}
             if active_admins <= final_roles.keys() and Role.ADMIN not in final_roles.values():
                 raise FailedPreconditionError("Cannot demote the last active account admin")
-        current_groups = await manager.get_group_memberships(ctx.account_id)
+        current_groups = state["groups"]
         for group in self.snapshot["groups"]:
             current = set(current_groups.get(group["group_id"], []))
             for member in current.symmetric_difference(group["members"]):

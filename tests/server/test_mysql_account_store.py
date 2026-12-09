@@ -213,7 +213,7 @@ async def test_mysql_restore_replaces_sole_admin_across_batches(mysql_accounts, 
     }
     ctx = RequestContext(user=UserIdentifier("acme", "a-admin"), role=Role.ROOT)
     await AccountRestore(manager, ctx, snapshot).restore_identities()
-    states = await manager.get_account_user_states("acme")
+    states = (await manager.export_account_state("acme"))["users"]
     assert states["a-admin"]["role"] == "user"
     assert all(states[u["user_id"]]["role"] == "admin" for u in users)
     # A snapshot without any replacement must still fail the last-admin guard.
@@ -226,7 +226,7 @@ async def test_mysql_restore_replaces_sole_admin_across_batches(mysql_accounts, 
         await AccountRestore(manager, ctx, snapshot, before_write=before_write).restore_identities()
     before_write.assert_not_awaited()
     batches.assert_not_awaited()
-    assert await manager.get_account_user_states("acme") == states
+    assert (await manager.export_account_state("acme"))["users"] == states
 
 
 async def test_mysql_restore_batch_rechecks_deletion_and_tenant_scope(mysql_accounts, mysql_params):
