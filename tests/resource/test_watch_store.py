@@ -66,7 +66,7 @@ async def make_store(request, tmp_path):
             "path": str(tmp_path / "watch.db"),
             "credential_encryption_key": ENCRYPTION_KEY,
         }
-    elif request.param == "mysql":
+    elif request.param in {"mysql", "mysql-orm"}:
         if not MYSQL_PARAMS:
             pytest.skip("OPENVIKING_WATCH_MYSQL_PARAMS is not configured")
         base = json.loads(MYSQL_PARAMS)
@@ -75,6 +75,17 @@ async def make_store(request, tmp_path):
 
         def provision():
             connection = _mysql_connection(base)
+            if request.param == "mysql-orm":
+                from sqlalchemy.dialects import mysql
+                from sqlalchemy.schema import CreateIndex, CreateTable
+
+                from openviking.resource.watch_store_sql import watch_tables
+
+                model = watch_tables(table)
+                with connection.cursor() as cursor:
+                    for statement in (CreateTable(model), *(CreateIndex(i) for i in model.indexes)):
+                        cursor.execute(str(statement.compile(dialect=mysql.dialect())))
+                return connection
             sql = SCHEMA.read_text()
             sql = sql[sql.index("CREATE TABLE") :].replace("ov_watch_tasks", table)
             with connection.cursor() as cursor:
@@ -135,6 +146,7 @@ async def make_store(request, tmp_path):
         else:
             cls = {
                 "mysql": MySQLWatchStore,
+                "mysql-orm": MySQLWatchStore,
                 "postgres": PostgresWatchStore,
                 "sqlite": SQLiteWatchStore,
                 "http": SQLiteWatchStore,
@@ -177,6 +189,22 @@ async def create(store, uri="viking://resources/a", *, initial_run_id=None, due=
     task.next_execution_time = task.calculate_next_execution_time() if task.is_active else None
     await store.create_task(task, initial_run_id=initial_run_id)
     return task
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("make_store", ["sqlite", "mysql-orm"], indirect=True)
+async def test_generated_schema_preserves_watch_claim_epoch_precision(store):
+    task = await create(store)
+    run = await store.begin_run(await store.get_candidate(task.task_id), manual=True)
+    assert run is not None
+    assert (await store.get_state(task.task_id)).run_started_at == run.started_at
+    assert await store.attach_task(task.task_id, "precise-run", started_at=run.started_at)
+    result = WatchRunResult(status="completed", execution_task_id="precise-run")
+    assert not await store.finish_run(
+        task.task_id, "precise-run", result, started_at=run.started_at + 0.01
+    )
+    assert await store.finish_run(task.task_id, "precise-run", result, started_at=run.started_at)
+    assert (await store.get_state(task.task_id)).run_started_at is None
 
 
 @pytest.mark.asyncio

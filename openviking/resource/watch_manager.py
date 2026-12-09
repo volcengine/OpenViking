@@ -489,7 +489,9 @@ class WatchManager:
 
         return await run_to_completion(submit)
 
-    async def _trigger(self, task_id: str, *, manual: bool) -> Optional[WatchReceipt]:
+    async def _trigger(
+        self, task_id: str, *, manual: bool, retry_terminal: bool = True
+    ) -> Optional[WatchReceipt]:
         task = await self.store.get_candidate(task_id)
         if task is None:
             return None
@@ -498,7 +500,7 @@ class WatchManager:
             if state is None or state.deleted:
                 return None
             if state.run_started_at is not None:
-                return await self._reuse(state, retry_terminal=True, manual=manual)
+                return await self._reuse(state, retry_terminal=retry_terminal, manual=manual)
         run = None
         lock_error = None
         try:
@@ -514,7 +516,7 @@ class WatchManager:
             # Another caller may have attached its Task since the entry read.
             latest = await self.store.get_state(task_id)
             receipt = (
-                await self._reuse(latest, retry_terminal=True, manual=manual)
+                await self._reuse(latest, retry_terminal=retry_terminal, manual=manual)
                 if latest and not latest.deleted
                 else None
             )
@@ -656,9 +658,10 @@ class WatchManager:
         if record is None:
             return None
         if record.is_terminal():
-            await self.settle_running(self.observation(state), record)
-            if retry_terminal:
-                return await self._trigger(run.task_id, manual=manual)
+            settled = await self.settle_running(self.observation(state), record)
+            # CAS 未生效时复用原回执，一次调用至多重领一次。
+            if retry_terminal and settled:
+                return await self._trigger(run.task_id, manual=manual, retry_terminal=False)
         return WatchReceipt(run.task_id, run.run_id, True)
 
     async def _submit_resource(self, run: WatchRun, on_task_created: Any) -> Any:

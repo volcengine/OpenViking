@@ -28,7 +28,7 @@ from sqlalchemy import (
     JSON,
     Boolean,
     Column,
-    Float,
+    Double,
     Index,
     MetaData,
     String,
@@ -108,7 +108,7 @@ _COLUMN_FIELDS = frozenset(
 class db_now(FunctionElement):
     """Statement-stable database time in epoch seconds, shared by every node."""
 
-    type = Float()
+    type = Double()
     inherit_cache = True
 
 
@@ -247,11 +247,11 @@ def watch_tables(
         Column("target_uri", Text().with_variant(Text(collation="C"), "postgresql"), nullable=True),
         Column("enabled", Boolean, nullable=False),
         Column("deleted", Boolean, nullable=False, default=False),
-        Column("watch_interval", Float, nullable=False),
-        Column("next_run_at", Float, nullable=True),
+        Column("watch_interval", Double, nullable=False),
+        Column("next_run_at", Double, nullable=True),
         Column("current_run_id", key, nullable=True),
-        Column("run_started_at", Float, nullable=True),
-        Column("last_execution_time", Float, nullable=True),
+        Column("run_started_at", Double, nullable=True),
+        Column("last_execution_time", Double, nullable=True),
         Column("last_task_id", key, nullable=True),
         Column("last_status", String(64), nullable=True),
         Column("last_error", Text, nullable=True),
@@ -259,8 +259,8 @@ def watch_tables(
         Column("connector", Boolean, nullable=False, default=False),
         Column("auth_state", Text, nullable=True),
         Column("connector_states", Text, nullable=True),
-        Column("created_at", Float, nullable=False),
-        Column("updated_at", Float, nullable=False),
+        Column("created_at", Double, nullable=False),
+        Column("updated_at", Double, nullable=False),
     )
     if dialect == "postgresql":
         for suffix, keys in POSTGRES_WATCH_INDEX_KEYS.items():

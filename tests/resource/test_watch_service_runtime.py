@@ -194,6 +194,20 @@ async def test_completed_duplicate_submits_next_real_task(assembly):
 
 
 @pytest.mark.asyncio
+async def test_terminal_run_with_failed_settlement_does_not_recurse(assembly, monkeypatch):
+    a = assembly
+    task = await seed(a, is_active=False)
+    first = await a.service.trigger(task.task_id)
+    await a.tracker.complete(first.task_id, {}, **OWNER)
+    settle = AsyncMock(return_value=False)
+    monkeypatch.setattr(a.service, "settle_running", settle)
+    receipt = await asyncio.wait_for(a.service.trigger(task.task_id), 1)
+    assert receipt.task_id == first.task_id and receipt.reused
+    settle.assert_awaited_once()
+    a.resources.refresh_resource.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_runtime_shutdown_waits_for_inflight_submission(assembly):
     a = assembly
     task = await seed(a)
