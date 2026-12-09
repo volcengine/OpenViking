@@ -16,7 +16,7 @@ const CREATED = "kind = 'message.created'";
 const EVENT_AT = 'COALESCE(create_time_ms, received_at_ms)';
 const SENT_AT = 'COALESCE(sent_at_ms, created_at_ms)';
 
-// Names come from the router's input lines ([… msg=om_x … from=Ada …]); the
+// Names come from the router's input lines ([… message_id=om_x … from=Ada …]); the
 // database keeps only sender ids.
 function namesFromTurns(reader, chatId, { since = null, until = null, limit = 400 } = {}) {
   const byMessage = new Map();
@@ -29,7 +29,7 @@ function namesFromTurns(reader, chatId, { since = null, until = null, limit = 40
     const input = parseJson(row.detail_json, {}).input;
     if (typeof input !== 'string') continue;
     for (const [meta] of input.matchAll(line)) {
-      const msg = /\bmsg=(\S+)/.exec(meta)?.[1];
+      const msg = /\b(?:message_id|msg)=(\S+)/.exec(meta)?.[1];
       const from = /\bfrom=([^\]\s]+)/.exec(meta)?.[1];
       if (msg && from && !byMessage.has(msg)) byMessage.set(msg, from.slice(0, 64));
     }

@@ -48,7 +48,7 @@ export function formatEventLine(event) {
     ...(event.connectorInstance !== event.source ? [`instance=${metadataTag(event.connectorInstance)}`] : []),
     `kind=${metadataTag(event.kind)}`,
     // A non-chat event that can be answered (a mail) carries its reply target.
-    ...(event.messageId ? [`msg=${metadataTag(event.messageId)}`] : []),
+    ...(event.messageId ? [`message_id=${metadataTag(event.messageId)}`] : []),
     `event=${metadataTag(event.eventId)}`,
     `subject=${metadataTag(event.subject.type)}:${metadataTag(event.subject.id)}`,
     `time=${isoMinute(event.createTimeMs)}`,
@@ -147,7 +147,7 @@ function quoteTag(text) {
   return chars.length > QUOTE_CHARS ? `${chars.slice(0, QUOTE_CHARS).join('')}…` : words;
 }
 
-// `thread=` carries the full thread id, escaped like msg= and event=. It once
+// `thread=` carries the full thread id, escaped like message_id= and event=. It once
 // showed only a prefix: models passed that prefix to list_thread_messages,
 // which rejects it, and threads sharing a prefix looked like one thread.
 export function chatTag(chatId, threadId) {
@@ -196,7 +196,7 @@ function renderInboundContent(message) {
 
 export function larkEditNotice(message) {
   return message.kind === 'message.edited' || message.kind === 'message.task_edited'
-    ? `[Lark edit of msg=${metadataTag(message.messageId)}. Use this full text in place of earlier versions.]` : '';
+    ? `[Lark edit of message_id=${metadataTag(message.messageId)}. Use this full text in place of earlier versions.]` : '';
 }
 
 // What a quoted inbound message says, for quote=: @names as on its own line,
@@ -223,8 +223,8 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const ownerTag = authenticated?.owner ? ' owner=1' : '';
   const replyTo = authenticated?.replyTo;
   // A quoted message Core has stored shows how it begins, whoever wrote it. One
-  // Core never saw shows its full id, escaped like msg=, so the model can match
-  // it against msg= in history or pass it to a tool (a prefix could do neither).
+  // Core never saw shows its full id, escaped like message_id=, so the model can match
+  // it against message_id= in history or pass it to a tool (a prefix could do neither).
   const quote = replyTo?.kind === 'me' || replyTo?.kind === 'user' ? quoteTag(replyTo.text) : '';
   const replyTag = replyTo
     ? ` reply_to=${replyTo.kind === 'me'
@@ -238,7 +238,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const mentionTag = MENTION_TARGETS.has(authenticated?.mention) ? ` mention=${authenticated.mention}` : '';
   const line = `[chat=${chatTag(metadataTag(message.chatId), message.threadId)}${message.external ? ' external=true' : ''} source=${message.source || 'lark'}${chatTypeTag(message.chatType)}`
     + (message.connectorInstance && message.connectorInstance !== message.source ? ` instance=${metadataTag(message.connectorInstance)}` : '')
-    + ` msg=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}`
+    + ` message_id=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}`
     + (message.messageType === 'card_action' ? ` card=${message.parentId}` : '')
     + (['recall', 'reaction'].includes(message.messageType) ? ` target=${metadataTag(message.parentId)}` : '')
     + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}${ownerTag}`
@@ -254,7 +254,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
 // continuous session holds a chat's lines among those of every other chat;
 // here they sit next to the line they lead up to, so whom it answers can be
 // read off them. They are history, not inputs: no event= to decide on, but a
-// msg= to reply or react to (a held line is shown nowhere else), and each one
+// message_id= to reply or react to (a held line is shown nowhere else), and each one
 // clipped. At most CONTEXT_MAX, and never fewer than CONTEXT_MIN
 // when the chat has that many, so a busy chat still shows what led up to it.
 const CONTEXT_MAX = 20;
@@ -284,7 +284,7 @@ function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList
     if (root) lines = [contextLine(store, root, isOwner), ...lines];
   }
   if (lines.length === 0) return '';
-  const label = event.messageId ? `msg=${event.messageId}` : `event=${event.eventId}`;
+  const label = event.messageId ? `message_id=${event.messageId}` : `event=${event.eventId}`;
   const scope = threadId ? 'thread' : 'chat';
   const header = total > rows.length
     ? `the last ${lines.length} of the ${total} lines in this ${scope} since your last input from it, oldest first`
@@ -314,7 +314,7 @@ function contextLine(store, item, isOwner) {
       : '';
   return `- ${time} from=${fromLabel(message.chatId, message.senderId, null, message.source, message.senderName)}`
     + `${isOwner(message) ? ' owner=1' : ''}${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${replyTag}`
-    + `${message.messageId ? ` msg=${metadataTag(message.messageId)}` : ''}`
+    + `${message.messageId ? ` message_id=${metadataTag(message.messageId)}` : ''}`
     + `: ${clipped(quotedContent(message))}`;
 }
 

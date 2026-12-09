@@ -36,7 +36,7 @@ test('DWS file and its quoted request preserve the exact file message ID', () =>
     quoted_message: { conversation_id: group, message_id: fixture.message_id, content },
   }, { group, tenantId: config.tenantId });
   assert.equal(followUp.message.parent_id, file.message.id);
-  assert.ok(followUp.content.text.includes(`Quoted [file name="paper.pdf" msg=${file.message.id}]`));
+  assert.ok(followUp.content.text.includes(`Quoted [file name="paper.pdf" message_id=${file.message.id}]`));
 });
 
 test('DWS downloads same-name attachments by message ID through the media operation', async t => {

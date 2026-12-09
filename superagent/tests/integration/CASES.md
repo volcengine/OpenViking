@@ -54,7 +54,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 
 | Rule | Statement | Source | Varies with |
 |---|---|---|---|
-| `in.line` | When a Connector reports a chat message, the model gets it as one line whose `event=`, `msg=` and `chat=` work verbatim as tool arguments. | `src/runtime-input.mjs:180-215`, `agent/facts.md:9-15` | |
+| `in.line` | When a Connector reports a chat message, the model gets it as one line whose `event=`, `message_id=` and `chat=` work verbatim as tool arguments. | `src/runtime-input.mjs:180-215`, `agent/facts.md:9-15` | |
 | `out.same-conversation` | When the model answers a line without `thread=`, the message lands in that line's conversation. | `agent/mechanisms.md:15-19` | |
 | `out.tools-only` | When a turn ends, its final text and thinking produce no Connector action: only delivery tools reach people. | `agent/mechanisms.md:7` | |
 | `in.file` | When the model calls `get_message_media` on a line with a file attachment, it can read the file's content. | `src/actions/service.mjs:1585-1592` | |
@@ -275,7 +275,7 @@ listModels, applySettings), and the Core neither sends one nor records one
 that happened. A `/compact` line cannot
 reach a CLI either: a direct message starting with `/` is the Core's own
 command (`src/commands.mjs:67-87`), and a group line reaches the model inside
-`[chat=… source=… msg=…] text` (`src/runtime-input.mjs`), so it never starts
+`[chat=… source=… message_id=…] text` (`src/runtime-input.mjs`), so it never starts
 with a slash. A case would therefore have to force the CLI to compact by
 itself and then read the CLI's own transcript for proof, which no case of this
 suite does today.

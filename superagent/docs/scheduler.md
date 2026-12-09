@@ -26,7 +26,7 @@ Two problems with putting every input into the running turn at once:
 
 The inbox (`packages/daemon/src/inbox.mjs`) changes when and how inputs reach the
 model, not what they look like: an input line is the same line either way, with
-the same `event=`, `msg=` and authenticated tags.
+the same `event=`, `message_id=` and authenticated tags.
 
 ### Flow
 
@@ -113,7 +113,7 @@ router ──reply_message / send_message──▶ ActionService ──▶ Conne
 ### Tasks
 
 A task is a row in `tasks` (created on first use, like `inbox_pending`): its
-origin (the input the result answers: `event=`, `msg=`, chat, thread, requester),
+origin (the input the result answers: `event=`, `message_id=`, chat, thread, requester),
 title, the router's note (≤ 30 words of routing facts, never a plan), status,
 the worker's session, and the latest summary, draft, question and artifacts.
 `task_inputs` holds every line routed to it, in order. `task_input_claims`
@@ -569,7 +569,7 @@ Antigravity keep their own session files in their homes; those are not swept.
 
 ```
 [task report] task=t3 round=2 state=done title="排查飞书名字泄露" requester=陈锦
-origin: chat=oc_... thread=omt_... source=lark msg=om_... event=...
+origin: chat=oc_... thread=omt_... source=lark message_id=om_... event=...
 summary:
 | ...
 draft:
@@ -579,7 +579,7 @@ draft:
 `round=` appears once a task has had more than one round; the origin is that
 round's. Worker text is quoted (`| `), so it cannot pass for an input line. The router
 receives the full stored draft (up to the 20,000-character reporting limit)
-and presents it with `reply_message` to the origin `msg=`. The worker writes a
+and presents it with `reply_message` to the origin `message_id=`. The worker writes a
 complete result under its fixed policy without loading the instance SOUL. The
 router applies applicable explicit SOUL instructions for reply language, tone,
 length or organization; without them it relays the draft and question as written.

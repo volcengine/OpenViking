@@ -720,7 +720,7 @@ export class ActionService {
   resolveDecision(input, caller, verb = 'Delivery blocked') {
     const rows = this.inputEvents(input.decision_id, input.decision_instance ?? null);
     if (rows.length === 0) {
-      throw blocked('unknown_decision', `${verb}: decision_id is not the event= of an accepted daemon-authenticated input (msg= is not accepted). ${NO_ACTION}`);
+      throw blocked('unknown_decision', `${verb}: decision_id is not the event= of an accepted daemon-authenticated input (message_id= is not accepted). ${NO_ACTION}`);
     }
     if (rows.length > 1) {
       throw blocked('decision_ambiguous', `${verb}: decision_id is an event on ${rows.length} instances. Pass that line's instance= (or source= when it has none) as decision_instance. ${NO_ACTION}`);
@@ -931,7 +931,7 @@ export class ActionService {
   // Where a refusal sends the model: inputs still waiting in the scope go to it
   // now; else those accepted there after `seq` are quoted (the last few), since
   // ones it was shown before are no longer in its inbox and no tool reads them
-  // back by event=. A quote has no msg=, which is never a decision_id.
+  // back by event=. A quote has no message_id=, which is never a decision_id.
   saidThere(scopeKey, seq, caller) {
     const waiting = this.deliverWaiting(scopeKey);
     if (waiting > 0) {
@@ -1049,7 +1049,7 @@ export class ActionService {
   // message in the same chat asked for from a thread; add one if it is needed.
   assertStaysInThread(fence, connector, chatId) {
     if (!fence.thread_id || connector !== fence.connector_instance || chatId !== fence.chat_id) return;
-    // A card action's msg= is internal (ca_...); replies go to its card= id.
+    // A card action's message_id= is internal (ca_...); replies go to its card= id.
     const target = ['card_action', 'reaction'].includes(fence.message_type) ? fence.parent_id : fence.message_id;
     throw blocked('thread_target_mismatch',
       `Delivery blocked: decision_id is a message inside a thread, and send_message to its chat posts outside that thread. Answer inside the thread with reply_message, message_id=${target}, reply_in_thread=true. If this message does not answer that thread but carries out a request made in another conversation, decide on the newest input where that request was made instead. ${NO_ACTION}`);
@@ -1093,7 +1093,7 @@ export class ActionService {
     }
     if (input.markdown === undefined) throw blocked('invalid_input', `An interim message is text only: use markdown. ${NO_ACTION}`);
     if (connector !== fence.connector_instance || !convKey || convKey !== fence.conv_key) {
-      throw blocked('invalid_input', `An interim message goes only where decision_id is: the same chat, and inside its thread when it has one (reply to its msg=). ${NO_ACTION}`);
+      throw blocked('invalid_input', `An interim message goes only where decision_id is: the same chat, and inside its thread when it has one (reply to its message_id=). ${NO_ACTION}`);
     }
     caller.trace.interim = true;
     return true;
@@ -1377,7 +1377,7 @@ export class ActionService {
   async proposeReply(input, caller, connector, fence) {
     const target = this.store.eventByMessageId(input.message_id, connector);
     if (!target || target.chat_id) {
-      throw blocked('invalid_target', `message_id must be a mail this daemon received (its msg= value). ${NO_ACTION}`);
+      throw blocked('invalid_target', `message_id must be a mail this daemon received (its message_id= value). ${NO_ACTION}`);
     }
     // The owner answers on their primary IM: a card where it can show one,
     // else a numbered message.

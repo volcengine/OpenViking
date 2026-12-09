@@ -186,7 +186,7 @@ function fakeLarkSource(dir) {
 // 'complete' | 'fail' (with FAIL_BLOB) | 'ack-only' | 'silent' (calls
 // stay_silent on the newest event= of the turn input over the daemon's agent
 // tool socket, as a real runtime's MCP adapter would, then completes) |
-// 'reply' (likewise answers the newest msg= with reply_message "mock reply") |
+// 'reply' (likewise answers the newest message_id= with reply_message "mock reply") |
 // 'covers-reply' (waits briefly for steered input, then answers the first
 // message with the newest event as decision_id and every event in covers) |
 // 'loop' (like 'silent', but a turn whose input says LOOP keeps calling
@@ -237,7 +237,7 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
     const logError = (error) => fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'tool-error', text: String(error.message) }) + '\\n');
     const replyToNewest = (text) => {
       const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
-      const target = [...text.matchAll(/ msg=(\\S+)/g)].at(-1)?.[1];
+      const target = [...text.matchAll(/ message_id=(\\S+)/g)].at(-1)?.[1];
       if (!decision) return Promise.resolve();
       return callTool(actionEndpoint('fake-codex'), 'reply_message', { decision_id: decision, message_id: target, markdown: 'mock reply' })
         .catch(logError);
@@ -271,7 +271,7 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
           send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } });
         } else if (BEHAVIOR === 'silent' || BEHAVIOR === 'reply') {
           const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
-          const target = [...text.matchAll(/ msg=(\\S+)/g)].at(-1)?.[1];
+          const target = [...text.matchAll(/ message_id=(\\S+)/g)].at(-1)?.[1];
           const done = () => send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } });
           if (!decision) { done(); return; }
           const [tool, input] = BEHAVIOR === 'silent' ? ['stay_silent', { decision_id: decision, reason: 'mock' }]
@@ -286,7 +286,7 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
           setTimeout(() => {
             const current = turnTexts.get(turnId) ?? text;
             const events = [...current.matchAll(/ event=(\\S+)/g)].map((match) => match[1]);
-            const targets = [...current.matchAll(/ msg=(\\S+)/g)].map((match) => match[1]);
+            const targets = [...current.matchAll(/ message_id=(\\S+)/g)].map((match) => match[1]);
             if (!events.length || !targets.length) { done(); return; }
             const input = {
               decision_id: events.at(-1),
@@ -304,7 +304,7 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
           }, 250);
         } else if (BEHAVIOR === 'loop' || BEHAVIOR === 'reply-loop') {
           const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
-          const target = [...text.matchAll(/ msg=(\\S+)/g)].at(-1)?.[1];
+          const target = [...text.matchAll(/ message_id=(\\S+)/g)].at(-1)?.[1];
           const done = (status) => send({ method: 'turn/completed', params: { turn: { id: turnId, status } } });
           if (!decision) { done('completed'); return; }
           const [tool, input] = BEHAVIOR === 'loop' ? ['stay_silent', { decision_id: decision }]
@@ -329,7 +329,7 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
           const endpoint = actionEndpoint('fake-codex');
           let work = Promise.resolve();
           if (text.includes('[task report]')) {
-            const [, msg, event] = /origin: .*msg=(\\S+) event=(\\S+)/.exec(text) ?? [];
+            const [, msg, event] = /origin: .*message_id=(\\S+) event=(\\S+)/.exec(text) ?? [];
             const draft = text.split('\\n').filter((line) => line.startsWith('| ')).map((line) => line.slice(2)).join('\\n');
             work = callTool(endpoint, 'reply_message', { message_id: msg, decision_id: event, markdown: draft });
           } else if (/TASK/.test(text)) {

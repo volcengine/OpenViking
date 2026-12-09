@@ -237,7 +237,7 @@ export class OVRecall {
   }
 
   render(event, { sender, ownerPreferences, senderPreferences, entries }) {
-    const line = event.messageId ? `msg=${event.messageId}` : `event=${event.eventId}`;
+    const line = event.messageId ? `message_id=${event.messageId}` : `event=${event.eventId}`;
     const preferences = [];
     if (ownerPreferences) {
       preferences.push(`<memory who="owner" type="preferences">\n${ownerPreferences}\n</memory>`);

@@ -129,7 +129,7 @@ function setup(t, { router = { runtime: 'codex', model: 'gpt-5.6-sol', effort: '
   const settings = new WorkerSettings({ store, config, router: () => router, now: () => clock.now });
   const tasks = new TaskManager({
     db, config: { workspace }, executor, inbox, runtimes: settings, now: () => clock.now,
-    lineFor: (input) => `[chat=${input.chat_id} msg=${input.message_id} event=${input.event_id}] ${input.content}`,
+    lineFor: (input) => `[chat=${input.chat_id} message_id=${input.message_id} event=${input.event_id}] ${input.content}`,
     recordActivity: (kind, fields) => activities.push({ kind, ...fields }),
   });
   t.after(() => { tasks.shutdown(); inbox.stop(); });
