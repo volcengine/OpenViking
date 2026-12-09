@@ -852,23 +852,30 @@ export class PersonalAgentDaemon {
       return;
     }
     if (action !== 'cancel' && action !== 'apply') return;
+    // Settled from here on, so no redraw lands over it; but a card that could
+    // not be settled keeps its form, and its buttons must keep working.
     entry.settled = true;
-    let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
-    if (action === 'cancel') card = settledCard({ cancelled: true, snapshot, settings });
-    else {
-      const run = (name, arg) => executeCommand({ name, arg }, this.agentRuntime).catch((error) => ({ ok: false, text: safeError(error) }));
-      const runWorkers = (name, value) => applyWorkerSetting(name, value, {
-        settings, tasks: this.tasks, router: this.agentRuntime,
-      });
-      const result = await applySettings({ interaction, snapshot, settings, run, runWorkers, latest: entry.draft });
-      snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
-      card = settledCard({ ...result, snapshot, settings });
-      this.recordSystemActivity('command.executed', {
-        summary: `/runtime card → ${result.stale ? 'stale' : result.steps.map((step) => `${step.ok ? '✓' : '✗'} ${step.label}`).join(', ') || 'no change'}`,
-        status: result.stale || result.steps.some((step) => !step.ok) ? 'FAILED' : 'OK', conversationKey: event.conversationKey,
-      });
+    try {
+      let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
+      if (action === 'cancel') card = settledCard({ cancelled: true, snapshot, settings });
+      else {
+        const run = (name, arg) => executeCommand({ name, arg }, this.agentRuntime).catch((error) => ({ ok: false, text: safeError(error) }));
+        const runWorkers = (name, value) => applyWorkerSetting(name, value, {
+          settings, tasks: this.tasks, router: this.agentRuntime,
+        });
+        const result = await applySettings({ interaction, snapshot, settings, run, runWorkers, latest: entry.draft });
+        snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
+        card = settledCard({ ...result, snapshot, settings });
+        this.recordSystemActivity('command.executed', {
+          summary: `/runtime card → ${result.stale ? 'stale' : result.steps.map((step) => `${step.ok ? '✓' : '✗'} ${step.label}`).join(', ') || 'no change'}`,
+          status: result.stale || result.steps.some((step) => !step.ok) ? 'FAILED' : 'OK', conversationKey: event.conversationKey,
+        });
+      }
+      await editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
+    } catch (error) {
+      entry.settled = false;
+      throw error;
     }
-    await editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
   }
 
   runMaintenance() {

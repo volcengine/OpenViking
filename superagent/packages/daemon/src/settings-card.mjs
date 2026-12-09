@@ -297,6 +297,10 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
 
   const stays = draft.router === snapshot.runtime;
   const routerReady = stays || (RUNTIME_IDS.includes(draft.router) && step('router Runtime', await run('runtime', draft.router)));
+  // The sides whose form was drawn for another runtime: their model and effort are left as is.
+  const skipped = [];
+  const chose = (...names) => names.some((name) => typeof form[name] === 'string' && form[name] !== DEFAULT);
+  if (routerReady && !routerForm && chose('router_model', 'router_effort')) skipped.push('router');
   if (routerReady && routerForm) {
     const routerModel = typeof form.router_model === 'string' ? form.router_model : DEFAULT;
     if (routerModel !== DEFAULT && !(stays && routerModel === snapshot.model)) step('router 模型', await run('model', routerModel));
@@ -310,6 +314,7 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
     const workerReady = draft.worker === (settings.configuredRuntime() ?? FOLLOW)
       || step('worker Runtime', await runWorkers('runtime', draft.worker));
     const runtime = followsRouter ? draft.router : draft.worker;
+    if (workerReady && !workerForm && chose('worker_model', 'worker_effort')) skipped.push('worker');
     if (workerReady && workerForm && settings.preferred() === runtime && isWorkerRuntime(runtime)) {
       const own = settings.own(runtime);
       const model = typeof form.worker_model === 'string' ? form.worker_model : null;
@@ -318,11 +323,11 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
       if (effort && effort !== (own.effort || DEFAULT)) step('worker 推理档位', await runWorkers('effort', effort));
     }
   }
-  return { stale: false, steps };
+  return { stale: false, steps, skipped };
 }
 
 // The card once answered: what each step did, and what is set now.
-export function settledCard({ stale = false, cancelled = false, steps = [], snapshot, settings = null }) {
+export function settledCard({ stale = false, cancelled = false, steps = [], skipped = [], snapshot, settings = null }) {
   const failed = steps.filter((entry) => !entry.ok).length;
   const [title, template] = cancelled ? ['已取消，设置没有修改', TONE.stopped] : stale ? ['设置已在别处修改，没有应用', TONE.attention]
     : steps.length === 0 ? ['设置没有改动', TONE.neutral] : failed === steps.length ? ['设置未应用', TONE.attention]
@@ -332,6 +337,9 @@ export function settledCard({ stale = false, cancelled = false, steps = [], snap
     elements.push(markdown(steps.map((entry) => `${entry.ok ? '✅' : '❌'} **${entry.label}**　${md(entry.text)}`).join('\n')));
   }
   if (stale) elements.push(note('卡片发出后设置被其他命令改过：请重新发送 /runtime，在最新的设置上修改'));
+  if (skipped.length) {
+    elements.push(note(`提交时卡片还没换成新 Runtime 的选项：${skipped.join('、')} 的模型和推理档位没有改，需要时再发 /runtime 修改`));
+  }
   elements.push(nowStrip(snapshot, settings), note('/runtime 再次修改'));
   return { schema: '2.0', config: { update_multi: true }, header: { template, title: plain(title) }, body: { elements } };
 }

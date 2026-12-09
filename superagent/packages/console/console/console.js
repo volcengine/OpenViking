@@ -897,9 +897,10 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
           feedback.classList.add(result.ok ? 'ok' : 'bad');
           feedback.textContent = routerFeedback(key, value, result);
           // A failed switch moves the revision too, so only `stale` means
-          // someone else changed the settings; any other failure keeps its own
-          // reason, and a retry goes out on the settings just returned.
-          if (!result.ok) {
+          // someone else changed the settings: that one keeps the form closed
+          // (the drawer was drawn from the old values). Any other failure keeps
+          // its own reason, and a retry goes out on the settings just returned.
+          if (!result.ok && result.code !== 'stale') {
             choice.disabled = false;
             describe();
           }
@@ -1101,13 +1102,15 @@ async function renderChannelList(seq) {
 function channelCardHead(item, displayName, lark) {
   const bot = lark?.bot ?? null;
   const name = bot?.name || displayName || channelLabel(item.id);
+  // Only Lark tells us the bot's own name; elsewhere this is the instance's.
+  const named = bot?.name ? '' : t("平台未提供机器人名称，这里显示实例名");
   const initial = name.slice(0, 1);
   const avatar = bot?.avatar ? avatarImg(null, h('span', {}, initial)) : h('span', {}, initial);
   const role = item.primary ? t("主渠道") : t("附加渠道");
   return [
     h('span', { class: 'bot-avatar' }, avatar, h('span', { class: 'bot-badge', title: channelLabel(item.id) }, channelLogo(item.id, 'xs'))),
     h('div', { class: 'grow' },
-      h('b', { title: name }, name),
+      h('b', { title: named || name }, name),
       h('div', { class: 'muted', title: item.primary ? t("owner 私聊走这里") : '' }, `${channelLabel(item.id)} · ${role}`),
       item.account && !bot?.name ? h('div', { class: 'muted mono-line', title: item.account }, item.account) : null),
     stateChip(item),

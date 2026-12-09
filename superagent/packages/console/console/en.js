@@ -277,6 +277,7 @@ export default {
   "实例的 /health 读不到，下面的连接状态无法确认。": "Cannot read /health. Channel connection states are unconfirmed.",
   "会话统计读取失败：{0}": "Could not load chat statistics: {0}",
   "owner 私聊走这里": "Owner direct messages go here",
+  "平台未提供机器人名称，这里显示实例名": "The platform does not report the bot's name; this is the instance name",
   "附加渠道": "Additional channel",
   "下次重试 {0}": "Next retry {0}",
   "群聊": "Group chat",
