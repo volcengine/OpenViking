@@ -1,0 +1,265 @@
+[
+  {
+    "name": "default-service",
+    "protocol": "chat",
+    "model": "chat-model",
+    "upstreams": [
+      {
+        "id": "ark-payg.chat",
+        "protocol": "chat",
+        "base_url": "https://provider.example.org/v1",
+        "api_key": "fixture-provider",
+        "priority": 1,
+        "failover": true,
+        "accept_unlisted": true,
+        "vendor": "ark"
+      }
+    ],
+    "expected_first": "ark-payg.chat"
+  },
+  {
+    "name": "user-and-space",
+    "protocol": "chat",
+    "model": "chat-model",
+    "upstreams": [
+      {
+        "id": "u:svc-user.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-user.example.org/v1",
+        "api_key": "fixture-svc-user",
+        "priority": 2,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-space.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-space.example.org/v1",
+        "api_key": "fixture-svc-space",
+        "priority": 1,
+        "failover": true,
+        "accept_unlisted": false
+      }
+    ],
+    "expected_first": "u:svc-user.chat"
+  },
+  {
+    "name": "unlisted",
+    "protocol": "responses",
+    "model": "new-model",
+    "upstreams": [
+      {
+        "id": "svc-primary.responses",
+        "protocol": "responses",
+        "base_url": "https://svc-primary.example.org/v1",
+        "api_key": "fixture-svc-primary",
+        "priority": 2,
+        "failover": true,
+        "accept_unlisted": true
+      },
+      {
+        "id": "svc-secondary.responses",
+        "protocol": "responses",
+        "base_url": "https://svc-secondary.example.org/v1",
+        "api_key": "fixture-svc-secondary",
+        "priority": 1,
+        "failover": true,
+        "accept_unlisted": true
+      }
+    ],
+    "expected_first": "svc-primary.responses"
+  },
+  {
+    "name": "maximum-candidates",
+    "protocol": "chat",
+    "model": "chat-model",
+    "upstreams": [
+      {
+        "id": "svc-01.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-01.example.org/v1",
+        "api_key": "fixture-svc-01",
+        "priority": 16,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-02.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-02.example.org/v1",
+        "api_key": "fixture-svc-02",
+        "priority": 15,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-03.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-03.example.org/v1",
+        "api_key": "fixture-svc-03",
+        "priority": 14,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-04.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-04.example.org/v1",
+        "api_key": "fixture-svc-04",
+        "priority": 13,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-05.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-05.example.org/v1",
+        "api_key": "fixture-svc-05",
+        "priority": 12,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-06.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-06.example.org/v1",
+        "api_key": "fixture-svc-06",
+        "priority": 11,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-07.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-07.example.org/v1",
+        "api_key": "fixture-svc-07",
+        "priority": 10,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-08.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-08.example.org/v1",
+        "api_key": "fixture-svc-08",
+        "priority": 9,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-09.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-09.example.org/v1",
+        "api_key": "fixture-svc-09",
+        "priority": 8,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-10.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-10.example.org/v1",
+        "api_key": "fixture-svc-10",
+        "priority": 7,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-11.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-11.example.org/v1",
+        "api_key": "fixture-svc-11",
+        "priority": 6,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-12.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-12.example.org/v1",
+        "api_key": "fixture-svc-12",
+        "priority": 5,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-13.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-13.example.org/v1",
+        "api_key": "fixture-svc-13",
+        "priority": 4,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-14.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-14.example.org/v1",
+        "api_key": "fixture-svc-14",
+        "priority": 3,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-15.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-15.example.org/v1",
+        "api_key": "fixture-svc-15",
+        "priority": 2,
+        "failover": true,
+        "accept_unlisted": false
+      },
+      {
+        "id": "svc-16.chat",
+        "protocol": "chat",
+        "base_url": "https://svc-16.example.org/v1",
+        "api_key": "fixture-svc-16",
+        "priority": 1,
+        "failover": true,
+        "accept_unlisted": false
+      }
+    ],
+    "expected_first": "svc-01.chat"
+  },
+  {
+    "name": "profile-overlay",
+    "protocol": "anthropic",
+    "model": "message-model",
+    "upstreams": [
+      {
+        "id": "ark-coding-plan.anthropic",
+        "protocol": "anthropic",
+        "base_url": "https://provider.example.org",
+        "api_key": "fixture-provider",
+        "priority": 1,
+        "failover": true,
+        "accept_unlisted": true,
+        "vendor": "ark",
+        "allow_coding_plan": true
+      }
+    ],
+    "expected_first": "ark-coding-plan.anthropic",
+    "profile": {
+      "max_tokens": 3000,
+      "tools_read_only": true,
+      "client_overrides": false
+    }
+  },
+  {
+    "name": "inherited-profile",
+    "protocol": "anthropic",
+    "model": "message-model",
+    "upstreams": [
+      {
+        "id": "svc-space.anthropic",
+        "protocol": "anthropic",
+        "base_url": "https://svc-space.example.org",
+        "api_key": "fixture-svc-space",
+        "priority": 1,
+        "failover": true,
+        "accept_unlisted": false
+      }
+    ],
+    "expected_first": "svc-space.anthropic"
+  }
+]
