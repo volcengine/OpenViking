@@ -252,6 +252,7 @@ Explained in [Choose tools](04-openviking-tools.md#choose-tools) and [Limits](04
 | --- | --- | --- | --- | --- |
 | OpenViking tools | `gateway_tools` | `true` | | Offer OpenViking tools for Chat Completions, full-history Responses and Anthropic Messages. |
 | Tools (unchecked boxes) | `disabled_tools` | `[]` (none) | OpenViking tool names, without `openviking_` | Tools new conversations do not get; every other available tool is offered, including ones added later. |
+| — (API only) | `tools_read_only` | `false` | | Offer only the tools OpenViking marks read-only (`readOnlyHint` and not `destructiveHint`). |
 | Show tool calls | `show_tool_calls` | `true` | | Add a one-line notice to the reply for each OpenViking tool call. |
 | Rounds per request | `tool_max_rounds` | `null` (no limit) | 1 or more | Tool rounds after which further OpenViking calls are refused. |
 | Time limit per call | `tool_timeout_seconds` | `30` (seconds) | More than 0, up to 120 | A slower call returns an error to the model. |

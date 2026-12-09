@@ -85,7 +85,7 @@ description: 让模型通过 OpenViking 网关代为执行的工具检索、读�
 
 [上下文配置](08-context-profiles.md#context-profiles)中 **OpenViking 工具**部分的**工具**清单，决定模型能拿到哪些 OpenViking 工具。新建的上下文配置默认开启 **OpenViking 工具**，用**使用推荐设置创建**新建的也一样；所有工具默认都勾选，包括 `remember`、`write`、`edit`、`add_resource`、`forget`、`set_acl` 等会修改数据的工具。
 
-不想让模型使用的工具取消勾选即可。决定让模型使用会修改数据的工具之前，请先看[风险和控制点](#risks-and-controls)中的警告。
+不想让模型使用的工具取消勾选即可。只想提供不会修改数据的工具时，可以在配置上设置 `tools_read_only: true`（仅 API）：模型只会拿到 OpenViking 标注为只读的工具（`readOnlyHint` 为真且不带 `destructiveHint`），没有标注的工具不提供。决定让模型使用会修改数据的工具之前，请先看[风险和控制点](#risks-and-controls)中的警告。
 
 每个[上游](07-upstreams.md#upstreams)的**允许 OpenViking 工具**默认开启。两个开关都开启时，新对话获得选中的工具，名称加上 `openviking_` 前缀，例如 `openviking_find`、`openviking_read`。工具定义随对话中的每个请求发送，全部工具约占 3,500 个输入 token，所以取消用不到的工具也能省 token。
 

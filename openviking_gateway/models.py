@@ -59,6 +59,8 @@ class Policy(BaseModel):
     # Fallback when the upstream lists no window for the model; 1M is assumed when unset.
     context_window: int | None = Field(default=None, ge=1024, le=JSON_INT_MAX)
     gateway_tools: bool = True
+    # Offer only the MCP tools the catalog marks read-only (readOnlyHint, not destructiveHint).
+    tools_read_only: bool = False
     # MCP tool names; tools the server adds later stay enabled.
     disabled_tools: list[str] = Field(default_factory=list)
     # None means no limit, as in an agent harness's own tool loop.

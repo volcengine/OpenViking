@@ -85,7 +85,7 @@ What admins control:
 
 The **Tools** list in a [context profile](08-context-profiles.md#context-profiles)'s **OpenViking tools** section decides which OpenViking tools the model gets. New context profiles have **OpenViking tools** on, including those made with **Create with recommended settings**, and every tool is selected, including the ones that change data, such as `remember`, `write`, `edit`, `add_resource`, `forget` and `set_acl`.
 
-Uncheck the tools the model should not use. Before you leave any tool that changes data selected, read the warning in [Risks and controls](#risks-and-controls).
+Uncheck the tools the model should not use. To offer only tools that cannot change data, set `tools_read_only: true` on the profile (API only): the model then gets just the tools OpenViking annotates as read-only (`readOnlyHint` and not `destructiveHint`); unannotated tools are left out. Before you leave any tool that changes data selected, read the warning in [Risks and controls](#risks-and-controls).
 
 **Allow OpenViking tools** is on by default for every [upstream](07-upstreams.md#upstreams). With both switches on, new conversations get the selected tools with an `openviking_` prefix, such as `openviking_find` and `openviking_read`. Tool definitions go with every request in the conversation, and the full set adds about 3,500 input tokens, so unchecking tools nobody needs also saves tokens.
 

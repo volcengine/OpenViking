@@ -251,6 +251,7 @@ def context_override(policy, header):
         raise context_error(validation_detail(error))
     # Tool access only narrows: the header cannot offer a tool the profile withholds.
     merged.gateway_tools = merged.gateway_tools and saved.gateway_tools
+    merged.tools_read_only = merged.tools_read_only or saved.tools_read_only
     merged.disabled_tools = list(dict.fromkeys([*saved.disabled_tools, *merged.disabled_tools]))
     return {**policy, **merged.model_dump()}, sorted(override)
 

@@ -70,6 +70,21 @@ def test_tools_default_to_all_and_only_raw_disabled_names_are_excluded():
     assert "attachment_index" not in str(MCP_TOOLS)
 
 
+def test_read_only_profile_offers_only_tools_marked_read_only():
+    def tool(name, **hints):
+        return {**mcp_tool(name, {}), **({"annotations": hints} if hints else {})}
+
+    catalog = [
+        tool("find", readOnlyHint=True),
+        tool("forget", readOnlyHint=True, destructiveHint=True),
+        tool("write", readOnlyHint=False),
+        tool("health"),
+    ]
+    policy = Policy(tools_read_only=True).model_dump()
+    assert [t["function"]["name"] for t in select_tools(catalog, policy)] == ["openviking_find"]
+    assert len(select_tools(catalog, Policy().model_dump())) == 4
+
+
 def test_file_bytes_and_extracted_text():
     name, data = attachment_bytes(
         {
