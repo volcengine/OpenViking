@@ -3487,6 +3487,7 @@ function switchIcon(type) {
 
 function renderSourcePicker(picker = document.getElementById('source-picker')) {
   const control = createSelect({ label: t("数据来源"), value: sourceState.id,
+    className: 'select-sm select-up',
     options: [['', t("本机")], ...sourceState.options.map(({ id, label }) => [id, label])],
     onChange: changeSource, iconFor: (id) => switchIcon(id ? 'remote' : 'local') });
   const manage = h('button', { type: 'button', class: 'icon-btn sources-manage', 'aria-label': t("管理远程来源"),
