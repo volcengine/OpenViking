@@ -24,8 +24,7 @@ benchmark/document_understanding/
 ├── examples/                    # 内置评测集图片地址清单
 │   ├── omnidocbench.jsonl
 │   ├── pages.jsonl              # 单页示例
-│   ├── cases.jsonl              # 典型案例集（10 页）
-│   ├── cases/                   # 典型案例原图
+│   ├── cases/                   # 典型案例素材（部分为局部裁切）
 │   └── puredocbench/{clean,digital,real}.jsonl
 ├── docs/                        # 详细说明
 ```
@@ -39,7 +38,7 @@ benchmark/document_understanding/
 | PureDocBench Digital | 1,475 | [digital.jsonl](examples/puredocbench/digital.jsonl) |
 | PureDocBench Real | 1,475 | [real.jsonl](examples/puredocbench/real.jsonl) |
 | 单页示例 | 1 | [pages.jsonl](examples/pages.jsonl) |
-| 典型案例集 | 10 | [cases.jsonl](examples/cases.jsonl) · [案例说明](docs/showcase.md) |
+| **典型案例素材** | 10 | [examples/cases/](examples/cases/) · [案例说明](docs/showcase.md)（展示用，非可运行清单） |
 
 直接使用这些清单即可，无需自行下载或上传图片。
 

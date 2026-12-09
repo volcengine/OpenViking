@@ -24,8 +24,7 @@ benchmark/document_understanding/
 ├── examples/                    # bundled image manifests
 │   ├── omnidocbench.jsonl
 │   ├── pages.jsonl              # single-page smoke example
-│   ├── cases.jsonl              # curated showcase set (10 pages)
-│   ├── cases/                   # showcase source images
+│   ├── cases/                   # showcase source images (some are cropped close-ups)
 │   └── puredocbench/{clean,digital,real}.jsonl
 ├── docs/                        # detailed guides
 ```
@@ -39,7 +38,7 @@ benchmark/document_understanding/
 | PureDocBench Digital | 1,475 | [digital.jsonl](examples/puredocbench/digital.jsonl) |
 | PureDocBench Real | 1,475 | [real.jsonl](examples/puredocbench/real.jsonl) |
 | Single-page example | 1 | [pages.jsonl](examples/pages.jsonl) |
-| Curated showcases | 10 | [cases.jsonl](examples/cases.jsonl) · [showcase notes](docs/showcase.md) |
+| **Showcase images** | 10 | [examples/cases/](examples/cases/) · [showcase notes](docs/showcase.md) (for illustration, not a runnable manifest) |
 
 Use the manifests as-is; you do not need to download or upload any images yourself.
 
