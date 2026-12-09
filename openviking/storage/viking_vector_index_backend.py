@@ -1888,9 +1888,7 @@ class VikingVectorIndexBackend:
             return []
         result = await self.update(patches, ctx=ctx)
         if not result.ok:
-            if targets is not None or levels is not None:
-                raise RuntimeError("Failed to update search tags")
-            return []
+            raise RuntimeError("Failed to update search tags")
         return updated_records
 
     async def query(
