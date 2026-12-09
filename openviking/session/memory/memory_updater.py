@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 from openviking.core.namespace import context_type_for_uri
 from openviking.message import Message
-from openviking.message.part import TextPart
+from openviking.message.part import ImagePart, Part, TextPart
 from openviking.pyagfs.exceptions import AGFSConnectionError, AGFSIoError, AGFSTimeoutError
 from openviking.server.identity import RequestContext
 from openviking.session.memory.agent_file import is_static_agent_memory
@@ -343,9 +343,9 @@ class ExtractContext:
     ) -> Tuple[List[Message], Dict[int, ChunkMeta]]:
         """Build messages used by memory extraction.
 
-        Long text-only messages are split into derived chunks so event `ranges`
-        can point to a narrower source span without relying on brittle text
-        matching. The original session messages are not modified.
+        Long text parts in text and image messages are split into derived chunks
+        so event `ranges` can point to smaller source spans. Image parts retain
+        their order, and original session messages are not modified.
         """
         extraction_messages: List[Message] = []
         chunk_meta: Dict[int, ChunkMeta] = {}
@@ -361,11 +361,22 @@ class ExtractContext:
         cls, message: Message
     ) -> List[Tuple[Message, Optional[ChunkMeta]]]:
         parts = getattr(message, "parts", [])
-        if not parts or not all(isinstance(part, TextPart) for part in parts):
+        if not parts or not all(isinstance(part, (TextPart, ImagePart)) for part in parts):
             return [(message, None)]
 
-        text = "".join(part.text for part in parts)
-        chunks = cls._split_text_for_extraction(text)
+        if all(isinstance(part, TextPart) for part in parts):
+            parts = [TextPart("".join(part.text for part in parts))]
+
+        chunks: List[List[Part]] = [[]]
+        for part in parts:
+            if isinstance(part, TextPart):
+                text_chunks = cls._split_text_for_extraction(part.text)
+                chunks[-1].append(TextPart(text_chunks[0]))
+                chunks.extend([TextPart(text)] for text in text_chunks[1:])
+            else:
+                # Keep images at their original part boundaries inside the numbered chunks.
+                chunks[-1].append(part)
+
         if len(chunks) <= 1:
             return [(message, None)]
 
@@ -375,7 +386,7 @@ class ExtractContext:
                 id=f"{message.id}#chunk_{idx}",
                 role=message.role,
                 peer_id=getattr(message, "peer_id", None),
-                parts=[TextPart(chunk)],
+                parts=chunk,
                 created_at=message.created_at,
             )
             chunk_messages.append(
