@@ -627,9 +627,10 @@ describe('filesystem workbench', () => {
     mocks.search = { panel: 'terminal', uri: parentDirectory }
     mocks.agent.mockImplementation(({ children }) => children({}))
     mocks.console.mockImplementation(WorkbenchConsole)
-    const { container } = renderFilesystem()
+    renderFilesystem()
 
-    const input = container.querySelector('textarea[name="command"]')!
+    const input = await screen.findByRole('textbox')
+    expect(input.getAttribute('name')).toBe('command')
     fireEvent.change(input, {
       target: { value: 'ov add-resource "./notes/a file.md"' },
     })

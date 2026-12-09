@@ -48,7 +48,7 @@ it('uses the Console shortcuts and routes its commands through Studio’s data c
   )
   expect(document.querySelector('.ov-console__modes')).toBeNull()
   expect(document.querySelector('.ov-viking-bot')).toBeNull()
-  const input = screen.getByRole('textbox')
+  const input = await screen.findByRole('textbox')
   fireEvent.click(screen.getByRole('button', { name: /^compile/i }))
   expect(input).toHaveProperty(
     'value',
@@ -80,7 +80,7 @@ it('reuses the Idempotency-Key when retrying a compile command after a lost resp
   render(
     <WorkbenchConsole mode="command" onOpenResource={vi.fn()} toolbar={null} />,
   )
-  const input = screen.getByRole('textbox')
+  const input = await screen.findByRole('textbox')
   const cmd =
     'ov compile --from viking://resources/a --to viking://resources/b --skill viking://system/compile/example-skills/demo'
 
