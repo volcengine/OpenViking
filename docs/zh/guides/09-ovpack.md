@@ -206,7 +206,33 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 
 如果目标 account 已存在，使用它的 admin key，不要重复创建。如果其中已有业务数据，不要直接照抄这条恢复命令：先暂停写入、备份目标，并比对包内路径和目标内容，明确允许覆盖或删除的内容，或使用独立的干净目标。`overwrite` 会替换同路径内容，并删除备份声明 scope 内包中没有的旧路径；文件与目录的类型冲突可能删除已有子树。`fail` 检查 scope 根是否存在，不是逐文件冲突预检；`skip` 在 scope 已存在时跳过整次恢复。每次备份/恢复均以 account 为边界；其他 account 需要使用对应身份分别处理。
 
-账号和数据分别保存：
+用一次 CLI 命令联合备份账号和数据，传入 `--include-account` 和一个尚不存在的输出目录：
+
+```bash
+ov backup ./backups/full --include-account
+# 大备份可将数据保存为分片子目录：
+ov backup ./backups/full-sharded --include-account --include-vectors --max-part-size 256MB
+```
+
+第一条命令生成 `full/account.jsonl` 和 `full/data.ovpack`。
+指定 `--max-part-size` 时，数据保存到 `full-sharded/data/`（`manifest.json`
+及各分片），账号保存到同级的 `full-sharded/account.jsonl`。
+输出路径必须尚不存在。CLI 先下载账号快照，再备份数据；两者成功后才生成最终目录。
+普通失败会清理暂存文件，指定输出路径不会留下不完整的备份。
+`--include-account` 要求 `--wait true`，仅在 CLI 编排现有独立 HTTP 接口，
+不是数据备份请求字段；数据 manifest 仍不内嵌账号信息。
+两次采集不构成原子快照，需要一致性时仍须暂停身份和内容写入。
+
+切换到已初始化目标账号的管理员配置后，分别恢复这些文件：
+
+```bash
+ov restore-account ./backups/full/account.jsonl
+ov restore ./backups/full/data.ovpack --on-conflict overwrite
+# 分片数据备份则使用：
+ov restore ./backups/full-sharded/data --on-conflict overwrite
+```
+
+也可以分别备份和恢复账号与数据：
 
 ```bash
 ov backup-account ./backups/account.jsonl

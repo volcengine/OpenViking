@@ -50,20 +50,46 @@ pub async fn backup(
     client: &HttpClient,
     to: Option<&str>,
     include_vectors: bool,
+    include_account: bool,
     max_part_size: Option<u64>,
     wait: bool,
     format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    let mut result = client
-        .backup_ovpack(
-            output_path(to, wait)?,
-            include_vectors,
-            max_part_size,
-            matches!(format, OutputFormat::Table),
-        )
-        .await?;
-    if let Some(file) = result["file"].as_str() {
+    if include_account && !wait {
+        return Err(Error::Client(
+            "--include-account requires --wait true".into(),
+        ));
+    }
+    let to = output_path(to, wait)?;
+    let mut result = if include_account {
+        let to = to.ok_or_else(|| {
+            Error::Client("--include-account requires an output directory and --wait true".into())
+        })?;
+        client
+            .backup_with_account(
+                to,
+                include_vectors,
+                max_part_size,
+                matches!(format, OutputFormat::Table),
+            )
+            .await?
+    } else {
+        client
+            .backup_ovpack(
+                to,
+                include_vectors,
+                max_part_size,
+                matches!(format, OutputFormat::Table),
+            )
+            .await?
+    };
+    if include_account {
+        result["message"] = serde_json::json!(format!(
+            "Successfully backed up account and data to {}",
+            result["directory"].as_str().unwrap_or("")
+        ));
+    } else if let Some(file) = result["file"].as_str() {
         result["message"] = serde_json::json!(format!("Successfully backed up to {file}"));
     } else if let Some(dir) = result["directory"].as_str() {
         let total_parts = result["total_parts"].as_u64().unwrap_or(0);

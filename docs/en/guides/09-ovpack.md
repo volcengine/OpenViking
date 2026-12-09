@@ -229,7 +229,37 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 
 For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten or deleted, or use a separate clean target. `overwrite` replaces matching paths and deletes target-only paths in the backup's declared scopes; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
 
-Save accounts independently of data:
+To back up accounts and data with one CLI invocation, use `--include-account`
+and a new output directory:
+
+```bash
+ov backup ./backups/full --include-account
+# For large backups, keep data in a multi-part subdirectory:
+ov backup ./backups/full-sharded --include-account --include-vectors --max-part-size 256MB
+```
+
+The first command creates `full/account.jsonl` and `full/data.ovpack`. With
+`--max-part-size`, data goes into `full-sharded/data/` (`manifest.json` and part
+archives), alongside `full-sharded/account.jsonl`. The output path must not
+already exist. The CLI downloads the account snapshot first, then the data,
+and publishes the directory only after both succeed. An ordinary failure removes
+the staging files and leaves no partial backup at the requested path.
+`--include-account` requires `--wait true`; it coordinates the existing independent
+HTTP endpoints and is not a data-backup request field. Data manifests still
+contain no account snapshot. The two captures are not an atomic snapshot; pause
+identity and content writes when consistency is required.
+
+Restore the independently stored files using the initialized target account's
+administrator configuration:
+
+```bash
+ov restore-account ./backups/full/account.jsonl
+ov restore ./backups/full/data.ovpack --on-conflict overwrite
+# For the sharded data backup:
+ov restore ./backups/full-sharded/data --on-conflict overwrite
+```
+
+You can also back up and restore the account and data separately:
 
 ```bash
 ov backup-account ./backups/account.jsonl

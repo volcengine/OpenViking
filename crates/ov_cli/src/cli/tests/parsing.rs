@@ -10,7 +10,6 @@ fn cli_account_commands_are_independent() {
     assert!(
         matches!(cli.command, Commands::RestoreAccount { file_path } if file_path == "account.jsonl")
     );
-    assert!(Cli::try_parse_from(["ov", "backup", "backup.ovpack", "--include-account"]).is_err());
     assert!(
         Cli::try_parse_from([
             "ov",
@@ -23,6 +22,39 @@ fn cli_account_commands_are_independent() {
     );
     assert!(Cli::try_parse_from(["ov", "backup-account"]).is_err());
     assert!(Cli::try_parse_from(["ov", "restore-account"]).is_err());
+}
+
+#[test]
+fn cli_combined_backup_keeps_independent_account_commands() {
+    let cli = Cli::try_parse_from([
+        "ov",
+        "backup",
+        "full-backup",
+        "--include-account",
+        "--include-vectors",
+        "--max-part-size",
+        "256MB",
+    ])
+    .unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Backup {
+            to: Some(to),
+            include_account: true,
+            include_vectors: true,
+            max_part_size: Some(268_435_456),
+            wait: true,
+            ..
+        } if to == "full-backup"
+    ));
+    let cli = Cli::try_parse_from(["ov", "backup", "data.ovpack"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Backup {
+            include_account: false,
+            ..
+        }
+    ));
 }
 
 #[test]

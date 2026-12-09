@@ -127,6 +127,18 @@ v3 导出的是可迁移标量白名单。所需字段不在白名单时，先�
 
 ## 4. 生成服务端归档
 
+需要同步联合下载时，可用一条 CLI 命令和一个尚不存在的输出目录：
+
+```bash
+ov backup ./backups/full --include-account --include-vectors --max-part-size 256MB
+```
+
+结果包含 `full/account.jsonl`、`full/data/manifest.json` 及数据分片。
+账号和数据均下载成功后才生成最终目录；仍须完成上文相同的停写与审计步骤。
+恢复时用 `restore-account` 处理账号文件，用 `restore` 处理 `data/` 子目录。
+联合选项要求 `--wait true`。
+
+下方异步流程仍将账号采集与数据任务分别执行。
 在身份和内容管理保持停写时，先把账号快照保存到分片目录之外并记录 checksum，
 再异步提交带 dense 向量的数据分片备份：
 

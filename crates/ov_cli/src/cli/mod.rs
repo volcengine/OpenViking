@@ -1154,12 +1154,15 @@ pub(crate) enum Commands {
     },
     /// [Data] Back up public OpenViking scopes as a restore-only .ovpack
     Backup {
-        /// Output .ovpack file path (or bundle directory when --max-part-size is set)
+        /// Output .ovpack path, bundle directory, or new directory with --include-account
         #[arg(value_name = "output", required_if_eq("wait", "true"))]
         to: Option<String>,
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
+        /// Back up account JSONL and data together into a new directory (requires --wait true)
+        #[arg(long, default_value_t = false, help_heading = "Common options")]
+        include_account: bool,
         /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
             long,

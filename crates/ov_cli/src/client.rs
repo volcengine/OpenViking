@@ -2092,6 +2092,72 @@ impl HttpClient {
         .await
     }
 
+    /// Coordinate independent account and data requests into one local backup.
+    /// Publish the directory only after both succeed; no account fields are sent
+    /// to the data endpoint or added to the data manifest.
+    pub async fn backup_with_account(
+        &self,
+        to: &str,
+        include_vectors: bool,
+        max_part_size: Option<u64>,
+        show_progress: bool,
+    ) -> Result<Value> {
+        let destination = Path::new(to);
+        if destination.file_name().is_none() {
+            return Err(Error::Client(
+                "Output must be a new backup directory path".into(),
+            ));
+        }
+        match tokio::fs::symlink_metadata(destination).await {
+            Ok(_) => {
+                return Err(Error::Client(format!(
+                    "Combined backup output already exists: {}",
+                    destination.display()
+                )));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        let parent = destination
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        tokio::fs::create_dir_all(parent).await?;
+        // TempDir removes incomplete account/data files on error or cancellation.
+        // Keep it beside the destination so publishing uses a same-filesystem rename.
+        let staging = tempfile::Builder::new()
+            .prefix(".openviking-backup-")
+            .tempdir_in(parent)?;
+        let account_file = staging.path().join("account.jsonl");
+        self.backup_account(&account_file.to_string_lossy()).await?;
+        let data_name = if max_part_size.is_some() {
+            "data"
+        } else {
+            "data.ovpack"
+        };
+        let data_path = staging.path().join(data_name);
+        let data_result = self
+            .backup_ovpack(
+                Some(&data_path.to_string_lossy()),
+                include_vectors,
+                max_part_size,
+                show_progress,
+            )
+            .await?;
+        tokio::fs::rename(staging.path(), destination).await?;
+        let mut result = json!({
+            "directory": destination.to_string_lossy(),
+            "account_file": destination.join("account.jsonl").to_string_lossy(),
+            "data_path": destination.join(data_name).to_string_lossy(),
+        });
+        for key in ["total_parts", "bundle_id", "task_id"] {
+            if let Some(value) = data_result.get(key) {
+                result[key] = value.clone();
+            }
+        }
+        Ok(result)
+    }
+
     fn detect_pack_bundle(path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
         if !path.exists() {
             return Err(Error::Client(format!(
@@ -2953,6 +3019,9 @@ impl HttpClient {
 
 #[cfg(test)]
 mod resource_wait_tests;
+
+#[cfg(test)]
+mod account_backup_tests;
 
 #[cfg(test)]
 mod tests {

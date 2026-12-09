@@ -372,7 +372,16 @@ CLI：
 ov backup ./backups/openviking.ovpack
 ov backup ./backups/openviking.ovpack --include-vectors
 ov backup-account ./backups/account.jsonl
+ov backup ./backups/full --include-account
+ov backup ./backups/full-sharded --include-account --max-part-size 256MB
 ```
+
+`--include-account` 是 CLI 编排选项：使用同一客户端身份先调用独立账号备份接口，
+再调用数据备份接口。它要求 `--wait true` 和一个尚不存在的输出目录。
+两者成功后才生成最终目录，其中包含 `account.jsonl` 和 `data.ovpack`，
+或分片形式的 `data/` 子目录。两次采集没有共享快照事务。
+数据 manifest 不内嵌账号快照，HTTP 数据备份请求也不接受 `include_account`。
+恢复时用 `restore-account` 处理账号文件，用 `restore` 处理数据文件或子目录。
 
 **响应**
 

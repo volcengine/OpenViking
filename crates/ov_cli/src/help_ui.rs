@@ -904,10 +904,16 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     CommandHelpSpec {
         path: &["backup"],
         purpose: "Create a restore-only backup .ovpack for public OpenViking scopes.",
-        examples: &[HelpItem {
-            label: "ov backup ./openviking-backup.ovpack --include-vectors",
-            description: "Create a backup with vectors when compatible.",
-        }],
+        examples: &[
+            HelpItem {
+                label: "ov backup ./openviking-backup.ovpack --include-vectors",
+                description: "Create a backup with vectors when compatible.",
+            },
+            HelpItem {
+                label: "ov backup ./full-backup --include-account",
+                description: "Create account.jsonl and data.ovpack together in a new directory.",
+            },
+        ],
         next_steps: &[HelpItem {
             label: "ov restore ./openviking-backup.ovpack",
             description: "Restore this backup later.",

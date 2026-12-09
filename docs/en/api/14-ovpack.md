@@ -379,7 +379,18 @@ CLI:
 ov backup ./backups/openviking.ovpack
 ov backup ./backups/openviking.ovpack --include-vectors
 ov backup-account ./backups/account.jsonl
+ov backup ./backups/full --include-account
+ov backup ./backups/full-sharded --include-account --max-part-size 256MB
 ```
+
+`--include-account` is a CLI orchestration option. It first calls the independent
+account backup endpoint, then the data backup endpoint, using the same client
+identity. It requires `--wait true` and a new output directory. The CLI publishes
+`account.jsonl` alongside `data.ovpack`, or a `data/` multi-part directory, only
+after both succeed. The captures have no shared snapshot transaction.
+Data manifests contain no account snapshot, and the HTTP data backup request
+does not accept `include_account`. Restore the account file with `restore-account`
+and the data file or subdirectory with `restore`.
 
 **Response**
 

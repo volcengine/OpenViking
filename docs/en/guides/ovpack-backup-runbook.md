@@ -153,6 +153,19 @@ before treating this backup as sufficient.
 
 ## 4. Generate the server archive
 
+For a synchronous combined download, use one CLI command with a new output directory:
+
+```bash
+ov backup ./backups/full --include-account --include-vectors --max-part-size 256MB
+```
+
+This produces `full/account.jsonl` and `full/data/manifest.json` plus the data
+parts. The directory is published only when both account and data downloads
+succeed; it still requires the same pause and audit steps above. Restore the
+account file with `restore-account` and the `data/` directory with `restore`.
+The combined option requires `--wait true`.
+
+For the asynchronous workflow below, keep the account capture and data task separate.
 While identity and content writers are paused, save the account snapshot outside the
 bundle directory and record its checksum. Then submit the data backup with dense vectors:
 
