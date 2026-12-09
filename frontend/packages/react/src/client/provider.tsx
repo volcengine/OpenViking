@@ -132,8 +132,7 @@ export function OpenVikingProvider({
   const scheduler = schedulerFor(query);
   const concurrencyKey = JSON.stringify(requestConcurrency);
 
-  const parentBase = parent?.base;
-  const parentConcurrency = parent?.concurrency;
+  const { base: parentBase, concurrency: parentConcurrency } = parent ?? {};
   const connection = useMemo(() => {
     const base = mergeProviderConfig(parentBase, {
       baseURL,
