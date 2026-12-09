@@ -112,9 +112,19 @@ async def refuse_private_literal(_session, _context, params):
 
 @asynccontextmanager
 async def upstream_session(config, http):
-    """The session for model upstreams: OpenViking's own unless upstream_egress is "public"."""
+    """Keep host-delivered provider credentials and cookies scoped to the request."""
     if config.upstream_egress == "any":
-        yield http
+        if not config.host_routing:
+            yield http
+            return
+        async with aiohttp.ClientSession(
+            connector=http.connector,
+            connector_owner=False,
+            auto_decompress=False,
+            trust_env=False,
+            cookie_jar=aiohttp.DummyCookieJar(),
+        ) as session:
+            yield session
         return
     trace = aiohttp.TraceConfig()
     trace.on_request_start.append(refuse_private_literal)
@@ -123,6 +133,7 @@ async def upstream_session(config, http):
         async with aiohttp.ClientSession(
             auto_decompress=False,
             trust_env=False,
+            cookie_jar=aiohttp.DummyCookieJar(),
             connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512, resolver=resolver),
             trace_configs=[trace],
         ) as session:
@@ -348,7 +359,7 @@ def fill_key(url, key):
 
 def upstream_headers(upstream, incoming):
     headers = filtered_headers(incoming, request=True)
-    headers.update(upstream.get("headers", {}))
+    headers.update(filtered_headers(upstream.get("headers", {})))
     key = upstream_key(upstream, incoming)
     name = upstream.get("key_header", "authorization")
     # Drop configured copies of the auth headers set below.

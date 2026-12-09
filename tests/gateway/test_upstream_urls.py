@@ -99,7 +99,11 @@ def test_upstream_auth_headers(protocol):
         {
             "protocol": protocol,
             "api_key": "secret",
-            "headers": {"authorization": "wrong", "x-api-key": "gateway-plan-key"},
+            "headers": {
+                "authorization": "wrong",
+                "x-api-key": "gateway-plan-key",
+                "X-OpenViking-Request-Id": "host-only",
+            },
         },
         {
             "authorization": "Bearer ovgw_fake",
@@ -108,6 +112,7 @@ def test_upstream_auth_headers(protocol):
         },
     )
     assert headers["Authorization"] == "Bearer secret"
+    assert "X-OpenViking-Request-Id" not in headers
     assert "authorization" not in headers
     # A configured x-api-key reaches Bearer upstreams; Anthropic's own header replaces it.
     assert headers.get("x-api-key") == ("secret" if protocol == "anthropic" else "gateway-plan-key")
