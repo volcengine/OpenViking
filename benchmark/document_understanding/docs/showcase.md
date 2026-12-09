@@ -5,6 +5,18 @@
 - 所有素材见 [`examples/cases/`](../examples/cases/)，与下文编号一一对应；部分页面为突出关键区域使用了局部裁切，完整页面见 OmniDocBench 公开数据集。
 - 若希望在自己的 Understanding API 实例上复现，可将对应图片上传至你的服务可访问的对象存储（或本地部署时直接用 `python run.py parse <local-file-path> predictions/<name>`），参考 [Single-document parsing](../README.md#single-document-parsing)。
 
+### 参考模型
+
+下文整理的易错点来自对多个主流开源文档解析模型（列于下表）在本批页面上输出的人工核对，用于说明解析任务中需要关注的细节类型；不构成对某一特定模型整体能力的评价，各模型的版本与权重出处如下：
+
+| 模型 | 版本 / 权重 | 来源 |
+| --- | --- | --- |
+| TeleOCR | — | [StarDoc-AI/TeleOCR](https://huggingface.co/StarDoc-AI/TeleOCR) |
+| OXR-1.0 | — | [SoMarkAI/OXR-1.0](https://huggingface.co/SoMarkAI/OXR-1.0) |
+| OvisOCR2 | — | [ATH-MaaS/OvisOCR2](https://huggingface.co/ATH-MaaS/OvisOCR2) |
+| PaddleOCR-VL | 1.6 | [PaddlePaddle/PaddleOCR-VL-1.6](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6) |
+| MinerU | 2.5 Pro (2605, 1.2B) | [opendatalab/MinerU2.5-Pro-2605-1.2B](https://huggingface.co/opendatalab/MinerU2.5-Pro-2605-1.2B) |
+
 > 说明：这些 case 主要用于**说明能力边界**，不是评测集的一部分。完整的可复现评测榜单请使用 [OmniDocBench](../README.md#run-omnidocbench) 或 [PureDocBench](../README.md#run-puredocbench) 清单。
 
 ---
