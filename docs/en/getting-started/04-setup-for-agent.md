@@ -81,6 +81,7 @@ Only then explain the required toolchain:
 - Rust 1.91.1+
 - A C++ compiler
 - CMake
+- OpenSSL development headers and `pkg-config` (for example `libssl-dev` on Debian/Ubuntu)
 
 ### 2. Ask questions
 
