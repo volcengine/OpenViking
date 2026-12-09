@@ -247,22 +247,6 @@ class APIKeyManager:
         )
         return key
 
-    async def restore_user_without_key(self, account_id: str, user_id: str, role: str) -> None:
-        """Recreate a backup identity without restoring or minting a credential."""
-        from openviking.server.api_keys.models import validate_account_user_creation_role
-
-        self.require_writable()
-        role = validate_account_user_creation_role(role)
-        await self._store.create_user(account_id, user_id, role)
-        _report_registry_change(
-            "membership_change",
-            account_id,
-            user_id,
-            "created",
-            role=str(role),
-            registration_source="backup_restore",
-        )
-
     async def restore_batch(
         self,
         account_id: str,

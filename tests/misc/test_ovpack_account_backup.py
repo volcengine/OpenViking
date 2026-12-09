@@ -38,7 +38,6 @@ indexed_fs = transfer_fixtures.indexed_fs
 MANIFEST = "openviking-backup/_ovpack/manifest.json"
 REGISTRY_WRITE_METHODS = (
     "restore_batch",
-    "restore_user_without_key",
     "set_role",
     "create_group",
     "add_group_members",
