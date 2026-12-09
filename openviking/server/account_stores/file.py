@@ -22,6 +22,8 @@ from openviking.pyagfs import AGFSAlreadyExistsError, AGFSNotFoundError, AsyncAG
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
+    AccountRestoreOperation,
+    AccountRestoreRecord,
     AccountSummary,
     AccountUserState,
     DeletionRecord,
@@ -31,6 +33,7 @@ from openviking.server.account_stores.models import (
     frozen_file_uri,
     update_frozen_files,
     validate_frozen_files,
+    validate_restore_batch,
 )
 from openviking.server.api_keys.models import (
     AccountInfo,
@@ -854,36 +857,34 @@ class FileStore(AccountStore):
                     return False
                 await self._delete_account_identity(account_id)
                 return True
-            user_info = account.users.get(user_id)
-            if user_info is None:
-                return False
-            deletion = user_info.get("deletion")
-            if not isinstance(deletion, dict) or deletion.get("task_id") != task_id:
-                return False
-
-            await self._load_account_groups_if_needed(account_id, account)
-            old_groups = copy.deepcopy(account.groups)
-            groups = copy.deepcopy(account.groups)
-            for group in groups.values():
-                members = group.get("members", [])
-                if user_id in members:
-                    group["members"] = [member for member in members if member != user_id]
-            self._remove_key_index_entry(account_id, user_id, user_info)
-            account.users.pop(user_id)
-            try:
-                await self._save_users_json(account_id, deleted_user_ids={user_id})
-                if groups != old_groups:
-                    await self._write_groups_json(account_id, groups)
-            except Exception:
-                account.users[user_id] = user_info
-                account.groups = old_groups
-                self._account_key_indexes[account_id] = self._build_account_key_index(
-                    account_id, account.users
+            # Keep the ID reserved until its old memberships are gone, so a
+            # concurrent restore cannot recreate the user between the two writes.
+            async with self._users_registry_lock(account_id) as (path, lease):
+                data = await self._read_json(path) or {}
+                users = data.get("users", {})
+                deletion = users.get(user_id, {}).get("deletion")
+                if not isinstance(deletion, dict) or deletion.get("task_id") != task_id:
+                    return False
+                groups_data = await self._read_json(
+                    GROUPS_PATH_TEMPLATE.format(account_id=account_id)
                 )
-                self._rebuild_account_group_index(account_id)
-                raise
-            if groups != old_groups:
+                groups = (groups_data or {}).get("groups", {})
+                changed = False
+                for group in groups.values():
+                    members = group.get("members", [])
+                    if user_id in members:
+                        group["members"] = [member for member in members if member != user_id]
+                        changed = True
+                if changed:
+                    await self._write_groups_json(account_id, groups)
+                users.pop(user_id)
+                await self._write_json(path, data, lease_ref=lease)
+                account.users = users
                 account.groups = groups
+                account.groups_loaded = True
+                self._account_key_indexes[account_id] = self._build_account_key_index(
+                    account_id, users
+                )
                 self._rebuild_account_group_index(account_id)
             return True
 
@@ -908,48 +909,6 @@ class FileStore(AccountStore):
             for account_id, account in self._accounts.items()
             if account.deletion is not None
         ]
-
-    async def _set_role(self, account_id: str, user_id: str, role: str) -> None:
-        """Update a user's role."""
-        resolved_role = validate_account_user_role(role)
-        self._ensure_account_active(account_id)
-        account = self._accounts.get(account_id)
-        if account is None:
-            raise NotFoundError(account_id, "account")
-        if user_id not in account.users:
-            raise NotFoundError(user_id, "user")
-        if account.users[user_id].get("deletion"):
-            raise FailedPreconditionError("User deletion is in progress")
-        if account.users[user_id].get("role") == Role.GLOBAL:
-            raise InvalidArgumentError(
-                "GLOBAL identities cannot change roles; delete and recreate instead."
-            )
-
-        old_user_info = copy.deepcopy(account.users[user_id])
-        account.users[user_id]["role"] = resolved_role
-
-        # Update role in prefix index
-        user_info = account.users[user_id]
-        key_or_hash = user_info.get("key", "")
-        if key_or_hash:
-            # Get key_prefix - if not in user_info, compute from key
-            key_prefix = user_info.get("key_prefix", "")
-            if not key_prefix:
-                key_prefix = self._get_key_prefix(key_or_hash)
-
-            for entry in self._account_key_indexes.get(account_id, {}).get(key_prefix, []):
-                if entry.user_id == user_id:
-                    entry.role = resolved_role
-                    break
-
-        try:
-            await self._save_users_json(account_id, {user_id: account.users[user_id]})
-        except Exception:
-            account.users[user_id] = old_user_info
-            self._account_key_indexes[account_id] = self._build_account_key_index(
-                account_id, account.users
-            )
-            raise
 
     def _get_accounts(
         self,
@@ -1544,6 +1503,156 @@ class FileStore(AccountStore):
             return None
         return "deleting" if info.get("deletion") else "active"
 
+    async def restore_batch(
+        self,
+        account_id: str,
+        operation: AccountRestoreOperation,
+        records: list[AccountRestoreRecord],
+    ) -> None:
+        """Apply a validated batch to fresh persisted state under cross-instance leases."""
+        self._require_writable()
+        validate_restore_batch(operation, records)
+        if error := validate_account_id(account_id):
+            raise InvalidArgumentError(error)
+        if not records:
+            return
+        async with self._mutation_lock:
+            await self._restore_batch_unlocked(account_id, operation, records)
+
+    async def _restore_batch_unlocked(
+        self,
+        account_id: str,
+        operation: AccountRestoreOperation,
+        records: list[AccountRestoreRecord],
+        *,
+        protect_last_admin: bool = True,
+    ) -> None:
+        async with self._reload_lock, self._users_registry_lock(account_id) as (path, lease):
+            await self._refresh_accounts_from_store_unlocked()
+            account = self._require_account(account_id)
+            data = await self._read_json(path) or {"users": {}}
+            users = data.setdefault("users", {})
+            if operation in {"create_group", "add_member", "remove_member"}:
+                await self._restore_group_batch_unlocked(account_id, operation, records, users)
+            else:
+                self._apply_restore_user_batch(
+                    operation, records, users, protect_last_admin=protect_last_admin
+                )
+                groups_data = await self._read_json(
+                    GROUPS_PATH_TEMPLATE.format(account_id=account_id)
+                )
+                await self._write_json(path, data, lease_ref=lease)
+                account.groups = (groups_data or {}).get("groups", {})
+                account.groups_loaded = True
+            # Publish only successfully persisted state, including current key material.
+            account.users = users
+            self._account_key_indexes[account_id] = self._build_account_key_index(account_id, users)
+            self._rebuild_account_group_index(account_id)
+
+    @staticmethod
+    def _apply_restore_user_batch(
+        operation: AccountRestoreOperation,
+        records: list[AccountRestoreRecord],
+        users: dict[str, dict],
+        *,
+        protect_last_admin: bool,
+    ) -> None:
+        initial_admins = 0
+        if protect_last_admin and operation == "set_role":
+            initial_admins = sum(
+                user.get("role") == Role.ADMIN and not user.get("deletion")
+                for user in users.values()
+            )
+        active_admins = initial_admins
+        for record in records:
+            user_id = record["user_id"]
+            if error := validate_user_id(user_id):
+                raise InvalidArgumentError(error)
+            if operation == "create_user":
+                role = validate_account_user_creation_role(record["role"])
+                if len(user_id) > 64:
+                    raise InvalidArgumentError("user_id must not exceed 64 characters.")
+                if user_id in users:
+                    raise AlreadyExistsError(user_id, "user")
+                users[user_id] = {"role": role}
+                continue
+            user = users.get(user_id)
+            if user is None:
+                raise NotFoundError(user_id, "user")
+            if operation == "set_role":
+                role = validate_account_user_role(record["role"])
+                if user.get("deletion"):
+                    raise FailedPreconditionError("User deletion is in progress")
+                if user.get("role") == Role.GLOBAL:
+                    raise InvalidArgumentError(
+                        "GLOBAL identities cannot change roles; delete and recreate instead."
+                    )
+                active_admins += int(role == Role.ADMIN) - int(user.get("role") == Role.ADMIN)
+                user["role"] = role
+            else:
+                uri = frozen_file_uri(user_id, record["path"])
+                frozen = record["frozen"]
+                if frozen:
+                    if user.get("deletion"):
+                        raise FailedPreconditionError("User deletion is in progress")
+                    if user.get("role", "user") != Role.USER:
+                        raise PermissionDeniedError("Frozen files require a USER target")
+                user["frozen_files"] = list(
+                    update_frozen_files(user.get("frozen_files", []), user_id, uri, frozen)
+                )
+        if initial_admins and active_admins == 0:
+            raise FailedPreconditionError("Cannot demote the last active account admin")
+
+    async def _restore_group_batch_unlocked(
+        self,
+        account_id: str,
+        operation: AccountRestoreOperation,
+        records: list[AccountRestoreRecord],
+        users: dict[str, dict],
+    ) -> None:
+        path = GROUPS_PATH_TEMPLATE.format(account_id=account_id)
+        try:
+            lease = await self._async_agfs.pathlock_acquire_exact(path, timeout_secs=10.0)
+        except LockAcquisitionError as exc:
+            raise ResourceBusyError(
+                "Another group operation is in progress for this account. Please retry.",
+                uri=path,
+                conflict_type="group_registry_busy",
+            ) from exc
+        try:
+            data = await self._read_json(path) or {"groups": {}}
+            groups = data.setdefault("groups", {})
+            for record in records:
+                group_id = record["group_id"]
+                if error := validate_identifier_part(group_id, "group_id"):
+                    raise InvalidArgumentError(error)
+                if operation == "create_group":
+                    if group_id in groups:
+                        raise AlreadyExistsError(group_id, "group")
+                    groups[group_id] = {"members": []}
+                    continue
+                group = groups.get(group_id)
+                if group is None:
+                    raise NotFoundError(group_id, "group")
+                user_id = record["user_id"]
+                members = set(group.get("members", []))
+                if operation == "add_member":
+                    user = users.get(user_id)
+                    if user is None:
+                        raise NotFoundError(user_id, "user")
+                    if user.get("deletion"):
+                        raise FailedPreconditionError("User deletion is in progress")
+                    members.add(user_id)
+                else:
+                    members.discard(user_id)
+                group["members"] = sorted(members)
+            await self._write_json(path, data, lease_ref=lease)
+            account = self._accounts[account_id]
+            account.groups = groups
+            account.groups_loaded = True
+        finally:
+            await self._async_agfs.pathlock_release(lease)
+
     @asynccontextmanager
     async def _users_registry_lock(self, account_id: str):
         path = USERS_PATH_TEMPLATE.format(account_id=account_id)
@@ -1744,11 +1853,17 @@ class FileStore(AccountStore):
         )
 
     async def set_role(self, account_id: str, user_id: str, role: str) -> None:
+        """Change only the persisted role, preserving current credentials under the lease."""
         self._require_writable()
+        if error := validate_account_id(account_id):
+            raise InvalidArgumentError(error)
         async with self._mutation_lock:
-            await self._refresh_accounts_for_management_read_unlocked()
-            await self._refresh_users_for_management_read_unlocked(account_id)
-            await self._set_role(account_id, user_id, role)
+            await self._restore_batch_unlocked(
+                account_id,
+                "set_role",
+                [{"user_id": user_id, "role": role}],
+                protect_last_admin=False,
+            )
 
     async def begin_deletion(
         self,

@@ -800,6 +800,13 @@ class RedisMySQLAccountStore(AccountStore):
     async def list_accounts(self, **kwargs) -> list[AccountSummary]:
         return await self._read_mysql(lambda: self._mysql.list_accounts(**kwargs))
 
+    async def restore_batch(self, account_id, operation, records) -> None:
+        # One generation bump invalidates every identity affected by this transaction,
+        # including attempts cancelled after the MySQL commit.
+        await self._mutate_account(
+            account_id, lambda: self._mysql.restore_batch(account_id, operation, records)
+        )
+
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
         await self._mutate_account(
             account_id,
