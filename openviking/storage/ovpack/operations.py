@@ -1552,6 +1552,7 @@ async def restore_ovpack(
             vector_mode=vector_action_mode,
             ctx=ctx,
         )
+
         async with overwrite_changes(
             viking_fs,
             root_uri,

@@ -410,8 +410,15 @@ pub(super) async fn dispatch(
             vector_mode,
             wait,
         } => {
-            handlers::handle_import(file_path, target_uri, on_conflict, vector_mode, wait, ctx)
-                .await
+            handlers::handle_import(
+                file_path,
+                target_uri,
+                on_conflict,
+                vector_mode,
+                wait,
+                ctx,
+            )
+            .await
         }
         Commands::Restore {
             file_path,

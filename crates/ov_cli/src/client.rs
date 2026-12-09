@@ -14,8 +14,8 @@ use crate::base_client::ProgressGuard;
 use crate::error::{Error, Result};
 
 mod pack_download;
-pub(crate) use pack_download::parse_download_mbps;
 use pack_download::{DownloadLimiter, validate_download_mbps};
+pub(crate) use pack_download::parse_download_mbps;
 
 /// Drop null-valued keys (and an empty `args` object) from a request body before
 /// sending it. Older, stricter servers use `extra="forbid"` and reject any field
@@ -247,10 +247,7 @@ impl HttpClient {
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response> {
         if self.pack_download_http.is_none() {
-            return self
-                .base
-                .send_request(request, "HTTP download request failed")
-                .await;
+            return self.base.send_request(request, "HTTP download request failed").await;
         }
         // Limit header/server-preparation waits, but exclude deliberate pacing
         // from the download timeout. Each subsequent network read is bounded.
@@ -858,7 +855,12 @@ impl HttpClient {
         Ok(result)
     }
 
-    pub async fn rm(&self, uri: &str, recursive: bool, wait: bool) -> Result<serde_json::Value> {
+    pub async fn rm(
+        &self,
+        uri: &str,
+        recursive: bool,
+        wait: bool,
+    ) -> Result<serde_json::Value> {
         let params = vec![
             ("uri".to_string(), uri.to_string()),
             ("recursive".to_string(), recursive.to_string()),
@@ -1682,10 +1684,7 @@ impl HttpClient {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("ovpack");
-        let temp_path = parent.join(format!(
-            ".{file_name}.{}.tmp",
-            uuid::Uuid::new_v4().simple()
-        ));
+        let temp_path = parent.join(format!(".{file_name}.{}.tmp", uuid::Uuid::new_v4().simple()));
 
         let write_result: Result<()> = async {
             let mut file = tokio::fs::File::create(&temp_path).await?;
@@ -1887,10 +1886,7 @@ impl HttpClient {
 
         body["wait"] = json!(false);
         let progress = show_progress.then(|| {
-            ProgressGuard::new(
-                "Preparing multi-part OVPack on server",
-                "OVPack download failed",
-            )
+            ProgressGuard::new("Preparing multi-part OVPack on server", "OVPack download failed")
         });
         let submitted: Value = self.post(endpoint, &body).await?;
         let task_id = submitted["task_id"]
@@ -1932,9 +1928,7 @@ impl HttpClient {
         }
 
         let manifest_meta = &bundle_result["manifest"];
-        let manifest_filename = manifest_meta["filename"]
-            .as_str()
-            .unwrap_or("manifest.json");
+        let manifest_filename = manifest_meta["filename"].as_str().unwrap_or("manifest.json");
         let manifest_download_path = manifest_meta["download_path"]
             .as_str()
             .ok_or_else(|| Error::Parse("Missing manifest download_path".into()))?;
@@ -1993,8 +1987,9 @@ impl HttpClient {
             .headers(self.base.build_headers())
             .json(&body)
             .query(&[("profile", "0")]);
-        let progress = show_progress
-            .then(|| ProgressGuard::new("Preparing OVPack on server", "OVPack download failed"));
+        let progress = show_progress.then(|| {
+            ProgressGuard::new("Preparing OVPack on server", "OVPack download failed")
+        });
         let response = self.send_pack_download(request).await?;
 
         let status = response.status();
@@ -2041,8 +2036,8 @@ impl HttpClient {
             body["wait"] = json!(false);
             return self.post(endpoint, &body).await;
         }
-        let processing =
-            show_progress.then(|| ProgressGuard::new(message, "OVPack processing failed"));
+        let processing = show_progress
+            .then(|| ProgressGuard::new(message, "OVPack processing failed"));
         let result = self.post(endpoint, &body).await?;
         if let Some(processing) = processing {
             processing.finish("OVPack processing complete");
@@ -2139,16 +2134,14 @@ impl HttpClient {
             .as_array()
             .ok_or_else(|| Error::Client("Missing parts list in OVPack bundle manifest".into()))?;
         if parts.is_empty() {
-            return Err(Error::Client(
-                "OVPack bundle manifest contains no parts".into(),
-            ));
+            return Err(Error::Client("OVPack bundle manifest contains no parts".into()));
         }
         let bundle_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
         let mut part_paths = Vec::with_capacity(parts.len());
         for part in parts {
-            let filename = part["filename"].as_str().ok_or_else(|| {
-                Error::Client("Missing filename in OVPack bundle manifest part".into())
-            })?;
+            let filename = part["filename"]
+                .as_str()
+                .ok_or_else(|| Error::Client("Missing filename in OVPack bundle manifest part".into()))?;
             let part_path = Self::resolve_bundle_child_path(bundle_dir, filename, true)?;
             part_paths.push(part_path);
         }
@@ -2168,10 +2161,7 @@ impl HttpClient {
                 .await?;
             let mut part_ids = Vec::with_capacity(part_paths.len());
             for part_path in &part_paths {
-                part_ids.push(
-                    self.upload_pack_file(part_path, wait, show_progress)
-                        .await?,
-                );
+                part_ids.push(self.upload_pack_file(part_path, wait, show_progress).await?);
             }
             body["manifest_temp_file_id"] = json!(manifest_id);
             body["part_temp_file_ids"] = json!(part_ids);
@@ -2243,12 +2233,7 @@ impl HttpClient {
         .await
     }
 
-    async fn upload_pack_file(
-        &self,
-        path: &Path,
-        wait: bool,
-        show_progress: bool,
-    ) -> Result<String> {
+    async fn upload_pack_file(&self, path: &Path, wait: bool, show_progress: bool) -> Result<String> {
         if !path.exists() {
             return Err(Error::Client(format!(
                 "Local ovpack file not found: {}",
@@ -2256,17 +2241,13 @@ impl HttpClient {
             )));
         }
         if !path.is_file() {
-            return Err(Error::Client(format!(
-                "Path is not a file: {}",
-                path.display()
-            )));
+            return Err(Error::Client(format!("Path is not a file: {}", path.display())));
         }
 
         let uploader = if wait {
             self.create_uploader()
         } else {
-            self.create_uploader()
-                .with_upload_mode(Some("shared".into()))
+            self.create_uploader().with_upload_mode(Some("shared".into()))
         };
         if show_progress {
             uploader.upload_temp_file_with_progress(path, false).await
@@ -2610,7 +2591,10 @@ impl HttpClient {
         self.get(&path, &[]).await
     }
 
-    pub async fn privacy_resolve_selector(&self, selector: &str) -> Result<serde_json::Value> {
+    pub async fn privacy_resolve_selector(
+        &self,
+        selector: &str,
+    ) -> Result<serde_json::Value> {
         self.post(
             "/api/v1/privacy-configs/resolve",
             &serde_json::json!({"selector": selector}),
@@ -2697,7 +2681,10 @@ impl HttpClient {
             .await
     }
 
-    pub async fn privacy_delete_selector(&self, selector: &str) -> Result<serde_json::Value> {
+    pub async fn privacy_delete_selector(
+        &self,
+        selector: &str,
+    ) -> Result<serde_json::Value> {
         self.delete_with_body(
             "/api/v1/privacy-configs/selector",
             &serde_json::json!({"selector": selector}),
@@ -2705,7 +2692,10 @@ impl HttpClient {
         .await
     }
 
-    pub async fn privacy_scan(&self, body: &serde_json::Value) -> Result<serde_json::Value> {
+    pub async fn privacy_scan(
+        &self,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value> {
         self.post("/api/v1/privacy-configs/scan", body).await
     }
 
@@ -2990,13 +2980,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(matches!(
-            error,
-            crate::error::Error::Api {
-                status: Some(403),
-                ..
-            }
-        ));
+        assert!(matches!(error, crate::error::Error::Api { status: Some(403), .. }));
         assert_eq!(std::fs::read_to_string(&destination).unwrap(), body);
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
@@ -3280,19 +3264,9 @@ mod tests {
             if marked {
                 assert_eq!(result.unwrap()["file"], destination.to_str().unwrap());
                 assert_eq!(std::fs::read(&destination).unwrap(), b"exported archive");
-                assert!(
-                    requests[1]
-                        .to_ascii_lowercase()
-                        .contains("x-gateway-token: gateway-secret")
-                );
+                assert!(requests[1].to_ascii_lowercase().contains("x-gateway-token: gateway-secret"));
             } else {
-                assert!(matches!(
-                    result.unwrap_err(),
-                    crate::error::Error::Api {
-                        status: Some(401),
-                        ..
-                    }
-                ));
+                assert!(matches!(result.unwrap_err(), crate::error::Error::Api { status: Some(401), .. }));
                 assert_eq!(std::fs::read(&destination).unwrap(), b"previous export");
             }
         }
@@ -3346,11 +3320,7 @@ mod tests {
             .unwrap();
         assert_eq!(config.compile_name, compile_name);
         assert_eq!(
-            client
-                .run_compile(compile_name, None)
-                .await
-                .unwrap()
-                .task_id,
+            client.run_compile(compile_name, None).await.unwrap().task_id,
             "cmp_2"
         );
         server.await.unwrap();
@@ -3383,23 +3353,12 @@ mod tests {
             .expect_err("HTTP error should fail download");
         let progress = take_test_progress().expect("download progress should be recorded");
 
-        assert!(matches!(
-            error,
-            crate::error::Error::Api {
-                status: Some(500),
-                ..
-            }
-        ));
+        assert!(matches!(error, crate::error::Error::Api { status: Some(500), .. }));
         assert!(progress.is_finished());
         assert_eq!(progress.message(), "OVPack download failed");
 
         // Bundle filename resolution rejects traversal and absolute paths on both upload and download.
-        for bad in [
-            "../escape.ovpack",
-            "/etc/passwd",
-            "sub/part-0001.ovpack",
-            r"sub\part.ovpack",
-        ] {
+        for bad in ["../escape.ovpack", "/etc/passwd", "sub/part-0001.ovpack", r"sub\part.ovpack"] {
             assert!(
                 HttpClient::resolve_bundle_child_path(destination.path(), bad, false).is_err(),
                 "expected download path rejection for {bad}"
@@ -3529,10 +3488,7 @@ mod tests {
         assert!(start.elapsed() >= Duration::from_millis(640));
         assert_eq!(result["total_parts"], 2);
         for filename in ["part-0001.ovpack", "part-0002.ovpack"] {
-            assert_eq!(
-                std::fs::read(bundle_dir.path().join(filename)).unwrap(),
-                part
-            );
+            assert_eq!(std::fs::read(bundle_dir.path().join(filename)).unwrap(), part);
         }
         assert_eq!(
             std::fs::read(bundle_dir.path().join("manifest.json")).unwrap(),
@@ -3599,9 +3555,7 @@ mod tests {
         (format!("http://{addr}"), request_rx)
     }
 
-    async fn spawn_gateway_challenge_server(
-        marked: bool,
-    ) -> (String, oneshot::Receiver<Vec<String>>) {
+    async fn spawn_gateway_challenge_server(marked: bool) -> (String, oneshot::Receiver<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("test server should bind");
@@ -3623,11 +3577,7 @@ mod tests {
                 let (status, marker, body) = if attempt == 0 {
                     (
                         "401 Unauthorized",
-                        if marked {
-                            "X-VikingBot-Gateway: true\r\n"
-                        } else {
-                            ""
-                        },
+                        if marked { "X-VikingBot-Gateway: true\r\n" } else { "" },
                         r#"{"detail":"X-Gateway-Token header required"}"#,
                     )
                 } else {
