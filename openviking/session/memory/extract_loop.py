@@ -1259,7 +1259,6 @@ class ExtractLoop:
             schema.memory_type: schema
             for schema in self.context_provider.get_memory_schemas(self.ctx)
         }
-        self._stage_directory_rename_writes(combined.upsert_operations, plans, schemas)
         await self._expand_directory_operations(combined, schemas)
         return combined
 
@@ -1284,6 +1283,7 @@ class ExtractLoop:
                     inaccessible.add(uri)
                     logger.info("Failed to list memory directory: %s", type(exc).__name__)
 
+        self._stage_directory_rename_writes(operations.upsert_operations, plans, schemas, present)
         entries = {uri: dict(physical.get(uri, {})) for uri in directories}
         writes = {}
         guarded_merges = {plan.source_uri: plan for plan in plans if plan.is_case_only_merge}
@@ -1446,9 +1446,14 @@ class ExtractLoop:
         operations: list[ResolvedOperation],
         plans: list[DirectoryOperation],
         schemas: dict[str, MemoryTypeSchema],
+        existing_paths: set[str],
     ) -> None:
-        # Keep card writes in the source until the directory rename can move them together.
-        renames = {plan.target_uri: plan for plan in plans if plan.operation == "rename"}
+        # Keep card writes in the source only when the rename can use its destination.
+        renames = {
+            plan.target_uri: plan
+            for plan in plans
+            if plan.operation == "rename" and plan.target_uri not in existing_paths
+        }
         if not renames:
             return
         merge_targets = {
