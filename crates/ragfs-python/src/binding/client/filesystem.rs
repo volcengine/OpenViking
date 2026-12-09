@@ -1,5 +1,69 @@
 #[pymethods]
 impl RAGFSBindingClient {
+    /// Register/validate only under a still-live original source lease.
+    #[pyo3(signature = (path, identity=None, ctx=None, *, release=false))]
+    fn index_repair_source(
+        &self,
+        py: Python<'_>,
+        path: String,
+        identity: Option<String>,
+        ctx: Option<HashMap<String, String>>,
+        release: bool,
+    ) -> PyResult<String> {
+        let fs_ctx = build_fs_context(ctx);
+        let manager = self.pathlock_manager.clone();
+        let mountable = self.mountable.clone();
+        self.run_scoped(py, fs_ctx, move || async move {
+            let requests = [PathLockRequest {
+                path: path.clone(),
+                kind: PathLockKind::Exact,
+            }];
+            match manager
+                .resolve_auto_pathlock_action(&requests)
+                .await
+                .map_err(|e| ragfs::core::Error::internal(e.to_string()))?
+            {
+                ragfs::lock::AutoPathLockAction::Covered(_) => {}
+                _ => {
+                    return Err(ragfs::core::Error::invalid_operation(
+                        "repair capture requires the original source processing lease",
+                    ))
+                }
+            }
+            if release {
+                let identity = identity.ok_or_else(|| {
+                    ragfs::core::Error::invalid_operation(
+                        "repair cleanup requires a source identity",
+                    )
+                })?;
+                return Ok(
+                    if mountable
+                        .release_index_repair_source(&path, &identity)
+                        .await?
+                    {
+                        identity
+                    } else {
+                        String::new()
+                    },
+                );
+            }
+            match identity {
+                Some(identity) => {
+                    if mountable
+                        .validate_index_repair_source(&path, &identity)
+                        .await?
+                    {
+                        Ok(identity)
+                    } else {
+                        Ok(String::new())
+                    }
+                }
+                None => mountable.capture_index_repair_source(&path).await,
+            }
+        })
+        .map_err(to_py_err)
+    }
+
     /// List directory contents.
     ///
     /// Returns a list of file info dicts with keys:
@@ -636,5 +700,4 @@ impl RAGFSBindingClient {
             "digest not yet implemented in ragfs-python",
         ))
     }
-
 }

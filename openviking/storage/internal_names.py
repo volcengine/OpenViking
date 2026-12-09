@@ -4,6 +4,7 @@ from __future__ import annotations
 
 MULTIWRITE_PATH_LOCK_FILE = ".path.ovlock"
 MULTIWRITE_EXACT_LOCK_FILE_PREFIX = ".exact.ovlock."
+INDEX_REPAIR_SOURCE_PREFIX = ".index-repair.ovlock."
 MULTIWRITE_REDIRECT_FILE = ".redirect.json"
 MULTIWRITE_SYNC_LOG_FILE = ".sync_log.json"
 
@@ -31,7 +32,7 @@ def is_storage_internal_name(name: str) -> bool:
     content.
     """
     return name in MULTIWRITE_INTERNAL_FILE_NAMES or name.startswith(
-        MULTIWRITE_EXACT_LOCK_FILE_PREFIX
+        (MULTIWRITE_EXACT_LOCK_FILE_PREFIX, INDEX_REPAIR_SOURCE_PREFIX)
     )
 
 

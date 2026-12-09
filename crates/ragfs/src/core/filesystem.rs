@@ -191,6 +191,23 @@ pub fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex
 /// All methods are async to support I/O-bound operations efficiently.
 #[async_trait]
 pub trait FileSystem: Send + Sync + Any {
+    /// Register a fault-local source incarnation while the caller holds its
+    /// original processing lease. Backends must invalidate it on every mutation.
+    async fn capture_index_repair_source(&self, _path: &str) -> Result<String> {
+        Err(Error::NotSupported("index repair source identity".into()))
+    }
+
+    /// Compare a registered source incarnation without creating a new one.
+    async fn validate_index_repair_source(&self, _path: &str, _identity: &str) -> Result<bool> {
+        Err(Error::NotSupported("index repair source identity".into()))
+    }
+
+    async fn release_index_repair_source(&self, _path: &str, _identity: &str) -> Result<bool> {
+        Err(Error::NotSupported(
+            "index repair source identity cleanup".into(),
+        ))
+    }
+
     /// Create an empty file at the specified path
     ///
     /// # Arguments

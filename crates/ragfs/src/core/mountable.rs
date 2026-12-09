@@ -923,6 +923,25 @@ fn normalize_path(path: &str) -> String {
 // Implement FileSystem trait for MountableFS by delegating to mounted filesystems
 #[async_trait]
 impl FileSystem for MountableFS {
+    async fn capture_index_repair_source(&self, path: &str) -> Result<String> {
+        let (mount, relative) = self.find_mount(path).await?;
+        // Multi-write replicas need a shared incarnation contract first.
+        let raw = Self::raw_backend_for_mount(&mount, "capture_index_repair_source")?;
+        raw.capture_index_repair_source(&relative).await
+    }
+
+    async fn validate_index_repair_source(&self, path: &str, identity: &str) -> Result<bool> {
+        let (mount, relative) = self.find_mount(path).await?;
+        let raw = Self::raw_backend_for_mount(&mount, "validate_index_repair_source")?;
+        raw.validate_index_repair_source(&relative, identity).await
+    }
+
+    async fn release_index_repair_source(&self, path: &str, identity: &str) -> Result<bool> {
+        let (mount, relative) = self.find_mount(path).await?;
+        let raw = Self::raw_backend_for_mount(&mount, "release_index_repair_source")?;
+        raw.release_index_repair_source(&relative, identity).await
+    }
+
     async fn create(&self, path: &str) -> Result<()> {
         let (mount_info, rel_path) = self.find_mount(path).await?;
         mount_info.fs.create(&rel_path).await

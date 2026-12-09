@@ -24,3 +24,6 @@ Add [multi-write storage](13-multi-write-storage.md), [RAGFS caching](14-ragfs-c
 
 For shared path locks across processes or hosts without Redis, see
 [PostgreSQL PathLock configuration](../configuration/01-server.md#postgresql-pathlock).
+
+For durable retries of recorded semantic and embedding failures, see
+[background index repair](index-repair.md).

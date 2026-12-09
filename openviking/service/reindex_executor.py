@@ -128,6 +128,7 @@ class _ReindexRunContext:
     ingest_options: IngestOptions | None = None
     force: bool = False
     root_is_dir: bool | None = None
+    repair_item: Any = None
 
 
 @dataclass
@@ -199,6 +200,7 @@ class ReindexExecutor:
         tag_mode: str = "replace",
         ctx: RequestContext,
         task_id: str | None = None,
+        repair_context: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Run or enqueue reindex; task_id resumes an internal async submission.
 
@@ -225,6 +227,22 @@ class ReindexExecutor:
             tags=tags,
             tag_mode=tag_mode,
         )
+        repair_item = None
+        if repair_context is not None:
+            if task_id is None or force or tags is not None or recursive:
+                raise InvalidArgumentError("Repair requires a stable task and a bounded scope")
+            from openviking.service.index_repair_runtime import load_repair_attempt
+
+            service = get_service()
+            item = await load_repair_attempt(
+                service.index_repair_store,
+                repair_context,
+                account_id=ctx.account_id,
+                task_id=task_id,
+            )
+            if item.uri != uri:
+                raise InvalidArgumentError("Repair URI must match its persisted requirement")
+            repair_item = item
 
         tracker = get_task_tracker()
 
@@ -267,11 +285,16 @@ class ReindexExecutor:
         enqueued = False
         try:
             service = get_service()
-            path = service.viking_fs._uri_to_path(uri, ctx=ctx)
+            lock_uri = (
+                repair_item.snapshot["semantic_parent"]["uri"]
+                if repair_item is not None and repair_item.snapshot.get("semantic_parent")
+                else uri
+            )
+            path = service.viking_fs._uri_to_path(lock_uri, ctx=ctx)
             stat = await service.viking_fs.stat(uri, ctx=ctx, skip_count=True)
             acquire = (
                 service.viking_fs._async_agfs.pathlock_acquire_tree
-                if stat.get("isDir", stat.get("is_dir"))
+                if lock_uri != uri or stat.get("isDir", stat.get("is_dir"))
                 else service.viking_fs._async_agfs.pathlock_acquire_exact
             )
             try:
@@ -317,6 +340,7 @@ class ReindexExecutor:
                 bypass_acl=ctx.bypass_acl,
                 telemetry_id=get_current_telemetry().telemetry_id or None,
                 lock_handoff=handoff,
+                repair_context=repair_context,
             )
             queue_manager = get_queue_manager()
 
@@ -929,6 +953,7 @@ class ReindexExecutor:
         ingest_options: IngestOptions | None = None,
         ctx: RequestContext,
         lease_guard: PathLockGuard | None = None,
+        repair_item: Any = None,
     ) -> dict[str, Any]:
         try:
             self._ensure_reconciliation_scope_visible(uri, ctx)
@@ -955,7 +980,42 @@ class ReindexExecutor:
                 acquire_lock = service.viking_fs._async_agfs.pathlock_acquire_exact
             lease = lease_guard.lease
             if lease is None:
+                if repair_item is not None and repair_item.snapshot.get("semantic_parent"):
+                    path = service.viking_fs._uri_to_path(
+                        repair_item.snapshot["semantic_parent"]["uri"], ctx=ctx
+                    )
+                    acquire_lock = service.viking_fs._async_agfs.pathlock_acquire_tree
                 lease = await lease_guard.acquire(lambda: acquire_lock(path))
+            if repair_item is not None:
+                from openviking.service.index_repair_store import RepairBlocked, RepairObsolete
+
+                validate = getattr(service.viking_fs, "validate_index_repair_source", None)
+                if not callable(validate) or not repair_item.snapshot.get("source_identity"):
+                    raise RepairBlocked("source_unverifiable")
+                if not await validate(repair_item, ctx=ctx, lease_ref=lease):
+                    raise RepairObsolete("Source incarnation has changed")
+                from openviking.service.index_repair_execution import execute_repair
+
+                rebuilt = await execute_repair(
+                    service=service,
+                    item=repair_item,
+                    ctx=ctx,
+                    lease=lease,
+                    root_is_dir=root_is_dir,
+                )
+                return {
+                    "status": "completed",
+                    "uri": uri,
+                    "object_type": object_type,
+                    "mode": mode,
+                    "scanned_records": 1,
+                    "rebuilt_records": rebuilt,
+                    "deleted_records": 0,
+                    "unsupported_records": 0,
+                    "failed_records": 0,
+                    "duration_ms": int((time.perf_counter() - started_at) * 1000),
+                    "warnings": [],
+                }
             borrowed = (
                 await service.viking_fs._async_agfs.pathlock_as_borrowed(lease)
                 if lease is not None
@@ -971,6 +1031,7 @@ class ReindexExecutor:
                 force=force,
                 root_is_dir=root_is_dir,
                 lock_root_uri=uri.rstrip("/"),
+                repair_item=repair_item,
             )
             if object_type == "global_namespace":
                 namespace_kwargs = {"uri": uri, "mode": mode, "run": run}

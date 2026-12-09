@@ -1110,11 +1110,26 @@ def build_rfv_context_update_plan(
     context_type: str,
     account_id: str,
     source_metadata: Mapping[str, str] | None = None,
+    repair_stage: str | None = None,
+    repair_level: int | None = None,
+    repair_file_uri: str | None = None,
+    repair_file_md5: str | None = None,
 ) -> tuple[Any, ContextUpdatePlan]:
     """Compile an R/F/V maintenance snapshot without inventing content writes."""
     from openviking.storage.resource_rfv import resolve_rfv_state
 
     diff = resolve_rfv_state(snapshot)
+    if repair_stage is not None:
+        return diff, _build_rfv_repair_plan(
+            snapshot=snapshot,
+            context_type=context_type,
+            account_id=account_id,
+            stage=repair_stage,
+            level=repair_level,
+            generated_file_uri=repair_file_uri,
+            generated_file_md5=repair_file_md5,
+            source_metadata=source_metadata,
+        )
     if snapshot.request.processing_mode != "vectors_only":
         plan = build_context_update_plan(
             root_uri=snapshot.request.target_uri,
@@ -1210,6 +1225,150 @@ def build_rfv_context_update_plan(
         snapshot.request.target_uri,
         context_type,
         direct_index_actions=tuple(direct_actions),
+    )
+
+
+def _build_rfv_repair_plan(
+    *,
+    snapshot: Any,
+    context_type: str,
+    account_id: str,
+    stage: str,
+    level: int | None,
+    source_metadata: Mapping[str, str] | None,
+    generated_file_uri: str | None = None,
+    generated_file_md5: str | None = None,
+) -> ContextUpdatePlan:
+    """Compile only the persisted fault and its semantic-dependent vectors.
+
+    RFV completeness/scope has already been checked by resolve_rfv_state.
+    Duplicate, orphan and mismatched-level records remain outside this plan.
+    No original tags, ACL update, force or scalar presets are replayed.
+    """
+    from openviking.service.index_repair_store import RepairBlocked, RepairObsolete
+    from openviking.storage.resource_rnfv import canonical_vector_records_by_level
+
+    root = snapshot.request.target_uri.rstrip("/")
+    formal = snapshot.formal.entries.get("")
+    if formal is None:
+        raise RepairObsolete("Repair source is absent")
+    root_records, _ = canonical_vector_records_by_level(
+        record for record in snapshot.vectors.records_by_id.values() if record.relative_path == ""
+    )
+    expected_levels = {0, 1} if formal.is_dir else {2}
+    if stage == "embedding":
+        if level not in expected_levels:
+            raise RepairBlocked("artifact_level_unverifiable")
+        md5 = formal.level_md5s.get(level)
+        if not md5 or (root, level) not in snapshot.source_contents:
+            raise RepairBlocked("embedding_source_unavailable")
+        record = root_records.get(level)
+        return ContextUpdatePlan(
+            root,
+            context_type,
+            direct_index_actions=(
+                DirectIndexAction(
+                    IndexAction.MERGE,
+                    root,
+                    level,
+                    record.record_id if record else vector_record_id(account_id, root, level),
+                    md5=md5,
+                    summary=str(record.fields.get("abstract") or "") if record else "",
+                ),
+            ),
+        )
+    if stage not in {"semantic_file", "semantic_directory"}:
+        raise RepairBlocked("stage_unverifiable")
+    if (stage == "semantic_directory") != formal.is_dir:
+        raise RepairObsolete("Repair source kind changed")
+    entries = []
+    # Directory regeneration consumes direct child abstracts; descendants never
+    # become new generation work merely because their own index is stale.
+    if formal.is_dir:
+        for path, child in sorted(snapshot.formal.entries.items()):
+            if not path or "/" in path:
+                continue
+            records, _ = canonical_vector_records_by_level(
+                record
+                for record in snapshot.vectors.records_by_id.values()
+                if record.relative_path == path
+            )
+            child_level = 0 if child.is_dir else 2
+            record = records.get(child_level)
+            if child.uri == generated_file_uri:
+                if child.is_dir or not generated_file_md5:
+                    raise RepairBlocked("semantic_file_source_unverifiable")
+                entries.append(
+                    SemanticTreeEntry(
+                        path,
+                        "file",
+                        ContentState.UNCHANGED,
+                        SemanticAction.GENERATE,
+                        md5=generated_file_md5,
+                        index_slots=(
+                            IndexSlot(
+                                2,
+                                record.record_id
+                                if record
+                                else vector_record_id(account_id, child.uri, 2),
+                                _portable_existing_fields(record),
+                                action=IndexAction.MERGE
+                                if snapshot.request.vectorize
+                                else IndexAction.NONE,
+                            ),
+                        ),
+                        repair=True,
+                    )
+                )
+                continue
+            if record is None or not str(record.fields.get("abstract") or "").strip():
+                raise RepairBlocked("semantic_dependency_unavailable")
+            entries.append(
+                SemanticTreeEntry(
+                    path,
+                    "directory" if child.is_dir else "file",
+                    ContentState.UNCHANGED,
+                    SemanticAction.REUSE,
+                    index_slots=(
+                        IndexSlot(child_level, record.record_id, _portable_existing_fields(record)),
+                    ),
+                )
+            )
+    vectorize = snapshot.request.vectorize
+    slots = tuple(
+        IndexSlot(
+            current_level,
+            root_records[current_level].record_id
+            if current_level in root_records
+            else vector_record_id(account_id, root, current_level),
+            _portable_existing_fields(root_records.get(current_level)),
+            action=IndexAction.MERGE if vectorize else IndexAction.NONE,
+        )
+        for current_level in sorted(expected_levels)
+    )
+    entries.insert(
+        0,
+        SemanticTreeEntry(
+            "",
+            "directory" if formal.is_dir else "file",
+            ContentState.UNCHANGED,
+            SemanticAction.AGGREGATE if formal.is_dir else SemanticAction.GENERATE,
+            md5=formal.level_md5s.get(2) if not formal.is_dir else None,
+            index_slots=slots,
+            repair=True,
+        ),
+    )
+    return ContextUpdatePlan(
+        root,
+        context_type,
+        semantic_plan=SemanticPlan(
+            root,
+            context_type,
+            SemanticTreeSnapshot(tuple(entries)),
+            vectorize=vectorize,
+            ingest_options=IngestOptions(),
+            source_metadata=source_metadata or snapshot.source_metadata,
+        ),
     )
 
 

@@ -92,6 +92,7 @@ async def build_rfv_snapshot(
     formal_inventory: tuple[bool, list[Mapping[str, Any]], bool] | None = None,
     vector_inventory: Mapping[str, Mapping[str, Any]] | None = None,
     root_exists: bool = True,
+    retain_sources: bool = False,
 ) -> RFVSnapshot:
     """Read one complete F/V inventory and each selected embedding source once.
 
@@ -168,9 +169,7 @@ async def build_rfv_snapshot(
     if not complete:
         raise ValueError("cannot build RFV snapshot from an incomplete formal tree")
 
-    nodes: dict[str, tuple[str, bool]] = (
-        {"": (root, root_is_dir)} if root_exists else {}
-    )
+    nodes: dict[str, tuple[str, bool]] = {"": (root, root_is_dir)} if root_exists else {}
     sidecars: dict[tuple[str, int], str] = {}
     source_metadata_uri: str | None = None
     for raw in raw_entries:
@@ -259,7 +258,8 @@ async def build_rfv_snapshot(
         if keep_file_source or (
             not is_sidecar
             and (
-                request_intent.processing_mode != "vectors_only"
+                retain_sources
+                or request_intent.processing_mode != "vectors_only"
                 or request_intent.force
                 or record is None
                 or str(record.get("md5") or "") != source_md5

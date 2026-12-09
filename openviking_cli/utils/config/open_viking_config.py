@@ -34,6 +34,7 @@ from .expiry_config import ExpiryConfig, ExpirySQLiteConfig
 from .git_config import GitConfig
 from .glob_config import GlobConfig
 from .grep_config import GrepConfig
+from .index_repair_config import IndexRepairConfig
 from .ingest_config import IngestConfig
 from .log_config import LogConfig
 from .memory_config import MemoryConfig
@@ -285,6 +286,8 @@ class OpenVikingConfig(BaseModel):
     )
 
     vlm: VLMConfig = Field(default_factory=VLMConfig, description="VLM configuration")
+
+    index_repair: IndexRepairConfig = Field(default_factory=IndexRepairConfig)
 
     query_planner: Optional[VLMConfig] = Field(
         default=None,
@@ -606,9 +609,7 @@ class OpenVikingConfig(BaseModel):
             return
         if configured_backend is not None and configured_backend != backend:
             field = "cache" if backend == "redis" else "sqlite"
-            raise ValueError(
-                f"Expiry backend '{backend}' requires expiry.{field} configuration"
-            )
+            raise ValueError(f"Expiry backend '{backend}' requires expiry.{field} configuration")
         if not self.expiry.service_name:
             self.expiry.service_name = self.service_name
         if backend == "sqlite":
@@ -617,10 +618,7 @@ class OpenVikingConfig(BaseModel):
                 sqlite = sqlite.model_copy(
                     update={
                         "path": str(
-                            Path(self.storage.workspace)
-                            / "_system"
-                            / "expiry"
-                            / "expiry.db"
+                            Path(self.storage.workspace) / "_system" / "expiry" / "expiry.db"
                         )
                     }
                 )
@@ -635,10 +633,7 @@ class OpenVikingConfig(BaseModel):
         return idle.enabled and idle.idle_backend == "redis"
 
     def uses_redis_compile_schedule(self) -> bool:
-        return (
-            self.compile_api.scheduler_enabled
-            and self.compile_api.scheduler_backend == "redis"
-        )
+        return self.compile_api.scheduler_enabled and self.compile_api.scheduler_backend == "redis"
 
     def uses_snapshot_gc_expiry(self) -> bool:
         gc = self.git.snapshot.gc
@@ -702,9 +697,7 @@ class OpenVikingConfig(BaseModel):
             config_copy = config.copy()
             expiry = config_copy.get("expiry")
             if isinstance(expiry, dict) and "redis" in expiry:
-                raise ValueError(
-                    "expiry.redis is no longer supported; use expiry.cache.instance"
-                )
+                raise ValueError("expiry.redis is no longer supported; use expiry.cache.instance")
 
             parser_types = [
                 "pdf",
@@ -1093,11 +1086,7 @@ def initialize_openviking_config(
             config.storage.vectordb.path = resolved
         if config._expiry_sqlite_path_derived and config.expiry.sqlite is not None:
             config.expiry.sqlite = config.expiry.sqlite.model_copy(
-                update={
-                    "path": str(
-                        workspace_path / "_system" / "expiry" / "expiry.db"
-                    )
-                }
+                update={"path": str(workspace_path / "_system" / "expiry" / "expiry.db")}
             )
 
     if config.storage.vectordb is not None:

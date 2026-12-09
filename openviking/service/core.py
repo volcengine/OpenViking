@@ -146,6 +146,8 @@ class OpenVikingService:
         self._usage_reporter: Optional[Any] = None
         self._server_config: Optional[ServerConfig] = None
         self._compile_scheduler: Optional[CompileScheduler] = None
+        self._index_repair_store = None
+        self._index_repair_scheduler = None
         self._close_compile_store: Optional[Callable[[], Awaitable[None]]] = None
         self.compile_config_cleanup: Optional[Callable[[str, Optional[str]], Awaitable[None]]] = (
             None
@@ -518,6 +520,10 @@ class OpenVikingService:
     def compile_scheduler(self) -> Optional[CompileScheduler]:
         """Get CompileScheduler instance (None when disabled)."""
         return self._compile_scheduler
+
+    @property
+    def index_repair_store(self):
+        return self._index_repair_store
 
     @property
     def watch_manager(self) -> Optional[WatchManager]:
@@ -905,6 +911,28 @@ class OpenVikingService:
             self._rule_cleanup_scheduler = None
         compile_config = self._config.compile_api
         compile_store: CompileStore
+        if config.index_repair.record_failures or config.index_repair.enabled:
+            from openviking.service.index_repair_recorder import (
+                IndexRepairRecorder,
+                set_index_repair_recorder,
+            )
+            from openviking.service.index_repair_runtime import IndexRepairRuntime
+            from openviking.service.index_repair_scheduler import IndexRepairScheduler
+
+            self._index_repair_store = config.storage.build_repair_store(
+                service_name=config.service_name
+            )
+            await self._index_repair_store.load()
+            set_index_repair_recorder(
+                IndexRepairRecorder(
+                    self._index_repair_store, enabled=config.index_repair.record_failures
+                )
+            )
+            runtime = IndexRepairRuntime(self._index_repair_store)
+            self._index_repair_scheduler = IndexRepairScheduler(
+                self._index_repair_store, config.index_repair, runtime.dispatch_and_wait
+            )
+
         sql_compile_store = config.storage.build_compile_store(config.service_name)
         if sql_compile_store is not None:
             await sql_compile_store.load()
@@ -1101,6 +1129,8 @@ class OpenVikingService:
             await self._rule_cleanup_scheduler.start()
         if self._compile_scheduler is not None:
             await self._compile_scheduler.start()
+        if self._index_repair_scheduler is not None:
+            await self._index_repair_scheduler.start()
 
     async def start_queue_worker(self) -> None:
         """Start queue workers and TTL maintenance after guards are installed."""
@@ -1167,6 +1197,8 @@ class OpenVikingService:
 
     async def stop_scheduler(self) -> None:
         """Drain periodic producers before stopping consumers and shared stores."""
+        if getattr(self, "_index_repair_scheduler", None) is not None:
+            await self._index_repair_scheduler.stop()
         if getattr(self, "_compile_scheduler", None) is not None:
             await self._compile_scheduler.stop()
             logger.info("CompileScheduler stopped")
@@ -1257,6 +1289,13 @@ class OpenVikingService:
             task_tracker.stop_cleanup_loop()
             task_tracker.compile_history_cleanup = None
         await task_tracker.close()
+        if getattr(self, "_index_repair_store", None) is not None:
+            from openviking.service.index_repair_recorder import set_index_repair_recorder
+
+            set_index_repair_recorder(None)
+            await self._index_repair_store.close()
+            self._index_repair_store = None
+            self._index_repair_scheduler = None
         if close_compile_store is not None:
             await close_compile_store()
             self._close_compile_store = None

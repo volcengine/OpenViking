@@ -33,6 +33,21 @@ class TaskStoreConfig(BaseModel):
         return provider
 
 
+class RepairStoreConfig(BaseModel):
+    """Fault-local repair persistence, independent of Task/Work storage."""
+
+    provider: str = "sqlite"
+    params: Dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("provider")
+    @classmethod
+    def normalize_provider(cls, provider: str) -> str:
+        provider = provider.strip().lower()
+        if provider not in {"sqlite", "postgres", "mysql"}:
+            raise ValueError("storage.repair_store.provider must be sqlite, postgres or mysql")
+        return provider
+
+
 class WatchStoreConfig(BaseModel):
     """Watch store: a single-process control file or shared relational metadata."""
 
@@ -133,6 +148,7 @@ class StorageConfig(BaseModel):
     )
 
     compile_store: CompileStoreConfig = Field(default_factory=CompileStoreConfig)
+    repair_store: RepairStoreConfig = Field(default_factory=RepairStoreConfig)
 
     params: Dict[str, Any] = Field(
         default_factory=dict, description="Additional storage-specific parameters"
@@ -227,6 +243,21 @@ class StorageConfig(BaseModel):
         else:
             store = PersistentTaskStore(agfs)
         return TaskTracker(store=store)
+
+    def build_repair_store(self, *, service_name: str):
+        params = dict(self.repair_store.params)
+        if self.repair_store.provider == "sqlite":
+            from openviking.service.index_repair_store_sqlite import SQLiteRepairStore
+
+            params.setdefault("path", str(Path(self.workspace) / "index_repair" / "repair.db"))
+            return SQLiteRepairStore(params=params, service_name=service_name)
+        if self.repair_store.provider == "postgres":
+            from openviking.service.index_repair_store_postgres import PostgresRepairStore
+
+            return PostgresRepairStore(params=params, service_name=service_name)
+        from openviking.service.index_repair_store_mysql import MySQLRepairStore
+
+        return MySQLRepairStore(params=params, service_name=service_name)
 
     def build_watch_store(self, *, service_name: str, viking_fs: Any):
         """Build the configured Watch store."""
