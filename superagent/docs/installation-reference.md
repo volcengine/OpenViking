@@ -462,7 +462,7 @@ ovsa autostart enable    # Linux user unit; macOS LaunchAgent; Windows Startup f
 ovsa autostart disable
 ```
 
-Autostart executes `ovsa start` and captures the enabling shell's PATH so it can find codex and claude. Linux servers also need `loginctl enable-linger` to continue after logout. On Windows it is a `.vbs` in the current user's Startup folder: no service, no administrator, hidden at logon, logging to `~/.ov-superagent/logs/autostart.log`, and listed in Task Manager's Startup tab. `setup` asks the same question right after the instance starts, while it is off, and its closing summary always shows whether it is on - including when turning it on failed, with the command that retries it.
+Autostart executes `ovsa start` and captures the enabling shell's PATH so it can find codex and claude. Linux servers also need `loginctl enable-linger` to continue after logout. When run as root (containers and servers usually have no systemd user bus), it installs a system unit instead, named `superagent-<instance>.service` after the instance's home directory; the unit runs as that directory's owner, so a root-owned home means the agent runs with full root privileges. On Windows it is a `.vbs` in the current user's Startup folder: no service, no administrator, hidden at logon, logging to `~/.ov-superagent/logs/autostart.log`, and listed in Task Manager's Startup tab. `setup` asks the same question right after the instance starts, while it is off, and its closing summary always shows whether it is on - including when turning it on failed, with the command that retries it.
 
 ## Publishing releases
 

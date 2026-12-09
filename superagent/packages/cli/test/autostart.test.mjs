@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as posix from '../../daemon/src/platform/posix.mjs';
 import * as windows from '../../daemon/src/platform/win32.mjs';
-import { autostartCommand, autostartEnabled, startupEntry } from '../src/autostart.mjs';
+import { autostartCommand, autostartEnabled, startupEntry, systemUnitName } from '../src/autostart.mjs';
 
 function home(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-autostart-'));
@@ -267,6 +267,19 @@ test('Windows: Startup executes the launcher with existing or missing logs', { s
 test('Linux root: a system unit, no user bus or linger', async (t) => {
   const directory = home(t);
   const systemUnitDir = path.join(directory, 'etc-systemd-system');
+  const unitName = systemUnitName(directory);
+  // A second instance gets its own unit name instead of overwriting this one.
+  assert.notEqual(systemUnitName(path.join(directory, 'other')), unitName);
+  assert.match(unitName, /^superagent-[0-9a-f]{8}\.service$/);
+  // Leftovers from earlier installs for this instance: a legacy fixed-name
+  // system unit and a user unit. Enable must retire both, or they would
+  // start the instance a second time once a user bus exists.
+  fs.mkdirSync(systemUnitDir, { recursive: true });
+  fs.writeFileSync(path.join(systemUnitDir, 'superagent.service'),
+    `[Service]\nExecStart=${path.join(directory, '.ov-superagent', 'bin', 'ov-superagent')} start\n`);
+  const userUnit = path.join(directory, '.config', 'systemd', 'user', 'superagent.service');
+  fs.mkdirSync(path.dirname(userUnit), { recursive: true });
+  fs.writeFileSync(userUnit, '[Service]\n');
   const calls = [];
   let output = '';
   const code = await autostartCommand(['enable'], {
@@ -276,11 +289,21 @@ test('Linux root: a system unit, no user bus or linger', async (t) => {
     output: { write: (text) => { output += text; } },
   });
   assert.equal(code, 0);
-  const unit = fs.readFileSync(path.join(systemUnitDir, 'superagent.service'), 'utf8');
+  const unit = fs.readFileSync(path.join(systemUnitDir, unitName), 'utf8');
   assert.match(unit, /WantedBy=multi-user\.target/);
+  // PM2 derives its paths from HOME; a system service would otherwise get
+  // HOME=/root even when the instance lives elsewhere.
+  assert.match(unit, new RegExp(`Environment=HOME=${literal(directory)}`));
+  assert.match(unit, new RegExp(`User=${fs.statSync(directory).uid}`));
+  assert.equal(fs.existsSync(path.join(systemUnitDir, 'superagent.service')), false);
+  assert.equal(fs.existsSync(userUnit), false);
   assert.deepEqual(calls, [
     ['systemctl', 'daemon-reload'],
-    ['systemctl', 'enable', 'superagent.service'],
+    ['systemctl', 'enable', unitName],
+    ['systemctl', 'disable', '--now', 'superagent.service'],
+    ['systemctl', 'daemon-reload'],
+    ['systemctl', '--user', 'disable', '--now', 'superagent.service'],
+    ['systemctl', '--user', 'daemon-reload'],
   ]);
   assert.equal(autostartEnabled({
     env: {}, homeDir: directory, platform: { ...posix, loginService: 'systemd' }, uid: 0, systemUnitDir,
@@ -294,6 +317,6 @@ test('Linux root: a system unit, no user bus or linger', async (t) => {
     output: { write: () => {} },
   });
   assert.equal(disableCode, 0);
-  assert.equal(fs.existsSync(path.join(systemUnitDir, 'superagent.service')), false);
-  assert.ok(disableCalls.some((call) => call.join(' ') === 'systemctl disable --now superagent.service'));
+  assert.equal(fs.existsSync(path.join(systemUnitDir, unitName)), false);
+  assert.ok(disableCalls.some((call) => call.join(' ') === `systemctl disable --now ${unitName}`));
 });

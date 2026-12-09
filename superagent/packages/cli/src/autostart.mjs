@@ -5,6 +5,7 @@ import * as defaultPlatform from '../../daemon/src/platform/index.mjs';
 import { capabilitiesFor } from '../../daemon/src/capabilities.mjs';
 
 import { execFile as execFileCallback } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,7 +23,15 @@ const execFile = promisify(execFileCallback);
 const LABEL = 'com.superagent.agent';
 const STARTUP_ENTRY = 'superagent-autostart.vbs';
 
-export function systemdUnit({ homeDir, pathValue, system = false }) {
+// System units live in one shared directory, so the name carries a suffix
+// derived from homeDir: installing a second instance (different HOME) must
+// not overwrite the first instance's unit.
+export function systemUnitName(homeDir) {
+  const suffix = createHash('sha256').update(path.resolve(homeDir)).digest('hex').slice(0, 8);
+  return `superagent-${suffix}.service`;
+}
+
+export function systemdUnit({ homeDir, pathValue, system = false, user = null }) {
   return `[Unit]
 Description=OpenViking SuperAgent (local agent instances)
 After=network-online.target
@@ -30,6 +39,7 @@ After=network-online.target
 [Service]
 Type=forking
 PIDFile=${path.join(homeDir, '.ov-superagent', 'pm2', 'pm2.pid')}
+${system && user != null ? `User=${user}\n` : ''}Environment=HOME=${homeDir}
 Environment=PATH=${pathValue}
 ExecStart=${path.join(homeDir, '.ov-superagent', 'bin', 'ov-superagent')} start
 ExecStop=${path.join(homeDir, '.ov-superagent', 'bin', 'ov-superagent')} stop
@@ -104,6 +114,17 @@ export function startupEntry(homeDir, pathValue = null) {
   ].join('\r\n') + '\r\n';
 }
 
+// The pre-suffix system unit name. It only counts as this instance's when it
+// points at this homeDir; another instance's legacy unit is not ours to touch.
+function legacySystemUnit(systemUnitDir, homeDir) {
+  const file = path.join(systemUnitDir, 'superagent.service');
+  try {
+    return fs.readFileSync(file, 'utf8').includes(path.join(homeDir, '.ov-superagent')) ? file : null;
+  } catch {
+    return null;
+  }
+}
+
 export function autostartEnabled({ env = process.env, homeDir = defaultPlatform.homeDir(env) || os.homedir(), platform = defaultPlatform, uid = process.getuid?.(), systemUnitDir = '/etc/systemd/system' } = {}) {
   if (platform.loginService === 'runit') {
     const directory = serviceDirectory(env);
@@ -112,7 +133,8 @@ export function autostartEnabled({ env = process.env, homeDir = defaultPlatform.
   if (!capabilitiesFor(platform).autostart) return false;
   // Root installs a system unit (see autostartCommand); check there too.
   if (uid === 0 && platform.loginService === 'systemd'
-    && fs.existsSync(path.join(systemUnitDir, 'superagent.service'))) return true;
+    && (fs.existsSync(path.join(systemUnitDir, systemUnitName(homeDir)))
+      || legacySystemUnit(systemUnitDir, homeDir))) return true;
   return fs.existsSync(targets(homeDir, platform, env).file);
 }
 
@@ -167,12 +189,17 @@ export async function autostartCommand([action, ...extra], {
     if (platform.loginService === 'launchd') await execFileImpl('launchctl', ['bootout', `gui/${uid}`, file]).catch(() => {});
     else if (uid === 0) {
       // Root may have a system unit instead of (or besides) a user unit.
-      const systemFile = path.join(systemUnitDir, 'superagent.service');
-      if (fs.existsSync(systemFile)) {
-        await execFileImpl('systemctl', ['disable', '--now', 'superagent.service']).catch(() => {});
+      const names = [systemUnitName(homeDir)];
+      if (legacySystemUnit(systemUnitDir, homeDir)) names.push('superagent.service');
+      let removed = false;
+      for (const name of names) {
+        const systemFile = path.join(systemUnitDir, name);
+        if (!fs.existsSync(systemFile)) continue;
+        await execFileImpl('systemctl', ['disable', '--now', name]).catch(() => {});
         fs.rmSync(systemFile, { force: true });
-        await execFileImpl('systemctl', ['daemon-reload']).catch(() => {});
+        removed = true;
       }
+      if (removed) await execFileImpl('systemctl', ['daemon-reload']).catch(() => {});
       await execFileImpl('systemctl', ['--user', 'disable', '--now', 'superagent.service']).catch(() => {});
     } else await execFileImpl('systemctl', ['--user', 'disable', '--now', 'superagent.service']).catch(() => {});
     fs.rmSync(file, { force: true });
@@ -201,17 +228,37 @@ export async function autostartCommand([action, ...extra], {
   if (uid === 0) {
     // Root in a container/server has no user bus (user@0.service often
     // fails, `systemctl --user` -> "Failed to connect to bus"), and linger
-    // is meaningless. Install a system unit instead.
-    const systemFile = path.join(systemUnitDir, 'superagent.service');
+    // is meaningless. Install a system unit instead. It runs as the owner
+    // of homeDir (root for a root-owned home, with full root privileges);
+    // HOME is set explicitly because PM2 derives its paths from it and a
+    // system service otherwise gets HOME=/root regardless of homeDir.
+    const unitName = systemUnitName(homeDir);
+    const systemFile = path.join(systemUnitDir, unitName);
+    let user = 'root';
+    try { user = String(fs.statSync(homeDir).uid); } catch { /* keep root */ }
     fs.mkdirSync(systemUnitDir, { recursive: true });
-    const restoreSystem = writeAutostartFile(systemFile, systemdUnit({ homeDir, pathValue, system: true }));
+    const restoreSystem = writeAutostartFile(systemFile, systemdUnit({ homeDir, pathValue, system: true, user }));
     try {
       await execFileImpl('systemctl', ['daemon-reload']);
-      await execFileImpl('systemctl', ['enable', 'superagent.service']);
+      await execFileImpl('systemctl', ['enable', unitName]);
     } catch (error) {
       restoreSystem();
       await execFileImpl('systemctl', ['daemon-reload']).catch(() => {});
       throw error;
+    }
+    // Retire units an earlier install left for this instance, or both would
+    // start it once a user bus exists again: the legacy fixed-name system
+    // unit and the user unit under homeDir.
+    const legacy = legacySystemUnit(systemUnitDir, homeDir);
+    if (legacy) {
+      await execFileImpl('systemctl', ['disable', '--now', 'superagent.service']).catch(() => {});
+      fs.rmSync(legacy, { force: true });
+      await execFileImpl('systemctl', ['daemon-reload']).catch(() => {});
+    }
+    if (fs.existsSync(file)) {
+      await execFileImpl('systemctl', ['--user', 'disable', '--now', 'superagent.service']).catch(() => {});
+      fs.rmSync(file, { force: true });
+      await execFileImpl('systemctl', ['--user', 'daemon-reload']).catch(() => {});
     }
     output.write(t(`开机自启已开启（${systemFile}）\n`, `Autostart is on (${systemFile})\n`));
     return 0;
