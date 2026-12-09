@@ -307,10 +307,12 @@ def check_coding_plan(upstream):
 OVERDUE_CODES = {"AccountOverdueError", "OperationDenied.ServiceOverdue", "InvalidSubscription"}
 
 
-def failed_status(status, body=None):
-    """Provider failures that allow another upstream, before any client response starts."""
+def failed_status(status, body=None, unlisted=False):
+    """Provider failures that allow another upstream, before any client response starts.
+    An upstream serving a model it does not list answers 404 when it lacks the model."""
     return (
         status in {402, 429}
+        or (unlisted and status == 404)
         or 500 <= status < 600
         or (status == 403 and error_code(body) in OVERDUE_CODES)
     )
@@ -324,7 +326,16 @@ def failover_target(upstream):
     )
 
 
-def matches(upstream, protocol, model):
+def matches(upstream, protocol, model, unlisted=False):
+    """Whether the upstream serves the model: one it lists, or with ``unlisted``, one it
+    does not list but accepts. An empty list serves every model, or with ``accept_unlisted``
+    only as unlisted."""
+    listed = (
+        not model
+        or model in upstream.get("models", [])
+        or model in upstream.get("aliases", {})
+        or not (upstream.get("models") or upstream.get("accept_unlisted", False))
+    )
     return (
         upstream.get("enabled", True)
         and (
@@ -332,12 +343,7 @@ def matches(upstream, protocol, model):
             if protocol
             else upstream.get("append_endpoint_path", True)
         )
-        and (
-            not model
-            or not upstream.get("models")
-            or model in upstream["models"]
-            or model in upstream.get("aliases", {})
-        )
+        and (not listed and upstream.get("accept_unlisted", False) if unlisted else listed)
     )
 
 
@@ -472,7 +478,7 @@ class ProxyRequest:
                     content = None
                     if self.response.status == 403 and not stream:
                         content = await self.response.read()
-                    retry = failed_status(self.response.status, content)
+                    retry = failed_status(self.response.status, content, self.unlisted)
             except asyncio.CancelledError:
                 self.billing.end(self.model_call, error="client_disconnected")
                 raise
@@ -565,20 +571,25 @@ class ProxyRequest:
                 raise GatewayError("upstream_url_not_allowed", "Upstream URL is not allowed")
         # A stored response is pinned below; an exact responses endpoint may hold it.
         stored_response = self.path.startswith("/v1/responses/")
-        candidates = sorted(
-            [
-                u
-                for u in self.upstreams
-                if matches(u, self.protocol, self.model)
-                or (stored_response and matches(u, "responses", self.model))
-            ],
-            key=lambda u: (-u["priority"], u["id"]),
-        )
+        # Upstreams that accept unlisted models serve only a model none lists; failover
+        # stays among the tier that matched.
+        for unlisted in (False, True):
+            candidates = sorted(
+                [
+                    u
+                    for u in self.upstreams
+                    if matches(u, self.protocol, self.model, unlisted)
+                    or (stored_response and matches(u, "responses", self.model, unlisted))
+                ],
+                key=lambda u: (-u["priority"], u["id"]),
+            )
+            if candidates:
+                break
         if not candidates:
             raise GatewayError(
                 "no_matching_upstream", "No allowed upstream matches this protocol and model"
             )
-        self.upstream = candidates[0]
+        self.upstream, self.unlisted = candidates[0], unlisted
         if self.path.startswith("/v1/responses/"):
             identifier = digest(self.credential["id"] + self.path.split("/")[3])
             mapping = await self.management.get(self.credential["account"], "responses", identifier)
@@ -746,7 +757,7 @@ class ProxyRequest:
             ) as response:
                 status = response.status
                 # Every status but 403 qualifies on its own, so do not wait on its body.
-                if status >= 300 and failed_status(status):
+                if status >= 300 and failed_status(status, unlisted=self.unlisted):
                     raise SummaryError(f"summary_http_{status}", (status, "upstream_error"))
                 raw = await response.read()
                 try:

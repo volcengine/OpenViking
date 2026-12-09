@@ -291,6 +291,7 @@ API 请求省略 `disabled_tools` 时使用空列表，`gateway_tools` 开启时
 | Studio 名称 | API 名称 | 默认值 | 可选值 | 含义 |
 | --- | --- | --- | --- | --- |
 | 模型 | `models` | `[]` | 模型名 | 提供的模型名；留空表示接受任何名称。 |
+| —（仅 API） | `accept_unlisted` | `false` | | 没有上游列出所请求的模型时，也接受列表里没有的模型；见[路由](07-upstreams.md#routing)。 |
 | 模型别名 | `aliases` | `{}` | 客户端使用的名称 → 发给上游的模型 | |
 | 上下文窗口 | `context_windows` | `{}` | 模型 → token 数，每项至少 1,024 | 各模型的上下文窗口，见[设置模型的上下文窗口](05-long-conversations.md#context-window)。 |
 

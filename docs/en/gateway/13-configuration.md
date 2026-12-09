@@ -291,6 +291,7 @@ In Studio: **Upstreams** → an upstream. The tables follow the editor's four se
 | Studio label | API name | Default | Accepted values | Meaning |
 | --- | --- | --- | --- | --- |
 | Models | `models` | `[]` | Model names | Model names served; empty accepts any name. |
+| — (API only) | `accept_unlisted` | `false` | | Also serve models the list does not name, when no upstream lists the requested model; see [Routing](07-upstreams.md#routing). |
 | Model aliases | `aliases` | `{}` | Name clients use → model sent to the upstream | |
 | Context windows | `context_windows` | `{}` | Model → tokens, each at least 1,024 | Each model's context window; see [Set the model's context window](05-long-conversations.md#context-window). |
 
