@@ -590,6 +590,7 @@ export function routerReviewView({
       mainTitle.textContent = t("会话");
       mainMeta.textContent = '';
       topicWrap.hidden = true;
+      chatIdChip.title = '';
       chatIdChip.hidden = true;
       return;
     }
@@ -609,6 +610,7 @@ export function routerReviewView({
     ].filter(Boolean);
     mainMeta.textContent = metaParts.join(' · ');
     chatIdChip.textContent = scope.chat;
+    chatIdChip.title = scope.chat;
     chatIdChip.hidden = false;
   }
 

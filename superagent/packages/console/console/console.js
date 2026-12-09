@@ -4,6 +4,7 @@ import { inputSections, inputSummary, messageMemoryExcerpts, readableText, route
 import { routerFeedback } from './router-feedback.js';
 import { routerReviewView } from './router-review.js';
 import { createReviewCasePage, reviewLookup } from './review-cases.js';
+import { historyBannerTarget } from './conversation-history.js';
 import { storage } from './storage.js';
 import { localized, language, setLanguage, t } from './i18n.js';
 
@@ -546,6 +547,7 @@ async function renderConversation(seq, { inActivity = false } = {}) {
   let filter = 'all';
   let sortDesc = true;
   let cursor = data.nextBefore;
+  let loadedOlder = false;
 
   const ctx = data.context;
   const percent = ctx?.remaining != null && ctx?.contextWindow ? Math.round((ctx.remaining / ctx.contextWindow) * 100) : null;
@@ -594,7 +596,10 @@ async function renderConversation(seq, { inActivity = false } = {}) {
     try {
       const page = await apiInstance.conversation({ before: cursor });
       if (seq !== state.seq) return;
-      rounds.unshift(...page.rounds);
+      if (page.rounds.length) {
+        rounds.unshift(...page.rounds);
+        loadedOlder = true;
+      }
       cursor = page.nextBefore;
       drawList();
     } catch (error) {
@@ -609,13 +614,13 @@ async function renderConversation(seq, { inActivity = false } = {}) {
 
   function drawList() {
     count.textContent = t("{0} 轮", rounds.length);
-    const oldest = rounds.find((round) => round.epoch != null);
+    const historyTarget = historyBannerTarget({ rounds, currentEpoch: current, loadedOlder });
     history.replaceChildren();
-    if (oldest && current != null && oldest.epoch < current) {
+    if (historyTarget) {
       history.append(h('div', { class: 'history-bar' },
         h('span', {}, h('b', {}, t("正在浏览历史会话")), h('span', { class: 'muted' },
-          t(" · 最早到 {0} · {1}", time(oldest.at, { date: true }), runtimeLabel(oldest.runtime)))),
-        h('button', { class: 'btn small', onclick: () => { main.dataset.page = ''; render(); } }, t("返回当前会话"))));
+          t(" · 最早到 {0} · {1}", time(historyTarget.at, { date: true }), runtimeLabel(historyTarget.runtime)))),
+        h('button', { class: 'btn small', type: 'button', onclick: () => { main.dataset.page = ''; render(); window.scrollTo?.(0, 0); } }, t("返回当前会话"))));
     }
     const p2pCount = rounds.filter((r) => r.sourceType === 'p2p').length;
     const groupCount = rounds.filter((r) => r.sourceType === 'group').length;
