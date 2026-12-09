@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_clients import VIKINGDB_APIS, VikingDBClient
@@ -128,14 +128,3 @@ class VikingDBPrivateCollectionAdapter(CollectionAdapter):
 
     def _normalize_record_for_read(self, record: Dict[str, Any]) -> Dict[str, Any]:
         return super()._normalize_record_for_read(record)
-
-    def _extract_update_ids(self, result: Any, batch: List[Dict[str, Any]]) -> List[str]:
-        if isinstance(result, dict):
-            for key in ("primary_keys", "ids"):
-                values = result.get(key)
-                if isinstance(values, list):
-                    return [str(item) for item in values if item is not None]
-            if result.get("updated") == 0:
-                return []
-            return [str(item["id"]) for item in batch if item.get("id") is not None]
-        return super()._extract_update_ids(result, batch)

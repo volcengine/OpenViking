@@ -470,19 +470,22 @@ class CollectionAdapter(ABC):
     def _extract_update_ids(self, result: Any, batch: list[Dict[str, Any]]) -> list[str]:
         """Extract updated primary keys from a backend update_data response."""
         if not isinstance(result, dict) and hasattr(result, "ids"):
-            return [str(item) for item in (result.ids or []) if item is not None]
+            values = result.ids
+            if isinstance(values, list):
+                return [str(item) for item in values if item is not None]
+            return []
         if isinstance(result, dict):
             for key in ("primary_keys", "ids"):
                 values = result.get(key)
                 if isinstance(values, list):
                     return [str(item) for item in values if item is not None]
             updated = result.get("updated")
-            if isinstance(updated, int) and updated > 0:
+            if isinstance(updated, int) and not isinstance(updated, bool) and updated == len(batch):
                 return [str(item["id"]) for item in batch if item.get("id") is not None]
             return []
         if isinstance(result, list):
             return [str(item) for item in result if item is not None]
-        return [str(item["id"]) for item in batch if item.get("id") is not None]
+        return []
 
     def update_data(
         self, data_list: list[Dict[str, Any]], *, partition_by: str | None = None
