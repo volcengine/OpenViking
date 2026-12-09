@@ -96,7 +96,14 @@ function logLine(text) {
       }
     } catch {}
   }
-  return { at: null, level: null, text: clean.length > LINE_CHARS ? `${clean.slice(0, LINE_CHARS)}…` : clean, detail: '' };
+  const line = { at: null, level: null, text: clean, detail: '' };
+  if (clean.length > LINE_CHARS) {
+    line.text = `${clean.slice(0, LINE_CHARS)}…`;
+    if (clean.trimStart().startsWith('[')) {
+      try { line.jsonArray = Array.isArray(JSON.parse(clean)); } catch {}
+    }
+  }
+  return line;
 }
 
 // A bounded window of complete lines. Cursors point to byte boundaries so

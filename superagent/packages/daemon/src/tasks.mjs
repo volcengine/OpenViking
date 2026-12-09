@@ -878,7 +878,7 @@ export class TaskManager {
         task.id, task.round ?? 1, task.turns, from, task.model ?? this.runtimes?.modelFor?.(from)?.model ?? null, session, transcript, to, settings.model, reason,
         clip(detail, 600), this.now());
     }
-    this.db.prepare('UPDATE tasks SET runtime = ?, model = ?, effort = ?, native_session = NULL, updated_at_ms = ? WHERE id = ?')
+    this.db.prepare('UPDATE tasks SET runtime = ?, model = ?, effort = ?, native_session = NULL, last_session = NULL, updated_at_ms = ? WHERE id = ?')
       .run(to, settings.model, settings.effort, this.now(), task.id);
     this.recordActivity('task.runtime_switched', {
       summary: `${task.id} ${from} → ${to} (${reason})${detail ? `: ${clip(detail, 160)}` : ''}`,
@@ -1345,6 +1345,12 @@ export class TaskManager {
     try {
       slot.handle = this.executor.start({
         task: this.get(task.id), prompt, authority: token, fork,
+        // Record the live session as soon as the runtime reports it so the
+        // console can inspect an in-progress turn without marking native_session
+        // as a resumable checkpoint before the turn completes.
+        onSession: (sessionId) => {
+          this.db.prepare('UPDATE tasks SET last_session = ? WHERE id = ?').run(sessionId, task.id);
+        },
       });
       result = await slot.handle.done;
     } catch (error) {
