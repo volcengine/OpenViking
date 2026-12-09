@@ -113,7 +113,7 @@ The repository ships with a **1,651-page** manifest pointing to a fixed revision
 python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 2
 ```
 
-Enter the API key when prompted (input is not echoed). The script processes up to 10 pages concurrently and saves Markdown page-by-page under `predictions/omni/`. Adjust `--concurrency` to fit your account quota.
+Enter the API key when prompted (input is not echoed). The script processes pages concurrently at `--concurrency` (default 2) and saves Markdown page-by-page under `predictions/omni/`. Adjust `--concurrency` to fit your account quota.
 
 On failure or interruption, rerun the same command; already-saved results are hash-verified and skipped, and existing task IDs are reused. See [Troubleshooting](docs/troubleshooting_en.md) for retry boundaries.
 
@@ -206,7 +206,7 @@ You do not need to edit script source. Benchmark inputs must keep the official f
 
 ## Parse your own documents
 
-To test your own PDF or image, upload it to a storage service of your choice and obtain a direct download URL reachable by the service, then run:
+To test an arbitrary PDF or image, upload it to object storage or another HTTP service and obtain a direct download URL reachable by the endpoint, then run:
 
 ```bash
 python run.py 'https://example.org/documents/report.pdf'

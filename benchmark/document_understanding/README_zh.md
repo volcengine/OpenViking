@@ -22,11 +22,11 @@
 
 ![PureDocBench 分数](docs/images/scores/puredocbench.png)
 
-- 🔍 **典型案例**：看并排对比、理解容易出错的细节 → [docs/showcase.md](docs/showcase.md)
-- 🧪 **复现步骤**：下方快速开始章节给出完整解析与打分命令，用你自己的 API Key 可重新跑出结果
-- 📋 **复现口径**：评测器版本、数据集版本、镜像摘要、评分口径 → [docs/reproducibility.md](docs/reproducibility.md)
+- 🔍 **典型案例**：并排模型输出对比，展示解析易错细节 → [docs/showcase.md](docs/showcase.md)
+- 🧪 **复现步骤**：下方快速开始给出完整解析与打分命令，使用你自己的 API Key 即可重新跑出结果
+- 📋 **复现口径**：评测器版本、数据集版本、镜像摘要、评分公式 → [docs/reproducibility.md](docs/reproducibility.md)
 
-> 分数会随模型升级与数据集更新而变化，以上为公开服务在 2026-12-09 按本仓库默认参数跑出的参考结果；请以你自己重新运行的结果为准。
+> 分数会随模型升级与数据集更新而变化。以上为公开服务在 2026-12-09 按本仓库默认参数跑出的参考结果，请以你自己重新运行的结果为准。
 
 ## 项目结构
 
@@ -113,7 +113,7 @@ ModelScope、Hugging Face 和 `ghcr.io` 是下载来源。OmniDocBench 标注来
 python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 2
 ```
 
-按终端提示输入 API Key，输入不会回显。脚本最多同时处理 10 页，逐页保存 Markdown 至 `predictions/omni/`。并发可根据账号配额调整。
+按终端提示输入 API Key，输入不会回显。脚本按 `--concurrency` 并发逐页保存 Markdown 至 `predictions/omni/`（默认并发 2，可根据账号配额调整）。
 
 如有失败或中断，使用同一命令继续。脚本会校验并跳过已保存的结果，继续查询已有任务。具体重试边界见[失败处理](docs/troubleshooting.md)。
 
@@ -168,7 +168,7 @@ python run.py score real predictions/real
 | `runs/<组名>/<运行时间>/scores.json` | Overall 与分项得分 |
 | `runs/<组名>/<运行时间>/` | 本次评分配置和评测产物，应完整保留 |
 
-OmniDocBench 的组名为 `omni`，PureDocBench 为 `clean`、`digital`、`real`。
+OmniDocBench 的 track 参数为 `omni`，PureDocBench 为 `clean`、`digital`、`real`。
 
 OmniDocBench 的 Overall 由文本、表格和公式三项计算，阅读顺序单独报告。PureDocBench 使用官方工具导出评分输入并运行固定版本的评测器。
 
@@ -206,7 +206,7 @@ OmniDocBench 的 Overall 由文本、表格和公式三项计算，阅读顺序�
 
 ## 可选：解析自定义文档
 
-如需测试任意 PDF 或图片，可将文件上传到你选择的存储服务，取得服务端可访问的下载直链后执行以下命令。
+如需测试任意 PDF 或图片，可将文件上传到对象存储或其他 HTTP 服务，取得服务端可访问的下载直链后执行以下命令。
 
 ```bash
 python run.py 'https://example.org/documents/report.pdf'
