@@ -642,23 +642,50 @@ function stripTopLevelYamlSections(text, names) {
   return kept.join('\n').trimEnd();
 }
 
+function deerflowSandboxSectionBounds(lines) {
+  const start = lines.findIndex((line) => /^sandbox\s*:/.test(line));
+  if (start < 0) return null;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (/^[A-Za-z_][A-Za-z0-9_-]*\s*:/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  return { start, end };
+}
+
+function deerflowSandboxProviderUse(yamlText) {
+  const lines = yamlText.split(/\r?\n/);
+  const bounds = deerflowSandboxSectionBounds(lines);
+  if (!bounds) return '';
+  let childIndent = null;
+  for (let i = bounds.start + 1; i < bounds.end; i += 1) {
+    const line = lines[i];
+    if (!line.trim() || line.trimStart().startsWith('#')) continue;
+    const indentMatch = /^(\s+)/.exec(line);
+    if (!indentMatch) break;
+    const indent = indentMatch[1].length;
+    if (childIndent === null) childIndent = indent;
+    if (indent !== childIndent) continue;
+    const useMatch = /^\s+use\s*:\s*(.*)$/.exec(line);
+    if (!useMatch) continue;
+    const raw = useMatch[1].replace(/\s+#.*$/, '').trim();
+    return raw.replace(/^(['"])(.*)\1$/, '$2').trim();
+  }
+  return '';
+}
+
 function injectDeerflowSandboxMounts(yamlText, mounts) {
   const valid = (mounts ?? []).filter((m) => m && m.hostPath && m.containerPath);
   if (valid.length === 0) return yamlText;
   const lines = yamlText.split(/\r?\n/);
-  const sandboxIdx = lines.findIndex((line) => /^sandbox\s*:/.test(line));
-  if (sandboxIdx < 0) return yamlText;
+  const bounds = deerflowSandboxSectionBounds(lines);
+  if (!bounds) return yamlText;
 
-  let sandboxEnd = lines.length;
-  for (let i = sandboxIdx + 1; i < lines.length; i += 1) {
-    if (/^[A-Za-z_][A-Za-z0-9_-]*\s*:/.test(lines[i])) {
-      sandboxEnd = i;
-      break;
-    }
-  }
-  const section = lines.slice(sandboxIdx, sandboxEnd);
-  const sectionText = section.join('\n');
-  const missing = valid.filter((m) => !sectionText.includes(m.containerPath));
+  const section = lines.slice(bounds.start, bounds.end);
+  const activeSectionText = section.filter((line) => !line.trimStart().startsWith('#')).join('\n');
+  const missing = valid.filter((m) => !activeSectionText.includes(m.containerPath));
   if (missing.length === 0) return yamlText;
 
   const mountsIdx = section.findIndex((line) => /^(\s+)mounts\s*:/.test(line));
@@ -671,7 +698,7 @@ function injectDeerflowSandboxMounts(yamlText, mounts) {
   if (mountsIdx >= 0) {
     const match = /^(\s+)mounts\s*:(.*)$/.exec(section[mountsIdx]);
     const keyIndent = match[1];
-    const inlineValue = match[2].trim();
+    const inlineValue = match[2].replace(/\s+#.*$/, '').trim();
     const itemIndent = `${keyIndent}  `;
     if (inlineValue === '[]') {
       section.splice(mountsIdx, 1, `${keyIndent}mounts:`, ...formatEntries(itemIndent));
@@ -692,6 +719,7 @@ function injectDeerflowSandboxMounts(yamlText, mounts) {
   } else {
     let childIndent = '  ';
     for (let i = 1; i < section.length; i += 1) {
+      if (section[i].trimStart().startsWith('#')) continue;
       const m = /^(\s+)\S/.exec(section[i]);
       if (m) {
         childIndent = m[1];
@@ -699,18 +727,19 @@ function injectDeerflowSandboxMounts(yamlText, mounts) {
       }
     }
     let insertAt = section.length;
-    while (insertAt > 1 && !section[insertAt - 1].trim()) insertAt -= 1;
+    while (insertAt > 1 && (!section[insertAt - 1].trim() || section[insertAt - 1].startsWith('#'))) insertAt -= 1;
     section.splice(insertAt, 0, `${childIndent}mounts:`, ...formatEntries(`${childIndent}  `));
   }
 
-  lines.splice(sandboxIdx, sandboxEnd - sandboxIdx, ...section);
+  lines.splice(bounds.start, bounds.end - bounds.start, ...section);
   return lines.join('\n');
 }
 
 function sanitizeDeerflowConfigYaml(sourceText, { workspace = null, mediaDir = null } = {}) {
   const base = stripTopLevelYamlSections(sourceText, ['memory', 'hitl_approval']);
   const mounts = [];
-  if (!/VeFaaS/i.test(base)) {
+  const sandboxUse = deerflowSandboxProviderUse(base);
+  if (!/vefaas/i.test(sandboxUse)) {
     if (workspace) {
       const resolvedWs = path.resolve(workspace);
       if (fs.existsSync(resolvedWs)) {

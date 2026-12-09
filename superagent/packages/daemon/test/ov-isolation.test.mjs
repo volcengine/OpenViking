@@ -567,6 +567,66 @@ test('prepareDeerflowConfigDir disables built-in memory and HITL, strips OpenVik
   assert.equal(fs.readFileSync(extFile, 'utf8'), beforeExt);
 });
 
+test('prepareDeerflowConfigDir injects mounts for example configs with VeFaaS comments, but skips active VeFaaSSandboxProvider', (t) => {
+  const { write, directory, env } = home(t);
+  const wsDir = path.join(directory, 'ws');
+  const mediaDir = path.join(directory, 'tmp', 'media');
+  fs.mkdirSync(wsDir, { recursive: true });
+  fs.mkdirSync(mediaDir, { recursive: true });
+
+  // Mirrors DeerFlow config.example.yaml: LocalSandboxProvider with VeFaaS
+  // mentioned in sandbox comments and in commented Option 8 below.
+  const exampleCfg = write('deerflow/config.example.yaml', [
+    'models:',
+    '  - name: dola-seed-2.1-turbo',
+    '    model: dola-seed-2.1-turbo',
+    '# Option 1: Local Sandbox (Default)',
+    'sandbox:',
+    '  use: deerflow.sandbox.local:LocalSandboxProvider',
+    '  # For AioSandboxProvider and VeFaaSSandboxProvider only:',
+    '  prewarm: false',
+    '  # mounts:',
+    '  #   - host_path: /home/user/my-project',
+    '  #     container_path: /mnt/superagent-media',
+    '  bash_command_timeout: 600',
+    '',
+    '# Option 8: BytePlus VeFaaS Sandbox',
+    '# sandbox:',
+    '#   use: deerflow.community.vefaas_sandbox:VeFaaSSandboxProvider',
+    '',
+    'memory:',
+    '  enabled: true',
+  ].join('\n'));
+
+  const isolatedExample = prepareDeerflowConfigDir(path.join(directory, 'isolated-example'), env, {
+    configPath: exampleCfg,
+    workspace: wsDir,
+    mediaDir,
+  });
+  const outExample = fs.readFileSync(isolatedExample.configPath, 'utf8');
+  assert.match(outExample, /^\s+mounts:\s*$/m);
+  assert.match(outExample, /^\s+container_path: "\/mnt\/superagent-workspace"$/m);
+  assert.match(outExample, /^\s+container_path: "\/mnt\/superagent-media"$/m);
+  assert.match(outExample, /memory:\n {2}enabled: false/);
+
+  // Active VeFaaSSandboxProvider must not receive local host bind mounts.
+  const vefaasCfg = write('deerflow/config.vefaas.yaml', [
+    'models:',
+    '  - name: dola-seed-2.1-turbo',
+    'sandbox:',
+    '  use: deerflow.community.vefaas_sandbox:VeFaaSSandboxProvider',
+  ].join('\n'));
+
+  const isolatedVefaas = prepareDeerflowConfigDir(path.join(directory, 'isolated-vefaas'), env, {
+    configPath: vefaasCfg,
+    workspace: wsDir,
+    mediaDir,
+  });
+  const outVefaas = fs.readFileSync(isolatedVefaas.configPath, 'utf8');
+  assert.doesNotMatch(outVefaas, /\/mnt\/superagent-workspace/);
+  assert.doesNotMatch(outVefaas, /\/mnt\/superagent-media/);
+});
+
 test('deerflowWorkspaceOpenVikingPieces flags workspace config/SOUL referencing OpenViking', (t) => {
   const { write, directory } = home(t);
   write('ws/config.yaml', 'memory:\n  manager_class: openviking\n');
