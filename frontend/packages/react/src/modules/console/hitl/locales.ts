@@ -1,10 +1,8 @@
-import type { Locale } from '../../../shared/locale.js';
-
 const enUS = {
   empty: 'Not provided',
   required: 'Complete this field',
   nameInvalid:
-    'Use up to 64 letters, numbers, underscores or hyphens, or up to 32 characters with Chinese ideographs. The name cannot start with a hyphen.',
+    'Spaces become underscores. Use up to 64 letters, numbers, underscores or hyphens, or up to 32 characters with Chinese ideographs. The name cannot start with a hyphen.',
   uriInvalid: 'Enter an OpenViking URI beginning with viking://',
   weekly: (weekday: string, time: string) => `Every ${weekday} ${time}`,
   daily: (time: string) => `Daily ${time}`,
@@ -43,7 +41,7 @@ const zhCN: typeof enUS = {
   empty: '未填写',
   required: '请填写此项',
   nameInvalid:
-    '名称可使用字母、数字、下划线和连字符，最多 64 个字符。包含汉字时最多 32 个字符。名称不能以连字符开头。',
+    '空格会自动转换为下划线。名称可使用字母、数字、下划线和连字符，最多 64 个字符。包含汉字时最多 32 个字符。名称不能以连字符开头。',
   uriInvalid: '请输入以 viking:// 开头的 OpenViking URI',
   weekly: (weekday, time) => `每${weekday} ${time}`,
   daily: (time) => `每日 ${time}`,
