@@ -356,6 +356,8 @@ class CompileStore(Protocol):
 class CompileStateStore:
     """Persist creator-scoped names and run records under AGFS path locks."""
 
+    snapshot_gc_table = False
+
     def __init__(self, agfs: Any) -> None:
         self._agfs = agfs if isinstance(agfs, AsyncAGFSClient) else AsyncAGFSClient(agfs)
 

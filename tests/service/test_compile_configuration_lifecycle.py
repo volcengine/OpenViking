@@ -1561,6 +1561,7 @@ async def test_sqlite_snapshot_gc_tombstone_roundtrip(tmp_path):
     store = SQLiteCompileStore({"path": str(tmp_path / "compile.db")}, "test")
     await store.load()
     try:
+        assert CompileLifecycle(store, None)._snapshot_cleanup._snapshot_gc_store() is store
         assert await store.iter_snapshot_gc(10) == []
         await store.save_snapshot_gc("acme", "alice", {"oids": ["a"], "pending": {}})
         assert await store.get_snapshot_gc("acme", "alice") == {

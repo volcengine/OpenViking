@@ -33,6 +33,8 @@ TERMINAL = frozenset({"completed", "failed", "cancelled"})
 class CompileCleanupStore(Protocol):
     """The subset of Compile storage used by snapshot retention."""
 
+    snapshot_gc_table: bool
+
     def list_configs(
         self,
         account_id: Optional[str] = None,
@@ -80,9 +82,8 @@ class CompileSnapshotCleanup:
         self._store = store
         self._fs = viking_fs
         self.keep_success_runs = keep_success_runs
-        from openviking.service.compile_store_sql import SQLCompileStore
-
-        self._sql_store = store if isinstance(store, SQLCompileStore) else None
+        self._sql_store: Any = None
+        self._sql_store_resolved = False
         self._account_keep_cache: dict[str, set[str]] = {}
         self._config_keep_cache: dict[
             tuple[str, str, str], tuple[set[str], set[str]]
@@ -91,6 +92,16 @@ class CompileSnapshotCleanup:
     def reset_caches(self) -> None:
         self._account_keep_cache.clear()
         self._config_keep_cache.clear()
+
+    def _snapshot_gc_store(self) -> Any:
+        if not self._sql_store_resolved:
+            self._sql_store = (
+                self._store
+                if getattr(self._store, "snapshot_gc_table", False)
+                else None
+            )
+            self._sql_store_resolved = True
+        return self._sql_store
 
     @staticmethod
     def valid_finished_at(value: Any) -> bool:
@@ -401,33 +412,35 @@ class CompileSnapshotCleanup:
             return
 
     async def _load_tombstone(self, account_id: str, user_id: str) -> Optional[dict]:
-        if self._sql_store is not None:
-            return await self._sql_store.get_snapshot_gc(account_id, user_id)
+        store = self._snapshot_gc_store()
+        if store is not None:
+            return await store.get_snapshot_gc(account_id, user_id)
         return await self._read_tombstone(self.snapshot_gc_path(account_id, user_id))
 
     async def _save_tombstone(
         self, account_id: str, user_id: str, payload: dict
     ) -> None:
-        if self._sql_store is not None:
-            await self._sql_store.save_snapshot_gc(account_id, user_id, payload)
+        store = self._snapshot_gc_store()
+        if store is not None:
+            await store.save_snapshot_gc(account_id, user_id, payload)
         else:
             await self._write_tombstone(
                 self.snapshot_gc_path(account_id, user_id), payload
             )
 
     async def _delete_tombstone(self, account_id: str, user_id: str) -> None:
-        if self._sql_store is not None:
-            await self._sql_store.delete_snapshot_gc(account_id, user_id)
+        store = self._snapshot_gc_store()
+        if store is not None:
+            await store.delete_snapshot_gc(account_id, user_id)
         else:
             await self._remove_tombstone(self.snapshot_gc_path(account_id, user_id))
 
     async def _iter_tombstones(
         self, limit: int
     ) -> AsyncIterator[tuple[str, str, dict]]:
-        if self._sql_store is not None:
-            for account_id, user_id, payload in await self._sql_store.iter_snapshot_gc(
-                limit
-            ):
+        store = self._snapshot_gc_store()
+        if store is not None:
+            for account_id, user_id, payload in await store.iter_snapshot_gc(limit):
                 yield account_id, user_id, payload
             return
         agfs = self._fs._async_agfs
@@ -511,6 +524,7 @@ class CompileSnapshotCleanup:
                     )
                     continue
                 except AGFSNotFoundError:
+                    # The batch is already gone; nothing left to reclaim.
                     pass
                 except Exception as exc:
                     logger.warning(

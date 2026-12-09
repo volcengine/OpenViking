@@ -177,6 +177,7 @@ class SQLCompileStore:
     dialect: str
     dependency: str
     init_sql: str | None = None
+    snapshot_gc_table = True
 
     def __init__(self, params: dict[str, object], service_name: str) -> None:
         options = dict(params)
