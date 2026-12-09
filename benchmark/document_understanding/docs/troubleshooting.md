@@ -1,5 +1,7 @@
 # 失败处理与断点续跑
 
+[English version](troubleshooting_en.md)
+
 ## 接口不支持 Markdown 输出
 
 当前解析请求使用 `output_format: raw` 和 `output_types: [md]`。当服务不支持 Markdown 输出时，会返回 `unsupported_feature`；默认 JSON 请求成功并不证明 Markdown 流程可用。

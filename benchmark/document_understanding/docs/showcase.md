@@ -1,9 +1,11 @@
 # Showcases · 典型案例
 
+[English version](showcase_en.md)
+
 本文档选取 7 个在文档解析中容易出错的典型页面，覆盖平均积分号、无框线空单元格、多行表格错位、大括号分组、复合上标、箭头标注与嵌套上下标等细节。每个案例先给出 Understanding API 与主流开源方案的输出对比，再附上整页原图供复现使用。
 
 - 模型对比图来自固定版本输出，版本与 Hugging Face 出处见下"参考模型"一节。
-- 整页原图存放于 [`examples/cases/`](../examples/cases/)，可下载后在你自己的 Understanding API 实例上单页解析对照。单页解析方法见 [Single-document parsing](../README.md#single-document-parsing)。
+- 整页原图存放于 [`examples/cases/`](../examples/cases/)，可下载后在你自己的 Understanding API 实例上单页解析对照。单页解析方法见 [可选：解析自己的文档](../README_zh.md#可选解析自己的文档)。
 
 ## 参考模型
 
@@ -15,7 +17,7 @@
 | PaddleOCR-VL 1.6 | [PaddlePaddle/PaddleOCR-VL-1.6](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6) |
 | MinerU 2.5 Pro (2605, 1.2B) | [opendatalab/MinerU2.5-Pro-2605-1.2B](https://huggingface.co/opendatalab/MinerU2.5-Pro-2605-1.2B) |
 
-> 这些示例仅用于说明解析任务中需要关注的细节类型，不构成对某一模型整体能力的评价。完整可复现的评测榜单请运行 [OmniDocBench](../README.md#run-omnidocbench) 或 [PureDocBench](../README.md#run-puredocbench) 清单。
+> 这些示例仅用于说明解析任务中需要关注的细节类型，不构成对某一模型整体能力的评价。完整可复现的评测榜单请运行 [OmniDocBench](../README_zh.md#运行-omnidocbench) 或 [PureDocBench](../README_zh.md#运行-puredocbench) 清单。
 
 ---
 
@@ -99,12 +101,10 @@ H′ 的下标是 j⁰，其中 0 是 j 的上标，与 H 本身的撇号分属�
 4. 多行表格的首行/末行是否发生错位合并
 5. 大括号分组、箭头上下标注等二维结构是否与原图一致
 
-可使用 single-document 模式逐页解析：
+可使用 single-document 模式逐页解析（先将文件上传到你的服务可访问的对象存储或 HTTP 服务，取得直链）：
 
 ```bash
-# 本地文件（仅在你的 API 服务可访问本机/同网络地址时使用）
-python run.py parse /path/to/your-doc.png predictions/your-doc
-
-# 公网 URL
 python run.py parse https://your-bucket.example.com/your-doc.png predictions/your-doc
 ```
+
+链接必须能让服务端直接下载原文件，无需登录、Cookie 或 VPN；临时签名链接需在服务端拉取时仍有效。

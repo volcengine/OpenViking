@@ -7,8 +7,8 @@ This benchmark evaluates OpenViking's document-understanding capability on two p
 The repository ships with complete image manifests for both datasets. Once you have an API key and a working environment, you can run parse and score commands directly; the script submits URLs, waits for async parsing, downloads Markdown, and fetches the official evaluator code and ground truth for scoring. You can also parse individual documents outside the benchmarks — see [Parse your own documents](#parse-your-own-documents).
 
 - [Understanding API documentation](https://openviking.ai/understanding-api)
-- [Datasets](#datasets) · [Quick start](#quick-start) · [Showcases](docs/showcase.md) · [Prerequisites](#prerequisites-and-api-key) · [OmniDocBench](#run-omnidocbench) · [PureDocBench](#run-puredocbench) · [Inspecting results](#inspecting-and-verifying-results) · [Options](#options-and-configuration)
-- [Troubleshooting](docs/troubleshooting.md) · [Reproducibility notes](docs/reproducibility.md) · [PureDocBench guide](docs/puredocbench.md)
+- [Datasets](#datasets) · [Quick start](#quick-start) · [Showcases](docs/showcase_en.md) · [Prerequisites](#prerequisites-and-api-key) · [OmniDocBench](#run-omnidocbench) · [PureDocBench](#run-puredocbench) · [Inspecting results](#inspecting-and-verifying-results) · [Options](#options-and-configuration)
+- [Troubleshooting](docs/troubleshooting_en.md) · [Reproducibility notes](docs/reproducibility_en.md) · [PureDocBench guide](docs/puredocbench_en.md)
 
 ## Results at a glance
 
@@ -18,9 +18,9 @@ Scores measured against this repository's default configuration against the publ
 | :-: | :-: |
 | ![OmniDocBench scores](docs/images/scores/omnidocbench.png) | ![PureDocBench scores](docs/images/scores/puredocbench.png) |
 
-- 🔍 **Side-by-side showcases**: hard parsing details with model-output comparisons → [docs/showcase.md](docs/showcase.md)
+- 🔍 **Side-by-side showcases**: hard parsing details with model-output comparisons → [docs/showcase_en.md](docs/showcase_en.md)
 - 🧪 **Reproduction steps**: follow the Quick Start below to re-parse and re-score with your own API key
-- 📋 **Methodology & versions**: pinned evaluator commits, dataset SHAs, image digests, scoring formulas → [docs/reproducibility.md](docs/reproducibility.md)
+- 📋 **Methodology & versions**: pinned evaluator commits, dataset SHAs, image digests, scoring formulas → [docs/reproducibility_en.md](docs/reproducibility_en.md)
 
 > Scores drift as models and datasets evolve; the numbers above are a reference from the public endpoint on 2026-12-09 with default parameters. Treat your own fresh run as ground truth.
 
@@ -52,7 +52,7 @@ benchmark/document_understanding/
 | PureDocBench Digital | 1,475 | [digital.jsonl](examples/puredocbench/digital.jsonl) |
 | PureDocBench Real | 1,475 | [real.jsonl](examples/puredocbench/real.jsonl) |
 | Single-page example | 1 | [pages.jsonl](examples/pages.jsonl) |
-| **Showcase images** | 10 | [examples/cases/](examples/cases/) · [7 illustrated cases](docs/showcase.md) (for illustration, not a runnable manifest) |
+| **Showcase images** | 10 | [examples/cases/](examples/cases/) · [7 illustrated cases](docs/showcase_en.md) (for illustration, not a runnable manifest) |
 
 Use the manifests as-is; you do not need to download or upload any images yourself.
 
@@ -111,7 +111,7 @@ python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 2
 
 Enter the API key when prompted (input is not echoed). The script processes up to 10 pages concurrently and saves Markdown page-by-page under `predictions/omni/`. Adjust `--concurrency` to fit your account quota.
 
-On failure or interruption, rerun the same command; already-saved results are hash-verified and skipped, and existing task IDs are reused. See [Troubleshooting](docs/troubleshooting.md) for retry boundaries.
+On failure or interruption, rerun the same command; already-saved results are hash-verified and skipped, and existing task IDs are reused. See [Troubleshooting](docs/troubleshooting_en.md) for retry boundaries.
 
 **2. Compute scores**
 
@@ -150,7 +150,7 @@ python run.py parse examples/puredocbench/real.jsonl predictions/real --concurre
 python run.py score real predictions/real
 ```
 
-The reported Avg₃ is the arithmetic mean of Overall across Clean, Digital, and Real. See the [PureDocBench guide](docs/puredocbench.md) for data sources, pinned revisions, and scoring details.
+The reported Avg₃ is the arithmetic mean of Overall across Clean, Digital, and Real. See the [PureDocBench guide](docs/puredocbench_en.md) for data sources, pinned revisions, and scoring details.
 
 ## Inspecting and verifying results
 
@@ -168,7 +168,7 @@ Track names are `omni` for OmniDocBench and `clean`, `digital`, `real` for PureD
 
 OmniDocBench Overall is the mean of text, table, and formula components; reading order is reported separately. PureDocBench uses the official exporter to build scoring inputs and then runs a pinned evaluator.
 
-Re-running `python run.py score` against the same Markdown directory verifies the scoring pipeline. Re-invoking the service produces fresh predictions and may change scores as model outputs or service versions evolve. Keep the manifests, per-page Markdown, and full run directories, and record the service endpoint, version, and date. See [Reproducibility notes](docs/reproducibility.md) for metric definitions and verification steps.
+Re-running `python run.py score` against the same Markdown directory verifies the scoring pipeline. Re-invoking the service produces fresh predictions and may change scores as model outputs or service versions evolve. Keep the manifests, per-page Markdown, and full run directories, and record the service endpoint, version, and date. See [Reproducibility notes](docs/reproducibility_en.md) for metric definitions and verification steps.
 
 ## Resuming after failure or interruption
 
@@ -179,7 +179,7 @@ Re-run the same parse command with the original manifest and output directory. K
 - Pages that reach a confirmed `failed` state are automatically retried up to 2 times; if they still fail, the page is reported and can be resumed later.
 - Polling timeouts preserve the original task ID; if a task stays in processing indefinitely, share the task ID with the service provider.
 
-Scoring requires complete predictions; finish failed pages before scoring. Rate limits, request timeouts, and download retries are covered in [Troubleshooting](docs/troubleshooting.md).
+Scoring requires complete predictions; finish failed pages before scoring. Rate limits, request timeouts, and download retries are covered in [Troubleshooting](docs/troubleshooting_en.md).
 
 Automatic retries are configured via `--failed-retries N` (default `2`, set to `0` to disable). Including the initial attempt, at most 3 accepted tasks are created per page; retries may incur additional API cost. Retries share the concurrency cap and submit cadence and are recorded in `.events.jsonl`. Polling timeouts preserve the original task ID and do not trigger automatic retries.
 
@@ -190,7 +190,7 @@ Automatic retries are configured via `--failed-retries N` (default `2`, set to `
 | Submit cadence | `--submit-interval N`, at least `1` second between submissions by default; concurrency and submit rate are controlled independently |
 | Concurrency | `--concurrency N`, default `2`; one slot covers submission, polling, and download |
 | Bulk input | Put one URL per line in `urls.txt` and run `python run.py parse urls.txt predictions/custom --concurrency 2` |
-| JSONL manifest | One JSON object per line, with `image` as the filename and `file_url` as the public URL; format described in the [PureDocBench guide](docs/puredocbench.md#input-manifest-format); `examples/pages.jsonl` is a single-page example |
+| JSONL manifest | One JSON object per line, with `image` as the filename and `file_url` as the public URL; format described in the [PureDocBench guide](docs/puredocbench_en.md#manifest-format); `examples/pages.jsonl` is a single-page example |
 | Non-interactive auth | Set the `UNDERSTANDING_API_KEY` environment variable; otherwise the key is read from the prompt |
 | Service endpoint | Defaults to `https://api.vikingdb.cn-beijing.volces.com/understanding-api`; override with `UNDERSTANDING_BASE` |
 | Failure retries | `--failed-retries N`, default `2`, set to `0` to disable |
@@ -198,7 +198,7 @@ Automatic retries are configured via `--failed-retries N` (default `2`, set to `
 
 If the service provider gives you an alternative endpoint, set `UNDERSTANDING_BASE` to that base URL before running the same commands.
 
-You do not need to edit script source. Benchmark inputs must keep the official filenames; when a URL does not end with the original filename, use the [JSONL manifest format](docs/puredocbench.md#input-manifest-format).
+You do not need to edit script source. Benchmark inputs must keep the official filenames; when a URL does not end with the original filename, use the [JSONL manifest format](docs/puredocbench_en.md#manifest-format).
 
 ## Parse your own documents
 

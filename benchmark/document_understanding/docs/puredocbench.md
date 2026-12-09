@@ -1,5 +1,7 @@
 # PureDocBench 评测指南
 
+[English version](puredocbench_en.md)
+
 先完成 README 中的环境准备并取得 API Key。PureDocBench 分为 Clean、Digital、Real，每组 1,475 页，分别解析、分别评分。
 
 ## 输入数据
