@@ -12,7 +12,12 @@ from typing import Any
 from openviking.config.vlm import VLMResolver
 from openviking.message import Message
 from openviking.server.identity import RequestContext
-from openviking.session.memory.dataclass import MemoryFile, StoredLink
+from openviking.session.memory.dataclass import (
+    MemoryFile,
+    ResolvedOperation,
+    ResolvedOperations,
+    StoredLink,
+)
 from openviking.session.memory.extract_loop import ExtractLoop
 from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
@@ -89,11 +94,18 @@ class PatchMergePolicyOptimizer:
                 },
             )
 
-        operations = await self._run_merge_extract_loop(
-            gradients=patch_gradients,
-            policy_set=policy_set,
-            context=context,
-        )
+        direct_create = self.memory_type == "experiences" and not policy_set.policies
+        if direct_create:
+            operations = _direct_create_operations(
+                patch_gradients,
+                memory_type=self.memory_type,
+            )
+        else:
+            operations = await self._run_merge_extract_loop(
+                gradients=patch_gradients,
+                policy_set=policy_set,
+                context=context,
+            )
         items = _operations_to_plan_items(
             operations=operations,
             gradients=patch_gradients,
@@ -106,6 +118,12 @@ class PatchMergePolicyOptimizer:
             plan_items=items,
             console=False,
         )
+        if not items and not direct_create:
+            logger.info(
+                "patch merge dropped all %d proposal(s) memory_type=%s",
+                len(patch_gradients),
+                self.memory_type,
+            )
 
         return PolicyUpdatePlan(
             items=items,
@@ -194,6 +212,33 @@ class PatchMergePolicyOptimizer:
         )
         operations, _ = await orchestrator.run()
         return operations
+
+
+def _direct_create_operations(
+    gradients: list[SemanticGradient],
+    *,
+    memory_type: str,
+) -> ResolvedOperations:
+    upserts: list[ResolvedOperation] = []
+    for gradient in gradients:
+        after_file = gradient.after_file
+        fields = dict(after_file.extra_fields or {})
+        fields["memory_type"] = memory_type
+        fields["content"] = after_file.content
+        uri = after_file.uri
+        upserts.append(
+            ResolvedOperation(
+                old_memory_file_content=None,
+                memory_fields=fields,
+                memory_type=memory_type,
+                uris=[uri] if uri else [],
+            )
+        )
+    return ResolvedOperations(
+        upsert_operations=upserts,
+        delete_file_contents=[],
+        errors=[],
+    )
 
 
 def _constant_prefetch(messages: list[dict[str, Any]]):

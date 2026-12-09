@@ -982,6 +982,15 @@ async def test_patch_merge_policy_optimizer_keeps_distinct_output_source_links_s
 
     policy_set = ExperienceSet(root_uri="viking://user/u/memories/experiences", policies=[])
     root = policy_set.root_uri
+    policy_set.policies.append(
+        Experience(
+            name="existing_history",
+            uri=f"{root}/existing_history.md",
+            version=1,
+            status="production",
+            content="existing history",
+        )
+    )
     gradients = [
         _patch_gradient(
             name="取消资格核验",
@@ -1103,6 +1112,15 @@ async def test_patch_merge_policy_optimizer_single_canonical_output_inherits_all
 
     policy_set = ExperienceSet(root_uri="viking://user/u/memories/experiences", policies=[])
     root = policy_set.root_uri
+    policy_set.policies.append(
+        Experience(
+            name="existing_history",
+            uri=f"{root}/existing_history.md",
+            version=1,
+            status="production",
+            content="existing history",
+        )
+    )
     old_uri = f"{root}/older_pattern.md"
     old_history = "viking://user/u/memories/trajectories/older.md"
     policy_set.policies.append(
@@ -1465,3 +1483,115 @@ async def test_skill_policy_creation_preserves_lock_ownership(tmp_path, monkeypa
             msg = queue.enqueue.await_args.args[0]
             unregister_telemetry(msg.telemetry_id)
         agfs.close()
+
+
+@pytest.mark.asyncio
+async def test_patch_merge_policy_optimizer_creates_experiences_without_history(monkeypatch):
+    from types import SimpleNamespace
+
+    from openviking.session.memory.dataclass import ResolvedOperations
+
+    root = "viking://user/u/memories/experiences"
+    policy_set = ExperienceSet(root_uri=root, policies=[])
+    gradients = [
+        _patch_gradient(
+            name="first_lesson",
+            uri=f"{root}/first_lesson.md",
+            before=None,
+            after="first lesson content",
+            base_version=None,
+            links=[
+                StoredLink(
+                    from_uri=f"{root}/first_lesson.md",
+                    to_uri="viking://user/u/memories/trajectories/first.md",
+                    link_type="derived_from",
+                    weight=1.0,
+                )
+            ],
+        ),
+        _patch_gradient(
+            name="second_lesson",
+            uri=f"{root}/second_lesson.md",
+            before=None,
+            after="second lesson content",
+            base_version=None,
+            links=[
+                StoredLink(
+                    from_uri=f"{root}/second_lesson.md",
+                    to_uri="viking://user/u/memories/trajectories/second.md",
+                    link_type="derived_from",
+                    weight=1.0,
+                )
+            ],
+        ),
+    ]
+    captured = {"constructed": 0}
+
+    class FakeExtractLoop:
+        def __init__(self, **kwargs):
+            captured["constructed"] += 1
+
+        async def run(self):
+            return (
+                ResolvedOperations(upsert_operations=[], delete_file_contents=[], errors=[]),
+                [],
+            )
+
+    async def fake_output_language_override(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(
+        "openviking.session.train.components.policy_optimizer.ExtractLoop",
+        FakeExtractLoop,
+    )
+    monkeypatch.setattr(
+        "openviking.config.generation.get_output_language_override",
+        fake_output_language_override,
+    )
+    monkeypatch.setattr(
+        "openviking.session.memory.session_extract_context_provider.get_openviking_config",
+        lambda: SimpleNamespace(
+            output_language_override=None,
+            memory=SimpleNamespace(
+                eager_prefetch=False,
+                prefetch_search_topn=5,
+                link_enabled=False,
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        "openviking.session.memory.patch_merge_context_provider._resolve_patch_output_language",
+        lambda *args, **kwargs: "en",
+    )
+    monkeypatch.setattr(
+        "openviking.session.memory.utils.language.get_openviking_config",
+        lambda: SimpleNamespace(output_language_override=None),
+    )
+
+    plan = await PatchMergePolicyOptimizer(
+        viking_fs=FakeVikingFS({}),
+        vlm=object(),
+        memory_registry=SimpleNamespace(
+            get=lambda name: SimpleNamespace(enabled=True, directory=None)
+        ),
+    ).plan(
+        gradients,
+        policy_set,
+        PatchMergePolicyOptimizerContext(request_context=fake_request_context()),
+    )
+
+    assert [item.target_uri for item in plan.items] == [
+        f"{root}/first_lesson.md",
+        f"{root}/second_lesson.md",
+    ]
+    assert [item.after_content for item in plan.items] == [
+        "first lesson content",
+        "second lesson content",
+    ]
+    assert [link.to_uri for link in plan.items[0].links] == [
+        "viking://user/u/memories/trajectories/first.md"
+    ]
+    assert [link.to_uri for link in plan.items[1].links] == [
+        "viking://user/u/memories/trajectories/second.md"
+    ]
+    assert captured["constructed"] == 0
