@@ -23,14 +23,16 @@ from .config import MOUNT_PATH
 from .costs import cost_summary, has_prices, row_cost
 from .models import (
     CaptureReset,
+    HostUpstreamCheck,
     KeyRequest,
     Policy,
     Upstream,
     UpstreamTestRequest,
     egress_problem,
+    host_validation_detail,
     validation_detail,
 )
-from .observe import host_header
+from .observe import GatewayError, host_header
 from .overview import overview_summary
 from .proxy import (
     UpstreamBlocked,
@@ -91,8 +93,8 @@ def blocked_egress(app, base_url):
     return app.state.config.upstream_egress == "public" and egress_problem(base_url)
 
 
-def stored_upstream_request(upstream, url):
-    """Use only stored credentials for a management request to an upstream."""
+def check_request(upstream, url):
+    """Use only the credentials on the upstream being checked."""
     headers = upstream_headers(upstream, {})
     target = fill_key(url, upstream_key(upstream, {}))
     if upstream["protocol"] == "anthropic" and not any(
@@ -161,14 +163,14 @@ def fail(status, reason, detail=None, **extra):
     raise HTTPException(status, {"reason": reason, "detail": detail or DETAILS[reason], **extra})
 
 
-async def read_body(request, model, prepare=None):
+async def read_body(request, model, prepare=None, *, error_detail=validation_detail):
     """Validate a JSON body; error details never echo submitted values."""
     try:
         payload = await request.json()
         return model.model_validate(prepare(payload) if prepare else payload)
     except ValidationError as error:
-        fail(422, "invalid_configuration", validation_detail(error))
-    except ValueError:
+        fail(422, "invalid_configuration", error_detail(error))
+    except (ValueError, RecursionError):
         fail(422, "invalid_configuration")
 
 
@@ -617,7 +619,31 @@ def register_management(app):
     app.include_router(router)
 
 
-async def check_upstream(app, upstream, model=None, load_tools=None):
+def register_host_checks(app):
+    """Register the trusted host's stateless checks for unsaved upstreams."""
+
+    def invalid_check(error):
+        return host_validation_detail(error, HostUpstreamCheck, "body")
+
+    @app.post("/host/upstreams/test")
+    async def test(request: Request):
+        check = await read_body(request, HostUpstreamCheck, error_detail=invalid_check)
+        return await check_upstream(app, check.upstream.model_dump(), check.model, host=True)
+
+    @app.post("/host/upstreams/models")
+    async def models(request: Request):
+        check = await read_body(request, HostUpstreamCheck, error_detail=invalid_check)
+        return await list_upstream_models(app, check.upstream.model_dump(), host=True)
+
+
+def check_credential_reason(error, host):
+    reason = error.detail["reason"]
+    if reason == "upstream_key_missing" or (host and reason == "oauth_credential_unsupported"):
+        return reason
+    raise error
+
+
+async def check_upstream(app, upstream, model=None, load_tools=None, *, host=False):
     generating = model is not None
     kind = "model" if generating else "connection"
     if not generating and not upstream.get("append_endpoint_path", True):
@@ -629,12 +655,14 @@ async def check_upstream(app, upstream, model=None, load_tools=None):
     if generating and upstream.get("coding_plan") and not upstream.get("allow_coding_plan"):
         return {"ok": False, "reason": "coding_plan_blocked", "url": url, "kind": kind}
     try:
-        target, headers = stored_upstream_request(upstream, url)
-    except HTTPException as error:
-        if error.status_code != 401:
-            raise
-        # No stored key (passthrough keys come from clients): nothing is sent.
-        return {"ok": False, "reason": "upstream_key_missing", "url": url, "kind": kind}
+        target, headers = check_request(upstream, url)
+    except GatewayError as error:
+        return {
+            "ok": False,
+            "reason": check_credential_reason(error, host),
+            "url": url,
+            "kind": kind,
+        }
     payload = None
     if generating:
         headers.setdefault("content-type", "application/json")
@@ -721,7 +749,7 @@ async def check_upstream(app, upstream, model=None, load_tools=None):
         return {"ok": False, "reason": "upstream_unavailable", "url": url, "kind": kind}
 
 
-async def list_upstream_models(app, upstream):
+async def list_upstream_models(app, upstream, *, host=False):
     if not upstream.get("append_endpoint_path", True):
         url = upstream_url(upstream, UPSTREAM_TEST_PATHS[upstream["protocol"]])
         reason = "exact_endpoint_untestable"
@@ -730,11 +758,9 @@ async def list_upstream_models(app, upstream):
     url = upstream_url(upstream, "/v1/models", query)
     result = {"ok": False, "url": url, "kind": "models", "models": []}
     try:
-        target, headers = stored_upstream_request(upstream, url)
-    except HTTPException as error:
-        if error.status_code != 401:
-            raise
-        return {**result, "reason": "upstream_key_missing"}
+        target, headers = check_request(upstream, url)
+    except GatewayError as error:
+        return {**result, "reason": check_credential_reason(error, host)}
     try:
         async with app.state.upstream_http.get(
             target,

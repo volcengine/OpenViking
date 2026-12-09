@@ -311,6 +311,37 @@ async def test_data_catchall_is_narrow(running_gateway, path):
     assert (await client.get(path, headers={"X-API-Key": key["key"]})).status_code == 404
 
 
+CHECK_APIS = pytest.mark.parametrize(
+    "gateway_config",
+    [{}, {"host_routing": True, "trusted_host_headers": True, "management_api": False}],
+    ids=["admin", "host"],
+)
+
+
+@pytest.fixture
+def check_api(running_gateway):
+    app, client, admin, *_ = running_gateway
+
+    async def post(operation, **payload):
+        if app.state.config.host_routing:
+            upstream = {
+                "protocol": "chat",
+                "base_url": app.state.openviking_url + "/v1",
+                "api_key": "model-secret",
+            }
+            response = await client.post(
+                "/host/upstreams/" + operation, json={"upstream": upstream, **payload}
+            )
+        else:
+            response = await client.post(
+                P + "/upstreams/chat/" + operation, headers=admin, json=payload
+            )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return app, post
+
+
 @pytest.mark.parametrize(
     "status,body,ok,reason",
     [
@@ -330,8 +361,9 @@ async def test_data_catchall_is_narrow(running_gateway, path):
         (503, {}, False, "upstream_unavailable"),
     ],
 )
-async def test_upstream_test_status_contract(running_gateway, status, body, ok, reason):
-    app, client, admin, _, _, _ = running_gateway
+@CHECK_APIS
+async def test_upstream_test_status_contract(check_api, status, body, ok, reason):
+    app, post = check_api
 
     async def handler(request):
         if request.path != "/v1/chat/completions":
@@ -349,9 +381,7 @@ async def test_upstream_test_status_contract(running_gateway, status, body, ok, 
         return response
 
     app.state.test_backend["handler"] = handler
-    result = (
-        await client.post(P + "/upstreams/chat/test", headers=admin, json={"model": "model"})
-    ).json()
+    result = await post("test", model="model")
     assert (
         result["ok"] is ok
         and result["kind"] == "model"
@@ -471,8 +501,9 @@ async def test_upstream_test_passes_any_well_formed_reply(running_gateway, proto
         (503, {}, False, "upstream_unavailable"),
     ],
 )
-async def test_upstream_connection_status_contract(running_gateway, status, body, ok, reason):
-    app, client, admin, _, _, _ = running_gateway
+@CHECK_APIS
+async def test_upstream_connection_status_contract(check_api, status, body, ok, reason):
+    app, post = check_api
     requests = []
 
     async def handler(request):
@@ -481,7 +512,7 @@ async def test_upstream_connection_status_contract(running_gateway, status, body
             return web.json_response(body, status=status)
 
     app.state.test_backend["handler"] = handler
-    result = (await client.post(P + "/upstreams/chat/test", headers=admin, json={})).json()
+    result = await post("test")
 
     assert result["ok"] is ok
     assert result["kind"] == "connection"
@@ -574,8 +605,9 @@ async def test_upstream_test_reads_a_reply_longer_than_the_echoed_body(running_g
         (503, {}, "upstream_unavailable", []),
     ],
 )
-async def test_fetch_models_contract(running_gateway, status, body, reason, models):
-    app, client, admin, _, _, _ = running_gateway
+@CHECK_APIS
+async def test_fetch_models_contract(check_api, status, body, reason, models):
+    app, post = check_api
     requests = []
 
     async def handler(request):
@@ -587,7 +619,7 @@ async def test_fetch_models_contract(running_gateway, status, body, reason, mode
         return None
 
     app.state.test_backend["handler"] = handler
-    result = (await client.post(P + "/upstreams/chat/models", headers=admin)).json()
+    result = await post("models")
     assert result["ok"] is (reason == "passed")
     assert result["kind"] == "models" and result["status"] == status
     assert result["reason"] == reason and result["models"] == models

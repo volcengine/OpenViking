@@ -244,10 +244,13 @@ class Upstream(BaseModel):
         return value
 
 
-class HostUpstream(Upstream):
-    """One credentialed upstream supplied by the host for this request."""
+HostUpstreamId = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")]
 
-    id: str = Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")
+
+class DraftHostUpstream(Upstream):
+    """A credentialed upstream the trusted host may check before assigning a routing id."""
+
+    id: HostUpstreamId | None = None
     name: str = ""
     auth_mode: Literal["managed"] = "managed"
     api_key: str = Field(min_length=1, max_length=1024, pattern=r"^[!-~]+$", repr=False)
@@ -260,9 +263,19 @@ class HostUpstream(Upstream):
         return value
 
 
+class HostUpstream(DraftHostUpstream):
+    """A request's routing candidates each require a stable id."""
+
+    id: HostUpstreamId
+
+
 class UpstreamTestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     model: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+class HostUpstreamCheck(UpstreamTestRequest):
+    upstream: DraftHostUpstream
 
 
 class KeyRequest(BaseModel):

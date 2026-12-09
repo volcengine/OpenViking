@@ -28,6 +28,7 @@ from .kernel import MemoryKernel
 from .management import (
     import_vlm_objects,
     openviking_credential,
+    register_host_checks,
     register_management,
     request_credential,
 )
@@ -333,6 +334,8 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
 
     if config.management_api:
         register_management(app)
+    if config.host_routing:
+        register_host_checks(app)
 
     @app.get("/api/compatible/v1/models")
     @app.get("/api/v3/models")
