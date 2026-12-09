@@ -25,6 +25,29 @@ export function inputSections(value) {
   return sections.map(({ kind, metadata, lines: body }) => ({ kind, metadata, body: body.join('\n').trim() }));
 }
 
+// Match the daemon marker to the message, since a turn can carry several inputs.
+export function messageMemoryExcerpts(input, { messageId, eventId }) {
+  const opening = /^<memory (?:who="([^"\r\n]*)" )?type="([^"\r\n]*)"(?: uri="([^"\r\n]*)")?(>| \/>)[ \t]*(?:\r?\n|$)/gm;
+  const closing = /^<\/memory>[ \t]*\r?$/m;
+  return inputSections(input).flatMap(({ kind, metadata, body }) => {
+    if (kind !== 'preferences' && kind !== 'recall') return [];
+    const marker = /^\[daemon (?:preferences|recall) (message_id|msg|event)=([^\s]+): /.exec(metadata);
+    if (!marker || marker[2] !== (marker[1] === 'event' ? eventId : messageId)) return [];
+    const blocks = [...body.matchAll(opening)];
+    return blocks.flatMap((block, index) => {
+      const [, who, type, uri, delimiter] = block;
+      if (kind === 'preferences' ? type !== 'preferences' || !['owner', 'sender'].includes(who) || uri : !uri) return [];
+      const content = body.slice(block.index + block[0].length, blocks[index + 1]?.index);
+      const end = closing.exec(content);
+      return [{
+        kind, who, uri,
+        text: delimiter === '>' ? content.slice(0, end?.index).trim() : '',
+        clipped: delimiter === '>' && !end,
+      }];
+    });
+  });
+}
+
 // Render only the plaintext structure of a retained prompt. References and
 // literal markup stay text, including any HTML that arrived in a message.
 export function readableText(h, value) {

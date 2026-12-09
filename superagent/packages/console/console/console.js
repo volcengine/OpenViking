@@ -1,6 +1,6 @@
 import { createTraceDebug } from './trace-debug.js';
 import { timelineScroll } from './timeline-scroll.js';
-import { inputSections, inputSummary, readableText, routerInputView } from './router-input.js';
+import { inputSections, inputSummary, messageMemoryExcerpts, readableText, routerInputView } from './router-input.js';
 import { routerFeedback } from './router-feedback.js';
 import { routerReviewView } from './router-review.js';
 import { createReviewCasePage, reviewLookup } from './review-cases.js';
@@ -241,13 +241,13 @@ function errorText(error) {
     remote_console_auth: t("远端管理台需要有效的 API key，请检查本机来源配置。"),
     remote_console_invalid: t("远端端口没有返回可识别的 Vika 管理台 API 响应。"),
     remote_response_too_large: t("远端返回的数据超过单次读取上限。"),
-    remote_review_unavailable: t("这台远端的管理台版本尚未提供评审用例接口。仍可浏览现有轨迹。"),
+    remote_review_unavailable: t("远端管理台暂不支持 IM 会话回放，仍可查看运行轨迹。"),
     remote_activity_only: t("这台远端的管理台只提供实时活动接口。"),
     remote_activity_focus_unavailable: t("远端只支持浏览实时轨迹和历史分页。"),
     invalid_remote_source: t("请填写有效的显示名称、SSH 别名和远端管理台端口。"),
   }[error?.code];
   if (typeof remote === 'string') return remote;
-  if (error?.code === 'review_case_not_found') return t("当前实例找不到这条输入或任务轮次。");
+  if (error?.code === 'review_case_not_found') return t("当前实例中没有匹配的消息或任务轮次。请核对实例、消息序号或任务 ID。");
   if (error?.code === 'network') return t("无法连接管理台服务，请确认 superagent-console 正在运行。");
   if (error?.status === 401) return t("API key 已失效，刷新页面重新输入。");
   if (error?.status === 403) return t("没有权限读取：这个管理台只接受本机访问。");
@@ -428,7 +428,7 @@ async function renderStatus(seq) {
         h('div', { class: 'hero-ctx-foot num' },
           h('span', {}, t("上一轮输入 {0}", tokens(ctx.inputTokens))),
           h('span', {}, t("窗口 {0}", tokens(ctx.contextWindow))))) : null,
-      h('a', { class: 'btn', href: '#/conversation' }, t("查看 Router 会话 ›"))),
+      h('a', { class: 'btn', href: '#/conversation' }, t("查看消息与决策 ›"))),
     h('div', { class: 'grid-2' }, taskPanel, runtimePanel),
     h('div', { class: 'grid-2' },
       h('section', { class: 'panel overview-card' },
@@ -497,13 +497,17 @@ function readReviewSelection() {
   const chat = query.get('chat');
   const thread = query.get('thread') || null;
   const view = thread ? 'thread' : query.get('scope') === 'main' ? 'main' : 'all';
+  const message = query.get('message');
+  const at = query.get('at');
   return {
     initialScope: connector && chat ? { connector, chat, thread, view } : null,
     initialChannel: query.get('channel') || '',
+    initialMessage: connector && chat && /^[1-9]\d{0,15}$/.test(message || '') && /^[1-9]\d{0,15}$/.test(at || '')
+      && Number.isSafeInteger(Number(message)) && Number.isSafeInteger(Number(at)) ? { seq: Number(message), at: Number(at) } : null,
   };
 }
 
-function writeReviewSelection(page, scope, channel) {
+function reviewSelectionHref(scope, channel, message) {
   const query = new URLSearchParams();
   if (scope) {
     query.set('connector', scope.connector);
@@ -512,7 +516,15 @@ function writeReviewSelection(page, scope, channel) {
     else if (scope.view === 'main') query.set('scope', 'main');
   }
   if (channel) query.set('channel', channel);
-  const hash = '#/' + page + (query.size ? '?' + query : '');
+  if (message) {
+    query.set('message', message.seq);
+    query.set('at', message.at);
+  }
+  return '#/router-review' + (query.size ? '?' + query : '');
+}
+
+function writeReviewSelection(scope, channel, message) {
+  const hash = reviewSelectionHref(scope, channel, message);
   if (location.hash !== hash) history.replaceState(history.state, '', hash);
 }
 
@@ -642,7 +654,7 @@ async function renderConversation(seq, { inActivity = false } = {}) {
 
   drawList();
   show(
-    pageHead(inActivity ? t("活动轨迹") : t("Router 会话"),
+    pageHead(inActivity ? t("运行轨迹") : t("消息与决策"),
       [instanceName(), count, current != null ? `Epoch ${current}` : null],
       refreshButton(() => render())),
     inActivity ? activityViewSwitch() : null,
@@ -1989,20 +2001,56 @@ function preferenceFileCount(files) {
   return files === 1 ? t("1 份") : t("{0} 份", files.toLocaleString(language));
 }
 
+function memoryExcerpt(item) {
+  return h('section', { class: 'memory-input-excerpt' },
+    h('header', {}, h('h4', {}, item.kind === 'recall' ? t("自动召回块") : item.who === 'sender'
+      ? t("消息发送者的偏好") : t("实例所有者的偏好"))),
+    item.clipped && h('p', { class: 'memory-excerpt-note' }, t("仅显示留存的部分正文。")),
+    item.uri && memoryUri(item.uri),
+    item.text ? [readableText(h, item.text),
+      h('details', { class: 'prompt-raw' }, h('summary', {}, t("原始片段")), h('pre', { class: 'memory-preview' }, item.text))]
+      : h('p', { class: 'muted' }, t("这条轨迹没有保留记忆正文。")));
+}
+
 function openMemoryRecord(row, button) {
   const hits = row.hits.map((hit) => h('div', { class: 'memory-hit' },
     h('div', { class: 'memory-hit-meta' },
       hit.category ? h('span', { class: 'chip' }, hit.category) : null,
       h('span', { class: 'muted' }, t("相关度 {0}", hit.score.toFixed(2)))),
     memoryUri(hit.uri)));
+  const excerpts = h('div', { class: 'memory-excerpt-body' });
+  const canLocate = row.seq != null;
   openDrawer(t("消息记忆详情"), h('div', {},
     h('div', { class: 'drawer-title' }, h('h3', {}, row.from ? `${row.from} · ${memoryChat(row)}` : memoryChat(row)),
       h('div', { class: 'muted' }, [time(row.at, { date: true }), CHANNEL_LABELS[row.source] || row.source].filter(Boolean).join(' · '))),
     h('div', { class: 'section' }, h('h4', {}, t("本条消息附带的偏好文件")),
       kv(t("实例所有者的偏好"), preferenceFileCount(row.ownerFiles)), kv(t("消息发送者的偏好"), preferenceFileCount(row.senderFiles))),
     h('div', { class: 'section' }, h('h4', {}, t("自动召回")), memoryRecallChip(row),
-      hits.length ? hits : h('p', { class: 'muted' }, RECALL_STATE[row.search]?.[2] ?? t("没有可显示的命中项。")))),
+      hits.length ? hits : h('p', { class: 'muted' }, RECALL_STATE[row.search]?.[2] ?? t("没有可显示的命中项。"))),
+    canLocate && h('div', { class: 'section' },
+      h('div', { class: 'memory-excerpt-meta' }, h('h4', {}, t("留存的记忆正文")),
+        h('a', { class: 'btn small', href: reviewHref('seq', row.seq) }, t("查看消息详情"))),
+      excerpts)),
   button, 'medium');
+  if (!canLocate) return;
+  const client = api();
+  void loadMemoryDetails(excerpts, () => client.reviewCase({ seq: row.seq }), ({ anchor, router }) => {
+    const inputs = router.observed.flatMap((record) => {
+      if (!['agent.turn_started', 'agent.steered'].includes(record.kind) || !record.input?.text) return [];
+      const blocks = messageMemoryExcerpts(record.input.text, anchor);
+      return blocks.length ? [{ record, blocks }] : [];
+    });
+    if (!inputs.length) return h('p', { class: 'muted' }, t("这条轨迹没有保留记忆正文。"));
+    const hasSenderText = inputs.some(({ blocks }) => blocks.some((item) => item.kind === 'preferences' && item.who === 'sender' && item.text));
+    return [
+      row.senderFiles > 0 && !hasSenderText && h('p', { class: 'muted' }, t("这条轨迹没有留存发送者偏好的正文。")),
+      ...inputs.flatMap(({ record, blocks }) => [
+        h('div', { class: 'memory-excerpt-meta' },
+          h('a', { class: 'btn small', href: memoryInputUrl({ seq: row.seq, id: record.id }) }, t("定位原始输入"))),
+        ...blocks.map(memoryExcerpt),
+      ]),
+    ];
+  });
 }
 
 function memoryInputUrl(row) {
@@ -2018,15 +2066,7 @@ function memoryInputEvidence(evidence) {
     openDrawer(t("Router 输入中的记忆"), h('div', {},
       h('div', { class: 'section memory-excerpt-meta' },
         h('span', { class: 'num' }, '#' + row.id), h('time', {}, time(row.at, { date: true })), link), body), button, 'medium');
-    void loadMemoryDetails(body, () => client.memoryInput(row.id), ({ excerpts }) => excerpts.map((item) =>
-      h('section', { class: 'memory-input-excerpt' },
-        h('header', {}, h('h4', {}, item.kind === 'recall' ? t("自动召回块") : item.who === 'sender'
-          ? t("消息发送者的偏好") : t("实例所有者的偏好"))),
-        item.clipped && h('p', { class: 'memory-excerpt-note' }, t("仅显示留存的部分正文。")),
-        item.uri && memoryUri(item.uri),
-        item.text ? [readableText(h, item.text),
-          h('details', { class: 'prompt-raw' }, h('summary', {}, t("原始片段")), h('pre', { class: 'memory-preview' }, item.text))]
-          : h('p', { class: 'muted' }, t("这条轨迹没有保留记忆正文。")))));
+    void loadMemoryDetails(body, () => client.memoryInput(row.id), ({ excerpts }) => excerpts.map(memoryExcerpt));
   }
 
   return h('section', { class: 'memory-input-evidence', 'aria-label': t("Router 输入中的记忆") },
@@ -2589,7 +2629,7 @@ function looseView(item, openKeys) {
 function activityViewSwitch() {
   if (!sourceAllows('conversation')) return null;
   const selected = state.path[0] === 'conversation' ? 'conversation' : 'events';
-  return h('nav', { class: 'seg-pill activity-views', 'aria-label': t("活动轨迹视图") },
+  return h('nav', { class: 'seg-pill activity-views', 'aria-label': t("运行轨迹视图") },
     [['events', '#/activity', t("实时事件")], ['conversation', '#/activity/conversation', t("消息与决策")]]
       .map(([id, href, label]) => h('a', {
         href, class: id === selected ? 'active' : null, 'aria-current': id === selected ? 'page' : null,
@@ -2735,8 +2775,8 @@ async function renderActivityEvents(seq) {
 
   draw();
   show(
-    pageHead(focused ? t("单轮轨迹") : t("活动轨迹"), [instanceName(), sub], h('div', { class: 'head-actions' },
-      focused ? h('a', { class: 'btn', href: '#/activity' }, t("‹ 全部轨迹")) : liveButton,
+    pageHead(focused ? t("单轮轨迹") : t("运行轨迹"), [instanceName(), sub], h('div', { class: 'head-actions' },
+      focused ? h('a', { class: 'btn', href: '#/activity' }, t("‹ 返回运行轨迹")) : liveButton,
       focusSeq && !sourceState.activityOnly ? h('a', { class: 'btn', href: reviewHref('seq', focusSeq) }, t("查看 Router 决策证据")) : null,
       focused ? null : h('button', { class: 'btn', type: 'button', onclick: scroll.latest }, t("↓ 最新")),
       focused ? null : refreshButton(() => render()))),
@@ -2803,19 +2843,24 @@ function renderRouterReview(seq) {
   const alive = () => seq === state.seq;
   const [kind, value, round] = state.path;
   const detail = Boolean(kind || value);
-  const header = pageHead(t("会话回看"), [
-    instanceName(), detail ? t("评审用例") : t("浏览 IM 群聊、私聊和话题，按消息查看 Router 的判断和 Worker 去向。"),
+  const header = pageHead(t("IM 会话回放"), [
+    instanceName(), detail ? t("消息详情") : t("浏览 IM 群聊、私聊和话题，按消息查看 Router 的判断和 Worker 去向。"),
   ], reviewLookup(h, openReviewCase, value));
   if (detail) {
-    show(header, h('a', { class: 'link router-back', href: '#/router-review' }, t("‹ 返回会话回看")),
+    const back = h('a', { class: 'link router-back', href: '#/router-review' }, t("‹ 返回 IM 会话回放"));
+    show(header, back,
       renderReviewPage({ identity: { kind, value, round: round ? Number(round) : undefined },
-        instance, sourceId, alive }));
+        instance, sourceId, alive, onLoad: ({ scope, anchor }) => {
+          if (!scope.connector || !scope.chatId || !anchor.at) return;
+          back.href = reviewSelectionHref({ connector: scope.connector, chat: scope.chatId,
+            thread: scope.threadId, view: scope.threadId ? 'thread' : 'all' }, '', anchor);
+        } }));
     return;
   }
   show(header, routerReviewView({
     h, instance, instanceId: state.instance, sourceId, errorText, alive, reviewPage: renderReviewPage, createSelect,
     ...readReviewSelection(), channelLabel: reviewChannelLabel,
-    onScopeChange: (scope, channel) => writeReviewSelection('router-review', scope, channel),
+    onScopeChange: writeReviewSelection,
   }));
 }
 
@@ -2892,9 +2937,9 @@ settingsDialog.addEventListener('close', () => {
 
 const PAGES = localized(() => ({
   status: [t("概览"), renderStatus],
-  conversation: [t("Router 会话"), renderConversation],
-  activity: [t("活动轨迹"), renderActivity],
-  'router-review': [t("会话回看"), renderRouterReview],
+  conversation: [t("消息与决策"), renderConversation],
+  activity: [t("运行轨迹"), renderActivity],
+  'router-review': [t("IM 会话回放"), renderRouterReview],
   tasks: [t("后台任务"), renderTasks],
   channels: [t("消息渠道"), renderChannels],
   timers: [t("定时任务"), renderTimers],
