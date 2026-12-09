@@ -63,9 +63,14 @@ class VikingDBPrivateCollectionAdapter(CollectionAdapter):
             "CollectionName": self._collection_name,
         }
         response = self._client().do_req(method, path=path, req_body=req)
-        if response.status_code != 200:
+        if response.status_code == 404:
             return None
+        if response.status_code != 200:
+            raise VikingDBCollection._build_response_error(response, path)
         result = response.json()
+        metadata = result.get("ResponseMetadata")
+        if isinstance(metadata, dict) and isinstance(metadata.get("Error"), dict):
+            raise VikingDBCollection._build_response_error(response, path)
         meta = result.get("Result", {})
         return meta or None
 
