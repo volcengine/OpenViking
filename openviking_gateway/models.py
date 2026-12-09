@@ -59,6 +59,14 @@ def validation_detail(error: ValidationError) -> str:
     )
 
 
+def host_validation_detail(error: ValidationError, schema: type[BaseModel], location: str) -> str:
+    """Report only a schema field; unknown names and dictionary keys may contain credentials."""
+    path = error.errors(include_input=False, include_context=False)[0]["loc"]
+    if path and path[0] in schema.model_fields:
+        location += "." + path[0]
+    return "Invalid field at " + location
+
+
 class CaptureReset(BaseModel):
     session: str = Field(min_length=1, max_length=128)
     protocol: ProtocolName

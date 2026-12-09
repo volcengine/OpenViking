@@ -342,7 +342,7 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
         CALL.set(CallContext(record.metrics["request_id"]))
         try:
             credential, _ = await authenticate(request, record)
-            binding = await resolve_binding(management, config, credential)
+            binding = await resolve_binding(management, config, credential, request.headers)
         except Exception as error:
             return record.decorate(record.error_response(error))
         names = sorted(
