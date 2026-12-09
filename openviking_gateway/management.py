@@ -32,7 +32,6 @@ from .models import (
 )
 from .observe import host_header
 from .overview import overview_summary
-from .protocols import text_content
 from .proxy import (
     UpstreamBlocked,
     default_policy,
@@ -44,7 +43,7 @@ from .proxy import (
 from .records import RecordKind as K
 from .storage import delete_account_data, delete_user_data, digest
 from .tool_catalog import select_tools
-from .tool_protocols import ResponseCapture, tool_protocol
+from .tool_protocols import tool_protocol
 
 PREFIX = "/admin"
 MANAGEMENT_HEADER = "x-openviking-gateway-management-key"
@@ -137,16 +136,25 @@ def upstream_test_payload(upstream, model, tools):
     return payload
 
 
-def upstream_test_output(protocol, body):
-    """Return whether a JSON body contains generated text for the protocol."""
+def upstream_test_reply(protocol, body):
+    """Return whether a JSON body is a reply of the protocol, whatever it holds.
+
+    A working model can answer the small test with reasoning only, a tool call or a
+    reply cut at the token limit; only errors and bodies of another shape fail.
+    """
     if not isinstance(body, dict) or body.get("error"):
         return False
-    try:
-        capture = ResponseCapture(protocol)
-        capture.nonstream(body)
-        return bool(capture.message and text_content(capture.message).strip())
-    except (AttributeError, KeyError, TypeError):
-        return False
+    if protocol == "chat":
+        choices = body.get("choices")
+        return (
+            isinstance(choices, list)
+            and bool(choices)
+            and isinstance(choices[0], dict)
+            and isinstance(choices[0].get("message"), dict)
+        )
+    if protocol == "responses":
+        return isinstance(body.get("output"), list)
+    return body.get("role") == "assistant" and isinstance(body.get("content"), list)
 
 
 def fail(status, reason, detail=None, **extra):
@@ -631,11 +639,9 @@ def register_management(app):
                 allow_redirects=False,
             ) as response:
                 status = response.status
-                # A model list is read whole, like the models route; a model reply is small.
-                limit = (
-                    UPSTREAM_TEST_RESPONSE_LIMIT if generating else UPSTREAM_MODELS_RESPONSE_LIMIT
-                )
-                raw, truncated = await read_limited(response, limit)
+                # Read whole, like the models route: a model list is long, and a Responses
+                # reply repeats the request's tool definitions. Only the echoed body is short.
+                raw, truncated = await read_limited(response, UPSTREAM_MODELS_RESPONSE_LIMIT)
                 shown = raw[:UPSTREAM_TEST_RESPONSE_LIMIT]
                 response_text = shown.decode("utf-8", errors="replace")
                 result = {
@@ -664,10 +670,10 @@ def register_management(app):
                         result["reason"] = "upstream_key_rejected" if failed else "invalid_response"
                 elif 200 <= status < 300:
                     try:
-                        body = json.loads(response_text) if not truncated else None
+                        body = json.loads(raw) if not truncated else None
                     except (TypeError, ValueError):
                         body = None
-                    valid = upstream_test_output(upstream["protocol"], body)
+                    valid = upstream_test_reply(upstream["protocol"], body)
                     result.update(
                         ok=valid,
                         reason="passed" if valid else "invalid_response",

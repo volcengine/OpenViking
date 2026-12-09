@@ -238,8 +238,8 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 连接 | 其他 2xx：不是合法 JSON，或没有 `data` 列表 | `invalid_response` | `false` |
 | 连接 | 404 或 405：服务商不提供模型列表，API Key 未经验证 | `models_unavailable` | `true` |
 | 连接 | 429：地址有响应，但 API Key 未经验证 | `rate_limited` | `true` |
-| 模型 | 2xx，响应符合已配置的模型协议 | `passed` | `true` |
-| 模型 | 其他 2xx：不是合法 JSON、响应体超过 16 KiB，或不符合已配置的协议 | `invalid_response` | `false` |
+| 模型 | 2xx，响应是已配置模型协议的回复，内容不限：文本、只有推理、工具调用，或在 token 上限处截断的回复 | `passed` | `true` |
+| 模型 | 其他 2xx：不是合法 JSON、响应体超过 1 MiB，或不符合已配置的协议 | `invalid_response` | `false` |
 | 模型 | 429 | `rate_limited` | `false` |
 | 模型 | 404 或 405 | `model_request_rejected` | `false` |
 | 两者 | 400 或 422 | `model_request_rejected` | `false` |

@@ -320,12 +320,6 @@ async def test_data_catchall_is_narrow(running_gateway, path):
             True,
             "passed",
         ),
-        (
-            200,
-            {"choices": [{"message": {"role": "assistant", "content": None}}]},
-            False,
-            "invalid_response",
-        ),
         (200, {"error": {"code": "bad"}}, False, "invalid_response"),
         (401, {}, False, "upstream_key_rejected"),
         (403, {}, False, "upstream_key_rejected"),
@@ -373,6 +367,95 @@ async def test_upstream_test_status_contract(running_gateway, status, body, ok, 
         assert upstream_response["reason"]
         assert any(name.lower() == "content-type" for name in upstream_response["headers"])
         assert json.loads(upstream_response["body"]) == body
+
+
+@pytest.mark.parametrize(
+    "protocol,body,ok",
+    [
+        # A reasoning model can spend the whole small budget on reasoning.
+        (
+            "responses",
+            {
+                "object": "response",
+                "status": "incomplete",
+                "incomplete_details": {"reason": "max_output_tokens"},
+                "output": [{"type": "reasoning", "id": "rs_1", "summary": []}],
+            },
+            True,
+        ),
+        (
+            "chat",
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {"name": "openviking_find", "arguments": "{}"},
+                                }
+                            ],
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ]
+            },
+            True,
+        ),
+        (
+            "anthropic",
+            {
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "thinking", "thinking": "...", "signature": "s"}],
+                "stop_reason": "max_tokens",
+            },
+            True,
+        ),
+        (
+            "anthropic",
+            {
+                "type": "message",
+                "role": "assistant",
+                "content": [
+                    {"type": "tool_use", "id": "t1", "name": "openviking_find", "input": {}}
+                ],
+                "stop_reason": "tool_use",
+            },
+            True,
+        ),
+        ("chat", {}, False),
+        ("responses", {}, False),
+        ("anthropic", {}, False),
+        ("chat", {"choices": []}, False),
+        ("chat", {"data": [{"id": "model"}]}, False),
+        ("responses", {"object": "list", "data": [{"id": "model"}]}, False),
+        ("responses", {"output": [], "error": {"code": "server_error"}}, False),
+        ("anthropic", {"type": "error", "error": {"type": "overloaded_error"}}, False),
+        ("chat", "<html>not found</html>", False),
+    ],
+)
+async def test_upstream_test_passes_any_well_formed_reply(running_gateway, protocol, body, ok):
+    app, client, admin, _, _, _ = running_gateway
+    path = {"chat": "/chat/completions", "responses": "/responses", "anthropic": "/messages"}
+
+    async def handler(request):
+        if not request.path.endswith(path[protocol]):
+            return None
+        if isinstance(body, str):
+            return web.Response(text=body, content_type="text/html")
+        return web.json_response(body)
+
+    app.state.test_backend["handler"] = handler
+    result = (
+        await client.post(P + f"/upstreams/{protocol}/test", headers=admin, json={"model": "model"})
+    ).json()
+    assert result["status"] == 200
+    assert result["ok"] is ok
+    assert result["reason"] == ("passed" if ok else "invalid_response")
 
 
 @pytest.mark.parametrize(
@@ -445,6 +528,32 @@ async def test_upstream_connection_reports_a_large_page_as_invalid(running_gatew
     # The echoed body keeps its own, smaller limit.
     assert result["response"]["truncated"]
     assert len(result["response"]["body"]) == UPSTREAM_TEST_RESPONSE_LIMIT
+
+
+async def test_upstream_test_reads_a_reply_longer_than_the_echoed_body(running_gateway):
+    from openviking_gateway.management import UPSTREAM_TEST_RESPONSE_LIMIT
+
+    app, client, admin, _, _, _ = running_gateway
+    # A Responses reply repeats the request's tool definitions.
+    reply = {
+        "object": "response",
+        "status": "incomplete",
+        "output": [{"type": "reasoning", "summary": []}],
+        "tools": [
+            {"type": "function", "name": "t", "description": "x" * UPSTREAM_TEST_RESPONSE_LIMIT}
+        ],
+    }
+
+    async def handler(request):
+        if request.path.endswith("/responses"):
+            return web.json_response(reply)
+        return None
+
+    app.state.test_backend["handler"] = handler
+    result = (
+        await client.post(P + "/upstreams/responses/test", headers=admin, json={"model": "model"})
+    ).json()
+    assert result["ok"] and result["reason"] == "passed"
 
 
 @pytest.mark.parametrize(

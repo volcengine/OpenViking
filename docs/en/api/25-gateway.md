@@ -238,8 +238,8 @@ The two tests read the provider's response differently:
 | Connection | Any other 2xx: invalid JSON or no `data` list | `invalid_response` | `false` |
 | Connection | 404 or 405: the provider has no model list, so the key is not verified | `models_unavailable` | `true` |
 | Connection | 429: the address answered, but the key is not verified | `rate_limited` | `true` |
-| Model | 2xx with a response matching the configured model protocol | `passed` | `true` |
-| Model | Any other 2xx: invalid JSON, a body over 16 KiB, or a response that does not match the protocol | `invalid_response` | `false` |
+| Model | 2xx with a reply of the configured model protocol, whatever it holds: text, only reasoning, a tool call, or a reply cut at the token limit | `passed` | `true` |
+| Model | Any other 2xx: invalid JSON, a body over 1 MiB, or a response that does not match the protocol | `invalid_response` | `false` |
 | Model | 429 | `rate_limited` | `false` |
 | Model | 404 or 405 | `model_request_rejected` | `false` |
 | Both | 400 or 422 | `model_request_rejected` | `false` |
