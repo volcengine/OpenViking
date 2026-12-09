@@ -51,6 +51,11 @@ from openviking_cli.exceptions import (
     UnavailableError,
 )
 
+try:
+    from builtins import BaseExceptionGroup
+except ImportError:
+    from exceptiongroup import BaseExceptionGroup
+
 _SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 _HEADER_NAME_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
@@ -75,6 +80,15 @@ _DEFAULT_TIMEOUT_SECONDS = 30.0
 _DEFAULT_TOOL_TIMEOUT_SECONDS = 60.0
 _MOUNT_STATUSES = ("VALID", "REVIEW", "INVALID", "REMOVED", "UNKNOWN")
 _LIVE_CONTEXT_TAG = "node_type=live_context"
+
+
+def _mcp_error_reason(exc: BaseException) -> str:
+    if isinstance(exc, BaseExceptionGroup):
+        return "; ".join(_mcp_error_reason(error) for error in exc.exceptions)
+    reason = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+    if exc.__cause__ is not None:
+        reason += f" (caused by {_mcp_error_reason(exc.__cause__)})"
+    return reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -558,7 +572,7 @@ class MCPService:
         except Exception as exc:
             raise UnavailableError(
                 "MCP server",
-                f"connection failed ({type(exc).__name__}); check endpoint and credentials",
+                f"{server.get('name', 'MCP server')} session failed: {_mcp_error_reason(exc)}",
             ) from exc
 
     async def _discover(
@@ -1946,6 +1960,7 @@ class MCPService:
             except Exception as exc:
                 raise UnavailableError(
                     "MCP tool",
-                    f"call failed ({type(exc).__name__}); outcome may be unknown and was not retried",
+                    f"{uri} call failed: {_mcp_error_reason(exc)}; "
+                    "outcome may be unknown and was not retried",
                 ) from exc
         return result.model_dump(mode="json", by_alias=True, exclude_none=True)

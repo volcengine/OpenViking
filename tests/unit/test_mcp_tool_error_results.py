@@ -14,8 +14,13 @@ from mcp.types import CallToolResult
 import openviking.server.mcp_endpoint as mcp_endpoint
 from openviking.server.identity import RequestContext, Role
 from openviking.service.mcp_service import MCPService
-from openviking_cli.exceptions import PermissionDeniedError
+from openviking_cli.exceptions import PermissionDeniedError, UnavailableError
 from openviking_cli.session.user_id import UserIdentifier
+
+try:
+    from builtins import ExceptionGroup
+except ImportError:
+    from exceptiongroup import ExceptionGroup
 
 
 @pytest.fixture(autouse=True)
@@ -188,6 +193,66 @@ async def test_service_invoke_timeout_and_peer_headers(
         arguments=arguments,
         read_timeout_seconds=expected_timeout,
     )
+
+
+@pytest.mark.parametrize(
+    "error,expected",
+    [
+        (ValueError("invalid response"), ["ValueError: invalid response"]),
+        (TimeoutError(), ["TimeoutError"]),
+        (
+            ExceptionGroup(
+                "task group",
+                [
+                    ValueError("invalid response"),
+                    ExceptionGroup("nested", [RuntimeError("SSE event exceeds limit")]),
+                ],
+            ),
+            ["ValueError: invalid response", "RuntimeError: SSE event exceeds limit"],
+        ),
+    ],
+)
+async def test_session_failure_preserves_underlying_errors(monkeypatch, error, expected):
+    @asynccontextmanager
+    async def failing_transport(*_args, **_kwargs):
+        raise error
+        yield
+
+    monkeypatch.setattr("openviking.service.mcp_service.streamable_http_client", failing_transport)
+    service = MCPService(None)
+    with pytest.raises(UnavailableError) as raised:
+        async with service._session({"name": "weather", "url": "http://testserver/mcp"}, {}):
+            pytest.fail("Session should fail")
+
+    assert "weather session failed" in str(raised.value)
+    for message in expected:
+        assert message in str(raised.value)
+        assert message in raised.value.details["reason"]
+
+
+async def test_invoke_failure_identifies_tool_and_underlying_error(monkeypatch):
+    uri = "viking://agent/tools/weather/current.json"
+    service = MCPService(None)
+    monkeypatch.setattr(service, "_registered", AsyncMock(return_value=({}, {})))
+    monkeypatch.setattr(
+        service, "_read_tool_document", AsyncMock(return_value={"tool": {"inputSchema": {}}})
+    )
+    monkeypatch.setattr(service, "_connection_headers", AsyncMock(return_value={}))
+    monkeypatch.setattr(service, "_connection_server", AsyncMock(return_value={}))
+
+    @asynccontextmanager
+    async def session(*_args):
+        yield SimpleNamespace(
+            call_tool=AsyncMock(
+                side_effect=ExceptionGroup("task group", [ValueError("invalid response")])
+            )
+        )
+
+    monkeypatch.setattr(service, "_session", session)
+    with pytest.raises(UnavailableError) as raised:
+        await service.invoke(uri, {}, mcp_endpoint._get_ctx())
+
+    assert f"{uri} call failed: ValueError: invalid response" in str(raised.value)
 
 
 async def test_skill_install_business_failure_sets_error_result(monkeypatch):
