@@ -53,9 +53,9 @@ Reading order and structure TEDS are reported separately and are not included in
 
 PureDocBench currently lacks a scoring audit checklist fully equivalent to OmniDocBench. The `.events.jsonl` from the parse stage records per-page task IDs and result hashes; when publishing results also save the service version, input manifest, and full scoring artifacts. Keep the full scoring directory for audit; never include API keys, authorization headers, or still-valid pre-signed URLs in reports.
 
-## Reference result (2026-12-09)
+## Reference result
 
-The two charts below show a run against the default configuration of this repository using the Volcengine public Understanding API endpoint. Pinned evaluator commits, dataset revisions, and the image digest are listed in the version-lock table at the top. Scores drift as models and datasets evolve; treat your own fresh run as ground truth.
+Current scores from the Volcengine public Understanding API endpoint. Pinned versions are listed in the table above. Scores drift as models and datasets evolve; treat your own fresh run as ground truth.
 
 **OmniDocBench v1.6 Full · Overall 98.58**
 
