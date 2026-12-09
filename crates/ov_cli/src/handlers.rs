@@ -419,6 +419,7 @@ pub async fn handle_restore(
     file_path: String,
     on_conflict: Option<String>,
     vector_mode: Option<String>,
+    acl_mode: Option<String>,
     wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
@@ -428,6 +429,7 @@ pub async fn handle_restore(
         &file_path,
         on_conflict.as_deref(),
         vector_mode.as_deref(),
+        acl_mode.as_deref(),
         wait,
         ctx.output_format,
         ctx.compact,

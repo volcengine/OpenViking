@@ -1238,6 +1238,14 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         vector_mode: Option<String>,
+        /// ACL handling: preserve existing behavior, or restore the backup's ACL snapshot
+        #[arg(
+            long,
+            value_parser = ["preserve", "restore"],
+            value_name = "mode",
+            help_heading = "Common options"
+        )]
+        acl_mode: Option<String>,
         /// Wait for OVPack processing to complete
         #[arg(
             long,

@@ -27,6 +27,7 @@ from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
 from openviking.storage.index_consistency import check_index_consistency, is_index_source_uri
+from openviking.storage.ovpack.acl import normalize_acl_mode, prepare_acl_restore, snapshot_acl
 from openviking.storage.ovpack.format import (
     OVPACK_BACKUP_NAME,
     OVPACK_BACKUP_TYPE,
@@ -729,6 +730,10 @@ async def _write_single_archive(
                     builder.add_file(entry, data, records)
                     del data
 
+            if package_type == OVPACK_BACKUP_TYPE:
+                await snapshot_acl(
+                    builder.manifest, getattr(viking_fs, "vector_store", None) or vector_store, ctx
+                )
             await builder.finalize(vector_config_resolver, ctx)
             return to
         except BaseException:
@@ -917,6 +922,10 @@ async def _write_bundle_archive(
                         "Cannot export incomplete OpenViking vector index snapshot",
                         details=report.details(),
                     )
+            if package_type == OVPACK_BACKUP_TYPE:
+                await snapshot_acl(
+                    builder.manifest, getattr(viking_fs, "vector_store", None) or vector_store, ctx
+                )
             manifest = await builder.finalize(
                 vector_config_resolver,
                 ctx,
@@ -1405,6 +1414,7 @@ async def restore_ovpack(
     vector_store=None,
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+    acl_mode: Optional[str] = None,
 ) -> str:
     """Restore a single backup .ovpack package to the current account."""
     if not os.path.exists(file_path):
@@ -1412,6 +1422,7 @@ async def restore_ovpack(
 
     conflict_action = normalize_on_conflict(on_conflict)
     vector_action_mode = normalize_vector_mode(vector_mode)
+    acl_action = normalize_acl_mode(acl_mode)
     root_uri = "viking://"
 
     with zipfile.ZipFile(file_path, "r") as zf:
@@ -1433,6 +1444,13 @@ async def restore_ovpack(
         members = validated_import_members(infolist, base_name, root_uri)
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
 
+        acl_records = (
+            await prepare_acl_restore(
+                [manifest], getattr(viking_fs, "vector_store", None) or vector_store, ctx
+            )
+            if acl_action == "restore"
+            else None
+        )
         existing_roots = []
         for scope in backup_scopes:
             scope_uri = f"viking://{scope}"
@@ -1463,11 +1481,12 @@ async def restore_ovpack(
             viking_fs,
             root_uri,
             ctx,
-            overwrite=bool(existing_roots),
+            overwrite=bool(existing_roots) or acl_records is not None,
             incoming=_overwrite_incoming(manifest_entries),
             vector_store=vector_store,
             on_write=on_write,
             scopes=backup_scopes,
+            acl_records=acl_records,
         ) as changes:
             restored_entries = await _write_restore_members(
                 zf, viking_fs, root_uri, members, manifest_entries, ctx, changes=changes
@@ -1764,6 +1783,7 @@ async def restore_ovpack_bundle(
     vector_store=None,
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+    acl_mode: Optional[str] = None,
 ) -> str:
     """Restore a multi-part backup OVPack v3 bundle to the current account."""
     if os.path.isdir(manifest_path):
@@ -1773,6 +1793,7 @@ async def restore_ovpack_bundle(
 
     conflict_action = normalize_on_conflict(on_conflict)
     vector_action_mode = normalize_vector_mode(vector_mode)
+    acl_action = normalize_acl_mode(acl_mode)
     root_uri = "viking://"
 
     raw_manifest = await asyncio.to_thread(Path(manifest_path).read_bytes)
@@ -1801,6 +1822,15 @@ async def restore_ovpack_bundle(
         archives,
         incoming,
     ):
+        acl_records = (
+            await prepare_acl_restore(
+                [archive[1] for archive in archives],
+                getattr(viking_fs, "vector_store", None) or vector_store,
+                ctx,
+            )
+            if acl_action == "restore"
+            else None
+        )
         existing_roots = []
         for scope in backup_scopes:
             scope_uri = f"viking://{scope}"
@@ -1831,11 +1861,12 @@ async def restore_ovpack_bundle(
             viking_fs,
             root_uri,
             ctx,
-            overwrite=bool(existing_roots),
+            overwrite=bool(existing_roots) or acl_records is not None,
             incoming=incoming,
             vector_store=vector_store,
             on_write=on_write,
             scopes=backup_scopes,
+            acl_records=acl_records,
         ) as changes:
             for part_index, part_manifest, manifest_entries, members in archives:
                 with zipfile.ZipFile(paths[part_index], "r") as zf:

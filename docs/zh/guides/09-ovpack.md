@@ -29,6 +29,17 @@ checksum，保证包内容没有偏离 manifest；如果攻击者能同时篡改
 `backup/restore` 仅允许 ROOT 或 ADMIN 调用，并以账号为边界访问所有用户内容。备份包不包含
 用户账号和服务端 API Key 注册表。用户文件仍属于内容树，包括可能存放外部凭证的 privacy 配置，因此需要保护归档。
 
+账号启用 ACL 时，单文件和分片备份默认保存资源 ACL，与向量快照无关。恢复默认沿用目标
+ACL，保持原有行为。需要迁移权限时，先启用目标账号 ACL，并注册授权中引用的用户和组，再执行：
+
+```bash
+ov restore ./backups/openviking.ovpack --on-conflict overwrite --acl-mode restore
+```
+
+该选项恢复直接授权和限制模式，重新计算继承权限；旧包和未启用 ACL 的备份不支持该选项。
+Python SDK 使用 `acl_mode="restore"`，Go SDK 使用 `ACLMode: "restore"`，
+TypeScript SDK 使用 `aclMode: "restore"`。
+
 Session 通过 user 命名空间一起迁移，路径为
 `viking://user/{user_id}/sessions/{session_id}`。`viking://session/...`
 别名不属于 OVPack v3 的导入/导出 scope。

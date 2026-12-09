@@ -11,6 +11,7 @@ import os
 import tempfile
 import zipfile
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -19,7 +20,7 @@ import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.service.pack_service import PackService
-from openviking.storage.acl import AclManager, AclMode
+from openviking.storage.acl import AclManager, AclMode, DirectAcl
 from openviking.storage.index_consistency import IndexConsistencyReport, IndexExpectation
 from openviking.storage.ovpack.operations import (
     backup_ovpack,
@@ -1383,6 +1384,197 @@ async def _restricted_pack_source(indexed_fs):
     with pytest.raises(PermissionDeniedError):
         await fs.read_file_bytes(original, ctx=outsider)
     return fs, admin, reader, outsider, original
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+@pytest.mark.parametrize("include_vectors", [False, True])
+async def test_backup_acl_snapshot_and_explicit_restore(
+    indexed_fs, tmp_path, monkeypatch, multipart, include_vectors
+):
+    fs, admin, reader, outsider, original = await _restricted_pack_source(indexed_fs)
+    _, backend = indexed_fs
+    root = "viking://resources/repo"
+    denied = root + "/denied.md"
+    await fs.write_file_bytes(denied, b"secret", ctx=admin)
+    await backend.upsert(
+        {"id": denied, "uri": denied, "level": 2, "vector": [0.1] * 4},
+        ctx=admin,
+    )
+    await fs.set_acl(denied, entries=[], acl_mode=AclMode.RESTRICTED, ctx=admin)
+    settings = await FakeVectorStore().resolve(admin.account_id)
+    settings.embedding.dense.dimension = 4
+    pack = PackService(
+        fs,
+        vector_store=backend,
+        vector_config_resolver=SimpleNamespace(resolve=AsyncMock(return_value=settings)),
+    )
+    archive = tmp_path / ("bundle" if multipart else "backup.ovpack")
+    if multipart:
+        await pack.backup_ovpack_bundle(
+            ctx=admin, output_dir=str(archive), max_part_size=1, include_vectors=include_vectors
+        )
+        parts = list(archive.glob("*.ovpack"))
+        assert len(parts) >= 2
+    else:
+        await pack.backup_ovpack(str(archive), ctx=admin, include_vectors=include_vectors)
+        parts = [archive]
+    saved = {}
+    for part in parts:
+        with zipfile.ZipFile(part) as zf:
+            manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
+            assert manifest["acl"] == {"version": 1, "enabled": True}
+            if not include_vectors:
+                assert "dense" not in manifest["index"]
+            saved.update({entry["path"]: entry for entry in manifest["entries"]})
+    assert saved["resources/repo"]["acl"] == {
+        "mode": "restricted",
+        "entries": [{"principal": "user:reader", "level": "read"}],
+    }
+    assert saved["resources/repo/denied.md"]["acl"] == {"mode": "restricted", "entries": []}
+
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", AsyncMock()
+    )
+    restore = pack.restore_ovpack_bundle if multipart else pack.restore_ovpack
+    await fs.set_acl(
+        root,
+        entries=[{"principal": "user:outsider", "level": "read"}],
+        acl_mode=AclMode.RESTRICTED,
+        ctx=admin,
+    )
+    await restore(str(archive), ctx=admin, on_conflict="overwrite")
+    assert await fs.read_file_bytes(original, ctx=outsider) == b"# Current operating guide\n"
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(original, ctx=reader)
+
+    # A fresh account must get source permissions before any content is written.
+    target = RequestContext(user=UserIdentifier("target", "admin"), role=Role.ADMIN)
+    target_reader = replace(reader, user=UserIdentifier("target", "reader"))
+    target_outsider = replace(outsider, user=UserIdentifier("target", "outsider"))
+    write = fs.write_file_bytes
+
+    async def checked_write(uri, data, **kwargs):
+        if uri == original:
+            permissions = await backend.acl_manager.resolve(uri, kwargs["ctx"])
+            assert permissions.mode == AclMode.INHERIT
+            assert permissions.permissions == DirectAcl.from_entries(
+                [{"principal": "user:reader", "level": "read"}]
+            )
+        return await write(uri, data, **kwargs)
+
+    monkeypatch.setattr(fs, "write_file_bytes", checked_write)
+    await restore(
+        str(archive),
+        ctx=target,
+        on_conflict="overwrite",
+        acl_mode="restore",
+        vector_mode="require" if include_vectors else "recompute",
+    )
+    assert await fs.read_file_bytes(original, ctx=target_reader) == b"# Current operating guide\n"
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(original, ctx=target_outsider)
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(denied, ctx=target_reader)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fault", ["legacy", "missing", "mode", "principal", "disabled", "partial_upsert"]
+)
+async def test_acl_restore_rejects_invalid_snapshot_before_content_writes(
+    indexed_fs, tmp_path, monkeypatch, fault
+):
+    fs, admin, reader, outsider, original = await _restricted_pack_source(indexed_fs)
+    _, backend = indexed_fs
+    pack = PackService(fs, vector_store=backend)
+    archive = tmp_path / "backup.ovpack"
+    await pack.backup_ovpack(str(archive), ctx=admin)
+    with zipfile.ZipFile(archive) as zf:
+        contents = {name: zf.read(name) for name in zf.namelist()}
+    manifest_path = "openviking-backup/_ovpack/manifest.json"
+    manifest = json.loads(contents[manifest_path])
+    node = next(entry for entry in manifest["entries"] if entry["path"] == "resources/repo")
+    if fault == "legacy":
+        manifest.pop("acl")
+    elif fault == "missing":
+        node.pop("acl")
+    elif fault == "mode":
+        node["acl"]["mode"] = []
+    elif fault == "principal":
+        backend.acl_manager.set_principal_directory(
+            SimpleNamespace(get_user_membership=AsyncMock(return_value=None))
+        )
+    elif fault == "disabled":
+        backend.acl_manager._runtime_config.get_account.return_value.enabled = False
+    else:
+        monkeypatch.setattr(backend, "_upsert_many_raw", AsyncMock(return_value=[]))
+    contents[manifest_path] = json.dumps(manifest).encode()
+    with zipfile.ZipFile(archive, "w") as zf:
+        for name, data in contents.items():
+            zf.writestr(name, data)
+    write = AsyncMock(wraps=fs.write_file_bytes)
+    monkeypatch.setattr(fs, "write_file_bytes", write)
+    with pytest.raises(RuntimeError if fault == "partial_upsert" else InvalidArgumentError):
+        await pack.restore_ovpack(
+            str(archive), ctx=admin, on_conflict="overwrite", acl_mode="restore"
+        )
+    write.assert_not_called()
+    assert await fs.read_file_bytes(original, ctx=admin) == b"# Current operating guide\n"
+    if fault == "legacy":
+        monkeypatch.setattr(
+            "openviking.storage.ovpack.operations._enqueue_direct_vectorization", AsyncMock()
+        )
+        await pack.restore_ovpack(str(archive), ctx=admin, on_conflict="overwrite")
+        assert await fs.read_file_bytes(original, ctx=reader) == b"# Current operating guide\n"
+        with pytest.raises(PermissionDeniedError):
+            await fs.read_file_bytes(original, ctx=outsider)
+
+
+@pytest.mark.asyncio
+async def test_explicit_acl_restore_interruption_stays_restricted_and_can_retry(
+    indexed_fs, tmp_path, monkeypatch
+):
+    fs, admin, reader, outsider, original = await _restricted_pack_source(indexed_fs)
+    _, backend = indexed_fs
+    pack = PackService(fs, vector_store=backend)
+    archive = tmp_path / "backup.ovpack"
+    await pack.backup_ovpack(str(archive), ctx=admin)
+    await fs.rm("viking://resources/repo", recursive=True, ctx=admin)
+    write = fs.write_file_bytes
+
+    async def interrupted(uri, data, **kwargs):
+        await write(uri, data, **kwargs)
+        if uri == original:
+            raise OSError("disk full")
+
+    monkeypatch.setattr(fs, "write_file_bytes", interrupted)
+    kwargs = {"ctx": admin, "on_conflict": "overwrite", "acl_mode": "restore"}
+    with pytest.raises(OSError, match="disk full"):
+        await pack.restore_ovpack(str(archive), **kwargs)
+    assert await fs.read_file_bytes(original, ctx=reader) == b"# Current operating guide\n"
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(original, ctx=outsider)
+    monkeypatch.setattr(fs, "write_file_bytes", write)
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", AsyncMock()
+    )
+    await pack.restore_ovpack(str(archive), **kwargs)
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(original, ctx=outsider)
+
+
+@pytest.mark.asyncio
+async def test_backup_fails_if_acl_snapshot_cannot_be_read(indexed_fs, tmp_path, monkeypatch):
+    fs, admin, _, _, _ = await _restricted_pack_source(indexed_fs)
+    _, backend = indexed_fs
+    archive = tmp_path / "backup.ovpack"
+    monkeypatch.setattr(
+        backend.acl_manager, "resolve_many", AsyncMock(side_effect=RuntimeError("ACL unavailable"))
+    )
+    with pytest.raises(RuntimeError, match="ACL unavailable"):
+        await PackService(fs, vector_store=backend).backup_ovpack(str(archive), ctx=admin)
+    assert not archive.exists()
 
 
 @pytest.mark.asyncio

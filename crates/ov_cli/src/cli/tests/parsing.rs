@@ -3,6 +3,25 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
+fn cli_restore_acl_is_opt_in() {
+    for (args, expected) in [
+        (vec!["ov", "restore", "backup.ovpack"], None),
+        (
+            vec!["ov", "restore", "backup.ovpack", "--acl-mode", "restore"],
+            Some("restore"),
+        ),
+    ] {
+        match Cli::try_parse_from(args).unwrap().command {
+            Commands::Restore { acl_mode, .. } => assert_eq!(acl_mode.as_deref(), expected),
+            _ => panic!("expected restore command"),
+        }
+    }
+    assert!(
+        Cli::try_parse_from(["ov", "restore", "backup.ovpack", "--acl-mode", "restricted"]).is_err()
+    );
+}
+
+#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",

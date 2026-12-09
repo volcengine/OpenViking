@@ -249,6 +249,7 @@ class PackService:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+        acl_mode: Optional[str] = None,
     ) -> str:
         """Restore a single backup .ovpack file to its original public scope roots."""
         viking_fs = self._ensure_initialized()
@@ -259,6 +260,7 @@ class PackService:
             ctx=maintenance_ctx,
             on_conflict=on_conflict,
             vector_mode=vector_mode,
+            acl_mode=acl_mode,
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
@@ -274,6 +276,7 @@ class PackService:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+        acl_mode: Optional[str] = None,
     ) -> str:
         """Restore a multi-part backup OVPack v3 bundle to its original public scope roots."""
         viking_fs = self._ensure_initialized()
@@ -286,6 +289,7 @@ class PackService:
             expected_part_count=expected_part_count,
             on_conflict=on_conflict,
             vector_mode=vector_mode,
+            acl_mode=acl_mode,
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,

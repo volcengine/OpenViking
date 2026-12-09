@@ -105,6 +105,7 @@ pub async fn restore(
     file_path: &str,
     on_conflict: Option<&str>,
     vector_mode: Option<&str>,
+    acl_mode: Option<&str>,
     wait: bool,
     format: OutputFormat,
     compact: bool,
@@ -114,6 +115,7 @@ pub async fn restore(
             file_path,
             on_conflict,
             vector_mode,
+            acl_mode,
             wait,
             matches!(format, OutputFormat::Table),
         )

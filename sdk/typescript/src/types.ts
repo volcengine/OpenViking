@@ -56,6 +56,11 @@ export interface ImportPackOptions {
   vectorMode?: PackVectorMode;
 }
 
+/** Restore preserves target ACL by default; opt in to the backup snapshot. */
+export interface RestorePackOptions extends ImportPackOptions {
+  aclMode?: "preserve" | "restore";
+}
+
 /** Options for creating a filesystem snapshot. */
 export interface GitCommitOptions {
   message: string;

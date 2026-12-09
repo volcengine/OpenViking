@@ -2606,8 +2606,11 @@ class AsyncHTTPClient:
         file_path: str,
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
+        acl_mode: Optional[str] = None,
     ) -> str:
         request_data: Dict[str, Any] = {}
+        if acl_mode is not None:
+            request_data["acl_mode"] = acl_mode
         if on_conflict is not None:
             request_data["on_conflict"] = on_conflict
         if vector_mode is not None:
@@ -4076,12 +4079,14 @@ class SyncHTTPClient:
         file_path: str,
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
+        acl_mode: Optional[str] = None,
     ) -> str:
         return run_async(
             self._async_client.restore_ovpack(
                 file_path,
                 on_conflict=on_conflict,
                 vector_mode=vector_mode,
+                acl_mode=acl_mode,
             )
         )
 

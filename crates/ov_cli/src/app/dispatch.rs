@@ -422,8 +422,11 @@ pub(super) async fn dispatch(
             file_path,
             on_conflict,
             vector_mode,
+            acl_mode,
             wait,
-        } => handlers::handle_restore(file_path, on_conflict, vector_mode, wait, ctx).await,
+        } => {
+            handlers::handle_restore(file_path, on_conflict, vector_mode, acl_mode, wait, ctx).await
+        }
         Commands::Wait => {
             let client = ctx.get_client();
             commands::system::wait(&client, ctx.output_format, ctx.compact).await

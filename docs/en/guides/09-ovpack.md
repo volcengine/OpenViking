@@ -35,6 +35,20 @@ Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
 user content within the current account. Backup packages do not contain user
 accounts or the server API-key registry. User files, including privacy configuration containing external credentials, are still part of the content tree; treat the archive accordingly.
 
+Single-file and multipart backups from ACL-enabled accounts save resource ACL
+independently of vectors. Restore retains target ACL by default, preserving existing
+behavior. To migrate permissions, first enable target ACL and register all users and
+groups referenced by grants, then run:
+
+```bash
+ov restore ./backups/openviking.ovpack --on-conflict overwrite --acl-mode restore
+```
+
+This restores direct grants and restricted modes and recalculates inheritance.
+Old packages and backups without enabled ACL do not support this option.
+Python SDK uses `acl_mode="restore"`, Go uses `ACLMode: "restore"`, and
+TypeScript uses `aclMode: "restore"`.
+
 Sessions are included through the user namespace at
 `viking://user/{user_id}/sessions/{session_id}`. The
 `viking://session/...` alias is not an OVPack v3 import/export scope.

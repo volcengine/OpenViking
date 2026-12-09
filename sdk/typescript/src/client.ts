@@ -39,6 +39,7 @@ import type {
   GrepOptions,
   GlobOptions,
   ImportPackOptions,
+  RestorePackOptions,
   MCPBatchMountResult,
   MCPBatchUnmountResult,
   MCPSyncResult,
@@ -1396,7 +1397,7 @@ export class OpenVikingClient {
   /** Restore a local OVPack backup file or multi-part bundle. */
   async restoreOVPack(
     source: string,
-    options: ImportPackOptions = {},
+    options: RestorePackOptions = {},
   ): Promise<string> {
     const bundle = await detectNodePackBundle(source);
     let uploadFields: JsonObject;
@@ -1430,6 +1431,7 @@ export class OpenVikingClient {
           ...uploadFields,
           on_conflict: options.onConflict,
           vector_mode: options.vectorMode,
+          acl_mode: options.aclMode,
         }),
       },
     );

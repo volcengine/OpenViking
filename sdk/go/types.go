@@ -579,6 +579,8 @@ type PackOptions struct {
 type ImportPackOptions struct {
 	OnConflict string
 	VectorMode string
+	// ACLMode applies only to restore: preserve (default) or restore.
+	ACLMode string
 }
 
 // FindResult is the structured retrieval response returned by Find and Search.

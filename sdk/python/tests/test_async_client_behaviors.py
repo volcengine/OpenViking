@@ -718,6 +718,22 @@ async def test_add_resource_omits_default_processing_mode_for_legacy_servers():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("acl_mode", [None, "restore"])
+async def test_restore_ovpack_acl_option_is_forwarded(tmp_path, acl_mode):
+    pack_file = tmp_path / "backup.ovpack"
+    pack_file.write_bytes(b"ovpack")
+    client = AsyncHTTPClient(url="http://localhost:1933")
+    client._http = SimpleNamespace(post=AsyncMock(return_value=object()))
+    client._upload_temp_file = AsyncMock(return_value="upload")
+    client._handle_response = lambda _response: {"uri": "viking://"}
+    assert await client.restore_ovpack(str(pack_file), acl_mode=acl_mode) == "viking://"
+    expected = {"temp_file_id": "upload"}
+    if acl_mode is not None:
+        expected["acl_mode"] = acl_mode
+    client._http.post.assert_awaited_once_with("/api/v1/pack/restore", json=expected)
+
+
+@pytest.mark.asyncio
 async def test_import_ovpack_uploads_local_file_even_when_url_is_localhost(tmp_path):
     pack_file = tmp_path / "demo.ovpack"
     pack_file.write_bytes(b"ovpack")

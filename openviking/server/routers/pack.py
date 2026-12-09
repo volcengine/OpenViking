@@ -81,6 +81,7 @@ class RestoreRequest(BaseModel):
     part_temp_file_ids: Optional[list[str]] = None
     on_conflict: Optional[Literal["fail", "overwrite", "skip"]] = None
     vector_mode: Optional[Literal["auto", "recompute", "require"]] = None
+    acl_mode: Optional[Literal["preserve", "restore"]] = None
     wait: bool = True
 
 
@@ -317,6 +318,7 @@ async def restore_ovpack(
                 expected_part_count=len(body.part_temp_file_ids),
                 on_conflict=body.on_conflict,
                 vector_mode=body.vector_mode,
+                acl_mode=body.acl_mode,
             )
         finally:
             await manifest_resolved.cleanup()
@@ -330,6 +332,7 @@ async def restore_ovpack(
             ctx=ctx,
             on_conflict=body.on_conflict,
             vector_mode=body.vector_mode,
+            acl_mode=body.acl_mode,
         )
     finally:
         await resolved.cleanup()

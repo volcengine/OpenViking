@@ -418,6 +418,7 @@ func (c *Client) RestoreOVPack(ctx context.Context, filePath string, opts *Impor
 	if opts != nil {
 		setString(payload, "on_conflict", opts.OnConflict)
 		setString(payload, "vector_mode", opts.VectorMode)
+		setString(payload, "acl_mode", opts.ACLMode)
 	}
 	var result struct {
 		URI string `json:"uri"`

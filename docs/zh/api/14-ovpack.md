@@ -391,6 +391,12 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 向量处理遵循 `vector_mode`；user 命名空间下的 session 文件只恢复文件状态，不触发向量化。
 该接口仅允许 ROOT 或 ADMIN 调用，并恢复当前账号下包内所有用户路径。
 
+启用 ACL 的账号默认将资源的 ACL 模式和直接授权保存到备份 manifest，是否包含向量不影响
+ACL 快照。`acl_mode=preserve`（默认）保持原有恢复行为，沿用目标 ACL；
+`acl_mode=restore` 显式恢复备份 ACL，并重新计算继承授权。目标账号必须启用 ACL，
+且所有被授权用户和组必须在恢复前注册。旧包或未启用 ACL 的备份不能显式恢复 ACL；
+默认恢复仍兼容这些包。OVPack 不恢复账号 ACL 开关、用户、组或 API Key。
+
 `on_conflict=overwrite` 替换备份声明的 scope：缺失路径会创建，同路径会覆盖，这些 scope 内
 包中没有的旧路径会删除；其他 scope 和被排除的运行态、控制文件保留。不自动备份或回滚旧内容，
 需要保底时先备份目标。中断后使用相同包重新发起 overwrite 恢复。任务可能保留
@@ -408,6 +414,7 @@ OVPack 不创建用户账号或恢复 API Key。新环境恢复后，需要使�
 | part_temp_file_ids | string[] | 否 | - | 按 `part_index` 顺序排列的各分片 `.ovpack` 临时上传文件 ID 列表 |
 | on_conflict | string | 否 | fail | 冲突策略：`fail`、`overwrite` 或 `skip` |
 | vector_mode | string | 否 | auto | 向量处理方式：`auto`、`recompute` 或 `require` |
+| acl_mode | string | 否 | preserve | `preserve` 沿用目标权限；`restore` 恢复备份 ACL |
 | wait | boolean | 否 | true | 是否等待处理完成；传 `false` 时需使用 `upload_mode=shared` 上传 |
 
 ```
@@ -451,6 +458,7 @@ CLI：
 ```bash
 ov restore ./backups/openviking.ovpack --on-conflict overwrite
 ov restore ./backups/openviking.ovpack --on-conflict overwrite --vector-mode require
+ov restore ./backups/openviking.ovpack --on-conflict overwrite --acl-mode restore
 ```
 
 **响应**
