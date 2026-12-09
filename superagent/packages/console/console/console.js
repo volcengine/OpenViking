@@ -2190,6 +2190,117 @@ function chatLabel(chat) {
   return { p2p: t("私聊"), group: t("群聊"), timer: t("定时任务") }[chat.type] ?? t("会话");
 }
 
+const LIVE_DECISION = localized(() => ({
+  reply: ['✓', t("直接回复"), 'ok'],
+  task: ['↗', t("创建后台任务"), 'info'],
+  silent: ['○', t("选择不回复"), ''],
+  reaction: ['☺', t("用表情回应"), ''],
+  processing: ['◌', t("Router 正在处理"), 'info'],
+  queued: ['◌', t("排队中"), 'info'],
+  covered: ['↳', t("与后面的消息一起处理"), ''],
+  missing: ['!', t("本轮未表态"), 'warn'],
+  failed: ['!', t("回合执行失败"), 'bad'],
+  unrecorded: ['?', t("缺少记录"), 'warn'],
+}));
+
+function liveTimeLines(ms) {
+  if (!ms) return '—';
+  const d = new Date(ms);
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return hm;
+  return [h('div', {}, `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`), h('div', {}, hm)];
+}
+
+function liveTaskChip(task) {
+  if (!task) return null;
+  const map = {
+    running: [t("执行中"), 'info'],
+    waiting: [t("等待回复"), 'warn'],
+    done: [t("结果已送达"), 'ok'],
+    failed: [t("失败"), 'bad'],
+    blocked: [t("受阻"), 'warn'],
+    stopped: [t("已停止"), ''],
+    dropped: [t("无需处理"), ''],
+  };
+  const [text, tone] = map[task.status] ?? [task.status, ''];
+  return h('span', { class: `chip ${tone}`.trim() }, text);
+}
+
+function liveDeliverySummary(replies) {
+  if (replies.every((reply) => reply.state === 'sent')) return t("已送达");
+  const pending = replies.find((reply) => reply.state !== 'sent');
+  return DELIVERY_TEXT[pending.state] ?? pending.state;
+}
+
+function liveDecisionEvidence(inputSeq, openKeys) {
+  const currentSeq = state.seq;
+  const instance = api();
+  const sourceId = sourceState.id || 'local';
+  const content = h('div', { class: 'conversation-evidence' });
+  const key = `ev:${inputSeq}`;
+  const evidence = h('details', { class: 'conversation-decision' },
+    h('summary', { class: 'link' }, t("查看 Router 决策证据")), content);
+  const loadEvidence = () => {
+    if (content.childElementCount || currentSeq !== state.seq) return;
+    content.append(renderReviewPage({
+      identity: { kind: 'seq', value: inputSeq },
+      instance,
+      sourceId,
+      alive: () => currentSeq === state.seq && content.isConnected,
+      onOpenTrace: (traceSeq, inputId) => {
+        location.hash = `#/live?seq=${traceSeq}${inputId ? `&input=${inputId}` : ''}`;
+      },
+    }));
+  };
+  if (openKeys.has(key)) {
+    evidence.open = true;
+    loadEvidence();
+  }
+  evidence.addEventListener('toggle', () => {
+    if (evidence.open) {
+      openKeys.add(key);
+      loadEvidence();
+    } else {
+      openKeys.delete(key);
+    }
+  });
+  return evidence;
+}
+
+function turnStepsBody(turn, openKeys, seq) {
+  const running = !turn.end && Boolean(turn.start);
+  const messages = turn.messages.map((row) => h('div', { class: 'trace-msg' },
+    h('span', { class: 'when num' }, clock(row.at)), h('span', { class: 'trace-tag in' }, t("收到")), h('div', { class: 'trace-text' }, longText(row.text || row.summary || '', 400, 6))));
+  const input = turn.steps.filter((step) => step.type === 'input');
+  const isOutput = (step) => step.type === 'delivery'
+    || (step.type === 'tool' && /^(reply_message|send_message|message_reply|message_send|stay_silent)$/.test(shortTool(step.name)));
+  const output = turn.steps.filter(isOutput);
+  const process = turn.steps.filter((step) => step.type !== 'input' && !isOutput(step));
+  const group = (label, tone, children) => h('section', { class: `trace-debug-group ${tone}` },
+    h('h3', {}, label), children);
+  const metadata = traceDetails(`meta-${turn.key}`, openKeys,
+    h('span', { class: 'trace-meta-label' }, t("回合元数据")),
+    h('pre', {}, pretty({
+      firstId: turn.firstId,
+      lastId: turn.lastId,
+      inboundSeq: seq,
+      status: turn.end?.status,
+      start: turn.start?.detail,
+      end: turn.end?.detail,
+    })));
+  metadata.classList.add('trace-turn-meta');
+  return [
+    turn.implicit || !turn.start ? h('div', { class: 'muted trace-partial' }, t("这一轮的开头不在已加载的范围里。")) : null,
+    group(t("输入"), 'in', messages.length || input.length ? [messages, input.map((step) => stepView(step, openKeys))]
+      : h('p', { class: 'muted' }, t("没有记录输入"))),
+    process.length ? group(t("过程"), 'process', process.map((step) => stepView(step, openKeys))) : null,
+    group(t("输出与投递"), 'out', output.length ? output.map((step) => stepView(step, openKeys))
+      : h('p', { class: 'muted' }, running ? t("等待结果…") : t("没有记录投递结果"))),
+    metadata,
+  ];
+}
+
 function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
   const meta = turn.meta;
   const tools = turn.steps.filter((step) => step.type === 'tool').length;
@@ -2229,38 +2340,414 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
       : !turn.end ? h('span', { class: 'chip' }, t("记录不全"))
         : h('span', { class: `chip ${failed ? 'bad' : issue ? 'warn' : 'ok'}` }, failed ? t("失败") : `${issue ? t("有异常 · ") : ''}${duration(meta.durationMs ?? (turn.endAt - turn.at))}`),
     !focus && jumpHref ? h('a', { class: 'trace-focus', href: jumpHref, title: t("在所有会话中查看消息与决策"), onclick: (e) => e.stopPropagation() }, t("会话 ›")) : null);
-  const messages = turn.messages.map((row) => h('div', { class: 'trace-msg' },
-    h('span', { class: 'when num' }, clock(row.at)), h('span', { class: 'trace-tag in' }, t("收到")), h('div', { class: 'trace-text' }, longText(row.summary || '', 400, 6))));
-  const input = turn.steps.filter((step) => step.type === 'input');
-  const isOutput = (step) => step.type === 'delivery'
-    || (step.type === 'tool' && /^(reply_message|send_message|message_reply|message_send|stay_silent)$/.test(shortTool(step.name)));
-  const output = turn.steps.filter(isOutput);
-  const process = turn.steps.filter((step) => step.type !== 'input' && !isOutput(step));
-  const group = (label, tone, children) => h('section', { class: `trace-debug-group ${tone}` },
-    h('h3', {}, label), children);
-  const metadata = traceDetails(`meta-${turn.key}`, openKeys,
-    h('span', { class: 'trace-meta-label' }, t("回合元数据")),
-    h('pre', {}, pretty({ firstId: turn.firstId, lastId: turn.lastId, inboundSeq: seq,
-      status: turn.end?.status, start: turn.start?.detail, end: turn.end?.detail })));
-  metadata.classList.add('trace-turn-meta');
   const turnKey = `turn:${turn.key}`;
   const isOpen = focus || running ? !openKeys.has(`closed:${turnKey}`) : (openKeys.has(turnKey) || (defaultOpen && !openKeys.has(`closed:${turnKey}`)));
   const el = h('details', { class: `trace-turn ${running ? 'running' : ''} ${issue ? 'issue' : ''}`.trim(), 'data-key': turn.key, 'data-timeline-key': turn.key },
     summary,
-    h('div', { class: 'trace-turn-body' },
-      turn.implicit || !turn.start ? h('div', { class: 'muted trace-partial' }, t("这一轮的开头不在已加载的范围里。")) : null,
-      group(t("输入"), 'in', messages.length || input.length ? [messages, input.map((step) => stepView(step, openKeys))]
-        : h('p', { class: 'muted' }, t("没有记录输入"))),
-      process.length ? group(t("过程"), 'process', process.map((step) => stepView(step, openKeys))) : null,
-      group(t("输出与投递"), 'out', output.length ? output.map((step) => stepView(step, openKeys))
-        : h('p', { class: 'muted' }, running ? t("等待结果…") : t("没有记录投递结果"))),
-      metadata));
+    h('div', { class: 'trace-turn-body' }, ...turnStepsBody(turn, openKeys, seq)));
   el.open = isOpen;
   el.addEventListener('toggle', () => {
     if (el.open) { openKeys.add(turnKey); openKeys.delete(`closed:${turnKey}`); }
     else { openKeys.delete(turnKey); openKeys.add(`closed:${turnKey}`); }
   });
   return el;
+}
+
+function turnSeqList(turn) {
+  const seqs = [];
+  const push = (val) => {
+    const num = Number(val);
+    if (Number.isFinite(num) && !seqs.includes(num)) seqs.push(num);
+  };
+  for (const row of turn.messages) push(row.inboundSeq);
+  if (Array.isArray(turn.meta?.inboundSeqs)) for (const s of turn.meta.inboundSeqs) push(s);
+  push(turn.start?.inboundSeq);
+  push(turn.end?.inboundSeq);
+  return seqs;
+}
+
+function parseInputSenders(turn) {
+  const senders = [];
+  for (const step of turn.steps) {
+    if (step.type !== 'input' || typeof step.text !== 'string') continue;
+    for (const line of step.text.split('\n')) {
+      if (!line.startsWith('[')) continue;
+      const close = line.indexOf(']');
+      if (close < 2) continue;
+      const m = /\bfrom=([^\s\]]+)/.exec(line.slice(1, close));
+      if (m) senders.push(m[1].slice(0, 64));
+    }
+  }
+  return senders;
+}
+
+function buildLiveFeed(rows) {
+  const items = buildTrace(rows);
+  const turnBySeq = new Map();
+  for (const item of items) {
+    if (item.type !== 'turn') continue;
+    item.linkedTasks = [];
+    item.linkedDeliveries = [];
+    for (const s of turnSeqList(item)) turnBySeq.set(s, item);
+  }
+  for (const item of items) {
+    if (item.type !== 'loose') continue;
+    const row = item.row;
+    if (row.inboundSeq == null) continue;
+    const target = turnBySeq.get(row.inboundSeq);
+    if (!target) continue;
+    if (row.kind === 'task.created' || row.kind === 'task.reopened') {
+      target.linkedTasks.push(row);
+      item.claimedByTurn = true;
+    } else if (row.kind.startsWith('delivery.')) {
+      target.linkedDeliveries.push(row);
+      item.claimedByTurn = true;
+    }
+  }
+  return items.filter((item) => !item.claimedByTurn);
+}
+
+function isCleanLiveItem(item) {
+  if (item.type === 'turn') return true;
+  return item.row.kind === 'message.received' || looseIssue(item);
+}
+
+function liveChatBadge(chat, jumpHref) {
+  if (!chat) return null;
+  const ico = chat.source && CHANNEL_BRAND.has(chat.source)
+    ? h('span', { class: 'brand-ico channel', 'aria-hidden': 'true' }, h('img', { src: `/brand/${chat.source}.svg`, alt: '' })) : null;
+  const label = chat.type === 'p2p' ? t("私聊") : chatLabel(chat);
+  if (jumpHref) {
+    return h('a', { class: 'chip chip-brand live-chat-link', href: jumpHref, title: t("在所有会话中查看消息与决策") }, ico, label);
+  }
+  return h('span', { class: 'chip chip-brand' }, ico, label);
+}
+
+function liveTurnTrigger(turn) {
+  const firstInput = turn.steps.find((step) => step.type === 'input')?.text || '';
+  const parts = firstInput ? inputSections(firstInput) : null;
+  const taskMatch = /\[task (?:report|input)[^\]]*\btask=(t\d{1,6})/i.exec(firstInput) || /\btask=(t\d{1,6})\b/.exec(firstInput);
+  if (/\[task report\b/i.test(firstInput) || taskMatch) {
+    return { label: taskMatch ? t("任务汇报 · {0}", taskMatch[1]) : t("任务汇报"), summary: parts ? inputSummary(parts) : oneLine(firstInput, 180) };
+  }
+  if (turn.chat?.type === 'timer' || /\[timer\b/i.test(firstInput)) {
+    return { label: t("定时触发"), summary: parts ? inputSummary(parts) : oneLine(firstInput, 180) };
+  }
+  return { label: chatLabel(turn.chat), summary: parts ? inputSummary(parts) : oneLine(firstInput || turn.start?.summary || '', 180) };
+}
+
+function summarizeTurnDecision(turn, ctx) {
+  const seqs = turnSeqList(turn);
+  const fallbackSenders = parseInputSenders(turn);
+  const entries = [];
+  if (turn.messages.length) {
+    turn.messages.forEach((row, index) => {
+      const info = row.inboundSeq != null ? ctx.inbound.get(row.inboundSeq) : null;
+      entries.push({
+        seq: row.inboundSeq,
+        at: row.at,
+        sender: row.sender ?? info?.sender ?? fallbackSenders[index] ?? null,
+        text: row.text || info?.text || row.summary || '',
+        messageType: row.messageType ?? info?.messageType ?? null,
+        chat: {
+          id: row.chatId ?? info?.chatId ?? turn.chat?.id ?? null,
+          source: row.source ?? info?.source ?? turn.chat?.source ?? null,
+          connector: row.connector ?? info?.connector ?? turn.chat?.connector ?? null,
+          name: row.sourceName ?? info?.chatName ?? turn.chat?.name ?? null,
+          type: row.sourceType ?? info?.chatType ?? turn.chat?.type ?? null,
+        },
+      });
+    });
+  } else if (seqs.length) {
+    seqs.forEach((s, index) => {
+      const info = ctx.inbound.get(s);
+      if (!info) return;
+      entries.push({
+        seq: s,
+        at: info.at ?? turn.at,
+        sender: info.sender ?? fallbackSenders[index] ?? null,
+        text: info.text || '',
+        messageType: info.messageType ?? null,
+        chat: {
+          id: info.chatId ?? turn.chat?.id ?? null,
+          source: info.source ?? turn.chat?.source ?? null,
+          connector: info.connector ?? turn.chat?.connector ?? null,
+          name: info.chatName ?? turn.chat?.name ?? null,
+          type: info.chatType ?? turn.chat?.type ?? null,
+        },
+      });
+    });
+  }
+
+  const chat = entries[0]?.chat ?? turn.chat;
+  const tasks = [];
+  const addTaskRow = (row) => {
+    const id = row.detail?.task ?? row.detail?.taskId;
+    if (!id || tasks.some((item) => item.id === id)) return;
+    const known = ctx.tasks.get(id);
+    tasks.push({
+      id,
+      title: known?.title || row.summary || id,
+      status: known?.status || 'running',
+      runtime: known?.runtime ?? null,
+      reopened: row.kind === 'task.reopened',
+    });
+  };
+  for (const step of turn.steps) {
+    if (step.type === 'event' && (step.row.kind === 'task.created' || step.row.kind === 'task.reopened')) addTaskRow(step.row);
+  }
+  for (const row of turn.linkedTasks ?? []) addTaskRow(row);
+
+  const replies = [];
+  const addDeliveryRow = (row) => {
+    const stateName = row.kind.slice('delivery.'.length);
+    if (stateName === 'queued' && row.outboxId != null && replies.some((r) => r.outboxId === row.outboxId)) return;
+    const action = row.action ?? row.detail?.action ?? null;
+    const reaction = row.reaction ?? (action === 'message.react'
+      ? String(row.summary ?? '').replace(/^\[reaction |\]$/g, '') || null
+      : null);
+    const text = row.replyText ?? (action === 'message.react' || stateName === 'silent' ? '' : row.summary);
+    const entry = {
+      outboxId: row.outboxId ?? null,
+      state: stateName,
+      action,
+      text: text || '',
+      reaction,
+      reason: stateName === 'silent' ? row.summary : null,
+      at: row.at,
+    };
+    const existing = entry.outboxId != null ? replies.find((r) => r.outboxId === entry.outboxId) : null;
+    if (existing) Object.assign(existing, entry);
+    else replies.push(entry);
+  };
+  for (const step of turn.steps) {
+    if (step.type === 'delivery') addDeliveryRow(step.row);
+  }
+  for (const row of turn.linkedDeliveries ?? []) addDeliveryRow(row);
+
+  const said = replies.filter((reply) => !reply.reaction && reply.state !== 'silent');
+  const reactions = replies.filter((reply) => reply.reaction);
+  const silent = replies.find((reply) => reply.state === 'silent');
+  const primarySeq = entries.at(-1)?.seq ?? seqs.at(-1) ?? null;
+  const decided = primarySeq != null ? ctx.decisions.get(primarySeq) ?? null : null;
+  const isQueued = primarySeq != null && ctx.queuedSeqs.has(primarySeq) && !decided && !replies.length;
+  const missing = decided?.outcome === 'missing'
+    || (!replies.length && turn.steps.some((step) => step.type === 'event' && step.row.kind === 'agent.decision_missing'));
+  const running = !turn.end && Boolean(turn.start);
+  const failed = turn.end?.status === 'failed';
+  const decision = tasks.length ? 'task'
+    : said.length ? 'reply'
+      : silent || decided?.outcome === 'silent' ? 'silent'
+        : missing ? 'missing'
+          : reactions.length ? 'reaction'
+            : decided?.outcome === 'delivered' ? 'covered'
+              : isQueued ? 'queued'
+                : running ? 'processing'
+                  : failed ? 'failed'
+                    : 'unrecorded';
+  const tools = turn.steps.filter((step) => step.type === 'tool').length;
+  const durationMs = Number(turn.meta?.durationMs) || (turn.endAt && turn.at ? Math.max(0, turn.endAt - turn.at) : null);
+  return {
+    entries,
+    chat,
+    tasks,
+    replies,
+    said,
+    reactions,
+    silent,
+    primarySeq,
+    decided,
+    running,
+    failed,
+    issue: turnIssue(turn),
+    decision,
+    tools,
+    durationMs,
+  };
+}
+
+function liveTurnCard(turn, ctx, openKeys, { showDetails = false } = {}) {
+  const model = summarizeTurnDecision(turn, ctx);
+  const [icon, label, tone] = LIVE_DECISION[model.decision] ?? LIVE_DECISION.unrecorded;
+  const chat = model.chat;
+  const canJumpChat = sourceAllows('conversations') && Boolean((chat?.id && (chat.connector || chat.source)) || model.primarySeq != null);
+  const jumpHref = canJumpChat ? conversationsHref({
+    connector: chat?.connector || chat?.source || undefined,
+    chat: chat?.id || undefined,
+    seq: model.primarySeq ?? undefined,
+  }) : null;
+
+  let leftCol;
+  if (model.entries.length) {
+    leftCol = h('div', { class: 'live-incoming-list' }, model.entries.map((entry, idx) => {
+      const prev = idx > 0 ? model.entries[idx - 1] : null;
+      const sameHeader = prev && prev.sender === entry.sender && prev.chat?.id === entry.chat?.id && prev.chat?.type === entry.chat?.type;
+      return h('div', { class: `incoming ${sameHeader ? 'incoming-cont' : ''}`.trim() },
+        h('div', { class: 'when num' }, liveTimeLines(entry.at)),
+        h('div', { class: 'incoming-main' },
+          !sameHeader ? h('div', { class: 'incoming-head' },
+            h('b', {}, entry.sender || '—'),
+            liveChatBadge(entry.chat, jumpHref)) : null,
+          longText(entry.text || `[${entry.messageType || t("消息")}]`, 280, 5)));
+    }));
+  } else {
+    const trigger = liveTurnTrigger(turn);
+    leftCol = h('div', { class: 'incoming' },
+      h('div', { class: 'when num' }, liveTimeLines(turn.at)),
+      h('div', { class: 'incoming-main' },
+        h('div', { class: 'incoming-head' },
+          h('b', {}, trigger.label),
+          chat?.id || chat?.name ? liveChatBadge(chat, jumpHref) : null),
+        trigger.summary ? longText(trigger.summary, 220, 4) : h('div', { class: 'muted small-line' }, t("内部触发回合"))));
+  }
+
+  const stateChip = model.decision === 'task'
+    ? liveTaskChip(model.tasks[0])
+    : model.said.length
+      ? h('span', { class: `chip ${model.said.every((reply) => reply.state === 'sent') ? 'ok' : 'warn'}` }, liveDeliverySummary(model.said))
+      : model.running ? h('span', { class: 'chip info' }, h('span', { class: 'spin' }), t("进行中"))
+        : model.failed ? h('span', { class: 'chip bad' }, t("失败"))
+          : null;
+  const decisionAt = model.said[0]?.at ?? model.silent?.at ?? model.reactions[0]?.at ?? turn.endAt ?? turn.at;
+
+  const rightCol = h('div', { class: 'decision' },
+    h('div', { class: 'decision-head' },
+      h('span', { class: `decision-icon ${tone}`.trim() }, icon),
+      h('b', {}, label),
+      stateChip,
+      h('span', { class: 'when num' }, model.decision === 'processing' ? '' : time(decisionAt, { date: true })),
+      jumpHref ? h('a', { class: 'trace-focus', href: jumpHref, title: t("在所有会话中查看消息与决策") }, t("会话 ›")) : null),
+    model.tasks.map((task) => h('button', { class: 'task-link', type: 'button', onclick: (event) => openTask(task.id, event.currentTarget) },
+      h('div', {},
+        h('b', {}, task.title),
+        h('div', { class: 'task-link-meta num' }, `${task.id} · Worker · ${runtimeLabel(task.runtime)}${task.reopened ? ` · ${t("新一轮")}` : ''}`)),
+      h('span', { class: 'muted' }, '›'))),
+    model.said.map((reply) => {
+      const text = reply.text || '—';
+      const showStatus = model.said.length > 1 || reply.state !== 'sent' || model.tasks.length > 0;
+      const compact = !text.includes('\n') && text.length <= 28 && showStatus;
+      return compact
+        ? h('div', { class: 'reply-box reply-box-inline' },
+          h('span', {}, text),
+          h('span', { class: `state ${reply.state}`, style: 'margin-top:0' }, DELIVERY_TEXT[reply.state] ?? reply.state))
+        : h('div', { class: 'reply-box' },
+          longText(text),
+          showStatus ? h('div', { class: `state ${reply.state}` }, DELIVERY_TEXT[reply.state] ?? reply.state) : null);
+    }),
+    model.silent && model.decision === 'silent' && model.silent.reason ? h('div', { class: 'muted reason' }, model.silent.reason) : null,
+    model.decision === 'processing' ? h('div', { class: 'muted reason' }, t("模型正在处理这一轮。")) : null,
+    model.decision === 'queued' ? h('div', { class: 'muted reason' }, t("模型正在处理上一轮，这条消息在等下一个检查点。")) : null,
+    model.decision === 'failed' ? h('div', { class: 'live-error-note' }, turn.end?.summary || t("这一轮执行失败。")) : null,
+    model.decision === 'unrecorded' ? h('div', { class: 'muted reason' }, t("这一轮已结束，但没有找到投递或决定记录。")) : null,
+    model.primarySeq != null && !sourceState.activityOnly ? liveDecisionEvidence(model.primarySeq, openKeys) : null,
+    model.reactions.length ? h('div', { class: 'reaction' }, model.reactions.map((reply) => h('span', { class: 'chip' }, t("表情 {0}", reply.reaction)))) : null);
+
+  const meta = turn.meta;
+  const runtimeMeta = [runtimeLabel(meta.runtime), meta.model, meta.effort].filter((v) => v && v !== '—').join(' · ');
+  const usage = [meta.inputTokens != null ? t("输入 {0}", tokens(meta.inputTokens)) : null,
+    meta.cachedInputTokens ? t("缓存 {0}", tokens(meta.cachedInputTokens)) : null,
+    meta.outputTokens != null ? t("输出 {0}", tokens(meta.outputTokens)) : null].filter(Boolean).join(' · ');
+  const execStats = [model.tools ? t("{0} 次工具调用", model.tools) : null,
+    model.durationMs ? duration(model.durationMs) : null].filter(Boolean).join(' · ');
+  const execKey = `exec:${turn.key}`;
+  const execOpen = showDetails ? !openKeys.has(`closed:${execKey}`) : openKeys.has(execKey);
+  const execDetails = h('details', { class: 'live-exec' },
+    h('summary', { class: 'live-exec-summary' },
+      h('span', { class: 'live-exec-left' },
+        h('span', { class: 'live-exec-caret', 'aria-hidden': 'true' }, '▸'),
+        h('span', {}, t("执行详情"))),
+      h('span', { class: 'exec-meta' },
+        execStats ? h('span', { class: 'muted num' }, execStats) : null,
+        model.primarySeq != null ? h('a', {
+          class: 'trace-link',
+          href: `#/live?seq=${model.primarySeq}`,
+          title: t("看这一轮的思考、工具输入输出和投递"),
+          onclick: (e) => e.stopPropagation(),
+        }, t("完整轨迹 ›")) : null)),
+    h('div', { class: 'live-exec-body' },
+      h('div', { class: 'live-exec-meta-bar num' },
+        h('span', { class: 'trace-debug-id', title: t("回合首条活动 ID") }, `#${turn.firstId}`),
+        runtimeMeta ? h('span', { class: 'trace-meta-pill' }, runtimeMeta) : null,
+        usage ? h('span', { class: 'muted' }, usage) : null,
+        meta.contextWindow != null ? h('span', { class: 'muted' }, t("窗口 ") + tokens(meta.contextWindow)) : null,
+        Number.isFinite(meta.costUsd) ? h('span', { class: 'muted' }, `$${meta.costUsd.toFixed(4)}`) : null),
+      ...turnStepsBody(turn, openKeys, model.primarySeq)));
+  execDetails.open = execOpen;
+  execDetails.addEventListener('toggle', () => {
+    if (execDetails.open) { openKeys.add(execKey); openKeys.delete(`closed:${execKey}`); }
+    else { openKeys.delete(execKey); openKeys.add(`closed:${execKey}`); }
+  });
+
+  return h('article', {
+    class: `live-card conv-row ${model.running ? 'running' : ''} ${model.issue ? 'issue' : ''}`.trim(),
+    'data-key': turn.key,
+    'data-timeline-key': turn.key,
+  }, leftCol, rightCol, execDetails);
+}
+
+function liveMessageCard(item, ctx, openKeys, { showDetails = false } = {}) {
+  const row = item.row;
+  const info = row.inboundSeq != null ? ctx.inbound.get(row.inboundSeq) : null;
+  const chat = {
+    id: row.chatId ?? info?.chatId ?? null,
+    source: row.source ?? info?.source ?? null,
+    connector: row.connector ?? info?.connector ?? null,
+    name: row.sourceName ?? info?.chatName ?? null,
+    type: row.sourceType ?? info?.chatType ?? null,
+  };
+  const canJumpChat = sourceAllows('conversations') && Boolean((chat.id && (chat.connector || chat.source)) || row.inboundSeq != null);
+  const jumpHref = canJumpChat ? conversationsHref({
+    connector: chat.connector || chat.source || undefined,
+    chat: chat.id || undefined,
+    seq: row.inboundSeq ?? undefined,
+  }) : null;
+  const decided = row.inboundSeq != null ? ctx.decisions.get(row.inboundSeq) ?? null : null;
+  const isQueued = (row.inboundSeq != null && ctx.queuedSeqs.has(row.inboundSeq)) || row.status === 'PENDING';
+  const decision = decided?.outcome === 'silent' ? 'silent'
+    : decided?.outcome === 'missing' ? 'missing'
+      : decided?.outcome === 'delivered' ? 'covered'
+        : isQueued ? 'queued'
+          : 'unrecorded';
+  const [icon, label, tone] = LIVE_DECISION[decision] ?? LIVE_DECISION.unrecorded;
+
+  const leftCol = h('div', { class: 'incoming' },
+    h('div', { class: 'when num' }, liveTimeLines(row.at)),
+    h('div', { class: 'incoming-main' },
+      h('div', { class: 'incoming-head' },
+        h('b', {}, row.sender ?? info?.sender ?? '—'),
+        liveChatBadge(chat, jumpHref)),
+      longText(row.text || info?.text || row.summary || `[${row.messageType || t("消息")}]`, 280, 5)));
+
+  const rightCol = h('div', { class: 'decision' },
+    h('div', { class: 'decision-head' },
+      h('span', { class: `decision-icon ${tone}`.trim() }, icon),
+      h('b', {}, label),
+      h('span', { class: 'when num' }, time(decided?.decidedAt ?? row.at, { date: true })),
+      jumpHref ? h('a', { class: 'trace-focus', href: jumpHref, title: t("在所有会话中查看消息与决策") }, t("会话 ›")) : null),
+    decision === 'queued' ? h('div', { class: 'muted reason' }, t("模型正在处理上一轮，这条消息在等下一个检查点。")) : null,
+    decision === 'unrecorded' ? h('div', { class: 'muted reason' }, t("这条消息还没有关联的执行回合或决定记录。")) : null,
+    row.inboundSeq != null && !sourceState.activityOnly ? liveDecisionEvidence(row.inboundSeq, openKeys) : null);
+
+  const rawKey = `exec:msg:${row.id}`;
+  const rawDetails = showDetails ? h('details', { class: 'live-exec' },
+    h('summary', { class: 'live-exec-summary' },
+      h('span', { class: 'live-exec-left' },
+        h('span', { class: 'live-exec-caret', 'aria-hidden': 'true' }, '▸'),
+        h('span', {}, t("原始事件 JSON"))),
+      h('span', { class: 'exec-meta' }, h('span', { class: 'muted num' }, `#${row.id}`))),
+    h('div', { class: 'live-exec-body' }, h('pre', {}, pretty(row)))) : null;
+  if (rawDetails) {
+    rawDetails.open = openKeys.has(rawKey);
+    rawDetails.addEventListener('toggle', () => {
+      if (rawDetails.open) openKeys.add(rawKey);
+      else openKeys.delete(rawKey);
+    });
+  }
+
+  return h('article', {
+    class: `live-card conv-row ${decision === 'missing' ? 'issue' : ''}`.trim(),
+    'data-timeline-key': item.key,
+  }, leftCol, rightCol, rawDetails);
 }
 
 function isIgnoredLoose(item) {
@@ -2374,10 +2861,26 @@ async function renderLive(seq) {
   if (statusData?.tasks) updateWaitingBadge(statusData.tasks.waiting);
 
   const rows = new Map(first.activities.map((row) => [row.id, row]));
+  const liveCtx = {
+    tasks: new Map(),
+    decisions: new Map(),
+    queuedSeqs: new Set(),
+    inbound: new Map(),
+  };
+  const mergeLiveContext = (page) => {
+    if (!page) return;
+    if (page.tasks) for (const [id, task] of Object.entries(page.tasks)) liveCtx.tasks.set(id, task);
+    if (page.decisions) for (const [s, dec] of Object.entries(page.decisions)) liveCtx.decisions.set(Number(s), dec);
+    if (page.inbound) for (const [s, info] of Object.entries(page.inbound)) liveCtx.inbound.set(Number(s), info);
+    if (Array.isArray(page.queuedSeqs)) for (const s of page.queuedSeqs) liveCtx.queuedSeqs.add(Number(s));
+  };
+  mergeLiveContext(first);
+
   const openKeys = new Set(focusInput == null ? [] : [`in${focusInput}`]);
   let nextBefore = first.nextBefore;
   let loadedEarlier = false;
   let filter = 'all';
+  let showDetails = false;
   let hideIgnored = false;
   let query = '';
   let live = !focused;
@@ -2385,12 +2888,28 @@ async function renderLive(seq) {
   let polling = false;
   const maxId = () => Math.max(0, ...rows.keys());
 
-  const list = h('div', { class: 'trace-list', 'aria-label': t("实时动态") });
-  const hideBtn = h('button', { class: 'btn small', type: 'button', onclick: () => { hideIgnored = !hideIgnored; draw(); } }, t("隐藏忽略项"));
+  const list = h('div', { class: 'trace-list live-feed-list', 'aria-label': t("实时动态") });
+  const detailSwitch = h('button', {
+    class: 'live-detail-switch',
+    type: 'button',
+    role: 'switch',
+    'aria-checked': 'false',
+    title: t("打开后展示原始工具调用、JSON 细节与底层系统事件"),
+    onclick: () => {
+      showDetails = !showDetails;
+      for (const key of [...openKeys]) {
+        if (key.startsWith('exec:') || key.startsWith('closed:exec:')) openKeys.delete(key);
+      }
+      draw();
+    },
+  },
+  h('span', { class: 'switch-track', 'aria-hidden': 'true' }, h('span', { class: 'switch-thumb' })),
+  h('span', { class: 'switch-label' }, t("显示执行细节")));
+  const hideBtn = h('button', { class: 'btn small', type: 'button', hidden: true, onclick: () => { hideIgnored = !hideIgnored; draw(); } }, t("隐藏忽略项"));
   const search = h('input', {
     type: 'search',
-    placeholder: t("搜索群聊、工具、命令或事件…"),
-    'aria-label': t("搜索群聊、工具、命令或事件…"),
+    placeholder: t("搜索消息、发送人、任务或工具…"),
+    'aria-label': t("搜索消息、发送人、任务或工具…"),
     oninput: () => { query = search.value.trim().toLowerCase(); draw(); },
   });
 
@@ -2398,10 +2917,20 @@ async function renderLive(seq) {
     if (!query) return true;
     if (item.type === 'loose') {
       const row = item.row;
-      return [row.title, row.summary, row.sourceName, row.kind].join(' ').toLowerCase().includes(query);
+      const info = row.inboundSeq != null ? liveCtx.inbound.get(row.inboundSeq) : null;
+      return [row.title, row.summary, row.text, info?.text, row.sender, info?.sender, row.sourceName, info?.chatName, row.kind]
+        .join(' ').toLowerCase().includes(query);
     }
-    return [chatLabel(item.chat), item.meta.runtime, item.meta.model, ...item.messages.map((row) => row.summary),
-      ...item.steps.flatMap((step) => [step.name, step.text, step.input])].join(' ').toLowerCase().includes(query);
+    const model = summarizeTurnDecision(item, liveCtx);
+    return [
+      chatLabel(model.chat),
+      item.meta.runtime,
+      item.meta.model,
+      ...model.entries.flatMap((entry) => [entry.sender, entry.text]),
+      ...model.tasks.flatMap((task) => [task.id, task.title]),
+      ...model.said.map((reply) => reply.text),
+      ...item.steps.flatMap((step) => [step.name, step.text, step.input]),
+    ].join(' ').toLowerCase().includes(query);
   }
 
   const tabs = h('div', { class: 'pill-tabs', role: 'tablist' });
@@ -2419,26 +2948,33 @@ async function renderLive(seq) {
 
   function draw() {
     const sorted = [...rows.values()].sort((a, b) => a.id - b.id);
-    const items = buildTrace(sorted);
-    const visible = items.filter((item) => {
-      if (hideIgnored && isIgnoredLoose(item)) return false;
+    const allItems = buildLiveFeed(sorted);
+    const baseItems = showDetails
+      ? allItems.filter((item) => !(hideIgnored && isIgnoredLoose(item)))
+      : allItems.filter(isCleanLiveItem);
+    const visible = baseItems.filter((item) => {
       if (filter === 'turns' && item.type !== 'turn') return false;
       if (filter === 'issues' && !(item.type === 'turn' ? turnIssue(item) : looseIssue(item))) return false;
       return itemMatchesQuery(item);
     });
+    detailSwitch.classList.toggle('checked', showDetails);
+    detailSwitch.setAttribute('aria-checked', String(showDetails));
+    hideBtn.hidden = !showDetails;
     hideBtn.classList.toggle('active-toggle', hideIgnored);
     hideBtn.setAttribute('aria-pressed', String(hideIgnored));
+    list.classList.toggle('showing-details', showDetails);
 
     if (focused) {
       list.replaceChildren(renderTurnTrace({ ...first, activities: sorted }, { seq: focusSeq, input: focusInput }));
     } else {
       // Reverse chronological order: newest at the top!
       const reversed = [...visible].reverse();
-      const newestTurn = reversed.find((item) => item.type === 'turn');
       if (reversed.length) {
-        list.replaceChildren(...reversed.map((item) => (item.type === 'turn'
-          ? turnView(item, openKeys, { defaultOpen: item === newestTurn })
-          : looseView(item, openKeys))));
+        list.replaceChildren(...reversed.map((item) => {
+          if (item.type === 'turn') return liveTurnCard(item, liveCtx, openKeys, { showDetails });
+          if (item.row.kind === 'message.received') return liveMessageCard(item, liveCtx, openKeys, { showDetails });
+          return looseView(item, openKeys);
+        }));
       } else if (!rows.size && nextBefore) {
         list.replaceChildren(h('div', { class: 'live-empty-window' },
           h('p', { class: 'muted' }, t("最近 24 小时暂无动态记录。")),
@@ -2453,13 +2989,13 @@ async function renderLive(seq) {
       }
     }
 
-    const turns = items.filter((item) => item.type === 'turn');
+    const turns = baseItems.filter((item) => item.type === 'turn');
     for (const { id, tab, count: tabCount } of filterTabs) {
       tab.classList.toggle('active', filter === id);
       tab.setAttribute('aria-selected', String(filter === id));
-      tabCount.textContent = id === 'all' ? items.length
+      tabCount.textContent = id === 'all' ? baseItems.length
         : id === 'turns' ? turns.length
-          : items.filter((item) => (item.type === 'turn' ? turnIssue(item) : looseIssue(item))).length;
+          : baseItems.filter((item) => (item.type === 'turn' ? turnIssue(item) : looseIssue(item))).length;
     }
 
     const windowDesc = loadedEarlier && rows.size
@@ -2483,6 +3019,7 @@ async function renderLive(seq) {
       const page = await instance.activity({ before: nextBefore });
       if (seq !== state.seq) return;
       for (const row of page.activities) rows.set(row.id, row);
+      mergeLiveContext(page);
       nextBefore = page.nextBefore;
       loadedEarlier = true;
       notice.hidden = true;
@@ -2506,7 +3043,7 @@ async function renderLive(seq) {
     focused ? null : liveSummaryBar({ statusData, activityData: first }),
     h('section', { class: 'panel trace-panel live-panel' },
       focused ? null : h('div', { class: 'trace-toolbar' }, tabs,
-        h('div', { class: 'trace-toolbar-right' }, hideBtn,
+        h('div', { class: 'trace-toolbar-right' }, detailSwitch, hideBtn,
           h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search))),
       notice, list, moreWrap));
 
@@ -2537,6 +3074,7 @@ async function renderLive(seq) {
       notice.hidden = true;
       if (!page.activities.length) return;
       for (const row of page.activities) rows.set(row.id, row);
+      mergeLiveContext(page);
       if (rows.size > ACTIVITY_MAX_ROWS && !loadingOlder) {
         const drop = [...rows.keys()].sort((a, b) => a - b).slice(0, rows.size - ACTIVITY_MAX_ROWS);
         for (const id of drop) rows.delete(id);

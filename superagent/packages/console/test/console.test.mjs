@@ -1461,10 +1461,20 @@ test('live activity supports a default time window with cursor pagination into o
     assert.equal(recent.body.router.runtime, 'codex');
     assert.ok(recent.body.nextBefore != null, 'older records beyond 24h remain reachable via cursor');
 
-    // Loading earlier via cursor returns records older than the 24h window
+    // Loading earlier via cursor returns records older than the 24h window with decision/task/outbox enrichment
     const earlier = await get(`/api/instances/alpha/activity?before=${recent.body.nextBefore}`);
     assert.equal(earlier.status, 200);
     assert.ok(earlier.body.activities.some((row) => row.summary === '48h earlier'));
+    assert.equal(earlier.body.tasks?.t1?.title, '整理接入说明');
+    assert.equal(earlier.body.tasks?.t1?.status, 'done');
+    assert.equal(earlier.body.decisions?.['5']?.outcome, 'silent');
+    assert.equal(earlier.body.decisions?.['7']?.outcome, 'delivered');
+    assert.ok(earlier.body.queuedSeqs.includes(10));
+    assert.equal(earlier.body.inbound?.['7']?.sender, 'Ada');
+    assert.equal(earlier.body.inbound?.['7']?.text, '@Zayn 帮我看下接入指南');
+    const delivery7 = earlier.body.activities.find((row) => row.kind === 'delivery.sent' && row.inboundSeq === 7);
+    assert.equal(delivery7?.action, 'message.reply');
+    assert.equal(delivery7?.replyText, '已整理好');
 
     // Empty window (e.g. quiet weekend) still exposes nextBefore so the UI can offer "Load earlier"
     const emptyWindow = await get(`/api/instances/alpha/activity?since=${NOW + 60_000}`);
