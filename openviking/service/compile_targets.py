@@ -35,7 +35,15 @@ from typing import (
 )
 from urllib.parse import quote
 
-from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, WithJsonSchema, with_config
+from pydantic import (
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    WithJsonSchema,
+    with_config,
+)
 from typing_extensions import NotRequired, TypedDict
 
 from openviking.core.identifiers import validate_user_id
@@ -99,10 +107,18 @@ _NAME_PATTERN = (
     r"^(?:[A-Za-z0-9_][A-Za-z0-9_-]{0,63}|"
     rf"[A-Za-z0-9_{_HAN}][A-Za-z0-9_{_HAN}-]{{0,31}})$"
 )
+def _normalize_compile_name(value: Any) -> Any:
+    """Trim surrounding whitespace and join internal whitespace runs with underscores."""
+    if isinstance(value, str):
+        return "_".join(value.split())
+    return value
+
+
 # Swagger UI applies top-level query patterns without Unicode mode. Some schema validators
 # also let $ match before a final newline, which is invalid in a configuration name.
 CompileName = Annotated[
     str,
+    BeforeValidator(_normalize_compile_name),
     Field(strict=True, pattern=_NAME_PATTERN),
     WithJsonSchema(
         {

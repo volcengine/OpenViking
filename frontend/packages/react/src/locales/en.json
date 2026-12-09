@@ -203,7 +203,7 @@
   "console_hitl_directory": "Directory",
   "console_hitl_directory_permission_required": "Choose a directory you can edit or manage to create one inside it.",
   "console_hitl_empty": "Not provided",
-  "console_hitl_name_invalid": "Use up to 64 letters, numbers, underscores or hyphens, or up to 32 characters with Chinese ideographs. The name cannot start with a hyphen.",
+  "console_hitl_name_invalid": "Spaces become underscores. Use up to 64 letters, numbers, underscores or hyphens, or up to 32 characters with Chinese ideographs. The name cannot start with a hyphen.",
   "console_hitl_remove_directory": "Remove {{uri}}",
   "console_hitl_remove_skill_file": "Remove file",
   "console_hitl_required": "Complete this field",

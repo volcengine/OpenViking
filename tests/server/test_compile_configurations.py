@@ -414,6 +414,20 @@ async def test_named_configuration_conflicts_and_lookup_permissions(
     assert response.status_code == 403, response.text
 
 
+async def test_compile_name_spaces_are_normalized_across_api(service, app, client, monkeypatch):
+    await prepare(service, app, monkeypatch)
+    created = await client.post(
+        "/api/v1/compile/create", json={**INPUTS, "compile_name": "  research summary  "}
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["result"]["compile_name"] == "research_summary"
+    fetched = await client.get(
+        "/api/v1/compile/config", params={"compile_name": " research   summary "}
+    )
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["result"]["compile_name"] == "research_summary"
+
+
 async def test_same_name_configuration_and_runs_are_user_scoped(service, app, client, monkeypatch):
     ctx, _ = await prepare(service, app, monkeypatch)
     other = RequestContext(user=UserIdentifier(ctx.account_id, "another-owner"), role=Role.USER)

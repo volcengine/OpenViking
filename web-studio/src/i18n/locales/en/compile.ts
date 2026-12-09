@@ -28,7 +28,7 @@ export default {
     neverRun: 'Not run yet',
     name: 'Plan name',
     nameHint:
-      'Identifies this plan. Use letters, digits, Chinese characters, underscores or hyphens (no leading hyphen); up to 64 characters, or 32 with Chinese characters.',
+      'Identifies this plan. Spaces become underscores. Use letters, digits, Chinese characters, underscores or hyphens (no leading hyphen); up to 64 characters, or 32 with Chinese characters.',
     nameRequired: 'Enter a plan name.',
     nameInvalid:
       'Use letters, digits, Chinese characters, underscores or hyphens, without a leading hyphen, within the length limit.',

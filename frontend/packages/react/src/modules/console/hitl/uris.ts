@@ -131,6 +131,10 @@ export function overlapsSource(
   return Boolean(findSourceOverlap(target, sources, userId));
 }
 
+export function normalizeCompileName(name: string) {
+  return name.split(/\s+/).filter(Boolean).join('_');
+}
+
 export function validCompileName(name: string) {
   if (name !== name.trim()) return false;
   return (

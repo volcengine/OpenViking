@@ -2,6 +2,7 @@ import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/
 import type { HitlCard, HitlGroup } from './types.js';
 import {
   compileTargetError,
+  normalizeCompileName,
   parseCompileUri,
   parseSourceUris,
   splitSourceLines,
@@ -24,6 +25,9 @@ function wireValue(card: HitlCard, answer: VikingBotInteractionAnswer) {
             ? { weekday: weekdays[answer.value.weekday - 1] }
             : {}),
         };
+  if (card.cardType === 'compile_name' && answer.kind === 'text') {
+    return normalizeCompileName(answer.value);
+  }
   if (card.cardType === 'compile_source' && answer.kind === 'text') {
     // A replacement card owns its validation; preserve its prior string-list payload.
     if (card.options?.createRequest) return splitSourceLines(answer.value);

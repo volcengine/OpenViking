@@ -14,6 +14,7 @@ import {
 import {
   compileTargetError,
   formatCompileUriLabel,
+  normalizeCompileName,
   overlapsSource,
   parseCompileUri,
   parseSourceUris,
@@ -58,8 +59,8 @@ export function wikiConfirmation(
     let display: string | undefined;
     if (cardType === 'compile_name' && request.kind === 'text') {
       const name = request.initialValue;
-      if (name && validCompileName(name))
-        answer = { kind: 'text', value: name };
+      if (name && validCompileName(normalizeCompileName(name)))
+        answer = { kind: 'text', value: normalizeCompileName(name) };
     } else if (cardType === 'compile_source' && request.kind === 'text') {
       const candidates = payload.suggested_values;
       if (
