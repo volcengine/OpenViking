@@ -575,6 +575,7 @@ class ContentWriteCoordinator:
                 ingest_options,
                 acl_update=await self._viking_fs.prepare_acl_update(normalized_uri, acl, ctx),
             )
+        authorized_ctx = replace(ctx, bypass_acl=True)
         if defer_processing and ingest_options != IngestOptions():
             raise InvalidArgumentError("defer_processing does not support tags or ACL updates")
         if defer_processing and resolve_conflicts:
@@ -599,7 +600,7 @@ class ContentWriteCoordinator:
                 mode=mode,
                 response_mode=response_mode,
                 context_type=context_type,
-                ctx=ctx,
+                ctx=authorized_ctx,
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
             )
@@ -611,7 +612,7 @@ class ContentWriteCoordinator:
 
         root_uri = await self._resolve_root_uri(
             normalized_uri,
-            ctx=ctx,
+            ctx=authorized_ctx,
             _allow_not_found=True,
             anchor_to_parent=True,
             validate_storage=False,
@@ -626,7 +627,7 @@ class ContentWriteCoordinator:
                 mode=mode,
                 response_mode=response_mode,
                 context_type=context_type,
-                ctx=ctx,
+                ctx=authorized_ctx,
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
                 defer_processing=True,
@@ -639,7 +640,7 @@ class ContentWriteCoordinator:
                 content=content,
                 mode=mode,
                 response_mode=response_mode,
-                ctx=ctx,
+                ctx=authorized_ctx,
                 telemetry_id=telemetry_id,
                 refresh_directory=processing_mode != "vectors_only",
                 ingest_options=ingest_options,
@@ -655,7 +656,7 @@ class ContentWriteCoordinator:
             response_mode=response_mode,
             context_type=context_type,
             wait=wait,
-            ctx=ctx,
+            ctx=authorized_ctx,
             telemetry_id=telemetry_id,
             processing_mode=processing_mode,
             ingest_options=ingest_options,
@@ -781,9 +782,10 @@ class ContentWriteCoordinator:
                 "batch-write cannot mix FILE_ONLY and INDEXED namespace targets"
             )
         file_only = root_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY
+        authorized_ctx = replace(ctx, bypass_acl=True)
 
         target_paths = [
-            self._viking_fs._uri_to_path(operation["uri"], ctx=ctx)
+            self._viking_fs._uri_to_path(operation["uri"], ctx=authorized_ctx)
             for operation in normalized_operations
         ]
         try:
@@ -811,7 +813,7 @@ class ContentWriteCoordinator:
         try:
             for operation in normalized_operations:
                 uri = operation["uri"]
-                stat = await self._safe_stat(uri, ctx=ctx, allow_not_found=True)
+                stat = await self._safe_stat(uri, ctx=authorized_ctx, allow_not_found=True)
                 exists = not stat.get("not_found")
                 if exists and stat.get("isDir") and not skip_conflicts:
                     raise InvalidArgumentError(f"batch-write target must be a file: {uri}")
@@ -837,7 +839,7 @@ class ContentWriteCoordinator:
                     if expected is not None:
                         if not exists:
                             raise ConflictError(f"Expected content no longer exists: {uri}")
-                        current = await self._viking_fs.read_file_bytes(uri, ctx=ctx)
+                        current = await self._viking_fs.read_file_bytes(uri, ctx=authorized_ctx)
                         if hashlib.sha256(current).hexdigest() != expected:
                             raise ConflictError(f"Content revision changed: {uri}")
                         desired = operation["content"]
@@ -870,7 +872,7 @@ class ContentWriteCoordinator:
                         and uri.lower().endswith(".md")
                     ):
                         continue
-                    previous_content = await self._viking_fs.read_file(uri, ctx=ctx)
+                    previous_content = await self._viking_fs.read_file(uri, ctx=authorized_ctx)
                     edited = operation["content"]
                     edited_bytes = edited.encode("utf-8") if isinstance(edited, str) else edited
                     (
@@ -886,7 +888,7 @@ class ContentWriteCoordinator:
                     operation["content"] = resolved_bytes.decode("utf-8")
                 prepared_resources = await self._prepare_batch_resource_plans(
                     pending=pending,
-                    ctx=ctx,
+                    ctx=authorized_ctx,
                     lease=lease,
                     processing_mode=processing_mode,
                 )
@@ -899,7 +901,7 @@ class ContentWriteCoordinator:
                         and not is_abstract_overview_uri(operation["uri"])
                         and operation["uri"] not in prepared_resources
                     ],
-                    ctx=ctx,
+                    ctx=authorized_ctx,
                 )
             try:
                 for operation, existed, write_mode in pending:
@@ -920,7 +922,7 @@ class ContentWriteCoordinator:
                                 uri,
                                 operation["content"],
                                 mode=write_mode,
-                                ctx=ctx,
+                                ctx=authorized_ctx,
                                 lease_ref=lease,
                                 is_new_file=not existed,
                             )
@@ -930,7 +932,7 @@ class ContentWriteCoordinator:
                             committed_resource_plans.append(prepared)
                         if not final_content.strip() and operation.get("conflict_tags") is not None:
                             await self._require_tag_store().update_search_tags(
-                                uri, operation["conflict_tags"], mode="append", ctx=ctx
+                                uri, operation["conflict_tags"], mode="append", ctx=authorized_ctx
                             )
                         if (
                             not file_only
@@ -1070,7 +1072,7 @@ class ContentWriteCoordinator:
                         resource_id=normalized_root,
                         result=result,
                         refresh=refresh,
-                        ctx=ctx,
+                        ctx=authorized_ctx,
                         telemetry_id=telemetry_id,
                         lock_handoff=lock_handoff,
                         failure=_failure_payload(write_error) if write_error is not None else None,
@@ -1135,7 +1137,7 @@ class ContentWriteCoordinator:
         ):
             raise InvalidArgumentError("batch-write root must be inside a resource directory")
         await self._viking_fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
-        stat = await self._safe_stat(root_uri, ctx=ctx)
+        stat = await self._safe_stat(root_uri, ctx=replace(ctx, bypass_acl=True))
         if not stat.get("isDir"):
             raise InvalidArgumentError(
                 f"batch-write root must be an existing directory: {root_uri}"
@@ -1152,7 +1154,7 @@ class ContentWriteCoordinator:
             raise InvalidArgumentError("batch-write operations must not be empty")
 
         context_type = context_type_for_uri(root_uri)
-        normalized: list[dict[str, Any]] = []
+        validated_raw: list[tuple[str, dict[str, Any]]] = []
         seen: set[str] = set()
         for raw in operations:
             if not isinstance(raw, dict):
@@ -1168,7 +1170,14 @@ class ContentWriteCoordinator:
                     f"batch-write target has a different context type: {uri}"
                 )
             self._ensure_content_write_policy(uri)
-            await self._viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
+            validated_raw.append((uri, raw))
+
+        await self._viking_fs._ensure_access_many(
+            [uri for uri, _ in validated_raw], ctx, action=AclAction.WRITE
+        )
+
+        normalized: list[dict[str, Any]] = []
+        for uri, raw in validated_raw:
             namespace_policy = namespace_policy_for_uri(uri)
             if (
                 namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY
@@ -1639,11 +1648,15 @@ class ContentWriteCoordinator:
             async def _apply_recursive(dir_uri: str) -> None:
                 try:
                     store = self._require_tag_store()
-                    dir_targets = await self._collect_directory_tag_targets(uri=dir_uri, ctx=ctx)
+                    dir_targets, access_checked = await self._collect_directory_tag_targets(
+                        uri=dir_uri, ctx=ctx
+                    )
                     if not dir_targets:
                         raise NotFoundError(dir_uri, "semantic file")
                     await self._viking_fs._ensure_access_many(
-                        [str(t["uri"]) for t in dir_targets], ctx, action=AclAction.WRITE
+                        [str(t["uri"]) for t in dir_targets],
+                        replace(ctx, bypass_acl=True) if access_checked else ctx,
+                        action=AclAction.WRITE,
                     )
                     updated_records = await store.update_search_tags(
                         dir_uri.rstrip("/"),
@@ -2921,7 +2934,7 @@ class ContentWriteCoordinator:
 
     async def _collect_directory_tag_targets(
         self, *, uri: str, ctx: RequestContext
-    ) -> list[dict[str, object]]:
+    ) -> tuple[list[dict[str, object]], bool]:
         entries = await self._viking_fs.tree(
             uri,
             ctx=ctx,
@@ -2932,11 +2945,19 @@ class ContentWriteCoordinator:
         deduped: list[dict[str, object]] = []
         seen: set[str] = set()
         directory_levels: dict[str, set[int]] = {}
+        access_checked = bool(entries)
         for entry in entries:
             entry_uri = entry.get("uri", "")
             if not entry_uri or is_watch_task_control_uri(entry_uri):
                 continue
             normalized_uri = entry_uri.rstrip("/")
+            if "access" not in entry:
+                access_checked = False
+            elif entry.get("access") not in {"write", "manage"}:
+                raise PermissionDeniedError(
+                    f"Access denied for {normalized_uri}: write permission required",
+                    resource=normalized_uri,
+                )
             dedupe_key = f"dir:{normalized_uri}" if entry.get("isDir") else f"file:{normalized_uri}"
             if dedupe_key in seen:
                 continue
@@ -2955,7 +2976,7 @@ class ContentWriteCoordinator:
                 deduped.append({"uri": normalized_uri})
         for directory_uri, levels in directory_levels.items():
             deduped.append({"uri": directory_uri, "levels": sorted(levels)})
-        return deduped
+        return deduped, access_checked
 
     async def _resolve_root_uri(
         self,

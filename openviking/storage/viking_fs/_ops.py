@@ -44,7 +44,7 @@ from openviking.storage.abstract_overview import (
     ABSTRACT_OVERVIEW_FILENAMES,
     rewrite_abstract_overview_for_transfer,
 )
-from openviking.storage.acl import AclAction, AclLevel, is_acl_uri
+from openviking.storage.acl import ACL_CONTEXT_FIELDS, AclAction, AclLevel, is_acl_uri
 from openviking.storage.expr import And, Eq, In, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
@@ -1472,8 +1472,11 @@ class _OpsMixin:
             if root_is_dir
             else Eq("uri", normalized_root)
         )
-        output_fields = ["uri", "level", "search_tags"] + (
-            ["abstract"] if collect_file_abstracts is not None else []
+        acl_enabled = await self._acl_enabled(auth_ctx)
+        output_fields = (
+            ["uri", "level", "search_tags"]
+            + (["abstract"] if collect_file_abstracts is not None else [])
+            + (sorted(ACL_CONTEXT_FIELDS) if acl_enabled else [])
         )
         records_by_uri: Dict[str, List[Dict[str, Any]]] = {}
         abstract_projected = collect_file_abstracts is not None
@@ -1547,7 +1550,11 @@ class _OpsMixin:
 
         if not candidates:
             return [], False
-        permissions = await self._permissions_many([c[0] for c in candidates], auth_ctx)
+        permissions = await self._permissions_many(
+            [c[0] for c in candidates],
+            auth_ctx,
+            records_by_uri=records_by_uri,
+        )
         permitted = [c for c in candidates if permissions.get(c[0]) is not None]
         if not permitted:
             return [], False
@@ -1840,6 +1847,7 @@ class _OpsMixin:
             ],
         }
 
+        include_acl = return_entries and await self._acl_enabled(ctx)
         try:
             records = await vector_store.search_by_random(
                 filter=filter_expr,
@@ -1849,6 +1857,7 @@ class _OpsMixin:
                     extra_fields,
                     return_entries=return_entries,
                     include_tags=include_tags,
+                    include_acl=include_acl,
                 ),
                 advance=advance,
                 ctx=ctx,
@@ -1963,6 +1972,7 @@ class _OpsMixin:
         *,
         return_entries: bool,
         include_tags: bool = False,
+        include_acl: bool = False,
     ) -> List[str]:
         fields = list(_REMOTE_GLOB_OUTPUT_FIELDS)
         if return_entries:
@@ -1971,6 +1981,10 @@ class _OpsMixin:
                     fields.append(field)
         if include_tags and "search_tags" not in fields:
             fields.append("search_tags")
+        if include_acl:
+            for field in sorted(ACL_CONTEXT_FIELDS):
+                if field not in fields:
+                    fields.append(field)
         local_only = _REMOTE_GLOB_LOCAL_STAT_FIELDS | _REMOTE_GLOB_LOCAL_COMPUTED_FIELDS
         for field in extra_fields:
             if field in local_only or field in fields:
@@ -2070,16 +2084,26 @@ class _OpsMixin:
             field for field in extra_fields if field in _REMOTE_GLOB_LOCAL_STAT_FIELDS
         }
         required_fields = set(_REMOTE_GLOB_ENTRY_FIELDS) | requested_stat_fields
+        acl_records_by_uri: Dict[str, List[Dict[str, Any]]] = {}
         for entry in entries:
             entry.pop("level", None)
             entry.pop("_score", None)
+            acl_snapshot = {
+                field: entry.pop(field) for field in ACL_CONTEXT_FIELDS if field in entry
+            }
+            if acl_snapshot and entry.get("uri"):
+                acl_records_by_uri[entry["uri"]] = [acl_snapshot]
         missing = [
             entry
             for entry in entries
             if not all(field in entry for field in required_fields) and entry.get("uri")
         ]
         if missing:
-            permissions = await self._permissions_many([entry["uri"] for entry in missing], ctx)
+            permissions = await self._permissions_many(
+                [entry["uri"] for entry in missing],
+                ctx,
+                records_by_uri=acl_records_by_uri,
+            )
 
             async def _stat_missing(entry: Dict[str, Any]) -> None:
                 entry_uri = entry["uri"]

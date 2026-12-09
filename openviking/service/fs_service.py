@@ -1519,7 +1519,7 @@ class FSService:
             async with semaphore:
                 try:
                     contents[uri] = await self.read_visible(
-                        uri, ctx, user_settings=user_settings, acl_checked=acl_checked
+                        uri, ctx=ctx, user_settings=user_settings, acl_checked=acl_checked
                     )
                 except Exception:
                     pass

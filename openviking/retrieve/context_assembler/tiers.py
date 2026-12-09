@@ -138,7 +138,6 @@ async def prefetch_contents(
     candidates: Sequence[Candidate],
 ) -> Dict[str, str]:
     """Read every candidate body once, concurrently, tolerating failures."""
-    semaphore = asyncio.Semaphore(READ_CONCURRENCY)
     wanted: List[Candidate] = []
     seen: set[str] = set()
     for candidate in candidates:
@@ -147,24 +146,51 @@ async def prefetch_contents(
             continue
         seen.add(uri)
         wanted.append(candidate)
+    if not wanted:
+        return {}
 
-    async def read_one(candidate: Candidate) -> tuple[str, str]:
-        uri = content_uri_for(candidate)
+    groups: Dict[int, tuple[Any, List[Candidate]]] = {}
+    for candidate in wanted:
+        key = id(candidate.read_ctx)
+        if key not in groups:
+            groups[key] = (candidate.read_ctx, [])
+        groups[key][1].append(candidate)
+
+    async def read_group(read_ctx: Any, group: List[Candidate]) -> Dict[str, str]:
+        group_uris = [content_uri_for(candidate) for candidate in group]
         try:
-            async with semaphore:
-                raw = await service.fs.read_visible(uri, ctx=candidate.read_ctx)
+            # Candidates already passed retrieval acl_filter; reuse read_visible_many
+            # to load privacy settings once and skip duplicate per-hit ACL scrolls.
+            raw_map = await service.fs.read_visible_many(
+                group_uris,
+                ctx=read_ctx,
+                concurrency=READ_CONCURRENCY,
+                acl_checked=True,
+            )
         except Exception:
-            return uri, ""
-        content = _decode(raw)
-        if content and _is_memory_uri(uri) and not candidate.is_directory:
-            try:
-                content = MemoryFileUtils.read(content, uri=uri).content
-            except Exception:
-                pass
-        return uri, content
+            raw_map = {}
+        out: Dict[str, str] = {}
+        for candidate, uri in zip(group, group_uris, strict=True):
+            raw = raw_map.get(uri)
+            if raw is None:
+                out[uri] = ""
+                continue
+            content = _decode(raw)
+            if content and _is_memory_uri(uri) and not candidate.is_directory:
+                try:
+                    content = MemoryFileUtils.read(content, uri=uri).content
+                except Exception:
+                    pass
+            out[uri] = content
+        return out
 
-    pairs = await asyncio.gather(*(read_one(candidate) for candidate in wanted))
-    return dict(pairs)
+    group_maps = await asyncio.gather(
+        *(read_group(read_ctx, group) for read_ctx, group in groups.values())
+    )
+    contents: Dict[str, str] = {}
+    for group_map in group_maps:
+        contents.update(group_map)
+    return contents
 
 
 def tier_text(

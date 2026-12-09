@@ -336,7 +336,11 @@ class _AccessMixin:
         }
 
     async def _permissions_many(
-        self, uris: Sequence[str], ctx: Optional[RequestContext]
+        self,
+        uris: Sequence[str],
+        ctx: Optional[RequestContext],
+        *,
+        records_by_uri: Optional[Mapping[str, Sequence[Mapping[str, Any]]]] = None,
     ) -> Dict[str, AclLevel | None]:
         """Resolve caller permissions once for both authorization and file metadata."""
         real_ctx = self._ctx_or_default(ctx)
@@ -376,6 +380,12 @@ class _AccessMixin:
             elif real_ctx.bypass_acl or has_implicit_manage(real_ctx, uri):
                 result[uri] = AclLevel.MANAGE
             else:
+                stored_records = records_by_uri.get(uri) if records_by_uri else None
+                if stored_records:
+                    effective_record = acl_manager._effective_from_records(stored_records)
+                    if effective_record.enabled:
+                        result[uri] = acl_permission(effective_record, real_ctx)
+                        continue
                 pending.append(uri)
 
         effective = await acl_manager.resolve_many(pending, real_ctx) if pending else {}
@@ -535,12 +545,15 @@ class _AccessMixin:
         real_ctx = self._ctx_or_default(ctx)
         self._safe_uri_parts(uri)
         acl_ancestors(uri)
+        if not await self.acl_manager.is_enabled(real_ctx.account_id):
+            raise PermissionDeniedError(
+                f"ACL is disabled for account {real_ctx.account_id}", resource=uri
+            )
         if has_implicit_manage(real_ctx, uri):
             return real_ctx, None
-        if await self.acl_manager.is_enabled(real_ctx.account_id):
-            effective = await self.acl_manager.resolve(uri, real_ctx)
-            if acl_allows(effective, real_ctx, AclAction.MANAGE):
-                return real_ctx, effective
+        effective = await self.acl_manager.resolve(uri, real_ctx)
+        if acl_allows(effective, real_ctx, AclAction.MANAGE):
+            return real_ctx, effective
         raise PermissionDeniedError(
             f"ACL management denied for {uri}: manage permission required", resource=uri
         )
