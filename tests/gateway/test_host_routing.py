@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from aiohttp import web
 from conftest import mcp_tool
+from starlette.datastructures import Headers
 
 from openviking_gateway import proxy
 from openviking_gateway.storage import digest
@@ -36,6 +37,20 @@ def headers(upstreams=None, profile=None, **fields):
     if profile is not None:
         result[PROFILE] = json.dumps(profile)
     return result
+
+
+async def test_delivery_respects_an_issued_keys_upstream_selection(host_gateway):
+    app, *_ = host_gateway
+    issued = {
+        "account": ACCOUNT,
+        "policy_id": "default",
+        "models": ["model"],
+        "upstream_ids": ["owned"],
+    }
+    delivery = Headers(headers([upstream("other"), upstream("owned")]))
+    binding = await proxy.resolve_binding(app.state.management, app.state.config, issued, delivery)
+    assert [u["id"] for u in binding.upstreams] == ["owned"]
+    assert binding.models == ["model"]
 
 
 @pytest.mark.parametrize("example", EXAMPLES, ids=lambda example: example["name"])

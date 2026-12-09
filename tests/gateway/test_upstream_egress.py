@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import aiohttp
 import pytest
 import pytest_asyncio
-from aiohttp import web
+from aiohttp import ClientSession, web
 from aiohttp.test_utils import RawTestServer
 from conftest import serve_gateway
 from cryptography import x509
@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from pydantic import ValidationError
 from test_host_routing import headers
 from test_host_routing import upstream as delivered_upstream
+from yarl import URL
 
 from openviking_gateway import proxy
 from openviking_gateway.config import GatewayConfig
@@ -24,6 +25,17 @@ from openviking_gateway.models import routable
 
 CHAT = {"model": "model", "messages": [{"role": "user", "content": "Hello there"}]}
 ADMIN = {"X-API-Key": "admin-key"}
+
+
+@pytest.mark.parametrize("mode", ["any", "public"])
+async def test_host_provider_sessions_do_not_retain_response_cookies(mode):
+    config = GatewayConfig(
+        host_routing=True, trusted_host_headers=True, management_api=False, upstream_egress=mode
+    )
+    provider = URL("https://provider.example/")
+    async with ClientSession() as backend, proxy.upstream_session(config, backend) as session:
+        session.cookie_jar.update_cookies({"affinity": "first-request"}, response_url=provider)
+        assert not session.cookie_jar.filter_cookies(provider)
 
 
 @pytest_asyncio.fixture

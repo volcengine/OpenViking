@@ -31,6 +31,13 @@ def test_upstream_url_vectors(vector):
         assert upstream_url(upstream, vector["path"], vector.get("query", "")) == vector["expected"]
 
 
+def test_opaque_response_id_and_query_remain_separate():
+    target = {"protocol": "responses", "base_url": "https://provider.example/v1"}
+    assert upstream_url(target, "/v1/responses/report#1", "include=usage") == (
+        "https://provider.example/v1/responses/report%231?include=usage"
+    )
+
+
 def test_upstream_url_can_skip_endpoint_path():
     upstream = {
         "protocol": "anthropic",
