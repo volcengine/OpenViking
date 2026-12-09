@@ -4,9 +4,9 @@
 
 本目录评测 OpenViking Understanding API 的文档理解能力：将文档图片/PDF 提交到 Understanding API，取回 Markdown，使用固定版本的官方评测代码在 **OmniDocBench** 和 **PureDocBench** 两个公开评测集上计算得分。
 
-仓库已内置两个评测集的完整图片地址清单。准备好 API Key 与运行环境后，直接执行解析与评分命令，即可用服务当次输出计算得分。脚本自动提交图片地址、等待异步解析、下载 Markdown，并获取官方评测代码与标注进行评分。除完整评测集外，也可直接解析单个文档，见[解析自己的文档](#可选解析自己的文档)。
+仓库已内置两个评测集的完整图片地址清单。准备好 API Key 与运行环境后，直接执行解析与评分命令，即可用服务当次输出计算得分。脚本自动提交图片地址、等待异步解析、下载 Markdown，并获取官方评测代码与标注进行评分。除完整评测集外，也可直接解析任意单个文档，见[解析自定义文档](#可选解析自定义文档)。
 
-- [Understanding API 文档](https://openviking.ai/understanding-api)
+- [Understanding API 文档](https://openviking.ai/understanding-api) · [申请 API Key](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing/content-understanding/preview?screen=console&tab=activation&projectName=default)
 - [评测集一览](#评测集一览) · [快速开始](#快速开始) · [典型案例](docs/showcase.md) · [环境准备](#准备环境和-api-key) · [OmniDocBench](#运行-omnidocbench) · [PureDocBench](#运行-puredocbench) · [结果核验](#查看和核验结果) · [参数与配置](#参数与配置)
 - [失败处理](docs/troubleshooting.md) · [复现依据](docs/reproducibility.md) · [PureDocBench 指南](docs/puredocbench.md)
 
@@ -204,9 +204,9 @@ OmniDocBench 的 Overall 由文本、表格和公式三项计算，阅读顺序�
 
 无需修改脚本源码。评测输入必须保留官方文件名；当 URL 末尾不是原始文件名时，使用[JSONL 清单格式](docs/puredocbench.md#输入清单格式)。
 
-## 可选：解析自己的文档
+## 可选：解析自定义文档
 
-如需测试自己的 PDF 或图片，可将文件上传到你选择的存储服务，取得服务端可访问的下载直链后执行以下命令。此处使用你自己的文件地址。
+如需测试任意 PDF 或图片，可将文件上传到你选择的存储服务，取得服务端可访问的下载直链后执行以下命令。
 
 ```bash
 python run.py 'https://example.org/documents/report.pdf'
