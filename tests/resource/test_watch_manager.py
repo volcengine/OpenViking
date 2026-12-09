@@ -54,8 +54,9 @@ class TestWatchManager:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("failure", ["deletion", "identity-query"])
+    @pytest.mark.parametrize("connector", [False, True])
     async def test_create_withdraws_a_watch_when_acceptance_fails(
-        self, watch_manager: WatchManager, watch_vfs, failure
+        self, watch_manager: WatchManager, watch_vfs, failure, connector
     ):
         # The deletion fences the identity and removes its Watches between the
         # check and the insert, so only the creator can still remove this one.
@@ -64,7 +65,11 @@ class TestWatchManager:
             AsyncMock(side_effect=[False, error if failure == "identity-query" else True])
         )
         with pytest.raises(FailedPreconditionError if failure == "deletion" else OSError) as raised:
-            await _create(watch_manager, initial_run_id="first-run")
+            await _create(
+                watch_manager,
+                initial_run_id="first-run",
+                auth_state=dict(_CONNECTOR_AUTH) if connector else None,
+            )
         if failure != "deletion":
             assert raised.value is error
 
@@ -79,8 +84,9 @@ class TestWatchManager:
         assert await _create(watch_manager)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("connector", [False, True])
     async def test_cancel_during_creation_leaves_no_watch_or_run(
-        self, watch_manager, watch_vfs, monkeypatch
+        self, watch_manager, watch_vfs, monkeypatch, connector
     ):
         entered, resume = asyncio.Event(), asyncio.Event()
 
@@ -92,7 +98,13 @@ class TestWatchManager:
             await resume.wait()
 
         monkeypatch.setattr(watch_manager.store, "create_task", create_then_pause)
-        running = asyncio.create_task(_create(watch_manager, initial_run_id="first-run"))
+        running = asyncio.create_task(
+            _create(
+                watch_manager,
+                initial_run_id="first-run",
+                auth_state=dict(_CONNECTOR_AUTH) if connector else None,
+            )
+        )
         try:
             await asyncio.wait_for(entered.wait(), 1)
             running.cancel()
@@ -286,7 +298,118 @@ class TestTargetMoves:
 
 
 class TestSharedConnectorTargets:
-    """Connector watches may share a target; native watches are exclusive."""
+    """Connector watches share targets freely; only native watches are exclusive."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("initial_run", [False, True])
+    async def test_connector_registrations_share_root_while_import_data_is_locked(
+        self, watch_manager, initial_run
+    ):
+        target = "viking://resources"
+        async with watch_manager.locks.tree(TEST_ACCOUNT_ID, target + "/import-a"):
+            tasks = await asyncio.wait_for(
+                asyncio.gather(
+                    *[
+                        _create(
+                            watch_manager,
+                            target,
+                            path=f"tos://bucket/{index}/",
+                            initial_run_id=f"first-{index}" if initial_run else None,
+                            auth_state=dict(_CONNECTOR_AUTH),
+                        )
+                        for index in range(8)
+                    ]
+                ),
+                5,
+            )
+        assert len(await watch_manager.store.running()) == (len(tasks) if initial_run else 0)
+        assert not await watch_manager.has_running_overlap(TEST_ACCOUNT_ID, [target + "/other"])
+        for index, task in enumerate(tasks):
+            state = await watch_manager.store.get_state(task.task_id)
+            assert state.current_run_id == (f"first-{index}" if initial_run else None)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("connector_first", [False, True])
+    async def test_native_and_connector_registrations_do_not_block_each_other(
+        self, watch_manager, monkeypatch, connector_first
+    ):
+        entered, resume = asyncio.Event(), asyncio.Event()
+        create = watch_manager.store.create_task
+
+        async def create_then_pause(task, **kwargs):
+            await create(task, **kwargs)
+            if not entered.is_set():
+                entered.set()
+                await resume.wait()
+
+        monkeypatch.setattr(watch_manager.store, "create_task", create_then_pause)
+        other = WatchManager(watch_manager.store, viking_fs=watch_manager.locks._fs)
+        first = asyncio.create_task(
+            _create(
+                watch_manager,
+                initial_run_id="first",
+                auth_state=dict(_CONNECTOR_AUTH) if connector_first else None,
+            )
+        )
+        try:
+            await asyncio.wait_for(entered.wait(), 1)
+            second = await asyncio.wait_for(
+                _create(
+                    other,
+                    initial_run_id="second",
+                    auth_state=None if connector_first else dict(_CONNECTOR_AUTH),
+                ),
+                1,
+            )
+            assert (await watch_manager.store.get_state(second.task_id)).current_run_id == "second"
+        finally:
+            resume.set()
+            await asyncio.wait_for(first, 1)
+        assert len(await watch_manager.store.list_tasks(_ROOT)) == 2
+        assert len(await watch_manager.store.running()) == 2
+
+    @pytest.mark.asyncio
+    async def test_move_allows_connector_registration_on_native_landing_target(
+        self, watch_manager, monkeypatch
+    ):
+        moving = await _create(watch_manager, "viking://resources/source/doc")
+        entered, resume = asyncio.Event(), asyncio.Event()
+        move = watch_manager.store.move
+
+        async def move_then_pause(**kwargs):
+            result = await move(**kwargs)
+            entered.set()
+            await resume.wait()
+            return result
+
+        monkeypatch.setattr(watch_manager.store, "move", move_then_pause)
+        transfer = asyncio.create_task(
+            watch_manager.move(
+                account_id=TEST_ACCOUNT_ID,
+                from_uri="viking://resources/source",
+                to_uri="viking://resources/target",
+            )
+        )
+        try:
+            await asyncio.wait_for(entered.wait(), 1)
+            registration = await asyncio.wait_for(
+                _create(
+                    watch_manager,
+                    "viking://resources/target/doc",
+                    auth_state=dict(_CONNECTOR_AUTH),
+                    initial_run_id="connector-first",
+                ),
+                1,
+            )
+            assert (
+                await watch_manager.store.get_state(registration.task_id)
+            ).current_run_id == "connector-first"
+        finally:
+            resume.set()
+            await asyncio.wait_for(transfer, 1)
+        assert (
+            await watch_manager.get_task(moving.task_id)
+        ).to_uri == "viking://resources/target/doc"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
