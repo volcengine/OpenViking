@@ -513,6 +513,8 @@ JSON 输出 - 错误：
 | POST | `/api/v1/pack/import` | 导入 `.ovpack` |
 | POST | `/api/v1/pack/backup` | 备份公开作用域 |
 | POST | `/api/v1/pack/restore` | 恢复备份包 |
+| POST | `/api/v1/pack/account/backup` | 下载独立账号 JSONL 快照 |
+| POST | `/api/v1/pack/account/restore` | 从独立 JSONL 快照恢复账号元数据 |
 | GET | `/api/v1/pack/download/{task_id}` | 下载异步导出或备份生成的 `.ovpack` |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | 下载多文件分片导出或备份的 `manifest.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载多文件分片导出或备份的单个分片 `.ovpack` |
