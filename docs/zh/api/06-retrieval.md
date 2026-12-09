@@ -27,7 +27,7 @@ Item Search 仅商业版 VikingDB 支持，且需要配置 Item 字段。本地�
 
 Item Search 按声明的目录归并文件命中。字幕和镜头说明同时命中时，同一视频目录只出现一次。
 
-通过 [`mkdir`](03-filesystem.md#mkdir) 或 [`add_resource`](02-resources.md#add-resource) 的 `as_item=true` 声明目录。`item_attrs` 可附加根目录的字符串键值对。支持 Item 的后端会默认声明首次安装的 Skill。Item 重导或在可索引目录之间移动时保留 UUID，移入 `viking://system` 时清理源子树的声明。
+通过 [`mkdir`](03-filesystem.md#mkdir) 或 [`add_resource`](02-resources.md#add-resource) 的 `as_item=true` 声明目录。`item_attrs` 可附加根目录的字符串键值对。[首次安装 Skill](04-skills.md) 默认不声明为 Item，需显式传入 `as_item=true`。Item 重导或在可索引目录之间移动时保留 UUID，移入 `viking://system` 时清理源子树的声明。
 
 HTTP、SDK 和 MCP 的 `find` 或列表模式 `search` 传 `search_as_item=true`，CLI 用 `--search-as-item` 和 `--aggregation`。声明视频目录并索引字幕和镜头说明后，可向 `POST /api/v1/search/find` 发送以下请求体。
 
