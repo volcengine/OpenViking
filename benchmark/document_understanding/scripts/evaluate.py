@@ -163,8 +163,11 @@ def main():
             base + ["python /cdm_preflight.py"],
             base + ["python /eval_repo/pdf_validation.py --config /out/eval.yaml"],
         ]
+    stages = ("preflight", "evaluate")
+    if len(commands) != len(stages):
+        raise RuntimeError(f"expected {len(stages)} commands, got {len(commands)}")
     try:
-        for stage, cmd in zip(("preflight", "evaluate"), commands, strict=False):
+        for stage, cmd in zip(stages, commands):  # noqa: B905  # length-checked above
             manifest["status"] = stage
             save()
             with (run / f"{stage}.log").open("w") as log:
