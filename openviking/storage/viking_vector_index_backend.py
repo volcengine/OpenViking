@@ -498,14 +498,15 @@ class _SingleAccountBackend:
         except Exception:
             pass
 
-        # ``content`` (full text) is only meaningful for VikingDB-backed backends,
-        # which use it for server-side full-text grep. Every other backend leaves
-        # ``USE_CONTENT_FIELD=False`` and gets ``content`` dropped here, so its large
-        # payload can't blow past the local engine's per-field byte limit. A new backend
-        # that doesn't need ``content`` requires no extra code.
+        # The adapter decides whether writes retain ``content`` independently of
+        # full-text read support. Content preparation applies backend field limits
+        # at this write boundary; adapters that do not store content drop it here.
         if self._adapter.USE_CONTENT_FIELD:
             content = result.get("content")
-            if isinstance(content, (str, bytes)):
+            prepare_content = getattr(self._adapter, "prepare_content_for_write", None)
+            if callable(prepare_content) and "content" in result:
+                result["content"] = prepare_content(content)
+            elif isinstance(content, (str, bytes)):
                 result["content"] = content[:VIKINGDB_CONTENT_MAX_SIZE]
         else:
             result.pop("content", None)
@@ -545,7 +546,10 @@ class _SingleAccountBackend:
             )
         if self._adapter.USE_CONTENT_FIELD:
             content = payload.get("content")
-            if isinstance(content, (str, bytes)):
+            prepare_content = getattr(self._adapter, "prepare_content_for_write", None)
+            if callable(prepare_content) and "content" in payload:
+                payload["content"] = prepare_content(content)
+            elif isinstance(content, (str, bytes)):
                 payload["content"] = content[:VIKINGDB_CONTENT_MAX_SIZE]
         else:
             payload.pop("content", None)
@@ -683,6 +687,20 @@ class _SingleAccountBackend:
                 else "backend_defined"
             ),
         }
+
+    @property
+    def supports_fulltext_grep(self) -> bool:
+        return getattr(self._adapter, "supports_fulltext_grep", False)
+
+    @property
+    def fulltext_candidate_limit(self) -> int:
+        return getattr(self._adapter, "fulltext_candidate_limit", 100000)
+
+    @_backend_operation
+    async def fulltext_available(self) -> bool | None:
+        """Probe actual full-text capability through the account-bound adapter."""
+        probe = getattr(self._adapter, "fulltext_available", None)
+        return await self._async_adapter.run(probe) if callable(probe) else None
 
     @_backend_operation
     async def get_collection_meta(
@@ -1524,6 +1542,11 @@ class VikingVectorIndexBackend:
 
     async def get_collection_info(self) -> Optional[Dict[str, Any]]:
         return await self._get_default_backend().get_collection_info()
+
+    async def fulltext_available(self, *, ctx: Optional[RequestContext] = None) -> bool | None:
+        """Use the effective account's readiness hook, preserving metadata fallback."""
+        backend = await self._get_backend_for_context(ctx) if ctx else self._get_default_backend()
+        return await backend.fulltext_available()
 
     async def get_collection_meta(
         self,
@@ -3230,10 +3253,35 @@ class VikingVectorIndexBackend:
         entry_uris: List[str] | None = None,
     ) -> tuple[List[Dict[str, Any]], int]:
         """Scan one URI scope without a fixed total-record limit."""
+        records = []
+        batches = 0
+        async for page in self._iter_uri_transfer_scope(
+            ctx,
+            uri,
+            recursive=recursive,
+            include_full_records=include_full_records,
+            batch_size=batch_size,
+            entry_uris=entry_uris,
+        ):
+            records.extend(page)
+            batches += 1
+        return records, batches
+
+    async def _iter_uri_transfer_scope(
+        self,
+        ctx: RequestContext,
+        uri: str,
+        *,
+        recursive: bool,
+        include_full_records: bool,
+        batch_size: int = 100,
+        entry_uris: List[str] | None = None,
+    ) -> AsyncIterator[List[Dict[str, Any]]]:
+        """Yield strict, complete pages without retaining dense vectors from prior pages."""
         selected_entries = set(entry_uris) if entry_uris is not None else None
         if selected_entries is not None:
             if not selected_entries:
-                return [], 0
+                return
             filters = [
                 self._uri_transfer_filter(ctx, entry, recursive=False)
                 for entry in sorted(selected_entries)
@@ -3242,9 +3290,7 @@ class VikingVectorIndexBackend:
         else:
             transfer_filter = self._uri_transfer_filter(ctx, uri, recursive=recursive)
         expected_count = await self._strict_transfer_count(ctx, transfer_filter)
-        records: List[Dict[str, Any]] = []
         cursor: Optional[str] = None
-        batches = 0
         seen_cursors: set[str] = set()
         seen_ids: set[str] = set()
         scanned_count = 0
@@ -3256,7 +3302,6 @@ class VikingVectorIndexBackend:
                 cursor=cursor,
                 output_fields=["id", "uri"],
             )
-            batches += 1
             if not page and scanned_count < expected_count:
                 raise RuntimeError(
                     f"Vector scan ended after {scanned_count} of {expected_count} records under {uri}"
@@ -3291,9 +3336,9 @@ class VikingVectorIndexBackend:
                 by_id = {str(record["id"]): record for record in full_records if record.get("id")}
                 if len(by_id) != len(ids):
                     raise RuntimeError(f"Failed to fetch complete vector records under {uri}")
-                records.extend(by_id[record_id] for record_id in ids)
+                yield [by_id[record_id] for record_id in ids]
             else:
-                records.extend(scoped)
+                yield scoped
 
             if scanned_count == expected_count:
                 break
@@ -3311,7 +3356,6 @@ class VikingVectorIndexBackend:
                 raise RuntimeError(f"Vector scroll cursor repeated under {uri}: {next_cursor}")
             seen_cursors.add(next_cursor)
             cursor = next_cursor
-        return records, batches
 
     async def _delete_vector_transfer_ids(
         self,

@@ -5,6 +5,7 @@
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from math import isfinite
+from typing import Any, cast
 
 from openviking.service.index_repair_checkpoint import RepairCheckpoints, artifact_digest
 from openviking.service.index_repair_policy import require_repair_scope
@@ -169,7 +170,7 @@ async def execute_repair(*, service, item, ctx, lease, root_is_dir):
         repair_file_md5=item.snapshot.get("source_md5") if parent else None,
     )
     handler = TextEmbeddingHandler(
-        _GuardedVectorBackend(backend, commit_guard),
+        cast(Any, _GuardedVectorBackend(backend, commit_guard)),
         embedding_provider=service.embedding_provider,
     )
     committed = {}
@@ -217,16 +218,29 @@ async def execute_repair(*, service, item, ctx, lease, root_is_dir):
         return True
 
     class CheckpointSemanticProcessor(SemanticProcessor):
-        async def _generate_single_file_summary(self, file_path, **kwargs):
+        async def _generate_single_file_summary(
+            self, file_path, llm_sem=None, ctx=None, file_content=None
+        ):
             key = f"file:{file_path}"
             value = await checkpoints.read(key)
             if value is None:
-                value = await super()._generate_single_file_summary(file_path, **kwargs)
+                value = await super()._generate_single_file_summary(
+                    file_path, llm_sem=llm_sem, ctx=ctx, file_content=file_content
+                )
                 if value.get("outcome") != "degraded":
                     await checkpoints.write(key, value)
             return value
 
-        async def _generate_directory_semantics(self, dir_uri, files, children, **kwargs):
+        async def _generate_directory_semantics(
+            self,
+            dir_uri,
+            file_summaries,
+            children_abstracts,
+            *,
+            ctx,
+            total_entries,
+            existing_raw=None,
+        ):
             from dataclasses import asdict
 
             from openviking.storage.queuefs.semantic_ops.directory_generation import (
@@ -235,11 +249,16 @@ async def execute_repair(*, service, item, ctx, lease, root_is_dir):
 
             # Include actual aggregation inputs: an uncheckpointed child vector
             # changed by another operation cannot reuse an old directory output.
-            key = f"directory:{dir_uri}:{artifact_digest([files, children])}"
+            key = f"directory:{dir_uri}:{artifact_digest([file_summaries, children_abstracts])}"
             value = await checkpoints.read(key)
             if value is None:
                 generated = await super()._generate_directory_semantics(
-                    dir_uri, files, children, **kwargs
+                    dir_uri,
+                    file_summaries,
+                    children_abstracts,
+                    ctx=ctx,
+                    total_entries=total_entries,
+                    existing_raw=existing_raw,
                 )
                 if generated.preset_abstract:
                     raise RepairBlocked("manual_abstract")
@@ -291,13 +310,18 @@ async def execute_repair(*, service, item, ctx, lease, root_is_dir):
                         raise RuntimeError("Repair semantic artifact verification failed")
         else:
             for action in plan.direct_index_actions:
+                if action.md5 is None:
+                    raise RepairBlocked("artifact_fingerprint_unavailable")
                 if root_is_dir:
-                    result = await vectorize_directory_meta(
+                    abstract = snapshot.source_contents.get((item.uri, 0), "")
+                    overview = snapshot.source_contents.get((item.uri, 1), "")
+                    directory_result = await vectorize_directory_meta(
                         uri=item.uri,
                         context_type=plan.context_type,
                         ctx=ctx,
-                        abstract=snapshot.source_contents.get((item.uri, 0), ""),
-                        overview=snapshot.source_contents.get((item.uri, 1), ""),
+                        abstract=abstract.decode() if isinstance(abstract, bytes) else abstract,
+                        overview=overview.decode() if isinstance(overview, bytes) else overview,
+                        content_is_body=True,
                         include_abstract=action.level == 0,
                         include_overview=action.level == 1,
                         scalar_overrides={action.level: {"_record_id": action.record_id}},
@@ -305,10 +329,15 @@ async def execute_repair(*, service, item, ctx, lease, root_is_dir):
                         md5s={action.level: action.md5},
                         write_embedding=write_embedding,
                     )
+                    written = bool(directory_result)
                 else:
-                    result = await vectorize_file(
+                    parent_uri = VikingURI(item.uri).parent
+                    if parent_uri is None:
+                        raise RepairBlocked("semantic_parent_source_unverifiable")
+                    file_content = snapshot.source_contents[(item.uri, action.level)]
+                    written = await vectorize_file(
                         file_path=item.uri,
-                        parent_uri=VikingURI(item.uri).parent.uri,
+                        parent_uri=parent_uri.uri,
                         context_type=plan.context_type,
                         summary_dict={
                             "name": item.uri.rsplit("/", 1)[-1],
@@ -316,12 +345,14 @@ async def execute_repair(*, service, item, ctx, lease, root_is_dir):
                         },
                         ctx=ctx,
                         file_md5=action.md5,
-                        file_content=snapshot.source_contents[(item.uri, action.level)],
+                        file_content=file_content.encode()
+                        if isinstance(file_content, str)
+                        else file_content,
                         scalar_override={"_record_id": action.record_id},
                         action=action.action.value,
                         write_embedding=write_embedding,
                     )
-                if not result:
+                if not written:
                     raise RuntimeError("Repair embedding was not written")
     await validate()
     expected_levels = (

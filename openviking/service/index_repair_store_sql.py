@@ -30,7 +30,7 @@ from sqlalchemy import (
     text,
     update,
 )
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
 from openviking.service.index_repair_store import (
     RepairItem,
@@ -57,8 +57,8 @@ class SQLRepairStore:
             raise ValueError("Repair service_name exceeds 255 characters")
         self._url, self._options = self._connection_options(dict(params))
         self._sql_runtime = get_shared_sql_runtime()
-        self._engine = None
-        self._sessions = None
+        self._engine: AsyncEngine | None = None
+        self._sessions: async_sessionmaker[SQLAsyncSession] | None = None
         metadata = MetaData()
         collation = {"mysql": "utf8mb4_bin", "postgresql": "C", "sqlite": "BINARY"}[self.dialect]
         self._items = Table(
@@ -180,12 +180,13 @@ class SQLRepairStore:
 
     @asynccontextmanager
     async def _transaction(self):
-        if self._sessions is None:
+        sessions = self._sessions
+        if sessions is None:
             raise RuntimeError("RepairStore is not loaded")
 
         @asynccontextmanager
         async def transaction():
-            async with self._sessions() as session:
+            async with sessions() as session:
                 async with session.begin():
                     if self.dialect == "sqlite":
                         await session.execute(text("BEGIN IMMEDIATE"))
@@ -224,13 +225,19 @@ class SQLRepairStore:
         return RepairItem(**values)
 
     async def _insert_ignore(self, session, table, values, keys):
+        statement: Any
         if self.dialect == "sqlite":
-            from sqlalchemy.dialects.sqlite import insert as dialect_insert
+            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+            statement = sqlite_insert(table).values(**values)
         elif self.dialect == "postgresql":
-            from sqlalchemy.dialects.postgresql import insert as dialect_insert
+            from sqlalchemy.dialects.postgresql import insert as postgres_insert
+
+            statement = postgres_insert(table).values(**values)
         else:
-            from sqlalchemy.dialects.mysql import insert as dialect_insert
-        statement = dialect_insert(table).values(**values)
+            from sqlalchemy.dialects.mysql import insert as mysql_insert
+
+            statement = mysql_insert(table).values(**values)
         if self.dialect == "mysql":
             # No-op on the exact primary key; errors other than duplicates still propagate.
             statement = statement.on_duplicate_key_update(**{keys[0]: table.c[keys[0]]})
@@ -332,6 +339,8 @@ class SQLRepairStore:
             return self._decode(result)
 
     async def get(self, repair_id: str, *, account_id: str) -> RepairItem | None:
+        if self._sessions is None:
+            raise RuntimeError("RepairStore is not loaded")
         async with self._sessions() as session:
             row = (
                 (
@@ -348,6 +357,8 @@ class SQLRepairStore:
             return self._decode(row) if row else None
 
     async def list_items(self, *, account_id=None, status=None, after="", limit=100):
+        if self._sessions is None:
+            raise RuntimeError("RepairStore is not loaded")
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise ValueError("Repair list limit must be between 1 and 1000")
         query = select(self._items).where(self._scope(account_id), self._items.c.repair_id > after)
@@ -364,6 +375,8 @@ class SQLRepairStore:
             return [self._decode(row) for row in rows]
 
     async def get_summary(self, *, account_id=None):
+        if self._sessions is None:
+            raise RuntimeError("RepairStore is not loaded")
         async with self._sessions() as session:
             rows = (
                 await session.execute(
@@ -403,7 +416,9 @@ class SQLRepairStore:
                             .where(
                                 self._scope(),
                                 due,
-                                self._items.c.stage.in_(stages) if stages is not None else True,
+                                self._items.c.stage.in_(stages)
+                                if stages is not None
+                                else self._items.c.stage.is_not(None),
                             )
                             .order_by(self._items.c.next_attempt_at, self._items.c.repair_id)
                             .limit(1)

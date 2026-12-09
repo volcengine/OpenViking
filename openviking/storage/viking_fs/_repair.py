@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Fault-local native source identity; no successful-path repair metadata."""
 
+from typing import Any
+
 from openviking.service.index_repair_store import RepairBlocked
 from openviking.utils.content_hash import content_md5
 
 
 class _RepairMixin:
-    async def index_repair_vector_contract(self, account_id):
+    async def index_repair_vector_contract(self: Any, account_id):
         from openviking.service.index_repair_checkpoint import artifact_digest
 
         if self._vector_config_resolver is None:
@@ -23,7 +25,7 @@ class _RepairMixin:
             "sparse": bool(settings.embedding.sparse or settings.embedding.hybrid),
         }
 
-    async def capture_index_repair_source(self, uri, *, source_md5, ctx, lease_ref=None):
+    async def capture_index_repair_source(self: Any, uri, *, source_md5, ctx, lease_ref=None):
         if lease_ref is None or not callable(getattr(self.agfs, "index_repair_source", None)):
             return {"reason": "original_source_lease_unavailable"}
         # The lease is the original read/processing capability, never a fresh
@@ -49,7 +51,7 @@ class _RepairMixin:
             result["source_manifest"] = await self._capture_repair_manifest(uri, ctx, lease_ref)
         return result
 
-    async def _capture_repair_manifest(self, uri, ctx, lease_ref):
+    async def _capture_repair_manifest(self: Any, uri, ctx, lease_ref):
         """Capture source membership only at a fault, under the original tree lock."""
         from openviking.storage.internal_names import is_storage_internal_name
 
@@ -91,7 +93,7 @@ class _RepairMixin:
             }
         return manifest
 
-    async def capture_index_repair_dependencies(self, uri, *, ctx, exclude_uri=None):
+    async def capture_index_repair_dependencies(self: Any, uri, *, ctx, exclude_uri=None):
         from openviking.service.index_repair_fingerprints import dependency_digest
 
         backend = self._get_vector_store()
@@ -115,7 +117,7 @@ class _RepairMixin:
             dependencies[record_id] = dependency_digest(record)
         return dependencies
 
-    async def validate_index_repair_source(self, item, *, ctx, lease_ref):
+    async def validate_index_repair_source(self: Any, item, *, ctx, lease_ref):
         parent = item.snapshot.get("semantic_parent")
         if parent:
             from types import SimpleNamespace
@@ -160,7 +162,7 @@ class _RepairMixin:
             "source_md5"
         )
 
-    async def release_index_repair_source(self, item, *, ctx, lease_ref, references):
+    async def release_index_repair_source(self: Any, item, *, ctx, lease_ref, references):
         parent = item.snapshot.get("semantic_parent")
         if parent:
             from types import SimpleNamespace

@@ -259,6 +259,7 @@ export function toMcpProxyConfig(cfg, {
     baseUrl: cfg.baseUrl,
     mcpUrl: cfg.mcpUrl,
     apiKey: cfg.apiKey,
+    extraHeaders: cfg.extraHeaders,
     account: cfg.account,
     user: cfg.user,
     sendIdentityHeaders: cfg.sendIdentityHeaders,

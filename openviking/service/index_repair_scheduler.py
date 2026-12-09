@@ -122,7 +122,11 @@ class IndexRepairScheduler:
             self.counters["claimed"] += 1
             done = asyncio.Event()
             heartbeat = asyncio.create_task(self._heartbeat(item, done))
-            dispatch = asyncio.create_task(self._dispatch_and_wait(item))
+
+            async def dispatch_attempt():
+                await self._dispatch_and_wait(item)
+
+            dispatch = asyncio.create_task(dispatch_attempt())
             try:
                 # Lease loss is observable immediately, but an admitted consumer owns
                 # its path lock and must independently fence every new submission.

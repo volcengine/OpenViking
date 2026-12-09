@@ -14,5 +14,7 @@ class SQLiteRepairStore(SQLRepairStore):
     @staticmethod
     def _connection_options(params):
         url, options = SQLiteTaskWorkStore._connection_options(params)
+        if url.database is None:
+            raise ValueError("Repair SQLite storage requires a database path")
         Path(url.database).parent.mkdir(parents=True, exist_ok=True)
         return url, options

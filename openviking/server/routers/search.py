@@ -392,6 +392,10 @@ class GrepRequest(BaseModel):
     include_tags: bool = False
     before_context: int = Field(default=0, ge=0)
     after_context: int = Field(default=0, ge=0)
+    strict: bool = Field(
+        default=False,
+        description="Scan filesystem content without full-text candidate retrieval; limits still apply.",
+    )
 
 
 class GlobRequest(BaseModel):
@@ -646,6 +650,7 @@ async def grep(
         include_tags=request.include_tags,
         before_context=request.before_context,
         after_context=request.after_context,
+        strict=request.strict,
     )
     return Response(status="ok", result=result)
 

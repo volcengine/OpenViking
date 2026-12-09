@@ -184,7 +184,10 @@ async def record_stage_failure(
             if stage == "semantic_file" and aggregate_directory and not unverified:
                 from openviking_cli.utils import VikingURI
 
-                parent = VikingURI(uri).parent.uri
+                parent_uri = VikingURI(uri).parent
+                if parent_uri is None:
+                    raise RepairBlocked("semantic_parent_source_unverifiable")
+                parent = parent_uri.uri
                 parent_source = await capture(
                     parent,
                     source_md5=None,
@@ -215,10 +218,10 @@ async def record_stage_failure(
     else:
         blocked, reason = True, "source_unverifiable"
     if vectorize and vector_contract is None:
-        resolve = getattr(get_viking_fs(), "index_repair_vector_contract", None)
-        if callable(resolve):
+        resolve_vector_contract = getattr(get_viking_fs(), "index_repair_vector_contract", None)
+        if callable(resolve_vector_contract):
             try:
-                snapshot["vector_contract"] = await resolve(ctx.account_id)
+                snapshot["vector_contract"] = await resolve_vector_contract(ctx.account_id)
             except Exception:
                 blocked, reason = True, "vector_contract_unavailable"
     return await recorder.record(
