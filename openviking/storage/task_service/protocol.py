@@ -1,10 +1,10 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Task Service v1: explicit operation schemas, independent of SQL and HTTP."""
+"""Task Service v2: explicit operation schemas, independent of SQL and HTTP."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import Field
 
@@ -30,6 +30,7 @@ from openviking.service.task_domain import (
     WorkState,
     WorkSummary,
 )
+from openviking.service.task_execution import WorkExecution, get_work_execution
 from openviking.service.task_store import (
     QueueWorkCounts,
     StoreOperationResult,
@@ -37,8 +38,18 @@ from openviking.service.task_store import (
 )
 from openviking.storage.internal_http import Route, WireModel
 
-PROTOCOL_VERSION = "1"
-BASE_PATH = "/api/v1/inner/tasks"
+PROTOCOL_VERSION = "2"
+BASE_PATH = "/api/v2/inner/tasks"
+V1_BASE_PATH = "/api/v1/inner/tasks"
+
+
+class ExecutionRequest(WireModel):
+    execution: Optional[WorkExecution] = Field(default_factory=get_work_execution)
+
+
+class TaskServiceCapabilities(WireModel):
+    protocol_version: Literal["2"]
+    execution_fencing: Literal[True]
 
 
 class TaskRecordDTO(WireModel):
@@ -79,12 +90,12 @@ class DeleteTasksResponse(WireModel):
     blockers: tuple[TaskDeletionBlocker, ...] = ()
 
 
-class TasksCreateRequest(WireModel):
+class TasksCreateRequest(ExecutionRequest):
     task: TaskRecordDTO
     reject_if_active: bool = False
 
 
-class TasksWithdrawUnacceptedRequest(WireModel):
+class TasksWithdrawUnacceptedRequest(ExecutionRequest):
     task_id: str
     account_id: str
     user_id: str
@@ -125,34 +136,34 @@ class TasksListDurableRequest(WireModel):
     task_type: Optional[str] = None
 
 
-class TasksDeleteTasksRequest(WireModel):
+class TasksDeleteTasksRequest(ExecutionRequest):
     task_id: Optional[str] = None
     account_id: str
     user_id: Optional[str] = None
     allow_active_types: list[str] = []
 
 
-class TasksDeleteExpiredRequest(WireModel):
+class TasksDeleteExpiredRequest(ExecutionRequest):
     policy: TaskRetentionPolicy
     now: float
     limit: int
 
 
-class TasksStartTaskRequest(WireModel):
+class TasksStartTaskRequest(ExecutionRequest):
     task_id: str
     stage: Optional[str]
     account_id: Optional[str]
     user_id: Optional[str]
 
 
-class TasksPatchTaskRequest(WireModel):
+class TasksPatchTaskRequest(ExecutionRequest):
     task_id: str
     patch: TaskPatch
     account_id: str
     user_id: str
 
 
-class TasksRecordEventRequest(WireModel):
+class TasksRecordEventRequest(ExecutionRequest):
     task_id: str
     kind: str
     operation: Optional[str]
@@ -160,7 +171,7 @@ class TasksRecordEventRequest(WireModel):
     user_id: str
 
 
-class TasksRecordOutcomeRequest(WireModel):
+class TasksRecordOutcomeRequest(ExecutionRequest):
     task_id: str
     result: Optional[Dict[str, Any]]
     error: Optional[str]
@@ -170,7 +181,7 @@ class TasksRecordOutcomeRequest(WireModel):
     user_id: Optional[str]
 
 
-class TasksRequestCancellationRequest(WireModel):
+class TasksRequestCancellationRequest(ExecutionRequest):
     task_id: str
     cancellable_types: list[str]
     allow_terminal: bool
@@ -178,19 +189,19 @@ class TasksRequestCancellationRequest(WireModel):
     user_id: str
 
 
-class TasksAddWorkRequest(WireModel):
+class TasksAddWorkRequest(ExecutionRequest):
     work: WorkRecord
     account_id: str
     user_id: str
 
 
-class TasksReconcileDeliveryRequest(WireModel):
+class TasksReconcileDeliveryRequest(ExecutionRequest):
     work: WorkRecord
     account_id: str
     user_id: str
 
 
-class TasksDiscardWorkRequest(WireModel):
+class TasksDiscardWorkRequest(ExecutionRequest):
     task_id: str
     work_id: str
     account_id: str
@@ -211,15 +222,16 @@ class TasksGetWorksRequest(WireModel):
     user_id: Optional[str]
 
 
-class TasksStartWorkRequest(WireModel):
+class TasksStartWorkRequest(ExecutionRequest):
     task_id: str
     work_id: str
     account_id: str
     user_id: str
     queue_name: Optional[str] = None
+    delivery_token: Optional[str] = None
 
 
-class TasksFinishWorkRequest(WireModel):
+class TasksFinishWorkRequest(ExecutionRequest):
     task_id: str
     work_id: str
     state: WorkState
@@ -230,7 +242,7 @@ class TasksFinishWorkRequest(WireModel):
     user_id: str
 
 
-class TasksRequeueWorkRequest(WireModel):
+class TasksRequeueWorkRequest(ExecutionRequest):
     task_id: str
     work_id: str
     delta: int
@@ -238,7 +250,7 @@ class TasksRequeueWorkRequest(WireModel):
     user_id: str
 
 
-class TasksRecordWorkErrorRequest(WireModel):
+class TasksRecordWorkErrorRequest(ExecutionRequest):
     task_id: str
     work_id: str
     error: str
@@ -246,7 +258,7 @@ class TasksRecordWorkErrorRequest(WireModel):
     user_id: str
 
 
-class TasksSettleWorkRequest(WireModel):
+class TasksSettleWorkRequest(ExecutionRequest):
     task_id: str
     work_id: str
     account_id: str
@@ -413,6 +425,11 @@ def _watch_secrets(prefix: str = "") -> tuple[str, ...]:
 
 
 OPERATIONS: dict[tuple[str, str], Route] = {
+    ("tasks", "capabilities"): Route(
+        f"{BASE_PATH}/capabilities",
+        WireModel,
+        TaskServiceCapabilities,
+    ),
     ("tasks", "create"): Route(
         f"{BASE_PATH}/create",
         TasksCreateRequest,
@@ -538,38 +555,38 @@ OPERATIONS: dict[tuple[str, str], Route] = {
         f"{BASE_PATH}/get-status", TasksGetTaskStatusRequest, Optional[TaskStatus]
     ),
     ("watches", "get_state"): Route(
-        f"{BASE_PATH}/watch/get-state",
+        f"{V1_BASE_PATH}/watch/get-state",
         WatchesGetStateRequest,
         Optional[WatchState],
         response_secrets=_watch_secrets("task."),
     ),
     ("watches", "get_task"): Route(
-        f"{BASE_PATH}/watch/get",
+        f"{V1_BASE_PATH}/watch/get",
         WatchesGetTaskRequest,
         Optional[WatchTask],
         response_secrets=_watch_secrets(),
     ),
     ("watches", "list_tasks"): Route(
-        f"{BASE_PATH}/watch/list",
+        f"{V1_BASE_PATH}/watch/list",
         WatchesListTasksRequest,
         list[WatchTask],
         response_secrets=_watch_secrets("*."),
     ),
     ("watches", "list_tasks_page"): Route(
-        f"{BASE_PATH}/watch/list-page",
+        f"{V1_BASE_PATH}/watch/list-page",
         WatchesListTasksPageRequest,
         WatchListPage,
         response_secrets=_watch_secrets("tasks.*."),
     ),
     ("watches", "create_task"): Route(
-        f"{BASE_PATH}/watch/create",
+        f"{V1_BASE_PATH}/watch/create",
         WatchesCreateTaskRequest,
         type(None),
         mutating=True,
         request_secrets=_watch_secrets("task."),
     ),
     ("watches", "patch_task"): Route(
-        f"{BASE_PATH}/watch/patch",
+        f"{V1_BASE_PATH}/watch/patch",
         WatchesPatchTaskRequest,
         Optional[WatchTask],
         mutating=True,
@@ -577,52 +594,52 @@ OPERATIONS: dict[tuple[str, str], Route] = {
         response_secrets=_watch_secrets(),
     ),
     ("watches", "delete_task"): Route(
-        f"{BASE_PATH}/watch/delete", WatchesDeleteTaskRequest, bool, mutating=True
+        f"{V1_BASE_PATH}/watch/delete", WatchesDeleteTaskRequest, bool, mutating=True
     ),
     ("watches", "delete_tasks"): Route(
-        f"{BASE_PATH}/watch/bulk-delete",
+        f"{V1_BASE_PATH}/watch/bulk-delete",
         WatchesDeleteTasksRequest,
         list[WatchState],
         mutating=True,
         response_secrets=_watch_secrets("*.task."),
     ),
     ("watches", "get_candidate"): Route(
-        f"{BASE_PATH}/watch/get-candidate", WatchesGetCandidateRequest, Optional[WatchCandidate]
+        f"{V1_BASE_PATH}/watch/get-candidate", WatchesGetCandidateRequest, Optional[WatchCandidate]
     ),
     ("watches", "due_candidates"): Route(
-        f"{BASE_PATH}/watch/list-due", WatchesDueCandidatesRequest, list[WatchCandidate]
+        f"{V1_BASE_PATH}/watch/list-due", WatchesDueCandidatesRequest, list[WatchCandidate]
     ),
     ("watches", "running"): Route(
-        f"{BASE_PATH}/watch/list-running", WatchesRunningRequest, list[WatchRunning]
+        f"{V1_BASE_PATH}/watch/list-running", WatchesRunningRequest, list[WatchRunning]
     ),
     ("watches", "begin_run"): Route(
-        f"{BASE_PATH}/watch/begin-run",
+        f"{V1_BASE_PATH}/watch/begin-run",
         WatchesBeginRunRequest,
         Optional[WatchRun],
         mutating=True,
         response_secrets=_watch_secrets("task."),
     ),
     ("watches", "attach_task"): Route(
-        f"{BASE_PATH}/watch/attach-task", WatchesAttachTaskRequest, bool, mutating=True
+        f"{V1_BASE_PATH}/watch/attach-task", WatchesAttachTaskRequest, bool, mutating=True
     ),
     ("watches", "finish_run"): Route(
-        f"{BASE_PATH}/watch/finish-run",
+        f"{V1_BASE_PATH}/watch/finish-run",
         WatchesFinishRunRequest,
         bool,
         mutating=True,
         request_secrets=("result.connector_states",),
     ),
     ("watches", "deactivate_idle"): Route(
-        f"{BASE_PATH}/watch/deactivate-idle", WatchesDeactivateIdleRequest, bool, mutating=True
+        f"{V1_BASE_PATH}/watch/deactivate-idle", WatchesDeactivateIdleRequest, bool, mutating=True
     ),
     ("watches", "has_running_overlap"): Route(
-        f"{BASE_PATH}/watch/has-running-overlap", WatchesHasRunningOverlapRequest, bool
+        f"{V1_BASE_PATH}/watch/has-running-overlap", WatchesHasRunningOverlapRequest, bool
     ),
     ("watches", "move"): Route(
-        f"{BASE_PATH}/watch/move", WatchesMoveRequest, WatchMoveResult, mutating=True
+        f"{V1_BASE_PATH}/watch/move", WatchesMoveRequest, WatchMoveResult, mutating=True
     ),
     ("watches", "deactivate_under_uri"): Route(
-        f"{BASE_PATH}/watch/deactivate-under-uri",
+        f"{V1_BASE_PATH}/watch/deactivate-under-uri",
         WatchesDeactivateUnderUriRequest,
         list[WatchTask],
         mutating=True,

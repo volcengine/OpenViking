@@ -5,12 +5,22 @@
 from functools import cached_property
 
 from openviking.resource.watch_types import PermissionDeniedError
+from openviking.service.task_execution import StaleTaskExecution
 from openviking.service.task_store import TaskAlreadyActive
 from openviking.storage.internal_http import InternalStoreHTTP, ServiceError
 from openviking_cli.exceptions import ConflictError, InvalidArgumentError, NotFoundError
 
 
 class HTTPTaskService(InternalStoreHTTP):
+    async def load(self, *, require_fencing: bool = True) -> None:
+        """启动时确认同一 peer 的隔离协议；共享客户端只确认一次。"""
+        await super().load()
+        if require_fencing and not getattr(self, "_fencing_checked", False):
+            from .protocol import OPERATIONS, WireModel
+
+            await self.request(OPERATIONS["tasks", "capabilities"], WireModel())
+            self._fencing_checked = True
+
     @cached_property
     def tasks(self):
         from .adapters import HTTPTaskWorkStore
@@ -25,6 +35,8 @@ class HTTPTaskService(InternalStoreHTTP):
 
     @staticmethod
     def raise_service_error(error: ServiceError, status: int, mutating: bool) -> None:
+        if status == 409 and error.code == "stale_execution":
+            raise StaleTaskExecution("Work execution has been superseded")
         details = error.details
         if status == 404 and error.code.lower() == "not_found":
             resource = details.get("resource")

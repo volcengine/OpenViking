@@ -46,6 +46,8 @@ CREATE TABLE ov_tasks_works (
     queue_name VARCHAR(255) COLLATE "C" NOT NULL,
     state VARCHAR(16) COLLATE "C" NOT NULL,
     requeue_count INTEGER NOT NULL DEFAULT 0,
+    delivery_generation BIGINT NOT NULL DEFAULT 0,
+    delivery_token VARCHAR(255) COLLATE "C",
     error TEXT,
     errors JSONB,
     context_count INTEGER NOT NULL DEFAULT 0,

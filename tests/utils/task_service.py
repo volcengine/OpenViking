@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from openviking.resource.watch_types import PermissionDeniedError
+from openviking.service.task_execution import StaleTaskExecution, bind_work_execution
 from openviking.service.task_store import TaskAlreadyActive
 from openviking.storage.task_service import HTTPTaskService
 from openviking.storage.task_service.protocol import (
@@ -39,6 +40,16 @@ class StoreHTTPPeer:
         assert request.headers["Authorization"] == "Bearer library-token"
         assert "x-api-key" not in request.headers
         domain, name, op = ROUTES[request.url.path]
+        if name == "capabilities":
+            return httpx.Response(
+                200,
+                json={
+                    "result": {
+                        "protocol_version": "2",
+                        "execution_fencing": True,
+                    }
+                },
+            )
         params = op.request.model_validate_json(request.content)
         values = {key: getattr(params, key) for key in type(params).model_fields}
         if isinstance(values.get("task"), TaskRecordDTO):
@@ -52,7 +63,11 @@ class StoreHTTPPeer:
             else:
                 positional.append(values[key])
         try:
-            result = await method(*positional, **keyword)
+            # 真正跨 HTTP 不继承进程 ContextVar，只使用请求中的执行身份。
+            with bind_work_execution(values.get("execution")):
+                result = await method(*positional, **keyword)
+        except StaleTaskExecution:
+            return self.error(409, "stale_execution", "Work execution has been superseded")
         except TaskAlreadyActive as exc:
             return self.error(
                 409,

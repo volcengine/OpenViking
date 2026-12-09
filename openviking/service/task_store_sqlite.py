@@ -22,7 +22,7 @@ class SQLiteTaskWorkStore(SQLTaskWorkStore):
     provider_name = "SQLite"
     dependency_extra = "sqlite"
     dialect_name = "sqlite"
-    SCHEMA_VERSION = 1
+    SCHEMA_VERSION = 2
 
     @staticmethod
     def _connection_options(values: dict[str, object]) -> tuple[URL, dict[str, object]]:
@@ -65,14 +65,29 @@ class SQLiteTaskWorkStore(SQLTaskWorkStore):
             async with connection.begin():
                 await connection.execute(text("BEGIN IMMEDIATE"))
                 version = await connection.scalar(text("PRAGMA user_version"))
-                if version not in (0, self.SCHEMA_VERSION):
+                if version not in (0, 1, self.SCHEMA_VERSION):
                     raise RuntimeError(f"Unsupported SQLite task schema version: {version}")
                 await connection.run_sync(self._models.Base.metadata.create_all)
-                if version == 0:
+                if version == 1:
+                    table = self._models.Work.__tablename__
+                    await connection.execute(
+                        text(
+                            f'ALTER TABLE "{table}" ADD COLUMN delivery_generation BIGINT NOT NULL DEFAULT 0'
+                        )
+                    )
+                    await connection.execute(
+                        text(f'ALTER TABLE "{table}" ADD COLUMN delivery_token VARCHAR(255)')
+                    )
+                if version != self.SCHEMA_VERSION:
                     await connection.execute(text(f"PRAGMA user_version={self.SCHEMA_VERSION}"))
 
     @asynccontextmanager
-    async def _transaction(self) -> AsyncGenerator[AsyncSession, None]:
+    async def _transaction(
+        self,
+        *,
+        execution_task: str | None = None,
+        execution_work: str | None = None,
+    ) -> AsyncGenerator[AsyncSession, None]:
         session_factory = self._session_factory
         # Queue local writers before taking a pool connection. SQLite's busy timeout
         # still applies to writers outside this store, not to our own write backlog.
@@ -80,6 +95,8 @@ class SQLiteTaskWorkStore(SQLTaskWorkStore):
             async with session_factory() as session:
                 async with session.begin():
                     await session.execute(text("BEGIN IMMEDIATE"))
+                    await self._verify_execution(session)
+                    await self._require_execution(session, execution_task, execution_work)
                     yield session
 
     @staticmethod
