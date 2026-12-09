@@ -19,7 +19,7 @@ import { capabilities } from '../../../daemon/src/capabilities.mjs';
 import { bundledLarkCli } from '../../../daemon/src/lark-cli-bin.mjs';
 import { qrMatrix } from '../../../cli/src/qr-code.mjs';
 import { readManifest } from '../../../cli/src/manifest.mjs';
-import { emailAccountPath, emailInstanceId, mailboxesOf, providerFor, writeEmailAccount } from '../../../cli/src/email.mjs';
+import { emailAccountPath, emailInstanceId, mailboxesOf, providerFor, readEmailAccount } from '../../../cli/src/email.mjs';
 import { appManifest, createAppUrl } from '../../../cli/src/slack.mjs';
 import { consentChoices, consentOutdated, PRIVACY_CAPABILITIES, PRIVACY_CONSENT_VERSION } from '../../../cli/src/privacy-consent.mjs';
 import { which } from '../../../cli/src/runtimes.mjs';
@@ -569,6 +569,31 @@ function classifyBindError(type, error) {
   return { code: 'bind_failed', message: msg };
 }
 
+function writeEmailAccountExclusive(file, account) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, `${JSON.stringify(account, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+  fs.chmodSync(file, 0o600);
+}
+
+function allocateExclusiveEmailAccount(env, agentId, address, existingIds, accountDoc) {
+  const taken = [...existingIds];
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const mailboxId = emailInstanceId(address, taken);
+    const accountPath = emailAccountPath(env, agentId, mailboxId);
+    try {
+      writeEmailAccountExclusive(accountPath, accountDoc);
+      return { mailboxId, accountPath };
+    } catch (error) {
+      if (error?.code === 'EEXIST') {
+        taken.push(mailboxId);
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new FlowError(409, 'manifest_conflict');
+}
+
 export function createChannelFlows({
   env = process.env,
   fetchImpl = globalThis.fetch,
@@ -579,14 +604,50 @@ export function createChannelFlows({
 } = {}) {
   const drivers = { ...defaultDrivers({ fetchImpl }), ...(customDrivers ?? {}) };
   let active = null;
+  let starting = false;
+  const syncLocks = new Map();
 
   const isFlowActive = (flow) => Boolean(flow && ['running', 'committing', 'cancelling'].includes(flow.state));
 
-  function assertNotBusy() {
+  function assertExternalNotBusy() {
     const setupState = setup?.latest?.()?.state;
     if (setupState === 'running' || setupState === 'cancelling') throw new FlowError(409, 'busy');
     if (jobs?.busy?.()) throw new FlowError(409, 'busy');
-    if (isFlowActive(active)) throw new FlowError(409, 'busy');
+  }
+
+  function assertNotBusy() {
+    assertExternalNotBusy();
+    if (starting || isFlowActive(active)) throw new FlowError(409, 'busy');
+  }
+
+  // Synchronously claims the single interactive flow slot before any await so
+  // concurrent start requests (e.g. manual Lark verification or new-instance
+  // setup) cannot both pass the busy check and overwrite `active`.
+  function reserveStart() {
+    assertNotBusy();
+    starting = true;
+    let released = false;
+    return () => {
+      if (!released) {
+        released = true;
+        starting = false;
+      }
+    };
+  }
+
+  async function withInstanceSyncLock(instanceId, fn) {
+    const prev = syncLocks.get(instanceId) ?? Promise.resolve();
+    let releaseNext;
+    const next = new Promise((resolve) => { releaseNext = resolve; });
+    const tail = prev.then(() => next);
+    syncLocks.set(instanceId, tail);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      releaseNext();
+      if (syncLocks.get(instanceId) === tail) syncLocks.delete(instanceId);
+    }
   }
 
   function startServiceJob(action, instanceId) {
@@ -690,20 +751,29 @@ export function createChannelFlows({
 
     let connectorId = type;
     if (type === 'dingtalk') {
-      try {
-        await drivers.verifyDingTalk(validated, agent.dataDir);
-      } catch (error) {
-        const classified = classifyBindError('dingtalk', error);
-        throw new FlowError(400, classified.code, { message: classified.message });
-      }
-      updateManifest(configPath, (value, deployment) => {
-        if (body.revision && manifestRevision(value) !== body.revision) throw new FlowError(409, 'manifest_conflict');
-        const index = deployment.agents.findIndex((item) => item.id === agent.id);
-        if (index < 0) throw new FlowError(404, 'instance_not_found');
-        const current = value.agents[index];
-        const list = Array.isArray(current.connectors) ? [...current.connectors] : [current.channel || 'lark'];
-        if (!list.includes('dingtalk')) list.push('dingtalk');
-        current.connectors = list;
+      await withInstanceSyncLock(agent.id, async () => {
+        const { value: latest } = readManifest(env);
+        if (body.revision && body.revision !== manifestRevision(latest)) throw new FlowError(409, 'manifest_conflict');
+        const freshAgent = latest?.agents?.find((item) => item.id === agent.id);
+        if (!freshAgent) throw new FlowError(404, 'instance_not_found');
+        const currentConnectors = Array.isArray(freshAgent.connectors) ? freshAgent.connectors : [freshAgent.channel || 'lark'];
+        if (currentConnectors.includes('dingtalk')) throw new FlowError(409, 'channel_already_connected');
+        try {
+          await drivers.verifyDingTalk(validated, agent.dataDir);
+        } catch (error) {
+          const classified = classifyBindError('dingtalk', error);
+          throw new FlowError(400, classified.code, { message: classified.message });
+        }
+        updateManifest(configPath, (value, deployment) => {
+          if (body.revision && manifestRevision(value) !== body.revision) throw new FlowError(409, 'manifest_conflict');
+          const index = deployment.agents.findIndex((item) => item.id === agent.id);
+          if (index < 0) throw new FlowError(404, 'instance_not_found');
+          const current = value.agents[index];
+          const list = Array.isArray(current.connectors) ? [...current.connectors] : [current.channel || 'lark'];
+          if (list.includes('dingtalk')) throw new FlowError(409, 'channel_already_connected');
+          list.push('dingtalk');
+          current.connectors = list;
+        });
       });
     } else {
       let verified;
@@ -713,29 +783,47 @@ export function createChannelFlows({
         const classified = classifyBindError('email', error);
         throw new FlowError(400, classified.code, { message: classified.message });
       }
-      const mailboxId = emailInstanceId(validated.address, existingMailboxes.map((item) => item.id));
-      const accountPath = emailAccountPath(env, agent.id, mailboxId);
       const accountDoc = { address: validated.address, password: validated.password, imap: validated.imap, smtp: validated.smtp };
-      writeEmailAccount(accountPath, accountDoc);
-      connectorId = mailboxId;
-      try {
-        updateManifest(configPath, (value, deployment) => {
-          if (body.revision && manifestRevision(value) !== body.revision) throw new FlowError(409, 'manifest_conflict');
-          const index = deployment.agents.findIndex((item) => item.id === agent.id);
-          if (index < 0) throw new FlowError(404, 'instance_not_found');
-          const current = value.agents[index];
-          const list = Array.isArray(current.connectors) ? [...current.connectors] : [current.channel || 'lark'];
-          if (!list.includes('email')) list.push('email');
-          current.connectors = list;
-          const accounts = Array.isArray(current.emailAccounts) ? [...current.emailAccounts] : [];
-          if (accounts.some((entry) => entry.id === mailboxId)) throw new FlowError(409, 'manifest_conflict');
-          accounts.push({ id: mailboxId, config: accountPath });
-          current.emailAccounts = accounts;
-        });
-      } catch (error) {
-        fs.rmSync(accountPath, { force: true });
-        throw error;
-      }
+      // Serialize commits for the same instance, recompute mailboxId inside the
+      // manifest lock, exclusively create the credential file (`wx`), and only
+      // remove a file exclusively created by this request if saving fails.
+      connectorId = await withInstanceSyncLock(agent.id, async () => {
+        let createdAccountPath = null;
+        let allocatedId = null;
+        try {
+          updateManifest(configPath, (value, deployment) => {
+            if (body.revision && manifestRevision(value) !== body.revision) throw new FlowError(409, 'manifest_conflict');
+            const index = deployment.agents.findIndex((item) => item.id === agent.id);
+            if (index < 0) throw new FlowError(404, 'instance_not_found');
+            const current = value.agents[index];
+            const accounts = Array.isArray(current.emailAccounts) ? [...current.emailAccounts] : [];
+            const latestTaken = accounts
+              .map((entry) => readEmailAccount(entry.config)?.address?.toLowerCase())
+              .filter(Boolean);
+            if (latestTaken.includes(validated.address)) {
+              throw new FlowError(400, 'validation_failed', { fieldErrors: { address: 'email_already_connected' } });
+            }
+            const { mailboxId, accountPath } = allocateExclusiveEmailAccount(
+              env,
+              agent.id,
+              validated.address,
+              accounts.map((entry) => entry.id),
+              accountDoc,
+            );
+            createdAccountPath = accountPath;
+            allocatedId = mailboxId;
+            const list = Array.isArray(current.connectors) ? [...current.connectors] : [current.channel || 'lark'];
+            if (!list.includes('email')) list.push('email');
+            current.connectors = list;
+            accounts.push({ id: mailboxId, config: accountPath });
+            current.emailAccounts = accounts;
+          });
+          return allocatedId;
+        } catch (error) {
+          if (createdAccountPath) fs.rmSync(createdAccountPath, { force: true });
+          throw error;
+        }
+      });
       const restart = startServiceJob('restart', agent.id);
       return {
         saved: true,
@@ -764,42 +852,52 @@ export function createChannelFlows({
     larkCliBin = null,
     onCommit,
     onCleanup = null,
+    reservation = null,
   }) {
-    assertNotBusy();
-    if (channelType === 'lark' && validated.source === 'manual') {
-      await drivers.verifyLarkManualApp(validated.app);
-    }
-
-    const controller = new AbortController();
-    const flow = {
-      id: randomBytes(8).toString('hex'),
-      mode,
-      instanceId,
-      channelType,
-      state: 'running',
-      version: 1,
-      seenAt: Date.now(),
-      step: { current: 1, total: 1, labelKey: `${channelType}_connecting` },
-      scan: null,
-      challenge: null,
-      inputRequest: null,
-      warnings: [],
-      result: null,
-      error: null,
-      controller,
-      idleTimer: null,
-    };
-
-    const idle = setInterval(() => {
-      if (Date.now() - flow.seenAt > idleMs && ['running', 'cancelling'].includes(flow.state)) {
-        flow.state = 'cancelling';
-        touch(flow);
-        controller.abort(new Error('flow_idle_timeout'));
+    const release = reservation ?? reserveStart();
+    let flow;
+    let controller;
+    try {
+      if (channelType === 'lark' && validated.source === 'manual') {
+        await drivers.verifyLarkManualApp(validated.app);
       }
-    }, Math.min(idleMs, 30_000));
-    idle.unref();
-    flow.idleTimer = idle;
-    active = flow;
+      // Re-check external locks and active slot right before claiming `active`.
+      assertExternalNotBusy();
+      if (isFlowActive(active)) throw new FlowError(409, 'busy');
+
+      controller = new AbortController();
+      flow = {
+        id: randomBytes(8).toString('hex'),
+        mode,
+        instanceId,
+        channelType,
+        state: 'running',
+        version: 1,
+        seenAt: Date.now(),
+        step: { current: 1, total: 1, labelKey: `${channelType}_connecting` },
+        scan: null,
+        challenge: null,
+        inputRequest: null,
+        warnings: [],
+        result: null,
+        error: null,
+        controller,
+        idleTimer: null,
+      };
+
+      const idle = setInterval(() => {
+        if (Date.now() - flow.seenAt > idleMs && ['running', 'cancelling'].includes(flow.state)) {
+          flow.state = 'cancelling';
+          touch(flow);
+          controller.abort(new Error('flow_idle_timeout'));
+        }
+      }, Math.min(idleMs, 30_000));
+      idle.unref();
+      flow.idleTimer = idle;
+      active = flow;
+    } finally {
+      release();
+    }
 
     const callbacks = {
       onStep: (current, total, labelKey) => {
@@ -996,7 +1094,7 @@ export function createChannelFlows({
   }
 
   function isBusy() {
-    return isFlowActive(active);
+    return starting || isFlowActive(active);
   }
 
   return {
@@ -1009,6 +1107,7 @@ export function createChannelFlows({
     cancelFlow,
     startServiceJob,
     assertNotBusy,
+    reserveStart,
     isBusy,
   };
 }

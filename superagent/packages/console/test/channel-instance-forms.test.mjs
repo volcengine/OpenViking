@@ -435,7 +435,7 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   }
   assert.equal(cancelSnap.state, 'cancelled');
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
-  assert.equal(fs.existsSync(path.join(ctx.superagentHome, 'ov-work.json')), false);
+  assert.equal(fs.existsSync(path.join(ctx.superagentHome, 'ov', 'work.json')), false);
   assert.equal(JSON.parse(fs.readFileSync(ctx.configPath, 'utf8')).agents.length, 1);
 
   // Successful create flow commits atomically and starts new instance
@@ -544,7 +544,7 @@ test('new-instance early binding error cleans up staging files and supports firs
     },
   }), (e) => e.status === 400 && e.code === 'lark_credentials_invalid');
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
-  assert.equal(fs.existsSync(path.join(ctx.superagentHome, 'ov-primary.json')), false);
+  assert.equal(fs.existsSync(path.join(ctx.superagentHome, 'ov', 'primary.json')), false);
 
   // Creating the very first instance (no manifest on disk yet) succeeds cleanly
   const flow = await client.newInstance.startFlow({
@@ -570,4 +570,268 @@ test('new-instance early binding error cleans up staging files and supports firs
   assert.equal(manifest.agents.length, 1);
   assert.equal(manifest.agents[0].channel, 'weixin');
   assert.equal(fs.readFileSync(path.join(ctx.superagentHome, 'data', 'primary', 'weixin.sqlite3'), 'utf8'), 'wx-db');
+});
+
+test('concurrent email submissions serialize commits, preserve winner credentials, and recompute IDs under lock', async (t) => {
+  const ctx = makeTempEnv(t);
+  writeTestManifest(ctx);
+  const jobs = createFakeJobs();
+
+  // Hold two verifyEmail calls so both requests pass initial reads before either commits.
+  const gates = [];
+  const channelFlows = createChannelFlows({
+    env: ctx.env,
+    jobs,
+    drivers: {
+      async verifyEmail() {
+        const d = Promise.withResolvers();
+        gates.push(d);
+        await d.promise;
+        return { idle: true };
+      },
+    },
+  });
+
+  const apiKey = 'race-email-key';
+  const srv = await createConsoleServer({ env: ctx.env, host: '127.0.0.1', port: 0, apiKey, channelFlows, jobs });
+  t.after(() => srv.close());
+  const client = createConsoleClient({ baseUrl: srv.url.replace(/\/$/, ''), apiKey });
+  const inst = client.instance('primary');
+  const catalog = await inst.channelCatalog();
+
+  // Scenario 1: Two tabs submit first Gmail mailbox with the same revision concurrently.
+  const reqA = inst.addChannel({
+    revision: catalog.revision,
+    channelType: 'email',
+    payload: { address: 'winner@gmail.com', password: 'aaaa bbbb cccc dddd' },
+  });
+  const reqB = inst.addChannel({
+    revision: catalog.revision,
+    channelType: 'email',
+    payload: { address: 'loser@gmail.com', password: 'zzzz yyyy xxxx wwww' },
+  });
+  for (let i = 0; i < 30 && gates.length < 2; i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(gates.length, 2);
+
+  gates[0].resolve();
+  const resA = await reqA;
+  assert.equal(resA.saved, true);
+  assert.equal(resA.connectorId, 'email-gmail');
+
+  gates[1].resolve();
+  await assert.rejects(() => reqB, (e) => e.status === 409 && e.code === 'manifest_conflict');
+
+  // Winner's credential file must remain intact (neither overwritten nor deleted by loser).
+  const manifestAfterRace = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8'));
+  assert.equal(manifestAfterRace.agents[0].emailAccounts.length, 1);
+  const winnerPath = manifestAfterRace.agents[0].emailAccounts[0].config;
+  const winnerDoc = JSON.parse(fs.readFileSync(winnerPath, 'utf8'));
+  assert.equal(winnerDoc.address, 'winner@gmail.com');
+  assert.equal(winnerDoc.password, 'aaaabbbbccccdddd');
+
+  // Scenario 2: Two concurrent requests without revision for same provider (QQ) recompute unique IDs under lock.
+  gates.length = 0;
+  const reqC = inst.addChannel({
+    channelType: 'email',
+    payload: { address: 'one@qq.com', password: 'qq-password-1' },
+  });
+  const reqD = inst.addChannel({
+    channelType: 'email',
+    payload: { address: 'two@qq.com', password: 'qq-password-2' },
+  });
+  for (let i = 0; i < 30 && gates.length < 2; i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(gates.length, 2);
+  gates[0].resolve();
+  gates[1].resolve();
+  const [resC, resD] = await Promise.all([reqC, reqD]);
+  assert.notEqual(resC.connectorId, resD.connectorId);
+
+  const finalManifest = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8'));
+  assert.equal(finalManifest.agents[0].emailAccounts.length, 3);
+  const savedAddresses = finalManifest.agents[0].emailAccounts.map((acc) => JSON.parse(fs.readFileSync(acc.config, 'utf8')).address);
+  assert.deepEqual(savedAddresses.sort(), ['one@qq.com', 'two@qq.com', 'winner@gmail.com']);
+});
+
+test('concurrent new-instance creation rejects overlapping starts with busy and never deletes another writer OV config on EEXIST', async (t) => {
+  const ctx = makeTempEnv(t);
+  writeTestManifest(ctx);
+  const jobs = createFakeJobs();
+
+  // Case A: Two concurrent requests to the same instanceCreator serialize via flow reservation (2nd gets 409 busy).
+  const allocGate = Promise.withResolvers();
+  const flowsA = createChannelFlows({
+    env: ctx.env,
+    jobs,
+    drivers: {
+      async bindWeixin({ signal }) {
+        await new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+        return {};
+      },
+    },
+  });
+  let allocCount = 0;
+  const creatorA = createInstanceCreator({
+    env: ctx.env,
+    jobs,
+    channelFlows: flowsA,
+    allocate: async () => {
+      allocCount += 1;
+      if (allocCount === 1) await allocGate.promise;
+      return 19960;
+    },
+    detect: {
+      runtimes: async () => [{ id: 'codex', label: 'Codex', model: 'codex', available: true, builtIn: false, note: 'ready' }],
+      discoverOV: async () => [],
+      openViking: async () => ({ usable: true, url: 'http://127.0.0.1:1933', authMode: 'none', version: '0.5.8' }),
+    },
+    soulTools: { read: async () => '', write: async () => {} },
+  });
+
+  const preA = await creatorA.preflight({ writable: true });
+  const ovA = await creatorA.checkOv({ mode: 'manual', url: 'http://127.0.0.1:1933', instanceId: 'work' });
+  const payload = {
+    revision: preA.revision,
+    id: 'work',
+    displayName: 'Work',
+    workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
+    role: 'colleague',
+    ovToken: ovA.ovToken,
+    runtimeId: 'codex',
+    channelType: 'weixin',
+    channelPayload: {},
+  };
+
+  const firstStart = creatorA.startCreateFlow(payload);
+  await new Promise((r) => setTimeout(r, 20));
+  await assert.rejects(() => creatorA.startCreateFlow(payload), (e) => e.status === 409 && e.code === 'busy');
+  allocGate.resolve();
+  const startedFlow = await firstStart;
+  await creatorA.cancelFlow(startedFlow.id);
+  for (let i = 0; i < 30 && creatorA.readFlow(startedFlow.id)?.state !== 'cancelled'; i += 1) {
+    await new Promise((r) => setTimeout(r, 15));
+  }
+
+  // Case B: External/racing writer creates ov/work.json right before exclusive (`wx`) write executes.
+  // Loser hitting EEXIST must return 409 manifest_conflict and MUST NOT delete winner's ov/work.json.
+  const winnerPath = path.join(ctx.superagentHome, 'ov', 'work.json');
+  const winnerMarker = JSON.stringify({ url: 'http://127.0.0.1:1933', marker: 'winner-must-survive' });
+  const flowsB = createChannelFlows({ env: ctx.env, jobs });
+  const creatorB = createInstanceCreator({
+    env: ctx.env,
+    jobs,
+    channelFlows: flowsB,
+    allocate: async () => 19961,
+    detect: {
+      runtimes: async () => [{ id: 'codex', label: 'Codex', model: 'codex', available: true, builtIn: false, note: 'ready' }],
+      discoverOV: async () => [],
+      openViking: async () => ({ usable: true, url: 'http://127.0.0.1:1933', authMode: 'none', version: '0.5.8' }),
+    },
+    soulTools: { read: async () => '', write: async () => {} },
+  });
+  const preB = await creatorB.preflight({ writable: true });
+  const ovB = await creatorB.checkOv({ mode: 'manual', url: 'http://127.0.0.1:1933', instanceId: 'work' });
+  const origWrite = fs.writeFileSync;
+  let tripped = false;
+  t.mock.method(fs, 'writeFileSync', (file, data, opts) => {
+    if (!tripped && file === winnerPath && opts?.flag === 'wx') {
+      tripped = true;
+      // Another writer creates the file just before our exclusive write executes.
+      fs.mkdirSync(path.dirname(winnerPath), { recursive: true, mode: 0o700 });
+      origWrite(winnerPath, winnerMarker, { mode: 0o600 });
+    }
+    return origWrite(file, data, opts);
+  });
+
+  await assert.rejects(() => creatorB.startCreateFlow({
+    revision: preB.revision,
+    id: 'work',
+    displayName: 'Work',
+    workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
+    role: 'colleague',
+    ovToken: ovB.ovToken,
+    runtimeId: 'codex',
+    channelType: 'weixin',
+    channelPayload: {},
+  }), (e) => e.status === 409 && e.code === 'manifest_conflict');
+
+  // Winner's ov-work.json must still exist untouched!
+  assert.equal(fs.existsSync(winnerPath), true);
+  assert.equal(fs.readFileSync(winnerPath, 'utf8'), winnerMarker);
+  // Loser's staging dir must be cleaned up.
+  assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
+});
+
+test('concurrent manual Lark bindings cannot bypass busy check or orphan the active flow', async (t) => {
+  const ctx = makeTempEnv(t);
+  writeTestManifest(ctx);
+  // Make primary use weixin so lark is available to add.
+  const m = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8'));
+  m.agents[0].channel = 'weixin';
+  m.agents[0].connectors = ['weixin'];
+  delete m.agents[0].profile;
+  fs.writeFileSync(ctx.configPath, `${JSON.stringify(m, null, 2)}\n`);
+
+  const jobs = createFakeJobs();
+  const verifyGate = Promise.withResolvers();
+  let verifyCalls = 0;
+
+  const channelFlows = createChannelFlows({
+    env: ctx.env,
+    jobs,
+    drivers: {
+      async verifyLarkManualApp() {
+        verifyCalls += 1;
+        await verifyGate.promise;
+        return { token: 'tok', inspected: null };
+      },
+      async bindLark({ signal }) {
+        await new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+        return { profile: 'superagent-primary', ownerOpenId: 'ou_1' };
+      },
+    },
+  });
+
+  const apiKey = 'lark-race-key';
+  const srv = await createConsoleServer({ env: ctx.env, host: '127.0.0.1', port: 0, apiKey, channelFlows, jobs });
+  t.after(() => srv.close());
+  const client = createConsoleClient({ baseUrl: srv.url.replace(/\/$/, ''), apiKey });
+  const inst = client.instance('primary');
+  const catalog = await inst.channelCatalog();
+
+  const larkBody = {
+    revision: catalog.revision,
+    channelType: 'lark',
+    payload: {
+      source: 'manual',
+      appId: 'cli_a1b2c3d4',
+      appSecret: 'secret-1',
+      brand: 'feishu',
+      privacyConsent: { accepted: true, capabilities: [] },
+    },
+  };
+
+  // Start request 1, which pauses inside verifyLarkManualApp.
+  const req1 = inst.startChannelFlow(larkBody);
+  for (let i = 0; i < 30 && verifyCalls < 1; i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(verifyCalls, 1);
+
+  // While request 1 is verifying, request 2 and setup.start must BOTH be rejected with 409 busy.
+  await assert.rejects(() => inst.startChannelFlow(larkBody), (e) => e.status === 409 && e.code === 'busy');
+  await assert.rejects(() => client.setup.start('zh'), (e) => e.status === 409 && e.code === 'busy');
+  assert.equal(verifyCalls, 1);
+
+  // Release request 1: its flow becomes active, readable, and cancellable (never orphaned).
+  verifyGate.resolve();
+  const flow1 = await req1;
+  assert.equal(flow1.state, 'running');
+  const read1 = await inst.readChannelFlow(flow1.id);
+  assert.equal(read1.id, flow1.id);
+
+  await inst.cancelChannelFlow(flow1.id);
+  let snap = flow1;
+  for (let i = 0; i < 30 && snap.state !== 'cancelled'; i += 1) {
+    await new Promise((r) => setTimeout(r, 15));
+    snap = await inst.readChannelFlow(flow1.id);
+  }
+  assert.equal(snap.state, 'cancelled');
 });

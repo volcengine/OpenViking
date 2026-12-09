@@ -433,224 +433,239 @@ export function createInstanceCreator({
   async function startCreateFlow(body) {
     pruneCache(ovVerifiedCache);
     pruneCache(dshVerifiedCache);
-    channelFlows.assertNotBusy();
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new FlowError(400, 'invalid_body');
+    const release = channelFlows.reserveStart();
+    let handedOff = false;
+    try {
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new FlowError(400, 'invalid_body');
 
-    const homeDir = resolveHome(env);
-    const { path: configPath, value: manifest } = readManifest(env);
-    if (body.revision && body.revision !== manifestRevision(manifest)) throw new FlowError(409, 'manifest_conflict');
+      const homeDir = resolveHome(env);
+      const { path: configPath, value: manifest } = readManifest(env);
+      if (body.revision && body.revision !== manifestRevision(manifest)) throw new FlowError(409, 'manifest_conflict');
 
-    const fieldErrors = {};
-    const id = trimString(body.id) || suggestInstanceId(manifest);
-    const idProblem = instanceIdProblem(id, manifest);
-    if (idProblem) fieldErrors.id = idProblem;
+      const fieldErrors = {};
+      const id = trimString(body.id) || suggestInstanceId(manifest);
+      const idProblem = instanceIdProblem(id, manifest);
+      if (idProblem) fieldErrors.id = idProblem;
 
-    const displayName = trimString(body.displayName);
-    if (!displayName) fieldErrors.displayName = 'required';
-    else if (displayName.length > 40) fieldErrors.displayName = 'display_name_too_long';
+      const displayName = trimString(body.displayName);
+      if (!displayName) fieldErrors.displayName = 'required';
+      else if (displayName.length > 40) fieldErrors.displayName = 'display_name_too_long';
 
-    const rawWorkspace = trimString(body.workspace) || path.join(homeDir, 'superagent-workspace', id);
-    const workspace = path.resolve(expandHome(rawWorkspace, homeDir));
-    if (workspace === homeDir) fieldErrors.workspace = 'workspace_is_home';
-    else if (workspace.startsWith(`${superagentHome(env)}${path.sep}`) || workspace === superagentHome(env)) {
-      fieldErrors.workspace = 'workspace_in_superagent_home';
-    }
-
-    const role = body.role === 'keep' || body.role == null || body.role === '' ? null : trimString(body.role);
-    if (role !== null && !ROLE_PRESETS.includes(role)) fieldErrors.role = 'invalid_role';
-    const soulAction = body.soulAction === 'replace' ? 'replace' : 'keep';
-
-    const ovEntry = ovVerifiedCache.get(trimString(body.ovToken));
-    if (!ovEntry) fieldErrors.ovToken = 'ov_not_verified';
-
-    const runtimes = await getRuntimes(manifest);
-    const runtimeId = trimString(body.runtimeId);
-    const runtime = runtimes.find((item) => item.id === runtimeId);
-    if (!runtime || !runtime.available) fieldErrors.runtimeId = 'runtime_unavailable';
-
-    let dshDraft = null;
-    let dshSkillRoots = null;
-    if (runtime?.id === 'dsh') {
-      const allowedRoots = dshSkillRootChoices('isolated');
-      dshSkillRoots = Array.isArray(body.dshSkillRoots) ? body.dshSkillRoots : defaultDshSkillRoots('isolated');
-      if (dshSkillRoots.some((root) => !allowedRoots.includes(root))
-        || new Set(dshSkillRoots).size !== dshSkillRoots.length) {
-        fieldErrors.dshSkillRoots = 'invalid_skill_roots';
+      const rawWorkspace = trimString(body.workspace) || path.join(homeDir, 'superagent-workspace', id);
+      const workspace = path.resolve(expandHome(rawWorkspace, homeDir));
+      if (workspace === homeDir) fieldErrors.workspace = 'workspace_is_home';
+      else if (workspace.startsWith(`${superagentHome(env)}${path.sep}`) || workspace === superagentHome(env)) {
+        fieldErrors.workspace = 'workspace_in_superagent_home';
       }
-      if (trimString(body.dshToken)) {
-        const cachedDsh = dshVerifiedCache.get(trimString(body.dshToken));
-        if (!cachedDsh) fieldErrors.dshToken = 'dsh_not_verified';
-        else dshDraft = cachedDsh.draft;
-      } else if (!runtime.route) {
-        fieldErrors.dshToken = 'dsh_model_required';
-      }
-    }
 
-    const channelType = trimString(body.channelType);
-    if (!BUILTIN_CHANNELS.includes(channelType)) {
-      fieldErrors.channelType = 'invalid_primary_channel';
-    }
+      const role = body.role === 'keep' || body.role == null || body.role === '' ? null : trimString(body.role);
+      if (role !== null && !ROLE_PRESETS.includes(role)) fieldErrors.role = 'invalid_role';
+      const soulAction = body.soulAction === 'replace' ? 'replace' : 'keep';
 
-    if (Object.keys(fieldErrors).length) {
-      throw new FlowError(400, 'validation_failed', { fieldErrors });
-    }
+      const ovEntry = ovVerifiedCache.get(trimString(body.ovToken));
+      if (!ovEntry) fieldErrors.ovToken = 'ov_not_verified';
 
-    const larkCliBin = channelType === 'lark' ? resolveLarkCliBin(env, manifest) : null;
-    const validatedChannel = validateChannelInput(channelType, body.channelPayload ?? {}, {
-      requireConsent: channelType === 'lark',
-      larkCliAvailable: Boolean(larkCliBin),
-    });
+      const runtimes = await getRuntimes(manifest);
+      const runtimeId = trimString(body.runtimeId);
+      const runtime = runtimes.find((item) => item.id === runtimeId);
+      if (!runtime || !runtime.available) fieldErrors.runtimeId = 'runtime_unavailable';
 
-    const dataDir = path.join(superagentHome(env), 'data', id);
-    const identityMode = trimString(body.identityMode) || 'key';
-    const detectedOv = { ...ovEntry.detected, identity: { mode: identityMode } };
-
-    // Build candidate manifest and validate BEFORE touching disk or showing QR.
-    const candidatePort = await allocate(manifest);
-    const probeEnv = detectionEnv(env, manifest);
-    const pinned = runtime.binEnv && runtime.bin ? { [runtime.binEnv]: runtime.bin } : {};
-    const buildAgent = ({ ovConfig, port, bound = null }) => {
-      let model = runtime.model;
-      if (dshDraft) model = `dsh:${dshDraft.route}/${dshDraft.model}`;
-      else if (BARE_DSH_MODELS.has(model) && runtime.route) model = `dsh:${runtime.route}`;
-      const agent = {
-        id,
-        displayName,
-        channel: channelType,
-        connectors: [channelType],
-        dataDir,
-        workspace,
-        model,
-        soulUri: OV_SOUL_URI,
-        ovConfig,
-        scheduler: WORKER_RUNTIMES.includes(runtime.id) ? 'workers' : 'legacy',
-      };
-      if (runtime.id === 'dsh') {
-        agent.dshHomeMode = 'isolated';
-        agent.dshSkillRoots = [...dshSkillRoots];
-      }
-      if (channelType === 'lark') {
-        agent.profile = bound?.profile || `superagent-${id}`;
-        if (validatedChannel.access === 'bot') {
-          agent.larkMessageAccess = 'bot';
-          if (bound?.ownerOpenId) agent.larkOwnerOpenId = bound.ownerOpenId;
+      let dshDraft = null;
+      let dshSkillRoots = null;
+      if (runtime?.id === 'dsh') {
+        const allowedRoots = dshSkillRootChoices('isolated');
+        dshSkillRoots = Array.isArray(body.dshSkillRoots) ? body.dshSkillRoots : defaultDshSkillRoots('isolated');
+        if (dshSkillRoots.some((root) => !allowedRoots.includes(root))
+          || new Set(dshSkillRoots).size !== dshSkillRoots.length) {
+          fieldErrors.dshSkillRoots = 'invalid_skill_roots';
         }
-        if (validatedChannel.privacyConsent) agent.privacyConsent = validatedChannel.privacyConsent;
+        if (trimString(body.dshToken)) {
+          const cachedDsh = dshVerifiedCache.get(trimString(body.dshToken));
+          if (!cachedDsh) fieldErrors.dshToken = 'dsh_not_verified';
+          else dshDraft = cachedDsh.draft;
+        } else if (!runtime.route) {
+          fieldErrors.dshToken = 'dsh_model_required';
+        }
       }
-      return withDefaultTempDir({ ...agent, port }, {
-        OV_SUPERAGENT_TEMP_DIR: env.OV_SUPERAGENT_TEMP_DIR ?? manifest?.env?.OV_SUPERAGENT_TEMP_DIR,
+
+      const channelType = trimString(body.channelType);
+      if (!BUILTIN_CHANNELS.includes(channelType)) {
+        fieldErrors.channelType = 'invalid_primary_channel';
+      }
+
+      if (Object.keys(fieldErrors).length) {
+        throw new FlowError(400, 'validation_failed', { fieldErrors });
+      }
+
+      const larkCliBin = channelType === 'lark' ? resolveLarkCliBin(env, manifest) : null;
+      const validatedChannel = validateChannelInput(channelType, body.channelPayload ?? {}, {
+        requireConsent: channelType === 'lark',
+        larkCliAvailable: Boolean(larkCliBin),
       });
-    };
 
-    const previewOvConfig = availableInstanceOvConfig(env, id, new Set(manifest?.agents?.map((a) => a.ovConfig) ?? []));
-    try {
-      validateManifest(configPath, withInstance(manifest, buildAgent({ ovConfig: previewOvConfig, port: candidatePort }), pinned));
-    } catch (error) {
-      throw new FlowError(400, 'invalid_manifest', { message: String(error?.message ?? error) });
-    }
+      const dataDir = path.join(superagentHome(env), 'data', id);
+      const identityMode = trimString(body.identityMode) || 'key';
+      const detectedOv = { ...ovEntry.detected, identity: { mode: identityMode } };
 
-    // Prepare isolated staging dir & pending OV config before binding starts.
-    fs.mkdirSync(superagentHome(env), { recursive: true, mode: 0o700 });
-    const stagingDir = fs.mkdtempSync(path.join(superagentHome(env), `.staging-${id}-`));
-    const registrations = new OVRegistrations();
-    let pendingOvConfig = null;
-    try {
-      const reserved = new Set(manifest?.agents?.map((a) => a.ovConfig) ?? []);
-      pendingOvConfig = availableInstanceOvConfig(env, id, reserved);
-      const ovConfigDoc = await instanceOvConfig({ detected: detectedOv, instanceId: id, fetchImpl, registrations });
-      writeInstanceOvConfig({ config: ovConfigDoc, target: pendingOvConfig, exclusive: true });
-      const recheck = await detectors.openViking({ env, homeDir, fetchImpl, configPath: pendingOvConfig });
-      if (!recheck?.usable) {
-        throw new FlowError(503, 'ov_unavailable', { message: recheck?.reason || 'OpenViking check failed' });
+      // Build candidate manifest and validate BEFORE touching disk or showing QR.
+      const candidatePort = await allocate(manifest);
+      const probeEnv = detectionEnv(env, manifest);
+      const pinned = runtime.binEnv && runtime.bin ? { [runtime.binEnv]: runtime.bin } : {};
+      const buildAgent = ({ ovConfig, port, bound = null }) => {
+        let model = runtime.model;
+        if (dshDraft) model = `dsh:${dshDraft.route}/${dshDraft.model}`;
+        else if (BARE_DSH_MODELS.has(model) && runtime.route) model = `dsh:${runtime.route}`;
+        const agent = {
+          id,
+          displayName,
+          channel: channelType,
+          connectors: [channelType],
+          dataDir,
+          workspace,
+          model,
+          soulUri: OV_SOUL_URI,
+          ovConfig,
+          scheduler: WORKER_RUNTIMES.includes(runtime.id) ? 'workers' : 'legacy',
+        };
+        if (runtime.id === 'dsh') {
+          agent.dshHomeMode = 'isolated';
+          agent.dshSkillRoots = [...dshSkillRoots];
+        }
+        if (channelType === 'lark') {
+          agent.profile = bound?.profile || `superagent-${id}`;
+          if (validatedChannel.access === 'bot') {
+            agent.larkMessageAccess = 'bot';
+            if (bound?.ownerOpenId) agent.larkOwnerOpenId = bound.ownerOpenId;
+          }
+          if (validatedChannel.privacyConsent) agent.privacyConsent = validatedChannel.privacyConsent;
+        }
+        return withDefaultTempDir({ ...agent, port }, {
+          OV_SUPERAGENT_TEMP_DIR: env.OV_SUPERAGENT_TEMP_DIR ?? manifest?.env?.OV_SUPERAGENT_TEMP_DIR,
+        });
+      };
+
+      const previewOvConfig = availableInstanceOvConfig(env, id, new Set(manifest?.agents?.map((a) => a.ovConfig) ?? []));
+      try {
+        validateManifest(configPath, withInstance(manifest, buildAgent({ ovConfig: previewOvConfig, port: candidatePort }), pinned));
+      } catch (error) {
+        throw new FlowError(400, 'invalid_manifest', { message: String(error?.message ?? error) });
       }
-    } catch (error) {
-      fs.rmSync(stagingDir, { recursive: true, force: true });
-      if (pendingOvConfig) fs.rmSync(pendingOvConfig, { force: true });
-      await registrations.discard({ fetchImpl }).catch(() => {});
-      throw error;
-    }
 
-    const cleanup = async () => {
-      fs.rmSync(stagingDir, { recursive: true, force: true });
-      if (pendingOvConfig) fs.rmSync(pendingOvConfig, { force: true });
-      await registrations.discard({ fetchImpl }).catch(() => {});
-    };
+      // Prepare isolated staging dir & pending OV config before binding starts.
+      // Only mark `ownedOvConfig` for cleanup AFTER exclusive (`wx`) creation succeeds
+      // so a racing writer can never delete another request's config file.
+      fs.mkdirSync(superagentHome(env), { recursive: true, mode: 0o700 });
+      const stagingDir = fs.mkdtempSync(path.join(superagentHome(env), `.staging-${id}-`));
+      const registrations = new OVRegistrations();
+      let ownedOvConfig = null;
+      try {
+        const ovConfigDoc = await instanceOvConfig({ detected: detectedOv, instanceId: id, fetchImpl, registrations });
+        const reserved = new Set(manifest?.agents?.map((a) => a.ovConfig) ?? []);
+        const targetOvConfig = availableInstanceOvConfig(env, id, reserved);
+        try {
+          writeInstanceOvConfig({ config: ovConfigDoc, target: targetOvConfig, exclusive: true });
+        } catch (error) {
+          if (error?.code === 'EEXIST') throw new FlowError(409, 'manifest_conflict');
+          throw error;
+        }
+        ownedOvConfig = targetOvConfig;
+        const recheck = await detectors.openViking({ env, homeDir, fetchImpl, configPath: ownedOvConfig });
+        if (!recheck?.usable) {
+          throw new FlowError(503, 'ov_unavailable', { message: recheck?.reason || 'OpenViking check failed' });
+        }
+      } catch (error) {
+        fs.rmSync(stagingDir, { recursive: true, force: true });
+        if (ownedOvConfig) fs.rmSync(ownedOvConfig, { force: true });
+        await registrations.discard({ fetchImpl }).catch(() => {});
+        throw error;
+      }
 
-    try {
-      return await channelFlows.startBindingFlow({
-        mode: 'new-instance',
-        instanceId: id,
-        displayName,
-        dataDir: stagingDir,
-        channelType,
-        validated: validatedChannel,
-        profile: channelType === 'lark' ? `superagent-${id}` : null,
-        larkCliBin,
-        onCleanup: cleanup,
-        onCommit: async (bound) => {
-          const { value: latestManifest } = readManifest(env);
-          if (body.revision && manifestRevision(latestManifest) !== body.revision) {
-            throw new FlowError(409, 'manifest_conflict');
-          }
-          const finalPort = await allocate(latestManifest);
-          const finalAgent = buildAgent({ ovConfig: pendingOvConfig, port: finalPort, bound });
+      const cleanup = async () => {
+        fs.rmSync(stagingDir, { recursive: true, force: true });
+        if (ownedOvConfig) fs.rmSync(ownedOvConfig, { force: true });
+        await registrations.discard({ fetchImpl }).catch(() => {});
+      };
 
-          // Move staged connector files into final dataDir and create workspace.
-          moveDirectoryContents(stagingDir, dataDir);
-          fs.rmSync(stagingDir, { recursive: true, force: true });
-          fs.mkdirSync(workspace, { recursive: true, mode: 0o700 });
-
-          if (dshDraft) {
-            await dsh.write({
-              dataDir,
-              draft: dshDraft,
-              bin: runtime.bin || 'dsh',
-              env: probeEnv,
-              dshHomeMode: 'isolated',
-              homeDir,
-            });
-          }
-
-          // Write default listen.json based on role preset.
-          const listenLevel = role === 'qa' ? 'all' : 'mention';
-          try {
-            updateListenFile(path.join(dataDir, 'listen.json'), (value) => { value['*'] = listenLevel; }, { judge: false });
-          } catch {
-            // Non-fatal fallback; daemon initializes default listen config on start.
-          }
-
-          // Seed Soul if a role preset was selected and allowed.
-          const isNewIdentity = identityMode === 'register' || identityMode === 'instance';
-          if (role && (isNewIdentity || !ovEntry.soulExists || soulAction === 'replace')) {
-            try {
-              await soul.write({
-                configPath: pendingOvConfig,
-                uri: OV_SOUL_URI,
-                content: substitutePromptPlaceholders(rolePresetText(role), { agentName: displayName || id }),
-              });
-            } catch {
-              // Non-fatal: matches setup.mjs seedSoul behavior.
+      try {
+        handedOff = true;
+        return await channelFlows.startBindingFlow({
+          mode: 'new-instance',
+          instanceId: id,
+          displayName,
+          dataDir: stagingDir,
+          channelType,
+          validated: validatedChannel,
+          profile: channelType === 'lark' ? `superagent-${id}` : null,
+          larkCliBin,
+          reservation: release,
+          onCleanup: cleanup,
+          onCommit: async (bound) => {
+            const { value: latestManifest } = readManifest(env);
+            if (body.revision && manifestRevision(latestManifest) !== body.revision) {
+              throw new FlowError(409, 'manifest_conflict');
             }
-          }
+            const finalPort = await allocate(latestManifest);
+            const finalAgent = buildAgent({ ovConfig: ownedOvConfig, port: finalPort, bound });
 
-          writeManifest(configPath, withInstance(latestManifest, finalAgent, pinned), { expected: latestManifest });
-          registrations.keep(pendingOvConfig);
-          pendingOvConfig = null; // Committed — do not delete in cleanup.
-          try { saveOVConnection(detectedOv, { env, homeDir }); } catch {}
+            // Move staged connector files into final dataDir and create workspace.
+            moveDirectoryContents(stagingDir, dataDir);
+            fs.rmSync(stagingDir, { recursive: true, force: true });
+            fs.mkdirSync(workspace, { recursive: true, mode: 0o700 });
 
-          const started = channelFlows.startServiceJob('start', id);
-          return {
-            instanceId: id,
-            connectorId: channelType,
-            displayName,
-            primary: true,
-            ...started,
-          };
-        },
-      });
-    } catch (error) {
-      await cleanup();
-      throw error;
+            if (dshDraft) {
+              await dsh.write({
+                dataDir,
+                draft: dshDraft,
+                bin: runtime.bin || 'dsh',
+                env: probeEnv,
+                dshHomeMode: 'isolated',
+                homeDir,
+              });
+            }
+
+            // Write default listen.json based on role preset.
+            const listenLevel = role === 'qa' ? 'all' : 'mention';
+            try {
+              updateListenFile(path.join(dataDir, 'listen.json'), (value) => { value['*'] = listenLevel; }, { judge: false });
+            } catch {
+              // Non-fatal fallback; daemon initializes default listen config on start.
+            }
+
+            // Seed Soul if a role preset was selected and allowed.
+            const isNewIdentity = identityMode === 'register' || identityMode === 'instance';
+            if (role && (isNewIdentity || !ovEntry.soulExists || soulAction === 'replace')) {
+              try {
+                await soul.write({
+                  configPath: ownedOvConfig,
+                  uri: OV_SOUL_URI,
+                  content: substitutePromptPlaceholders(rolePresetText(role), { agentName: displayName || id }),
+                });
+              } catch {
+                // Non-fatal: matches setup.mjs seedSoul behavior.
+              }
+            }
+
+            writeManifest(configPath, withInstance(latestManifest, finalAgent, pinned), { expected: latestManifest });
+            registrations.keep(ownedOvConfig);
+            ownedOvConfig = null; // Committed — do not delete in cleanup.
+            try { saveOVConnection(detectedOv, { env, homeDir }); } catch {}
+
+            const started = channelFlows.startServiceJob('start', id);
+            return {
+              instanceId: id,
+              connectorId: channelType,
+              displayName,
+              primary: true,
+              ...started,
+            };
+          },
+        });
+      } catch (error) {
+        await cleanup();
+        throw error;
+      }
+    } finally {
+      if (!handedOff) release();
     }
   }
 
