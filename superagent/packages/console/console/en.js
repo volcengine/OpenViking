@@ -663,6 +663,7 @@ export default {
   "{0}/{1} 槽位": "{0}/{1} slots",
   "需确认": "Needs confirmation",
   "当前无运行中的任务": "No running tasks",
+  "没有匹配的任务": "No matching tasks",
   "Worker 并发槽位空闲，派发新任务后将在此实时显示进度": "Worker slots are idle. Dispatched tasks will stream progress here.",
   "仅展示最近 {0} 条 · 共 {1} 项": "Showing latest {0} of {1}",
   "查看": "View",

@@ -28,6 +28,7 @@ const SCHEDULER_TEXT = localized(() => ({
   inbox: ['Inbox', t("模型工作时新消息排队，在检查点读取")],
   legacy: ['Legacy', t("消息直接进入正在运行的回合")],
 }));
+const schedulerLabel = (mode) => (mode === 'inbox' ? t("直答") : SCHEDULER_TEXT[mode]?.[0] ?? mode);
 const TASK_STATUS = localized(() => ({
   running: [t("进行中"), 'info'], waiting: [t("等待回复"), 'warn'], queued: [t("排队中"), ''],
   done: [t("已完成"), 'ok'], blocked: [t("受阻"), 'warn'], failed: [t("失败"), 'bad'], dropped: [t("无需处理"), ''], stopped: [t("已停止"), ''],
@@ -447,8 +448,8 @@ async function renderConversation(seq, before = null, previous = [], options = {
         current != null ? h('span', { class: 'num' }, `Epoch ${current}`) : null),
       h('div', { class: 'conv-summary-item' }, h('span', {}, t("调度")),
         h('a', { class: 'seg-pill', href: '#/settings', title: t("在实例设置中修改调度模式") },
-          h('span', { class: scheduler !== 'workers' ? 'active' : '' }, scheduler === 'workers' ? t("直答") : (SCHEDULER_TEXT[scheduler]?.[0] ?? scheduler)),
-          h('span', { class: scheduler === 'workers' ? 'active' : '' }, 'Workers')))));
+          h('span', { class: scheduler !== 'workers' ? 'active' : '' }, schedulerLabel(scheduler === 'workers' ? 'inbox' : scheduler)),
+          h('span', { class: scheduler === 'workers' ? 'active' : '' }, schedulerLabel('workers'))))));
 
   const tabs = h('div', { class: 'pill-tabs', role: 'tablist' });
   const sortBtn = h('button', { class: 'btn small', type: 'button', onclick: () => { sortDesc = !sortDesc; drawList(); } });
@@ -716,7 +717,7 @@ async function renderTasks(seq) {
           h('span', {}, label),
           subLabel ? h('span', { class: 'column-sub num' }, subLabel) : null,
           h('span', { class: `count num ${tasks.length ? '' : 'zero'}`.trim() }, tasks.length)),
-        columnCards(tasks, key, filter === 'all' && (key === 'done' || key === 'other') ? 4 : Infinity));
+        columnCards(tasks, key, filter === 'all' && (key === 'done' || key === 'other') ? 4 : Infinity, { filtered: Boolean(query) }));
     }).filter(Boolean);
     boardWrap.replaceChildren(h('div', { class: 'board', style: `--cols:${columns.length}` }, columns));
   }
@@ -728,8 +729,9 @@ async function renderTasks(seq) {
     boardWrap);
 }
 
-function columnCards(tasks, key, limit) {
+function columnCards(tasks, key, limit, { filtered = false } = {}) {
   if (!tasks.length) {
+    if (filtered) return h('div', { class: 'empty' }, t("没有匹配的任务"));
     if (key === 'running') {
       return h('div', { class: 'column-empty' },
         h('div', { class: 'column-empty-ico' }, svgIcon(ICON_BOLT)),
@@ -1014,6 +1016,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
   const fallback = { writable: false, restartAvailable: false, configuredScheduler: data.scheduler, live: null };
   let current = fallback;
   let busy = false;
+  let syncSeq = 0;
   const headSub = h('span', { class: 'router-head-sub' });
   const runtimeGroup = h('div', { class: 'router-pill-group', role: 'group', 'aria-label': 'Runtime' });
   const effortGroup = h('div', { class: 'router-pill-wrap', role: 'group', 'aria-label': t("推理档位") });
@@ -1035,28 +1038,32 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
         h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("推理档位")), effortGroup)),
       h('div', { class: 'router-control-row' }, h('span', { class: 'router-control-label' }, t("调度模式")), schedulerGroup)),
     status);
-  const schedulerLabel = (mode) => (mode === 'inbox' ? t("直答") : SCHEDULER_TEXT[mode]?.[0] ?? mode);
 
   async function quickApply(key, value) {
     const live = current.live;
     if (!current.writable || !live || busy) return;
+    const seq = ++syncSeq;
     busy = true;
     status.className = 'router-inline-status';
     status.textContent = t("正在应用…");
     draw();
+    let failed = false;
     try {
       const result = await client.updateRouter({ command: key, value, generation: live.generation, revision: live.revision });
+      if (seq !== syncSeq) return;
       current = { ...current, live: result.settings };
       status.className = `router-inline-status ${result.ok ? 'ok' : 'bad'}`;
       status.textContent = routerFeedback(key, value, result);
     } catch (error) {
+      if (seq !== syncSeq) return;
+      failed = true;
       status.className = 'router-inline-status bad';
       status.textContent = ROUTER_SETTING_ERRORS[error.code] ?? errorText(error);
-      void refresh();
     } finally {
       busy = false;
       draw();
     }
+    if (failed) void refresh({ preserveStatus: true });
   }
 
   function draw() {
@@ -1116,17 +1123,26 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     onChange(shown, activeScheduler);
   }
 
-  async function refresh() {
+  async function refresh({ preserveStatus = false } = {}) {
+    const seq = ++syncSeq;
     try {
-      current = await client.routerControls();
+      const next = await client.routerControls();
+      if (seq !== syncSeq) return;
+      current = next;
       draw();
-      status.className = 'router-inline-status';
-      status.textContent = !current.writable ? t("配置管理台 API Key 后可修改 Router 设置。")
+      const unavailable = !current.writable ? t("配置管理台 API Key 后可修改 Router 设置。")
         : !current.live ? t("暂时无法读取运行中的 Router。请确认实例已启动并已升级。")
           : '';
+      if (!preserveStatus || unavailable) {
+        status.className = 'router-inline-status';
+        status.textContent = unavailable;
+      }
     } catch (error) {
-      status.className = 'router-inline-status bad';
-      status.textContent = errorText(error);
+      if (seq !== syncSeq) return;
+      if (!preserveStatus) {
+        status.className = 'router-inline-status bad';
+        status.textContent = errorText(error);
+      }
     }
   }
 
@@ -1155,7 +1171,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
       hint = t("档位选项来自当前模型。保存后从下一轮生效。");
     } else {
       label = t("目标调度模式");
-      options = Object.entries(SCHEDULER_TEXT).map(([id, [name, description]]) => [id, name, description]);
+      options = Object.entries(SCHEDULER_TEXT).map(([id, [, description]]) => [id, schedulerLabel(id), description]);
       initial = current.configuredScheduler;
       hint = t("切换模式会重启当前实例。离开 Workers 后，后台任务会暂停调度。");
     }
@@ -1185,6 +1201,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
       try {
         if (key === 'scheduler') {
           const { job } = await client.updateScheduler({ scheduler: value, expected });
+          syncSeq++;
           current = { ...current, configuredScheduler: value };
           draw();
           feedback.textContent = t("配置已保存，正在重启实例…");
@@ -1192,6 +1209,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
         } else {
           const live = current.live;
           const result = await client.updateRouter({ command: key, value, generation: live.generation, revision: live.revision });
+          syncSeq++;
           current = { ...current, live: result.settings };
           draw();
           feedback.classList.add(result.ok ? 'ok' : 'bad');
@@ -1204,7 +1222,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
       } catch (error) {
         feedback.classList.add('bad');
         feedback.textContent = ROUTER_SETTING_ERRORS[error.code] ?? errorText(error);
-        if (form.isConnected) void refresh();
+        if (form.isConnected) void refresh({ preserveStatus: true });
       }
     }
   }
