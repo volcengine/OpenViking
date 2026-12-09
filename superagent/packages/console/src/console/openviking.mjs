@@ -122,7 +122,7 @@ async function connectionState(client) {
     return 'ok';
   } catch (error) {
     const status = Number(error?.httpStatus ?? 0);
-    if (reachable && status >= 400 && status < 500) return 'unauthorized';
+    if (reachable && (status === 401 || status === 403)) return 'unauthorized';
     return reachable ? 'error' : 'unreachable';
   }
 }

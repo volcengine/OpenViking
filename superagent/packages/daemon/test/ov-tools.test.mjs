@@ -378,6 +378,35 @@ describe('OpenViking tool client', () => {
       /No preference is stored for this person/, 'a namesake cannot withdraw it');
   });
 
+  it('maps an explicit keyword capability failure and keeps unrelated failures distinct', async () => {
+    const message = 'Keyword search is not supported by the configured vector backend, or full-text indexing is not enabled for the content field.';
+    const response = { error: { code: 'INVALID_ARGUMENT', message } };
+    const ov = client({ url:'http://ov.test' }, { fetch:async () => Response.json(response, { status:400 }) });
+    await assert.rejects(() => ov.search({ query:'x', search_type:'keywords' }),
+      (e) => e.code === 'openviking_keywords_unavailable' && e.message.includes('openviking_find'));
+    await assert.rejects(() => ov.find({ query:'x' }), { code:'openviking_invalid_input' });
+    response.error.message = 'Private information ' + message;
+    await assert.rejects(() => ov.search({ query:'x', search_type:'keywords' }),
+      (e) => e.code === 'openviking_invalid_input' && !e.message.includes('Private'));
+  });
+
+  it('keeps the HTTP status and safe validation fields, including FastAPI validation errors', async () => {
+    const issue = { loc:['body','search_type'], type:'extra_forbidden', msg:'private input', input:'test-key' };
+    for (const [status, data, expected] of [
+      [400, {error:{code:'INVALID_ARGUMENT', details:{validation_errors:[issue]}}}, 'HTTP 400, INVALID_ARGUMENT, search_type / extra_forbidden'],
+      [422, {detail:[issue]}, 'HTTP 422, search_type / extra_forbidden'],
+      [400, {error:{code:'test-key', message:'private input'}}, 'HTTP 400)'],
+    ]) {
+      const ov = client({url:'http://ov.test'}, {fetch:async () => Response.json(data, {status})});
+      await assert.rejects(() => ov.search({query:'private input', search_type:'keywords'}), (error) => {
+        assert.equal(error.code, 'openviking_invalid_input');
+        assert.ok(error.message.includes(expected));
+        assert.doesNotMatch(error.message, /private input|test-key|ov\.test/);
+        return true;
+      });
+    }
+  });
+
   it('maps every failure to one code without leaking the URL, the key or the body', async (t) => {
     const ov = await fakeOV(t);
     const codes = [[400, 'openviking_invalid_input'], [401, 'openviking_unauthorized'], [403, 'openviking_forbidden'],
