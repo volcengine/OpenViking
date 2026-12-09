@@ -25,7 +25,7 @@
 
 ```bash
 TRACK=clean
-python run.py parse "examples/puredocbench/$TRACK.jsonl" "predictions/$TRACK" --concurrency 10
+python run.py parse "examples/puredocbench/$TRACK.jsonl" "predictions/$TRACK" --concurrency 2
 python run.py score "$TRACK" "predictions/$TRACK"
 ```
 

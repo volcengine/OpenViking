@@ -307,7 +307,7 @@ def main():
     parser.add_argument(
         "--concurrency",
         type=int,
-        default=1,
+        default=2,
         help="maximum in-flight parsing tasks, excluding downloads (default: 1)",
     )
     parser.add_argument(

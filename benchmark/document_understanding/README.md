@@ -49,7 +49,7 @@ cd benchmark/document_understanding
 docker info            # confirm Docker is installed and running
 
 # OmniDocBench example: parse 1,651 pages, then score
-python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 10
+python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 2
 python run.py score omni predictions/omni
 ```
 
@@ -90,7 +90,7 @@ For non-interactive use, set `UNDERSTANDING_API_KEY` (see [Options](#options-and
 The repository ships with a **1,651-page** manifest pointing to a fixed revision of the original images on ModelScope; no manual download or upload is needed.
 
 ```bash
-python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 10
+python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 2
 ```
 
 Enter the API key when prompted (input is not echoed). The script processes up to 10 pages concurrently and saves Markdown page-by-page under `predictions/omni/`. Adjust `--concurrency` to fit your account quota.
@@ -116,21 +116,21 @@ Run the three pairs of commands separately. Start scoring each track only after 
 **Clean**
 
 ```bash
-python run.py parse examples/puredocbench/clean.jsonl predictions/clean --concurrency 10
+python run.py parse examples/puredocbench/clean.jsonl predictions/clean --concurrency 2
 python run.py score clean predictions/clean
 ```
 
 **Digital**
 
 ```bash
-python run.py parse examples/puredocbench/digital.jsonl predictions/digital --concurrency 10
+python run.py parse examples/puredocbench/digital.jsonl predictions/digital --concurrency 2
 python run.py score digital predictions/digital
 ```
 
 **Real**
 
 ```bash
-python run.py parse examples/puredocbench/real.jsonl predictions/real --concurrency 10
+python run.py parse examples/puredocbench/real.jsonl predictions/real --concurrency 2
 python run.py score real predictions/real
 ```
 
@@ -172,8 +172,8 @@ Automatic retries are configured via `--failed-retries N` (default `2`, set to `
 | Option | Usage |
 | --- | --- |
 | Submit cadence | `--submit-interval N`, at least `1` second between submissions by default; concurrency and submit rate are controlled independently |
-| Concurrency | `--concurrency N`, default `1`; one slot covers submission, polling, and download |
-| Bulk input | Put one URL per line in `urls.txt` and run `python run.py parse urls.txt predictions/custom --concurrency 10` |
+| Concurrency | `--concurrency N`, default `2`; one slot covers submission, polling, and download |
+| Bulk input | Put one URL per line in `urls.txt` and run `python run.py parse urls.txt predictions/custom --concurrency 2` |
 | JSONL manifest | One JSON object per line, with `image` as the filename and `file_url` as the public URL; format described in the [PureDocBench guide](docs/puredocbench.md#input-manifest-format); `examples/pages.jsonl` is a single-page example |
 | Non-interactive auth | Set the `UNDERSTANDING_API_KEY` environment variable; otherwise the key is read from the prompt |
 | Service endpoint | Defaults to `https://api.vikingdb.cn-beijing.volces.com/understanding-api`; override with `UNDERSTANDING_BASE` |

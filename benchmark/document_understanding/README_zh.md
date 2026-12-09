@@ -49,7 +49,7 @@ cd benchmark/document_understanding
 docker info            # 确认 Docker 已安装并运行
 
 # 以 OmniDocBench 为例：解析 1,651 页，再计算分数
-python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 10
+python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 2
 python run.py score omni predictions/omni
 ```
 
@@ -90,7 +90,7 @@ ModelScope、Hugging Face 和 `ghcr.io` 是下载来源。OmniDocBench 标注来
 仓库已提供 **1,651 页**图片清单，指向 ModelScope 上固定版本的原图，无需手工下载或上传图片。
 
 ```bash
-python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 10
+python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 2
 ```
 
 按终端提示输入 API Key，输入不会回显。脚本最多同时处理 10 页，逐页保存 Markdown 至 `predictions/omni/`。并发可根据账号配额调整。
@@ -116,21 +116,21 @@ python run.py score omni predictions/omni
 **Clean**
 
 ```bash
-python run.py parse examples/puredocbench/clean.jsonl predictions/clean --concurrency 10
+python run.py parse examples/puredocbench/clean.jsonl predictions/clean --concurrency 2
 python run.py score clean predictions/clean
 ```
 
 **Digital**
 
 ```bash
-python run.py parse examples/puredocbench/digital.jsonl predictions/digital --concurrency 10
+python run.py parse examples/puredocbench/digital.jsonl predictions/digital --concurrency 2
 python run.py score digital predictions/digital
 ```
 
 **Real**
 
 ```bash
-python run.py parse examples/puredocbench/real.jsonl predictions/real --concurrency 10
+python run.py parse examples/puredocbench/real.jsonl predictions/real --concurrency 2
 python run.py score real predictions/real
 ```
 
@@ -172,8 +172,8 @@ OmniDocBench 的 Overall 由文本、表格和公式三项计算，阅读顺序�
 | 配置 | 用法 |
 | --- | --- |
 | 提交节奏 | `--submit-interval N`，默认至少间隔 `1` 秒提交；并发处理与提交频率分别控制 |
-| 并发 | `--concurrency N`，默认 `1`；一个处理名额覆盖提交、轮询和结果下载 |
-| 批量输入 | 将 URL 每行一个存入 `urls.txt`，执行 `python run.py parse urls.txt predictions/custom --concurrency 10` |
+| 并发 | `--concurrency N`，默认 `2`；一个处理名额覆盖提交、轮询和结果下载 |
+| 批量输入 | 将 URL 每行一个存入 `urls.txt`，执行 `python run.py parse urls.txt predictions/custom --concurrency 2` |
 | JSONL 清单 | 每行一个 JSON 对象，`image` 为文件名、`file_url` 为公网直链，格式见 [PureDocBench 指南](docs/puredocbench.md#输入清单格式)；`examples/pages.jsonl` 为单页示例 |
 | 自动化认证 | 设置环境变量 `UNDERSTANDING_API_KEY`；交互运行可直接按提示输入 |
 | 服务地址 | 默认 `https://api.vikingdb.cn-beijing.volces.com/understanding-api`，可通过 `UNDERSTANDING_BASE` 覆盖 |

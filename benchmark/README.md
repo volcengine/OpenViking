@@ -124,7 +124,7 @@ Use [document_understanding/README.md](document_understanding/README.md) to eval
 ```bash
 cd "$ROOT/benchmark/document_understanding"
 python run.py parse examples/pages.jsonl predictions/smoke    # single-page smoke
-python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 10
+python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 2
 python run.py score omni predictions/omni
 ```
 
