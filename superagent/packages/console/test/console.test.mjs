@@ -859,6 +859,14 @@ test('console reads the end of an instance\'s log, then only what was written si
     assert.deepEqual(second.lines.map((line) => line.text), ['half', 'turn_started']);
     assert.deepEqual((await get(`/api/instances/alpha/logs?after=${second.next}`)).body.lines, []);
 
+    const longValue = 'x'.repeat(4500);
+    fs.writeFileSync(outLog, [JSON.stringify([{ value: longValue }]), `[WARN] value=${longValue}`, ''].join('\n'));
+    const [array, plain] = (await get('/api/instances/alpha/logs')).body.lines;
+    assert.equal(array.jsonArray, true);
+    assert.ok(array.text.endsWith('…'));
+    assert.ok(plain.text.endsWith('…'));
+    assert.ok(!plain.jsonArray);
+
     // A long file: its end only, from a whole line on, at most 400 lines.
     fs.writeFileSync(outLog, Array.from({ length: 6000 }, (_, index) => record(`记录 ${index}`)).join(''));
     const tail = (await get('/api/instances/alpha/logs')).body;

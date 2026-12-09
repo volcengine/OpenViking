@@ -875,7 +875,7 @@ async function renderTasks(seq) {
           h('span', { class: `count num ${tasks.length ? '' : 'zero'}`.trim() }, tasks.length)),
         columnCards(tasks, key, filter === 'all' && (key === 'done' || key === 'other') ? 4 : Infinity, {
           filtered: Boolean(query),
-          writable: !sourceState.id && Boolean(data.writable),
+          writable: Boolean(data.writable),
         }));
     }).filter(Boolean);
     boardWrap.replaceChildren(h('div', { class: 'board', style: `--cols:${columns.length}` }, columns));
@@ -1002,19 +1002,21 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
   const body = h('div', {}, h('div', { class: 'section' }, h('div', { class: 'skeleton' })));
   openDrawer(t("任务详情"), body, card, 'wide');
   const instance = state.instance;
+  const source = sourceState.id;
+  const sameInstance = () => instance === state.instance && source === sourceState.id;
   async function drawTask(initialConfirm = false, notice = null) {
     let task;
     try {
       task = await api().task(taskId);
     } catch (error) {
-      if (instance === state.instance && !drawer.hidden) {
+      if (sameInstance() && body.isConnected) {
         body.replaceChildren(h('div', { class: 'section' },
           notice ? h('div', { class: 'task-stop-note ok', role: 'status' }, notice) : null,
           h('div', { class: 'banner bad' }, errorText(error))));
       }
       return;
     }
-    if (instance !== state.instance || drawer.hidden) return;
+    if (!sameInstance() || !body.isConnected) return;
     const [statusText, tone] = TASK_STATUS[task.status] ?? [task.status, ''];
     const live = isLiveTask(task);
     const local = !sourceState.id;
@@ -1047,8 +1049,8 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
       try {
         await api().stopTask(task.id, {});
       } catch (error) {
-        if (instance !== state.instance || drawer.hidden) return;
         if (error?.code !== 'task_already_ended') {
+          if (!sameInstance() || !body.isConnected) return;
           stopping = false;
           stopError = TASK_STOP_ERRORS[error?.code] ?? errorText(error);
           drawStopArea();
@@ -1056,11 +1058,12 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
         }
         result = TASK_STOP_ERRORS.task_already_ended;
       }
-      if (instance !== state.instance || drawer.hidden) return;
+      if (!sameInstance()) return;
+      if (state.page === 'tasks' || state.page === 'status') void render();
+      if (!body.isConnected) return;
       confirming = false;
       triggerStopBtn.disabled = true;
       drawStopArea();
-      if (state.page === 'tasks' || state.page === 'status') void render();
       await drawTask(false, result);
     }
 
@@ -1616,7 +1619,7 @@ async function renderSettings(seq) {
     workerBody.replaceChildren(
       h('div', { class: 'worker-cell' }, h('span', {}, 'Runtime'), h('span', { class: 'chip' }, runtimeLabel(worker.runtime))),
       h('div', { class: 'worker-cell' }, h('span', {}, t("模型")), h('span', {}, worker.model || worker.resolvedModel ? h('span', { class: 'mono' }, worker.model || worker.resolvedModel) : t("CLI 默认"))),
-      h('div', { class: 'worker-cell' }, h('span', {}, t("推理档位")), h('span', { class: 'chip' }, worker.effort || worker.defaultEffort || inferredModelEffort(worker) || t("CLI 默认"))));
+      h('div', { class: 'worker-cell' }, h('span', {}, t("推理档位")), effortInline(worker, t("CLI 默认"))));
   }
 
   const otherChannels = data.connectors.filter((id) => id !== data.channel);

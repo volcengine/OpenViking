@@ -273,9 +273,9 @@ export function createServiceControl({ h, client, show, pageHead, refreshButton,
     return frag;
   }
 
-  function highlightPlain(text) {
+  function highlightPlain(text, jsonArray = false) {
     const trimmed = text.trimStart();
-    if (trimmed.startsWith('{')) return highlightJson(text);
+    if (jsonArray || trimmed.startsWith('{')) return highlightJson(text);
     if (trimmed.startsWith('[')) {
       try {
         JSON.parse(trimmed);
@@ -311,7 +311,7 @@ export function createServiceControl({ h, client, show, pageHead, refreshButton,
       h('span', { class: 'log-time num' }, line.at ? clock(line.at) : ''),
       h('span', { class: 'log-level' }, line.level ?? ''),
       h('span', { class: 'log-text' },
-        hasDetail ? h('span', { class: 'log-event' }, line.text) : highlightPlain(line.text),
+        hasDetail ? h('span', { class: 'log-event' }, line.text) : highlightPlain(line.text, line.jsonArray),
         hasDetail ? h('span', { class: 'log-detail' }, ' ', highlightJson(line.detail)) : null));
   }
 
