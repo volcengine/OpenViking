@@ -155,7 +155,7 @@ jobs:
           cp "target/${{ matrix.target }}/release/ov" "$PKG_DIR/bin/ov"
           chmod +x "$PKG_DIR/bin/ov"
         fi
-        cp crates/LICENSE "$PKG_DIR/LICENSE"
+        cp crates/ov_cli/LICENSE "$PKG_DIR/LICENSE"
 
         node -e "
           const pkg = {

@@ -372,11 +372,15 @@ fn py_to_json_value(v: &Bound<'_, PyAny>) -> PyResult<serde_json::Value> {
 ///
 /// When the dict contains `"bypass_cache": "true"`, plugin-local metadata caches (e.g. the S3FS
 /// stat cache) are bypassed so the operation observes fresh backend state.
+///
+/// `"refresh": "true"` also requests LocalFS open-handle metadata revalidation
+/// for stat and implies bypassing application metadata caches.
 fn build_fs_context(ctx: Option<HashMap<String, String>>) -> FsContext {
     let mut account_id = String::new();
     let mut disable_auto_pathlock = false;
     let mut lease_ref: Option<String> = None;
     let mut bypass_cache = false;
+    let mut refresh = false;
     if let Some(m) = &ctx {
         account_id = m.get("account_id").cloned().unwrap_or_default();
         disable_auto_pathlock = m
@@ -385,6 +389,7 @@ fn build_fs_context(ctx: Option<HashMap<String, String>>) -> FsContext {
             .unwrap_or(false);
         lease_ref = m.get("lease_ref").cloned();
         bypass_cache = m.get("bypass_cache").map(|s| s == "true").unwrap_or(false);
+        refresh = m.get("refresh").map(|s| s == "true").unwrap_or(false);
     }
     let pathlock = if disable_auto_pathlock || lease_ref.is_some() {
         Some(PathLockContext {
@@ -396,8 +401,29 @@ fn build_fs_context(ctx: Option<HashMap<String, String>>) -> FsContext {
     };
     Arc::new(
         FsContextInner::with_pathlock(account_id, pathlock.unwrap_or_default())
-            .with_bypass_cache(bypass_cache),
+            .with_bypass_cache(bypass_cache)
+            .with_refresh(refresh),
     )
+}
+
+#[cfg(test)]
+mod metadata_context_tests {
+    use super::*;
+
+    #[test]
+    fn refresh_parsing_preserves_identity_and_implies_bypass() {
+        let ctx = build_fs_context(Some(HashMap::from([
+            ("account_id".into(), "tenant".into()),
+            ("lease_ref".into(), "lease".into()),
+            ("bypass_cache".into(), "false".into()),
+            ("refresh".into(), "true".into()),
+        ])));
+        assert_eq!(ctx.account_id(), "tenant");
+        assert_eq!(ctx.pathlock().unwrap().lease_ref.as_deref(), Some("lease"));
+        assert!(ctx.refresh());
+        assert!(ctx.bypass_cache());
+        assert!(!build_fs_context(None).refresh());
+    }
 }
 
 /// Convert an OwnedPathLockLease to a Python dict.

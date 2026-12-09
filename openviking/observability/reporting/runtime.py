@@ -13,7 +13,6 @@ from openviking.telemetry import get_ingestion_source_type
 
 from .config import load_configuration
 from .file_reporter import FileEventReporter
-from .reporter import KafkaEventReporter
 from .token_sources import get_dashboard_token_source_type
 
 logger = logging.getLogger(__name__)
@@ -29,10 +28,18 @@ _FIELDS = frozenset(
 )
 
 _REGISTRY_EVENTS = {"space_change", "membership_change"}
+_HTTP_TASK_TYPES = {"add_resource", "content_write", "add_skill", "session_commit", "compile"}
 
 
 def is_reporting_enabled():
     return _reporter is not None
+
+
+def _is_dashboard_http_task(fields):
+    task_id = fields.get("task_id")
+    return (
+        isinstance(task_id, str) and bool(task_id) and fields.get("task_type") in _HTTP_TASK_TYPES
+    )
 
 
 def make_subscriber(reporter, config):
@@ -54,6 +61,21 @@ def make_subscriber(reporter, config):
         }:
             return
         source = event.payload
+        tasks = None
+        http_status = None
+        if name == "http_request":
+            if source.get("method") in {"GET", "HEAD", "OPTIONS"}:
+                return
+            http_status = int(source.get("status", 0))
+            if not 200 <= http_status <= 399:
+                return
+            request_tasks = source.get("metric_tasks")
+            if request_tasks:
+                tasks = [task for task in request_tasks if _is_dashboard_http_task(task)]
+                if not tasks:
+                    return
+            elif not _is_dashboard_http_task(source):
+                return
         payload = {key: source[key] for key in _FIELDS if key in source}
         payload.update(
             schema_version="1.0",
@@ -73,11 +95,11 @@ def make_subscriber(reporter, config):
             and collection_version
         ):
             payload["collection_version"] = collection_version
-        if name == "http_request":
+        if http_status is not None:
             payload.update(
                 http_method=source.get("method"),
                 http_route=source.get("route"),
-                http_status_code=int(source.get("status", 0)),
+                http_status_code=http_status,
                 duration_ms=float(source.get("duration_seconds", 0)) * 1000,
             )
         elif "duration_seconds" in source:
@@ -110,44 +132,12 @@ def make_subscriber(reporter, config):
                 )
             payload["usage_purpose"] = _usage_purpose(name, payload)
             payload["call_count"] = 1
-        if name in {"vlm_call", "embedding_call"}:
-            # An unclassified billing owner stays unknown, rather than silently charged to OV.
-            mappings = config.get("telemetry", {}).get("model_cost_bearers", [])
-            matching = [
-                item
-                for item in mappings
-                if item.get("provider") == source.get("provider")
-                and item.get("model_name") == source.get("model_name")
-                and item.get("cost_bearer") in {"ov", "customer"}
-                and all(
-                    not item.get(key) or item[key] == payload.get(key)
-                    for key in ("account_id", "resource_id", "ov_account_id")
-                )
-            ]
-
-            def specificity(item):
-                return sum(
-                    bool(item.get(key)) for key in ("account_id", "resource_id", "ov_account_id")
-                )
-
-            rank = max((specificity(item) for item in matching), default=-1)
-            bearers = {item["cost_bearer"] for item in matching if specificity(item) == rank}
-            # Explicit per-credential provenance wins over library defaults and
-            # compatibility rules. An explicit unknown must not become customer.
-            if payload.get("cost_bearer") is None:
-                default_bearer = deployment.get("model_cost_bearer") or os.getenv(
-                    "OV_MODEL_COST_BEARER"
-                )
-                payload["cost_bearer"] = (
-                    next(iter(bearers))
-                    if len(bearers) == 1
-                    else default_bearer
-                    if not matching and default_bearer in {"ov", "customer"}
-                    else "unknown"
-                )
-            elif payload["cost_bearer"] not in {"ov", "customer", "unknown"}:
-                payload["cost_bearer"] = "unknown"
-        tasks = source.get("metric_tasks") if name == "http_request" else None
+        if name in {"vlm_call", "embedding_call"} and payload.get("cost_bearer") not in (
+            "ov",
+            "customer",
+            "unknown",
+        ):
+            payload["cost_bearer"] = "unknown"
         if tasks:
             for task in tasks:
                 task_event_id = (
@@ -194,18 +184,13 @@ async def start_reporting(settings):
     global _reporter
     if not settings.enabled:
         return None
+    path = settings.file_log.get("path")
+    if not isinstance(path, str) or not path.strip():
+        logger.error("Dashboard reporting requires server.observability.reporting.file_log.path")
+        return None
     try:
-        config = await asyncio.to_thread(load_configuration, settings)
-        if not config.get("telemetry", {}).get("enabled", False):
-            return None
-        if config.get("kafka"):
-            reporter_class = KafkaEventReporter
-        elif config.get("file_log"):
-            reporter_class = FileEventReporter
-        else:
-            logger.error("Event reporting is enabled but no output is configured")
-            return None
-        reporter = await asyncio.to_thread(reporter_class, config)
+        config = load_configuration(settings)
+        reporter = await asyncio.to_thread(FileEventReporter, config)
         register_event_subscriber(_SUBSCRIBER, make_subscriber(reporter, config))
         _reporter = reporter
         return reporter

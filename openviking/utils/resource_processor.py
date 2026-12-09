@@ -30,6 +30,7 @@ from openviking.resource.processing_mode import (
     ProcessingMode,
     normalize_processing_mode,
 )
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.acl import AclAction, AclSpec, AclUpdate
@@ -1053,6 +1054,7 @@ class ResourceProcessor:
                             parse_result, output_store=output_store, viking_fs=viking_fs, ctx=ctx
                         )
                         result["status"] = "error"
+                        result["code"] = "UNAUTHENTICATED"
                         result["errors"].append(
                             "Source authentication failed; partial commit refused"
                         )
@@ -1070,11 +1072,18 @@ class ResourceProcessor:
                 if isinstance(error_meta, dict) and error_meta.get("response_id"):
                     error_message += f" (response_id={error_meta['response_id']})"
                 result["errors"].append(error_message)
+                mapped = map_upstream_model_error(e)
+                error_code = mapped.code if mapped is not None else "PROCESSING_ERROR"
+                if mapped is not None:
+                    result["code"] = mapped.code
+                    if isinstance(mapped.details, dict) and mapped.details:
+                        result["details"] = mapped.details
                 logger.error(
-                    "resource parsing failed error_code=PROCESSING_ERROR error_type=%s",
+                    "resource parsing failed error_code=%s error_type=%s",
+                    error_code,
                     type(e).__name__,
                 )
-                telemetry.set_error("resource_processor.parse_artifact", "PROCESSING_ERROR", str(e))
+                telemetry.set_error("resource_processor.parse_artifact", error_code, str(e))
                 return result
 
             # parse_result contains:

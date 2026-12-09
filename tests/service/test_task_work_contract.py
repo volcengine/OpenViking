@@ -8,8 +8,9 @@ import os
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock, create_autospec
+from unittest.mock import AsyncMock, Mock, create_autospec
 from uuid import uuid4
 
 import pytest
@@ -19,9 +20,101 @@ from openviking.service.task_store import PersistentTaskStore, WorkRegistration
 from openviking.service.task_tracker import TaskTracker
 from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.utils.config.storage_config import StorageConfig
+from tests.storage.test_transfer_merge_binding import binding_fs as binding_fs
 from tests.test_task_tracker import _FakeAgfs
 
 OWNER: dict[str, Any] = {"account_id": "account", "user_id": "user"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation,outcome",
+    [
+        ("import", "initial_state_failure"),
+        ("restore", "cancel"),
+        ("import", "index_failure"),
+        ("restore", "success"),
+    ],
+)
+async def test_pack_partial_target_state_survives_persistence(
+    binding_fs, monkeypatch, operation, outcome
+):
+    from openviking.server.identity import Role
+    from openviking.service.pack_tasks import PackTasks
+    from openviking.service.task_work_index import bind_task_context, prepare_task_payload
+
+    agfs = _FakeAgfs()
+    tracker = TaskTracker(PersistentTaskStore(agfs))
+    await tracker.create(f"pack_{operation}", task_id="pack", **OWNER)
+    await tracker.start("pack", **OWNER)
+    monkeypatch.setattr("openviking.service.pack_tasks.get_task_tracker", lambda: tracker)
+    uri = "viking://resources/demo"
+
+    async def apply(path, *, ctx, on_write, **kwargs):
+        await on_write(uri, False)
+        await binding_fs.write_file_bytes(f"{uri}/partial.txt", b"partial", ctx=ctx)
+        if outcome == "cancel":
+            raise asyncio.CancelledError()
+        if outcome == "index_failure":
+            await tracker.register_work("pack", "embedding", "Embedding", **OWNER)
+        await on_write(uri, True)
+        return uri
+
+    if outcome == "initial_state_failure":
+        patch = tracker.patch_task
+
+        async def fail_initial(task_id, change, **kwargs):
+            if change.stage == "writing":
+                raise OSError("state write failed")
+            return await patch(task_id, change, **kwargs)
+
+        monkeypatch.setattr(tracker, "patch_task", fail_initial)
+
+    pack = SimpleNamespace(
+        _ensure_initialized=lambda: binding_fs, import_ovpack=apply, restore_ovpack=apply
+    )
+    handler = PackTasks(pack)
+    handler.upload_store = SimpleNamespace(
+        resolve_for_consume=AsyncMock(
+            return_value=SimpleNamespace(local_path="package.ovpack", cleanup=AsyncMock())
+        )
+    )
+    with bind_task_context("pack", task_type=f"pack_{operation}", **OWNER):
+        payload, _ = prepare_task_payload(
+            {
+                "operation": operation,
+                "args": {"temp_file_id": "upload"},
+                "role": str(Role.ROOT),
+                "group_ids": [],
+                "actor_peer_id": None,
+                "from_oauth": False,
+            }
+        )
+    if outcome == "cancel":
+        with pytest.raises(asyncio.CancelledError):
+            await handler.on_dequeue(payload)
+        interrupted = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
+        assert interrupted.stage == "writing"
+        assert interrupted.result["target_may_be_partial"] is True
+        await tracker.fail("pack", "Delivery cancelled", result=interrupted.result, **OWNER)
+    else:
+        await handler.on_dequeue(payload)
+    if outcome == "index_failure":
+        pending = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
+        assert pending.result["files_written"] is True
+        assert pending.result["target_may_be_partial"] is True
+        await tracker.mark_work_failed("pack", "embedding", "indexing interrupted", **OWNER)
+
+    restored = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
+    if outcome == "success":
+        assert restored.status is TaskStatus.COMPLETED
+        assert "target_may_be_partial" not in restored.result
+    elif outcome == "initial_state_failure":
+        assert restored.status is TaskStatus.FAILED
+        assert "target_may_be_partial" not in restored.result
+    else:
+        assert restored.status is TaskStatus.FAILED
+        assert restored.result["target_may_be_partial"] is True
 
 
 @pytest.mark.parametrize(

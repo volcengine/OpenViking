@@ -16,6 +16,7 @@ from openviking.message.part import TextPart, ToolPart
 from openviking.pyagfs.exceptions import AGFSIoError
 from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.dataclass import (
+    DirectoryOperation,
     MemoryField,
     MemoryFile,
     MemoryOperationSkip,
@@ -39,6 +40,10 @@ from openviking.session.memory.merge_op import (
     MergeOp,
     SearchReplaceBlock,
     StrPatch,
+)
+from openviking.session.memory.streaming_memory_updater import (
+    MemoryUpdateRequest,
+    split_request_by_merge_group,
 )
 from openviking.session.memory.utils import (
     MemoryFileUtils,
@@ -1250,8 +1255,84 @@ class TestMemoryUpdater:
         updater._apply_upsert.assert_not_awaited()
         updater._apply_delete.assert_not_awaited()
 
+    @staticmethod
+    def _case_only_cards(kind: str = "entities"):
+        if kind == "entities":
+            src_dir, dst_dir, identity, dir_field, fname = (
+                "Tools",
+                "tools",
+                {"name": "probe"},
+                "category",
+                "probe.md",
+            )
+        else:
+            src_dir, dst_dir, identity, dir_field, fname = (
+                "Alice",
+                "alice",
+                {"topic": "coffee"},
+                "user",
+                "coffee.md",
+            )
+        root = f"viking://user/u/memories/{kind}"
+        source = MemoryFile(
+            uri=f"{root}/{src_dir}/{fname}",
+            memory_type=kind,
+            content="Shared fact.",
+            extra_fields={**identity, dir_field: src_dir, "version": 1},
+        )
+        target = MemoryFile(
+            uri=f"{root}/{dst_dir}/{fname}",
+            memory_type=kind,
+            content="Shared fact.",
+            extra_fields={**identity, dir_field: dst_dir, "version": 1},
+        )
+        return source, target
+
+    @staticmethod
+    def _case_only_writer(source: MemoryFile, target: MemoryFile, *, aliases=False, lease=True):
+        source_dir, target_dir = source.uri.rsplit("/", 1)[0], target.uri.rsplit("/", 1)[0]
+        registry = MemoryTypeRegistry(load_schemas=False)
+        registry.load_from_yaml(str(builtin_memory_templates_dir() / f"{source.memory_type}.yaml"))
+        ctx = RequestContext(user=UserIdentifier("acc", "u"), role=Role.USER)
+        files = {target.uri: MemoryFileUtils.write(target)}
+        if not aliases:
+            files[source.uri] = MemoryFileUtils.write(source)
+        key = (lambda u: u.casefold()) if aliases else (lambda u: u)
+
+        def read_file(uri: str, **_):
+            if key(uri) not in files:
+                raise FileNotFoundError(uri)
+            return files[key(uri)]
+
+        fs = MagicMock()
+        fs._uri_to_path.side_effect = lambda uri, **_: uri
+        fs._normalize_ls_entry.side_effect = lambda entry: entry
+        fs._ls_entries = AsyncMock(
+            return_value=[
+                {"name": u.rsplit("/", 1)[-1], "isDir": True}
+                for u in ([target_dir] if aliases else [source_dir, target_dir])
+            ]
+        )
+        fs.read_file = AsyncMock(side_effect=read_file)
+        fs.write_file = AsyncMock(side_effect=lambda u, c, **_: files.__setitem__(key(u), c))
+        fs.rm = AsyncMock(side_effect=lambda u, **_: files.pop(key(u)))
+        updater = MemoryUpdater(registry=registry, transaction_handle=object() if lease else None)
+        updater._viking_fs = fs
+        updater._submit_directory_changes = AsyncMock()
+        plan = DirectoryOperation(source_uri=source_dir, target_uri=target_dir)
+        plan._replacement_targets[source.uri] = target.model_copy(deep=True)
+        ops = ResolvedOperations(
+            upsert_operations=[],
+            delete_file_contents=[source],
+            delete_replacements={source.uri: target.uri},
+            directory_merges=[plan],
+            errors=[],
+        )
+        return updater, ops, ctx, fs, files
+
     @pytest.mark.asyncio
     async def test_apply_operations_rejects_case_only_uri_rename(self):
+        # 1. Ordinary case-only rename without a directory merge plan is rejected.
         source_uri = "viking://user/u/memories/entities/person/Alice.md"
         target_uri = "viking://user/u/memories/entities/person/alice.md"
         old_file = MemoryFile(uri=source_uri, memory_type="entities", content="source")
@@ -1282,6 +1363,72 @@ class TestMemoryUpdater:
         mock_viking_fs.read_file.assert_not_awaited()
         updater._apply_upsert.assert_not_awaited()
         updater._apply_delete.assert_not_awaited()
+
+        # 2. Case-only directory migration moves a card when destination does not exist.
+        source, target = self._case_only_cards("entities")
+        updater, ops, ctx, _, files = self._case_only_writer(source, target)
+        del files[target.uri]
+        ops.directory_merges[0]._replacement_targets.clear()
+        ops.delete_file_contents, ops.delete_replacements = [], {}
+        ops.upsert_operations = [
+            ResolvedOperation(
+                old_memory_file_content=source,
+                memory_type="entities",
+                uris=[target.uri],
+                memory_fields={"category": "tools"},
+                directory_migration=True,
+            )
+        ]
+        move_res = await updater.apply_operations(ops, ctx)
+        assert move_res.errors == []
+        assert move_res.written_uris == [target.uri]
+        assert move_res.deleted_uris == [source.uri]
+        assert MemoryFileUtils.read(files[target.uri], uri=target.uri).content == source.content
+
+        # 3. Chained case-only merge + rename checks original target through split_request_by_merge_group.
+        renamed_dir = "viking://user/u/memories/entities/archive_tools"
+        renamed_uri = f"{renamed_dir}/probe.md"
+        for target_changed in (True, False):
+            source, target = self._case_only_cards("entities")
+            target = target.model_copy(update={"content": f"{source.content}\nAdditional fact."})
+            updater, ops, ctx, _, files = self._case_only_writer(source, target)
+            ops.directory_merges.append(
+                DirectoryOperation(
+                    source_uri=target.uri.rsplit("/", 1)[0],
+                    target_uri=renamed_dir,
+                    operation="rename",
+                )
+            )
+            ops.delete_replacements[source.uri] = renamed_uri
+            ops.upsert_operations = [
+                ResolvedOperation(
+                    old_memory_file_content=target,
+                    memory_type="entities",
+                    uris=[renamed_uri],
+                    memory_fields={"category": "archive_tools"},
+                    directory_migration=True,
+                )
+            ]
+            if target_changed:
+                files[target.uri] = MemoryFileUtils.write(
+                    target.model_copy(update={"content": "Newer target content."})
+                )
+            before = files.copy()
+            [(_, request)] = split_request_by_merge_group(
+                MemoryUpdateRequest(operations=ops, messages=[], ctx=ctx)
+            )
+            chained = await updater.apply_operations(request.operations, ctx)
+            assert chained.errors == []
+            if target_changed:
+                assert chained.deleted_uris == [] and chained.written_uris == []
+                assert files == before
+            else:
+                assert set(chained.deleted_uris) == {source.uri, target.uri}
+                assert chained.written_uris == [renamed_uri] and set(files) == {renamed_uri}
+                assert (
+                    MemoryFileUtils.read(files[renamed_uri], uri=renamed_uri).content
+                    == target.content
+                )
 
     @pytest.mark.asyncio
     async def test_apply_operations_keeps_source_when_rename_write_fails(self):
@@ -1716,6 +1863,7 @@ class TestMemoryUpdater:
 
     @pytest.mark.asyncio
     async def test_apply_operations_rejects_case_only_explicit_replacement(self):
+        # 1. Ordinary case-only explicit replacement without directory merge is rejected.
         source_uri = "viking://user/u/memories/entities/person/Alice.md"
         target_uri = "viking://user/u/memories/entities/person/alice.md"
         source = MemoryFile(uri=source_uri, memory_type="entities", content="source")
@@ -1746,6 +1894,132 @@ class TestMemoryUpdater:
         assert result.deleted_uris == []
         assert any("Case-only" in str(error) for _uri, error in result.errors)
         updater._apply_delete.assert_not_awaited()
+
+        # 2. Case-only directory merge retains a verified superset target without rewriting.
+        src, dst = self._case_only_cards("entities")
+        dst = dst.model_copy(update={"content": f"{dst.content}\nAdditional fact."})
+        updater, ops, ctx, fs, files = self._case_only_writer(src, dst)
+        target_before = files[dst.uri]
+        keep_res = await updater.apply_operations(ops, ctx)
+        assert keep_res.errors == [] and keep_res.deleted_uris == [src.uri]
+        assert files == {dst.uri: target_before}
+        fs.write_file.assert_not_awaited()
+
+        # 3. Failed destination StrPatch keeps source; matching patch edits target then deletes source.
+        for patch_matches in (False, True):
+            src, dst = self._case_only_cards("entities")
+            src = src.model_copy(update={"content": "A distinct fact."})
+            updater, ops, ctx, fs, files = self._case_only_writer(src, dst)
+            before = files.copy()
+            merged_content = f"{dst.content}\n{src.content}"
+            ops.upsert_operations = [
+                ResolvedOperation(
+                    old_memory_file_content=dst,
+                    memory_type="entities",
+                    uris=[dst.uri],
+                    memory_fields={
+                        "content": StrPatch(
+                            blocks=[
+                                SearchReplaceBlock(
+                                    search=dst.content if patch_matches else "Missing text.",
+                                    replace=merged_content,
+                                )
+                            ]
+                        )
+                    },
+                )
+            ]
+            patch_res = await updater.apply_operations(ops, ctx)
+            if patch_matches:
+                assert patch_res.errors == [] and patch_res.edited_uris == [dst.uri]
+                assert patch_res.deleted_uris == [src.uri] and set(files) == {dst.uri}
+                assert MemoryFileUtils.read(files[dst.uri], uri=dst.uri).content == merged_content
+            else:
+                assert patch_res.edited_uris == [] and patch_res.deleted_uris == []
+                assert {uri for uri, _ in patch_res.errors} == {src.uri, dst.uri}
+                assert files == before and fs.rm.await_count == 0 and fs.write_file.await_count == 0
+
+        # 4. Unverified guards (aliasing, missing lease/snapshot, schema field drift) skip
+        # deletion cleanly without error, and stale target still lets ordinary writes commit.
+        expected_skip = [(src.uri, MemoryOperationSkipCode.DIRECTORY_REPLACEMENT_UNVERIFIED)]
+        for aliases, lease, drop_snapshot in (
+            (True, True, False),
+            (False, False, False),
+            (False, True, True),
+        ):
+            src, dst = self._case_only_cards("entities")
+            updater, ops, ctx, fs, files = self._case_only_writer(
+                src, dst, aliases=aliases, lease=lease
+            )
+            if drop_snapshot:
+                ops.directory_merges[0]._replacement_targets.clear()
+            before = files.copy()
+            guard_res = await updater.apply_operations(ops, ctx)
+            assert guard_res.deleted_uris == [] and guard_res.errors == []
+            assert [(s.uri, s.reason_code) for s in guard_res.skipped_operations] == expected_skip
+            assert files == before and fs.rm.await_count == 0
+
+        src, dst = self._case_only_cards("entities")
+        src.extra_fields["source_reference"] = "original"
+        updater, ops, ctx, fs, files = self._case_only_writer(src, dst)
+        updater._registry.get("entities").fields.append(
+            MemoryField(name="source_reference", field_type=FieldType.STRING)
+        )
+        files[src.uri] = MemoryFileUtils.write(
+            src.model_copy(update={"extra_fields": {**src.extra_fields, "source_reference": "new"}})
+        )
+        ops.upsert_operations = [
+            ResolvedOperation(
+                old_memory_file_content=dst,
+                memory_type="entities",
+                uris=[dst.uri],
+                memory_fields={"content": "Combined facts."},
+            )
+        ]
+        drift_before = files.copy()
+        drift_res = await updater.apply_operations(ops, ctx)
+        assert drift_res.deleted_uris == [] and drift_res.errors == []
+        assert [(s.uri, s.reason_code) for s in drift_res.skipped_operations] == expected_skip
+        assert files == drift_before and fs.rm.await_count == 0
+
+        src, dst = self._case_only_cards("preferences")
+        dst = dst.model_copy(update={"content": f"{src.content}\nAdditional fact."})
+        updater, ops, ctx, _, files = self._case_only_writer(src, dst)
+        files[dst.uri] = MemoryFileUtils.write(dst.model_copy(update={"content": "Newer target."}))
+        dir_snapshot = files.copy()
+        root = "viking://user/u/memories/preferences/bob"
+        new_uri, existing_uri = f"{root}/planning.md", f"{root}/review.md"
+        existing = MemoryFile(
+            uri=existing_uri,
+            memory_type="preferences",
+            content="Existing.",
+            extra_fields={"user": "bob", "topic": "review"},
+        )
+        files[existing_uri] = MemoryFileUtils.write(existing)
+        ops.upsert_operations = [
+            ResolvedOperation(
+                memory_type="preferences",
+                uris=[new_uri],
+                memory_fields={"user": "bob", "topic": "planning", "content": "New fact."},
+            ),
+            ResolvedOperation(
+                old_memory_file_content=existing,
+                memory_type="preferences",
+                uris=[existing_uri],
+                memory_fields={"content": "Updated fact."},
+            ),
+        ]
+        batch_res = await updater.apply_operations(ops, ctx)
+        assert batch_res.errors == [] and batch_res.deleted_uris == []
+        assert [(s.uri, s.reason_code) for s in batch_res.skipped_operations] == [
+            (src.uri, MemoryOperationSkipCode.DIRECTORY_REPLACEMENT_UNVERIFIED)
+        ]
+        assert {u: files[u] for u in dir_snapshot} == dir_snapshot
+        assert new_uri in batch_res.written_uris and existing_uri in batch_res.edited_uris
+        assert MemoryFileUtils.read(files[new_uri], uri=new_uri).content == "New fact."
+        assert (
+            MemoryFileUtils.read(files[existing_uri], uri=existing_uri).content == "Updated fact."
+        )
 
     @pytest.mark.asyncio
     async def test_apply_operations_keeps_source_when_link_migration_fails(self):
