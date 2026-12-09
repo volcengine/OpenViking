@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
 import time
 from unittest.mock import AsyncMock
 
@@ -14,7 +15,7 @@ from openviking.storage.acl import AclEntry, AclLevel, AclMode, DirectAcl, Effec
 from openviking.storage.expr import And, PathScope, RawDSL
 from openviking.storage.viking_fs import _DEFAULT_GREP_FILE_CONCURRENCY, VikingFS
 from openviking.storage.viking_fs import _grep as grep_module
-from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.grep_config import GrepConfig
 from tests.utils.mock_agfs import MockLocalAGFS
@@ -22,6 +23,70 @@ from tests.utils.mock_agfs import MockLocalAGFS
 
 class _DummyAgfs:
     pass
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("at", ["child", "root", "later_page"])
+@pytest.mark.parametrize("error_type", [NotFoundError, PermissionDeniedError, OSError])
+async def test_grep_first_child_page_error_boundary(monkeypatch, at, error_type):
+    fs = VikingFS(agfs=_DummyAgfs())
+    root = "viking://resources"
+
+    async def ls(uri, node_limit, offset, ctx=None):
+        if at == "root" or (uri != root and (at == "child" or offset)):
+            raise error_type("unavailable")
+        if uri == root:
+            return [{"name": "child", "isDir": True}, {"name": "keep.md", "isDir": False}]
+        return [{"name": f"{i}.md", "isDir": False} for i in range(node_limit)]
+
+    monkeypatch.setattr(fs, "stat", AsyncMock(return_value={"isDir": True}))
+    monkeypatch.setattr(fs, "ls", ls)
+    if at == "child" and error_type is not OSError:
+        assert await fs._collect_grep_files(root, excluded_prefix=None, level_limit=10) == [
+            root + "/keep.md"
+        ]
+    else:
+        with pytest.raises(error_type):
+            await fs._collect_grep_files(root, excluded_prefix=None, level_limit=10)
+
+
+@pytest.mark.asyncio
+async def test_grep_child_deleted_after_parent_listing(tmp_path, monkeypatch):
+    child = tmp_path / "child"
+    child.mkdir()
+    (tmp_path / "keep.md").write_text("keep")
+    listed = asyncio.Event()
+    deleted = asyncio.Event()
+    fs = VikingFS(agfs=_DummyAgfs())
+    root = "viking://resources"
+
+    async def remove_child():
+        await listed.wait()
+        child.rmdir()
+        deleted.set()
+
+    async def ls(uri, node_limit, offset, ctx=None):
+        path = tmp_path if uri == root else child
+        if uri != root:
+            await deleted.wait()
+        try:
+            entries = sorted(path.iterdir())
+        except FileNotFoundError as error:
+            raise NotFoundError(str(uri)) from error
+        result = [{"name": entry.name, "isDir": entry.is_dir()} for entry in entries]
+        if uri == root:
+            listed.set()
+        return result[offset : offset + node_limit]
+
+    monkeypatch.setattr(fs, "stat", AsyncMock(return_value={"isDir": True}))
+    monkeypatch.setattr(fs, "ls", ls)
+    removal = asyncio.create_task(remove_child())
+    try:
+        assert await asyncio.wait_for(
+            fs._collect_grep_files(root, excluded_prefix=None, level_limit=10), 5
+        ) == [root + "/keep.md"]
+    finally:
+        await removal
 
 
 class _DummyVectorStore:
@@ -1066,7 +1131,7 @@ async def test_grep_stops_scheduling_later_batches_after_node_limit(monkeypatch)
         lambda uri, ctx=None: uri.replace("viking://", "/"),
     )
     monkeypatch.setattr(fs.agfs, "read", fake_agfs_read, raising=False)
-    monkeypatch.setattr(viking_fs_module, "_DEFAULT_GREP_FILE_CONCURRENCY", 2)
+    monkeypatch.setattr(viking_fs_module._wrapped, "_DEFAULT_GREP_FILE_CONCURRENCY", 2)
 
     result = await fs.grep("viking://resources", pattern="match", node_limit=2)
 

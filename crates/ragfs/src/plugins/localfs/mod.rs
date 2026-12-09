@@ -344,6 +344,9 @@ impl LocalFileSystem {
         if error.kind() == std::io::ErrorKind::NotFound {
             return Error::NotFound(path.to_string());
         }
+        if error.kind() == std::io::ErrorKind::NotADirectory {
+            return Error::NotADirectory(path.to_string());
+        }
         Error::plugin(format!("failed to read file: {}", error))
     }
 
@@ -649,10 +652,9 @@ impl LocalFileSystem {
         }
 
         let query_root = Self::resolve_virtual_path(base_path, virtual_path);
-        if !query_root.exists() {
-            return Err(Error::NotFound(virtual_path.to_string()));
-        }
-        if !query_root.is_dir() {
+        let root_metadata =
+            fs::metadata(&query_root).map_err(|e| Self::map_error(virtual_path, e))?;
+        if !root_metadata.is_dir() {
             return Err(Error::NotADirectory(virtual_path.to_string()));
         }
 
@@ -688,8 +690,27 @@ impl LocalFileSystem {
                 break;
             }
 
-            let dent =
-                dent.map_err(|e| Error::plugin(format!("failed to walk directory: {}", e)))?;
+            let dent = match dent {
+                Ok(dent) => dent,
+                Err(error)
+                    if error.io_error().is_some_and(|io| {
+                        matches!(io.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+                    }) =>
+                {
+                    let metadata =
+                        fs::metadata(&query_root).map_err(|e| Self::map_error(virtual_path, e))?;
+                    if !metadata.is_dir() {
+                        return Err(Error::NotADirectory(virtual_path.to_string()));
+                    }
+                    continue;
+                }
+                Err(error) => {
+                    return Err(Error::plugin(format!(
+                        "failed to walk directory: {}",
+                        error
+                    )));
+                }
+            };
             raw_seen += 1;
 
             if raw_seen <= start {
@@ -801,8 +822,7 @@ impl FileSystem for LocalFileSystem {
 
         // If directory, check if empty
         if local_path.is_dir() {
-            let entries = fs::read_dir(&local_path)
-                .map_err(|e| Error::plugin(format!("failed to read directory: {}", e)))?;
+            let entries = fs::read_dir(&local_path).map_err(|e| Self::map_error(&path, e))?;
 
             if entries.count() > 0 {
                 return Err(Error::plugin(format!("directory not empty: {}", path)));
@@ -959,13 +979,11 @@ impl FileSystem for LocalFileSystem {
             }
 
             // Read directory
-            let entries = fs::read_dir(&local_path)
-                .map_err(|e| Error::plugin(format!("failed to read directory: {}", e)))?;
+            let entries = fs::read_dir(&local_path).map_err(|e| Self::map_error(&path, e))?;
 
             let mut files = Vec::new();
             for entry in entries {
-                let entry =
-                    entry.map_err(|e| Error::plugin(format!("failed to read entry: {}", e)))?;
+                let entry = entry.map_err(|e| Self::map_error(&path, e))?;
                 let Some(metadata) = Self::read_entry_metadata(&entry)? else {
                     continue;
                 };
@@ -1265,6 +1283,54 @@ mod tests {
             std::fs::create_dir_all(parent).unwrap();
         }
         std::fs::write(path, content).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn test_localfs_tree_and_glob_during_child_replacement() {
+        let (dir, fs) = localfs();
+        write_file(dir.path(), "keep.md", "keep");
+        for i in 0..64 {
+            write_file(dir.path(), &format!("child-{i}/file.md"), "transient");
+        }
+        let root = dir.path().to_path_buf();
+        let mutation = tokio::task::spawn_blocking(move || {
+            for _ in 0..8 {
+                for i in 0..64 {
+                    let child = root.join(format!("child-{i}"));
+                    std::fs::remove_dir_all(&child).unwrap();
+                    std::fs::write(&child, "replacement").unwrap();
+                    std::thread::yield_now();
+                    std::fs::remove_file(&child).unwrap();
+                    std::fs::create_dir(&child).unwrap();
+                    std::fs::write(child.join("file.md"), "transient").unwrap();
+                }
+            }
+        });
+        for _ in 0..16 {
+            let tree = fs
+                .tree_directory("/", false, None, None, None, None, None, false)
+                .await
+                .unwrap();
+            assert!(tree.iter().any(|entry| entry.rel_path == "keep.md"));
+            let glob = fs
+                .glob_directory("/", "**/*", false, None, None, None)
+                .await
+                .unwrap();
+            assert!(glob.entries.iter().any(|entry| entry.rel_path == "keep.md"));
+        }
+        mutation.await.unwrap();
+        std::fs::remove_dir_all(dir.path().join("child-0")).unwrap();
+        assert!(matches!(
+            fs.glob_directory("/child-0", "**/*", false, None, None, None)
+                .await,
+            Err(Error::NotFound(_))
+        ));
+        write_file(dir.path(), "child-0", "file");
+        assert!(matches!(
+            fs.glob_directory("/child-0", "**/*", false, None, None, None)
+                .await,
+            Err(Error::NotADirectory(_))
+        ));
     }
 
     #[test]

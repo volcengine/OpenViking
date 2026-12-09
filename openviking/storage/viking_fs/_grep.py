@@ -15,7 +15,7 @@ from openviking.server.identity import RequestContext
 from openviking.storage.expr import FilterExpr, PathScope, RawDSL
 from openviking.storage.scope_filter import build_scope_filter, merge_filters
 from openviking.storage.viking_fs._base import logger
-from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 from openviking_cli.utils.config.grep_config import GrepEngine
 from openviking_cli.utils.uri import VikingURI
 
@@ -838,8 +838,8 @@ class _GrepMixin:
                         offset=offset,
                         ctx=ctx,
                     )
-                except PermissionDeniedError as _log_error:
-                    # A denial on the first page means this child subtree is
+                except (NotFoundError, PermissionDeniedError) as _log_error:
+                    # A missing or denied first page means this child subtree is
                     # no longer visible and can be skipped. Once traversal has
                     # consumed a page, swallowing the error would misreport a
                     # partial result as complete.
