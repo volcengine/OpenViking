@@ -7,35 +7,56 @@
 # From cmd or CI, end with `exit $LASTEXITCODE` so the process exit code is the installer's:
 #   powershell -NoProfile -Command "irm https://openviking.ai/install.ps1 | iex; exit $LASTEXITCODE"
 #
-# It downloads memory-plugin-shared/install.ps1 from https://docs.openviking.net/dl, else https://docs.openviking.ai/dl
-# (OPENVIKING_DOWNLOAD_BASE names others), one after the other, 15 seconds each: the file is small, and racing in 5.1
-# needs the task code install.ps1 has for its zip. A copy whose first line is not install.ps1's is refused. It runs in
-# this session with your arguments and OPENVIKING_DOWNLOAD_BASE set to the location that served it, so the installer
-# zip comes from the same place; install.ps1's header lists what that changes. ASCII and 5.1 syntax, like install.ps1.
+# It asks https://docs.openviking.net/dl and https://docs.openviking.ai/dl (OPENVIKING_DOWNLOAD_BASE names others) for
+# memory-plugin-shared/install.ps1 at once and takes the first copy whose first line is install.ps1's, so a location
+# that never answers delays nothing. It runs in this session with your arguments and OPENVIKING_DOWNLOAD_BASE set to
+# the location that served it, so the installer zip comes from the same place; install.ps1's header lists what that
+# changes. ASCII and 5.1 syntax, like install.ps1.
 & {
-  $ProgressPreference = 'SilentlyContinue'
+  # As install.ps1 does: an explicit protocol list (old .NET defaults) may lack TLS 1.2; SystemDefault (0) is left alone.
+  if ([int][Net.ServicePointManager]::SecurityProtocol -ne 0) { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 }
   $raw = $env:OPENVIKING_DOWNLOAD_BASE
   # OPENVIKING_TOS_BASE is the name earlier installers read.
   if (-not $raw) { $raw = $env:OPENVIKING_TOS_BASE }
   if (-not $raw) { $raw = 'https://docs.openviking.net/dl https://docs.openviking.ai/dl' }
   $bases = @($raw -split '\s+' | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('/') })
-  $failed = @()
+  $pending = New-Object System.Collections.ArrayList
+  $failed = New-Object System.Collections.Generic.List[string]
+  # As install.ps1 fetches its zip: WebClient (the system proxy), every location at once, a deadline.
   foreach ($base in $bases) {
     $url = "$base/memory-plugin-shared/install.ps1"
     try {
-      $text = [string](Invoke-RestMethod -Uri $url -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop)
-    } catch {
-      $failed += "${url}: $($_.Exception.Message)"
-      continue
+      $client = New-Object System.Net.WebClient
+      $client.Headers['User-Agent'] = 'openviking-install-ps1'
+      $client.Encoding = [Text.Encoding]::UTF8
+      [void]$pending.Add(@{ Base = $base; Url = $url; Client = $client; Task = $client.DownloadStringTaskAsync([Uri]$url) })
+    } catch { $failed.Add("${url}: $($_.Exception.Message)") }
+  }
+  $deadline = (Get-Date).AddSeconds(120)
+  $chosen = $null
+  try {
+    while ($pending.Count -and -not $chosen -and ((Get-Date) -lt $deadline)) {
+      # Short waits keep Ctrl+C responsive.
+      $index = [Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($pending | ForEach-Object { $_.Task }), 200)
+      if ($index -lt 0) { continue }
+      $item = $pending[$index]
+      $pending.RemoveAt($index)
+      $item.Client.Dispose()
+      if ($item.Task.Status -ne 'RanToCompletion') { $failed.Add("$($item.Url): $($item.Task.Exception.GetBaseException().Message)") }
+      elseif ($item.Task.Result.StartsWith('# OpenViking context plugin installer for Windows. ', [StringComparison]::Ordinal)) { $chosen = $item }
+      else { $failed.Add("$($item.Url) is not the OpenViking installer.") }
     }
-    if (-not $text.StartsWith('# OpenViking context plugin installer for Windows. ', [StringComparison]::Ordinal)) {
-      $failed += "$url is not the OpenViking installer."
-      continue
+  } finally {
+    foreach ($item in $pending) {
+      try { $item.Client.CancelAsync(); $item.Client.Dispose() } catch { }
+      $failed.Add("$($item.Url): timed out")
     }
+  }
+  if ($chosen) {
     # install.ps1 sets $LASTEXITCODE and, run from text, does not exit.
     $saved = $env:OPENVIKING_DOWNLOAD_BASE
-    $env:OPENVIKING_DOWNLOAD_BASE = $base
-    try { & ([scriptblock]::Create($text)) @args } finally { $env:OPENVIKING_DOWNLOAD_BASE = $saved }
+    $env:OPENVIKING_DOWNLOAD_BASE = $chosen.Base
+    try { & ([scriptblock]::Create($chosen.Task.Result)) @args } finally { $env:OPENVIKING_DOWNLOAD_BASE = $saved }
     return
   }
   foreach ($line in $failed) { $Host.UI.WriteErrorLine("xx  $line") }

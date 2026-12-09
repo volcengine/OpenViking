@@ -17,6 +17,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -615,7 +616,7 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
     }
   });
 
-  test(`${shell.name}: bootstrap.ps1 passes over a location that fails or serves something else`, { skip }, async () => {
+  test(`${shell.name}: bootstrap.ps1 passes over locations that fail or serve something else`, { skip }, async () => {
     const box = sandbox();
     try {
       const routes = {
@@ -629,6 +630,28 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
         assert.equal(readStub(box).env.OPENVIKING_DOWNLOAD_BASE, `${site}/dl`);
       });
     } finally {
+      box.cleanup();
+    }
+  });
+
+  test(`${shell.name}: bootstrap.ps1 is not held up by a location that never answers`, { skip }, async () => {
+    const box = sandbox();
+    // Accepts the connection and never answers.
+    const sockets = [];
+    const silent = createTcpServer((socket) => { sockets.push(socket); });
+    await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    try {
+      await withServer(BOOTSTRAP_ROUTES(), async (site) => {
+        const env = envWith(box.env, { OPENVIKING_DOWNLOAD_BASE: `http://127.0.0.1:${silent.address().port}/dl ${site}/dl` });
+        const started = Date.now();
+        const result = await run(shell.file, fileArgs(["--yes"], BOOTSTRAP), { env, timeoutMs: 60_000 });
+        assert.equal(result.code, 0, result.stdout + result.stderr);
+        assert.equal(readStub(box).env.OPENVIKING_DOWNLOAD_BASE, `${site}/dl`);
+        assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
+      });
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise((resolve) => silent.close(resolve));
       box.cleanup();
     }
   });
