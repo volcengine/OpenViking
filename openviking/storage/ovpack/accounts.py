@@ -21,7 +21,6 @@ from openviking_cli.exceptions import (
 
 MAX_ACCOUNT_IDENTITIES = 100_000
 MAX_ACCOUNT_MEMBERSHIPS = 1_000_000
-PAGE_SIZE = 1000
 
 
 def _identifier(value: object, name: str) -> str:
@@ -85,44 +84,22 @@ def validate_account_snapshot(value: object) -> dict[str, Any]:
 
 
 async def capture_account_snapshot(manager, ctx: RequestContext) -> dict[str, Any]:
-    """Read fresh, bounded registry pages; never serialize API keys or key hashes."""
+    """Read fresh, bounded maintenance metadata without credentials or point reads."""
     account = await manager.get_account(ctx.account_id)
     if account is None or account["status"] != "active":
         raise FailedPreconditionError("Backup requires an active registered account")
+    states = await _read_user_states(manager, ctx.account_id)
     users = []
-    expected_total = None
-    page = 1
-    while True:
-        result = await manager.list_users_page(
-            ctx.account_id, limit=PAGE_SIZE, page=page, fresh=True, expose_key=False
+    for user_id, user in states.items():
+        if user["deleting"]:
+            raise FailedPreconditionError("Cannot back up a user pending deletion")
+        users.append(
+            {
+                "user_id": user_id,
+                "role": user["role"],
+                "frozen_files": list(user["frozen_files"]),
+            }
         )
-        if expected_total is None:
-            expected_total = result["total"]
-            if expected_total > MAX_ACCOUNT_IDENTITIES:
-                raise InvalidArgumentError("OVPack account snapshot exceeds the identity limit")
-        if result["total"] != expected_total:
-            raise FailedPreconditionError("Account registry changed during backup; retry")
-        for user in result["users"]:
-            if await manager.get_deletion(ctx.account_id, user["user_id"]) is not None:
-                raise FailedPreconditionError("Cannot back up a user pending deletion")
-            users.append(
-                {
-                    "user_id": user["user_id"],
-                    "role": user["role"],
-                    "frozen_files": list(
-                        await manager.get_frozen_files(ctx.account_id, user["user_id"])
-                    ),
-                }
-            )
-        if len(users) > MAX_ACCOUNT_IDENTITIES:
-            raise InvalidArgumentError("OVPack account snapshot exceeds the identity limit")
-        if len(users) >= expected_total:
-            break
-        if not result["users"]:
-            raise FailedPreconditionError("Account registry changed during backup; retry")
-        page += 1
-    if len(users) != expected_total:
-        raise FailedPreconditionError("Account registry changed during backup; retry")
     groups = []
     membership_count = 0
     for group_id, members in (await manager.get_group_memberships(ctx.account_id)).items():
@@ -144,6 +121,13 @@ async def capture_account_snapshot(manager, ctx: RequestContext) -> dict[str, An
     )
 
 
+async def _read_user_states(manager, account_id):
+    states = await manager.get_account_user_states(account_id, limit=MAX_ACCOUNT_IDENTITIES + 1)
+    if len(states) > MAX_ACCOUNT_IDENTITIES:
+        raise InvalidArgumentError("OVPack account snapshot exceeds the identity limit")
+    return states
+
+
 class AccountRestore:
     """Preflight and replay registry changes through the configured account provider.
 
@@ -157,7 +141,7 @@ class AccountRestore:
         self.ctx = ctx
         self.snapshot = validate_account_snapshot(snapshot)
 
-    async def preflight(self) -> None:
+    async def preflight(self):
         manager, ctx = self.manager, self.ctx
         if ctx.role not in {Role.ADMIN, Role.ROOT}:
             raise PermissionDeniedError("Account restore requires ROOT or ADMIN")
@@ -165,12 +149,13 @@ class AccountRestore:
         account = await manager.get_account(ctx.account_id)
         if account is None or account["status"] != "active":
             raise FailedPreconditionError("Restore requires an active registered target account")
+        current_users = await _read_user_states(manager, ctx.account_id)
         roles = {}
         for user in self.snapshot["users"]:
             user_id, role = user["user_id"], user["role"]
-            if await manager.get_deletion(ctx.account_id, user_id) is not None:
+            current = current_users.get(user_id)
+            if current and current["deleting"]:
                 raise FailedPreconditionError("Cannot restore a user pending deletion")
-            current = await manager.get_user_membership(ctx.account_id, user_id)
             current_role = current["role"] if current else None
             roles[user_id] = current_role or role
             if (
@@ -181,9 +166,7 @@ class AccountRestore:
                 raise FailedPreconditionError(
                     "GLOBAL identities cannot change roles; delete and recreate first"
                 )
-            current_frozen = (
-                set(await manager.get_frozen_files(ctx.account_id, user_id)) if current else set()
-            )
+            current_frozen = set(current["frozen_files"]) if current else set()
             if role != Role.USER and set(user["frozen_files"]) - current_frozen:
                 raise FailedPreconditionError("New frozen file restrictions require a USER target")
             if (
@@ -200,22 +183,22 @@ class AccountRestore:
             for member in current.symmetric_difference(group["members"]):
                 role = roles.get(member)
                 if role is None:
-                    user = await manager.get_user_membership(ctx.account_id, member)
+                    user = current_users.get(member)
                     role = user["role"] if user else None
                 if ctx.role != Role.ROOT and role == Role.GLOBAL:
                     raise PermissionDeniedError("Only ROOT can restore GLOBAL group memberships")
+        return current_users, current_groups
 
     async def restore_identities(self) -> None:
-        # Recheck on replay: async jobs must use live privileges and registry state.
-        await self.preflight()
+        # Run once after target inventory/vector validation, immediately before mutation.
+        current_users, current_groups = await self.preflight()
         manager, account_id = self.manager, self.ctx.account_id
         for user in self.snapshot["users"]:
-            current = await manager.get_user_membership(account_id, user["user_id"])
+            current = current_users.get(user["user_id"])
             if current is None:
                 await manager.restore_user_without_key(account_id, user["user_id"], user["role"])
             elif current["role"] != user["role"]:
                 await manager.set_role(account_id, user["user_id"], user["role"])
-        current_groups = await manager.get_group_memberships(account_id)
         for group in self.snapshot["groups"]:
             group_id = group["group_id"]
             if group_id not in current_groups:
@@ -229,9 +212,10 @@ class AccountRestore:
 
     async def restore_frozen_files(self) -> None:
         manager, account_id = self.manager, self.ctx.account_id
+        frozen_files = await manager.list_frozen_files(account_id)
         for user in self.snapshot["users"]:
             user_id = user["user_id"]
-            current = set(await manager.get_frozen_files(account_id, user_id))
+            current = set(frozen_files.get(user_id, ()))
             wanted = set(user["frozen_files"])
             for frozen, paths in ((False, current - wanted), (True, wanted - current)):
                 for uri in sorted(paths):

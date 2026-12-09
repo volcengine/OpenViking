@@ -8,6 +8,7 @@ from typing_extensions import deprecated
 
 from openviking.server.account_stores.models import (
     AccountSummary,
+    AccountUserState,
     AuthSnapshot,
     DeletionRecord,
     GroupSummary,
@@ -96,6 +97,20 @@ class AccountStore(ABC):
         """
         return await self.get_user(account_id, user_id)
 
+    async def get_account_user_states(
+        self, account_id: str, *, limit: int
+    ) -> dict[str, AccountUserState]:
+        """Read bounded maintenance metadata directly from authoritative storage.
+
+        Include deleting users and empty frozen lists; never return credentials.
+        Cache-backed providers must bypass their authentication caches here.
+        """
+        from openviking_cli.exceptions import FailedPreconditionError
+
+        raise FailedPreconditionError(
+            "Account store does not support fresh account-wide user state"
+        )
+
     @deprecated(
         "get_user_for_management is a FileStore compatibility path and will be removed.",
         category=None,
@@ -142,7 +157,7 @@ class AccountStore(ABC):
     async def get_group_members(self, account_id: str, group_id: str) -> list[str]: ...
 
     async def get_group_memberships(self, account_id: str) -> dict[str, list[str]]:
-        """Read fresh account-wide membership for backup and restore preflight."""
+        """Read account-wide membership; cached/batch-capable providers must override."""
         return {
             group["group_id"]: await self.get_group_members(account_id, group["group_id"])
             for group in await self.get_groups(account_id)

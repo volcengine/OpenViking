@@ -33,6 +33,7 @@ from openviking.observability.reporting.facts import report_registry_change
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
     AccountSummary,
+    AccountUserState,
     AuthSnapshot,
     DeletionRecord,
     GroupSummary,
@@ -549,6 +550,46 @@ class SQLAccountStore(AccountStore):
         return {
             user_id: validate_frozen_files(json.loads(value) if value is not None else [], user_id)
             for user_id, value in rows
+        }
+
+    async def get_account_user_states(
+        self, account_id: str, *, limit: int
+    ) -> dict[str, AccountUserState]:
+        if limit <= 0:
+            raise InvalidArgumentError("User state limit must be positive")
+        async with self._session_factory() as session:
+            rows = (
+                await session.execute(
+                    select(
+                        User.user_id,
+                        User.role,
+                        User.frozen_files,
+                        User.deletion_task_id.is_not(None),
+                    )
+                    .join(
+                        Account,
+                        and_(
+                            User.service_name == Account.service_name,
+                            User.account_pk == Account.account_pk,
+                        ),
+                    )
+                    .where(
+                        Account.service_name == self._service_name,
+                        Account.account_id == account_id,
+                    )
+                    .order_by(User.user_id)
+                    .limit(limit)
+                )
+            ).all()
+        return {
+            user_id: AccountUserState(
+                role=role,
+                frozen_files=validate_frozen_files(
+                    json.loads(value) if value is not None else [], user_id
+                ),
+                deleting=deleting,
+            )
+            for user_id, role, value, deleting in rows
         }
 
     async def set_frozen_file(
@@ -1172,6 +1213,43 @@ class SQLAccountStore(AccountStore):
                     )
                 ).all()
             )
+
+    async def get_group_memberships(self, account_id: str) -> dict[str, list[str]]:
+        """Read all groups (including empty groups) and members in one joined query."""
+        async with self._session_factory() as session:
+            account = await self._account_for_read(session, account_id)
+            rows = (
+                await session.execute(
+                    select(Group.group_id, User.user_id)
+                    .outerjoin(
+                        GroupMember,
+                        and_(
+                            GroupMember.service_name == Group.service_name,
+                            GroupMember.account_pk == Group.account_pk,
+                            GroupMember.group_pk == Group.group_pk,
+                        ),
+                    )
+                    .outerjoin(
+                        User,
+                        and_(
+                            User.service_name == GroupMember.service_name,
+                            User.account_pk == GroupMember.account_pk,
+                            User.user_pk == GroupMember.user_pk,
+                        ),
+                    )
+                    .where(
+                        Group.service_name == self._service_name,
+                        Group.account_pk == account.account_pk,
+                    )
+                    .order_by(Group.group_id, User.user_id)
+                )
+            ).all()
+        groups: dict[str, list[str]] = {}
+        for group_id, user_id in rows:
+            members = groups.setdefault(group_id, [])
+            if user_id is not None:
+                members.append(user_id)
+        return groups
 
     async def get_user_group_ids(self, account_id: str, user_id: str) -> tuple[str, ...]:
         async with self._session_factory() as session:

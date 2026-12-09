@@ -71,6 +71,14 @@ class UserSummary(TypedDict, total=False):
     key_prefix: str
 
 
+class AccountUserState(TypedDict):
+    """Credential-free maintenance state, including users pending deletion."""
+
+    role: str
+    frozen_files: tuple[str, ...]
+    deleting: bool
+
+
 class UsersPage(TypedDict):
     users: list[UserSummary]
     total: int

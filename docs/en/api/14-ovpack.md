@@ -429,6 +429,9 @@ source `account_id` does not switch the current target account. The default
 `account_mode=preserve` restores content while leaving the registry unchanged,
 including when the package contains identities or no account store is configured.
 Explicit `restore` without an account snapshot or a configured store is rejected.
+Target account/deletion state and permissions are batch-read directly from the
+account store once after inventory/vector validation, before the first write;
+RedisMySQL bypasses Redis, and the resulting state is reused for identity changes.
 Identity preflight failures and scope conflicts with
 `skip`/`fail` do not change the registry; later execution failures do not roll it
 back. See the [OVPack guide](../guides/09-ovpack.md) for GLOBAL restrictions,

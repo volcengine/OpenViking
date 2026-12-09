@@ -91,9 +91,7 @@ def rewrite_snapshot(path, mutate):
 
 
 @pytest.mark.asyncio
-async def test_capture_pages_live_registry_and_excludes_all_credentials(
-    manager, registry_fs, monkeypatch
-):
+async def test_capture_live_registry_and_excludes_all_credentials(manager, registry_fs):
     await seed_registry(manager)
     # A peer process updates the registry while the first manager has cached state.
     peer = build_api_key_manager(root_key="root-secret", viking_fs=registry_fs)
@@ -103,7 +101,6 @@ async def test_capture_pages_live_registry_and_excludes_all_credentials(
         await peer.create_group("default", "peer-team")
         await peer.add_group_members("default", "peer-team", ["peer"])
         await peer.remove_group_members("default", "team", ["reader"])
-        monkeypatch.setattr("openviking.storage.ovpack.accounts.PAGE_SIZE", 2)
         snapshot = await capture_account_snapshot(manager, context())
         assert {user["user_id"] for user in snapshot["users"]} == {
             "operator",

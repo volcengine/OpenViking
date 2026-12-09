@@ -23,6 +23,7 @@ from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
     AccountSummary,
+    AccountUserState,
     DeletionRecord,
     GroupSummary,
     UsersPage,
@@ -1566,6 +1567,27 @@ class FileStore(AccountStore):
             user_id: validate_frozen_files(user.get("frozen_files", []), user_id)
             for user_id, user in (data or {}).get("users", {}).items()
         }
+
+    async def get_account_user_states(
+        self, account_id: str, *, limit: int
+    ) -> dict[str, AccountUserState]:
+        """Read users.json once, independent of watcher and authentication caches."""
+        if error := validate_account_id(account_id):
+            raise InvalidArgumentError(error)
+        if limit <= 0:
+            raise InvalidArgumentError("User state limit must be positive")
+        data = await self._read_json(USERS_PATH_TEMPLATE.format(account_id=account_id))
+        users = (data or {}).get("users", {})
+        states = {}
+        for user_id, user in users.items():
+            states[user_id] = AccountUserState(
+                role=user.get("role", "user"),
+                frozen_files=validate_frozen_files(user.get("frozen_files", []), user_id),
+                deleting=bool(user.get("deletion")),
+            )
+            if len(states) >= limit:
+                break
+        return states
 
     async def set_frozen_file(
         self, account_id: str, user_id: str, path: str, frozen: bool

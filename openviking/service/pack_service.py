@@ -84,9 +84,7 @@ class PackService:
                 raise FailedPreconditionError(
                     "This backup contains identities but no account store is configured"
                 )
-            restore = AccountRestore(self._account_manager, ctx, snapshot)
-            await restore.preflight()
-            return restore
+            return AccountRestore(self._account_manager, ctx, snapshot)
 
         return prepare
 

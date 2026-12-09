@@ -379,6 +379,9 @@ class APIKeyManager:
     async def get_user_membership(self, account_id, user_id):
         return await self._store.get_user_membership(account_id, user_id)
 
+    async def get_account_user_states(self, account_id, *, limit: int):
+        return await self._store.get_account_user_states(account_id, limit=limit)
+
     @deprecated(
         "get_user_for_management is a FileStore compatibility path and will be removed.",
         category=None,

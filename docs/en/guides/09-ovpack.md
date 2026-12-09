@@ -255,14 +255,20 @@ recreates A and its data while retaining B's identity. B's content absent from t
 backup is deleted within the declared scopes. A's old key is not reactivated.
 Scope conflicts with `skip` or `fail` do not change identities.
 
-Snapshot structure, references, target account/deletion state, and permissions
-are checked before target changes. ADMIN cannot create GLOBAL users, change
-their freezes, or add/remove their group memberships through restore. GLOBAL
+Snapshot structure and references are validated during package preparation.
+After target inventory/vector validation, account/deletion state and permissions
+are checked once, immediately before the first identity/content change, and the
+read state is reused for identity restoration. ADMIN cannot create GLOBAL users,
+change their freezes, or add/remove their group memberships through restore. GLOBAL
 roles cannot be changed in place, including by ROOT. Restore cannot demote the
 executing ADMIN. Adding frozen restrictions still requires a USER target;
 existing frozen files still block content changes. Administrators must unfreeze
 affected files before restoring. Snapshots allow at most 100,000 users plus
-groups and 1,000,000 memberships. Pause identity management as well as content
+groups and 1,000,000 memberships. Backup reads user roles, frozen settings, and
+pending-deletion state together; a user pending deletion rejects the backup.
+FileStore reads persisted users once; SQL providers batch user and group/member
+reads, and RedisMySQL bypasses Redis for these maintenance reads. These reads
+do not form an atomic snapshot. Pause identity management as well as content
 writes during backup/restore. Registry and content writes have no shared
 transaction or automatic rollback; failures can leave partial identity changes.
 Resolve the failure and retry with the same package and overwrite policy.

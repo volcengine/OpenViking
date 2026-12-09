@@ -279,6 +279,10 @@ With `--account-mode restore`, backups restore missing users, roles, memberships
 verify these records. Newly restored users have no API key: generate target keys
 before checking their subtrees. Existing keys survive; source keys are not
 restored. Legacy backups without identity snapshots still need manual user registration.
+Account backup rejects pending-deletion users. Restore checks current account
+state once after inventory/vector validation and before the first write, using
+direct batch reads (bypassing Redis). Keep identity writers paused as well:
+these reads and the content restore have no shared transaction.
 
 Check restored file/sidecar bytes, manifest file and record counts, representative
 portable scalars/tags, vector availability, and retrieval using known queries.
