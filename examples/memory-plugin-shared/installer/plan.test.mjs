@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 
-import { UNSET, harness } from "./catalog.mjs";
+import { UNSET } from "./catalog.mjs";
 import { createContext } from "./context.mjs";
 import { HOST_MODULES } from "./hosts/index.mjs";
 import { detectLangDefault } from "./i18n.mjs";
@@ -11,7 +11,7 @@ import { confirmPlan, planLines, printPlan, warnDefaultConnection } from "./plan
 import { createPlatform } from "./platform.mjs";
 import { memoryProbe } from "../testing/memory-probe.mjs";
 import { installCommand } from "./self-copy.mjs";
-import { printManualUninstalls, printSummary } from "./summary.mjs";
+import { printSummary } from "./summary.mjs";
 
 function windowsCtx(lang = "en", env = {}) {
   let text = "";
@@ -104,22 +104,6 @@ test("--uninstall --yes: hosts it does not remove get one sentence and the summa
   });
   assert.equal(status, 0, text);
   assert.match(text, /!! {2}The installer does not remove these; uninstall them yourself with:\n {6}Claude Code: claude plugin uninstall openviking-memory@openviking\n {6}CLI \(ov\): npm uninstall -g @openviking\/cli\n/u);
-});
-
-// It said "Claude Code was not found on this computer." for a Claude Code too old to have `plugin`.
-test("--uninstall: a Claude Code without the plugin command is said to have nothing to remove; a missing one, not found", async () => {
-  for (const [found, expected] of [
-    [true, "Claude Code: claude has no 'plugin' command (Claude Code before 2.0), so this installer never installed the plugin into it; nothing to remove."],
-    [false, "Claude Code: Claude Code was not found on this computer."],
-  ]) {
-    let text = "";
-    const io = { stdout: { write: (s) => { text += s; return true; } }, stderr: { write: () => true }, color: false };
-    const ctx = createContext({ platform: createPlatform({ os: "linux", env: { HOME: "/h", PATH: "" } }), io });
-    ctx.hasCli = (name) => found && name === "claude";
-    const sel = { id: "claude", publicId: "claude", spec: harness("claude"), bin: "claude", label: "Claude Code" };
-    await printManualUninstalls(ctx, [sel], () => ({ nextSteps: async () => null }));
-    assert.ok(text.includes(`\n      ${expected}\n`), text);
-  }
 });
 
 // --harness trae-cli: the codex module removes the legacy hooks; the Codex-format plugin is the user's to remove.

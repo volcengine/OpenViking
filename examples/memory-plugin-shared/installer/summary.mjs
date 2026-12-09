@@ -41,15 +41,7 @@ export async function printManualUninstalls(ctx, selections, moduleFor) {
       : given;
     const step = await moduleFor(sel).nextSteps(ctx, sel);
     const command = step?.uninstall || (sel.id === "cli" ? `npm uninstall -g ${CLI_PACKAGE}` : "");
-    let why = t(`${sel.label} was not found on this computer.`, `这台电脑上未找到 ${sel.label}。`);
-    // Found but without `plugin` (Claude Code before 2.0): the install skips such a CLI, so no plugin went in.
-    if (sel.id === "claude" && sel.bin && ctx.hasCli(sel.bin)) {
-      why = t(
-        `${sel.bin} has no 'plugin' command (Claude Code before 2.0), so this installer never installed the plugin into it; nothing to remove.`,
-        `${sel.bin} 没有 plugin 子命令（早于 Claude Code 2.0），本安装程序从未向其安装插件，无需卸载。`,
-      );
-    }
-    lines.push(`${step?.title || sel.label}: ${command || why}`);
+    lines.push(`${step?.title || sel.label}: ${command || t(`${sel.label} was not found on this computer.`, `这台电脑上未找到 ${sel.label}。`)}`);
   }
   if (!lines.length) return;
   ctx.warn(t("The installer does not remove these; uninstall them yourself with:", "以下工具不由安装程序卸载，请自行运行："));
