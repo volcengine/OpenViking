@@ -482,7 +482,13 @@ Activity events persist in the same SQLite ledger and are not deleted by ordinar
 
 ### Router decision review
 
-Open **会话回看** to browse IM messages by connector, conversation and topic, including the Bot's replies. Select a message to inspect the Router's evidence, action, Worker assignment and delivery in the side panel. The Router conversation, individual activity trace and task details also link to the corresponding decision. The browser can save a review and export its evidence. See the [Router evaluation evidence guide](router-evaluation-evidence.md).
+Open **会话回看** to browse IM messages by connector, conversation and topic, including the Bot's replies. Select a message to inspect the Router's evidence, action, Worker assignment and delivery in the side panel. Expand **查看 Router 决策证据** in a Router conversation row to inspect its evidence in place. The individual activity trace and task details link to the corresponding decision. The browser can save a review and export its evidence. See the [Router evaluation evidence guide](router-evaluation-evidence.md).
+
+### Activity, input memory and log history
+
+The Activity page keeps the All, Turns and Issues tabs and the trace search. Click the turn timeline to jump to and expand that turn. Turn details group inputs, processing, and outputs and deliveries, with structured model input and the original event metadata. The latest activity is at the bottom. Scroll up or use the history button to load older events.
+
+The Memory page also lists preference and recall excerpts found in recorded model inputs. Each entry opens the excerpt or jumps to the original model input in the activity trace. Instance Logs can load older lines while preserving the current reading position.
 
 ### Remote Console sources
 

@@ -1,3 +1,6 @@
+import { createTraceDebug } from './trace-debug.js';
+import { timelineScroll } from './timeline-scroll.js';
+import { inputSections, inputSummary, readableText, routerInputView } from './router-input.js';
 import { routerFeedback } from './router-feedback.js';
 import { routerReviewView } from './router-review.js';
 import { createReviewCasePage, reviewLookup } from './review-cases.js';
@@ -586,6 +589,7 @@ async function renderConversation(seq, before = null, previous = [], options = {
     h('section', { class: 'panel' },
       h('div', { class: 'conv-toolbar' },
         tabs,
+        h('a', { class: 'link', href: '#/router-review' }, t("按群和话题查看 ›")),
         h('div', { class: 'conv-toolbar-right' }, sortBtn, h('span', {}, t("左：入站消息 · 右：Router 决策与投递")))),
       listWrap));
 }
@@ -657,7 +661,7 @@ function roundView(round, { joinsPrev = false, joinsNext = false } = {}) {
     round.decision === 'processing' ? h('div', { class: 'muted reason' }, round.started ? t("模型正在处理这一轮。") : t("还没有处理结果。")) : null,
     round.decision === 'queued' ? h('div', { class: 'muted reason' }, t("模型正在处理上一轮，这条消息在等下一个检查点。")) : null,
     round.decision === 'unrecorded' ? h('div', { class: 'muted reason' }, t("这一轮已结束，但没有找到投递或决定记录。")) : null,
-    round.seq != null ? h('a', { class: 'link', href: reviewHref('seq', round.seq) }, t("查看 Router 决策证据")) : null,
+    round.seq != null ? conversationDecision(round.seq) : null,
     reactions.length ? h('div', { class: 'reaction' }, reactions.map((reply) => h('span', { class: 'chip' }, t("表情 {0}", reply.reaction)))) : null,
     (round.steps.length || round.durationMs) && !(joinsNext && round.decision === 'covered') ? h('details', { class: 'exec' },
       h('summary', {}, h('span', { class: 'exec-meta' }, h('span', { class: 'muted num' }, [round.tools ? t("{0} 次工具调用", round.tools) : '', duration(round.durationMs)].filter(Boolean).join(' · ')),
@@ -677,6 +681,21 @@ function roundView(round, { joinsPrev = false, joinsNext = false } = {}) {
         h('div', { class: 'incoming-head' }, h('b', {}, round.sender || '—'), sourceBadge),
         longText(round.text || `[${round.messageType || t("消息")}]`, 280, 5))),
     right);
+}
+
+function conversationDecision(input) {
+  const seq = state.seq;
+  const instance = api();
+  const sourceId = sourceState.id || 'local';
+  const content = h('div', { class: 'conversation-evidence' });
+  const evidence = h('details', { class: 'conversation-decision' },
+    h('summary', { class: 'link' }, t("查看 Router 决策证据")), content);
+  evidence.addEventListener('toggle', () => {
+    if (!evidence.open || content.childElementCount || seq !== state.seq) return;
+    content.append(renderReviewPage({ identity: { kind: 'seq', value: input }, instance, sourceId,
+      alive: () => seq === state.seq && content.isConnected }));
+  });
+  return evidence;
 }
 
 function taskChip(task) {
@@ -1796,6 +1815,53 @@ function openMemoryRecord(row, button) {
   button, 'medium');
 }
 
+function memoryInputUrl(row) {
+  return '#/activity' + (row.seq == null ? '' : '/' + row.seq) + '?input=' + row.id;
+}
+
+function memoryInputEvidence(evidence) {
+  if (!evidence?.inspected) return null;
+  const client = api();
+  function showExcerpt(row, button) {
+    const body = h('div', { class: 'section memory-excerpt-body' });
+    const link = h('a', { class: 'btn small', href: memoryInputUrl(row) }, t("定位原始输入"));
+    openDrawer(t("Router 输入中的记忆"), h('div', {},
+      h('div', { class: 'section memory-excerpt-meta' },
+        h('span', { class: 'num' }, '#' + row.id), h('time', {}, time(row.at, { date: true })), link), body), button, 'medium');
+    void loadMemoryDetails(body, () => client.memoryInput(row.id), ({ excerpts }) => excerpts.map((item) =>
+      h('section', { class: 'memory-input-excerpt' },
+        h('header', {}, h('h4', {}, item.kind === 'recall' ? t("自动召回块") : item.who === 'sender'
+          ? t("消息发送者的偏好") : t("实例所有者的偏好"))),
+        item.clipped && h('p', { class: 'memory-excerpt-note' }, t("仅显示留存的部分正文。")),
+        item.uri && memoryUri(item.uri),
+        item.text ? [readableText(h, item.text),
+          h('details', { class: 'prompt-raw' }, h('summary', {}, t("原始片段")), h('pre', { class: 'memory-preview' }, item.text))]
+          : h('p', { class: 'muted' }, t("这条轨迹没有保留记忆正文。")))));
+  }
+
+  return h('section', { class: 'memory-input-evidence', 'aria-label': t("Router 输入中的记忆") },
+    h('div', { class: 'memory-input-overview' },
+      h('h3', {}, t("Router 输入中的记忆")),
+      h('span', { class: 'memory-input-count num' }, t("最近 {0} 条输入中有 {1} 条带记忆", evidence.inspected, evidence.matched))),
+    evidence.records.length ? h('ol', { class: 'memory-input-list', tabindex: '0', 'aria-label': t("Router 输入中的记忆") },
+      evidence.records.map((row) => h('li', { class: 'memory-input-row' },
+        h('div', { class: 'memory-input-main' },
+          h('div', { class: 'memory-input-byline' },
+            h('time', { class: 'num' }, time(row.at, { date: true })),
+            h('span', { class: 'muted num' }, '#' + row.id),
+            row.preferences && h('span', { class: 'chip info' }, row.preview?.who === 'owner'
+              ? t("实例所有者的偏好") : row.preview?.who === 'sender' ? t("消息发送者的偏好") : t("偏好块")),
+            row.recall && h('span', { class: 'chip ok' }, t("自动召回块"))),
+          row.preview?.title && h('strong', { class: 'memory-input-subject' }, row.preview.title),
+          h('p', { class: 'memory-input-snippet' }, row.preview?.text || t("这条轨迹没有可显示的正文摘要。"))),
+        h('div', { class: 'memory-input-actions' },
+          h('button', { class: 'btn small memory-input-action', type: 'button', 'aria-haspopup': 'dialog',
+            'aria-label': t("查看 #{0} 的记忆片段", row.id),
+            onclick: (event) => showExcerpt(row, event.currentTarget) }, t("查看详情 ›")),
+          h('a', { class: 'memory-link', href: memoryInputUrl(row) }, t("定位原始输入"))))))
+      : h('p', { class: 'muted memory-input-empty' }, t("这一范围内没有留存的记忆片段。")));
+}
+
 function memoryRecordTable(records) {
   if (!records.length) return h('div', { class: 'empty' }, t("暂时没有记忆附带记录。"));
   const input = h('input', { type: 'search', placeholder: t("搜索发送人或会话"), 'aria-label': t("搜索发送人或会话") });
@@ -1959,7 +2025,7 @@ async function renderOpenViking(seq) {
           h('div', {},
             h('h2', { id: 'memory-attached-title' }, t("附给模型的记忆")),
             h('p', { class: 'muted' }, t("查看每条消息附带的偏好文件数和自动召回结果。"))))),
-      memoryRecordTable(data.attached)));
+      memoryRecordTable(data.attached), memoryInputEvidence(data.inputMemory)));
 }
 
 // ---------------------------------------------------------------- Timers
@@ -2224,14 +2290,17 @@ function stepView(step, openKeys) {
   }
   if (step.type === 'think' || step.type === 'input' || step.type === 'note') {
     const [label, cls] = step.type === 'think' ? [t("思考"), 'think'] : step.type === 'note' ? [t("输出"), 'note'] : [step.steered ? t("追加输入") : t("模型输入"), 'input'];
-    return h('div', { class: `trace-step ${cls}` }, at, traceDetails(step.key, openKeys,
-      h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${cls}` }, label), h('span', { class: 'trace-preview' }, oneLine(step.text, 160))),
-      h('pre', {}, step.text)));
+    const parts = step.type === 'input' ? inputSections(step.text) : null;
+    const summary = parts ? inputSummary(parts) : step.text;
+    return h('div', { class: `trace-step ${cls}`, 'data-input-id': parts ? step.row.id : null }, at, traceDetails(step.key, openKeys,
+      h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${cls}` }, label), h('span', { class: 'trace-preview' }, oneLine(summary, 160))),
+      parts ? routerInputView(h, parts, step.text) : h('pre', {}, step.text)));
   }
   const row = step.row;
-  return h('div', { class: 'trace-step event' }, at, h('div', { class: 'trace-step-body flat' },
-    h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${/warn|error/.test(row.severity) ? 'warn' : ''}` }, EVENT_TITLE[row.kind] ?? row.title ?? row.kind),
-      h('span', { class: 'trace-preview' }, oneLine(row.summary, 200)))));
+  return h('div', { class: 'trace-step event' }, at, traceDetails(step.key, openKeys,
+    h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${/warn|error/.test(row.severity) ? 'warn' : ''}` },
+      EVENT_TITLE[row.kind] ?? row.title ?? row.kind), h('span', { class: 'trace-preview' }, oneLine(row.summary, 200))),
+    h('pre', {}, pretty(row))));
 }
 
 function chatLabel(chat) {
@@ -2243,7 +2312,7 @@ function chatLabel(chat) {
 function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
   const meta = turn.meta;
   const tools = turn.steps.filter((step) => step.type === 'tool').length;
-  const running = !turn.end;
+  const running = !turn.end && Boolean(turn.start);
   const failed = turn.end?.status === 'failed';
   const issue = turnIssue(turn);
   const usage = [meta.inputTokens != null ? t("输入 {0}", tokens(meta.inputTokens)) : null,
@@ -2256,6 +2325,7 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
   const runtimeMeta = [runtimeLabel(meta.runtime), meta.model, meta.effort].filter((v) => v && v !== '—').join(' · ');
   const summary = h('summary', { class: 'trace-turn-head' },
     h('span', { class: 'trace-turn-caret', 'aria-hidden': 'true' }, '▸'),
+    h('span', { class: 'trace-debug-id num', title: t("回合首条活动 ID") }, '#' + turn.firstId),
     h('span', { class: 'when num' }, time(turn.at)),
     channelIco,
     sourceAllows('channels') && chat?.id && chat.source ? h('a', { class: 'trace-chat', href: `#/channels/${encodeURIComponent(chat.source)}/${encodeURIComponent(chat.id)}`, title: t("查看这个会话的消息"), onclick: (e) => e.stopPropagation() }, chatLabel(chat))
@@ -2265,19 +2335,38 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
     tools ? h('span', { class: 'muted num' }, t("{0} 次工具", tools)) : null,
     tools && usage ? h('span', { class: 'faint', 'aria-hidden': 'true' }, '·') : null,
     usage ? h('span', { class: 'muted num' }, usage) : null,
+    meta.contextWindow != null ? h('span', { class: 'muted num' }, t("窗口 ") + tokens(meta.contextWindow)) : null,
+    Number.isFinite(meta.costUsd) ? h('span', { class: 'muted num' }, '$' + meta.costUsd.toFixed(4)) : null,
     running ? h('span', { class: 'chip info' }, h('span', { class: 'spin' }), t("进行中"))
+      : !turn.end ? h('span', { class: 'chip' }, t("记录不全"))
       : h('span', { class: `chip ${failed ? 'bad' : issue ? 'warn' : 'ok'}` }, failed ? t("失败") : `${issue ? t("有异常 · ") : ''}${duration(meta.durationMs ?? (turn.endAt - turn.at))}`),
     !focus && !sourceState.activityOnly && seq != null ? h('a', { class: 'trace-focus', href: `#/activity/${seq}`, title: t("单独查看这一轮"), onclick: (e) => e.stopPropagation() }, '↗') : null);
   const messages = turn.messages.map((row) => h('div', { class: 'trace-msg' },
     h('span', { class: 'when num' }, clock(row.at)), h('span', { class: 'trace-tag in' }, t("收到")), h('div', { class: 'trace-text' }, longText(row.summary || '', 400, 6))));
+  const input = turn.steps.filter((step) => step.type === 'input');
+  const isOutput = (step) => step.type === 'delivery' ||
+    (step.type === 'tool' && /^(reply_message|send_message|message_reply|message_send|stay_silent)$/.test(shortTool(step.name)));
+  const output = turn.steps.filter(isOutput);
+  const process = turn.steps.filter((step) => step.type !== 'input' && !isOutput(step));
+  const group = (label, tone, children) => h('section', { class: 'trace-debug-group ' + tone },
+    h('h3', {}, label), children);
+  const metadata = traceDetails('meta-' + turn.key, openKeys,
+    h('span', { class: 'trace-meta-label' }, t("回合元数据")),
+    h('pre', {}, pretty({ firstId: turn.firstId, lastId: turn.lastId, inboundSeq: seq,
+      status: turn.end?.status, start: turn.start?.detail, end: turn.end?.detail })));
+  metadata.classList.add('trace-turn-meta');
   const turnKey = `turn:${turn.key}`;
   const isOpen = focus || running ? !openKeys.has(`closed:${turnKey}`) : (openKeys.has(turnKey) || (defaultOpen && !openKeys.has(`closed:${turnKey}`)));
-  const el = h('details', { class: `trace-turn ${running ? 'running' : ''} ${issue ? 'issue' : ''}`.trim(), 'data-key': turn.key },
+  const el = h('details', { class: `trace-turn ${running ? 'running' : ''} ${issue ? 'issue' : ''}`.trim(), 'data-key': turn.key, 'data-timeline-key': turn.key },
     summary,
     h('div', { class: 'trace-turn-body' },
       turn.implicit || !turn.start ? h('div', { class: 'muted trace-partial' }, t("这一轮的开头不在已加载的范围里。")) : null,
-      messages,
-      h('div', { class: 'trace-steps' }, turn.steps.map((step) => stepView(step, openKeys)))));
+      group(t("输入"), 'in', messages.length || input.length ? [messages, input.map((step) => stepView(step, openKeys))]
+        : h('p', { class: 'muted' }, t("没有记录输入"))),
+      process.length ? group(t("过程"), 'process', process.map((step) => stepView(step, openKeys))) : null,
+      group(t("输出与投递"), 'out', output.length ? output.map((step) => stepView(step, openKeys))
+        : h('p', { class: 'muted' }, running ? t("等待结果…") : t("没有记录投递结果"))),
+      metadata));
   el.open = isOpen;
   el.addEventListener('toggle', () => {
     if (el.open) { openKeys.add(turnKey); openKeys.delete(`closed:${turnKey}`); }
@@ -2290,7 +2379,7 @@ function isIgnoredLoose(item) {
   return item.type === 'loose' && item.row.kind.startsWith('message.') && item.row.kind !== 'message.received';
 }
 
-function looseView(item) {
+function looseView(item, openKeys) {
   const row = item.row;
   const ignored = isIgnoredLoose(item);
   const delivered = row.kind.startsWith('delivery.');
@@ -2299,51 +2388,84 @@ function looseView(item) {
       : delivered ? [t("投递"), 'ok']
         : LOOSE_TAG[row.category] ?? LOOSE_TAG[row.kind.split('.')[0]] ?? [row.category || t("事件"), ''];
   const warn = looseIssue(item);
-  return h('div', { class: `trace-loose ${warn ? 'issue' : ''} ${ignored ? 'ignored' : ''} ${delivered ? 'delivered' : ''}`.trim() },
+  return h('div', { class: `trace-loose ${warn ? 'issue' : ''} ${ignored ? 'ignored' : ''} ${delivered ? 'delivered' : ''}`.trim(), 'data-timeline-key': item.key },
     h('span', { class: 'when num' }, time(row.at)),
     h('span', { class: `trace-tag ${warn ? 'warn' : tone}` }, label),
     h('b', {}, row.kind === 'message.received' ? chatLabel({ name: row.sourceName, type: row.sourceType }) : EVENT_TITLE[row.kind] ?? row.title),
-    h('span', { class: 'trace-preview' }, oneLine(row.summary, 220)));
+    traceDetails('raw-' + row.id, openKeys, h('span', { class: 'trace-preview' }, oneLine(row.summary, 220) || row.kind),
+      h('pre', {}, pretty(row))));
 }
 
 async function renderActivity(seq) {
-  const focusSeq = state.path[0] && /^\d+$/.test(state.path[0]) ? Number(state.path[0]) : null;
-  const first = await api().activity({ seq: focusSeq });
+  const focusSeq = !sourceState.activityOnly && state.path[0] && /^\d+$/.test(state.path[0]) ? Number(state.path[0]) : null;
+  const rawInput = sourceState.activityOnly ? null : new URLSearchParams(location.hash.split('?')[1]).get('input');
+  const focusInput = /^[1-9]\d{0,15}$/.test(rawInput ?? '') && Number.isSafeInteger(Number(rawInput)) ? Number(rawInput) : null;
+  const focused = focusSeq != null || focusInput != null;
+  const instance = api();
+  const first = await instance.activity({ seq: focusSeq, input: focusInput });
   if (seq !== state.seq) return;
   const rows = new Map(first.activities.map((row) => [row.id, row]));
-  const openKeys = new Set();
+  const openKeys = new Set(focusInput == null ? [] : [`in${focusInput}`]);
   let nextBefore = first.nextBefore;
   let filter = 'all';
   let hideIgnored = false;
   let query = '';
-  let live = !focusSeq;
+  let live = !focused;
   let loadingOlder = false;
+  let polling = false;
   const maxId = () => Math.max(0, ...rows.keys());
 
-  const list = h('div', { class: 'trace-list' });
-  const tabs = h('div', { class: 'pill-tabs', role: 'tablist' });
-  const sub = h('span', {});
-  const foot = h('div', { class: 'more' });
-  const liveButton = h('button', { class: 'btn', type: 'button', onclick: () => { live = !live; draw(); } });
+  const list = h('div', { class: 'trace-list', 'aria-label': t("实时事件") });
+  const scroll = timelineScroll(list, { loadOlder });
   const hideBtn = h('button', { class: 'btn small', type: 'button', onclick: () => { hideIgnored = !hideIgnored; draw(); } }, t("隐藏忽略项"));
-  const search = h('input', {
-    type: 'search', placeholder: t("筛选命令、群聊或事件…"), 'aria-label': t("筛选命令、群聊或事件…"),
+  const search = h('input', { type: 'search', placeholder: t("筛选命令、群聊或事件…"),
+    'aria-label': t("筛选命令、群聊或事件…"),
     oninput: () => { query = search.value.trim().toLowerCase(); draw(); },
   });
 
   function itemMatchesQuery(item) {
     if (!query) return true;
     if (item.type === 'loose') {
-      const r = item.row;
-      return `${r.title ?? ''} ${r.summary ?? ''} ${r.sourceName ?? ''} ${r.kind ?? ''}`.toLowerCase().includes(query);
+      const row = item.row;
+      return [row.title, row.summary, row.sourceName, row.kind].join(' ').toLowerCase().includes(query);
     }
-    const text = [chatLabel(item.chat), item.meta.runtime, item.meta.model, ...item.messages.map((m) => m.summary),
-      ...item.steps.map((s) => `${s.name ?? ''} ${s.text ?? ''} ${s.input ?? ''}`)].join(' ').toLowerCase();
-    return text.includes(query);
+    return [chatLabel(item.chat), item.meta.runtime, item.meta.model, ...item.messages.map((row) => row.summary),
+      ...item.steps.flatMap((step) => [step.name, step.text, step.input])].join(' ').toLowerCase().includes(query);
   }
 
-  function draw() {
-    const items = buildTrace([...rows.values()].sort((a, b) => a.id - b.id));
+  const debug = createTraceDebug({ h, clock, duration, locate: (key) => {
+    let target = list.querySelector(`[data-key="${key}"]`);
+    if (!target) {
+      filter = 'all';
+      hideIgnored = false;
+      search.value = query = '';
+      draw();
+      target = list.querySelector(`[data-key="${key}"]`);
+    }
+    if (target) {
+      target.open = true;
+      target.querySelector('summary')?.focus({ preventScroll: true });
+      list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    }
+  } });
+  const layout = h('div', { class: 'trace-debug-layout' });
+  const tabs = h('div', { class: 'pill-tabs', role: 'tablist' });
+  const filterTabs = ACTIVITY_FILTERS.map(([id, label]) => {
+    const count = h('span', { class: 'tab-count num' });
+    const tab = h('button', { type: 'button', class: 'pill-tab', role: 'tab',
+      onclick: () => { filter = id; draw(); } }, label, count);
+    tabs.append(tab);
+    return { id, tab, count };
+  });
+  const sub = h('span', {});
+  const more = h('button', { type: 'button', class: 'btn small history-action', onclick: loadOlder });
+  const liveButton = h('button', { class: 'btn', onclick: () => { live = !live; draw(); } });
+  const notice = h('div', { class: 'banner warn', role: 'status', hidden: true });
+
+  function draw({ prepend = false } = {}) {
+    const previous = scroll.capture();
+    const sorted = [...rows.values()].sort((a, b) => a.id - b.id);
+    const items = buildTrace(sorted);
     const visible = items.filter((item) => {
       if (hideIgnored && isIgnoredLoose(item)) return false;
       if (filter === 'turns' && item.type !== 'turn') return false;
@@ -2352,77 +2474,112 @@ async function renderActivity(seq) {
     });
     hideBtn.classList.toggle('active-toggle', hideIgnored);
     hideBtn.setAttribute('aria-pressed', String(hideIgnored));
-    if (focusSeq) {
-      const turn = items.find((item) => item.type === 'turn' && (item.messages.some((row) => row.inboundSeq === focusSeq)
-        || [item.start, item.end, ...item.steps.map((step) => step.row)].some((row) => row?.inboundSeq === focusSeq
-          || (Array.isArray(row?.detail?.inboundSeqs) && row.detail.inboundSeqs.includes(focusSeq)))));
+    if (focused) {
+      const exact = focusInput == null ? null : items.find((item) => item.type === 'turn' &&
+        item.steps.some((step) => step.type === 'input' && step.row.id === focusInput));
+      const turn = exact ?? (focusSeq == null ? null : items.find((item) => item.type === 'turn' && (
+        item.messages.some((row) => row.inboundSeq === focusSeq) ||
+        [item.start, item.end, ...item.steps.filter((step) => step.type === 'input').map((step) => step.row)]
+          .some((row) => row && (row.inboundSeq === focusSeq || (Array.isArray(row.detail.inboundSeqs) && row.detail.inboundSeqs.includes(focusSeq)))))));
       list.replaceChildren(turn ? turnView(turn, openKeys, { focus: true })
-        : h('div', { class: 'empty' }, first.focus?.missing ? t("没有找到这条消息的处理记录。") : t("这条消息还没有进入 Router 的回合。")),
-        ...items.filter((item) => item !== turn && item.type === 'turn').map((item) => turnView(item, openKeys)));
+        : h('div', { class: 'empty' }, first.focus?.truncated ? t("当前轨迹片段中没有找到关联回合。") : first.focus?.missing ? t("没有找到这条消息的处理记录。") : t("这条消息还没有进入 Router 的回合。")));
     } else {
-      const ordered = [...visible].reverse();
-      let firstTurnSeen = false;
-      list.replaceChildren(...(ordered.length ? ordered.map((item) => {
-        if (item.type !== 'turn') return looseView(item);
-        const defaultOpen = !firstTurnSeen;
-        firstTurnSeen = true;
-        return turnView(item, openKeys, { defaultOpen });
-      }) : [h('div', { class: 'empty' }, filter === 'issues' ? t("已加载的范围里没有异常。") : t("还没有活动记录。"))]));
+      const latestTurn = visible.findLast((item) => item.type === 'turn');
+      list.replaceChildren(...(visible.length ? visible.map((item) => item.type === 'turn' ? turnView(item, openKeys, { defaultOpen: item === latestTurn }) : looseView(item, openKeys))
+        : [h('div', { class: 'empty' }, filter === 'turns' ? t("已加载的范围里没有 Router 回合。") : filter === 'issues' ? t("已加载的范围里没有异常。") : t("还没有活动记录。"))]));
     }
     const turns = items.filter((item) => item.type === 'turn');
-    tabs.replaceChildren(...ACTIVITY_FILTERS.map(([id, label]) => h('button', { class: `pill-tab ${filter === id ? 'active' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(filter === id),
-      onclick: () => { filter = id; draw(); } }, label,
-      h('span', { class: 'tab-count num' }, id === 'all' ? items.length : id === 'turns' ? turns.length
-        : items.filter((item) => item.type === 'turn' ? turnIssue(item) : looseIssue(item)).length))));
-    sub.textContent = t("{0} · {1} 轮 · {2} 条记录{3}", instanceName(), turns.length, rows.size, rows.size ? t(" · 最早 {0}", time(Math.min(...[...rows.values()].map((row) => row.at)), { date: true })) : '');
+    if (!focused) debug.renderTimeline(turns, turnIssue);
+    debug.renderSide(turns, sorted, live, turnIssue);
+    for (const { id, tab, count } of filterTabs) {
+      tab.classList.toggle('active', filter === id);
+      tab.setAttribute('aria-selected', String(filter === id));
+      count.textContent = id === 'all' ? items.length : id === 'turns' ? turns.length
+        : items.filter((item) => item.type === 'turn' ? turnIssue(item) : looseIssue(item)).length;
+    }
+    sub.textContent = t("{0} 轮 · {1} 条记录{2}", turns.length, rows.size, rows.size ? t(" · 最早 {0}", time(Math.min(...[...rows.values()].map((row) => row.at)), { date: true })) : '');
     liveButton.replaceChildren(live ? h('span', { class: 'dot ok' }) : h('span', { class: 'dot' }), live ? t(" 实时更新中") : t(" 已暂停"));
-    foot.replaceChildren(...(nextBefore && !focusSeq ? [h('button', { class: 'btn small', disabled: loadingOlder, onclick: loadOlder }, loadingOlder ? t("加载中…") : t("加载更早的记录"))] : []));
+    liveButton.setAttribute('aria-pressed', String(live));
+    more.hidden = !nextBefore || focused;
+    more.disabled = loadingOlder;
+    more.textContent = loadingOlder ? t("加载中…") : t("加载更早的记录");
+    if (list.isConnected) scroll.restore(previous, { prepend });
   }
 
   async function loadOlder() {
+    if (!nextBefore || loadingOlder || focused || seq !== state.seq) return;
     loadingOlder = true;
     draw();
     try {
-      const page = await api().activity({ before: nextBefore });
+      const page = await instance.activity({ before: nextBefore });
       if (seq !== state.seq) return;
       for (const row of page.activities) rows.set(row.id, row);
       nextBefore = page.nextBefore;
+      notice.hidden = true;
+    } catch (error) {
+      if (seq === state.seq) {
+        notice.textContent = t("历史记录读取失败。") + errorText(error);
+        notice.hidden = false;
+      }
     } finally {
       loadingOlder = false;
-      if (seq === state.seq) draw();
+      if (seq === state.seq) draw({ prepend: true });
     }
   }
 
   draw();
   show(
-    pageHead(focusSeq ? t("单轮轨迹") : t("活动轨迹"), [sub], h('div', { class: 'head-actions' },
-      focusSeq ? h('a', { class: 'btn', href: '#/activity' }, t("‹ 全部轨迹")) : liveButton,
+    pageHead(focused ? t("单轮轨迹") : t("活动轨迹"), [instanceName(), sub], h('div', { class: 'head-actions' },
+      focused ? h('a', { class: 'btn', href: '#/activity' }, t("‹ 全部轨迹")) : liveButton,
       focusSeq && !sourceState.activityOnly ? h('a', { class: 'btn', href: reviewHref('seq', focusSeq) }, t("查看 Router 决策证据")) : null,
-      focusSeq ? null : refreshButton(() => render()))),
-    h('section', { class: 'panel trace-panel' },
-      focusSeq ? null : h('div', { class: 'trace-toolbar' },
-        tabs,
-        h('div', { class: 'trace-toolbar-right' }, hideBtn, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search))),
-      list, foot,
-      focusSeq ? null : h('div', { class: 'panel-foot' }, t("记录 Router 每轮收到的消息、思考、工具调用输入输出与投递；后台任务 Worker 过程见任务详情的“Session 对话”。"))));
+      focused ? null : h('button', { class: 'btn', type: 'button', onclick: scroll.latest }, t("↓ 最新")),
+      focused ? null : refreshButton(() => render()))),
+    focused ? null : debug.timeline,
+    layout);
+  layout.append(h('section', { class: 'panel trace-panel' },
+    focused ? null : h('div', { class: 'trace-toolbar' }, tabs,
+      h('div', { class: 'trace-toolbar-right' }, hideBtn, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search))),
+    more, notice, list), debug.sidebar);
+  if (!focused) scroll.latest();
 
-  if (focusSeq) return;
+  if (focused) {
+    if (focusInput != null) {
+      const target = list.querySelector(`[data-input-id="${focusInput}"]`);
+      if (target) {
+        target.classList.add('trace-step-target');
+        target.querySelector('summary')?.focus({ preventScroll: true });
+        list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      } else {
+        notice.textContent = t("当前轨迹里找不到所选的模型输入。");
+        notice.hidden = false;
+      }
+    }
+    return;
+  }
   clearInterval(state.timer);
   const timer = setInterval(async () => {
     if (seq !== state.seq) { clearInterval(timer); return; }
-    if (!live || document.hidden || !drawer.hidden) return;
+    if (!live || polling || document.hidden || !drawer.hidden) return;
+    polling = true;
     try {
-      const page = await api().activity({ after: maxId() });
-      if (seq !== state.seq || !page.activities.length) return;
+      const page = await instance.activity({ after: maxId() || undefined });
+      if (seq !== state.seq) return;
+      notice.hidden = true;
+      if (!page.activities.length) return;
       for (const row of page.activities) rows.set(row.id, row);
       // Keep memory bounded on a page left open for hours.
-      if (rows.size > ACTIVITY_MAX_ROWS) {
+      if (rows.size > ACTIVITY_MAX_ROWS && scroll.capture().pinned && !loadingOlder) {
         const drop = [...rows.keys()].sort((a, b) => a - b).slice(0, rows.size - ACTIVITY_MAX_ROWS);
         for (const id of drop) rows.delete(id);
         nextBefore = Math.min(...rows.keys());
       }
       draw();
-    } catch {}
+    } catch (error) {
+      if (seq === state.seq) {
+        notice.textContent = t("实时更新暂时中断，正在重试。") + errorText(error);
+        notice.hidden = false;
+      }
+    } finally { polling = false; }
   }, ACTIVITY_POLL_MS);
   state.timer = timer;
 }

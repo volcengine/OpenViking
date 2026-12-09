@@ -255,7 +255,9 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
 
     // No OpenViking config: the local record still shows, without a sync table yet.
     const { body: ov } = await get('/api/instances/alpha/openviking');
-    assert.deepEqual(ov, { state: 'not_configured', sync: null, attached: [], stored: null, soul: { kind: 'default', uri: null, readable: true } });
+    assert.equal(ov.inputMemory.matched, 0);
+    const { inputMemory, ...memory } = ov;
+    assert.deepEqual(memory, { state: 'not_configured', sync: null, attached: [], stored: null, soul: { kind: 'default', uri: null, readable: true } });
 
     assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'the console never writes');
   });
@@ -852,11 +854,27 @@ test('console reads the end of an instance\'s log, then only what was written si
     assert.deepEqual((await get(`/api/instances/alpha/logs?after=${second.next}`)).body.lines, []);
 
     // A long file: its end only, from a whole line on, at most 400 lines.
-    fs.writeFileSync(outLog, Array.from({ length: 6000 }, (_, index) => record(`line ${index}`)).join(''));
+    fs.writeFileSync(outLog, Array.from({ length: 6000 }, (_, index) => record(`记录 ${index}`)).join(''));
     const tail = (await get('/api/instances/alpha/logs')).body;
     assert.equal(tail.lines.length, 400);
-    assert.equal(tail.lines.at(-1).text, 'line 5999');
+    assert.equal(tail.lines.at(-1).text, '记录 5999');
     assert.equal(tail.earlier, true);
+    const older = (await get(`/api/instances/alpha/logs?before=${tail.previous}`)).body;
+    assert.equal(older.lines.length, 400);
+    assert.equal(older.lines[0].text, '记录 5200');
+    assert.equal(older.lines.at(-1).text, '记录 5599');
+    assert.equal(older.next, tail.previous);
+    assert(older.previous < tail.previous);
+    assert.equal((await get(`/api/instances/alpha/logs?before=${tail.previous}&after=5`)).status, 400);
+    fs.appendFileSync(outLog, Array.from({ length: 450 }, (_, index) => record(`新增 ${index}`)).join(''));
+    const following = (await get(`/api/instances/alpha/logs?after=${tail.next}`)).body;
+    assert.equal(following.continues, true);
+    assert.equal(following.lines.length, 400);
+    assert.equal(following.lines[0].text, '新增 0');
+    assert.equal(following.lines.at(-1).text, '新增 399');
+    const remainder = (await get(`/api/instances/alpha/logs?after=${following.next}`)).body;
+    assert.deepEqual(remainder.lines.map((line) => line.text), Array.from({ length: 50 }, (_, index) => `新增 ${400 + index}`));
+
     // Rotated or emptied since: the page gets the end again, and is told so.
     fs.writeFileSync(outLog, record('after rotation'));
     const rotated = (await get(`/api/instances/alpha/logs?after=${tail.next}`)).body;
@@ -914,6 +932,11 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
     db.prepare('INSERT INTO ov_session_sync(epoch, session_id, synced_seq, finalized_seq, archived_seq, archived_at_ms) VALUES (?, ?, ?, ?, ?, ?)').run(3, 's2', 4, -1, 3, NOW - 1000);
     db.prepare("INSERT INTO cognition_journal(epoch, kind, at_ms) VALUES (3, 'control', ?)").run(NOW);
     const activity = db.prepare("INSERT INTO activities(kind, title, inbound_seq, detail_json, occurred_at_ms) VALUES ('memory.attached', '附上记忆', ?, ?, ?)");
+    const input = db.prepare("INSERT INTO activities(kind, title, inbound_seq, detail_json, occurred_at_ms) VALUES ('agent.steered', 'input', ?, ?, ?)");
+    input.run(8, JSON.stringify({input:'[daemon preferences msg=om_8: standing preferences for this line]\n<memory who="owner" type="preferences">\nprivate text\n</memory>'}), NOW - 2400);
+    input.run(9, JSON.stringify({input:'discussion about [daemon recall and preferences]'}), NOW - 2300);
+    input.run(10, JSON.stringify({input:'[daemon recall event=in10: OpenViking memory that may bear on this line]\n<memory type="facts" uri="viking://~/memory/test.md" />'}), NOW - 2200);
+    input.run(11, JSON.stringify({input:'[daemon preferences message_id=om_11: standing preferences for this line]\n<memory who="sender" type="preferences">\nARK_API_KEY=sk-abcdefghijklmnop\npartial line…'}), NOW - 2100);
     activity.run(7, JSON.stringify({ from: 'Ada', ownerFiles: 3, senderFiles: 1, search: 'hits',
       hits: [{ uri: 'viking://user/a/memories/experiences/ci.md', category: 'experiences', score: 0.82 }] }), NOW - 5000);
     activity.run(8, JSON.stringify({ from: 'Ada', ownerFiles: 3, senderFiles: 0, search: 'timeout', hits: [] }), NOW - 2500);
@@ -924,6 +947,23 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
 
     const { body: ov } = await get('/api/instances/alpha/openviking');
     assert.equal(ov.state, 'ok');
+    assert.equal(ov.inputMemory.matched, 3);
+    const owner = ov.inputMemory.records.find(({ seq }) => seq === 8);
+    assert.equal(owner.preferences, true);
+    assert.equal(owner.recall, false);
+    assert.deepEqual(owner.preview, { title: null, text: 'private text', who: 'owner' });
+    const memory = (id) => get('/api/instances/alpha/openviking/input-memory?activity=' + id);
+    assert.deepEqual((await memory(owner.id)).body.excerpts,
+      [{ kind: 'preferences', who: 'owner', uri: null, text: 'private text', clipped: false }]);
+    const recall = ov.inputMemory.records.find(({ seq }) => seq === 10);
+    assert.deepEqual((await memory(recall.id)).body.excerpts,
+      [{ kind: 'recall', who: null, uri: 'viking://~/memory/test.md', text: '', clipped: false }]);
+    const sender = ov.inputMemory.records.find(({ seq }) => seq === 11);
+    assert.equal(sender.preview.text, 'ARK_API_KEY=[REDACTED] partial line…');
+    assert.deepEqual((await memory(sender.id)).body.excerpts,
+      [{ kind: 'preferences', who: 'sender', uri: null, text: 'ARK_API_KEY=[REDACTED]\npartial line…', clipped: true }]);
+    assert.equal((await memory('999999999')).status, 404);
+    assert.equal((await memory('bad')).status, 400);
     assert.deepEqual(ov.sync, { synced: 4, archived: 3, archivedAt: NOW - 1000, pending: 2 });
     assert.deepEqual(ov.stored, { mail: { count: 2, lastAt: Date.parse('2026-12-02T00:00:00.000Z') }, meetings: { count: 0, lastAt: null } });
     assert.deepEqual(ov.soul, { kind: 'default', uri: null, readable: true });

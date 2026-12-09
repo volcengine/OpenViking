@@ -85,3 +85,9 @@ export function routerInputView(h, sections, original) {
     h('details', { class: 'prompt-raw' },
       h('summary', {}, t("原始输入")), h('pre', {}, original)));
 }
+
+export function inputSummary(sections) {
+  return (sections.find(({ kind, body }) => kind === 'message' && body)
+    ?? sections.find(({ kind, body }) => (kind === 'input' || kind === 'context') && body)
+    ?? sections.find(({ body }) => body))?.body ?? '';
+}

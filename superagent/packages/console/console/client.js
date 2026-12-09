@@ -132,7 +132,7 @@ export class ConsoleError extends Error {
  * @property {object} detail  Per kind: toolName, input, output, runtime, inboundSeqs, durationMs, …
  *
  * @typedef {{ activities: Activity[], nextBefore: number | null,
- *   focus: { seq: number, missing?: true, from?: number, to?: number | null, truncated?: boolean } | null }} ActivityPage
+ *   focus: { seq: number | null, missing?: true, from?: number, to?: number | null, truncated?: boolean } | null }} ActivityPage
  *   activities are oldest first; focus is set when one message's turn was asked for.
  *
  * @typedef {{ id: string, title: string, status: 'running' | 'waiting' | 'done' | 'blocked' | 'dropped' | 'failed' | 'stopped' | string,
@@ -294,7 +294,7 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
          * `seq` (the turn that took that message up).
          * @returns {Promise<ActivityPage>}
          */
-        activity: ({ before, after, seq } = {}) => get(`${base}/activity`, { before, after, seq }),
+        activity: ({ before, after, seq, input } = {}) => get(`${base}/activity`, { before, after, seq, input }),
         /** Every live task and the most recent ended ones. @returns {Promise<{ enabled: boolean, tasks: TaskSummary[] }>} */
         tasks: () => get(`${base}/tasks`),
         /** @returns {Promise<Task>} */
@@ -324,6 +324,7 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         chat: (chatId, { before } = {}) => get(`${base}/chats/${encodeURIComponent(chatId)}`, { before }),
         /** @returns {Promise<OpenViking>} */
         openviking: () => get(`${base}/openviking`),
+        memoryInput: (activity) => get(`${base}/openviking/input-memory`, { activity }),
         memorySoul: () => get(`${base}/openviking/soul`),
         memoryArchive: (kind, id) => get(`${base}/openviking/archives/${kind}`, { id }),
         routerControls: () => get(`${base}/router`),
@@ -359,7 +360,7 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
          * rotated or grew past one read.
          * @returns {Promise<Logs>}
          */
-        logs: ({ stream = 'out', after } = {}) => get(`${base}/logs`, { stream, after: after || undefined }),
+        logs: ({ stream = 'out', after, before } = {}) => get(`${base}/logs`, { stream, after: after || undefined, before }),
       };
     },
   };

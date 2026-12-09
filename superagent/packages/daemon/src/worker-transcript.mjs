@@ -26,7 +26,7 @@ const TAIL_BYTES = 2 * 1024 * 1024;
 export const TRANSCRIPT_FORMATS = Object.freeze({
   pi: 'Pi session JSONL: one event per line; `"type":"message"` lines hold the conversation (message.role user, assistant, toolResult)',
   codex: 'Codex rollout JSONL: one event per line; `"type":"response_item"` lines hold the messages, tool calls and their output',
-  traex: 'TraeX rollout JSONL (Codex\'s format): `"type":"response_item"` lines hold the messages, tool calls and their output',
+  traex: 'TraeX rollout JSONL: conversation items in history_mutation append records or response_item lines',
   claude: 'Claude Code session JSONL: one event per line; `"type":"user"` and `"type":"assistant"` lines hold the conversation',
   qoder: 'Qoder CLI session JSONL (Claude Code format): `"type":"user"` and `"type":"assistant"` lines hold the conversation',
 });
@@ -62,6 +62,24 @@ const textOf = (parts, types) => (Array.isArray(parts) ? parts : [{ type: types[
 
 const call = (name, args) => oneLine(`${name} ${typeof args === 'string' ? args : JSON.stringify(args ?? {})}`);
 
+function responseItemEntries(item) {
+  if (!item) return [];
+  if (item.type === 'message' && item.role === 'user') {
+    const text = textOf(item.content, ['input_text']);
+    // Context the CLI adds by itself, not an input to the worker.
+    if (!text || /^<(?:environment_context|user_instructions|permissions)/.test(text)) return [];
+    return [{ role: 'input', text }];
+  }
+  if (item.type === 'message' && item.role === 'assistant') {
+    const text = textOf(item.content, ['output_text']);
+    return text ? [{ role: 'worker', text }] : [];
+  }
+  if (item.type === 'function_call') return [{ role: 'tool', text: call(item.name, item.arguments) }];
+  if (item.type === 'custom_tool_call') return [{ role: 'tool', text: call(item.name, item.input) }];
+  if (item.type === 'local_shell_call') return [{ role: 'tool', text: call('shell', item.action?.command) }];
+  return [];
+}
+
 // Each runtime's event → [{ role: 'input' | 'worker' | 'tool', text }].
 const READERS = {
   pi(event) {
@@ -80,21 +98,13 @@ const READERS = {
   },
   codex(event) {
     if (event.type !== 'response_item') return [];
-    const item = event.payload ?? {};
-    if (item.type === 'message' && item.role === 'user') {
-      const text = textOf(item.content, ['input_text']);
-      // Context the CLI adds by itself, not an input to the worker.
-      if (!text || /^<(?:environment_context|user_instructions|permissions)/.test(text)) return [];
-      return [{ role: 'input', text }];
-    }
-    if (item.type === 'message' && item.role === 'assistant') {
-      const text = textOf(item.content, ['output_text']);
-      return text ? [{ role: 'worker', text }] : [];
-    }
-    if (item.type === 'function_call') return [{ role: 'tool', text: call(item.name, item.arguments) }];
-    if (item.type === 'custom_tool_call') return [{ role: 'tool', text: call(item.name, item.input) }];
-    if (item.type === 'local_shell_call') return [{ role: 'tool', text: call('shell', item.action?.command) }];
-    return [];
+    return responseItemEntries(event.payload);
+  },
+  traex(event) {
+    if (event.type === 'response_item') return responseItemEntries(event.payload);
+    const mutation = event.payload;
+    if (event.type !== 'history_mutation' || mutation?.operation !== 'append' || !Array.isArray(mutation.items)) return [];
+    return mutation.items.flatMap(responseItemEntries);
   },
   claude(event) {
     if ((event.type !== 'user' && event.type !== 'assistant') || event.isMeta || event.isSidechain) return [];
@@ -112,7 +122,6 @@ const READERS = {
     });
   },
 };
-READERS.traex = READERS.codex;
 READERS.qoder = READERS.claude;
 
 // The last entries of a session file: inputs and the worker's own words, each
