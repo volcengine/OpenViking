@@ -101,6 +101,7 @@ const HARNESSES = {
   qoder: { label: "Qoder CLI", liveId: hookLiveId("qd-") },
   antigravity: { label: "Antigravity", liveId: hookLiveId("ag-") },
   copilot: { label: "GitHub Copilot", liveId: hookLiveId("cp-") },
+  mcode: { label: "MiniMax Code", liveId: hookLiveId("mc-") },
   // Sub-agent sessions are `oc-<parent>__subagent-<child>` live; --input skips them.
   opencode: { label: "OpenCode", liveId: (id) => `oc-${id}` },
   pi: { label: "pi", liveId: (id) => `pi-${id}` },

@@ -34,7 +34,7 @@ MiniMax Code 从 `$MINIMAX_DATA_DIR/hooks.json`（默认 `~/.minimax/hooks.json`
 
 Hooks 与 MCP 代理运行于 `~/.openviking/agent-integrations/mcode/` 下的运行时。
 
-Hooks 与 MCP 从 `~/.openviking/ovcli.conf` 读取同一套凭证。`OPENVIKING_URL` 与 `OPENVIKING_API_KEY` 可覆盖该文件；按插件设置位于 `plugin.mcode`（参见 [插件设置](../configuration/02-client.md#plugin-settings)）。会话在 OpenViking 中存为 `mc-<session id>`。
+Hooks 与 MCP 从 `~/.openviking/ovcli.conf` 读取同一套凭证。`OPENVIKING_URL` 与 `OPENVIKING_API_KEY` 可覆盖该文件；按插件设置位于 `plugin.mcode`（参见 [插件设置](../configuration/02-client.md#插件配置)）。会话在 OpenViking 中存为 `mc-<session id>`。
 
 ## 验证
 

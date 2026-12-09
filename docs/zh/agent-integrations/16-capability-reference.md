@@ -63,6 +63,7 @@
 | CodeBuddy Code |  |  |  |  |  | 无 shell 提示 |
 | Qoder CLI |  |  |  |  |  |  |
 | GitHub Copilot |  |  |  | 需指定会话 |  |  |
+| MiniMax Code |  |  |  |  |  | 仅拦读取 |
 | OpenCode |  |  | 首次提问时 |  |  | 不拦写入 |
 | DSH |  |  |  |  |  |  |
 | pi |  |  |  |  |  |  |
@@ -795,6 +796,7 @@ CLI 提供而插件没有的能力：多个 `ovcli.conf` profile、账户与用�
 | codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
 | copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | 工作区 | 是 |
+| mcode | `session-start` | `user-prompt-submit` | `stop`, `subagent-stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
 | opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | 工作区 | 进程内 |
 | dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | 工作区 | 进程内 |
 | pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | 工作区 | 进程内 |
