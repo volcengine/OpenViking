@@ -21,6 +21,8 @@ import pytest
 from openviking.server.identity import RequestContext, Role
 from openviking.service.pack_service import PackService
 from openviking.storage.acl import ACL_CONTEXT_FIELDS, AclManager, AclMode, DirectAcl, EffectiveAcl
+from openviking.storage.collection_schemas import TextEmbeddingHandler
+from openviking.storage.expr import Eq
 from openviking.storage.index_consistency import IndexConsistencyReport, IndexExpectation
 from openviking.storage.ovpack.acl import BackupAclSnapshot
 from openviking.storage.ovpack.index import call_vector_filter
@@ -32,6 +34,7 @@ from openviking.storage.ovpack.operations import (
     import_ovpack_bundle,
     restore_ovpack,
 )
+from openviking.storage.vector_ids import vector_record_id
 from openviking.system_assets import SYSTEM_ASSETS_DIR
 from openviking_cli.exceptions import (
     InvalidArgumentError,
@@ -1669,6 +1672,135 @@ async def test_backup_acl_index_query_never_retries_without_context(request_ctx)
         await call_vector_filter(store, "viking://resources/repo", request_ctx, include_acl=True)
     assert store.filter.await_count == 1
     assert store.filter.await_args.kwargs["ctx"] is request_ctx
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+@pytest.mark.parametrize("vector_mode", ["auto", "recompute"])
+async def test_acl_restore_recompute_does_not_leave_inherited_zero_records(
+    indexed_fs, tmp_path, monkeypatch, multipart, vector_mode
+):
+    fs, source, reader, outsider, original = await _restricted_pack_source(indexed_fs)
+    _, backend = indexed_fs
+    root = "viking://resources/repo"
+    hidden = root + "/.hidden.txt"
+    empty = root + "/empty"
+    await fs.write_file_bytes(hidden, b"hidden original", ctx=source)
+    await fs.mkdir(empty, ctx=source)
+    pack = PackService(fs, vector_store=backend)
+    archive = tmp_path / ("bundle" if multipart else "backup.ovpack")
+    if multipart:
+        await pack.backup_ovpack_bundle(ctx=source, output_dir=str(archive), max_part_size=1)
+    else:
+        await pack.backup_ovpack(str(archive), ctx=source)
+
+    settings = await FakeVectorStore().resolve(source.account_id)
+    settings.embedding.dense.dimension = 4
+    fs._vector_config_resolver = SimpleNamespace(resolve=AsyncMock(return_value=settings))
+    messages = []
+
+    async def enqueue(message):
+        messages.append(message)
+        return True
+
+    # Run the real producers and worker, replacing only the queue transport and model.
+    monkeypatch.setattr("openviking.utils.embedding_utils.queued_embedding_writer", lambda: enqueue)
+    monkeypatch.setattr("openviking.storage.viking_fs.get_viking_fs", lambda: fs)
+    restore = pack.restore_ovpack_bundle if multipart else pack.restore_ovpack
+    target = replace(source, user=UserIdentifier("target", "admin"))
+    await fs.write_file_bytes(hidden, b"old hidden content", ctx=target)
+    await fs.mkdir(empty, ctx=target)
+    for uri, level in [(hidden, 2), (empty, 1)]:
+        await backend.upsert(
+            {"id": uri, "uri": uri, "level": level, "vector": [0.9] * 4}, ctx=target
+        )
+        await fs.set_acl(
+            uri,
+            entries=[{"principal": "user:outsider", "level": "read"}],
+            acl_mode=AclMode.RESTRICTED,
+            ctx=target,
+        )
+    await restore(
+        str(archive),
+        ctx=target,
+        on_conflict="overwrite",
+        acl_mode="restore",
+        vector_mode=vector_mode,
+    )
+    assert messages
+    target_reader = replace(reader, user=UserIdentifier("target", "reader"))
+    target_outsider = replace(outsider, user=UserIdentifier("target", "outsider"))
+    # Before indexing runs, inheritance already replaces the old target rules.
+    assert await fs.read_file_bytes(hidden, ctx=target_reader) == b"hidden original"
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(hidden, ctx=target_outsider)
+    embedder = SimpleNamespace(
+        prepare_embedding_input=lambda content: content,
+        embed_async=AsyncMock(
+            return_value=SimpleNamespace(dense_vector=[0.1, 0.2, 0.3, 0.4], sparse_vector=None)
+        ),
+    )
+    handler = TextEmbeddingHandler(backend, SimpleNamespace(bind=lambda account_id: embedder))
+    for message in messages:
+        await handler.write_embedding(message)
+
+    records = await backend.filter(Eq("uri", hidden), ctx=target)
+    assert records == []
+    assert await backend.filter(Eq("uri", empty), ctx=target) == []
+    for uri in [root, root + "/nested", original]:
+        records = await backend.filter(Eq("uri", uri), ctx=target, output_fields=["id", "vector"])
+        assert records and all(any(record["vector"]) for record in records)
+    assert await fs.read_file_bytes(hidden, ctx=target_reader) == b"hidden original"
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(hidden, ctx=target_outsider)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+async def test_acl_restore_preserves_target_only_protected_directory(
+    indexed_fs, tmp_path, monkeypatch, multipart
+):
+    fs, source, reader, outsider, original = await _restricted_pack_source(indexed_fs)
+    _, backend = indexed_fs
+    pack = PackService(fs, vector_store=backend)
+    archive = tmp_path / ("bundle" if multipart else "backup.ovpack")
+    if multipart:
+        await pack.backup_ovpack_bundle(ctx=source, output_dir=str(archive), max_part_size=1)
+    else:
+        await pack.backup_ovpack(str(archive), ctx=source)
+    target = replace(source, user=UserIdentifier("target", "admin"))
+    protected = "viking://resources/local"
+    control = protected + "/.relations.json"
+    await fs.write_file_bytes(control, b"{}", ctx=target)
+    await fs.write_file_bytes(protected + "/stale.txt", b"stale", ctx=target)
+    await fs.write_file_bytes(original, b"old", ctx=target)
+    root = "viking://resources/repo"
+    for uri in [protected, root]:
+        await backend.upsert({"id": uri, "uri": uri, "level": 1, "vector": [0.9] * 4}, ctx=target)
+        await fs.set_acl(
+            uri,
+            entries=[{"principal": "user:outsider", "level": "read"}],
+            acl_mode=AclMode.RESTRICTED,
+            ctx=target,
+        )
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", AsyncMock()
+    )
+    restore = pack.restore_ovpack_bundle if multipart else pack.restore_ovpack
+    await restore(str(archive), ctx=target, on_conflict="overwrite", acl_mode="restore")
+    acl = await backend.acl_manager.resolve(protected, target)
+    assert acl.mode == AclMode.RESTRICTED
+    assert acl.direct == DirectAcl.from_entries([{"principal": "user:outsider", "level": "read"}])
+    assert await backend.get([vector_record_id(target.account_id, protected, 0)], ctx=target)
+    target_reader = replace(reader, user=UserIdentifier("target", "reader"))
+    target_outsider = replace(outsider, user=UserIdentifier("target", "outsider"))
+    assert await fs.read_file_bytes(control, ctx=target_outsider) == b"{}"
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(control, ctx=target_reader)
+    assert not await fs.exists(protected + "/stale.txt", ctx=target)
+    assert await fs.read_file_bytes(original, ctx=target_reader) == b"# Current operating guide\n"
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(original, ctx=target_outsider)
 
 
 @pytest.mark.asyncio

@@ -255,8 +255,17 @@ async def overwrite_changes(
         await changes.prepare(store)
         if acl_records is not None:
             changes.vector_ids.extend(record["id"] for record in changes.acl_records)
-            changes.acl_records = acl_records
-            acl_ids = {record["id"] for record in acl_records}
+            # Restore incoming ACL rules, while retaining authority for target-only
+            # directories that survive because they contain excluded control files.
+            # Incoming inherited nodes must still lose any old explicit target ACL.
+            retained_acl_records = [
+                record
+                for record in changes.acl_records
+                if (rel := record["uri"][len(root) :].lstrip("/")) in changes.protected
+                and rel not in changes.incoming
+            ]
+            changes.acl_records = [*retained_acl_records, *acl_records]
+            acl_ids = {record["id"] for record in changes.acl_records}
             changes.vector_ids = [
                 record_id for record_id in changes.vector_ids if record_id not in acl_ids
             ]

@@ -169,5 +169,10 @@ async def prepare_acl_restore(manifests, store, ctx) -> list[dict[str, Any]]:
             **acl.context_fields(),
         }
         for uri, acl in effective.items()
-        if uri in snapshots and uri != root
+        # Plain inherited nodes need no authority record: the resolver can derive
+        # their ACL from ancestors until semantic indexing materializes it. In
+        # particular, hidden files and empty directories may never be indexed.
+        if uri in snapshots
+        and uri != root
+        and (acl.mode == AclMode.RESTRICTED or not acl.direct.empty)
     ]

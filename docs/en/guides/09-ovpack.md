@@ -54,6 +54,14 @@ queries during normal traversal. Unindexed nodes use parent permissions. A share
 cache retains up to 4096 directory ACLs across parts; only missing or evicted parents
 require fallback queries. ACL read failures abort the backup.
 
+Explicit ACL restore establishes authority records only for restricted nodes or
+nodes with direct grants. Plain inherited nodes resolve parent permissions without
+leaving zero-vector records for hidden files or unindexed directories. Semantic
+index writes replace required authority records with the same ID; records needed
+for permissions remain when a node has no semantic index. During overwrite, incoming
+nodes use backup ACL, while target-only directories retained for excluded control
+files keep their target direct grants and restricted modes.
+
 Sessions are included through the user namespace at
 `viking://user/{user_id}/sessions/{session_id}`. The
 `viking://session/...` alias is not an OVPack v3 import/export scope.
