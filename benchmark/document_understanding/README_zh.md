@@ -22,9 +22,9 @@
 
 ![PureDocBench 分数](docs/images/scores/puredocbench.png)
 
-- 🔍 **典型案例**：并排模型输出对比，展示解析易错细节 → [docs/showcase.md](docs/showcase.md)
-- 🧪 **复现步骤**：[下方快速开始](#快速开始)给出完整解析与打分命令，使用你自己的 API Key 即可重新跑出结果
-- 📋 **复现口径**：评测器版本、数据集版本、镜像摘要、评分公式 → [docs/reproducibility.md](docs/reproducibility.md)
+- 想看并排模型输出对比和易错细节？打开 [典型案例](docs/showcase.md)。
+- 想自己跑一遍？参考[快速开始](#快速开始)，用你自己的 API Key 重新跑出结果。
+- 想了解评测器版本、数据集版本、镜像摘要和评分公式？见[复现口径](docs/reproducibility.md)。
 
 > 分数会随模型升级与数据集更新而变化。以上为公开服务在 2026-12-09 按本仓库默认参数跑出的参考结果，请以你自己重新运行的结果为准。
 
