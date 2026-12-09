@@ -26,8 +26,9 @@ service if the operation fails or the operator disconnects.
   file size, compression, and temporary files all affect capacity. The 256 MB
   part setting is not a process memory bound; a large file can occupy its own
   larger part.
-- Back up account registration, API-key registries, service configuration, and
-  any other required infrastructure separately. OVPack contains supported
+- New OVPack backups include the current account's users, roles, groups,
+  memberships, and frozen-file settings. Back up API-key registries, service
+  configuration, and other required infrastructure separately. OVPack contains supported
   resources, user content (including sessions), and agent content, not a whole
   instance backup. Exported content is plaintext even with storage encryption.
 - Use an empty local destination. Store operational evidence separately from the
@@ -47,7 +48,8 @@ mkdir -p ./backup-evidence ./backups/openviking
 Use the deployment's maintenance controls to stop application writes and new
 mutating submissions across **every instance**. Pause watch/connector producers,
 scheduled reindex, session commits, import/restore, and direct SDK/CLI/storage
-writers. Also stop read-triggered scalar/counter updates or other maintenance
+writers. Pause management writes to users, roles, memberships, and frozen settings.
+Also stop read-triggered scalar/counter updates or other maintenance
 that changes the data being backed up.
 
 Keep workers available to finish previously accepted work, including semantic
@@ -273,9 +275,10 @@ incompatible/missing vectors instead of silently re-embedding. The restore does
 not provide an atomic replacement guarantee for an existing business account.
 Keep target writers paused; a failed restore may leave partial data.
 
-Register target users with the source `user_id` values before checking their
-subtrees. User directories do not create account registrations; source API keys
-are not restored.
+New backups restore missing users, roles, memberships, and frozen settings;
+verify these records. Newly restored users have no API key: generate target keys
+before checking their subtrees. Existing keys survive; source keys are not
+restored. Legacy backups without identity snapshots still need manual user registration.
 
 Check restored file/sidecar bytes, manifest file and record counts, representative
 portable scalars/tags, vector availability, and retrieval using known queries.

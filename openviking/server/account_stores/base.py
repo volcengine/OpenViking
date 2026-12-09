@@ -141,6 +141,13 @@ class AccountStore(ABC):
     @abstractmethod
     async def get_group_members(self, account_id: str, group_id: str) -> list[str]: ...
 
+    async def get_group_memberships(self, account_id: str) -> dict[str, list[str]]:
+        """Read fresh account-wide membership for backup and restore preflight."""
+        return {
+            group["group_id"]: await self.get_group_members(account_id, group["group_id"])
+            for group in await self.get_groups(account_id)
+        }
+
     @abstractmethod
     async def get_user_group_ids(self, account_id: str, user_id: str) -> tuple[str, ...]: ...
 

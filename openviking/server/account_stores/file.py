@@ -1799,6 +1799,21 @@ class FileStore(AccountStore):
         await self._ensure_account_groups_loaded(account_id)
         return self._get_group_members(account_id, group_id)
 
+    async def get_group_memberships(self, account_id: str) -> dict[str, list[str]]:
+        """Read persisted groups even when the watcher/cache has not refreshed."""
+        async with self._mutation_lock:
+            async with self._reload_lock:
+                await self._refresh_accounts_from_store_unlocked()
+                account = self._require_account(account_id)
+                data = await self._read_json(GROUPS_PATH_TEMPLATE.format(account_id=account_id))
+                account.groups = data.get("groups", {}) if data else {}
+                account.groups_loaded = True
+                self._rebuild_account_group_index(account_id)
+                return {
+                    group_id: sorted(group.get("members", []))
+                    for group_id, group in account.groups.items()
+                }
+
     async def get_user_group_ids(self, account_id: str, user_id: str) -> tuple[str, ...]:
         account = self._accounts.get(account_id)
         if account is None or user_id not in account.users:

@@ -328,8 +328,10 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 将当前账号的内容备份为只能通过 restore 恢复的 `.ovpack` 文件。备份包含
 `viking://resources`、所有 `viking://user/{user_id}` 和 `viking://agent`。Session 会通过 user 命名空间下的
-`user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据，也不包含
-用户账号或用于登录 OpenViking 的 API Key。用户 privacy 配置目录会包含在备份中，其中可能有外部服务密钥。该接口仅允许 ROOT 或 ADMIN 调用。
+`user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据。
+配置账号存储时，manifest 的 `account` 字段还包含用户、角色、用户组、成员关系和冻结文件设置，
+不包含用于登录 OpenViking 的 API Key 或密钥哈希。用户 privacy 配置目录会包含在备份中，
+其中可能有外部服务密钥。该接口仅允许 ROOT 或 ADMIN 调用。
 设置 `include_vectors=true` 时，会额外导出兼容的纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝导出向量快照。
 
 ZIP 包含导出文件的内容，本身不提供备份加密。含 `agent` 的备份需要支持该范围的服务端来恢复。新版服务端仍可恢复仅含 `resources` 和 `user` 的 OVPack v3 备份。
@@ -398,8 +400,12 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 `skip` 仍是 scope root 级跳过，但返回前也会完整校验 manifest、内容 checksum 和向量元数据。
 损坏的备份不会因为 `skip` 而返回成功。
 
-OVPack 不创建用户账号或恢复 API Key。新环境恢复后，需要使用包内相同的 `user_id` 创建用户，
-并使用目标环境新生成的 API Key。
+含 `account` 快照的新备份会先补建用户并恢复角色、组成员关系，数据完成后应用冻结设置。
+目标已有密钥保留；补建用户没有密钥，需通过管理员 regenerate-key API 生成。
+目标新增用户和组保留，包内组成员精确恢复；源 `account_id` 不改变当前目标账号。
+旧备份仍仅恢复内容。没有配置账号存储时拒绝恢复含身份快照的包。
+身份预检失败及 scope 的 `skip`/`fail` 冲突均不修改身份；执行后的失败不自动回滚注册表。
+GLOBAL 管理、冻结规则及身份合并的完整语义见 [OVPack 指南](../guides/09-ovpack.md)。
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|

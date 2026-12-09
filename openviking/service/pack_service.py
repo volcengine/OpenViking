@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
 
 from openviking.server.identity import RequestContext, Role
+from openviking.storage.ovpack.accounts import AccountRestore, capture_account_snapshot
 from openviking.storage.ovpack.format import (
     OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
     OVPACK_DEFAULT_PART_SIZE_BYTES,
@@ -40,7 +41,11 @@ from openviking.storage.ovpack.operations import (
     restore_ovpack_bundle as local_restore_ovpack_bundle,
 )
 from openviking.storage.viking_fs import VikingFS
-from openviking_cli.exceptions import NotInitializedError, PermissionDeniedError
+from openviking_cli.exceptions import (
+    FailedPreconditionError,
+    NotInitializedError,
+    PermissionDeniedError,
+)
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -62,6 +67,28 @@ class PackService:
         self._vector_config_resolver = vector_config_resolver
         self.max_single_file_bytes = max_single_file_bytes
         self.default_part_size_bytes = default_part_size_bytes
+        self._account_manager = None
+
+    def set_account_manager(self, manager) -> None:
+        """Bind the configured registry; embedded/dev deployments may have none."""
+        self._account_manager = manager
+
+    async def _capture_account(self, ctx: RequestContext):
+        if self._account_manager is None:
+            return None
+        return await capture_account_snapshot(self._account_manager, ctx)
+
+    def _prepare_account_restore(self, ctx: RequestContext):
+        async def prepare(snapshot):
+            if self._account_manager is None:
+                raise FailedPreconditionError(
+                    "This backup contains identities but no account store is configured"
+                )
+            restore = AccountRestore(self._account_manager, ctx, snapshot)
+            await restore.preflight()
+            return restore
+
+        return prepare
 
     def set_viking_fs(self, viking_fs: VikingFS) -> None:
         """Set VikingFS instance (for deferred initialization)."""
@@ -166,6 +193,7 @@ class PackService:
             vector_config_resolver=self._vector_config_resolver,
             include_vectors=include_vectors,
             max_single_file_bytes=self.max_single_file_bytes,
+            account_snapshot=await self._capture_account(ctx),
         )
 
     async def backup_ovpack_bundle(
@@ -189,6 +217,7 @@ class PackService:
             include_vectors=include_vectors,
             on_part_ready=on_part_ready,
             output_dir=output_dir,
+            account_snapshot=await self._capture_account(ctx),
         )
 
     async def import_ovpack(
@@ -262,6 +291,7 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
+            prepare_account_restore=self._prepare_account_restore(ctx),
         )
 
     async def restore_ovpack_bundle(
@@ -289,4 +319,5 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
+            prepare_account_restore=self._prepare_account_restore(ctx),
         )

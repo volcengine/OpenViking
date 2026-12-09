@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Awaitable, Callable
 
 from openviking.core.namespace import is_session_uri
 from openviking.resource.watch_storage import is_watch_task_control_uri
@@ -220,12 +220,23 @@ class OverwriteChanges:
 
 @asynccontextmanager
 async def overwrite_changes(
-    fs, root, ctx, *, overwrite, incoming, vector_store, on_write, scopes=None
+    fs,
+    root,
+    ctx,
+    *,
+    overwrite,
+    incoming,
+    vector_store,
+    on_write,
+    scopes=None,
+    before_write: Callable[[], Awaitable[None]] | None = None,
 ) -> AsyncIterator[OverwriteChanges | None]:
     """Validate the replacement plan, then mutate; failures require a fresh overwrite run."""
     if not overwrite:
         if on_write is not None:
             await on_write(root, False)
+        if before_write is not None:
+            await before_write()
         yield None
         if on_write is not None:
             await on_write(root, True)
@@ -252,6 +263,8 @@ async def overwrite_changes(
         await changes.prepare(store)
         if on_write is not None:
             await on_write(root, False)
+        if before_write is not None:
+            await before_write()
         await changes.begin(store)
         yield changes
         await changes.finish()

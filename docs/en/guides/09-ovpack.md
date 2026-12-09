@@ -32,8 +32,14 @@ scope roots together (these are namespace roots, not a statement that their cont
 - `viking://agent`
 
 Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
-user content within the current account. Backup packages do not contain user
-accounts or the server API-key registry. User files, including privacy configuration containing external credentials, are still part of the content tree; treat the archive accordingly.
+user content within the current account. With a configured account store, new
+backups also save user IDs, user roles (user/admin/global), groups, memberships,
+and frozen-file settings in the manifest's `account` field. Single-file,
+multi-part, synchronous, and asynchronous operations share this behavior.
+Identity snapshots exclude API keys, key hashes, OAuth tokens, ROOT keys, service
+configuration, and plugin role definitions. Embedded/dev deployments without an
+account store still produce content-only backups. User files, including privacy
+configuration containing external credentials, remain part of the content tree.
 
 Sessions are included through the user namespace at
 `viking://user/{user_id}/sessions/{session_id}`. The
@@ -223,7 +229,36 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 
 For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten or deleted, or use a separate clean target. `overwrite` replaces matching paths and deletes target-only paths in the backup's declared scopes; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
 
-After restoring content, register the remaining users with the same `user_id` values found in the package. Existing user directories do not mean that user accounts exist. The target generates new API keys; source keys are not restored. Verify reads with each target user's key before switching clients.
+New backups restore missing users, roles, and group memberships in the current
+target account before restoring content, then apply frozen-file settings. The
+source `account_id` records provenance; it does not switch the target account.
+Restoring into another initialized account is supported. Existing users retain
+their API keys, and restored roles immediately affect authorization. Newly
+restored users have no API key; generate target keys through the admin
+regenerate-key API before switching clients. Legacy backups without `account`
+restore content only and still require manual user registration. Restore new
+backups using a server that supports account snapshots; older servers cannot
+restore the added identity metadata.
+
+Identity restoration merges the snapshot: target-only users and groups survive;
+groups named in the snapshot regain exactly their saved membership, and saved
+users regain their roles. Content follows `on_conflict`. For example, after
+backing up A at T1 and deleting A/creating B at T2, an overwrite restore at T3
+recreates A and its data while retaining B's identity. B's content absent from the
+backup is deleted within the declared scopes. A's old key is not reactivated.
+Scope conflicts with `skip` or `fail` do not change identities.
+
+Snapshot structure, references, target account/deletion state, and permissions
+are checked before target changes. ADMIN cannot create GLOBAL users, change
+their freezes, or add/remove their group memberships through restore. GLOBAL
+roles cannot be changed in place, including by ROOT. Restore cannot demote the
+executing ADMIN. Adding frozen restrictions still requires a USER target;
+existing frozen files still block content changes. Administrators must unfreeze
+affected files before restoring. Snapshots allow at most 100,000 users plus
+groups and 1,000,000 memberships. Pause identity management as well as content
+writes during backup/restore. Registry and content writes have no shared
+transaction or automatic rollback; failures can leave partial identity changes.
+Resolve the failure and retry with the same package and overwrite policy.
 
 ## Python SDK
 
@@ -523,8 +558,9 @@ id, uri, account_id, owner_user_id, owner_space,
 created_at, updated_at, active_count
 ```
 
-User ownership is rebuilt from `viking://user/{user_id}` paths. User accounts
-and API keys are not OVPack content.
+User ownership is rebuilt from `viking://user/{user_id}` paths. Account backups
+add an `account` identity snapshot; regular export/import does not migrate
+identities. API keys are excluded from identity snapshots.
 
 With `--include-vectors`, export also stores pure-dense vectors and embedding
 metadata. Even when import restores dense snapshots, runtime fields are rebuilt

@@ -27,6 +27,7 @@ from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
 from openviking.storage.index_consistency import check_index_consistency, is_index_source_uri
+from openviking.storage.ovpack.accounts import validate_account_snapshot
 from openviking.storage.ovpack.format import (
     OVPACK_BACKUP_NAME,
     OVPACK_BACKUP_TYPE,
@@ -669,7 +670,10 @@ async def _write_single_archive(
     scopes: list[str] | None = None,
     include_vectors: bool = False,
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
+    account_snapshot: dict[str, Any] | None = None,
 ) -> str:
+    if account_snapshot is not None:
+        validate_account_snapshot(account_snapshot)
     with tempfile.TemporaryDirectory(prefix="ovpack-idx-") as work_dir:
         builder = _PartArchiveBuilder(
             to,
@@ -680,6 +684,8 @@ async def _write_single_archive(
             package_type=package_type,
             scopes=scopes,
         )
+        if account_snapshot is not None:
+            builder.manifest["account"] = account_snapshot
         try:
             if root_uri != "viking://" and not is_session_uri(root_uri):
                 root_records = await index_records_for_uri(
@@ -800,6 +806,7 @@ async def backup_ovpack(
     vector_config_resolver=None,
     include_vectors: bool = False,
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
+    account_snapshot: dict[str, Any] | None = None,
 ) -> str:
     """Export account content as a single restore-only backup package."""
     base_name = OVPACK_BACKUP_NAME
@@ -837,6 +844,7 @@ async def backup_ovpack(
         vector_config_resolver,
         package_type=OVPACK_BACKUP_TYPE,
         scopes=list(OVPACK_SCOPES),
+        account_snapshot=account_snapshot,
         include_vectors=include_vectors,
         max_single_file_bytes=max_single_file_bytes,
     )
@@ -859,7 +867,10 @@ async def _write_bundle_archive(
     include_vectors: bool = False,
     on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
     output_dir: str | None = None,
+    account_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    if account_snapshot is not None:
+        validate_account_snapshot(account_snapshot)
     part_limit = normalize_max_part_size(max_part_size) or OVPACK_DEFAULT_PART_SIZE_BYTES
     if output_dir is None and on_part_ready is None:
         raise ValueError("Either output_dir or on_part_ready must be provided")
@@ -1066,6 +1077,8 @@ async def _write_bundle_archive(
     }
     if scopes is not None:
         bundle_manifest["scopes"] = scopes
+    if account_snapshot is not None:
+        bundle_manifest["account"] = account_snapshot
     if bundle_embedding is not None:
         bundle_manifest["embedding"] = bundle_embedding
 
@@ -1121,6 +1134,7 @@ async def backup_ovpack_bundle(
     include_vectors: bool = False,
     on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
     output_dir: str | None = None,
+    account_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Back up the current account as a multi-part OVPack v3 bundle."""
     return await _write_bundle_archive(
@@ -1134,6 +1148,7 @@ async def backup_ovpack_bundle(
         max_part_size=max_part_size,
         package_type=OVPACK_BACKUP_TYPE,
         scopes=list(OVPACK_SCOPES),
+        account_snapshot=account_snapshot,
         include_vectors=include_vectors,
         on_part_ready=on_part_ready,
         output_dir=output_dir,
@@ -1405,6 +1420,7 @@ async def restore_ovpack(
     vector_store=None,
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+    prepare_account_restore: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
 ) -> str:
     """Restore a single backup .ovpack package to the current account."""
     if not os.path.exists(file_path):
@@ -1432,6 +1448,7 @@ async def restore_ovpack(
         backup_scopes = backup_scopes_from_manifest(manifest, manifest_entries)
         members = validated_import_members(infolist, base_name, root_uri)
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
+        account_restore = await _prepare_account_restore(manifest, prepare_account_restore)
 
         existing_roots = []
         for scope in backup_scopes:
@@ -1468,6 +1485,9 @@ async def restore_ovpack(
             vector_store=vector_store,
             on_write=on_write,
             scopes=backup_scopes,
+            before_write=account_restore.restore_identities
+            if account_restore is not None
+            else None,
         ) as changes:
             restored_entries = await _write_restore_members(
                 zf, viking_fs, root_uri, members, manifest_entries, ctx, changes=changes
@@ -1483,6 +1503,8 @@ async def restore_ovpack(
                 await _apply_restore_recompute(
                     viking_fs, root_uri, restored_entries, index_map, ctx
                 )
+        if account_restore is not None:
+            await account_restore.restore_frozen_files()
 
     return root_uri
 
@@ -1764,6 +1786,7 @@ async def restore_ovpack_bundle(
     vector_store=None,
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+    prepare_account_restore: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
 ) -> str:
     """Restore a multi-part backup OVPack v3 bundle to the current account."""
     if os.path.isdir(manifest_path):
@@ -1801,6 +1824,7 @@ async def restore_ovpack_bundle(
         archives,
         incoming,
     ):
+        account_restore = await _prepare_account_restore(bundle_manifest, prepare_account_restore)
         existing_roots = []
         for scope in backup_scopes:
             scope_uri = f"viking://{scope}"
@@ -1836,6 +1860,9 @@ async def restore_ovpack_bundle(
             vector_store=vector_store,
             on_write=on_write,
             scopes=backup_scopes,
+            before_write=account_restore.restore_identities
+            if account_restore is not None
+            else None,
         ) as changes:
             for part_index, part_manifest, manifest_entries, members in archives:
                 with zipfile.ZipFile(paths[part_index], "r") as zf:
@@ -1861,5 +1888,20 @@ async def restore_ovpack_bundle(
                 await _apply_restore_recompute(
                     viking_fs, root_uri, restored_entries, index_map, ctx
                 )
+        if account_restore is not None:
+            await account_restore.restore_frozen_files()
     logger.debug("Successfully restored OVPack backup bundle")
     return root_uri
+
+
+async def _prepare_account_restore(manifest, prepare):
+    if "account" not in manifest:
+        return None
+    snapshot = validate_account_snapshot(manifest["account"])
+    if prepare is None:
+        from openviking_cli.exceptions import FailedPreconditionError
+
+        raise FailedPreconditionError(
+            "Restoring account identities requires the configured PackService account store"
+        )
+    return await prepare(snapshot)

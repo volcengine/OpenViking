@@ -244,6 +244,22 @@ class APIKeyManager:
         )
         return key
 
+    async def restore_user_without_key(self, account_id: str, user_id: str, role: str) -> None:
+        """Recreate a backup identity without restoring or minting a credential."""
+        from openviking.server.api_keys.models import validate_account_user_creation_role
+
+        self.require_writable()
+        role = validate_account_user_creation_role(role)
+        await self._store.create_user(account_id, user_id, role)
+        _report_registry_change(
+            "membership_change",
+            account_id,
+            user_id,
+            "created",
+            role=str(role),
+            registration_source="backup_restore",
+        )
+
     async def regenerate_key(self, account_id, user_id, seed=None, *, expected_api_key=None):
         if not self._issue_user_keys:
             raise FailedPreconditionError("Personal API keys are disabled in trusted mode")
@@ -467,6 +483,9 @@ class APIKeyManager:
 
     async def get_group_members(self, account_id, group_id):
         return await self._store.get_group_members(account_id, group_id)
+
+    async def get_group_memberships(self, account_id):
+        return await self._store.get_group_memberships(account_id)
 
     async def add_group_members(self, account_id, group_id, user_ids):
         return await self._store.add_group_members(account_id, group_id, user_ids)
