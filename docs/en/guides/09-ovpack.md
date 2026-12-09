@@ -221,7 +221,7 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
   ov restore ./backups/openviking.ovpack --on-conflict overwrite
 ```
 
-For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten, or use a separate clean target. `overwrite` replaces matching paths; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
+For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten or deleted, or use a separate clean target. `overwrite` replaces matching paths and deletes target-only paths in the backup's declared scopes; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
 
 After restoring content, register the remaining users with the same `user_id` values found in the package. Existing user directories do not mean that user accounts exist. The target generates new API keys; source keys are not restored. Verify reads with each target user's key before switching clients.
 
@@ -377,18 +377,41 @@ curl -f -X POST http://localhost:1933/api/v1/pack/backup \
 | Value | Behavior |
 | --- | --- |
 | `fail` | Default. Return `409 CONFLICT` when the target root exists. |
-| `overwrite` | Delete the existing root, then write package content and rebuild index state. |
+| `overwrite` | Replace the existing root with package content and rebuild index state; retry with overwrite if interrupted. |
 | `skip` | Return the existing root URI without writing package content. |
 
-`skip` is a root-level skip, not a file-level merge.
+Single-file and multi-part import/restore validate package integrity and vector compatibility
+before changing the target. Multi-part validation also checks every part, cross-part paths,
+and bundle counts. All validated local parts remain available until application finishes;
+this requires temporary disk space for the uploaded bundle. Only one ZIP reader is open at a time.
 
-The table above describes regular `import`. For full `restore`, `overwrite`
-performs a merge-upsert: missing target paths are created, matching paths are
-overwritten, and target-only paths absent from the backup are normally preserved. If a package file replaces an existing directory (or vice versa), restore removes the conflicting target first; existing descendants of that directory are also removed. Restore
-does not delete the full `viking://resources`, `viking://user`, or `viking://agent` tree, and it
-does not create or write the aggregate `viking://user` container itself.
-Vectors are restored or recomputed only for package content that is added or
-overwritten; vectors for target-only content remain unchanged.
+Overwrite prepares file metadata and vector IDs without copying old files or exporting old
+vectors. On unencrypted storage it checks sizes before reading matching files to compare
+plaintext checksums; encrypted storage compares plaintext without using ciphertext sizes.
+Identical file writes are skipped. Files without checksums are written directly. Metadata and vector
+IDs still consume memory proportional to the target size. Old vectors are cleared before
+replacement; target-only files are removed after all package files and synchronous vectors
+are applied. Type conflicts remove the conflicting path and its descendants first.
+Preparation failures leave target content unchanged.
+Explicit target ACL rules are retained in index metadata while semantic vectors are replaced.
+Their placeholder embeddings are rebuilt during index restoration or recomputation.
+
+There is no automatic rollback or rollback option. Before replacing valuable data, run
+`ov backup` yourself or restore into a clean target. A failure, cancellation, or crash after
+writing starts may leave partial content or indexes. Submit a fresh `ov import` or
+`ov restore` with `--on-conflict overwrite` and the same package to complete replacement.
+Tasks retain `target_may_be_partial: true` until successful terminal completion, including
+background indexing; `files_written: true` alone does not establish index completion.
+Failure to record the initial writing state aborts before content mutation.
+
+For full restore, replacement is limited to the scopes declared by the backup. Target-only
+paths in those scopes are deleted; other scopes and excluded runtime/control files remain.
+Restore does not write the aggregate `viking://user` container itself.
+`skip` skips the whole existing root or restore, rather than merging individual files.
+Multi-part recomputation is submitted only after every part's files have been applied.
+Pack task locks serialize import/restore tasks; they do not provide a maintenance mode
+that blocks ordinary business reads/writes or task cancellation. Pause business writes
+externally for the restore window and verify task completion and index consistency.
 
 Every conflict policy first validates the complete manifest, files, checksums,
 and vector metadata. A corrupt package fails even with `skip`; it cannot return

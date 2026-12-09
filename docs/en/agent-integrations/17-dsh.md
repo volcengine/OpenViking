@@ -6,7 +6,7 @@ Source: [examples/dsh-memory-plugin](https://github.com/volcengine/OpenViking/tr
 
 ## Install
 
-Requirements: DSH 0.1.7-rc.2 or later.
+Requirements: DSH 0.1.7-rc.2 or later, and [pnpm](https://pnpm.io/installation) on `PATH` for the `dsh` CLI: `dsh plugin add` installs plugins with it. Without it, run `npm install -g pnpm` first.
 
 > **Upgrading from DSH 0.1.5 or earlier:** current bundles require DSH 0.1.7-rc.2 or later; upgrade DSH. To stay on an older DSH, keep `@openviking/dsh-memory-plugin@0`, which gets no further fixes.
 
@@ -15,12 +15,21 @@ For a managed connection, select **OpenViking Managed Service**, then:
 - **Volcengine:** enter your service API key. The installer supplies the URL.
 - **BytePlus:** enter your API key. See [BytePlus setup](../guides/27-byteplus-setup.md).
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
-The installer puts the plugin into the `web` profile. To use another profile, pass `--dsh-profile <name>`: `curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`. Using the Desktop app? See [DeepSeek Harness Desktop](#deepseek-harness-desktop).
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
+
+The installer puts the plugin into the `web` profile. To use another profile, add `--dsh-profile <name>` to the install command, for example `curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`, or on Windows `& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --dsh-profile <name>`. Using the Desktop app? See [DeepSeek Harness Desktop](#deepseek-harness-desktop).
 
 <details>
 <summary><b>Manual setup</b></summary>
@@ -43,13 +52,13 @@ If something is wrong, ask the agent to run the `ov-memory-doctor` skill, or run
 
 The bundle also runs in the Desktop app on macOS and Windows. Desktop keeps its plugins in its own `desktop` profile at `~/.dsh/profiles/desktop`, separate from the CLI's `web` profile; both read the same `~/.openviking/ovcli.conf`.
 
-### Install with the installer (macOS) {#desktop-installer}
+### Install with the installer {#desktop-installer}
 
-1. Open Desktop once so it creates its profile, then quit it with ⌘Q (closing the window only hides it).
-2. Run the installer and select **DeepSeek Harness Desktop** (`dsh-desktop`). `bash -s -- --harness dsh-desktop` in place of `bash` installs Desktop alone.
+1. Open Desktop once so it creates its profile, then quit it: with ⌘Q on macOS, from its tray icon on Windows. Closing the window only hides it.
+2. Run the installer and select **DeepSeek Harness Desktop** (`dsh-desktop`). Adding `--harness dsh-desktop` to the install command installs Desktop alone.
 3. Reopen Desktop and start a new conversation.
 
-The installer needs Node.js 18 or later, which Desktop does not provide; without it, or when it cannot find Desktop's `dsh` command, it prints the manual steps instead.
+The installer needs Node.js, which Desktop does not provide. On macOS, without Node.js 18 or later, or when the installer cannot find Desktop's `dsh` command, it prints the manual steps instead.
 
 ### Manual setup {#desktop-plugins-page}
 

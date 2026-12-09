@@ -1227,33 +1227,19 @@ async def test_embedding_handler_materialize_content_read_failure_is_not_hidden(
 
 
 @pytest.mark.asyncio
-async def test_embedding_handler_materialize_content_keeps_inline(monkeypatch):
-    class _DummyVikingDB:
-        is_closing = False
-
-    embedder = _DummyEmbedder()
-    monkeypatch.setattr(
-        "openviking_cli.utils.config.get_openviking_config",
-        lambda: _DummyConfig(embedder),
-    )
-
-    handler = TextEmbeddingHandler(_DummyVikingDB())
+async def test_embedding_handler_materialize_content_keeps_inline():
+    original = "x" * (VIKINGDB_CONTENT_MAX_SIZE + 17)
     msg = EmbeddingMsg(
-        "already inline",
+        original,
         {"abstract": "abstract fallback", "is_leaf": False, "account_id": "default"},
     )
     ctx = RequestContext(user=UserIdentifier("default", "default"), role=Role.ROOT)
-
-    content = await handler._materialize_content(msg, ctx)
-
-    assert content == "already inline"
+    content = await ProductionTextEmbeddingHandler._materialize_content(msg, ctx)
+    assert content == original[:VIKINGDB_CONTENT_MAX_SIZE]
 
 
 @pytest.mark.asyncio
 async def test_embedding_handler_materialize_content_uses_preloaded_source(monkeypatch):
-    class _DummyVikingDB:
-        is_closing = False
-
     class _BrokenFS:
         async def read_file(self, uri, *, ctx):
             raise AssertionError(f"must not reread {uri}")
@@ -1261,7 +1247,7 @@ async def test_embedding_handler_materialize_content_uses_preloaded_source(monke
     monkeypatch.setattr(
         getattr(fs_module, "_wrapped", fs_module), "get_viking_fs", lambda: _BrokenFS()
     )
-    handler = TextEmbeddingHandler(_DummyVikingDB())
+    original = "x" * (VIKINGDB_CONTENT_MAX_SIZE + 17)
     msg = EmbeddingMsg(
         "embedding text",
         {
@@ -1270,12 +1256,12 @@ async def test_embedding_handler_materialize_content_uses_preloaded_source(monke
             "is_leaf": True,
             "context_type": "resource",
             "account_id": "default",
-            "_materialized_content": "current body",
+            "_materialized_content": original,
         },
     )
     ctx = RequestContext(user=UserIdentifier("default", "default"), role=Role.ROOT)
-
-    assert await handler._materialize_content(msg, ctx) == "current body"
+    content = await ProductionTextEmbeddingHandler._materialize_content(msg, ctx)
+    assert content == original[:VIKINGDB_CONTENT_MAX_SIZE]
 
 
 @pytest.mark.asyncio
@@ -2004,9 +1990,13 @@ async def test_single_account_backend_upsert_drops_legacy_parent_uri_before_writ
 
 
 @pytest.mark.asyncio
-async def test_single_account_backend_truncates_content_only_at_vector_write():
-    captured = {}
-    full_content = "x" * (1024 * 1024 + 17)
+@pytest.mark.parametrize(
+    "preparation,operation",
+    [("default", "upsert"), ("custom", "upsert"), ("custom", "update"), ("reject", "upsert")],
+)
+async def test_single_account_backend_prepares_content_only_at_vector_write(preparation, operation):
+    captured, prepared_inputs = {}, []
+    full_content = "x" * (VIKINGDB_CONTENT_MAX_SIZE + 17)
 
     class _Collection:
         def get_meta_data(self):
@@ -2021,7 +2011,7 @@ async def test_single_account_backend_truncates_content_only_at_vector_write():
             }
 
     class _Adapter:
-        mode = "volcengine"
+        mode = "volcengine" if preparation == "default" else "custom"
         USE_CONTENT_FIELD = True
 
         def get_collection(self):
@@ -2031,30 +2021,50 @@ async def test_single_account_backend_truncates_content_only_at_vector_write():
             captured["data"] = dict(data)
             return [data["id"]]
 
+        def update_data(self, data):
+            return self.upsert(data[0])
+
+    adapter = _Adapter()
+    if preparation != "default":
+
+        def prepare_content(value):
+            prepared_inputs.append(value)
+            if preparation == "reject":
+                raise ValueError("content rejected")
+            return "prepared:" + (value.decode("utf-8") if isinstance(value, bytes) else value)
+
+        adapter.prepare_content_for_write = prepare_content
     backend = _SingleAccountBackend(
-        config=VectorDBBackendConfig(
-            backend="volcengine",
-            name="context",
-            dimension=2,
-            volcengine=VolcengineConfig(ak="ak", sk="sk", region="cn-beijing"),
-        ),
+        config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
         bound_account_id="acc1",
-        shared_adapter=_Adapter(),
+        shared_adapter=adapter,
     )
+    source_content = full_content.encode("utf-8") if operation == "update" else full_content
     source_data = {
         "id": "rec-large",
         "uri": "viking://resources/large.txt",
         "abstract": "sample",
-        "content": full_content,
+        "content": source_content,
         "account_id": "acc1",
     }
-
-    record_id = await backend.upsert(source_data)
-
-    assert record_id == "rec-large"
-    assert source_data["content"] == full_content
-    assert VIKINGDB_CONTENT_MAX_SIZE == 1024 * 1024
-    assert captured["data"]["content"] == full_content[:VIKINGDB_CONTENT_MAX_SIZE]
+    if preparation == "reject":
+        with pytest.raises(ValueError, match="content rejected"):
+            await backend.upsert(source_data)
+        assert not captured
+    else:
+        result = await getattr(backend, operation)(source_data)
+        if operation == "upsert":
+            assert result == "rec-large"
+        else:
+            assert not result.error_message
+        expected = (
+            full_content[:VIKINGDB_CONTENT_MAX_SIZE]
+            if preparation == "default"
+            else "prepared:" + full_content
+        )
+        assert captured["data"]["content"] == expected
+    assert source_data["content"] == source_content
+    assert prepared_inputs == ([] if preparation == "default" else [source_content])
 
 
 @pytest.mark.asyncio
@@ -3044,7 +3054,7 @@ async def test_viking_vector_index_backend_update_search_tags_updates_exact_uri_
 async def test_update_search_tags_with_levels_queries_directory_uri_only():
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
     directory_uri = "viking://resources/demo/doc.md"
-    calls = {"filter": [], "get": [], "update": []}
+    calls = {"filter": [], "update": []}
 
     backend = VikingVectorIndexBackend.__new__(VikingVectorIndexBackend)
 
@@ -3062,20 +3072,19 @@ async def test_update_search_tags_with_levels_queries_directory_uri_only():
             {"id": "dir-l1", "uri": directory_uri, "level": 1, "search_tags": ["old=1"]},
         ]
 
-    async def _fake_update(data, *, ctx):
+    async def _fake_update(data_list, *, ctx):
         del ctx
-        calls["update"].append(dict(data))
-        return UpdateResult(ok=True)
+        calls["update"].append([dict(item) for item in data_list])
+        return UpdateResult(
+            ok=True, ids=[item["id"] for item in data_list], updated_count=len(data_list)
+        )
 
-    async def _fake_get(ids, *, ctx):
-        calls["get"].append((list(ids), ctx.account_id))
-        return [
-            {"id": "dir-l0", "uri": directory_uri, "level": 0, "search_tags": ["old=0"]},
-            {"id": "dir-l1", "uri": directory_uri, "level": 1, "search_tags": ["old=1"]},
-        ]
+    async def _unexpected_get(ids, *, ctx):
+        del ids, ctx
+        raise AssertionError("update_search_tags must not fetch full records via get()")
 
     backend.filter = _fake_filter
-    backend.get = _fake_get
+    backend.get = _unexpected_get
     backend.update = _fake_update
 
     updated = await backend.update_search_tags(
@@ -3088,25 +3097,26 @@ async def test_update_search_tags_with_levels_queries_directory_uri_only():
 
     assert len(updated) == 2
     assert len(calls["filter"]) == 1
-    assert calls["get"] == [(["dir-l0", "dir-l1"], ctx.account_id)]
     assert calls["filter"][0]["limit"] == 2
     assert "id" in calls["filter"][0]["output_fields"]
     assert calls["update"] == [
-        {
-            "id": "dir-l0",
-            "search_tags": ["old=0", "team=search"],
-        },
-        {
-            "id": "dir-l1",
-            "search_tags": ["old=1", "team=search"],
-        },
+        [
+            {
+                "id": "dir-l0",
+                "search_tags": ["old=0", "team=search"],
+            },
+            {
+                "id": "dir-l1",
+                "search_tags": ["old=1", "team=search"],
+            },
+        ]
     ]
 
 
 @pytest.mark.asyncio
 async def test_update_search_tags_with_levels_skips_records_without_id():
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    calls = {"filter": [], "get": [], "update": []}
+    calls = {"filter": [], "update": []}
 
     backend = VikingVectorIndexBackend.__new__(VikingVectorIndexBackend)
 
@@ -3124,25 +3134,19 @@ async def test_update_search_tags_with_levels_skips_records_without_id():
             {"id": "r2", "uri": "viking://resources/demo/doc.md", "level": 2, "search_tags": None},
         ]
 
-    async def _fake_update(data, *, ctx):
+    async def _fake_update(data_list, *, ctx):
         del ctx
-        calls["update"].append(dict(data))
-        return UpdateResult(ok=True)
+        calls["update"].append([dict(item) for item in data_list])
+        return UpdateResult(
+            ok=True, ids=[item["id"] for item in data_list], updated_count=len(data_list)
+        )
 
-    async def _fake_get(ids, *, ctx):
-        calls["get"].append((list(ids), ctx.account_id))
-        return [
-            {
-                "id": "r1",
-                "uri": "viking://resources/demo/doc.md",
-                "level": 0,
-                "search_tags": ["old=1"],
-            },
-            {"id": "r2", "uri": "viking://resources/demo/doc.md", "level": 2, "search_tags": None},
-        ]
+    async def _unexpected_get(ids, *, ctx):
+        del ids, ctx
+        raise AssertionError("update_search_tags must not fetch full records via get()")
 
     backend.filter = _fake_filter
-    backend.get = _fake_get
+    backend.get = _unexpected_get
     backend.update = _fake_update
 
     updated = await backend.update_search_tags(
@@ -3154,7 +3158,6 @@ async def test_update_search_tags_with_levels_skips_records_without_id():
     )
 
     assert calls["filter"] == [True]
-    assert calls["get"] == [(["r1", "r2"], ctx.account_id)]
     assert updated == [
         {
             "id": "r1",
@@ -3170,7 +3173,7 @@ async def test_update_search_tags_with_levels_skips_records_without_id():
         },
     ]
     assert calls["update"] == [
-        {"id": record["id"], "search_tags": record["search_tags"]} for record in updated
+        [{"id": record["id"], "search_tags": record["search_tags"]} for record in updated]
     ]
 
 

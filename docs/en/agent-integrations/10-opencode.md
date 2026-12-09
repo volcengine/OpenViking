@@ -6,7 +6,7 @@ Source: [examples/opencode-plugin](https://github.com/volcengine/OpenViking/tree
 
 ## Install
 
-Requirements: [OpenCode](https://opencode.ai/) 2.0.15+, Node.js 18+, and an OpenViking server (managed or self-hosted). For a local server, verify with `curl http://localhost:1933/health`. You also need an OpenViking API key when the server requires authentication.
+Requirements: [OpenCode](https://opencode.ai/) 2.0.15+, Node.js 18+ (22+ on Windows), and an OpenViking server (managed or self-hosted). For a local server, verify with `curl http://localhost:1933/health`. You also need an OpenViking API key when the server requires authentication.
 
 > **Upgrading from OpenCode 1.x:** the plugin supports OpenCode 2 only and does nothing on OpenCode 1.x. Upgrade OpenCode, or pin `@openviking/opencode-plugin@2026.11.26`, the last release that supports OpenCode 1.x.
 
@@ -17,10 +17,19 @@ For a managed connection, select **OpenViking Managed Service**, then:
 - **Volcengine:** enter your service API key. The installer supplies the URL.
 - **BytePlus:** enter your API key. See [BytePlus setup](../guides/27-byteplus-setup.md).
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 The installer copies the plugin into `~/.config/opencode/plugins/` as a local file plugin, writes the `openviking` MCP server entry into `~/.config/opencode/opencode.json`, and configures `~/.openviking/ovcli.conf`.
 

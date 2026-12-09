@@ -1006,6 +1006,7 @@ impl HttpClient {
         level_limit: i32,
         tags: &[String],
         include_tags: bool,
+        strict: bool,
     ) -> Result<serde_json::Value> {
         let mut body = serde_json::json!({
             "uri": pattern_search_scope(uri),
@@ -1018,6 +1019,7 @@ impl HttpClient {
             "level_limit": level_limit,
             "tags": (!tags.is_empty()).then(|| tags),
             "include_tags": include_tags.then_some(true),
+            "strict": strict.then_some(true),
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/grep", &body).await

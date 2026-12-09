@@ -6,7 +6,7 @@
 
 ## 安装
 
-前置条件：DSH 0.1.7-rc.2 或更新版本。
+前置条件：DSH 0.1.7-rc.2 或更新版本；使用 `dsh` CLI 时 `PATH` 中还需有 [pnpm](https://pnpm.io/installation)，`dsh plugin add` 通过它安装插件。没有的话，先运行 `npm install -g pnpm`。
 
 > **从 DSH 0.1.5 或更早版本升级：** 当前 bundle 需要 DSH 0.1.7-rc.2 或更新版本，请升级 DSH。继续使用旧版 DSH 的用户可以保留 `@openviking/dsh-memory-plugin@0`，该版本不再获得修复。
 
@@ -15,12 +15,21 @@
 - **火山引擎：** 输入服务 API key，URL 由安装器填写。
 - **BytePlus：** 输入 API key。见 [BytePlus 接入指南](../guides/27-byteplus-setup.md)。
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 
-安装器会把插件装到 `web` profile。要装到其他 profile，用 `--dsh-profile <name>` 指定：`curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`。使用桌面应用？见 [DeepSeek Harness Desktop](#deepseek-harness-desktop)。
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
+
+:::
+
+安装器会把插件装到 `web` profile。要装到其他 profile，在安装命令后加上 `--dsh-profile <name>`，例如 `curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`；Windows 上为 `& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --dsh-profile <name>`。使用桌面应用？见 [DeepSeek Harness Desktop](#deepseek-harness-desktop)。
 
 <details>
 <summary><b>手动安装</b></summary>
@@ -43,13 +52,13 @@ curl -fsSL https://openviking.ai/install | bash
 
 bundle 也能在 macOS 和 Windows 上的桌面应用中运行。Desktop 把插件放在自己的 `desktop` profile（`~/.dsh/profiles/desktop`），与 CLI 的 `web` profile 分开；两者读取同一个 `~/.openviking/ovcli.conf`。
 
-### 用安装器安装（macOS） {#desktop-installer}
+### 用安装器安装 {#desktop-installer}
 
-1. 先打开一次 Desktop 让它创建 profile，然后用 ⌘Q 退出（关闭窗口只是隐藏）。
-2. 运行安装器并选择 **DeepSeek Harness Desktop**（`dsh-desktop`）。把命令末尾的 `bash` 换成 `bash -s -- --harness dsh-desktop` 只安装 Desktop。
+1. 先打开一次 Desktop 让它创建 profile，然后退出：macOS 上用 ⌘Q，Windows 上从托盘图标退出。关闭窗口只会把它隐藏起来。
+2. 运行安装器并选择 **DeepSeek Harness Desktop**（`dsh-desktop`）。在安装命令后加上 `--harness dsh-desktop`，就只安装 Desktop。
 3. 重新打开 Desktop，开始新对话。
 
-安装器需要 Node.js 18 或更新版本，Desktop 不自带；没有 Node.js，或找不到 Desktop 的 `dsh` 命令时，安装器会打印手动步骤。
+安装器需要 Node.js，Desktop 不自带。在 macOS 上，没有 Node.js 18 或更新版本，或找不到 Desktop 的 `dsh` 命令时，安装器会改为打印手动步骤。
 
 ### 手动安装 {#desktop-plugins-page}
 

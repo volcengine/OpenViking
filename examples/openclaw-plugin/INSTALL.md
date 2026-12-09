@@ -49,7 +49,6 @@ OpenClaw plugin package boundaries:
 - `2026.5.3` starts validating package installs so TypeScript plugin entries need compiled JavaScript output.
 - `2026.5.4` and later stop falling back to `.ts` source for installed/global plugin runtime loading when compiled JavaScript is missing.
 - The recommended `openclaw plugins install clawhub:@openviking/openclaw-plugin` path installs a published package that already includes `dist/*.js`.
-- `ov-install` is the backup/source install path. Use it when ClawHub or the OpenClaw plugin manager path is unavailable/rate-limited, or when explicitly testing a source ref. For OpenClaw `>= 2026.5.3`, it builds the plugin during installation.
 
 Quick check:
 
@@ -321,32 +320,6 @@ python examples/openclaw-plugin/health_check_tools/ov-healthcheck.py
 ```
 
 This checks the Gateway to OpenViking path by injecting a real conversation and verifying capture, commit, archive, and memory extraction. See [health_check_tools/HEALTHCHECK.md](./health_check_tools/HEALTHCHECK.md).
-
-## Backup Path: ov-install
-
-`ov-install` is the backup path, not the primary install path. Use it when `openclaw plugins install clawhub:@openviking/openclaw-plugin` cannot reach ClawHub, is rate-limited, or when you explicitly need to install/test plugin files from a Git branch or source ref.
-
-Try the OpenClaw plugin manager first. If that path is unavailable, run:
-
-```bash
-npm install -g openclaw-openviking-setup-helper
-ov-install
-```
-
-Useful backup/source flags:
-
-| Flag | Meaning |
-| --- | --- |
-| `--workdir PATH` | Target OpenClaw state directory |
-| `--plugin-version=REF` | Plugin version: npm version, npm dist-tag, or Git ref to install (a Git ref at plugin version 2026.12.4 or later needs `openclaw-openviking-setup-helper` 2026.12.4 or later) |
-| `--current-version` | Print the version tracked by the helper |
-| `--base-url URL` | OpenViking server URL (enables non-interactive mode) |
-| `--api-key KEY` | OpenViking API key |
-| `--peer-role ROLE` | Memory scope: `none`, `assistant`, or `sender` |
-| `--peer-prefix PREFIX` | Prefix for assistant `peer_id` / actor peer values |
-| `--update` | Update an existing helper-managed install |
-
-For user-facing installs, use `openclaw plugins install clawhub:@openviking/openclaw-plugin` first. Choose `ov-install` only as the backup path.
 
 ## Migrate From ov-install To openclaw plugin install
 

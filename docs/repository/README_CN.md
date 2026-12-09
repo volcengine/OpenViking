@@ -108,19 +108,21 @@ viking://resources/my_project/
 
 ## 评测结果
 
-OpenViking 0.3.22 的评测覆盖长对话用户记忆（LoCoMo）和多轮智能体任务（tau2-bench）。完整结果和实验设置（含知识库问答）见[评测报告](https://blog.openviking.ai/post/openviking-benchmark-results/)，复现脚本在 [./benchmark](../../benchmark)。
+[DolphinBench](https://dolphinbench.ai/leaderboard/) 是办公场景的 Agent 记忆评测。3 个模拟用户各有约 50 万 token 带日期的聊天、邮件和文档历史，600 道题每道都要 Agent 用记住的东西，在邮件、日历、文档、聊天等模拟应用里把事办对：发给谁、约哪天、写什么。判分只看 Agent 实际调用的应用操作；每道题都经过认证，带上相关历史能通过、不带就做不对。
 
-自己运行评测，请从 [RAG 与 Memory 评测指南](../../benchmark/README_zh.md)开始：以 VikingBot 为日常记忆评测主入口，另列官网 LoCoMo 复现、mem0 prompt 对照和 RAG 评测，避免用 RAG 流程评测记忆。
-
-记忆评测使用 [Doubao 2.0 Pro](https://console.volcengine.com/ark/region:cn-beijing/model/detail?Id=doubao-seed-2-0-pro) 作为 VLM，使用 [Doubao-embedding-vision-251215](https://console.volcengine.com/ark/region:cn-beijing/model/detail?Id=doubao-embedding-vision) 作为 Embedding 模型。
+下面每组运行都用同一个 Agent（Hermes Agent 0.21.0）、同一个模型（GPT 5.6 Luna）和官方评分程序，只换记忆层。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/benchmark-dark.svg">
-  <img alt="Benchmark results. LoCoMo accuracy: OpenClaw 24.20% native vs 82.08% with OpenViking; Hermes 33.38% vs 82.86%; Claude Code 57.21% vs 80.32%. tau2-bench task success: Retail 70.94% vs 77.81%; Airline 54.38% vs 66.25%." src="../images/benchmark-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/dolphinbench-dark.svg">
+  <img alt="DolphinBench, Hermes Agent 0.21.0 + GPT 5.6 Luna, tasks passed out of 600: OpenViking 475 (79.2%, median 33.6 s); Mem0 (open source) 424 (37.7 s); Hindsight 417 (55.3 s); Honcho 411 (44.7 s); Hermes built-in memory 394 (44.4 s); Supermemory 355 (52.7 s)." src="../images/dolphinbench-light.svg">
 </picture>
 
-- **用户记忆（LoCoMo）**：接入 OpenViking 后，三种 Agent 集成的准确率都到 80–83%，原生记忆只有 24–57%；同时输入 token 减少 34.3%–91.0%，查询时延降低 58.45%–66.10%。
-- **智能体经验（tau2-bench）**：经验记忆让任务成功率在 Retail 提升 6.87pp、Airline 提升 11.87pp（对比同一 LLM 无记忆）。
+- OpenViking 做对 **475 / 600 道（79.2%）**，比 Hermes 自带记忆（394 道，65.7%）多 81 道。
+- 每题耗时中位数 **33.6 秒**，是这组里最短的。
+
+其他方案的成绩来自 DolphinBench [官方运行记录](https://github.com/mem0ai/dolphinbench/tree/main/results)。OpenViking 的完整运行记录（配置、回答、工具调用和判分）已[提交给 DolphinBench](https://github.com/mem0ai/dolphinbench/pull/15)，尚待合入官方榜单。
+
+此前在 LoCoMo 和 tau2-bench 上的结果见[评测报告](https://blog.openviking.ai/post/openviking-benchmark-results/)。自己运行评测，请从 [RAG 与 Memory 评测指南](../../benchmark/README_zh.md)开始。
 
 ## 快速开始
 
@@ -203,6 +205,8 @@ ov grep "openviking" --uri viking://resources/volcengine/OpenViking/docs/zh
 
 1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --url <SERVER_URL> --api-key <API_KEY>
+   Windows 上改为在 PowerShell 中运行：
+   & ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --lang zh --url <SERVER_URL> --api-key <API_KEY>
 2. 装好后读 OpenViking 的接入引导，按它带我完成设置。导入历史、写协作规则这类选择，引导会让你先问我。docs.openviking.ai 和 docs.openviking.net 是同一个文档站，哪个打得开用哪个：
    https://docs.openviking.ai/agents/zh/onboarding.md
 
@@ -223,6 +227,12 @@ curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 
+Windows 上（Beta）在 PowerShell 中运行：
+
+```powershell
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
 </details>
 
 装完后重启 agent。脚本结尾会列出每个工具的后续步骤，例如：
@@ -238,7 +248,7 @@ Codex 首次启动会停在 `Hooks need review`，选 `Trust all and continue`�
 
 试一下：让它记住你的一个偏好，过一会儿开个新会话再问。记忆在后台整理，刚说完查不到是正常的。
 
-安装脚本需要 macOS 或 Linux、Node.js 18+ 和 curl，不用 sudo。Windows 请使用[桌面客户端](#桌面客户端beta)。
+macOS 和 Linux 上，安装脚本需要 Node.js 18+ 和 curl，不用 sudo。Windows 上用系统自带的 PowerShell 即可运行，不需要 WSL、Git for Windows 或管理员权限；没有 Node.js 时会提出帮你安装。
 
 各集成的接入文档：
 

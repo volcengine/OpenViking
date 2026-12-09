@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { mkdir, readFile, rm, stat, utimes } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { writeFileAtomic } from "./atomic-write.mjs";
+
 import { createLogger } from "./debug-log.mjs";
+import { decodeHookInput } from "./hook-io.mjs";
+import { userOvDir } from "./home.mjs";
 import { sendSessionMessages } from "./batch-send.mjs";
 import { createOvHttp } from "./ov-http.mjs";
 import { applyInputFilters, compileInputFilters } from "./input-filters.mjs";
@@ -13,6 +16,7 @@ import { buildRecallBlockDetailed, isRecallEnabled } from "./recall-core.mjs";
 import { buildPluginConfig } from "./plugin-config.mjs";
 import { isRetryableFailure } from "./retryable.mjs";
 import { deriveHarnessSessionId, isBypassed } from "./session-model.mjs";
+import { canonicalCwd } from "./win-path.mjs";
 import { resolveEffectivePeerId } from "./workspace-peer.mjs";
 
 const STATE_VERSION = 1;
@@ -78,7 +82,7 @@ export function createAgentLogger(clientId, hookName, cfg) {
 export async function readRawHookInput() {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
-  return Buffer.concat(chunks).toString();
+  return decodeHookInput(Buffer.concat(chunks));
 }
 
 export async function readHookInput() {
@@ -87,6 +91,13 @@ export async function readHookInput() {
   try { return JSON.parse(raw); } catch { return {}; }
 }
 
+/**
+ * The session's working directory, spelled as the host sent it. Bypass
+ * patterns and the pre-git peer id match that spelling; whatever is derived
+ * from it as an id canonicalizes it there (`canonicalCwd`, and the workspace
+ * identity), so `c:\x` from a VS Code-family host and `C:\x` from the MCP
+ * proxy still meet.
+ */
 export function resolveAgentCwd(input = {}) {
   const workspaceRoots = Array.isArray(input.workspace_roots)
     ? input.workspace_roots
@@ -99,7 +110,7 @@ export function resolveAgentCwd(input = {}) {
   );
 }
 
-export function resolveNativeSessionId(input = {}) {
+export function resolveNativeSessionId(input = {}, { platform = process.platform, realpath } = {}) {
   const direct = input.conversation_id || input.session_id || input.sessionId || input.generation_id;
   if (direct) return safePart(direct);
   const transcript = input.transcript_path || input.transcriptPath;
@@ -107,7 +118,7 @@ export function resolveNativeSessionId(input = {}) {
     const match = String(transcript).match(/([0-9a-f]{8}-[0-9a-f-]{20,})/i);
     return safePart(match?.[1] || stableHash(transcript).slice(0, 24));
   }
-  const cwd = resolveAgentCwd(input);
+  const cwd = canonicalCwd(resolveAgentCwd(input), realpath ? { platform, realpath } : { platform });
   return `cwd-${stableHash(cwd).slice(0, 20)}`;
 }
 
@@ -117,7 +128,7 @@ export function deriveAgentSessionId(prefix, input = {}) {
 
 function statePath(clientId, nativeSessionId, { hookStateDir } = {}) {
   const root = hookStateDir || process.env.OPENVIKING_HOOK_STATE_DIR
-    || join(homedir(), ".openviking", "hook-state");
+    || join(userOvDir(), "hook-state");
   return join(root, safePart(clientId), `${safePart(nativeSessionId)}.json`);
 }
 
@@ -206,12 +217,9 @@ export async function readHookState(clientId, nativeSessionId, options = {}) {
 export async function writeHookState(clientId, nativeSessionId, value, options = {}) {
   const file = statePath(clientId, nativeSessionId, options);
   await mkdir(dirname(file), { recursive: true, mode: STATE_DIR_MODE });
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, `${JSON.stringify({ version: STATE_VERSION, ...value }, null, 2)}\n`, {
-    encoding: "utf8",
+  await writeFileAtomic(file, `${JSON.stringify({ version: STATE_VERSION, ...value }, null, 2)}\n`, {
     mode: STATE_FILE_MODE,
   });
-  await rename(tmp, file);
 }
 
 /**

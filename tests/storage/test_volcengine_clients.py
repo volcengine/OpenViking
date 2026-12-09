@@ -878,29 +878,46 @@ def test_local_adapter_does_not_apply_remote_abstract_limit():
         ({"updated": 2, "primary_keys": ["stored-2", "stored-1"]}, ["stored-2", "stored-1"]),
         ({"updated": 2, "ids": ["stored-1", "stored-2"]}, ["stored-1", "stored-2"]),
         ({"updated": 2}, ["doc-1", "doc-2"]),
-        ({"updated": 2, "ids": "invalid", "primary_keys": "invalid"}, ["doc-1", "doc-2"]),
-        ({"updated": 0}, []),
+        ({"updated": 1}, []),
         ({"status": "ok"}, []),
+        (True, []),
     ],
-    ids=["primary-keys", "ids", "count-only", "malformed-ids", "zero-updates", "no-update-count"],
+    ids=[
+        "primary-keys",
+        "ids",
+        "exact-count",
+        "partial-count",
+        "missing-updated",
+        "unexpected-bool",
+    ],
 )
 def test_volcengine_adapter_update_data_returns_updated_ids(response, expected_ids):
-    adapter = VolcengineCollectionAdapter(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-    adapter._collection = SimpleNamespace(update_data=lambda rows: response)
     records = [{"id": "doc-1", "name": "first"}, {"id": "doc-2", "name": "second"}]
-    records.append({"name": "missing-id"})
-
-    assert adapter.update_data(records) == expected_ids
+    for adapter in (
+        VolcengineCollectionAdapter(
+            ak="test-ak",
+            sk="test-sk",
+            region="cn-beijing",
+            session_token=None,
+            api_key=None,
+            host=None,
+            project_name="default",
+            collection_name="context",
+            index_name="default",
+        ),
+        VikingDBPrivateCollectionAdapter(
+            host="unused.invalid",
+            headers=None,
+            project_name="default",
+            collection_name="context",
+            index_name="default",
+        ),
+    ):
+        adapter._collection = SimpleNamespace(update_data=lambda rows: response)
+        assert adapter.update_data(records) == expected_ids
+        if response is True:
+            adapter._collection = SimpleNamespace(update_data=lambda rows: {"updated": True})
+            assert adapter.update_data([records[0]]) == []
 
 
 def test_http_collection_update_and_fetch_data(monkeypatch):

@@ -49,6 +49,24 @@ OpenViking 可以作为多种 Agent 运行时的上下文后端（记忆、资�
 
 上述编码宿主、OpenClaw、Hermes 和 [magpie](./16-capability-reference.md#magpie) 共用一套插件流程，处理召回、开场上下文、采集、提交和离线重试。每个宿主接入自己的事件，并在工具 hook 支持时使用共享的 `viking://` 防护。安装、身份、工具和可用生命周期事件仍因宿主而异，见[宿主差异](./16-capability-reference.md#host-differences)。
 
+## 安装插件 {#install-the-plugins}
+
+一个安装器即可接入 Claude Code、Codex、Cursor、TRAE、CodeBuddy Code、Qoder CLI、GitHub Copilot、DeepSeek Harness、OpenCode、pi、ZCode、Kimi Code 和 Antigravity。它会找出本机已有的 Agent，询问 OpenViking 连接信息，并在动手前列出每一项改动：
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
+:::
+
+Windows 上用系统自带的 PowerShell 即可运行，不需要 WSL 或 Git for Windows；没有 Node.js 时会提出帮你安装。选项和细节见[统一安装器](./16-capability-reference.md#_3-1-2-unified-installer)。
+
 ## 横向对比各集成能力
 
 共享流程的基线、各宿主的差异，以及其他集成在工具、召回、提交、压缩和降级上的区别，见[集成能力参考](./16-capability-reference.md)。
