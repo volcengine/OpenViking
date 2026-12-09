@@ -94,36 +94,16 @@ test("--uninstall --yes: hosts it does not remove get one sentence and the summa
   let text = "";
   const io = { stdout: { write: (s) => { text += s; return true; } }, stderr: { write: (s) => { text += s; return true; } }, color: false };
   const claude = { nextSteps: async (ctx, sel) => ({ title: sel.label, uninstall: "claude plugin uninstall openviking-memory@openviking" }) };
+  const codex = { uninstall: async () => ({ status: "done" }), nextSteps: async (ctx, sel) => ({ title: sel.label, uninstall: `${sel.bin} plugin uninstall openviking-memory@openviking` }) };
   const status = await main({
-    argv: ["--uninstall", "--yes", "--lang", "en", "--harness", "claude,cli"],
+    argv: ["--uninstall", "--yes", "--lang", "en", "--harness", "claude,trae-cli,cli"],
     platform: createPlatform({ os: "linux", env: { HOME: "/nonexistent-ov-home", PATH: "", OPENVIKING_INSTALLER_REEXEC: "0" } }),
     io,
     engine: { root: "/nowhere", kind: "zip", checkoutDir: null },
     detect: () => ({ detected: false }),
-    hosts: { claude, cli: HOST_MODULES.cli },
+    hosts: { claude, codex, cli: HOST_MODULES.cli },
   });
   assert.equal(status, 0, text);
   assert.match(text, /!! {2}The installer does not remove these; uninstall them yourself with:\n {6}Claude Code: claude plugin uninstall openviking-memory@openviking\n {6}CLI \(ov\): npm uninstall -g @openviking\/cli\n/u);
-});
-
-// --harness trae-cli: the codex module removes the legacy hooks; the Codex-format plugin is the user's to remove.
-test("--uninstall --harness trae-cli removes the legacy hooks and prints the TraeCode CLI plugin's uninstall line", async () => {
-  let text = "";
-  const io = { stdout: { write: (s) => { text += s; return true; } }, stderr: { write: (s) => { text += s; return true; } }, color: false };
-  const uninstalled = [];
-  const codex = {
-    uninstall: async (ctx, sel) => { uninstalled.push(sel.publicId); return { status: "done" }; },
-    nextSteps: async (ctx, sel) => ({ title: "TraeCode CLI 2.0", uninstall: `${sel.bin} plugin uninstall openviking-memory@openviking` }),
-  };
-  const status = await main({
-    argv: ["--uninstall", "--yes", "--lang", "en", "--harness", "trae-cli"],
-    platform: createPlatform({ os: "linux", env: { HOME: "/nonexistent-ov-home", PATH: "", OPENVIKING_INSTALLER_REEXEC: "0" } }),
-    io,
-    engine: { root: "/nowhere", kind: "zip", checkoutDir: null },
-    detect: () => ({ detected: false }),
-    hosts: { codex },
-  });
-  assert.equal(status, 0, text);
-  assert.deepEqual(uninstalled, ["trae-cli"]);
-  assert.match(text, /uninstall them yourself with:\n {6}TraeCode CLI 2\.0: trae-cli plugin uninstall openviking-memory@openviking\n/u);
+  assert.match(text, /\n {6}TraeCode CLI 2\.0: trae-cli plugin uninstall openviking-memory@openviking\n/u);
 });

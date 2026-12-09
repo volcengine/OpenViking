@@ -186,10 +186,6 @@ async function pickHarnesses(ctx, state, { uninstall }) {
     : row.kind === "codex" ? picked.codex.includes(row.bin) : picked.ids.has(row.kind));
   const hasNpm = ctx.hasCli("npm");
   const noteFor = (row) => {
-    // --uninstall removes the legacy TraeCode CLI hooks (codex module) and only prints the plugin's own uninstall.
-    if (uninstall && row.kind === "codex" && isTraecodeBin(row.bin)) {
-      return { note: t("(removes the old hooks; prints the plugin's uninstall command)", "（移除旧 hooks；给出插件卸载命令）"), noteColor: "cyan" };
-    }
     // --uninstall only prints how to remove these (catalog `uninstall: "printed"`).
     if (uninstall && harness(row.kind)?.uninstall === "printed") {
       return { note: t("(prints its uninstall command)", "（只给出卸载命令）"), noteColor: "cyan" };
