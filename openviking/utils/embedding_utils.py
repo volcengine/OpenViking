@@ -202,7 +202,7 @@ async def _resolve_context_timestamps(
     updated_at = datetime.now(timezone.utc)
     try:
         fs = viking_fs if viking_fs is not None else get_viking_fs()
-        stat_result = await fs.stat(uri, ctx=ctx, skip_count=True)
+        stat_result = await fs.stat_raw(uri, ctx=ctx)
         stat_mod_time = _coerce_datetime((stat_result or {}).get("modTime"))
         if stat_mod_time is not None:
             updated_at = stat_mod_time

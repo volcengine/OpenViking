@@ -274,6 +274,7 @@ async def test_reindex_rfv_skips_complete_file_without_enqueue_or_second_read(mo
 
     class FakeFS:
         stat = AsyncMock(return_value={"isDir": False})
+        stat_raw = stat
         read_file_bytes = AsyncMock(return_value=body)
 
     class FakeDB:
@@ -381,6 +382,7 @@ async def test_reindex_memory_semantic_request_survives_write_deduplication(monk
     )
     fs = SimpleNamespace(
         stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         exists=AsyncMock(return_value=True),
         tree=AsyncMock(return_value=[{"uri": root + "/live.md", "isDir": False}]),
         read_file=AsyncMock(side_effect=NotFoundError(root)),
@@ -514,7 +516,11 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
         async def exists(self, uri, ctx=None):
             return True
 
-        async def stat(self, uri, ctx=None, skip_count=True):
+        async def stat(self, uri, ctx=None, *, extra_fields=None):
+            del extra_fields
+            return {"isDir": False}
+
+        async def stat_raw(self, uri, ctx=None):
             return {"isDir": False}
 
     seen = {}
@@ -616,6 +622,7 @@ async def test_reindex_memory_vectors_preserves_live_sources_and_cleans_orphans(
     fs = SimpleNamespace(
         exists=AsyncMock(side_effect=lambda uri, **kw: uri == root or uri in sources),
         stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         tree=tree,
         read_file=read,
     )
@@ -709,7 +716,7 @@ async def test_reindex_user_namespace_partitions_memory_skill_and_resource(monke
             if recursive and record["uri"].startswith(uri + "/")
         }
 
-    fs = SimpleNamespace(stat=stat, ls=AsyncMock(side_effect=listing))
+    fs = SimpleNamespace(stat=stat, stat_raw=stat, ls=AsyncMock(side_effect=listing))
     db = SimpleNamespace(get_reindex_inventory_under_uri=AsyncMock(side_effect=inventory))
     monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
@@ -767,6 +774,7 @@ async def test_reindex_global_namespace_partitions_user_and_resources(monkeypatc
     }
     fs = SimpleNamespace(
         stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         ls=AsyncMock(side_effect=lambda uri, **kw: children[uri]),
     )
     db = SimpleNamespace(get_reindex_inventory_under_uri=AsyncMock(return_value={}))

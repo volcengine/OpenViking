@@ -287,7 +287,7 @@ class ContentWriteProcessor(DequeueHandlerBase):
             if msg.operation == "ensure_directory_index":
                 from openviking.server.dependencies import get_service
 
-                stat = await self._viking_fs.stat(msg.resource_id, ctx=ctx, skip_count=True)
+                stat = await self._viking_fs.stat_raw(msg.resource_id, ctx=ctx)
                 if not stat.get("isDir"):
                     raise OpenVikingError(
                         f"Directory index target is not a directory: {msg.resource_id}",

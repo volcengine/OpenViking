@@ -640,11 +640,7 @@ class DirectoryTTL:
         await self.cache_runtime.zadd(
             self.prefix(account) + kind,
             [(float(base), uri)],
-            **(
-                {"only_if_greater": True}
-                if kind == "sessions"
-                else {"only_if_not_exists": True}
-            ),
+            **({"only_if_greater": True} if kind == "sessions" else {"only_if_not_exists": True}),
         )
 
     async def _retry_writes(self, *, closing=False):
@@ -963,7 +959,7 @@ class DirectoryTTL:
                     if item[0] == "sessions":
                         await asyncio.sleep(1 / self.stat_rate)
                         try:
-                            stat = await self.fs.stat(uri + "/messages.jsonl", ctx=ctx)
+                            stat = await self.fs.stat_raw(uri + "/messages.jsonl", ctx=ctx)
                         except Exception as exc:
                             if is_not_found_error(exc):
                                 continue
@@ -1168,10 +1164,7 @@ class DirectoryTTL:
         agfs = self.fs._async_agfs
         lease = await agfs.pathlock_acquire_tree(path)
         try:
-            if (
-                await self.cache_runtime.get(self.prefix(account) + "backfill:initial:done")
-                != b"1"
-            ):
+            if await self.cache_runtime.get(self.prefix(account) + "backfill:initial:done") != b"1":
                 return False, 0
             policy = await self.policy(account, item[1])
             if not policy.enabled:
@@ -1179,7 +1172,7 @@ class DirectoryTTL:
             base = score
             if item[0] == "sessions":
                 try:
-                    base = self.modtime(await self.fs.stat(uri + "/messages.jsonl", ctx=ctx))
+                    base = self.modtime(await self.fs.stat_raw(uri + "/messages.jsonl", ctx=ctx))
                 except Exception as exc:
                     if not is_not_found_error(exc):
                         raise

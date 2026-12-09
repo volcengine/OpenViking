@@ -412,8 +412,8 @@ async def test_glob_remote_entry_mode_fills_missing_stat_fields(monkeypatch, fs)
 
     stat_calls = []
 
-    async def fake_stat(uri, ctx=None, skip_count=False, **_kwargs):
-        stat_calls.append({"uri": uri, "skip_count": skip_count})
+    async def fake_stat_raw(uri, ctx=None):
+        stat_calls.append({"uri": uri})
         return {
             "uri": uri,
             "name": "from-stat.md",
@@ -423,7 +423,7 @@ async def test_glob_remote_entry_mode_fills_missing_stat_fields(monkeypatch, fs)
             "modTime": "2026-08-29T00:00:00Z",
         }
 
-    monkeypatch.setattr(fs, "stat", fake_stat)
+    monkeypatch.setattr(fs, "stat_raw", fake_stat_raw)
 
     result = await fs.glob(
         "**/*.md",
@@ -440,6 +440,7 @@ async def test_glob_remote_entry_mode_fills_missing_stat_fields(monkeypatch, fs)
                 "id": "remote-vector-id",
                 "name": "remote.md",
                 "isDir": False,
+                "access": "manage",
                 "size": 7,
                 "mode": 0o644,
                 "modTime": "2026-08-29T00:00:00Z",
@@ -447,7 +448,7 @@ async def test_glob_remote_entry_mode_fills_missing_stat_fields(monkeypatch, fs)
         ],
         "count": 1,
     }
-    assert stat_calls == [{"uri": "viking://resources/remote.md", "skip_count": True}]
+    assert stat_calls == [{"uri": "viking://resources/remote.md"}]
 
 
 @pytest.mark.asyncio
@@ -624,14 +625,14 @@ async def test_glob_remote_tag_failure_falls_back_to_unbounded_fs(monkeypatch, f
 
     monkeypatch.setattr(fs._async_agfs, "glob_directory", fake_glob_directory)
 
-    async def fake_stat(uri, **_kwargs):
+    async def fake_stat_raw(uri, **_kwargs):
         return {
             "uri": uri,
             "name": uri.rsplit("/", 1)[-1],
             "isDir": False,
         }
 
-    monkeypatch.setattr(fs, "stat", fake_stat)
+    monkeypatch.setattr(fs, "stat_raw", fake_stat_raw)
 
     result = await fs.glob(
         "**/*.md",
@@ -843,7 +844,7 @@ async def test_glob_preserves_entry_types_in_flat_and_detailed_results(monkeypat
     async def missing_stat(uri, **_kwargs):
         raise NotFoundError(uri, "file")
 
-    monkeypatch.setattr(fs, "stat", missing_stat)
+    monkeypatch.setattr(fs, "stat_raw", missing_stat)
     detailed = await fs.glob("**/*", uri="viking://resources", ctx=_default_ctx(), extra_fields=[])
     assert detailed == {
         "matches": [

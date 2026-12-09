@@ -22,11 +22,15 @@ class _VikingFS:
     def __init__(self):
         self.read_limits: list[int | None] = []
 
-    async def stat(self, uri, *, ctx, skip_count):  # noqa: ANN001
-        del ctx, skip_count
+    async def stat(self, uri, *, ctx):  # noqa: ANN001
+        del ctx
         if uri == "viking://resources/demo":
             return {"isDir": True, "size": 0}
         raise AssertionError(f"unexpected stat: {uri}")
+
+    async def stat_raw(self, uri, *, ctx):  # noqa: ANN001
+        del ctx
+        raise AssertionError(f"unexpected stat_raw: {uri}")
 
     async def tree(self, uri, **kwargs):  # noqa: ANN001
         assert uri == "viking://resources/demo"

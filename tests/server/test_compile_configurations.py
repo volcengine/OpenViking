@@ -230,7 +230,8 @@ async def prepare(service, app, monkeypatch):
 
     async def indexed_stat(uri, *args, **kwargs):
         result = await stat(uri, *args, **kwargs)
-        if not kwargs.get("skip_count") and uri in {SOURCE, SOURCE + "-added"}:
+        extra_fields = kwargs.get("extra_fields") or ()
+        if "count" in extra_fields and uri in {SOURCE, SOURCE + "-added"}:
             result["count"] = result.get("count") or 1
         return result
 

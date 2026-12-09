@@ -587,7 +587,7 @@ class WatchManager:
         try:
             if task.to_uri and not ConnectorDelegate.is_watch_auth_state(task.auth_state):
                 try:
-                    await self._viking_fs.stat(task.to_uri, ctx=self.context(task), skip_count=True)
+                    await self._viking_fs.stat_raw(task.to_uri, ctx=self.context(task))
                 except Exception as exc:
                     if not is_not_found_error(exc):
                         raise

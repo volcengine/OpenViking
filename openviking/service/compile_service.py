@@ -1399,7 +1399,7 @@ class CompileService:
             if uri in reuse_sources:
                 continue
             try:
-                stat = await self._fs.stat(uri, ctx, skip_count=True)
+                stat = await self._fs.stat(uri, ctx)
             except NotFoundError as exc:
                 raise NotFoundError(
                     uri,
@@ -1412,16 +1412,16 @@ class CompileService:
             if not stat.get("isDir"):
                 raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
         if not reuse_skill:
-            skill_stat = await self._fs.stat(request.skill, ctx, skip_count=True)
+            skill_stat = await self._fs.stat(request.skill, ctx)
             if not skill_stat.get("isDir"):
                 raise InvalidArgumentError("skill must resolve to a Skill directory or SKILL.md")
-            skill_file = await self._fs.stat(f"{request.skill}/SKILL.md", ctx, skip_count=True)
+            skill_file = await self._fs.stat(f"{request.skill}/SKILL.md", ctx)
             if skill_file.get("isDir"):
                 raise InvalidArgumentError("Skill directory must contain a SKILL.md file")
         if not reuse_target:
             await self._fs.ensure_write_access(request.to, ctx)
             try:
-                target_stat = await self._fs.stat(request.to, ctx, skip_count=True)
+                target_stat = await self._fs.stat(request.to, ctx)
             except NotFoundError:
                 pass
             else:

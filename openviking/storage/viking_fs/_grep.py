@@ -72,15 +72,8 @@ class _GrepMixin:
     ) -> tuple[RequestContext, Dict[str, bool]]:
         uris = [target] if isinstance(target, str) else list(dict.fromkeys(target))
         ctx = self.authorize_read(self._ctx_or_default(ctx), uris)
-        perms = {} if len(uris) == 1 else await self._ensure_traversable(uris, ctx)
-        stats = await asyncio.gather(
-            *(
-                self.stat(
-                    u, ctx=ctx, skip_count=True, **({"permission": perms[u]} if perms else {})
-                )
-                for u in uris
-            )
-        )
+        await self._ensure_traversable(uris, ctx)
+        stats = await asyncio.gather(*(self.stat_raw(u, ctx=ctx) for u in uris))
         return ctx, {
             u: bool(isinstance(s, dict) and s.get("isDir"))
             for u, s in zip(uris, stats, strict=True)
@@ -1014,7 +1007,7 @@ class _GrepMixin:
             if is_dir_by_uri is not None and scope_uri in is_dir_by_uri:
                 scope_is_dir = is_dir_by_uri[scope_uri]
             else:
-                root_stat = await self.stat(scope_uri, ctx=ctx, skip_count=True)
+                root_stat = await self.stat(scope_uri, ctx=ctx)
                 scope_is_dir = bool(root_stat.get("isDir", False))
             active_scopes.append((scope_uri, scope_is_dir))
 

@@ -390,9 +390,7 @@ class FSService:
         # empty public results so internal directory operations add no stat.
         viking_fs = self._ensure_initialized()
         try:
-            entry = dict(
-                await viking_fs.stat(uri, ctx=ctx, skip_count=True, include_vector_fields=False)
-            )
+            entry = dict(await viking_fs.stat(uri, ctx=ctx))
         except NotFoundError:
             if retry_directory:
                 raise
@@ -982,7 +980,7 @@ class FSService:
         result.setdefault("recursive", recursive)
         context_type = context_type_for_uri(to_uri)
         if not source_indexed and target_indexed:
-            target_stat = await viking_fs.stat(to_uri, ctx=ctx, skip_count=True)
+            target_stat = await viking_fs.stat_raw(to_uri, ctx=ctx)
             target_is_dir = bool(target_stat.get("isDir"))
             rebuild_root_uri = (
                 to_uri if target_is_dir else self._semantic_refresh_parent_uri(to_uri, context_type)
@@ -1140,7 +1138,7 @@ class FSService:
                 ctx=ctx,
                 refresh_target=False,
             )
-            target_stat = await viking_fs.stat(to_uri, ctx=ctx, skip_count=True)
+            target_stat = await viking_fs.stat_raw(to_uri, ctx=ctx)
             target_is_dir = bool(target_stat.get("isDir"))
             context_type = context_type_for_uri(to_uri)
             rebuild_root_uri = (
@@ -1186,7 +1184,7 @@ class FSService:
         source_path = viking_fs._uri_to_path(from_uri, ctx=ctx)
         target_path = viking_fs._uri_to_path(to_uri, ctx=ctx)
         viking_fs._validate_transfer_paths(source_path, target_path)
-        is_dir = (await viking_fs.stat(from_uri, ctx=ctx, skip_count=True)).get("isDir", False)
+        is_dir = (await viking_fs.stat(from_uri, ctx=ctx)).get("isDir", False)
         operation = "mv" if move else "cp"
         if is_dir and not recursive:
             raise InvalidArgumentError(f"Cannot copy directory without --recursive: {from_uri}")
@@ -1323,22 +1321,12 @@ class FSService:
         self,
         uri: str,
         ctx: RequestContext,
-        skip_count: bool = False,
-        include_lock_status: bool = False,
+        *,
+        extra_fields: Optional[Sequence[str]] = None,
     ) -> Dict[str, Any]:
         """Get resource status."""
         viking_fs = self._ensure_initialized()
-        uri = await self._resolve_uri(uri, ctx)
-        namespace_policy = namespace_policy_for_uri(uri)
-        kwargs = {
-            "ctx": ctx,
-            "skip_count": skip_count,
-            "include_lock_status": include_lock_status,
-        }
-        if namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
-            kwargs["skip_count"] = True
-            kwargs["include_vector_fields"] = False
-        return await viking_fs.stat(uri, **kwargs)
+        return await viking_fs.stat(uri, ctx=ctx, extra_fields=extra_fields)
 
     async def ensure_write_access(self, uri: str, ctx: RequestContext) -> None:
         """Validate write access without mutating the target."""
@@ -2014,7 +2002,7 @@ class FSService:
 
     async def attrs(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
         """读取单 URI 的标签及记忆属性，复用现有 stat/read 权限检查。"""
-        stat_result = await self.stat(uri, ctx=ctx, skip_count=True)
+        stat_result = await self.stat(uri, ctx=ctx)
         namespace_policy = namespace_policy_for_uri(uri)
         tags = (
             await self._tags_attr(uri, ctx, is_dir=stat_result.get("isDir", False))
@@ -2132,7 +2120,7 @@ class FSService:
         if not isinstance(fallback_abstract, str) or not fallback_abstract.strip():
             raise InvalidArgumentError("fallback_abstract must not be empty")
         await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
-        if not (await viking_fs.stat(uri, ctx=ctx, skip_count=True)).get("isDir"):
+        if not (await viking_fs.stat_raw(uri, ctx=ctx)).get("isDir"):
             raise InvalidArgumentError(f"directory index target must be a directory: {uri}")
 
         async def read_summaries() -> Dict[int, str]:
@@ -2189,7 +2177,7 @@ class FSService:
                         raise ResourceBusyError(
                             f"Directory is being processed: {uri}", uri=uri
                         ) from exc
-                    stat = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+                    stat = await viking_fs.stat_raw(uri, ctx=ctx)
                     if not stat.get("isDir"):
                         raise InvalidArgumentError(
                             f"directory index target must be a directory: {uri}"
@@ -2392,7 +2380,7 @@ class FSService:
                 ) from exc
             await self._validate_compile_target_nesting(uri, ctx)
             try:
-                stat = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+                stat = await viking_fs.stat_raw(uri, ctx=ctx)
             except Exception as exc:
                 if not is_not_found_error(exc):
                     raise
@@ -2400,7 +2388,7 @@ class FSService:
                     [self._tree_lock_request(uri, ctx)], [uri], ctx
                 ) as lease:
                     try:
-                        stat = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+                        stat = await viking_fs.stat_raw(uri, ctx=ctx)
                     except Exception as exc:
                         if not is_not_found_error(exc):
                             raise
@@ -2463,7 +2451,7 @@ class FSService:
         uri = validate_safe_viking_uri_path(uri)
         self._reject_storage_internal_target(uri)
         try:
-            stat = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+            stat = await viking_fs.stat_raw(uri, ctx=ctx)
         except Exception as exc:
             if is_not_found_error(exc):
                 return True
@@ -2478,7 +2466,7 @@ class FSService:
         summaries = {}
         try:
             try:
-                stat = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+                stat = await viking_fs.stat_raw(uri, ctx=ctx)
             except Exception as exc:
                 if is_not_found_error(exc):
                     return True
