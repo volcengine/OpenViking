@@ -37,7 +37,7 @@ function messageStatus(message) {
 
 export function routerReviewView({
   h, instance, instanceId, sourceId, errorText, alive, reviewPage, createSelect,
-  overview, initialScope, initialChannel = '', onScopeChange, channelLabel,
+  initialScope, initialChannel = '', onScopeChange, channelLabel,
 }) {
   const status = (className = '') => h('div', { class: 'muted review-status ' + className, role: 'status' });
   const select = (label, onChange, options = [], value, placeholder = label) => {
@@ -58,7 +58,7 @@ export function routerReviewView({
   const feed = h('ol', { class: 'review-flow-feed', 'aria-label': t("会话消息流") });
   const empty = (text) => h('li', { class: 'empty' }, text);
   const layout = h('div', { class: 'review-flow-layout' });
-  const feedBody = h('div', { hidden: Boolean(overview) });
+  const feedBody = h('div', {});
   const evidence = h('aside', { id: 'router-review-details', class: 'panel review-side', 'aria-label': t("审查详情"), hidden: true });
   const sideContent = h('div', { class: 'review-side-content', tabindex: '0' });
   const sideTitle = h('h2', { tabindex: '-1' });
@@ -70,7 +70,7 @@ export function routerReviewView({
   const previous = h('button', { type: 'button', class: 'btn small', disabled: true, onclick: () => void locate(-1) }, t("上一条"));
   const next = h('button', { type: 'button', class: 'btn small', disabled: true, onclick: () => void locate(1) }, t("下一条"));
   const locationStatus = status('review-location-status');
-  const filterKey = overview ? 'superagent-router-decision-filters' : 'superagent-conversation-history-filters';
+  const filterKey = 'superagent-conversation-history-filters';
   const filterPanel = h('div', { id: 'review-flow-filters', class: 'review-flow-filter-panel', hidden: true });
   const filterToggle = h('button', {
     type: 'button', class: 'btn small review-flow-filter-toggle', 'aria-controls': filterPanel.id,
@@ -379,7 +379,7 @@ export function routerReviewView({
     const channelName = connector ? channelLabel(channels.get(connector) ?? scope?.source, connector) : t("全部渠道");
     const currentGroup = scope && groups.get(groupKey(scope));
     const chatName = scope ? scopeName(currentGroup?.find((item) => item.name) ?? scope)
-      : overview && !selectedChannel ? t("全部会话") : t("选择会话");
+      : t("选择会话");
     const topicLabel = scope?.view && scope.view !== 'all' ? topic.label : null;
     const messageKind = scope && filter.value !== 'all' ? filter.label : null;
     const description = [channelName, chatName, topicLabel, messageKind].filter(Boolean).join(' · ');
@@ -396,8 +396,7 @@ export function routerReviewView({
       const label = scopeName(chat);
       return [key, !selectedChannel ? channelLabel(chat.source, chat.connector) + ' · ' + label : label];
     });
-    const groupOptions = overview && !selectedChannel ? [['', t("全部会话")], ...choices] : choices;
-    group.setOptions(groupOptions, scope ? groupKey(scope) : '');
+    group.setOptions(choices, scope ? groupKey(scope) : '');
     group.setDisabled(!choices.length);
     const scopes = groups.get(group.value) ?? [];
     const topicValue = scope?.view === 'thread' ? 'thread:' + scope.thread : scope?.view ?? 'all';
@@ -421,11 +420,6 @@ export function routerReviewView({
     syncLocator();
     filter.setValue('all');
     renderScopeOptions();
-    feedBody.hidden = !scope && Boolean(overview) && !selectedChannel;
-    if (overview) {
-      overview.element.hidden = Boolean(scope || selectedChannel);
-      if (!overview.element.hidden) overview.open();
-    }
     onScopeChange?.(scope, selectedChannel);
     filter.setDisabled(!scope);
     messageFilter.hidden = !scope;
@@ -494,9 +488,9 @@ export function routerReviewView({
 
   function reconcileCatalog() {
     const first = visibleGroups()[0]?.[1]?.[0];
-    if (!scope && first && (!overview || selectedChannel)) chooseScope(first);
+    if (!scope && first) chooseScope(first);
     else renderScopeOptions();
-    if (!scope && !first && !overview && !selectedChannel) {
+    if (!scope && !first && !selectedChannel) {
       feed.replaceChildren(empty(t("当前实例还没有留存的 IM 消息。")));
     }
   }
@@ -504,8 +498,7 @@ export function routerReviewView({
   function changeChannel(value) {
     selectedChannel = value;
     if (!scope || (selectedChannel && scope.connector !== selectedChannel)) {
-      const first = selectedChannel || !overview ? visibleGroups()[0]?.[1][0] : null;
-      chooseScope(first);
+      chooseScope(visibleGroups()[0]?.[1][0]);
     } else {
       renderScopeOptions();
       onScopeChange?.(scope, selectedChannel);
@@ -548,7 +541,7 @@ export function routerReviewView({
       h('div', { class: 'review-flow-range' }, filterToggle, scopeSummary), filterPanel, locator),
     feedBody), evidence);
   const preferredFilters = storage.getItem(filterKey);
-  setFiltersOpen(preferredFilters == null ? Boolean(overview && !initialScope) : preferredFilters === 'true', { remember: false });
+  setFiltersOpen(preferredFilters === 'true', { remember: false });
   updateScopeSummary();
   if (initialChannel) channels.set(initialChannel, null);
   if (initialScope) {
@@ -556,14 +549,11 @@ export function routerReviewView({
     channels.set(initialScope.connector, null);
     groups.set(groupKey(initialScope), [initialScope]);
     chooseScope(initialScope, initialScope.view);
-  } else if (overview || selectedChannel) {
+  } else if (selectedChannel) {
     chooseScope(null);
   } else {
     feed.append(empty(t("正在读取会话…")));
   }
   void loadScopes('');
-  return {
-    element: h('div', { class: 'router-decision-view' }, layout, overview?.element),
-    latest: () => scope ? scroll.latest() : overview?.latest(),
-  };
+  return layout;
 }

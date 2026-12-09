@@ -132,7 +132,7 @@ export class ConsoleError extends Error {
  * @property {object} detail  Per kind: toolName, input, output, runtime, inboundSeqs, durationMs, …
  *
  * @typedef {{ activities: Activity[], nextBefore: number | null,
- *   focus: { seq: number | null, missing?: true, from?: number, to?: number | null, truncated?: boolean } | null }} ActivityPage
+ *   focus: { seq: number, missing?: true, from?: number, to?: number | null, truncated?: boolean } | null }} ActivityPage
  *   activities are oldest first; focus is set when one message's turn was asked for.
  *
  * @typedef {{ id: string, title: string, status: 'running' | 'waiting' | 'done' | 'blocked' | 'dropped' | 'failed' | 'stopped' | string,
@@ -182,9 +182,7 @@ export class ConsoleError extends Error {
  *   sync: { synced: number, archived: number, archivedAt: number | null, pending: number } | null,
  *   stored: { mail: Archive | null, meetings: Archive | null } | null,
  *   soul: { kind: 'default' | 'file' | 'openviking', uri: string | null, readable: boolean | null },
- *   attached: AttachedMemory[], inputMemory?: { inspected:number, matched:number,
- *     records:{id:number, seq:number|null, at:number, preferences:boolean, recall:boolean,
- *       preview?: {title:string|null, text:string, who:string|null}|null}[] } }} OpenViking
+ *   attached: AttachedMemory[] }} OpenViking
  *
  * @typedef {{ id: string, title: string, text: string, timezone: string, nextRunAt: number, schedule: object, maxRuns: number | null,
  *   runCount: number, lastRunAt: number | null, createdAt: number,
@@ -296,7 +294,7 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
          * `seq` (the turn that took that message up).
          * @returns {Promise<ActivityPage>}
          */
-        activity: ({ before, after, seq, input } = {}) => get(`${base}/activity`, { before, after, seq, input }),
+        activity: ({ before, after, seq } = {}) => get(`${base}/activity`, { before, after, seq }),
         /** Every live task and the most recent ended ones. @returns {Promise<{ enabled: boolean, tasks: TaskSummary[] }>} */
         tasks: () => get(`${base}/tasks`),
         /** @returns {Promise<Task>} */
@@ -326,7 +324,6 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         chat: (chatId, { before } = {}) => get(`${base}/chats/${encodeURIComponent(chatId)}`, { before }),
         /** @returns {Promise<OpenViking>} */
         openviking: () => get(`${base}/openviking`),
-        memoryInput: (activity) => get(`${base}/openviking/input-memory`, { activity }),
         memorySoul: () => get(`${base}/openviking/soul`),
         memoryArchive: (kind, id) => get(`${base}/openviking/archives/${kind}`, { id }),
         routerControls: () => get(`${base}/router`),
@@ -362,7 +359,7 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
          * rotated or grew past one read.
          * @returns {Promise<Logs>}
          */
-        logs: ({ stream = 'out', after, before } = {}) => get(`${base}/logs`, { stream, after: after || undefined, before }),
+        logs: ({ stream = 'out', after } = {}) => get(`${base}/logs`, { stream, after: after || undefined }),
       };
     },
   };

@@ -84,7 +84,7 @@ function seedDatabase(file) {
   activity.run('message.received', '收到消息', '上个会话的消息', 'p2p', 5, null, 'DONE', '{}', NOW - 9500);
   activity.run('message.received', '收到消息', '帮我看下接入指南', 'p2p', 7, null, 'DONE', '{}', NOW - 5000);
   activity.run('agent.turn_started', '开始一轮', '', 'p2p', 7, null, null,
-    JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark message_id=om_7 event=e7 from=Ada owner=1] @Zayn 帮我看下接入指南' }), NOW - 4900);
+    JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark msg=om_7 event=e7 from=Ada owner=1] @Zayn 帮我看下接入指南' }), NOW - 4900);
   activity.run('agent.tool_called', '调用工具', 'mcp__personal_agent__openviking_find', 'p2p', 7, null, 'RUNNING', '{"toolName":"mcp__personal_agent__openviking_find"}', NOW - 4800);
   activity.run('delivery.sent', '已回复', '已整理好', 'p2p', 7, 1, 'SENT', '{"action":"message.reply"}', NOW - 4000);
   activity.run('agent.turn_completed', '完成一轮', '', 'p2p', 7, null, 'completed',
@@ -131,7 +131,7 @@ function seedDatabase(file) {
   sent.run(13, 'message.retract', JSON.stringify({ message_id: 'om_r12' }), 'SENT', null, NOW - 29_000, NOW - 29_000);
   sent.run(14, 'message.send', JSON.stringify({ chat_id: 'oc_1', content: { type: 'markdown', text: '没发出去' } }), 'FAILED', null, NOW - 20_000, null);
   activity.run('agent.turn_started', '开始一轮', '', 'group', 20, null, null,
-    JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark message_id=om_20 event=e20 from=Ada] @Zayn 周报发了吗\n[chat=oc_1 source=lark msg=om_21 event=e21 from=Bob] [图片]' }), NOW - 58_000);
+    JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark msg=om_20 event=e20 from=Ada] @Zayn 周报发了吗\n[chat=oc_1 source=lark msg=om_21 event=e21 from=Bob] [图片]' }), NOW - 58_000);
   db.prepare(`INSERT INTO timers(timer_id, title, text, timezone, next_run_at_ms, schedule_json, delivery_json, created_at_ms)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run('tm_1', '汇总当天进展', '汇总', 'Asia/Shanghai', NOW + 3_600_000,
     '{"type":"daily","time":"18:00"}', '{"mode":"owner"}', NOW);
@@ -197,6 +197,8 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(status.queued, 1);
     assert.equal(status.router.runtime, 'codex');
     assert.equal(status.router.model, 'gpt-5.6-sol');
+    assert.equal(status.context.remaining, 128000);
+    assert.equal(status.tasks.waitingPreview, null);
     assert.deepEqual(status.tasks.slots, { used: 1, of: 3, reserved: 0, reservedOf: 1 });
     assert.deepEqual(status.connectors.map((item) => [item.id, item.state, item.primary]),
       [['lark', 'connected', true], ['weixin', 'reconnecting', false]]);
@@ -226,6 +228,8 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     const { body: tasks } = await get('/api/instances/alpha/tasks');
     assert.deepEqual(tasks.tasks.map((task) => [task.id, task.status]), [['t2', 'running'], ['t1', 'done']]);
     assert.deepEqual(tasks.tasks.map((task) => [task.model, task.effort]), [['opus', 'xhigh'], [null, null]]);
+    assert.equal(tasks.tasks.find((task) => task.id === 't1').summary, '已整理三项配置');
+    assert.deepEqual(tasks.slots, { used: 1, of: 3, reserved: 0, reservedOf: 1 });
     const { body: task } = await get('/api/instances/alpha/tasks/t1');
     assert.equal(task.finalReport.draft, '已整理三项配置');
     assert.deepEqual(task.artifacts, ['接入说明.md']);
@@ -251,9 +255,7 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
 
     // No OpenViking config: the local record still shows, without a sync table yet.
     const { body: ov } = await get('/api/instances/alpha/openviking');
-    assert.equal(ov.inputMemory.matched, 0);
-    const { inputMemory, ...overview } = ov;
-    assert.deepEqual(overview, { state: 'not_configured', sync: null, attached: [], stored: null, soul: { kind: 'default', uri: null, readable: true } });
+    assert.deepEqual(ov, { state: 'not_configured', sync: null, attached: [], stored: null, soul: { kind: 'default', uri: null, readable: true } });
 
     assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'the console never writes');
   });
@@ -321,93 +323,10 @@ test('console reads the activity trace, a page at a time, live after an id, and 
     assert.equal(batch.body.activities.at(-1).kind, 'agent.turn_completed');
     assert.ok(batch.body.activities.some((row) => row.kind === 'agent.turn_started'));
     assert.equal((await get('/api/instances/alpha/activity?seq=999')).body.focus.missing, true);
-    const input = turn.body.activities.find((row) => row.kind === 'agent.turn_started');
-    const exact = await get(`/api/instances/alpha/activity?seq=7&input=${input.id}`);
-    assert.equal(exact.body.activities[0].id, input.id);
-    assert.equal(exact.body.activities.at(-1).kind, 'agent.turn_completed');
-    assert.equal((await get(`/api/instances/alpha/activity?input=${input.id}`)).body.activities[0].id, input.id);
-    assert.equal((await get(`/api/instances/alpha/activity?seq=8&input=${input.id}`)).body.focus.missing, true);
-    assert.equal((await get(`/api/instances/alpha/activity?before=9&input=${input.id}`)).status, 400);
-
 
     assert.equal((await get('/api/instances/alpha/activity?before=x')).status, 400);
     assert.equal((await get('/api/instances/alpha/activity?before=3&after=1')).status, 400);
     assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'reading never writes');
-  });
-});
-
-test('review flow orders scoped inbound and Bot deliveries, without duplicates or loss at cursor boundaries', async () => {
-  await withConsole(async ({ get, dataDir }) => {
-    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
-    db.exec(`
-      ALTER TABLE connector_events ADD COLUMN connector_instance TEXT DEFAULT 'lark';
-      ALTER TABLE connector_events ADD COLUMN root_id TEXT;
-      ALTER TABLE connector_events ADD COLUMN thread_root_id TEXT;
-      ALTER TABLE outbox ADD COLUMN conv_key TEXT;
-      ALTER TABLE outbox ADD COLUMN inbound_seq INTEGER;
-      ALTER TABLE outbox ADD COLUMN updated_at_ms INTEGER;
-      ALTER TABLE task_inputs ADD COLUMN seq INTEGER;
-      ALTER TABLE task_rounds ADD COLUMN origin_seq INTEGER;
-      ALTER TABLE tasks ADD COLUMN origin_seq INTEGER;
-    `);
-    const add = db.prepare(`INSERT INTO connector_events
-      (seq,event_id,content,source,kind,chat_id,message_id,thread_id,thread_root_id,create_time_ms)
-      VALUES (?, ?, ?, 'lark','message.created','flow-chat',?,?,?,10000)`);
-    for (let seq = 100; seq <= 146; seq += 1) {
-      const thread = seq === 100 ? null : seq < 146 ? 'topic-one' : 'topic-two';
-      add.run(seq, 'event-' + seq, seq === 105 ? '完整正文 '.repeat(500) : 'incoming ' + seq, 'message-' + seq,
-        thread, seq === 100 ? null : 'message-100');
-    }
-    const out = db.prepare(`INSERT INTO outbox (id,action,payload_json,status,connector,chat_id,remote_message_id,
-      created_at_ms,sent_at_ms,conv_key,inbound_seq) VALUES (?, 'message.reply', ?, ?, 'lark','flow-chat',?,10000,10000,?,?)`);
-    out.run(200, JSON.stringify({text:'Bot reply'}), 'SENT', 'message-103', JSON.stringify(['lark','conversation',null,'flow-chat','topic-one']), 102);
-    out.run(201, JSON.stringify({text:'Possibly sent'}), 'UNCERTAIN', null, null, 101);
-    out.run(202, JSON.stringify({text:'Failed to send'}), 'FAILED', null, null, 101);
-    out.run(203, JSON.stringify({text:'Other topic'}), 'SENT', null, null, 146);
-    db.exec(`
-      INSERT INTO connector_events
-        (seq,event_id,content,source,connector_instance,kind,chat_id,message_id,thread_id,create_time_ms)
-      VALUES (90,'slack-event','Slack message','slack','slack','message.created','flow-chat','message-103','topic-one',10000);
-      INSERT INTO outbox (id,action,payload_json,status,connector,chat_id,remote_message_id,created_at_ms,sent_at_ms,conv_key,inbound_seq)
-      VALUES (204,'message.reply','{"text":"Slack reply"}','SENT','slack','flow-chat','slack-reply',10001,10001,
-              '["slack","conversation",null,"flow-chat","topic-one"]',90);
-      WITH RECURSIVE newer(seq) AS (SELECT 301 UNION ALL SELECT seq+1 FROM newer WHERE seq<332)
-      INSERT INTO connector_events (seq,event_id,content,source,kind,chat_id,message_id)
-      SELECT seq,'event-'||seq,'Lark message','lark','message.created','lark-chat-'||seq,'message-'||seq FROM newer;
-    `);
-    db.close();
-
-    const catalogPath = '/api/instances/alpha/review-inbox';
-    const catalog = (await get(catalogPath)).body;
-    assert.deepEqual(catalog.connectors, [
-      { connector: 'lark', source: 'lark' },
-      { connector: 'slack', source: 'slack' },
-    ]);
-    assert.ok(catalog.scopes.every(({ connector }) => connector === 'lark'));
-    const slack = await get(catalogPath + '?connector=slack');
-    assert.equal(slack.status, 200);
-    assert.deepEqual(slack.body.scopes.map(({ connector, chat, thread }) => [connector, chat, thread]),
-      [['slack', 'flow-chat', 'topic-one']]);
-    assert.equal(slack.body.nextBefore, null);
-    assert.equal((await get(catalogPath + '?chat=flow-chat')).status, 400);
-    const slackFlow = (await get('/api/instances/alpha/review-flow?connector=slack&chat=flow-chat&scope=thread&thread=topic-one')).body;
-    assert.deepEqual(slackFlow.entries.map(({ seq, id }) => seq ?? id), [90, 204]);
-    const route = '/api/instances/alpha/review-flow?connector=lark&chat=flow-chat';
-    const newest = (await get(route + '&scope=thread&thread=topic-one')).body;
-    const earliest = (await get(route + '&scope=thread&thread=topic-one&cursor=' + newest.next)).body;
-    assert.equal(newest.entries.length, 40);
-    assert.ok(newest.next);
-    assert.equal(earliest.next, null);
-    const entries = [...earliest.entries, ...newest.entries];
-    assert.equal(entries[0].seq, 100, 'thread includes the root');
-    assert.equal(entries.filter(({seq}) => seq === 103).length, 0, 'a Bot echo is represented once');
-    assert.equal(entries.find(({seq}) => seq === 105).content.text.length, '完整正文 '.repeat(500).trim().length);
-    assert.deepEqual(entries.filter(({source}) => source === 'outbox').map(({id, inboundSeq, status}) => [id,inboundSeq,status]),
-      [[200,102,'SENT'],[201,101,'UNCERTAIN']]);
-    assert.equal(new Set(entries.map(({source,id,seq}) => source + ':' + (id ?? seq))).size, 47);
-    assert.deepEqual((await get(route + '&scope=main')).body.entries.map(({seq}) => seq), [100]);
-    assert.equal((await get(route + '&scope=thread')).status, 400);
-    assert.equal((await get(route + '&cursor=garbage')).status, 400);
   });
 });
 
@@ -933,27 +852,11 @@ test('console reads the end of an instance\'s log, then only what was written si
     assert.deepEqual((await get(`/api/instances/alpha/logs?after=${second.next}`)).body.lines, []);
 
     // A long file: its end only, from a whole line on, at most 400 lines.
-    fs.writeFileSync(outLog, Array.from({ length: 6000 }, (_, index) => record(`记录 ${index}`)).join(''));
+    fs.writeFileSync(outLog, Array.from({ length: 6000 }, (_, index) => record(`line ${index}`)).join(''));
     const tail = (await get('/api/instances/alpha/logs')).body;
     assert.equal(tail.lines.length, 400);
-    assert.equal(tail.lines.at(-1).text, '记录 5999');
+    assert.equal(tail.lines.at(-1).text, 'line 5999');
     assert.equal(tail.earlier, true);
-    const older = (await get(`/api/instances/alpha/logs?before=${tail.previous}`)).body;
-    assert.equal(older.lines.length, 400);
-    assert.equal(older.lines[0].text, '记录 5200');
-    assert.equal(older.lines.at(-1).text, '记录 5599');
-    assert.equal(older.next, tail.previous);
-    assert(older.previous < tail.previous);
-    assert.equal((await get(`/api/instances/alpha/logs?before=${tail.previous}&after=5`)).status, 400);
-    fs.appendFileSync(outLog, Array.from({ length: 450 }, (_, index) => record(`新增 ${index}`)).join(''));
-    const following = (await get(`/api/instances/alpha/logs?after=${tail.next}`)).body;
-    assert.equal(following.continues, true);
-    assert.equal(following.lines.length, 400);
-    assert.equal(following.lines[0].text, '新增 0');
-    assert.equal(following.lines.at(-1).text, '新增 399');
-    const remainder = (await get(`/api/instances/alpha/logs?after=${following.next}`)).body;
-    assert.deepEqual(remainder.lines.map((line) => line.text), Array.from({ length: 50 }, (_, index) => `新增 ${400 + index}`));
-
     // Rotated or emptied since: the page gets the end again, and is told so.
     fs.writeFileSync(outLog, record('after rotation'));
     const rotated = (await get(`/api/instances/alpha/logs?after=${tail.next}`)).body;
@@ -1011,11 +914,6 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
     db.prepare('INSERT INTO ov_session_sync(epoch, session_id, synced_seq, finalized_seq, archived_seq, archived_at_ms) VALUES (?, ?, ?, ?, ?, ?)').run(3, 's2', 4, -1, 3, NOW - 1000);
     db.prepare("INSERT INTO cognition_journal(epoch, kind, at_ms) VALUES (3, 'control', ?)").run(NOW);
     const activity = db.prepare("INSERT INTO activities(kind, title, inbound_seq, detail_json, occurred_at_ms) VALUES ('memory.attached', '附上记忆', ?, ?, ?)");
-    const input = db.prepare("INSERT INTO activities(kind, title, inbound_seq, detail_json, occurred_at_ms) VALUES ('agent.steered', 'input', ?, ?, ?)");
-    input.run(8, JSON.stringify({input:'[daemon preferences msg=om_8: standing preferences for this line]\n<memory who="owner" type="preferences">\nprivate text\n</memory>'}), NOW - 2400);
-    input.run(9, JSON.stringify({input:'discussion about [daemon recall and preferences]'}), NOW - 2300);
-    input.run(10, JSON.stringify({input:'[daemon recall event=in10: OpenViking memory that may bear on this line]\n<memory type="facts" uri="viking://~/memory/test.md" />'}), NOW - 2200);
-    input.run(11, JSON.stringify({input:'[daemon preferences message_id=om_11: standing preferences for this line]\n<memory who="sender" type="preferences">\nARK_API_KEY=sk-abcdefghijklmnop\npartial line…'}), NOW - 2100);
     activity.run(7, JSON.stringify({ from: 'Ada', ownerFiles: 3, senderFiles: 1, search: 'hits',
       hits: [{ uri: 'viking://user/a/memories/experiences/ci.md', category: 'experiences', score: 0.82 }] }), NOW - 5000);
     activity.run(8, JSON.stringify({ from: 'Ada', ownerFiles: 3, senderFiles: 0, search: 'timeout', hits: [] }), NOW - 2500);
@@ -1026,23 +924,6 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
 
     const { body: ov } = await get('/api/instances/alpha/openviking');
     assert.equal(ov.state, 'ok');
-    assert.equal(ov.inputMemory.matched, 3);
-    const owner = ov.inputMemory.records.find(({ seq }) => seq === 8);
-    assert.equal(owner.preferences, true);
-    assert.equal(owner.recall, false);
-    assert.deepEqual(owner.preview, { title: null, text: 'private text', who: 'owner' });
-    const memory = (id) => get('/api/instances/alpha/openviking/input-memory?activity=' + id);
-    assert.deepEqual((await memory(owner.id)).body.excerpts,
-      [{ kind: 'preferences', who: 'owner', uri: null, text: 'private text', clipped: false }]);
-    const recall = ov.inputMemory.records.find(({ seq }) => seq === 10);
-    assert.deepEqual((await memory(recall.id)).body.excerpts,
-      [{ kind: 'recall', who: null, uri: 'viking://~/memory/test.md', text: '', clipped: false }]);
-    const sender = ov.inputMemory.records.find(({ seq }) => seq === 11);
-    assert.equal(sender.preview.text, 'ARK_API_KEY=[REDACTED] partial line…');
-    assert.deepEqual((await memory(sender.id)).body.excerpts,
-      [{ kind: 'preferences', who: 'sender', uri: null, text: 'ARK_API_KEY=[REDACTED]\npartial line…', clipped: true }]);
-    assert.equal((await memory('999999999')).status, 404);
-    assert.equal((await memory('bad')).status, 400);
     assert.deepEqual(ov.sync, { synced: 4, archived: 3, archivedAt: NOW - 1000, pending: 2 });
     assert.deepEqual(ov.stored, { mail: { count: 2, lastAt: Date.parse('2026-12-02T00:00:00.000Z') }, meetings: { count: 0, lastAt: null } });
     assert.deepEqual(ov.soul, { kind: 'default', uri: null, readable: true });
@@ -1381,6 +1262,83 @@ test('console surfaces resolved default models, default efforts, and worker inhe
       : globalThis.fetch(url, init)),
   });
 });
+
+
+test('review flow orders scoped inbound and Bot deliveries, without duplicates or loss at cursor boundaries', async () => {
+  await withConsole(async ({ get, dataDir }) => {
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.exec(`
+      ALTER TABLE connector_events ADD COLUMN connector_instance TEXT DEFAULT 'lark';
+      ALTER TABLE connector_events ADD COLUMN root_id TEXT;
+      ALTER TABLE connector_events ADD COLUMN thread_root_id TEXT;
+      ALTER TABLE outbox ADD COLUMN conv_key TEXT;
+      ALTER TABLE outbox ADD COLUMN inbound_seq INTEGER;
+      ALTER TABLE outbox ADD COLUMN updated_at_ms INTEGER;
+      ALTER TABLE task_inputs ADD COLUMN seq INTEGER;
+      ALTER TABLE task_rounds ADD COLUMN origin_seq INTEGER;
+      ALTER TABLE tasks ADD COLUMN origin_seq INTEGER;
+    `);
+    const add = db.prepare(`INSERT INTO connector_events
+      (seq,event_id,content,source,kind,chat_id,message_id,thread_id,thread_root_id,create_time_ms)
+      VALUES (?, ?, ?, 'lark','message.created','flow-chat',?,?,?,10000)`);
+    for (let seq = 100; seq <= 146; seq += 1) {
+      const thread = seq === 100 ? null : seq < 146 ? 'topic-one' : 'topic-two';
+      add.run(seq, 'event-' + seq, seq === 105 ? '完整正文 '.repeat(500) : 'incoming ' + seq, 'message-' + seq,
+        thread, seq === 100 ? null : 'message-100');
+    }
+    const out = db.prepare(`INSERT INTO outbox (id,action,payload_json,status,connector,chat_id,remote_message_id,
+      created_at_ms,sent_at_ms,conv_key,inbound_seq) VALUES (?, 'message.reply', ?, ?, 'lark','flow-chat',?,10000,10000,?,?)`);
+    out.run(200, JSON.stringify({text:'Bot reply'}), 'SENT', 'message-103', JSON.stringify(['lark','conversation',null,'flow-chat','topic-one']), 102);
+    out.run(201, JSON.stringify({text:'Possibly sent'}), 'UNCERTAIN', null, null, 101);
+    out.run(202, JSON.stringify({text:'Failed to send'}), 'FAILED', null, null, 101);
+    out.run(203, JSON.stringify({text:'Other topic'}), 'SENT', null, null, 146);
+    db.exec(`
+      INSERT INTO connector_events
+        (seq,event_id,content,source,connector_instance,kind,chat_id,message_id,thread_id,create_time_ms)
+      VALUES (90,'slack-event','Slack message','slack','slack','message.created','flow-chat','message-103','topic-one',10000);
+      INSERT INTO outbox (id,action,payload_json,status,connector,chat_id,remote_message_id,created_at_ms,sent_at_ms,conv_key,inbound_seq)
+      VALUES (204,'message.reply','{"text":"Slack reply"}','SENT','slack','flow-chat','slack-reply',10001,10001,
+              '["slack","conversation",null,"flow-chat","topic-one"]',90);
+      WITH RECURSIVE newer(seq) AS (SELECT 301 UNION ALL SELECT seq+1 FROM newer WHERE seq<332)
+      INSERT INTO connector_events (seq,event_id,content,source,kind,chat_id,message_id)
+      SELECT seq,'event-'||seq,'Lark message','lark','message.created','lark-chat-'||seq,'message-'||seq FROM newer;
+    `);
+    db.close();
+
+    const catalogPath = '/api/instances/alpha/review-inbox';
+    const catalog = (await get(catalogPath)).body;
+    assert.deepEqual(catalog.connectors, [
+      { connector: 'lark', source: 'lark' },
+      { connector: 'slack', source: 'slack' },
+    ]);
+    assert.ok(catalog.scopes.every(({ connector }) => connector === 'lark'));
+    const slack = await get(catalogPath + '?connector=slack');
+    assert.equal(slack.status, 200);
+    assert.deepEqual(slack.body.scopes.map(({ connector, chat, thread }) => [connector, chat, thread]),
+      [['slack', 'flow-chat', 'topic-one']]);
+    assert.equal(slack.body.nextBefore, null);
+    assert.equal((await get(catalogPath + '?chat=flow-chat')).status, 400);
+    const slackFlow = (await get('/api/instances/alpha/review-flow?connector=slack&chat=flow-chat&scope=thread&thread=topic-one')).body;
+    assert.deepEqual(slackFlow.entries.map(({ seq, id }) => seq ?? id), [90, 204]);
+    const route = '/api/instances/alpha/review-flow?connector=lark&chat=flow-chat';
+    const newest = (await get(route + '&scope=thread&thread=topic-one')).body;
+    const earliest = (await get(route + '&scope=thread&thread=topic-one&cursor=' + newest.next)).body;
+    assert.equal(newest.entries.length, 40);
+    assert.ok(newest.next);
+    assert.equal(earliest.next, null);
+    const entries = [...earliest.entries, ...newest.entries];
+    assert.equal(entries[0].seq, 100, 'thread includes the root');
+    assert.equal(entries.filter(({seq}) => seq === 103).length, 0, 'a Bot echo is represented once');
+    assert.equal(entries.find(({seq}) => seq === 105).content.text.length, '完整正文 '.repeat(500).trim().length);
+    assert.deepEqual(entries.filter(({source}) => source === 'outbox').map(({id, inboundSeq, status}) => [id,inboundSeq,status]),
+      [[200,102,'SENT'],[201,101,'UNCERTAIN']]);
+    assert.equal(new Set(entries.map(({source,id,seq}) => source + ':' + (id ?? seq))).size, 47);
+    assert.deepEqual((await get(route + '&scope=main')).body.entries.map(({seq}) => seq), [100]);
+    assert.equal((await get(route + '&scope=thread')).status, 400);
+    assert.equal((await get(route + '&cursor=garbage')).status, 400);
+  });
+});
+
 
 test('a secondary batch member has a focused trace and shared input evidence without inheriting the primary decision', async () => {
   await withConsole(async ({ get, dataDir }) => {

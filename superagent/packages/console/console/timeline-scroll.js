@@ -46,9 +46,3 @@ export function timelineScroll(viewport, { content = viewport, loadOlder } = {})
   }
   return { capture, restore, latest };
 }
-
-export function timelineSnapshot(viewport) {
-  const scroll = timelineScroll(viewport);
-  requestAnimationFrame(() => { if (viewport.isConnected) scroll.latest(); });
-  return viewport;
-}

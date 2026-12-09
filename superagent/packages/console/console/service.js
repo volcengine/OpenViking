@@ -1,4 +1,3 @@
-import { timelineScroll } from './timeline-scroll.js';
 import { localized, t } from './i18n.js';
 
 // An instance as a process: start, stop, restart, upgrade and its log. The
@@ -9,6 +8,7 @@ const JOB_POLL_MS = 1000;
 // How long the page waits for a console that said it moves to another release.
 const CONSOLE_MOVE_MS = 120_000;
 const LOG_POLL_MS = 2000;
+const LOG_MAX_ROWS = 2000;
 
 const PROCESS = localized(() => ({
   online: [t("运行中"), 'ok'], stopped: [t("已停止"), ''], stopping: [t("停止中"), 'warn'], launching: [t("启动中"), 'info'],
@@ -42,7 +42,7 @@ const REFUSED = localized(() => ({
   network: t("连不上管理台服务。"),
 }));
 
-export function createServiceControl({ h, client, show, pageHead, errorText, time, clock, kvRow, instanceName, instances, alive, onSettled, onUnauthorized }) {
+export function createServiceControl({ h, client, show, pageHead, refreshButton, errorText, time, clock, kvRow, instanceName, instances, alive, onSettled, onUnauthorized }) {
   // One block per instance, kept across the overview's refreshes so that a
   // confirmation in progress and a job being followed stay on the page.
   const blocks = new Map();
@@ -149,7 +149,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
         kvRow(t("进程"), h('span', { class: 'service-state' }, h('span', { class: `chip ${tone}` }, stateText),
           data.process.since ? h('span', { class: 'muted num' }, t("{0} 启动", time(data.process.since, { date: true }))) : null,
           data.process.restarts ? h('span', { class: 'muted num', title: t("pm2 记录的重启次数，包含升级和手动重启") }, t("重启过 {0} 次", data.process.restarts)) : null)),
-        kvRow(t("版本"), h('span', { class: 'service-state' }, h('span', { class: 'num' }, version ?? installed ?? '—'),
+        kvRow(t("版本"), h('span', { class: 'service-state' }, h('span', { class: 'version-pill num' }, version ?? installed ?? '—'),
           behind ? h('span', { class: 'chip warn', title: t("已安装的版本比这个实例运行的新，重启或升级后切过去") }, t("已安装 {0}", installed)) : null)));
 
       const job = data.job;
@@ -250,31 +250,24 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
     let stream = 'out';
     let live = true;
     let next = null;
-    let previous = null;
-    let sequence = 0;
     let query = '';
     let reading = false;
     let problem = null;
     const list = h('div', { class: 'log-list', tabindex: '0', role: 'log', 'aria-label': t("实例日志") });
-    const empty = h('div', { class: 'empty log-empty', role: 'status', hidden: true });
+    const empty = h('div', { class: 'empty', hidden: true });
     const earlier = h('div', { class: 'log-earlier', hidden: true }, t("更早的日志没有加载：在这台机器上运行 "),
       h('span', { class: 'mono' }, `ovsa logs ${instance}`), t(" 查看完整输出。"));
-    const historyLabel = t("加载更早的日志");
-    const more = h('button', { type: 'button', class: 'btn small history-action', hidden: true, onclick: () => loadOlder(true) }, historyLabel);
-    const scroll = timelineScroll(list, { loadOlder });
-    const tabs = h('div', { class: 'tabs flush', role: 'tablist' });
+    const tabs = h('div', { class: 'pill-tabs', role: 'tablist' });
     const foot = h('div', { class: 'panel-foot' });
     const liveButton = h('button', { class: 'btn', type: 'button', onclick: () => { live = !live; drawChrome(); } });
     const filter = h('input', { type: 'search', placeholder: t("筛选已加载的日志"), 'aria-label': t("筛选已加载的日志"),
       oninput: () => {
         query = filter.value.trim().toLowerCase();
         applyFilter();
-        drawChrome();
       } });
     const matches = (row) => !query || row.textContent.toLowerCase().includes(query);
     let logMissing = false;
     let loaded = false;
-    let matched = 0;
     let gen = 0;
 
     function applyFilter() {
@@ -284,7 +277,6 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
         row.hidden = !showRow;
         if (showRow) visible += 1;
       }
-      matched = visible;
       if (visible > 0) {
         empty.hidden = true;
         return;
@@ -300,90 +292,24 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       }
     }
 
-    const streamTabs = [['out', t("输出")], ['err', t("错误输出")]].map(([key, label]) => {
-      const tab = h('button', { class: 'tab', role: 'tab', type: 'button', onclick: () => {
-        if (stream === key) return;
-        stream = key;
-        gen += 1;
-        next = null;
-        previous = null;
-        more.hidden = true;
-        earlier.hidden = true;
-        loaded = false;
-        matched = 0;
-        problem = null;
-        empty.hidden = true;
-        list.replaceChildren();
-        drawChrome();
-        load();
-      } }, label);
-      tabs.append(tab);
-      return [key, tab];
-    });
-
     function drawChrome() {
-      for (const [key, tab] of streamTabs) {
-        tab.classList.toggle('active', stream === key);
-        tab.setAttribute('aria-selected', String(stream === key));
-      }
-      liveButton.setAttribute('aria-pressed', String(live));
-      liveButton.replaceChildren(h('span', { class: `dot ${live ? 'ok' : ''}` }), live ? t(" 实时更新中") : t(" 已暂停"));
-      const count = query ? t("匹配 {0} / {1} 行", matched, list.childElementCount) : t("已加载 {0} 行", list.childElementCount);
-      foot.replaceChildren(h('span', { class: 'num' }, count), problem
-        ? h('span', { class: 'log-problem', role: 'status' }, problem)
-        : h('span', {}, t("凭证类内容已打码。")));
-    }
-
-    function logRows(lines) {
-      return lines.map((line) => {
-        const row = logRow(line);
-        row.dataset.timelineKey = ++sequence;
-        row.hidden = !matches(row);
-        return row;
-      });
-    }
-
-    function showReadError(error) {
-      if (error?.status === 401) { onUnauthorized(); return; }
-      problem = error?.code === 'log_unreadable' ? t("读不到日志文件。") : t("读取失败：{0}", errorText(error));
-      applyFilter();
-    }
-
-    async function loadOlder(fromButton = false) {
-      if (reading || !previous || !alive(seq)) return;
-      reading = true;
-      more.disabled = true;
-      more.textContent = t("加载中…");
-      const initialTop = list.scrollTop;
-      const reqGen = gen;
-      try {
-        const page = await readLogs({ stream, before: previous });
-        if (!alive(seq) || reqGen !== gen) return;
-        problem = null;
-        const position = scroll.capture();
-        const added = logRows(page.lines);
-        list.prepend(...added);
-        previous = page.previous ?? null;
-        more.hidden = !previous;
-        earlier.hidden = Boolean(previous) || !page.earlier;
-        applyFilter();
-        scroll.restore(position, { prepend: true });
-        if (fromButton && position.top === initialTop && position.top > list.clientHeight) {
-          const lastAdded = added.findLast((row) => !row.hidden);
-          if (lastAdded) list.scrollTop += lastAdded.getBoundingClientRect().bottom -
-            list.getBoundingClientRect().top - list.clientHeight;
-        }
-      } catch (error) {
-        if (alive(seq) && reqGen === gen) showReadError(error);
-      } finally {
-        reading = false;
-        more.disabled = false;
-        more.textContent = historyLabel;
-        if (alive(seq)) {
+      tabs.replaceChildren(...[['out', t("输出")], ['err', t("错误输出")]].map(([key, label]) => h('button', {
+        class: `pill-tab ${stream === key ? 'active' : ''}`, role: 'tab', 'aria-selected': String(stream === key), type: 'button',
+        onclick: () => {
+          if (stream === key) return;
+          stream = key;
+          gen += 1;
+          next = null;
+          loaded = false;
+          problem = null;
+          empty.hidden = true;
+          list.replaceChildren();
           drawChrome();
-          if (reqGen !== gen) load();
-        }
-      }
+          load();
+        } }, label)));
+      liveButton.replaceChildren(h('span', { class: `dot ${live ? 'ok' : ''}` }), live ? t(" 实时更新中") : t(" 已暂停"));
+      foot.replaceChildren(problem ? h('span', { class: 'log-problem' }, problem)
+        : t("已加载 {0} 行 · pm2 为这个实例保存的{1}，凭证类内容已打码。", list.children.length, stream === 'err' ? t("错误输出") : t("标准输出")));
     }
 
     async function load() {
@@ -396,21 +322,29 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
         if (!alive(seq) || reqGen !== gen) return;
         problem = null;
         loaded = true;
-        const position = scroll.capture();
+        // The reader follows the end only while it is at the end.
+        const pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
         if (!page.continues) {
           list.replaceChildren();
-          previous = page.previous ?? null;
-          more.hidden = !previous;
-          earlier.hidden = Boolean(previous) || !page.earlier;
+          earlier.hidden = !page.earlier;
         }
-        list.append(...logRows(page.lines));
-        next = position.pinned && list.childElementCount > 4000 ? null : page.next || null;
+        const rows = page.lines.map(logRow);
+        for (const row of rows) row.hidden = !matches(row);
+        list.append(...rows);
+        while (list.children.length > LOG_MAX_ROWS) {
+          list.firstChild.remove();
+          earlier.hidden = false;
+        }
+        next = page.next || null;
         logMissing = Boolean(page.missing);
         applyFilter();
-        if (!page.continues) scroll.latest();
-        else scroll.restore(position);
+        if (pinned || !page.continues) list.scrollTop = list.scrollHeight;
       } catch (error) {
-        if (alive(seq) && reqGen === gen) showReadError(error);
+        if (!alive(seq)) return;
+        if (error?.status === 401) { onUnauthorized(); return; }
+        if (reqGen !== gen) return;
+        problem = error?.code === 'log_unreadable' ? t("读不到日志文件。") : t("读取失败：{0}", errorText(error));
+        applyFilter();
       } finally {
         reading = false;
         if (alive(seq)) drawChrome();
@@ -422,11 +356,10 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
     drawChrome();
     show(
       pageHead(t("实例日志"), [instanceName(), t("实例进程最近写出的内容")], h('div', { class: 'head-actions' }, liveButton,
-        h('button', { class: 'btn', type: 'button', onclick: () => load() }, t("↻ 刷新")))),
+        refreshButton ? refreshButton(() => load()) : h('button', { class: 'btn', type: 'button', onclick: () => load() }, t("↻ 刷新")))),
       h('section', { class: 'panel log-panel' },
-        h('div', { class: 'log-bar' }, tabs, h('div', { class: 'log-tools' }, more,
-          h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, filter))),
-        earlier, h('div', { class: 'log-reading-area' }, list, empty), foot));
+        h('div', { class: 'log-bar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, filter)),
+        earlier, list, empty, foot));
     await load();
     const timer = setInterval(() => {
       if (!alive(seq)) { clearInterval(timer); return; }

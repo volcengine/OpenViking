@@ -72,39 +72,19 @@ function focusWindow(reader, seq) {
   return { from, to: end?.id ?? null };
 }
 
-function inputWindow(reader, seq, input) {
-  const row = reader.get(`SELECT id, kind FROM activities a
-    WHERE id = ? AND kind IN ('agent.turn_started','agent.steered')
-      AND (? IS NULL OR a.inbound_seq = ? OR EXISTS (SELECT 1 FROM ${batchMembers} m WHERE m.value = ?))`,
-    input, seq, seq, seq);
-  if (!row) return null;
-  const start = reader.get("SELECT id, kind FROM activities WHERE id <= ? AND kind IN ('agent.turn_started','agent.turn_completed') ORDER BY id DESC LIMIT 1", row.id);
-  const end = reader.get("SELECT id, kind FROM activities WHERE id > ? AND kind IN ('agent.turn_started','agent.turn_completed') ORDER BY id LIMIT 1", row.id);
-  return { from: start?.kind === 'agent.turn_started' ? start.id : row.id,
-    to: end?.kind === 'agent.turn_started' ? end.id - 1 : end?.id ?? null };
-}
-
-export function readActivity(agent, { before = null, after = null, seq = null, input = null, limit = ACTIVITY_PAGE } = {}) {
+export function readActivity(agent, { before = null, after = null, seq = null, limit = ACTIVITY_PAGE } = {}) {
   return withDatabase(agent, (reader) => {
     const hidden = `kind NOT IN (${marks(ACTIVITY_HIDDEN)})`;
     let rows;
     let focus = null;
     let nextBefore = null;
-    if (seq != null || input != null) {
-      focus = input == null ? focusWindow(reader, seq) : inputWindow(reader, seq, input);
+    if (seq != null) {
+      focus = focusWindow(reader, seq);
       if (!focus) return { activities: [], nextBefore: null, focus: { seq, missing: true } };
       rows = reader.all(`
         SELECT * FROM activities WHERE id >= ? AND (? IS NULL OR id <= ?) AND ${hidden}
         ORDER BY id LIMIT ?`, focus.from, focus.to, focus.to, ...ACTIVITY_HIDDEN, ACTIVITY_FOCUS_MAX);
-      const truncated = rows.length >= ACTIVITY_FOCUS_MAX;
-      if (input != null && truncated && !rows.some((row) => row.id === input)) {
-        // Keep a long turn inspectable even if the requested input arrived
-        // after the first page of activities.
-        rows = reader.all(`SELECT * FROM activities WHERE id >= ? AND (? IS NULL OR id <= ?) AND ${hidden}
-          ORDER BY id LIMIT ?`, input, focus.to, focus.to, ...ACTIVITY_HIDDEN, ACTIVITY_FOCUS_MAX);
-        focus.from = input;
-      }
-      focus = { seq, ...focus, truncated };
+      focus = { seq, ...focus, truncated: rows.length >= ACTIVITY_FOCUS_MAX };
     } else if (after != null) {
       rows = reader.all(`SELECT * FROM activities WHERE id > ? AND ${hidden} ORDER BY id LIMIT ?`,
         after, ...ACTIVITY_HIDDEN, limit);

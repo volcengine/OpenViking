@@ -5,7 +5,7 @@
 // what it answered and how the turn went.
 
 import { clip, marks, parseJson, withDatabase } from './instance.mjs';
-import { routerSettings } from './status.mjs';
+import { contextEstimate, currentEpochOf, routerSettings } from './status.mjs';
 import { outboxText, withMentions } from './text.mjs';
 
 const DELIVERY_STATES = {
@@ -207,15 +207,8 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
   });
 }
 
-// The router session now running: the setting the daemon keeps, else the
-// newest epoch its journal has.
-function currentEpochOf(reader, router) {
-  if (router.epoch) return router.epoch;
-  return Number(reader.get('SELECT MAX(epoch) AS epoch FROM cognition_journal')?.epoch) || null;
-}
-
 // Who sent each message, as the router was told: its input lines carry
-// `message_id=<id> … from=<name>` metadata. Read from the turns around the page.
+// `msg=<id> … from=<name>` metadata. Read from the turns around the page.
 function senderNames(reader, page) {
   const names = new Map();
   const wanted = new Set(page.map((row) => row.message_id).filter(Boolean));
@@ -226,34 +219,10 @@ function senderNames(reader, page) {
   for (const row of rows) {
     const input = parseJson(row.detail_json, {}).input;
     if (typeof input !== 'string') continue;
-    for (const match of input.matchAll(/\[[^\]\n]*\b(?:message_id|msg)=(\S+)[^\]\n]*\bfrom=([^\]\s]+)[^\]\n]*\]/g)) {
+    for (const match of input.matchAll(/\[[^\]\n]*\bmsg=(\S+)[^\]\n]*\bfrom=([^\]\s]+)[^\]\n]*\]/g)) {
       if (wanted.has(match[1]) && !names.has(match[1])) names.set(match[1], match[2].slice(0, 64));
     }
     if (names.size === wanted.size) break;
   }
   return names;
-}
-
-// The last completed router turn's input against its window: an estimate, and
-// only where the runtime reports both (Codex does).
-function contextEstimate(reader) {
-  const row = reader.get(`SELECT detail_json, occurred_at_ms FROM activities
-    WHERE kind = 'agent.turn_completed' ORDER BY id DESC LIMIT 1`);
-  if (!row) return null;
-  const detail = parseJson(row.detail_json, {});
-  const seq = Array.isArray(detail.inboundSeqs) ? detail.inboundSeqs.at(-1) : null;
-  const epoch = seq != null
-    ? reader.get("SELECT epoch FROM cognition_journal WHERE kind = 'inbound' AND inbound_seq = ? LIMIT 1", seq)?.epoch ?? null
-    : null;
-  const inputTokens = Number(detail.inputTokens) || null;
-  const contextWindow = Number(detail.contextWindow) || null;
-  return {
-    runtime: detail.runtime ?? null,
-    inputTokens,
-    cachedInputTokens: Number(detail.cachedInputTokens) || null,
-    contextWindow,
-    remaining: inputTokens && contextWindow ? Math.max(0, contextWindow - inputTokens) : null,
-    epoch,
-    at: row.occurred_at_ms,
-  };
 }

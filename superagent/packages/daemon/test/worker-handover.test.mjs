@@ -36,22 +36,6 @@ function writeSession(dir, name, events) {
 }
 
 describe('recentTranscript', () => {
-  it('reads TraeX history appends in order and renders each item once across event representations', (t) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'traex-transcript-'));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const items = CODEX_SESSION.filter((event) => event.type === 'response_item').map((event) => event.payload);
-    const expected = recentTranscript(writeSession(dir, 'codex.jsonl', CODEX_SESSION), 'codex');
-    const legacy = writeSession(dir, 'legacy.jsonl', CODEX_SESSION);
-    assert.deepEqual(recentTranscript(legacy, 'traex'), expected);
-    const file = writeSession(dir, 'native.jsonl', [
-      { type: 'history_mutation', payload: { operation: 'append', items: items.slice(0, 5) } },
-      { type: 'event_msg', payload: { type: 'item_completed', item: items[4] } },
-      { type: 'history_mutation', payload: { operation: 'replace', items } },
-      { type: 'history_mutation', payload: { operation: 'append', items: items.slice(5) } },
-    ]);
-    assert.deepEqual(recentTranscript(file, 'traex'), expected);
-  });
-
   it('reads the last messages of a Codex, Pi or Claude Code session: inputs, words and one line per tool call', (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

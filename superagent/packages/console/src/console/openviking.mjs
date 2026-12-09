@@ -10,8 +10,6 @@ import { OV_SOUL_URI, isLocalSoul, readOpenVikingSoul, resolveLocalSoulPath } fr
 import { mailArchiveRoot, readTarget } from '../../../daemon/src/email/archive.mjs';
 import { meetingNotesRoot, meetingReadTarget } from '../../../daemon/src/meeting/note-archive.mjs';
 import { OVConnection, readOVConfig } from '../../../daemon/src/ov-connection.mjs';
-import { inputMemoryMarkers } from './text.mjs';
-import { redactSensitive } from '../../../daemon/src/logger.mjs';
 import { parseJson, withDatabase } from './instance.mjs';
 
 export function ovConnection(agent, fetchImpl) {
@@ -82,77 +80,6 @@ function readAttached(reader) {
   });
 }
 
-// Older daemons rendered memory inside Router input and did not emit a
-// separate attachment event. A batch or steer can contain several messages.
-function readInputMemory(reader) {
-  const inputs = reader.all(`SELECT id, inbound_seq, occurred_at_ms, detail_json FROM activities
-    WHERE kind IN ('agent.turn_started', 'agent.steered') ORDER BY id DESC LIMIT 200`);
-  const records = [];
-  for (const input of inputs) {
-    const text = parseJson(input.detail_json, null)?.input;
-    const markers = inputMemoryMarkers(text);
-    if (!markers) continue;
-    const preview = records.length < ATTACHED_ROWS ? memoryPreview(text) : null;
-    records.push({ id: input.id, seq: input.inbound_seq, at: input.occurred_at_ms, ...markers, preview });
-  }
-  return { inspected:inputs.length, matched:records.length, records:records.slice(0, ATTACHED_ROWS) };
-}
-
-// One Router input can contain memory blocks for several batched messages.
-function memoryExcerpts(input) {
-  const header = /^\[daemon (preferences|recall) (?:message_id|msg|event)=\S+: (?:standing preferences for this line|OpenViking memory that may bear on this line)\]\r?\n(?=<memory )/gm;
-  const block = /^<memory (?:who="([^"\r\n]*)" )?type="([^"\r\n]*)"(?: uri="([^"\r\n]*)")?(>| \/>)(?:\r?\n|$)/;
-  const end = /(?:^|\r?\n)<\/memory>(?:\r?\n|$)/;
-  const boundary = /(?:^|\r?\n)(?:<memory |\[daemon (?:preferences|recall) |\[chat=)/;
-  const excerpts = [];
-  for (const marker of input.matchAll(header)) {
-    let rest = input.slice(marker.index + marker[0].length);
-    let opening;
-    while (excerpts.length < 20 && (opening = block.exec(rest))) {
-      const [, who, type, uri, delimiter] = opening;
-      const preferences = marker[1] === 'preferences';
-      if (preferences ? type !== 'preferences' || !['owner', 'sender'].includes(who) || uri : !uri) break;
-      rest = rest.slice(opening[0].length);
-      const closing = delimiter === '>' ? end.exec(rest) : null;
-      const next = delimiter === '>' ? boundary.exec(rest) : null;
-      const complete = delimiter !== '>' || Boolean(closing && (!next || closing.index < next.index));
-      const length = delimiter !== '>' ? 0 : complete ? closing.index : next?.index ?? rest.length;
-      const text = redactSensitive(rest.slice(0, length).trim());
-      excerpts.push({
-        kind: marker[1], who: ['owner', 'sender'].includes(who) ? who : null,
-        uri: uri ? redactSensitive(uri).slice(0, 1000) : null,
-        text: text.slice(0, 12000), clipped: !complete || text.length > 12000,
-      });
-      if (!complete) break;
-      if (closing) rest = rest.slice(closing.index + closing[0].length);
-    }
-    if (excerpts.length >= 20) break;
-  }
-  return excerpts;
-}
-
-function memoryPreview(input) {
-  const excerpt = memoryExcerpts(input).find(({ text }) => text);
-  if (!excerpt) return null;
-  const lines = excerpt.text.replace(/<!--[^]*?-->/g, '').trim().split(/\r?\n/);
-  const title = /^(?:#{1,6}\s+)(.+)$/.exec(lines[0])?.[1];
-  const body = (title ? lines.slice(1) : lines).join('\n').trim().split(/\r?\n\s*\r?\n/, 1)[0];
-  const text = body.replace(/\s+/g, ' ').trim();
-  if (!title && !text) return null;
-  return { title: title ? title.slice(0, 96) : null, text: text.length > 200 ? text.slice(0, 200) + '…' : text, who: excerpt.who };
-}
-
-export function readInputMemoryDetail(agent, id) {
-  return withDatabase(agent, (reader) => {
-    const row = reader.get(`SELECT id, detail_json FROM activities
-      WHERE id = ? AND kind IN ('agent.turn_started', 'agent.steered')`, id);
-    const input = parseJson(row?.detail_json, null)?.input;
-    if (typeof input !== 'string') return null;
-    const excerpts = memoryExcerpts(input);
-    return excerpts.length ? { id: row.id, excerpts } : null;
-  });
-}
-
 // How many entries an archive holds and when the newest was written; nothing
 // there yet is zero, an OpenViking that did not answer is null.
 async function readArchive(client, uri) {
@@ -201,7 +128,7 @@ async function connectionState(client) {
 }
 
 export async function readOpenViking(agent, { fetchImpl = globalThis.fetch, env = process.env } = {}) {
-  const local = withDatabase(agent, (reader) => ({ sync: readSync(reader), attached: readAttached(reader), inputMemory: readInputMemory(reader) }));
+  const local = withDatabase(agent, (reader) => ({ sync: readSync(reader), attached: readAttached(reader) }));
   const client = ovConnection(agent, fetchImpl);
   if (!client) return { state: 'not_configured', ...local, stored: null, soul: await readSoul(agent, null, env) };
   const [state, mail, meetings, soul] = await Promise.all([

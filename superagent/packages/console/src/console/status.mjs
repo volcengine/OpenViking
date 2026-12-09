@@ -32,6 +32,39 @@ export function routerSettings(reader, liveRouter = null) {
   };
 }
 
+// The last completed router turn's input against its window: an estimate, and
+// only where the runtime reports both (Codex does).
+export function contextEstimate(reader) {
+  if (!reader.has('activities')) return null;
+  const row = reader.get(`SELECT detail_json, occurred_at_ms FROM activities
+    WHERE kind = 'agent.turn_completed' ORDER BY id DESC LIMIT 1`);
+  if (!row) return null;
+  const detail = parseJson(row.detail_json, {});
+  const seq = Array.isArray(detail.inboundSeqs) ? detail.inboundSeqs.at(-1) : null;
+  const epoch = seq != null && reader.has('cognition_journal')
+    ? reader.get("SELECT epoch FROM cognition_journal WHERE kind = 'inbound' AND inbound_seq = ? LIMIT 1", seq)?.epoch ?? null
+    : null;
+  const inputTokens = Number(detail.inputTokens) || null;
+  const contextWindow = Number(detail.contextWindow) || null;
+  return {
+    runtime: detail.runtime ?? null,
+    inputTokens,
+    cachedInputTokens: Number(detail.cachedInputTokens) || null,
+    contextWindow,
+    remaining: inputTokens && contextWindow ? Math.max(0, contextWindow - inputTokens) : null,
+    epoch,
+    at: row.occurred_at_ms,
+  };
+}
+
+// The router session now running: the setting the daemon keeps, else the
+// newest epoch its journal has.
+export function currentEpochOf(reader, router) {
+  if (router.epoch) return router.epoch;
+  if (!reader.has('cognition_journal')) return null;
+  return Number(reader.get('SELECT MAX(epoch) AS epoch FROM cognition_journal')?.epoch) || null;
+}
+
 function workerSettings(reader, router) {
   const configured = reader.setting('worker_runtime');
   const runtime = configured || router.runtime;
@@ -73,6 +106,12 @@ function taskCounts(reader) {
     .map((row) => [row.status, row.n]));
 }
 
+function latestWaitingTask(reader) {
+  if (!reader.has('tasks')) return null;
+  const row = reader.get("SELECT id, title, updated_at_ms FROM tasks WHERE status = 'waiting' ORDER BY updated_at_ms DESC LIMIT 1");
+  return row ? { id: row.id, title: row.title, updatedAt: row.updated_at_ms } : null;
+}
+
 function routerState(health) {
   if (!health.reachable) return 'offline';
   if (health.failure) return 'unknown';
@@ -106,13 +145,18 @@ export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
     const counts = taskCounts(reader);
     const worker = agent.scheduler === 'workers' ? workerSettings(reader, router) : null;
     const running = counts.running ?? 0;
+    const currentEpoch = currentEpochOf(reader, router);
+    const rawContext = contextEstimate(reader);
+    const context = rawContext && (rawContext.epoch == null || currentEpoch == null || rawContext.epoch === currentEpoch) ? rawContext : null;
     return {
-      router,
+      router: currentEpoch && !router.epoch ? { ...router, epoch: currentEpoch } : router,
       worker,
+      context,
       tasks: agent.scheduler === 'workers' ? {
         running,
         waiting: counts.waiting ?? 0,
         ended: Object.entries(counts).filter(([status]) => ENDED.has(status)).reduce((sum, [, n]) => sum + n, 0),
+        waitingPreview: latestWaitingTask(reader),
         slots: worker ? {
           used: Math.min(running, worker.slots),
           of: worker.slots,

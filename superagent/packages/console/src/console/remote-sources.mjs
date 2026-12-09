@@ -10,7 +10,7 @@ import { hostPlatformId, spawn, supportsPosixSignals } from '../../../daemon/src
 
 const SOURCE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const SSH_HOST = /^[a-z0-9][a-z0-9_.-]{0,252}$/i;
-const INSTANCE_ROUTE = /^\/instances(?:\/[a-z][a-z0-9-]{0,31}\/(?:conversation|activity|logs|openviking(?:\/(?:input-memory|soul|archives\/(?:mail|meetings)))?|review-case|review-inbox|review-flow|tasks(?:\/t\d{1,6}(?:\/session)?)?))?$/;
+const INSTANCE_ROUTE = /^\/instances(?:\/[a-z][a-z0-9-]{0,31}\/(?:conversation|activity|logs|openviking(?:\/(?:soul|archives\/(?:mail|meetings)))?|review-case|review-inbox|review-flow|tasks(?:\/t\d{1,6}(?:\/session)?)?))?$/;
 const MAX_BODY = 16 * 1024 * 1024;
 const error = (status, code) => ({ status, body: { error: code } });
 
