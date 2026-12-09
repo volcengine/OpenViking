@@ -1,9 +1,8 @@
 # Showcases · 典型案例
 
-本文档配合《OpenViking 内容理解大模型，刷新 OmniDocBench SOTA 记录》发布稿使用，收录了文中提到的 10 个典型页面的原始图像与考察点说明，方便读者逐页对照。
+本文档收录了 10 个在公式与表格解析中容易出错的典型页面，涵盖导数点、分数/复合/嵌套上标、平均积分号、大括号分组、箭头上下标注、无框线空单元格、多行映射表等细节，并给出每个页面需要重点核对的位置。
 
-- 所有原图见 [`examples/cases/`](../examples/cases/)，与正文编号一一对应；部分页面为突出关键区域使用了局部裁切，完整页面见 OmniDocBench 公开数据集。
-- 与其他主流 OCR / 文档解析模型的并排对比图见官方发布稿（待公众号/博客发布后补充链接）。
+- 所有素材见 [`examples/cases/`](../examples/cases/)，与下文编号一一对应；部分页面为突出关键区域使用了局部裁切，完整页面见 OmniDocBench 公开数据集。
 - 若希望在自己的 Understanding API 实例上复现，可将对应图片上传至你的服务可访问的对象存储（或本地部署时直接用 `python run.py parse <local-file-path> predictions/<name>`），参考 [Single-document parsing](../README.md#single-document-parsing)。
 
 > 说明：这些 case 主要用于**说明能力边界**，不是评测集的一部分。完整的可复现评测榜单请使用 [OmniDocBench](../README.md#run-omnidocbench) 或 [PureDocBench](../README.md#run-puredocbench) 清单。
