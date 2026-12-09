@@ -1,6 +1,6 @@
 import { createTraceDebug } from './trace-debug.js';
 import { timelineScroll } from './timeline-scroll.js';
-import { inputSections, inputSummary, readableText, routerInputView } from './router-input.js';
+import { inputSections, inputSummary, messageMemoryExcerpts, readableText, routerInputView } from './router-input.js';
 import { routerFeedback } from './router-feedback.js';
 import { routerReviewView } from './router-review.js';
 import { createReviewCasePage, reviewLookup } from './review-cases.js';
@@ -40,7 +40,7 @@ const TASK_STATUS = localized(() => ({
   running: [t("进行中"), 'info'], waiting: [t("等待回复"), 'warn'], queued: [t("排队中"), ''],
   done: [t("已完成"), 'ok'], blocked: [t("受阻"), 'warn'], failed: [t("失败"), 'bad'], dropped: [t("无需处理"), ''], stopped: [t("已停止"), ''],
 }));
-const DELIVERY_TEXT = localized(() => ({ sent: t("✓ 已送达"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("选择不回复") }));
+const DELIVERY_TEXT = localized(() => ({ sent: t("✓ 已送达"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("不回复") }));
 
 const state = { instances: [], instance: null, page: 'status', path: [], drawerReturn: null, timer: null, seq: 0 };
 const REMOTE_PAGES = new Set(['activity', 'tasks', 'logs', 'openviking', 'router-review']);
@@ -242,13 +242,13 @@ function errorText(error) {
     remote_console_auth: t("远端管理台需要有效的 API key，请检查本机来源配置。"),
     remote_console_invalid: t("远端端口没有返回可识别的 Vika 管理台 API 响应。"),
     remote_response_too_large: t("远端返回的数据超过单次读取上限。"),
-    remote_review_unavailable: t("这台远端的管理台版本尚未提供评审用例接口。仍可浏览现有轨迹。"),
+    remote_review_unavailable: t("远端管理台暂不支持 IM 会话回放，仍可查看运行轨迹。"),
     remote_activity_only: t("这台远端的管理台只提供实时活动接口。"),
     remote_activity_focus_unavailable: t("远端只支持浏览实时轨迹和历史分页。"),
     invalid_remote_source: t("请填写有效的显示名称、SSH 别名和远端管理台端口。"),
   }[error?.code];
   if (typeof remote === 'string') return remote;
-  if (error?.code === 'review_case_not_found') return t("当前实例找不到这条输入或任务轮次。");
+  if (error?.code === 'review_case_not_found') return t("当前实例中没有匹配的消息或任务轮次。请核对实例、消息序号或任务 ID。");
   if (error?.code === 'network') return t("无法连接管理台服务，请确认 superagent-console 正在运行。");
   if (error?.status === 401) return t("API key 已失效，刷新页面重新输入。");
   if (error?.status === 403) return t("没有权限读取：这个管理台只接受本机访问。");
@@ -506,13 +506,17 @@ function readReviewSelection() {
   const chat = query.get('chat');
   const thread = query.get('thread') || null;
   const view = thread ? 'thread' : query.get('scope') === 'main' ? 'main' : 'all';
+  const message = query.get('message');
+  const at = query.get('at');
   return {
     initialScope: connector && chat ? { connector, chat, thread, view } : null,
     initialChannel: query.get('channel') || '',
+    initialMessage: connector && chat && /^[1-9]\d{0,15}$/.test(message || '') && /^[1-9]\d{0,15}$/.test(at || '')
+      && Number.isSafeInteger(Number(message)) && Number.isSafeInteger(Number(at)) ? { seq: Number(message), at: Number(at) } : null,
   };
 }
 
-function writeReviewSelection(page, scope, channel) {
+function reviewSelectionHref(scope, channel, message) {
   const query = new URLSearchParams();
   if (scope) {
     query.set('connector', scope.connector);
@@ -521,7 +525,15 @@ function writeReviewSelection(page, scope, channel) {
     else if (scope.view === 'main') query.set('scope', 'main');
   }
   if (channel) query.set('channel', channel);
-  const hash = '#/' + page + (query.size ? '?' + query : '');
+  if (message) {
+    query.set('message', message.seq);
+    query.set('at', message.at);
+  }
+  return '#/router-review' + (query.size ? '?' + query : '');
+}
+
+function writeReviewSelection(scope, channel, message) {
+  const hash = reviewSelectionHref(scope, channel, message);
   if (location.hash !== hash) history.replaceState(history.state, '', hash);
 }
 
@@ -686,7 +698,7 @@ function chatTitle(round) {
 const DECISION = localized(() => ({
   reply: ['✓', t("直接回复"), 'ok'],
   task: ['↗', t("创建后台任务"), 'info'],
-  silent: ['○', t("选择不回复"), ''],
+  silent: ['○', t("不回复"), ''],
   reaction: ['☺', t("用表情回应"), ''],
   processing: ['◌', t("Router 正在处理"), 'info'],
   queued: ['◌', t("排队中"), 'info'],
@@ -1997,20 +2009,56 @@ function preferenceFileCount(files) {
   return files === 1 ? t("1 份") : t("{0} 份", files.toLocaleString(language));
 }
 
+function memoryExcerpt(item) {
+  return h('section', { class: 'memory-input-excerpt' },
+    h('header', {}, h('h4', {}, item.kind === 'recall' ? t("自动召回块") : item.who === 'sender'
+      ? t("消息发送者的偏好") : t("实例所有者的偏好"))),
+    item.clipped && h('p', { class: 'memory-excerpt-note' }, t("仅显示留存的部分正文。")),
+    item.uri && memoryUri(item.uri),
+    item.text ? [readableText(h, item.text),
+      h('details', { class: 'prompt-raw' }, h('summary', {}, t("原始片段")), h('pre', { class: 'memory-preview' }, item.text))]
+      : h('p', { class: 'muted' }, t("这条轨迹没有保留记忆正文。")));
+}
+
 function openMemoryRecord(row, button) {
   const hits = row.hits.map((hit) => h('div', { class: 'memory-hit' },
     h('div', { class: 'memory-hit-meta' },
       hit.category ? h('span', { class: 'chip' }, hit.category) : null,
       h('span', { class: 'muted' }, t("相关度 {0}", hit.score.toFixed(2)))),
     memoryUri(hit.uri)));
+  const excerpts = h('div', { class: 'memory-excerpt-body' });
+  const canLocate = row.seq != null;
   openDrawer(t("消息记忆详情"), h('div', {},
     h('div', { class: 'drawer-title' }, h('h3', {}, row.from ? `${row.from} · ${memoryChat(row)}` : memoryChat(row)),
       h('div', { class: 'muted' }, [time(row.at, { date: true }), CHANNEL_LABELS[row.source] || row.source].filter(Boolean).join(' · '))),
     h('div', { class: 'section' }, h('h4', {}, t("本条消息附带的偏好文件")),
       kv(t("实例所有者的偏好"), preferenceFileCount(row.ownerFiles)), kv(t("消息发送者的偏好"), preferenceFileCount(row.senderFiles))),
     h('div', { class: 'section' }, h('h4', {}, t("自动召回")), memoryRecallChip(row),
-      hits.length ? hits : h('p', { class: 'muted' }, RECALL_STATE[row.search]?.[2] ?? t("没有可显示的命中项。")))),
+      hits.length ? hits : h('p', { class: 'muted' }, RECALL_STATE[row.search]?.[2] ?? t("没有可显示的命中项。"))),
+    canLocate && h('div', { class: 'section' },
+      h('div', { class: 'memory-excerpt-meta' }, h('h4', {}, t("留存的记忆正文")),
+        h('a', { class: 'btn small', href: reviewHref('seq', row.seq) }, t("查看消息详情"))),
+      excerpts)),
   button, 'medium');
+  if (!canLocate) return;
+  const client = api();
+  void loadMemoryDetails(excerpts, () => client.reviewCase({ seq: row.seq }), ({ anchor, router }) => {
+    const inputs = router.observed.flatMap((record) => {
+      if (!['agent.turn_started', 'agent.steered'].includes(record.kind) || !record.input?.text) return [];
+      const blocks = messageMemoryExcerpts(record.input.text, anchor);
+      return blocks.length ? [{ record, blocks }] : [];
+    });
+    if (!inputs.length) return h('p', { class: 'muted' }, t("这条轨迹没有保留记忆正文。"));
+    const hasSenderText = inputs.some(({ blocks }) => blocks.some((item) => item.kind === 'preferences' && item.who === 'sender' && item.text));
+    return [
+      row.senderFiles > 0 && !hasSenderText && h('p', { class: 'muted' }, t("这条轨迹没有留存发送者偏好的正文。")),
+      ...inputs.flatMap(({ record, blocks }) => [
+        h('div', { class: 'memory-excerpt-meta' },
+          h('a', { class: 'btn small', href: memoryInputUrl({ seq: row.seq, id: record.id }) }, t("定位原始输入"))),
+        ...blocks.map(memoryExcerpt),
+      ]),
+    ];
+  });
 }
 
 function memoryInputUrl(row) {
@@ -2026,15 +2074,7 @@ function memoryInputEvidence(evidence) {
     openDrawer(t("Router 输入中的记忆"), h('div', {},
       h('div', { class: 'section memory-excerpt-meta' },
         h('span', { class: 'num' }, '#' + row.id), h('time', {}, time(row.at, { date: true })), link), body), button, 'medium');
-    void loadMemoryDetails(body, () => client.memoryInput(row.id), ({ excerpts }) => excerpts.map((item) =>
-      h('section', { class: 'memory-input-excerpt' },
-        h('header', {}, h('h4', {}, item.kind === 'recall' ? t("自动召回块") : item.who === 'sender'
-          ? t("消息发送者的偏好") : t("实例所有者的偏好"))),
-        item.clipped && h('p', { class: 'memory-excerpt-note' }, t("仅显示留存的部分正文。")),
-        item.uri && memoryUri(item.uri),
-        item.text ? [readableText(h, item.text),
-          h('details', { class: 'prompt-raw' }, h('summary', {}, t("原始片段")), h('pre', { class: 'memory-preview' }, item.text))]
-          : h('p', { class: 'muted' }, t("这条轨迹没有保留记忆正文。")))));
+    void loadMemoryDetails(body, () => client.memoryInput(row.id), ({ excerpts }) => excerpts.map(memoryExcerpt));
   }
 
   return h('section', { class: 'memory-input-evidence', 'aria-label': t("Router 输入中的记忆") },
@@ -2883,11 +2923,16 @@ function renderRouterReview(seq) {
   const detail = Boolean(kind || value);
   if (detail) {
     const header = pageHead(t("会话"), [
-      instanceName(), t("评审用例"),
+      instanceName(), t("消息详情"),
     ], reviewLookup(h, openReviewCase, value));
-    show(header, h('a', { class: 'link router-back', href: '#/router-review' }, t("‹ 返回会话")),
+    const back = h('a', { class: 'link router-back', href: '#/router-review' }, t("‹ 返回会话"));
+    show(header, back,
       renderReviewPage({ identity: { kind, value, round: round ? Number(round) : undefined },
-        instance, sourceId, alive }));
+        instance, sourceId, alive, onLoad: ({ scope, anchor }) => {
+          if (!scope.connector || !scope.chatId || !anchor.at) return;
+          back.href = reviewSelectionHref({ connector: scope.connector, chat: scope.chatId,
+            thread: scope.threadId, view: scope.threadId ? 'thread' : 'all' }, '', anchor);
+        } }));
     return;
   }
   const header = pageHead(t("会话"), [
@@ -2897,7 +2942,7 @@ function renderRouterReview(seq) {
     h, instance, instanceId: state.instance, sourceId, errorText, alive, reviewPage: renderReviewPage, createSelect,
     channelLogo, openReviewCase, reviewLookup: () => reviewLookup(h, openReviewCase),
     ...readReviewSelection(), channelLabel: reviewChannelLabel,
-    onScopeChange: (scope, channel) => writeReviewSelection('router-review', scope, channel),
+    onScopeChange: writeReviewSelection,
   }));
 }
 

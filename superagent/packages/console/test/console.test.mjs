@@ -1373,6 +1373,8 @@ test('review flow orders scoped inbound and Bot deliveries, without duplicates o
     assert.equal(slack.status, 200);
     assert.deepEqual(slack.body.scopes.map(({ connector, chat, thread }) => [connector, chat, thread]),
       [['slack', 'flow-chat', 'topic-one']]);
+    assert.equal(slack.body.scopes[0].lastAt, 10001);
+    assert.equal(slack.body.scopes[0].lastPreview, 'Slack reply');
     assert.equal(slack.body.nextBefore, null);
     assert.equal((await get(catalogPath + '?chat=flow-chat')).status, 400);
     const slackFlow = (await get('/api/instances/alpha/review-flow?connector=slack&chat=flow-chat&scope=thread&thread=topic-one')).body;
@@ -1393,6 +1395,33 @@ test('review flow orders scoped inbound and Bot deliveries, without duplicates o
     assert.deepEqual((await get(route + '&scope=main')).body.entries.map(({seq}) => seq), [100]);
     assert.equal((await get(route + '&scope=thread')).status, 400);
     assert.equal((await get(route + '&cursor=garbage')).status, 400);
+  });
+});
+
+test('review-inbox uses later Bot outbox replies for directory lastAt and lastPreview while preserving p2p peerName', async () => {
+  await withConsole(async ({ get, dataDir }) => {
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.exec(`
+      ALTER TABLE connector_events ADD COLUMN connector_instance TEXT DEFAULT 'lark';
+      ALTER TABLE connector_events ADD COLUMN event_json TEXT;
+      ALTER TABLE outbox ADD COLUMN conv_key TEXT;
+      ALTER TABLE outbox ADD COLUMN inbound_seq INTEGER;
+      INSERT INTO connector_events (seq, event_id, content, source, connector_instance, kind, chat_id, chat_type, message_id, event_json, create_time_ms)
+      VALUES (401, 'ev-dm-1', '10:00 inbound question', 'lark', 'lark', 'message.created', 'oc_dm_newer', 'p2p', 'om_dm_1', '{"actor":{"name":"Alice"}}', 100000);
+      INSERT INTO outbox (id, action, payload_json, status, connector, chat_id, remote_message_id, created_at_ms, sent_at_ms, inbound_seq)
+      VALUES
+        (301, 'message.reply', '{"text":"10:05 Bot reply"}', 'SENT', 'lark', 'oc_dm_newer', 'om_bot_301', 105000, 105000, 401),
+        (302, 'message.reply', '{"text":"10:09 failed reply"}', 'FAILED', 'lark', 'oc_dm_newer', NULL, 109000, 109000, 401);
+    `);
+    db.close();
+
+    const res = await get('/api/instances/alpha/review-inbox?connector=lark');
+    assert.equal(res.status, 200);
+    const dm = res.body.scopes.find((item) => item.chat === 'oc_dm_newer');
+    assert.ok(dm);
+    assert.equal(dm.lastAt, 105000);
+    assert.equal(dm.lastPreview, '10:05 Bot reply');
+    assert.equal(dm.peerName, 'Alice');
   });
 });
 
@@ -1434,7 +1463,7 @@ test('a secondary batch member has a focused trace and shared input evidence wit
 
 test('the decision evidence endpoint validates its lookup and returns missing cases', async () => {
   await withConsole(async ({ get }) => {
-    for (const query of ['', 'seq=1&task=t1', 'seq=1&round=1', 'task=invalid', 'seq=1&checkpoint=invalid']) {
+    for (const query of ['', 'seq=1&task=t1', 'seq=1&round=1', 'task=invalid', 'seq=1&phase=invalid']) {
       assert.equal((await get('/api/instances/alpha/review-case?' + query)).status, 400);
     }
     assert.equal((await get('/api/instances/alpha/review-case?seq=999')).status, 404);

@@ -12,9 +12,9 @@ const topicName = (scope) => scope.threadPreview || scope.thread || t("主会话
 
 const DECISION_TYPES = {
   worker: () => t("交给 Worker"),
-  silent: () => t("保持静默"),
-  delivered: () => t("已回复"),
-  covered: () => t("合并处理"),
+  silent: () => t("不回复"),
+  delivered: () => t("已记录外发"),
+  covered: () => t("与另一条消息一起处理"),
   held: () => t("监听暂留"),
   missing: () => t("缺少决策"),
   pending: () => t("待处理"),
@@ -32,7 +32,10 @@ function decisionType(message) {
 
 function decisionPillLabel(message) {
   const kind = decisionType(message);
-  return kind === 'worker' ? t("派发 {0}", message.workers.join('、')) : DECISION_TYPES[kind]();
+  if (kind === 'worker') return t("派发 {0}", message.workers.join('、'));
+  if (kind === 'delivered') return t("已回复");
+  if (kind === 'covered') return t("合并处理");
+  return DECISION_TYPES[kind]();
 }
 
 function decisionTone(kind) {
@@ -66,7 +69,7 @@ function oneLineText(text, limit = 56) {
 export function routerReviewView({
   h, instance, instanceId, sourceId, errorText, alive, reviewPage, createSelect,
   channelLogo, reviewLookup,
-  initialScope, initialChannel = '', onScopeChange, channelLabel,
+  initialScope, initialChannel = '', initialMessage, onScopeChange, channelLabel,
 }) {
   const status = (className = '') => h('div', { class: 'muted review-status ' + className, role: 'status' });
   const select = (label, onChange, options = [], value, placeholder = label) => {
@@ -115,12 +118,14 @@ export function routerReviewView({
 
   const feedMoreLabel = t("加载更早消息");
   const feedMore = h('button', { type: 'button', class: 'history-link conv-feed-more', hidden: true }, feedMoreLabel);
+  const feedLatest = h('button', { type: 'button', class: 'btn small', hidden: true,
+    onclick: () => chooseScope(scope, scope.view) }, t("查看最新消息"));
   const feedCount = status('review-flow-count');
   const feedError = status('review-flow-error');
   const locationStatus = status('review-location-status');
   const feed = h('ol', { class: 'conv-feed timeline-viewport', 'aria-label': t("会话消息流") });
   const feedInner = h('div', { class: 'conv-feed-wrap' },
-    h('div', { class: 'conv-feed-top' }, feedMore),
+    h('div', { class: 'conv-feed-top' }, feedMore, feedLatest),
     feed);
 
   const decision = select(t("定位决策类型"), changeDecision, [
@@ -145,6 +150,10 @@ export function routerReviewView({
   });
   const sideContent = h('div', { class: 'review-side-content', tabindex: '0' });
   const sideTitle = h('h2', { tabindex: '-1' });
+  const sideStatus = h('div', { class: 'review-side-status', role: 'status' });
+  const drawerPrev = h('button', { type: 'button', class: 'btn small', disabled: true, onclick: () => void locate(-1) }, t("上一条"));
+  const drawerNext = h('button', { type: 'button', class: 'btn small', disabled: true, onclick: () => void locate(1) }, t("下一条"));
+  const drawerNav = h('div', { class: 'review-side-nav', hidden: true }, drawerPrev, drawerNext);
   const closeReview = h('button', {
     type: 'button',
     class: 'icon-btn',
@@ -152,7 +161,10 @@ export function routerReviewView({
     title: t("关闭审查"),
     onclick: () => hideReview(true),
   }, '×');
-  evidence.append(h('header', { class: 'review-side-head' }, sideTitle, closeReview), sideContent);
+  evidence.append(
+    h('header', { class: 'review-side-head' }, sideTitle, h('div', { class: 'review-side-actions' }, drawerNav, closeReview)),
+    sideStatus,
+    sideContent);
 
   const empty = (text) => h('li', { class: 'empty' }, text);
 
@@ -169,8 +181,10 @@ export function routerReviewView({
   const marked = new Set();
   const prefix = 'vika-review:' + sourceId + ':' + instanceId + ':';
   let scope, feedCursor;
+  let focusMessage;
   let generation = 0;
   let activeKey = null;
+  let locatedKey = null;
   let locatorRun = 0;
   let locating = false;
   const scroll = timelineScroll(feed, { loadOlder: () => { if (feedCursor && !locating) void loadMessages(); } });
@@ -201,7 +215,8 @@ export function routerReviewView({
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
         if (!key?.startsWith(prefix)) continue;
-        const match = /^(\d+):[^:]+:[^:]+:[^:]+:(.+)$/.exec(key.slice(prefix.length));
+        // A settlement annotation for a Worker task belongs to the retired view.
+        const match = /^(\d+):(?:routing:t\d+:\d+|decision:-:-):(.+)$/.exec(key.slice(prefix.length));
         if (!match) continue;
         try {
           const values = JSON.parse(localStorage.getItem(key));
@@ -231,12 +246,26 @@ export function routerReviewView({
     row?.querySelector('.conv-review-trigger')?.setAttribute('aria-expanded', 'true');
   }
 
+  function setLocationStatus(text) {
+    locationStatus.textContent = text;
+    sideStatus.textContent = text;
+  }
+
+  function setLocatedRow(key) {
+    const prev = rowFor(locatedKey);
+    if (prev && (!focusMessage || prev.dataset.timelineKey !== `connector_events:${focusMessage.seq}`)) {
+      prev.classList.remove('review-flow-located');
+    }
+    locatedKey = key;
+    rowFor(locatedKey)?.classList.add('review-flow-located');
+  }
+
   function hideReview(restoreFocus = false) {
     if (evidence.hidden) return;
     document.removeEventListener('keydown', onEscapeKey);
     const trigger = rowFor(activeKey)?.querySelector('.conv-review-trigger');
     selectRow(null);
-    locationStatus.textContent = '';
+    setLocationStatus('');
     sideContent.replaceChildren();
     evidence.hidden = true;
     scrim.hidden = true;
@@ -259,6 +288,7 @@ export function routerReviewView({
         h('summary', {}, label), text));
     }
     sideTitle.textContent = input == null ? t("Bot 回复") : t("审查消息 #{0}", input);
+    setLocatedRow(key);
     selectRow(key);
     workspace.classList.add('has-review');
     scrim.hidden = false;
@@ -303,6 +333,7 @@ export function routerReviewView({
     const input = bot ? item.inboundSeq : item.seq;
     const linked = bot ? bySeq.get(input) : null;
     const selected = entryKey(item) === activeKey;
+    const located = entryKey(item) === locatedKey || (!bot && item.seq === focusMessage?.seq);
     const kind = !bot ? decisionType(item) : null;
     const tone = kind ? decisionTone(kind) : '';
     const clockText = displayTime(item.at, { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -313,7 +344,7 @@ export function routerReviewView({
         locating = false;
         syncLocator();
       }
-      locationStatus.textContent = '';
+      setLocationStatus('');
       openReview(item);
     };
 
@@ -369,7 +400,8 @@ export function routerReviewView({
         h('span', { class: 'conv-marked-tag muted' }, isMarked(item) ? t("已标注") : ''));
 
     return h('li', {
-      class: 'review-flow-item' + (bot ? ' review-flow-item-bot' : '') + (selected ? ' review-flow-selected' : ''),
+      class: 'review-flow-item' + (bot ? ' review-flow-item-bot' : '') +
+        (selected ? ' review-flow-selected' : '') + (located ? ' review-flow-located' : ''),
       'data-timeline-key': entryKey(item),
     }, meta, bubbleNode, foot);
   }
@@ -393,7 +425,8 @@ export function routerReviewView({
 
   function syncLocator() {
     decision.setDisabled(!entries.size || feedMore.disabled);
-    previous.disabled = next.disabled = !decision.value || locating || feedMore.disabled;
+    drawerNav.hidden = !decision.value;
+    previous.disabled = next.disabled = drawerPrev.disabled = drawerNext.disabled = !decision.value || locating || feedMore.disabled;
   }
 
   async function locate(direction, newest = false) {
@@ -402,10 +435,11 @@ export function routerReviewView({
     const run = ++locatorRun;
     locating = true;
     syncLocator();
-    locationStatus.textContent = t("正在查找同类决策…");
+    setLocationStatus(t("正在查找同类决策…"));
     const selectMatch = () => {
       const all = [...entries.values()];
-      const selectedAt = newest ? all.length : all.findIndex((item) => entryKey(item) === activeKey);
+      const cursorKey = activeKey ?? locatedKey;
+      const selectedAt = newest ? all.length : all.findIndex((item) => entryKey(item) === cursorKey);
       const hasSelection = selectedAt >= 0;
       const candidates = direction < 0 ? all.slice(0, hasSelection ? selectedAt : all.length).reverse()
         : all.slice(hasSelection ? selectedAt + 1 : 0);
@@ -417,14 +451,14 @@ export function routerReviewView({
         const loaded = await loadMessages();
         if (!alive() || run !== locatorRun) return;
         if (!loaded) {
-          locationStatus.textContent = t("查找中断，可以重试。");
+          setLocationStatus(t("查找中断，可以重试。"));
           return;
         }
         result = selectMatch();
       }
       if (!result) {
-        locationStatus.textContent = direction < 0 && feedCursor
-          ? t("已查找更早的消息，可以继续向前定位。") : t("这个方向没有更多同类决策。");
+        setLocationStatus(direction < 0 && feedCursor
+          ? t("已查找更早的消息，可以继续向前定位。") : t("这个方向没有更多同类决策。"));
         return;
       }
       if (filter.value !== 'all') {
@@ -432,10 +466,12 @@ export function routerReviewView({
         updateMainHeader();
         renderMessages();
       }
+      const resultKey = entryKey(result);
+      setLocatedRow(resultKey);
       openReview(result, { focusDetails: false });
-      const row = rowFor(entryKey(result));
+      const row = rowFor(resultKey);
       if (row) feed.scrollTop += row.getBoundingClientRect().top - feed.getBoundingClientRect().top - 16;
-      locationStatus.textContent = t("已定位到消息 #{0}", result.seq);
+      setLocationStatus(t("已定位到消息 #{0}", result.seq));
     } finally {
       if (run === locatorRun) { locating = false; syncLocator(); }
     }
@@ -445,6 +481,7 @@ export function routerReviewView({
     if (!scope || feedMore.disabled) return;
     const token = generation;
     const cursor = feedCursor;
+    const target = cursor == null ? focusMessage : null;
     feedMore.disabled = true;
     feedMore.textContent = t("加载中…");
     feedError.textContent = '';
@@ -452,10 +489,15 @@ export function routerReviewView({
     feed.setAttribute('aria-busy', 'true');
     if (!entries.size) feedCount.textContent = t("正在读取消息…");
     try {
-      const page = await instance.reviewFlow({
-        connector: scope.connector, chat: scope.chat, scope: scope.view, thread: scope.thread, cursor,
-      });
+      const query = { connector: scope.connector, chat: scope.chat, scope: scope.view, thread: scope.thread };
+      let page = await instance.reviewFlow({ ...query, cursor });
       if (!alive() || token !== generation) return;
+      if (target && page.next && !page.entries.some((item) => !isBot(item) && item.seq === target.seq)) {
+        // The cursor is exclusive. Start just after this incoming message.
+        page = await instance.reviewFlow({ ...query, cursor: `${target.at}:0:${target.seq + 1}` });
+        if (!alive() || token !== generation) return;
+        feedLatest.hidden = false;
+      }
       const position = scroll.capture();
       const older = new Map();
       for (const item of page.entries) {
@@ -474,8 +516,12 @@ export function routerReviewView({
       feedMore.hidden = feedCursor == null;
       feedMore.textContent = feedMoreLabel;
       renderMessages();
-      if (cursor != null) scroll.restore(position, { prepend: true });
+      if (target && bySeq.has(target.seq)) {
+        scroll.restore({ key: entryKey(bySeq.get(target.seq)), offset: 12 });
+        setLocationStatus(t("已定位到消息 #{0}", target.seq));
+      } else if (cursor != null) scroll.restore(position, { prepend: true });
       else scroll.latest();
+      if (target && !bySeq.has(target.seq)) setLocationStatus(t("会话中未找到消息 #{0}", target.seq));
       feedCount.textContent = t("已加载 ") + entries.size + t(" 条");
       updateMainHeader();
       renderDirectory();
@@ -598,7 +644,12 @@ export function routerReviewView({
 
     const activeGroupKey = scope ? groupKey(scope) : '';
     dirList.replaceChildren(...filtered.map(([key, scopes]) => {
-      const rep = scopes.reduce((best, cur) => ((cur.seq ?? 0) > (best.seq ?? 0) ? cur : best), scopes[0]);
+      const rep = scopes.reduce((best, cur) => {
+        const curAt = cur.lastAt ?? 0;
+        const bestAt = best.lastAt ?? 0;
+        if (curAt !== bestAt) return curAt > bestAt ? cur : best;
+        return (cur.seq ?? 0) > (best.seq ?? 0) ? cur : best;
+      }, scopes[0]);
       const source = rep.source ?? channels.get(rep.connector) ?? rep.connector;
       const title = displayChatName(rep, scopes);
       const latestAt = Math.max(...scopes.map((s) => s.lastAt ?? 0)) || null;
@@ -647,13 +698,15 @@ export function routerReviewView({
     updateMainHeader();
   }
 
-  function chooseScope(item, view = 'all') {
+  function chooseScope(item, view = 'all', message = null) {
+    setLocatedRow(null);
     hideReview();
     locatorRun += 1;
     locating = false;
     decision.setValue('');
-    locationStatus.textContent = '';
+    setLocationStatus('');
     scope = item ? { ...item, view, thread: view === 'thread' ? item.thread : null } : null;
+    focusMessage = scope ? message : null;
     feedCursor = null;
     generation += 1;
     entries.clear();
@@ -661,13 +714,14 @@ export function routerReviewView({
     syncLocator();
     filter.setValue('all');
     renderScopeOptions();
-    onScopeChange?.(scope, selectedChannel);
+    onScopeChange?.(scope, selectedChannel, focusMessage);
     filter.setDisabled(!scope);
     messageFilter.hidden = !scope;
     locator.hidden = !scope;
     feedCount.textContent = '';
     feedError.textContent = '';
     feedMore.hidden = true;
+    feedLatest.hidden = true;
     feedMore.disabled = false;
     feed.removeAttribute('aria-busy');
     if (scope) {
@@ -744,7 +798,7 @@ export function routerReviewView({
       chooseScope(visibleChannelGroups()[0]?.[1][0]);
     } else {
       renderScopeOptions();
-      onScopeChange?.(scope, selectedChannel);
+      onScopeChange?.(scope, selectedChannel, focusMessage);
     }
     renderCatalogStatus();
     if (scopedCatalog && selectedChannel && catalogFor(selectedChannel).next === undefined) void loadScopes();
@@ -769,7 +823,8 @@ export function routerReviewView({
     else {
       locatorRun += 1;
       locating = false;
-      locationStatus.textContent = '';
+      setLocatedRow(null);
+      setLocationStatus('');
       syncLocator();
     }
   }
@@ -806,7 +861,7 @@ export function routerReviewView({
   if (initialScope) {
     channels.set(initialScope.connector, null);
     groups.set(groupKey(initialScope), [initialScope]);
-    chooseScope(initialScope, initialScope.view);
+    chooseScope(initialScope, initialScope.view, initialMessage);
   } else if (selectedChannel) {
     chooseScope(null);
   } else {
