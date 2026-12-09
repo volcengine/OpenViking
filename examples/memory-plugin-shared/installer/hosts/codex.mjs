@@ -40,129 +40,28 @@ export function codexMarketplaceSource(raw, name) {
   }
 }
 
-// A TOML key: bare, "basic" or 'literal'; a dotted key or table name is several, joined by dots.
-const TOML_KEY = String.raw`(?:[A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*"|'[^']*')`;
-const TOML_PATH = String.raw`${TOML_KEY}(?:\s*\.\s*${TOML_KEY})*`;
-const TABLE_HEADER = new RegExp(String.raw`^\s*\[\s*(${TOML_PATH})\s*\]\s*(?:#.*)?$`, "u");
-const ARRAY_HEADER = new RegExp(String.raw`^\s*\[\[\s*(${TOML_PATH})\s*\]\]\s*(?:#.*)?$`, "u");
-const KEY_VALUE = new RegExp(String.raw`^\s*(${TOML_PATH})\s*=\s*(.*)$`, "u");
-
-function tomlPath(text) {
-  return [...text.matchAll(new RegExp(TOML_KEY, "gu"))].map(([key]) => {
-    if (key.startsWith("'")) return key.slice(1, -1);
-    if (!key.startsWith('"')) return key;
-    try { return JSON.parse(key); } catch { return key.slice(1, -1); }
-  });
-}
-
-const startsWith = (list, prefix) => prefix.length <= list.length && prefix.every((key, i) => list[i] === key);
-
-/** The table a header line opens, `[ features ]` and `[plugins.'id']` included; null for any other line. */
-function headerPath(line) {
-  const match = TABLE_HEADER.exec(line.replace(/\r$/u, ""));
-  return match ? tomlPath(match[1]) : null;
-}
-
-/**
- * How `table` is defined: "header" (a [table] line, or not at all), which this editor extends; or, through dotted
- * keys or an inline table, "set" when `key = true` is already there and "other" otherwise, where appending a
- * [table] would define it twice, which TOML refuses.
- */
-function tableForm(text, table, key) {
-  let current = [];
-  let form = "header";
-  for (const raw of String(text).split("\n")) {
-    const line = raw.replace(/\r$/u, "");
-    const header = headerPath(line) || (ARRAY_HEADER.test(line) ? tomlPath(ARRAY_HEADER.exec(line)[1]) : null);
-    if (header) { current = header; continue; }
-    if (/^\s*\[/u.test(line)) { current = null; continue; }
-    const match = KEY_VALUE.exec(line);
-    if (!match || !current || startsWith(current, table)) continue;
-    const full = [...current, ...tomlPath(match[1])];
-    if (!startsWith(full, table) && !startsWith(table, full)) continue;
-    const set = (full.length === table.length + 1 && full.at(-1) === key && /^true\b/u.test(match[2]))
-      || (full.length === table.length && new RegExp(String.raw`^\{.*\b${key}\s*=\s*true\b`, "u").test(match[2]));
-    if (form !== "other") form = set ? "set" : "other";
-  }
-  return form;
-}
-
-/** "\r\n" when most line endings in `text` are CRLF, else "\n". */
-export function dominantEol(text) {
-  const crlf = (String(text).match(/\r\n/gu) || []).length;
-  const lf = (String(text).match(/\n/gu) || []).length - crlf;
-  return crlf > lf ? "\r\n" : "\n";
-}
-
-function tomlHeader(table) {
-  return `[${table.map((key) => (/^[A-Za-z0-9_-]+$/u.test(key) ? key : JSON.stringify(key))).join(".")}]`;
-}
-
-/**
- * `key = value` in `table`: the existing line rewritten, else a line after the table's last non-blank line, else a
- * new table at the end. Each line keeps its own ending; what is added ends in the file's dominant one (CRLF in a
- * mostly-CRLF file), so no line is left with a lone CR or a mixed ending.
- */
-function ensureSectionLine(src, table, key, value) {
-  const eol = dominantEol(src);
-  const setting = `${key} = ${value}`;
-  // [text, ending] per line; the last line may have no ending.
-  const lines = (src.match(/[^\n]*\n|[^\n]+$/gu) || []).map((line) => {
-    const ending = /\r?\n$/u.exec(line)?.[0] || "";
-    return [line.slice(0, line.length - ending.length), ending];
-  });
-  const text = () => lines.map(([body, ending]) => body + ending).join("");
-  const start = lines.findIndex(([body]) => {
-    const path = headerPath(body);
-    return path && path.length === table.length && startsWith(path, table);
-  });
+function ensureSectionLine(src, section, key, value) {
+  const lines = src.split(/\n/u);
+  const header = `[${section}]`;
+  const start = lines.findIndex((line) => line.replace(/\s+#.*$/u, "").trim() === header);
   if (start === -1) {
     const prefix = src.trimEnd();
-    return `${prefix}${prefix ? eol + eol : ""}${tomlHeader(table)}${eol}${setting}${eol}`;
+    return `${prefix}${prefix ? "\n\n" : ""}${header}\n${key} = ${value}\n`;
   }
   let end = lines.length;
-  for (let i = start + 1; i < lines.length; i += 1) if (/^\s*\[/u.test(lines[i][0])) { end = i; break; }
+  for (let i = start + 1; i < lines.length; i += 1) if (/^\s*\[/u.test(lines[i])) { end = i; break; }
   for (let i = start + 1; i < end; i += 1) {
-    if (new RegExp(`^\\s*${key}\\s*=`, "u").test(lines[i][0])) {
-      lines[i][0] = setting;
-      return text();
+    if (new RegExp(`^\\s*${key}\\s*=`, "u").test(lines[i])) {
+      lines[i] = `${key} = ${value}`;
+      return lines.join("\n").replace(/\n*$/u, "\n");
     }
   }
-  let at = end;
-  while (at > start + 1 && !lines[at - 1][0].trim()) at -= 1;
-  // A last line without an ending gets one before the new line follows it.
-  if (!lines[at - 1][1]) lines[at - 1][1] = eol;
-  lines.splice(at, 0, [setting, eol]);
-  return text();
-}
-
-const CODEX_SETTINGS = (id) => [{ table: ["plugins", id], key: "enabled" }, { table: ["features"], key: "plugin_hooks" }];
-
-/**
- * The new config.toml text, or `manual`: when a table is already defined in a form this editor does not extend, the
- * text is returned unchanged and `manual` lists, as dotted keys, every setting still missing, editable ones included.
- */
-export function codexConfigEdit(text, id) {
-  let next = text;
-  let blocked = false;
-  const missing = [];
-  for (const { table, key } of CODEX_SETTINGS(id)) {
-    const form = tableForm(text, table, key);
-    if (form === "set") continue;
-    if (form === "other") {
-      blocked = true;
-    } else {
-      const edited = ensureSectionLine(next, table, key, "true");
-      if (edited === next) continue;
-      next = edited;
-    }
-    missing.push(`${tomlHeader(table).slice(1, -1)}.${key} = true`);
-  }
-  return blocked ? { text, manual: missing } : { text: next, manual: [] };
+  lines.splice(end, 0, `${key} = ${value}`);
+  return lines.join("\n").replace(/\n*$/u, "\n");
 }
 
 export function ensureCodexConfigText(text, id) {
-  return codexConfigEdit(text, id).text;
+  return ensureSectionLine(ensureSectionLine(text, `plugins."${id}"`, "enabled", "true"), "features", "plugin_hooks", "true");
 }
 
 // The OpenViking Helper's Windows install put hooks running its repo copy of the codex plugin scripts into
@@ -438,18 +337,8 @@ export default {
     }
     if (native) {
       const { config } = codexFiles(ctx, sel);
-      const { manual } = codexConfigEdit(ctx.readText(config) ?? "", id);
-      if (manual.length) {
-        // Appending a [table] Codex already defines another way would leave a config.toml Codex cannot read.
-        ctx.notDone(`${ctx.t(
-          `Codex: ${config} defines a table the installer would extend with dotted keys or an inline table, so it was left unchanged. Add these settings yourself, in the same form as that definition:`,
-          `Codex：${config} 用点分键或内联表定义了安装程序要修改的表，因此未做修改。请按该定义的写法自行加上这些设置：`,
-        )} ${manual.join("; ")}`);
-      } else {
-        // The user's own file: the old one stays beside it under a dated name, so no earlier .bak is overwritten.
-        ctx.editText(config, (text) => ensureCodexConfigText(text ?? "", id), { backup: "stamp" });
-        ctx.info(`${ctx.t("Codex plugin enabled in", "Codex 插件已在配置中启用：")} ${config}`);
-      }
+      ctx.editText(config, (text) => ensureCodexConfigText(text ?? "", id), { backup: "stamp" });
+      ctx.info(`${ctx.t("Codex plugin enabled in", "Codex 插件已在配置中启用：")} ${config}`);
     } else {
       ctx.info(`${ctx.t("Codex-format plugin installed:", "Codex 格式插件已安装：")} ${bin} -> ${id}`);
     }
