@@ -12,6 +12,7 @@ from openviking.core.identifiers import validate_identifier_part, validate_user_
 from openviking.core.namespace import uri_parts
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.expr import And, Eq, FilterExpr, In, Or, PathScope, RawDSL
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.exceptions import InvalidArgumentError
 
 if TYPE_CHECKING:
@@ -61,7 +62,6 @@ EMPTY_ACL_GRANT = "none"
 ACL_GRANT_FIELDS = ("acl_direct_grants", "acl_inherited_grants")
 ACL_MODE_FIELD = "acl_mode"
 ACL_CONTEXT_FIELDS = frozenset((ACL_MODE_FIELD, *ACL_GRANT_FIELDS))
-_ACL_OUTPUT_FIELDS = ["uri", *sorted(ACL_CONTEXT_FIELDS)]
 
 
 @dataclass(frozen=True)
@@ -413,8 +413,17 @@ class AclManager:
         unique = sorted(set(uris))
         records: list[dict[str, Any]] = []
         for offset in range(0, len(unique), 100):
-            conditions = [PathScope("uri", uri, depth=0) for uri in unique[offset : offset + 100]]
-            records.extend(await self._scroll_all(Or(conditions), _ACL_OUTPUT_FIELDS, ctx))
+            # 稳定主键可见最新权限，不依赖检索索引刷新。
+            ids = [
+                vector_record_id(ctx.account_id, uri, level)
+                for uri in unique[offset : offset + 100]
+                for level in (0, 1, 2)
+            ]
+            records.extend(
+                await self._context_store.get_strict(
+                    ids, ctx=replace(ctx, bypass_acl=True, data_access=None)
+                )
+            )
         return records
 
     async def _scroll_all(
@@ -478,6 +487,9 @@ class AclManager:
             records.extend(
                 await self._context_store.get_strict(ids[offset : offset + 500], ctx=ctx)
             )
+        # 子树检索可能遗漏刚写入的根记录。
+        roots = await self._records_for_uris([uri], ctx)
+        records = list({str(record["id"]): record for record in (*records, *roots)}.values())
         return records
 
     async def get_direct(self, uri: str, ctx: RequestContext) -> DirectAcl:

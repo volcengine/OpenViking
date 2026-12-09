@@ -675,7 +675,18 @@ class FSService:
                 include_overview=False,
             )
 
-        await create()
+        if acl is not None:
+            # 返回成功前等待初始权限持久化，避免异步索引暴露默认权限。
+            await run_tracked_operation(
+                "mkdir",
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+                operation=create,
+                wait=True,
+                resource_id=directory_uri,
+            )
+        else:
+            await create()
 
     def _tree_lock_request(self, uri: str, ctx: RequestContext) -> Dict[str, str]:
         """Lock the target subtree, including when the target does not exist."""

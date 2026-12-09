@@ -372,7 +372,6 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
     restricted = {"acl_mode": "restricted", "entries": inherited_entries}
     explicit_dir = "viking://resources/explicit"
     await service.fs.mkdir(explicit_dir, ctx=outsider, acl=restricted)
-    await service.resources.wait_processed()
     assert (await service.fs.get_acl(explicit_dir, ctx=admin))[
         "effective_entries"
     ] == inherited_entries

@@ -1,6 +1,41 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import pytest
 
-from openviking.storage.acl import AclLevel, DirectAcl
+from openviking.server.identity import RequestContext, Role
+from openviking.storage.acl import AclLevel, AclManager, DirectAcl
+from openviking.storage.vector_ids import vector_record_id
+from openviking_cli.session.user_id import UserIdentifier
+
+
+@pytest.mark.asyncio
+async def test_acl_uses_primary_records_even_before_index_refresh():
+    parent = "viking://resources/parent"
+    ctx = RequestContext(user=UserIdentifier("test", "alice"), role=Role.USER)
+    current = {
+        "id": vector_record_id("test", parent, 0),
+        "uri": parent,
+        "acl_mode": "restricted",
+        "acl_direct_grants": ["7:user:alice", "1:user:bob"],
+        "acl_inherited_grants": ["none"],
+    }
+
+    async def primary_records(ids, *, ctx):
+        assert ctx.bypass_acl and ctx.data_access is None
+        return [current] if current["id"] in ids else []
+
+    store = SimpleNamespace(
+        scroll=AsyncMock(return_value=([], None)),
+        get_strict=AsyncMock(side_effect=primary_records),
+    )
+    manager = AclManager(store)
+    effective = await manager.resolve(parent + "/child.md", ctx)
+    assert {(e.principal, e.level) for e in effective.inherited.entries} == {
+        ("user:alice", AclLevel.MANAGE),
+        ("user:bob", AclLevel.READ),
+    }
+    assert await manager._subtree_records(parent, ctx) == [current]
 
 
 @pytest.mark.parametrize(
