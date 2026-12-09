@@ -132,4 +132,4 @@ python run.py score omni predictions/omni
 - Override the service endpoint with `UNDERSTANDING_BASE` (defaults to the public Volcengine endpoint).
 - Scoring requires Docker and pulls a pinned image from `ghcr.io` on first run.
 - OmniDocBench reports text/table/formula/reading-order; PureDocBench reports three tracks (Clean/Digital/Real) and their Avg₃. See the subdirectory README for pinned evaluator commits, dataset SHAs, and reproducibility notes.
-- See [document_understanding/docs/showcase.md](document_understanding/docs/showcase.md) for curated showcase pages illustrating hard parsing details (fine-grained math symbols, 2-D formula structure, table alignment).
+- See [document_understanding/docs/showcase_en.md](document_understanding/docs/showcase_en.md) for curated showcase pages illustrating hard parsing details (fine-grained math symbols, 2-D formula structure, table alignment).
