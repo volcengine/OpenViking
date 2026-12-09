@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ComponentType, PropsWithChildren } from 'react'
 import {
   afterEach,
@@ -25,7 +33,8 @@ const mocks = vi.hoisted(() => ({
   invalidateList: vi.fn(),
   navigate: vi.fn(),
   dataManagement: vi.fn(),
-  refreshLabel: 'refresh',
+  refreshLabel: 'explorer.refresh',
+  list: vi.fn(),
   search: {} as { file?: string; panel?: 'agent' | 'terminal'; uri?: string },
 }))
 
@@ -55,13 +64,22 @@ vi.mock('#/features/connection/hooks/use-app-connection', () => ({
   useAppConnection: () => ({ identityScopeKey: 'test' }),
 }))
 
-vi.mock('#/features/workbench/resources/hooks/viking-fm', () => ({
-  useInvalidateVikingFs: () => ({ invalidateList: mocks.invalidateList }),
-  useVikingFsList: () => ({ data: { entries: [] }, isFetching: false }),
+vi.mock(
+  '#/features/workbench/resources/hooks/viking-fm',
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    useInvalidateVikingFs: () => ({ invalidateList: mocks.invalidateList }),
+  }),
+)
+
+vi.mock('#/features/workbench/resources/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchFsStat: mocks.fetchFsStat,
 }))
 
-vi.mock('#/features/workbench/resources/lib/api', () => ({
-  fetchFsStat: mocks.fetchFsStat,
+vi.mock('#/shared/api/ov-client/index', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getFsLs: mocks.list,
 }))
 
 vi.mock('#/features/workbench/resources/hooks/use-resource-upload', () => ({
@@ -92,18 +110,18 @@ vi.mock('#/features/workbench/resources/components/lazy-file-preview', () => ({
   },
 }))
 
-vi.mock('#/features/workbench/filesystem/components/context-explorer', () => ({
-  ContextExplorerHeader: ({ onRefresh }: { onRefresh: () => void }) => (
-    <button type="button" aria-label={mocks.refreshLabel} onClick={onRefresh} />
-  ),
-  ContextTree: () => null,
-  PanelTab: ({ label }: { label: string }) => (
-    <button type="button" role="tab">
-      {label}
-    </button>
-  ),
-  FilesystemResizeHandle: () => null,
-}))
+vi.mock(
+  '#/features/workbench/filesystem/components/context-explorer',
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    PanelTab: ({ label }: { label: string }) => (
+      <button type="button" role="tab">
+        {label}
+      </button>
+    ),
+    FilesystemResizeHandle: () => null,
+  }),
+)
 
 vi.mock('#/features/workbench/filesystem/components/agent-panel', () => ({
   AgentPanel: mocks.agent,
@@ -127,6 +145,17 @@ vi.mock('#/features/workbench/resources/components/find-palette', () => ({
 const FilesystemRoute = Route.options.component as ComponentType & {
   preload?: () => Promise<void>
 }
+function renderRoute() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(<FilesystemRoute />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  })
+}
+
 const firstFile = 'viking://user/default/memories/first.md'
 const secondFile = 'viking://user/default/memories/second.md'
 const parentDirectory = 'viking://user/default/memories/'
@@ -139,6 +168,11 @@ describe('filesystem context tree refresh', () => {
   afterEach(cleanup)
 
   beforeEach(() => {
+    mocks.list.mockReset().mockResolvedValue({
+      status: 200,
+      headers: {},
+      data: { status: 'ok', result: [] },
+    })
     mocks.provider = 'opensource'
     mocks.uploadProvider.mockClear()
     mocks.preview.mockClear()
@@ -151,12 +185,74 @@ describe('filesystem context tree refresh', () => {
     mocks.dataManagement.mockReset()
   })
 
+  it('applies the tree menu choice to expanded directories and restores it on remount', async () => {
+    const uri = 'viking://resources/'
+    const subdirectory = uri + 'project/'
+    mocks.search = { file: subdirectory + 'note.md', uri: subdirectory }
+    const older = { name: 'a.md', mod_time: '2026-01-01' }
+    const newer = { name: 'z.md', mod_time: '2026-02-01' }
+    mocks.list.mockImplementation(({ query }) => {
+      const contents: Partial<Record<string, unknown[]>> = {
+        'viking://': [{ name: 'resources', uri, is_dir: true }],
+        [uri]: [{ name: 'project', uri: subdirectory, is_dir: true }],
+        [subdirectory]:
+          query.sort_order === 'asc' ? [older, newer] : [newer, older],
+      }
+      return {
+        status: 200,
+        headers: {},
+        data: { status: 'ok', result: contents[query.uri] ?? [] },
+      }
+    })
+    const menu = () =>
+      fireEvent.click(
+        screen.getByRole('button', { name: 'explorer.sort.title' }),
+      )
+    const radio = (id: string) =>
+      screen.findByRole('menuitemradio', { name: 'explorer.sort.' + id })
+    localStorage.setItem('openviking.filesystem.treeSort', 'invalid json')
+    const view = renderRoute()
+    menu()
+    expect((await radio('mtimeDesc')).getAttribute('aria-checked')).toBe('true')
+    for (const [id, sortBy, sortOrder] of [
+      ['mtimeAsc', 'mtime', 'asc'],
+      ['nameDesc', 'name', 'desc'],
+      ['nameAsc', 'name', 'asc'],
+    ]) {
+      fireEvent.click(await radio(id))
+      await waitFor(() => {
+        for (const directory of [uri, subdirectory]) {
+          expect(mocks.list).toHaveBeenCalledWith({
+            query: expect.objectContaining({
+              uri: directory,
+              sort_by: sortBy,
+              sort_order: sortOrder,
+              node_limit: 200,
+            }),
+          })
+        }
+      })
+      await waitFor(() => {
+        const files = screen.getAllByRole('button', { name: /^(a|z)\.md$/ })
+        expect(files.map((button) => button.textContent)).toEqual(
+          sortOrder === 'asc' ? ['a.md', 'z.md'] : ['z.md', 'a.md'],
+        )
+      })
+      menu()
+    }
+    view.unmount()
+    renderRoute()
+    menu()
+    expect((await radio('nameAsc')).getAttribute('aria-checked')).toBe('true')
+    localStorage.removeItem('openviking.filesystem.treeSort')
+  })
+
   it('offers OVPack for the parent resource directory while a file is selected', async () => {
     mocks.search = {
       file: 'viking://resources/preferences/response-tone.md',
       uri: 'viking://resources/preferences/',
     }
-    render(<FilesystemRoute />)
+    renderRoute()
 
     await userEvent.click(
       screen.getByRole('button', { name: 'dataManagement:transferTitle' }),
@@ -173,7 +269,7 @@ describe('filesystem context tree refresh', () => {
       file: 'viking://resources/preferences/response-tone.md',
       uri: 'viking://resources/preferences/',
     }
-    render(<FilesystemRoute />)
+    renderRoute()
 
     await userEvent.click(
       screen.getByRole('button', { name: 'dataManagement:transferTitle' }),
@@ -187,7 +283,7 @@ describe('filesystem context tree refresh', () => {
   it('shows only the CLI tab for hosted reads while keeping local tools unavailable', async () => {
     mocks.provider = 'volcengine'
     mocks.search = { file: firstFile, panel: 'agent', uri: parentDirectory }
-    render(<FilesystemRoute />)
+    renderRoute()
     await userEvent.click(
       screen.getByRole('button', { name: 'dataManagement:historyTitle' }),
     )
@@ -212,7 +308,7 @@ describe('filesystem context tree refresh', () => {
 
   it('clears a deleted selected file from the preview and URL search', async () => {
     mocks.fetchFsStat.mockRejectedValue({ statusCode: 404 })
-    render(<FilesystemRoute />)
+    renderRoute()
 
     await userEvent.click(
       await screen.findByRole('button', { name: mocks.refreshLabel }),
@@ -238,7 +334,7 @@ describe('filesystem context tree refresh', () => {
         rejectStat = reject
       }),
     )
-    const { rerender } = render(<FilesystemRoute />)
+    const { rerender } = renderRoute()
 
     await userEvent.click(
       await screen.findByRole('button', { name: mocks.refreshLabel }),
