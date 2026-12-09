@@ -347,6 +347,7 @@ export default {
   "自动召回超时，未取得结果。": "Automatic recall timed out without results.",
   "召回失败": "Recall failed",
   "自动召回请求失败，未取得结果。": "Automatic recall failed without results.",
+  "旧版运行时将 HTTP 400 和 422 合并为此提示。该条轨迹未保留具体校验原因。": "Older runtimes combined HTTP 400 and 422 into this message. This trace did not retain the specific reason.",
   "未知会话": "Unknown chat",
   "命中 {0} 条": "Matches: {0}",
   "已复制": "Copied",

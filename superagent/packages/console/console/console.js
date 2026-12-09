@@ -1751,6 +1751,9 @@ function stepView(step, openKeys) {
     const body = [
       step.input ? h('div', { class: 'trace-io' }, h('span', { class: 'trace-io-label' }, t("输入")), h('pre', {}, pretty(step.input))) : null,
       step.output ? h('div', { class: 'trace-io' }, h('span', { class: 'trace-io-label' }, t("输出")), h('pre', {}, pretty(step.output))) : null,
+      step.failed && name.startsWith('openviking_') && [step.error, step.output].some((value) =>
+        (typeof value === 'string' ? value : JSON.stringify(value))?.includes('OpenViking rejected the input'))
+        ? h('p', { class: 'muted' }, t("旧版运行时将 HTTP 400 和 422 合并为此提示。该条轨迹未保留具体校验原因。")) : null,
       step.error ? h('div', { class: 'trace-io bad' }, h('span', { class: 'trace-io-label' }, t("错误")), h('pre', {}, String(step.error))) : null,
     ].filter(Boolean);
     const head = h('span', { class: 'trace-head' }, h('span', { class: 'trace-tag tool' }, t("工具")), h('b', { class: 'trace-name' }, name),

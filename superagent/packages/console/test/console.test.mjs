@@ -933,6 +933,20 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
   }, { fetchImpl });
 });
 
+test('only authentication and access errors mark a reachable OpenViking as unauthorized', async () => {
+  let status;
+  const fetchImpl = async (url) => new URL(url).pathname === '/api/v1/system/status'
+    ? Response.json({status:'error'}, {status})
+    : Response.json({status:'ok', result:[]});
+  await withConsole(async ({ get, dataDir }) => {
+    fs.writeFileSync(path.join(path.dirname(dataDir), 'ov.json'), JSON.stringify({url:'http://ov.test'}));
+    for (const [code, expected] of [[401,'unauthorized'], [403,'unauthorized'], [404,'error'], [422,'error']]) {
+      status = code;
+      assert.equal((await get('/api/instances/alpha/openviking')).body.state, expected);
+    }
+  }, { fetchImpl });
+});
+
 test('memory previews read scoped archive files and the instance soul', async () => {
   const meetings = 'viking://~/resources/meetings';
   const uri = meetings + '/123/note.md';
