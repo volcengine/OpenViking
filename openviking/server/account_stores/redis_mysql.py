@@ -17,6 +17,7 @@ from typing import Any, TypeVar
 from openviking.pyagfs.protocols import CacheRuntimeHandleProtocol
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
+    AccountStateExport,
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
@@ -737,6 +738,10 @@ class RedisMySQLAccountStore(AccountStore):
 
     async def get_account(self, account_id: str) -> AccountSummary | None:
         return await self._read_mysql(lambda: self._mysql.get_account(account_id))
+
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        """Maintenance exports always read MySQL directly, bypassing Redis."""
+        return await self._read_mysql(lambda: self._mysql.export_account_state(account_id))
 
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         return await self._read_mysql(lambda: self._mysql.get_frozen_files(account_id, user_id))

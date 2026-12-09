@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from typing_extensions import deprecated
 
 from openviking.server.account_stores.models import (
+    AccountStateExport,
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
@@ -34,6 +35,11 @@ class AccountStore(ABC):
     # Account
     @abstractmethod
     async def get_account(self, account_id: str) -> AccountSummary | None: ...
+
+    @abstractmethod
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        """Read credential-free state; missing returns None, deleting skips scans."""
+        ...
 
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         """Read one user's write restrictions."""
