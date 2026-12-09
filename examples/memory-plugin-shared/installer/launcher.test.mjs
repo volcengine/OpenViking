@@ -638,7 +638,11 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
     const box = sandbox();
     // Accepts the connection and never answers.
     const sockets = [];
-    const silent = createTcpServer((socket) => { sockets.push(socket); });
+    const silent = createTcpServer((socket) => {
+      // The losing download is cancelled, which on Windows resets the connection.
+      socket.on("error", () => {});
+      sockets.push(socket);
+    });
     await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
     try {
       await withServer(BOOTSTRAP_ROUTES(), async (site) => {
