@@ -58,19 +58,15 @@ class VikingDBItemCollectionMixin:
         return self.meta_data
 
     def _prepare_data_request(self, path: str, data: Dict[str, Any]) -> Dict[str, Any]:
-        meta = self._item_metadata()
-        account_sharded = meta is not None and is_account_sharded(meta)
-        shard_field = self.meta_data.get("ShardBy", self.meta_data.get("PartitionBy"))
-        maybe_account_sharded = account_sharded or (
-            meta is None and shard_field in (None, "account_id")
-        )
         if is_search_or_agg(path):
-            if maybe_account_sharded:
+            meta = self._item_metadata()
+            account_sharded = meta is not None and is_account_sharded(meta)
+            shard_field = self.meta_data.get("ShardBy", self.meta_data.get("PartitionBy"))
+            if account_sharded or (meta is None and shard_field in (None, "account_id")):
                 data = with_account_partition(data, require_scope=account_sharded)
-        elif path.endswith("/update") and maybe_account_sharded:
+        elif path.endswith("/update"):
             rows = data.get("data", [])
-            # ShardBy selects the record's partition and cannot be updated,
-            # even when a full OV record repeats its current account_id.
+            # Updates never change account ownership, and VikingDB forbids updating ShardBy.
             data = {
                 **data,
                 "data": [{k: v for k, v in row.items() if k != "account_id"} for row in rows],
