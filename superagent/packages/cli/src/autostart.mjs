@@ -22,7 +22,7 @@ const execFile = promisify(execFileCallback);
 const LABEL = 'com.superagent.agent';
 const STARTUP_ENTRY = 'superagent-autostart.vbs';
 
-export function systemdUnit({ homeDir, pathValue }) {
+export function systemdUnit({ homeDir, pathValue, system = false }) {
   return `[Unit]
 Description=OpenViking SuperAgent (local agent instances)
 After=network-online.target
@@ -36,7 +36,7 @@ ExecStop=${path.join(homeDir, '.ov-superagent', 'bin', 'ov-superagent')} stop
 Restart=on-failure
 
 [Install]
-WantedBy=default.target
+WantedBy=${system ? 'multi-user.target' : 'default.target'}
 `;
 }
 
@@ -104,12 +104,16 @@ export function startupEntry(homeDir, pathValue = null) {
   ].join('\r\n') + '\r\n';
 }
 
-export function autostartEnabled({ env = process.env, homeDir = defaultPlatform.homeDir(env) || os.homedir(), platform = defaultPlatform } = {}) {
+export function autostartEnabled({ env = process.env, homeDir = defaultPlatform.homeDir(env) || os.homedir(), platform = defaultPlatform, uid = process.getuid?.(), systemUnitDir = '/etc/systemd/system' } = {}) {
   if (platform.loginService === 'runit') {
     const directory = serviceDirectory(env);
     return fs.existsSync(path.join(directory, 'run')) && !fs.existsSync(path.join(directory, 'down'));
   }
-  return capabilitiesFor(platform).autostart && fs.existsSync(targets(homeDir, platform, env).file);
+  if (!capabilitiesFor(platform).autostart) return false;
+  // Root installs a system unit (see autostartCommand); check there too.
+  if (uid === 0 && platform.loginService === 'systemd'
+    && fs.existsSync(path.join(systemUnitDir, 'superagent.service'))) return true;
+  return fs.existsSync(targets(homeDir, platform, env).file);
 }
 
 // Roll back this attempt without deleting an already installed startup file.
@@ -142,6 +146,7 @@ export async function autostartCommand([action, ...extra], {
   execFileImpl = execFile,
   output = process.stdout,
   uid = process.getuid?.(),
+  systemUnitDir = '/etc/systemd/system',
 } = {}) {
   if (!['enable', 'disable'].includes(action) || extra.length) {
     output.write('usage: ovsa autostart <enable|disable>\n');
@@ -160,7 +165,16 @@ export async function autostartCommand([action, ...extra], {
   }
   if (action === 'disable') {
     if (platform.loginService === 'launchd') await execFileImpl('launchctl', ['bootout', `gui/${uid}`, file]).catch(() => {});
-    else await execFileImpl('systemctl', ['--user', 'disable', '--now', 'superagent.service']).catch(() => {});
+    else if (uid === 0) {
+      // Root may have a system unit instead of (or besides) a user unit.
+      const systemFile = path.join(systemUnitDir, 'superagent.service');
+      if (fs.existsSync(systemFile)) {
+        await execFileImpl('systemctl', ['disable', '--now', 'superagent.service']).catch(() => {});
+        fs.rmSync(systemFile, { force: true });
+        await execFileImpl('systemctl', ['daemon-reload']).catch(() => {});
+      }
+      await execFileImpl('systemctl', ['--user', 'disable', '--now', 'superagent.service']).catch(() => {});
+    } else await execFileImpl('systemctl', ['--user', 'disable', '--now', 'superagent.service']).catch(() => {});
     fs.rmSync(file, { force: true });
     if (platform.loginService !== 'launchd') await execFileImpl('systemctl', ['--user', 'daemon-reload']).catch(() => {});
     output.write(t('开机自启已关闭\n', 'Autostart is off\n'));
@@ -182,6 +196,24 @@ export async function autostartCommand([action, ...extra], {
       throw error;
     }
     output.write(t(`开机自启已开启（${file}）\n`, `Autostart is on (${file})\n`));
+    return 0;
+  }
+  if (uid === 0) {
+    // Root in a container/server has no user bus (user@0.service often
+    // fails, `systemctl --user` -> "Failed to connect to bus"), and linger
+    // is meaningless. Install a system unit instead.
+    const systemFile = path.join(systemUnitDir, 'superagent.service');
+    fs.mkdirSync(systemUnitDir, { recursive: true });
+    const restoreSystem = writeAutostartFile(systemFile, systemdUnit({ homeDir, pathValue, system: true }));
+    try {
+      await execFileImpl('systemctl', ['daemon-reload']);
+      await execFileImpl('systemctl', ['enable', 'superagent.service']);
+    } catch (error) {
+      restoreSystem();
+      await execFileImpl('systemctl', ['daemon-reload']).catch(() => {});
+      throw error;
+    }
+    output.write(t(`开机自启已开启（${systemFile}）\n`, `Autostart is on (${systemFile})\n`));
     return 0;
   }
   const loginctlUser = String(uid ?? env.USER ?? '');

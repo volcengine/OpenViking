@@ -263,3 +263,37 @@ test('Windows: Startup executes the launcher with existing or missing logs', { s
   }
 });
 
+
+test('Linux root: a system unit, no user bus or linger', async (t) => {
+  const directory = home(t);
+  const systemUnitDir = path.join(directory, 'etc-systemd-system');
+  const calls = [];
+  let output = '';
+  const code = await autostartCommand(['enable'], {
+    env: { PATH: '/usr/bin' }, homeDir: directory,
+    platform: { ...posix, loginService: 'systemd' }, uid: 0, systemUnitDir,
+    execFileImpl: async (command, args) => { calls.push([command, ...args]); return { stdout: '' }; },
+    output: { write: (text) => { output += text; } },
+  });
+  assert.equal(code, 0);
+  const unit = fs.readFileSync(path.join(systemUnitDir, 'superagent.service'), 'utf8');
+  assert.match(unit, /WantedBy=multi-user\.target/);
+  assert.deepEqual(calls, [
+    ['systemctl', 'daemon-reload'],
+    ['systemctl', 'enable', 'superagent.service'],
+  ]);
+  assert.equal(autostartEnabled({
+    env: {}, homeDir: directory, platform: { ...posix, loginService: 'systemd' }, uid: 0, systemUnitDir,
+  }), true);
+
+  const disableCalls = [];
+  const disableCode = await autostartCommand(['disable'], {
+    env: { PATH: '/usr/bin' }, homeDir: directory,
+    platform: { ...posix, loginService: 'systemd' }, uid: 0, systemUnitDir,
+    execFileImpl: async (command, args) => { disableCalls.push([command, ...args]); return { stdout: '' }; },
+    output: { write: () => {} },
+  });
+  assert.equal(disableCode, 0);
+  assert.equal(fs.existsSync(path.join(systemUnitDir, 'superagent.service')), false);
+  assert.ok(disableCalls.some((call) => call.join(' ') === 'systemctl disable --now superagent.service'));
+});
