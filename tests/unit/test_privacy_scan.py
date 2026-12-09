@@ -28,10 +28,6 @@ class _VikingFS:
             return {"isDir": True, "size": 0}
         raise AssertionError(f"unexpected stat: {uri}")
 
-    async def stat_raw(self, uri, *, ctx):  # noqa: ANN001
-        del ctx
-        raise AssertionError(f"unexpected stat_raw: {uri}")
-
     async def tree(self, uri, **kwargs):  # noqa: ANN001
         assert uri == "viking://resources/demo"
         assert kwargs["node_limit"] == privacy_scan.PRIVACY_SCAN_MAX_NODES

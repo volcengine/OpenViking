@@ -162,7 +162,7 @@ async def _scan_privacy_content(
         size = _entry_size(entry)
         if size is None:
             try:
-                file_stat = await service.viking_fs.stat_raw(file_uri, ctx=ctx)
+                file_stat = await service.viking_fs.stat(file_uri, ctx=ctx)
                 size = _entry_size(file_stat)
             except (NotFoundError, FileNotFoundError):
                 skip("not_found")
