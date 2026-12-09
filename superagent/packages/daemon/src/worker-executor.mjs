@@ -154,11 +154,19 @@ function rolloutFile(root, threadId) {
 }
 
 // agy keeps a conversation's transcript in its own home, which a worker's
-// config home links (prepareAgyGeminiDir).
-function agySessionFile(env, conversationId) {
-  const file = path.join(env.HOME || os.homedir(), '.gemini', 'antigravity-cli', 'brain', conversationId,
-    '.system_generated', 'logs', 'transcript_full.jsonl');
-  return fs.existsSync(file) ? file : null;
+// config home links (prepareAgyGeminiDir). When a worker created its own
+// antigravity-cli directory before ~/.gemini/antigravity-cli existed, check
+// the task's isolated config home as well.
+function agySessionFile(config, env, taskId, conversationId) {
+  const roots = [path.join(env.HOME || os.homedir(), '.gemini', 'antigravity-cli')];
+  if (config?.dataDir && taskId) roots.push(path.join(config.dataDir, 'workers', taskId, 'gemini', 'antigravity-cli'));
+  for (const root of roots) {
+    for (const name of ['transcript_full.jsonl', 'transcript.jsonl']) {
+      const file = path.join(root, 'brain', conversationId, '.system_generated', 'logs', name);
+      if (fs.existsSync(file)) return file;
+    }
+  }
+  return null;
 }
 
 // agy cuts off a rule's ending past 24 KB, and preferences in Chinese can take
@@ -180,7 +188,7 @@ export function sessionFile(config, env, runtime, taskId, sessionId) {
   if (runtime === 'qoder') return qoderSessionFile(config, env, sessionId);
   if (runtime === 'codex') return codexSessionFile(env, sessionId);
   if (runtime === 'traex') return traexSessionFile(env, sessionId);
-  if (runtime === 'agy') return agySessionFile(env, sessionId);
+  if (runtime === 'agy') return agySessionFile(config, env, taskId, sessionId);
   return piSessionFile(config, taskId, sessionId);
 }
 
@@ -511,7 +519,7 @@ export class WorkerExecutor {
     return { model: model && model !== runtime ? model : null, effort: effort || null };
   }
 
-  start({ task, prompt, authority, fork = null }) {
+  start({ task, prompt, authority, fork = null, onSession = null }) {
     const definition = RUNTIMES[task.runtime];
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
@@ -543,12 +551,24 @@ export class WorkerExecutor {
       });
       if (stopped) return { text: '', error: 'stopped' };
       const reader = definition.reader();
+      let reportedSession = task.native_session || null;
+      const notifySession = (sessionId) => {
+        if (!sessionId || sessionId === reportedSession) return;
+        reportedSession = sessionId;
+        try { onSession?.(sessionId); } catch { /* best-effort live visibility */ }
+      };
+      if (!task.native_session && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) {
+        notifySession(task.session_id);
+      }
       let stderr = '';
       return await new Promise((resolve) => {
         child = this.spawn(command, args, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
-        jsonLines(child.stdout, (event) => reader.line(event));
+        jsonLines(child.stdout, (event) => {
+          reader.line(event);
+          if (reader.state.nativeSession) notifySession(reader.state.nativeSession);
+        });
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
         child.once('error', (error) => resolve({ ...reader.state, error: safeError(error), transient: false }));

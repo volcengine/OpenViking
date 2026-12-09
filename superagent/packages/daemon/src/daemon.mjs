@@ -533,6 +533,7 @@ export class PersonalAgentDaemon {
               summary: `控制台 /${command}`, status: ok ? 'OK' : 'FAILED',
             }),
             logger: this.logger,
+            tasks: this.tasks,
           });
         } catch (error) {
           this.logger.warn('console_router_control_unavailable', { error: safeError(error) });

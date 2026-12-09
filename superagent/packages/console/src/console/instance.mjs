@@ -46,10 +46,12 @@ export function listInstances(env = process.env) {
     profile: agent.profile ?? null,
     workspace: agent.workspace,
     soulUri: agent.soulUri ?? null,
+    emailAccounts: agent.emailAccounts ?? [],
+    privacyConsent: agent.privacyConsent ?? null,
     isDefault: agent.id === deployment.defaultInstance,
     timerStorage: env.OV_SUPERAGENT_TIMER_STORAGE ?? deployment.env.OV_SUPERAGENT_TIMER_STORAGE ?? 'ov',
     // Where the runtimes keep worker sessions, as the daemon sees it.
-    sessionEnv: Object.fromEntries(['HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TRAE_HOME']
+    sessionEnv: Object.fromEntries(['HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TRAE_HOME', 'QODERCN_CONFIG_DIR', 'QODER_CONFIG_DIR', 'OV_SUPERAGENT_QODER_SITE']
       .map((key) => [key, env[key] ?? deployment.env[key]]).filter(([, value]) => typeof value === 'string')),
   }));
 }

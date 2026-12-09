@@ -29,6 +29,7 @@ export const TRANSCRIPT_FORMATS = Object.freeze({
   traex: 'TraeX rollout JSONL: conversation items in history_mutation append records or response_item lines',
   claude: 'Claude Code session JSONL: one event per line; `"type":"user"` and `"type":"assistant"` lines hold the conversation',
   qoder: 'Qoder CLI session JSONL (Claude Code format): `"type":"user"` and `"type":"assistant"` lines hold the conversation',
+  agy: 'Antigravity transcript JSONL: `"type":"USER_INPUT"` and `"type":"PLANNER_RESPONSE"` lines hold the conversation and tool calls',
 });
 
 function oneLine(text) {
@@ -120,6 +121,23 @@ const READERS = {
       if (part?.type === 'tool_use') return [{ role: 'tool', text: call(part.name, part.input) }];
       return [];
     });
+  },
+  agy(event) {
+    if (event.type === 'USER_INPUT') {
+      const text = typeof event.content === 'string' ? event.content.trim() : '';
+      return text ? [{ role: 'input', text }] : [];
+    }
+    if (event.type !== 'PLANNER_RESPONSE') return [];
+    const entries = [];
+    if (typeof event.content === 'string' && event.content.trim()) {
+      entries.push({ role: 'worker', text: event.content });
+    }
+    if (Array.isArray(event.tool_calls)) {
+      for (const toolCall of event.tool_calls) {
+        if (toolCall?.name) entries.push({ role: 'tool', text: call(toolCall.name, toolCall.args) });
+      }
+    }
+    return entries;
   },
 };
 READERS.qoder = READERS.claude;

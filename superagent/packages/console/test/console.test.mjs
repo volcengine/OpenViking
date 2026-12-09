@@ -859,6 +859,14 @@ test('console reads the end of an instance\'s log, then only what was written si
     assert.deepEqual(second.lines.map((line) => line.text), ['half', 'turn_started']);
     assert.deepEqual((await get(`/api/instances/alpha/logs?after=${second.next}`)).body.lines, []);
 
+    const longValue = 'x'.repeat(4500);
+    fs.writeFileSync(outLog, [JSON.stringify([{ value: longValue }]), `[WARN] value=${longValue}`, ''].join('\n'));
+    const [array, plain] = (await get('/api/instances/alpha/logs')).body.lines;
+    assert.equal(array.jsonArray, true);
+    assert.ok(array.text.endsWith('…'));
+    assert.ok(plain.text.endsWith('…'));
+    assert.ok(!plain.jsonArray);
+
     // A long file: its end only, from a whole line on, at most 400 lines.
     fs.writeFileSync(outLog, Array.from({ length: 6000 }, (_, index) => record(`记录 ${index}`)).join(''));
     const tail = (await get('/api/instances/alpha/logs')).body;
@@ -1544,5 +1552,164 @@ test('conversations directory aggregates chats with counts, missing decisions, f
     assert.equal(jumped.body.hasNewer, true);
     assert.ok(jumped.body.entries.some((e) => e.seq === 205));
     assert.equal((await get('/api/instances/alpha/review-flow?connector=lark&chat=oc_1&cursor=100:0:1&aroundSeq=205')).status, 400);
+  });
+});
+
+test('console decodes percent-encoded chat ids such as WeChat and doc comment ids', async () => {
+  await withConsole(async ({ get, dataDir }) => {
+    const weixinId = 'o9cq800ewtWGzqezRzf0L567QVY8@im.wechat';
+    const docId = 'doc:docx:token123';
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.prepare(`INSERT INTO connector_events(seq, event_id, content, source, sender_id, sender_type, message_id, kind, chat_id, chat_type, create_time_ms)
+      VALUES (?, ?, ?, ?, ?, 'user', ?, 'message.created', ?, ?, ?)`)
+      .run(50, 'ev_wx', '招行卡能付吗', 'weixin', weixinId, 'wx_1', weixinId, 'p2p', NOW - 5_000);
+    db.prepare(`INSERT INTO outbox(id, action, payload_json, status, connector, chat_id, created_at_ms, sent_at_ms)
+      VALUES (?, 'message.send', ?, 'SENT', 'weixin', ?, ?, ?)`)
+      .run(50, JSON.stringify({ chat_id: weixinId, text: '可以的' }), weixinId, NOW - 4_000, NOW - 4_000);
+    db.prepare(`INSERT INTO connector_events(seq, event_id, content, source, sender_id, sender_type, message_id, kind, chat_id, chat_type, create_time_ms)
+      VALUES (?, ?, ?, ?, ?, 'user', ?, 'message.created', ?, ?, ?)`)
+      .run(51, 'ev_doc', '这里改一下', 'lark', 'ou_1', 'dm_1', docId, 'doc_comment', NOW - 3_000);
+    db.close();
+
+    const wx = await get(`/api/instances/alpha/chats/${encodeURIComponent(weixinId)}`);
+    assert.equal(wx.status, 200);
+    assert.equal(wx.body.id, weixinId);
+    assert.deepEqual(wx.body.messages.map((item) => item.text), ['招行卡能付吗', '可以的']);
+
+    const doc = await get(`/api/instances/alpha/chats/${encodeURIComponent(docId)}`);
+    assert.equal(doc.status, 200);
+    assert.equal(doc.body.id, docId);
+    assert.equal(doc.body.messages[0].text, '这里改一下');
+
+    assert.equal((await get('/api/instances/alpha/chats/%ZZ')).status, 404);
+    assert.equal((await get('/api/instances/alpha/chats/..%2Fetc')).status, 404);
+  });
+});
+
+test('console reads active agy worker sessions via last_session before native_session is committed', async () => {
+  await withConsole(async ({ get, dataDir, root }) => {
+    const convId = 'conv-live-agy-1';
+    const logsDir = path.join(root, '.gemini', 'antigravity-cli', 'brain', convId, '.system_generated', 'logs');
+    fs.mkdirSync(logsDir, { recursive: true });
+    fs.writeFileSync(path.join(logsDir, 'transcript_full.jsonl'), [
+      JSON.stringify({ step_index: 1, type: 'USER_INPUT', source: 'USER_EXPLICIT', content: '[task t244] export frontend' }),
+      JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', source: 'MODEL', tool_calls: [{ name: 'run_command', args: { CommandLine: 'npm test' } }] }),
+      JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', source: 'MODEL', content: 'Tests are passing.' }),
+    ].join('\n') + '\n');
+
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.exec('ALTER TABLE tasks ADD COLUMN last_session TEXT');
+    db.prepare(`INSERT INTO tasks(id, title, status, runtime, model, effort, session_id, workdir, requester_name, turns, created_at_ms, updated_at_ms, native_session, last_session)
+      VALUES ('t244', 'export frontend', 'running', 'agy', 'gemini-4-neon-high', '', 'sid-244', '/tmp/t244', 'Ada', 1, ?, ?, NULL, ?)`)
+      .run(NOW - 10_000, NOW - 1_000, convId);
+    db.close();
+
+    const task = await get('/api/instances/alpha/tasks/t244');
+    assert.equal(task.status, 200);
+    assert.equal(task.body.hasSession, true);
+
+    const session = await get('/api/instances/alpha/tasks/t244/session');
+    assert.equal(session.status, 200);
+    assert.equal(session.body.state, 'ok');
+    assert.equal(session.body.runtime, 'agy');
+    assert.deepEqual(session.body.entries, [
+      { role: 'input', text: '[task t244] export frontend' },
+      { role: 'tool', text: 'run_command {"CommandLine":"npm test"}' },
+      { role: 'worker', text: 'Tests are passing.' },
+    ]);
+
+    // Old databases can retain the previous runtime's session after a handover.
+    const moved = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    moved.exec("CREATE TABLE task_handovers(task_id TEXT, turn INTEGER)");
+    moved.exec("INSERT INTO task_handovers VALUES ('t244', 1)");
+    moved.exec("UPDATE tasks SET runtime = 'claude' WHERE id = 't244'");
+    moved.close();
+    assert.equal((await get('/api/instances/alpha/tasks/t244')).body.hasSession, false);
+    assert.equal((await get('/api/instances/alpha/tasks/t244/session')).body.state, 'none');
+  });
+});
+
+test('console reads Qoder sessions from the configured site and directory', async () => {
+  await withConsole(async ({ get, dataDir, manifest, root }) => {
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.exec("UPDATE tasks SET runtime = 'qoder', native_session = 'session-q' WHERE id = 't1'");
+    db.close();
+    const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    for (const [site, key] of [['cn', 'QODERCN_CONFIG_DIR'], ['global', 'QODER_CONFIG_DIR']]) {
+      config.env.OV_SUPERAGENT_QODER_SITE = site;
+      config.env[key] = path.join(root, site);
+      fs.writeFileSync(manifest, JSON.stringify(config));
+      const dir = path.join(config.env[key], 'projects', 'worker');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'session-q.jsonl'), JSON.stringify({ type: 'user', message: { content: site } }));
+      const { body } = await get('/api/instances/alpha/tasks/t1/session');
+      assert.equal(body.state, 'ok');
+      assert.deepEqual(body.entries, [{ role: 'input', text: site }]);
+    }
+  });
+});
+
+test('console stops waiting or running tasks via the daemon and gates read-only consoles', async () => {
+  const apiKey = 'console-stop-key';
+  await withConsole(async ({ get, post, manifest, dataDir }) => {
+    const state = new Map([
+      ['t56', { id: 't56', title: '核对旧文档与新需求页的归属', status: 'waiting', ended_at_ms: null }],
+    ]);
+    const stopCalls = [];
+    const tasksStub = {
+      get: (id) => state.get(id) ?? null,
+      isLive: (task) => !['done', 'blocked', 'dropped', 'failed', 'stopped'].includes(task.status),
+      stop: (id, reason) => {
+        stopCalls.push([id, reason]);
+        const item = state.get(id);
+        item.status = 'stopped';
+        item.ended_at_ms = NOW;
+        return item;
+      },
+    };
+    const logger = { warn() {}, error() {} };
+    const config = { dataDir, host: '127.0.0.1', port: 0, scheduler: 'workers' };
+    const daemon = await startHttpApi({
+      config, logger, store: {}, consoleRouter: createConsoleRouter({
+        config, logger, ready: () => true, available: () => ({}),
+        runtime: { async snapshot() { return { runtime: 'codex', model: '', effort: '', revision: 0, models: [] }; } },
+        record() {},
+        tasks: tasksStub,
+      }),
+    });
+    try {
+      const { port } = daemon.address();
+      const manifestValue = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      manifestValue.agents[0].port = port;
+      fs.writeFileSync(manifest, JSON.stringify(manifestValue));
+
+      const stopped = await post('/api/instances/alpha/tasks/t56/stop', { reason: 'no longer needed' });
+      assert.equal(stopped.status, 200);
+      assert.deepEqual(stopped.body, { ok: true, id: 't56', status: 'stopped', endedAt: NOW });
+      assert.deepEqual(stopCalls, [['t56', 'console: no longer needed']]);
+
+      const again = await post('/api/instances/alpha/tasks/t56/stop', {});
+      assert.equal(again.status, 409);
+      assert.equal(again.body.error, 'task_already_ended');
+
+      const missing = await post('/api/instances/alpha/tasks/t99/stop', {});
+      assert.equal(missing.status, 404);
+      assert.equal(missing.body.error, 'task_not_found');
+
+      const list = await get('/api/instances/alpha/tasks', { authorization: `Bearer ${apiKey}` });
+      assert.equal(list.status, 200);
+      assert.equal(list.body.writable, true);
+    } finally {
+      await new Promise((resolve) => daemon.close(resolve));
+    }
+  }, { apiKey });
+
+  // Without API key the console is read-only and refuses task stop.
+  await withConsole(async ({ get, post }) => {
+    const list = await get('/api/instances/alpha/tasks');
+    assert.equal(list.body.writable, false);
+    const refused = await post('/api/instances/alpha/tasks/t2/stop', {});
+    assert.equal(refused.status, 403);
+    assert.equal(refused.body.error, 'api_key_required');
   });
 });

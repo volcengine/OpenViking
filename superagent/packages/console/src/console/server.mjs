@@ -115,6 +115,8 @@ export async function createConsoleServer({
   logger = null,
   larkReader = undefined,
   setup = undefined,
+  channelFlows = undefined,
+  instanceCreator = undefined,
   // The console's job runner (createUpgradeServer().jobs); without it the
   // pages show an instance's process and logs but cannot start or stop it.
   jobs = null,
@@ -123,7 +125,8 @@ export async function createConsoleServer({
     path.join(path.dirname(resolveDeploymentManifestPath(env)), 'console-sources.json') }),
 } = {}) {
   const api = createConsoleApi({ env, fetchImpl, lark: larkReader, writable: Boolean(apiKey), jobs,
-    ...(setup ? { setup } : {}), ...(service ? { service } : {}) });
+    ...(setup ? { setup } : {}), ...(service ? { service } : {}),
+    ...(channelFlows ? { channelFlows } : {}), ...(instanceCreator ? { instanceCreator } : {}) });
   const frontendDir = path.join(path.resolve(publicDir), path.sep);
   if (!apiKey && !LOOPBACK.includes(host === '::1' ? '[::1]' : host)) {
     throw new Error(`the console listens beyond this machine (${host}) only with ${API_KEY_ENV} set`);

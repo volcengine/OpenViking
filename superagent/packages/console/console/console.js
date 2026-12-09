@@ -11,6 +11,8 @@ import { localized, language, setLanguage, t } from './i18n.js';
 import { ConsoleError, createConsoleClient } from './client.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
+import { createChannelAddPage } from './channel-add.js';
+import { createInstanceNewPage } from './instance-new.js';
 
 const RUNTIME_BRANDS = new Map([
   ['codex', 'codex.png'],
@@ -108,7 +110,7 @@ function logo(runtime, size = '') {
     : runtimeLabel(runtime).slice(0, 1));
 }
 
-const CHANNEL_BRAND = new Set(['lark', 'weixin']);
+const CHANNEL_BRAND = new Set(['lark', 'weixin', 'email', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk']);
 // A mailbox Connector is `email-<name>`; the rest are named after their IM.
 const channelType = (id) => (/^email-/.test(id) ? 'email' : id);
 function channelLabel(id) {
@@ -156,10 +158,41 @@ function modelInline(item, defaultLabel = t("Runtime 默认")) {
   return defaultLabel;
 }
 
+const EFFORT_LEVEL_ORDER = ['none', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const MODEL_EFFORT_SUFFIX = /^(.+)-(none|off|minimal|low|medium|high|xhigh|max|ultra)$/;
+
+function splitModelEffort(modelId) {
+  if (typeof modelId !== 'string' || !modelId) return null;
+  const match = MODEL_EFFORT_SUFFIX.exec(modelId);
+  return match ? { base: match[1], effort: match[2] } : null;
+}
+
+function inferredModelEffort(item) {
+  if (!item) return '';
+  if (item.effort) return item.effort;
+  if (item.defaultEffort) return item.defaultEffort;
+  if (item.runtime !== 'agy') return '';
+  return splitModelEffort(item.model || item.resolvedModel)?.effort ?? '';
+}
+
+function modelEffortVariants(runtime, modelId, models = []) {
+  if (runtime !== 'agy') return null;
+  const parsed = splitModelEffort(modelId);
+  if (!parsed) return null;
+  const targets = new Map([[parsed.effort, modelId]]);
+  for (const candidate of models) {
+    const split = splitModelEffort(candidate);
+    if (split && split.base === parsed.base) targets.set(split.effort, candidate);
+  }
+  const levels = EFFORT_LEVEL_ORDER.filter((level) => targets.has(level));
+  return { active: parsed.effort, levels, targets };
+}
+
 function effortInline(item, defaultLabel = t("默认"), { compactFollow = false } = {}) {
-  const effort = item?.effort || '';
-  const fallback = item?.defaultEffort || '';
-  const followsRouter = item?.effortSource === 'router';
+  const modelEffort = item?.runtime === 'agy' ? splitModelEffort(item.model)?.effort : '';
+  const effort = item?.effort || modelEffort;
+  const fallback = inferredModelEffort(item);
+  const followsRouter = (item?.effort ? item.effortSource : item?.modelSource) === 'router';
   if (effort) {
     const chip = h('span', { class: 'chip' }, effort);
     if (!followsRouter) return chip;
@@ -515,6 +548,17 @@ const BOARD = localized(() => ([
   ['other', t("其他已结束"), ['blocked', 'failed', 'dropped', 'stopped'], 'bad'],
 ]));
 
+const LIVE_TASK_STATUSES = new Set(['running', 'waiting', 'queued']);
+const isLiveTask = (task) => LIVE_TASK_STATUSES.has(task?.status);
+
+const TASK_STOP_ERRORS = localized(() => ({
+  api_key_required: t("配置管理台 API Key 后才能结束任务。"),
+  task_already_ended: t("这个任务已经结束。"),
+  tasks_disabled: t("这个实例没有启用后台任务。"),
+  task_not_found: t("任务不存在，或不属于当前实例。"),
+  router_unavailable: t("当前实例未运行或尚未升级，暂时无法结束任务。"),
+}));
+
 async function renderTasks(seq) {
   const data = await api().tasks();
   if (seq !== state.seq) return;
@@ -564,7 +608,10 @@ async function renderTasks(seq) {
           h('span', {}, label),
           subLabel ? h('span', { class: 'column-sub num' }, subLabel) : null,
           h('span', { class: `count num ${tasks.length ? '' : 'zero'}`.trim() }, tasks.length)),
-        columnCards(tasks, key, filter === 'all' && (key === 'done' || key === 'other') ? 4 : Infinity, { filtered: Boolean(query) }));
+        columnCards(tasks, key, filter === 'all' && (key === 'done' || key === 'other') ? 4 : Infinity, {
+          filtered: Boolean(query),
+          writable: Boolean(data.writable),
+        }));
     }).filter(Boolean);
     boardWrap.replaceChildren(h('div', { class: 'board', style: `--cols:${columns.length}` }, columns));
   }
@@ -576,7 +623,7 @@ async function renderTasks(seq) {
     boardWrap);
 }
 
-function columnCards(tasks, key, limit, { filtered = false } = {}) {
+function columnCards(tasks, key, limit, { filtered = false, writable = false } = {}) {
   if (!tasks.length) {
     if (filtered) return h('div', { class: 'empty' }, t("没有匹配的任务"));
     if (key === 'running') {
@@ -587,16 +634,16 @@ function columnCards(tasks, key, limit, { filtered = false } = {}) {
     }
     return h('div', { class: 'empty' }, t("暂无"));
   }
-  const shown = tasks.slice(0, limit).map((task) => taskCard(task, key));
+  const shown = tasks.slice(0, limit).map((task) => taskCard(task, key, { writable }));
   if (tasks.length <= limit) return shown;
   const foot = h('div', { class: 'column-foot' },
     h('button', { class: 'link-btn', type: 'button', onclick: () => {
-      foot.replaceWith(...tasks.slice(limit).map((task) => taskCard(task, key)));
+      foot.replaceWith(...tasks.slice(limit).map((task) => taskCard(task, key, { writable })));
     } }, t("仅展示最近 {0} 条 · 共 {1} 项", limit, tasks.length)));
   return [...shown, foot];
 }
 
-function taskCard(task, key) {
+function taskCard(task, key, { writable = false } = {}) {
   const [statusText] = TASK_STATUS[task.status] ?? [task.status, ''];
   const idMark = key === 'waiting' ? ['●', 'warn']
     : key === 'done' ? ['✓', 'ok']
@@ -608,9 +655,20 @@ function taskCard(task, key) {
 
   let bodyNode = null;
   let footNode = null;
+  const hasQuickStop = key === 'waiting' && writable;
   if (key === 'waiting') {
     bodyNode = excerpt ? h('p', { class: 'card-desc' }, excerpt) : null;
-    footNode = h('div', { class: 'card-foot' }, metaLeft, h('span', { class: 'card-action-tag warn' }, t("查看")));
+    footNode = h('div', { class: 'card-foot' }, metaLeft,
+      h('span', { class: 'card-actions' },
+        hasQuickStop ? h('button', {
+          class: 'card-action-btn danger', type: 'button',
+          onclick: (event) => {
+            event.stopPropagation();
+            const cardEl = event.currentTarget.closest('.card');
+            openTask(task.id, cardEl, { confirmStop: true });
+          },
+        }, t("结束")) : null,
+        h('span', { class: 'card-action-tag warn' }, t("查看"))));
   } else if (key === 'done') {
     footNode = h('div', { class: 'card-foot' },
       excerpt ? h('span', { class: 'card-foot-summary', title: excerpt }, excerpt) : metaLeft,
@@ -624,13 +682,28 @@ function taskCard(task, key) {
       task.model ? h('span', { class: 'chip num' }, task.model) : null);
   }
 
-  return h('button', { class: 'card', type: 'button', 'data-task': task.id, onclick: (event) => openTask(task.id, event.currentTarget) },
+  const children = [
     h('div', { class: 'card-top' },
       h('span', { class: `card-id num ${idMark[1]}` }, h('span', { 'aria-hidden': 'true' }, idMark[0]), task.id),
       h('span', { class: 'num' }, time(task.updatedAt, { date: true }))),
     h('div', { class: 'card-title' }, task.title),
     bodyNode,
-    footNode);
+    footNode,
+  ];
+  if (hasQuickStop) {
+    return h('div', {
+      class: 'card', role: 'button', tabindex: '0', 'data-task': task.id,
+      onclick: (event) => openTask(task.id, event.currentTarget),
+      onkeydown: (event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openTask(task.id, event.currentTarget);
+        }
+      },
+    }, ...children);
+  }
+  return h('button', { class: 'card', type: 'button', 'data-task': task.id, onclick: (event) => openTask(task.id, event.currentTarget) }, ...children);
 }
 
 function openDrawer(title, body, returnFocus, size = '') {
@@ -660,43 +733,122 @@ function closeDrawer() {
   if (target?.isConnected) target.focus({ preventScroll: true });
 }
 
-async function openTask(taskId, card) {
+async function openTask(taskId, card, { confirmStop = false } = {}) {
   const body = h('div', {}, h('div', { class: 'section' }, h('div', { class: 'skeleton' })));
   openDrawer(t("任务详情"), body, card, 'wide');
   const instance = state.instance;
-  let task;
-  try {
-    task = await api().task(taskId);
-  } catch (error) {
-    if (instance === state.instance && !drawer.hidden) body.replaceChildren(h('div', { class: 'section' }, h('div', { class: 'banner bad' }, errorText(error))));
-    return;
-  }
-  if (instance !== state.instance || drawer.hidden) return;
-  const [statusText, tone] = TASK_STATUS[task.status] ?? [task.status, ''];
-  const overview = taskOverview(task);
-  const sessionPane = h('div', {});
-  const panes = { overview, session: sessionPane };
-  const tabs = h('div', { class: 'tabs', role: 'tablist' });
-  const content = h('div', {}, overview);
-  const select = (key) => {
-    for (const tab of tabs.children) {
-      const active = tab.dataset.key === key;
-      tab.classList.toggle('active', active);
-      tab.setAttribute('aria-selected', String(active));
+  const source = sourceState.id;
+  const sameInstance = () => instance === state.instance && source === sourceState.id;
+  async function drawTask(initialConfirm = false, notice = null) {
+    let task;
+    try {
+      task = await api().task(taskId);
+    } catch (error) {
+      if (sameInstance() && body.isConnected) {
+        body.replaceChildren(h('div', { class: 'section' },
+          notice ? h('div', { class: 'task-stop-note ok', role: 'status' }, notice) : null,
+          h('div', { class: 'banner bad' }, errorText(error))));
+      }
+      return;
     }
-    content.replaceChildren(panes[key]);
-    if (key === 'session' && !sessionPane.dataset.loaded) loadSession(task, sessionPane);
-  };
-  tabs.append(
-    h('button', { class: 'tab active', role: 'tab', 'aria-selected': 'true', 'data-key': 'overview', onclick: () => select('overview') }, t("概览")),
-    h('button', { class: 'tab', role: 'tab', 'aria-selected': 'false', 'data-key': 'session', onclick: () => select('session') }, t("Session 对话")));
-  body.replaceChildren(
-    h('div', { class: 'drawer-title' }, h('h3', {}, task.title),
-      h('div', { class: 'drawer-meta' }, h('span', { class: `chip ${tone}` }, statusText), h('span', { class: 'muted num' }, task.id),
-        task.runtime ? runtimeChip(task.runtime) : null,
-        task.model ? h('span', { class: 'chip num', title: t("模型") }, task.model) : null,
-        task.effort ? h('span', { class: 'chip num', title: t("推理档位") }, task.effort) : null)),
-    tabs, content);
+    if (!sameInstance() || !body.isConnected) return;
+    const [statusText, tone] = TASK_STATUS[task.status] ?? [task.status, ''];
+    const live = isLiveTask(task);
+    const local = !sourceState.id;
+    const canStop = local && live && Boolean(task.writable);
+    const taskEffort = task.effort || inferredModelEffort(task);
+    let confirming = Boolean(initialConfirm && canStop);
+    let stopping = false;
+    let stopError = '';
+    const stopArea = h('div', { class: 'task-stop-area' });
+
+    const triggerStopBtn = local && live ? h('button', {
+      class: 'btn small danger', type: 'button',
+      disabled: !canStop,
+      title: canStop ? t("结束这个任务") : t("配置管理台 API Key 后可在页面结束任务，或在私聊发送 /tasks stop {0}", task.id),
+      onclick: () => {
+        if (!canStop || stopping) return;
+        stopError = '';
+        confirming = !confirming;
+        drawStopArea();
+        if (confirming) stopArea.querySelector('[data-confirm-stop]')?.focus();
+      },
+    }, t("结束任务")) : null;
+
+    async function runStop() {
+      if (!canStop || stopping) return;
+      stopping = true;
+      stopError = '';
+      drawStopArea();
+      let result = t("已结束任务。请求人不会自动收到通知，未读的追加消息已交回 Router。");
+      try {
+        await api().stopTask(task.id, {});
+      } catch (error) {
+        if (error?.code !== 'task_already_ended') {
+          if (!sameInstance() || !body.isConnected) return;
+          stopping = false;
+          stopError = TASK_STOP_ERRORS[error?.code] ?? errorText(error);
+          drawStopArea();
+          return;
+        }
+        result = TASK_STOP_ERRORS.task_already_ended;
+      }
+      if (!sameInstance()) return;
+      if (state.page === 'tasks' || state.page === 'status') void render();
+      if (!body.isConnected) return;
+      confirming = false;
+      triggerStopBtn.disabled = true;
+      drawStopArea();
+      await drawTask(false, result);
+    }
+
+    function drawStopArea() {
+      const nodes = [];
+      if (notice) nodes.push(h('div', { class: 'task-stop-note ok', role: 'status' }, notice));
+      if (confirming && canStop) {
+        nodes.push(h('div', { class: 'task-stop-confirm' },
+          h('p', {}, t("结束后任务会移入“已停止”，不会自动通知请求人；Worker 还没读到的追加消息会交回 Router。")),
+          h('div', { class: 'service-confirm-actions' },
+            h('button', { class: 'btn small', type: 'button', disabled: stopping, onclick: () => { confirming = false; stopError = ''; drawStopArea(); triggerStopBtn?.focus(); } }, t("取消")),
+            h('button', { class: 'btn small danger', type: 'button', disabled: stopping, 'data-confirm-stop': '1', onclick: runStop }, stopping ? t("正在结束…") : t("确认结束")))));
+      } else if (local && live && !canStop) {
+        nodes.push(h('div', { class: 'muted small-line' }, t("只读模式：配置 API Key 后可在此结束，或在私聊发送 "), h('span', { class: 'mono' }, `/tasks stop ${task.id}`), t("。")));
+      }
+      if (stopError) nodes.push(h('div', { class: 'banner bad', role: 'status' }, stopError));
+      stopArea.replaceChildren(...nodes);
+      stopArea.hidden = nodes.length === 0;
+    }
+
+    const overview = taskOverview(task);
+    const sessionPane = h('div', {});
+    const panes = { overview, session: sessionPane };
+    const tabs = h('div', { class: 'tabs', role: 'tablist' });
+    const content = h('div', {}, overview);
+    const select = (key) => {
+      for (const tab of tabs.children) {
+        const active = tab.dataset.key === key;
+        tab.classList.toggle('active', active);
+        tab.setAttribute('aria-selected', String(active));
+      }
+      content.replaceChildren(panes[key]);
+      if (key === 'session' && !sessionPane.dataset.loaded) loadSession(task, sessionPane);
+    };
+    tabs.append(
+      h('button', { class: 'tab active', role: 'tab', 'aria-selected': 'true', 'data-key': 'overview', onclick: () => select('overview') }, t("概览")),
+      h('button', { class: 'tab', role: 'tab', 'aria-selected': 'false', 'data-key': 'session', onclick: () => select('session') }, t("Session 对话")));
+    drawStopArea();
+    body.replaceChildren(
+      h('div', { class: 'drawer-title' },
+        h('div', { class: 'drawer-title-row' }, h('h3', {}, task.title), triggerStopBtn),
+        h('div', { class: 'drawer-meta' }, h('span', { class: `chip ${tone}` }, statusText), h('span', { class: 'muted num' }, task.id),
+          task.runtime ? runtimeChip(task.runtime) : null,
+          task.model ? h('span', { class: 'chip num', title: t("模型") }, task.model) : null,
+          taskEffort ? h('span', { class: 'chip num', title: t("推理档位") }, taskEffort) : null),
+        stopArea),
+      tabs, content);
+    if (confirming) stopArea.querySelector('[data-confirm-stop]')?.focus();
+  }
+  await drawTask(confirmStop);
 }
 
 // Input lines start with the daemon's [ … ] metadata; the console shows what was written.
@@ -767,7 +919,9 @@ async function loadSession(task, pane) {
     pane.replaceChildren(h('div', { class: 'section' }, h('div', { class: 'banner bad' }, errorText(error))));
     return;
   }
-  const head = h('h4', { class: 'drawer-meta' }, 'Worker Session', runtimeChip(data.runtime));
+  const head = h('div', { class: 'session-head' },
+    h('h4', { class: 'drawer-meta' }, 'Worker Session', runtimeChip(data.runtime)),
+    h('button', { class: 'btn small', type: 'button', onclick: () => loadSession(task, pane) }, t("刷新")));
   const notice = { none: t("这个任务还没有 Worker 会话。"), missing: t("会话记录已被清理或不在本机。"), unsupported: t("暂不支持读取 {0} 的会话记录，或记录为空。", runtimeLabel(data.runtime)) }[data.state];
   if (notice) {
     pane.replaceChildren(h('div', { class: 'section' }, head, h('div', { class: 'note-box' }, notice)));
@@ -944,17 +1098,37 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     }));
 
     const activeEffort = shown.effort || shown.defaultEffort || '';
-    const effortList = live?.efforts?.length ? live.efforts : (activeEffort ? [activeEffort] : []);
-    effortGroup.replaceChildren(...(effortList.length ? effortList.map((level) => {
-      const active = level === activeEffort;
-      return h('button', {
-        type: 'button',
-        class: `router-pill ${active ? 'active' : ''}`.trim(),
-        'aria-pressed': String(active),
-        disabled: !canEdit || (shown.effort ? active : false),
-        onclick: () => quickApply('effort', level),
-      }, level);
-    }) : [h('span', { class: 'muted', style: 'padding:0 6px;font-size:12px' }, '—')]));
+    const suffixVariants = !live?.efforts?.length
+      ? modelEffortVariants(shown.runtime, shown.model || shown.resolvedModel, live?.models ?? [])
+      : null;
+    if (live?.efforts?.length || activeEffort) {
+      const effortList = live?.efforts?.length ? live.efforts : [activeEffort];
+      effortGroup.replaceChildren(...effortList.map((level) => {
+        const active = level === activeEffort;
+        return h('button', {
+          type: 'button',
+          class: `router-pill ${active ? 'active' : ''}`.trim(),
+          'aria-pressed': String(active),
+          disabled: !canEdit || (shown.effort ? active : false),
+          onclick: () => quickApply('effort', level),
+        }, level);
+      }));
+    } else if (suffixVariants) {
+      effortGroup.replaceChildren(...suffixVariants.levels.map((level) => {
+        const active = level === suffixVariants.active;
+        const targetModel = suffixVariants.targets.get(level);
+        return h('button', {
+          type: 'button',
+          class: `router-pill ${active ? 'active' : ''}`.trim(),
+          'aria-pressed': String(active),
+          disabled: !canEdit || active || !targetModel,
+          title: targetModel ? `${level} (${targetModel})` : level,
+          onclick: () => quickApply('model', targetModel),
+        }, level);
+      }));
+    } else {
+      effortGroup.replaceChildren(h('span', { class: 'muted', style: 'padding:0 6px;font-size:12px' }, '—'));
+    }
 
     const activeScheduler = live?.scheduler ?? configuredScheduler;
     const schedulerChoices = activeScheduler === 'legacy' || configuredScheduler === 'legacy'
@@ -1189,7 +1363,7 @@ async function renderSettings(seq) {
     workerBody.replaceChildren(
       h('div', { class: 'worker-cell' }, h('span', {}, 'Runtime'), h('span', { class: 'chip' }, runtimeLabel(worker.runtime))),
       h('div', { class: 'worker-cell' }, h('span', {}, t("模型")), h('span', {}, worker.model || worker.resolvedModel ? h('span', { class: 'mono' }, worker.model || worker.resolvedModel) : t("CLI 默认"))),
-      h('div', { class: 'worker-cell' }, h('span', {}, t("推理档位")), h('span', { class: 'chip' }, worker.effort || worker.defaultEffort || t("CLI 默认"))));
+      h('div', { class: 'worker-cell' }, h('span', {}, t("推理档位")), effortInline(worker, t("CLI 默认"))));
   }
 
   const otherChannels = data.connectors.filter((id) => id !== data.channel);
@@ -1238,6 +1412,7 @@ async function renderSettings(seq) {
 
 async function renderChannels(seq) {
   const [source] = state.path;
+  if (source === 'new') return channelAddPage.render();
   if (source) return renderChannel(seq, source);
   return renderChannelList(seq);
 }
@@ -1263,7 +1438,7 @@ async function renderChannelList(seq) {
   const heads = new Map();
   show(
     pageHead(t("消息渠道"), [instanceName(), t("{0} 个渠道", data.connectors.length), t("{0} 个已连接", connected)],
-      h('button', { class: 'btn', type: 'button', onclick: (event) => openAddChannel(event.currentTarget) }, svgIcon(ICON_PLUS, 'btn-icon'), t("添加渠道"))),
+      h('a', { class: 'btn primary', href: '#/channels/new' }, svgIcon(ICON_PLUS, 'btn-icon'), t("添加渠道"))),
     data.reachable && !data.failure ? null : h('div', { class: 'banner bad' }, t("实例的 /health 读不到，下面的连接状态无法确认。")),
     chats.status === 'rejected' ? h('div', { class: 'banner warn' }, t("会话统计读取失败：{0}", errorText(chats.reason))) : null,
     h('div', { class: 'channel-grid' }, data.connectors.map((item) => {
@@ -1449,20 +1624,6 @@ function avatarImg(chatId, fallback) {
   const img = h('img', { alt: '' });
   avatars.get(key).then((src) => { img.src = src; }, () => img.replaceWith(fallback));
   return img;
-}
-
-function openAddChannel(button) {
-
-  openDrawer(t("添加渠道"), h('div', {},
-    h('div', { class: 'section' }, h('h4', {}, t("在实例管理里接入")),
-      h('ol', { class: 'steps-list' },
-        h('li', {}, t("打开实例管理，选择修改这个实例。")),
-        h('li', {}, t("在“接入的 IM”里勾选要加的渠道（飞书、微信、Slack、钉钉等）。")),
-        h('li', {}, t("保存后按提示完成授权：飞书扫码创建或绑定应用，微信扫码登录，其他渠道粘贴 token。")),
-        h('li', {}, t("向导会重启实例，新渠道连上后会出现在这一页。"))),
-      h('a', { class: 'btn primary', href: '#/setup', style: 'margin-top:12px' }, t("打开实例管理"))),
-    h('div', { class: 'section' }, h('h4', {}, t("说明")),
-      h('p', { class: 'muted' }, t("实例管理运行的就是 "), h('code', {}, 'ovsa setup'), t("，在终端里运行它效果相同。")))), button, 'medium');
 }
 
 // ---------------------------------------------------------------- OpenViking
@@ -2467,6 +2628,10 @@ function renderSystemSettings() {
     renderPicker();
     if (state.page === 'setup' && setupPage.relabel()) {
       document.title = t("{0} · SuperAgent 管理台", PAGES.setup[0]);
+    } else if (state.page === 'channels' && state.path[0] === 'new' && channelAddPage.relabel()) {
+      document.title = t("{0} · SuperAgent 管理台", t("添加渠道"));
+    } else if (state.page === 'instances' && instanceNewPage.relabel()) {
+      document.title = t("{0} · SuperAgent 管理台", PAGES.instances[0]);
     } else {
       clearInterval(state.timer);
       render();
@@ -2515,11 +2680,12 @@ const PAGES = localized(() => ({
   channels: [t("消息渠道"), renderChannels],
   settings: [t("实例设置"), renderSettings],
   logs: [t("实例日志"), (seq) => serviceControl.renderLogs(seq, state.instance, api().logs)],
+  instances: [t("新建实例"), () => instanceNewPage.render()],
   setup: [t("实例管理"), () => setupPage.render()],
 }));
 
 // After a setup ended: the instances as they are now, on the one it added if it added one.
-async function reloadInstances() {
+async function reloadInstances(preferredId = null) {
   if (sourceState.id) return;
   const request = sourceState.request;
   const before = new Set(state.instances.map((item) => item.id));
@@ -2528,7 +2694,8 @@ async function reloadInstances() {
     if (request !== sourceState.request) return;
     state.instances = instances;
   } catch { return; }
-  const added = state.instances.find((item) => !before.has(item.id));
+  const preferred = preferredId ? state.instances.find((item) => item.id === preferredId) : null;
+  const added = preferred ?? state.instances.find((item) => !before.has(item.id));
   if (added || !state.instances.some((item) => item.id === state.instance)) {
     state.instance = (added ?? state.instances.find((item) => item.isDefault) ?? state.instances[0])?.id ?? null;
     if (state.instance) storage.setItem('superagent-console-instance', state.instance);
@@ -2536,6 +2703,12 @@ async function reloadInstances() {
   renderPicker();
 }
 const setupPage = createSetupPage({ h, client, show, pageHead, errorText, onInstancesChanged: reloadInstances });
+const channelAddPage = createChannelAddPage({
+  h, api, show, pageHead, errorText, instanceName, createSelect, channelLogo, onInstancesChanged: reloadInstances,
+});
+const instanceNewPage = createInstanceNewPage({
+  h, client, show, pageHead, errorText, createSelect, channelLogo, runtimeIcon, onInstancesChanged: reloadInstances,
+});
 // Start, stop, restart, upgrade and the log of an instance. When a job it followed has ended, the overview reads again.
 const serviceControl = createServiceControl({ h, client, show, pageHead, refreshButton, errorText, time, clock, kvRow, instanceName,
   instances: () => state.instances, alive: (seq) => seq === state.seq,
@@ -2566,9 +2739,9 @@ async function render() {
     show(pageHead(title), h('div', { class: 'note-box' }, t("当前来源没有可读的实例。")));
     return;
   }
-  if (!state.instance && state.page !== 'setup') {
+  if (!state.instance && state.page !== 'setup' && state.page !== 'instances') {
     show(pageHead(title), h('div', { class: 'note-box' }, t("还没有配置任何实例。"),
-      h('a', { class: 'link', href: '#/setup' }, t("新建一个 ›")), t(" 或在终端运行 ovsa setup。")));
+      h('a', { class: 'link', href: '#/instances/new' }, t("新建一个 ›")), t(" 或在终端运行 ovsa setup。")));
     return;
   }
   const view = [state.page, ...state.path].join('/');
@@ -2601,6 +2774,8 @@ function route() {
   }
   closeDrawer();
   setupPage.leave();
+  channelAddPage.leave();
+  instanceNewPage.leave();
   main.dataset.page = '';
   window.scrollTo(0, 0);
   render();
@@ -2680,9 +2855,14 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
   let items = [];
 
   const activeIndex = () => items.findIndex((item) => item.classList.contains('active'));
-  function setActive(index) {
+  const isDisabled = (index) => Boolean(options[index]?.[2]?.disabled);
+  function setActive(index, step = 1) {
     if (!items.length) return;
-    const at = (index + items.length) % items.length;
+    let at = ((index % items.length) + items.length) % items.length;
+    for (let tried = 0; tried < items.length && isDisabled(at); tried += 1) {
+      at = ((at + step) % items.length + items.length) % items.length;
+    }
+    if (isDisabled(at)) return;
     items.forEach((item, i) => item.classList.toggle('active', i === at));
     menu.setAttribute('aria-activedescendant', items[at].id);
     items[at].scrollIntoView({ block: 'nearest' });
@@ -2726,15 +2906,27 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
     const active = options[activeIndex()]?.[0];
     options = next;
     current = nextValue;
-    items = options.map(([optValue, text], index) => h('li', {
-      class: 'select-option', role: 'option', id: `${id}-opt-${index}`, title: text,
-      onclick: () => choose(optValue),
-      onpointermove: () => { if (activeIndex() !== index) setActive(index); },
-    }, h('b', {}, iconFor?.(optValue), text), checkMark()));
+    items = options.map(([optValue, text, meta], index) => {
+      const disabled = Boolean(meta?.disabled);
+      const hint = meta?.hint || '';
+      return h('li', {
+        class: `select-option ${disabled ? 'disabled' : ''}`.trim(),
+        role: 'option',
+        id: `${id}-opt-${index}`,
+        title: hint ? `${text} · ${hint}` : text,
+        ...(disabled ? { 'aria-disabled': 'true' } : {}),
+        onclick: () => { if (!disabled) choose(optValue); },
+        onpointermove: () => { if (!disabled && activeIndex() !== index) setActive(index); },
+      },
+      h('div', { class: 'select-option-body' },
+        h('b', {}, iconFor?.(optValue), text),
+        hint ? h('small', { class: 'select-option-hint' }, hint) : null),
+      checkMark());
+    });
     menu.replaceChildren(...items);
     sync();
     if (menu.hidden) return;
-    if (items.length) setActive(Math.max(0, options.findIndex(([v]) => v === (active ?? current))));
+    if (items.length) setActive(Math.max(0, options.findIndex(([v, , meta]) => v === (active ?? current) && !meta?.disabled)));
     else close({ focus: true });
   }
   function setDisabled(value) {
@@ -2752,10 +2944,10 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
   });
   menu.addEventListener('keydown', (event) => {
     const keys = {
-      ArrowDown: () => setActive(activeIndex() + 1),
-      ArrowUp: () => setActive(activeIndex() - 1),
-      Home: () => setActive(0),
-      End: () => setActive(-1),
+      ArrowDown: () => setActive(activeIndex() + 1, 1),
+      ArrowUp: () => setActive(activeIndex() - 1, -1),
+      Home: () => setActive(0, 1),
+      End: () => setActive(items.length - 1, -1),
       Enter: () => items[activeIndex()]?.click(),
       ' ': () => items[activeIndex()]?.click(),
       Escape: () => close({ focus: true }),
@@ -2821,10 +3013,16 @@ function renderPicker() {
     class: 'instance-option', role: 'option', id: `instance-option-${index}`, 'aria-selected': String(item.id === state.instance),
     onclick: () => pickInstance(item.id), onpointermove: () => { if (activeOption() !== index) setActiveOption(index); },
   }, h('b', {}, item.displayName), h('small', {}, item.id), checkMark())),
-  ...(!sourceState.id ? [h('li', { class: 'instance-option instance-manage', role: 'option', id: 'instance-option-manage', 'aria-selected': 'false',
-    onclick: () => { closePicker({ focus: true }); location.hash = '#/setup'; },
-    onpointermove: () => { if (activeOption() !== state.instances.length) setActiveOption(state.instances.length); },
-  }, h('b', {}, t("新建或管理实例…")))] : []));
+  ...(!sourceState.id ? [
+    h('li', { class: 'instance-option instance-manage', role: 'option', id: 'instance-option-new', 'aria-selected': 'false',
+      onclick: () => { closePicker({ focus: true }); location.hash = '#/instances/new'; },
+      onpointermove: () => { if (activeOption() !== state.instances.length) setActiveOption(state.instances.length); },
+    }, h('b', {}, t("+ 新建实例"))),
+    h('li', { class: 'instance-option instance-manage-sub', role: 'option', id: 'instance-option-manage', 'aria-selected': 'false',
+      onclick: () => { closePicker({ focus: true }); location.hash = '#/setup'; },
+      onpointermove: () => { if (activeOption() !== state.instances.length + 1) setActiveOption(state.instances.length + 1); },
+    }, h('b', {}, t("管理或删除实例…"))),
+  ] : []));
 }
 
 picker.addEventListener('click', () => (pickerMenu.hidden ? openPicker() : closePicker()));
