@@ -1,4 +1,10 @@
-"""Download one track's UTF-8 Markdown predictions from a JSONL manifest."""
+"""Batch-download completed Markdown predictions from an existing JSONL manifest.
+
+This is an operator-facing helper, not part of the `python run.py` pipeline.
+It reuses the `download()` function also imported by `parse.py`; the CLI is
+useful when you already have task IDs from another run and only need to
+refresh the Markdown artifacts.
+"""
 
 import argparse
 import hashlib
@@ -41,6 +47,7 @@ def download(url):
             if attempt == 2:
                 raise
         time.sleep(delay)
+    raise RuntimeError("download failed after all retries")
 
 
 def main():

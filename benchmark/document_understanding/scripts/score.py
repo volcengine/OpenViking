@@ -101,6 +101,12 @@ def main():
         )
         scores = json.loads((out / "manifest.json").read_text())["scores"]
     else:
+        # PureDocBench track: (1) invoke the official PureDocBench `export-omnidocbench`
+        # command to transform predictions into the OmniDocBench config layout, then
+        # (2) run the same pinned OmniDocBench evaluator image against that layout.
+        # The ground-truth tarball is downloaded through asset() which SHA-256 verifies
+        # bytes before they are extracted, so `tar -xzf` only ever runs against a
+        # pinned digest.
         pure = checkout("zhihengli-casia/PureDocBench", PURE)
         archive = asset(
             "gt.tar.gz",
@@ -109,6 +115,7 @@ def main():
         )
         if not (CACHE / "gt").exists():
             with TemporaryDirectory(dir=CACHE) as tmp:
+                # archive is a verified-on-disk file; extract only into a throwaway tmp.
                 subprocess.run(["tar", "-xzf", archive, "-C", tmp], check=True)
                 (Path(tmp) / "gt").rename(CACHE / "gt")
         out.mkdir(parents=True)
@@ -135,6 +142,9 @@ def main():
             cwd=pure,
             check=True,
         )
+        # Run OmniDocBench's pdf_validation for formula CDM rendering preflight; then
+        # the full quick_match scoring runs as part of export-omnidocbench and writes
+        # result/predictions_quick_match_run_summary.json.
         subprocess.run(
             [
                 "docker",

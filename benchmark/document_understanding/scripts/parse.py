@@ -90,6 +90,7 @@ def submit_page(base, key, payload, out, name, interrupted, gate=None):
                 gate.defer(delay)
             elif interrupted.wait(delay):
                 raise InterruptedError("submission interrupted")
+    raise RuntimeError("submit failed after all retries")
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -180,6 +181,7 @@ def parse_with_recovery(name, url, out, key, interrupted, gate, retries):
             )
             if interrupted.wait(delay):
                 raise InterruptedError("recovery interrupted")
+    raise RuntimeError("recovery exhausted all retries")
 
 
 def parse_page(name, url, out, key, interrupted, gate=None):
@@ -195,7 +197,7 @@ def parse_page(name, url, out, key, interrupted, gate=None):
         raise ValueError("service address changed; use a new output directory")
     if dest.exists() and state.get("sha256") == hashlib.sha256(dest.read_bytes()).hexdigest():
         audit(out, name, "skipped", task_id=state.get("id"), sha256=state["sha256"])
-        return
+        return state
     if state.get("status") == "completed" and state.get("markdown_url"):
         return state
     if not state.get("id"):
@@ -219,7 +221,7 @@ def parse_page(name, url, out, key, interrupted, gate=None):
     deadline = time.monotonic() + 900
     while time.monotonic() < deadline:
         if interrupted.is_set():
-            return
+            return None
         try:
             body = request_json(result_url(base, state["id"]), key, 30)
         except ApiError as exc:

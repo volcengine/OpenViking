@@ -17,7 +17,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
-IMAGE = "ghcr.io/zeng-weijun/omnidocbench-eval:repro-ubuntu2204"
+IMAGE = "ghcr.io/zeng-weijun/omnidocbench-eval@sha256:6116ad72172e763b5c43e963d5efebf2093f2362b975f58156ce4f6c9142e617"
 
 
 def sha(path):
