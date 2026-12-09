@@ -28,7 +28,7 @@ export function reviewLookup(h, select, value = '') {
     else if (/^[1-9]\d{0,15}$/.test(target)) select('seq', target);
     else invalid.textContent = t("请输入任务 ID 或正整数输入序号。");
   });
-  form.append(input, h('button', { type:'submit', class:'btn small primary' }, t("打开用例")), invalid);
+  form.append(input, h('button', { type:'submit', class:'btn small primary' }, t("查看会话")), invalid);
   return form;
 }
 

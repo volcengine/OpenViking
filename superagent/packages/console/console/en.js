@@ -113,7 +113,7 @@ export default {
   "任务 ID 或输入序号": "Task ID or input sequence",
   "输入序号或任务 ID": "Input sequence or task ID",
   "请输入任务 ID 或正整数输入序号。": "Enter a task ID or a positive input sequence number.",
-  "打开用例": "Open case",
+  "查看会话": "View conversation",
   " · 有截断": " · Truncated",
   "输入 #": "Input #",
   "Vika 外发": "Vika outbound",
