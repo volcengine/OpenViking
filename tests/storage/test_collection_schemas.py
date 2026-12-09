@@ -3055,7 +3055,7 @@ async def test_viking_vector_index_backend_update_search_tags_updates_exact_uri_
 async def test_update_search_tags_with_levels_queries_directory_uri_only():
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
     directory_uri = "viking://resources/demo/doc.md"
-    calls = {"filter": [], "get": [], "update": []}
+    calls = {"filter": [], "update": []}
 
     backend = VikingVectorIndexBackend.__new__(VikingVectorIndexBackend)
 
@@ -3073,20 +3073,19 @@ async def test_update_search_tags_with_levels_queries_directory_uri_only():
             {"id": "dir-l1", "uri": directory_uri, "level": 1, "search_tags": ["old=1"]},
         ]
 
-    async def _fake_update(data, *, ctx):
+    async def _fake_update(data_list, *, ctx):
         del ctx
-        calls["update"].append(dict(data))
-        return UpdateResult(ok=True)
+        calls["update"].append([dict(item) for item in data_list])
+        return UpdateResult(
+            ok=True, ids=[item["id"] for item in data_list], updated_count=len(data_list)
+        )
 
-    async def _fake_get(ids, *, ctx):
-        calls["get"].append((list(ids), ctx.account_id))
-        return [
-            {"id": "dir-l0", "uri": directory_uri, "level": 0, "search_tags": ["old=0"]},
-            {"id": "dir-l1", "uri": directory_uri, "level": 1, "search_tags": ["old=1"]},
-        ]
+    async def _unexpected_get(ids, *, ctx):
+        del ids, ctx
+        raise AssertionError("update_search_tags must not fetch full records via get()")
 
     backend.filter = _fake_filter
-    backend.get = _fake_get
+    backend.get = _unexpected_get
     backend.update = _fake_update
 
     updated = await backend.update_search_tags(
@@ -3099,25 +3098,26 @@ async def test_update_search_tags_with_levels_queries_directory_uri_only():
 
     assert len(updated) == 2
     assert len(calls["filter"]) == 1
-    assert calls["get"] == [(["dir-l0", "dir-l1"], ctx.account_id)]
     assert calls["filter"][0]["limit"] == 2
     assert "id" in calls["filter"][0]["output_fields"]
     assert calls["update"] == [
-        {
-            "id": "dir-l0",
-            "search_tags": ["old=0", "team=search"],
-        },
-        {
-            "id": "dir-l1",
-            "search_tags": ["old=1", "team=search"],
-        },
+        [
+            {
+                "id": "dir-l0",
+                "search_tags": ["old=0", "team=search"],
+            },
+            {
+                "id": "dir-l1",
+                "search_tags": ["old=1", "team=search"],
+            },
+        ]
     ]
 
 
 @pytest.mark.asyncio
 async def test_update_search_tags_with_levels_skips_records_without_id():
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    calls = {"filter": [], "get": [], "update": []}
+    calls = {"filter": [], "update": []}
 
     backend = VikingVectorIndexBackend.__new__(VikingVectorIndexBackend)
 
@@ -3135,25 +3135,19 @@ async def test_update_search_tags_with_levels_skips_records_without_id():
             {"id": "r2", "uri": "viking://resources/demo/doc.md", "level": 2, "search_tags": None},
         ]
 
-    async def _fake_update(data, *, ctx):
+    async def _fake_update(data_list, *, ctx):
         del ctx
-        calls["update"].append(dict(data))
-        return UpdateResult(ok=True)
+        calls["update"].append([dict(item) for item in data_list])
+        return UpdateResult(
+            ok=True, ids=[item["id"] for item in data_list], updated_count=len(data_list)
+        )
 
-    async def _fake_get(ids, *, ctx):
-        calls["get"].append((list(ids), ctx.account_id))
-        return [
-            {
-                "id": "r1",
-                "uri": "viking://resources/demo/doc.md",
-                "level": 0,
-                "search_tags": ["old=1"],
-            },
-            {"id": "r2", "uri": "viking://resources/demo/doc.md", "level": 2, "search_tags": None},
-        ]
+    async def _unexpected_get(ids, *, ctx):
+        del ids, ctx
+        raise AssertionError("update_search_tags must not fetch full records via get()")
 
     backend.filter = _fake_filter
-    backend.get = _fake_get
+    backend.get = _unexpected_get
     backend.update = _fake_update
 
     updated = await backend.update_search_tags(
@@ -3165,7 +3159,6 @@ async def test_update_search_tags_with_levels_skips_records_without_id():
     )
 
     assert calls["filter"] == [True]
-    assert calls["get"] == [(["r1", "r2"], ctx.account_id)]
     assert updated == [
         {
             "id": "r1",
@@ -3181,7 +3174,7 @@ async def test_update_search_tags_with_levels_skips_records_without_id():
         },
     ]
     assert calls["update"] == [
-        {"id": record["id"], "search_tags": record["search_tags"]} for record in updated
+        [{"id": record["id"], "search_tags": record["search_tags"]} for record in updated]
     ]
 
 

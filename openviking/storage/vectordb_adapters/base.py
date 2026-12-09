@@ -467,6 +467,43 @@ class CollectionAdapter(ABC):
             coll.upsert_data(normalized)
         return ids
 
+    def _extract_update_ids(self, result: Any, batch: list[Dict[str, Any]]) -> list[str]:
+        """Extract updated primary keys from a backend update_data response."""
+        if not isinstance(result, dict) and hasattr(result, "ids"):
+            values = result.ids
+            if isinstance(values, list):
+                return [str(item) for item in values if item is not None]
+            return []
+        if isinstance(result, dict):
+            for key in ("primary_keys", "ids"):
+                values = result.get(key)
+                if isinstance(values, list):
+                    return [str(item) for item in values if item is not None]
+            updated = result.get("updated")
+            if isinstance(updated, int) and not isinstance(updated, bool) and updated == len(batch):
+                return [str(item["id"]) for item in batch if item.get("id") is not None]
+            return []
+        if isinstance(result, list):
+            return [str(item) for item in result if item is not None]
+        return []
+
+    def update_data(
+        self, data_list: list[Dict[str, Any]], *, partition_by: str | None = None
+    ) -> list[str]:
+        if not data_list:
+            return []
+        normalized = [self._normalize_record_for_write(item) for item in data_list]
+        coll = self.get_collection()
+        batch_size = self._DATA_BATCH_SIZE
+        kwargs = {"partition_by": partition_by} if partition_by is not None else {}
+        if not batch_size or len(normalized) <= batch_size:
+            return self._extract_update_ids(coll.update_data(normalized, **kwargs), normalized)
+        updated_ids: list[str] = []
+        for start in range(0, len(normalized), batch_size):
+            batch = normalized[start : start + batch_size]
+            updated_ids.extend(self._extract_update_ids(coll.update_data(batch, **kwargs), batch))
+        return updated_ids
+
     def get(self, ids: list[str], *, partition_by: str | None = None) -> list[Dict[str, Any]]:
         if not ids:
             return []
@@ -725,6 +762,8 @@ class CollectionAdapter(ABC):
                 if batch_ids:
                     pending_ids.write(json.dumps(batch_ids) + "\n")
                     deleted_count += len(batch_ids)
+                if len(matched) < batch_size:
+                    break
 
             pending_ids.seek(0)
             for batch in pending_ids:

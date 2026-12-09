@@ -725,6 +725,10 @@ class _FakeVikingFS:
     async def _ensure_access_many(self, uris, ctx, *, action):
         del uris, ctx, action
 
+    async def _can_access_many(self, uris, ctx, *, action):
+        del ctx, action
+        return dict.fromkeys(uris, True)
+
     async def delete_temp(self, temp_uri: str, ctx=None):
         del ctx
         self.delete_temp_calls.append(temp_uri)
@@ -1194,20 +1198,28 @@ async def test_set_tags_recursive_directory_updates_descendants(monkeypatch):
 
     class _FakeVectorStore:
         def __init__(self):
-            self.update_calls = []
-            self.directory_update_calls = []
+            self.batch_calls = []
 
         async def fetch_by_uri(self, uri: str, ctx=None):
             del uri, ctx
-            raise AssertionError("recursive tag updates should use store update API")
+            raise AssertionError("recursive tag updates should use store batch update API")
 
-        async def update_search_tags(self, uri: str, tags, *, mode: str, levels=None, ctx=None):
-            del ctx
-            if levels is None:
-                self.update_calls.append((uri, list(tags), mode))
-                return [{"uri": uri}]
-            self.directory_update_calls.append((uri, list(tags), mode, list(levels)))
-            return [{"uri": uri}]
+        async def update_search_tags(
+            self, uri, tags, *, mode: str, levels=None, targets=None, ctx=None
+        ):
+            del levels, ctx
+            self.batch_calls.append(
+                (
+                    [
+                        (item_uri, list(lvls) if lvls is not None else None)
+                        for item_uri, lvls in (targets or [])
+                    ],
+                    list(tags),
+                    mode,
+                    uri,
+                )
+            )
+            return [{"uri": item_uri} for item_uri, _ in (targets or [])]
 
     fake_store = _FakeVectorStore()
     fake_vfs.vector_store = fake_store
@@ -1230,16 +1242,17 @@ async def test_set_tags_recursive_directory_updates_descendants(monkeypatch):
         nested_dir_uri,
         nested_file_uri,
     }
-    assert sorted(fake_store.update_calls) == sorted(
+    assert len(fake_store.batch_calls) == 1
+    targets, called_tags, called_mode, called_scope = fake_store.batch_calls[0]
+    assert called_tags == ["env=prod"]
+    assert called_mode == "append"
+    assert called_scope == root_uri
+    assert sorted(targets) == sorted(
         [
-            (file_uri, ["env=prod"], "append"),
-            (nested_file_uri, ["env=prod"], "append"),
-        ]
-    )
-    assert sorted(fake_store.directory_update_calls) == sorted(
-        [
-            (root_uri, ["env=prod"], "append", [0, 1]),
-            (nested_dir_uri, ["env=prod"], "append", [0, 1]),
+            (file_uri, None),
+            (nested_file_uri, None),
+            (root_uri, [0, 1]),
+            (nested_dir_uri, [0, 1]),
         ]
     )
     assert nested_dir_uri in result["updated_uris"]
@@ -1264,14 +1277,13 @@ async def test_set_tags_recursive_directory_all_missing_vector_records_returns_z
 
     class _FakeVectorStore:
         def __init__(self):
-            self.update_calls = []
+            self.batch_calls = []
 
-        async def update_search_tags(self, uri: str, tags, *, mode: str, levels=None, ctx=None):
-            del ctx
-            if levels is None:
-                self.update_calls.append((uri, list(tags), mode))
-                return []
-            self.update_calls.append((uri, list(tags), mode, list(levels)))
+        async def update_search_tags(
+            self, uri, tags, *, mode: str, levels=None, targets=None, ctx=None
+        ):
+            del levels, ctx
+            self.batch_calls.append((list(targets or []), list(tags), mode, uri))
             return []
 
     fake_store = _FakeVectorStore()
@@ -1289,6 +1301,7 @@ async def test_set_tags_recursive_directory_all_missing_vector_records_returns_z
     assert result["failed_count"] == 0
     assert result["updated_uris"] == []
     assert result["tags_updated"] is False
+    assert len(fake_store.batch_calls) == 1
 
 
 @pytest.mark.asyncio
