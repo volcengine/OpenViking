@@ -92,6 +92,7 @@ export function parseValue(
   previous: ArgumentValue | undefined,
   token: string,
 ): ArgumentValue {
+  if (argument.normalize) value = argument.normalize(value);
   if (
     (argument.choices && !argument.choices.includes(value)) ||
     (argument.pattern && !argument.pattern.test(value))

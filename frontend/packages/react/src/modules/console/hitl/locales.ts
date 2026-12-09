@@ -27,7 +27,7 @@ export const hitlLabels = localizedCopy(() => ({
   required: i18next.t('console_hitl_required', '请填写此项'),
   nameInvalid: i18next.t(
     'console_hitl_name_invalid',
-    '名称可使用字母、数字、下划线和连字符，最多 64 个字符。包含汉字时最多 32 个字符。名称不能以连字符开头。',
+    '空格会自动转换为下划线。名称可使用字母、数字、下划线和连字符，最多 64 个字符。包含汉字时最多 32 个字符。名称不能以连字符开头。',
   ),
   uriInvalid: i18next.t(
     'console_hitl_uri_invalid',

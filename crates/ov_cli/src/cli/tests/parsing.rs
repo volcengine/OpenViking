@@ -915,6 +915,38 @@ fn compile_creation_and_named_execution_are_distinct() {
 }
 
 #[test]
+fn compile_name_normalizes_spaces() {
+    let parsed = Cli::try_parse_from([
+        "ov",
+        "compile",
+        "create",
+        "--compile-name",
+        "  research summary  ",
+        "--from",
+        "viking://resources/a",
+        "--to",
+        "viking://resources/b",
+        "--skill",
+        "viking://agent/skills/wiki",
+    ])
+    .unwrap();
+    assert!(matches!(
+        parsed.command,
+        Commands::Compile {
+            command: Some(CompileCommands::Create { compile_name, .. }),
+            ..
+        } if compile_name == "research_summary"
+    ));
+    let parsed = Cli::try_parse_from(["ov", "compile", "--compile-name", "研发 周报"]).unwrap();
+    assert!(
+        matches!(parsed.command, Commands::Compile { compile_name: Some(value), .. } if value == "研发_周报")
+    );
+    for name in ["日报\n", "日报\t"] {
+        assert!(Cli::try_parse_from(["ov", "compile", "--compile-name", name]).is_err());
+    }
+}
+
+#[test]
 fn compile_creation_requires_a_name() {
     for args in [
         vec!["ov", "compile", "create"],
