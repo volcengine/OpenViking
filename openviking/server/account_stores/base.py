@@ -8,6 +8,7 @@ from typing_extensions import deprecated
 
 from openviking.server.account_stores.models import (
     AccountSummary,
+    AccountUserState,
     AuthSnapshot,
     DeletionRecord,
     GroupSummary,
@@ -34,6 +35,11 @@ class AccountStore(ABC):
     # Account
     @abstractmethod
     async def get_account(self, account_id: str) -> AccountSummary | None: ...
+
+    async def get_account_status(self, account_id: str) -> str | None:
+        """Fresh maintenance status; SQL providers avoid the summary's user count."""
+        account = await self.get_account(account_id)
+        return account["status"] if account is not None else None
 
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         """Read one user's write restrictions."""
@@ -96,6 +102,18 @@ class AccountStore(ABC):
         """
         return await self.get_user(account_id, user_id)
 
+    async def get_account_user_states(self, account_id: str) -> dict[str, AccountUserState]:
+        """Read complete maintenance metadata directly from authoritative storage.
+
+        Include deleting users and empty frozen lists; never return credentials.
+        Cache-backed providers must bypass their authentication caches here.
+        """
+        from openviking_cli.exceptions import FailedPreconditionError
+
+        raise FailedPreconditionError(
+            "Account store does not support fresh account-wide user state"
+        )
+
     @deprecated(
         "get_user_for_management is a FileStore compatibility path and will be removed.",
         category=None,
@@ -140,6 +158,13 @@ class AccountStore(ABC):
 
     @abstractmethod
     async def get_group_members(self, account_id: str, group_id: str) -> list[str]: ...
+
+    async def get_group_memberships(self, account_id: str) -> dict[str, list[str]]:
+        """Read account-wide membership; cached/batch-capable providers must override."""
+        return {
+            group["group_id"]: await self.get_group_members(account_id, group["group_id"])
+            for group in await self.get_groups(account_id)
+        }
 
     @abstractmethod
     async def get_user_group_ids(self, account_id: str, user_id: str) -> tuple[str, ...]: ...

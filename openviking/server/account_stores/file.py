@@ -23,6 +23,7 @@ from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
     AccountSummary,
+    AccountUserState,
     DeletionRecord,
     GroupSummary,
     UsersPage,
@@ -1533,6 +1534,16 @@ class FileStore(AccountStore):
             return None
         return self._account_summary(account_id, info)
 
+    async def get_account_status(self, account_id: str) -> str | None:
+        """Maintenance status always comes from disk, independent of the watcher."""
+        if error := validate_account_id(account_id):
+            raise InvalidArgumentError(error)
+        data = await self._read_json(ACCOUNTS_PATH)
+        info = (data or {}).get("accounts", {}).get(account_id)
+        if info is None:
+            return None
+        return "deleting" if info.get("deletion") else "active"
+
     @asynccontextmanager
     async def _users_registry_lock(self, account_id: str):
         path = USERS_PATH_TEMPLATE.format(account_id=account_id)
@@ -1566,6 +1577,21 @@ class FileStore(AccountStore):
             user_id: validate_frozen_files(user.get("frozen_files", []), user_id)
             for user_id, user in (data or {}).get("users", {}).items()
         }
+
+    async def get_account_user_states(self, account_id: str) -> dict[str, AccountUserState]:
+        """Read users.json once, independent of watcher and authentication caches."""
+        if error := validate_account_id(account_id):
+            raise InvalidArgumentError(error)
+        data = await self._read_json(USERS_PATH_TEMPLATE.format(account_id=account_id))
+        users = (data or {}).get("users", {})
+        states = {}
+        for user_id, user in users.items():
+            states[user_id] = AccountUserState(
+                role=user.get("role", "user"),
+                frozen_files=validate_frozen_files(user.get("frozen_files", []), user_id),
+                deleting=bool(user.get("deletion")),
+            )
+        return states
 
     async def set_frozen_file(
         self, account_id: str, user_id: str, path: str, frozen: bool
@@ -1798,6 +1824,21 @@ class FileStore(AccountStore):
         await self._refresh_accounts_for_management_read()
         await self._ensure_account_groups_loaded(account_id)
         return self._get_group_members(account_id, group_id)
+
+    async def get_group_memberships(self, account_id: str) -> dict[str, list[str]]:
+        """Read persisted groups even when the watcher/cache has not refreshed."""
+        async with self._mutation_lock:
+            async with self._reload_lock:
+                await self._refresh_accounts_from_store_unlocked()
+                account = self._require_account(account_id)
+                data = await self._read_json(GROUPS_PATH_TEMPLATE.format(account_id=account_id))
+                account.groups = data.get("groups", {}) if data else {}
+                account.groups_loaded = True
+                self._rebuild_account_group_index(account_id)
+                return {
+                    group_id: sorted(group.get("members", []))
+                    for group_id, group in account.groups.items()
+                }
 
     async def get_user_group_ids(self, account_id: str, user_id: str) -> tuple[str, ...]:
         account = self._accounts.get(account_id)

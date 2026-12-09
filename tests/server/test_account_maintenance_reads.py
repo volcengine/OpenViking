@@ -1,0 +1,293 @@
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+"""SQL account maintenance paging, concurrency admission, and Redis cache bypass."""
+
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from openviking.server.account_stores.mysql import MySQLAccountStore
+from openviking.server.account_stores.postgres import PostgresAccountStore
+from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
+
+
+async def run_inline(load):
+    return await load()
+
+
+class ReadSession:
+    def __init__(self, engine, queries):
+        self.session = Session(engine)
+        self.queries = queries
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        self.session.close()
+
+    async def execute(self, statement):
+        self.queries.append(statement)
+        return self.session.execute(statement)
+
+    async def scalar(self, statement):
+        self.queries.append(statement)
+        return self.session.scalar(statement)
+
+
+@pytest.fixture
+def authority():
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            """CREATE TABLE ov_accounts (
+                account_pk INTEGER PRIMARY KEY, service_name TEXT, account_id TEXT,
+                created_at DATETIME, deletion_task_id TEXT,
+                deletion_owner_account_id TEXT, deletion_owner_user_id TEXT)"""
+        )
+        connection.exec_driver_sql(
+            """CREATE TABLE ov_accounts_users (
+                user_pk INTEGER PRIMARY KEY, service_name TEXT, account_pk INTEGER,
+                user_id TEXT, role TEXT, frozen_files TEXT, deletion_task_id TEXT)"""
+        )
+        connection.exec_driver_sql(
+            """CREATE TABLE ov_accounts_groups (
+                group_pk INTEGER PRIMARY KEY, service_name TEXT, account_pk INTEGER,
+                group_id TEXT)"""
+        )
+        connection.exec_driver_sql(
+            """CREATE TABLE ov_accounts_group_members (
+                service_name TEXT, account_pk INTEGER, group_pk INTEGER, user_pk INTEGER)"""
+        )
+        connection.exec_driver_sql(
+            """INSERT INTO ov_accounts VALUES
+                (1, 'service-a', 'acme', '2026-01-01', NULL, NULL, NULL),
+                (2, 'service-b', 'acme', '2026-01-01', NULL, NULL, NULL),
+                (3, 'service-a', 'other', '2026-01-01', NULL, NULL, NULL)"""
+        )
+        connection.exec_driver_sql(
+            """INSERT INTO ov_accounts_users VALUES
+                (1, 'service-a', 1, 'alice', 'user',
+                 '["viking://user/alice/settings/locked.md"]', NULL),
+                (2, 'service-a', 1, 'pending', 'admin', NULL, 'delete'),
+                (3, 'service-b', 2, 'foreign', 'global', NULL, NULL),
+                (4, 'service-a', 3, 'other-user', 'user', NULL, NULL)"""
+        )
+        connection.exec_driver_sql(
+            """INSERT INTO ov_accounts_groups VALUES
+                (1, 'service-a', 1, 'team'), (2, 'service-a', 1, 'empty'),
+                (3, 'service-b', 2, 'foreign'), (4, 'service-a', 3, 'other')"""
+        )
+        connection.exec_driver_sql(
+            """INSERT INTO ov_accounts_group_members VALUES
+                ('service-a', 1, 1, 1), ('service-b', 2, 3, 3), ('service-a', 3, 4, 4)"""
+        )
+    store = object.__new__(MySQLAccountStore)
+    store._service_name = "service-a"
+    store._maintenance_batch_size = 3
+    store._maintenance_concurrency = 1
+    store._maintenance_semaphore = None
+    store._sql_runtime = SimpleNamespace(run=run_inline)
+    queries = []
+    store._sessions = lambda: ReadSession(engine, queries)
+    try:
+        yield SimpleNamespace(store=store, engine=engine, queries=queries)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_user_states_keyset_pagination_and_boolean_normalization(authority, monkeypatch):
+    execute = ReadSession.execute
+
+    async def integer_booleans(session, statement):
+        result = await execute(session, statement)
+        rows = [
+            (user_id, role, frozen_files, int(deleting))
+            for user_id, role, frozen_files, deleting in result.all()
+        ]
+        return SimpleNamespace(all=lambda: rows)
+
+    monkeypatch.setattr(ReadSession, "execute", integer_booleans)
+    states = await authority.store.get_account_user_states("acme")
+    assert states == {
+        "alice": {
+            "role": "user",
+            "frozen_files": ("viking://user/alice/settings/locked.md",),
+            "deleting": False,
+        },
+        "pending": {"role": "admin", "frozen_files": (), "deleting": True},
+    }
+    assert all(type(state["deleting"]) is bool for state in states.values())
+    assert await authority.store.get_account_user_states("missing") == {}
+
+    with authority.engine.begin() as connection:
+        for index in range(4):
+            connection.exec_driver_sql(
+                "INSERT INTO ov_accounts_users VALUES (?, 'service-a', 1, ?, 'user', NULL, NULL)",
+                (index + 10, f"user-{index}"),
+            )
+    authority.queries.clear()
+    states = await authority.store.get_account_user_states("acme")
+    assert set(states) == {"alice", "pending", "user-0", "user-1", "user-2", "user-3"}
+    # Exact multiple (6 users, batch 3): 1 account lookup + 2 full pages + 1 empty terminator.
+    assert len(authority.queries) == 4
+    for query in authority.queries[1:]:
+        assert query._limit_clause.value == 3
+        assert query._offset_clause is None
+        assert "credential" not in str(query).lower()
+    assert "ov_accounts_users.user_id >" in str(authority.queries[2])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("batch_size", [2, 3])
+async def test_group_memberships_keyset_pagination_and_empty_groups(authority, batch_size):
+    authority.store._maintenance_batch_size = batch_size
+    with authority.engine.begin() as connection:
+        connection.exec_driver_sql(
+            """INSERT INTO ov_accounts_users VALUES
+                (10, 'service-a', 1, 'zulu', 'user', NULL, NULL),
+                (11, 'service-a', 1, 'aaron', 'user', NULL, NULL)"""
+        )
+        connection.exec_driver_sql(
+            """INSERT INTO ov_accounts_groups VALUES
+                (10, 'service-a', 1, 'after'), (11, 'service-a', 1, 'zzz')"""
+        )
+        connection.exec_driver_sql(
+            """INSERT INTO ov_accounts_group_members VALUES
+                ('service-a', 1, 1, 2), ('service-a', 1, 1, 10), ('service-a', 1, 1, 11),
+                ('service-a', 1, 10, 1), ('service-a', 1, 10, 11), ('service-a', 1, 11, 2)"""
+        )
+    assert await authority.store.get_group_memberships("acme") == {
+        "after": ["aaron", "alice"],
+        "empty": [],
+        "team": ["aaron", "alice", "pending", "zulu"],
+        "zzz": ["pending"],
+    }
+    assert len(authority.queries) == 1 + 4 // batch_size + 1 + 7 // batch_size + 1
+    for query in authority.queries[1:]:
+        assert query._limit_clause.value == batch_size
+        assert query._offset_clause is None
+        assert "credential" not in str(query).lower()
+    with pytest.raises(NotFoundError):
+        await authority.store.get_group_memberships("missing")
+
+
+@pytest.mark.asyncio
+async def test_redis_maintenance_reads_bypass_cache_and_status_avoids_count(authority):
+    reader = object.__new__(RedisMySQLAccountStore)
+    reader._mysql = authority.store
+    reader._closing = False
+    reader._mysql_tasks = set()
+    reader._redis_runtime = SimpleNamespace(run=run_inline)
+    reader._read_through = AsyncMock(side_effect=AssertionError("Redis cache read"))
+    reader._cache_runtime = SimpleNamespace(
+        execute_script=AsyncMock(side_effect=AssertionError("Redis script"))
+    )
+
+    assert await reader.get_account_status("acme") == "active"
+    assert await reader.get_account_status("missing") is None
+    for query in authority.queries:
+        sql = str(query).lower()
+        assert "count(" not in sql and "ov_accounts_users" not in sql and "for update" not in sql
+
+    with authority.engine.begin() as connection:
+        connection.exec_driver_sql(
+            "UPDATE ov_accounts_users SET role='admin', deletion_task_id='peer-delete' "
+            "WHERE service_name='service-a' AND user_id='alice'"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO ov_accounts_group_members VALUES ('service-a', 1, 2, 2)"
+        )
+        connection.exec_driver_sql(
+            "UPDATE ov_accounts SET deletion_task_id='peer' WHERE account_pk=1"
+        )
+    states = await reader.get_account_user_states("acme")
+    assert states["alice"]["role"] == "admin" and states["alice"]["deleting"] is True
+    assert await reader.get_group_memberships("acme") == {"empty": ["pending"], "team": ["alice"]}
+    assert await reader.get_account_status("acme") == "deleting"
+    reader._read_through.assert_not_awaited()
+    reader._cache_runtime.execute_script.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_maintenance_concurrency_limit_release_and_nonblocking_regular_reads(
+    authority, monkeypatch
+):
+    entered, release = asyncio.Event(), asyncio.Event()
+    active = peak = 0
+    original_enter = ReadSession.__aenter__
+    original_exit = ReadSession.__aexit__
+    fail_first = True
+
+    async def enter(session):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        return await original_enter(session)
+
+    async def exit(session, *args):
+        nonlocal active
+        try:
+            await original_exit(session, *args)
+        finally:
+            active -= 1
+
+    original_execute = ReadSession.execute
+
+    async def execute(session, statement):
+        nonlocal fail_first
+        if fail_first and "user_id" in statement.selected_columns.keys():
+            fail_first = False
+            entered.set()
+            await release.wait()
+            raise RuntimeError("query failed")
+        return await original_execute(session, statement)
+
+    monkeypatch.setattr(ReadSession, "__aenter__", enter)
+    monkeypatch.setattr(ReadSession, "__aexit__", exit)
+    monkeypatch.setattr(ReadSession, "execute", execute)
+
+    running = asyncio.create_task(authority.store.get_account_user_states("acme"))
+    await asyncio.wait_for(entered.wait(), 2)
+    # Regular account reads do not wait on the maintenance scan limiter.
+    account = await asyncio.wait_for(authority.store.get_account("acme"), 2)
+    assert account["status"] == "active" and account["user_count"] == 2
+    waiting = asyncio.create_task(authority.store.get_group_memberships("acme"))
+    await asyncio.sleep(0)
+    assert active == 1
+    waiting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    release.set()
+    with pytest.raises(RuntimeError, match="query failed"):
+        await running
+    assert active == 0 and peak <= 2
+    # Both cancelled waiter and failed scan released admission cleanly.
+    assert await asyncio.wait_for(authority.store.get_account_status("acme"), 2) == "active"
+
+
+@pytest.mark.parametrize("provider", [MySQLAccountStore, PostgresAccountStore])
+def test_maintenance_options_validation_and_driver_isolation(provider):
+    for name in ("maintenance_batch_size", "maintenance_concurrency"):
+        for invalid in (0, -1, True, "10"):
+            with pytest.raises(InvalidArgumentError, match=f"{name} must be a positive integer"):
+                provider(service_name="service-a", params={name: invalid})
+    store = provider(
+        service_name="service-a",
+        params={
+            "user": "user",
+            "password": "password",
+            "database": "db",
+            "maintenance_batch_size": 7,
+            "maintenance_concurrency": 2,
+        },
+    )
+    assert store._maintenance_batch_size == 7 and store._maintenance_concurrency == 2
+    assert "maintenance_batch_size" not in store._engine_options
+    assert "maintenance_concurrency" not in store._engine_options
