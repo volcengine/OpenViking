@@ -124,8 +124,8 @@ async def test_context_mode_applies_valid_context_only_arguments(monkeypatch):
     ]
     storage_result = FindResult(memories=hits, resources=[], skills=[])
 
-    async def fake_read_visible_many(uris, *, ctx, concurrency=10, acl_checked=False):
-        del ctx, concurrency, acl_checked
+    async def fake_read_visible_many(uris, *, ctx, concurrency=10, bypass_acl=False):
+        del ctx, concurrency, bypass_acl
         return dict.fromkeys(uris, "# Summary\nOverview of kept result")
 
     service = SimpleNamespace(

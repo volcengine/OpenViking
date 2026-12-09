@@ -156,7 +156,7 @@ async def prefetch_contents(
                 [uri for _, uri in items],
                 ctx=read_ctx,
                 concurrency=READ_CONCURRENCY,
-                acl_checked=True,
+                bypass_acl=True,
             )
         except Exception:
             raw_map = {}

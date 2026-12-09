@@ -1371,11 +1371,11 @@ class FSService:
         ctx: RequestContext,
         *,
         max_bytes: int | None = None,
-        authorized: bool = False,
+        bypass_acl: bool = False,
     ) -> tuple[str, str]:
         """Resolve the URI and read stored content without Privacy restoration."""
         viking_fs = self._ensure_initialized()
-        resolved_uri = uri if authorized else await self._resolve_uri(uri, ctx)
+        resolved_uri = uri if bypass_acl else await self._resolve_uri(uri, ctx)
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
         reader = (
@@ -1384,7 +1384,7 @@ class FSService:
             else partial(viking_fs.read_file_bytes, max_bytes=max_bytes)
         )
         try:
-            if authorized:
+            if bypass_acl:
                 raw = await viking_fs._read_bytes(resolved_uri, ctx, max_bytes=max_bytes)
                 return resolved_uri, viking_fs._decode_bytes(raw)
             content = await reader(resolved_uri, ctx=ctx)
@@ -1447,17 +1447,21 @@ class FSService:
         limit: int = -1,
         *,
         user_settings: ResolvedPrivacyConfig | None = None,
-        acl_checked: bool = False,
+        bypass_acl: bool = False,
     ) -> str:
         """Read public content, hiding reserved metadata from memory files.
-        Accepts a Viking URI or a 32-char hex vector record id.
+
+        Accepts a Viking URI or a 32-char hex vector record id. ``bypass_acl``
+        skips only shared-resource ACL lookups after an upstream check (such as
+        retrieval ``acl_filter``); delegated ``GLOBAL`` scope and namespace
+        isolation are still enforced.
         """
         # Resolve id to URI before classify_uri / visible_content which expect
         # a real viking:// URI.
         viking_fs = self._ensure_initialized()
         resolved_uri = await self._resolve_uri(uri, ctx)
         ctx = viking_fs.authorize_read(ctx, [resolved_uri])
-        if acl_checked and not viking_fs._is_accessible(resolved_uri, ctx):
+        if bypass_acl and not viking_fs._is_accessible(resolved_uri, ctx):
             raise PermissionDeniedError(f"Access denied for {resolved_uri}", resource=resolved_uri)
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
@@ -1469,7 +1473,7 @@ class FSService:
         )
         try:
             resolved_uri, content = await self._read_content(
-                resolved_uri, ctx, max_bytes=max_bytes, authorized=acl_checked
+                resolved_uri, ctx, max_bytes=max_bytes, bypass_acl=bypass_acl
             )
         except ResourceExhaustedError as exc:
             if not exc.details or exc.details.get("reason") != "read_limit_exceeded":
@@ -1491,9 +1495,13 @@ class FSService:
         ctx: RequestContext,
         *,
         concurrency: int = 10,
-        acl_checked: bool = False,
+        bypass_acl: bool = False,
     ) -> Dict[str, str]:
-        """Read public content for multiple URIs, loading privacy settings once."""
+        """Read public content for multiple URIs, loading privacy settings once.
+
+        ``bypass_acl`` skips only shared-resource ACL lookups; delegated
+        ``GLOBAL`` scope and namespace isolation remain enforced.
+        """
         unique_uris = [
             uri for uri in dict.fromkeys(uris) if _uri_suffix(uri) not in _KNOWN_BINARY_EXTENSIONS
         ]
@@ -1519,7 +1527,7 @@ class FSService:
             async with semaphore:
                 try:
                     contents[uri] = await self.read_visible(
-                        uri, ctx=ctx, user_settings=user_settings, acl_checked=acl_checked
+                        uri, ctx=ctx, user_settings=user_settings, bypass_acl=bypass_acl
                     )
                 except Exception:
                     pass

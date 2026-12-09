@@ -74,8 +74,8 @@ _DEFAULT_VLM_RESOLVER = _FakeVLMResolver()
 
 
 def _fake_fs(read_visible=None, abstract=None):
-    async def read_visible_many(uris, *, ctx, concurrency=10, acl_checked=False):
-        del concurrency, acl_checked
+    async def read_visible_many(uris, *, ctx, concurrency=10, bypass_acl=False):
+        del concurrency, bypass_acl
         if read_visible is None:
             return {}
         out = {}
