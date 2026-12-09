@@ -1,6 +1,6 @@
 {
   "name": "@openviking/opencode-plugin",
-  "version": "0.5.37",
+  "version": "0.5.38",
   "author": "@openviking",
   "description": "Unified OpenCode plugin for OpenViking context: repository retrieval, recall and session capture",
   "type": "module",
