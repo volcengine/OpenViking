@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { threeDAssets as assets } from "./assetManifest.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildModelWorker } from "./buildModelWorker.mjs";
@@ -21,27 +22,7 @@ const outputRoot = path.join(
   process.argv.includes("--source") ? "src" : "dist",
   "components/three-d-file-viewer/assets",
 );
-const assets = [
-  ["occt-import-js/dist/occt-import-js.wasm", "occt-import-js.wasm"],
-  ["occt-import-js/dist/occt-import-js.js", "occt-import-js.js"],
-  ["image-dimensions/license", "licenses/image-dimensions-MIT.txt"],
-  [
-    "@file-viewer/geometry-engine/dist/vendor/license.occt-import-js.txt",
-    "licenses/occt-import-js-LGPL-2.1.txt",
-  ],
-  [
-    "@file-viewer/geometry-engine/dist/vendor/license.occt.txt",
-    "licenses/OCCT-LGPL-2.1.txt",
-  ],
-  [
-    "@file-viewer/geometry-engine/dist/vendor/OCCT_LGPL_EXCEPTION.txt",
-    "licenses/OCCT_LGPL_EXCEPTION.txt",
-  ],
-  [
-    "@file-viewer/geometry-engine/dist/vendor/occt.NOTICE.txt",
-    "licenses/occt.NOTICE.txt",
-  ],
-];
+
 rmSync(outputRoot, { recursive: true, force: true });
 mkdirSync(outputRoot, { recursive: true });
 copyFileSync(

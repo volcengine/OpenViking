@@ -13,6 +13,8 @@
 
 - 内置 FilePreview 与 VikingBot 所需的 Agentic UI 组件并移除可选的 `@ark-design/ui` peer 依赖。将 Arco Design 通知统一替换为共享堆叠通知组件，延迟到触发节点挂载后再创建 VikingBot 引用选择器弹层以兼容 SSR，保留只读会话历史的复制会话 ID 入口，并将命令建议的 Escape 拦截收敛到输入区与面板内。
 
+- npm 包随附 PDFium 和 Noto 字体许可证，增量构建会补齐缺失的预览资源。默认任务通知栈可显示宿主错误，更新请求错误回调时会复用 SDK 客户端。
+
 - 组件库词条统一使用 `{name}` 这样的单花括号插值，通过 `initI18n` 或 `addResourceBundle` 提供的词条也使用相同写法。通知折叠时会显示实际条数。
 
 **修复与改进**

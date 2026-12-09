@@ -132,8 +132,10 @@ export function OpenVikingProvider({
   const scheduler = schedulerFor(query);
   const concurrencyKey = JSON.stringify(requestConcurrency);
 
-  const value = useMemo<OvClientScope>(() => {
-    const base = mergeProviderConfig(parent?.base, {
+  const parentBase = parent?.base;
+  const parentConcurrency = parent?.concurrency;
+  const connection = useMemo(() => {
+    const base = mergeProviderConfig(parentBase, {
       baseURL,
       apiKey,
       accountId,
@@ -145,14 +147,12 @@ export function OpenVikingProvider({
     });
 
     const concurrency = mergeConcurrency(
-      parent?.concurrency ?? defaultConcurrency,
+      parentConcurrency ?? defaultConcurrency,
       JSON.parse(concurrencyKey ?? '{}') as RequestConcurrency,
     );
-    const resolvedOnRequestError = onRequestError ?? parent?.onRequestError;
     return {
       base,
       concurrency,
-      onRequestError: resolvedOnRequestError,
       client: createManagedClient(
         {
           ...base.identity,
@@ -167,7 +167,8 @@ export function OpenVikingProvider({
       ),
     };
   }, [
-    parent,
+    parentBase,
+    parentConcurrency,
     baseURL,
     apiKey,
     accountId,
@@ -178,8 +179,12 @@ export function OpenVikingProvider({
     fetch,
     scheduler,
     concurrencyKey,
-    onRequestError,
   ]);
+  const handler = onRequestError ?? parent?.onRequestError;
+  const value = useMemo<OvClientScope>(
+    () => ({ ...connection, onRequestError: handler }),
+    [connection, handler],
+  );
 
   return (
     <QueryRuntime client={query}>

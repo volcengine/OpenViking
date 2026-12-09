@@ -8,11 +8,15 @@
 
 - Bundle built-in Agentic UI components for FilePreview and VikingBot and remove the optional `@ark-design/ui` peer dependency. Replace Arco Design Notification usage with the shared stacked notification component, defer VikingBot citation popover portals until the trigger mounts for SSR safety, keep session ID copying available in read-only session history, and scope command suggestion Escape handling to the console trigger and panel.
 
+- Include PDFium and Noto font licenses in the npm package and restore missing viewer assets during incremental builds. Host errors now appear in the default task stack, and updating the request error callback preserves the SDK client.
+
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
 - 内置 FilePreview 与 VikingBot 所需的 Agentic UI 组件并移除可选的 `@ark-design/ui` peer 依赖。将 Arco Design 通知统一替换为共享堆叠通知组件，延迟到触发节点挂载后再创建 VikingBot 引用选择器弹层以兼容 SSR，保留只读会话历史的复制会话 ID 入口，并将命令建议的 Escape 拦截收敛到输入区与面板内。
+
+- npm 包随附 PDFium 和 Noto 字体许可证，增量构建会补齐缺失的预览资源。默认任务通知栈可显示宿主错误，更新请求错误回调时会复用 SDK 客户端。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->

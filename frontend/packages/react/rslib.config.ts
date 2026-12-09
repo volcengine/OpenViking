@@ -68,6 +68,12 @@ export default defineConfig({
       },
       // Small shared bitmaps travel with each public entry; consumers need no extra asset setup.
       output: {
+        copy: [
+          {
+            from: '../agentic-ui/src/components/file-viewer/adapters/pdf/assets/licenses',
+            to: 'licenses/pdf',
+          },
+        ],
         emitCss: false,
         dataUriLimit: { image: 64 * 1024 },
         // Normalize the CommonJS default once for consistent consumer interop.

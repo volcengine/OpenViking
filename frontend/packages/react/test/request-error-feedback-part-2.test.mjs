@@ -141,3 +141,33 @@ test('external onRequestError receives default SDK failures without rendering bu
     await view.unmount();
   }
 });
+
+test('a nested provider keeps its client when the inherited error callback changes', async () => {
+  const clients = [];
+  const calls = [];
+  const fetch = async () =>
+    Response.json(
+      { status: 'error', error: { code: 'INTERNAL_ERROR', message: 'failed' } },
+      { status: 500 },
+    );
+  function Probe() {
+    clients.push(useOvClient());
+    return null;
+  }
+  const frame = (label) =>
+    h(
+      OpenVikingProvider,
+      { fetch, onRequestError: () => calls.push(label) },
+      h(OpenVikingProvider, { userId: 'nested' }, h(Probe)),
+    );
+  const view = await mount(frame('first'));
+  try {
+    const first = clients.at(-1);
+    await view.render(frame('second'));
+    assert.equal(clients.at(-1), first);
+    await assert.rejects(first.request(spec));
+    assert.deepEqual(calls, ['second']);
+  } finally {
+    await view.unmount();
+  }
+});

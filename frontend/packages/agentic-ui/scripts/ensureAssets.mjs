@@ -4,6 +4,7 @@
  */
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { pdfAssets, threeDAssets } from "./assetManifest.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,10 +15,16 @@ const packageRoot = path.resolve(
 const force = process.argv.includes("--force");
 
 const requiredOutputs = [
-  "src/components/file-viewer/adapters/pdf/assets/pdfium.wasm",
+  ...pdfAssets.map(([, file]) => `src/components/file-viewer/adapters/pdf/assets/${file}`),
+  ...threeDAssets.map(([, file]) => `src/components/three-d-file-viewer/assets/${file}`),
+  "src/components/three-d-file-viewer/assets/step-worker.js",
   "src/components/three-d-file-viewer/assets/model-worker.js",
   "src/components/file-viewer/adapters/cad/cad.worker.js",
+  "src/components/file-viewer/adapters/cad/cad.worker.js.LICENSE.txt",
+  "src/components/file-viewer/adapters/cad/assets/licenses/acad-ts-MIT.txt",
+  "src/components/file-viewer/adapters/cad/assets/licenses/acad-ts-NOTICE.txt",
   "src/components/file-viewer/adapters/table/xlsx.worker.js",
+  "src/components/file-viewer/adapters/table/xlsx.worker.js.LICENSE.txt",
 ];
 
 const missing = requiredOutputs.filter(

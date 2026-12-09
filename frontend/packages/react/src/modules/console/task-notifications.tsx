@@ -196,7 +196,10 @@ export function ConsoleTaskNotifications({
   ]);
   const extraIds = new Set(extraNotices?.map((item) => item.id));
   const stackProps = {
-    notices: taskNotices,
+    notices: [
+      ...(extraNotices ?? []),
+      ...taskNotices.map((notice) => ({ ...notice, duration: 0 })),
+    ],
     onRemove: (id: string) => {
       if (extraIds.has(id)) onRemoveExtraNotice?.(id);
       else api.remove(id);
@@ -207,14 +210,7 @@ export function ConsoleTaskNotifications({
     closeLabel: taskNotice.closeNotification,
   };
   return notificationStyle === 'workbench' ? (
-    <StackedNotification
-      {...stackProps}
-      locale={locale}
-      notices={[
-        ...(extraNotices ?? []),
-        ...taskNotices.map((notice) => ({ ...notice, duration: 0 })),
-      ]}
-    />
+    <StackedNotification {...stackProps} locale={locale} />
   ) : (
     <TaskNoticeStack {...stackProps} />
   );
