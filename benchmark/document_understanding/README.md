@@ -6,7 +6,7 @@ This benchmark evaluates OpenViking's document-understanding capability on two p
 
 The repository ships with complete image manifests for both datasets. Once you have an API key and a working environment, you can run parse and score commands directly; the script submits URLs, waits for async parsing, downloads Markdown, and fetches the official evaluator code and ground truth for scoring. You can also parse individual documents outside the benchmarks — see [Parse your own documents](#parse-your-own-documents).
 
-- [Understanding API documentation](https://docs.volcengine.com/docs/vector-database-vikingdb/api-description?lang=en) · [Get an API key](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing/content-understanding/preview?screen=console&tab=activation&projectName=default)
+- [Understanding API documentation](https://docs.volcengine.com/docs/vector-database-vikingdb/api-description?lang=zh) · [Get an API key](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing/content-understanding/preview?screen=console&tab=activation&projectName=default)
 - [Datasets](#datasets) · [Quick start](#quick-start) · [Showcases](docs/showcase_en.md) · [Prerequisites](#prerequisites-and-api-key) · [OmniDocBench](#run-omnidocbench) · [PureDocBench](#run-puredocbench) · [Inspecting results](#inspecting-and-verifying-results) · [Options](#options-and-configuration)
 - [Troubleshooting](docs/troubleshooting_en.md) · [Reproducibility notes](docs/reproducibility_en.md) · [PureDocBench guide](docs/puredocbench_en.md)
 
@@ -86,7 +86,7 @@ Run on macOS or Linux. A full benchmark run requires the following local tools a
 | curl | download ground truth | Ensure `curl` is available |
 | tar | extract PureDocBench ground truth | Ensure `tar` is available |
 | Docker | run the scoring environment | Install and start Docker in advance; `docker info` must succeed for the current user |
-| API key | call the Understanding API | Obtain an API key from the [Volcengine console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing/content-understanding/preview?screen=console&tab=activation&projectName=default); permissions, quota, and billing are governed by Volcengine. See the [Understanding API documentation](https://docs.volcengine.com/docs/vector-database-vikingdb/api-description?lang=en) for request semantics. Enter the key at the prompt |
+| API key | call the Understanding API | Obtain an API key from the [Volcengine console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing/content-understanding/preview?screen=console&tab=activation&projectName=default); permissions, quota, and billing are governed by Volcengine. See the [Understanding API documentation](https://docs.volcengine.com/docs/vector-database-vikingdb/api-description?lang=zh) for request semantics. Enter the key at the prompt |
 
 **What the scripts prepare automatically**
 
