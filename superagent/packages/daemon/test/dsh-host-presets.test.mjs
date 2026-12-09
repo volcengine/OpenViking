@@ -25,6 +25,8 @@ test('only constrained router composes the deadline executor; preset identity re
   const unrestricted = rolePreset('router', {constrained:false});
   assert.equal(constrained.id, unrestricted.id);
   assert.match(shell(constrained).name, /router-shell.mjs$/);
+  // A file URL keeps the Windows drive letter from reading as a URL scheme.
+  assert.match(shell(constrained).name, /^file:\/\//);
   assert.equal(shell(constrained).config.maxTimeoutMs, 30000);
   assert.doesNotMatch(shell(unrestricted).name, /router-shell/);
   assert.doesNotMatch(shell(rolePreset('worker')).name, /router-shell/);

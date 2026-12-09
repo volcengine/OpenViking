@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { fileURLToPath } from 'node:url';
 import { codingShell } from '../platform/index.mjs';
 import { ROUTER_SHELL_LIMIT_S } from '../router-tool-budget.mjs';
 
@@ -18,7 +17,7 @@ export function rolePreset(role, { constrained = true } = {}) {
     row('agent-instructions', { maxBytes: 65536 }), row('time-context'),
     { id: 'shell', name: 'cordis:group', group: true, isolate: { shell: true }, config: [
       role === 'router' && constrained
-        ? { id: 'router-shell', name: fileURLToPath(new URL('./router-shell.mjs', import.meta.url)), config: { timeoutMs: ROUTER_SHELL_LIMIT_S * 1000, maxTimeoutMs: ROUTER_SHELL_LIMIT_S * 1000 } }
+        ? { id: 'router-shell', name: new URL('./router-shell.mjs', import.meta.url).href, config: { timeoutMs: ROUTER_SHELL_LIMIT_S * 1000, maxTimeoutMs: ROUTER_SHELL_LIMIT_S * 1000 } }
         : row(codingShell === 'powershell' ? 'pwsh-sandbox' : 'bash-sandbox', { timeoutMs: 5000, maxTimeoutMs: 5000 }),
       row(codingShell === 'powershell' ? 'tool-pwsh' : 'tool-bash'),
     ] },
