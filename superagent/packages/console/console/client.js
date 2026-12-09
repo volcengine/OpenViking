@@ -132,7 +132,7 @@ export class ConsoleError extends Error {
  * @property {object} detail  Per kind: toolName, input, output, runtime, inboundSeqs, durationMs, …
  *
  * @typedef {{ activities: Activity[], nextBefore: number | null,
- *   focus: { seq: number, missing?: true, from?: number, to?: number | null, truncated?: boolean } | null }} ActivityPage
+ *   focus: { seq: number | null, missing?: true, from?: number, to?: number | null, truncated?: boolean } | null }} ActivityPage
  *   activities are oldest first; focus is set when one message's turn was asked for.
  *
  * @typedef {{ id: string, title: string, status: 'running' | 'waiting' | 'done' | 'blocked' | 'dropped' | 'failed' | 'stopped' | string,
@@ -216,11 +216,12 @@ export class ConsoleError extends Error {
  *   lines: { at: number | null, level: string | null, text: string, detail: string }[] }} Logs
  */
 
-export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globalThis.fetch } = {}) {
+export function createConsoleClient({ baseUrl = '', source = null, apiKey = null, fetch = globalThis.fetch } = {}) {
   function url(path, query = {}) {
     query ??= {};
     const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value != null));
-    return `${baseUrl}${path}${params.size ? `?${params}` : ''}`;
+    const target = source ? `/api/sources/${encodeURIComponent(source)}${path.slice('/api'.length)}` : path;
+    return `${baseUrl}${target}${params.size ? `?${params}` : ''}`;
   }
 
   // `body`, when given, is sent as JSON with POST.
@@ -245,6 +246,9 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
   }
 
   return {
+    sources: () => get('/api/sources'),
+    addSource: (input) => get('/api/sources', undefined, input),
+    deleteSource: (id) => get(`/api/sources/${encodeURIComponent(id)}/delete`, undefined, {}),
     /** @returns {Promise<{ instances: Instance[] }>} */
     instances: () => get('/api/instances'),
 
@@ -290,13 +294,16 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
          * `seq` (the turn that took that message up).
          * @returns {Promise<ActivityPage>}
          */
-        activity: ({ before, after, seq } = {}) => get(`${base}/activity`, { before, after, seq }),
+        activity: ({ before, after, seq, input } = {}) => get(`${base}/activity`, { before, after, seq, input }),
         /** Every live task and the most recent ended ones. @returns {Promise<{ enabled: boolean, tasks: TaskSummary[] }>} */
         tasks: () => get(`${base}/tasks`),
         /** @returns {Promise<Task>} */
         task: (taskId) => get(`${base}/tasks/${encodeURIComponent(taskId)}`),
         /** @returns {Promise<TaskSession>} */
         taskSession: (taskId) => get(`${base}/tasks/${encodeURIComponent(taskId)}/session`),
+        reviewFlow: (options) => get(`${base}/review-flow`, options),
+        reviewInbox: (options) => get(`${base}/review-inbox`, options),
+        reviewCase: (options) => get(`${base}/review-case`, options),
         /** @returns {Promise<Channels>} */
         channels: () => get(`${base}/channels`),
         /** @returns {Promise<LarkProfile>} */
@@ -317,6 +324,7 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
         chat: (chatId, { before } = {}) => get(`${base}/chats/${encodeURIComponent(chatId)}`, { before }),
         /** @returns {Promise<OpenViking>} */
         openviking: () => get(`${base}/openviking`),
+        memoryInput: (activity) => get(`${base}/openviking/input-memory`, { activity }),
         memorySoul: () => get(`${base}/openviking/soul`),
         memoryArchive: (kind, id) => get(`${base}/openviking/archives/${kind}`, { id }),
         routerControls: () => get(`${base}/router`),
@@ -352,7 +360,7 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
          * rotated or grew past one read.
          * @returns {Promise<Logs>}
          */
-        logs: ({ stream = 'out', after } = {}) => get(`${base}/logs`, { stream, after: after || undefined }),
+        logs: ({ stream = 'out', after, before } = {}) => get(`${base}/logs`, { stream, after: after || undefined, before }),
       };
     },
   };

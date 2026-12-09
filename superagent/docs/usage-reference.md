@@ -480,6 +480,47 @@ The console at [http://127.0.0.1:3737/](http://127.0.0.1:3737/) is served by `su
 
 Activity events persist in the same SQLite ledger and are not deleted by ordinary state cleanup. Listener records close on process takeover or normal shutdown, retaining historical starts while only the current listener appears active. Each daemon's `/api/activity` returns redacted source/session references, cognitive epochs, and clipped bodies, not Feishu chat/message IDs, native session IDs, idempotency keys, or raw events.
 
+### Router decision review
+
+Open **会话回看** to browse IM messages by connector, conversation and topic, including the Bot's replies. Select a message to inspect the Router's evidence, action, Worker assignment and delivery in the side panel. Expand **查看 Router 决策证据** in a Router conversation row to inspect its evidence in place. The individual activity trace and task details link to the corresponding decision. The browser can save a review and export its evidence. See the [Router evaluation evidence guide](router-evaluation-evidence.md).
+
+### Activity, input memory and log history
+
+In **活动轨迹**, switch between **实时事件** and **消息与决策**. Live events keep the All, Turns and Issues tabs and the trace search. Click the turn timeline to jump to and expand that turn. Turn details group inputs, processing, and outputs and deliveries, with structured model input and the original event metadata. The latest activity is at the bottom. Scroll up or use the history button to load older events. Messages and decisions uses the same view as **Router 会话**, with filters, pagination and inline decision evidence. Older activity-only sources open the live event view.
+
+The Memory page also lists preference and recall excerpts found in recorded model inputs. Each entry opens the excerpt or jumps to the original model input in the activity trace. Instance Logs can load older lines while preserving the current reading position.
+
+### Remote Console sources
+
+On macOS or Linux, use **管理远程来源** next to the source selector to add or remove connections. The Console stores them in `console-sources.json` next to its deployment `config.json` (by default under `~/.ov-superagent`). Set `OV_SUPERAGENT_CONSOLE_SOURCES_FILE` for a different location. You can also edit the file and reload the page to refresh the choices.
+
+The source selector is available on direct loopback connections to a Console without a local API key. A Console configured with an API key disables all SSH source routes, even when it listens on loopback. Requests with proxy forwarding headers are also rejected. Keep the Console that opens SSH tunnels off shared reverse proxies.
+
+```json
+{
+  "sources": [
+    { "id": "staging", "label": "Staging", "sshHost": "vika-staging", "port": 3737 }
+  ]
+}
+```
+
+`sshHost` is the OpenSSH `Host` alias. For example, add this to the configuration of the user running the local Console:
+
+```sshconfig
+Host vika-staging
+  HostName vika.example.org
+  User ubuntu
+  IdentityFile ~/.ssh/vika-staging.pem
+  IdentitiesOnly yes
+  ProxyJump vika-bastion
+```
+
+OpenSSH uses these settings directly, so the browser only needs the alias and remote Console port. Optionally set `sshConfigFile` to the absolute path to a separate OpenSSH config. Check the target and jump host fingerprints in the terminal and load passphrase-protected keys in `ssh-agent` before connecting. If the remote Console requires an API key, add `"apiKeyEnv": "VIKA_STAGING_CONSOLE_KEY"` and provide that variable to the local Console process.
+
+Open the local Console and choose the remote source from **数据来源**, then select an instance separately. The Console forwards the remote loopback port through an SSH tunnel and reads the remote's available APIs. The remote Console can stay bound to `127.0.0.1`; SSH is the only remote connection the local Console opens. The local Console forwards only allowlisted GET requests and never runs a remote command. Adding or removing a source only changes the local connection list. The browser remembers the selected source and its instance independently.
+
+Older activity-only releases expose their live activity feed. Single-input links, reviews, tasks, memory and logs depend on the corresponding remote Console APIs. The local Console closes a tunnel after five minutes without remote reads in progress and opens it again on demand. For SSH errors, first check whether the same alias connects and permits port forwarding. A remote Console HTTP authentication failure is reported separately from an SSH authentication failure.
+
 ## Runtime boundaries
 
 ### Automatic runtime fallback

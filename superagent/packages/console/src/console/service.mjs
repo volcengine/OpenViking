@@ -99,32 +99,41 @@ function logLine(text) {
   return { at: null, level: null, text: clean.length > LINE_CHARS ? `${clean.slice(0, LINE_CHARS)}…` : clean, detail: '' };
 }
 
-// The whole lines at the end of a file, or those after byte `after`.
-async function readTail(file, after) {
+// A bounded window of complete lines. Cursors point to byte boundaries so
+// pages do not duplicate or split multibyte text when prepending history.
+async function readTail(file, after, before) {
   let handle;
   try {
     handle = await fs.promises.open(file, 'r');
   } catch (error) {
-    if (error?.code === 'ENOENT') return { missing: true, continues: false, from: 0, next: 0, lines: [] };
+    if (error?.code === 'ENOENT') return { missing: true, continues: false, previous: null, next: 0, lines: [] };
     throw new ServiceError(503, 'log_unreadable');
   }
   try {
     const info = await handle.stat();
     if (!info.isFile()) throw new ServiceError(503, 'log_unreadable');
     const { size } = info;
-    // `after` is where the read before ended, at the start of a line. A file
-    // now shorter than that was rotated or emptied, and one that grew by more
-    // than a read holds is not followed line by line: start over from its end.
-    const continues = after !== null && after <= size && size - after <= LOG_BYTES;
-    const from = continues ? after : Math.max(0, size - LOG_BYTES);
-    const buffer = Buffer.alloc(size - from);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
-    // What follows the last newline is still being written: it comes with the
-    // next read. A read that starts inside the file starts inside a line,
-    // which is dropped.
-    const end = buffer.subarray(0, bytesRead).lastIndexOf(0x0a) + 1;
-    const lines = buffer.subarray(0, end).toString('utf8').split('\n').slice(0, -1);
-    return { missing: false, continues, from, next: from + end, lines: !continues && from > 0 ? lines.slice(1) : lines };
+    if (before !== null && before > size) throw new ServiceError(409, 'log_cursor_stale');
+    const end = before ?? size;
+    const continues = before === null && after !== null && after <= size && size - after <= LOG_BYTES;
+    const start = continues ? after : Math.max(0, end - LOG_BYTES);
+    // Look back one byte to preserve the first line when start is aligned.
+    const offset = !continues && start > 0 ? start - 1 : start;
+    const buffer = Buffer.alloc(end - offset);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+    const data = buffer.subarray(0, bytesRead);
+    const first = offset === start ? 0 : (data.indexOf(10) + 1 || bytesRead);
+    const positions = [];
+    let endOfLine = data.indexOf(10, first);
+    while (endOfLine !== -1) {
+      positions.push(endOfLine + 1);
+      endOfLine = data.indexOf(10, endOfLine + 1);
+    }
+    const next = continues && positions.length > LOG_LINES ? positions[LOG_LINES - 1] : positions.at(-1) ?? first;
+    const from = !continues && positions.length > LOG_LINES ? positions[positions.length - LOG_LINES - 1] : first;
+    const previous = positions.length ? offset + from : start;
+    const lines = data.subarray(from, next).toString('utf8').split('\n').slice(0, -1);
+    return { missing: false, continues, previous: previous > 0 ? previous : null, next: offset + next, lines };
   } finally {
     await handle.close();
   }
@@ -219,22 +228,22 @@ export function createService({
 
     // The end of one of the instance's two log files, or with `after` (the
     // `next` of the read before) what was written since.
-    async logs(agent, { stream = 'out', after = null } = {}) {
+    async logs(agent, { stream = 'out', after = null, before = null } = {}) {
       const { info } = await findProcess(agent);
       // pm2 names the files; an app it does not list still has its last ones.
       const file = info?.pm2_env?.[STREAMS[stream]]
         ?? path.join(env.PM2_HOME || path.join(baseDir, 'pm2'), 'logs', `${appOf(agent)}-${stream === 'err' ? 'error' : 'out'}.log`);
-      const tail = await readTail(file, after);
-      const dropped = Math.max(0, tail.lines.length - LOG_LINES);
+      const tail = await readTail(file, after, before);
       return {
         stream,
         missing: tail.missing,
         // False when this is not what follows `after`: the page starts over.
         continues: tail.continues,
         // Whether the file holds more before these lines.
-        earlier: tail.from > 0 || dropped > 0,
+        earlier: tail.previous !== null,
+        ...(tail.previous !== null && { previous: tail.previous }),
         next: tail.next,
-        lines: tail.lines.slice(dropped).filter((line) => line.trim()).map(logLine),
+        lines: tail.lines.filter((line) => line.trim()).map(logLine),
       };
     },
   };

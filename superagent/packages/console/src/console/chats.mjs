@@ -18,12 +18,15 @@ const SENT_AT = 'COALESCE(sent_at_ms, created_at_ms)';
 
 // Names come from the router's input lines ([… message_id=om_x … from=Ada …]); the
 // database keeps only sender ids.
-function namesFromTurns(reader, chatId, { since = null, until = null, limit = 400 } = {}) {
+export function namesFromTurns(reader, chatId, { since = null, until = null, limit = 400, connector = null } = {}) {
   const byMessage = new Map();
   const range = [since != null ? 'AND occurred_at_ms >= ?' : '', until != null ? 'AND occurred_at_ms <= ?' : ''].join(' ');
+  const connectorScope = connector == null ? '' : `AND EXISTS (
+    SELECT 1 FROM connector_events e WHERE e.seq=activities.inbound_seq AND e.connector_instance=?
+  )`;
   const rows = reader.all(`SELECT detail_json FROM activities
-    WHERE kind IN ('agent.turn_started', 'agent.steered') AND detail_json LIKE ? ${range}
-    ORDER BY id DESC LIMIT ?`, `%chat=${chatId}%`, ...[since, until].filter((value) => value != null), limit);
+    WHERE kind IN ('agent.turn_started', 'agent.steered') AND detail_json LIKE ? ${connectorScope} ${range}
+    ORDER BY id DESC LIMIT ?`, `%chat=${chatId}%`, ...[connector, since, until].filter((value) => value != null), limit);
   const line = new RegExp(`\\[chat=${chatId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b[^\\]\\n]*\\]`, 'g');
   for (const row of rows) {
     const input = parseJson(row.detail_json, {}).input;

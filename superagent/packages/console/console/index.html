@@ -12,6 +12,7 @@
   <div class="app">
     <aside class="sidebar">
       <a class="brand" href="#/status" aria-label="SuperAgent 管理台"><span class="brand-mark"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M19 84H31L70 16.45H65.5ZM37 84 76 16.45V84Z"/></svg></span><span class="brand-text"><b>SuperAgent</b><small>OpenViking</small></span></a>
+      <div class="source-picker" id="source-picker" hidden></div>
       <div class="instance-picker" id="instance-picker">
         <button type="button" class="instance-trigger" id="instance" aria-haspopup="listbox" aria-expanded="false" aria-controls="instance-menu" aria-label="实例">
           <span class="dot" id="instance-dot"></span>
@@ -24,6 +25,7 @@
         <div class="nav-group" data-nav-group="use">使用</div>
         <a href="#/status" data-page="status"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg><span class="nav-label">概览</span></a>
         <a href="#/conversation" data-page="conversation"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8M8 12h5"/></svg><span class="nav-label">Router 会话</span></a>
+        <a href="#/router-review" data-page="router-review"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h14v11H7l-4 3z"/><path d="M8 17h8l5 4V8h-2"/></svg><span class="nav-label">会话回看</span></a>
         <a href="#/activity" data-page="activity"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="nav-label">活动轨迹</span></a>
         <a href="#/tasks" data-page="tasks"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M9 3v18M15 3v18"/></svg><span class="nav-label">后台任务</span><span class="nav-badge num" id="nav-tasks-badge" hidden></span></a>
         <div class="nav-group" data-nav-group="routing">调度与渠道</div>
