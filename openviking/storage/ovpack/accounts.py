@@ -254,17 +254,23 @@ class AccountRestore:
                 and (current is None or current_frozen != set(user["frozen_files"]))
             ):
                 raise PermissionDeniedError("Only ROOT can restore GLOBAL identities")
-            if ctx.role != Role.ROOT and user_id == ctx.user.user_id and role != Role.ADMIN:
+            # Gateway authority can be ADMIN even if the stored user is not.
+            if (
+                ctx.role != Role.ROOT
+                and user_id == ctx.user.user_id
+                and current_role == Role.ADMIN
+                and role != Role.ADMIN
+            ):
                 raise FailedPreconditionError("Restore cannot demote the executing administrator")
-        final_roles = {user["user_id"]: user["role"] for user in self.snapshot["users"]}
-        if not any(
-            not state["deleting"] and final_roles.get(user_id, state["role"]) == Role.ADMIN
+        active_admins = {
+            user_id
             for user_id, state in current_users.items()
-        ) and not any(
-            user_id not in current_users and role == Role.ADMIN
-            for user_id, role in final_roles.items()
-        ):
-            raise FailedPreconditionError("Cannot demote the last active account admin")
+            if not state["deleting"] and state["role"] == Role.ADMIN
+        }
+        if active_admins:
+            final_roles = {user["user_id"]: user["role"] for user in self.snapshot["users"]}
+            if active_admins <= final_roles.keys() and Role.ADMIN not in final_roles.values():
+                raise FailedPreconditionError("Cannot demote the last active account admin")
         current_groups = await manager.get_group_memberships(ctx.account_id)
         for group in self.snapshot["groups"]:
             current = set(current_groups.get(group["group_id"], []))

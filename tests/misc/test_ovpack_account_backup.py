@@ -391,6 +391,37 @@ async def test_batch_bounds_and_commit_pacing(manager, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("trusted_account", [False, True])
+async def test_account_backup_roundtrip_without_registered_admin(
+    registry_fs, tmp_path, trusted_account
+):
+    mgr = build_api_key_manager(root_key="root-secret", viking_fs=registry_fs)
+    await mgr.load()
+    try:
+        if trusted_account:
+            await mgr.ensure_trusted_identities({"trusted": {"gateway-admin"}})
+            # Trusted ingress asserts ADMIN; the registry independently stores USER.
+            ctx = context("trusted", "gateway-admin", Role.ADMIN)
+            assert (await mgr.get_account_user_states("trusted"))["gateway-admin"][
+                "role"
+            ] == Role.USER
+        else:
+            ctx = context(role=Role.ROOT)
+            assert await mgr.get_account_user_states("default") == {}
+        service = pack_service(None, mgr)
+        backup = await service.backup_ovpack(
+            str(tmp_path / "account.ovpack"), ctx, backup_type="account"
+        )
+        before = await capture_account_snapshot(mgr, ctx)
+        on_write = AsyncMock()
+        assert await service.restore_ovpack(backup, ctx, on_write=on_write) == "viking://"
+        on_write.assert_not_awaited()
+        assert await capture_account_snapshot(mgr, ctx) == before
+    finally:
+        await mgr.close()
+
+
+@pytest.mark.asyncio
 async def test_preflight_blocks_all_admin_demotions_before_any_batch(manager, monkeypatch):
     await manager.restore_batch(
         "default",
