@@ -9,6 +9,7 @@ import json
 import zipfile
 from dataclasses import dataclass
 from typing import Any, Iterator
+from uuid import UUID
 
 from openviking.storage.ovpack.format import (
     OVPACK_DENSE_PATH,
@@ -205,6 +206,31 @@ def _validate_index_record(
             "Invalid ovpack index record scalars",
             details={"index": index, "path": rel_path},
         )
+
+    if scalars and ("item_uuids" in scalars or "item_attrs" in scalars):
+        ids, attrs = scalars.get("item_uuids"), scalars.get("item_attrs", [])
+        try:
+            valid_id = (
+                isinstance(ids, list)
+                and len(ids) == 1
+                and isinstance(ids[0], str)
+                and str(UUID(ids[0])) == ids[0]
+            )
+        except ValueError:
+            valid_id = False
+        if not (
+            kind == "directory"
+            and level == 0
+            and valid_id
+            and isinstance(attrs, list)
+            and all(
+                isinstance(v, str) and "=" in v and v.split("=", 1)[0] and "\0" not in v
+                for v in attrs
+            )
+        ):
+            raise InvalidArgumentError(
+                "Invalid Item root scalars in OVPack", details={"path": rel_path}
+            )
 
     expected_user_id = manifest_entries[rel_path].get("user_id")
     declared_user_id = record.get("user_id")

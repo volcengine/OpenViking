@@ -49,6 +49,8 @@ CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
 - `openviking/service/pack_service.py` - 核心服务实现
 - `crates/ov_cli/src/handlers.rs:handle_export` - CLI 处理
 
+使用启用 Item 的 VikingDB 集合时，OVPack v3 在索引标量中保存目录自身声明的 Item UUID 和属性，不保存继承来的 UUID，也不要求开启向量快照。
+
 #### 2. 接口和参数说明
 
 **参数**
