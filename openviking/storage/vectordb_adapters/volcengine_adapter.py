@@ -178,7 +178,7 @@ class VolcengineCollectionAdapter(CollectionAdapter):
             config=self._config(),
             meta_data=payload,
         )
-        self._collection_meta = deepcopy(payload)
+        self._collection_meta = collection.get_meta_data() or {}
         return collection
 
     def _sanitize_scalar_index_fields(

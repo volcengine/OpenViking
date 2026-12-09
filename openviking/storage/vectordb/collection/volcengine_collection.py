@@ -68,14 +68,17 @@ def get_or_create_volcengine_collection(config: Dict[str, Any], meta_data: Dict[
         logger.debug("Collection creation response received http_status=%d", response.status_code)
         if response.status_code != 200:
             result = response.json()
-            if "AlreadyExists" in result.get("ResponseMetadata", {}).get("Error", {}).get(
+            if "AlreadyExists" not in result.get("ResponseMetadata", {}).get("Error", {}).get(
                 "Code", ""
             ):
-                pass
-            else:
                 raise Exception(
                     f"Failed to create collection: {response.status_code} {response.text}"
                 )
+            # A create template is not metadata for a pre-existing collection.
+            meta_data = {
+                "ProjectName": meta_data.get("ProjectName", "default"),
+                "CollectionName": collection_name,
+            }
     except Exception as e:
         logger.debug("Failed to create collection: %s", type(e).__name__)
         raise e
@@ -470,7 +473,9 @@ class VolcengineCollection(VikingDBItemCollectionMixin, ICollection):
             data["partition_by"] = partition_by
         return self._data_post(path, data, raise_for_status=has_item)
 
-    def fetch_data(self, primary_keys: List[Any], *, partition_by: str | None = None) -> FetchDataInCollectionResult:
+    def fetch_data(
+        self, primary_keys: List[Any], *, partition_by: str | None = None
+    ) -> FetchDataInCollectionResult:
         path = "/api/vikingdb/data/fetch_in_collection"
         data = {
             "project": self.project_name,
