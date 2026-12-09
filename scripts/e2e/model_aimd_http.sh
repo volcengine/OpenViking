@@ -38,7 +38,7 @@ Optional environment:
   AIMD_E2E_SKIP_PROVIDER_PROBES=1 Use only OpenViking traffic after a quiet wait.
   CALIBRATION_ROUNDS              Bursts per level; default: 3.
   TASK_TIMEOUT_SECONDS            Per-task timeout; default: 3600.
-  AIMD_E2E_MODEL_MAX_RETRIES      VLM/Embedding retry budget; default: 6.
+  AIMD_E2E_MODEL_MAX_RETRIES      VLM/Embedding retry budget; default: 3.
 
 Artifacts are written under /tmp/openviking-aimd-e2e/<run-id>/. The runnable
 ov.conf is mode 0600 and removed on exit; config.sanitized.json is retained.
@@ -142,7 +142,7 @@ RECOVERY_SECONDS="${AIMD_E2E_RECOVERY_SECONDS:-0}"
 HTTP_RESTART="${AIMD_E2E_HTTP_RESTART:-0}"
 EXPECT_AIMD="${AIMD_E2E_EXPECT_AIMD:-1}"
 SKIP_PROVIDER_PROBES="${AIMD_E2E_SKIP_PROVIDER_PROBES:-0}"
-MODEL_MAX_RETRIES="${AIMD_E2E_MODEL_MAX_RETRIES:-6}"
+MODEL_MAX_RETRIES="${AIMD_E2E_MODEL_MAX_RETRIES:-3}"
 
 case "$CALIBRATION_ROUNDS" in *[!0-9]*|'') die "CALIBRATION_ROUNDS must be an integer";; esac
 [[ "$CALIBRATION_ROUNDS" -ge 2 ]] || die "CALIBRATION_ROUNDS must be at least 2"
