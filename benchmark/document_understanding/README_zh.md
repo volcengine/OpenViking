@@ -10,6 +10,20 @@
 - [评测集一览](#评测集一览) · [快速开始](#快速开始) · [典型案例](docs/showcase.md) · [环境准备](#准备环境和-api-key) · [OmniDocBench](#运行-omnidocbench) · [PureDocBench](#运行-puredocbench) · [结果核验](#查看和核验结果) · [参数与配置](#参数与配置)
 - [失败处理](docs/troubleshooting.md) · [复现依据](docs/reproducibility.md) · [PureDocBench 指南](docs/puredocbench.md)
 
+## 结果速览（2026-12-09）
+
+按本仓库脚本在 OmniDocBench v1.6 Full 与 PureDocBench 上的实测结果：
+
+| OmniDocBench v1.6 Full · Overall **98.58** | PureDocBench · Overall **80.45** |
+| :-: | :-: |
+| ![OmniDocBench 分数](docs/images/scores/omnidocbench.png) | ![PureDocBench 分数](docs/images/scores/puredocbench.png) |
+
+- 🔍 **典型案例**：看并排对比、理解容易出错的细节 → [docs/showcase.md](docs/showcase.md)
+- 🧪 **自己跑一遍**：按下方快速开始命令，用你自己的 API Key 重新解析并打分
+- 📋 **复现口径**：评测器版本、数据集版本、镜像摘要、评分口径 → [docs/reproducibility.md](docs/reproducibility.md)
+
+> 分数会随模型升级与数据集更新而变化，以上为公开服务在 2026-12-09 按本仓库默认参数跑出的结果；请以你自己重新运行的结果为准。
+
 ## 项目结构
 
 ```

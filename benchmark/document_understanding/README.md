@@ -10,6 +10,20 @@ The repository ships with complete image manifests for both datasets. Once you h
 - [Datasets](#datasets) · [Quick start](#quick-start) · [Showcases](docs/showcase.md) · [Prerequisites](#prerequisites-and-api-key) · [OmniDocBench](#run-omnidocbench) · [PureDocBench](#run-puredocbench) · [Inspecting results](#inspecting-and-verifying-results) · [Options](#options-and-configuration)
 - [Troubleshooting](docs/troubleshooting.md) · [Reproducibility notes](docs/reproducibility.md) · [PureDocBench guide](docs/puredocbench.md)
 
+## Results at a glance (2026-12-09)
+
+Scores measured against this repository's scripts on OmniDocBench v1.6 Full and PureDocBench:
+
+| OmniDocBench v1.6 Full · Overall **98.58** | PureDocBench · Overall **80.45** |
+| :-: | :-: |
+| ![OmniDocBench scores](docs/images/scores/omnidocbench.png) | ![PureDocBench scores](docs/images/scores/puredocbench.png) |
+
+- 🔍 **Side-by-side showcases**: hard parsing details with model-output comparisons → [docs/showcase.md](docs/showcase.md)
+- 🧪 **Reproduce it yourself**: follow the Quick Start below to re-parse and re-score with your own API key
+- 📋 **Methodology & versions**: pinned evaluator commits, dataset SHAs, image digests, scoring formulas → [docs/reproducibility.md](docs/reproducibility.md)
+
+> Scores drift as models and datasets evolve; the numbers above reflect the public endpoint as of 2026-12-09 with default parameters. Treat your own fresh run as ground truth.
+
 ## Layout
 
 ```
