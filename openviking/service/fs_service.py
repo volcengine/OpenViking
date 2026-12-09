@@ -13,6 +13,7 @@ from collections.abc import Coroutine, Hashable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from functools import partial
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Literal, Optional, Sequence
 
 from openviking.concurrency import bounded_map
@@ -33,6 +34,8 @@ from openviking.core.namespace_policy import (
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.observability.log_safety import safe_uri_for_log
+from openviking.parse.parsers.constants import IGNORE_EXTENSIONS, TYPESCRIPT_MPEG_TS_EXTENSION
+from openviking.parse.parsers.media.constants import MEDIA_EXTENSIONS
 from openviking.privacy.restore import PrivacyRestorer
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.service import UserPrivacyConfigService
@@ -113,6 +116,10 @@ from openviking_cli.exceptions import (
 from openviking_cli.utils import VikingURI, get_logger
 
 logger = get_logger(__name__)
+INDEXED_GREP_NOTICE = (
+    "This search used index-based candidate retrieval, so results may be incomplete. "
+    "For strict search, call grep again with the same parameters and set strict=true."
+)
 _COMPILE_TARGET_LOCK_OWNER_PREFIX = "compile-target-"
 
 _DIRECTORY_INDEX_VISIBILITY_TIMEOUT_SECONDS = 60.0
@@ -120,6 +127,37 @@ _DIRECTORY_INDEX_VISIBILITY_POLL_SECONDS = 3.0
 
 WATCH_BUSY_WAIT_SECONDS = 10.0
 WATCH_BUSY_POLL_SECONDS = 0.5
+
+_KNOWN_BINARY_EXTENSIONS: frozenset[str] = frozenset(
+    (IGNORE_EXTENSIONS | MEDIA_EXTENSIONS) - {".svg", TYPESCRIPT_MPEG_TS_EXTENSION}
+)
+
+
+def _uri_suffix(uri: str) -> str:
+    return PurePosixPath(uri.split("#", 1)[0].split("?", 1)[0]).suffix.lower()
+
+
+def binary_file_read_error(uri: str, *, hint: str | None = None) -> InvalidArgumentError:
+    """Build the canonical ``INVALID_ARGUMENT`` error for binary text-read attempts."""
+    if hint is None:
+        filename = PurePosixPath(uri.split("#", 1)[0].split("?", 1)[0]).name or "download"
+        hint = (
+            "Use GET /api/v1/content/download "
+            f'(or `ov get "{uri}" "./{filename}"`) to download the original file.'
+        )
+    return InvalidArgumentError(
+        f"Binary file is not readable as text: {uri}. {hint}",
+        details={"resource": uri, "expected": "text", "actual": "binary"},
+    )
+
+
+def is_binary_read_error(exc: OpenVikingError) -> bool:
+    """Return True when ``exc`` is the structured binary-file read rejection."""
+    return (
+        isinstance(exc, InvalidArgumentError)
+        and exc.details.get("expected") == "text"
+        and exc.details.get("actual") == "binary"
+    )
 
 
 @dataclass
@@ -1521,6 +1559,8 @@ class FSService:
         """Resolve the URI and read stored content without Privacy restoration."""
         viking_fs = self._ensure_initialized()
         resolved_uri = uri if authorized else await self._resolve_uri(uri, ctx)
+        if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
+            raise binary_file_read_error(resolved_uri)
         reader = (
             viking_fs.read_file
             if max_bytes is None
@@ -1602,6 +1642,8 @@ class FSService:
         ctx = viking_fs.authorize_read(ctx, [resolved_uri])
         if acl_checked and not viking_fs._is_accessible(resolved_uri, ctx):
             raise PermissionDeniedError(f"Access denied for {resolved_uri}", resource=resolved_uri)
+        if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
+            raise binary_file_read_error(resolved_uri)
         settings = await self._visible_read_settings(resolved_uri, ctx, user_settings=user_settings)
         max_bytes = (
             self._privacy_sanitizer.max_content_bytes
@@ -1635,7 +1677,9 @@ class FSService:
         acl_checked: bool = False,
     ) -> Dict[str, str]:
         """Read public content for multiple URIs, loading privacy settings once."""
-        unique_uris = list(dict.fromkeys(uris))
+        unique_uris = [
+            uri for uri in dict.fromkeys(uris) if _uri_suffix(uri) not in _KNOWN_BINARY_EXTENSIONS
+        ]
         if not unique_uris:
             return {}
         try:
@@ -1819,8 +1863,9 @@ class FSService:
         include_tags: bool = False,
         before_context: int = 0,
         after_context: int = 0,
+        strict: bool = False,
     ) -> Dict:
-        """Content search."""
+        """Content search; strict bypasses full-text candidate retrieval."""
         viking_fs = self._ensure_initialized()
         normalized_tags = normalize_search_tags(tags, discard_invalid=True)
         tag_filter = None
@@ -1843,7 +1888,7 @@ class FSService:
             memory_flags = {_may_include_memory_content(s) for s in scopes}
             if len(memory_flags) != 1:
                 return None
-            batch_kwargs = dict(kwargs, ctx=scope_ctx, force_fs=False)
+            batch_kwargs = dict(kwargs, ctx=scope_ctx, force_fs=strict)
             if next(iter(memory_flags)):
                 batch_kwargs["content_transform"] = _visible_grep_content
             return dict(await viking_fs.grep(scopes, pattern, **batch_kwargs))
@@ -1851,7 +1896,7 @@ class FSService:
         async def grep_scope(
             scope: str, scope_ctx: RequestContext, file_only: bool, _validated: Any = None
         ) -> Dict:
-            scope_kwargs = dict(kwargs, ctx=scope_ctx, force_fs=file_only)
+            scope_kwargs = dict(kwargs, ctx=scope_ctx, force_fs=strict or file_only)
             if _may_include_memory_content(scope):
                 scope_kwargs["content_transform"] = _visible_grep_content
             return dict(await viking_fs.grep(scope, pattern, **scope_kwargs))
@@ -1870,21 +1915,27 @@ class FSService:
         )
         if include_tags and not normalized_tags and any("tags" not in m for m in matches):
             matches = await self._attach_and_filter_tags(matches, ctx, None, include_tags=True)
+        modes = {scope.pop("search_mode", None) for scope in results}
         if len(results) == 1 and not truncated:
-            return {**results[0], "matches": matches, "count": len(matches)}
+            result = {**results[0], "matches": matches, "count": len(matches)}
+        else:
+            result = {
+                "matches": matches,
+                "count": len(matches),
+                "match_count": len(matches),
+                "files_scanned": sum(scope["files_scanned"] for scope in results),
+            }
+            if truncated or any("limit_reached" in scope for scope in results):
+                result["limit_reached"] = truncated or any(
+                    scope.get("limit_reached") for scope in results
+                )
+            if any(scope.get("candidate_limit_reached") for scope in results):
+                result["candidate_limit_reached"] = True
 
-        result = {
-            "matches": matches,
-            "count": len(matches),
-            "match_count": len(matches),
-            "files_scanned": sum(scope["files_scanned"] for scope in results),
-        }
-        if truncated or any("limit_reached" in scope for scope in results):
-            result["limit_reached"] = truncated or any(
-                scope.get("limit_reached") for scope in results
-            )
-        if any(scope.get("candidate_limit_reached") for scope in results):
-            result["candidate_limit_reached"] = True
+        if "indexed" in modes:
+            result["notice"] = INDEXED_GREP_NOTICE
+        if node_limit is not None and node_limit > 0 and len(matches) >= node_limit:
+            result["limit_reached"] = True
         return result
 
     async def glob(

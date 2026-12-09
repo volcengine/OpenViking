@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import threading
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -12,11 +14,18 @@ from openviking.server.identity import RequestContext, Role
 from openviking.service.fs_service import FSService
 from openviking.storage.acl import AclEntry, AclLevel, AclMode, DirectAcl, EffectiveAcl
 from openviking.storage.expr import And, PathScope, RawDSL
+from openviking.storage.vectordb_adapters.opengauss_adapter import OpenGaussCollectionAdapter
+from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
+    VikingDBPrivateCollectionAdapter,
+)
+from openviking.storage.vectordb_adapters.volcengine_adapter import VolcengineCollectionAdapter
 from openviking.storage.viking_fs import _DEFAULT_GREP_FILE_CONCURRENCY, VikingFS
 from openviking.storage.viking_fs import _grep as grep_module
+from openviking.storage.viking_vector_index_backend import _SingleAccountBackend
 from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.grep_config import GrepConfig
+from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
 from tests.utils.mock_agfs import MockLocalAGFS
 
 
@@ -37,6 +46,152 @@ class _DummyVectorStore:
 class _FailingVectorStore:
     async def search_by_keywords(self, **kwargs):
         raise RuntimeError("remote keyword search failed")
+
+
+def _account_backend(adapter, account_id="acc"):
+    return _SingleAccountBackend(
+        VectorDBBackendConfig(backend="local", dimension=2), account_id, adapter
+    )
+
+
+class _CustomFulltextStore(_DummyVectorStore):
+    def __init__(self, results=None):
+        super().__init__(results)
+        self.adapter = SimpleNamespace(
+            mode="custom",
+            supports_fulltext_grep=True,
+            fulltext_candidate_limit=7,
+            fulltext_available=lambda: True,
+        )
+        self.backend = _account_backend(self.adapter)
+
+    async def get_account_backend(self, account_id):
+        return self.backend
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["auto", "fulltext"])
+async def test_grep_custom_fulltext_uses_existing_keyword_route(monkeypatch, fs, engine):
+    store = _CustomFulltextStore()
+    probe_threads, readiness = [], {"available": True}
+
+    def probe():
+        probe_threads.append(threading.get_ident())
+        return readiness["available"]
+
+    store.adapter.fulltext_available = probe
+    store.count = AsyncMock(side_effect=AssertionError("count must be skipped"))
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    threshold = 23 if engine == "fulltext" else 0
+    assert (
+        await fs._resolve_grep_engine(engine, "viking://resources", ctx, threshold)
+        == "vikingdb_then_fs"
+    )
+    readiness["available"] = False
+    assert await fs._resolve_grep_engine(engine, "viking://resources", ctx, threshold) == "fs"
+    assert len(probe_threads) == 2
+    assert all(thread != threading.get_ident() for thread in probe_threads)
+    store.count.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode,capability", [("vikingdb", False), ("vikingdb", None)])
+async def test_grep_requires_adapter_opt_in_even_for_named_backend(
+    monkeypatch, fs, mode, capability
+):
+    store = _CustomFulltextStore()
+    store.adapter.mode = mode
+    if capability is None:
+        del store.adapter.supports_fulltext_grep
+    else:
+        store.adapter.supports_fulltext_grep = capability
+    store.adapter.fulltext_available = lambda: pytest.fail("disabled adapter must not be probed")
+    store.backend = _account_backend(store.adapter)
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    assert await fs._resolve_grep_engine("fulltext", "viking://resources", ctx, 0) == "fs"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "account_id,node_limit,candidate_count,matched,budget,saturated",
+    [
+        ("acc", None, 0, False, 7, False),
+        ("acc", None, 1, False, 7, False),
+        ("acc", None, 7, False, 7, True),
+        ("acc", 1, 5, False, 5, True),
+        ("other", None, 23, True, 23, True),
+    ],
+)
+async def test_grep_custom_fulltext_does_not_rescan_empty_or_capped_results(
+    monkeypatch, fs, account_id, node_limit, candidate_count, matched, budget, saturated
+):
+    records = [{"uri": f"viking://resources/{i}.md"} for i in range(candidate_count)]
+    store = _CustomFulltextStore(records)
+    other_adapter = SimpleNamespace(**vars(store.adapter))
+    other_adapter.fulltext_candidate_limit = 23
+    backends = {"acc": store.backend, "other": _account_backend(other_adapter, "other")}
+    store.get_account_backend = AsyncMock(side_effect=lambda account: backends[account])
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    monkeypatch.setattr(fs, "_ensure_traversable", AsyncMock())
+    fs.grep_config = GrepConfig(engine="fulltext")
+    matches = [{"uri": records[0]["uri"], "line": 1, "content": "needle"}] if matched else []
+    monkeypatch.setattr(
+        fs,
+        "_grep_in_files",
+        AsyncMock(
+            return_value={
+                "matches": matches,
+                "count": len(matches),
+                "match_count": len(matches),
+                "files_scanned": candidate_count,
+            }
+        ),
+    )
+    filesystem = AsyncMock(return_value={"matches": [], "count": 0, "files_scanned": 99})
+    monkeypatch.setattr(fs, "_grep_fs", filesystem)
+    ctx = RequestContext(user=UserIdentifier(account_id, "user"), role=Role.ROOT)
+    result = await fs.grep("viking://resources", "needle", ctx=ctx, node_limit=node_limit)
+    assert not filesystem.called
+    assert store.calls[0]["limit"] == budget
+    assert store.calls[0]["ctx"].account_id == account_id
+    assert result["matches"] == matches
+    assert result.get("candidate_limit_reached", False) is saturated
+
+
+@pytest.mark.asyncio
+async def test_indexed_grep_notice_omits_internal_search_mode(monkeypatch, fs):
+    store = _CustomFulltextStore()
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    monkeypatch.setattr(fs, "_ensure_traversable", AsyncMock())
+    fs.grep_config = GrepConfig(engine="fulltext")
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+
+    result = await FSService(viking_fs=fs).grep("viking://resources", "needle", ctx=ctx)
+
+    assert result["matches"] == []
+    assert "strict=true" in result["notice"]
+    assert "search_mode" not in result
+
+
+@pytest.mark.asyncio
+async def test_strict_grep_finds_file_without_index_candidates(tmp_path, monkeypatch):
+    agfs = MockLocalAGFS(root_path=tmp_path)
+    agfs.write("/local/acc/resources/a.md", "needle")
+    store = _CustomFulltextStore()
+    fs = VikingFS(agfs=agfs, vector_store=store, grep_config=GrepConfig(engine="fulltext"))
+    monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(side_effect=NotImplementedError))
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+
+    for uri in ("viking://resources", ["viking://resources", "viking://resources/a.md"]):
+        result = await FSService(viking_fs=fs).grep(uri, "needle", ctx=ctx, strict=True)
+
+        assert result["matches"] == [
+            {"uri": "viking://resources/a.md", "line": 1, "content": "needle"}
+        ]
+        assert "notice" not in result and "search_mode" not in result
+        assert not store.calls
 
 
 class _FulltextMetaFailureStore:
@@ -313,6 +468,7 @@ async def test_opengauss_auto_grep_only_matches_bm25_candidates(monkeypatch):
         "count": 1,
         "match_count": 1,
         "files_scanned": 1,
+        "search_mode": "indexed",
     }
 
     store.search_by_keywords.return_value = []
@@ -322,6 +478,7 @@ async def test_opengauss_auto_grep_only_matches_bm25_candidates(monkeypatch):
         "count": 0,
         "match_count": 0,
         "files_scanned": 0,
+        "search_mode": "indexed",
     }
     fs._read_bytes.assert_not_awaited()
 
@@ -452,7 +609,7 @@ async def test_session_grep_uses_native_agfs(monkeypatch):
         ctx=None,
     )
 
-    assert result == native_result
+    assert result == {**native_result, "search_mode": "filesystem"}
     native_grep.assert_awaited_once_with(
         uri="viking://user/alice/sessions/session-1",
         pattern="needle",
@@ -493,7 +650,13 @@ async def test_grep_vikingdb_auto_remote_limit_uses_five_times_node_limit(
         ctx=None,
     )
 
-    assert result == {"matches": [], "count": 0, "match_count": 0, "files_scanned": 0}
+    assert result == {
+        "matches": [],
+        "count": 0,
+        "match_count": 0,
+        "files_scanned": 0,
+        "search_mode": "indexed",
+    }
     assert vector_store.calls[0]["limit"] == expected_remote_limit
     assert vector_store.calls[0]["output_fields"] == ["uri"]
     assert vector_store.calls[0]["mode"] == "bm25"
@@ -618,7 +781,8 @@ async def test_grep_vikingdb_remote_error_falls_back_to_fs(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_opengauss_tagged_grep_fallback_enumerates_all_matching_pages(monkeypatch):
+@pytest.mark.parametrize("force_fs", [False, True])
+async def test_opengauss_tagged_grep_fallback_enumerates_all_matching_pages(monkeypatch, force_fs):
     store = _SequencedFulltextMetaStore([_fulltext_meta(True)])
     store.backend._mode = "opengauss"
     store._backend_type = "local"
@@ -658,6 +822,7 @@ async def test_opengauss_tagged_grep_fallback_enumerates_all_matching_pages(monk
         level_limit=3,
         ctx=ctx,
         tag_filter={"op": "must", "field": "search_tags", "conds": ["env=prod"]},
+        force_fs=force_fs,
     )
 
     assert result["matches"] == [
@@ -668,7 +833,10 @@ async def test_opengauss_tagged_grep_fallback_enumerates_all_matching_pages(monk
             "tags": ["env=prod"],
         }
     ]
-    store.search_by_keywords.assert_awaited_once()
+    if force_fs:
+        store.search_by_keywords.assert_not_awaited()
+    else:
+        store.search_by_keywords.assert_awaited_once()
     pages = [call.kwargs for call in store.filter.await_args_list]
     assert [page["offset"] for page in pages] == [0, 100000]
     assert all(page["order_by"] == "id" and page["order_desc"] is False for page in pages)
@@ -1071,7 +1239,9 @@ async def test_grep_stops_scheduling_later_batches_after_node_limit(monkeypatch)
         lambda uri, ctx=None: uri.replace("viking://", "/"),
     )
     monkeypatch.setattr(fs.agfs, "read", fake_agfs_read, raising=False)
-    monkeypatch.setattr(viking_fs_module, "_DEFAULT_GREP_FILE_CONCURRENCY", 2)
+    # Patch the wrapped module so pytest restores the existing constant instead
+    # of deleting it through the compatibility proxy after this test.
+    monkeypatch.setattr(viking_fs_module._wrapped, "_DEFAULT_GREP_FILE_CONCURRENCY", 2)
 
     result = await fs.grep("viking://resources", pattern="match", node_limit=2)
 
@@ -1105,6 +1275,7 @@ async def test_grep_delegates_to_agfs_with_expected_filters(monkeypatch, fs):
         "match_count": 0,
         "files_scanned": 0,
         "limit_reached": False,
+        "search_mode": "filesystem",
     }
     assert calls == [
         {
@@ -1205,6 +1376,7 @@ async def test_grep_maps_agfs_matches_to_viking_uris(monkeypatch, fs):
         "match_count": 2,
         "files_scanned": 7,
         "limit_reached": False,
+        "search_mode": "filesystem",
     }
 
 
@@ -1356,3 +1528,85 @@ async def test_grep_account_root_includes_readable_nested_resources(tmp_path, mo
         "viking://user/current/resources/private.md"
     }
     assert root["files_scanned"] == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("readiness", [True, False])
+async def test_custom_readiness_hook_overrides_collection_metadata(fs, readiness):
+    store = _SequencedFulltextMetaStore([_fulltext_meta(not readiness)])
+    store.backend._mode = "custom"
+    store.backend.supports_fulltext_grep = True
+    store.backend.fulltext_available = lambda: readiness
+    store.backend.mode = "custom"
+    store.backend = _account_backend(store.backend)
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    assert await fs._collection_has_fulltext(store, ctx) is readiness
+    assert store.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_custom_readiness_none_uses_metadata_cache_and_rechecks_hook(fs):
+    store = _SequencedFulltextMetaStore([_fulltext_meta(True)])
+    store.backend._mode = "custom"
+    adapter = store.backend
+    adapter.mode = "custom"
+    adapter.fulltext_available = lambda: None
+    store.backend = _account_backend(adapter)
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    assert await fs._collection_has_fulltext(store, ctx) is True
+    assert await fs._collection_has_fulltext(store, ctx) is True
+    assert store.calls == 1
+    adapter.fulltext_available = lambda: False
+    assert await fs._collection_has_fulltext(store, ctx) is False
+    assert store.calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("strict", [False, True])
+async def test_custom_readiness_failure_respects_error_policy(fs, strict):
+    store = _SequencedFulltextMetaStore([_fulltext_meta(True)])
+    store.backend._mode = "custom"
+
+    def probe():
+        raise RuntimeError("probe unavailable")
+
+    store.backend.mode = "custom"
+    store.backend.fulltext_available = probe
+    store.backend = _account_backend(store.backend)
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    if strict:
+        with pytest.raises(RuntimeError, match="probe unavailable"):
+            await fs._collection_has_fulltext(store, ctx, raise_on_error=True)
+    else:
+        assert await fs._collection_has_fulltext(store, ctx) is False
+    assert store.calls == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "adapter_type,mode,engine",
+    [
+        (None, "custom", "vikingdb_then_fs"),
+        (VolcengineCollectionAdapter, "volcengine", "vikingdb_then_fs"),
+        (VikingDBPrivateCollectionAdapter, "vikingdb", "vikingdb_then_fs"),
+        (OpenGaussCollectionAdapter, "opengauss", "opengauss_then_fs"),
+    ],
+)
+async def test_grep_default_readiness_uses_metadata_cache(
+    monkeypatch, fs, adapter_type, mode, engine
+):
+    adapter = (
+        adapter_type.__new__(adapter_type)
+        if adapter_type
+        else SimpleNamespace(supports_fulltext_grep=True)
+    )
+    adapter.mode = mode
+    store = _SequencedFulltextMetaStore([_fulltext_meta(True)])
+    store.backend = _account_backend(adapter)
+    store.count = AsyncMock(side_effect=AssertionError("fulltext must skip count"))
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    assert await fs._resolve_grep_engine("fulltext", "viking://resources", ctx, 23) == engine
+    assert await fs._resolve_grep_engine("fulltext", "viking://resources", ctx, 23) == engine
+    assert store.calls == 1
+    store.count.assert_not_awaited()

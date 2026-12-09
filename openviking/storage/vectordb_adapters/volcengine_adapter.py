@@ -32,6 +32,7 @@ class VolcengineCollectionAdapter(CollectionAdapter):
     _TEXT_FIELD_BYTE_LIMIT = VIKINGDB_TEXT_FIELD_BYTE_LIMIT
     USE_CONTENT_FIELD = True
     supports_partition_scope = True
+    supports_fulltext_grep = True
     enable_path_glob = True
 
     def __init__(

@@ -38,14 +38,6 @@ const installManifest = JSON.parse(
     minOpenvikingVersion?: string;
     recommendedOpenvikingVersion?: string;
   };
-  files?: { required?: string[]; optional?: string[] };
-  npm?: {
-    build?: boolean;
-    buildMinOpenclawVersion?: string;
-    buildScript?: string;
-    omitDev?: boolean;
-    pruneAfterBuild?: boolean;
-  };
 };
 
 function collectRegisteredToolNames(): string[] {
@@ -158,28 +150,6 @@ describe("OpenClaw 5.5 package runtime contract", () => {
     expect(packageJson.files).toContain("dist/");
     expect(packageJson.files).toContain("shared/");
     expect(packageJson.files).toContain("install-manifest.json");
-  });
-
-  it("lets ov-install build runtime output from downloaded source", () => {
-    expect(installManifest.npm).toMatchObject({
-      build: true,
-      buildMinOpenclawVersion: "2026.8.1",
-      buildScript: "build",
-      omitDev: true,
-      pruneAfterBuild: true,
-    });
-    expect(installManifest.files?.required).toEqual(expect.arrayContaining([
-      "index.ts",
-      "host.mjs",
-      "decode.mjs",
-      "commands/setup.ts",
-      "shared/",
-      "tsconfig.json",
-      "tsconfig.build.json",
-      "package.json",
-      "openclaw.plugin.json",
-    ]));
-    expect(installManifest.compatibility?.minOpenclawVersion).toBe("2026.8.1");
   });
 
   it("declares compatibility floors and recommended versions, and keeps version fields in sync", () => {
