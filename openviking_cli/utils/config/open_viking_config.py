@@ -34,6 +34,7 @@ from .expiry_config import ExpiryConfig, ExpirySQLiteConfig
 from .git_config import GitConfig
 from .glob_config import GlobConfig
 from .grep_config import GrepConfig
+from .index_repair_config import IndexRepairConfig
 from .ingest_config import IngestConfig
 from .log_config import LogConfig
 from .memory_config import MemoryConfig
@@ -285,6 +286,8 @@ class OpenVikingConfig(BaseModel):
     )
 
     vlm: VLMConfig = Field(default_factory=VLMConfig, description="VLM configuration")
+
+    index_repair: IndexRepairConfig = Field(default_factory=IndexRepairConfig)
 
     query_planner: Optional[VLMConfig] = Field(
         default=None,

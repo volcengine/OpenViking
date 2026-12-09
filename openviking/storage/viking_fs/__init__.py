@@ -75,6 +75,7 @@ from openviking.storage.viking_fs._base import (
 )
 from openviking.storage.viking_fs._grep import _GrepMixin
 from openviking.storage.viking_fs._ops import _OpsMixin
+from openviking.storage.viking_fs._repair import _RepairMixin
 from openviking.storage.viking_fs._semantic import _SemanticMixin
 from openviking.storage.viking_fs._snapshot import _SnapshotMixin
 from openviking.storage.viking_fs._sync import SyncDiff, _SyncMixin
@@ -106,6 +107,7 @@ if TYPE_CHECKING:
 
 class VikingFS(
     _AccessMixin,
+    _RepairMixin,
     _OpsMixin,
     _SyncMixin,
     _GrepMixin,

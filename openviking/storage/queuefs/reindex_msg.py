@@ -26,6 +26,7 @@ class ReindexMsg:
     telemetry_id: Optional[str] = None
     lock_handoff: Optional[Dict[str, Any]] = None
     lock_handoff_retry: int = 0
+    repair_context: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -65,4 +66,7 @@ class ReindexMsg:
             if isinstance(data.get("lock_handoff"), dict)
             else None,
             lock_handoff_retry=lock_handoff_retry,
+            repair_context=data.get("repair_context")
+            if isinstance(data.get("repair_context"), dict)
+            else None,
         )

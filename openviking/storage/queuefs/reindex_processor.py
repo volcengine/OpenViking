@@ -12,6 +12,14 @@ from openviking.observability.log_safety import short_hash
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
+from openviking.service.index_repair_runtime import load_repair_attempt
+from openviking.service.index_repair_scheduler import RepairLeaseLost, retry_delay
+from openviking.service.index_repair_store import (
+    RepairBlocked,
+    RepairObsolete,
+    RepairStatus,
+    RepairUpdate,
+)
 from openviking.service.task_tracker import TaskStatus, get_task_tracker
 from openviking.service.task_work_index import bind_task_context_from_message, extract_task_metadata
 from openviking.storage.pathlock_recovery import adopt_or_reacquire, prepare_handoff_retry
@@ -46,14 +54,25 @@ class ReindexProcessor(DequeueHandlerBase):
             bypass_acl=msg.bypass_acl,
         )
 
-    async def _adopt_or_reacquire(self, msg: ReindexMsg, ctx: RequestContext) -> Dict[str, Any]:
+    async def _adopt_or_reacquire(
+        self, msg: ReindexMsg, ctx: RequestContext, repair_item=None
+    ) -> Dict[str, Any]:
         agfs = self._viking_fs._async_agfs
+        lock_uri = (
+            repair_item.snapshot["semantic_parent"]["uri"]
+            if repair_item is not None and repair_item.snapshot.get("semantic_parent")
+            else msg.uri
+        )
         if msg.lock_handoff is not None:
 
             async def requests():
                 stat = await self._viking_fs.stat(msg.uri, ctx=ctx, skip_count=True)
-                kind = "tree" if stat.get("isDir", stat.get("is_dir")) else "exact"
-                return [{"path": self._viking_fs._uri_to_path(msg.uri, ctx=ctx), "kind": kind}]
+                kind = (
+                    "tree"
+                    if lock_uri != msg.uri or stat.get("isDir", stat.get("is_dir"))
+                    else "exact"
+                )
+                return [{"path": self._viking_fs._uri_to_path(lock_uri, ctx=ctx), "kind": kind}]
 
             return await adopt_or_reacquire(
                 agfs, msg.lock_handoff, ctx=ctx, fallback_requests=requests
@@ -61,10 +80,10 @@ class ReindexProcessor(DequeueHandlerBase):
         stat = await self._viking_fs.stat(msg.uri, ctx=ctx, skip_count=True)
         acquire = (
             agfs.pathlock_acquire_tree
-            if stat.get("isDir", stat.get("is_dir"))
+            if lock_uri != msg.uri or stat.get("isDir", stat.get("is_dir"))
             else agfs.pathlock_acquire_exact
         )
-        return await acquire(self._viking_fs._uri_to_path(msg.uri, ctx=ctx))
+        return await acquire(self._viking_fs._uri_to_path(lock_uri, ctx=ctx))
 
     async def _requeue_lock_handoff(self, msg: ReindexMsg, exc: Exception) -> bool:
         payload = await prepare_handoff_retry(msg, exc, queue="Reindex")
@@ -95,6 +114,22 @@ class ReindexProcessor(DequeueHandlerBase):
         msg = ReindexMsg.from_dict(payload)
         ctx = self._ctx(msg)
         tracker = get_task_tracker()
+        repair_item = None
+        repair_store = None
+        if msg.repair_context is not None:
+            from openviking.server.dependencies import get_service
+
+            repair_store = get_service().index_repair_store
+            try:
+                repair_item = await load_repair_attempt(
+                    repair_store,
+                    msg.repair_context,
+                    account_id=ctx.account_id,
+                    task_id=msg.task_id,
+                )
+            except RepairLeaseLost:
+                # A superseded delivery cannot execute or close the newer generation.
+                return ProcessResult.success({"skipped": True})
         task = await tracker.get(
             msg.task_id,
             account_id=ctx.account_id,
@@ -109,7 +144,13 @@ class ReindexProcessor(DequeueHandlerBase):
             return ProcessResult.success()
         lock_guard = PathLockGuard(self._viking_fs._async_agfs)
         try:
-            await lock_guard.acquire(lambda: self._adopt_or_reacquire(msg, ctx))
+            await lock_guard.acquire(
+                lambda: (
+                    self._adopt_or_reacquire(msg, ctx, repair_item)
+                    if repair_item is not None
+                    else self._adopt_or_reacquire(msg, ctx)
+                )
+            )
         except asyncio.CancelledError:
             await lock_guard.close()
             raise
@@ -135,6 +176,9 @@ class ReindexProcessor(DequeueHandlerBase):
                 telemetry_id = telemetry.telemetry_id
             register_telemetry(telemetry)
         try:
+            if repair_item is not None:
+                if await repair_store.start_attempt(repair_item) is not RepairUpdate.APPLIED:
+                    return ProcessResult.success({"skipped": True})
             await tracker.start(
                 msg.task_id, account_id=ctx.account_id, user_id=ctx.user.user_id, stage="queued"
             )
@@ -155,6 +199,7 @@ class ReindexProcessor(DequeueHandlerBase):
                     ),
                     ctx=ctx,
                     lease_guard=lock_guard,
+                    **({"repair_item": repair_item} if repair_item is not None else {}),
                 )
             metadata = extract_task_metadata(data)
             await tracker.wait_for_task_work(
@@ -166,6 +211,28 @@ class ReindexProcessor(DequeueHandlerBase):
             )
             return ProcessResult.success()
         except Exception as exc:
+            if repair_item is not None:
+                from openviking.server.dependencies import get_service
+
+                status = (
+                    RepairStatus.BLOCKED
+                    if isinstance(exc, RepairBlocked)
+                    else RepairStatus.OBSOLETE
+                    if isinstance(exc, RepairObsolete)
+                    else RepairStatus.RETRY_WAIT
+                )
+                await repair_store.finish_attempt(
+                    repair_item,
+                    status=status,
+                    reason=exc.reason
+                    if isinstance(exc, RepairBlocked)
+                    else (
+                        "source_superseded" if isinstance(exc, RepairObsolete) else "attempt_failed"
+                    ),
+                    retry_seconds=retry_delay(repair_item, get_service()._config.index_repair)
+                    if status is RepairStatus.RETRY_WAIT
+                    else 0,
+                )
             await tracker.fail(
                 msg.task_id,
                 str(exc),

@@ -23,6 +23,8 @@ from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_f
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
+from openviking.service.index_repair_recorder import record_stage_failure
+from openviking.service.index_repair_store import RepairRecordingError
 from openviking.service.task_domain import make_work_error, resolve_work_errors_code
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import get_task_context
@@ -595,7 +597,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         return uri if isinstance(uri, str) and uri else None
 
     @classmethod
-    def _embedding_failed(
+    async def _embedding_failed(
         cls,
         embedding_msg: Optional[EmbeddingMsg],
         message: str,
@@ -614,6 +616,39 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         code = mapped.code if mapped is not None else None
         if code is None and isinstance(error, CircuitBreakerOpen):
             code = "UNAVAILABLE"
+        if embedding_msg is not None and embedding_msg.action in {
+            IndexAction.UPSERT,
+            IndexAction.MERGE,
+        }:
+            data = embedding_msg.context_data
+            uri = cls._embedding_uri(embedding_msg)
+            account_id = data.get("account_id")
+            if uri and account_id:
+                user_data = data.get("user") or {}
+                actor = data.get("_repair_actor") or {}
+                ctx = RequestContext(
+                    user=UserIdentifier(
+                        account_id=account_id,
+                        user_id=actor.get("user_id")
+                        or user_data.get("user_id")
+                        or data.get("owner_user_id")
+                        or "default",
+                    ),
+                    role=Role(actor.get("role", "user")),
+                    group_ids=tuple(actor.get("group_ids", ())),
+                    actor_peer_id=actor.get("actor_peer_id"),
+                )
+                await record_stage_failure(
+                    uri=uri,
+                    stage="embedding",
+                    artifact_unit=str(data.get("level", 2)),
+                    event_id=embedding_msg.id,
+                    ctx=ctx,
+                    source_md5=data.get("md5") if int(data.get("level", 2)) == 2 else None,
+                    reason=kind.value if kind is not None else "unavailable",
+                    source_lease=data.get("_repair_source_lease"),
+                    artifact_md5=data.get("md5"),
+                )
         detail = make_work_error(
             message=message,
             uri=cls._embedding_uri(embedding_msg),
@@ -720,7 +755,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         try:
             message = EmbeddingMsg.from_json(data["data"])
         except Exception as exc:
-            return self._embedding_failed(None, f"Invalid embedding message: {exc}")
+            return await self._embedding_failed(None, f"Invalid embedding message: {exc}")
         return await self._apply_message(message, delivery=data)
 
     async def write_embedding(self, message: EmbeddingMsg) -> bool:
@@ -778,6 +813,8 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             if delivery is not None and embedding_msg.queue_enqueued_at > 0:
                 queue_wait_ms = max((time.time() - embedding_msg.queue_enqueued_at) * 1000.0, 0.0)
             inserted_data = dict(embedding_msg.context_data)
+            inserted_data.pop("_repair_source_lease", None)
+            inserted_data.pop("_repair_actor", None)
             inserted_data.pop("_write_source", None)  # Ignore sources in already queued messages.
             inserted_data.pop("_write_lease", None)  # Ignore leases in already queued messages.
             logger.debug(
@@ -880,7 +917,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         request_failed_message = self._embedding_error_msg(
                             embedding_msg, "Embedding provider circuit breaker is open"
                         )
-                        return self._embedding_failed(
+                        return await self._embedding_failed(
                             embedding_msg,
                             request_failed_message,
                             kind=model_error_kind(embed_err),
@@ -916,7 +953,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         )
                         self._log_embedding_error(log_level, error_msg, embedding_msg)
                         request_failed_message = error_msg
-                        return self._embedding_failed(
+                        return await self._embedding_failed(
                             embedding_msg, error_msg, kind=kind, error=embed_err
                         )
 
@@ -925,7 +962,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         inserted_data["vector"] = result.dense_vector
 
                     # Add sparse vector if present
-                    if result.sparse_vector:
+                    if result.sparse_vector is not None:
                         inserted_data["sparse_vector"] = result.sparse_vector
                         logger.debug(
                             "Generated sparse vector with %s terms", len(result.sparse_vector)
@@ -945,7 +982,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     self._merge_request_stats(queue_stats_id, error_count=1)
                     execute_status = "error"
                     request_failed_message = error_msg
-                    return self._embedding_failed(embedding_msg, error_msg)
+                    return await self._embedding_failed(embedding_msg, error_msg)
 
                 # Write to vector database
                 try:
@@ -1072,7 +1109,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     self._merge_request_stats(queue_stats_id, error_count=1)
                     execute_status = "error"
                     request_failed_message = error_msg
-                    return self._embedding_failed(embedding_msg, error_msg)
+                    return await self._embedding_failed(embedding_msg, error_msg)
                 except Exception as db_err:
                     if delivery is not None and self._vikingdb.is_closing:
                         logger.debug(
@@ -1088,7 +1125,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     self._merge_request_stats(queue_stats_id, error_count=1)
                     execute_status = "error"
                     request_failed_message = error_msg
-                    return self._embedding_failed(embedding_msg, error_msg)
+                    return await self._embedding_failed(embedding_msg, error_msg)
 
                 self._merge_request_stats(queue_stats_id, processed=1)
                 from openviking.observability.reporting.facts import (
@@ -1099,6 +1136,9 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 return ProcessResult.success({"vector_written": True})
 
         except asyncio.CancelledError:
+            raise
+        except RepairRecordingError:
+            # Queue middleware retains unacknowledged Work until durable recording succeeds.
             raise
         except Exception as e:
             error_msg = self._embedding_error_msg(
@@ -1115,7 +1155,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 self._merge_request_stats(queue_stats_id, error_count=1)
                 execute_status = "error"
                 request_failed_message = error_msg
-            return self._embedding_failed(
+            return await self._embedding_failed(
                 embedding_msg, error_msg, kind=model_error_kind(e), error=e
             )
         finally:

@@ -49,6 +49,17 @@ from openviking_cli.utils.config.embedding_config import (
 
 logger = get_logger(__name__)
 
+
+def _attach_repair_source(message, lease, ctx):
+    message.context_data["_repair_source_lease"] = lease
+    message.context_data["_repair_actor"] = {
+        "user_id": ctx.user.user_id,
+        "role": str(ctx.role),
+        "group_ids": list(ctx.group_ids),
+        "actor_peer_id": ctx.actor_peer_id,
+    }
+
+
 # The `abstract` scalar is persisted as a vector-store bytes_row string field,
 # which is length-prefixed with a uint16 (STRING_MAX_UINT16_LENGTH = 65535). An
 # oversized abstract raises "string field 'abstract' exceeds 65535 bytes" and
@@ -412,6 +423,7 @@ async def vectorize_directory_meta(
     telemetry_id: str | None = None,
     md5s: Optional[Dict[int, str]] = None,
     write_embedding: EmbeddingWriter | None = None,
+    repair_source_lease: dict | None = None,
 ) -> set[int]:
     """
     Vectorize directory metadata (.abstract.md and .overview.md).
@@ -488,6 +500,8 @@ async def vectorize_directory_meta(
             )
             _apply_ingest_options(msg_abstract, ingest_options)
             if msg_abstract:
+                if repair_source_lease is not None:
+                    _attach_repair_source(msg_abstract, repair_source_lease, ctx)
                 item_root = ingest_options.item_root if ingest_options else None
                 if item_root and item_root["uri"].rstrip("/") == uri.rstrip("/"):
                     msg_abstract.context_data.update(
@@ -557,6 +571,8 @@ async def vectorize_directory_meta(
             )
             _apply_ingest_options(msg_overview, ingest_options)
             if msg_overview:
+                if repair_source_lease is not None:
+                    _attach_repair_source(msg_overview, repair_source_lease, ctx)
                 try:
                     enqueued = await submit(msg_overview)
                     if enqueued:
@@ -607,6 +623,7 @@ async def vectorize_file(
     action: str = "merge",
     telemetry_id: str | None = None,
     write_embedding: EmbeddingWriter | None = None,
+    repair_source_lease: dict | None = None,
 ) -> bool:
     """
     Vectorize a single file.
@@ -779,6 +796,14 @@ async def vectorize_file(
         if not embedding_msg:
             return False
 
+        if repair_source_lease is not None:
+            from openviking.service.index_repair_recorder import get_index_repair_recorder
+
+            recorder = get_index_repair_recorder()
+            if recorder is not None and recorder.enabled:
+                # Only an original live capability can bind a failure to its
+                # source. The embedding handler strips this from vector data.
+                _attach_repair_source(embedding_msg, repair_source_lease, ctx)
         _apply_ingest_options(embedding_msg, ingest_options)
         _apply_scalar_overrides(embedding_msg, scalar_override)
         if (

@@ -289,7 +289,12 @@ async def generate_image_summary(
                 "SVG unsupported; skipping VLM analysis target=%s degraded=true",
                 safe_uri_for_log(image_uri),
             )
-            return {"name": file_name, "summary": "SVG image (format not supported by VLM)"}
+            return {
+                "name": file_name,
+                "summary": "SVG image (format not supported by VLM)",
+                "outcome": "degraded",
+                "reason": "media_unsupported",
+            }
 
         logger.debug("Generating image summary target=%s", safe_uri_for_log(image_uri))
 
@@ -321,14 +326,28 @@ async def generate_image_summary(
                 safe_uri_for_log(image_uri),
                 type(e).__name__,
             )
-            return {"name": file_name, "summary": f"Unsupported image format: {str(e)}"}
+            return {
+                "name": file_name,
+                "summary": f"Unsupported image format: {str(e)}",
+                "outcome": "degraded",
+                "reason": "media_unsupported",
+            }
         raise
     except Exception as e:
+        from openviking.models.model_error import model_error_kind
+
+        kind = model_error_kind(e)
         logger.info(
             "Image summary generation failed; using default summary error_type=%s degraded=true",
             type(e).__name__,
         )
-        return {"name": file_name, "summary": "Image summary generation failed"}
+        return {
+            "name": file_name,
+            "summary": "Image summary generation failed",
+            "outcome": "degraded",
+            "reason": "model_unavailable",
+            "failure_kind": kind.value if kind else None,
+        }
 
 
 async def generate_audio_summary(
@@ -454,7 +473,7 @@ async def _generate_media_summary(
             media_type,
             safe_path_for_log(str(original_filename)),
         )
-        return result
+        return {**result, "outcome": "degraded", "reason": "media_unsupported"}
 
     from openviking.session.memory.utils.language import resolve_output_language
 
@@ -496,8 +515,11 @@ async def _generate_media_summary(
                 prepare_media=prepare_media,
             )
     except (_InvalidMediaContentError, _MediaTooLargeError):
-        return result
+        return {**result, "outcome": "degraded", "reason": "media_unsupported"}
     except Exception as error:
+        from openviking.models.model_error import model_error_kind
+
+        kind = model_error_kind(error)
         error_type, status, code, _ = _exception_metadata(error)
         logger.info(
             "Media understanding failed; using empty summary media_type=%s degraded=true",
@@ -510,7 +532,12 @@ async def _generate_media_summary(
                 }
             ),
         )
-        return result
+        return {
+            **result,
+            "outcome": "degraded",
+            "reason": "model_unavailable",
+            "failure_kind": kind.value if kind else None,
+        }
     finally:
         if temporary_path is not None:
             try:

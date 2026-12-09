@@ -47,6 +47,7 @@ from openviking.parse.parsers.media.utils import (
 from openviking.prompts import render_prompt
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
+from openviking.service.index_repair_store import RepairRecordingError
 from openviking.service.task_domain import make_work_error
 from openviking.service.task_tracker import (
     get_task_tracker,
@@ -187,6 +188,17 @@ class SemanticProcessor(DequeueHandlerBase):
         if self._write_embedding is None:
             raise RuntimeError("Inline embedding writer is not initialized")
         return self._write_embedding
+
+    async def _await_repair_capture(self):
+        from openviking.service.index_repair_recorder import get_index_repair_recorder
+
+        recorder = get_index_repair_recorder()
+        if recorder is not None and recorder.enabled:
+            # Retain the original source capability through embedding fault capture.
+            await wait_for_enqueued_work(
+                "Embedding",
+                stop_waiting=self._embedding_worker_stopped,
+            )
 
     async def refresh_file(
         self,
@@ -685,9 +697,11 @@ class SemanticProcessor(DequeueHandlerBase):
                                     source=msg.plan.source_metadata,
                                     semantic_plan=msg.plan,
                                     telemetry_id=msg.telemetry_id,
+                                    repair_event_id=msg.id,
                                     generation_trigger=msg.generation_trigger,
                                 )
                                 await executor.run(run_uri)
+                                await self._await_repair_capture()
                                 self._cache_tree_stats(
                                     msg.telemetry_id, run_uri, executor.get_stats()
                                 )
@@ -820,8 +834,10 @@ class SemanticProcessor(DequeueHandlerBase):
                                 file_vector_actions=msg.file_vector_actions,
                                 file_ingest_options=msg.file_ingest_options,
                                 telemetry_id=msg.telemetry_id,
+                                repair_event_id=msg.id,
                             )
                             await executor.run(run_uri)
+                            await self._await_repair_capture()
                             dag_stats = executor.get_stats()
                             self._cache_tree_stats(
                                 msg.telemetry_id,
@@ -883,6 +899,9 @@ class SemanticProcessor(DequeueHandlerBase):
         except asyncio.CancelledError:
             if work is not None:
                 await work.cancel()
+            raise
+        except RepairRecordingError:
+            # Failed durable recording is never an acknowledged terminal delivery.
             raise
         except Exception as e:
             # A move-based sync may already have consumed part of its source.
@@ -1232,7 +1251,7 @@ class SemanticProcessor(DequeueHandlerBase):
                 )
             else:
                 logger.info("Summary model unavailable; using empty summary degraded=true")
-            return result("")
+            return {**result(""), "outcome": "degraded", "reason": "model_unavailable"}
 
         from openviking.config.generation import get_output_language_override
         from openviking.session.memory.utils.language import resolve_output_language
@@ -1549,6 +1568,7 @@ class SemanticProcessor(DequeueHandlerBase):
         telemetry_id: str | None = None,
         md5s: Optional[Dict[int, str]] = None,
         write_embedding: EmbeddingWriter | None = None,
+        repair_source_lease: dict | None = None,
     ) -> set[int]:
         """Create directory Context and enqueue to EmbeddingQueue."""
 
@@ -1583,6 +1603,7 @@ class SemanticProcessor(DequeueHandlerBase):
             telemetry_id=telemetry_id,
             md5s=md5s,
             write_embedding=write_embedding,
+            repair_source_lease=repair_source_lease,
         )
 
     async def _load_indexed_file_summaries(
@@ -1656,6 +1677,7 @@ class SemanticProcessor(DequeueHandlerBase):
         action: str = "merge",
         telemetry_id: str | None = None,
         write_embedding: EmbeddingWriter | None = None,
+        repair_source_lease: dict | None = None,
     ) -> bool:
         """Vectorize a single file using its content or summary."""
         from openviking.utils.embedding_utils import vectorize_file
@@ -1677,5 +1699,6 @@ class SemanticProcessor(DequeueHandlerBase):
             field_patch=field_patch,
             action=action,
             write_embedding=write_embedding,
+            repair_source_lease=repair_source_lease,
             telemetry_id=telemetry_id,
         )

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.pyagfs import AsyncAGFSClient
-from openviking.server.auth import get_request_context
+from openviking.server.auth import get_request_context, require_auth_root_or_admin
 from openviking.server.dependencies import get_service
 from openviking.server.identity import AuthMode, RequestContext
 from openviking.server.models import Response
@@ -22,6 +22,25 @@ from openviking_cli.utils import get_logger
 logger = get_logger(__name__)
 
 router = APIRouter()
+
+
+@router.get("/api/v1/system/index-repair/summary", tags=["system"])
+@require_auth_root_or_admin
+async def index_repair_summary(
+    request: Request, ctx: RequestContext = Depends(get_request_context)
+):
+    """Account-scoped backlog without source text, credentials or unauthorized URIs."""
+    service = get_service()
+    store = service.index_repair_store
+    return Response(
+        status="ok",
+        result={
+            "enabled": service._config.index_repair.enabled,
+            "record_failures": service._config.index_repair.record_failures,
+            "semantic_repair_enabled": service._config.index_repair.semantic_repair_enabled,
+            "backlog": await store.get_summary(account_id=ctx.account_id) if store else {},
+        },
+    )
 
 
 def _is_ready_check_ok(value) -> bool:
