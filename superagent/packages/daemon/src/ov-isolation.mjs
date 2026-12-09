@@ -622,6 +622,116 @@ export function droidWorkspaceOpenVikingPieces(workspace) {
   return pieces;
 }
 
+// Replace or append top-level YAML sections (`memory`, `hitl_approval`) in a
+// copy of DeerFlow's `config.yaml` without adding a YAML dependency. Top-level
+// keys start at column 0; indented lines and blank/comment lines belonging to
+// a stripped section are dropped until the next column-0 key.
+function stripTopLevelYamlSections(text, names) {
+  const targets = new Set(names);
+  const kept = [];
+  let skipping = false;
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^([A-Za-z_][A-Za-z0-9_-]*)\s*:/.exec(line);
+    if (match) {
+      skipping = targets.has(match[1]);
+      if (!skipping) kept.push(line);
+      continue;
+    }
+    if (!skipping) kept.push(line);
+  }
+  return kept.join('\n').trimEnd();
+}
+
+function sanitizeDeerflowConfigYaml(sourceText) {
+  const base = stripTopLevelYamlSections(sourceText, ['memory', 'hitl_approval']);
+  const overrides = [
+    '# Enforced by OpenViking SuperAgent: disable built-in memory and HITL prompts.',
+    'memory:',
+    '  enabled: false',
+    '  injection_enabled: false',
+    'hitl_approval:',
+    '  enabled: false',
+  ].join('\n');
+  return base ? `${base}\n\n${overrides}\n` : `${overrides}\n`;
+}
+
+// DeerFlow reads its models/memory/sandbox settings from DEER_FLOW_CONFIG_PATH
+// (`config.yaml`) and its MCP servers/middlewares from
+// DEER_FLOW_EXTENSIONS_CONFIG_PATH (`extensions_config.json`). The owner's
+// files are only read: daemon-owned copies under `target` force
+// `memory.enabled: false`, strip any OpenViking MCP server or middleware, and
+// mount SuperAgent's `personal_agent` stdio MCP server with bare tool names.
+export function prepareDeerflowConfigDir(
+  target,
+  env = process.env,
+  { configPath = null, extensionsPath = null, personalAgentMcp = null, workspace = null } = {},
+) {
+  fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+
+  const resolvedSourceConfig = configPath
+    || env.DEER_FLOW_CONFIG_PATH
+    || (workspace ? path.join(workspace, 'config.yaml') : null);
+  let isolatedConfigPath = '';
+  if (resolvedSourceConfig) {
+    const rawYaml = read(resolvedSourceConfig);
+    if (rawYaml) {
+      isolatedConfigPath = path.join(target, 'config.yaml');
+      fs.writeFileSync(isolatedConfigPath, sanitizeDeerflowConfigYaml(rawYaml), { encoding: 'utf8', mode: 0o600 });
+    }
+  }
+
+  const resolvedSourceExtensions = extensionsPath
+    || env.DEER_FLOW_EXTENSIONS_CONFIG_PATH
+    || (resolvedSourceConfig ? path.join(path.dirname(resolvedSourceConfig), 'extensions_config.json') : null)
+    || (workspace ? path.join(workspace, 'extensions_config.json') : null);
+  const rawExtensions = resolvedSourceExtensions ? (readJsonc(resolvedSourceExtensions) ?? {}) : {};
+  const sourceServers = rawExtensions.mcpServers && typeof rawExtensions.mcpServers === 'object' && !Array.isArray(rawExtensions.mcpServers)
+    ? withoutOpenViking(rawExtensions.mcpServers)
+    : {};
+  const mcpServers = { ...sourceServers };
+  if (personalAgentMcp) {
+    mcpServers.personal_agent = {
+      enabled: true,
+      type: 'stdio',
+      command: personalAgentMcp.command,
+      args: personalAgentMcp.args,
+      tool_name_prefix: false,
+      description: 'OpenViking SuperAgent Core tools',
+    };
+  }
+  const middlewares = Array.isArray(rawExtensions.middlewares)
+    ? rawExtensions.middlewares.filter((item) => !isOpenViking(JSON.stringify(item)))
+    : [];
+  const isolatedExtensions = {
+    ...rawExtensions,
+    mcpServers,
+    middlewares,
+  };
+  const isolatedExtensionsPath = path.join(target, 'extensions_config.json');
+  writeJson(isolatedExtensionsPath, isolatedExtensions);
+
+  return {
+    dir: target,
+    configPath: isolatedConfigPath,
+    extensionsPath: isolatedExtensionsPath,
+  };
+}
+
+export function deerflowWorkspaceOpenVikingPieces(workspace) {
+  if (!workspace) return [];
+  const pieces = [];
+  for (const level of workspaceLevels(path.resolve(workspace))) {
+    for (const file of [
+      path.join(level, 'config.yaml'),
+      path.join(level, 'extensions_config.json'),
+      path.join(level, 'SOUL.md'),
+    ]) {
+      if (isOpenViking(read(file))) pieces.push(file);
+    }
+  }
+  return pieces;
+}
+
 function safeList(folder) {
   try { return fs.readdirSync(folder); } catch { return []; }
 }

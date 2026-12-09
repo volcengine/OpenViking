@@ -1,0 +1,609 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import {
+  DEERFLOW_NOT_CONFIGURED,
+  parseDeerflowModels,
+  resolveDeerflowPython,
+} from '../src/deerflow-runtime.mjs';
+import { createDeerflowDriver } from '../src/runtime/drivers/deerflow.mjs';
+import { SessionRuntime } from '../src/runtime/engine.mjs';
+
+const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
+
+const config = {
+  deerflowBin: 'deerflow',
+  deerflowPython: '/opt/deerflow/.venv/bin/python3',
+  deerflowConfig: '',
+  deerflowExtensionsConfig: '',
+  deerflowSubagents: false,
+  workspace: '/tmp/superagent-workspace',
+  dataDir: '/tmp/superagent-data',
+  connectors: [],
+  actionSocketPath: '/tmp/superagent-data/actions.sock',
+  actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs',
+};
+
+const HOST_EVENTS = [
+  'modelWorking',
+  'text',
+  'thinking',
+  'toolCalled',
+  'toolEnded',
+  'usage',
+  'interactionDeclined',
+  'settingsChanged',
+  'openVikingLoaded',
+  'fatal',
+];
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const pending = (promise) => {
+  promise.catch(() => {});
+  return promise;
+};
+
+const PARAMS = { model: '', effort: '', systemPrompt: 'POLICY', authorityToken: 'token' };
+
+// Model entries matching DeerFlowClient.list_models() output schema.
+const MODELS = [
+  {
+    name: 'dola-seed-2.1-turbo',
+    model: 'dola-seed-2.1-turbo-260628',
+    display_name: 'Dola Seed 2.1 Turbo',
+    supports_thinking: true,
+    supports_reasoning_effort: true,
+    reasoning: {
+      thinking: 'enabled',
+      effort: { values: ['minimal', 'low', 'medium', 'high'], default: 'medium', aliases: {} },
+    },
+  },
+  {
+    name: 'fast-plain',
+    model: 'fast-plain-v1',
+    display_name: 'Fast Plain',
+    supports_thinking: false,
+    supports_reasoning_effort: false,
+    reasoning: { thinking: 'unsupported', effort: null },
+  },
+];
+
+const ndjson = (message) => `${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`;
+
+function attachDriver(overrides = {}) {
+  const seen = [];
+  const host = Object.fromEntries(HOST_EVENTS.map((name) => [name, (value) => seen.push([name, value])]));
+  const driver = createDeerflowDriver({
+    config: { ...config, ...overrides },
+    logger: quietLogger,
+    host,
+    timeouts: { startTimeoutMs: 1_000, controlTimeoutMs: 1_000 },
+  });
+  const written = [];
+  driver.attach({ write: (text) => written.push(JSON.parse(text.trim())), trace: () => {} });
+  const send = async (...messages) => {
+    driver.receive(messages.map(ndjson).join(''));
+    await settle();
+  };
+  const answered = new Set();
+  const cli = {
+    calls: (method) => written.filter((message) => message.method === method),
+    reply: (id) => written.find((message) => message.id === id && message.method === undefined),
+    next: async (method, result, error = null) => {
+      await settle();
+      const request = cli.calls(method).find((call) => !answered.has(call.id));
+      assert.ok(request, `no ${method} call`);
+      answered.add(request.id);
+      await send(error ? { id: request.id, error } : { id: request.id, result });
+      return request;
+    },
+    event: (type, data = {}, sessionId = 'df-ses-1') => ({
+      method: 'deerflow.event',
+      params: { sessionId, event: { type, data } },
+    }),
+    send,
+  };
+  const turn = {
+    acknowledged: () => seen.push(['acknowledged']),
+    ended: (outcome) => seen.push(['ended', outcome]),
+  };
+  const steer = (name) => ({
+    taken: () => seen.push([`${name} taken`]),
+    dropped: (error) => seen.push([`${name} dropped`, error.message]),
+  });
+  return { driver, cli, seen, turn, steer };
+}
+
+async function openSession() {
+  const env = attachDriver();
+  const connected = env.driver.connect();
+  await env.cli.next('deerflow.initialize', {
+    protocolVersion: 1,
+    deerflowVersion: '2.3.0',
+    configured: true,
+    models: MODELS,
+    defaultModel: 'dola-seed-2.1-turbo',
+  });
+  await connected;
+  const opened = env.driver.open(PARAMS);
+  await env.cli.next('deerflow.session.open', {
+    sessionId: 'df-ses-1',
+    model: 'dola-seed-2.1-turbo',
+    effort: '',
+    models: MODELS,
+    defaultModel: 'dola-seed-2.1-turbo',
+  });
+  await opened;
+  return env;
+}
+
+describe('DeerFlow runtime helpers: Python resolution and model parsing', () => {
+  it('resolves Python from explicit env, CLI shebang, or sibling binary', (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-deerflow-bin-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const venvBin = path.join(dir, 'venv', 'bin');
+    fs.mkdirSync(venvBin, { recursive: true });
+    const py = path.join(venvBin, 'python3');
+    const cli = path.join(venvBin, 'deerflow');
+    fs.writeFileSync(py, '#!/bin/sh\n', { mode: 0o755 });
+    fs.writeFileSync(cli, `#!${py}\nfrom deerflow.tui.cli import main\n`, { mode: 0o755 });
+
+    assert.equal(resolveDeerflowPython({ deerflowPython: py }, {}), py);
+    assert.equal(resolveDeerflowPython({ deerflowBin: cli }, {}), py);
+    assert.equal(resolveDeerflowPython({}, { PATH: venvBin }), py);
+    assert.equal(resolveDeerflowPython({}, { PATH: path.join(dir, 'empty') }), '');
+  });
+
+  it('parses DeerFlow list_models() entries with reasoning effort contracts', () => {
+    assert.deepEqual(parseDeerflowModels(MODELS, '', 'dola-seed-2.1-turbo'), [
+      {
+        id: 'dola-seed-2.1-turbo',
+        displayName: 'Dola Seed 2.1 Turbo',
+        resolvedModel: 'dola-seed-2.1-turbo-260628',
+        isDefault: true,
+        effortsKnown: true,
+        efforts: ['minimal', 'low', 'medium', 'high'],
+        defaultEffort: 'medium',
+      },
+      {
+        id: 'fast-plain',
+        displayName: 'Fast Plain',
+        resolvedModel: 'fast-plain-v1',
+        effortsKnown: true,
+        efforts: [],
+      },
+    ]);
+  });
+});
+
+describe('DeerFlow driver: handshake, sessions, models and settings', () => {
+  it('connects to protocol >= 1, rejects unconfigured DeerFlow as kind auth, and reports OV leaks', async () => {
+    const ok = attachDriver();
+    const c1 = ok.driver.connect();
+    await ok.cli.next('deerflow.initialize', {
+      protocolVersion: 1,
+      deerflowVersion: '2.3.0',
+      configured: true,
+      models: MODELS,
+      defaultModel: 'dola-seed-2.1-turbo',
+      openVikingLeaks: ['mcp:openviking'],
+    });
+    assert.deepEqual(await c1, { version: 'deerflow 2.3.0 (protocol 1)', steer: true });
+    assert.deepEqual(ok.seen, [['openVikingLoaded', ['mcp:openviking']]]);
+
+    const unconfigured = attachDriver();
+    const c2 = pending(unconfigured.driver.connect());
+    await unconfigured.cli.next('deerflow.initialize', {
+      protocolVersion: 1,
+      deerflowVersion: '2.3.0',
+      configured: false,
+      models: [],
+    });
+    await assert.rejects(c2, { kind: 'auth', code: DEERFLOW_NOT_CONFIGURED });
+
+    const missingCfg = attachDriver();
+    const c3 = pending(missingCfg.driver.connect());
+    await missingCfg.cli.next('deerflow.initialize', null, {
+      code: -32001,
+      message: 'DeerFlow config.yaml not found',
+    });
+    await assert.rejects(c3, { kind: 'auth', code: DEERFLOW_NOT_CONFIGURED });
+  });
+
+  it('opens an unattended session, resumes empty vs non-empty transcripts, and rejects unknown models', async () => {
+    const { driver, cli } = attachDriver();
+    const c = driver.connect();
+    await cli.next('deerflow.initialize', {
+      protocolVersion: 1, deerflowVersion: '2.3.0', configured: true, models: MODELS, defaultModel: 'dola-seed-2.1-turbo',
+    });
+    await c;
+
+    const opened = driver.open({ ...PARAMS, model: 'dola-seed-2.1-turbo', effort: 'high' });
+    const req = await cli.next('deerflow.session.open', {
+      sessionId: 'df-ses-1',
+      model: 'dola-seed-2.1-turbo',
+      effort: 'high',
+      models: MODELS,
+      defaultModel: 'dola-seed-2.1-turbo',
+    });
+    assert.deepEqual(req.params, { systemPrompt: 'POLICY', model: 'dola-seed-2.1-turbo', effort: 'high' });
+    const session = await opened;
+    assert.equal(session.sessionId, 'df-ses-1');
+    assert.equal(session.model, 'dola-seed-2.1-turbo');
+    assert.equal(session.effort, 'high');
+    assert.equal(session.models.length, 2);
+
+    await assert.rejects(driver.open({ ...PARAMS, model: 'nonexistent-model' }), { code: 'MODEL_UNAVAILABLE' });
+
+    const resumedNonEmpty = driver.resume('df-ses-1', PARAMS);
+    await cli.next('deerflow.session.resume', {
+      sessionId: 'df-ses-1', model: 'dola-seed-2.1-turbo', effort: '', models: MODELS, empty: false,
+    });
+    assert.equal((await resumedNonEmpty).empty, false);
+
+    const resumedEmpty = driver.resume('df-ses-2', PARAMS);
+    await cli.next('deerflow.session.resume', {
+      sessionId: 'df-ses-2', model: 'dola-seed-2.1-turbo', effort: '', models: MODELS, empty: true,
+    });
+    assert.equal((await resumedEmpty).empty, true);
+  });
+
+  it('validates models on applySettings and marks models effortless on UNSUPPORTED_REASONING_EFFORT', async () => {
+    const { driver, cli } = await openSession();
+
+    const missing = pending(driver.applySettings({ model: 'missing-model', effort: '' }));
+    await cli.next('deerflow.models.list', { models: MODELS, defaultModel: 'dola-seed-2.1-turbo' });
+    await assert.rejects(missing, { code: 'MODEL_UNAVAILABLE' });
+    assert.equal(cli.calls('deerflow.session.update').length, 0);
+
+    const unsupportedEffort = driver.applySettings({ model: 'fast-plain', effort: 'high' });
+    await cli.next('deerflow.session.update', null, {
+      code: -32602,
+      message: 'Model fast-plain does not support reasoning effort',
+    });
+    await cli.next('deerflow.session.update', {
+      model: 'fast-plain', effort: '', models: MODELS, defaultModel: 'dola-seed-2.1-turbo',
+    });
+    const updated = await unsupportedEffort;
+    assert.equal(updated.model, 'fast-plain');
+    assert.equal(updated.effort, '');
+    const fastPlain = updated.models.find((m) => m.id === 'fast-plain');
+    assert.deepEqual({ effortsKnown: fastPlain.effortsKnown, efforts: fastPlain.efforts }, { effortsKnown: true, efforts: [] });
+  });
+
+  it('launches with isolated config.yaml and personal_agent stdio MCP server', (t) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-deerflow-launch-'));
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const sourceCfg = path.join(tmp, 'source-config.yaml');
+    fs.writeFileSync(sourceCfg, 'models:\n  - name: m1\nmemory:\n  enabled: true\n  manager_class: openviking\n');
+    const dir = path.join(tmp, 'proc');
+    const { driver } = attachDriver({ deerflowConfig: sourceCfg, dataDir: path.join(tmp, 'data') });
+    const spec = driver.launch({ dir, resume: null, ...PARAMS });
+
+    assert.equal(spec.command, '/opt/deerflow/.venv/bin/python3');
+    assert.equal(path.basename(spec.args[0]), 'deerflow-bridge.py');
+    const isolatedYaml = fs.readFileSync(spec.env.DEER_FLOW_CONFIG_PATH, 'utf8');
+    assert.match(isolatedYaml, /enabled: false/);
+    assert.doesNotMatch(isolatedYaml, /manager_class:\s*openviking/);
+    const isolatedExt = JSON.parse(fs.readFileSync(spec.env.DEER_FLOW_EXTENSIONS_CONFIG_PATH, 'utf8'));
+    assert.equal(isolatedExt.mcpServers.personal_agent.type, 'stdio');
+    assert.equal(isolatedExt.mcpServers.personal_agent.tool_name_prefix, false);
+    assert.deepEqual(isolatedExt.mcpServers.personal_agent.args.slice(-2), ['--authority', 'token']);
+  });
+});
+
+describe('DeerFlow driver: turn streaming, steering, cancellation and errors', () => {
+  it('streams deltas, thinking, tool calls, usage, and settles mid-turn steers in strict order', async () => {
+    const { driver, cli, seen, turn, steer } = await openSession();
+    driver.prompt('analyze this repo', turn);
+    const [startCall] = cli.calls('deerflow.turn.send');
+    assert.equal(startCall.params.mode, 'start');
+    assert.equal(driver.canSteer(), true);
+
+    await cli.next('deerflow.turn.send', { accepted: true, messageId: startCall.params.messageId, disposition: 'started' });
+    await cli.send(
+      cli.event('turn.acknowledged', { messageId: startCall.params.messageId }),
+      cli.event('model.working', { working: true }),
+      cli.event('assistant.thinking', { text: 'checking files' }),
+      cli.event('tool.started', { toolCallId: 'tc-1', name: 'read_file', input: { path: 'README.md' } }),
+      cli.event('tool.ended', { toolCallId: 'tc-1', name: 'read_file', failed: false, output: 'ok' }),
+    );
+
+    // Send two steers mid-turn: s1 gets consumed by before_model, s2 arrives too late and is dropped before turn.ended.
+    driver.steer('also check tests', steer('s1'));
+    driver.steer('one more thing', steer('s2'));
+    await settle();
+    const steerCalls = cli.calls('deerflow.turn.send').filter((c) => c.params.mode === 'steer');
+    assert.equal(steerCalls.length, 2);
+    await cli.next('deerflow.turn.send', { accepted: true, messageId: steerCalls[0].params.messageId, disposition: 'queued' });
+    await cli.next('deerflow.turn.send', { accepted: true, messageId: steerCalls[1].params.messageId, disposition: 'queued' });
+
+    await cli.send(
+      cli.event('steer.taken', { messageId: steerCalls[0].params.messageId }),
+      cli.event('assistant.delta', { messageId: 'a1', delta: 'Done.' }),
+      cli.event('turn.usage', { inputTokens: 1200, cachedInputTokens: 400, outputTokens: 180, reasoningTokens: 50 }),
+      cli.event('turn.ended', { ok: true }),
+    );
+
+    const eventNames = seen.map(([name]) => name);
+    assert.ok(eventNames.includes('acknowledged'));
+    assert.ok(eventNames.includes('thinking'));
+    assert.ok(eventNames.includes('toolCalled'));
+    assert.ok(eventNames.includes('toolEnded'));
+    assert.ok(eventNames.includes('s1 taken'));
+    assert.ok(eventNames.includes('s2 dropped'));
+    assert.ok(eventNames.indexOf('s2 dropped') < eventNames.indexOf('ended'));
+    assert.deepEqual(seen.find(([name]) => name === 'usage'), [
+      'usage',
+      { inputTokens: 1200, cachedInputTokens: 400, outputTokens: 180, reasoningTokens: 50 },
+    ]);
+    assert.deepEqual(seen.at(-1), ['ended', { error: null, refused: false }]);
+  });
+
+  it('handles prompt refusal, provider failure metadata, cancel, and declines server requests', async () => {
+    const { driver, cli, seen, turn } = await openSession();
+    // Reverse request from bridge is declined in unattended mode.
+    await cli.send({ id: 'srv-1', method: 'deerflow.ask_user', params: {} });
+    assert.equal(cli.reply('srv-1').error.code, -32601);
+    assert.deepEqual(seen, [['interactionDeclined', 'deerflow.ask_user']]);
+
+    // Refused opening prompt.
+    driver.prompt('hi', turn);
+    await cli.next('deerflow.turn.send', null, { code: -32000, message: 'A turn is already in progress' });
+    assert.equal(seen.at(-1)[1].refused, true);
+
+    // Provider 429 failure metadata propagates on turn.ended.
+    driver.prompt('retry', turn);
+    await cli.next('deerflow.turn.send', { accepted: true, disposition: 'started' });
+    await cli.send(cli.event('turn.ended', {
+      ok: false,
+      error: 'HTTP 429 Too Many Requests',
+      failure: { status: 429, code: 'RATE_LIMIT_EXCEEDED' },
+    }));
+    const endOutcome = seen.at(-1)[1];
+    assert.equal(endOutcome.refused, false);
+    assert.deepEqual(endOutcome.error.failure, { status: 429, code: 'RATE_LIMIT_EXCEEDED' });
+
+    // Cancel disables steering and ends turn cleanly.
+    driver.prompt('long task', turn);
+    await cli.next('deerflow.turn.send', { accepted: true, disposition: 'started' });
+    const cancelling = driver.cancel();
+    assert.equal(driver.canSteer(), false);
+    await cli.next('deerflow.turn.cancel', { cancelled: true });
+    await cancelling;
+    await cli.send(cli.event('turn.ended', { ok: false, cancelled: true }));
+    assert.deepEqual(seen.at(-1), ['ended', { error: null, refused: false }]);
+  });
+});
+
+// ---- [contract] SessionRuntime engine tests with a real spawned fake bridge --
+
+const FAKE_BRIDGE = `
+const readline = require('node:readline');
+const rl = readline.createInterface({ input: process.stdin });
+let sessionId = null;
+let model = 'model-a';
+let effort = '';
+let activeTimer = null;
+let activeSteers = [];
+let hasTranscript = false;
+const models = [
+  { name: 'model-a', display_name: 'Model A', reasoning: { effort: { values: ['low', 'high'], default: 'low' } } },
+  { name: 'model-b', display_name: 'Model B', reasoning: { effort: null } },
+];
+const write = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\\n');
+const emit = (type, data = {}) => write({ method: 'deerflow.event', params: { sessionId, event: { type, data } } });
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  const { id, method, params = {} } = msg;
+  if (method === 'deerflow.initialize') {
+    return write({ id, result: { protocolVersion: 1, deerflowVersion: '2.3.0-test', configured: true, models, defaultModel: 'model-a' } });
+  }
+  if (method === 'deerflow.session.open') {
+    sessionId = 'df-live-1';
+    if (params.model) model = params.model;
+    effort = params.effort || '';
+    return write({ id, result: { sessionId, model, effort, models, defaultModel: 'model-a' } });
+  }
+  if (method === 'deerflow.session.resume') {
+    if (params.sessionId !== 'df-live-1') return write({ id, error: { code: -32002, message: 'Session not found' } });
+    sessionId = params.sessionId;
+    return write({ id, result: { sessionId, model, effort, models, defaultModel: 'model-a', empty: !hasTranscript } });
+  }
+  if (method === 'deerflow.models.list') {
+    return write({ id, result: { models, defaultModel: 'model-a' } });
+  }
+  if (method === 'deerflow.session.update') {
+    if (params.model) model = params.model;
+    effort = params.effort || '';
+    return write({ id, result: { model, effort, models, defaultModel: 'model-a' } });
+  }
+  if (method === 'deerflow.turn.send') {
+    if (params.mode === 'steer') {
+      if (!activeTimer) return write({ id, error: { code: -32000, message: 'No active turn' } });
+      activeSteers.push(params.messageId);
+      write({ id, result: { accepted: true, messageId: params.messageId, disposition: 'queued' } });
+      if (!params.prompt.includes('DROP_STEER')) {
+        setTimeout(() => {
+          const idx = activeSteers.indexOf(params.messageId);
+          if (idx >= 0) {
+            activeSteers.splice(idx, 1);
+            emit('steer.taken', { messageId: params.messageId });
+          }
+        }, 15);
+      }
+      return;
+    }
+    hasTranscript = true;
+    write({ id, result: { accepted: true, messageId: params.messageId, disposition: 'started' } });
+    emit('turn.acknowledged', { messageId: params.messageId });
+    emit('model.working', { working: true });
+    const delay = params.prompt.includes('SLOW') ? 250 : 40;
+    activeTimer = setTimeout(() => {
+      activeTimer = null;
+      for (const sid of activeSteers.splice(0)) emit('steer.dropped', { messageId: sid, reason: 'ended before steer read' });
+      emit('assistant.delta', { messageId: 'm1', delta: 'reply:' + model + ':' + effort });
+      emit('turn.usage', { inputTokens: 100, cachedInputTokens: 0, outputTokens: 20, reasoningTokens: 0 });
+      emit('turn.ended', { ok: true });
+    }, delay);
+    return;
+  }
+  if (method === 'deerflow.turn.cancel') {
+    if (activeTimer) { clearTimeout(activeTimer); activeTimer = null; }
+    for (const sid of activeSteers.splice(0)) emit('steer.dropped', { messageId: sid, reason: 'cancelled' });
+    write({ id, result: { cancelled: true } });
+    emit('turn.ended', { ok: false, cancelled: true });
+  }
+});
+`;
+
+function fakeStore() {
+  const settings = new Map();
+  const store = {
+    cognition: { runtime: 'deerflow', epoch: 1, authorityToken: 'auth-tok' },
+    published: {
+      sessionId: null, policyHash: null, runtime: null, epoch: 0, syncedThroughSeq: 0, sessionReady: false,
+    },
+    activities: [],
+    context: null,
+    getGlobalSession: () => store.published,
+    publishOwnedSession({ sessionId, policyHash, acceptedThroughSeq, sessionReady, runtime, epoch }) {
+      store.published = { sessionId, policyHash, runtime, epoch, syncedThroughSeq: acceptedThroughSeq, sessionReady };
+      return true;
+    },
+    advanceOwnedSessionAcceptance({ sessionId, acceptedThroughSeq }) {
+      if (sessionId !== store.published.sessionId) return false;
+      store.published.syncedThroughSeq = Math.max(store.published.syncedThroughSeq, acceptedThroughSeq);
+      return true;
+    },
+    markOwnedSessionUnresumable({ sessionId }) {
+      if (sessionId !== store.published.sessionId) return false;
+      store.published.sessionReady = false;
+      return true;
+    },
+    getSetting: (k) => settings.get(k) ?? null,
+    setSetting: (k, v) => settings.set(k, v),
+    recordActivity: (activity) => store.activities.push(activity),
+    cognitionJournalBeforeInbound: (seq) => (seq === null ? 0 : seq - 1),
+    cognitionJournalSeqForInbound: (seq) => seq,
+    async prepareOVContext() {
+      store.context = { sessionId: 'ov-1', messages: [] };
+    },
+    getOVContext: () => store.context,
+  };
+  return store;
+}
+
+function makeContractRuntime(t, overrides = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-deerflow-contract-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const fakeScript = path.join(dir, 'fake-bridge.cjs');
+  fs.writeFileSync(fakeScript, FAKE_BRIDGE);
+  const events = { succeeded: [], failed: [], abandoned: [], available: 0 };
+
+  const runtime = new SessionRuntime(
+    {
+      ...config,
+      workspace: dir,
+      dataDir: path.join(dir, 'data'),
+      deerflowPython: process.execPath,
+    },
+    fakeStore(),
+    quietLogger,
+    {
+      authorityToken: 'auth-tok',
+      cognitionEpoch: 1,
+      startTimeoutMs: 5_000,
+      startStabilityMs: 10,
+      controlTimeoutMs: 2_000,
+      onTurnSucceeded: (info) => events.succeeded.push(info),
+      onTurnFailed: (info) => events.failed.push(info),
+      onTurnAbandoned: (info) => events.abandoned.push(info),
+      onAvailable: () => { events.available += 1; },
+      ...overrides,
+    },
+    (driverOpts) => {
+      const base = createDeerflowDriver(driverOpts);
+      return {
+        ...base,
+        preflight: async () => {},
+        launch: (params) => {
+          const launched = base.launch(params);
+          return { ...launched, command: process.execPath, args: [fakeScript] };
+        },
+      };
+    },
+  );
+  t.after(() => runtime.stop());
+  return { runtime, events };
+}
+
+async function waitFor(predicate, timeoutMs = 3_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  throw new Error('timed out waiting for condition');
+}
+
+describe('[contract] DeerFlow runtime on shared SessionRuntime engine', () => {
+  it('[contract] starts, runs turns, steers mid-turn, and requeues dropped steers into the next turn', async (t) => {
+    const { runtime, events } = makeContractRuntime(t);
+    await runtime.start();
+    assert.equal(runtime.state.connected, true);
+    assert.equal(runtime.threadId, 'df-live-1');
+    assert.equal((await runtime.listModels()).length, 2);
+
+    const r1 = runtime.submit([{ text: 'SLOW first', seq: 1 }]);
+    assert.equal(r1.accepted, true);
+    await waitFor(() => runtime.turnInProgress);
+    const r2 = runtime.submit([{ text: 'steered second', seq: 2 }]);
+    assert.equal(r2.accepted, true);
+    await waitFor(() => runtime.hasTurnInput(2));
+
+    // A steer the bridge drops is requeued automatically by the engine into a follow-up turn.
+    runtime.submit([{ text: 'DROP_STEER third', seq: 3 }]);
+    await waitFor(() => events.succeeded.length >= 2);
+    assert.deepEqual(events.succeeded[0].inboundSeqs, [1, 2]);
+    assert.deepEqual(events.succeeded[1].inboundSeqs, [3]);
+  });
+
+  it('[contract] supports cancelTurn, interruptTurn, deferred applySettings, and idempotent stop', async (t) => {
+    const { runtime, events } = makeContractRuntime(t);
+    await runtime.start();
+
+    // Deferred applySettings does not disturb the running turn.
+    runtime.submit([{ text: 'SLOW turn one', seq: 10 }]);
+    await waitFor(() => runtime.turnInProgress);
+    runtime.applySettings({ model: 'model-b', effort: '' });
+    assert.equal(runtime.cancelTurn(), true);
+    await waitFor(() => events.failed.length === 1);
+    assert.deepEqual(events.failed[0].inboundSeqs, [10]);
+    assert.equal(runtime.threadId, 'df-live-1');
+
+    // Next turn picks up model-b automatically via the settings gate.
+    runtime.submit([{ text: 'after cancel', seq: 11 }]);
+    await waitFor(() => events.succeeded.length === 1);
+    assert.equal(runtime.resolvedModel, 'model-b');
+
+    // interruptTurn abandons the live turn and returns unstarted inputs cleanly.
+    runtime.submit([{ text: 'SLOW to abandon', seq: 12 }]);
+    await waitFor(() => runtime.turnInProgress);
+    await runtime.interruptTurn();
+    assert.ok(events.abandoned.some((info) => info.inboundSeqs.includes(12)));
+
+    // stop() is idempotent and emits nothing afterwards.
+    await runtime.stop();
+    await runtime.stop();
+    assert.equal(runtime.state.connected, false);
+    assert.equal(runtime.submit([{ text: 'after stop', seq: 13 }]).accepted, false);
+  });
+});

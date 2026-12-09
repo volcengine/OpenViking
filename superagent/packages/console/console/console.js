@@ -21,7 +21,7 @@ const RUNTIME_BRANDS = new Map([
   ['copilot', 'copilot.svg'],
   ['droid', 'droid.svg'],
 ]);
-const RUNTIME_LABELS = { codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', traex: 'TraeX', pi: 'Pi', durable: 'Durable', agy: 'Antigravity', dsh: 'DSH', qoder: 'Qoder', copilot: 'GitHub Copilot', droid: 'Factory Droid', volc: 'Ark' };
+const RUNTIME_LABELS = { codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', traex: 'TraeX', pi: 'Pi', durable: 'Durable', agy: 'Antigravity', dsh: 'DSH', qoder: 'Qoder', copilot: 'GitHub Copilot', droid: 'Factory Droid', deerflow: 'DeerFlow', volc: 'Ark' };
 const CHANNEL_LABELS = localized(() => ({ lark: t("飞书"), weixin: t("微信"), telegram: 'Telegram', slack: 'Slack', qq: 'QQ', onebot: 'OneBot', dingtalk: t("钉钉"), email: t("邮件") }));
 const SCHEDULER_TEXT = localized(() => ({
   workers: ['Workers', t("Router 受理，独立 Worker 执行")],

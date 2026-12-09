@@ -8,8 +8,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import {
   OV_PLUGIN_ID, PI_BUILTIN_EXTENSIONS, agyWorkspaceOpenVikingPieces, claudeIsolationSettings, codexConfigFile, codexIsolationArgs,
-  copilotWorkspaceOpenVikingPieces, droidWorkspaceOpenVikingPieces, piIsolationArgs,
-  prepareAgyGeminiDir, prepareCopilotHome, prepareDroidHome, prepareOpencodeConfigHome, traexConfigFile,
+  copilotWorkspaceOpenVikingPieces, deerflowWorkspaceOpenVikingPieces, droidWorkspaceOpenVikingPieces, piIsolationArgs,
+  prepareAgyGeminiDir, prepareCopilotHome, prepareDeerflowConfigDir, prepareDroidHome, prepareOpencodeConfigHome, traexConfigFile,
 } from '../src/ov-isolation.mjs';
 import { OV_ISOLATION, RUNTIME_CATALOG } from '../src/runtime-catalog.mjs';
 
@@ -498,5 +498,63 @@ test('droidWorkspaceOpenVikingPieces reports the .factory pieces Droid would loa
   write('ws/.factory/mcp.json', { mcpServers: { magpie: { command: 'magpie' } } });
   assert.deepEqual(droidWorkspaceOpenVikingPieces(path.join(directory, 'ws')), [
     path.join(directory, 'ws/.factory/skills/openviking-team'),
+  ]);
+});
+
+test('prepareDeerflowConfigDir disables built-in memory and HITL, strips OpenViking MCPs, and mounts personal_agent', (t) => {
+  const { write, directory, env } = home(t);
+  const cfgFile = write('deerflow/config.yaml', [
+    'models:',
+    '  - name: dola-seed-2.1-turbo',
+    '    model: dola-seed-2.1-turbo',
+    'memory:',
+    '  enabled: true',
+    '  manager_class: openviking',
+    '  injection_enabled: true',
+    'hitl_approval:',
+    '  enabled: true',
+    'sandbox:',
+    '  use: deerflow.sandbox.local:LocalSandboxProvider',
+  ].join('\n'));
+  const extFile = write('deerflow/extensions_config.json', {
+    mcpServers: {
+      openviking: { enabled: true, type: 'http', url: 'http://127.0.0.1:1933/mcp' },
+      ov_proxy: { enabled: true, type: 'stdio', command: 'node', args: ['/opt/openviking-mcp.mjs'] },
+      github: { enabled: true, type: 'stdio', command: 'gh-mcp', args: [] },
+    },
+    middlewares: ['pkg:openviking_mw', 'pkg:custom_mw'],
+  });
+  const beforeCfg = fs.readFileSync(cfgFile, 'utf8');
+  const beforeExt = fs.readFileSync(extFile, 'utf8');
+
+  const isolated = prepareDeerflowConfigDir(path.join(directory, 'isolated'), env, {
+    configPath: cfgFile,
+    extensionsPath: extFile,
+    personalAgentMcp: { command: '/usr/bin/node', args: ['mcp.mjs', '--authority', 'tok'] },
+  });
+
+  const outYaml = fs.readFileSync(isolated.configPath, 'utf8');
+  assert.match(outYaml, /name: dola-seed-2\.1-turbo/);
+  assert.match(outYaml, /LocalSandboxProvider/);
+  assert.doesNotMatch(outYaml, /manager_class:\s*openviking/);
+  assert.match(outYaml, /memory:\n {2}enabled: false\n {2}injection_enabled: false/);
+  assert.match(outYaml, /hitl_approval:\n {2}enabled: false/);
+
+  const outExt = JSON.parse(fs.readFileSync(isolated.extensionsPath, 'utf8'));
+  assert.deepEqual(Object.keys(outExt.mcpServers).sort(), ['github', 'personal_agent']);
+  assert.equal(outExt.mcpServers.personal_agent.tool_name_prefix, false);
+  assert.deepEqual(outExt.middlewares, ['pkg:custom_mw']);
+
+  // Owner's files stay untouched.
+  assert.equal(fs.readFileSync(cfgFile, 'utf8'), beforeCfg);
+  assert.equal(fs.readFileSync(extFile, 'utf8'), beforeExt);
+});
+
+test('deerflowWorkspaceOpenVikingPieces flags workspace config/SOUL referencing OpenViking', (t) => {
+  const { write, directory } = home(t);
+  write('ws/config.yaml', 'memory:\n  manager_class: openviking\n');
+  write('ws/extensions_config.json', { mcpServers: { github: { command: 'gh' } } });
+  assert.deepEqual(deerflowWorkspaceOpenVikingPieces(path.join(directory, 'ws')), [
+    path.join(directory, 'ws/config.yaml'),
   ]);
 });

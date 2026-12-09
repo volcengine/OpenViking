@@ -60,6 +60,15 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_COPILOT_EFFORT',
   'OV_SUPERAGENT_DROID_MODEL',
   'OV_SUPERAGENT_DROID_EFFORT',
+  'OV_SUPERAGENT_DEERFLOW_MODEL',
+  'OV_SUPERAGENT_DEERFLOW_EFFORT',
+  'OV_SUPERAGENT_DEERFLOW_SUBAGENTS',
+  'DEERFLOW_BIN',
+  'DEERFLOW_PYTHON',
+  'DEERFLOW_CONFIG',
+  'DEERFLOW_EXTENSIONS_CONFIG',
+  'DEER_FLOW_CONFIG_PATH',
+  'DEER_FLOW_EXTENSIONS_CONFIG_PATH',
   'OV_SUPERAGENT_QODER_MODEL',
   'OV_SUPERAGENT_QODER_MCP_CONFIG',
   'OV_SUPERAGENT_QODER_SITE',
@@ -391,7 +400,7 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.port must be an integer between 1 and 65535`);
   }
   const model = manifestString(value.model, `${label}.model`);
-  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'opencode', 'agy', 'dsh', 'copilot', 'droid', 'qoder'];
+  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'opencode', 'agy', 'dsh', 'copilot', 'droid', 'qoder', 'deerflow'];
   for (const field of ['primaryRuntime', 'fallbackRuntime']) {
     if (value[field] !== undefined && !runtimeIds.includes(value[field])) throw new Error(`${label}.${field} must name a supported runtime`);
   }
