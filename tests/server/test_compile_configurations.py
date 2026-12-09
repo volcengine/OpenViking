@@ -177,15 +177,7 @@ def test_execution_rejects_invalid_owner(owner, payload):
 def test_named_execution_keeps_supported_args():
     selection = {"owner_user_id": "alice", "session-id": "cmp_first", "loop_turn": 300}
     request = CompileRequest.model_validate(
-        {
-            "compile_name": "wiki",
-            "args": {
-                **selection,
-                "model_name": "ignored",
-                "mode": "full",
-                "watch_uris": ["viking://resources/wiki/watched"],
-            },
-        }
+        {"compile_name": "wiki", "args": {**selection, "model_name": "ignored", "mode": "full"}}
     )
     assert request.args == selection
 
@@ -560,12 +552,7 @@ async def test_delegated_execution_owner_actor_and_retries(
                 json={
                     **SAVED_INPUTS,
                     "instruction": user,
-                    "args": {
-                        "owner_user_id": user,
-                        "model_name": "saved",
-                        "loop_turn": 200,
-                        "watch_uris": ["viking://resources/wiki/watched"],
-                    },
+                    "args": {"owner_user_id": user, "model_name": "saved", "loop_turn": 200},
                 },
             )
             assert created.status_code == 200, created.text
@@ -596,7 +583,6 @@ async def test_delegated_execution_owner_actor_and_retries(
         assert runtime.calls[0]["args"]["model_name"] == "saved"
         assert runtime.calls[0]["args"]["session-id"] == "cmp_first"
         assert runtime.calls[0]["args"]["loop_turn"] == 300
-        assert runtime.calls[0]["args"]["watch_uris"] == ["viking://resources/wiki/watched"]
         saved_args = (await store.get(ctx.account_id, "alice", name))["args"]
         assert "session-id" not in saved_args and saved_args["loop_turn"] == 200
     connection = runtime.create.await_args.kwargs["connection"]
@@ -1008,11 +994,8 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     )
     service.compile.configure_scheduler(scheduler)
     rule = {"frequency": "daily", "hour": 10}
-    watched = ["viking://resources/wiki/watched"]
     result = await service.compile.create_compile_task(
-        CompileCreateRequest.model_validate(
-            {**SAVED_INPUTS, "args": {"update_schedule": rule, "watch_uris": watched}}
-        ),
+        CompileCreateRequest.model_validate({**SAVED_INPUTS, "args": {"update_schedule": rule}}),
         ctx=ctx,
     )
     compile_name = result["compile_name"]
@@ -1037,7 +1020,6 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     assert after["next_triggered_slot"] == (due + timedelta(days=1)).isoformat()
     runs = await store.list_runs(ctx.account_id, ctx.user.user_id, compile_name)
     assert len(runs) == 1 and runs[0]["meta"]["trigger"] == "initial"
-    assert runs[0]["params"]["args"]["watch_uris"] == watched
     assert after["last_run_time"] == runs[0]["created_at"]
     assert runs[0]["actor"] == executor.user.user_id
     assert await store.get(ctx.account_id, executor.user.user_id, compile_name) is None
@@ -1322,106 +1304,3 @@ async def test_failed_tag_enqueue_releases_compile_target(service, monkeypatch):
         await service.fs.ensure_compile_target(TARGET, ctx)
     requests, _ = service.fs._compile_target_lock_scope(TARGET, ctx)
     assert not await service.viking_fs._async_agfs.pathlock_is_locked(requests[0]["path"])
-
-
-async def test_watch_uri_change_triggers_incremental_compile(service, app, client, monkeypatch):
-    """Modifying a configured watch_uris file must prevent no_changes noop."""
-    ctx, runtime = await prepare(service, app, monkeypatch)
-    tracker = get_task_tracker()
-    owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
-    store = service.compile.lifecycle.store
-
-    watched_uri = "viking://resources/watched/spec.md"
-    await service.viking_fs.write_file(f"{SOURCE}/source.md", "source v1", ctx=ctx)
-    await service.viking_fs.write_file(watched_uri, "watched v1", ctx=ctx)
-
-    compile_name = "watch-uris-incremental"
-    created = await client.post(
-        "/api/v1/compile/create",
-        json={
-            **SAVED_INPUTS,
-            "compile_name": compile_name,
-            "args": {"watch_uris": [watched_uri]},
-        },
-    )
-    assert created.status_code == 200, created.text
-
-    async def execute(key: str):
-        response = await client.post(
-            "/api/v1/compile",
-            json={"compile_name": compile_name},
-            headers={"Idempotency-Key": key},
-        )
-        assert response.status_code == 202, response.text
-        task_id = response.json()["result"]["task_id"]
-        await service.compile._tasks.execute(task_id, **owner)
-        return await tracker.get(task_id, **owner)
-
-    first = await execute("watch-uris-first-run")
-    assert first.status == "completed", first.error
-    assert len(runtime.calls) == 1
-
-    # No changes anywhere -> noop(no_changes)
-    noop = await execute("watch-uris-noop-run-1")
-    assert noop.status == "completed", noop.error
-    assert len(runtime.calls) == 1
-    noop_run = await store.get_run(ctx.account_id, ctx.user.user_id, compile_name, noop.task_id)
-    assert noop_run["result"]["completion_status"] == "noop"
-    assert noop_run["meta"]["noop_reason"] == "no_changes"
-
-    # Only the watched file changes (from directory unchanged) -> must run
-    await service.viking_fs.write_file(watched_uri, "watched v2", ctx=ctx)
-    after_watch_edit = await execute("watch-uris-changed-run")
-    assert after_watch_edit.status == "completed", after_watch_edit.error
-    assert len(runtime.calls) == 2
-    changed_run = await store.get_run(
-        ctx.account_id, ctx.user.user_id, compile_name, after_watch_edit.task_id
-    )
-    assert changed_run["meta"]["mode"] == "incremental"
-    assert changed_run["meta"].get("noop_reason") is None
-
-    # Subsequent run with no further changes returns to noop(no_changes)
-    noop_again = await execute("watch-uris-noop-run-2")
-    assert noop_again.status == "completed", noop_again.error
-    assert len(runtime.calls) == 2
-    noop_again_run = await store.get_run(
-        ctx.account_id, ctx.user.user_id, compile_name, noop_again.task_id
-    )
-    assert noop_again_run["result"]["completion_status"] == "noop"
-    assert noop_again_run["meta"]["noop_reason"] == "no_changes"
-
-
-async def test_watch_uris_prevent_empty_sources_noop(service, app, client, monkeypatch):
-    """Configured watch_uris must not be short-circuited by empty_sources noop."""
-    ctx, runtime = await prepare(service, app, monkeypatch)
-    tracker = get_task_tracker()
-    owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
-
-    empty_source = "viking://resources/empty-watch-source"
-    watched_uri = "viking://resources/watched/only_spec.md"
-    await service.viking_fs.mkdir(empty_source, exist_ok=True, ctx=ctx)
-    await service.viking_fs.write_file(watched_uri, "watched only", ctx=ctx)
-
-    compile_name = "watch-uris-empty-from"
-    created = await client.post(
-        "/api/v1/compile/create",
-        json={
-            **SAVED_INPUTS,
-            "compile_name": compile_name,
-            "from": [empty_source],
-            "args": {"watch_uris": [watched_uri]},
-        },
-    )
-    assert created.status_code == 200, created.text
-
-    response = await client.post(
-        "/api/v1/compile",
-        json={"compile_name": compile_name},
-        headers={"Idempotency-Key": "watch-empty-from-run"},
-    )
-    assert response.status_code == 202, response.text
-    task_id = response.json()["result"]["task_id"]
-    await service.compile._tasks.execute(task_id, **owner)
-    task = await tracker.get(task_id, **owner)
-    assert task.status == "completed", task.error
-    assert len(runtime.calls) == 1
