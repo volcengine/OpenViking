@@ -24,6 +24,7 @@ import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking } 
 import { callRouter } from './router.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
+import { readReviewCase } from './review-cases.mjs';
 import { readTimers } from './timers.mjs';
 
 class ApiError extends Error {
@@ -69,6 +70,18 @@ const ROUTES = [
   ['tasks', ({ agent }) => readTasks(agent)],
   ['tasks/:task', ({ agent, params }) => found(readTask(agent, params[0]), 'task_not_found')],
   ['tasks/:task/session', ({ agent, params }) => found(readTaskSession(agent, params[0]), 'task_not_found')],
+  ['review-case', async ({ agent, query }) => {
+    const task = query.get('task');
+    const seq = int(query, 'seq');
+    const round = int(query, 'round');
+    const offset = int(query, 'offset') ?? 0;
+    const checkpoint = query.get('checkpoint');
+    const phase = query.get('phase') ?? 'before';
+    if ((seq === null) === (task === null) || (task !== null && !/^t\d{1,6}$/.test(task))
+      || (round !== null && task === null) || (checkpoint !== null && !['decision', 'routing'].includes(checkpoint))
+      || !['before', 'after'].includes(phase)) throw new ApiError(400, 'invalid_query');
+    return found(await readReviewCase(agent, { seq, task, round, offset, checkpoint, phase }), 'review_case_not_found');
+  }],
   ['channels', ({ agent, fetchImpl }) => readChannels(agent, { fetchImpl })],
   ['channels/lark', ({ agent, lark }) => lark.read(agent)],
   // The bot's avatar, or with ?chat= that group's.

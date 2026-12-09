@@ -1,5 +1,10 @@
 // English messages keyed by their Chinese source. {0}, {1}, … are positional values.
 export default {
+  "Router 决策证据": "Router decision evidence",
+  "决策前证据截止时间": "Cutoff for pre-decision evidence",
+  "关联动作": "Attributed action",
+  "没有唯一匹配的工具调用": "No unique tool call matched",
+  "工具返回": "Tool result",
   "模型名称无效。": "Invalid model name.",
   "请选择当前 Runtime 的模型。": "Choose a model for the current runtime.",
   "模型名称匹配多个选项，请选择完整名称。": "Several models match. Choose the full model name.",

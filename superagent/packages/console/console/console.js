@@ -655,10 +655,37 @@ const TIMELINE_TEXT = localized(() => ({
   'task.unrelayed': t("Router 未转发结果"),
 }));
 
+function reviewActionButton(query, inline = false) {
+  const button = h('button', { class: 'btn small', type: 'button', onclick: async () => {
+    const body = h('div', { class: 'section' }, h('div', { class: 'skeleton' }));
+    if (inline) {
+      button.replaceWith(body);
+    } else {
+      openDrawer(t("Router 决策证据"), body, button, 'medium');
+    }
+    try {
+      const review = await api().reviewCase(query);
+      if (!body.isConnected) return;
+      const point = review.decisionPoint;
+      body.replaceChildren(h('h4', {}, t("决策前证据截止时间")), h('p', {}, new Date(point.ts).toISOString()),
+        h('h4', {}, t("关联动作")), h('p', {}, point.tool
+          ? [point.tool.tool, '#' + point.tool.id, review.selectedTask?.id].filter(Boolean).join(' · ')
+          : t("没有唯一匹配的工具调用")),
+        ...review.router.actionEvidence.filter((row) => point.tool && row.toolId === point.tool.toolId &&
+          row.turnId === point.tool.turnId && row.tool === point.tool.tool && row.output?.text).map((row) =>
+          h('details', { class: 'exec' }, h('summary', {}, t("工具返回") + ' #' + row.id), h('pre', {}, row.output.text))));
+    } catch (error) {
+      body.textContent = errorText(error);
+    }
+  } }, t("Router 决策证据"));
+  return button;
+}
+
 function taskOverview(task) {
   const result = task.finalReport?.draft || task.draft || task.summary;
   return h('div', {},
     requestSection(task),
+    reviewActionButton({ task: task.id, round: task.rounds.at(-1)?.round }, true),
     task.question && task.status === 'waiting' ? h('div', { class: 'section' }, h('h4', {}, t("等待回复")), h('p', {}, task.question)) : null,
     h('div', { class: 'section' }, h('h4', {}, t("执行时间线")),
       task.timeline.length ? h('ul', { class: 'timeline' }, task.timeline.map((step) => h('li', {},
@@ -1887,6 +1914,7 @@ async function renderActivity(seq) {
   draw();
   show(
     pageHead(focusSeq ? t("单轮轨迹") : t("活动轨迹"), [sub], h('div', { class: 'head-actions' },
+      focusSeq ? reviewActionButton({ seq: focusSeq }) : null,
       focusSeq ? h('a', { class: 'btn', href: '#/activity' }, t("‹ 全部轨迹")) : liveButton,
       focusSeq ? null : h('button', { class: 'btn', onclick: () => render() }, t("↻ 刷新")))),
     h('section', { class: 'panel trace-panel' }, focusSeq ? null : tabs, list, foot,

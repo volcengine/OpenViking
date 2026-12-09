@@ -296,6 +296,7 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
         /** @returns {Promise<Task>} */
         task: (taskId) => get(`${base}/tasks/${encodeURIComponent(taskId)}`),
         /** @returns {Promise<TaskSession>} */
+        reviewCase: (query) => get(`${base}/review-case`, query),
         taskSession: (taskId) => get(`${base}/tasks/${encodeURIComponent(taskId)}/session`),
         /** @returns {Promise<Channels>} */
         channels: () => get(`${base}/channels`),
