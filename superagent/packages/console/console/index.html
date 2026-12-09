@@ -11,10 +11,12 @@
 <body>
   <div class="app">
     <aside class="sidebar">
-      <a class="brand" href="#/status" aria-label="SuperAgent 管理台"><span class="brand-mark"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M19 84H31L70 16.45H65.5ZM37 84 76 16.45V84Z"/></svg></span><span class="brand-text"><b>SuperAgent</b><small>OpenViking</small></span></a>
+      <a class="brand" href="#/activity" aria-label="SuperAgent 管理台"><span class="brand-mark"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M19 84H31L70 16.45H65.5ZM37 84 76 16.45V84Z"/></svg></span><span class="brand-text"><b>SuperAgent</b><small>OpenViking</small></span></a>
+      <div class="source-picker" id="source-picker" hidden></div>
       <div class="instance-picker" id="instance-picker">
         <button type="button" class="instance-trigger" id="instance" aria-haspopup="listbox" aria-expanded="false" aria-controls="instance-menu" aria-label="实例">
           <span class="dot" id="instance-dot"></span>
+          <svg class="switch-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/></svg>
           <span class="instance-name" id="instance-name"></span>
           <svg class="instance-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
         </button>
@@ -22,8 +24,8 @@
       </div>
       <nav class="nav" id="nav">
         <a href="#/status" data-page="status"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>概览</span></a>
-        <a href="#/conversation" data-page="conversation"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8M8 12h5"/></svg><span>Router 会话</span></a>
-        <a href="#/activity" data-page="activity"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>活动轨迹</span></a>
+        <a href="#/activity" data-page="activity"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>路由观测</span></a>
+        <a href="#/router-review" data-page="router-review"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h14v10h-7l-4 4v-4H4zM8 9h6m-6 3h4m9-4v11"/></svg><span>会话回看</span></a>
         <a href="#/tasks" data-page="tasks"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M8 7.5v8M12 7.5v4.5M16 7.5v6"/></svg><span>后台任务</span></a>
         <a href="#/channels" data-page="channels"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M19.1 4.9a10 10 0 0 1 0 14.2"/><circle cx="12" cy="12" r="2"/></svg><span>消息渠道</span></a>
         <a href="#/timers" data-page="timers"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M5 3 2 6M22 6l-3-3"/></svg><span>定时任务</span></a>
@@ -32,6 +34,11 @@
         <a href="#/settings" data-page="settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>实例设置</span></a>
       </nav>
       <div class="sidebar-foot">
+        <div class="theme-control" id="theme-options" role="group" aria-label="外观">
+          <button type="button" class="icon-btn" data-theme-choice="system" aria-label="跟随系统" title="跟随系统" aria-pressed="true"><svg class="switch-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M12 17v3m-4 0h8"/></svg></button>
+          <button type="button" class="icon-btn" data-theme-choice="light" aria-label="浅色" title="浅色" aria-pressed="false"><svg class="switch-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19m0-14-1.4 1.4M6.4 17.6 5 19"/></svg></button>
+          <button type="button" class="icon-btn" data-theme-choice="dark" aria-label="深色" title="深色" aria-pressed="false"><svg class="switch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 15a8.9 8.9 0 0 1-11.7-11A9 9 0 1 0 20.8 15Z"/></svg></button>
+        </div>
         <button class="system-link" type="button" aria-haspopup="dialog" aria-controls="system-dialog"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.7 3.5 10.3 2h3.4l.6 1.5.4.8 1.6.9 1.1-.1 1.5-.2 1.7 2.9-1 1.3-.7.8V12l.7.8 1 1.3-1.7 2.9-1.5-.2-1.1-.1-1.6.9-.4.8-.6 1.6h-3.4l-.6-1.6-.4-.8-1.6-.9-1.1.1-1.5.2-1.7-2.9 1-1.3.7-.8V9.9l-.7-.8-1-1.3L5.1 5l1.5.2 1.1.1 1.6-.9Z" transform="translate(0 1)"/><circle cx="12" cy="12" r="3"/></svg><span>系统设置</span></button>
       </div>
     </aside>

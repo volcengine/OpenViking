@@ -1,4 +1,6 @@
-import { routerFeedback } from './router-feedback.js';
+import { timelineScroll, timelineSnapshot } from './timeline-scroll.js';
+import { routerReviewView } from './router-review.js';
+import { createTraceDebug } from './trace-debug.js';
 import { storage } from './storage.js';
 import { localized, language, setLanguage, t } from './i18n.js';
 
@@ -8,6 +10,8 @@ import { localized, language, setLanguage, t } from './i18n.js';
 import { ConsoleError, createConsoleClient } from './client.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
+import { createReviewCasePage, reviewLookup } from './review-cases.js';
+import { inputSections, inputSummary, readableText, routerInputView } from './router-input.js';
 
 const RUNTIME_BRANDS = new Map([
   ['codex', 'codex.png'],
@@ -35,6 +39,10 @@ const TASK_STATUS = localized(() => ({
 const DELIVERY_TEXT = localized(() => ({ sent: t("✓ 已送达"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("选择不回复") }));
 
 const state = { instances: [], instance: null, page: 'status', path: [], drawerReturn: null, timer: null, seq: 0 };
+const ROUTER_MODES = { activity: 'activity', conversation: 'conversation' };
+const REMOTE_PAGES = new Set(['conversation', 'activity', 'tasks', 'logs', 'openviking', 'router-review']);
+const sourceState = { id: '', options: [], request: 0, pending: false, error: null, activityOnly: false };
+const sourceAllows = (page) => !sourceState.id || (sourceState.activityOnly ? page === 'activity' : REMOTE_PAGES.has(page));
 const main = document.getElementById('main');
 const picker = document.getElementById('instance');
 const drawer = document.getElementById('drawer');
@@ -109,6 +117,11 @@ function channelLabel(id) {
   const label = CHANNEL_LABELS[type] ?? id;
   return type === 'email' && id !== type ? `${label} · ${id.slice('email-'.length)}` : label;
 }
+function reviewChannelLabel(source, connector) {
+  if (!connector || !source || source === channelType(connector)) return channelLabel(connector || source || '');
+  return (CHANNEL_LABELS[source] ?? source) + ' · ' + connector;
+}
+
 function channelLogo(id, size = 'sm') {
   const type = channelType(id);
   return h('span', { class: `logo ${size} ${CHANNEL_BRAND.has(type) ? 'brand-tile channel-tile' : ''}` }, CHANNEL_BRAND.has(type)
@@ -170,11 +183,36 @@ function channelInline(id, text = CHANNEL_LABELS[id] ?? id) {
 
 // A console opened to other machines asks for its API key once and keeps it here.
 const KEY_STORE = 'superagent-console-key';
-const client = createConsoleClient({ apiKey: () => storage.getItem(KEY_STORE) });
+const apiKey = () => storage.getItem(KEY_STORE);
+const client = createConsoleClient({ apiKey });
+const activeClient = () => sourceState.id ? createConsoleClient({ apiKey, source: sourceState.id }) : client;
 // The API of the instance the picker is on.
-const api = () => client.instance(state.instance);
+const api = () => activeClient().instance(state.instance);
 
 function errorText(error) {
+  const remote = {
+    remote_config_invalid: t("远程来源配置无效，请检查本机的 console-sources.json。"),
+    remote_source_not_found: t("这个远程来源已从本机配置移除。"),
+    remote_host_key: t("SSH 主机密钥验证未通过，请在终端核对目标和跳板机的主机指纹。"),
+    remote_ssh_kerberos: t("跳板机未接受 Kerberos 认证，请检查本机的企业登录凭证。"),
+    remote_ssh_auth: t("SSH 认证未通过，请检查 Host 配置、PEM 文件权限和 ssh-agent。"),
+    remote_ssh_network: t("无法连到 SSH 目标或跳板机，请检查 SSH 地址、端口和 ProxyJump 配置。"),
+    remote_ssh_forwarding: t("SSH 服务拒绝了端口转发，请检查目标或跳板机是否允许此转发。"),
+    remote_ssh_timeout: t("SSH 隧道建立超时，请检查目标和跳板机的连通状态。"),
+    remote_ssh_missing: t("本机找不到 OpenSSH 客户端。"),
+    remote_ssh_failed: t("无法建立 SSH 隧道，请在本机终端检查相同的 SSH Host。"),
+    remote_ssh_platform: t("看板的自动 SSH 隧道目前支持 macOS 和 Linux。"),
+    remote_console_unreachable: t("SSH 隧道已建立，远端管理台 API 未响应。请检查远端管理台端口。"),
+    remote_console_auth: t("远端管理台需要有效的 API key，请检查本机来源配置。"),
+    remote_console_invalid: t("远端端口没有返回可识别的 Vika 管理台 API 响应。"),
+    remote_response_too_large: t("远端返回的数据超过单次读取上限。"),
+    remote_review_unavailable: t("这台远端的管理台版本尚未提供评审用例接口。仍可浏览现有轨迹。"),
+    remote_activity_only: t("这台远端的管理台只提供实时活动接口。"),
+    remote_activity_focus_unavailable: t("远端只支持浏览实时轨迹和历史分页。"),
+    invalid_remote_source: t("请填写有效的显示名称、SSH 别名和远端管理台端口。"),
+  }[error?.code];
+  if (typeof remote === 'string') return remote;
+  if (error?.code === 'review_case_not_found') return t("当前实例找不到这条输入或任务轮次。");
   if (error?.code === 'network') return t("无法连接管理台服务，请确认 superagent-console 正在运行。");
   if (error?.status === 401) return t("API key 已失效，刷新页面重新输入。");
   if (error?.status === 403) return t("没有权限读取：这个管理台只接受本机访问。");
@@ -188,6 +226,7 @@ function errorText(error) {
 }
 
 function pageHead(title, sub = [], actions = null) {
+  if (sourceState.id) sub = [...sub, sourceState.options.find((item) => item.id === sourceState.id)?.label, t("远程只读")];
   return h('header', { class: 'page-head' },
     h('div', {}, h('h1', {}, title),
       h('div', { class: 'sub' }, sub.filter(Boolean).flatMap((item, index) => (index ? [h('span', { class: 'sep' }), item] : [item])))),
@@ -285,7 +324,7 @@ async function renderStatus(seq) {
     h('section', { class: `hero ${tone}` },
       h('div', { class: 'hero-icon' }, icon),
       h('div', {}, h('div', { class: 'hero-label' }, t("Router 状态")), h('div', { class: 'hero-title' }, title), h('div', { class: 'hero-text' }, heroText)),
-      h('a', { class: 'btn', href: '#/conversation' }, t("查看 Router 会话 ›"))),
+      h('a', { class: 'btn', href: '#/conversation' }, t("查看消息与决策 ›"))),
     h('div', { class: 'grid-2' }, taskPanel, runtimePanel),
     h('div', { class: 'grid-2' },
       h('section', { class: 'panel' },
@@ -320,49 +359,175 @@ function updateDot(tone) {
   document.getElementById('instance-dot').className = `dot ${tone || ''}`;
 }
 
-// ---------------------------------------------------------------- Router conversation
+// ---------------------------------------------------------------- Router workspace
 
-async function renderConversation(seq, before = null, previous = []) {
-  const data = await api().conversation({ before });
-  if (seq !== state.seq) return;
-  const rounds = [...data.rounds, ...previous];
-  const current = data.currentEpoch;
-  const table = h('div', { class: 'conv' },
-    h('div', { class: 'conv-head' }, h('span', {}, t("收到的消息")), h('span'), h('span', {}, t("Router 的决定"))));
-  if (data.nextBefore) {
-    table.append(h('div', { class: 'more' }, h('button', { class: 'btn small', onclick: () => renderConversation(seq, data.nextBefore, rounds) }, t("加载更早的消息"))));
+function routerHeader(mode, { summary = [], actions = null } = {}) {
+  const modes = [['activity', t("实时事件")], ['conversation', t("消息与决策")]];
+  const heading = pageHead(t("路由观测"), [instanceName(), ...summary], actions);
+  const navigation = h('nav', { class: 'router-modes', 'aria-label': t("路由观测视图") },
+    modes.filter(([page]) => sourceAllows(page)).map(([page, label]) => h('a', {
+      href: page === 'conversation' && state.page === 'conversation' ? location.hash : '#/' + page,
+      'aria-current': page === mode ? 'page' : null,
+    }, label)));
+  return h('div', { class: 'router-header' }, heading, navigation);
+}
+
+function routerTimelineActions(scroll, ...actions) {
+  return h('div', { class: 'head-actions' }, actions,
+    h('button', { type: 'button', class: 'btn', onclick: scroll.latest }, t("↓ 最新")),
+    h('button', { type: 'button', class: 'btn', onclick: () => render() }, t("↻ 刷新")));
+}
+
+function routerTimelinePanel(list, { className = '', toolbar = null, notice = null } = {}) {
+  return h('section', { class: ('panel router-timeline ' + className).trim() }, toolbar, notice, list);
+}
+
+function reviewHref(kind, value, round) {
+  return '#/router-review/' + [kind, value, round].filter(Boolean).map(encodeURIComponent).join('/');
+}
+
+function readReviewSelection() {
+  const query = new URLSearchParams(location.hash.split('?')[1]);
+  const connector = query.get('connector');
+  const chat = query.get('chat');
+  const thread = query.get('thread') || null;
+  const view = thread ? 'thread' : query.get('scope') === 'main' ? 'main' : 'all';
+  return {
+    initialScope: connector && chat ? { connector, chat, thread, view } : null,
+    initialChannel: query.get('channel') || '',
+  };
+}
+
+function writeReviewSelection(page, scope, channel) {
+  const query = new URLSearchParams();
+  if (scope) {
+    query.set('connector', scope.connector);
+    query.set('chat', scope.chat);
+    if (scope.view === 'thread') query.set('thread', scope.thread);
+    else if (scope.view === 'main') query.set('scope', 'main');
   }
-  let lastGroup = '';
-  let lastEpoch;
-  rounds.forEach((round, index) => {
-    if (round.epoch != null && round.epoch !== lastEpoch && (lastEpoch !== undefined || round.epoch !== current)) {
-      table.append(sessionDivider(round, rounds, current));
-      lastGroup = '';
+  if (channel) query.set('channel', channel);
+  const hash = '#/' + page + (query.size ? '?' + query : '');
+  if (location.hash !== hash) history.replaceState(history.state, '', hash);
+}
+
+function conversationOverview(instance, alive) {
+  const element = h('div');
+  let controls;
+  let loading = false;
+  async function open() {
+    if (controls) {
+      controls.latest();
+      return;
     }
-    lastEpoch = round.epoch;
-    const group = `${round.chat}|${dayLabel(round.at)}`;
-    if (group !== lastGroup) {
-      const [name, kind] = chatTitle(round);
-      table.append(h('div', { class: 'conv-group' }, round.chatId && round.source
-        ? h('a', { class: 'conv-chat-link', href: `#/channels/${encodeURIComponent(round.source)}/${encodeURIComponent(round.chatId)}`, title: t("查看这个会话的全部消息") }, h('b', {}, name), ' ›')
-        : h('b', {}, name), h('span', { class: 'muted' }, [kind, dayLabel(round.at)].filter(Boolean).join(' · '))));
-      lastGroup = group;
+    if (loading) return;
+    loading = true;
+    element.replaceChildren(h('div', { class: 'skeleton' }));
+    try {
+      const data = await instance.conversation();
+      if (alive()) controls = drawConversationOverview(instance, data, alive, element);
+    } catch (error) {
+      if (!alive()) return;
+      if (error?.status === 401) showLogin();
+      else element.replaceChildren(h('div', { class: 'banner bad' }, errorText(error)),
+        h('button', { type: 'button', class: 'btn', onclick: open }, t("↻ 重试")));
+    } finally {
+      loading = false;
     }
-    // Messages one decision settled are joined by a rail; the decision shows
-    // on the last of them.
-    const prev = rounds[index - 1];
-    const next = rounds[index + 1];
-    const joinsPrev = round.group && prev?.group === round.group && prev.chat === round.chat;
-    const joinsNext = round.group && next?.group === round.group && next.chat === round.chat;
-    table.append(roundView(round, { joinsPrev, joinsNext }));
+  }
+  return { element, open, latest: () => controls?.latest() };
+}
+
+function renderConversation(seq) {
+  const instance = api();
+  const alive = () => seq === state.seq;
+  const view = routerReviewView({
+    h, instance, instanceId: state.instance, sourceId: sourceState.id || 'local', errorText, alive,
+    reviewPage: renderReviewPage, overview: conversationOverview(instance, alive),
+    ...readReviewSelection(), channelLabel: reviewChannelLabel,
+    onScopeChange: (scope, channel) => writeReviewSelection('conversation', scope, channel),
   });
-  if (!rounds.length) table.append(h('div', { class: 'empty' }, t("还没有收到消息。")));
-  const history = current != null && rounds.some((round) => round.epoch != null && round.epoch < current);
-  const oldest = rounds.find((round) => round.epoch != null);
-  const historyBar = history ? h('div', { class: 'history-bar' },
-    h('span', {}, h('b', {}, t("正在浏览历史会话")), h('span', { class: 'muted' },
-      t(" · 最早到 {0} · {1}", time(oldest.at, { date: true }), runtimeLabel(oldest.runtime)))),
-    h('button', { class: 'btn small', onclick: () => { main.dataset.page = ''; render(); } }, t("返回当前会话"))) : null;
+  show(routerHeader('conversation', { actions: routerTimelineActions(view, reviewLookup(h, openReviewCase)) }), view.element);
+}
+
+function drawConversationOverview(conversation, data, alive, element) {
+  const rounds = [...data.rounds];
+  const current = data.currentEpoch;
+  const historyBar = h('div', { class: 'history-bar', hidden: true });
+  const table = h('div', { class: 'conv', 'aria-label': t("消息与决策") });
+  const columns = h('div', { class: 'conv-head' }, h('span', {}, t("收到的消息")), h('span'), h('span', {}, t("Router 的决定")));
+  let cursor = data.nextBefore;
+  let reading = false;
+  const more = h('button', { type: 'button', class: 'btn small history-action', onclick: loadOlder }, t("加载更早的记录"));
+  const status = h('p', { class: 'muted', role: 'status', hidden: true });
+  const count = h('span', { class: 'muted review-status', role: 'status' });
+  const toolbar = h('div', { class: 'review-flow-history' }, more, count);
+  const scroll = timelineScroll(table, { loadOlder });
+  async function loadOlder() {
+    if (!cursor || reading || !alive()) return;
+    reading = true;
+    more.disabled = true;
+    try {
+      const older = await conversation.conversation({ before: cursor });
+      if (!alive()) return;
+      const previous = scroll.capture();
+      rounds.unshift(...older.rounds);
+      cursor = older.nextBefore;
+      status.hidden = true;
+      drawRows();
+      showHistoryRange();
+      scroll.restore(previous, { prepend: true });
+    } catch (error) {
+      if (alive()) { status.hidden = false; status.textContent = errorText(error); }
+    } finally {
+      reading = false;
+      more.disabled = false;
+    }
+  }
+  function drawRows() {
+    more.hidden = !cursor;
+    count.textContent = t("{0} 条消息", rounds.length);
+    table.replaceChildren(columns);
+    let lastGroup = '';
+    let lastEpoch;
+    rounds.forEach((round, index) => {
+      if (round.epoch != null && round.epoch !== lastEpoch && (lastEpoch !== undefined || round.epoch !== current)) {
+        table.append(sessionDivider(round, rounds, current));
+        lastGroup = '';
+      }
+      lastEpoch = round.epoch;
+      const group = `${round.chat}|${dayLabel(round.at)}`;
+      if (group !== lastGroup) {
+        const [name, kind] = chatTitle(round);
+        table.append(h('div', { class: 'conv-group' }, !sourceState.id && round.chatId && round.source
+          ? h('a', { class: 'conv-chat-link', href: `#/channels/${encodeURIComponent(round.source)}/${encodeURIComponent(round.chatId)}`, title: t("查看这个会话的全部消息") }, h('b', {}, name), ' ›')
+          : h('b', {}, name), h('span', { class: 'muted' }, [kind, dayLabel(round.at)].filter(Boolean).join(' · '))));
+        lastGroup = group;
+      }
+      // Messages one decision settled are joined by a rail; the decision shows
+      // on the last of them.
+      const prev = rounds[index - 1];
+      const next = rounds[index + 1];
+      const joinsPrev = round.group && prev?.group === round.group && prev.chat === round.chat;
+      const joinsNext = round.group && next?.group === round.group && next.chat === round.chat;
+      const row = roundView(round, { joinsPrev, joinsNext });
+      row.dataset.timelineKey = round.id;
+      table.append(row);
+    });
+    if (!rounds.length) table.append(h('div', { class: 'empty' }, t("还没有收到消息。")));
+  }
+  drawRows();
+  showHistoryRange();
+  function showHistoryRange() {
+    const history = current != null && rounds.some((round) => round.epoch != null && round.epoch < current);
+    const oldest = rounds.find((round) => round.epoch != null);
+    historyBar.hidden = !history;
+    historyBar.replaceChildren(...(history ? [
+      h('span', {}, h('b', {}, t("正在浏览历史会话")), h('span', { class: 'muted' },
+        t(" · 最早到 {0} · {1}", time(oldest.at, { date: true }), runtimeLabel(oldest.runtime)))),
+      h('button', { class: 'btn small', onclick: () => { main.dataset.page = ''; render(); } }, t("返回当前会话"))] : []));
+
+  }
 
   const ctx = data.context;
   const percent = ctx?.remaining != null ? Math.round((ctx.remaining / ctx.contextWindow) * 100) : null;
@@ -382,13 +547,9 @@ async function renderConversation(seq, before = null, previous = []) {
         kvRow(t("调度模式"), h('span', { class: 'chip info' }, SCHEDULER_TEXT[instance?.scheduler]?.[0] ?? instance?.scheduler ?? '—')),
         kvRow(t("会话 epoch"), h('span', { class: 'num' }, current ?? '—')))));
 
-  show(
-    pageHead(t("Router 会话"), [instanceName(), runtimeInline(data.router?.runtime), t("{0} 条消息", rounds.length), percent != null ? t("上下文余量 {0}%", percent) : null].filter(Boolean),
-      h('button', { class: 'btn', onclick: () => render() }, t("↻ 刷新"))),
-    historyBar,
-    h('section', { class: 'panel' }, table),
-    fold);
-  if (!before) window.scrollTo(0, document.body.scrollHeight);
+  element.replaceChildren(historyBar, routerTimelinePanel(table, { toolbar, notice: status }), fold);
+  requestAnimationFrame(() => { if (table.isConnected && !element.hidden) scroll.latest(); });
+  return scroll;
 }
 
 function sessionDivider(round, rounds, current) {
@@ -413,7 +574,7 @@ function chatTitle(round) {
 const DECISION = localized(() => ({
   reply: ['✓', t("直接回复"), 'ok'],
   task: ['↗', t("创建后台任务"), 'info'],
-  silent: ['○', t("选择不回复"), ''],
+  silent: ['○', t("保持静默"), ''],
   reaction: ['☺', t("用表情回应"), ''],
   processing: ['◌', t("Router 正在处理"), 'info'],
   queued: ['◌', t("排队中"), 'info'],
@@ -445,9 +606,12 @@ function roundView(round, { joinsPrev = false, joinsNext = false } = {}) {
     round.decision === 'unrecorded' ? h('div', { class: 'muted reason' }, t("这一轮已结束，但没有找到投递或决定记录。")) : null,
     reactions.length ? h('div', { class: 'reaction' }, reactions.map((reply) => h('span', { class: 'chip' }, t("表情 {0}", reply.reaction)))) : null,
     (round.steps.length || round.durationMs) && !(joinsNext && round.decision === 'covered') ? h('details', { class: 'exec' },
-      h('summary', {}, h('span', { class: 'exec-meta' }, h('span', { class: 'muted' }, [round.tools ? t("{0} 次工具调用", round.tools) : '', duration(round.durationMs)].filter(Boolean).join(' · ')),
-        round.seq != null ? h('a', { class: 'trace-link', href: `#/activity/${round.seq}`, title: t("看这一轮的思考、工具输入输出和投递") }, t("完整轨迹 ›")) : null)),
-      h('div', { class: 'steps' }, round.steps.map((step) => h('span', { class: 'chip' }, step.label)))) : null);
+      h('summary', { class: 'muted' },
+        [round.tools ? t("{0} 次工具调用", round.tools) : '', duration(round.durationMs)].filter(Boolean).join(' · ') || t("过程")),
+      h('div', { class: 'steps' }, round.steps.map((step) => h('span', { class: 'chip' }, step.label)))) : null,
+    round.seq != null ? h('div', { class: 'router-row-links' },
+      (round.started || round.steps.length || round.durationMs) ? h('a', { class: 'link', href: `#/activity/${round.seq}` }, t("查看事件 ›")) : null,
+      h('a', { class: 'link', href: reviewHref('seq', round.seq) }, t("审查决策 ›"))) : null);
   const grouped = joinsPrev || joinsNext;
   return h('div', { class: `conv-row ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''}`,
     title: grouped ? t("这几条消息由同一个决定处理") : null },
@@ -659,6 +823,7 @@ function taskOverview(task) {
   const result = task.finalReport?.draft || task.draft || task.summary;
   return h('div', {},
     requestSection(task),
+    h('a', { class: 'btn small', href: reviewHref('task', task.id, task.rounds.at(-1)?.round) }, t("查看 Router 决策证据")),
     task.question && task.status === 'waiting' ? h('div', { class: 'section' }, h('h4', {}, t("等待回复")), h('p', {}, task.question)) : null,
     h('div', { class: 'section' }, h('h4', {}, t("执行时间线")),
       task.timeline.length ? h('ul', { class: 'timeline' }, task.timeline.map((step) => h('li', {},
@@ -689,9 +854,10 @@ async function loadSession(task, pane) {
   const role = { input: t("任务输入"), worker: 'Worker', tool: t("工具调用") };
   pane.replaceChildren(h('div', { class: 'section' }, head,
     h('div', { class: 'muted meta-note' }, t("最近的会话片段")),
-    data.entries.map((entry) => h('div', { class: `msg ${entry.role === 'tool' ? 'tool' : ''}` },
+    timelineSnapshot(h('div', { class: 'worker-session-timeline' },
+      data.entries.map((entry) => h('div', { class: `msg ${entry.role === 'tool' ? 'tool' : ''}` },
       h('div', { class: 'msg-head' }, role[entry.role] ?? entry.role),
-      h('div', { class: 'msg-body' }, entry.role === 'input' ? stripMeta(entry.text) : entry.text)))));
+      h('div', { class: 'msg-body' }, entry.role === 'input' ? stripMeta(entry.text) : entry.text)))))));
 }
 
 // ---------------------------------------------------------------- Instance settings
@@ -702,108 +868,23 @@ const OV_CONNECTION = localized(() => ({
   not_configured: [t("未配置"), '', t("这个实例没有可用的 OpenViking 配置")],
 }));
 
-const ROUTER_SETTING_ERRORS = localized(() => ({
-  api_key_required: t("配置管理台 API Key 后才能修改。"),
-  router_settings_changed: t("设置已在别处变更。请关闭抽屉后按最新值重试。"),
-  router_unavailable: t("当前实例尚未提供 Router 控制。请确认实例已启动并已升级。"),
-  router_result_unknown: t("暂未收到应用结果。请关闭抽屉后核对当前设置再重试。"),
-  router_config_not_saved: t("没有保存调度模式。请检查实例配置或稍后重试。"),
-  runtime_unavailable: t("这个 Runtime 当前无法启动。"),
-  control_unavailable: t("当前管理台无法启动实例重启任务。"),
-  busy: t("有实例操作正在运行，请稍后重试。"),
-}));
-
-// Short lists use the setup wizard's radio cards. Longer catalogues share the
-// console picker's trigger and menu styling and keep the selection in the form.
-function routerChoiceField(label, options, initial, onChange) {
-  const dropdown = options.length > 4;
-  const field = h('fieldset', { class: 'router-choice-field' }, h('legend', {}, label));
-  if (!options.length) {
-    field.append(h('p', { class: 'muted' }, t("当前 Runtime 未提供可选模型。")));
-    return field;
-  }
-  const group = h('div', { class: dropdown ? 'instance-menu router-choice-menu' : 'setup-options',
-    role: dropdown ? 'listbox' : 'radiogroup', 'aria-label': label, id: 'router-choice-group', hidden: dropdown });
-  const selected = options.find(([id]) => id === initial);
-  const caption = h('span', { class: 'instance-name' }, selected?.[1] || initial || t("请选择"));
-  const trigger = h('button', { class: 'instance-trigger', type: 'button', 'aria-expanded': 'false',
-    'aria-haspopup': 'listbox', 'aria-label': label, 'aria-controls': group.id, onclick: () => setOpen(group.hidden) }, caption, chevronIcon());
-  let cursor = Math.max(0, options.indexOf(selected));
-  const selection = dropdown ? 'aria-selected' : 'aria-checked';
-  const buttons = options.map(([id, name, hint], index) => h('button', {
-    type: 'button', class: dropdown ? 'instance-option' : 'setup-option', role: dropdown ? 'option' : 'radio', [selection]: String(id === initial),
-    tabindex: index === cursor ? '0' : '-1', onclick: () => choose(index),
-  }, dropdown ? null : h('span', { class: 'setup-mark' }),
-    h('span', { class: 'setup-option-text' }, h('b', {}, name), hint && h('small', {}, hint)),
-    dropdown ? checkMark() : null));
-  group.append(...buttons);
-  function focusOption(index) {
-    buttons[cursor].tabIndex = -1;
-    cursor = index;
-    buttons[index].tabIndex = 0;
-    buttons[index].focus();
-  }
-  function setOpen(open) {
-    group.hidden = !open;
-    trigger.setAttribute('aria-expanded', String(open));
-    if (open) focusOption(Math.max(0, buttons.findIndex((b) => b.getAttribute(selection) === 'true')));
-  }
-  function choose(index) {
-    focusOption(index);
-    buttons.forEach((button, i) => button.setAttribute(selection, String(i === index)));
-    caption.textContent = options[index][1];
-    onChange(options[index][0]);
-    if (dropdown) { setOpen(false); trigger.focus(); }
-  }
-  group.addEventListener('keydown', (event) => {
-    if (dropdown && event.key === 'Escape') {
-      event.stopPropagation();
-      setOpen(false);
-      trigger.focus();
-      return;
-    }
-    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
-    if (!step && event.key !== 'Home' && event.key !== 'End') return;
-    event.preventDefault();
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
-      : (cursor + step + buttons.length) % buttons.length;
-    if (dropdown) focusOption(next); else choose(next);
-  });
-  if (dropdown) {
-    trigger.addEventListener('keydown', (event) => {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); }
-    });
-    field.addEventListener('focusout', (event) => {
-      if (!field.contains(event.relatedTarget)) setOpen(false);
-    });
-    field.append(trigger);
-  }
-  field.append(group);
-  return field;
-}
-
 function routerSettingsPanel(data, initialRouter, client, onChange) {
-  const fallback = { writable: false, restartAvailable: false, configuredScheduler: data.scheduler, live: null };
+  const fallback = { configuredScheduler: data.scheduler, live: null };
   let current = fallback;
-  const actions = {};
   const values = {};
-  const status = h('div', { class: 'panel-foot', role: 'status' }, t("正在检查 Router 控制…"));
-  const row = (key, label, button) => {
+  const row = (key, label) => {
     values[key] = h('span', { class: 'router-setting-value' });
-    actions[key] = h('button', { class: 'btn small', type: 'button', 'aria-label': button,
-      'aria-haspopup': 'dialog', disabled: true, onclick: () => edit(key, button) }, t("修改"));
-    return kvRow(label, [values[key], actions[key]]);
+    return kvRow(label, values[key]);
   };
   const panel = h('section', { class: 'panel router-settings-panel' },
     h('div', { class: 'panel-head' }, h('h2', {}, t("Router 设置"))),
     h('div', { class: 'router-settings' },
-      row('runtime', 'Runtime', t("修改 Router Runtime")), row('model', t("模型"), t("修改 Router 模型")),
-      row('effort', t("推理档位"), t("修改 Router 推理档位")), row('scheduler', t("调度模式"), t("切换 Router 调度模式"))),
-    status);
+      row('runtime', 'Runtime'), row('model', t("模型")),
+      row('effort', t("推理档位")), row('scheduler', t("调度模式"))));
   const schedulerLabel = (mode) => SCHEDULER_TEXT[mode]?.[0] ?? mode;
 
   function draw() {
-    const { live, writable, restartAvailable, configuredScheduler } = current;
+    const { live, configuredScheduler } = current;
     const shown = live ?? initialRouter;
     values.runtime.replaceChildren(runtimeInline(shown.runtime));
     values.model.replaceChildren(modelInline(shown, t("Runtime 默认")));
@@ -812,10 +893,6 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     if (live && live.scheduler !== configuredScheduler) {
       values.scheduler.append(' ', h('span', { class: 'chip warn' }, t("待生效：{0}", schedulerLabel(configuredScheduler))));
     }
-    actions.runtime.disabled = actions.model.disabled = !writable || !live;
-    actions.effort.disabled = !writable || !live?.efforts.length;
-    actions.scheduler.disabled = !writable || !restartAvailable;
-    actions.effort.title = live && !live.efforts.length ? t("当前模型未提供可选推理档位") : '';
     onChange(shown, live?.scheduler ?? configuredScheduler);
   }
 
@@ -823,110 +900,9 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     try {
       current = await client.routerControls();
       draw();
-      status.textContent = !current.writable ? t("配置管理台 API Key 后可修改 Router 设置。")
-        : !current.live ? t("暂时无法读取运行中的 Router。请确认实例已启动并已升级。")
-          : t("模型和推理档位从下一轮生效。切换 Runtime 或调度模式会影响当前会话。");
-    } catch (error) {
-      status.textContent = errorText(error);
+    } catch {
+      // Keep the values already loaded from the instance.
     }
-  }
-
-  function edit(key, title) {
-    const live = current.live;
-    let options, initial, hint, label;
-    if (key === 'runtime') {
-      label = t("目标 Runtime");
-      options = live.runtimes.map((id) => [id, runtimeLabel(id)]);
-      initial = live.runtime;
-      hint = t("切换会开启该 Runtime 的会话，并尝试从 OpenViking 接续历史。正在处理的消息会按现有切换规则接续。");
-    } else if (key === 'model') {
-      label = t("目标模型");
-      options = live.models.map((id) => [
-        id,
-        id,
-        !live.model && id === live.resolvedModel ? t("当前默认")
-          : live.model && live.resolvedModel && live.resolvedModel !== live.model && id === live.resolvedModel ? t("当前实际模型") : '',
-      ]);
-      initial = live.model || '';
-      hint = t("适用于 {0}。新模型从下一轮生效，保留会话上下文。", runtimeLabel(live.runtime));
-    } else if (key === 'effort') {
-      label = t("目标推理档位");
-      options = live.efforts.map((value) => [value, value, !live.effort && value === live.defaultEffort ? t("当前默认") : '']);
-      initial = live.effort || '';
-      hint = t("档位选项来自当前模型。保存后从下一轮生效。");
-    } else {
-      label = t("目标调度模式");
-      options = Object.entries(SCHEDULER_TEXT).map(([id, [name, description]]) => [id, name, description]);
-      initial = current.configuredScheduler;
-      hint = t("切换模式会重启当前实例。离开 Workers 后，后台任务会暂停调度。");
-    }
-    const expected = current.configuredScheduler;
-    const feedback = h('p', { class: 'router-change-feedback', role: 'status' });
-    let value = options.some(([id]) => id === initial) ? initial : '';
-    const choice = routerChoiceField(label, options, initial, (id) => { value = id; describe(); });
-    const submit = h('button', { class: 'btn primary', type: 'submit' }, key === 'scheduler' ? t("保存并重启") : t("应用"));
-    const form = h('form', { class: 'section router-change', onsubmit: apply },
-      choice, h('p', { class: 'muted router-change-hint' }, hint),
-      h('div', { class: 'router-change-actions' }, submit, h('button', { class: 'btn', type: 'button', onclick: closeDrawer }, t("关闭"))), feedback);
-    const pendingRestart = live && live.scheduler !== initial;
-    const canRetryRestart = key === 'scheduler' && pendingRestart;
-    function describe() {
-      submit.disabled = !value || (value === initial && !canRetryRestart);
-    }
-    describe();
-    openDrawer(title, form, actions[key], 'medium');
-
-    async function apply(event) {
-      event.preventDefault();
-      if (submit.disabled || !value) return;
-      submit.disabled = choice.disabled = true;
-      feedback.className = 'router-change-feedback';
-      feedback.textContent = key === 'scheduler' ? t("正在保存配置并启动重启…") : t("正在应用…");
-      try {
-        if (key === 'scheduler') {
-          const { job } = await client.updateScheduler({ scheduler: value, expected });
-          current = { ...current, configuredScheduler: value };
-          draw();
-          feedback.textContent = t("配置已保存，正在重启实例…");
-          await followRestart(job.id, form, feedback);
-        } else {
-          const live = current.live;
-          const result = await client.updateRouter({ command: key, value, generation: live.generation, revision: live.revision });
-          current = { ...current, live: result.settings };
-          draw();
-          feedback.classList.add(result.ok ? 'ok' : 'bad');
-          feedback.textContent = routerFeedback(key, value, result);
-          // A failed switch moves the revision too, so only `stale` means
-          // someone else changed the settings: that one keeps the form closed
-          // (the drawer was drawn from the old values). Any other failure keeps
-          // its own reason, and a retry goes out on the settings just returned.
-          if (!result.ok && result.code !== 'stale') {
-            choice.disabled = false;
-            describe();
-          }
-        }
-      } catch (error) {
-        feedback.classList.add('bad');
-        feedback.textContent = ROUTER_SETTING_ERRORS[error.code] ?? errorText(error);
-        if (form.isConnected) void refresh();
-      }
-    }
-  }
-
-  async function followRestart(id, form, feedback) {
-    for (let step = 0; step < 120 && form.isConnected; step++) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      if (!form.isConnected) return;
-      let data;
-      try { data = await client.service.read(); } catch { continue; }
-      if (data.job?.id !== id || data.job.status === 'running') continue;
-      const succeeded = data.job.status === 'succeeded';
-      feedback.classList.add(succeeded ? 'ok' : 'bad');
-      feedback.textContent = succeeded ? t("实例已重启。") : t("配置已保存，但实例重启失败。请在概览查看任务结果和实例日志。");
-      if (succeeded && form.isConnected) void refresh();
-      return;
-    }
-    if (form.isConnected) feedback.textContent = t("配置已保存。请到概览查看重启进度。");
   }
 
   draw();
@@ -941,7 +917,7 @@ async function renderSettings(seq) {
     client.runtime(), client.status(), client.openviking()]);
   if (seq !== state.seq) return;
   if (settings.status === 'rejected') {
-    show(pageHead('实例设置', [], h('a', { class: 'btn', href: '#/setup' }, '修改实例')),
+    show(pageHead(t("实例设置"), []),
       h('div', { class: 'banner bad' }, errorText(settings.reason)));
     return;
   }
@@ -1011,7 +987,7 @@ async function renderSettings(seq) {
       kvRow(t("推理档位"), effortInline(worker, t("CLI 默认"))));
   }
   show(
-    pageHead(t("实例设置"), [basics.displayName, h('span', { class: 'num' }, basics.id)], h('a', { class: 'btn', href: '#/setup' }, t("修改实例"))),
+    pageHead(t("实例设置"), [basics.displayName, h('span', { class: 'num' }, basics.id)]),
     routerSettingsPanel(data, initialRouter, api(), syncRelated),
     workerPanel,
     h('div', { class: 'settings-grid' },
@@ -1029,8 +1005,7 @@ async function renderSettings(seq) {
     h('section', { class: 'panel' },
       h('div', { class: 'panel-head' }, h('h2', {}, t("本机 Runtime 检测"))),
       runtimeList,
-      h('div', { class: 'panel-foot' }, t("“可启动”只说明本机找得到程序或配置，不代表已登录。"))),
-    h('div', { class: 'muted foot-note' }, t("点“修改实例”或在终端运行 "), h('span', { class: 'mono' }, 'ovsa setup'), t(" 修改实例配置。")));
+      h('div', { class: 'panel-foot' }, t("“可启动”只说明本机找得到程序或配置，不代表已登录。"))));
 }
 
 // ---------------------------------------------------------------- Channels
@@ -1241,29 +1216,53 @@ function avatarImg(chatId, fallback) {
   return img;
 }
 
-async function renderChat(seq, source, chatId, before = null, previous = []) {
-  const data = await api().chat(chatId, { before });
+async function renderChat(seq, source, chatId) {
+  const instance = api();
+  const data = await instance.chat(chatId);
   if (seq !== state.seq) return;
-  const messages = [...data.messages, ...previous];
+  const messages = [...data.messages];
   const label = CHANNEL_LABELS[source] ?? source;
   const name = chatName(data);
   const thread = h('div', { class: 'thread' });
-  if (data.nextBefore) {
-    thread.append(h('div', { class: 'more' }, h('button', { class: 'btn small', onclick: () => {
-      const keep = thread.scrollHeight - thread.scrollTop;
-      renderChat(seq, source, chatId, data.nextBefore, messages).then(() => {
-        const next = main.querySelector('.thread');
-        if (next) next.scrollTop = next.scrollHeight - keep;
-      });
-    } }, t("加载更早的消息"))));
+  let cursor = data.nextBefore;
+  let reading = false;
+  const more = h('button', { type: 'button', class: 'btn small history-action', onclick: loadOlder }, t("加载更早的记录"));
+  const status = h('p', { class: 'muted', role: 'status', hidden: true });
+  const scroll = timelineScroll(thread, { loadOlder });
+  async function loadOlder() {
+    if (!cursor || reading || seq !== state.seq) return;
+    reading = true;
+    more.disabled = true;
+    try {
+      const older = await instance.chat(chatId, { before: cursor });
+      if (seq !== state.seq) return;
+      const previous = scroll.capture();
+      messages.unshift(...older.messages);
+      cursor = older.nextBefore;
+      status.hidden = true;
+      drawRows();
+      scroll.restore(previous, { prepend: true });
+    } catch (error) {
+      if (seq === state.seq) { status.hidden = false; status.textContent = errorText(error); }
+    } finally {
+      reading = false;
+      more.disabled = false;
+    }
   }
-  let lastDay = '';
-  for (const message of messages) {
-    const day = dayLabel(message.at);
-    if (day !== lastDay) { thread.append(h('div', { class: 'day-sep' }, h('span', {}, day))); lastDay = day; }
-    thread.append(messageView(message, data.botName, source));
+  function drawRows() {
+    more.hidden = !cursor;
+    thread.replaceChildren(h('div', { class: 'more', hidden: !cursor }, more), status);
+    let lastDay = '';
+    for (const message of messages) {
+      const day = dayLabel(message.at);
+      if (day !== lastDay) { thread.append(h('div', { class: 'day-sep' }, h('span', {}, day))); lastDay = day; }
+      const row = messageView(message, data.botName, source);
+      row.dataset.timelineKey = message.id;
+      thread.append(row);
+    }
+    if (!messages.length) thread.append(h('div', { class: 'empty' }, t("还没有消息记录。")));
   }
-  if (!messages.length) thread.append(h('div', { class: 'empty' }, t("还没有消息记录。")));
+  drawRows();
   show(
     pageHead(name, [h('a', { class: 'crumb', href: '#/channels' }, t("消息渠道")),
       h('a', { class: 'crumb', href: `#/channels/${encodeURIComponent(source)}` }, label), CHAT_TYPES[data.type] ?? t("会话")],
@@ -1279,7 +1278,7 @@ async function renderChat(seq, source, chatId, before = null, previous = []) {
           kvRow(t("收到的消息"), h('span', { class: 'num' }, t("{0} 条", data.received))),
           kvRow(t("会话 ID"), h('span', { class: 'mono small-id', title: data.id }, data.id)),
           h('div', { class: 'panel-foot' }, t("只含机器人收到和发出的消息，来自实例本地记录。机器人加入前或没收到的消息不在这里。"))))));
-  if (!before) thread.scrollTop = thread.scrollHeight;
+  scroll.latest();
 }
 
 function messageView(message, botName, source) {
@@ -1382,8 +1381,54 @@ function openMemoryRecord(row, button) {
   button, 'medium');
 }
 
+function memoryInputUrl(row) {
+  return '#/activity' + (row.seq == null ? '' : '/' + row.seq) + '?input=' + row.id;
+}
+
+function memoryInputEvidence(evidence) {
+  if (!evidence?.inspected) return null;
+  const client = api();
+  function showExcerpt(row, button) {
+    const body = h('div', { class: 'section memory-excerpt-body' });
+    const link = h('a', { class: 'btn small', href: memoryInputUrl(row) }, t("定位原始输入"));
+    openDrawer(t("Router 输入中的记忆"), h('div', {},
+      h('div', { class: 'section memory-excerpt-meta' },
+        h('span', { class: 'num' }, '#' + row.id), h('time', {}, time(row.at, { date: true })), link), body), button, 'medium');
+    void loadMemoryDetails(body, () => client.memoryInput(row.id), ({ excerpts }) => excerpts.map((item) =>
+      h('section', { class: 'memory-input-excerpt' },
+        h('header', {}, h('h4', {}, item.kind === 'recall' ? t("自动召回块") : item.who === 'sender'
+          ? t("消息发送者的偏好") : t("实例所有者的偏好"))),
+        item.clipped && h('p', { class: 'memory-excerpt-note' }, t("仅显示留存的部分正文。")),
+        item.uri && memoryUri(item.uri),
+        item.text ? [readableText(h, item.text),
+          h('details', { class: 'prompt-raw' }, h('summary', {}, t("原始片段")), h('pre', { class: 'memory-preview' }, item.text))]
+          : h('p', { class: 'muted' }, t("这条轨迹没有保留记忆正文。")))));
+  }
+
+  return h('section', { class: 'memory-input-evidence', 'aria-label': t("Router 输入中的记忆") },
+    h('div', { class: 'memory-input-overview' },
+      h('h3', {}, t("Router 输入中的记忆")),
+      h('span', { class: 'memory-input-count num' }, t("最近 {0} 条输入中有 {1} 条带记忆", evidence.inspected, evidence.matched))),
+    evidence.records.length ? h('ol', { class: 'memory-input-list', tabindex: '0', 'aria-label': t("Router 输入中的记忆") },
+      evidence.records.map((row) => h('li', { class: 'memory-input-row' },
+        h('div', { class: 'memory-input-main' },
+          h('div', { class: 'memory-input-byline' },
+            h('time', { class: 'num' }, time(row.at, { date: true })),
+            h('span', { class: 'muted num' }, '#' + row.id),
+            row.preferences && h('span', { class: 'chip info' }, row.preview?.who === 'owner'
+              ? t("实例所有者的偏好") : row.preview?.who === 'sender' ? t("消息发送者的偏好") : t("偏好块")),
+            row.recall && h('span', { class: 'chip ok' }, t("自动召回块"))),
+          row.preview?.title && h('strong', { class: 'memory-input-subject' }, row.preview.title),
+          h('p', { class: 'memory-input-snippet' }, row.preview?.text || t("这条轨迹没有可显示的正文摘要。"))),
+        h('div', { class: 'memory-input-actions' },
+          h('button', { class: 'btn small memory-input-action', type: 'button', 'aria-haspopup': 'dialog',
+            'aria-label': t("查看 #{0} 的记忆片段", row.id),
+            onclick: (event) => showExcerpt(row, event.currentTarget) }, t("查看详情 ›")),
+          h('a', { class: 'memory-link', href: memoryInputUrl(row) }, t("定位原始输入"))))))
+      : h('p', { class: 'muted memory-input-empty' }, t("这一范围内没有留存的记忆片段。")));
+}
+
 function memoryRecordTable(records) {
-  if (!records.length) return h('div', { class: 'empty' }, t("暂时没有记忆附带记录。"));
   const input = h('input', { type: 'search', placeholder: t("搜索发送人或会话"), 'aria-label': t("搜索发送人或会话") });
   const select = (label, all, options) => createSelect({
     label,
@@ -1530,8 +1575,10 @@ async function renderOpenViking(seq) {
     h('section', { class: 'panel memory-attached', 'aria-labelledby': 'memory-attached-title' },
       h('div', { class: 'memory-attached-head' },
         h('h2', { id: 'memory-attached-title' }, t("附给模型的记忆")),
-        h('p', { class: 'muted' }, t("查看每条消息附带的偏好文件数和自动召回结果。"))),
-      memoryRecordTable(data.attached)));
+        h('p', { class: 'muted' }, data.attached.length
+          ? t("查看附带明细，以及 Router 输入中实际保留的记忆正文。")
+          : t("未找到逐消息的记忆附带明细，偏好文件数和召回状态未知。"))),
+      memoryInputEvidence(data.inputMemory), data.attached.length ? memoryRecordTable(data.attached) : null));
 }
 
 // ---------------------------------------------------------------- Timers
@@ -1607,7 +1654,7 @@ function openTimer(timer, row) {
 // every tool call with input and output, and what it delivered. Rows come
 // from the daemon's activities journal; a turn is the rows between
 // agent.turn_started and agent.turn_completed.
-const ACTIVITY_POLL_MS = 2_000;
+const ACTIVITY_POLL_MS = 1_000;
 const ACTIVITY_MAX_ROWS = 4_000;
 const ACTIVITY_FILTERS = localized(() => ([['all', t("全部")], ['turns', t("只看回合")], ['issues', t("只看异常")]]));
 const DELIVERY_MODE = localized(() => ({ 'message.send': t("发送"), 'message.reply': t("回复"), 'message.react': t("表情"), 'message.retract': t("撤回"), 'message.reaction.delete': t("移除表情") }));
@@ -1657,7 +1704,7 @@ function buildTrace(rows) {
     }
     if (kind === 'agent.turn_started') {
       startTurn(row, false);
-      for (const seq of row.detail.inboundSeqs ?? [row.inboundSeq]) {
+      for (const seq of Array.isArray(row.detail.inboundSeqs) ? row.detail.inboundSeqs : [row.inboundSeq]) {
         const message = pendingMessages.get(seq);
         if (message && !message.claimed) { message.claimed = true; open.messages.push(message.row); noteChat(open, message.row); }
       }
@@ -1683,7 +1730,7 @@ function buildTrace(rows) {
       continue;
     }
     if (kind === 'agent.steered') {
-      for (const seq of row.detail.inboundSeqs ?? [row.inboundSeq]) {
+      for (const seq of Array.isArray(row.detail.inboundSeqs) ? row.detail.inboundSeqs : [row.inboundSeq]) {
         const message = pendingMessages.get(seq);
         if (message && !message.claimed) { message.claimed = true; open.messages.push(message.row); }
       }
@@ -1767,14 +1814,17 @@ function stepView(step, openKeys) {
   }
   if (step.type === 'think' || step.type === 'input' || step.type === 'note') {
     const [label, cls] = step.type === 'think' ? [t("思考"), 'think'] : step.type === 'note' ? [t("输出"), 'note'] : [step.steered ? t("追加输入") : t("模型输入"), 'input'];
-    return h('div', { class: `trace-step ${cls}` }, at, traceDetails(step.key, openKeys,
-      h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${cls}` }, label), h('span', { class: 'trace-preview' }, oneLine(step.text, 160))),
-      h('pre', {}, step.text)));
+    const parts = step.type === 'input' ? inputSections(step.text) : null;
+    const summary = parts ? inputSummary(parts) : step.text;
+    return h('div', { class: `trace-step ${cls}`, 'data-input-id': parts ? step.row.id : null }, at, traceDetails(step.key, openKeys,
+      h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${cls}` }, label), h('span', { class: 'trace-preview' }, oneLine(summary, 160))),
+      parts ? routerInputView(h, parts, step.text) : h('pre', {}, step.text)));
   }
   const row = step.row;
-  return h('div', { class: 'trace-step event' }, at, h('div', { class: 'trace-step-body flat' },
-    h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${/warn|error/.test(row.severity) ? 'warn' : ''}` }, EVENT_TITLE[row.kind] ?? row.title ?? row.kind),
-      h('span', { class: 'trace-preview' }, oneLine(row.summary, 200)))));
+  return h('div', { class: 'trace-step event' }, at, traceDetails(step.key, openKeys,
+    h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${/warn|error/.test(row.severity) ? 'warn' : ''}` },
+      EVENT_TITLE[row.kind] ?? row.title ?? row.kind), h('span', { class: 'trace-preview' }, oneLine(row.summary, 200))),
+    h('pre', {}, pretty(row))));
 }
 
 function chatLabel(chat) {
@@ -1786,7 +1836,7 @@ function chatLabel(chat) {
 function turnView(turn, openKeys, { focus = false } = {}) {
   const meta = turn.meta;
   const tools = turn.steps.filter((step) => step.type === 'tool').length;
-  const running = !turn.end;
+  const running = !turn.end && Boolean(turn.start);
   const failed = turn.end?.status === 'failed';
   const issue = turnIssue(turn);
   const usage = [meta.inputTokens != null ? t("输入 {0}", tokens(meta.inputTokens)) : null,
@@ -1795,122 +1845,242 @@ function turnView(turn, openKeys, { focus = false } = {}) {
   const chat = turn.chat;
   const seq = turn.messages.at(-1)?.inboundSeq ?? turn.start?.inboundSeq ?? null;
   const head = h('div', { class: 'trace-turn-head' },
+    h('span', { class: 'trace-debug-id num', title: t("回合首条活动 ID") }, '#' + turn.firstId),
     h('span', { class: 'when num' }, time(turn.at)),
-    chat?.id && chat.source ? h('a', { class: 'trace-chat', href: `#/channels/${encodeURIComponent(chat.source)}/${encodeURIComponent(chat.id)}`, title: t("查看这个会话的消息") }, chatLabel(chat))
+    !sourceState.id && chat?.id && chat.source ? h('a', { class: 'trace-chat', href: `#/channels/${encodeURIComponent(chat.source)}/${encodeURIComponent(chat.id)}`, title: t("查看这个会话的消息") }, chatLabel(chat))
       : h('b', { class: 'trace-chat' }, chatLabel(chat)),
-    h('span', { class: 'muted' }, [runtimeLabel(meta.runtime), meta.model, meta.effort].filter(Boolean).join(' · ')),
+    h('span', { class: 'muted' }, [meta.runtime && runtimeLabel(meta.runtime), meta.model, meta.effort].filter(Boolean).join(' · ')),
     h('span', { class: 'grow' }),
     tools ? h('span', { class: 'muted num' }, t("{0} 次工具", tools)) : null,
     usage ? h('span', { class: 'muted num' }, usage) : null,
+    meta.contextWindow != null ? h('span', { class: 'muted num' }, t("窗口 ") + tokens(meta.contextWindow)) : null,
+    Number.isFinite(meta.costUsd) ? h('span', { class: 'muted num' }, '$' + meta.costUsd.toFixed(4)) : null,
     running ? h('span', { class: 'chip info' }, h('span', { class: 'spin' }), t("进行中"))
+      : !turn.end ? h('span', { class: 'chip' }, t("记录不全"))
       : h('span', { class: `chip ${failed ? 'bad' : issue ? 'warn' : 'ok'}` }, failed ? t("失败") : `${issue ? t("有异常 · ") : ''}${duration(meta.durationMs ?? (turn.endAt - turn.at))}`),
-    !focus && seq != null ? h('a', { class: 'trace-focus', href: `#/activity/${seq}`, title: t("单独查看这一轮") }, '↗') : null);
+    !focus && !sourceState.activityOnly && seq != null ? h('a', { class: 'trace-focus', href: `#/activity/${seq}`, title: t("单独查看这一轮") }, '↗') : null);
   const messages = turn.messages.map((row) => h('div', { class: 'trace-msg' },
     h('span', { class: 'when num' }, clock(row.at)), h('span', { class: 'trace-tag in' }, t("收到")), h('div', { class: 'trace-text' }, longText(row.summary || '', 400, 6))));
-  return h('section', { class: `trace-turn ${running ? 'running' : ''} ${issue ? 'issue' : ''}`, 'data-key': turn.key },
+  const input = turn.steps.filter((step) => step.type === 'input');
+  const isOutput = (step) => step.type === 'delivery' ||
+    (step.type === 'tool' && /^(reply_message|send_message|message_reply|message_send|stay_silent)$/.test(shortTool(step.name)));
+  const output = turn.steps.filter(isOutput);
+  const process = turn.steps.filter((step) => step.type !== 'input' && !isOutput(step));
+  const group = (label, tone, children) => h('section', { class: 'trace-debug-group ' + tone },
+    h('h3', {}, label), children);
+  const metadata = traceDetails('meta-' + turn.key, openKeys,
+    h('span', { class: 'trace-meta-label' }, t("回合元数据")),
+    h('pre', {}, pretty({ firstId: turn.firstId, lastId: turn.lastId, inboundSeq: seq,
+      status: turn.end?.status, start: turn.start?.detail, end: turn.end?.detail })));
+  metadata.classList.add('trace-turn-meta');
+  return h('section', { class: `trace-turn ${running ? 'running' : ''} ${issue ? 'issue' : ''}`, 'data-key': turn.key, 'data-timeline-key': turn.key },
     head,
-    turn.implicit || !turn.start ? h('div', { class: 'muted trace-partial' }, t("这一轮的开头不在已加载的范围里。")) : null,
-    messages,
-    h('div', { class: 'trace-steps' }, turn.steps.map((step) => stepView(step, openKeys))));
+    !turn.start ? h('div', { class: 'muted trace-partial' }, t("这一轮的开头不在已加载的范围里。")) : null,
+    group(t("输入"), 'in', messages.length || input.length ? [messages, input.map((step) => stepView(step, openKeys))]
+      : h('p', { class: 'muted' }, t("没有记录输入"))),
+    process.length ? group(t("过程"), 'process', process.map((step) => stepView(step, openKeys))) : null,
+    group(t("输出与投递"), 'out', output.length ? output.map((step) => stepView(step, openKeys))
+      : h('p', { class: 'muted' }, running ? t("等待结果…") : t("没有记录投递结果"))),
+    metadata);
 }
 
-function looseView(item) {
+function looseView(item, openKeys) {
   const row = item.row;
   const [label, tone] = row.kind === 'message.received' ? LOOSE_TAG.message
     : row.kind.startsWith('message.') ? [t("忽略"), ''] : LOOSE_TAG[row.category] ?? LOOSE_TAG[row.kind.split('.')[0]] ?? [row.category || t("事件"), ''];
   const warn = looseIssue(item);
-  return h('div', { class: `trace-loose ${warn ? 'issue' : ''}` },
+  return h('div', { class: `trace-loose ${warn ? 'issue' : ''}`, 'data-timeline-key': item.key },
     h('span', { class: 'when num' }, time(row.at)),
     h('span', { class: `trace-tag ${warn ? 'warn' : tone}` }, label),
     h('b', {}, row.kind === 'message.received' ? chatLabel({ name: row.sourceName, type: row.sourceType }) : EVENT_TITLE[row.kind] ?? row.title),
-    h('span', { class: 'trace-preview' }, oneLine(row.summary, 220)));
+    traceDetails('raw-' + row.id, openKeys,
+      h('span', { class: 'trace-preview' }, oneLine(row.summary, 220) || row.kind), h('pre', {}, pretty(row))));
 }
 
 async function renderActivity(seq) {
   const focusSeq = state.path[0] && /^\d+$/.test(state.path[0]) ? Number(state.path[0]) : null;
-  const first = await api().activity({ seq: focusSeq });
+  const rawInput = new URLSearchParams(location.hash.split('?')[1]).get('input');
+  const focusInput = /^[1-9]\d{0,15}$/.test(rawInput ?? '') && Number.isSafeInteger(Number(rawInput)) ? Number(rawInput) : null;
+  const focused = focusSeq != null || focusInput != null;
+  const instance = api();
+  const first = await instance.activity({ seq: focusSeq, input: focusInput });
   if (seq !== state.seq) return;
   const rows = new Map(first.activities.map((row) => [row.id, row]));
-  const openKeys = new Set();
+  const openKeys = new Set(focusInput == null ? [] : [`in${focusInput}`]);
   let nextBefore = first.nextBefore;
   let filter = 'all';
-  let live = !focusSeq;
+  let live = !focused;
   let loadingOlder = false;
+  let polling = false;
   const maxId = () => Math.max(0, ...rows.keys());
 
-  const list = h('div', { class: 'trace-list' });
+  const list = h('div', { class: 'trace-list', 'aria-label': t("实时事件") });
+  const scroll = timelineScroll(list, { loadOlder });
+  const debug = createTraceDebug({ h, clock, duration, locate: (key) => {
+    let target = list.querySelector(`[data-key="${key}"]`);
+    if (!target) {
+      filter = 'all';
+      draw();
+      target = list.querySelector(`[data-key="${key}"]`);
+    }
+    if (target) list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  } });
+  const layout = h('div', { class: 'trace-debug-layout' });
   const tabs = h('div', { class: 'tabs flush', role: 'tablist' });
+  const filterTabs = ACTIVITY_FILTERS.map(([id, label]) => {
+    const count = h('span', { class: 'tab-count num' });
+    const tab = h('button', { type: 'button', class: 'tab', role: 'tab',
+      onclick: () => { filter = id; draw(); } }, label, count);
+    tabs.append(tab);
+    return { id, tab, count };
+  });
   const sub = h('span', {});
-  const foot = h('div', { class: 'more' });
+  const more = h('button', { type: 'button', class: 'btn small history-action', onclick: loadOlder });
   const liveButton = h('button', { class: 'btn', onclick: () => { live = !live; draw(); } });
+  const notice = h('div', { class: 'banner warn', role: 'status', hidden: true });
 
-  function draw() {
-    const items = buildTrace([...rows.values()].sort((a, b) => a.id - b.id));
+  function draw({ prepend = false } = {}) {
+    const previous = scroll.capture();
+    const sorted = [...rows.values()].sort((a, b) => a.id - b.id);
+    const items = buildTrace(sorted);
     const visible = items.filter((item) => filter === 'all' ? true
       : filter === 'turns' ? item.type === 'turn'
         : item.type === 'turn' ? turnIssue(item) : looseIssue(item));
-    if (focusSeq) {
-      // The focused turn is the one whose messages include the seq.
-      const turn = items.find((item) => item.type === 'turn' && item.messages.some((row) => row.inboundSeq === focusSeq));
+    if (focused) {
+      const exact = focusInput == null ? null : items.find((item) => item.type === 'turn' &&
+        item.steps.some((step) => step.type === 'input' && step.row.id === focusInput));
+      const turn = exact ?? (focusSeq == null ? null : items.find((item) => item.type === 'turn' && (
+        item.messages.some((row) => row.inboundSeq === focusSeq) ||
+        [item.start, item.end, ...item.steps.filter((step) => step.type === 'input').map((step) => step.row)]
+          .some((row) => row && (row.inboundSeq === focusSeq || (Array.isArray(row.detail.inboundSeqs) && row.detail.inboundSeqs.includes(focusSeq)))))));
       list.replaceChildren(turn ? turnView(turn, openKeys, { focus: true })
-        : h('div', { class: 'empty' }, first.focus?.missing ? t("没有找到这条消息的处理记录。") : t("这条消息还没有进入 Router 的回合。")),
-        ...items.filter((item) => item !== turn && item.type === 'turn').map((item) => turnView(item, openKeys)));
+        : h('div', { class: 'empty' }, first.focus?.truncated ? t("当前轨迹片段中没有找到关联回合。") : first.focus?.missing ? t("没有找到这条消息的处理记录。") : t("这条消息还没有进入 Router 的回合。")));
     } else {
-      const ordered = [...visible].reverse();
-      list.replaceChildren(...(ordered.length ? ordered.map((item) => item.type === 'turn' ? turnView(item, openKeys) : looseView(item))
-        : [h('div', { class: 'empty' }, filter === 'issues' ? t("已加载的范围里没有异常。") : t("还没有活动记录。"))]));
+      const ordered = visible;
+      list.replaceChildren(...(ordered.length ? ordered.map((item) => item.type === 'turn' ? turnView(item, openKeys) : looseView(item, openKeys))
+        : [h('div', { class: 'empty' }, filter === 'turns' ? t("已加载的范围里没有 Router 回合。") : filter === 'issues' ? t("已加载的范围里没有异常。") : t("还没有活动记录。"))]));
     }
     const turns = items.filter((item) => item.type === 'turn');
-    tabs.replaceChildren(...ACTIVITY_FILTERS.map(([id, label]) => h('button', { class: `tab ${filter === id ? 'active' : ''}`, role: 'tab', 'aria-selected': String(filter === id),
-      onclick: () => { filter = id; draw(); } }, label,
-      h('span', { class: 'tab-count num' }, id === 'all' ? items.length : id === 'turns' ? turns.length
-        : items.filter((item) => item.type === 'turn' ? turnIssue(item) : looseIssue(item)).length))));
-    sub.textContent = t("{0} · {1} 轮 · {2} 条记录{3}", instanceName(), turns.length, rows.size, rows.size ? t(" · 最早 {0}", time(Math.min(...[...rows.values()].map((row) => row.at)), { date: true })) : '');
+    if (!focused) debug.renderTimeline(turns, turnIssue);
+    debug.renderSide(turns, sorted, live, turnIssue);
+    for (const { id, tab, count } of filterTabs) {
+      tab.classList.toggle('active', filter === id);
+      tab.setAttribute('aria-selected', String(filter === id));
+      count.textContent = id === 'all' ? items.length : id === 'turns' ? turns.length
+        : items.filter((item) => item.type === 'turn' ? turnIssue(item) : looseIssue(item)).length;
+    }
+    sub.textContent = t("{0} 轮 · {1} 条记录{2}", turns.length, rows.size, rows.size ? t(" · 最早 {0}", time(Math.min(...[...rows.values()].map((row) => row.at)), { date: true })) : '');
     liveButton.replaceChildren(live ? h('span', { class: 'dot ok' }) : h('span', { class: 'dot' }), live ? t(" 实时更新中") : t(" 已暂停"));
-    foot.replaceChildren(...(nextBefore && !focusSeq ? [h('button', { class: 'btn small', disabled: loadingOlder, onclick: loadOlder }, loadingOlder ? t("加载中…") : t("加载更早的记录"))] : []));
+    liveButton.setAttribute('aria-pressed', String(live));
+    more.hidden = !nextBefore || focused;
+    more.disabled = loadingOlder;
+    more.textContent = loadingOlder ? t("加载中…") : t("加载更早的记录");
+    if (list.isConnected) scroll.restore(previous, { prepend });
   }
 
   async function loadOlder() {
+    if (!nextBefore || loadingOlder || focused || seq !== state.seq) return;
     loadingOlder = true;
     draw();
     try {
-      const page = await api().activity({ before: nextBefore });
+      const page = await instance.activity({ before: nextBefore });
       if (seq !== state.seq) return;
       for (const row of page.activities) rows.set(row.id, row);
       nextBefore = page.nextBefore;
+      notice.hidden = true;
+    } catch (error) {
+      if (seq === state.seq) {
+        notice.textContent = t("历史记录读取失败。") + errorText(error);
+        notice.hidden = false;
+      }
     } finally {
       loadingOlder = false;
-      if (seq === state.seq) draw();
+      if (seq === state.seq) draw({ prepend: true });
     }
   }
 
   draw();
   show(
-    pageHead(focusSeq ? t("单轮轨迹") : t("活动轨迹"), [sub], h('div', { class: 'head-actions' },
-      focusSeq ? h('a', { class: 'btn', href: '#/activity' }, t("‹ 全部轨迹")) : liveButton,
-      focusSeq ? null : h('button', { class: 'btn', onclick: () => render() }, t("↻ 刷新")))),
-    h('section', { class: 'panel trace-panel' }, focusSeq ? null : tabs, list, foot,
-      focusSeq ? null : h('div', { class: 'panel-foot' }, t("记录 Router 每轮收到的消息、思考、工具调用输入输出与投递；后台任务 Worker 过程见任务详情的“Session 对话”。"))));
+    routerHeader('activity', {
+      summary: [focused ? t("单轮轨迹") : null, sub],
+      actions: focused ? h('div', { class: 'head-actions' },
+        focusSeq && !sourceState.activityOnly ? h('a', { class: 'btn small', href: reviewHref('seq', focusSeq) }, t("查看 Router 决策证据")) : null,
+        h('a', { class: 'btn', href: '#/activity' }, t("‹ 全部轨迹"))) : routerTimelineActions(scroll, liveButton),
+    }),
+    focused ? null : debug.timeline,
+    layout);
+  layout.append(routerTimelinePanel(list, {
+    className: 'trace-panel', toolbar: focused ? null : h('div', { class: 'trace-toolbar' }, tabs, more), notice,
+  }), debug.sidebar);
+  if (!focused) scroll.latest();
 
-  if (focusSeq) return;
+  if (focused) {
+    if (focusInput != null) {
+      const target = list.querySelector(`[data-input-id="${focusInput}"]`);
+      if (target) {
+        target.classList.add('trace-step-target');
+        target.querySelector('summary')?.focus({ preventScroll: true });
+        list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      } else {
+        notice.textContent = t("当前轨迹里找不到所选的模型输入。");
+        notice.hidden = false;
+      }
+    }
+    return;
+  }
   clearInterval(state.timer);
   const timer = setInterval(async () => {
     if (seq !== state.seq) { clearInterval(timer); return; }
-    if (!live || document.hidden || !drawer.hidden) return;
+    if (!live || polling || document.hidden || !drawer.hidden) return;
+    polling = true;
     try {
-      const page = await api().activity({ after: maxId() });
-      if (seq !== state.seq || !page.activities.length) return;
+      const page = await instance.activity({ after: maxId() || undefined });
+      if (seq !== state.seq) return;
+      notice.hidden = true;
+      if (!page.activities.length) return;
       for (const row of page.activities) rows.set(row.id, row);
       // Keep memory bounded on a page left open for hours.
-      if (rows.size > ACTIVITY_MAX_ROWS) {
+      if (rows.size > ACTIVITY_MAX_ROWS && scroll.capture().pinned && !loadingOlder) {
         const drop = [...rows.keys()].sort((a, b) => a - b).slice(0, rows.size - ACTIVITY_MAX_ROWS);
         for (const id of drop) rows.delete(id);
         nextBefore = Math.min(...rows.keys());
       }
       draw();
-    } catch {}
+    } catch (error) {
+      if (seq === state.seq) {
+        notice.textContent = t("实时更新暂时中断，正在重试。") + errorText(error);
+        notice.hidden = false;
+      }
+    } finally { polling = false; }
   }, ACTIVITY_POLL_MS);
   state.timer = timer;
+}
+
+function openReviewCase(kind, value, round) {
+  location.hash = reviewHref(kind, value, round);
+}
+const renderReviewPage = createReviewCasePage({ h, errorText, select: openReviewCase, channelLabel: reviewChannelLabel });
+
+function renderRouterReview(seq) {
+  const instance = api();
+  const sourceId = sourceState.id || 'local';
+  const alive = () => seq === state.seq;
+  const [kind, value, round] = state.path;
+  const detail = Boolean(kind || value);
+  const header = pageHead(t("会话回看"), [
+    instanceName(), detail ? t("评审用例") : t("浏览 IM 群聊、私聊和话题，按消息查看 Router 的判断和 Worker 去向。"),
+  ], reviewLookup(h, openReviewCase, value));
+  if (detail) {
+    show(header, h('a', { class: 'link router-back', href: '#/router-review' }, t("‹ 返回会话回看")),
+      renderReviewPage({ identity: { kind, value, round: round ? Number(round) : undefined },
+        instance, sourceId, alive }));
+    return;
+  }
+  show(header, routerReviewView({
+    h, instance, instanceId: state.instance, sourceId, errorText, alive, reviewPage: renderReviewPage,
+    ...readReviewSelection(), channelLabel: reviewChannelLabel,
+    onScopeChange: (scope, channel) => writeReviewSelection('router-review', scope, channel),
+  }).element);
 }
 
 // ---------------------------------------------------------------- Shell
@@ -1938,6 +2108,7 @@ function renderSystemSettings() {
   const changeLanguage = (next) => {
     setLanguage(next);
     labelShell();
+    if (document.querySelector('#source-picker .select-trigger')) renderSourcePicker();
     renderPicker();
     if (state.page === 'setup' && setupPage.relabel()) {
       document.title = t("{0} · SuperAgent 管理台", PAGES.setup[0]);
@@ -1955,6 +2126,7 @@ function renderSystemSettings() {
     (value) => {
       document.documentElement.dataset.theme = value;
       storage.setItem('superagent-console-theme', value);
+      window.dispatchEvent(new Event('console-theme-change'));
     });
   const signOut = storage.getItem(KEY_STORE) ? h('button', { type: 'button', class: 'btn', onclick: () => {
     storage.removeItem(KEY_STORE);
@@ -1981,21 +2153,28 @@ settingsDialog.addEventListener('close', () => {
 
 const PAGES = localized(() => ({
   status: [t("概览"), renderStatus],
-  conversation: [t("Router 会话"), renderConversation],
-  activity: [t("活动轨迹"), renderActivity],
+  conversation: [t("路由观测"), renderConversation],
+  activity: [t("路由观测"), renderActivity],
+  'router-review': [t("会话回看"), renderRouterReview],
   tasks: [t("后台任务"), renderTasks],
   channels: [t("消息渠道"), renderChannels],
   timers: [t("定时任务"), renderTimers],
   openviking: [t("记忆"), renderOpenViking],
-  logs: [t("实例日志"), (seq) => serviceControl.renderLogs(seq, state.instance)],
+  logs: [t("实例日志"), (seq) => serviceControl.renderLogs(seq, state.instance, api().logs)],
   settings: [t("实例设置"), renderSettings],
   setup: [t("实例管理"), () => setupPage.render()],
 }));
 
 // After a setup ended: the instances as they are now, on the one it added if it added one.
 async function reloadInstances() {
+  if (sourceState.id) return;
+  const request = sourceState.request;
   const before = new Set(state.instances.map((item) => item.id));
-  try { state.instances = (await client.instances()).instances; } catch { return; }
+  try {
+    const { instances } = await client.instances();
+    if (request !== sourceState.request) return;
+    state.instances = instances;
+  } catch { return; }
   const added = state.instances.find((item) => !before.has(item.id));
   if (added || !state.instances.some((item) => item.id === state.instance)) {
     state.instance = (added ?? state.instances.find((item) => item.isDefault) ?? state.instances[0])?.id ?? null;
@@ -2013,30 +2192,60 @@ async function render() {
   const [title, renderer] = PAGES[state.page] ?? PAGES.status;
   const seq = ++state.seq;
   for (const link of document.querySelectorAll('.sidebar a[data-page]')) {
-    const current = link.dataset.page === state.page;
+    link.hidden = !sourceAllows(link.dataset.page);
+    const current = link.dataset.page === (ROUTER_MODES[state.page] ? 'activity' : state.page);
+    if (current && !link.classList.contains('active') && matchMedia('(max-width: 760px)').matches) {
+      requestAnimationFrame(() => {
+        if (link.getAttribute('aria-current') !== 'page') return;
+        const nav = link.parentElement;
+        const item = link.getBoundingClientRect();
+        const bar = nav.getBoundingClientRect();
+        if (item.right > bar.right) nav.scrollLeft += item.right - bar.right;
+        else if (item.left < bar.left) nav.scrollLeft += item.left - bar.left;
+      });
+    }
     link.classList.toggle('active', current);
     if (current) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
   }
   document.title = t("{0} · SuperAgent 管理台", title);
+  if (sourceState.pending) { loading(t("正在连接数据来源")); return; }
+  if (sourceState.error) {
+    show(pageHead(t("无法连接数据来源"), [], h('button', { class: 'btn', onclick: () => changeSource(sourceState.id) }, t("重试"))),
+      h('div', { class: 'banner bad' }, errorText(sourceState.error)));
+    return;
+  }
   if (!state.instance && state.page !== 'setup') {
-    show(pageHead(title), h('div', { class: 'note-box' }, t("还没有配置任何实例。"),
-      h('a', { class: 'link', href: '#/setup' }, t("新建一个 ›")), t(" 或在终端运行 ovsa setup。")));
+    show(pageHead(title), h('div', { class: 'note-box' }, t("当前来源没有可读的实例。"), !sourceState.id &&
+      h('a', { class: 'link', href: '#/setup' }, t("新建一个 ›"))));
     return;
   }
   const view = [state.page, ...state.path].join('/');
-  if (!main.firstChild || main.dataset.page !== view) loading(title);
+  const routerMode = ROUTER_MODES[state.page];
+  if (!main.firstChild || main.dataset.page !== view) {
+    if (routerMode) show(routerHeader(routerMode), h('div', { class: 'skeleton' }));
+    else loading(title);
+  }
   main.dataset.page = view;
   try {
     await renderer(seq);
   } catch (error) {
     if (seq !== state.seq) return;
     if (error?.status === 401) showLogin();
-    else failed(title, error);
+    else if (routerMode) {
+      show(routerHeader(routerMode, {
+        actions: h('button', { type: 'button', class: 'btn', onclick: () => render() }, t("↻ 重试")),
+      }), h('div', { class: 'banner bad' }, errorText(error)));
+    } else failed(title, error);
   }
 }
 
 function route() {
-  const [page = 'status', ...rest] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
+  const [hashPath, query] = location.hash.replace(/^#\/?/, '').split('?');
+  let [page = 'activity', ...rest] = hashPath.split('/').filter(Boolean);
+  if (page === 'traces') {
+    [page, rest] = rest[0] === 'review' ? ['router-review', rest.slice(1)] : ['activity', []];
+    history.replaceState(history.state, '', '#/' + [page, ...rest].join('/') + (query ? '?' + query : ''));
+  }
   if (page === 'system') {
     history.replaceState(history.state, '', '#/status');
     route();
@@ -2045,11 +2254,13 @@ function route() {
   }
   if (settingsDialog.open) settingsDialog.close();
   if (page === 'runtime') { location.replace('#/settings'); return; }
+  if (!sourceAllows(page)) { location.replace('#/activity'); return; }
   state.page = PAGES[page] ? page : 'status';
   state.path = state.page === page ? rest.map((part) => { try { return decodeURIComponent(part); } catch { return ''; } }).filter(Boolean) : [];
   closeDrawer();
   setupPage.leave();
   main.dataset.page = '';
+  main.scrollTop = 0;
   window.scrollTo(0, 0);
   render();
   clearInterval(state.timer);
@@ -2096,7 +2307,7 @@ function chevronIcon() {
 }
 
 let selectSeq = 0;
-function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange, className = '' }) {
+function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange, className = '', iconFor }) {
   const id = `ui-select-${++selectSeq}`;
   let current = value;
   const caption = h('span', { class: 'select-value' });
@@ -2113,7 +2324,7 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
     'aria-selected': String(optValue === current),
     onclick: () => choose(optValue),
     onpointermove: () => { if (activeIndex() !== index) setActive(index); },
-  }, h('b', {}, text), checkMark()));
+  }, h('b', {}, iconFor?.(optValue), text), checkMark()));
   menu.append(...items);
 
   const activeIndex = () => items.findIndex((item) => item.classList.contains('active'));
@@ -2126,7 +2337,7 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
   }
   function sync() {
     const match = options.find(([v]) => v === current) ?? options[0];
-    caption.textContent = match ? match[1] : '';
+    caption.replaceChildren(...(match ? [iconFor?.(match[0]), document.createTextNode(match[1])].filter(Boolean) : []));
     items.forEach((item, i) => item.setAttribute('aria-selected', String(options[i][0] === current)));
   }
   function open() {
@@ -2218,7 +2429,7 @@ function pickInstance(id) {
   closePicker({ focus: true });
   if (id === state.instance) return;
   state.instance = id;
-  storage.setItem('superagent-console-instance', id);
+  storage.setItem(instanceStore(), id);
   renderPicker();
   updateDot('');
   closeDrawer();
@@ -2228,14 +2439,15 @@ function pickInstance(id) {
 function renderPicker() {
   const current = state.instances.find((item) => item.id === state.instance);
   document.getElementById('instance-name').textContent = current ? `${current.displayName} · ${current.id}` : t("没有实例");
+  picker.disabled = Boolean(sourceState.id) && state.instances.length === 0;
   pickerMenu.replaceChildren(...state.instances.map((item, index) => h('li', {
     class: 'instance-option', role: 'option', id: `instance-option-${index}`, 'aria-selected': String(item.id === state.instance),
     onclick: () => pickInstance(item.id), onpointermove: () => { if (activeOption() !== index) setActiveOption(index); },
-  }, h('b', {}, item.displayName), h('small', {}, item.id), checkMark())),
-  h('li', { class: 'instance-option instance-manage', role: 'option', id: 'instance-option-manage', 'aria-selected': 'false',
+  }, h('b', {}, switchIcon('instance'), item.displayName), h('small', {}, item.id), checkMark())),
+  ...(!sourceState.id ? [h('li', { class: 'instance-option instance-manage', role: 'option', id: 'instance-option-manage', 'aria-selected': 'false',
     onclick: () => { closePicker({ focus: true }); location.hash = '#/setup'; },
     onpointermove: () => { if (activeOption() !== state.instances.length) setActiveOption(state.instances.length); },
-  }, h('b', {}, t("新建或管理实例…"))));
+  }, h('b', {}, t("新建或管理实例…")))] : []));
 }
 
 picker.addEventListener('click', () => (pickerMenu.hidden ? openPicker() : closePicker()));
@@ -2338,11 +2550,135 @@ async function start() {
     return;
   }
   document.querySelector('.app').classList.remove('locked');
-  const saved = storage.getItem('superagent-console-instance');
+  selectPersistedInstance();
+  renderPicker();
+  await loadSources();
+  const savedSource = storage.getItem(SOURCE_STORE);
+  if (sourceState.id) return;
+  if (savedSource && sourceState.options.some(({ id }) => id === savedSource)) {
+    await changeSource(savedSource, { resetRoute: false });
+  } else route();
+}
+
+const SOURCE_STORE = 'superagent-console-source';
+const instanceStore = () => 'superagent-console-instance' + (sourceState.id ? ':' + sourceState.id : '');
+
+function selectPersistedInstance() {
+  const saved = storage.getItem(instanceStore());
   state.instance = state.instances.find((item) => item.id === saved)?.id
     ?? state.instances.find((item) => item.isDefault)?.id ?? state.instances[0]?.id ?? null;
+}
+
+async function loadSources() {
+  const picker = document.getElementById('source-picker');
+  try {
+    sourceState.options = (await client.sources()).sources;
+    renderSourcePicker(picker);
+  } catch (error) {
+    if (error?.status === 403) return;
+    picker.hidden = false;
+    picker.replaceChildren(h('div', {},
+      h('p', { class: 'muted', role: 'status' }, errorText(error)),
+      h('button', { class: 'btn small', type: 'button', onclick: loadSources }, t("重试读取来源"))));
+  }
+}
+
+function switchIcon(type) {
+  const paths = {
+    local: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4m-4 0h8"/>',
+    remote: '<path d="M6 18a4 4 0 0 1-.8-7.9A6.5 6.5 0 0 1 18 9a4.5 4.5 0 0 1-.5 9H6Z"/>',
+    instance: '<rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/>',
+    add: '<path d="M12 5v14M5 12h14"/>',
+  };
+  const node = svgIcon(paths[type]);
+  node.setAttribute('class', 'switch-icon');
+  return node;
+}
+
+function renderSourcePicker(picker = document.getElementById('source-picker')) {
+  const control = createSelect({ label: t("数据来源"), value: sourceState.id,
+    options: [['', t("本机")], ...sourceState.options.map(({ id, label }) => [id, label])],
+    onChange: changeSource, iconFor: (id) => switchIcon(id ? 'remote' : 'local') });
+  const manage = h('button', { type: 'button', class: 'icon-btn sources-manage', 'aria-label': t("管理远程来源"),
+    title: t("管理远程来源"), onclick: () => openSourceManager(manage) }, switchIcon('add'));
+  picker.hidden = false;
+  picker.replaceChildren(control.el, manage);
+}
+
+function openSourceManager(trigger) {
+  const list = h('div', { class: 'source-list' });
+  const status = h('p', { role: 'status', class: 'muted' });
+  function listSources() {
+    list.replaceChildren(...sourceState.options.map(({ id, label }) => {
+      const remove = h('button', { type: 'button', class: 'btn small', onclick: () => {
+        actions.replaceChildren(h('button', { type: 'button', class: 'btn small danger', onclick: async (event) => {
+          event.currentTarget.disabled = true;
+          try {
+            sourceState.options = (await client.deleteSource(id)).sources;
+            renderSourcePicker();
+            if (sourceState.id === id) await changeSource('');
+            else { listSources(); status.textContent = t("已移除本机连接。"); }
+          } catch (err) { status.textContent = errorText(err); listSources(); }
+        } }, t("确认移除")), h('button', { type: 'button', class: 'btn small', onclick: listSources }, t("取消")));
+        actions.firstChild.focus();
+      } }, t("移除"));
+      const actions = h('div', { class: 'source-row-actions' }, remove);
+      return h('div', { class: 'source-row' }, h('span', {}, switchIcon('remote'), label), actions);
+    }));
+  }
+  const label = h('input', { required: true, maxlength: '80', autocomplete: 'off', placeholder: t("例如 测试机") });
+  const sshHost = h('input', { required: true, maxlength: '253', autocomplete: 'off', placeholder: 'vika-staging' });
+  const port = h('input', { type: 'number', min: '1', max: '65535', required: true, value: '3737' });
+  const submit = h('button', { type: 'submit', class: 'btn primary' }, t("添加来源"));
+  const form = h('form', { class: 'source-form', onsubmit: async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    try {
+      const saved = await client.addSource({ label: label.value, sshHost: sshHost.value, port: Number(port.value) });
+      sourceState.options = saved.sources;
+      renderSourcePicker();
+      listSources();
+      form.reset();
+      status.textContent = t("已添加。可从数据来源切换。");
+    } catch (err) { status.textContent = errorText(err); }
+    finally { submit.disabled = false; }
+  } }, h('label', {}, t("显示名称"), label), h('label', {}, t("SSH Host 别名"), sshHost), h('label', {}, t("远端管理台端口"), port), submit);
+  listSources();
+  openDrawer(t("远程来源"), h('div', { class: 'section' }, list, h('h3', {}, t("添加远程来源")),
+    h('p', { class: 'muted' }, t("使用本机 SSH 配置中的 Host 别名。PEM 与 ProxyJump 由 OpenSSH 读取。")), form, status), trigger);
+}
+
+async function changeSource(id, { resetRoute = true } = {}) {
+  const request = ++sourceState.request;
+  sourceState.id = id;
+  sourceState.pending = true;
+  sourceState.error = null;
+  sourceState.activityOnly = false;
+  state.instances = [];
+  state.instance = null;
+  closePicker();
+  updateDot('');
   renderPicker();
+  if (resetRoute && location.hash !== '#/activity') history.replaceState(history.state, '', '#/activity');
   route();
+  try {
+    const { instances, activityOnly } = await activeClient().instances();
+    if (request !== sourceState.request) return;
+    state.instances = instances;
+    sourceState.activityOnly = activityOnly === true;
+    storage.setItem(SOURCE_STORE, id);
+    selectPersistedInstance();
+  } catch (error) {
+    if (request !== sourceState.request) return;
+    sourceState.error = error;
+  } finally {
+    if (request === sourceState.request) {
+      sourceState.pending = false;
+      renderSourcePicker();
+      renderPicker();
+      route();
+    }
+  }
 }
 
 function labelShell() {

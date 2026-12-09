@@ -1,3 +1,4 @@
+import { timelineScroll } from './timeline-scroll.js';
 import { localized, t } from './i18n.js';
 
 // An instance as a process: start, stop, restart, upgrade and its log. The
@@ -8,7 +9,6 @@ const JOB_POLL_MS = 1000;
 // How long the page waits for a console that said it moves to another release.
 const CONSOLE_MOVE_MS = 120_000;
 const LOG_POLL_MS = 2000;
-const LOG_MAX_ROWS = 2000;
 
 const PROCESS = localized(() => ({
   online: [t("运行中"), 'ok'], stopped: [t("已停止"), ''], stopping: [t("停止中"), 'warn'], launching: [t("启动中"), 'info'],
@@ -246,17 +246,22 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       h('span', { class: 'log-text' }, line.text, line.detail ? h('span', { class: 'log-detail' }, ` ${line.detail}`) : null));
   }
 
-  async function renderLogs(seq, instance) {
+  async function renderLogs(seq, instance, readLogs = client.instance(instance).logs) {
     let stream = 'out';
     let live = true;
     let next = null;
+    let previous = null;
+    let sequence = 0;
     let query = '';
     let reading = false;
     let problem = null;
     const list = h('div', { class: 'log-list', tabindex: '0', role: 'log', 'aria-label': t("实例日志") });
-    const empty = h('div', { class: 'empty', hidden: true });
+    const empty = h('div', { class: 'empty log-empty', role: 'status', hidden: true });
     const earlier = h('div', { class: 'log-earlier', hidden: true }, t("更早的日志没有加载：在这台机器上运行 "),
       h('span', { class: 'mono' }, `ovsa logs ${instance}`), t(" 查看完整输出。"));
+    const historyLabel = t("加载更早的日志");
+    const more = h('button', { type: 'button', class: 'btn small history-action', hidden: true, onclick: () => loadOlder(true) }, historyLabel);
+    const scroll = timelineScroll(list, { loadOlder });
     const tabs = h('div', { class: 'tabs flush', role: 'tablist' });
     const foot = h('div', { class: 'panel-foot' });
     const liveButton = h('button', { class: 'btn', type: 'button', onclick: () => { live = !live; drawChrome(); } });
@@ -264,10 +269,12 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       oninput: () => {
         query = filter.value.trim().toLowerCase();
         applyFilter();
+        drawChrome();
       } });
     const matches = (row) => !query || row.textContent.toLowerCase().includes(query);
     let logMissing = false;
     let loaded = false;
+    let matched = 0;
     let gen = 0;
 
     function applyFilter() {
@@ -277,6 +284,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
         row.hidden = !showRow;
         if (showRow) visible += 1;
       }
+      matched = visible;
       if (visible > 0) {
         empty.hidden = true;
         return;
@@ -292,24 +300,84 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       }
     }
 
+    const streamTabs = [['out', t("输出")], ['err', t("错误输出")]].map(([key, label]) => {
+      const tab = h('button', { class: 'tab', role: 'tab', type: 'button', onclick: () => {
+        if (stream === key) return;
+        stream = key;
+        gen += 1;
+        next = null;
+        previous = null;
+        more.hidden = true;
+        earlier.hidden = true;
+        loaded = false;
+        matched = 0;
+        problem = null;
+        empty.hidden = true;
+        list.replaceChildren();
+        drawChrome();
+        load();
+      } }, label);
+      tabs.append(tab);
+      return [key, tab];
+    });
+
     function drawChrome() {
-      tabs.replaceChildren(...[['out', t("输出")], ['err', t("错误输出")]].map(([key, label]) => h('button', {
-        class: `tab ${stream === key ? 'active' : ''}`, role: 'tab', 'aria-selected': String(stream === key), type: 'button',
-        onclick: () => {
-          if (stream === key) return;
-          stream = key;
-          gen += 1;
-          next = null;
-          loaded = false;
-          problem = null;
-          empty.hidden = true;
-          list.replaceChildren();
-          drawChrome();
-          load();
-        } }, label)));
+      for (const [key, tab] of streamTabs) {
+        tab.classList.toggle('active', stream === key);
+        tab.setAttribute('aria-selected', String(stream === key));
+      }
+      liveButton.setAttribute('aria-pressed', String(live));
       liveButton.replaceChildren(h('span', { class: `dot ${live ? 'ok' : ''}` }), live ? t(" 实时更新中") : t(" 已暂停"));
-      foot.replaceChildren(problem ? h('span', { class: 'log-problem' }, problem)
-        : t("已加载 {0} 行 · pm2 为这个实例保存的{1}，凭证类内容已打码。", list.children.length, stream === 'err' ? t("错误输出") : t("标准输出")));
+      const count = query ? t("匹配 {0} / {1} 行", matched, list.childElementCount) : t("已加载 {0} 行", list.childElementCount);
+      foot.replaceChildren(h('span', { class: 'num' }, count), problem
+        ? h('span', { class: 'log-problem', role: 'status' }, problem)
+        : h('span', {}, t("凭证类内容已打码。")));
+    }
+
+    function logRows(lines) {
+      return lines.map((line) => {
+        const row = logRow(line);
+        row.dataset.timelineKey = ++sequence;
+        row.hidden = !matches(row);
+        return row;
+      });
+    }
+
+    async function loadOlder(fromButton = false) {
+      if (reading || !previous || !alive(seq)) return;
+      reading = true;
+      more.disabled = true;
+      more.textContent = t("加载中…");
+      const initialTop = list.scrollTop;
+      const reqGen = gen;
+      try {
+        const page = await readLogs({ stream, before: previous });
+        if (!alive(seq) || reqGen !== gen) return;
+        const position = scroll.capture();
+        const added = logRows(page.lines);
+        list.prepend(...added);
+        previous = page.previous ?? null;
+        more.hidden = !previous;
+        earlier.hidden = Boolean(previous) || !page.earlier;
+        applyFilter();
+        scroll.restore(position, { prepend: true });
+        if (fromButton && position.top === initialTop && position.top > list.clientHeight) {
+          const lastAdded = added.findLast((row) => !row.hidden);
+          if (lastAdded) list.scrollTop += lastAdded.getBoundingClientRect().bottom -
+            list.getBoundingClientRect().top - list.clientHeight;
+        }
+        problem = null;
+      } catch (error) {
+        if (alive(seq) && reqGen === gen) problem = errorText(error);
+      } finally {
+        reading = false;
+        more.disabled = false;
+        more.textContent = historyLabel;
+        if (alive(seq)) {
+          drawChrome();
+          if (reqGen !== gen) load();
+        }
+      }
     }
 
     async function load() {
@@ -318,27 +386,23 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       const asked = stream;
       const reqGen = gen;
       try {
-        const page = await client.instance(instance).logs({ stream: asked, after: next });
+        const page = await readLogs({ stream: asked, after: next });
         if (!alive(seq) || reqGen !== gen) return;
         problem = null;
         loaded = true;
-        // The reader follows the end only while it is at the end.
-        const pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+        const position = scroll.capture();
         if (!page.continues) {
           list.replaceChildren();
-          earlier.hidden = !page.earlier;
+          previous = page.previous ?? null;
+          more.hidden = !previous;
+          earlier.hidden = Boolean(previous) || !page.earlier;
         }
-        const rows = page.lines.map(logRow);
-        for (const row of rows) row.hidden = !matches(row);
-        list.append(...rows);
-        while (list.children.length > LOG_MAX_ROWS) {
-          list.firstChild.remove();
-          earlier.hidden = false;
-        }
-        next = page.next || null;
+        list.append(...logRows(page.lines));
+        next = position.pinned && list.childElementCount > 4000 ? null : page.next || null;
         logMissing = Boolean(page.missing);
         applyFilter();
-        if (pinned || !page.continues) list.scrollTop = list.scrollHeight;
+        if (!page.continues) scroll.latest();
+        else scroll.restore(position);
       } catch (error) {
         if (!alive(seq)) return;
         if (error?.status === 401) { onUnauthorized(); return; }
@@ -358,8 +422,9 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       pageHead(t("实例日志"), [instanceName(), t("实例进程最近写出的内容")], h('div', { class: 'head-actions' }, liveButton,
         h('button', { class: 'btn', type: 'button', onclick: () => load() }, t("↻ 刷新")))),
       h('section', { class: 'panel log-panel' },
-        h('div', { class: 'log-bar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, filter)),
-        earlier, list, empty, foot));
+        h('div', { class: 'log-bar' }, tabs, h('div', { class: 'log-tools' }, more,
+          h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, filter))),
+        earlier, h('div', { class: 'log-reading-area' }, list, empty), foot));
     await load();
     const timer = setInterval(() => {
       if (!alive(seq)) { clearInterval(timer); return; }

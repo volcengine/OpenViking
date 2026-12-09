@@ -20,8 +20,9 @@ import { InstanceUnavailable, listInstances, publicInstance } from './instance.m
 import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
-import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking } from './openviking.mjs';
+import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readInputMemoryDetail } from './openviking.mjs';
 import { callRouter } from './router.mjs';
+import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
 import { readTimers } from './timers.mjs';
@@ -64,11 +65,42 @@ const ROUTES = [
   ['activity', ({ agent, query }) => {
     const page = { before: int(query, 'before'), after: int(query, 'after'), seq: int(query, 'seq') };
     if (Object.values(page).filter((value) => value !== null).length > 1) throw new ApiError(400, 'invalid_query');
-    return readActivity(agent, page);
+    const input = int(query, 'input');
+    if (input != null && (page.before != null || page.after != null)) throw new ApiError(400, 'invalid_query');
+    return readActivity(agent, { ...page, input });
   }],
   ['tasks', ({ agent }) => readTasks(agent)],
   ['tasks/:task', ({ agent, params }) => found(readTask(agent, params[0]), 'task_not_found')],
   ['tasks/:task/session', ({ agent, params }) => found(readTaskSession(agent, params[0]), 'task_not_found')],
+  ['review-inbox', ({ agent, query }) => {
+    const { connector, chat, thread } = Object.fromEntries(query);
+    if ((chat != null && connector == null) || (thread != null && chat == null)
+      || [connector, chat, thread].some((value) => value != null && (!value || value.length > 240))) {
+      throw new ApiError(400, 'invalid_query');
+    }
+    return readReviewInbox(agent, { connector, chat, thread, before: int(query, 'before') });
+  }],
+  ['review-flow', ({ agent, query }) => {
+    const { connector, chat, thread, cursor, scope = 'all' } = Object.fromEntries(query);
+    if (!connector || !chat || !['all', 'main', 'thread'].includes(scope)
+      || (scope === 'thread') !== Boolean(thread) || [connector, chat, thread].some((value) => value?.length > 240)
+      || (cursor != null && !/^[1-9]\d{0,15}:[01]:[1-9]\d{0,15}$/.test(cursor))) {
+      throw new ApiError(400, 'invalid_query');
+    }
+    return readReviewFlow(agent, { connector, chat, thread, main: scope === 'main', cursor: cursor?.split(':').map(Number) });
+  }],
+  ['review-case', ({ agent, query }) => {
+    const task = query.get('task');
+    const seq = int(query, 'seq');
+    const round = int(query, 'round');
+    const offset = int(query, 'offset') ?? 0;
+    const checkpoint = query.get('checkpoint');
+    const phase = query.get('phase') ?? 'before';
+    if ((seq === null) === (task === null) || (task !== null && !/^t\d{1,6}$/.test(task))
+      || (round !== null && task === null) || (checkpoint !== null && !['decision', 'routing'].includes(checkpoint))
+      || !['before', 'after'].includes(phase)) throw new ApiError(400, 'invalid_query');
+    return found(readReviewCase(agent, { seq, task, round, offset, checkpoint, phase }), 'review_case_not_found');
+  }],
   ['channels', ({ agent, fetchImpl }) => readChannels(agent, { fetchImpl })],
   ['channels/lark', ({ agent, lark }) => lark.read(agent)],
   // The bot's avatar, or with ?chat= that group's.
@@ -76,6 +108,11 @@ const ROUTES = [
   ['chats', ({ agent }) => readChats(agent)],
   ['chats/:chat', ({ agent, params, query }) => found(readChat(agent, params[0], { before: int(query, 'before') }), 'chat_not_found')],
   ['openviking', ({ agent, env, fetchImpl }) => readOpenViking(agent, { env, fetchImpl })],
+  ['openviking/input-memory', ({ agent, query }) => {
+    const id = int(query, 'activity');
+    if (id === null) throw new ApiError(400, 'invalid_query');
+    return found(readInputMemoryDetail(agent, id));
+  }],
   ['openviking/soul', ({ agent, fetchImpl }) => readMemorySoul(agent, fetchImpl)],
   ['openviking/archives/:archive', ({ agent, params, query, fetchImpl }) => {
     const id = query.get('id');
@@ -89,7 +126,10 @@ const ROUTES = [
   ['logs', ({ agent, query, service }) => {
     const stream = query.get('stream') ?? 'out';
     if (stream !== 'out' && stream !== 'err') throw new ApiError(400, 'invalid_query');
-    return service.logs(agent, { stream, after: int(query, 'after') });
+    const after = int(query, 'after');
+    const before = int(query, 'before');
+    if (after !== null && before !== null) throw new ApiError(400, 'invalid_query');
+    return service.logs(agent, { stream, after, before });
   }],
 ].map(([route, handler]) => [
   new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/${route.replace(/:[a-z]+/g, (param) => PARAMS[param])}$`),

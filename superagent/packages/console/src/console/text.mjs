@@ -53,18 +53,26 @@ function cardText(content) {
   return words.join('\n').replace(/\[image image_key=[^\]]*\]/g, '[图片]').trim();
 }
 
-export function messageText(row) {
+export function messageText(row, limit = 2_000) {
   if (row.message_type === 'interactive') {
     const content = String(row.content ?? '');
     const start = content.indexOf('{');
     const words = start >= 0 ? cardText(content.slice(start)) : null;
     if (words !== null) {
       const title = content.slice(0, start).replace(/\[图片\]|请升级至最新版本客户端，以查看内容/g, '').trim();
-      return clip((['[卡片]', title].filter(Boolean).join(' ') + (words ? `\n${words}` : '')).replace(/\[image image_key=[^\]]*\]/g, '[图片]'), 2_000);
+      return clip((['[卡片]', title].filter(Boolean).join(' ') + (words ? `\n${words}` : '')).replace(/\[image image_key=[^\]]*\]/g, '[图片]'), limit);
     }
   }
   const text = withMentions(row.content ?? '', row.mentions_json)
     .replace(/\[image image_key=[^\]]*\]/g, '[图片]')
     .replace(/\[(file|media|audio|sticker) [a-z_]+_key=[^\]]*\]/g, (_, kind) => MEDIA_LABELS[kind] ?? '[附件]');
-  return clip(text.trim() || MEDIA_LABELS[row.message_type] || '', 2_000);
+  return clip(text.trim() || MEDIA_LABELS[row.message_type] || '', limit);
+}
+
+// Visible markers in a retained Router prompt, which can contain several IM messages.
+export function inputMemoryMarkers(text) {
+  if (typeof text !== 'string') return null;
+  const preferences = /^\[daemon preferences (?:message_id|msg|event)=\S+: standing preferences for this line\]\r?\n<memory who="(?:owner|sender)" type="preferences">/m.test(text);
+  const recall = /^\[daemon recall (?:message_id|msg|event)=\S+: OpenViking memory that may bear on this line\]\r?\n<memory (?:who="[^"\n]*" )?type="[^"\n]*" uri="/m.test(text);
+  return preferences || recall ? { preferences, recall } : null;
 }

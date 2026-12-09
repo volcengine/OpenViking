@@ -480,6 +480,39 @@ The console at [http://127.0.0.1:3737/](http://127.0.0.1:3737/) is served by `su
 
 Activity events persist in the same SQLite ledger and are not deleted by ordinary state cleanup. Listener records close on process takeover or normal shutdown, retaining historical starts while only the current listener appears active. Each daemon's `/api/activity` returns redacted source/session references, cognitive epochs, and clipped bodies, not Feishu chat/message IDs, native session IDs, idempotency keys, or raw events.
 
+### Trace browsing
+
+The Console opens **路由观测 → 实时事件** (`#/activity`) at its main URL and updates from the selected instance while the browser tab is visible. Switch to **消息与决策** (`#/conversation`) to see received messages alongside each Router decision, Worker assignment and delivery result. Select a conversation and topic in the same view to read the retained message flow and open decision evidence beside it. Individual messages link to their event trace and decision evidence. The **会话回看** sidebar entry (`#/router-review`) opens the dedicated review view directly. In **会话回看**, expand **筛选** to choose a channel, chat, topic or message filter. Collapse the filters to read more of the conversation while keeping decision navigation visible. Separate connector instances remain distinct even when their chat names match. **后台任务** shows Worker native sessions from supported runtimes, including TraeX history appends. In **记忆**, inspect attachment events and memory blocks retained in a Router input, then open the exact input in its trace. **实例日志** loads older output above the current position and follows the latest output at the bottom. Use the sidebar appearance buttons to switch between system, light and dark mode. See the [Router evaluation evidence guide](router-evaluation-evidence.md).
+
+### Remote Console sources
+
+On macOS or Linux, use **管理远程来源** next to the source selector to add or remove connections. The Console stores them in `console-sources.json` next to its deployment `config.json` (by default under `~/.ov-superagent`). Set `OV_SUPERAGENT_CONSOLE_SOURCES_FILE` for a different location. You can also edit the file and reload the page to refresh the choices.
+
+```json
+{
+  "sources": [
+    { "id": "staging", "label": "Staging", "sshHost": "vika-staging", "port": 3737 }
+  ]
+}
+```
+
+`sshHost` is the OpenSSH `Host` alias. For example, add this to the configuration of the user running the local Console:
+
+```sshconfig
+Host vika-staging
+  HostName vika.example.org
+  User ubuntu
+  IdentityFile ~/.ssh/vika-staging.pem
+  IdentitiesOnly yes
+  ProxyJump vika-bastion
+```
+
+OpenSSH uses these settings directly, so the browser only needs the alias and remote Console port. Optionally set `sshConfigFile` to the absolute path to a separate OpenSSH config. Check the target and jump host fingerprints in the terminal and load passphrase-protected keys in `ssh-agent` before connecting. If the remote Console requires an API key, add `"apiKeyEnv": "VIKA_STAGING_CONSOLE_KEY"` and provide that variable to the local Console process.
+
+Open the local Console and choose the remote source from **数据来源**, then select an instance separately. The Console forwards the remote loopback port through an SSH tunnel and reads the remote's available APIs. The remote Console can stay bound to `127.0.0.1`; SSH is the only remote connection the local Console opens. The local Console forwards only allowlisted GET requests and never runs a remote command. Adding or removing a source only changes the local connection list. The browser remembers the selected source and its instance independently.
+
+Older activity-only releases expose their live activity feed. Single-input links, reviews, tasks, memory and earlier log pages depend on the corresponding remote Console APIs. For SSH errors, first check whether the same alias connects and permits port forwarding. A remote Console HTTP authentication failure is reported separately from an SSH authentication failure.
+
 ## Runtime boundaries
 
 ### Automatic runtime fallback

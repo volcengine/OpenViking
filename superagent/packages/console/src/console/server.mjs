@@ -24,9 +24,10 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createConsoleApi } from './api.mjs';
+import { createRemoteSources } from './remote-sources.mjs';
 
 const require = createRequire(import.meta.url);
-const { loadSecretsFile } = require('../../../../deployment-config.cjs');
+const { loadSecretsFile, resolveDeploymentManifestPath } = require('../../../../deployment-config.cjs');
 
 // Just below the instances, which count up from 3738.
 export const DEFAULT_CONSOLE_PORT = 3737;
@@ -118,6 +119,8 @@ export async function createConsoleServer({
   // pages show an instance's process and logs but cannot start or stop it.
   jobs = null,
   service = undefined,
+  remoteSources = createRemoteSources({ env, file: env.OV_SUPERAGENT_CONSOLE_SOURCES_FILE ||
+    path.join(path.dirname(resolveDeploymentManifestPath(env)), 'console-sources.json') }),
 } = {}) {
   const api = createConsoleApi({ env, fetchImpl, lark: larkReader, writable: Boolean(apiKey), jobs,
     ...(setup ? { setup } : {}), ...(service ? { service } : {}) });
@@ -135,11 +138,23 @@ export async function createConsoleServer({
     if (!apiKey && !isLocalRequest(request, server.address().port)) return { status: 403, body: { error: 'forbidden' } };
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) return { status: 405, body: { error: 'method_not_allowed' } };
     const url = new URL(request.url, 'http://localhost');
-    const post = request.method === 'POST' && (url.pathname.startsWith('/api/setup/') || url.pathname.startsWith('/api/instances/'));
-    if (request.method !== 'GET' && request.method !== 'HEAD' && !post) return { status: 405, body: { error: 'method_not_allowed' } };
+    const sourceRoute = url.pathname === '/api/sources' || url.pathname.startsWith('/api/sources/');
+    const sourceChange = url.pathname === '/api/sources' || /^\/api\/sources\/[a-z][a-z0-9-]{0,31}\/delete$/.test(url.pathname);
+    const post = request.method === 'POST' && (sourceChange || url.pathname.startsWith('/api/setup/') || url.pathname.startsWith('/api/instances/'));
+    if (request.method === 'POST' && !post) return { status: 405, body: { error: 'method_not_allowed' } };
     if (url.pathname === '/ready') return { status: 200, body: { status: 'ready' } };
     if (url.pathname.startsWith('/api/')) {
       if (apiKey && !hasKey(request)) return { status: 401, headers: { 'www-authenticate': 'Bearer' }, body: { error: 'unauthorized' } };
+      if (sourceRoute) {
+        const peer = request.socket.remoteAddress;
+        if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer) || !isLocalRequest(request, server.address().port)) {
+          return { status: 403, body: { error: 'forbidden' } };
+        }
+        if (request.method === 'GET') return remoteSources.handle(url);
+        if (request.method !== 'POST' || !sourceChange) return { status: 405, body: { error: 'method_not_allowed' } };
+        const body = await readBody(request);
+        return body === undefined ? { status: 400, body: { error: 'invalid_body' } } : remoteSources.handle(url, { method: 'POST', body });
+      }
       if (request.method === 'POST' && url.pathname.startsWith('/api/setup/')) {
         const body = await readBody(request);
         return body === undefined ? { status: 400, body: { error: 'invalid_body' } } : api.handle(url, { method: 'POST', body });
@@ -172,6 +187,7 @@ export async function createConsoleServer({
     response.writeHead(status, { ...HEADERS, ...headers, 'content-type': type, 'content-length': payload.length });
     response.end(payload);
   });
+  server.once('close', () => remoteSources.close());
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, resolve);

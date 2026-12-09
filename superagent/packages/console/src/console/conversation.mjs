@@ -215,7 +215,7 @@ function currentEpochOf(reader, router) {
 }
 
 // Who sent each message, as the router was told: its input lines carry
-// `msg=<id> … from=<name>` metadata. Read from the turns around the page.
+// `message_id=<id> … from=<name>` metadata. Read from the turns around the page.
 function senderNames(reader, page) {
   const names = new Map();
   const wanted = new Set(page.map((row) => row.message_id).filter(Boolean));
@@ -226,7 +226,7 @@ function senderNames(reader, page) {
   for (const row of rows) {
     const input = parseJson(row.detail_json, {}).input;
     if (typeof input !== 'string') continue;
-    for (const match of input.matchAll(/\[[^\]\n]*\bmsg=(\S+)[^\]\n]*\bfrom=([^\]\s]+)[^\]\n]*\]/g)) {
+    for (const match of input.matchAll(/\[[^\]\n]*\b(?:message_id|msg)=(\S+)[^\]\n]*\bfrom=([^\]\s]+)[^\]\n]*\]/g)) {
       if (wanted.has(match[1]) && !names.has(match[1])) names.set(match[1], match[2].slice(0, 64));
     }
     if (names.size === wanted.size) break;
