@@ -103,7 +103,8 @@ async def test_independent_account_roundtrip_without_content_store(manager, tmp_
     await seed_registry(manager)
     service = pack_service(None, manager)
     path = await service.backup_account(str(tmp_path), context())
-    records = [json.loads(line) for line in open(path)]
+    with open(path, encoding="utf-8") as stream:
+        records = [json.loads(line) for line in stream]
     assert records[0] == {"kind": "openviking.account", "version": 1, "account_id": "default"}
     assert sum(record.get("type") == "membership" for record in records) == 2
     assert "secret" not in json.dumps(records) and "api_key" not in json.dumps(records)
@@ -235,7 +236,8 @@ async def test_invalid_snapshot_fails_before_any_write(manager, tmp_path, change
     await seed_registry(manager)
     service = pack_service(None, manager)
     path = await service.backup_account(str(tmp_path / "account.jsonl"), context())
-    rows = [json.loads(line) for line in open(path)]
+    with open(path, encoding="utf-8") as stream:
+        rows = [json.loads(line) for line in stream]
     change(rows)
     with open(path, "w") as stream:
         stream.write("\n".join(json.dumps(row) for row in rows))
