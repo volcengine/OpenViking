@@ -1181,9 +1181,11 @@ class ResourceProcessor:
                 prepared_resource=prepared_resource,
                 source_format=parse_result.source_format,
             )
+            # A nested Feishu import can contain documents with different origins.
             if (
                 semantic_source["kind"] in {"http", "feishu"}
                 and semantic_source["uri"].startswith(("http://", "https://"))
+                and not kwargs.get("enable_nested_import", False)
                 and parse_result.source_format
                 not in {
                     None,
