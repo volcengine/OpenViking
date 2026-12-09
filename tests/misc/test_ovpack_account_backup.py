@@ -95,7 +95,7 @@ async def test_preflight_blocks_all_admin_demotions_before_any_batch(manager, mo
         "create_user",
         [{"user_id": f"admin{i:03}", "role": "admin"} for i in range(100)],
     )
-    before = await manager.get_account_user_states("default")
+    before = (await manager.export_account_state("default"))["users"]
     snapshot = {
         "version": 1,
         "account_id": "source",
@@ -111,7 +111,7 @@ async def test_preflight_blocks_all_admin_demotions_before_any_batch(manager, mo
         ).restore_identities()
     write.assert_not_awaited()
     before_write.assert_not_awaited()
-    assert await manager.get_account_user_states("default") == before
+    assert (await manager.export_account_state("default"))["users"] == before
 
 
 @pytest.mark.asyncio
@@ -124,7 +124,7 @@ async def test_preflight_does_not_count_an_admin_pending_deletion(manager):
         owner_account_id="default",
         owner_user_id="operator",
     )
-    before = await manager.get_account_user_states("default")
+    before = (await manager.export_account_state("default"))["users"]
     snapshot = {
         "version": 1,
         "account_id": "source",
@@ -137,12 +137,12 @@ async def test_preflight_does_not_count_an_admin_pending_deletion(manager):
             manager, context(role=Role.ROOT), snapshot, before_write=before_write
         ).restore_identities()
     before_write.assert_not_awaited()
-    assert await manager.get_account_user_states("default") == before
+    assert (await manager.export_account_state("default"))["users"] == before
 
 
 @pytest.mark.asyncio
 async def test_preflight_rejects_long_new_user_before_creating_prior_batches(manager, monkeypatch):
-    before = await manager.get_account_user_states("default")
+    before = (await manager.export_account_state("default"))["users"]
     snapshot = {
         "version": 1,
         "account_id": "source",
@@ -160,7 +160,7 @@ async def test_preflight_rejects_long_new_user_before_creating_prior_batches(man
         ).restore_identities()
     write.assert_not_awaited()
     before_write.assert_not_awaited()
-    assert await manager.get_account_user_states("default") == before
+    assert (await manager.export_account_state("default"))["users"] == before
     snapshot["users"] = [{"user_id": "z" * 64, "role": "user", "frozen_files": []}]
     await AccountRestore(manager, context(), snapshot).restore_identities()
-    assert "z" * 64 in await manager.get_account_user_states("default")
+    assert "z" * 64 in (await manager.export_account_state("default"))["users"]
