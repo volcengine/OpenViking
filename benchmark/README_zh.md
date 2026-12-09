@@ -132,3 +132,4 @@ python run.py score omni predictions/omni
 - 服务地址可通过 `UNDERSTANDING_BASE` 覆盖（默认为火山引擎公网端点）。
 - 评分依赖 Docker，首次运行会从 `ghcr.io` 拉取固定摘要的镜像。
 - OmniDocBench 报告文本/表格/公式/阅读顺序；PureDocBench 报告 Clean/Digital/Real 三组及三组均分 Avg₃。固定评测器提交、数据集 SHA 与复现注意事项见子目录 README。
+- 典型案例（细粒度数学符号、二维公式结构、表格行列对齐的易错点）见 [document_understanding/docs/showcase.md](document_understanding/docs/showcase.md)。
