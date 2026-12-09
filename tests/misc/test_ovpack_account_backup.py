@@ -426,7 +426,7 @@ async def http_pack(manager, tmp_path, monkeypatch):
     )
     app = create_app()
     app.state.api_key_manager = manager
-    app.dependency_overrides[pack.get_request_context] = lambda: context()
+    app.dependency_overrides[pack.get_request_context] = context
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app), base_url="http://test"
     ) as client:
