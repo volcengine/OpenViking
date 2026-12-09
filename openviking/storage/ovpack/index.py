@@ -21,6 +21,7 @@ from openviking.storage.ovpack.format import (
     OVPACK_INDEX_RECORDS_PATH,
     OVPACK_KIND,
 )
+from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.logger import get_logger
 from openviking_cli.utils.uri import VikingURI
@@ -143,10 +144,20 @@ async def index_records_for_uri(
     index_records: list[dict[str, Any]] = []
     for level in sorted(records_by_level):
         source_record = records_by_level[level]
-        item = {
-            "level": level,
-            "scalars": portable_scalars(source_record),
-        }
+        scalars = portable_scalars(source_record)
+        if (
+            is_dir
+            and scalars.get("item_uuids")
+            and isinstance(vector_store, VikingVectorIndexBackend)
+        ):
+            own = await vector_store.read_export_item_declaration(
+                source_record.get("uri") or uri, ctx=ctx
+            )
+            if own is not None:
+                scalars.pop("item_uuids", None)
+                scalars.pop("item_attrs", None)
+                scalars.update(own)
+        item = {"level": level, "scalars": scalars}
         text = texts.get(level)
         if text:
             item["text"] = text

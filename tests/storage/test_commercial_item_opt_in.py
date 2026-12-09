@@ -3,13 +3,25 @@
 
 """The same collection schema has the same Item contract on both transports."""
 
-from unittest.mock import Mock
+import json
+import zipfile
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from openviking.server.identity import RequestContext, Role
 from openviking.storage.errors import ConnectionError
+from openviking.storage.ovpack.operations import export_ovpack
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb.collection import volcengine_clients
 from openviking.storage.vectordb_adapters.volcengine_adapter import VolcengineCollectionAdapter
+from openviking.storage.viking_vector_index_backend import (
+    VikingVectorIndexBackend,
+    _AsyncVectorAdapter,
+)
+from openviking_cli.exceptions import FailedPreconditionError
+from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.fixture(params=["api_key", "ak_sk"])
@@ -117,3 +129,100 @@ def test_ak_sk_point_operations_use_partition_only_for_sharded_collections(adapt
     assert ("account_id" in client.do_req.call_args_list[1].kwargs["req_body"]["data"][0]) is (
         not sharded
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [None, "missing", "unavailable"])
+async def test_ovpack_exports_only_stored_item_declarations(adapter, tmp_path, failure):
+    ctx = RequestContext(user=UserIdentifier("acct", "alice"), role=Role.USER)
+    a = "viking://resources/a"
+    b, c = a + "/b", a + "/b/c"
+    uuid_a = "00000000-0000-4000-8000-000000000001"
+    uuid_c = "00000000-0000-4000-8000-000000000002"
+    rows = {
+        uri: {
+            "uri": uri,
+            "level": 0,
+            "name": uri[-1],
+            "item_uuids": ids,
+            "item_attrs": ["kind=index"],
+        }
+        for uri, ids in ((a, [uuid_a]), (b, [uuid_a]), (c, [uuid_a, uuid_c]))
+    }
+    stored = {
+        vector_record_id(ctx.account_id, uri, 0): {
+            "uri": "/" + uri.removeprefix("viking://"),
+            "account_id": ctx.account_id,
+            "level": 0,
+            **({"item_uuids": [uid], "item_attrs": ["kind=" + uri[-1]]} if uid else {}),
+        }
+        for uri, uid in ((a, uuid_a), (b, None), (c, uuid_c))
+    }
+    adapter._collection_meta = item_schema()
+    adapter._collection = adapter._new_collection_handle()
+    collection = adapter._collection._Collection__collection
+    collection.meta_data = item_schema()
+
+    def fetch(method, path, *, req_body):
+        assert method == "POST" and path.endswith("/fetch_in_collection")
+        assert req_body["partition_by"] == ctx.account_id
+        (record_id,) = req_body["ids"]
+        assert record_id in stored
+        code = 503 if failure == "unavailable" else 200
+        result = [] if failure == "missing" else [{"id": record_id, "fields": stored[record_id]}]
+        return Mock(
+            status_code=code, text="unavailable", json=lambda: {"result": {"fetch": result}}
+        )
+
+    collection.data_client = Mock()
+    collection.data_client.do_req.side_effect = fetch
+    store = VikingVectorIndexBackend(config=None)
+    store._get_backend_for_context = AsyncMock(
+        return_value=SimpleNamespace(
+            _mode=adapter.mode,
+            _adapter=adapter,
+            _async_adapter=_AsyncVectorAdapter(adapter),
+            filter=AsyncMock(side_effect=lambda filter, **_: [rows[filter.value]]),
+        )
+    )
+    fs = SimpleNamespace(
+        exists=AsyncMock(return_value=False),
+        tree=AsyncMock(
+            side_effect=lambda uri, **_: [
+                {"isDir": True, "uri": path, "rel_path": path.removeprefix(uri + "/")}
+                for path in (b, c)
+                if path.startswith(uri + "/")
+            ]
+        ),
+    )
+    if failure:
+        target = tmp_path / "failed.ovpack"
+        with pytest.raises(FailedPreconditionError if failure == "missing" else ConnectionError):
+            await export_ovpack(fs, a, str(target), ctx, vector_store=store)
+        assert not target.exists()
+        return
+
+    for root, expected in ((a, {"": uuid_a, "b/c": uuid_c}), (b, {"c": uuid_c})):
+        path = await export_ovpack(
+            fs, root, str(tmp_path / (root[-1] + ".ovpack")), ctx, vector_store=store
+        )
+        with zipfile.ZipFile(path) as archive:
+            records = [
+                json.loads(line)
+                for line in archive.read(f"{root[-1]}/_ovpack/index_records.jsonl").splitlines()
+            ]
+        assert {
+            r["path"]: r["scalars"]["item_uuids"][0]
+            for r in records
+            if "item_uuids" in r["scalars"]
+        } == expected
+        for record in records:
+            scalars = record["scalars"]
+            if record["path"] in expected:
+                assert scalars["item_uuids"] == [expected[record["path"]]]
+                assert scalars["item_attrs"] == ["kind=" + scalars["name"]]
+            else:
+                assert scalars["name"] == "b" and "item_attrs" not in scalars
+
+    assert rows[b]["item_uuids"] == [uuid_a]
+    assert collection.data_client.do_req.call_count == 5
