@@ -11,6 +11,9 @@ on:
         description: "Build the selected ref over the release image"
         type: boolean
         default: true
+      image:
+        description: "Prebuilt gateway image to test when overlay is disabled"
+        required: false
       base_ref:
         description: "Release tag of the overlay base image (empty uses build_overlay.py's default)"
         required: false
@@ -21,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      OV_TEST_GATEWAY_IMAGE: ghcr.io/volcengine/openviking:main
+      OV_TEST_GATEWAY_IMAGE: ${{ inputs.image || 'ghcr.io/volcengine/openviking:main' }}
     steps:
       - name: Set kubeconfig path
         run: echo "OV_TEST_KIND_KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
