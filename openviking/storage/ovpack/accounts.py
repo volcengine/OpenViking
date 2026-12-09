@@ -15,7 +15,7 @@ from openviking.core.identifiers import (
     validate_identifier_length,
     validate_identifier_part,
 )
-from openviking.server.account_stores.models import validate_frozen_files
+from openviking.server.account_stores.models import AccountUserState, validate_frozen_files
 from openviking.server.identity import ACCOUNT_USER_CREATION_ROLES, RequestContext, Role
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -251,7 +251,7 @@ class AccountRestore:
                     raise PermissionDeniedError("Only ROOT can restore GLOBAL group memberships")
         return current_users, current_groups
 
-    async def restore_identities(self) -> None:
+    async def restore_identities(self) -> dict[str, AccountUserState]:
         # Read authoritative target state once, immediately before registry mutation.
         current_users, current_groups = await self.preflight()
         manager, account_id = self.manager, self.ctx.account_id
@@ -271,13 +271,15 @@ class AccountRestore:
                 await manager.remove_group_members(account_id, group_id, removed)
             if added := sorted(wanted - current):
                 await manager.add_group_members(account_id, group_id, added)
+        return current_users
 
-    async def restore_frozen_files(self) -> None:
+    async def restore_frozen_files(self, current_users: dict[str, AccountUserState]) -> None:
+        """Replay restrictions using preflight state; identity writes preserve it."""
         manager, account_id = self.manager, self.ctx.account_id
-        frozen_files = await manager.list_frozen_files(account_id)
         for user in self.snapshot["users"]:
             user_id = user["user_id"]
-            current = set(frozen_files.get(user_id, ()))
+            current_user = current_users.get(user_id)
+            current = set(current_user["frozen_files"]) if current_user else set()
             wanted = set(user["frozen_files"])
             for frozen, paths in ((False, current - wanted), (True, wanted - current)):
                 for uri in sorted(paths):

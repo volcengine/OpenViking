@@ -108,7 +108,18 @@ def authority(request):
 
 
 @pytest.mark.asyncio
-async def test_user_states_are_complete_credential_free_keyset_pages(authority):
+async def test_user_states_are_complete_credential_free_keyset_pages(authority, monkeypatch):
+    execute = ReadSession.execute
+
+    async def integer_booleans(session, statement):
+        result = await execute(session, statement)
+        rows = [
+            (user_id, role, frozen_files, int(deleting))
+            for user_id, role, frozen_files, deleting in result.all()
+        ]
+        return SimpleNamespace(all=lambda: rows)
+
+    monkeypatch.setattr(ReadSession, "execute", integer_booleans)
     states = await authority.store.get_account_user_states("acme")
     assert states == {
         "alice": {
@@ -118,6 +129,7 @@ async def test_user_states_are_complete_credential_free_keyset_pages(authority):
         },
         "pending": {"role": "admin", "frozen_files": (), "deleting": True},
     }
+    assert all(type(state["deleting"]) is bool for state in states.values())
     assert len(authority.queries) == 2
     assert "credential" not in str(authority.queries[1]).lower()
     assert authority.queries[1]._limit_clause.value == 3

@@ -624,7 +624,7 @@ class SQLAccountStore(AccountStore):
                         frozen_files=validate_frozen_files(
                             json.loads(value) if value is not None else [], user_id
                         ),
-                        deleting=deleting,
+                        deleting=bool(deleting),
                     )
                 if len(rows) < self._maintenance_batch_size:
                     break

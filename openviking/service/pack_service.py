@@ -97,8 +97,8 @@ class PackService:
             raise FailedPreconditionError("Account restore requires a configured account store")
         snapshot = await asyncio.to_thread(read_account_snapshot, file_path)
         restore = AccountRestore(self._account_manager, ctx, snapshot)
-        await restore.restore_identities()
-        await restore.restore_frozen_files()
+        current_users = await restore.restore_identities()
+        await restore.restore_frozen_files(current_users)
         return {
             "account_id": ctx.account_id,
             "users": len(snapshot["users"]),

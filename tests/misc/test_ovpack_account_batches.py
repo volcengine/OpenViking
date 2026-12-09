@@ -111,9 +111,17 @@ async def test_snapshot_roundtrip_includes_memberships_beyond_old_count_limit(tm
 @pytest.mark.asyncio
 async def test_restore_preflights_once_without_content_inventory(manager, tmp_path, monkeypatch):
     ctx = shared.context()
+    await shared.seed_registry(manager)
+    await manager.register_user("default", "new-user")
+    await manager.set_frozen_file("default", "new-user", "settings/new.md", True)
     source = shared.pack_service(None, manager)
     archive = tmp_path / "account.jsonl"
     await source.backup_account(str(archive), ctx)
+    await manager.create_account("target", "operator")
+    await manager.register_user("target", "reader")
+    await manager.set_frozen_file("target", "reader", "settings/stale.md", True)
+    await manager.register_user("target", "target-only")
+    await manager.set_frozen_file("target", "target-only", "settings/keep.md", True)
     events = []
     original = AccountRestore.preflight
 
@@ -131,15 +139,25 @@ async def test_restore_preflights_once_without_content_inventory(manager, tmp_pa
         monkeypatch.setattr(manager, name, AsyncMock(side_effect=AssertionError("point read")))
     states = AsyncMock(wraps=manager.get_account_user_states)
     groups = AsyncMock(wraps=manager.get_group_memberships)
-    frozen = AsyncMock(wraps=manager.list_frozen_files)
+    frozen = AsyncMock(side_effect=AssertionError("redundant frozen state read"))
+    frozen_writes = AsyncMock(wraps=manager.set_frozen_file)
     monkeypatch.setattr(manager, "get_account_user_states", states)
     monkeypatch.setattr(manager, "get_group_memberships", groups)
     monkeypatch.setattr(manager, "list_frozen_files", frozen)
-    await source.restore_account(str(archive), ctx)
+    monkeypatch.setattr(manager, "set_frozen_file", frozen_writes)
+    await source.restore_account(str(archive), shared.context("target"))
     assert events == ["preflight"]
     states.assert_awaited_once()
     groups.assert_awaited_once()
-    frozen.assert_awaited_once()
+    frozen.assert_not_awaited()
+    assert sorted(call.args for call in frozen_writes.await_args_list) == [
+        ("target", "new-user", "settings/new.md", True),
+        ("target", "reader", "settings/locked.md", True),
+        ("target", "reader", "settings/stale.md", False),
+    ]
+    assert await manager._store.get_frozen_files("target", "target-only") == (
+        "viking://user/target-only/settings/keep.md",
+    )
 
 
 @pytest.mark.asyncio
