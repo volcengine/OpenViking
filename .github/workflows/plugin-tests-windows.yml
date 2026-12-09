@@ -48,11 +48,13 @@ env:
     examples/memory-plugin-shared/install-sources.test.mjs
     examples/memory-plugin-shared/install-tui.test.mjs
     examples/memory-plugin-shared/release-marketplace.test.mjs
-  # Suites of plugins install.ps1 does not install, which assert what only
-  # POSIX has: magpie's plugin.test.mjs checks a 0600 file mode, which Windows
-  # does not keep. pr.yml runs it on Linux.
+  # Suites of plugins install.ps1 does not install, which need what this job
+  # does not have: magpie's plugin.test.mjs checks a 0600 file mode, which
+  # Windows does not keep, and its capture.test.mjs runs git, which the job
+  # hides. pr.yml runs both on Linux.
   NOT_ON_WINDOWS: >-
     examples/magpie-memory-plugin/tests/plugin.test.mjs
+    examples/magpie-memory-plugin/tests/capture.test.mjs
   # Every bash or sh the job starts by name through cmd.exe or PowerShell lands
   # here, and the last step fails the job if anything did. With Git renamed
   # away, a direct spawn finds no Git Bash either, as on a machine without it.
