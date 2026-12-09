@@ -60,7 +60,6 @@ export interface ImportPackOptions {
   vectorMode?: PackVectorMode;
 }
 
-
 /** Options for creating a filesystem snapshot. */
 export interface GitCommitOptions {
   message: string;
