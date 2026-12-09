@@ -12,9 +12,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { SenderProps } from '@ark-design/ui/sender';
+import type { SenderProps } from '@openviking/agentic-ui/sender';
 import { FileTree } from '../file-tree/index.js';
 import type { FileTreeHandle } from '../file-tree/index.js';
+import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
 import type { VikingBotLabels } from './model.js';
 import type {
@@ -144,6 +145,7 @@ export function ReferencePicker({
           locale={locale}
           aria-label={labels.reference}
           rows={rows}
+          rowTrailingPosition="row-end"
           expandOnUnselectableClick
           operations={{
             loadMore: loadMore && ((row) => loadMore(row.parentId)),
@@ -155,8 +157,10 @@ export function ReferencePicker({
           selectedId={activeId}
           onSelect={onSelect}
           onToggleExpand={onExpand && ((row) => onExpand(row.uri))}
+          renderRowIcon={(row) => renderFileTypeIcon(row.name)}
           renderRowTooltip={() => null}
           getRowAttributes={(row) => ({
+            title: '',
             className:
               row.kind !== 'entry' && row.id === activeId
                 ? 'ov-viking-bot__reference-active'

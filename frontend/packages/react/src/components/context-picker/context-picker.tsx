@@ -7,7 +7,8 @@ import { useLocale } from '../../shared/locale-context.js';
 import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
 
 import { ResourceLink } from '../../shared/resource-link/resource-link.js';
-import { FolderIcon, DocumentIcon } from '../../icons/index.js';
+import { FolderIcon } from '../../icons/index.js';
+import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
 import { PickerTree } from './picker-tree.js';
 import type { FileTreeHandle, FileTreeEntryRow } from '../file-tree/types.js';
 import { normalizeUri, useContextReveal } from './use-context-reveal.js';
@@ -102,7 +103,10 @@ export function ContextPickerPanel(props: ContextPickerProps) {
                   {entry.type === 'directory' ? (
                     <FolderIcon width={14} height={14} />
                   ) : (
-                    <DocumentIcon width={14} height={14} />
+                    renderFileTypeIcon(
+                      entry.name || (entry.uri.split('/').pop() ?? ''),
+                      { size: 14 },
+                    )
                   )}
                   {props.onOpenEntry ? (
                     <ResourceLink

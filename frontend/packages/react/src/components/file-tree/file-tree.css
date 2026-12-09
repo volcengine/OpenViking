@@ -152,6 +152,18 @@ html.dark .ov-file-tree__body {
   min-width: 100%;
 }
 
+.ov-file-tree__body[data-trailing-position='viewport-end-scroll']
+  > .ov-file-tree__rows {
+  width: max-content;
+}
+
+.ov-file-tree__body[data-trailing-position='viewport-end-scroll']
+  > .ov-file-tree__rows
+  > :is(.ov-file-tree__row, .ov-file-tree__state-row) {
+  width: auto;
+  min-width: 0;
+}
+
 /* 行：缩进、竖向连线、图标、名称与行尾内容的横向排布。 */
 .ov-file-tree__row,
 .ov-file-tree__state-row {
@@ -343,7 +355,6 @@ html.dark .ov-file-tree__body {
 
 .ov-file-tree__description {
   flex: none;
-  max-width: 200px;
   overflow: hidden;
   color: var(--ov-ui-file-tree-text-muted);
   /* 设计稿里说明比名称小两号，靠字号而不是颜色区分主次。 */
@@ -353,6 +364,11 @@ html.dark .ov-file-tree__body {
   letter-spacing: 0.03px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ov-file-tree__row[data-trailing-position='row-end']
+  .ov-file-tree__description {
+  max-width: 200px;
 }
 
 .ov-file-tree__level {
@@ -404,6 +420,13 @@ html.dark .ov-file-tree__body {
   margin-left: var(--ov-ui-file-tree-row-indent);
 }
 
+/* Separate the scrolling indentation from the sticky expand button. */
+.ov-file-tree__row[data-trailing-position='viewport-end-scroll']::before {
+  flex: 0 0 var(--ov-ui-file-tree-row-indent);
+  margin-right: -2px;
+  content: '';
+}
+
 .ov-file-tree__trailing {
   display: inline-flex;
   flex: none;
@@ -415,7 +438,10 @@ html.dark .ov-file-tree__body {
   margin-left: 0;
 }
 
-.ov-file-tree__row[data-trailing-position='viewport-end']
+.ov-file-tree__row:is(
+    [data-trailing-position='viewport-end'],
+    [data-trailing-position='viewport-end-scroll']
+  )
   > .ov-file-tree__trailing {
   position: sticky;
   right: 0;
@@ -426,6 +452,41 @@ html.dark .ov-file-tree__body {
   border-radius: 0 var(--ov-ui-file-tree-row-radius)
     var(--ov-ui-file-tree-row-radius) 0;
   background: transparent;
+}
+
+.ov-file-tree__row[data-trailing-position='viewport-end-scroll']
+  > .ov-file-tree__trailing:empty {
+  display: none;
+}
+
+/* Keep deeply indented expand buttons to the left of the pinned controls. */
+.ov-file-tree__row[data-trailing-position='viewport-end-scroll']:has(
+    > .ov-file-tree__trailing:not(:empty)
+  )
+  > .ov-file-tree__toggle {
+  position: sticky;
+  right: calc(var(--ov-ui-file-tree-trailing-width, 0px) + 2px);
+}
+
+.ov-file-tree__row[data-trailing-position='viewport-end-scroll']
+  > .ov-file-tree__trailing:not(:empty) {
+  background-color: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+  background-image: linear-gradient(
+    var(--ov-ui-file-tree-row-active-background),
+    var(--ov-ui-file-tree-row-active-background)
+  );
+}
+
+.ov-file-tree__row[data-trailing-position='viewport-end-scroll']
+  > .ov-file-tree__trailing[data-overlapping-label]::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -10px;
+  inline-size: 10px;
+  content: '';
+  pointer-events: none;
+  background: inherit;
+  mask-image: linear-gradient(to right, transparent, black);
 }
 
 .ov-file-tree__info-popover {
@@ -584,22 +645,6 @@ html.dark .ov-file-tree__body {
   }
 }
 
-/*
- * 文件类型图标：用图标集自带的品牌色，暗色下换另一套。没有登记色值的键回退
- * 到目录图标的中性色，因此未识别类型不会突兀地变成品牌色。
- *
- * File-type icons use the icon set's own brand colours, swapping to the dark
- * variant under `.dark`. A key without a registered colour falls back to the
- * neutral used by directory icons, so an unrecognised type never turns brand
- * coloured by accident.
- */
-.ov-file-tree__file-type-icon {
-  color: var(--ov-file-tree-icon-light, var(--ov-ui-file-tree-icon));
-}
-
-.dark .ov-file-tree__file-type-icon {
-  color: var(--ov-file-tree-icon-dark, var(--ov-ui-file-tree-icon));
-}
 .ov-file-tree .arco-btn.ov-file-tree__action,
 .ov-file-tree .arco-btn.ov-file-tree__action:disabled,
 .ov-file-tree .arco-btn.ov-file-tree__action[aria-disabled='true'] {

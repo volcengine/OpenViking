@@ -2,7 +2,7 @@ import { traceLink } from '../../shared/monitoring/trace/link.js';
 import { opaqueIdentity } from '../../shared/monitoring/clock.js';
 import { scopeBinding } from '../../shared/monitoring/binding.js';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { FileViewerState } from '@ark-design/ui/file-viewer/core';
+import type { FileViewerState } from '@openviking/agentic-ui/file-viewer/core';
 import {
   useMonitoringBinding,
   useRenderedMonitoring,

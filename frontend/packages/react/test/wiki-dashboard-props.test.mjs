@@ -139,13 +139,13 @@ test('repair history and host actions coexist for fixed conflicts', async () => 
       ...view.container.querySelectorAll('.ov-wiki-dashboard__actions button'),
     ].map((button) => button.getAttribute('aria-label'));
   try {
-    assert.deepEqual(actionLabels(), ['Repair history', 'Host review']);
+    assert.deepEqual(actionLabels(), ['Repair History', 'Host review']);
     await act(async () =>
       view.container.querySelector('button[aria-label="Host review"]').click(),
     );
     assert.deepEqual(events, [fixed]);
     await view.render(h(WikiDashboard, props));
-    assert.deepEqual(actionLabels(), ['Repair history']);
+    assert.deepEqual(actionLabels(), ['Repair History']);
   } finally {
     await view.unmount();
   }

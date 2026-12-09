@@ -4,7 +4,7 @@ import {
 } from '../shared/monitoring/context.js';
 import { bindClient } from '../shared/monitoring/client.js';
 import type { OpenVikingMonitoringOptions } from './monitoring/types.js';
-import { createContext, useContext, useMemo, useState } from 'react';
+import { createContext, useContext, useMemo, useRef, useState } from 'react';
 import type { QueryClient } from '@tanstack/query-core';
 import type { QueryClientInput } from './query-client-input.js';
 import {
@@ -27,16 +27,22 @@ import { AnalyticsProvider } from '../shared/analytics/context.js';
 import type { OpenVikingAnalyticsOptions } from './analytics/types.js';
 
 import { observeRequestErrors } from './observe-errors.js';
+import type { RequestFailure } from './error-events.js';
 import { NotificationScope } from '../shared/feedback/notification-scope.js';
 import { NotificationScopeContext } from '../shared/feedback/notification-context.js';
 import { mergeProviderConfig, type OvProviderBase } from './options.js';
 import type { OvClient, OvClientOptions, OvRequestOptions } from './types.js';
+
+export type OvRequestErrorHandler = (
+  failure: Omit<RequestFailure, 'id'>,
+) => void;
 
 /** Provider 已解析的配置，供嵌套 Provider 继续继承。 */
 interface OvClientScope {
   client: OvClient;
   base: OvProviderBase;
   concurrency: RequestConcurrency;
+  onRequestError?: OvRequestErrorHandler;
 }
 
 const OvClientContext = createContext<OvClientScope | null>(null);
@@ -54,6 +60,11 @@ export interface OpenVikingProviderProps extends OvClientOptions {
   monitoring?: OpenVikingMonitoringOptions | false;
   /** Optional product analytics receiver. Omitted at the root disables collection. */
   analytics?: OpenVikingAnalyticsOptions | false;
+  /**
+   * 外部统一请求错误回调。传入后替代内置 RequestErrorFeedback，使宿主可将 SDK
+   * 请求失败统一并入自身通知堆叠；未传时保持默认内置通知行为。
+   */
+  onRequestError?: OvRequestErrorHandler;
   /** 子树格式和布局设置；文案跟随 i18next。Subtree formatting and layout; copy follows i18next. */
   locale?: Locale;
   queryClient?: QueryClient | QueryClientInput;
@@ -107,6 +118,7 @@ export function OpenVikingProvider({
   fetch,
   analytics,
   monitoring,
+  onRequestError,
   locale,
   children,
   queryClient,
@@ -120,8 +132,9 @@ export function OpenVikingProvider({
   const scheduler = schedulerFor(query);
   const concurrencyKey = JSON.stringify(requestConcurrency);
 
-  const value = useMemo<OvClientScope>(() => {
-    const base = mergeProviderConfig(parent?.base, {
+  const { base: parentBase, concurrency: parentConcurrency } = parent ?? {};
+  const connection = useMemo(() => {
+    const base = mergeProviderConfig(parentBase, {
       baseURL,
       apiKey,
       accountId,
@@ -133,7 +146,7 @@ export function OpenVikingProvider({
     });
 
     const concurrency = mergeConcurrency(
-      parent?.concurrency ?? defaultConcurrency,
+      parentConcurrency ?? defaultConcurrency,
       JSON.parse(concurrencyKey ?? '{}') as RequestConcurrency,
     );
     return {
@@ -153,7 +166,8 @@ export function OpenVikingProvider({
       ),
     };
   }, [
-    parent,
+    parentBase,
+    parentConcurrency,
     baseURL,
     apiKey,
     accountId,
@@ -165,6 +179,11 @@ export function OpenVikingProvider({
     scheduler,
     concurrencyKey,
   ]);
+  const handler = onRequestError ?? parent?.onRequestError;
+  const value = useMemo<OvClientScope>(
+    () => ({ ...connection, onRequestError: handler }),
+    [connection, handler],
+  );
 
   return (
     <QueryRuntime client={query}>
@@ -201,14 +220,47 @@ export function useOvClient(
   const binding = useMonitoringBinding();
   const client = scope?.client;
   const signal = scope?.base.signal;
-  const publish = owner?.publish;
+  const externalPublish = scope?.onRequestError;
+  const ownerRef = useRef(owner);
+  ownerRef.current = owner;
+  const externalPublishRef = useRef(externalPublish);
+  externalPublishRef.current = externalPublish;
+  const hasExternalPublish = Boolean(externalPublish);
+  const stableExternalPublish = useMemo(
+    () =>
+      hasExternalPublish
+        ? (failure: Omit<RequestFailure, 'id'>) => {
+            if (failure.error && typeof failure.error === 'object') {
+              ownerRef.current?.errors.reported.add(failure.error);
+            }
+            externalPublishRef.current?.(failure);
+          }
+        : undefined,
+    [hasExternalPublish],
+  );
+  const publish = stableExternalPublish ?? owner?.publish;
   return useMemo(() => {
     const observed =
-      client && feedback !== 'local' && publish
+      client && publish && feedback !== 'local'
         ? observeRequestErrors(client, publish, signal)
         : (client ?? null);
     return observed && binding ? bindClient(observed, binding) : observed;
   }, [client, feedback, publish, signal, binding]);
+}
+
+export {
+  isRequestErrorReported,
+  markRequestErrorReported,
+} from './request-error-tracking.js';
+
+/** Internal: returns the nearest OpenVikingProvider external error handler if configured. */
+export function useExternalRequestErrorHandler() {
+  return useContext(OvClientContext)?.onRequestError;
+}
+
+/** Internal: whether the nearest OpenVikingProvider delegates request error notifications to the host. */
+export function useHasExternalRequestErrorHandler(): boolean {
+  return Boolean(useContext(OvClientContext)?.onRequestError);
 }
 
 /** Internal: modules compose their request lifetime with the inherited signal. */

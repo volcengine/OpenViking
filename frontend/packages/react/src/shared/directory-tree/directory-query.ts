@@ -69,7 +69,7 @@ export function directoryOptions(
           : new Set(
               seen ??
                 previous?.pages.flatMap((page, index) =>
-                  previous.pageParams[index]! < pageParam
+                  previous.pageParams[index] < pageParam
                     ? page.entries.map((entry) => entry.uri)
                     : [],
                 ) ??

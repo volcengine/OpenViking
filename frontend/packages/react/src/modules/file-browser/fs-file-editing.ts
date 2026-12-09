@@ -1,7 +1,12 @@
 import { getFileChangedDuringEdit } from './built-in-labels.js';
 import { getWikiManualConflictError } from './wiki-manual-conflict-copy.js';
-import { OV_PATHS } from '../../client/paths.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
+import {
+  writeEditedFileContent,
+  type WikiSaveStatus,
+  type WikiSaveStatusHandler,
+} from './fs-file-editing-write.js';
+export type { WikiSaveStatus, WikiSaveStatusHandler };
 import type { FilePreviewEditing } from '../../components/file-preview/index.js';
 import type { WikiConflict } from '../../components/wiki-dashboard/types.js';
 import { isExperienceFile } from './experience-data.js';
@@ -14,17 +19,13 @@ import {
   prepareWikiManualConflictSave,
   WikiManualConflictSaveError,
 } from './wiki-manual-conflict-save.js';
+import { markWikiBodyEnd, splitWikiMetadata } from './wiki-metadata.js';
 
 const EDITABLE_TEXT = /\.(?:md|json|jsonl|txt|yaml|yml)$/i;
 
-export type WikiSaveStatus = 'saving' | 'success';
-export type WikiSaveStatusHandler = (
-  status?: WikiSaveStatus,
-  indexingTaskId?: string,
-) => void;
-
 export type FileBrowserEditing = FilePreviewEditing & {
   selectConflict?: (record?: WikiConflict, snapshotContent?: string) => void;
+  prepareDirectoryRepair: () => void;
 };
 
 /** Load the full file before editing; the preview can contain only its first page. */
@@ -53,6 +54,8 @@ export function createFileEditing(
   let selectedConflict: WikiConflict | undefined;
   let selectedSnapshot: string | undefined;
   let sessionConflict: WikiConflict | undefined;
+  let pendingDirectoryRepair = false;
+  let sessionDirectoryRepair = false;
   let sessionVersion = 0;
   const normalize = (content: string) => content.replace(/\r\n?/g, '\n');
   const read = async () => {
@@ -72,6 +75,8 @@ export function createFileEditing(
     const conflict = selectedConflict;
     const snapshot = selectedSnapshot;
     sessionConflict = conflict;
+    sessionDirectoryRepair = pendingDirectoryRepair;
+    pendingDirectoryRepair = false;
     selectedConflict = undefined;
     selectedSnapshot = undefined;
     const result = await read();
@@ -103,6 +108,9 @@ export function createFileEditing(
     return result;
   };
   return {
+    prepareDirectoryRepair: () => {
+      pendingDirectoryRepair = true;
+    },
     selectConflict: (record, snapshotContent) => {
       selectedConflict = record && { ...record };
       selectedSnapshot = record ? snapshotContent : undefined;
@@ -115,10 +123,7 @@ export function createFileEditing(
         conflicts && conflicts.status === 'available'
           ? conflicts.records
               .filter(({ state }) => state === 'unfixed')
-              .map(({ matchText, description }) => ({
-                matchText,
-                description,
-              }))
+              .map(({ matchText, description }) => ({ matchText, description }))
           : undefined;
       return { content, annotations };
     },
@@ -126,13 +131,15 @@ export function createFileEditing(
       options.signal?.throwIfAborted();
       const conflict = sessionConflict;
       const version = sessionVersion;
-      if (conflict) {
+      if (conflict || (wiki && sessionDirectoryRepair)) {
         const current = await read();
         options.signal?.throwIfAborted();
         if (version !== sessionVersion)
           throw new DOMException('Edit cancelled', 'AbortError');
-        if (!wikiBaseline || current.wikiSource !== wikiBaseline)
+        if (wikiBaseline === undefined || current.wikiSource !== wikiBaseline)
           throw onStaleDraft?.() ?? new Error(getFileChangedDuringEdit());
+      }
+      if (conflict && wikiBaseline !== undefined) {
         try {
           content = prepareWikiManualConflictSave(
             wikiBaseline,
@@ -144,6 +151,11 @@ export function createFileEditing(
           throw new Error(getWikiManualConflictError(error.code), {
             cause: error,
           });
+        }
+      } else if (wikiBaseline !== undefined) {
+        const { payloads, complete } = splitWikiMetadata(wikiBaseline);
+        if (complete && payloads.length) {
+          content = markWikiBodyEnd(content);
         }
       }
       if (!wiki) {
@@ -161,46 +173,31 @@ export function createFileEditing(
       notify?.('saving');
       let indexingTaskId: string | undefined;
       try {
-        const result = await client.request<{
-          task_id?: string;
-          semantic_status?: string;
-          vector_status?: string;
-        }>({
-          method: 'POST',
-          path: OV_PATHS.contentWrite,
-          body: {
-            uri,
-            content,
-            mode: 'replace',
-            // The native write contract preserves and updates Wiki conflict history.
-            ...(wiki ? { resolve_conflicts: true, use_snapshot: true } : {}),
-          },
+        indexingTaskId = await writeEditedFileContent({
+          client,
+          uri,
+          content,
+          wiki,
           options,
         });
-        options.signal?.throwIfAborted();
-        if (
-          wiki &&
-          (result?.semantic_status === 'queued' ||
-            result?.vector_status === 'queued') &&
-          typeof result.task_id === 'string'
-        ) {
-          indexingTaskId = result.task_id;
-        }
       } catch (error) {
         notify?.();
         throw error;
       }
       notify?.('success', indexingTaskId);
-      selectedConflict = undefined;
-      selectedSnapshot = undefined;
-      sessionConflict = undefined;
+      resetSelection();
     },
     onSave,
     onCancel: () => {
       sessionVersion++;
-      selectedConflict = undefined;
-      selectedSnapshot = undefined;
-      sessionConflict = undefined;
+      pendingDirectoryRepair = false;
+      resetSelection();
     },
   };
+  function resetSelection() {
+    selectedConflict = undefined;
+    selectedSnapshot = undefined;
+    sessionConflict = undefined;
+    sessionDirectoryRepair = false;
+  }
 }
