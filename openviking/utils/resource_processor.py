@@ -1176,6 +1176,29 @@ class ResourceProcessor:
             local_artifact_doc_rel = ""
             incremental_noop = False
             context_update_plan = None
+            semantic_source = self._semantic_source_metadata(
+                path=path,
+                prepared_resource=prepared_resource,
+                source_format=parse_result.source_format,
+            )
+            if (
+                semantic_source["kind"] in {"http", "feishu"}
+                and semantic_source["uri"].startswith(("http://", "https://"))
+                and parse_result.source_format
+                not in {
+                    None,
+                    "",
+                    "directory",
+                    "zip",
+                    "repository",
+                    "file",
+                    "unknown",
+                    "image",
+                    "audio",
+                    "video",
+                }
+            ):
+                semantic_source["scope"] = "document"
 
             if root_uri and temp_uri:
                 viking_fs = get_viking_fs()
@@ -1242,11 +1265,7 @@ class ResourceProcessor:
                         processing_mode=normalize_processing_mode(kwargs.get("processing_mode")),
                         ingest_options=ingest_options,
                         is_code_repo=parse_result.source_format == "repository",
-                        source_metadata=self._semantic_source_metadata(
-                            path=path,
-                            prepared_resource=prepared_resource,
-                            source_format=parse_result.source_format,
-                        ),
+                        source_metadata=semantic_source,
                         source_complete=not bool(parse_failures),
                         target_was_reserved=newly_reserved,
                         as_item=as_item,
@@ -1314,11 +1333,7 @@ class ResourceProcessor:
                 "context_update_plan": (
                     context_update_plan.to_dict() if context_update_plan is not None else None
                 ),
-                "semantic_source": self._semantic_source_metadata(
-                    path=path,
-                    prepared_resource=prepared_resource,
-                    source_format=parse_result.source_format,
-                ),
+                "semantic_source": semantic_source,
             }
             if defer_post_processing:
                 result["_post_process"] = prepared
@@ -1655,7 +1670,7 @@ class ResourceProcessor:
         prepared_resource: Optional["LocalResource"],
         source_format: Optional[str],
     ) -> Dict[str, str]:
-        """Return the stable origin metadata carried only by the import root."""
+        """Return the original source kind and URI for the import."""
 
         if prepared_resource is not None:
             return {
