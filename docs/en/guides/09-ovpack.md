@@ -1,14 +1,20 @@
 # OVPack Import and Export
 
 OVPack is OpenViking's recoverable content package format for migrating or
-backing up public content trees under `viking://`. It stores file content,
+backing up supported content trees under `viking://`. It stores file content,
 semantic sidecar files, portable index scalar fields, and optional dense vector
 snapshots.
+
+For maintenance-window steps, asynchronous archive completion, download, and an
+isolated restore rehearsal, see the
+[Backup and Restore Runbook](./ovpack-backup-runbook.md).
 
 OVPack is not a raw ZIP copy and is not a trusted publishing format. Import
 validates the manifest, file list, directory list, and checksums so package
 content cannot drift from the manifest. If an attacker can rewrite both content
 and manifest, rely on external signatures, secure transport, and access control.
+
+Storage encryption does not encrypt the exported package. Export reads through the transparent decryption layer and writes plaintext content into a normal ZIP archive. Protect the `.ovpack` file independently during storage and transfer; possession of the archive is enough to read its content without the source storage key.
 
 ## Supported Scope
 
@@ -16,16 +22,18 @@ Regular `export/import` handles one package root:
 
 - `viking://resources/...`
 - `viking://user/...`
+- `viking://agent/...`
 
 Full migration uses the separate `backup/restore` flow. It packages public
-scope roots together:
+scope roots together (these are namespace roots, not a statement that their content is publicly readable):
 
 - `viking://resources`
 - all `viking://user/{user_id}` content in the current account
+- `viking://agent`
 
 Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
 user content within the current account. Backup packages do not contain user
-accounts, API keys, or other authentication data.
+accounts or the server API-key registry. User files, including privacy configuration containing external credentials, are still part of the content tree; treat the archive accordingly.
 
 Sessions are included through the user namespace at
 `viking://user/{user_id}/sessions/{session_id}`. The
@@ -36,20 +44,13 @@ control files, and `.relations.json` are outside the OVPack migration scope.
 
 ## Working with Multi-Write Storage
 
-Multi-write storage only replicates writes that happen after it is enabled. It
-does not automatically copy historical files that already existed before
-`storage.agfs.backups` was turned on.
+V2 startup imports current V1 primary files into partitioned metadata and
+removes V1 sidecars. It does not remove extra old files from backups. Pause
+all instances and take a complete backup before the first V2 startup.
 
-When migrating an existing environment to multi-write mode, first move the
-existing dataset with OVPack, then enable multi-write storage.
-
-Recommended flow:
-
-1. Use `ov backup` or `ov export` to export the current dataset.
-2. Restore or import the dataset into the target storage environment.
-3. Validate data and index integrity in the target environment.
-4. Configure and enable multi-write storage.
-5. Resume normal writes and let multi-write handle future incremental copies.
+Once import starts, in-place rollback is unsupported. Restore the complete
+pre-import backup to return to V1. After startup, verify primary content with
+normal file APIs and monitor backup lag through Prometheus metrics.
 
 For more details, see the [Multi-Write Storage Guide](./13-multi-write-storage.md).
 
@@ -69,7 +70,7 @@ root is `my-project`, the imported URI is:
 viking://resources/imported/my-project
 ```
 
-Overwrite an existing root:
+To replace an existing root, first back up that target and confirm its entire subtree may be removed:
 
 ```bash
 ov import ./exports/my-project.ovpack viking://resources/imported/ --on-conflict overwrite
@@ -126,7 +127,7 @@ details include only one missing key to keep logs small.
 Python SDK:
 
 ```python
-report = await client.check_consistency(uri="viking://resources/my-project")
+report = client.check_consistency(uri="viking://resources/my-project")
 print(report["ok"], report["missing_records"])
 ```
 
@@ -155,57 +156,114 @@ Do not use `export viking://` for full migration. Use a backup package:
 
 ```bash
 ov backup ./backups/openviking.ovpack
-ov restore ./backups/openviking.ovpack --on-conflict overwrite
+```
+
+When exported or backed-up content exceeds the single-file threshold (default `256MB`, configurable via `pack.max_single_file_bytes`), the server rejects single-file mode and instructs callers to use multi-part sharding. Both `export` and `backup` accept `--max-part-size` to produce an OVPack v3 multi-part directory (`manifest.json` + `part-0001.ovpack`...); a single file larger than the part threshold occupies its own part:
+
+```bash
+# Multi-part export and backup (defaults to 256MB when no size value is given)
+ov export viking://resources/my-project ./exports/my-project --max-part-size 256MB
+ov backup ./backups/openviking --max-part-size 256MB
+
+# Import and restore auto-detect a single .ovpack file or a multi-part directory / manifest.json
+ov import ./exports/my-project viking://resources/imported/
+ov restore ./backups/openviking --on-conflict overwrite
 ```
 
 Backup packages can only be restored with `restore`; regular `import` rejects
 them.
 
+Limit client download bandwidth for export and backup:
+
+```bash
+ov backup ./backups/openviking --max-part-size 256MB --max-download-mbps 20
+ov export viking://resources/my-project ./exports/my-project.ovpack --max-download-mbps 10
+```
+
+Backup/export downloads default to **20 MB/s**. Use `--max-download-mbps` to
+override the rate, or `--max-download-mbps 0` for unlimited downloads.
+The rate is a CLI option only; there is no `ovcli.conf` setting.
+Rates accept decimals and use MB/s (1 MB = 1,000,000 bytes). All parts, retries,
+and the manifest share one budget per operation, measured in downloaded response
+content bytes. Separate clients or concurrent operations have separate budgets.
+Chunked reads and pacing apply backpressure; network buffers can still burst briefly.
+This does not limit server-side file reads, compression, or vector export work,
+and has no effect on task submissions that do not download an artifact.
+When capped, `timeout` still bounds connection, response-header, and individual
+network-read waits; intentional pacing does not count toward the read timeout.
+
 Backup reads live files and is not an atomic point-in-time snapshot. Content
 that changes during backup may represent different moments. Pause writes during
 the backup window when strict consistency is required.
 
-When restoring into a new environment, restore content first and then create
-users with the same `user_id` values found in the package. Existing user
-directories do not mean that user accounts exist, and the target environment
-generates new API keys.
+In API key mode, a new target needs an account and an admin identity **before** restore. The root key can create that identity but cannot call tenant-scoped pack APIs. Set `OPENVIKING_ROOT_API_KEY` to the target root key, then call the target server to create the account with a restore operator whose user ID is absent from the package:
+
+```bash
+curl -f -X POST http://localhost:1933/api/v1/admin/accounts \
+  -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"account_id": "acme", "admin_user_id": "restore-operator"}'
+```
+
+Use the returned `user_key` as `api_key` in a dedicated target client config, for example `restore.ovcli.conf`:
+
+```json
+{
+  "url": "http://localhost:1933",
+  "api_key": "<target-admin-user-key>"
+}
+```
+
+Account initialization already creates scope directories. Consequently, `fail` rejects a restore even when this new account contains no business data; choosing a different restore operator does not avoid that scope-level check. Confirm that the target contains **only the newly created account's initial content**, then restore with `overwrite`:
+
+```bash
+OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
+  ov restore ./backups/openviking.ovpack --on-conflict overwrite
+```
+
+For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten or deleted, or use a separate clean target. `overwrite` replaces matching paths and deletes target-only paths in the backup's declared scopes; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
+
+After restoring content, register the remaining users with the same `user_id` values found in the package. Existing user directories do not mean that user accounts exist. The target generates new API keys; source keys are not restored. Verify reads with each target user's key before switching clients.
 
 ## Python SDK
 
+Use source credentials for export/backup and a separately configured target client for import/restore across deployments. The full restore examples below assume you have completed the target-account and overwrite checks above. Queue completion alone does not prove a successful index rebuild; inspect errors and run a consistency check.
+
 ```python
-from openviking_sdk import AsyncHTTPClient
+from openviking_sdk import SyncHTTPClient
 
 
-async def migrate_project():
-    client = AsyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-    await client.initialize()
+def migrate_project():
+    client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
+    client.initialize()
     try:
-        await client.export_ovpack(
+        client.export_ovpack(
             uri="viking://resources/my-project",
             to="./exports/my-project.ovpack",
             include_vectors=False,
         )
 
-        imported_uri = await client.import_ovpack(
+        imported_uri = client.import_ovpack(
             file_path="./exports/my-project.ovpack",
             parent="viking://resources/imported/",
-            on_conflict="overwrite",
+            on_conflict="fail",
             vector_mode="auto",
         )
         print(imported_uri)
-        await client.wait_processed()
+        print(client.wait_processed())
+        print(client.check_consistency(uri=imported_uri))
     finally:
-        await client.close()
+        client.close()
 ```
 
 Full backup:
 
 ```python
-await client.backup_ovpack(
+client.backup_ovpack(
     to="./backups/openviking.ovpack",
     include_vectors=True,
 )
-await client.restore_ovpack(
+client.restore_ovpack(
     file_path="./backups/openviking.ovpack",
     on_conflict="overwrite",
     vector_mode="auto",
@@ -230,7 +288,7 @@ importedURI, err := client.ImportOVPack(
     outPath,
     "viking://resources/imported/",
     &openviking.ImportPackOptions{
-        OnConflict: "overwrite",
+        OnConflict: "fail",
         VectorMode: "auto",
     },
 )
@@ -274,7 +332,7 @@ the local `.ovpack`, then call the pack endpoint with `temp_file_id`.
 Export:
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/pack/export \
+curl -f -X POST http://localhost:1933/api/v1/pack/export \
   -H "Content-Type: application/json" \
   -H "X-API-Key: your-admin-key" \
   -d '{"uri":"viking://resources/my-project","include_vectors":false}' \
@@ -285,19 +343,19 @@ Import:
 
 ```bash
 TEMP_FILE_ID=$(
-  curl -sS -X POST http://localhost:1933/api/v1/resources/temp_upload \
+  curl -fsS -X POST http://localhost:1933/api/v1/resources/temp_upload \
     -H "X-API-Key: your-admin-key" \
     -F "file=@./exports/my-project.ovpack" \
-  | jq -r ".result.temp_file_id"
+  | jq -er ".result.temp_file_id"
 )
 
-curl -X POST http://localhost:1933/api/v1/pack/import \
+curl -f -X POST http://localhost:1933/api/v1/pack/import \
   -H "Content-Type: application/json" \
   -H "X-API-Key: your-admin-key" \
   -d "{
     \"temp_file_id\": \"$TEMP_FILE_ID\",
     \"parent\": \"viking://resources/imported/\",
-    \"on_conflict\": \"overwrite\",
+    \"on_conflict\": \"fail\",
     \"vector_mode\": \"auto\"
   }"
 ```
@@ -305,7 +363,7 @@ curl -X POST http://localhost:1933/api/v1/pack/import \
 Full backup:
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/pack/backup \
+curl -f -X POST http://localhost:1933/api/v1/pack/backup \
   -H "Content-Type: application/json" \
   -H "X-API-Key: your-admin-key" \
   -d '{"include_vectors":true}' \
@@ -319,18 +377,41 @@ curl -X POST http://localhost:1933/api/v1/pack/backup \
 | Value | Behavior |
 | --- | --- |
 | `fail` | Default. Return `409 CONFLICT` when the target root exists. |
-| `overwrite` | Delete the existing root, then write package content and rebuild index state. |
+| `overwrite` | Replace the existing root with package content and rebuild index state; retry with overwrite if interrupted. |
 | `skip` | Return the existing root URI without writing package content. |
 
-`skip` is a root-level skip, not a file-level merge.
+Single-file and multi-part import/restore validate package integrity and vector compatibility
+before changing the target. Multi-part validation also checks every part, cross-part paths,
+and bundle counts. All validated local parts remain available until application finishes;
+this requires temporary disk space for the uploaded bundle. Only one ZIP reader is open at a time.
 
-The table above describes regular `import`. For full `restore`, `overwrite`
-performs a merge-upsert: missing target paths are created, matching paths are
-overwritten, and target-only paths absent from the backup are preserved. Restore
-does not delete the full `viking://resources` or `viking://user` tree, and it
-does not create or write the aggregate `viking://user` container itself.
-Vectors are restored or recomputed only for package content that is added or
-overwritten; vectors for target-only content remain unchanged.
+Overwrite prepares file metadata and vector IDs without copying old files or exporting old
+vectors. On unencrypted storage it checks sizes before reading matching files to compare
+plaintext checksums; encrypted storage compares plaintext without using ciphertext sizes.
+Identical file writes are skipped. Files without checksums are written directly. Metadata and vector
+IDs still consume memory proportional to the target size. Old vectors are cleared before
+replacement; target-only files are removed after all package files and synchronous vectors
+are applied. Type conflicts remove the conflicting path and its descendants first.
+Preparation failures leave target content unchanged.
+Explicit target ACL rules are retained in index metadata while semantic vectors are replaced.
+Their placeholder embeddings are rebuilt during index restoration or recomputation.
+
+There is no automatic rollback or rollback option. Before replacing valuable data, run
+`ov backup` yourself or restore into a clean target. A failure, cancellation, or crash after
+writing starts may leave partial content or indexes. Submit a fresh `ov import` or
+`ov restore` with `--on-conflict overwrite` and the same package to complete replacement.
+Tasks retain `target_may_be_partial: true` until successful terminal completion, including
+background indexing; `files_written: true` alone does not establish index completion.
+Failure to record the initial writing state aborts before content mutation.
+
+For full restore, replacement is limited to the scopes declared by the backup. Target-only
+paths in those scopes are deleted; other scopes and excluded runtime/control files remain.
+Restore does not write the aggregate `viking://user` container itself.
+`skip` skips the whole existing root or restore, rather than merging individual files.
+Multi-part recomputation is submitted only after every part's files have been applied.
+Pack task locks serialize import/restore tasks; they do not provide a maintenance mode
+that blocks ordinary business reads/writes or task cancellation. Pause business writes
+externally for the restore window and verify task completion and index consistency.
 
 Every conflict policy first validates the complete manifest, files, checksums,
 and vector metadata. A corrupt package fails even with `skip`; it cannot return
@@ -356,7 +437,7 @@ my-project/_ovpack/manifest.json
 Dotfiles are no longer escaped with `_._`. `_ovpack/` stores OVPack internal
 metadata and is not imported as user content.
 
-The manifest stores package structure, file checksums, and checksums for
+The following manifest is illustrative (placeholder checksums do not form a valid package). It stores package structure, file checksums, and checksums for
 internal index files. It does not inline per-file index records:
 
 ```json
@@ -491,7 +572,7 @@ Result:
 viking://resources/imported/a
 ```
 
-Top-level scope packages can only be imported to `viking://`:
+Top-level scope packages can only be imported to `viking://`. Overwriting an existing `resources` or `agent` root requires the ROOT role.
 
 ```bash
 ov export viking://resources ./exports/resources.ovpack
@@ -565,7 +646,7 @@ re-export from an environment that can read that version.
 | `source path is incompatible with target path` | Structured scope root depth would change | Import into the correct system parent directory. |
 | `Top-level scope ovpack packages must be imported to viking://` | A top-level scope package was imported to a non-root parent | Import to `viking://`. |
 | `Backup ovpack packages must be restored` | A backup package was imported with regular import | Use `ov restore`. |
-| `Resource already exists` | Target root already exists | Use `--on-conflict overwrite` or `--on-conflict skip`. |
+| `Resource already exists` | Target root already exists | Choose a new target parent, use `--on-conflict skip` to keep the existing root, or back it up and use `--on-conflict overwrite` to replace it. |
 | `incomplete OpenViking vector index snapshot` | `--include-vectors` found missing index records in the export range | Run `ov system consistency <uri>` to locate the issue, then wait for processing or reindex. |
 | `dense vector snapshot is incompatible` | Package embedding metadata does not match current config | Use `--vector-mode recompute`, or switch to a compatible config. |
 
@@ -587,6 +668,6 @@ migration and know the environments are compatible.
 
 **What if large package imports are slow?**
 
-Default import rebuilds target semantic and vector state. For large migrations,
+Import preserves packaged semantic sidecars and enqueues vector recomputation when a compatible dense snapshot is not restored. For large migrations,
 use `--include-vectors` to reduce recomputation, or split content into smaller
 OVPack files and import them in batches.

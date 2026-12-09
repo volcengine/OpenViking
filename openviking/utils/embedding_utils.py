@@ -7,18 +7,27 @@ Common logic for creating Context objects and enqueuing them to EmbeddingQueue.
 """
 
 import os
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 from charset_normalizer import from_bytes
 
-from openviking.core.context import Context, ContextLevel, ResourceContentType, Vectorize
+from openviking.core.context import (
+    Context,
+    ContextLevel,
+    ContextType,
+    ResourceContentType,
+    Vectorize,
+)
 from openviking.core.namespace import (
     context_type_for_uri,
     is_session_uri,
     owner_space_for_uri,
 )
+from openviking.observability.log_safety import safe_uri_for_log
 from openviking.parse.parsers.media.utils import (
     MPEG_TS_PROBE_BYTES,
     is_mpeg_ts,
@@ -27,11 +36,12 @@ from openviking.parse.parsers.upload_utils import is_text_file
 from openviking.server.identity import RequestContext
 from openviking.service.task_work_index import TaskWorkRejected
 from openviking.storage.abstract_overview import body_for_preview, embedding_text_for_body
-from openviking.storage.acl import CreatorAclGrant
+from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.queuefs import get_queue_manager
+from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
 from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
+from openviking.storage.resource_rnfv import NON_PORTABLE_VECTOR_RECORD_FIELDS
 from openviking.storage.viking_fs import LS_ALL_NODES, get_viking_fs
-from openviking.telemetry.request_wait_tracker import get_request_wait_tracker
 from openviking.utils.embedding_input import truncate_embedding_input
 from openviking.utils.image_search import image_bytes_to_model_data_uri
 from openviking.utils.ingest_options import IngestOptions
@@ -62,25 +72,44 @@ def _truncate_abstract_bytes(abstract: str) -> str:
     return encoded[:_ABSTRACT_MAX_BYTES].decode("utf-8", errors="ignore")
 
 
-_PORTABLE_SCALAR_FIELDS = frozenset(
-    {
-        "type",
-        "level",
-        "name",
-        "description",
-        "tags",
-        "abstract",
-    }
-)
-
-
 def _apply_scalar_overrides(embedding_msg, overrides: Optional[Dict[str, Any]]) -> None:
     if not embedding_msg or not overrides:
         return
-    for field in _PORTABLE_SCALAR_FIELDS:
-        value = overrides.get(field)
-        if value is not None:
-            embedding_msg.context_data[field] = value
+    record_id = overrides.get("_record_id")
+    if record_id:
+        # Internal queue metadata, removed by TextEmbeddingHandler before upsert.
+        embedding_msg.context_data["_upsert_record_id"] = str(record_id)
+    for field, value in overrides.items():
+        if field.startswith("_") or field in NON_PORTABLE_VECTOR_RECORD_FIELDS or value is None:
+            continue
+        embedding_msg.context_data[field] = value
+
+
+def _apply_planned_field_patch(
+    embedding_msg,
+    field_patch: FieldPatch | None,
+) -> None:
+    """Attach a MERGE patch without overwriting the exact-get base prematurely."""
+
+    if not embedding_msg or embedding_msg.action is not IndexAction.MERGE:
+        return
+    patch_values = {
+        field: value
+        for field, value in (field_patch.values if field_patch is not None else {}).items()
+        if not field.startswith("_")
+        and field not in NON_PORTABLE_VECTOR_RECORD_FIELDS
+        and value is not None
+    }
+    for field in patch_values:
+        embedding_msg.context_data.pop(field, None)
+    embedding_msg.payload.field_patch = (
+        FieldPatch(
+            values=patch_values,
+            modes=field_patch.modes if field_patch is not None else {},
+        )
+        if patch_values
+        else None
+    )
 
 
 def _apply_ingest_options(
@@ -88,41 +117,47 @@ def _apply_ingest_options(
     ingest_options: IngestOptions | None,
 ) -> None:
     ingest_options = IngestOptions.from_value(ingest_options)
-    if not embedding_msg or ingest_options.search_tags is None:
+    if not embedding_msg:
         return
-    embedding_msg.context_data["search_tags"] = list(ingest_options.search_tags or [])
-    embedding_msg.context_data["_upsert_options"] = {
-        "search_tag_mode": ingest_options.search_tag_mode
-    }
+    if ingest_options.acl_update is not None:
+        embedding_msg.context_data.setdefault("_upsert_options", {})["acl_update"] = (
+            ingest_options.acl_update.model_dump(mode="json")
+        )
+    if ingest_options.search_tags is None:
+        return
+    tag_mode = IngestOptions.vector_search_tag_mode(ingest_options.search_tag_mode)
+    incoming_tags = list(ingest_options.search_tags or [])
+    if tag_mode == "append" and (
+        embedding_msg.action is IndexAction.MERGE
+        or embedding_msg.context_data.get("_upsert_options", {}).get("partial_update") is False
+    ):
+        from openviking.utils.tags import merge_search_tags
+
+        incoming_tags = merge_search_tags(
+            embedding_msg.context_data.get("search_tags"), incoming_tags
+        )
+    embedding_msg.context_data["search_tags"] = incoming_tags
+    embedding_msg.context_data.setdefault("_upsert_options", {})["search_tag_mode"] = tag_mode
+
+
+EmbeddingWriter = Callable[[EmbeddingMsg], Awaitable[bool]]
+
+
+def queued_embedding_writer() -> EmbeddingWriter:
+    manager = get_queue_manager()
+    return partial(_enqueue_embedding_message, manager.get_queue(manager.EMBEDDING))
 
 
 async def _enqueue_embedding_message(
     embedding_queue,
     embedding_msg,
     *,
-    failure_message: str,
+    failure_message: str = "Failed to enqueue embedding message",
 ) -> bool:
-    """Persist one embedding message and settle request tracking on enqueue failure."""
-    wait_tracker = get_request_wait_tracker()
-    wait_tracker.register_embedding_root(embedding_msg.telemetry_id, embedding_msg.id)
-
-    try:
-        enqueue_id = await embedding_queue.enqueue(embedding_msg)
-    except BaseException as exc:
-        wait_tracker.mark_embedding_failed(
-            embedding_msg.telemetry_id,
-            embedding_msg.id,
-            f"{failure_message}: {exc}",
-        )
-        raise
-
+    """Persist one embedding message."""
+    enqueue_id = await embedding_queue.enqueue(embedding_msg)
     if not enqueue_id:
-        wait_tracker.mark_embedding_failed(
-            embedding_msg.telemetry_id,
-            embedding_msg.id,
-            failure_message,
-        )
-        return False
+        raise RuntimeError(failure_message)
     return True
 
 
@@ -162,10 +197,12 @@ async def _resolve_context_timestamps(
     ctx: Optional[RequestContext],
     *,
     preserve_existing_created_at: bool = False,
+    viking_fs: Any = None,
 ) -> tuple[datetime, datetime]:
     updated_at = datetime.now(timezone.utc)
     try:
-        stat_result = await get_viking_fs().stat(uri, ctx=ctx, skip_count=True)
+        fs = viking_fs if viking_fs is not None else get_viking_fs()
+        stat_result = await fs.stat_raw(uri, ctx=ctx)
         stat_mod_time = _coerce_datetime((stat_result or {}).get("modTime"))
         if stat_mod_time is not None:
             updated_at = stat_mod_time
@@ -271,6 +308,7 @@ async def _build_image_data_uri(
     file_name: str,
     viking_fs,
     ctx: Optional[RequestContext],
+    content: Optional[bytes] = None,
 ) -> Optional[str]:
     """Read an image file and encode it as a base64 ``data:`` URI.
 
@@ -279,11 +317,16 @@ async def _build_image_data_uri(
     Returns None if the image cannot be read.
     """
     try:
-        content = await viking_fs.read_file_bytes(file_path, ctx=ctx)
+        if content is None:
+            content = await viking_fs.read_file_bytes(file_path, ctx=ctx)
         image_config = getattr(get_openviking_config(), "image", None)
         return image_bytes_to_model_data_uri(content, file_name, config=image_config)
     except Exception as e:
-        logger.warning(f"Failed to read image for multimodal vectorization {file_path}: {e}")
+        logger.debug(
+            "image encoding unavailable for vectorization uri=%s error_type=%s",
+            safe_uri_for_log(file_path),
+            type(e).__name__,
+        )
         return None
 
 
@@ -292,16 +335,21 @@ async def _resolve_resource_content_type(
     file_name: str,
     viking_fs: Any,
     ctx: Optional[RequestContext],
+    file_content: Optional[bytes] = None,
 ) -> Optional[ResourceContentType]:
     content_type = get_resource_content_type(file_name)
     if Path(file_name).suffix.lower() != ".ts":
         return content_type
     try:
-        prefix = await viking_fs.read(
-            file_path,
-            offset=0,
-            size=MPEG_TS_PROBE_BYTES,
-            ctx=ctx,
+        prefix = (
+            file_content[:MPEG_TS_PROBE_BYTES]
+            if file_content is not None
+            else await viking_fs.read(
+                file_path,
+                offset=0,
+                size=MPEG_TS_PROBE_BYTES,
+                ctx=ctx,
+            )
         )
     except Exception:
         return content_type
@@ -315,6 +363,52 @@ def _coerce_text_file_content(raw: Any) -> str:
     if isinstance(raw, bytes):
         return _decode_text_bytes(raw)
     return raw or ""
+
+
+_CONTENT_MATERIALIZED_TYPES = frozenset({ContextType.RESOURCE.value, ContextType.SKILL.value})
+
+
+def _is_text_content(file_name: str, content_type: Optional[ResourceContentType]) -> bool:
+    return content_type is ResourceContentType.TEXT or (
+        content_type is None and is_text_file(file_name)
+    )
+
+
+async def materialize_record_content(
+    *,
+    uri: str | None,
+    context_type: str | None,
+    is_leaf: bool,
+    fallback: str,
+    preloaded: Any = None,
+    viking_fs: Any = None,
+    ctx: Optional[RequestContext] = None,
+    read_raw: Callable[[], bytes] | None = None,
+) -> str:
+    """Resolve bounded full-text ``content`` for a vector record."""
+    from openviking.storage.viking_vector_index_backend import VIKINGDB_CONTENT_MAX_SIZE
+
+    if isinstance(preloaded, str):
+        return preloaded[:VIKINGDB_CONTENT_MAX_SIZE]
+    if is_leaf and uri and context_type in _CONTENT_MATERIALIZED_TYPES:
+        file_name = uri.rsplit("/", 1)[-1]
+        fs = None
+        if read_raw is None:
+            from openviking.storage.viking_fs import get_viking_fs as _get_viking_fs
+
+            fs = viking_fs if viking_fs is not None else _get_viking_fs()
+            resolved = await _resolve_resource_content_type(uri, file_name, fs, ctx)
+        else:
+            resolved = get_resource_content_type(file_name)
+        if _is_text_content(file_name, resolved):
+            raw = read_raw() if read_raw is not None else await fs.read_file(uri, ctx=ctx)
+            if read_raw is not None and isinstance(raw, bytes):
+                resolved = await _resolve_resource_content_type(
+                    uri, file_name, None, None, file_content=raw
+                )
+            if _is_text_content(file_name, resolved):
+                return _coerce_text_file_content(raw)[:VIKINGDB_CONTENT_MAX_SIZE]
+    return str(fallback or "")[:VIKINGDB_CONTENT_MAX_SIZE]
 
 
 def _looks_like_binary_bytes(raw: bytes) -> bool:
@@ -363,9 +457,17 @@ async def vectorize_directory_meta(
     include_overview: bool = True,
     scalar_overrides: Optional[Dict[int, Dict[str, Any]]] = None,
     ingest_options: IngestOptions | None = None,
-    creator_acl_grant: CreatorAclGrant | None = None,
     include_abstract: bool = True,
-) -> None:
+    meta: Optional[Dict[str, Any]] = None,
+    *,
+    content_is_body: bool = False,
+    actions: Optional[Dict[int, IndexAction | str]] = None,
+    field_patches: Optional[Dict[int, FieldPatch]] = None,
+    telemetry_id: str | None = None,
+    md5s: Optional[Dict[int, str]] = None,
+    write_embedding: EmbeddingWriter | None = None,
+    viking_fs: Any = None,
+) -> set[int]:
     """
     Vectorize directory metadata (.abstract.md and .overview.md).
 
@@ -374,127 +476,107 @@ async def vectorize_directory_meta(
     # Callers may provide either freshly generated bodies or raw sidecar bytes
     # read during reindex/import. Normalize at this shared boundary so protected
     # operational metadata never leaks into vector text or rerank scalars.
-    abstract = body_for_preview(abstract)
-    overview = body_for_preview(overview)
+    # Skill producers have already extracted the bodies. Their Markdown may
+    # itself start with YAML frontmatter, which must not be parsed as OKF again.
+    if not content_is_body:
+        abstract = body_for_preview(abstract)
+        overview = body_for_preview(overview)
     first_enqueue_error: Optional[Exception] = None
+    enqueued_levels: set[int] = set()
     try:
         if not ctx:
-            logger.warning("No context provided for vectorization")
-            return
+            logger.info(
+                "directory vectorization skipped; request context missing", extra={"degraded": True}
+            )
+            return enqueued_levels
 
-        queue_manager = get_queue_manager()
-        embedding_queue = queue_manager.get_queue(queue_manager.EMBEDDING)
+        submit = write_embedding or queued_embedding_writer()
 
         parent_uri = VikingURI(uri).parent.uri
         owner_space = owner_space_for_uri(uri)
 
-        created_at, updated_at = await _resolve_context_timestamps(uri, ctx)
+        created_at, updated_at = await _resolve_context_timestamps(uri, ctx, viking_fs=viking_fs)
         # Cap the abstract scalar below the bytes_row 65535-byte limit. #2774
         # added this for the memory path; the resource indexing paths (here and
         # index_resource, which feeds this function) were missed, so an
         # .abstract.md / overview > 65535 UTF-8 bytes still fails embedding enqueue.
         abstract = _truncate_abstract_bytes(abstract)
 
-        if include_abstract:
-            # Vectorize L0: .abstract.md (abstract)
-            context_abstract = Context(
+        # L1 stores the overview in the abstract scalar so Rerank sees L1 text
+        # instead of the L0 abstract (see 03-context-layers.md).
+        level_specs = (
+            (ContextLevel.ABSTRACT, include_abstract, abstract, abstract),
+            (ContextLevel.OVERVIEW, include_overview, _truncate_abstract_bytes(overview), overview),
+        )
+        for level, enabled, level_abstract, level_body in level_specs:
+            if not enabled:
+                continue
+            level_int = int(level.value)
+            context = Context(
                 uri=uri,
                 parent_uri=parent_uri,
                 is_leaf=False,
-                abstract=abstract,
+                abstract=level_abstract,
                 context_type=context_type,
-                level=ContextLevel.ABSTRACT,
+                level=level,
                 created_at=created_at,
                 updated_at=updated_at,
                 user=ctx.user,
                 account_id=ctx.account_id,
                 owner_space=owner_space,
+                meta=meta,
+                md5=(md5s or {}).get(level_int),
             )
-            context_abstract.set_vectorize(
-                Vectorize(text=embedding_text_for_body(ContextLevel.ABSTRACT, uri, abstract))
+            context.set_vectorize(Vectorize(text=embedding_text_for_body(level, uri, level_body)))
+            msg = EmbeddingMsgConverter.from_context(
+                context,
+                action=IndexAction((actions or {}).get(level_int, IndexAction.MERGE)),
+                telemetry_id=telemetry_id,
             )
-            msg_abstract = EmbeddingMsgConverter.from_context(
-                context_abstract, creator_acl_grant
-            )
-            _apply_scalar_overrides(
-                msg_abstract,
-                (scalar_overrides or {}).get(int(ContextLevel.ABSTRACT.value)),
-            )
-            _apply_ingest_options(msg_abstract, ingest_options)
-            if msg_abstract:
-                try:
-                    enqueued = await _enqueue_embedding_message(
-                        embedding_queue,
-                        msg_abstract,
-                        failure_message=f"Failed to enqueue directory L0 vector for {uri}",
+            _apply_scalar_overrides(msg, (scalar_overrides or {}).get(level_int))
+            _apply_planned_field_patch(msg, (field_patches or {}).get(level_int))
+            _apply_ingest_options(msg, ingest_options)
+            if not msg:
+                continue
+            if level is ContextLevel.ABSTRACT:
+                item_root = ingest_options.item_root if ingest_options else None
+                if item_root and item_root["uri"].rstrip("/") == uri.rstrip("/"):
+                    msg.context_data.update(
+                        item_uuids=item_root["item_uuids"], item_attrs=item_root["item_attrs"]
                     )
-                    if enqueued:
-                        logger.debug(f"Enqueued directory L0 (abstract) for vectorization: {uri}")
-                except TaskWorkRejected:
-                    logger.debug("Skipped directory vectorization for cancelling task: %s", uri)
-                    return
-                except Exception as e:
-                    logger.error(
-                        f"Failed to enqueue directory L0 (abstract) for vectorization: {uri}: {e}",
-                        exc_info=True,
+            try:
+                if await submit(msg):
+                    enqueued_levels.add(level_int)
+                    logger.debug(
+                        "directory vectorization enqueued uri=%s level=%d",
+                        safe_uri_for_log(uri),
+                        level_int,
                     )
+            except TaskWorkRejected:
+                logger.debug(
+                    "directory vectorization skipped; task cancelling uri=%s",
+                    safe_uri_for_log(uri),
+                )
+                return enqueued_levels
+            except Exception as e:
+                logger.debug(
+                    "directory vectorization enqueue failed uri=%s level=%d error_type=%s",
+                    safe_uri_for_log(uri),
+                    level_int,
+                    type(e).__name__,
+                )
+                if first_enqueue_error is None:
                     first_enqueue_error = e
-
-        if include_overview:
-            # Vectorize L1: .overview.md (overview)
-            # Store the overview itself in the abstract scalar so Rerank sees
-            # L1 text instead of the L0 abstract (see 03-context-layers.md).
-            context_overview = Context(
-                uri=uri,
-                parent_uri=parent_uri,
-                is_leaf=False,
-                abstract=_truncate_abstract_bytes(overview),
-                context_type=context_type,
-                level=ContextLevel.OVERVIEW,
-                created_at=created_at,
-                updated_at=updated_at,
-                user=ctx.user,
-                account_id=ctx.account_id,
-                owner_space=owner_space,
-            )
-            context_overview.set_vectorize(
-                Vectorize(text=embedding_text_for_body(ContextLevel.OVERVIEW, uri, overview))
-            )
-            msg_overview = EmbeddingMsgConverter.from_context(
-                context_overview, creator_acl_grant
-            )
-            _apply_scalar_overrides(
-                msg_overview,
-                (scalar_overrides or {}).get(int(ContextLevel.OVERVIEW.value)),
-            )
-            _apply_ingest_options(msg_overview, ingest_options)
-            if msg_overview:
-                try:
-                    enqueued = await _enqueue_embedding_message(
-                        embedding_queue,
-                        msg_overview,
-                        failure_message=f"Failed to enqueue directory L1 vector for {uri}",
-                    )
-                    if enqueued:
-                        logger.debug(f"Enqueued directory L1 (overview) for vectorization: {uri}")
-                except TaskWorkRejected:
-                    logger.debug("Skipped directory vectorization for cancelling task: %s", uri)
-                    return
-                except Exception as e:
-                    logger.error(
-                        f"Failed to enqueue directory L1 (overview) for vectorization: {uri}: {e}",
-                        exc_info=True,
-                    )
-                    if first_enqueue_error is None:
-                        first_enqueue_error = e
         if first_enqueue_error is not None:
             raise first_enqueue_error
     except Exception as e:
-        logger.error(
-            f"Failed to vectorize directory metadata for {uri}: {e}",
-            exc_info=True,
+        logger.debug(
+            "directory metadata vectorization failed uri=%s error_type=%s",
+            safe_uri_for_log(uri),
+            type(e).__name__,
         )
         raise
+    return enqueued_levels
 
 
 async def vectorize_file(
@@ -506,8 +588,15 @@ async def vectorize_file(
     use_summary: bool = False,
     preserve_existing_created_at: bool = False,
     scalar_override: Optional[Dict[str, Any]] = None,
+    field_patch: FieldPatch | None = None,
     ingest_options: IngestOptions | None = None,
-    creator_acl_grant: CreatorAclGrant | None = None,
+    file_md5: Optional[str] = None,
+    file_content: Optional[bytes] = None,
+    materialize_content: bool = False,
+    action: str = "merge",
+    telemetry_id: str | None = None,
+    write_embedding: EmbeddingWriter | None = None,
+    viking_fs: Any = None,
 ) -> bool:
     """
     Vectorize a single file.
@@ -519,12 +608,13 @@ async def vectorize_file(
     """
     try:
         if not ctx:
-            logger.warning("No context provided for vectorization")
+            logger.info(
+                "file vectorization skipped; request context missing", extra={"degraded": True}
+            )
             return False
 
-        queue_manager = get_queue_manager()
-        embedding_queue = queue_manager.get_queue(queue_manager.EMBEDDING)
-        viking_fs = get_viking_fs()
+        submit = write_embedding or queued_embedding_writer()
+        resolved_fs = viking_fs if viking_fs is not None else get_viking_fs()
 
         file_name = summary_dict.get("name") or os.path.basename(file_path)
         summary = summary_dict.get("summary", "")
@@ -535,6 +625,7 @@ async def vectorize_file(
             file_path,
             ctx,
             preserve_existing_created_at=preserve_existing_created_at,
+            viking_fs=resolved_fs,
         )
         context = Context(
             uri=file_path,
@@ -549,100 +640,194 @@ async def vectorize_file(
             owner_space=owner_space_for_uri(file_path),
         )
 
-        content_type = await _resolve_resource_content_type(file_path, file_name, viking_fs, ctx)
-        embedding_cfg = get_openviking_config().embedding
-        configured_text_source = embedding_cfg.text_source
-        effective_text_source = TEXT_SOURCE_SUMMARY_FIRST if use_summary else configured_text_source
-        embed_summary = bool(summary and effective_text_source in SUMMARY_TEXT_SOURCES)
+        content_type: Optional[ResourceContentType] = None
+        if context_type == ContextType.MEMORY.value:
+            from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 
-        if content_type in (ResourceContentType.AUDIO, ResourceContentType.VIDEO):
-            effective_text = summary or file_name
-            context.abstract = effective_text
-            context.set_vectorize(Vectorize(text=effective_text))
-        elif content_type is None:
-            if summary:
-                logger.warning(
-                    f"Unsupported file type for {file_path}, falling back to summary for vectorization"
+            try:
+                raw_body = (
+                    file_content
+                    if file_content is not None
+                    else await resolved_fs.read_file(file_path, ctx=ctx)
                 )
-                context.set_vectorize(Vectorize(text=summary))
-            elif is_text_file(file_name):
-                content = _coerce_text_file_content(await viking_fs.read_file(file_path, ctx=ctx))
-                embedding_text = truncate_embedding_input(
-                    content,
-                    embedding_cfg.max_input_tokens,
-                )
-                del content
-                context.set_vectorize(Vectorize(text=embedding_text))
-            else:
-                logger.warning(
-                    f"Unsupported file type for {file_path} and no summary available, skipping vectorization"
-                )
+                body = _coerce_text_file_content(raw_body)
+            except Exception:
+                body = ""
+            memory_content = MemoryFileUtils.read(body).content if body else ""
+            vector_text = body or summary
+            if not vector_text:
                 return False
-        elif content_type == ResourceContentType.TEXT:
-            if embed_summary:
-                context.set_vectorize(Vectorize(text=summary))
-            else:
-                try:
+            context.abstract = _truncate_abstract_bytes(summary or memory_content or body)
+            context.level = ContextLevel.DETAIL
+            context.set_vectorize(Vectorize(text=vector_text))
+        else:
+            content_type = await _resolve_resource_content_type(
+                file_path, file_name, resolved_fs, ctx, file_content=file_content
+            )
+            resolver = getattr(resolved_fs, "_vector_config_resolver", None)
+            if resolver is None:
+                raise RuntimeError("Vectorization requires a vector config resolver")
+            embedding_cfg = (await resolver.resolve(ctx.account_id)).embedding
+            configured_text_source = embedding_cfg.text_source
+            effective_text_source = (
+                TEXT_SOURCE_SUMMARY_FIRST if use_summary else configured_text_source
+            )
+            embed_summary = bool(summary and effective_text_source in SUMMARY_TEXT_SOURCES)
+
+            if content_type in (ResourceContentType.AUDIO, ResourceContentType.VIDEO):
+                effective_text = summary or file_name
+                context.abstract = effective_text
+                context.set_vectorize(Vectorize(text=effective_text))
+            elif content_type is None:
+                if summary:
+                    logger.info(
+                        "unsupported file type; vectorizing summary uri=%s",
+                        safe_uri_for_log(file_path),
+                        extra={"degraded": True},
+                    )
+                    context.set_vectorize(Vectorize(text=summary))
+                elif is_text_file(file_name):
                     content = _coerce_text_file_content(
-                        await viking_fs.read_file(file_path, ctx=ctx)
+                        file_content
+                        if file_content is not None
+                        else await resolved_fs.read_file(file_path, ctx=ctx)
                     )
-                except Exception as e:
-                    logger.warning(
-                        f"Failed to read file content for {file_path}, falling back to summary: {e}"
-                    )
-                    if summary:
-                        context.set_vectorize(Vectorize(text=summary))
-                    else:
-                        logger.warning(
-                            f"No summary available for {file_path}, skipping vectorization"
-                        )
-                        return False
-                else:
                     embedding_text = truncate_embedding_input(
                         content,
                         embedding_cfg.max_input_tokens,
                     )
                     del content
                     context.set_vectorize(Vectorize(text=embedding_text))
-        elif content_type == ResourceContentType.IMAGE:
-            # Multimodal embedders consume both parts; text-only embedders fall back to summary.
-            image_uri = await _build_image_data_uri(file_path, file_name, viking_fs, ctx)
-            if image_uri:
-                context.set_vectorize(Vectorize(text=summary, images=[image_uri]))
+                else:
+                    logger.info(
+                        "unsupported file type without summary; skipping vectorization uri=%s",
+                        safe_uri_for_log(file_path),
+                        extra={"degraded": True, "skipped": 1},
+                    )
+                    return False
+            elif content_type == ResourceContentType.TEXT:
+                if embed_summary:
+                    context.set_vectorize(Vectorize(text=summary))
+                else:
+                    try:
+                        content = _coerce_text_file_content(
+                            file_content
+                            if file_content is not None
+                            else await resolved_fs.read_file(file_path, ctx=ctx)
+                        )
+                    except Exception as e:
+                        logger.debug(
+                            "file content unavailable for vectorization uri=%s error_type=%s",
+                            safe_uri_for_log(file_path),
+                            type(e).__name__,
+                        )
+                        if summary:
+                            logger.info(
+                                "file content unavailable; vectorizing summary uri=%s error_type=%s",
+                                safe_uri_for_log(file_path),
+                                type(e).__name__,
+                                extra={"degraded": True, "error_type": type(e).__name__},
+                            )
+                            context.set_vectorize(Vectorize(text=summary))
+                        else:
+                            logger.info(
+                                "file content and summary unavailable; skipping vectorization uri=%s error_type=%s",
+                                safe_uri_for_log(file_path),
+                                type(e).__name__,
+                                extra={
+                                    "degraded": True,
+                                    "skipped": 1,
+                                    "error_type": type(e).__name__,
+                                },
+                            )
+                            return False
+                    else:
+                        embedding_text = truncate_embedding_input(
+                            content,
+                            embedding_cfg.max_input_tokens,
+                        )
+                        del content
+                        context.set_vectorize(Vectorize(text=embedding_text))
+            elif content_type == ResourceContentType.IMAGE:
+                # Multimodal embedders consume both parts; text-only embedders fall back to summary.
+                image_uri = await _build_image_data_uri(
+                    file_path, file_name, resolved_fs, ctx, content=file_content
+                )
+                if image_uri:
+                    context.set_vectorize(Vectorize(text=summary, images=[image_uri]))
+                elif summary:
+                    logger.info(
+                        "image unavailable; vectorizing summary uri=%s",
+                        safe_uri_for_log(file_path),
+                        extra={"degraded": True},
+                    )
+                    context.set_vectorize(Vectorize(text=summary))
+                else:
+                    logger.info(
+                        "image and summary unavailable; skipping vectorization uri=%s",
+                        safe_uri_for_log(file_path),
+                        extra={"degraded": True, "skipped": 1},
+                    )
+                    return False
             elif summary:
+                # For non-text files, use summary
                 context.set_vectorize(Vectorize(text=summary))
             else:
                 logger.debug(
-                    f"Skipping image {file_path} (image unreadable and no summary available)"
+                    "file vectorization skipped; no text or summary uri=%s",
+                    safe_uri_for_log(file_path),
                 )
                 return False
-        elif summary:
-            # For non-text files, use summary
-            context.set_vectorize(Vectorize(text=summary))
-        else:
-            logger.debug(f"Skipping file {file_path} (no text content or summary)")
-            return False
 
-        embedding_msg = EmbeddingMsgConverter.from_context(context, creator_acl_grant)
+        # md5 fingerprints the final stored bytes so incremental diff can skip
+        # unchanged files. It is supplied by the upload site that already holds
+        # those bytes (parser output store / diff apply); vectorize_file never
+        # reads the file back just to hash it. Unknown (None) leaves md5 empty and
+        # diff falls back to comparing bytes.
+        if file_md5:
+            context.md5 = file_md5
+
+        resolved_action = IndexAction(action)
+        if resolved_action not in {IndexAction.UPSERT, IndexAction.MERGE}:
+            raise ValueError(f"vectorize_file only supports upsert or merge actions: {action}")
+        embedding_msg = EmbeddingMsgConverter.from_context(
+            context,
+            action=resolved_action,
+            telemetry_id=telemetry_id,
+        )
         if not embedding_msg:
             return False
 
-        _apply_scalar_overrides(embedding_msg, scalar_override)
         _apply_ingest_options(embedding_msg, ingest_options)
-        enqueued = await _enqueue_embedding_message(
-            embedding_queue,
-            embedding_msg,
-            failure_message=f"Failed to enqueue file vector for {file_path}",
-        )
+        _apply_scalar_overrides(embedding_msg, scalar_override)
+        if (
+            context_type in _CONTENT_MATERIALIZED_TYPES
+            and materialize_content
+            and file_content is not None
+            and _is_text_content(file_name, content_type)
+        ):
+            from openviking.storage.viking_vector_index_backend import VIKINGDB_CONTENT_MAX_SIZE
+
+            embedding_msg.context_data["_materialized_content"] = _coerce_text_file_content(
+                file_content
+            )[:VIKINGDB_CONTENT_MAX_SIZE]
+        _apply_planned_field_patch(embedding_msg, field_patch)
+        enqueued = await submit(embedding_msg)
         if not enqueued:
             return False
-        logger.debug(f"Enqueued file for vectorization: {file_path}")
+        logger.debug("file vectorization enqueued uri=%s", safe_uri_for_log(file_path))
 
     except TaskWorkRejected:
-        logger.debug("Skipped file vectorization for cancelling task: %s", file_path)
+        logger.debug(
+            "file vectorization skipped; task cancelling uri=%s", safe_uri_for_log(file_path)
+        )
         return False
     except Exception as e:
-        logger.error(f"Failed to vectorize file {file_path}: {e}", exc_info=True)
+        logger.debug(
+            "file vectorization failed uri=%s error_type=%s",
+            safe_uri_for_log(file_path),
+            type(e).__name__,
+        )
         raise
     return True
 
@@ -663,7 +848,7 @@ async def index_resource(
     ``"resource"``.
     """
     if is_session_uri(uri):
-        logger.info("Skipping indexing for session namespace: %s", uri)
+        logger.debug("session namespace indexing skipped uri=%s", safe_uri_for_log(uri))
         return
 
     viking_fs = get_viking_fs()
@@ -722,5 +907,9 @@ async def index_resource(
             )
 
     except Exception as e:
-        logger.error(f"Failed to scan directory {uri} for indexing: {e}")
+        logger.debug(
+            "directory indexing failed uri=%s error_type=%s",
+            safe_uri_for_log(uri),
+            type(e).__name__,
+        )
         raise

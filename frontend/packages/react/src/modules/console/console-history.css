@@ -1,0 +1,63 @@
+.ov-console__history {
+  display: flex;
+}
+.ov-console__history-content {
+  width: min(304px, calc(100vw - 48px));
+}
+.ov-console__history-content ul {
+  display: flex;
+  max-height: min(492px, calc(100dvh - 96px));
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ov-console__history-content li {
+  margin: 0;
+}
+.ov-console__history-content button:not(.arco-btn) {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 56px;
+  flex-direction: column;
+  gap: 2px;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ov-console__history-content button:not(.arco-btn):hover {
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+}
+.ov-console__history-content button:not(.arco-btn):disabled {
+  cursor: not-allowed;
+}
+.ov-console__history-content button:not(.arco-btn):focus-visible {
+  outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  outline-offset: -2px;
+}
+.ov-console__history-command {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  font-family: var(--ov-ui-font-mono, 'Roboto Mono', monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-console__history-time {
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  line-height: 18px;
+}
+.ov-console__history-empty {
+  min-height: 180px;
+  justify-content: center;
+}

@@ -88,6 +88,7 @@ class EventType(str, Enum):
     """Event type enumeration."""
 
     RESPONSE = "response"
+    INTERRUPT = "interrupt"
     TOOL_CALL = "tool_call"
     TOOL_RESULT = "tool_result"
     REASONING = "reasoning"
@@ -267,6 +268,12 @@ class ChatStreamEvent(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.now, description="Event timestamp")
 
 
+class ToolChatStreamEvent(ChatStreamEvent):
+    """An SSE event carrying the model-facing tool call ID."""
+
+    tool_call_id: str
+
+
 class SessionInfo(BaseModel):
     """Session information."""
 
@@ -304,6 +311,7 @@ class SessionDetailResponse(BaseModel):
 
     session: SessionInfo = Field(..., description="Session information")
     messages: List[ChatMessage] = Field(default_factory=list, description="Session messages")
+    estimated_tokens: int = Field(default=0, description="Estimated tokens in returned messages.")
 
 
 class HealthResponse(BaseModel):

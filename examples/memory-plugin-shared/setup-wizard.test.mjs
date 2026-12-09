@@ -1,10 +1,12 @@
+// First: the modules below read the home as they load.
+import "./testing/temp-home.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import test from "node:test";
-import { runSetupWizard } from "./lib/setup-wizard.mjs";
+import { runSetupWizard } from "../agent-hook-plugin/lib/setup-wizard.mjs";
 
 /**
  * Drive the wizard with scripted answers: readline writes a prompt without a
@@ -40,7 +42,7 @@ test("a missing config file is created at the candidate path", async () => {
 
     assert.equal(result.written, true);
     assert.equal(result.path, target);
-    assert.match(io.transcript(), new RegExp(`Config file: ${target}`));
+    assert.ok(io.transcript().includes(`Config file: ${target}\n`), io.transcript());
     assert.deepEqual(JSON.parse(await readFile(target, "utf-8")), {
       url: "http://127.0.0.1:1933",
       api_key: "sk-test",

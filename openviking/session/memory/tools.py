@@ -10,15 +10,25 @@ import json
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
+from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.session.memory.utils import add_line_numbers, line_count, slice_content_lines
-from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils, _serialize_datetime
+from openviking.session.memory.utils.uri import render_template
+from openviking.storage.abstract_overview import parse_abstract_overview
+from openviking.storage.expr import And, Eq
+from openviking.storage.internal_names import (
+    MULTIWRITE_EXACT_LOCK_FILE_PREFIX,
+    MULTIWRITE_PATH_LOCK_FILE,
+)
 from openviking.telemetry import tracer
+from openviking.utils.tags import normalize_search_tags
 from openviking.utils.token_estimation import estimate_text_tokens
 from openviking_cli.exceptions import NotFoundError
 from openviking_cli.utils import get_logger
 
 if TYPE_CHECKING:
-    from openviking.server.identity import ToolContext
+    from openviking.server.identity import RequestContext, ToolContext
+    from openviking.session.memory.dataclass import MemoryTypeSchema
 
 logger = get_logger(__name__)
 
@@ -27,6 +37,98 @@ _LLM_HIDDEN_MEMORY_FIELDS = {
     "source_extraction_ids",
     "last_update_trace_id",
 }
+
+_DIRECTORY_LIST_MAX_ENTRIES = 512
+
+
+async def list_memory_directory_entries(ctx: "ToolContext", uri: str) -> dict[str, Any]:
+    """Return a bounded list of visible direct children."""
+    rows = await ctx.viking_fs.ls(
+        uri,
+        include_abstract=False,
+        include_overview=False,
+        node_limit=_DIRECTORY_LIST_MAX_ENTRIES + 1,
+        sort_by="name",
+        ctx=ctx.request_ctx,
+        offset=0,
+    )
+    entries = []
+    for entry in rows[:_DIRECTORY_LIST_MAX_ENTRIES]:
+        name = entry.get("name", "")
+        entry_uri = entry.get("uri", "").rstrip("/")
+        if (
+            name
+            and not name.startswith(".")
+            and entry.get("access") not in {"denied", "container"}
+            and entry_uri.rpartition("/") == (uri, "/", name)
+        ):
+            entries.append({"name": name, "uri": entry_uri, "isDir": bool(entry.get("isDir"))})
+    return {"entries": entries, "truncated": len(rows) > _DIRECTORY_LIST_MAX_ENTRIES}
+
+
+async def memory_directory_entries(fs, uri: str, ctx: "RequestContext") -> dict[str, bool]:
+    # A browseable listing can omit ACL-filtered, hidden or internal files.
+    # The caller has authorized the directory, and each card is authorized on use.
+    entries = await fs._ls_entries(fs._uri_to_path(uri, ctx=ctx), filter_internal=False, ctx=ctx)
+    return {
+        entry["name"]: bool(fs._normalize_ls_entry(dict(entry)).get("isDir"))
+        for entry in entries
+        if entry["name"] != MULTIWRITE_PATH_LOCK_FILE
+        and not entry["name"].startswith(MULTIWRITE_EXACT_LOCK_FILE_PREFIX)
+    }
+
+
+async def discardable_memory_directory_file(
+    fs, uri: str, name: str, schema: "MemoryTypeSchema", ctx: "RequestContext"
+) -> bool:
+    if name not in {".abstract.md", ".overview.md", ".relations.json"}:
+        return False
+    raw = await fs.read_file(uri, ctx=ctx)
+    if not raw.strip():
+        return True
+    if name == ".relations.json":
+        return json.loads(raw) in ([], {})
+    document = parse_abstract_overview(raw)
+    generated_by = document.metadata.get("generated_by", {})
+    if document.legacy:
+        return False
+    generated_by_semantics = generated_by.get("component") == "SemanticProcessor"
+    if document.is_manual_abstract:
+        if name != ".abstract.md" or not generated_by_semantics or not schema.abstract_template:
+            return False
+        # The semantic processor also marks memory template presets as manual.
+        # Keep any edit to that preset and only discard the reproducible text.
+        category = uri.rsplit("/", 2)[1]
+        preset = render_template(
+            schema.abstract_template,
+            {
+                "memory_type": schema.memory_type,
+                "directory_name": category,
+                "subdirectory": category,
+            },
+        ).strip()
+        return bool(preset) and document.body.strip() == preset
+    return generated_by_semantics or generated_by == (
+        {"component": "MemoryUpdater", "trigger": "memory_update"}
+    )
+
+
+async def memory_search_tags(store, uri: str, ctx: "RequestContext") -> list[str]:
+    if store is None:
+        return []
+    records, cursor = await store.scroll(
+        filter=And([Eq("uri", uri), Eq("level", 2)]),
+        limit=2,
+        output_fields=["search_tags"],
+        ctx=ctx,
+    )
+    if len(records) > 1 or cursor is not None:
+        raise ValueError("Multiple detail index records for one memory file")
+    return (
+        normalize_search_tags(records[0].get("search_tags"), discard_invalid=True)
+        if records
+        else []
+    )
 
 
 def memory_maintenance_notice(
@@ -109,7 +211,9 @@ def add_tool_call_pair_to_messages(
         {
             "role": "user",
             "content": json.dumps(
-                {"tool_call_name": tool_name, "args": params, "result": result}, ensure_ascii=False
+                {"tool_call_name": tool_name, "args": params, "result": result},
+                ensure_ascii=False,
+                default=_serialize_datetime,
             ),
         }
     )
@@ -189,7 +293,10 @@ class MemoryReadTool(MemoryTool):
             "properties": {
                 "uri": {
                     "type": "string",
-                    "description": "Memory URI to read, e.g., 'viking://user/user123/memories/profile.md'",
+                    "description": (
+                        "Memory URI to read. e.g., current user: "
+                        "'viking://~/memories/profile.md'"
+                    ),
                 },
                 "offset": {
                     "type": "integer",
@@ -216,6 +323,7 @@ class MemoryReadTool(MemoryTool):
         offset = kwargs.get("offset", 0)
         limit = kwargs.get("limit", -1)
         try:
+            uri = validate_request_viking_uri(uri, ctx.request_ctx)
             content = await ctx.viking_fs.read_file(
                 uri,
                 ctx=ctx.request_ctx,
@@ -326,13 +434,19 @@ def _format_size(size_bytes: int) -> str:
 class MemoryLsTool(MemoryTool):
     """Tool to list directory contents."""
 
+    # Cap on recursive listing so a huge directory cannot flood the context.
+    _RECURSIVE_NODE_LIMIT = 500
+
     @property
     def name(self) -> str:
         return "ls"
 
     @property
     def description(self) -> str:
-        return "List directory content, includes abstract field when output='agent'"
+        return (
+            "List directory content. Pass recursive=true to include files in "
+            "subdirectories (returns 'relative/path size' per line)."
+        )
 
     @property
     def parameters(self) -> Dict[str, Any]:
@@ -341,7 +455,18 @@ class MemoryLsTool(MemoryTool):
             "properties": {
                 "uri": {
                     "type": "string",
-                    "description": "Directory URI to list, e.g., 'viking://user/user123/memories'",
+                    "description": (
+                        "Directory URI to list. e.g., current user: "
+                        "'viking://~/memories'"
+                    ),
+                },
+                "recursive": {
+                    "type": "boolean",
+                    "description": (
+                        "List files in all subdirectories with relative paths. "
+                        "Use this for memory directories organized into subfolders."
+                    ),
+                    "default": False,
                 },
             },
             "required": ["uri"],
@@ -353,7 +478,9 @@ class MemoryLsTool(MemoryTool):
         **kwargs: Any,
     ) -> Any:
         try:
-            uri = kwargs.get("uri", "")
+            uri = validate_request_viking_uri(kwargs.get("uri", ""), ctx.request_ctx)
+            if kwargs.get("recursive"):
+                return await self._execute_recursive(ctx, uri)
             entries = await ctx.viking_fs.ls(
                 uri,
                 output="agent",
@@ -362,23 +489,57 @@ class MemoryLsTool(MemoryTool):
                 node_limit=1000,
                 ctx=ctx.request_ctx,
             )
-            # Format: filename size (e.g., "file.md 1.2K")
+            # Format: filename size (e.g., "file.md 1.2K"). Directories are
+            # surfaced with a trailing slash so a subfoldered directory does not
+            # look empty; the model can ls into them or use recursive=true.
             result_lines = []
             for e in entries:
-                if not e.get("isDir", False):
-                    # Extract name from entry or fallback to uri
-                    name = e.get("name", "")
-                    if not name:
-                        uri = e.get("uri", "")
-                        name = uri.rsplit("/", 1)[-1] if "/" in uri else uri
-                    size = e.get("size", 0)
-                    result_lines.append(f"{name} {_format_size(size)}")
+                name = e.get("name", "")
+                if not name:
+                    entry_uri = e.get("uri", "")
+                    name = entry_uri.rsplit("/", 1)[-1] if "/" in entry_uri else entry_uri
+                if e.get("isDir", False):
+                    result_lines.append(f"{name}/")
+                else:
+                    result_lines.append(f"{name} {_format_size(e.get('size', 0))}")
             if not result_lines:
                 return "Directory is empty. You can write new files to create memory content."
             return "\n".join(result_lines)
         except Exception as e:
             tracer.info(f"Failed to execute ls: {e}")
             return {"error": str(e)}
+
+    async def _execute_recursive(self, ctx: Optional["ToolContext"], uri: str) -> Any:
+        base = uri.rstrip("/")
+        result = await ctx.viking_fs.glob(
+            "**/*",
+            uri=base,
+            node_limit=self._RECURSIVE_NODE_LIMIT + 1,
+            extra_fields=[],
+            ctx=ctx.request_ctx,
+        )
+        entries = result.get("matches", []) if isinstance(result, dict) else []
+        lines: list[str] = []
+        for e in entries:
+            if not isinstance(e, dict) or e.get("isDir", False):
+                continue
+            entry_uri = str(e.get("uri", ""))
+            name = entry_uri.rsplit("/", 1)[-1] if "/" in entry_uri else entry_uri
+            if name in {".overview.md", ".abstract.md"}:
+                continue
+            rel = entry_uri[len(base) + 1 :] if entry_uri.startswith(base + "/") else name
+            lines.append(f"{rel} {_format_size(e.get('size', 0))}")
+        if not lines:
+            return "Directory is empty. You can write new files to create memory content."
+        truncated = len(lines) > self._RECURSIVE_NODE_LIMIT
+        lines = lines[: self._RECURSIVE_NODE_LIMIT]
+        text = "\n".join(lines)
+        if truncated:
+            text += (
+                f"\n... (listing truncated at {self._RECURSIVE_NODE_LIMIT} files; "
+                "use ls on a subdirectory or search to narrow down)"
+            )
+        return text
 
 
 # Tool registry

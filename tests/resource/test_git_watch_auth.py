@@ -57,3 +57,39 @@ def test_git_watch_auth_state_is_persisted_but_hidden_from_public_task_dict():
     assert restored.auth_state == state
     assert "auth_state" not in task.to_dict()
     assert "git-secret" not in str(task.to_dict())
+
+
+@pytest.mark.parametrize("operation", ["preflight", "clone"])
+@pytest.mark.parametrize(
+    "stderr,auth_failure",
+    [
+        (b"fatal: Authentication failed for 'https://secret-token@example/repo'", True),
+        (b"remote: HTTP Basic: Access denied", True),
+        (b"git@example: Permission denied (publickey).", True),
+        (b"fatal: could not read Username: terminal prompts disabled", True),
+        (b"fatal: The requested URL returned error: 401", True),
+        (b"fatal: Could not resolve host: example", False),
+        (b"fatal: repository not found", False),
+        (b"fatal: unable to access: Connection timed out", False),
+        (b"fatal: cannot create directory: Permission denied", False),
+    ],
+)
+async def test_git_commands_preserve_only_explicit_auth_failure(
+    monkeypatch, operation, stderr, auth_failure
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from openviking.parse.accessors.git_accessor import GitAccessor
+    from openviking.service.resource_service import ResourceService
+    from openviking.utils.git_auth import GIT_AUTH_FAILED
+
+    process = SimpleNamespace(returncode=1, communicate=AsyncMock(return_value=(b"", stderr)))
+    monkeypatch.setattr("asyncio.create_subprocess_exec", AsyncMock(return_value=process))
+    with pytest.raises(Exception) as caught:
+        if operation == "preflight":
+            await ResourceService()._preflight_git_source("https://example/repo")
+        else:
+            await GitAccessor()._run_git(["git", "clone", "https://example/repo"])
+    assert (getattr(caught.value, "code", None) == GIT_AUTH_FAILED) is auth_failure
+    assert "secret-token" not in str(caught.value)

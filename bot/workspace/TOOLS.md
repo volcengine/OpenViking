@@ -28,6 +28,7 @@ Available OpenViking tools may include:
 | Tool | Use it for |
 |------|------------|
 | `openviking_search` | Semantic retrieval across resources, memories, and skills |
+| `openviking_rule_search` | Retrieving compiled constraints for a concrete task context |
 | `openviking_multi_read` | Reading the complete content of one or more known Viking URIs |
 | `openviking_list` | Browsing a Viking URI hierarchy |
 | `openviking_grep` | Regex or exact-text search inside OpenViking content |
@@ -38,6 +39,7 @@ Available OpenViking tools may include:
 ### Retrieval Workflow
 
 - Use `openviking_search` when the request is conceptual or semantic. Search results contain URIs and summaries, not necessarily full content.
+- Use `openviking_rule_search` when compiled Rules may constrain the concrete task. Search again when new evidence changes applicable conditions or exceptions. Treat returned Rules as constraints, not object evidence.
 - Use `openviking_multi_read` on the relevant result URIs before relying on details that are not present in the summary. Batch independent URIs in one call.
 - Use `openviking_grep` for known text or regex patterns, `openviking_glob` for path patterns, and `openviking_list` to explore a known directory.
 - Avoid repeating the same search intent within one turn. Search again when a follow-up asks for a different fact or when the stored state may have changed.
@@ -49,7 +51,7 @@ Available OpenViking tools may include:
 - Commit only the minimal relevant `user` and `assistant` messages. Do not add a `session_id`; the tool manages its own commit session.
 - Do not store credentials, secrets, or sensitive personal data unless the user explicitly asks to store that exact information and doing so is appropriate.
 - Use `openviking_add_resource` when the user asks to save, index, or reuse a resource—not merely to read it once. Resource ingestion is asynchronous; a timeout may mean processing continues, so do not immediately submit the same resource again.
-- `openviking_add_resource` is not available in read-only mode. All OpenViking tools may be hidden for a channel or request; use only tools present in the current turn.
+- Read-only mode hides `openviking_add_resource`. All OpenViking tools may be hidden for a channel or request; use only tools present in the current turn.
 
 ## Local Files and Shell
 

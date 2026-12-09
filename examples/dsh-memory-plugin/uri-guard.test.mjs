@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { OPENVIKING_PLUGIN_KIND } from "./decode.mjs";
 import { guardVikingUri, noticeVikingUri } from "./uri-guard.mjs";
 
 test("uri guard blocks every DSH filesystem tool that accepts paths", async () => {
@@ -130,12 +131,35 @@ test("shell commands carrying a viking URI run and get a notice", async () => {
   assert.equal(decision.additionalContexts.length, 1);
   const [context] = decision.additionalContexts;
   assert.equal(context.role, "user");
-  assert.equal(context.source.kind, "plugin");
+  assert.equal(context.source.kind, OPENVIKING_PLUGIN_KIND);
   assert.equal(context.source.plugin, "openviking-memory");
   assert.equal(context.source.form, "notice");
   assert.match(context.source.summary, /viking:\/\/user\/default\/memories\/profile\.md/);
   assert.match(context.content[0].text, /ignore this notice/);
   assert.match(context.content[0].text, /mcp__openviking__read/);
+});
+
+test("a Windows pwsh command carrying a viking URI runs and gets the same notice", async () => {
+  // tool-pwsh takes `{ description, command, workdir? }`, like tool-bash.
+  const exec = {
+    name: "pwsh",
+    arguments: {
+      description: "Read the profile",
+      command: "Get-Content viking://user/default/memories/profile.md",
+    },
+  };
+  let delegated = false;
+  await guardVikingUri(exec, async () => {
+    delegated = true;
+    return { kind: "allow" };
+  });
+  assert.equal(delegated, true);
+
+  const decision = await noticeVikingUri(exec, okResult(), async () => ({ kind: "accept" }));
+  assert.equal(decision.kind, "accept");
+  assert.equal(decision.additionalContexts.length, 1);
+  assert.match(decision.additionalContexts[0].content[0].text, /ignore this notice/);
+  assert.match(decision.additionalContexts[0].content[0].text, /mcp__openviking__read/);
 });
 
 test("the notice summary stays within dsh's context summary bound", async () => {
@@ -187,3 +211,14 @@ test("the notice leaves file tools, plain shell commands, and denied reads alone
 function okResult() {
   return { isError: false, value: "", content: [{ type: "text", text: "" }] };
 }
+
+test("a write or edit aimed at a skill names the bridged add_skill tool", async () => {
+  for (const name of ["write", "edit"]) {
+    const decision = await guardVikingUri({
+      name,
+      arguments: { file_path: "viking://agent/skills/deploy-runbook/SKILL.md" },
+    }, async () => ({ kind: "allow" }));
+    assert.equal(decision.kind, "deny", name);
+    assert.match(decision.reason, /Use mcp__openviking__add_skill instead\./, name);
+  }
+});

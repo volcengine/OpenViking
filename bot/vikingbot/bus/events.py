@@ -12,6 +12,7 @@ class OutboundEventType(str, Enum):
     """Type of outbound message/event."""
 
     RESPONSE = "response"  # Normal response message
+    INTERRUPT = "interrupt"  # Turn was interrupted before producing a final response
     TOOL_CALL = "tool_call"  # Tool being called
     TOOL_RESULT = "tool_result"  # Result from tool execution
     REASONING = "reasoning"  # Reasoning content
@@ -57,6 +58,7 @@ class OutboundMessage:
     time_cost: float = field(default_factory=float)
     iteration: int = field(default_factory=int)
     tools_used_names: list[str] = field(default_factory=list)
+    tool_call_id: str | None = None
 
     @property
     def channel(self) -> str:

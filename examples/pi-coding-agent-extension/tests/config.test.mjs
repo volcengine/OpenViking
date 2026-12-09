@@ -1,3 +1,5 @@
+// First: the modules below read the home as they load.
+import "../../memory-plugin-shared/testing/temp-home.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -69,9 +71,10 @@ async function withPluginSection(body, fn, env = {}, cliConfig = null) {
   }
 }
 
-test("loadConfig defaults takeover on", async () => {
+test("loadConfig defaults takeover and archive injection off", async () => {
   await withPluginSection({}, (cfg) => {
-    assert.equal(cfg.takeoverEnabled, true);
+    assert.equal(cfg.takeoverEnabled, false);
+    assert.equal(cfg.resumeArchiveInject, false);
     assert.equal(cfg.takeoverTokenThreshold, 30000);
     assert.equal(cfg.takeoverKeepRecentTurns, 3);
     assert.equal(cfg.takeoverOverviewBudget, 3000);

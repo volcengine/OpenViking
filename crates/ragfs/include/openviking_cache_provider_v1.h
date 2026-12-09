@@ -21,6 +21,11 @@ extern "C" {
 
 #define OV_CACHE_PROVIDER_ABI_V1 1u
 
+/*
+ * This V1 table is a breaking ABI revision. Every dynamic provider must be
+ * rebuilt against this header before OpenViking can load it.
+ */
+
 #define OV_CACHE_STATUS_OK 0
 #define OV_CACHE_STATUS_TIMEOUT 2
 #define OV_CACHE_STATUS_UNAVAILABLE 3
@@ -39,6 +44,9 @@ extern "C" {
 
 #define OV_CACHE_SET_APPLIED 0u
 #define OV_CACHE_SET_CONDITION_NOT_MET 1u
+#define OV_CACHE_ZADD_CONDITION_NONE 0u
+#define OV_CACHE_ZADD_CONDITION_NX 1u
+#define OV_CACHE_ZADD_CONDITION_GT 2u
 
 #define OV_CACHE_LIST_BEFORE 0u
 #define OV_CACHE_LIST_AFTER 1u
@@ -82,11 +90,64 @@ typedef struct {
 } OvCacheKeyValueV1;
 
 typedef struct {
+    OvCacheByteSliceV1 field;
+    OvCacheByteSliceV1 value;
+} OvCacheFieldValueV1;
+
+typedef struct {
+    OvCacheOwnedBufferV1 field;
+    OvCacheOwnedBufferV1 value;
+} OvCacheOwnedFieldValueV1;
+
+typedef struct {
+    OvCacheOwnedFieldValueV1 *items;
+    size_t len;
+} OvCacheOwnedFieldValueArrayV1;
+
+typedef struct {
+    double score;
+    OvCacheByteSliceV1 member;
+} OvCacheScoredMemberV1;
+
+typedef struct {
+    double score;
+    OvCacheOwnedBufferV1 member;
+} OvCacheOwnedScoredMemberV1;
+
+typedef struct {
+    OvCacheOwnedScoredMemberV1 *items;
+    size_t len;
+} OvCacheOwnedScoredMemberArrayV1;
+
+typedef struct {
+    double score;
+    uint8_t present;
+} OvCacheOptionalScoreV1;
+
+typedef struct {
+    OvCacheOptionalScoreV1 *items;
+    size_t len;
+} OvCacheOwnedOptionalScoreArrayV1;
+
+typedef struct {
+    double min;
+    uint8_t min_exclusive;
+    double max;
+    uint8_t max_exclusive;
+    uint64_t offset;
+    uint32_t limit;
+} OvCacheScoreRangeV1;
+
+typedef struct {
     /* -1 means no expiration; otherwise milliseconds. */
     int64_t expiration_ms;
     uint32_t condition;
     uint8_t keep_ttl;
 } OvCacheSetOptionsV1;
+
+typedef struct {
+    uint32_t condition;
+} OvCacheZaddOptionsV1;
 
 typedef struct OvCacheScriptValueV1 OvCacheScriptValueV1;
 
@@ -177,6 +238,8 @@ typedef int32_t (*OvCacheProviderDelV1)(
     uint64_t *removed,
     OvCacheOwnedBufferV1 *error);
 
+typedef OvCacheProviderDelV1 OvCacheProviderUnlinkV1;
+
 typedef int32_t (*OvCacheProviderMgetV1)(
     void *provider,
     const OvCacheByteSliceV1 *keys,
@@ -197,6 +260,36 @@ typedef int32_t (*OvCacheProviderIncrbyV1)(
     int64_t *value,
     OvCacheOwnedBufferV1 *error);
 
+typedef int32_t (*OvCacheProviderExpireV1)(
+    void *provider,
+    OvCacheByteSliceV1 key,
+    uint64_t duration_ms,
+    uint8_t *applied,
+    OvCacheOwnedBufferV1 *error);
+
+typedef int32_t (*OvCacheProviderHgetV1)(
+    void *provider,
+    OvCacheByteSliceV1 key,
+    OvCacheByteSliceV1 field,
+    OvCacheOptionalOwnedBufferV1 *output,
+    OvCacheOwnedBufferV1 *error);
+
+typedef int32_t (*OvCacheProviderHgetallV1)(
+    void *provider,
+    OvCacheByteSliceV1 key,
+    OvCacheOwnedFieldValueArrayV1 *output,
+    OvCacheOwnedBufferV1 *error);
+
+typedef int32_t (*OvCacheProviderHsetV1)(
+    void *provider,
+    OvCacheByteSliceV1 key,
+    const OvCacheFieldValueV1 *entries,
+    size_t entries_len,
+    uint64_t *added,
+    OvCacheOwnedBufferV1 *error);
+
+typedef OvCacheProviderHsetV1 OvCacheProviderHsetnxV1;
+
 typedef int32_t (*OvCacheProviderSismemberV1)(
     void *provider,
     OvCacheByteSliceV1 key,
@@ -214,6 +307,66 @@ typedef int32_t (*OvCacheProviderScardV1)(
     void *provider,
     OvCacheByteSliceV1 key,
     uint64_t *count,
+    OvCacheOwnedBufferV1 *error);
+
+typedef int32_t (*OvCacheProviderZaddV1)(
+    void *provider,
+    OvCacheByteSliceV1 key,
+    const OvCacheScoredMemberV1 *entries,
+    size_t entries_len,
+    uint64_t *added,
+    OvCacheOwnedBufferV1 *error);
+
+typedef int32_t (*OvCacheProviderZaddConditionalV1)(
+    void *provider,
+    OvCacheByteSliceV1 key,
+    OvCacheZaddOptionsV1 options,
+    const OvCacheScoredMemberV1 *entries,
+    size_t entries_len,
+    uint64_t *added,
+    OvCacheOwnedBufferV1 *error);
+
+typedef int32_t (*OvCacheProviderZmscoreV1)(
+    void *provider,
+    OvCacheByteSliceV1 key,
+    const OvCacheByteSliceV1 *members,
+    size_t members_len,
+    OvCacheOwnedOptionalScoreArrayV1 *output,
+    OvCacheOwnedBufferV1 *error);
+
+typedef int32_t (*OvCacheProviderZscanV1)(
+    void *provider,
+    OvCacheByteSliceV1 key,
+    OvCacheByteSliceV1 pattern,
+    uint32_t count,
+    OvCacheOwnedBufferArrayV1 *output,
+    OvCacheOwnedBufferV1 *error);
+
+typedef int32_t (*OvCacheProviderZrangeByScoreV1)(
+    void *provider,
+    OvCacheByteSliceV1 key,
+    OvCacheScoreRangeV1 range,
+    OvCacheOwnedScoredMemberArrayV1 *output,
+    OvCacheOwnedBufferV1 *error);
+
+typedef int32_t (*OvCacheProviderZcardV1)(
+    void *provider,
+    OvCacheByteSliceV1 key,
+    uint64_t *count,
+    OvCacheOwnedBufferV1 *error);
+
+typedef int32_t (*OvCacheProviderServerTimeForKeyV1)(
+    void *provider,
+    OvCacheByteSliceV1 key,
+    uint64_t *time_ms,
+    OvCacheOwnedBufferV1 *error);
+
+typedef int32_t (*OvCacheProviderZremV1)(
+    void *provider,
+    OvCacheByteSliceV1 key,
+    const OvCacheByteSliceV1 *members,
+    size_t members_len,
+    uint64_t *removed,
     OvCacheOwnedBufferV1 *error);
 
 typedef int32_t (*OvCacheProviderListPushV1)(
@@ -332,6 +485,20 @@ typedef struct {
     OvCacheProviderLinsertV1 linsert;
     OvCacheProviderLmoveV1 lmove;
     OvCacheProviderExecuteScriptV1 execute_script;
+    OvCacheProviderExpireV1 expire;
+    OvCacheProviderHgetV1 hget;
+    OvCacheProviderHsetV1 hset;
+    OvCacheProviderZaddV1 zadd;
+    OvCacheProviderZscanV1 zscan;
+    OvCacheProviderZremV1 zrem;
+    OvCacheProviderUnlinkV1 unlink;
+    OvCacheProviderZrangeByScoreV1 zrangebyscore;
+    OvCacheProviderHgetallV1 hgetall;
+    OvCacheProviderZcardV1 zcard;
+    OvCacheProviderServerTimeForKeyV1 server_time_for_key;
+    OvCacheProviderHsetnxV1 hsetnx;
+    OvCacheProviderZaddConditionalV1 zadd_conditional;
+    OvCacheProviderZmscoreV1 zmscore;
 } OvCacheProviderApiV1;
 
 /* The only symbol resolved by DynamicProvider. */

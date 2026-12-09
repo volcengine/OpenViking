@@ -5,6 +5,7 @@
 from unittest.mock import MagicMock, patch
 
 from openviking.models.embedder import OpenAIDenseEmbedder
+from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
 
 
 class TestOpenAIDenseEmbedder:
@@ -87,7 +88,7 @@ class TestOpenAIDenseEmbedder:
 
     @patch("openviking.models.embedder.openai_embedders.openai.OpenAI")
     def test_embed_preserves_openai_batch_text_input(self, mock_openai_class):
-        """OpenAI batch text input should keep the historical list[str] passthrough."""
+        """OpenAI batches keep item boundaries and truncate each oversized item."""
         mock_client = MagicMock()
         mock_openai_class.return_value = mock_client
 
@@ -101,13 +102,13 @@ class TestOpenAIDenseEmbedder:
         embedder = OpenAIDenseEmbedder(
             model_name="text-embedding-3-small",
             api_key="test-api-key",
-            dimension=1536,
+            config={"max_input_tokens": 1},
         )
 
-        embedder.embed(["first text", "second text"])
+        embedder.embed(["first text", "x"])
 
         call_kwargs = mock_client.embeddings.create.call_args[1]
-        assert call_kwargs["input"] == ["first text", "second text"]
+        assert call_kwargs["input"] == ["firs\n...(truncated for embedding)", "x"]
 
     @patch("openviking.models.embedder.openai_embedders.openai.OpenAI")
     def test_multimodal_input_type_passes_content_parts(self, mock_openai_class):
@@ -193,8 +194,8 @@ class TestOpenAIDenseEmbedder:
         assert call_kwargs["extra_body"] == {"input_type": "passage"}
 
     @patch("openviking.models.embedder.openai_embedders.openai.OpenAI")
-    def test_telemetry_skipped_when_no_usage(self, mock_openai_class):
-        """_update_telemetry_token_usage should no-op when response has no usage"""
+    def test_returns_vector_and_records_call_when_usage_is_missing(self, mock_openai_class):
+        """A provider response can return a vector with unknown token usage."""
         mock_client = MagicMock()
         mock_openai_class.return_value = mock_client
 
@@ -211,8 +212,20 @@ class TestOpenAIDenseEmbedder:
             api_key="test-api-key",
             dimension=1536,
         )
-        result = embedder.embed("Hello world")
-        assert result.dense_vector is not None
+        events = []
+        register_event_subscriber("openai-embedding", events.append)
+        try:
+            result = embedder.embed("Hello world")
+        finally:
+            unregister_event_subscriber("openai-embedding")
+
+        assert result.dense_vector == mock_embedding.embedding
+        (call,) = [event.payload for event in events if event.event_name == "embedding.call"]
+        assert (call["error_code"], call["prompt_tokens"], call["completion_tokens"]) == (
+            "OK",
+            None,
+            None,
+        )
 
     @patch("openviking.models.embedder.openai_embedders.openai.OpenAI")
     def test_telemetry_skipped_when_module_missing(self, mock_openai_class):

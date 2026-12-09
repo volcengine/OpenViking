@@ -4,14 +4,21 @@
 Tests for memory ExtractLoop orchestrator.
 """
 
+import json
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from pydantic import BaseModel, Field
 
+from openviking.message import Message, TextPart
+from openviking.models.vlm.base import ToolCall, VLMResponse
+from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.dataclass import (
+    MemoryField,
     MemoryFile,
+    MemoryOperationSkipCode,
     MemoryTypeSchema,
     ResolvedOperation,
     ResolvedOperations,
@@ -20,146 +27,576 @@ from openviking.session.memory.extract_loop import (
     ExtractLoop,
 )
 from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
-from openviking.session.memory.merge_op import SearchReplaceBlock, StrPatch
+from openviking.session.memory.memory_type_registry import (
+    MemoryTypeRegistry,
+    builtin_memory_templates_dir,
+)
+from openviking.session.memory.memory_updater import MemoryUpdater
+from openviking.session.memory.merge_op import (
+    FieldType,
+    MergeOp,
+    SearchReplaceBlock,
+    StrPatch,
+)
 from openviking.session.memory.page_id_map import PageIdMap
 from openviking.session.memory.schema_model_generator import SchemaModelGenerator
+from openviking.session.memory.session_extract_context_provider import (
+    SessionExtractContextProvider,
+)
+from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+from openviking_cli.exceptions import NotFoundError
+from openviking_cli.session.user_id import UserIdentifier
+
+_DM_ROOT = "viking://user/u1/memories/entities"
+_DM_SOURCE = f"{_DM_ROOT}/legacy_tools"
+_DM_TARGET = f"{_DM_ROOT}/tools"
+_DM_UNRELATED = f"{_DM_ROOT}/travel"
+_DM_SOURCE_CARD = f"{_DM_SOURCE}/probe.md"
+_DM_TARGET_CARD = f"{_DM_TARGET}/probe.md"
+_DM_ORDINARY_CARD = f"{_DM_ROOT}/products/flower.md"
+_DM_CONVERSATION = "The Flower product was released in 2025."
+_DM_PRELOADED = "The tool probe reads data."
+_DM_COLLIDING = "The older probe records test samples."
 
 
-class TestPreFetchFileFiltering:
-    """Tests for the file filtering logic in pre-fetch."""
+class _DirectoryFS:
+    def __init__(self):
+        self.directories = {_DM_ROOT: {}, _DM_SOURCE: {}, _DM_TARGET: {}, _DM_UNRELATED: {}}
+        self.directories[_DM_ROOT] = {
+            uri.rsplit("/", 1)[-1]: True for uri in (_DM_SOURCE, _DM_TARGET, _DM_UNRELATED)
+        }
+        self.files = {}
+        self.listed = []
+        self.add_card(_DM_SOURCE_CARD, _DM_PRELOADED)
 
-    def test_only_abstract_and_overview_are_read_when_both_exist(self):
-        """Test that from a directory listing, only .abstract.md and .overview.md are selected when both exist."""
-        # Mock directory entries - both .abstract.md and .overview.md exist
-        test_entries = [
-            {"name": ".abstract.md", "isDir": False},
-            {"name": ".overview.md", "isDir": False},
-            {"name": "regular-file.md", "isDir": False},
-            {"name": "another-file.md", "isDir": False},
-            {"name": "subdir", "isDir": True},
-            {"name": ".gitkeep", "isDir": False},
-            {"name": "data.json", "isDir": False},
+    def add_card(
+        self, uri: str, content: str, *, memory_type: str = "entities", fields: dict | None = None
+    ):
+        parent, filename = uri.rsplit("/", 1)
+        self.directories.setdefault(parent, {})[filename] = False
+        self.files[uri] = MemoryFileUtils.write(
+            MemoryFile(
+                uri=uri,
+                memory_type=memory_type,
+                content=content,
+                extra_fields=(
+                    fields
+                    if fields is not None
+                    else {"category": parent.rsplit("/", 1)[-1], "name": filename[:-3]}
+                ),
+            )
+        )
+
+    async def ls(self, uri, **kwargs):
+        del kwargs
+        self.listed.append(uri)
+        return [
+            {"name": name, "uri": f"{uri}/{name}", "isDir": is_dir}
+            for name, is_dir in self.directories[uri].items()
         ]
 
-        dir_uri = "viking://user/default/memories/preferences"
-        single_file_schemas = set()
+    async def stat_raw(self, uri, **kwargs):
+        del kwargs
+        if uri not in self.directories:
+            raise NotFoundError(uri)
+        return {"isDir": True}
 
-        # Apply the filtering logic manually (replicate what _pre_fetch_context does)
-        md_files = list(single_file_schemas)
+    async def read_file(self, uri, **kwargs):
+        del kwargs
+        if uri not in self.files:
+            raise NotFoundError(uri)
+        return self.files[uri]
 
-        for entry in test_entries:
-            name = entry.get("name", "")
-            if not entry.get("isDir", False):
-                # Only read .abstract.md and .overview.md from multi-file schema directories
-                # (only if they actually exist in the directory listing)
-                if name == ".abstract.md" or name == ".overview.md":
-                    file_uri = f"{dir_uri}/{name}"
-                    if file_uri not in md_files:
-                        md_files.append(file_uri)
+    def _get_vector_store(self):
+        return None
 
-        # Verify only the two special files are included
-        assert len(md_files) == 2
-        assert f"{dir_uri}/.abstract.md" in md_files
-        assert f"{dir_uri}/.overview.md" in md_files
+    async def _ensure_access(self, *args, **kwargs):
+        pass
 
-        # Verify regular .md files are NOT included
-        assert f"{dir_uri}/regular-file.md" not in md_files
-        assert f"{dir_uri}/another-file.md" not in md_files
+    async def _ensure_file_changes_allowed(self, *args, **kwargs):
+        pass
 
-    def test_only_read_existing_files(self):
-        """Test that only existing files are read - when only one exists or none exist."""
-        dir_uri = "viking://user/default/memories/preferences"
-        single_file_schemas = set()
 
-        # Case 1: Only .abstract.md exists
-        test_entries1 = [
-            {"name": ".abstract.md", "isDir": False},
-            {"name": "regular-file.md", "isDir": False},
+def _dm_plan(output_format: str, destination=None, *, ordinary: bool = True) -> str:
+    if output_format == "python":
+        calls = []
+        if ordinary:
+            calls.append(
+                f'sdk.create_entities(category="products", name="flower", content="{_DM_CONVERSATION}")'
+            )
+        if destination:
+            calls.append(f'sdk.merge_dirs(source_uri="{_DM_SOURCE}", target_uri="{destination}")')
+        return "\n".join([*calls, "sdk.commit()"])
+    plan = {}
+    if ordinary:
+        plan["entities"] = [
+            {"page_id": 100, "category": "products", "name": "flower", "content": _DM_CONVERSATION}
         ]
-        md_files1 = list(single_file_schemas)
-        for entry in test_entries1:
-            name = entry.get("name", "")
-            if not entry.get("isDir", False):
-                if name == ".abstract.md" or name == ".overview.md":
-                    file_uri = f"{dir_uri}/{name}"
-                    if file_uri not in md_files1:
-                        md_files1.append(file_uri)
-        assert len(md_files1) == 1
-        assert f"{dir_uri}/.abstract.md" in md_files1
-        assert f"{dir_uri}/.overview.md" not in md_files1
-
-        # Case 2: Only .overview.md exists
-        test_entries2 = [
-            {"name": ".overview.md", "isDir": False},
-            {"name": "regular-file.md", "isDir": False},
+    if destination:
+        plan["directory_merges"] = [
+            {"operation": "merge", "source_uri": _DM_SOURCE, "target_uri": destination}
         ]
-        md_files2 = list(single_file_schemas)
-        for entry in test_entries2:
-            name = entry.get("name", "")
-            if not entry.get("isDir", False):
-                if name == ".abstract.md" or name == ".overview.md":
-                    file_uri = f"{dir_uri}/{name}"
-                    if file_uri not in md_files2:
-                        md_files2.append(file_uri)
-        assert len(md_files2) == 1
-        assert f"{dir_uri}/.overview.md" in md_files2
-        assert f"{dir_uri}/.abstract.md" not in md_files2
+    return json.dumps(plan)
 
-        # Case 3: Neither exists
-        test_entries3 = [
-            {"name": "regular-file.md", "isDir": False},
-        ]
-        md_files3 = list(single_file_schemas)
-        for entry in test_entries3:
-            name = entry.get("name", "")
-            if not entry.get("isDir", False):
-                if name == ".abstract.md" or name == ".overview.md":
-                    file_uri = f"{dir_uri}/{name}"
-                    if file_uri not in md_files3:
-                        md_files3.append(file_uri)
-        assert len(md_files3) == 0
 
-    def test_schema_type_detection_logic(self):
-        """Test the logic for determining if a schema is multi-file or single-file."""
-        # Test cases: (filename_template, expected_has_variables)
-        test_cases = [
-            ("{topic}.md", True),
-            ("static.md", False),
-            ("{tool_name}.md", True),
-            ("profile.md", False),
-            ("", False),  # empty template
-            ("{entity_name}-details.md", True),
-            ("fixed-filename.md", False),
-            ("{a}/{b}.md", True),
-        ]
+def _dm_probe_plan(
+    output_format: str, destination, content: str, *, ordinary=False, replace_source=False
+) -> str:
+    proposal = _dm_plan(output_format, destination, ordinary=ordinary)
+    if output_format == "python":
+        cmds = [proposal.removesuffix("sdk.commit()"), f"entities_2.content.update({content!r})"]
+        if replace_source:
+            cmds.append("entities_1.delete(replacement=entities_2)")
+        return "\n".join([*cmds, "sdk.commit()"])
+    payload = json.loads(proposal)
+    payload.setdefault("entities", []).append(
+        {"page_id": 2, "category": "tools", "name": "probe", "content": content}
+    )
+    if replace_source:
+        payload["delete_ids"] = [{"delete_page_id": 1, "replacement_page_id": 2}]
+    return json.dumps(payload)
 
-        for filename_template, expected_has_variables in test_cases:
-            # Replicate the logic from _pre_fetch_context
-            has_variables = False
-            if filename_template:
-                has_variables = "{" in filename_template and "}" in filename_template
 
-            assert has_variables == expected_has_variables, (
-                f"Template '{filename_template}': expected has_variables={expected_has_variables}"
+def _dm_tool(name: str, *uris: str) -> VLMResponse:
+    return VLMResponse(
+        tool_calls=[ToolCall(f"{name}-{i}", name, {"uri": uri}) for i, uri in enumerate(uris)],
+        finish_reason="tool_calls",
+    )
+
+
+def _dm_write_uris(operations: ResolvedOperations) -> set[str]:
+    return {uri for op in operations.upsert_operations for uri in op.uris}
+
+
+def _make_directory_extraction(monkeypatch, output_format="python", memory_types=("entities",)):
+    config = SimpleNamespace(
+        memory=SimpleNamespace(
+            eager_prefetch=True,
+            prefetch_search_topn=5,
+            maintenance_review_tokens=2048,
+            link_enabled=False,
+            extraction_output_format=output_format,
+        ),
+        output_language_override=None,
+    )
+    for path in (
+        "openviking.session.memory.extract_loop.get_openviking_config",
+        "openviking.session.memory.session_extract_context_provider.get_openviking_config",
+        "openviking_cli.utils.config.get_openviking_config",
+    ):
+        monkeypatch.setattr(path, lambda: config)
+    fs = _DirectoryFS()
+
+    async def physical_listing(_fs, uri, ctx):
+        del _fs, ctx
+        return fs.directories[uri]
+
+    monkeypatch.setattr(
+        "openviking.session.memory.extract_loop.memory_directory_entries", physical_listing
+    )
+    ctx = RequestContext(user=UserIdentifier("acc", "u1"), role=Role.USER)
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_directory(str(builtin_memory_templates_dir()))
+    provider = SessionExtractContextProvider(
+        messages=[
+            Message(
+                id="m1",
+                role="user",
+                parts=[TextPart(_DM_CONVERSATION)],
+                created_at="2026-03-01T04:05:06Z",
+            )
+        ],
+        ctx=ctx,
+        viking_fs=fs,
+        memory_registry=registry,
+        output_language_override="en",
+    )
+    handler = MemoryIsolationHandler(
+        ctx, provider.get_extract_context(), allowed_memory_types=set(memory_types)
+    )
+    provider._isolation_handler = handler
+    provider.search_files = AsyncMock(return_value=[_DM_SOURCE_CARD])
+    requests = []
+
+    async def run(*responses, max_iterations=3):
+        it = iter(responses)
+
+        async def complete(*, messages, tools, **kwargs):
+            del kwargs
+            requests.append((list(messages), [tool["function"]["name"] for tool in tools]))
+            return next(it)
+
+        loop = ExtractLoop(
+            vlm=SimpleNamespace(model="test-model", get_completion_async=complete),
+            viking_fs=fs,
+            context_provider=provider,
+            ctx=ctx,
+            isolation_handler=handler,
+            max_iterations=max_iterations,
+            max_output_tokens=2048,
+        )
+        return await loop.run()
+
+    return SimpleNamespace(
+        fs=fs,
+        registry=registry,
+        search_files=provider.search_files,
+        requests=requests,
+        run=run,
+        plan=partial(_dm_plan, output_format),
+        output_format=output_format,
+    )
+
+
+class TestExtractLoopDirectoryMerge:
+    """Contract tests for directory proposal, scoped inspection, and confirmation."""
+
+    @pytest.mark.asyncio
+    async def test_directory_merge_fast_path_and_scoped_inspection_confirmation(self, monkeypatch):
+        # 1. Invalid/non-existent target stays on the single-call fast path with prefetched inventory.
+        ex = _make_directory_extraction(monkeypatch, "python")
+        ops, _ = await ex.run(ex.plan(f"{_DM_ROOT}/missing"))
+        [(messages, tools)] = ex.requests
+        prompt = json.dumps(messages)
+        assert tools == [] and _dm_write_uris(ops) == {_DM_ORDINARY_CARD}
+        assert _DM_CONVERSATION in prompt and _DM_PRELOADED in prompt
+        assert "Prefetched Memory Directory Inventory" in prompt and "legacy_tools" in prompt
+        assert ops.directory_merges == [] and ex.fs.listed == [_DM_ROOT]
+
+        # 2. Python and JSON protocols both scope ls to candidate dirs, preserve first-pass
+        # ordinary writes (merge-only confirmation & ignoring unrelated edits), and emit migration.
+        for fmt in ("python", "json"):
+            ex = _make_directory_extraction(monkeypatch, fmt)
+            proposal = ex.plan(_DM_TARGET)
+            confirmation = (
+                ex.plan(_DM_TARGET, ordinary=False)
+                if fmt == "python"
+                else proposal.replace(_DM_CONVERSATION, "Discard this unrelated edit.")
+            )
+            ops, calls = await ex.run(
+                proposal,
+                _dm_tool("ls", _DM_SOURCE, _DM_TARGET, _DM_UNRELATED),
+                confirmation,
+                max_iterations=1,
+            )
+            assert [tools for _, tools in ex.requests] == [[], ["ls"], []]
+            inspection = ex.requests[1][0]
+            assert {"role": "assistant", "content": proposal} not in inspection
+            assert any(
+                "Selected Directory Operations" in m.get("content", "")
+                and _DM_SOURCE in m["content"]
+                for m in inspection
+            )
+            assert set(ex.fs.listed) == {_DM_ROOT, _DM_SOURCE, _DM_TARGET}
+            assert (
+                "error" in next(c for c in calls if c["params"]["uri"] == _DM_UNRELATED)["result"]
+            )
+            assert [(m.source_uri, m.target_uri) for m in ops.directory_merges] == [
+                (_DM_SOURCE, _DM_TARGET)
+            ]
+            assert _dm_write_uris(ops) == {_DM_ORDINARY_CARD, _DM_TARGET_CARD}
+            ordinary = next(op for op in ops.upsert_operations if _DM_ORDINARY_CARD in op.uris)
+            assert ordinary.memory_fields["content"] == _DM_CONVERSATION
+            migration = next(op for op in ops.upsert_operations if op.directory_migration)
+            assert migration.old_memory_file_content.uri == _DM_SOURCE_CARD
+            assert migration.memory_fields["category"] == "tools"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("fmt", ["python", "json"])
+    async def test_custom_directory_policy_uses_declared_type_and_grouping_field(
+        self, monkeypatch, tmp_path, fmt
+    ):
+        ex = _make_directory_extraction(monkeypatch, fmt, ("project_notes",))
+        template = tmp_path / "project_notes.yaml"
+        template.write_text(
+            """memory_type: project_notes
+directory: "viking://user/{{ user_space }}/memories/research_cards"
+filename_template: "{{ collection|lower }}/{{ key|lower }}.md"
+directory_maintenance:
+  field: collection
+  instructions: Merge equivalent project note collections.
+fields:
+  - {name: collection, type: string, merge_op: replace}
+  - {name: key, type: string, merge_op: replace}
+  - {name: content, type: string, merge_op: patch}
+""",
+            encoding="utf-8",
+        )
+        ex.registry.load_from_yaml(str(template))
+        root = "viking://user/u1/memories/research_cards"
+        source, target = f"{root}/manual", f"{root}/manuals"
+        card = f"{source}/probe.md"
+        ex.fs.directories.update({root: {"manual": True, "manuals": True}, target: {}})
+        ex.fs.add_card(
+            card,
+            _DM_PRELOADED,
+            memory_type="project_notes",
+            fields={"collection": "manual", "key": "probe"},
+        )
+        ex.search_files.return_value = [card]
+        if fmt == "python":
+            proposal = f"sdk.merge_dirs(source_uri={source!r}, target_uri={target!r})\nsdk.commit()"
+        else:
+            proposal = json.dumps(
+                {"directory_merges": [{"source_uri": source, "target_uri": target}]}
             )
 
+        operations, _ = await ex.run(proposal, _dm_tool("ls", source, target), proposal)
 
-class TestAllowedDirectoriesList:
-    """Tests for _get_allowed_directories_list method."""
+        [merge] = operations.directory_merges
+        assert merge.memory_type == "project_notes"
+        [migration] = operations.upsert_operations
+        assert migration.directory_migration
+        assert migration.uris == [f"{target}/probe.md"]
+        assert migration.memory_fields == {"collection": "manuals"}
+        [(initial, _), (inspection, _), _] = ex.requests
+        assert "Merge equivalent project note collections." in initial[0]["content"]
+        assert "### entities directory rules" not in initial[0]["content"]
+        assert "### preferences directory rules" not in initial[0]["content"]
+        inventory = next(
+            message["content"].partition("\n")[2]
+            for message in initial
+            if message.get("content", "").startswith("## Prefetched Memory Directory Inventory")
+        )
+        assert json.loads(inventory)[root]["memory_type"] == "project_notes"
+        assert any(
+            "Selected Directory Operations" in message.get("content", "")
+            and source in message["content"]
+            for message in inspection
+        )
 
-    @pytest.fixture
-    def mock_vlm(self):
-        """Create a mock VLM."""
-        vlm = MagicMock()
-        vlm.model = "test-model"
-        vlm.max_retries = 2
-        vlm.get_completion_async = AsyncMock()
-        return vlm
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("fmt", ["python", "json"])
+    @pytest.mark.parametrize(
+        ("operation", "destination", "allowed"),
+        [("merge", "alice", True), ("merge", "alicia", False), ("rename", "renamed", False)],
+    )
+    async def test_preferences_directory_uses_immutable_user(
+        self, monkeypatch, fmt, operation, destination, allowed
+    ):
+        ex = _make_directory_extraction(monkeypatch, fmt, ("preferences",))
+        root = "viking://user/u1/memories/preferences"
+        source, target = f"{root}/Alice", f"{root}/{destination}"
+        card = f"{source}/food.md"
+        ex.fs.directories.update(
+            {
+                root: {"Alice": True, "alice": True, "alicia": True},
+                f"{root}/alice": {},
+                f"{root}/alicia": {},
+            }
+        )
+        ex.fs.add_card(
+            card,
+            _DM_PRELOADED,
+            memory_type="preferences",
+            fields={"user": "Alice", "topic": "food"},
+        )
+        ex.search_files.return_value = [card]
+        if fmt == "python":
+            method = "merge_dirs" if operation == "merge" else "rename_dir"
+            proposal = f"sdk.{method}(source_uri={source!r}, target_uri={target!r})\nsdk.commit()"
+        else:
+            proposal = json.dumps(
+                {
+                    "directory_merges": [
+                        {"operation": operation, "source_uri": source, "target_uri": target}
+                    ]
+                }
+            )
 
-    @pytest.fixture
-    def mock_viking_fs(self):
-        """Create a mock VikingFS."""
-        return MagicMock()
+        responses = (proposal, _dm_tool("ls", source, target), proposal) if allowed else (proposal,)
+        operations, _ = await ex.run(*responses)
+
+        prompt = ex.requests[0][0][0]["content"]
+        if fmt == "python":
+            assert "sdk.merge_dirs(" in prompt and "sdk.rename_dir(" not in prompt
+        else:
+            assert "Use `merge` as the operation." in prompt
+        if allowed:
+            [merge] = operations.directory_merges
+            [migration] = operations.upsert_operations
+            assert (merge.source_uri, merge.target_uri) == (source, target)
+            assert migration.uris == [f"{target}/food.md"]
+            assert migration.old_memory_file_content.extra_fields["user"] == "Alice"
+            assert "user" not in migration.memory_fields
+        else:
+            assert len(ex.requests) == 1
+            assert operations.directory_merges == [] and operations.upsert_operations == []
+
+    @pytest.mark.asyncio
+    async def test_directory_merge_collision_read_budget_revisions_and_case_only_guards(
+        self, monkeypatch
+    ):
+        # 1. Separate ls turns still reserve a scoped read turn for unread collisions (max_iterations=1).
+        ex = _make_directory_extraction(monkeypatch, "python")
+        ex.fs.add_card(_DM_TARGET_CARD, _DM_COLLIDING)
+        confirm = _dm_probe_plan(
+            "python", _DM_TARGET, f"{_DM_COLLIDING}\n{_DM_PRELOADED}", replace_source=True
+        )
+        ops, calls = await ex.run(
+            ex.plan(_DM_TARGET),
+            _dm_tool("ls", _DM_SOURCE),
+            _dm_tool("ls", _DM_TARGET),
+            _dm_tool("read", _DM_TARGET_CARD, f"{_DM_UNRELATED}/route.md"),
+            confirm,
+            max_iterations=1,
+        )
+        assert [tools for _, tools in ex.requests] == [[], ["ls"], ["ls"], ["read"], []]
+        reads = {c["params"]["uri"]: c["result"] for c in calls if c["tool_name"] == "read"}
+        assert _DM_COLLIDING in reads[_DM_TARGET_CARD]["content"]
+        assert "error" in reads[f"{_DM_UNRELATED}/route.md"]
+        assert ops.delete_replacements == {_DM_SOURCE_CARD: _DM_TARGET_CARD}
+        assert _dm_write_uris(ops) == {_DM_ORDINARY_CARD, _DM_TARGET_CARD}
+
+        # 2. Collision confirmation revises or withdraws a first-pass edit on the target card.
+        first_content = f"{_DM_COLLIDING}\nIt now also exports logs."
+        merged_content = f"{first_content}\n{_DM_PRELOADED}"
+        for confirmed in (True, False):
+            ex = _make_directory_extraction(monkeypatch, "json")
+            ex.fs.add_card(_DM_TARGET_CARD, _DM_COLLIDING)
+            ex.search_files.return_value = [_DM_SOURCE_CARD, _DM_TARGET_CARD]
+            proposal = _dm_probe_plan("json", _DM_TARGET, first_content, ordinary=True)
+            final = _dm_probe_plan(
+                "json", _DM_TARGET if confirmed else None, merged_content, replace_source=True
+            )
+            ops, _ = await ex.run(proposal, _dm_tool("ls", _DM_SOURCE, _DM_TARGET), final)
+            inspection = ex.requests[-1][0]
+            assert {"role": "assistant", "content": proposal} not in inspection
+            assert "It now also exports logs." in json.dumps(inspection)
+            [target_op] = [op for op in ops.upsert_operations if _DM_TARGET_CARD in op.uris]
+            assert target_op.memory_fields["content"] == (
+                merged_content if confirmed else first_content
+            )
+            assert ops.delete_replacements == (
+                {_DM_SOURCE_CARD: _DM_TARGET_CARD} if confirmed else {}
+            )
+            assert bool(ops.directory_merges) is confirmed
+
+        # 3. Confirmation replacement preserves a first-pass move of the source card.
+        ex = _make_directory_extraction(monkeypatch, "python")
+        ex.fs.add_card(_DM_TARGET_CARD, _DM_COLLIDING)
+        ex.search_files.return_value = [_DM_SOURCE_CARD, _DM_TARGET_CARD]
+        move_proposal = ex.plan(_DM_TARGET).replace(
+            "sdk.commit()", "entities_1.update(category='products')\nsdk.commit()"
+        )
+        ops, _ = await ex.run(move_proposal, _dm_tool("ls", _DM_SOURCE, _DM_TARGET), confirm)
+        assert _dm_write_uris(ops) == {_DM_ORDINARY_CARD, f"{_DM_ROOT}/products/probe.md"}
+        assert ops.delete_replacements == {} and ops.delete_file_contents == []
+
+        # 4. Case-only replacement carries observed target snapshot (excluded from model_dump),
+        # and defers chained merge when first-pass extraction already deletes a source card.
+        source_dir, source_card = f"{_DM_ROOT}/Tools", f"{_DM_ROOT}/Tools/probe.md"
+        ex = _make_directory_extraction(monkeypatch, "json")
+        ex.fs.directories[_DM_ROOT]["Tools"] = True
+        ex.fs.add_card(source_card, _DM_PRELOADED)
+        ex.fs.add_card(_DM_TARGET_CARD, f"{_DM_PRELOADED}\nIt also exports logs.")
+        ex.search_files.return_value = [source_card, _DM_TARGET_CARD]
+        proposal = {"directory_merges": [{"source_uri": source_dir, "target_uri": _DM_TARGET}]}
+        final = {**proposal, "delete_ids": [{"delete_page_id": 1, "replacement_page_id": 2}]}
+        ops, _ = await ex.run(
+            json.dumps(proposal), _dm_tool("ls", source_dir, _DM_TARGET), json.dumps(final)
+        )
+        assert ops.upsert_operations == [] and ops.delete_replacements == {
+            source_card: _DM_TARGET_CARD
+        }
+        [merge] = ops.directory_merges
+        assert (
+            merge._replacement_targets[source_card].content
+            == f"{_DM_PRELOADED}\nIt also exports logs."
+        )
+        assert "_replacement_targets" not in merge.model_dump()
+
+        chained_plan = {
+            "directory_merges": [
+                {"source_uri": source_dir, "target_uri": _DM_TARGET},
+                {
+                    "source_uri": _DM_TARGET,
+                    "target_uri": f"{_DM_ROOT}/renamed_tools",
+                    "operation": "rename",
+                },
+            ]
+        }
+        draft = {**chained_plan, "delete_ids": [{"delete_page_id": 1, "replacement_page_id": None}]}
+        ops, _ = await ex.run(
+            json.dumps(draft), _dm_tool("ls", source_dir, _DM_TARGET), json.dumps(chained_plan)
+        )
+        assert [f.uri for f in ops.delete_file_contents] == [source_card]
+        assert ops.delete_replacements == {} and ops.directory_merges == []
+
+    @pytest.mark.asyncio
+    async def test_directory_merge_fallbacks_event_repair_and_refetch_candidate_stability(
+        self, monkeypatch
+    ):
+        # 1. Incomplete listing and length truncation both fall back to first-pass writes.
+        for listings, final in (
+            (_dm_tool("ls", _DM_SOURCE), _dm_plan("python", _DM_TARGET)),
+            (
+                _dm_tool("ls", _DM_SOURCE, _DM_TARGET),
+                VLMResponse(content="truncated", finish_reason="length"),
+            ),
+        ):
+            ex = _make_directory_extraction(monkeypatch, "python")
+            ops, _ = await ex.run(ex.plan(_DM_TARGET), listings, final)
+            assert len(ex.requests) == 3 and ops.directory_merges == []
+            assert _dm_write_uris(ops) == {_DM_ORDINARY_CARD}
+
+        # 2. Completed event range repair proceeds to directory inspection and confirmation.
+        ex = _make_directory_extraction(monkeypatch, "json", ("entities", "events"))
+        draft = json.loads(ex.plan(_DM_TARGET))
+        event = {
+            "page_id": 101,
+            "event_name": "release_confirmed",
+            "goal": "release",
+            "summary": _DM_CONVERSATION,
+            "ranges": "0",
+        }
+        ops, _ = await ex.run(
+            json.dumps({**draft, "events": [{**event, "ranges": "99"}]}),
+            json.dumps({"events": [event]}),
+            _dm_tool("ls", _DM_SOURCE, _DM_TARGET),
+            json.dumps({**draft, "events": [event]}),
+        )
+        assert [tools for _, tools in ex.requests] == [[], [], ["ls"], []]
+        assert "viking://user/u1/memories/events/2026/03/01/release_confirmed.md" in _dm_write_uris(
+            ops
+        )
+        assert [(m.source_uri, m.target_uri) for m in ops.directory_merges] == [
+            (_DM_SOURCE, _DM_TARGET)
+        ]
+
+        # 3. Ordinary refetch retains first-pass candidates and ignores late-introduced proposals.
+        previous = "Previously saved product facts."
+        revised_content = f"{previous} {_DM_CONVERSATION}"
+        for initial_candidate in (False, True):
+            ex = _make_directory_extraction(monkeypatch, "python")
+            ex.fs.add_card(_DM_ORDINARY_CARD, previous)
+            initial = ex.plan(_DM_TARGET if initial_candidate else None)
+            revised = ex.plan(None if initial_candidate else _DM_TARGET).replace(
+                _DM_CONVERSATION, revised_content
+            )
+            responses = [initial, revised]
+            if initial_candidate:
+                responses.extend(
+                    [_dm_tool("ls", _DM_SOURCE, _DM_TARGET), ex.plan(_DM_TARGET, ordinary=False)]
+                )
+            ops, _ = await ex.run(*responses)
+            ordinary = next(op for op in ops.upsert_operations if _DM_ORDINARY_CARD in op.uris)
+            assert ordinary.memory_fields["content"] == revised_content
+            refetch = ex.requests[1][0]
+            assert (
+                previous in json.dumps(refetch)
+                and {"role": "assistant", "content": initial} not in refetch
+            )
+            assert not any(
+                "## Selected Directory Operations" in m.get("content", "") for m in refetch
+            )
+            assert [tools for _, tools in ex.requests] == (
+                [[], [], ["ls"], []] if initial_candidate else [[], []]
+            )
+            assert bool(ops.directory_merges) is initial_candidate
+            assert ex.fs.listed == (
+                [_DM_ROOT, _DM_SOURCE, _DM_TARGET] if initial_candidate else [_DM_ROOT]
+            )
 
 
 class TestExtractLoopFinalJsonRetry:
@@ -188,6 +625,44 @@ class TestExtractLoopFinalJsonRetry:
         extract_loop._extract_context = extract_context
         extract_loop._isolation_handler = MemoryIsolationHandler(ctx, extract_context)
         return extract_loop
+
+    @pytest.mark.asyncio
+    async def test_unrenderable_uri_skips_only_bad_item_and_reports_it(self):
+        class EventItem(BaseModel):
+            event_name: str | None = None
+
+        class Operations(BaseModel):
+            events: list[EventItem]
+
+        schema = MemoryTypeSchema(
+            memory_type="events",
+            operation_mode="add_only",
+            directory="viking://user/{{ user_space }}/memories/events",
+            filename_template="{{ event_name }}.md",
+            fields=[],
+        )
+        loop = self._invalid_peer_resolution_loop()
+        loop.context_provider.get_memory_schemas.return_value = [schema]
+        loop._extract_context.page_id_map = PageIdMap()
+        resolved, _ = await loop.resolve_operations(
+            Operations(events=[EventItem(), EventItem(event_name="kickoff")])
+        )
+
+        updater = MemoryUpdater(registry=MagicMock())
+        updater._get_viking_fs = MagicMock(return_value=MagicMock())
+        updater._apply_upsert = AsyncMock()
+        updater._sync_resource_refs_for_result = AsyncMock()
+        updater._vectorize_memories = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
+        result = await updater.apply_operations(operations=resolved, ctx=loop.ctx)
+
+        assert result.written_uris == ["viking://user/user_a/memories/events/kickoff.md"]
+        assert result.errors == []
+        assert len(result.skipped_operations) == 1
+        assert result.skipped_operations[0].reason_code == (
+            MemoryOperationSkipCode.INVALID_URI_TEMPLATE_VARS
+        )
+        assert "event_name" in result.skipped_operations[0].reason
 
     @pytest.mark.asyncio
     async def test_existing_page_id_keeps_write_target_without_invalid_peer_metadata(self):
@@ -219,6 +694,321 @@ class TestExtractLoopFinalJsonRetry:
         }
 
     @pytest.mark.asyncio
+    async def test_existing_page_id_recomputes_uri_for_mutable_identity_fields(self):
+        class EntityItem(BaseModel):
+            page_id: int
+            category: str
+            name: str
+
+        class Operations(BaseModel):
+            entities: list[EntityItem]
+            delete_ids: list = Field(default_factory=list)
+
+        source_uri = "viking://user/user_a/memories/entities/person/阿珍.md"
+        target_uri = "viking://user/user_a/memories/entities/person/陈静娴.md"
+        schema = MemoryTypeSchema(
+            memory_type="entities",
+            directory="viking://user/{{ user_space }}/memories/entities",
+            filename_template="{{ category|lower }}/{{ name|lower }}.md",
+            fields=[
+                MemoryField(
+                    name="category",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.REPLACE,
+                ),
+                MemoryField(
+                    name="name",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.REPLACE,
+                ),
+            ],
+        )
+        old_file = MemoryFile(
+            uri=source_uri,
+            memory_type="entities",
+            content="大学室友",
+            extra_fields={"category": "person", "name": "阿珍"},
+        )
+        context_provider = MagicMock()
+        context_provider.get_memory_schemas.return_value = [schema]
+        context_provider.read_file_contents = {source_uri: old_file}
+        ctx = MagicMock()
+        ctx.user.user_id = "user_a"
+        extract_context = MagicMock()
+        extract_context.messages = []
+        extract_context.page_id_map = PageIdMap()
+        page_id = extract_context.page_id_map.get_page_id(source_uri)
+        loop = object.__new__(ExtractLoop)
+        loop.ctx = ctx
+        loop.context_provider = context_provider
+        loop._extract_context = extract_context
+        loop._isolation_handler = MemoryIsolationHandler(ctx, extract_context)
+
+        resolved, _ = await loop.resolve_operations(
+            Operations(entities=[EntityItem(page_id=page_id, category="person", name="陈静娴")])
+        )
+
+        operation = resolved.upsert_operations[0]
+        assert operation.uris == [target_uri]
+        assert operation.old_memory_file_content is old_file
+
+    @pytest.mark.asyncio
+    async def test_existing_update_preserves_omitted_mutable_identity_fields(self):
+        class EntityItem(BaseModel):
+            page_id: int
+            category: str | None = None
+            name: str | None = None
+            content: str | None = None
+
+        class Operations(BaseModel):
+            entities: list[EntityItem]
+            delete_ids: list = Field(default_factory=list)
+
+        source_uri = "viking://user/user_a/memories/entities/person/阿珍.md"
+        schema = MemoryTypeSchema(
+            memory_type="entities",
+            directory="viking://user/{{ user_space }}/memories/entities",
+            filename_template="{{ category|lower }}/{{ name|lower }}.md",
+            fields=[
+                MemoryField(
+                    name="category",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.REPLACE,
+                ),
+                MemoryField(
+                    name="name",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.REPLACE,
+                ),
+                MemoryField(
+                    name="content",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.REPLACE,
+                ),
+            ],
+        )
+        old_file = MemoryFile(
+            uri=source_uri,
+            memory_type="entities",
+            content="大学室友",
+            extra_fields={"category": "person", "name": "阿珍"},
+        )
+        context_provider = MagicMock()
+        context_provider.get_memory_schemas.return_value = [schema]
+        context_provider.read_file_contents = {source_uri: old_file}
+        ctx = MagicMock()
+        ctx.user.user_id = "user_a"
+        extract_context = MagicMock()
+        extract_context.messages = []
+        extract_context.page_id_map = PageIdMap()
+        page_id = extract_context.page_id_map.get_page_id(source_uri)
+        loop = object.__new__(ExtractLoop)
+        loop.ctx = ctx
+        loop.context_provider = context_provider
+        loop._extract_context = extract_context
+        loop._isolation_handler = MemoryIsolationHandler(ctx, extract_context)
+
+        resolved, _ = await loop.resolve_operations(
+            Operations(entities=[EntityItem(page_id=page_id, content="精简后的正文")])
+        )
+
+        operation = resolved.upsert_operations[0]
+        assert operation.uris == [source_uri]
+        assert operation.memory_fields["category"] == "person"
+        assert operation.memory_fields["name"] == "阿珍"
+
+    @pytest.mark.asyncio
+    async def test_existing_update_keeps_legacy_case_uri_when_only_content_changes(self):
+        class PreferenceItem(BaseModel):
+            page_id: int
+            user: str | None = None
+            topic: str | None = None
+            content: str | None = None
+
+        class Operations(BaseModel):
+            preferences: list[PreferenceItem]
+            delete_ids: list = Field(default_factory=list)
+
+        source_uri = "viking://user/user_a/memories/preferences/Alice/food.md"
+        schema = MemoryTypeSchema(
+            memory_type="preferences",
+            directory="viking://user/{{ user_space }}/memories/preferences",
+            filename_template="{{ user|lower }}/{{ topic|lower }}.md",
+            fields=[
+                MemoryField(
+                    name="user",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.IMMUTABLE,
+                ),
+                MemoryField(
+                    name="topic",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.IMMUTABLE,
+                ),
+                MemoryField(
+                    name="content",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.REPLACE,
+                ),
+            ],
+        )
+        old_file = MemoryFile(
+            uri=source_uri,
+            memory_type="preferences",
+            content="- 喜欢辣的",
+            extra_fields={"user": "Alice", "topic": "food"},
+        )
+        context_provider = MagicMock()
+        context_provider.get_memory_schemas.return_value = [schema]
+        context_provider.read_file_contents = {source_uri: old_file}
+        ctx = MagicMock()
+        ctx.user.user_id = "user_a"
+        extract_context = MagicMock()
+        extract_context.messages = []
+        extract_context.page_id_map = PageIdMap()
+        page_id = extract_context.page_id_map.get_page_id(source_uri)
+        loop = object.__new__(ExtractLoop)
+        loop.ctx = ctx
+        loop.context_provider = context_provider
+        loop._extract_context = extract_context
+        loop._isolation_handler = MemoryIsolationHandler(ctx, extract_context)
+
+        resolved, _ = await loop.resolve_operations(
+            Operations(preferences=[PreferenceItem(page_id=page_id, content="- 微辣")])
+        )
+
+        operation = resolved.upsert_operations[0]
+        assert operation.uris == [source_uri]
+        assert operation.old_memory_file_content is old_file
+        assert not MemoryUpdater._is_uri_migration(operation)
+
+    @pytest.mark.asyncio
+    async def test_rename_conflict_refetches_target_then_requires_explicit_merge(self):
+        source_uri = "viking://user/user_a/memories/entities/person/阿珍.md"
+        target_uri = "viking://user/user_a/memories/entities/person/陈静娴.md"
+        source_file = MemoryFile(
+            uri=source_uri,
+            memory_type="entities",
+            content="大学室友",
+            extra_fields={"category": "person", "name": "阿珍"},
+        )
+        target_file = MemoryFile(
+            uri=target_uri,
+            memory_type="entities",
+            content="上海 UI 设计师",
+            extra_fields={"category": "person", "name": "陈静娴"},
+        )
+        schema = MemoryTypeSchema(
+            memory_type="entities",
+            directory="viking://user/{{ user_space }}/memories/entities",
+            filename_template="{{ category|lower }}/{{ name|lower }}.md",
+            fields=[
+                MemoryField(
+                    name="category",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.REPLACE,
+                ),
+                MemoryField(
+                    name="name",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.REPLACE,
+                ),
+                MemoryField(
+                    name="content",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.PATCH,
+                ),
+            ],
+        )
+        extract_context = SimpleNamespace(messages=[], page_id_map=PageIdMap())
+
+        class FakeContextProvider:
+            def __init__(self):
+                self.read_file_contents = {source_uri: source_file}
+                self.read_uris = []
+
+            def get_memory_schemas(self, ctx):
+                del ctx
+                return [schema]
+
+            def get_tools(self):
+                return []
+
+            def get_extract_context(self):
+                return extract_context
+
+            def get_output_language(self):
+                return "zh-CN"
+
+            def instruction(self):
+                return "Merge aliases without losing facts."
+
+            async def prefetch(self):
+                return []
+
+            async def execute_tool(self, tool_call):
+                uri = tool_call.arguments["uri"]
+                self.read_uris.append(uri)
+                assert uri == target_uri
+                self.read_file_contents[uri] = target_file
+                return {
+                    **target_file.to_metadata(),
+                    "page_id": extract_context.page_id_map.get_page_id(uri),
+                }
+
+        class FakeVLM:
+            model = "test-model"
+
+            def __init__(self):
+                self.responses = iter(
+                    [
+                        "entities_1.update(name='陈静娴')\nsdk.commit()",
+                        (
+                            "entities_2.content.update('大学室友；上海 UI 设计师')\n"
+                            "entities_1.delete(replacement=entities_2)\n"
+                            "sdk.commit()"
+                        ),
+                    ]
+                )
+
+            async def get_completion_async(self, **kwargs):
+                del kwargs
+                return next(self.responses)
+
+        provider = FakeContextProvider()
+        ctx = MagicMock()
+        ctx.user.user_id = "user_a"
+        config = SimpleNamespace(
+            memory=SimpleNamespace(link_enabled=False, extraction_output_format="python"),
+            vlm=SimpleNamespace(max_tokens=None),
+        )
+        loop = ExtractLoop(
+            vlm=FakeVLM(),
+            viking_fs=MagicMock(),
+            ctx=ctx,
+            context_provider=provider,
+            isolation_handler=MemoryIsolationHandler(ctx, extract_context),
+            max_iterations=2,
+        )
+
+        with (
+            patch(
+                "openviking.session.memory.extract_loop.get_openviking_config",
+                return_value=config,
+            ),
+            patch(
+                "openviking_cli.utils.config.get_openviking_config",
+                return_value=config,
+            ),
+        ):
+            operations, _ = await loop.run()
+
+        assert provider.read_uris == [target_uri]
+        assert [operation.uris for operation in operations.upsert_operations] == [[target_uri]]
+        assert [file.uri for file in operations.delete_file_contents] == [source_uri]
+        assert operations.delete_replacements == {source_uri: target_uri}
+
+    @pytest.mark.asyncio
     async def test_invalid_peer_hint_preserves_legacy_self_write_fallback(self):
         class PreferenceItem(BaseModel):
             page_id: int
@@ -246,8 +1036,10 @@ class TestExtractLoopFinalJsonRetry:
             "user_id": "user_a",
         }
 
-    @pytest.mark.asyncio
-    async def test_structured_parser_preserves_delete_ids(self):
+    @pytest.fixture
+    def preferences_context(self):
+        """Provide a fresh preferences schema and empty file context for JSON extraction."""
+
         class FakeContextProvider:
             read_file_contents = {}
 
@@ -277,6 +1069,10 @@ class TestExtractLoopFinalJsonRetry:
             async def prefetch(self):
                 return []
 
+        return FakeContextProvider()
+
+    @pytest.mark.asyncio
+    async def test_structured_parser_preserves_delete_ids(self, preferences_context):
         vlm = MagicMock()
         vlm.model = "test-model"
         vlm.get_completion_async = AsyncMock(
@@ -291,7 +1087,7 @@ class TestExtractLoopFinalJsonRetry:
         extract_loop = ExtractLoop(
             vlm=vlm,
             viking_fs=MagicMock(),
-            context_provider=FakeContextProvider(),
+            context_provider=preferences_context,
             max_iterations=1,
         )
         resolved = ResolvedOperations(
@@ -423,7 +1219,7 @@ class TestExtractLoopFinalJsonRetry:
         ]
 
     @pytest.mark.asyncio
-    async def test_final_unparseable_response_raises_instead_of_empty_success(self):
+    async def test_final_unparseable_response_skips_extraction(self, preferences_context):
         class FakeVLM:
             model = "test-model"
 
@@ -434,40 +1230,11 @@ class TestExtractLoopFinalJsonRetry:
                 self.seen_messages.append(list(kwargs["messages"]))
                 return "this is not json"
 
-        class FakeContextProvider:
-            read_file_contents = {}
-
-            def get_memory_schemas(self, ctx):
-                return [
-                    MemoryTypeSchema(
-                        memory_type="preferences",
-                        description="Preferences",
-                        directory="viking://user/{user_space}/memories/preferences",
-                        filename_template="{topic}.md",
-                        fields=[],
-                    )
-                ]
-
-            def get_tools(self):
-                return []
-
-            def get_extract_context(self):
-                return MagicMock()
-
-            def get_output_language(self):
-                return "en"
-
-            def instruction(self):
-                return "Extract memory operations."
-
-            async def prefetch(self):
-                return []
-
         vlm = FakeVLM()
         extract_loop = ExtractLoop(
             vlm=vlm,
             viking_fs=MagicMock(),
-            context_provider=FakeContextProvider(),
+            context_provider=preferences_context,
             max_iterations=1,
         )
         config = SimpleNamespace(
@@ -478,9 +1245,8 @@ class TestExtractLoopFinalJsonRetry:
             "openviking.session.memory.extract_loop.get_openviking_config",
             return_value=config,
         ):
-            result, _ = await extract_loop.run()
-        assert result.errors
-        assert "Final response could not be parsed" in result.errors[0]
+            operations, _ = await extract_loop.run()
+        assert operations is None and len(vlm.seen_messages) == 2
 
         final_prompts = [
             message["content"]
@@ -503,11 +1269,12 @@ class TestExtractLoopFinalJsonRetry:
         initial_system_prompt = system_prompts[0]
         assert "`delete_ids` deletes the whole item" in initial_system_prompt
         assert "only if every substantive fact is in scope" in initial_system_prompt
-        assert "otherwise MUST use DELETE blocks" in initial_system_prompt
-        assert "not inferring scope from the file name/topic" in initial_system_prompt
+        assert "rewrite the complete affected field" in initial_system_prompt
+        assert "DELETE blocks" not in initial_system_prompt
+        assert "never infer scope from the file name/topic" in initial_system_prompt
 
     @pytest.mark.asyncio
-    async def test_python_protocol_retries_then_degrades_on_invalid_program(self):
+    async def test_python_protocol_retries_then_raises_on_empty_response(self):
         class FakeVLM:
             model = "test-model"
 
@@ -516,7 +1283,7 @@ class TestExtractLoopFinalJsonRetry:
 
             async def get_completion_async(self, **kwargs):
                 self.seen_messages.append(list(kwargs["messages"]))
-                return "this is not a valid SDK program"
+                return ""
 
         class FakeContextProvider:
             read_file_contents = {}
@@ -567,19 +1334,17 @@ class TestExtractLoopFinalJsonRetry:
                 "openviking_cli.utils.config.get_openviking_config",
                 return_value=config,
             ),
-            patch("openviking.session.memory.extract_loop.tracer.error") as tracer_error,
+            patch("openviking.session.memory.extract_loop.tracer.error"),
             patch("openviking.session.memory.extract_loop.logger.warning") as logger_warning,
         ):
             extract_loop._check_unread_existing_files = AsyncMock(return_value={})
             extract_loop._validate_patch_operations = AsyncMock(return_value=[])
             extract_loop.finalize_operations = AsyncMock()
 
-            result, _ = await extract_loop.run()
+            with pytest.raises(RuntimeError, match="failure_kind=empty_response"):
+                await extract_loop.run()
 
-        assert result.upsert_operations == []
-        assert result.delete_file_contents == []
-        assert result.errors
-        assert "Final response could not be parsed" in result.errors[0]
+        extract_loop.finalize_operations.assert_not_awaited()
 
         assert len(vlm.seen_messages) == 2
         system_prompt = vlm.seen_messages[0][0]["content"]
@@ -589,7 +1354,6 @@ class TestExtractLoopFinalJsonRetry:
             "not a valid restricted Python memory SDK program" in message.get("content", "")
             for message in vlm.seen_messages[-1]
         )
-        assert tracer_error.call_count == 1
         assert logger_warning.call_count == 0
 
     @pytest.mark.asyncio

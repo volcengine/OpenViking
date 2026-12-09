@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "package": "@openviking/magpie-plugin",
+      "name": "OpenViking",
+      "kind": "middleware",
+      "icon": "https://raw.githubusercontent.com/volcengine/OpenViking/main/docs/images/ov-logo-icon.png",
+      "summary": {
+        "zh": "为 Agent 召回和采集 OpenViking 上下文，提供服务端 MCP 工具；支持 OV/VikingBot 模型切换和自动重启。",
+        "en": "OpenViking context recall, capture and server MCP tools, with OV/VikingBot model switching and automatic restart."
+      }
+    }
+  ]
+}

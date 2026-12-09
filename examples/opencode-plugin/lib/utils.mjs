@@ -55,13 +55,6 @@ export function log(level, toolName, message, data) {
   }
 }
 
-export function makeToast(client) {
-  return (message, variant = "warning") =>
-    client?.tui?.showToast?.({
-      body: { title: "OpenViking", message, variant, duration: 8000 },
-    }).catch(() => {})
-}
-
 export function normalizeEndpoint(endpoint) {
   return endpoint.replace(/\/+$/, "")
 }

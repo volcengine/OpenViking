@@ -13,7 +13,8 @@ use std::path::{Component, Path};
 use super::errors::{Error, Result};
 use super::glob::{compare_rel_paths, decode_offset_token, encode_offset_token, PreparedGlob};
 use super::types::{
-    FileInfo, GlobEntry, GlobPage, GrepResult, ListSortBy, SortOrder, TreeEntry, WriteFlag,
+    FileInfo, GlobEntry, GlobPage, GrepMatch, GrepOptions, GrepResult, ListSortBy, SortOrder,
+    TreeEntry, WriteFlag,
 };
 
 /// Reject virtual paths that can escape a mounted backend lexically.
@@ -173,9 +174,8 @@ pub(crate) fn relative_depth(rel: &str) -> usize {
 
 /// Compile a grep pattern into a `Regex`, applying the case-insensitive `(?i)` prefix.
 ///
-/// Shared by the trait's default `grep` and by `EncryptionWrappedFS::grep`, so the regex setup
-/// lives in exactly one place (no copy-paste drift between the two call sites).
-pub(crate) fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
+/// Shared by filesystem grep and the matcher for already-read text.
+pub fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
     let regex_pattern = if case_insensitive {
         format!("(?i){}", pattern)
     } else {
@@ -427,11 +427,7 @@ pub trait FileSystem: Send + Sync + Any {
     /// # Arguments
     /// * `path` - The path to search (file or directory)
     /// * `pattern` - The regular expression pattern to search for
-    /// * `recursive` - Whether to search recursively in subdirectories
-    /// * `case_insensitive` - Whether to perform case-insensitive matching
-    /// * `node_limit` - Maximum number of matches to return (None means no limit)
-    /// * `exclude_path` - Optional path prefix to exclude from search
-    /// * `level_limit` - Optional maximum depth relative to query root
+    /// * `options` - Search behavior and result limits
     ///
     /// # Returns
     /// A GrepResult containing all matches found
@@ -443,26 +439,23 @@ pub trait FileSystem: Send + Sync + Any {
         &self,
         path: &str,
         pattern: &str,
-        recursive: bool,
-        case_insensitive: bool,
-        node_limit: Option<usize>,
-        exclude_path: Option<&str>,
-        level_limit: Option<usize>,
+        options: GrepOptions<'_>,
     ) -> Result<GrepResult> {
-        let re = compile_grep_regex(pattern, case_insensitive)?;
+        let re = compile_grep_regex(pattern, options.case_insensitive)?;
 
         let mut result = GrepResult::new();
         let normalized_path = normalize_prefix_path(path);
-        let normalized_exclude = exclude_path.map(normalize_prefix_path);
+        let normalized_exclude = options.exclude_path.map(normalize_prefix_path);
+        let normalized_options = GrepOptions {
+            exclude_path: normalized_exclude.as_deref(),
+            ..options
+        };
 
         self.grep_internal(
             normalized_path.as_str(),
             normalized_path.as_str(),
             &re,
-            recursive,
-            node_limit,
-            normalized_exclude.as_deref(),
-            level_limit,
+            normalized_options,
             &mut result,
         )
         .await?;
@@ -476,17 +469,17 @@ pub trait FileSystem: Send + Sync + Any {
         base_path: &str,
         current_path: &str,
         re: &Regex,
-        recursive: bool,
-        node_limit: Option<usize>,
-        exclude_path: Option<&str>,
-        level_limit: Option<usize>,
+        options: GrepOptions<'_>,
         result: &mut GrepResult,
     ) -> Result<()> {
-        if node_limit.is_some_and(|limit| result.count >= limit) {
+        if options
+            .node_limit
+            .is_some_and(|limit| result.count >= limit)
+        {
             return Ok(());
         }
 
-        if let Some(exclude) = exclude_path {
+        if let Some(exclude) = options.exclude_path {
             if is_excluded_path(current_path, exclude) {
                 return Ok(());
             }
@@ -495,11 +488,11 @@ pub trait FileSystem: Send + Sync + Any {
         let stat = self.stat(current_path).await?;
 
         if stat.is_dir {
-            if !recursive && current_path != base_path {
+            if !options.recursive && current_path != base_path {
                 return Ok(());
             }
 
-            if let Some(limit) = level_limit {
+            if let Some(limit) = options.level_limit {
                 let rel = relative_match_file(base_path, current_path);
                 let depth = relative_depth(&rel);
                 // Directories at depth >= limit cannot contain files within the limit.
@@ -511,7 +504,10 @@ pub trait FileSystem: Send + Sync + Any {
             let entries = self.read_dir(current_path, None, None, None, None).await?;
 
             for entry in entries {
-                if node_limit.is_some_and(|limit| result.count >= limit) {
+                if options
+                    .node_limit
+                    .is_some_and(|limit| result.count >= limit)
+                {
                     break;
                 }
 
@@ -521,20 +517,11 @@ pub trait FileSystem: Send + Sync + Any {
                     format!("{}/{}", current_path, entry.name)
                 };
 
-                self.grep_internal(
-                    base_path,
-                    &entry_path,
-                    re,
-                    recursive,
-                    node_limit,
-                    exclude_path,
-                    level_limit,
-                    result,
-                )
-                .await?;
+                self.grep_internal(base_path, &entry_path, re, options, result)
+                    .await?;
             }
         } else {
-            if let Some(limit) = level_limit {
+            if let Some(limit) = options.level_limit {
                 let rel = relative_match_file(base_path, current_path);
                 let depth = relative_depth(&rel);
                 if depth > limit {
@@ -542,7 +529,7 @@ pub trait FileSystem: Send + Sync + Any {
                 }
             }
 
-            self.grep_file(base_path, current_path, re, node_limit, result)
+            self.grep_file(base_path, current_path, re, options, result)
                 .await?;
         }
 
@@ -555,26 +542,39 @@ pub trait FileSystem: Send + Sync + Any {
         base_path: &str,
         path: &str,
         re: &Regex,
-        node_limit: Option<usize>,
+        options: GrepOptions<'_>,
         result: &mut GrepResult,
     ) -> Result<()> {
-        if node_limit.is_some_and(|limit| result.count >= limit) {
+        if options
+            .node_limit
+            .is_some_and(|limit| result.count >= limit)
+        {
             return Ok(());
         }
 
         let content = self.read(path, 0, 0).await?;
 
         let content_str = String::from_utf8_lossy(&content);
-
         let rel_file = relative_match_file(base_path, path);
+        let lines: Vec<_> = content_str.lines().collect();
 
-        for (line_num, line) in content_str.lines().enumerate() {
-            if node_limit.is_some_and(|limit| result.count >= limit) {
+        for (line_index, line) in lines.iter().enumerate() {
+            if options
+                .node_limit
+                .is_some_and(|limit| result.count >= limit)
+            {
                 break;
             }
 
             if re.is_match(line) {
-                result.add_match(rel_file.clone(), (line_num + 1) as u64, line.to_string());
+                result.matches.push(GrepMatch::from_lines(
+                    rel_file.clone(),
+                    &lines,
+                    line_index,
+                    options.before_context,
+                    options.after_context,
+                ));
+                result.count += 1;
             }
         }
 
@@ -594,6 +594,7 @@ pub trait FileSystem: Send + Sync + Any {
     /// * `offset` - Number of flattened DFS entries to skip
     /// * `sort_by` - Optional sibling sort field
     /// * `sort_order` - Optional sibling sort direction
+    /// * `directories_only` - Whether to return only directory entries
     ///
     /// # Returns
     /// A flat `Vec<TreeEntry>` in DFS order (directories before their children).
@@ -606,6 +607,7 @@ pub trait FileSystem: Send + Sync + Any {
         offset: Option<usize>,
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
+        directories_only: bool,
     ) -> Result<Vec<TreeEntry>> {
         let normalized_path = normalize_prefix_path(path);
         let mut result = Vec::new();
@@ -619,6 +621,7 @@ pub trait FileSystem: Send + Sync + Any {
             level_limit,
             sort_by,
             sort_order,
+            directories_only,
             &mut result,
         )
         .await?;
@@ -646,7 +649,16 @@ pub trait FileSystem: Send + Sync + Any {
         }
 
         let entries = self
-            .tree_directory(path, show_hidden, None, level_limit, None, None, None)
+            .tree_directory(
+                path,
+                show_hidden,
+                None,
+                level_limit,
+                None,
+                None,
+                None,
+                false,
+            )
             .await?;
 
         let mut matched = Vec::new();
@@ -695,6 +707,7 @@ pub trait FileSystem: Send + Sync + Any {
     /// * `level_limit` - Maximum depth relative to base_path
     /// * `sort_by` - Optional sibling sort field
     /// * `sort_order` - Optional sibling sort direction
+    /// * `directories_only` - Whether to add only directory entries to the result
     /// * `result` - Accumulator for the flat result list
     async fn tree_directory_internal(
         &self,
@@ -705,6 +718,7 @@ pub trait FileSystem: Send + Sync + Any {
         level_limit: Option<usize>,
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
+        directories_only: bool,
         result: &mut Vec<TreeEntry>,
     ) -> Result<()> {
         if node_limit.is_some_and(|limit| result.len() >= limit) {
@@ -745,12 +759,14 @@ pub trait FileSystem: Send + Sync + Any {
 
             let rel_path = relative_match_file(base_path, &entry_path);
 
-            result.push(TreeEntry {
-                path: entry_path.clone(),
-                rel_path,
-                info: entry.clone(),
-                extra: std::collections::HashMap::new(),
-            });
+            if entry.is_dir || !directories_only {
+                result.push(TreeEntry {
+                    path: entry_path.clone(),
+                    rel_path,
+                    info: entry.clone(),
+                    extra: std::collections::HashMap::new(),
+                });
+            }
 
             if entry.is_dir {
                 self.tree_directory_internal(
@@ -761,6 +777,7 @@ pub trait FileSystem: Send + Sync + Any {
                     level_limit,
                     sort_by,
                     sort_order,
+                    directories_only,
                     result,
                 )
                 .await?;
@@ -813,71 +830,6 @@ pub trait FileSystem: Send + Sync + Any {
 mod tests {
     use super::*;
     use std::collections::HashMap;
-
-    // Mock filesystem for testing
-    struct MockFS;
-
-    #[async_trait]
-    impl FileSystem for MockFS {
-        async fn create(&self, _path: &str) -> Result<()> {
-            Ok(())
-        }
-
-        async fn mkdir(&self, _path: &str, _mode: u32) -> Result<()> {
-            Ok(())
-        }
-
-        async fn remove(&self, _path: &str) -> Result<()> {
-            Ok(())
-        }
-
-        async fn remove_all(&self, _path: &str) -> Result<()> {
-            Ok(())
-        }
-
-        async fn read(&self, _path: &str, _offset: u64, _size: u64) -> Result<Vec<u8>> {
-            Ok(vec![])
-        }
-
-        async fn write(
-            &self,
-            _path: &str,
-            _data: &[u8],
-            _offset: u64,
-            _flags: WriteFlag,
-        ) -> Result<u64> {
-            Ok(_data.len() as u64)
-        }
-
-        async fn read_dir(
-            &self,
-            _path: &str,
-            _offset: Option<usize>,
-            _limit: Option<usize>,
-            _sort_by: Option<ListSortBy>,
-            _sort_order: Option<SortOrder>,
-        ) -> Result<Vec<FileInfo>> {
-            Ok(vec![])
-        }
-
-        async fn stat(&self, _path: &str) -> Result<FileInfo> {
-            Ok(FileInfo::new_file("test".to_string(), 0, 0o644))
-        }
-
-        async fn rename(&self, _old_path: &str, _new_path: &str) -> Result<()> {
-            Ok(())
-        }
-
-        async fn chmod(&self, _path: &str, _mode: u32) -> Result<()> {
-            Ok(())
-        }
-    }
-
-    #[tokio::test]
-    async fn test_filesystem_trait() {
-        let fs = MockFS;
-        assert!(fs.exists("/test").await);
-    }
 
     #[derive(Default)]
     struct TreeFS {
@@ -991,13 +943,53 @@ mod tests {
             .with_file("/root/sub/b.txt", "hello\n");
 
         let out = fs
-            .grep("/root", "hello", true, false, None, None, None)
+            .grep(
+                "/root",
+                "hello",
+                GrepOptions {
+                    recursive: true,
+                    ..Default::default()
+                },
+            )
             .await
             .unwrap();
 
         let files: Vec<String> = out.matches.into_iter().map(|m| m.file).collect();
         assert!(files.contains(&"a.txt".to_string()));
         assert!(files.contains(&"sub/b.txt".to_string()));
+    }
+
+    #[tokio::test]
+    async fn test_default_grep_includes_bounded_context() {
+        let fs = TreeFS::default().with_file("/root/a.txt", "first\nbefore\nhit\nafter\n");
+
+        let out = fs
+            .grep(
+                "/root/a.txt",
+                "hit",
+                GrepOptions {
+                    recursive: false,
+                    before_context: 2,
+                    after_context: 2,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(out.count, 1);
+        let matched = &out.matches[0];
+        assert_eq!(matched.line, 3);
+        let before = matched.before_context.as_ref().unwrap();
+        assert_eq!(before.len(), 2);
+        assert_eq!(before[0].line, 1);
+        assert_eq!(before[0].content, "first");
+        assert_eq!(before[1].line, 2);
+        assert_eq!(before[1].content, "before");
+        let after = matched.after_context.as_ref().unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].line, 4);
+        assert_eq!(after[0].content, "after");
     }
 
     #[tokio::test]
@@ -1013,11 +1005,12 @@ mod tests {
             .grep(
                 "/root",
                 "hit",
-                true,
-                false,
-                Some(1),
-                Some("/root/excluded"),
-                None,
+                GrepOptions {
+                    recursive: true,
+                    node_limit: Some(1),
+                    exclude_path: Some("/root/excluded"),
+                    ..Default::default()
+                },
             )
             .await
             .unwrap();
@@ -1035,7 +1028,16 @@ mod tests {
             .with_file("/root/deep/b.txt", "hit\n");
 
         let out = fs
-            .grep("/root", "hit", true, false, Some(1), None, Some(1))
+            .grep(
+                "/root",
+                "hit",
+                GrepOptions {
+                    recursive: true,
+                    node_limit: Some(1),
+                    level_limit: Some(1),
+                    ..Default::default()
+                },
+            )
             .await
             .unwrap();
 
@@ -1072,6 +1074,7 @@ mod tests {
             None,
             None,
             None,
+            false,
         )
         .await
         .unwrap()
@@ -1200,12 +1203,45 @@ mod tests {
                 Some(1),
                 Some(ListSortBy::Name),
                 Some(SortOrder::Asc),
+                false,
             )
             .await
             .unwrap();
 
         assert_eq!(entries.len(), 3);
         assert_tree_names(&entries, &["b.txt", "c.txt", "d.txt"]);
+    }
+
+    #[tokio::test]
+    async fn test_tree_directories_only_filters_before_pagination() {
+        let fs = TreeFS::default()
+            .with_dir_entries(
+                "/root",
+                vec![
+                    ("file-a.txt", false),
+                    ("dir-a", true),
+                    ("file-b.txt", false),
+                    ("dir-b", true),
+                ],
+            )
+            .with_dir_entries("/root/dir-a", vec![])
+            .with_dir_entries("/root/dir-b", vec![]);
+
+        let entries = fs
+            .tree_directory(
+                "/root",
+                false,
+                Some(1),
+                None,
+                Some(1),
+                Some(ListSortBy::Name),
+                Some(SortOrder::Asc),
+                true,
+            )
+            .await
+            .unwrap();
+
+        assert_tree_names(&entries, &["dir-b"]);
     }
 
     #[tokio::test]
@@ -1303,7 +1339,7 @@ mod tests {
         let fs = TreeFS::default().with_dir_entries("/", vec![("a.txt", false), ("sub", true)]);
 
         let entries = fs
-            .tree_directory("/", false, None, None, None, None, None)
+            .tree_directory("/", false, None, None, None, None, None, false)
             .await
             .unwrap();
 
@@ -1322,7 +1358,7 @@ mod tests {
             .with_dir_entries("/a/b/c/d/e", vec![("f.txt", false)]);
 
         let entries = fs
-            .tree_directory("/a", false, None, None, None, None, None)
+            .tree_directory("/a", false, None, None, None, None, None, false)
             .await
             .unwrap();
 

@@ -1,13 +1,21 @@
+use futures::StreamExt;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use tokio::io::AsyncWriteExt;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 
 pub use crate::base_client::{BaseClient, FileUploader, TimeoutConfig};
 
+use crate::base_client::ProgressGuard;
 use crate::error::{Error, Result};
+
+mod pack_download;
+use pack_download::{DownloadLimiter, validate_download_mbps};
+pub(crate) use pack_download::parse_download_mbps;
 
 /// Drop null-valued keys (and an empty `args` object) from a request body before
 /// sending it. Older, stricter servers use `extra="forbid"` and reject any field
@@ -34,18 +42,30 @@ fn compact_request_body(body: &mut Value) {
         if key == "processing_mode" {
             return value != "semantic_and_vectors";
         }
+        if key == "search_type" {
+            return value != "semantic";
+        }
         true
     });
 }
 
+fn pattern_search_scope(uris: &[String]) -> Value {
+    match uris {
+        [uri] => json!(uri),
+        _ => json!(uris),
+    }
+}
+
 fn add_resource_tag_fields(body: &mut Value, tags: &[String], tag_mode: &str) {
-    if tags.is_empty() {
+    if tags.is_empty() && tag_mode != "clear" {
         return;
     }
     let obj = body
         .as_object_mut()
         .expect("add_resource request body must be an object");
-    obj.insert("tags".to_string(), serde_json::json!(tags));
+    if !tags.is_empty() {
+        obj.insert("tags".to_string(), serde_json::json!(tags));
+    }
     obj.insert("tag_mode".to_string(), serde_json::json!(tag_mode));
 }
 
@@ -87,19 +107,31 @@ pub struct SnapshotCommitReq {
     pub author_email: Option<String>,
 }
 
+/// Wire formats accepted by the snapshot restore endpoint for a tree or a single file.
 #[derive(serde::Serialize)]
-pub struct SnapshotRestoreReq {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub project_dir: Option<String>,
-    pub source_commit: String,
-    pub branch: String,
-    pub dry_run: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub author_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub author_email: Option<String>,
+#[serde(untagged)]
+pub enum SnapshotRestoreReq {
+    Tree {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        project_dir: Option<String>,
+        source_commit: String,
+        branch: String,
+        dry_run: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        author_name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        author_email: Option<String>,
+    },
+    File {
+        path: String,
+        restore_commit_id: String,
+        /// Last observed file commit on main. Omission permits an unconditional restore.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        current_commit_id: Option<String>,
+        dry_run: bool,
+    },
 }
 
 pub enum SnapshotShowResult {
@@ -111,12 +143,11 @@ pub enum SnapshotShowResult {
     },
 }
 
+/// An accepted execution uses the generic task query and cancellation APIs.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CompileAccepted {
     pub task_id: String,
     pub status: String,
-    #[serde(default)]
-    pub to: Option<String>,
     #[serde(default)]
     pub task_type: Option<String>,
     #[serde(default)]
@@ -125,8 +156,17 @@ pub struct CompileAccepted {
     pub resource_id: Option<String>,
 }
 
+/// Persistent configuration identity; saving configuration does not start a task.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct CompileCreated {
+    pub compile_name: String,
+}
+
 #[derive(serde::Serialize)]
 struct CompileCreateRequest<'a> {
+    // Only saved configurations carry a name; independent executions omit it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compile_name: Option<&'a str>,
     #[serde(rename = "from")]
     from_uris: &'a [String],
     to: &'a str,
@@ -143,6 +183,9 @@ struct CompileCreateRequest<'a> {
 #[derive(Clone)]
 pub struct HttpClient {
     base: BaseClient,
+    pack_download_http: Option<reqwest::Client>,
+    pack_download_bytes_per_second: Option<f64>,
+    timeout: std::time::Duration,
 }
 
 impl HttpClient {
@@ -157,6 +200,9 @@ impl HttpClient {
         extra_headers: Option<std::collections::HashMap<String, String>>,
     ) -> Self {
         Self {
+            pack_download_http: None,
+            pack_download_bytes_per_second: None,
+            timeout: std::time::Duration::from_secs_f64(timeout_secs),
             base: BaseClient::new(
                 base_url,
                 api_key,
@@ -173,6 +219,45 @@ impl HttpClient {
     pub fn with_gateway_token(mut self, gateway_token: Option<String>) -> Self {
         self.base = self.base.with_gateway_token(gateway_token);
         self
+    }
+
+    /// Cap backup/export downloads in decimal MB/s; zero restores unlimited downloads.
+    pub fn with_pack_download_mbps(mut self, rate: f64) -> Result<Self> {
+        validate_download_mbps(rate).map_err(Error::Client)?;
+        self.pack_download_bytes_per_second = (rate > 0.0).then_some(rate * 1_000_000.0);
+        self.pack_download_http = if rate > 0.0 {
+            Some(
+                reqwest::Client::builder()
+                    .connect_timeout(self.timeout)
+                    .build()
+                    .map_err(|e| Error::from_reqwest("Failed to build pack download client", e))?,
+            )
+        } else {
+            None
+        };
+        Ok(self)
+    }
+
+    fn pack_http(&self) -> &reqwest::Client {
+        self.pack_download_http.as_ref().unwrap_or(&self.base.http)
+    }
+
+    async fn send_pack_download(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response> {
+        if self.pack_download_http.is_none() {
+            return self.base.send_request(request, "HTTP download request failed").await;
+        }
+        // Limit header/server-preparation waits, but exclude deliberate pacing
+        // from the download timeout. Each subsequent network read is bounded.
+        tokio::time::timeout(
+            self.timeout,
+            self.base
+                .send_request(request, "HTTP download request failed"),
+        )
+        .await
+        .map_err(|_| Error::Timeout("Waiting for OVPack response headers".into()))?
     }
 
     pub fn with_auth_mode(mut self, auth_mode: Option<String>) -> Self {
@@ -205,6 +290,22 @@ impl HttpClient {
 
     pub fn api_key(&self) -> Option<&str> {
         self.base.api_key()
+    }
+
+    /// Match the server's credential selection after custom headers are applied.
+    pub(crate) fn request_api_key(&self) -> Option<String> {
+        let headers = self.base.build_headers();
+        headers
+            .get("X-API-Key")
+            .and_then(|value| value.to_str().ok())
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                headers
+                    .get(reqwest::header::AUTHORIZATION)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.strip_prefix("Bearer "))
+            })
+            .map(str::to_owned)
     }
 
     fn upload_mode(&self) -> Option<String> {
@@ -321,6 +422,43 @@ impl HttpClient {
 
     // ============ Content Methods ============
 
+    /// Save full inputs and scheduling controls without starting execution.
+    pub async fn create_compile_task(
+        &self,
+        compile_name: &str,
+        from_uris: &[String],
+        to: &str,
+        skill: &str,
+        instruction: Option<&str>,
+        args: Option<&serde_json::Map<String, Value>>,
+    ) -> Result<CompileCreated> {
+        self.post(
+            "/api/v1/compile/create",
+            &CompileCreateRequest {
+                compile_name: Some(compile_name),
+                from_uris,
+                to,
+                skill,
+                instruction,
+                args,
+            },
+        )
+        .await
+    }
+
+    /// Run saved inputs; owner_user_id in args does not change the caller.
+    pub async fn run_compile(
+        &self,
+        compile_name: &str,
+        args: Option<&serde_json::Map<String, Value>>,
+    ) -> Result<CompileAccepted> {
+        let mut body = serde_json::json!({"compile_name": compile_name});
+        if let Some(args) = args {
+            body["args"] = serde_json::json!(args);
+        }
+        self.post("/api/v1/compile", &body).await
+    }
+
     pub async fn create_compile(
         &self,
         from_uris: &[String],
@@ -330,6 +468,7 @@ impl HttpClient {
         args: Option<&serde_json::Map<String, Value>>,
     ) -> Result<CompileAccepted> {
         let body = CompileCreateRequest {
+            compile_name: None,
             from_uris,
             to,
             skill,
@@ -344,8 +483,14 @@ impl HttpClient {
         self.get("/api/v1/content/read", &params).await
     }
 
-    pub async fn read_profiled(&self, uri: &str) -> Result<Value> {
-        let params = vec![("uri".to_string(), uri.to_string())];
+    /// Read content and optional profiling data, propagating HTTP errors.
+    /// `offset` is zero-based and nonnegative; `limit` is a line count or -1 for EOF.
+    pub async fn read_profiled(&self, uri: &str, offset: i64, limit: i64) -> Result<Value> {
+        let params = vec![
+            ("uri".to_string(), uri.to_string()),
+            ("offset".to_string(), offset.to_string()),
+            ("limit".to_string(), limit.to_string()),
+        ];
         self.get("/api/v1/content/read", &params).await
     }
 
@@ -375,13 +520,24 @@ impl HttpClient {
         content: &str,
         mode: &str,
         wait: bool,
-        timeout: Option<f64>,
+        use_snapshot: bool,
         processing_mode: &str,
+        defer_processing: bool,
         tags: Vec<String>,
         tag_mode: &str,
+        acl: Option<Value>,
     ) -> Result<serde_json::Value> {
-        let mut body = Self::build_write_body(uri, content, mode, wait, timeout, processing_mode);
+        let mut body = Self::build_write_body(uri, content, mode, wait, processing_mode);
+        if use_snapshot {
+            body["use_snapshot"] = json!(true);
+        }
+        if defer_processing {
+            body["defer_processing"] = Value::from(true);
+        }
         add_resource_tag_fields(&mut body, &tags, tag_mode);
+        if let Some(acl) = acl {
+            body["acl"] = acl;
+        }
         self.post("/api/v1/content/write", &body).await
     }
 
@@ -399,6 +555,22 @@ impl HttpClient {
             "recursive": recursive,
         });
         self.post("/api/v1/fs/attrs/set_tags", &body).await
+    }
+
+    pub async fn batch_set_tags(
+        &self,
+        uris: &[String],
+        tags: Vec<String>,
+        mode: &str,
+        recursive: bool,
+    ) -> Result<serde_json::Value> {
+        let body = serde_json::json!({
+            "uris": uris,
+            "tags": tags,
+            "mode": mode,
+            "recursive": recursive,
+        });
+        self.post("/api/v1/content/batch_set_tags", &body).await
     }
 
     pub async fn acl_get(&self, uri: &str) -> Result<Value> {
@@ -448,7 +620,6 @@ impl HttpClient {
         content: &str,
         mode: &str,
         wait: bool,
-        timeout: Option<f64>,
         processing_mode: &str,
     ) -> Value {
         let mut body = serde_json::json!({
@@ -456,7 +627,6 @@ impl HttpClient {
             "content": content,
             "mode": mode,
             "wait": wait,
-            "timeout": timeout,
             "processing_mode": processing_mode,
         });
         compact_request_body(&mut body);
@@ -468,7 +638,7 @@ impl HttpClient {
         uri: &str,
         mode: &str,
         wait: bool,
-        dry_run: bool,
+        force: bool,
         tags: Vec<String>,
         tag_mode: &str,
         recursive: bool,
@@ -477,18 +647,14 @@ impl HttpClient {
             "uri": uri,
             "mode": mode,
             "wait": wait,
-            "dry_run": dry_run,
         });
+        if force {
+            body["force"] = serde_json::json!(true);
+        }
         if !recursive {
             body["recursive"] = serde_json::json!(false);
         }
-        if !tags.is_empty() {
-            let obj = body
-                .as_object_mut()
-                .expect("reindex request body must be an object");
-            obj.insert("tags".to_string(), serde_json::json!(tags));
-            obj.insert("tag_mode".to_string(), serde_json::json!(tag_mode));
-        }
+        add_resource_tag_fields(&mut body, &tags, tag_mode);
         self.post("/api/v1/content/reindex", &body).await
     }
 
@@ -497,20 +663,6 @@ impl HttpClient {
             "uri": uri,
         });
         self.post("/api/v1/system/consistency", &body).await
-    }
-
-    pub async fn backend_sync_status(&self, uri: &str) -> Result<serde_json::Value> {
-        let body = serde_json::json!({
-            "uri": uri,
-        });
-        self.post("/api/v1/system/backend/sync-status", &body).await
-    }
-
-    pub async fn backend_sync_retry(&self, uri: &str) -> Result<serde_json::Value> {
-        let body = serde_json::json!({
-            "uri": uri,
-        });
-        self.post("/api/v1/system/backend/sync-retry", &body).await
     }
 
     /// Download file as raw bytes
@@ -558,6 +710,9 @@ impl HttpClient {
         recursive: bool,
         output: &str,
         abs_limit: i32,
+        include_abstract: Option<bool>,
+        include_overview: Option<bool>,
+        overview_limit: i32,
         show_all_hidden: bool,
         node_limit: i32,
         offset: i32,
@@ -574,9 +729,16 @@ impl HttpClient {
             ("recursive".to_string(), recursive.to_string()),
             ("output".to_string(), output.to_string()),
             ("abs_limit".to_string(), abs_limit.to_string()),
+            ("overview_limit".to_string(), overview_limit.to_string()),
             ("show_all_hidden".to_string(), show_all_hidden.to_string()),
             ("node_limit".to_string(), node_limit.to_string()),
         ];
+        if let Some(value) = include_abstract {
+            params.push(("include_abstract".to_string(), value.to_string()));
+        }
+        if let Some(value) = include_overview {
+            params.push(("include_overview".to_string(), value.to_string()));
+        }
         if offset != 0 {
             params.push(("offset".to_string(), offset.to_string()));
         }
@@ -606,7 +768,11 @@ impl HttpClient {
         uri: &str,
         output: &str,
         abs_limit: i32,
+        include_abstract: Option<bool>,
+        include_overview: Option<bool>,
+        overview_limit: i32,
         show_all_hidden: bool,
+        directories_only: bool,
         node_limit: i32,
         level_limit: i32,
         offset: i32,
@@ -622,7 +788,17 @@ impl HttpClient {
             ("show_all_hidden".to_string(), show_all_hidden.to_string()),
             ("node_limit".to_string(), node_limit.to_string()),
             ("level_limit".to_string(), level_limit.to_string()),
+            ("overview_limit".to_string(), overview_limit.to_string()),
         ];
+        if let Some(value) = include_abstract {
+            params.push(("include_abstract".to_string(), value.to_string()));
+        }
+        if let Some(value) = include_overview {
+            params.push(("include_overview".to_string(), value.to_string()));
+        }
+        if directories_only {
+            params.push(("directories_only".to_string(), "true".to_string()));
+        }
         if offset != 0 {
             params.push(("offset".to_string(), offset.to_string()));
         }
@@ -641,12 +817,42 @@ impl HttpClient {
         self.get("/api/v1/fs/tree", &params).await
     }
 
-    pub async fn mkdir(&self, uri: &str, description: Option<&str>) -> Result<serde_json::Value> {
-        let body = match description {
+    pub async fn mkdir(
+        &self,
+        uri: &str,
+        description: Option<&str>,
+        as_item: bool,
+        item_attrs: Option<Value>,
+        acl: Option<Value>,
+    ) -> Result<serde_json::Value> {
+        let mut body = match description {
             Some(description) => serde_json::json!({ "uri": uri, "description": description }),
             None => serde_json::json!({ "uri": uri }),
         };
-        self.post("/api/v1/fs/mkdir", &body).await
+        if let Some(acl) = acl {
+            body["acl"] = acl;
+        }
+        if as_item {
+            body["as_item"] = Value::Bool(true);
+        }
+        if let Some(item_attrs) = item_attrs {
+            body["item_attrs"] = item_attrs;
+        }
+        let result: Value = self.post("/api/v1/fs/mkdir", &body).await?;
+        if as_item
+            && result
+                .get("item_uuid")
+                .and_then(Value::as_str)
+                .is_none_or(|value| value.trim().is_empty())
+        {
+            return Err(Error::Api {
+                code: Some("FAILED_PRECONDITION".to_string()),
+                message: "Server did not confirm the Item declaration. Upgrade the server and check the target URI; an ordinary directory may already have been created.".to_string(),
+                details: Some(serde_json::json!({"uri": uri, "stage": "item_declaration_confirmation"})),
+                status: None,
+            });
+        }
+        Ok(result)
     }
 
     pub async fn rm(
@@ -654,16 +860,12 @@ impl HttpClient {
         uri: &str,
         recursive: bool,
         wait: bool,
-        timeout: Option<f64>,
     ) -> Result<serde_json::Value> {
-        let mut params = vec![
+        let params = vec![
             ("uri".to_string(), uri.to_string()),
             ("recursive".to_string(), recursive.to_string()),
             ("wait".to_string(), wait.to_string()),
         ];
-        if let Some(timeout) = timeout {
-            params.push(("timeout".to_string(), timeout.to_string()));
-        }
         self.delete("/api/v1/fs", &params).await
     }
 
@@ -715,6 +917,10 @@ impl HttpClient {
         context_type: Option<Vec<String>>,
         tags: Option<Vec<String>>,
         read_content: bool,
+        events_time_decay_protection: Option<String>,
+        filter: Option<&Value>,
+        search_as_item: bool,
+        args: Option<&Map<String, Value>>,
     ) -> Result<serde_json::Value> {
         let image_url = normalize_image_input(image)?;
         let mut body = serde_json::json!({
@@ -728,8 +934,12 @@ impl HttpClient {
             "time_field": time_field,
             "level": level,
             "context_type": context_type,
+            "filter": filter,
             "tags": tags,
             "read_content": read_content.then_some(true),
+            "events_time_decay_protection": events_time_decay_protection,
+            "args": args,
+            "search_as_item": search_as_item.then_some(true),
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/find", &body).await
@@ -740,6 +950,8 @@ impl HttpClient {
         query: String,
         uri: String,
         image: Option<String>,
+        search_type: String,
+        mode: String,
         session_id: Option<String>,
         node_limit: i32,
         threshold: Option<f64>,
@@ -750,11 +962,18 @@ impl HttpClient {
         context_type: Option<Vec<String>>,
         tags: Option<Vec<String>>,
         read_content: bool,
+        events_time_decay_protection: Option<String>,
+        filter: Option<&Value>,
+        search_as_item: bool,
+        args: Option<&Map<String, Value>>,
     ) -> Result<serde_json::Value> {
         let image_url = normalize_image_input(image)?;
         let mut body = serde_json::json!({
             "query": query,
             "image_url": image_url,
+            "search_type": search_type,
+            // Preserve the legacy request shape for servers without context mode.
+            "mode": (mode != "list").then_some(mode),
             "target_uri": uri,
             "session_id": session_id,
             "limit": node_limit,
@@ -764,8 +983,12 @@ impl HttpClient {
             "time_field": time_field,
             "level": level,
             "context_type": context_type,
+            "filter": filter,
             "tags": tags,
             "read_content": read_content.then_some(true),
+            "events_time_decay_protection": events_time_decay_protection,
+            "args": args,
+            "search_as_item": search_as_item.then_some(true),
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/search", &body).await
@@ -773,24 +996,30 @@ impl HttpClient {
 
     pub async fn grep(
         &self,
-        uri: &str,
+        uri: &[String],
         exclude_uri: Option<String>,
         pattern: &str,
         ignore_case: bool,
+        after_context: i32,
+        before_context: i32,
         node_limit: i32,
         level_limit: i32,
         tags: &[String],
         include_tags: bool,
+        strict: bool,
     ) -> Result<serde_json::Value> {
         let mut body = serde_json::json!({
-            "uri": uri,
+            "uri": pattern_search_scope(uri),
             "exclude_uri": exclude_uri,
             "pattern": pattern,
             "case_insensitive": ignore_case,
+            "after_context": (after_context > 0).then_some(after_context),
+            "before_context": (before_context > 0).then_some(before_context),
             "node_limit": node_limit,
             "level_limit": level_limit,
             "tags": (!tags.is_empty()).then(|| tags),
             "include_tags": include_tags.then_some(true),
+            "strict": strict.then_some(true),
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/grep", &body).await
@@ -799,7 +1028,7 @@ impl HttpClient {
     pub async fn glob(
         &self,
         pattern: &str,
-        uri: &str,
+        uri: &[String],
         node_limit: i32,
         extra_fields: Option<&[String]>,
         tags: &[String],
@@ -807,7 +1036,7 @@ impl HttpClient {
     ) -> Result<serde_json::Value> {
         let mut body = serde_json::json!({
             "pattern": pattern,
-            "uri": uri,
+            "uri": pattern_search_scope(uri),
             "node_limit": node_limit,
             "tags": (!tags.is_empty()).then(|| tags),
             "include_tags": include_tags.then_some(true),
@@ -831,7 +1060,6 @@ impl HttpClient {
         reason: &str,
         instruction: &str,
         wait: bool,
-        timeout: Option<f64>,
         strict: bool,
         ignore_dirs: Option<String>,
         include: Option<String>,
@@ -842,6 +1070,9 @@ impl HttpClient {
         resource_args: Option<Map<String, Value>>,
         tags: Vec<String>,
         tag_mode: String,
+        as_item: bool,
+        item_attrs: Option<Value>,
+        acl: Option<Value>,
         show_progress: bool,
         verbose: bool,
     ) -> Result<serde_json::Value> {
@@ -861,7 +1092,16 @@ impl HttpClient {
 
         let build_body = |base: serde_json::Value| {
             let mut body = base;
+            if let Some(acl) = &acl {
+                body["acl"] = acl.clone();
+            }
             add_resource_tag_fields(&mut body, &tags, &tag_mode);
+            if as_item {
+                body["as_item"] = Value::Bool(true);
+            }
+            if let Some(item_attrs) = &item_attrs {
+                body["item_attrs"] = item_attrs.clone();
+            }
             if create_parent {
                 body.as_object_mut()
                     .expect("add_resource request body must be an object")
@@ -873,7 +1113,7 @@ impl HttpClient {
 
         // A declared Connector add_type sends the path verbatim as a remote
         // source; never interpret it as a local file to upload.
-        if add_type.is_none() && path_obj.exists() {
+        let submitted: Value = if add_type.is_none() && path_obj.exists() {
             if path_obj.is_dir() {
                 let source_name = path_obj
                     .file_name()
@@ -898,8 +1138,7 @@ impl HttpClient {
                     "parent": effective_parent,
                     "reason": reason,
                     "instruction": instruction,
-                    "wait": wait,
-                    "timeout": timeout,
+                    "wait": false,
                     "strict": strict,
                     "ignore_dirs": ignore_dirs,
                     "include": include,
@@ -934,8 +1173,7 @@ impl HttpClient {
                     "parent": effective_parent,
                     "reason": reason,
                     "instruction": instruction,
-                    "wait": wait,
-                    "timeout": timeout,
+                    "wait": false,
                     "strict": strict,
                     "ignore_dirs": ignore_dirs,
                     "include": include,
@@ -958,8 +1196,7 @@ impl HttpClient {
                     "parent": effective_parent,
                     "reason": reason,
                     "instruction": instruction,
-                    "wait": wait,
-                    "timeout": timeout,
+                    "wait": false,
                     "strict": strict,
                     "ignore_dirs": ignore_dirs,
                     "include": include,
@@ -980,8 +1217,7 @@ impl HttpClient {
                 "parent": effective_parent,
                 "reason": reason,
                 "instruction": instruction,
-                "wait": wait,
-                "timeout": timeout,
+                "wait": false,
                 "strict": strict,
                 "ignore_dirs": ignore_dirs,
                 "include": include,
@@ -993,6 +1229,158 @@ impl HttpClient {
             }));
 
             self.post("/api/v1/resources", &body).await
+        }?;
+
+        if !wait {
+            return Ok(submitted);
+        }
+        let task_id = submitted
+            .get("task_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| {
+                Error::Client(
+                    "Import response has no task_id; cannot wait for completion. \
+                     Check 'ov task list' before submitting again."
+                        .to_string(),
+                )
+            })?;
+        self.wait_for_resource_task(
+            task_id,
+            tokio::signal::ctrl_c(),
+            std::time::Duration::from_secs(1),
+        )
+        .await
+    }
+
+    /// Wait without an overall deadline. Each status GET retains the ordinary
+    /// HTTP timeout. Consecutive observation failures are bounded, and retries
+    /// never resubmit the import.
+    async fn wait_for_resource_task(
+        &self,
+        task_id: &str,
+        interrupted: impl std::future::Future<Output = std::io::Result<()>>,
+        interval: std::time::Duration,
+    ) -> Result<Value> {
+        tokio::pin!(interrupted);
+        let observation_error = |error: Error| {
+            let code = Some(error.code().to_string());
+            let (message, details, status) = match error {
+                Error::Api {
+                    message,
+                    details,
+                    status,
+                    ..
+                } => (message, details, status),
+                other => (other.to_string(), None, None),
+            };
+            Error::Api {
+                code,
+                message: format!(
+                    "{message}; task continues on the server; check with: ov task status {task_id}"
+                ),
+                details: Some(json!({"task_id": task_id, "details": details})),
+                status,
+            }
+        };
+        let poll = async {
+            let mut retry_delay = interval;
+            let mut failures = 0;
+            loop {
+                let task = match self.get_task(task_id).await {
+                    Ok(task) => {
+                        retry_delay = interval;
+                        failures = 0;
+                        task
+                    }
+                    Err(err)
+                        if matches!(
+                            err,
+                            Error::Timeout(_)
+                                | Error::Network(_)
+                                | Error::Api {
+                                    status: Some(429 | 502 | 503 | 504),
+                                    ..
+                                }
+                        ) =>
+                    {
+                        failures += 1;
+                        if failures >= 10 {
+                            return Err(observation_error(err));
+                        }
+                        tokio::time::sleep(retry_delay).await;
+                        retry_delay = (retry_delay * 2).min(interval * 5);
+                        continue;
+                    }
+                    Err(err) => return Err(observation_error(err)),
+                };
+                match task.get("status").and_then(Value::as_str) {
+                    Some("completed") => {
+                        let mut result = task.get("result").cloned().ok_or_else(|| {
+                            observation_error(Error::Parse(format!(
+                                "Completed task {task_id} has no result"
+                            )))
+                        })?;
+                        if !result.is_object() {
+                            return Err(observation_error(Error::Parse(format!(
+                                "Completed task {task_id} has an invalid result"
+                            ))));
+                        }
+                        // Return the task result plus task_id for inspection.
+                        // The server's wait=true response omits this extra field.
+                        result["task_id"] = json!(task_id);
+                        return Ok(result);
+                    }
+                    Some("cancelled") => {
+                        // 服务端取消任务时会清空 result 和 error，需显式保留取消语义。
+                        return Err(Error::Api {
+                            code: Some("CANCELLED".into()),
+                            message: format!(
+                                "Task {task_id} cancelled; check with: ov task status {task_id}"
+                            ),
+                            details: Some(json!({"task_id": task_id, "status": "cancelled"})),
+                            status: None,
+                        });
+                    }
+                    Some("failed") => {
+                        let result = &task["result"];
+                        return Err(Error::Api {
+                            code: result["code"].as_str().map(str::to_string),
+                            message: format!(
+                                "Task {task_id} failed: {}",
+                                task["error"]
+                                    .as_str()
+                                    .unwrap_or("resource processing failed")
+                            ),
+                            details: Some(json!({
+                                "task_id": task_id,
+                                "status": "failed",
+                                "details": result.get("details"),
+                            })),
+                            status: None,
+                        });
+                    }
+                    Some("pending" | "running" | "cancelling") => {}
+                    _ => {
+                        return Err(observation_error(Error::Parse(format!(
+                            "Task {task_id} returned an invalid status"
+                        ))));
+                    }
+                }
+                tokio::time::sleep(interval).await;
+            }
+        };
+        tokio::select! {
+            result = poll => result,
+            signal = &mut interrupted => {
+                signal.map_err(|error| observation_error(Error::Io(error)))?;
+                Err(Error::Api {
+                    code: Some("INTERRUPTED".into()),
+                    message: format!("Stopped waiting. The server task was not cancelled. Check progress with: ov task status {task_id}"),
+                    details: Some(json!({"task_id": task_id})),
+                    status: None,
+                })
+            }
         }
     }
 
@@ -1165,7 +1553,6 @@ impl HttpClient {
         name: &str,
         data: &str,
         wait: bool,
-        timeout: Option<f64>,
         show_progress: bool,
         verbose: bool,
         source_metadata: Option<Value>,
@@ -1195,7 +1582,6 @@ impl HttpClient {
                 let mut body = serde_json::json!({
                     "temp_file_id": temp_file_id,
                     "wait": wait,
-                    "timeout": timeout,
                 });
                 if let Some(source_metadata) = source_metadata.clone() {
                     body["source_metadata"] = source_metadata;
@@ -1212,7 +1598,6 @@ impl HttpClient {
                 let mut body = serde_json::json!({
                     "temp_file_id": temp_file_id,
                     "wait": wait,
-                    "timeout": timeout,
                 });
                 if let Some(source_metadata) = source_metadata.clone() {
                     body["source_metadata"] = source_metadata;
@@ -1223,7 +1608,6 @@ impl HttpClient {
                 let mut body = serde_json::json!({
                     "data": data,
                     "wait": wait,
-                    "timeout": timeout,
                 });
                 if let Some(source_metadata) = source_metadata.clone() {
                     body["source_metadata"] = source_metadata;
@@ -1235,7 +1619,6 @@ impl HttpClient {
             let mut body = serde_json::json!({
                 "data": data,
                 "wait": wait,
-                "timeout": timeout,
             });
             if let Some(source_metadata) = source_metadata {
                 body["source_metadata"] = source_metadata;
@@ -1288,40 +1671,335 @@ impl HttpClient {
 
     // ============ Pack Methods ============
 
-    async fn download_pack(
+    async fn stream_response_to_file(
+        &self,
+        response: reqwest::Response,
+        final_path: &Path,
+        expected_sha256: Option<&str>,
+        limiter: &mut DownloadLimiter,
+    ) -> Result<()> {
+        let parent = final_path.parent().unwrap_or_else(|| Path::new("."));
+        tokio::fs::create_dir_all(parent).await?;
+        let file_name = final_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("ovpack");
+        let temp_path = parent.join(format!(".{file_name}.{}.tmp", uuid::Uuid::new_v4().simple()));
+
+        let write_result: Result<()> = async {
+            let mut file = tokio::fs::File::create(&temp_path).await?;
+            let mut hasher = expected_sha256.map(|_| Sha256::new());
+            let mut stream = response.bytes_stream();
+            loop {
+                let chunk = if self.pack_download_http.is_some() {
+                    tokio::time::timeout(self.timeout, stream.next())
+                        .await
+                        .map_err(|_| Error::Timeout("Waiting for OVPack response data".into()))?
+                } else {
+                    stream.next().await
+                };
+                let Some(chunk) = chunk else { break };
+                let bytes =
+                    chunk.map_err(|e| Error::from_reqwest("Failed to read response stream", e))?;
+                for slice in bytes.chunks(limiter.slice_size()) {
+                    limiter.consume(slice.len()).await;
+                    if let Some(h) = hasher.as_mut() {
+                        h.update(slice);
+                    }
+                    file.write_all(slice).await?;
+                }
+            }
+            file.flush().await?;
+            drop(file);
+
+            if let (Some(expected), Some(h)) = (expected_sha256, hasher) {
+                let actual = hex::encode(h.finalize());
+                if actual != expected.to_ascii_lowercase() {
+                    return Err(Error::Client(format!(
+                        "Downloaded OVPack file checksum mismatch for {}: expected {}, got {}",
+                        final_path.display(),
+                        expected,
+                        actual
+                    )));
+                }
+            }
+            Ok(())
+        }
+        .await;
+
+        if let Err(err) = write_result {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err(err);
+        }
+
+        if let Err(err) = tokio::fs::rename(&temp_path, final_path).await {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err(err.into());
+        }
+        Ok(())
+    }
+
+    async fn download_pack_artifact_with_retry(
+        &self,
+        download_path: &str,
+        final_path: &Path,
+        expected_sha256: Option<&str>,
+        limiter: &mut DownloadLimiter,
+    ) -> Result<()> {
+        let url = format!("{}{}", self.base.base_url, download_path);
+        let mut last_err = None;
+        for attempt in 0..3 {
+            let request = self
+                .pack_http()
+                .get(&url)
+                .headers(self.base.build_headers())
+                .query(&[("profile", "0")]);
+            let response = match self.send_pack_download(request).await {
+                Ok(resp) => resp,
+                Err(err) => {
+                    last_err = Some(err);
+                    if attempt < 2 {
+                        tokio::time::sleep(std::time::Duration::from_millis(200 * (attempt + 1)))
+                            .await;
+                        continue;
+                    }
+                    break;
+                }
+            };
+            let status = response.status();
+            if !status.is_success() {
+                let bytes = tokio::time::timeout(self.timeout, response.bytes())
+                    .await
+                    .map_err(|_| Error::Timeout("Waiting for OVPack error response".into()))?
+                    .map_err(|e| Error::from_reqwest("Failed to read error response", e))?;
+                return Err(crate::base_client::api_error_from_body(&bytes, status));
+            }
+            match self
+                .stream_response_to_file(response, final_path, expected_sha256, limiter)
+                .await
+            {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    last_err = Some(err);
+                    if attempt < 2 {
+                        tokio::time::sleep(std::time::Duration::from_millis(200 * (attempt + 1)))
+                            .await;
+                        continue;
+                    }
+                }
+            }
+        }
+        Err(last_err.unwrap_or_else(|| Error::Client("Failed to download OVPack artifact".into())))
+    }
+
+    async fn wait_for_pack_task(&self, task_id: &str) -> Result<Value> {
+        loop {
+            let task = self.get_task(task_id).await?;
+            let status = task["status"].as_str().unwrap_or("");
+            match status {
+                "completed" => return Ok(task["result"].clone()),
+                "failed" | "cancelled" => {
+                    let message = task["error"]
+                        .as_str()
+                        .unwrap_or("OVPack task failed")
+                        .to_string();
+                    let code = task["result"]["code"].as_str().map(str::to_string);
+                    let details = task["result"].get("details").cloned();
+                    return Err(Error::Api {
+                        code,
+                        message,
+                        details,
+                        status: None,
+                    });
+                }
+                _ => tokio::time::sleep(std::time::Duration::from_millis(200)).await,
+            }
+        }
+    }
+
+    fn resolve_bundle_child_path(
+        base_dir: &Path,
+        filename: &str,
+        require_contained_file: bool,
+    ) -> Result<PathBuf> {
+        if filename.is_empty()
+            || filename == "."
+            || filename == ".."
+            || filename.contains('/')
+            || filename.contains('\\')
+            || filename.contains('\0')
+            || filename.contains(':')
+        {
+            return Err(Error::Client(format!(
+                "Invalid OVPack bundle filename: {filename}"
+            )));
+        }
+        let mut components = Path::new(filename).components();
+        if !matches!(
+            (components.next(), components.next()),
+            (Some(std::path::Component::Normal(_)), None)
+        ) {
+            return Err(Error::Client(format!(
+                "Invalid OVPack bundle filename: {filename}"
+            )));
+        }
+
+        let candidate = base_dir.join(filename);
+        if candidate.parent() != Some(base_dir) {
+            return Err(Error::Client(format!(
+                "OVPack bundle filename escapes target directory: {filename}"
+            )));
+        }
+        if require_contained_file {
+            if !candidate.is_file() {
+                return Err(Error::Client(format!(
+                    "Missing OVPack bundle part file: {}",
+                    candidate.display()
+                )));
+            }
+            let canonical_dir = std::fs::canonicalize(base_dir)?;
+            let canonical_file = std::fs::canonicalize(&candidate)?;
+            if canonical_file.parent() != Some(canonical_dir.as_path()) {
+                return Err(Error::Client(format!(
+                    "OVPack bundle part escapes bundle directory: {filename}"
+                )));
+            }
+        }
+        Ok(candidate)
+    }
+
+    async fn request_pack_bundle(
         &self,
         endpoint: &str,
-        body: serde_json::Value,
+        mut body: Value,
         to: &str,
+        show_progress: bool,
+    ) -> Result<Value> {
+        let out_dir = PathBuf::from(to);
+        if out_dir.is_file() {
+            return Err(Error::Client(format!(
+                "Output path '{}' is an existing file; multi-part OVPack requires a directory path",
+                out_dir.display()
+            )));
+        }
+        tokio::fs::create_dir_all(&out_dir).await?;
+
+        body["wait"] = json!(false);
+        let progress = show_progress.then(|| {
+            ProgressGuard::new("Preparing multi-part OVPack on server", "OVPack download failed")
+        });
+        let submitted: Value = self.post(endpoint, &body).await?;
+        let task_id = submitted["task_id"]
+            .as_str()
+            .ok_or_else(|| Error::Parse("Missing task_id in OVPack submission response".into()))?;
+        let bundle_result = self.wait_for_pack_task(task_id).await?;
+
+        let parts = bundle_result["parts"]
+            .as_array()
+            .ok_or_else(|| Error::Parse("Missing parts in multi-part OVPack task result".into()))?;
+        let total_parts = parts.len();
+        let mut downloaded_parts = Vec::with_capacity(total_parts);
+        let mut limiter = DownloadLimiter::new(self.pack_download_bytes_per_second);
+
+        for (idx, part) in parts.iter().enumerate() {
+            let filename = part["filename"]
+                .as_str()
+                .ok_or_else(|| Error::Parse("Missing filename in OVPack part".into()))?;
+            let download_path = part["download_path"]
+                .as_str()
+                .ok_or_else(|| Error::Parse("Missing download_path in OVPack part".into()))?;
+            let expected_sha = part["sha256"].as_str();
+            if let Some(progress) = &progress {
+                progress.set_message(format!(
+                    "Downloading OVPack part {}/{} ({filename})",
+                    idx + 1,
+                    total_parts
+                ));
+            }
+            let part_path = Self::resolve_bundle_child_path(&out_dir, filename, false)?;
+            self.download_pack_artifact_with_retry(
+                download_path,
+                &part_path,
+                expected_sha,
+                &mut limiter,
+            )
+            .await?;
+            downloaded_parts.push(part_path.to_string_lossy().into_owned());
+        }
+
+        let manifest_meta = &bundle_result["manifest"];
+        let manifest_filename = manifest_meta["filename"].as_str().unwrap_or("manifest.json");
+        let manifest_download_path = manifest_meta["download_path"]
+            .as_str()
+            .ok_or_else(|| Error::Parse("Missing manifest download_path".into()))?;
+        let manifest_path = Self::resolve_bundle_child_path(&out_dir, manifest_filename, false)?;
+        if let Some(progress) = &progress {
+            progress.set_message("Downloading OVPack manifest.json");
+        }
+        self.download_pack_artifact_with_retry(
+            manifest_download_path,
+            &manifest_path,
+            manifest_meta["sha256"].as_str(),
+            &mut limiter,
+        )
+        .await?;
+
+        if let Some(progress) = progress {
+            progress.finish("OVPack download complete");
+        }
+
+        Ok(json!({
+            "directory": out_dir.to_string_lossy(),
+            "manifest": manifest_path.to_string_lossy(),
+            "parts": downloaded_parts,
+            "total_parts": total_parts,
+            "bundle_id": bundle_result["bundle_id"],
+            "task_id": task_id,
+        }))
+    }
+
+    async fn request_pack(
+        &self,
+        endpoint: &str,
+        mut body: Value,
+        to: Option<&str>,
         default_name: &str,
-    ) -> Result<String> {
+        max_part_size: Option<u64>,
+        show_progress: bool,
+    ) -> Result<Value> {
+        if let Some(limit) = max_part_size {
+            body["max_part_size"] = json!(limit);
+        }
+        let Some(to) = to else {
+            body["wait"] = json!(false);
+            return self.post(endpoint, &body).await;
+        };
+        if max_part_size.is_some() {
+            return self
+                .request_pack_bundle(endpoint, body, to, show_progress)
+                .await;
+        }
+
         let url = format!("{}{}", self.base.base_url, endpoint);
         let request = self
-            .base
-            .http
+            .pack_http()
             .post(&url)
             .headers(self.base.build_headers())
             .json(&body)
             .query(&[("profile", "0")]);
-        let response = self
-            .base
-            .send_request(request, "HTTP request failed")
-            .await?;
+        let progress = show_progress.then(|| {
+            ProgressGuard::new("Preparing OVPack on server", "OVPack download failed")
+        });
+        let response = self.send_pack_download(request).await?;
 
         let status = response.status();
         if !status.is_success() {
-            let bytes = response
-                .bytes()
+            let bytes = tokio::time::timeout(self.timeout, response.bytes())
                 .await
+                .map_err(|_| Error::Timeout("Waiting for OVPack error response".into()))?
                 .map_err(|e| Error::from_reqwest("Failed to read error response", e))?;
-
             return Err(crate::base_client::api_error_from_body(&bytes, status));
         }
-
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|e| Error::from_reqwest("Failed to read response bytes", e))?;
 
         let to_path = Path::new(to);
         let final_path = if to_path.is_dir() {
@@ -1332,21 +2010,49 @@ impl HttpClient {
             to_path.to_path_buf()
         };
 
-        if let Some(parent) = final_path.parent() {
-            std::fs::create_dir_all(parent)?;
+        if let Some(progress) = &progress {
+            progress.set_message("Downloading OVPack");
+        }
+        let mut limiter = DownloadLimiter::new(self.pack_download_bytes_per_second);
+        self.stream_response_to_file(response, &final_path, None, &mut limiter)
+            .await?;
+
+        if let Some(progress) = progress {
+            progress.finish("OVPack download complete");
         }
 
-        std::fs::write(&final_path, bytes)?;
+        Ok(json!({"file": final_path.to_string_lossy()}))
+    }
 
-        Ok(final_path.to_string_lossy().to_string())
+    async fn post_pack_operation(
+        &self,
+        endpoint: &str,
+        mut body: Value,
+        wait: bool,
+        show_progress: bool,
+        message: &str,
+    ) -> Result<serde_json::Value> {
+        if !wait {
+            body["wait"] = json!(false);
+            return self.post(endpoint, &body).await;
+        }
+        let processing = show_progress
+            .then(|| ProgressGuard::new(message, "OVPack processing failed"));
+        let result = self.post(endpoint, &body).await?;
+        if let Some(processing) = processing {
+            processing.finish("OVPack processing complete");
+        }
+        Ok(result)
     }
 
     pub async fn export_ovpack(
         &self,
         uri: &str,
-        to: &str,
+        to: Option<&str>,
         include_vectors: bool,
-    ) -> Result<String> {
+        max_part_size: Option<u64>,
+        show_progress: bool,
+    ) -> Result<Value> {
         let body = serde_json::json!({
             "uri": uri,
             "include_vectors": include_vectors,
@@ -1356,18 +2062,106 @@ impl HttpClient {
             .split('/')
             .last()
             .unwrap_or("export");
-        self.download_pack("/api/v1/pack/export", body, to, base_name)
-            .await
+        self.request_pack(
+            "/api/v1/pack/export",
+            body,
+            to,
+            base_name,
+            max_part_size,
+            show_progress,
+        )
+        .await
     }
 
-    pub async fn backup_ovpack(&self, to: &str, include_vectors: bool) -> Result<String> {
-        self.download_pack(
+    pub async fn backup_ovpack(
+        &self,
+        to: Option<&str>,
+        include_vectors: bool,
+        max_part_size: Option<u64>,
+        show_progress: bool,
+    ) -> Result<Value> {
+        self.request_pack(
             "/api/v1/pack/backup",
             serde_json::json!({"include_vectors": include_vectors}),
             to,
             "openviking-backup",
+            max_part_size,
+            show_progress,
         )
         .await
+    }
+
+    fn detect_pack_bundle(path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
+        if !path.exists() {
+            return Err(Error::Client(format!(
+                "Local ovpack path not found: {}",
+                path.display()
+            )));
+        }
+        let manifest_path = if path.is_dir() {
+            let candidate = path.join("manifest.json");
+            if !candidate.is_file() {
+                return Err(Error::Client(format!(
+                    "Missing manifest.json in OVPack bundle directory: {}",
+                    path.display()
+                )));
+            }
+            candidate
+        } else if path.file_name().and_then(|n| n.to_str()) == Some("manifest.json") {
+            path.to_path_buf()
+        } else {
+            return Ok(None);
+        };
+
+        let raw = std::fs::read(&manifest_path)?;
+        let manifest: Value = serde_json::from_slice(&raw)
+            .map_err(|e| Error::Client(format!("Invalid OVPack bundle manifest.json: {e}")))?;
+        if manifest["kind"].as_str() != Some("openviking.ovpack.bundle") {
+            return Err(Error::Client(format!(
+                "Invalid OVPack bundle manifest kind in {}",
+                manifest_path.display()
+            )));
+        }
+        let parts = manifest["parts"]
+            .as_array()
+            .ok_or_else(|| Error::Client("Missing parts list in OVPack bundle manifest".into()))?;
+        if parts.is_empty() {
+            return Err(Error::Client("OVPack bundle manifest contains no parts".into()));
+        }
+        let bundle_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
+        let mut part_paths = Vec::with_capacity(parts.len());
+        for part in parts {
+            let filename = part["filename"]
+                .as_str()
+                .ok_or_else(|| Error::Client("Missing filename in OVPack bundle manifest part".into()))?;
+            let part_path = Self::resolve_bundle_child_path(bundle_dir, filename, true)?;
+            part_paths.push(part_path);
+        }
+        Ok(Some((manifest_path, part_paths)))
+    }
+
+    async fn upload_pack_input(
+        &self,
+        path: &Path,
+        wait: bool,
+        show_progress: bool,
+        body: &mut Value,
+    ) -> Result<()> {
+        if let Some((manifest_path, part_paths)) = Self::detect_pack_bundle(path)? {
+            let manifest_id = self
+                .upload_pack_file(&manifest_path, wait, show_progress)
+                .await?;
+            let mut part_ids = Vec::with_capacity(part_paths.len());
+            for part_path in &part_paths {
+                part_ids.push(self.upload_pack_file(part_path, wait, show_progress).await?);
+            }
+            body["manifest_temp_file_id"] = json!(manifest_id);
+            body["part_temp_file_ids"] = json!(part_ids);
+            return Ok(());
+        }
+        let temp_file_id = self.upload_pack_file(path, wait, show_progress).await?;
+        body["temp_file_id"] = json!(temp_file_id);
+        Ok(())
     }
 
     pub async fn import_ovpack(
@@ -1376,28 +2170,25 @@ impl HttpClient {
         parent: &str,
         on_conflict: Option<&str>,
         vector_mode: Option<&str>,
+        wait: bool,
+        show_progress: bool,
     ) -> Result<serde_json::Value> {
-        let file_path_obj = Path::new(file_path);
-
-        if !file_path_obj.exists() {
-            return Err(Error::Client(format!(
-                "Local ovpack file not found: {}",
-                file_path
-            )));
-        }
-        if !file_path_obj.is_file() {
-            return Err(Error::Client(format!("Path is not a file: {}", file_path)));
-        }
-
-        let temp_file_id = self.upload_temp_file(file_path_obj).await?;
         let conflict_policy = on_conflict.unwrap_or("fail");
-        let body = serde_json::json!({
-            "temp_file_id": temp_file_id,
+        let mut body = serde_json::json!({
             "parent": parent,
             "on_conflict": conflict_policy,
             "vector_mode": vector_mode.unwrap_or("auto"),
         });
-        self.post("/api/v1/pack/import", &body).await
+        self.upload_pack_input(Path::new(file_path), wait, show_progress, &mut body)
+            .await?;
+        self.post_pack_operation(
+            "/api/v1/pack/import",
+            body,
+            wait,
+            show_progress,
+            "Validating and importing OVPack on server",
+        )
+        .await
     }
 
     pub async fn restore_ovpack(
@@ -1405,27 +2196,47 @@ impl HttpClient {
         file_path: &str,
         on_conflict: Option<&str>,
         vector_mode: Option<&str>,
+        wait: bool,
+        show_progress: bool,
     ) -> Result<serde_json::Value> {
-        let file_path_obj = Path::new(file_path);
-
-        if !file_path_obj.exists() {
-            return Err(Error::Client(format!(
-                "Local ovpack file not found: {}",
-                file_path
-            )));
-        }
-        if !file_path_obj.is_file() {
-            return Err(Error::Client(format!("Path is not a file: {}", file_path)));
-        }
-
-        let temp_file_id = self.upload_temp_file(file_path_obj).await?;
         let conflict_policy = on_conflict.unwrap_or("fail");
-        let body = serde_json::json!({
-            "temp_file_id": temp_file_id,
+        let mut body = serde_json::json!({
             "on_conflict": conflict_policy,
             "vector_mode": vector_mode.unwrap_or("auto"),
         });
-        self.post("/api/v1/pack/restore", &body).await
+        self.upload_pack_input(Path::new(file_path), wait, show_progress, &mut body)
+            .await?;
+        self.post_pack_operation(
+            "/api/v1/pack/restore",
+            body,
+            wait,
+            show_progress,
+            "Validating and restoring OVPack on server",
+        )
+        .await
+    }
+
+    async fn upload_pack_file(&self, path: &Path, wait: bool, show_progress: bool) -> Result<String> {
+        if !path.exists() {
+            return Err(Error::Client(format!(
+                "Local ovpack file not found: {}",
+                path.display()
+            )));
+        }
+        if !path.is_file() {
+            return Err(Error::Client(format!("Path is not a file: {}", path.display())));
+        }
+
+        let uploader = if wait {
+            self.create_uploader()
+        } else {
+            self.create_uploader().with_upload_mode(Some("shared".into()))
+        };
+        if show_progress {
+            uploader.upload_temp_file_with_progress(path, false).await
+        } else {
+            uploader.upload_temp_file(path).await
+        }
     }
 
     // ============ Admin Methods ============
@@ -1483,12 +2294,14 @@ impl HttpClient {
         account_id: &str,
         enabled: bool,
     ) -> Result<Value> {
-        let path = format!("/api/v1/admin/accounts/{}/settings", account_id);
+        let path = format!("/api/v1/admin/accounts/{}/configuration", account_id);
         self.patch(
             &path,
             &serde_json::json!({
-                "acl": {
-                    "enabled": enabled,
+                "settings": {
+                    "acl": {
+                        "enabled": enabled,
+                    }
                 }
             }),
             &[],
@@ -1559,6 +2372,32 @@ impl HttpClient {
         self.put(&path, &body).await
     }
 
+    pub async fn admin_frozen_file(
+        &self,
+        account_id: &str,
+        user_id: &str,
+        file_path: &str,
+        frozen: Option<bool>,
+    ) -> Result<Value> {
+        let path = format!(
+            "/api/v1/admin/accounts/{}/users/{}/frozen-file",
+            account_id, user_id
+        );
+        match frozen {
+            Some(frozen) => {
+                self.put(
+                    &path,
+                    &serde_json::json!({"path": file_path, "frozen": frozen}),
+                )
+                .await
+            }
+            None => {
+                self.get(&path, &[("path".to_string(), file_path.to_string())])
+                    .await
+            }
+        }
+    }
+
     pub async fn admin_regenerate_key(
         &self,
         account_id: &str,
@@ -1611,10 +2450,11 @@ impl HttpClient {
         user_id: &str,
     ) -> Result<Value> {
         let path = format!(
-            "/api/v1/admin/accounts/{}/groups/{}/members/{}",
-            account_id, group_id, user_id
+            "/api/v1/admin/accounts/{}/groups/{}/members",
+            account_id, group_id
         );
-        self.put(&path, &serde_json::json!({})).await
+        self.put(&path, &serde_json::json!({"user_ids": [user_id]}))
+            .await
     }
 
     pub async fn admin_remove_group_member(
@@ -1624,19 +2464,11 @@ impl HttpClient {
         user_id: &str,
     ) -> Result<Value> {
         let path = format!(
-            "/api/v1/admin/accounts/{}/groups/{}/members/{}",
-            account_id, group_id, user_id
+            "/api/v1/admin/accounts/{}/groups/{}/members",
+            account_id, group_id
         );
-        self.delete(&path, &[]).await
-    }
-
-    pub async fn admin_migrate(&self, cleanup: bool) -> Result<Value> {
-        let action = if cleanup { "cleanup" } else { "migrate" };
-        self.post(
-            "/api/v1/admin/migrate",
-            &serde_json::json!({ "action": action }),
-        )
-        .await
+        self.delete_with_body(&path, &serde_json::json!({"user_ids": [user_id]}))
+            .await
     }
 
     // ============ Debug Vector Methods ============
@@ -1697,6 +2529,13 @@ impl HttpClient {
         self.get("/api/v1/privacy-configs", &[]).await
     }
 
+    pub async fn privacy_tree(&self, category: Option<&str>) -> Result<serde_json::Value> {
+        let params = category
+            .map(|value| vec![("category".to_string(), value.to_string())])
+            .unwrap_or_default();
+        self.get("/api/v1/privacy-configs/tree", &params).await
+    }
+
     pub async fn privacy_list_targets(&self, category: &str) -> Result<serde_json::Value> {
         let path = format!("/api/v1/privacy-configs/{}", category);
         self.get(&path, &[]).await
@@ -1711,6 +2550,41 @@ impl HttpClient {
         self.get(&path, &[]).await
     }
 
+    pub async fn privacy_get_field(
+        &self,
+        category: &str,
+        target_key: &str,
+        field: &str,
+        reveal: bool,
+    ) -> Result<serde_json::Value> {
+        let path = format!("/api/v1/privacy-configs/{}/{}/field", category, target_key);
+        let mut params = vec![("field".to_string(), field.to_string())];
+        if reveal {
+            params.push(("reveal".to_string(), "true".to_string()));
+        }
+        self.get(&path, &params).await
+    }
+
+    pub async fn privacy_list_fields(
+        &self,
+        category: &str,
+        target_key: &str,
+    ) -> Result<serde_json::Value> {
+        let path = format!("/api/v1/privacy-configs/{}/{}/fields", category, target_key);
+        self.get(&path, &[]).await
+    }
+
+    pub async fn privacy_resolve_selector(
+        &self,
+        selector: &str,
+    ) -> Result<serde_json::Value> {
+        self.post(
+            "/api/v1/privacy-configs/resolve",
+            &serde_json::json!({"selector": selector}),
+        )
+        .await
+    }
+
     pub async fn privacy_upsert(
         &self,
         category: &str,
@@ -1719,6 +2593,16 @@ impl HttpClient {
     ) -> Result<serde_json::Value> {
         let path = format!("/api/v1/privacy-configs/{}/{}", category, target_key);
         self.post(&path, body).await
+    }
+
+    pub async fn privacy_patch(
+        &self,
+        category: &str,
+        target_key: &str,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        let path = format!("/api/v1/privacy-configs/{}/{}", category, target_key);
+        self.patch(&path, body, &[]).await
     }
 
     pub async fn privacy_list_versions(
@@ -1758,6 +2642,44 @@ impl HttpClient {
         );
         let body = serde_json::json!({ "version": version });
         self.post(&path, &body).await
+    }
+
+    pub async fn privacy_delete(
+        &self,
+        category: &str,
+        target_key: &str,
+    ) -> Result<serde_json::Value> {
+        let path = format!("/api/v1/privacy-configs/{}/{}", category, target_key);
+        self.delete(&path, &[]).await
+    }
+
+    pub async fn privacy_delete_field(
+        &self,
+        category: &str,
+        target_key: &str,
+        field: &str,
+    ) -> Result<serde_json::Value> {
+        let path = format!("/api/v1/privacy-configs/{}/{}/field", category, target_key);
+        self.delete(&path, &[("field".to_string(), field.to_string())])
+            .await
+    }
+
+    pub async fn privacy_delete_selector(
+        &self,
+        selector: &str,
+    ) -> Result<serde_json::Value> {
+        self.delete_with_body(
+            "/api/v1/privacy-configs/selector",
+            &serde_json::json!({"selector": selector}),
+        )
+        .await
+    }
+
+    pub async fn privacy_scan(
+        &self,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        self.post("/api/v1/privacy-configs/scan", body).await
     }
 
     // ============ Watch Management (RFC #2104) ============
@@ -1835,11 +2757,13 @@ impl HttpClient {
         &self,
         branch: &str,
         limit: u32,
+        offset: u32,
         paths: Option<&[String]>,
     ) -> Result<Value> {
         let mut params = vec![
             ("branch".to_string(), branch.to_string()),
             ("limit".to_string(), limit.to_string()),
+            ("offset".to_string(), offset.to_string()),
         ];
         if let Some(paths) = paths {
             for path in paths {
@@ -1863,6 +2787,27 @@ impl HttpClient {
             params.push(("from".to_string(), from_ref.to_string()));
         }
         self.get("/api/v1/snapshot/diff", &params).await
+    }
+
+    /// Return one stable page of source-file changes; no base compares an empty tree.
+    pub async fn snapshot_diff_paths(
+        &self,
+        paths: &[String],
+        from_ref: Option<&str>,
+        to_ref: &str,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Value> {
+        let mut params = vec![
+            ("to".to_string(), to_ref.to_string()),
+            ("offset".to_string(), offset.to_string()),
+            ("limit".to_string(), limit.to_string()),
+        ];
+        params.extend(paths.iter().map(|path| ("paths".to_string(), path.clone())));
+        if let Some(from_ref) = from_ref {
+            params.push(("from".to_string(), from_ref.to_string()));
+        }
+        self.get("/api/v1/snapshot/diff-paths", &params).await
     }
 
     pub async fn snapshot_ignore_get(&self) -> Result<Value> {
@@ -1968,159 +2913,208 @@ impl HttpClient {
 }
 
 #[cfg(test)]
+mod resource_wait_tests;
+
+#[cfg(test)]
 mod tests {
-    use super::{BaseClient, HttpClient, TimeoutConfig};
-    use crate::base_client::api_error_from_envelope;
-    use reqwest::StatusCode;
+    use super::{HttpClient, TimeoutConfig};
+    use crate::base_client::{spawn_test_response, take_test_progress};
     use serde_json::{Map, json};
-    use std::collections::HashMap;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::sync::oneshot;
 
-    #[test]
-    fn compact_request_body_drops_null_and_empty_args() {
-        let mut body = json!({
-            "query": "hi",
-            "score_threshold": null,
-            "tags": null,
-            "args": {},
-            "wait": false,
-            "create_parent": true,
-            "filter": {"k": "v"},
-        });
-        super::compact_request_body(&mut body);
-        let obj = body.as_object().unwrap();
-        // Non-null values are kept, including `false` and non-empty objects.
-        assert!(obj.contains_key("query"));
-        assert!(obj.contains_key("wait"));
-        assert!(obj.contains_key("create_parent"));
-        assert!(obj.contains_key("filter"));
-        // Null fields and an empty `args` are dropped so pre-field servers accept it.
-        assert!(!obj.contains_key("score_threshold"));
-        assert!(!obj.contains_key("tags"));
-        assert!(!obj.contains_key("args"));
-    }
-
-    #[test]
-    fn compact_request_body_keeps_non_empty_args() {
-        let mut body = json!({"path": "x", "args": {"feishu_access_token": "u-x"}});
-        super::compact_request_body(&mut body);
-        assert!(body.as_object().unwrap().contains_key("args"));
+    #[tokio::test]
+    async fn admin_group_members_send_singleton_json_to_collection_route() {
+        for method in ["PUT", "DELETE"] {
+            let (base_url, request_rx) = spawn_request_capture_server().await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            if method == "PUT" {
+                client
+                    .admin_add_group_member("acme", "engineering", "alice")
+                    .await
+            } else {
+                client
+                    .admin_remove_group_member("acme", "engineering", "alice")
+                    .await
+            }
+            .expect("membership request should succeed");
+            let request = request_rx.await.expect("request should be captured");
+            assert!(request.starts_with(&format!(
+                "{method} /api/v1/admin/accounts/acme/groups/engineering/members HTTP/1.1\r\n"
+            )));
+            let (headers, body) = request.split_once("\r\n\r\n").expect("request body");
+            assert!(
+                headers
+                    .to_ascii_lowercase()
+                    .contains("content-type: application/json")
+            );
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(body).unwrap(),
+                json!({"user_ids": ["alice"]})
+            );
+        }
     }
 
     #[tokio::test]
-    async fn add_resource_sends_parse_mode_through_args() {
-        let (default_url, default_request_rx) = spawn_request_capture_server().await;
-        let default_client = HttpClient::new(default_url, None, None, None, None, 5.0, false, None);
-        default_client
-            .add_resource(
-                "https://example.com/default.md",
+    async fn add_resource_preserves_explicit_options_and_omits_legacy_defaults() {
+        let cases = [
+            ("semantic_and_vectors", None, vec![], "replace", json!({})),
+            (
+                "vectors_only",
+                Some(Map::from_iter([(
+                    "parse_mode".to_string(),
+                    json!("no_split"),
+                )])),
+                vec!["team=search".to_string(), "env=test".to_string()],
+                "append",
+                json!({
+                    "processing_mode": "vectors_only",
+                    "args": {"parse_mode": "no_split"},
+                    "tags": ["team=search", "env=test"],
+                    "tag_mode": "append",
+                }),
+            ),
+            (
+                "semantic_and_vectors",
+                Some(Map::new()),
+                vec![],
+                "clear",
+                json!({"tag_mode": "clear"}),
+            ),
+        ];
+        let source = "https://example.com/manual.pdf";
+        for (processing_mode, args, tags, tag_mode, expected_options) in cases {
+            let (base_url, request_rx) = spawn_request_capture_server().await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            client
+                .add_resource(
+                    source,
+                    None,
+                    None,
+                    None,
+                    None,
+                    "",
+                    "",
+                    false,
+                    false,
+                    None,
+                    None,
+                    None,
+                    true,
+                    0.0,
+                    processing_mode.to_string(),
+                    args,
+                    tags,
+                    tag_mode.to_string(),
+                    false,
+                    None,
+                    None,
+                    false,
+                    false,
+                )
+                .await
+                .unwrap();
+
+            let request = request_rx.await.unwrap();
+            assert!(request.starts_with("POST /api/v1/resources "));
+            let (_, body) = request.split_once("\r\n\r\n").unwrap();
+            let body: serde_json::Value = serde_json::from_str(body).unwrap();
+            assert_eq!(body["path"], source);
+            assert_eq!(body["wait"], false);
+            assert!(body.get("parse_mode").is_none());
+            assert!(body.get("parent").is_none());
+            assert!(body.get("create_parent").is_none());
+            for key in ["processing_mode", "args", "tags", "tag_mode"] {
+                assert_eq!(body.get(key), expected_options.get(key), "{key}: {body}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn search_list_request_preserves_legacy_server_compatibility() {
+        let (base_url, request_rx) = spawn_request_capture_server().await;
+        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+        client
+            .search(
+                "OAuth token".to_string(),
+                String::new(),
+                None,
+                "semantic".to_string(),
+                "list".to_string(),
+                None,
+                10,
                 None,
                 None,
                 None,
                 None,
-                "",
-                "",
+                None,
+                None,
+                None,
                 false,
                 None,
+                None,
                 false,
                 None,
-                None,
-                None,
-                true,
-                0.0,
-                "semantic_and_vectors".to_string(),
-                None,
-                Vec::new(),
-                "replace".to_string(),
-                false,
-                false,
             )
             .await
-            .expect("default add-resource request should succeed");
-        let default_request = default_request_rx
-            .await
-            .expect("request should be captured");
-        assert!(!default_request.contains("parse_mode"));
+            .expect("list search should succeed");
 
-        let (no_split_url, no_split_request_rx) = spawn_request_capture_server().await;
-        let no_split_client =
-            HttpClient::new(no_split_url, None, None, None, None, 5.0, false, None);
-        let mut no_split_args = Map::new();
-        no_split_args.insert("parse_mode".to_string(), json!("no_split"));
-        no_split_client
-            .add_resource(
-                "https://example.com/manual.pdf",
+        let request = request_rx.await.expect("request should be captured");
+        assert!(request.starts_with("POST /api/v1/search/search "));
+        let (_, body) = request.split_once("\r\n\r\n").expect("request body");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(body).unwrap(),
+            json!({"query": "OAuth token", "target_uri": "", "limit": 10})
+        );
+    }
+
+    #[tokio::test]
+    async fn search_context_request_preserves_keywords_and_session_options() {
+        let (base_url, request_rx) = spawn_request_capture_server().await;
+        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+        client
+            .search(
+                "OAuth token".to_string(),
+                String::new(),
+                None,
+                "keywords".to_string(),
+                "context".to_string(),
+                Some("session-1".to_string()),
+                3,
                 None,
                 None,
                 None,
                 None,
-                "",
-                "",
+                None,
+                Some(vec!["memory".to_string()]),
+                Some(vec!["project=openviking".to_string()]),
+                false,
+                Some("7d".to_string()),
+                None,
                 false,
                 None,
-                false,
-                None,
-                None,
-                None,
-                true,
-                0.0,
-                "semantic_and_vectors".to_string(),
-                Some(no_split_args),
-                Vec::new(),
-                "replace".to_string(),
-                false,
-                false,
             )
             .await
-            .expect("no_split add-resource request should succeed");
-        let no_split_request = no_split_request_rx
-            .await
-            .expect("request should be captured");
-        assert!(no_split_request.contains(r#""args":{"parse_mode":"no_split"}"#));
-    }
+            .expect("context search should succeed");
 
-    #[test]
-    fn compact_request_body_drops_default_processing_mode_for_legacy_servers() {
-        let mut body = json!({
-            "path": "https://example.com/guide.md",
-            "processing_mode": "semantic_and_vectors",
-        });
-        super::compact_request_body(&mut body);
-        assert!(!body.as_object().unwrap().contains_key("processing_mode"));
-    }
-
-    #[test]
-    fn compact_request_body_keeps_non_default_processing_mode() {
-        let mut body = json!({
-            "path": "https://example.com/guide.md",
-            "processing_mode": "vectors_only",
-        });
-        super::compact_request_body(&mut body);
-        assert_eq!(body["processing_mode"], "vectors_only");
-    }
-
-    #[test]
-    fn add_resource_tag_fields_adds_tags_and_tag_mode() {
-        let mut body = json!({"path": "https://example.com/demo.md"});
-        let tags = vec!["team=search".to_string(), "env=test".to_string()];
-
-        super::add_resource_tag_fields(&mut body, &tags, "append");
-
-        assert_eq!(body["tags"], json!(["team=search", "env=test"]));
-        assert_eq!(body["tag_mode"], json!("append"));
-    }
-
-    #[test]
-    fn add_resource_tag_fields_omits_empty_tags_for_compatibility() {
-        let mut body = json!({"path": "https://example.com/demo.md"});
-
-        super::add_resource_tag_fields(&mut body, &[], "replace");
-
-        let obj = body.as_object().unwrap();
-        assert!(!obj.contains_key("tags"));
-        assert!(!obj.contains_key("tag_mode"));
+        let request = request_rx.await.expect("request should be captured");
+        assert!(request.starts_with("POST /api/v1/search/search "));
+        let (_, body) = request.split_once("\r\n\r\n").expect("request body");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(body).unwrap(),
+            json!({
+                "query": "OAuth token",
+                "target_uri": "",
+                "search_type": "keywords",
+                "mode": "context",
+                "session_id": "session-1",
+                "limit": 3,
+                "context_type": ["memory"],
+                "tags": ["project=openviking"],
+                "events_time_decay_protection": "7d"
+            })
+        );
     }
 
     #[test]
@@ -2128,481 +3122,118 @@ mod tests {
         let config = TimeoutConfig::new(60, 2.0);
 
         let temp_file = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(temp_file.path(), vec![0u8; 1024 * 1024]).unwrap();
+        temp_file.as_file().set_len(1024 * 1024).unwrap();
 
         let timeout = config.calculate(temp_file.path()).unwrap();
         assert_eq!(timeout, std::time::Duration::from_secs(60));
 
-        std::fs::write(temp_file.path(), vec![0u8; 40 * 1024 * 1024]).unwrap();
+        temp_file.as_file().set_len(40 * 1024 * 1024).unwrap();
 
         let timeout = config.calculate(temp_file.path()).unwrap();
         assert_eq!(timeout, std::time::Duration::from_secs(80));
     }
 
-    #[test]
-    fn build_headers_includes_extra_headers_for_base_client() {
-        let mut extra_headers = HashMap::new();
-        extra_headers.insert("X-Custom-Header".to_string(), "custom-value".to_string());
+    #[tokio::test]
+    async fn write_omits_legacy_defaults_and_preserves_non_default_processing_mode() {
+        let uri = "viking://resources/demo.md";
+        for (processing_mode, expected_mode) in [
+            ("semantic_and_vectors", None),
+            ("vectors_only", Some(json!("vectors_only"))),
+        ] {
+            let (base_url, request_rx) = spawn_request_capture_server().await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            client
+                .write(
+                    uri,
+                    "updated",
+                    "replace",
+                    true,
+                    false,
+                    processing_mode,
+                    false,
+                    Vec::new(),
+                    "replace",
+                    None,
+                )
+                .await
+                .unwrap();
 
-        let client = BaseClient::new(
-            "http://localhost:1933",
-            Some("test-key".to_string()),
-            Some("acme".to_string()),
-            Some("alice".to_string()),
-            Some("peer-a".to_string()),
-            5.0,
-            true,
-            Some(extra_headers),
-        );
-
-        let headers = client.build_headers();
-
-        assert_eq!(
-            headers
-                .get("X-API-Key")
-                .and_then(|value| value.to_str().ok()),
-            Some("test-key")
-        );
-        assert_eq!(
-            headers
-                .get("X-OpenViking-Account")
-                .and_then(|value| value.to_str().ok()),
-            Some("acme")
-        );
-        assert_eq!(
-            headers
-                .get("X-OpenViking-User")
-                .and_then(|value| value.to_str().ok()),
-            Some("alice")
-        );
-        assert_eq!(
-            headers
-                .get("X-OpenViking-Actor-Peer")
-                .and_then(|value| value.to_str().ok()),
-            Some("peer-a")
-        );
-        assert_eq!(
-            headers
-                .get("X-Custom-Header")
-                .and_then(|value| value.to_str().ok()),
-            Some("custom-value")
-        );
-    }
-
-    #[test]
-    fn build_write_body_omits_removed_semantic_flags() {
-        let body = HttpClient::build_write_body(
-            "viking://resources/demo.md",
-            "updated",
-            "replace",
-            true,
-            Some(3.0),
-            "semantic_and_vectors",
-        );
-
-        assert_eq!(
-            body,
-            json!({
-                "uri": "viking://resources/demo.md",
+            let request = request_rx.await.unwrap();
+            assert!(request.starts_with("POST /api/v1/content/write "));
+            let (_, body) = request.split_once("\r\n\r\n").unwrap();
+            let body: serde_json::Value = serde_json::from_str(body).unwrap();
+            let mut expected = json!({
+                "uri": uri,
                 "content": "updated",
                 "mode": "replace",
                 "wait": true,
-                "timeout": 3.0,
-            })
-        );
-        assert!(body.get("regenerate_semantics").is_none());
-        assert!(body.get("revectorize").is_none());
-    }
-
-    #[test]
-    fn build_write_body_drops_default_processing_mode_for_legacy_servers() {
-        let body = HttpClient::build_write_body(
-            "viking://resources/demo.md",
-            "updated",
-            "replace",
-            true,
-            None,
-            "semantic_and_vectors",
-        );
-
-        assert!(body.get("processing_mode").is_none());
-    }
-
-    #[test]
-    fn build_write_body_keeps_vectors_only_processing_mode() {
-        let body = HttpClient::build_write_body(
-            "viking://resources/demo.md",
-            "updated",
-            "replace",
-            true,
-            None,
-            "vectors_only",
-        );
-
-        assert_eq!(body["processing_mode"], "vectors_only");
+            });
+            if let Some(mode) = expected_mode {
+                expected["processing_mode"] = mode;
+            }
+            assert_eq!(body, expected);
+        }
     }
 
     #[tokio::test]
-    async fn ls_does_not_send_display_time_query() {
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+    async fn export_retries_only_gateway_challenges_without_leaking_the_token() {
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("backup.ovpack");
+        std::fs::write(&destination, b"previous export").unwrap();
 
-        client
-            .ls(
-                "viking://resources",
-                false,
-                false,
-                "agent",
-                256,
-                false,
-                20,
-                4,
-                Some(5),
-                Some("mtime"),
-                Some("desc"),
-                &[],
-                &[],
-                false,
-            )
-            .await
-            .expect("ls request should succeed");
-
-        let request = request_rx.await.expect("request should be captured");
-        assert!(request.starts_with("GET /api/v1/fs/ls?"));
-        assert!(request.contains("node_limit=20"));
-        assert!(request.contains("offset=4"));
-        assert!(request.contains("limit=5"));
-        assert!(request.contains("sort_by=mtime"));
-        assert!(request.contains("sort_order=desc"));
-        assert!(!request.contains("tz="));
-        assert!(!request.contains("include_mod_time_iso="));
-
-        let (default_url, default_request_rx) = spawn_request_capture_server().await;
-        let default_client = HttpClient::new(default_url, None, None, None, None, 5.0, false, None);
-        default_client
-            .ls(
-                "viking://resources",
-                false,
-                false,
-                "agent",
-                256,
-                false,
-                20,
-                0,
-                None,
-                None,
-                None,
-                &[],
-                &[],
-                false,
-            )
-            .await
-            .expect("default ls request should succeed");
-        let default_request = default_request_rx
-            .await
-            .expect("default request should be captured");
-        assert!(!default_request.contains("offset="));
-        assert!(!default_request.contains("&limit="));
-        assert!(!default_request.contains("sort_by="));
-        assert!(!default_request.contains("sort_order="));
+        for marked in [false, true] {
+            let (url, requests) = spawn_gateway_challenge_server(marked).await;
+            let client = HttpClient::new(url, None, None, None, None, 5.0, true, None)
+                .with_gateway_token(Some("gateway-secret".into()));
+            let result = client
+                .export_ovpack(
+                    "viking://resources",
+                    Some(destination.to_str().unwrap()),
+                    false,
+                    None,
+                    false,
+                )
+                .await;
+            let requests = requests.await.unwrap();
+            assert_eq!(requests.len(), if marked { 2 } else { 1 });
+            for request in &requests {
+                assert!(request.starts_with("POST /api/v1/pack/export?profile=0 "));
+            }
+            assert!(!requests[0].to_ascii_lowercase().contains("x-gateway-token"));
+            if marked {
+                assert_eq!(result.unwrap()["file"], destination.to_str().unwrap());
+                assert_eq!(std::fs::read(&destination).unwrap(), b"exported archive");
+                assert!(requests[1].to_ascii_lowercase().contains("x-gateway-token: gateway-secret"));
+            } else {
+                assert!(matches!(result.unwrap_err(), crate::error::Error::Api { status: Some(401), .. }));
+                assert_eq!(std::fs::read(&destination).unwrap(), b"previous export");
+            }
+        }
     }
 
     #[tokio::test]
-    async fn cp_posts_recursive_request_body() {
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-
-        client
-            .cp(
-                "viking://resources/source",
-                "viking://resources/target",
-                true,
-            )
-            .await
-            .expect("cp request should succeed");
-
-        let request = request_rx.await.expect("request should be captured");
-        assert!(request.starts_with("POST /api/v1/fs/cp "));
-        assert!(request.contains(r#""from_uri":"viking://resources/source""#));
-        assert!(request.contains(r#""to_uri":"viking://resources/target""#));
-        assert!(request.contains(r#""recursive":true"#));
-    }
-
-    #[tokio::test]
-    async fn gateway_token_is_not_sent_without_a_gateway_challenge() {
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None)
-            .with_gateway_token(Some("gateway-secret".to_string()));
-
-        let _: serde_json::Value = client
-            .get("/health", &[])
-            .await
-            .expect("direct OpenViking request should succeed");
-
-        let request = request_rx.await.expect("request should be captured");
-        assert!(!request.to_ascii_lowercase().contains("x-gateway-token"));
-    }
-
-    #[tokio::test]
-    async fn gateway_token_is_retried_for_marked_gateway_challenge() {
-        let (base_url, requests_rx) = spawn_gateway_challenge_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None)
-            .with_gateway_token(Some("gateway-secret".to_string()));
-
-        let _: serde_json::Value = client
-            .get("/health", &[])
-            .await
-            .expect("gateway retry should succeed");
-
-        let requests = requests_rx.await.expect("requests should be captured");
-        assert_gateway_token_retry(&requests);
-    }
-
-    #[tokio::test]
-    async fn file_download_retries_marked_gateway_challenge() {
-        let (base_url, requests_rx) = spawn_gateway_challenge_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None)
-            .with_gateway_token(Some("gateway-secret".to_string()));
-
-        client
-            .get_bytes("viking://resources/file.bin")
-            .await
-            .expect("file download should retry through gateway");
-
-        let requests = requests_rx.await.expect("requests should be captured");
-        assert_gateway_token_retry(&requests);
-    }
-
-    #[tokio::test]
-    async fn pack_download_retries_marked_gateway_challenge() {
-        let (base_url, requests_rx) = spawn_gateway_challenge_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None)
-            .with_gateway_token(Some("gateway-secret".to_string()));
-        let output = tempfile::tempdir().expect("tempdir should be created");
-
-        client
-            .export_ovpack(
-                "viking://resources",
-                output
-                    .path()
-                    .to_str()
-                    .expect("tempdir path should be valid"),
-                false,
-            )
-            .await
-            .expect("pack export should retry through gateway");
-
-        let requests = requests_rx.await.expect("requests should be captured");
-        assert_gateway_token_retry(&requests);
-    }
-
-    #[tokio::test]
-    async fn snapshot_show_retries_marked_gateway_challenge() {
-        let (base_url, requests_rx) = spawn_gateway_challenge_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None)
-            .with_gateway_token(Some("gateway-secret".to_string()));
-
-        client
-            .snapshot_show("HEAD", None)
-            .await
-            .expect("snapshot show should retry through gateway");
-
-        let requests = requests_rx.await.expect("requests should be captured");
-        assert_gateway_token_retry(&requests);
-    }
-
-    #[tokio::test]
-    async fn snapshot_diff_sends_path_and_refs() {
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-
-        client
-            .snapshot_diff("viking://resources/a.md", Some("old"), "new")
-            .await
-            .expect("snapshot diff should succeed");
-
-        let request = request_rx.await.expect("request should be captured");
-        assert!(request.starts_with("GET /api/v1/snapshot/diff?"));
-        assert!(request.contains("path=viking%3A%2F%2Fresources%2Fa.md"));
-        assert!(request.contains("from=old"));
-        assert!(request.contains("to=new"));
-    }
-
-    fn assert_gateway_token_retry(requests: &[String]) {
-        assert_eq!(requests.len(), 2);
-        assert!(!requests[0].to_ascii_lowercase().contains("x-gateway-token"));
-        assert!(
-            requests[1]
-                .to_ascii_lowercase()
-                .contains("x-gateway-token: gateway-secret")
-        );
-    }
-
-    #[tokio::test]
-    async fn tree_does_not_send_display_time_query() {
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-
-        client
-            .tree(
-                "viking://resources",
-                "agent",
-                256,
-                false,
-                20,
-                3,
-                4,
-                Some(5),
-                &[],
-                &[],
-                false,
-            )
-            .await
-            .expect("tree request should succeed");
-
-        let request = request_rx.await.expect("request should be captured");
-        assert!(request.starts_with("GET /api/v1/fs/tree?"));
-        assert!(request.contains("node_limit=20"));
-        assert!(request.contains("offset=4"));
-        assert!(request.contains("limit=5"));
-        assert!(!request.contains("tz="));
-        assert!(!request.contains("include_mod_time_iso="));
-
-        let (default_url, default_request_rx) = spawn_request_capture_server().await;
-        let default_client = HttpClient::new(default_url, None, None, None, None, 5.0, false, None);
-        default_client
-            .tree(
-                "viking://resources",
-                "agent",
-                256,
-                false,
-                20,
-                3,
-                0,
-                None,
-                &[],
-                &[],
-                false,
-            )
-            .await
-            .expect("default tree request should succeed");
-        let default_request = default_request_rx
-            .await
-            .expect("default request should be captured");
-        assert!(!default_request.contains("offset="));
-        assert!(!default_request.contains("&limit="));
-    }
-
-    #[tokio::test]
-    async fn grep_omits_optional_tags_fields_when_not_requested() {
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-
-        client
-            .grep(
-                "viking://resources",
-                None,
-                "needle",
-                false,
-                10,
-                3,
-                &[],
-                false,
-            )
-            .await
-            .expect("plain grep request should succeed");
-
-        let request = request_rx.await.expect("request should be captured");
-        assert!(request.starts_with("POST /api/v1/search/grep "));
-        assert!(!request.contains(r#""tags""#));
-        assert!(!request.contains(r#""include_tags""#));
-    }
-
-    #[tokio::test]
-    async fn grep_sends_include_tags_only_when_requested() {
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-
-        client
-            .grep(
-                "viking://resources",
-                None,
-                "needle",
-                false,
-                10,
-                3,
-                &[],
-                true,
-            )
-            .await
-            .expect("grep tags projection request should succeed");
-
-        let request = request_rx.await.expect("request should be captured");
-        assert!(request.contains(r#""include_tags":true"#));
-    }
-
-    #[tokio::test]
-    async fn glob_omits_tags_when_not_requested() {
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-
-        client
-            .glob("**/*.md", "viking://resources", 10, None, &[], false)
-            .await
-            .expect("plain glob request should succeed");
-
-        let request = request_rx.await.expect("request should be captured");
-        assert!(request.starts_with("POST /api/v1/search/glob "));
-        assert!(!request.contains(r#""tags"#));
-        assert!(!request.contains(r#""include_tags"#));
-    }
-
-    #[tokio::test]
-    async fn glob_sends_tags_and_projection_when_requested() {
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-
-        client
-            .glob(
-                "**/*.md",
-                "viking://resources",
-                10,
-                Some(&["tags".to_string()]),
-                &["team=search".to_string(), "env=prod".to_string()],
-                true,
-            )
-            .await
-            .expect("tagged glob request should succeed");
-
-        let request = request_rx.await.expect("request should be captured");
-        assert!(request.contains(r#""tags":["team=search","env=prod"]"#));
-        assert!(request.contains(r#""include_tags":true"#));
-    }
-
-    #[tokio::test]
-    async fn compile_create_deserializes_http_202_body() {
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("test server should bind");
-        let address = listener.local_addr().expect("listener should have address");
-        tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.expect("request should arrive");
-            let mut buffer = vec![0; 4096];
-            let read = stream.read(&mut buffer).await.expect("request should read");
-            let request = String::from_utf8_lossy(&buffer[..read]);
-            assert!(request.contains(r#""skill":"viking://agent/skills/wiki""#));
-            assert!(request.contains(r#""instruction":"Keep supporting evidence.""#));
-            assert!(request.contains(r#""args":{"model_name":"endpoint-1"}"#));
-            let body = r#"{"status":"ok","result":{"task_id":"cmp_1","status":"accepted","to":"viking://resources/wiki"}}"#;
-            let response = format!(
-                "HTTP/1.1 202 Accepted\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
-            stream
-                .write_all(response.as_bytes())
-                .await
-                .expect("response should write");
+    async fn compile_configuration_creation_and_named_execution() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let compile_name = "research-summary";
+        let server = tokio::spawn(async move {
+            for create in [true, false] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buffer = vec![0; 4096];
+                let read = stream.read(&mut buffer).await.unwrap();
+                let request = String::from_utf8_lossy(&buffer[..read]);
+                let body = if create {
+                    assert!(request.starts_with("POST /api/v1/compile/create "));
+                    assert!(request.contains(r#""auto_update":false"#));
+                    assert!(request.contains(r#""compile_name":"research-summary""#));
+                    format!(r#"{{"status":"ok","result":{{"compile_name":"{compile_name}"}}}}"#)
+                } else {
+                    assert!(request.starts_with("POST /api/v1/compile "));
+                    assert!(request.ends_with(&format!(r#"{{"compile_name":"{compile_name}"}}"#)));
+                    r#"{"status":"ok","result":{"task_id":"cmp_2","status":"pending"}}"#.to_string()
+                };
+                stream.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}", body.len(), body).as_bytes()).await.unwrap();
+            }
         });
         let client = HttpClient::new(
             format!("http://{address}"),
@@ -2614,152 +3245,205 @@ mod tests {
             false,
             None,
         );
-        let args = serde_json::json!({"model_name": "endpoint-1"});
-        let accepted = client
-            .create_compile(
-                &["viking://resources/source".into()],
-                "viking://resources/wiki",
+        let args = serde_json::json!({"auto_update": false});
+        let config = client
+            .create_compile_task(
+                compile_name,
+                &["viking://resources/a".into()],
+                "viking://resources/b",
                 "viking://agent/skills/wiki",
-                Some("Keep supporting evidence."),
+                None,
                 args.as_object(),
             )
             .await
-            .expect("202 response body should deserialize");
-        assert_eq!(accepted.task_id, "cmp_1");
+            .unwrap();
+        assert_eq!(config.compile_name, compile_name);
+        assert_eq!(
+            client.run_compile(compile_name, None).await.unwrap().task_id,
+            "cmp_2"
+        );
+        server.await.unwrap();
     }
 
     #[tokio::test]
-    async fn task_methods_use_generic_task_endpoints_for_compile_ids() {
-        let (base_url, status_request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-        client
-            .get_task("cmp_1")
-            .await
-            .expect("compile status request should succeed");
-        let status_request = status_request_rx
-            .await
-            .expect("status request should be captured");
-        assert!(status_request.starts_with("GET /api/v1/tasks/cmp_1 "));
+    async fn ovpack_download_progress_reports_failure_for_http_error() {
+        use sha2::{Digest, Sha256};
+        use std::time::Duration;
+        use tokio::time::Instant;
 
-        let (base_url, cancel_request_rx) = spawn_request_capture_server().await;
+        let base_url = spawn_test_response(
+            "500 Internal Server Error",
+            r#"{"error":{"code":"INTERNAL_ERROR","message":"export failed"}}"#,
+        )
+        .await;
         let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-        client
-            .cancel_task("cmp_1")
-            .await
-            .expect("compile cancellation request should succeed");
-        let cancel_request = cancel_request_rx
-            .await
-            .expect("cancel request should be captured");
-        assert!(cancel_request.starts_with("POST /api/v1/tasks/cmp_1/cancel "));
-    }
+        let destination = tempfile::tempdir().expect("download directory should be created");
 
-    #[tokio::test]
-    async fn admin_request_payloads_are_sent() {
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-        client
-            .admin_create_account("acct", "admin", Some("admin-seed"), None)
+        let _ = take_test_progress();
+        let error = client
+            .export_ovpack(
+                "viking://resources/demo",
+                Some(destination.path().to_str().unwrap()),
+                false,
+                None,
+                true,
+            )
             .await
-            .expect("create account should succeed");
-        let request = request_rx.await.expect("request should be captured");
-        assert!(request.starts_with("POST /api/v1/admin/accounts "));
-        assert!(request.contains(r#""seed":"admin-seed""#));
+            .expect_err("HTTP error should fail download");
+        let progress = take_test_progress().expect("download progress should be recorded");
 
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-        client
-            .admin_register_user("acct", "alice", "admin", Some("alice-seed"), None)
+        assert!(matches!(error, crate::error::Error::Api { status: Some(500), .. }));
+        assert!(progress.is_finished());
+        assert_eq!(progress.message(), "OVPack download failed");
+
+        // Bundle filename resolution rejects traversal and absolute paths on both upload and download.
+        for bad in ["../escape.ovpack", "/etc/passwd", "sub/part-0001.ovpack", r"sub\part.ovpack"] {
+            assert!(
+                HttpClient::resolve_bundle_child_path(destination.path(), bad, false).is_err(),
+                "expected download path rejection for {bad}"
+            );
+            std::fs::write(
+                destination.path().join("manifest.json"),
+                serde_json::json!({
+                    "kind": "openviking.ovpack.bundle",
+                    "format_version": 3,
+                    "parts": [{"part_index": 1, "filename": bad}],
+                })
+                .to_string(),
+            )
+            .unwrap();
+            assert!(
+                HttpClient::detect_pack_bundle(destination.path()).is_err(),
+                "expected manifest path rejection for {bad}"
+            );
+        }
+
+        // Capped single download outlasts total timeout, zero restores unlimited,
+        // and stalled capped reads time out without clobbering existing files.
+        let body = vec![42; 40_000];
+        let body2 = vec![43; 40_000];
+        let (url, server) = spawn_pack_download_server(vec![
+            (body.clone(), Duration::ZERO),
+            (body2.clone(), Duration::ZERO),
+            (vec![42; 100], Duration::from_millis(350)),
+        ])
+        .await;
+        let single_dir = tempfile::tempdir().unwrap();
+        let single_path = single_dir.path().join("backup.ovpack");
+        let capped_client = HttpClient::new(url, None, None, None, None, 0.2, false, None)
+            .with_pack_download_mbps(0.1)
+            .unwrap();
+        let start = Instant::now();
+        capped_client
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
             .await
-            .expect("register user should succeed");
-        let request = request_rx.await.expect("request should be captured");
-        assert!(request.starts_with("POST /api/v1/admin/accounts/acct/users "));
-        assert!(request.contains(r#""seed":"alice-seed""#));
+            .unwrap();
+        let capped_elapsed = start.elapsed();
+        assert!(capped_elapsed >= Duration::from_millis(400));
+        assert_eq!(std::fs::read(&single_path).unwrap(), body);
+        assert_eq!(std::fs::read_dir(single_dir.path()).unwrap().count(), 1);
 
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-        client
-            .admin_regenerate_key("acct", "alice", Some("new-seed"))
+        let start = Instant::now();
+        capped_client
+            .clone()
+            .with_pack_download_mbps(0.0)
+            .unwrap()
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
             .await
-            .expect("regenerate key should succeed");
-        let request = request_rx.await.expect("request should be captured");
-        assert!(request.starts_with("POST /api/v1/admin/accounts/acct/users/alice/key "));
-        assert!(request.contains(r#""seed":"new-seed""#));
+            .unwrap();
+        assert!(start.elapsed() < capped_elapsed);
+        assert_eq!(std::fs::read(&single_path).unwrap(), body2);
 
-        let (base_url, request_rx) = spawn_request_capture_server().await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-        client
-            .admin_set_account_acl_enabled("acct", true)
+        let error = capped_client
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
             .await
-            .expect("set account settings should succeed");
-        let request = request_rx.await.expect("request should be captured");
-        assert!(request.starts_with("PATCH /api/v1/admin/accounts/acct/settings "));
-        assert!(request.contains(r#""acl":{"enabled":true}"#));
-    }
+            .unwrap_err();
+        assert!(matches!(error, crate::error::Error::Timeout(_)));
+        assert_eq!(std::fs::read(&single_path).unwrap(), body2);
+        assert_eq!(std::fs::read_dir(single_dir.path()).unwrap().count(), 1);
+        server.await.unwrap();
 
-    #[test]
-    fn standard_error_envelope_formats_api_error() {
-        let body = json!({
-            "status": "error",
-            "error": {
-                "code": "PROCESSING_ERROR",
-                "message": "Parse error: boom"
+        // Capped bundle download shares one limiter across retry, parts, and manifest
+        // while preserving checksums.
+        let part = vec![7; 12_000];
+        let manifest = vec![9; 8_000];
+        let sha = |bytes: &[u8]| hex::encode(Sha256::digest(bytes));
+        let bundle = json!({
+            "status": "completed", "result": {
+                "bundle_id": "bundle",
+                "parts": [
+                    {"filename": "part-0001.ovpack", "download_path": "/part1", "sha256": sha(&part)},
+                    {"filename": "part-0002.ovpack", "download_path": "/part2", "sha256": sha(&part)}
+                ],
+                "manifest": {"filename": "manifest.json", "download_path": "/manifest", "sha256": sha(&manifest)}
             }
         });
+        let (url, server) = spawn_pack_download_server(vec![
+            (br#"{"task_id":"task"}"#.to_vec(), Duration::ZERO),
+            (
+                serde_json::to_vec(&json!({"status": "success", "result": bundle})).unwrap(),
+                Duration::ZERO,
+            ),
+            (vec![0; part.len()], Duration::ZERO), // checksum mismatch triggers retry
+            (part.clone(), Duration::ZERO),
+            (part.clone(), Duration::ZERO),
+            (manifest.clone(), Duration::ZERO),
+        ])
+        .await;
+        let bundle_dir = tempfile::tempdir().unwrap();
+        let client = HttpClient::new(url, None, None, None, None, 2.0, false, None)
+            .with_pack_download_mbps(0.1)
+            .unwrap();
+        let start = Instant::now();
+        let result = client
+            .export_ovpack(
+                "viking://resources",
+                Some(bundle_dir.path().to_str().unwrap()),
+                false,
+                Some(256_000_000),
+                false,
+            )
+            .await
+            .unwrap();
+        // 44,000 bytes / 100,000 bytes/s + 200 ms retry backoff.
+        assert!(start.elapsed() >= Duration::from_millis(640));
+        assert_eq!(result["total_parts"], 2);
+        for filename in ["part-0001.ovpack", "part-0002.ovpack"] {
+            assert_eq!(std::fs::read(bundle_dir.path().join(filename)).unwrap(), part);
+        }
+        assert_eq!(
+            std::fs::read(bundle_dir.path().join("manifest.json")).unwrap(),
+            manifest
+        );
+        assert_eq!(std::fs::read_dir(bundle_dir.path()).unwrap().count(), 3);
+        server.await.unwrap();
+    }
 
-        let error = api_error_from_envelope(&body, StatusCode::INTERNAL_SERVER_ERROR);
+    #[tokio::test]
+    async fn standard_error_envelope_preserves_status_message_and_details() {
+        let base_url = spawn_test_response(
+            "500 Internal Server Error",
+            r#"{"status":"error","error":{"code":"PROCESSING_ERROR","message":"Parse error: failed","details":{"source":"guide.md"}}}"#,
+        ).await;
+        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+
+        let error = client
+            .post::<_, serde_json::Value>(
+                "/api/v1/resources",
+                &json!({"path": "https://example.com/guide.md"}),
+            )
+            .await
+            .unwrap_err();
         assert!(matches!(
             error,
             crate::error::Error::Api {
                 code: Some(code),
                 message,
+                details: Some(details),
                 status: Some(500),
-                ..
-            } if code == "PROCESSING_ERROR" && message == "Parse error: boom"
+            } if code == "PROCESSING_ERROR" && message == "Parse error: failed"
+                && details == json!({"source": "guide.md"})
         ));
-    }
-
-    #[test]
-    fn unwrap_result_preserves_profile_for_non_object_results() {
-        let body = json!({
-            "status": "ok",
-            "result": [
-                {"id": "1"}
-            ],
-            "profile": [
-                "line one",
-                "line two"
-            ]
-        });
-
-        let result = crate::base_client::unwrap_success_envelope(body, true);
-
-        assert_eq!(
-            result,
-            json!({
-                "result": [
-                    {"id": "1"}
-                ],
-                "profile": [
-                    "line one",
-                    "line two"
-                ]
-            })
-        );
-    }
-
-    #[test]
-    fn unwrap_result_drops_profile_for_scalar_typed_results() {
-        let body = json!({
-            "status": "ok",
-            "result": "content",
-            "profile": [
-                "line one"
-            ]
-        });
-
-        let result = crate::base_client::unwrap_success_envelope(body, false);
-
-        assert_eq!(result, json!("content"));
     }
 
     async fn spawn_request_capture_server() -> (String, oneshot::Receiver<String>) {
@@ -2792,7 +3476,7 @@ mod tests {
         (format!("http://{addr}"), request_rx)
     }
 
-    async fn spawn_gateway_challenge_server() -> (String, oneshot::Receiver<Vec<String>>) {
+    async fn spawn_gateway_challenge_server(marked: bool) -> (String, oneshot::Receiver<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("test server should bind");
@@ -2801,7 +3485,7 @@ mod tests {
 
         tokio::spawn(async move {
             let mut requests = Vec::new();
-            for attempt in 0..2 {
+            for attempt in 0..if marked { 2 } else { 1 } {
                 let Ok((mut stream, _)) = listener.accept().await else {
                     return;
                 };
@@ -2814,11 +3498,11 @@ mod tests {
                 let (status, marker, body) = if attempt == 0 {
                     (
                         "401 Unauthorized",
-                        "X-VikingBot-Gateway: true\r\n",
+                        if marked { "X-VikingBot-Gateway: true\r\n" } else { "" },
                         r#"{"detail":"X-Gateway-Token header required"}"#,
                     )
                 } else {
-                    ("200 OK", "", r#"{"status":"ok","result":{"ok":true}}"#)
+                    ("200 OK", "", "exported archive")
                 };
                 let response = format!(
                     "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n{marker}content-length: {}\r\nconnection: close\r\n\r\n{body}",
@@ -2830,5 +3514,26 @@ mod tests {
         });
 
         (format!("http://{addr}"), request_rx)
+    }
+
+    async fn spawn_pack_download_server(
+        responses: Vec<(Vec<u8>, std::time::Duration)>,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            for (body, delay) in responses {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                crate::base_client::drain_test_request(&mut socket).await;
+                let headers = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                socket.write_all(headers.as_bytes()).await.unwrap();
+                tokio::time::sleep(delay).await;
+                let _ = socket.write_all(&body).await;
+            }
+        });
+        (url, task)
     }
 }

@@ -77,6 +77,8 @@ curl -X POST http://localhost:1933/bot/v1/chat \
 
 **CLI**
 
+`ov chat` 默认通过 `/chat/stream` 流式输出。
+
 ```bash
 ov chat -m "总结我的项目进展"
 ```
@@ -132,6 +134,8 @@ data: {"event":"response","data":{"content":"当前知识库包含……","respo
 
 `event` 可能为 `reasoning`、`reasoning_delta`、`tool_call`、`tool_result`、`content_delta`、`iteration` 或 `response`。
 
+`tool_call_id` 是 `tool_call` 和 `tool_result` 事件的可选顶层字段。该字段存在时，调用与结果使用同一个 VikingBot 已有的工具调用 ID。客户端可在同一轮 `iteration` 内按 ID 配对。ID 在不同轮次间可能重复，例如模型接口未返回 ID 时，VikingBot 会按该轮响应中的工具下标补值。`data` 仍为字符串。`/bot/v1/chat/channel/stream` 也遵循此约定。
+
 ### feedback()
 
 对已经生成的回复提交显式反馈。
@@ -173,6 +177,66 @@ curl -X POST http://localhost:1933/bot/v1/feedback \
 ```
 
 目标回复不存在时返回 `404`；`rating` 缺少 `feedback_score` 时返回请求校验错误。
+
+### interrupt_session()
+
+中断活跃或排队中的 Bot 会话。OpenViking 会把已认证的 Account 和 User
+身份转发给本地 VikingBot Gateway。
+
+```http
+POST /bot/v1/sessions/{session_id}/interrupt
+```
+
+**HTTP API**
+
+```bash
+curl -X POST http://localhost:1933/bot/v1/sessions/session-id/interrupt \
+  -H "X-API-Key: your-key"
+```
+
+**响应示例**
+
+响应体由 VikingBot 透传；典型响应如下：
+
+```json
+{
+  "interrupted": true
+}
+```
+
+### steer_session()
+
+向活跃的流式 Bot 会话追加用户输入。OpenViking 会丢弃客户端提交的
+`openviking_connection`，并在转发前附加已认证的 OpenViking 连接信息。
+
+```http
+POST /bot/v1/sessions/{session_id}/steer
+Content-Type: application/json
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `message` | string | 是 | 追加到活跃会话的用户输入 |
+| `openviking_connection` | object | 否 | 客户端传入时会被忽略；OpenViking 会附加已认证连接 |
+
+**HTTP API**
+
+```bash
+curl -X POST http://localhost:1933/bot/v1/sessions/session-id/steer \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"message":"继续下一步"}'
+```
+
+**响应示例**
+
+响应体由 VikingBot 透传；典型响应如下：
+
+```json
+{
+  "accepted": true
+}
+```
 
 ## 客户端范围
 

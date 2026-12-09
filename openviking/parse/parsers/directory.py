@@ -23,6 +23,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 from weakref import WeakKeyDictionary
 
+from openviking.observability.log_safety import safe_path_for_log
 from openviking.parse.backend import ParserBackend, normalize_parser_backend
 from openviking.parse.base import (
     NodeType,
@@ -32,10 +33,20 @@ from openviking.parse.base import (
 )
 from openviking.parse.gitignore import GitignoreMatcher
 from openviking.parse.image_rewrite import IMAGE_MAPPINGS_FILENAME
+from openviking.parse.output import (
+    ParseArtifactWriter,
+    copy_artifact_tree,
+    create_parse_artifact_writer,
+    store_for_artifact_ref,
+)
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.parsers.media.constants import MEDIA_EXTENSIONS
-from openviking.parse.parsers.upload_utils import is_text_file
+from openviking.parse.parsers.upload_utils import detect_and_convert_encoding, is_text_file
 from openviking.storage.viking_fs import LS_ALL_NODES
+from openviking.utils.path_safety import (
+    normalize_storage_path_segments,
+    normalize_storage_target_uri,
+)
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.logger import get_logger
 
@@ -55,6 +66,17 @@ _MERGE_SIDECAR_ALLOWLIST = frozenset({IMAGE_MAPPINGS_FILENAME})
 _UNDERSTANDING_LIMITERS: WeakKeyDictionary[
     asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]
 ] = WeakKeyDictionary()
+
+
+def _normalize_output_target(path: str, writer: Optional[ParseArtifactWriter]) -> str:
+    """Normalize a parser output path without assuming its artifact backend."""
+    if path.startswith("viking://"):
+        return normalize_storage_target_uri(path)
+    if writer is None:
+        raise ValueError("non-Viking output paths require an artifact writer")
+    root = writer.ref.root.rstrip("/")
+    relative_path = normalize_storage_path_segments(writer.relative_path(path))
+    return f"{root}/{relative_path}" if relative_path else root
 
 
 def _get_understanding_limiter(max_concurrent: int) -> asyncio.Semaphore:
@@ -128,7 +150,8 @@ class DirectoryParser(BaseParser):
         # Check if this is a git repository, delegate to CodeRepositoryParser
         if await self._is_git_repository(source_path):
             logger.debug(
-                f"Directory {source_path} is a git repository, delegating to CodeRepositoryParser"
+                "Git directory detected; selecting repository parser path=%s",
+                safe_path_for_log(str(source_path)),
             )
             from openviking.parse.parsers.code.code import CodeRepositoryParser
 
@@ -140,13 +163,20 @@ class DirectoryParser(BaseParser):
             #      and lose the org prefix!
             if "_source_meta" not in kwargs:
                 await self._add_git_metadata(source_path, kwargs)
-            return await CodeRepositoryParser().parse(str(source_path), instruction, **kwargs)
+            from openviking.observability.reporting.token_sources import (
+                bind_dashboard_token_source_type,
+            )
+
+            with bind_dashboard_token_source_type("repository"):
+                return await CodeRepositoryParser().parse(str(source_path), instruction, **kwargs)
 
         dir_name = kwargs.get("source_name") or source_path.name
         warnings: List[str] = []
         temp_uri: Optional[str] = None
         keep_temp = False
-        pending_temp_uris: set[str] = set()
+        pending_results: list[ParseResult] = []
+        output_store = kwargs.get("parse_output_store")
+        writer: Optional[ParseArtifactWriter] = None
 
         try:
             # ── Phase 1: scan directory ───────────────────────────────
@@ -216,7 +246,10 @@ class DirectoryParser(BaseParser):
                     processable_files.append(
                         ClassifiedFile(entry_path, relative, CLASS_PROCESSABLE)
                     )
-                if len(processable_files) > directory_config.max_files:
+                if (
+                    directory_config.max_files is not None
+                    and len(processable_files) > directory_config.max_files
+                ):
                     raise InvalidArgumentError("Feishu directory file limit exceeded")
                 processable_files.sort(key=lambda item: item.rel_path)
             warnings.extend(scan_result.warnings)
@@ -231,6 +264,11 @@ class DirectoryParser(BaseParser):
 
             file_jobs: List[Dict[str, Any]] = []
             understanding_jobs: List[Dict[str, Any]] = []
+            account_options = (
+                {"parser_api_config": kwargs["parser_api_config"]}
+                if kwargs.get("parser_api_config") is not None
+                else {}
+            )
             for index, cf in enumerate(processable_files):
                 entry = entry_map.get(cf.path)
                 remote = entry is not None and entry.kind == "url"
@@ -281,12 +319,17 @@ class DirectoryParser(BaseParser):
                     ),
                 }
                 if use_understanding:
-                    parse_options = {"parser_backend": ParserBackend.UNDERSTANDING}
+                    parse_options = {
+                        "parser_backend": ParserBackend.UNDERSTANDING,
+                        **account_options,
+                    }
                     if remote:
                         parse_options.update(
                             _source=entry.url,
                             resource_name=cf.path.name,
                             feishu_access_token=kwargs.get("feishu_access_token"),
+                            feishu_config=kwargs.get("feishu_config"),
+                            _feishu_resolved_type=entry.doc_type,
                         )
                         if kwargs.get("lark_file"):
                             parse_options["lark_file"] = kwargs["lark_file"]
@@ -306,11 +349,14 @@ class DirectoryParser(BaseParser):
                 if use_understanding:
                     understanding_jobs.append(job)
 
-            viking_fs = self._get_viking_fs()
-            temp_uri = self._create_temp_uri()
-            target_uri = f"{temp_uri}/{dir_name}"
-            await viking_fs.mkdir(temp_uri, exist_ok=True)
-            await viking_fs.mkdir(target_uri, exist_ok=True)
+            viking_fs = self._get_viking_fs() if output_store is None else None
+            writer = await create_parse_artifact_writer(output_store, viking_fs=viking_fs)
+            output_store = writer.store
+            temp_uri = writer.ref.root
+            target_uri = _normalize_output_target(f"{temp_uri}/{dir_name}", writer)
+            target_rel = writer.relative_path(target_uri)
+            await writer.mkdir()
+            await writer.mkdir(target_rel)
 
             if not processable_files:
                 root = ResourceNode(
@@ -327,6 +373,7 @@ class DirectoryParser(BaseParser):
                     warnings=warnings,
                 )
                 result.temp_dir_path = temp_uri
+                result.artifact_ref = await writer.finalize(resource_rel=target_rel)
                 result.meta["file_count"] = 0
                 result.meta["dir_name"] = dir_name
                 result.meta["total_processable"] = 0
@@ -346,9 +393,8 @@ class DirectoryParser(BaseParser):
             if understanding_jobs:
                 parser_api = getattr(ov_config, "parser_api", None)
                 job_timeout = self._get_parser_api_job_timeout(parser_api)
-                logger.info(
-                    "[DirectoryParser] Processing %d Understanding file(s) with "
-                    "shared_max_concurrent=%d, job_timeout=%.1fs",
+                logger.debug(
+                    "Processing Understanding files total=%d concurrency=%d timeout=%.1fs",
                     len(understanding_jobs),
                     directory_config.max_concurrent,
                     job_timeout,
@@ -360,9 +406,10 @@ class DirectoryParser(BaseParser):
                     split_content=split_content,
                     max_concurrent=directory_config.max_concurrent,
                     job_timeout=job_timeout,
+                    output_store=output_store,
                 )
-                pending_temp_uris.update(
-                    parsed["result"].temp_dir_path
+                pending_results.extend(
+                    parsed["result"]
                     for parsed in understanding_results.values()
                     if parsed.get("result") and parsed["result"].temp_dir_path
                 )
@@ -384,16 +431,19 @@ class DirectoryParser(BaseParser):
                             "ok": False,
                             "meta": error_meta if isinstance(error_meta, dict) else {},
                             "error": str(error),
+                            "error_code": str(getattr(error, "code", "")),
                         }
                     else:
                         try:
                             # The merge helper owns this artifact once merging starts.
-                            pending_temp_uris.discard(sub_result.temp_dir_path)
+                            if sub_result in pending_results:
+                                pending_results.remove(sub_result)
                             await self._merge_parser_result(
                                 cf,
                                 sub_result,
                                 target_uri,
                                 viking_fs,
+                                target_writer=writer,
                                 preserve_structure=preserve_structure,
                                 split_content=split_content,
                             )
@@ -408,6 +458,7 @@ class DirectoryParser(BaseParser):
                                 "ok": False,
                                 "meta": getattr(sub_result, "meta", {}) or {},
                                 "error": str(exc),
+                                "error_code": str(getattr(exc, "code", "")),
                             }
                 elif job["native_parser_unavailable"]:
                     error = (
@@ -422,6 +473,7 @@ class DirectoryParser(BaseParser):
                         target_uri,
                         viking_fs,
                         warnings,
+                        target_writer=writer,
                         preserve_structure=preserve_structure,
                     )
                     parser_name = "direct_upload"
@@ -432,9 +484,13 @@ class DirectoryParser(BaseParser):
                         target_uri,
                         viking_fs,
                         warnings,
+                        target_writer=writer,
+                        output_store=output_store,
                         preserve_structure=preserve_structure,
                         import_root=str(source_path),
                         split_content=split_content,
+                        # Nested archives parse their members through a new DirectoryParser.
+                        parse_options=account_options,
                     )
 
                 file_entry = self._file_status_entry(cf, parser_name, detail)
@@ -485,6 +541,7 @@ class DirectoryParser(BaseParser):
                 warnings=warnings,
             )
             result.temp_dir_path = temp_uri
+            result.artifact_ref = await writer.finalize(resource_rel=target_rel)
             result.meta["file_count"] = file_count
             result.meta["dir_name"] = dir_name
             result.meta["total_processable"] = len(processable_files)
@@ -499,9 +556,10 @@ class DirectoryParser(BaseParser):
         except InvalidArgumentError:
             raise
         except Exception as exc:
-            logger.error(
-                f"[DirectoryParser] Failed to parse directory {source_path}: {exc}",
-                exc_info=True,
+            logger.debug(
+                "Directory parsing failed path=%s error_type=%s",
+                safe_path_for_log(str(source_path)),
+                type(exc).__name__,
             )
             return create_parse_result(
                 root=ResourceNode(type=NodeType.ROOT),
@@ -512,16 +570,29 @@ class DirectoryParser(BaseParser):
                 warnings=[f"Failed to parse directory: {exc}"],
             )
         finally:
-            if temp_uri and not keep_temp:
-                pending_temp_uris.add(temp_uri)
-            for pending_uri in pending_temp_uris:
+            if writer is not None and not keep_temp:
+                await writer.cleanup()
+            for pending_result in pending_results:
                 try:
-                    await viking_fs.delete_temp(pending_uri)
+                    pending_ref = getattr(pending_result, "artifact_ref", None)
+                    if pending_ref is not None:
+                        pending_store = (
+                            output_store
+                            if output_store is not None
+                            and output_store.backend == pending_ref.backend
+                            else store_for_artifact_ref(
+                                pending_ref,
+                                viking_fs=self._get_viking_fs(),
+                            )
+                        )
+                        await pending_store.cleanup(pending_ref)
+                    elif pending_result.temp_dir_path:
+                        await self._get_viking_fs().delete_temp(pending_result.temp_dir_path)
                 except Exception as exc:
-                    logger.warning(
-                        "[DirectoryParser] Failed to clean temporary artifact %s: %s",
-                        pending_uri,
-                        exc,
+                    logger.info(
+                        "Temporary artifact cleanup failed path=%s error_type=%s",
+                        safe_path_for_log(str(pending_result.temp_dir_path)),
+                        type(exc).__name__,
                     )
 
     @staticmethod
@@ -635,16 +706,17 @@ class DirectoryParser(BaseParser):
                 pass
             display_path = display_path.replace("\\", "/")
 
-            normalized.append(
-                {
-                    "path": display_path,
-                    "parser": "feishu",
-                    "status": "failed",
-                    "type": str(item.get("type") or ""),
-                    "token": str(item.get("token") or ""),
-                    "reason": str(item.get("reason") or "unknown error"),
-                }
-            )
+            entry = {
+                "path": display_path,
+                "parser": "feishu",
+                "status": "failed",
+                "type": str(item.get("type") or ""),
+                "token": str(item.get("token") or ""),
+                "reason": str(item.get("reason") or "unknown error"),
+            }
+            if item.get("error_code"):
+                entry["error_code"] = str(item["error_code"])
+            normalized.append(entry)
         return normalized
 
     @staticmethod
@@ -696,6 +768,8 @@ class DirectoryParser(BaseParser):
                     entry[key] = meta[key]
         if detail.get("error"):
             entry["error"] = str(detail["error"])
+            if detail.get("error_code"):
+                entry["error_code"] = detail["error_code"]
         return entry
 
     @staticmethod
@@ -742,6 +816,7 @@ class DirectoryParser(BaseParser):
         split_content: bool,
         max_concurrent: int,
         job_timeout: float,
+        output_store: Any = None,
     ) -> Dict[int, Dict[str, Any]]:
         """Parse jobs with a fixed local pool and a shared service-loop limit."""
         limiter = _get_understanding_limiter(max_concurrent)
@@ -767,6 +842,7 @@ class DirectoryParser(BaseParser):
                             import_root=import_root,
                             split_content=split_content,
                             parse_options=job.get("parse_options"),
+                            output_store=output_store,
                         )
                         sub_result = await asyncio.wait_for(parse_coro, timeout=job_timeout)
                     results[job["index"]] = {"result": sub_result, "error": None}
@@ -803,9 +879,12 @@ class DirectoryParser(BaseParser):
         import_root: Optional[str],
         split_content: bool,
         parse_options: Optional[Dict[str, Any]] = None,
+        output_store: Any = None,
     ) -> ParseResult:
         """Run one parser without mutating the directory destination tree."""
         options = dict(parse_options or {})
+        if output_store is not None:
+            options["parse_output_store"] = output_store
         source = options.pop("_source", str(classified_file.path))
         options.update(
             enable_link_rewrite=preserve_structure,
@@ -823,6 +902,7 @@ class DirectoryParser(BaseParser):
         target_uri: str,
         viking_fs: Any,
         *,
+        target_writer: Optional[ParseArtifactWriter] = None,
         preserve_structure: bool,
         split_content: bool,
     ) -> None:
@@ -835,9 +915,37 @@ class DirectoryParser(BaseParser):
 
         if preserve_structure:
             parent = str(PurePosixPath(classified_file.rel_path).parent)
-            dest = f"{target_uri}/{parent}" if parent != "." else target_uri
+            dest = (
+                _normalize_output_target(f"{target_uri}/{parent}", target_writer)
+                if parent != "."
+                else target_uri
+            )
         else:
             dest = target_uri
+        source_ref = getattr(sub_result, "artifact_ref", None)
+        if target_writer is not None and source_ref is not None:
+            source_store = (
+                target_writer.store
+                if source_ref.backend == target_writer.store.backend
+                else store_for_artifact_ref(source_ref, viking_fs=viking_fs)
+            )
+            target_rel = target_writer.relative_path(dest)
+            try:
+                merged = await copy_artifact_tree(
+                    source_store=source_store,
+                    source_ref=source_ref,
+                    source_rel="",
+                    target=target_writer,
+                    target_rel=target_rel,
+                    allowed_hidden=_MERGE_SIDECAR_ALLOWLIST,
+                    flatten_single_output=bool(not split_content and preserve_structure),
+                )
+            finally:
+                await source_store.cleanup(source_ref)
+            if not merged:
+                raise ValueError(no_content_error)
+            return
+
         try:
             merged = await DirectoryParser._merge_temp(
                 viking_fs,
@@ -849,10 +957,10 @@ class DirectoryParser(BaseParser):
             try:
                 await viking_fs.delete_temp(sub_result.temp_dir_path)
             except Exception as exc:
-                logger.warning(
-                    "[DirectoryParser] Failed to clean temporary artifact %s: %s",
-                    sub_result.temp_dir_path,
-                    exc,
+                logger.info(
+                    "Temporary artifact cleanup failed path=%s error_type=%s",
+                    safe_path_for_log(str(sub_result.temp_dir_path)),
+                    type(exc).__name__,
                 )
             raise
         if not merged:
@@ -865,9 +973,12 @@ class DirectoryParser(BaseParser):
         target_uri: str,
         viking_fs: Any,
         warnings: List[str],
+        target_writer: Optional[ParseArtifactWriter] = None,
+        output_store: Any = None,
         preserve_structure: bool = True,
         import_root: Optional[str] = None,
         split_content: bool = True,
+        parse_options: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Process one file into the VikingFS directory temp.
 
@@ -895,12 +1006,15 @@ class DirectoryParser(BaseParser):
                     preserve_structure=preserve_structure,
                     import_root=import_root,
                     split_content=split_content,
+                    parse_options=parse_options,
+                    output_store=output_store,
                 )
                 await DirectoryParser._merge_parser_result(
                     classified_file,
                     sub_result,
                     target_uri,
                     viking_fs,
+                    target_writer=target_writer,
                     preserve_structure=preserve_structure,
                     split_content=split_content,
                 )
@@ -916,15 +1030,22 @@ class DirectoryParser(BaseParser):
                     "ok": False,
                     "meta": meta if isinstance(meta, dict) else {},
                     "error": str(exc),
+                    "error_code": str(getattr(exc, "code", "")),
                 }
         else:
             try:
-                content = src_file.read_bytes()
+                content = detect_and_convert_encoding(src_file.read_bytes(), src_file)
                 if preserve_structure:
-                    dst_uri = f"{target_uri}/{rel_path}"
+                    dst_uri = _normalize_output_target(f"{target_uri}/{rel_path}", target_writer)
                 else:
-                    dst_uri = f"{target_uri}/{PurePosixPath(rel_path).name}"
-                await viking_fs.write_file(dst_uri, content)
+                    dst_uri = _normalize_output_target(
+                        f"{target_uri}/{PurePosixPath(rel_path).name}",
+                        target_writer,
+                    )
+                if target_writer is not None:
+                    await target_writer.write_bytes(dst_uri, content)
+                else:
+                    await viking_fs.write_file(dst_uri, content)
                 return {"ok": True, "meta": {}, "error": None}
             except Exception as exc:
                 warnings.append(f"Failed to upload {rel_path}: {exc}")
@@ -936,6 +1057,7 @@ class DirectoryParser(BaseParser):
         target_uri: str,
         viking_fs: Any,
         warnings: List[str],
+        target_writer: Optional[ParseArtifactWriter] = None,
         preserve_structure: bool = True,
     ) -> Dict[str, Any]:
         """Directly upload a file without using its parser.
@@ -954,12 +1076,18 @@ class DirectoryParser(BaseParser):
         src_file = classified_file.path
 
         try:
-            content = src_file.read_bytes()
+            content = detect_and_convert_encoding(src_file.read_bytes(), src_file)
             if preserve_structure:
-                dst_uri = f"{target_uri}/{rel_path}"
+                dst_uri = _normalize_output_target(f"{target_uri}/{rel_path}", target_writer)
             else:
-                dst_uri = f"{target_uri}/{PurePosixPath(rel_path).name}"
-            await viking_fs.write_file(dst_uri, content)
+                dst_uri = _normalize_output_target(
+                    f"{target_uri}/{PurePosixPath(rel_path).name}",
+                    target_writer,
+                )
+            if target_writer is not None:
+                await target_writer.write_bytes(dst_uri, content)
+            else:
+                await viking_fs.write_file(dst_uri, content)
             return {"ok": True, "meta": {}, "error": None}
         except Exception as exc:
             warnings.append(f"Failed to upload {rel_path}: {exc}")
@@ -1062,15 +1190,16 @@ class DirectoryParser(BaseParser):
                         for entry in destination_entries
                         if entry.get("name") not in ("", ".", "..")
                     }
-                    if payload.get("name") not in destination_names:
+                    destination_uri = normalize_storage_target_uri(
+                        f"{dest_uri.rstrip('/')}/{payload['name']}"
+                    )
+                    destination_name = destination_uri.rsplit("/", 1)[-1]
+                    if destination_name not in destination_names:
                         src = payload.get(
                             "uri",
                             f"{wrapper_uri.rstrip('/')}/{payload['name']}",
                         )
-                        await viking_fs.move_file(
-                            src,
-                            f"{dest_uri.rstrip('/')}/{payload['name']}",
-                        )
+                        await viking_fs.move_file(src, destination_uri)
                         try:
                             await viking_fs.delete_temp(src_temp_uri)
                         except Exception:
@@ -1087,7 +1216,7 @@ class DirectoryParser(BaseParser):
             ):
                 continue
             src = entry.get("uri", f"{src_temp_uri.rstrip('/')}/{name}")
-            dst = f"{dest_uri.rstrip('/')}/{name}"
+            dst = normalize_storage_target_uri(f"{dest_uri.rstrip('/')}/{name}")
             if DirectoryParser._is_dir_entry(entry):
                 await DirectoryParser._recursive_move(viking_fs, src, dst)
             else:
@@ -1127,7 +1256,10 @@ class DirectoryParser(BaseParser):
                 )
                 kwargs["repo_ref"] = branch
             except Exception as e:
-                logger.debug(f"Failed to get git branch: {e}")
+                logger.info(
+                    "Git branch lookup failed; omitting branch error_type=%s degraded=true",
+                    type(e).__name__,
+                )
 
             # Get commit
             try:
@@ -1136,12 +1268,18 @@ class DirectoryParser(BaseParser):
                 )
                 kwargs["repo_commit"] = commit
             except Exception as e:
-                logger.debug(f"Failed to get git commit: {e}")
+                logger.info(
+                    "Git commit lookup failed; omitting commit error_type=%s degraded=true",
+                    type(e).__name__,
+                )
 
             # repo_name and original_source are already set from accessor, no need to get from git
 
         except Exception as e:
-            logger.debug(f"Failed to get git metadata: {e}")
+            logger.info(
+                "Git metadata lookup failed; omitting metadata error_type=%s degraded=true",
+                type(e).__name__,
+            )
 
     @staticmethod
     async def _recursive_move(
@@ -1164,7 +1302,7 @@ class DirectoryParser(BaseParser):
             ):
                 continue
             s = f"{src_uri.rstrip('/')}/{name}"
-            d = f"{dst_uri.rstrip('/')}/{name}"
+            d = normalize_storage_target_uri(f"{dst_uri.rstrip('/')}/{name}")
             if DirectoryParser._is_dir_entry(entry):
                 await DirectoryParser._recursive_move(viking_fs, s, d)
             else:
