@@ -6,7 +6,7 @@
 
 仓库已内置两个评测集的完整图片地址清单。准备好 API Key 与运行环境后，直接执行解析与评分命令，即可用服务当次输出计算得分。脚本自动提交图片地址、等待异步解析、下载 Markdown，并获取官方评测代码与标注进行评分。除完整评测集外，也可直接解析任意单个文档，见[解析自定义文档](#可选解析自定义文档)。
 
-- [Understanding API 文档](https://openviking.ai/understanding-api) · [申请 API Key](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing/content-understanding/preview?screen=console&tab=activation&projectName=default)
+- [Understanding API 文档](https://docs.volcengine.com/docs/vector-database-vikingdb/api-description?lang=zh) · [申请 API Key](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing/content-understanding/preview?screen=console&tab=activation&projectName=default)
 - [评测集一览](#评测集一览) · [快速开始](#快速开始) · [典型案例](docs/showcase.md) · [环境准备](#准备环境和-api-key) · [OmniDocBench](#运行-omnidocbench) · [PureDocBench](#运行-puredocbench) · [结果核验](#查看和核验结果) · [参数与配置](#参数与配置)
 - [失败处理](docs/troubleshooting.md) · [复现依据](docs/reproducibility.md) · [PureDocBench 指南](docs/puredocbench.md)
 
@@ -86,7 +86,7 @@ python run.py score omni predictions/omni
 | curl | 下载评分标注 | 确保 `curl` 可用 |
 | tar | 解压 PureDocBench 标注 | 确保 `tar` 可用 |
 | Docker | 运行评分环境 | 提前安装并启动，当前用户执行 `docker info` 成功 |
-| API Key | 调用 Understanding API | 在 [火山引擎控制台](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing/content-understanding/preview?screen=console&tab=activation&projectName=default) 开通并获取 API Key；账号权限、配额与计费以火山引擎页面为准。接口调用方式见 [Understanding API 文档](https://openviking.ai/understanding-api)；解析时按提示输入 Key |
+| API Key | 调用 Understanding API | 在 [火山引擎控制台](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing/content-understanding/preview?screen=console&tab=activation&projectName=default) 开通并获取 API Key；账号权限、配额与计费以火山引擎页面为准。接口调用方式见 [Understanding API 文档](https://docs.volcengine.com/docs/vector-database-vikingdb/api-description?lang=zh)；解析时按提示输入 Key |
 
 **脚本自动准备的内容**
 
