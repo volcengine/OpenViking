@@ -4,7 +4,7 @@ English | [简体中文](README_zh.md)
 
 Evaluates OpenViking's Understanding API on two public document datasets — **OmniDocBench** and **PureDocBench**. The script submits document images/PDFs to the API, retrieves Markdown, and runs pinned versions of the official evaluators to score results. The repository ships with complete image manifests for both datasets and also supports parsing arbitrary single documents.
 
-**Links**: [API documentation](https://docs.volcengine.com/docs/vector-database-vikingdb/api-description?lang=zh) · [Request access](https://openviking.ai/understanding-api) · [Showcases](docs/showcase_en.md) · [Methodology](docs/reproducibility_en.md) · [Troubleshooting](docs/troubleshooting_en.md) · [PureDocBench guide](docs/puredocbench_en.md)
+**Links**: [API documentation](https://docs.volcengine.com/docs/vector-database-vikingdb/api-description?lang=zh) · [Request access](https://openviking.ai/understanding-api) · [Showcases](docs/showcase_en.md) · [Methodology](docs/reproducibility_en.md) · [Troubleshooting](docs/troubleshooting_en.md)
 
 ## Results at a glance
 
@@ -116,7 +116,9 @@ The script verifies page counts and filenames, pulls pinned evaluator code and g
 
 ## Run PureDocBench
 
-The repository ships with three manifests (Clean, Digital, Real), each with 1,475 pages, pointing to a fixed revision of a [ModelScope mirror](https://modelscope.cn/datasets/sourandspicyhotpot/PureDocBench). Run the three pairs of commands separately; start scoring a track only after all its Markdown has been produced.
+The repository ships with three manifests (Clean, Digital, Real), each with 1,475 pages. Thanks to the [PureDocBench authors](https://huggingface.co/datasets/zhihengli-casia/puredocbench) for releasing the dataset under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the bundled manifests point to a [ModelScope mirror](https://modelscope.cn/datasets/sourandspicyhotpot/PureDocBench) synced for evaluation, while scoring annotations are still pulled from the original Hugging Face release and SHA-256 verified. Pinned revisions are listed in the [methodology notes](docs/reproducibility_en.md).
+
+Run the three pairs of commands separately; start scoring a track only after all its Markdown has been produced.
 
 **Clean**
 
@@ -139,7 +141,7 @@ python run.py parse examples/puredocbench/real.jsonl predictions/real --concurre
 python run.py score real predictions/real
 ```
 
-The reported Avg₃ is the arithmetic mean of Overall across the three tracks. See the [PureDocBench guide](docs/puredocbench_en.md) for data sources, pinned revisions, and scoring details.
+The reported Avg₃ is the arithmetic mean of Overall across the three tracks. The script uses the official PureDocBench exporter in strict mode to build evaluator inputs, then runs a pinned evaluator.
 
 ## Inspecting and verifying results
 
@@ -179,13 +181,13 @@ Automatic retries are configured via `--failed-retries N` (default `2`, set to `
 | Submit cadence | `--submit-interval N`; at least 1 second between submissions by default (concurrency and submit rate controlled independently) |
 | Concurrency | `--concurrency N`; default `2`, one slot covers submission, polling, and download |
 | Bulk URLs | put one URL per line in `urls.txt` and run `python run.py parse urls.txt predictions/custom --concurrency 2` |
-| JSONL manifest | one JSON object per line with `image` (filename) and `file_url` (public URL); see [PureDocBench guide](docs/puredocbench_en.md#manifest-format), `examples/pages.jsonl` is a single-page example |
+| JSONL manifest | one JSON object per line with `image` (filename) and `file_url` (public URL); see [Custom documents](#parse-your-own-documents) below; `examples/pages.jsonl` is a single-page example |
 | Auth | set `UNDERSTANDING_API_KEY`; otherwise the key is read from the prompt |
 | Service endpoint | defaults to `https://api.vikingdb.cn-beijing.volces.com/understanding-api`; override with `UNDERSTANDING_BASE` |
 | Failure retries | `--failed-retries N`; default `2`, set to `0` to disable |
 | Existing Markdown | run `python run.py score {omni,clean,digital,real} <markdown-dir>` |
 
-If the service gives you an alternative endpoint, set `UNDERSTANDING_BASE` before running commands. You do not need to edit script source. Benchmark inputs must keep the official filenames; when a URL does not end with the original filename, use the [JSONL manifest format](docs/puredocbench_en.md#manifest-format).
+If the service gives you an alternative endpoint, set `UNDERSTANDING_BASE` before running commands. You do not need to edit script source. Benchmark inputs must keep the official filenames; when a URL does not end with the original filename, use the [JSONL manifest format](#jsonl-manifest-format) below.
 
 ## Parse your own documents
 
@@ -198,3 +200,14 @@ python run.py 'https://example.org/documents/report.pdf'
 The result is saved to `predictions/report.md`. This step only parses the document; scoring requires a complete dataset and official ground truth.
 
 URLs must let the service download the original file directly without login, cookies, or a VPN. Preserve query parameters on temporarily signed URLs; they must remain valid when the service fetches the file.
+
+### JSONL manifest format
+
+To parse multiple files, use a JSONL manifest: one JSON object per line, where `image` is the filename (the script replaces the extension with `.md` for the output) and `file_url` is the public URL. File stems must be unique within a manifest.
+
+```json
+{"image":"report.pdf","file_url":"https://example.org/download/report.pdf"}
+{"image":"figure.png","file_url":"https://example.org/download/figure.png"}
+```
+
+The bundled manifests already follow this format and can be used as-is.

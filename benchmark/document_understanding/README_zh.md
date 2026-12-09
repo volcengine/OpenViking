@@ -4,7 +4,7 @@
 
 评测 OpenViking Understanding API 在 **OmniDocBench** 与 **PureDocBench** 两个公开文档理解数据集上的得分：脚本将文档图片/PDF 提交到 API、取回 Markdown，并使用固定版本的官方评测器打分。仓库已内置两个评测集的完整图片地址清单，也支持解析任意单个文档。
 
-**相关链接**：[API 文档](https://docs.volcengine.com/docs/vector-database-vikingdb/api-description?lang=zh) · [申请使用](https://openviking.ai/understanding-api) · [典型案例](docs/showcase.md) · [复现依据](docs/reproducibility.md) · [失败处理](docs/troubleshooting.md) · [PureDocBench 指南](docs/puredocbench.md)
+**相关链接**：[API 文档](https://docs.volcengine.com/docs/vector-database-vikingdb/api-description?lang=zh) · [申请使用](https://openviking.ai/understanding-api) · [典型案例](docs/showcase.md) · [复现依据](docs/reproducibility.md) · [失败处理](docs/troubleshooting.md)
 
 ## 结果速览
 
@@ -116,7 +116,9 @@ python run.py score omni predictions/omni
 
 ## 运行 PureDocBench
 
-仓库内置 Clean、Digital、Real 三组清单（每组 1,475 页，指向 ModelScope 镜像的固定版本）。分别执行三组命令，每组解析完成并补齐全部 Markdown 后再打分。
+仓库内置 Clean、Digital、Real 三组清单（每组 1,475 页）。感谢 [PureDocBench 原作者](https://huggingface.co/datasets/zhihengli-casia/puredocbench)在 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 下开放数据；内置清单指向一份用于评测的 [ModelScope 镜像](https://modelscope.cn/datasets/sourandspicyhotpot/PureDocBench)，评分标注仍从 Hugging Face 原始版本拉取并校验 SHA-256。固定版本见 [复现依据](docs/reproducibility.md)。
+
+分别执行三组命令，每组解析完成并补齐全部 Markdown 后再打分。
 
 **Clean**
 
@@ -139,7 +141,7 @@ python run.py parse examples/puredocbench/real.jsonl predictions/real --concurre
 python run.py score real predictions/real
 ```
 
-三组分数取 Clean、Digital、Real 三个 track 的 Overall 算术平均值。数据来源、固定版本与评分过程见 [PureDocBench 指南](docs/puredocbench.md)。
+三组分数取 Clean、Digital、Real 三个 track 的 Overall 算术平均值；脚本使用官方 PureDocBench 导出工具的 strict 模式构造评测输入后，再运行固定版本评测器打分。
 
 ## 查看和核验结果
 
@@ -179,13 +181,13 @@ OmniDocBench 的 Overall 由文本、表格、公式三项计算，阅读顺序�
 | 提交节奏 | `--submit-interval N`，默认至少间隔 `1` 秒；并发与提交频率分别控制 |
 | 并发 | `--concurrency N`，默认 `2`；一个名额覆盖提交、轮询、下载 |
 | 批量 URL | URL 每行一个存入 `urls.txt`，执行 `python run.py parse urls.txt predictions/custom --concurrency 2` |
-| JSONL 清单 | 每行一个 JSON，`image` 为文件名、`file_url` 为公网直链；格式见 [PureDocBench 指南](docs/puredocbench.md#输入清单格式)，`examples/pages.jsonl` 为单页示例 |
+| JSONL 清单 | 每行一个 JSON，`image` 为文件名、`file_url` 为公网直链；格式见下方 [自定义文档](#可选解析自定义文档)，`examples/pages.jsonl` 为单页示例 |
 | 认证 | 设置环境变量 `UNDERSTANDING_API_KEY`；否则按提示输入 |
 | 服务地址 | 默认 `https://api.vikingdb.cn-beijing.volces.com/understanding-api`，可通过 `UNDERSTANDING_BASE` 覆盖 |
 | 失败回补 | `--failed-retries N`，默认 `2`，设为 `0` 关闭 |
 | 已有 Markdown | 直接执行 `python run.py score {omni,clean,digital,real} <Markdown目录>` |
 
-若服务方给出其他入口，先设置 `UNDERSTANDING_BASE` 再执行命令。无需修改脚本源码。评测输入必须保留官方文件名；URL 末尾不是原始文件名时请使用 [JSONL 清单格式](docs/puredocbench.md#输入清单格式)。
+若服务方给出其他入口，先设置 `UNDERSTANDING_BASE` 再执行命令。无需修改脚本源码。评测输入必须保留官方文件名；URL 末尾不是原始文件名时请使用下方 [JSONL 清单格式](#jsonl-清单格式)。
 
 ## 可选：解析自定义文档
 
@@ -198,3 +200,14 @@ python run.py 'https://example.org/documents/report.pdf'
 结果保存至 `predictions/report.md`。这一步仅解析文档；计算评测分数需要对应数据集的完整输入与官方标注。
 
 链接必须能让服务端直接下载原文件，无需登录、Cookie 或 VPN。临时签名链接必须保留完整查询参数，并在服务端下载时有效。
+
+### JSONL 清单格式
+
+解析多个文件时可用 JSONL 清单：每行一个 JSON 对象，`image` 是文件名（脚本将扩展名替换为 `.md` 作为输出名），`file_url` 是公网直链。同组内文件名去掉扩展名后必须唯一。
+
+```json
+{"image":"report.pdf","file_url":"https://example.org/download/report.pdf"}
+{"image":"figure.png","file_url":"https://example.org/download/figure.png"}
+```
+
+内置清单即为此格式，可直接使用无需手工修改。
