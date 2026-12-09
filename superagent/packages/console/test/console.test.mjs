@@ -197,6 +197,8 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(status.queued, 1);
     assert.equal(status.router.runtime, 'codex');
     assert.equal(status.router.model, 'gpt-5.6-sol');
+    assert.equal(status.context.remaining, 128000);
+    assert.equal(status.tasks.waitingPreview, null);
     assert.deepEqual(status.tasks.slots, { used: 1, of: 3, reserved: 0, reservedOf: 1 });
     assert.deepEqual(status.connectors.map((item) => [item.id, item.state, item.primary]),
       [['lark', 'connected', true], ['weixin', 'reconnecting', false]]);
@@ -226,6 +228,8 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     const { body: tasks } = await get('/api/instances/alpha/tasks');
     assert.deepEqual(tasks.tasks.map((task) => [task.id, task.status]), [['t2', 'running'], ['t1', 'done']]);
     assert.deepEqual(tasks.tasks.map((task) => [task.model, task.effort]), [['opus', 'xhigh'], [null, null]]);
+    assert.equal(tasks.tasks.find((task) => task.id === 't1').summary, '已整理三项配置');
+    assert.deepEqual(tasks.slots, { used: 1, of: 3, reserved: 0, reservedOf: 1 });
     const { body: task } = await get('/api/instances/alpha/tasks/t1');
     assert.equal(task.finalReport.draft, '已整理三项配置');
     assert.deepEqual(task.artifacts, ['接入说明.md']);

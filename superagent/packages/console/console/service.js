@@ -149,7 +149,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
         kvRow(t("进程"), h('span', { class: 'service-state' }, h('span', { class: `chip ${tone}` }, stateText),
           data.process.since ? h('span', { class: 'muted num' }, t("{0} 启动", time(data.process.since, { date: true }))) : null,
           data.process.restarts ? h('span', { class: 'muted num', title: t("pm2 记录的重启次数，包含升级和手动重启") }, t("重启过 {0} 次", data.process.restarts)) : null)),
-        kvRow(t("版本"), h('span', { class: 'service-state' }, h('span', { class: 'num' }, version ?? installed ?? '—'),
+        kvRow(t("版本"), h('span', { class: 'service-state' }, h('span', { class: 'version-pill num' }, version ?? installed ?? '—'),
           behind ? h('span', { class: 'chip warn', title: t("已安装的版本比这个实例运行的新，重启或升级后切过去") }, t("已安装 {0}", installed)) : null)));
 
       const job = data.job;
