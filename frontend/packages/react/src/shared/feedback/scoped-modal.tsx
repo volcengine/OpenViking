@@ -32,6 +32,7 @@ export function ScopedModal({
   closeLabel,
   closeIcon,
   maskClosable = true,
+  showTitle = false,
 }: {
   open: boolean;
   title: string;
@@ -47,6 +48,7 @@ export function ScopedModal({
   closeLabel?: string;
   closeIcon?: ReactNode;
   maskClosable?: boolean;
+  showTitle?: boolean;
 }) {
   const active = useViewActive();
   const locale = useLocale(localeProp);
@@ -113,7 +115,13 @@ export function ScopedModal({
   return (
     <Modal
       visible={open}
-      title={<span className="ov-dialog-name">{title}</span>}
+      title={
+        <span
+          className={showTitle ? 'ov-dialog-visible-title' : 'ov-dialog-name'}
+        >
+          {title}
+        </span>
+      }
       onCancel={onClose}
       closable={!!onClose}
       footer={null}

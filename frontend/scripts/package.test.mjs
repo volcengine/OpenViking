@@ -23,7 +23,7 @@ test('all public package targets exist in the build', async () => {
 
 test('JavaScript entries expose their API in the browser environment', async () => {
   for (const [entry, target] of Object.entries(manifest.exports)) {
-    if (typeof target === 'string') continue;
+    if (typeof target === 'string' || entry.endsWith('.css')) continue;
     const specifier = entry.replace(/^\./, manifest.name);
     const module = await import(specifier);
     assert.ok(

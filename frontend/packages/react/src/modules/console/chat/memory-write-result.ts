@@ -1,4 +1,12 @@
-const sessionCommitPath = /^\/api\/v1\/sessions\/[^/]+\/commit(?:$|[/?])/;
+const memoryWriteName =
+  /(?:^|[_.-])(?:remember|memory[_-]?write|write[_-]?memory)$/i;
+const memoryWritePath = /\/api\/v1\/memor(?:y|ies)(?::|\/)remember(?:$|[/?])/i;
+const sessionCommitName =
+  /(?:^|[_.-])(?:session[_ -]commit|memory[_ -]commit)$/i;
+const sessionCommitPath = /\/api\/v1\/sessions\/[^/]+(?:\/|:)commit(?:$|[/?])/i;
+const memoryUriPattern = /^viking:\/\/user\/[^\s"'<>]+?\/memories(?:\/|$)/i;
+const memoryWriteConfirmation =
+  /^Stored \d+ message\(s\) and committed for memory extraction\.?$/i;
 const failureStatuses = new Set([
   'failed',
   'error',
@@ -12,6 +20,10 @@ const pendingStatuses = new Set([
   'pending',
   'running',
   'cancelling',
+]);
+const terminalStatuses = new Set([
+  'completed',
+  'completed_after_retry_observation',
 ]);
 
 interface MemoryWriteInput {
@@ -68,9 +80,12 @@ export function readVikingBotMemoryWriteResult({
   failed?: boolean;
   taskId?: string;
   completedTaskId?: string;
+  memoryUri?: string;
 } {
+  const remember = memoryWriteName.test(name) || memoryWritePath.test(path);
+  const commit = sessionCommitName.test(name) || sessionCommitPath.test(path);
   const status = statusOf(resultStatus);
-  if (name !== 'session_commit' && !sessionCommitPath.test(path)) {
+  if (!remember && !commit) {
     return { written: false };
   }
 
@@ -101,18 +116,43 @@ export function readVikingBotMemoryWriteResult({
       pendingStatuses.has(statusOf(data.task_status ?? data.status)),
     );
   const completed =
-    taskStatus === 'completed' ||
+    terminalStatuses.has(taskStatus) ||
     (!pending &&
-      (status === 'completed' ||
-        envelopes.some(
-          (data) => statusOf(data.task_status ?? data.status) === 'completed',
+      (terminalStatuses.has(status) ||
+        envelopes.some((data) =>
+          terminalStatuses.has(statusOf(data.task_status ?? data.status)),
         )));
   if (!completed && (pending || taskId)) {
     return { written: false, taskId };
   }
 
+  const memoryUri = envelopes
+    .flatMap((data) => [data.extracted_memory_uri, data.memory_uri])
+    .find(
+      (uri): uri is string =>
+        typeof uri === 'string' && memoryUriPattern.test(uri),
+    );
+  const legacyRemember =
+    remember &&
+    payload.some(
+      (value) =>
+        typeof value === 'string' && memoryWriteConfirmation.test(value.trim()),
+    );
+  const wroteMemory =
+    remember &&
+    envelopes.some(
+      (data) =>
+        typeof data.memory_write === 'number' &&
+        Number.isFinite(data.memory_write) &&
+        data.memory_write > 0,
+    );
   return {
-    written: completed,
+    written: Boolean(memoryUri || completed || legacyRemember || wroteMemory),
+    memoryUri,
     ...(completed && taskId && { completedTaskId: taskId }),
   };
+}
+
+export function isVikingBotMemoryWriteResult(input: MemoryWriteInput) {
+  return readVikingBotMemoryWriteResult(input).written;
 }

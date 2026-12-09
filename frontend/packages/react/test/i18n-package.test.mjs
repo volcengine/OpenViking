@@ -4,6 +4,36 @@ import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import hostI18next from 'i18next';
 
+test('VikingBot default labels capture the language on first read', async (t) => {
+  const { getI18n, initI18n } = await import('@openviking/react/i18n');
+  const translate = t.mock.method(getI18n(), 't');
+  try {
+    const { DEFAULT_LABELS, DEFAULT_INTERACTION_LABELS, getDefaultLabels } =
+      await import('@openviking/react/components/viking-bot');
+    const translatedKeys = translate.mock.calls.map(
+      ({ arguments: [key] }) => key,
+    );
+    assert.deepEqual(
+      translatedKeys.filter(
+        (key) => typeof key === 'string' && key.startsWith('viking_bot_'),
+      ),
+      [],
+    );
+    await initI18n('en');
+    assert.equal({ ...DEFAULT_LABELS }.send, 'Send');
+    assert.equal(typeof DEFAULT_LABELS.attachmentLimit, 'function');
+    assert.equal(DEFAULT_INTERACTION_LABELS.submit, 'Submit');
+    await getI18n().changeLanguage('zh');
+    assert.equal(DEFAULT_LABELS.send, 'Send');
+    assert.equal(DEFAULT_INTERACTION_LABELS.submit, 'Submit');
+    assert.equal(getDefaultLabels().send, '发送');
+    await getI18n().changeLanguage('en');
+    assert.equal(getDefaultLabels().send, 'Send');
+  } finally {
+    await initI18n('zh');
+  }
+});
+
 test('the i18n subpath configures components without changing the host instance', async () => {
   await hostI18next.init({
     lng: 'en',

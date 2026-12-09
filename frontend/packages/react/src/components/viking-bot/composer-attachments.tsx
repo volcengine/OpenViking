@@ -1,8 +1,9 @@
 import { Button, Tooltip } from '@arco-design/web-react';
-
-import { useViewActive } from '../../shared/view-activity.js';
 import { useRef } from 'react';
+
 import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
+import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
+import { useViewActive } from '../../shared/view-activity.js';
 import type { VikingBotAttachment, VikingBotLabels } from './model.js';
 import { VikingBotAttach } from './composer-controls.js';
 
@@ -81,6 +82,10 @@ export function ComposerAttachments({
                 : 'ov-viking-bot__attachment-row'
             }
           >
+            {renderFileTypeIcon(item.name, {
+              size: 14,
+              className: 'ov-viking-bot__attachment-icon',
+            })}
             <span className="ov-viking-bot__attachment-name">{item.name}</span>
             {failed ? (
               <span className="ov-viking-bot__attachment-status" role="alert">
@@ -94,6 +99,7 @@ export function ComposerAttachments({
                 size="mini"
                 type="text"
                 iconOnly
+                className="ov-viking-bot__attachment-remove"
                 htmlType="button"
                 aria-label={`${labels.removeAttachment}: ${item.name}`}
                 disabled={disabled}

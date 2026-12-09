@@ -1,10 +1,10 @@
 import type { TaskSnapshot } from '../../shared/task-tracking/types.js';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityTimeline } from '@ark-design/ui/activity-timeline';
+import { ActivityTimeline } from '@openviking/agentic-ui/activity-timeline';
 import type {
   ActivityItemRenderContext,
   McpToolCallActivityItem,
-} from '@ark-design/ui/activity-timeline';
+} from '@openviking/agentic-ui/activity-timeline';
 import { groupActivityParts } from './ark-adapter.js';
 import { ToolActivity } from './tool-activity.js';
 import type {

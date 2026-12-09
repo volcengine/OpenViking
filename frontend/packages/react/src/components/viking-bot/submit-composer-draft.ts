@@ -1,4 +1,4 @@
-import type { SenderInstance } from '@ark-design/ui/sender';
+import type { SenderInstance } from '@openviking/agentic-ui/sender';
 import type { RefObject } from 'react';
 import type { VikingBotComposerProps } from './types.js';
 import { toPlainText, toRichText } from './composer-text.js';
