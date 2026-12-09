@@ -89,26 +89,16 @@ function run(command, args, options) {
 // slashes mean the same path to every MSYS tool and to Windows.
 const bashPath = (abs) => (process.platform === "win32" ? abs.split(path.sep).join("/") : abs);
 
-// The WSL launchers answer to `bash` too, but cannot open C:/ paths.
-const isWslBash = (file) => /[\\/](system32|windowsapps)[\\/]bash\.exe$/iu.test(file);
-
 /**
- * Windows: Git Bash by full path, from OPENVIKING_TEST_GIT_BASH, the Git for
- * Windows that `git` on PATH belongs to, or the default install location;
- * `bash` on PATH is often System32's WSL launcher.
+ * Windows: Git Bash by full path, from OPENVIKING_TEST_GIT_BASH or the default
+ * install location; `bash` on PATH is often System32's WSL launcher, which
+ * cannot open C:/ paths.
  */
 function stageBash() {
   if (process.platform !== "win32") return "bash";
-  const candidates = [process.env.OPENVIKING_TEST_GIT_BASH];
-  for (const dir of String(process.env.PATH || process.env.Path || "").split(path.delimiter)) {
-    if (!dir || !existsSync(path.join(dir, "git.exe"))) continue;
-    // <Git>\cmd, <Git>\bin or <Git>\mingw64\bin.
-    for (let root = dir, i = 0; i < 3; i += 1, root = path.dirname(root)) candidates.push(path.join(root, "bin", "bash.exe"));
-  }
-  candidates.push(path.join(process.env.ProgramFiles || "C:\\Program Files", "Git", "bin", "bash.exe"));
-  const found = candidates.find((file) => file && !isWslBash(file) && existsSync(file));
-  if (!found) throw new Error("Staging the plugin bundle needs Git for Windows (its bin\\bash.exe); install it, or set OPENVIKING_TEST_BUNDLE_DIR to a bundle staged elsewhere.");
-  return found;
+  const file = process.env.OPENVIKING_TEST_GIT_BASH || path.join(process.env.ProgramFiles || "C:\\Program Files", "Git", "bin", "bash.exe");
+  if (!existsSync(file)) throw new Error(`Staging the plugin bundle needs Git for Windows (${file} is missing); install it, set OPENVIKING_TEST_GIT_BASH to its bin\\bash.exe, or set OPENVIKING_TEST_BUNDLE_DIR to a bundle staged elsewhere.`);
+  return file;
 }
 
 function build(dir) {
