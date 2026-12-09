@@ -44,7 +44,11 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from openviking.core.item_search import validate_item_search_request
+from openviking.core.item_search import (
+    ITEM_ATTRS_OMITTED,
+    validate_item_declaration,
+    validate_item_search_options,
+)
 from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.retrieval_targets import default_target_directories
@@ -762,13 +766,14 @@ async def find(
     """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, tags, and score. On commercial VikingDB, pass search_as_item=true to return declared Item roots without summary/content reads; aggregation supports max (default) and sum. Item mode rejects read_content and event-time decay. Outside Item mode, context_type="skill" returns one hit per skill package, pointing at its SKILL.md. Without target_uri, skill-only queries search both the user's own and the account-shared skills. read_content only expands stored content; use read explicitly to execute a Live Context node."""
     try:
         validate_event_time_decay_request(events_time_decay_protection)
+        if search_as_item:
+            validate_item_search_options(
+                query=query,
+                read_content=read_content,
+                events_time_decay_protection=events_time_decay_protection,
+            )
         args = validate_search_args(
             args, search_type="semantic", limit=limit or 10, search_as_item=search_as_item
-        )
-        validate_item_search_request(
-            search_as_item,
-            read_content=read_content,
-            events_time_decay_protection=events_time_decay_protection,
         )
     except ValueError as exc:
         raise InvalidArgumentError(str(exc)) from exc
@@ -782,7 +787,8 @@ async def find(
         since=None,
         until=None,
         time_field=None,
-        tags=None if search_as_item else tags,
+        tags=tags,
+        search_as_item=search_as_item,
     )
     skill_only = resolve_context_types(context_type) == [ContextType.SKILL.value]
     if target_uri:
@@ -815,7 +821,8 @@ async def find(
             filter=context_filter,
             level=level,
             events_time_decay_protection=events_time_decay_protection,
-            **({"search_as_item": True, "args": args, "item_tags": tags} if search_as_item else {}),
+            search_as_item=search_as_item,
+            args=args,
         )
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
 
@@ -927,29 +934,34 @@ async def search(
     """
     try:
         validate_event_time_decay_request(events_time_decay_protection)
-        validate_item_search_request(
-            search_as_item,
-            mode=mode,
-            read_content=read_content,
-            events_time_decay_protection=events_time_decay_protection,
+        if search_as_item:
+            validate_item_search_options(
+                query=query,
+                mode=mode,
+                read_content=read_content,
+                events_time_decay_protection=events_time_decay_protection,
+            )
+        if search_type == "keywords" and not query.strip():
+            raise ValueError("query must not be empty when search_type='keywords'")
+        if args is not None and mode != "list":
+            raise ValueError("args are only supported in mode='list'")
+        args = validate_search_args(
+            args, search_type=search_type, limit=limit, search_as_item=search_as_item
         )
     except ValueError as exc:
         raise InvalidArgumentError(str(exc)) from exc
     service = get_service()
     ctx = _get_ctx()
-    if search_type == "keywords" and not query.strip():
-        raise InvalidArgumentError("query must not be empty when search_type='keywords'")
     context_filter = resolve_search_filter(
         request_filter=filter,
         context_type=context_type,
         since=None,
         until=None,
         time_field=None,
-        tags=None if search_as_item else tags,
+        tags=tags,
+        search_as_item=search_as_item,
     )
     if mode == "context":
-        if args is not None:
-            raise InvalidArgumentError("args are only supported in mode='list'")
         if read_content:
             raise InvalidArgumentError("read_content is only supported in mode='list'")
         if target_uri:
@@ -1034,13 +1046,6 @@ async def search(
     if error:
         raise InvalidArgumentError(error)
 
-    try:
-        args = validate_search_args(
-            args, search_type=search_type, limit=limit, search_as_item=search_as_item
-        )
-    except ValueError as exc:
-        raise InvalidArgumentError(str(exc)) from exc
-
     if target_uri:
         target_uri = _resolve_mcp_workspace_uri(target_uri, ctx)
     session = None
@@ -1063,7 +1068,7 @@ async def search(
         level=level,
         events_time_decay_protection=events_time_decay_protection,
         args=args,
-        **({"search_as_item": True, "item_tags": tags} if search_as_item else {}),
+        search_as_item=search_as_item,
     )
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
 
@@ -2171,8 +2176,6 @@ async def add_resource(
 
     service = get_service()
     ctx = _get_ctx()
-
-    from openviking.storage.catalog import ITEM_ATTRS_OMITTED, validate_item_declaration
 
     try:
         validate_item_declaration(

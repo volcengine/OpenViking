@@ -7,24 +7,24 @@ import pytest
 
 
 @pytest.mark.parametrize(
-    ("endpoint", "payload"),
+    ("endpoint", "payload", "status", "code"),
     [
-        ("find", {"query": "test"}),
-        ("search", {"query": "test"}),
-        ("search", {"query": "test", "search_type": "keywords"}),
-        ("find", {"tags": ["kind=video"]}),
-        ("search", {"tags": ["kind=video"]}),
+        ("find", {"query": "test"}, 501, "UNIMPLEMENTED"),
+        ("search", {"query": "test"}, 501, "UNIMPLEMENTED"),
+        ("search", {"query": "test", "search_type": "keywords"}, 501, "UNIMPLEMENTED"),
+        ("find", {"tags": ["kind=video"]}, 400, "INVALID_ARGUMENT"),
+        ("search", {"tags": ["kind=video"]}, 400, "INVALID_ARGUMENT"),
     ],
 )
 async def test_local_index_rejects_item_search_before_embedding(
-    client, monkeypatch, endpoint, payload
+    client, monkeypatch, endpoint, payload, status, code
 ):
     embed = AsyncMock()
     monkeypatch.setattr("openviking.models.embedder.base.embed_compat", embed)
     response = await client.post(
         f"/api/v1/search/{endpoint}", json={**payload, "search_as_item": True}
     )
-    assert response.status_code == 501 and response.json()["error"]["code"] == "UNIMPLEMENTED"
+    assert response.status_code == status and response.json()["error"]["code"] == code
     embed.assert_not_awaited()
 
 
