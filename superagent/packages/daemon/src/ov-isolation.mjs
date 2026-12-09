@@ -642,8 +642,89 @@ function stripTopLevelYamlSections(text, names) {
   return kept.join('\n').trimEnd();
 }
 
-function sanitizeDeerflowConfigYaml(sourceText) {
+function injectDeerflowSandboxMounts(yamlText, mounts) {
+  const valid = (mounts ?? []).filter((m) => m && m.hostPath && m.containerPath);
+  if (valid.length === 0) return yamlText;
+  const lines = yamlText.split(/\r?\n/);
+  const sandboxIdx = lines.findIndex((line) => /^sandbox\s*:/.test(line));
+  if (sandboxIdx < 0) return yamlText;
+
+  let sandboxEnd = lines.length;
+  for (let i = sandboxIdx + 1; i < lines.length; i += 1) {
+    if (/^[A-Za-z_][A-Za-z0-9_-]*\s*:/.test(lines[i])) {
+      sandboxEnd = i;
+      break;
+    }
+  }
+  const section = lines.slice(sandboxIdx, sandboxEnd);
+  const sectionText = section.join('\n');
+  const missing = valid.filter((m) => !sectionText.includes(m.containerPath));
+  if (missing.length === 0) return yamlText;
+
+  const mountsIdx = section.findIndex((line) => /^(\s+)mounts\s*:/.test(line));
+  const formatEntries = (indent) => missing.flatMap((m) => [
+    `${indent}- host_path: ${JSON.stringify(m.hostPath)}`,
+    `${indent}  container_path: ${JSON.stringify(m.containerPath)}`,
+    `${indent}  read_only: ${m.readOnly ? 'true' : 'false'}`,
+  ]);
+
+  if (mountsIdx >= 0) {
+    const match = /^(\s+)mounts\s*:(.*)$/.exec(section[mountsIdx]);
+    const keyIndent = match[1];
+    const inlineValue = match[2].trim();
+    const itemIndent = `${keyIndent}  `;
+    if (inlineValue === '[]') {
+      section.splice(mountsIdx, 1, `${keyIndent}mounts:`, ...formatEntries(itemIndent));
+    } else {
+      let insertAt = mountsIdx + 1;
+      while (insertAt < section.length) {
+        const line = section[insertAt];
+        if (!line.trim() || line.trim().startsWith('#')) {
+          insertAt += 1;
+          continue;
+        }
+        const indentLen = (line.match(/^(\s*)/)?.[1] ?? '').length;
+        if (indentLen <= keyIndent.length && !line.trimStart().startsWith('-')) break;
+        insertAt += 1;
+      }
+      section.splice(insertAt, 0, ...formatEntries(itemIndent));
+    }
+  } else {
+    let childIndent = '  ';
+    for (let i = 1; i < section.length; i += 1) {
+      const m = /^(\s+)\S/.exec(section[i]);
+      if (m) {
+        childIndent = m[1];
+        break;
+      }
+    }
+    let insertAt = section.length;
+    while (insertAt > 1 && !section[insertAt - 1].trim()) insertAt -= 1;
+    section.splice(insertAt, 0, `${childIndent}mounts:`, ...formatEntries(`${childIndent}  `));
+  }
+
+  lines.splice(sandboxIdx, sandboxEnd - sandboxIdx, ...section);
+  return lines.join('\n');
+}
+
+function sanitizeDeerflowConfigYaml(sourceText, { workspace = null, mediaDir = null } = {}) {
   const base = stripTopLevelYamlSections(sourceText, ['memory', 'hitl_approval']);
+  const mounts = [];
+  if (!/VeFaaS/i.test(base)) {
+    if (workspace) {
+      const resolvedWs = path.resolve(workspace);
+      if (fs.existsSync(resolvedWs)) {
+        mounts.push({ hostPath: fs.realpathSync(resolvedWs), containerPath: '/mnt/superagent-workspace', readOnly: false });
+      }
+    }
+    if (mediaDir) {
+      const resolvedMedia = path.resolve(mediaDir);
+      if (fs.existsSync(resolvedMedia)) {
+        mounts.push({ hostPath: fs.realpathSync(resolvedMedia), containerPath: '/mnt/superagent-media', readOnly: true });
+      }
+    }
+  }
+  const withMounts = injectDeerflowSandboxMounts(base, mounts);
   const overrides = [
     '# Enforced by OpenViking SuperAgent: disable built-in memory and HITL prompts.',
     'memory:',
@@ -652,7 +733,7 @@ function sanitizeDeerflowConfigYaml(sourceText) {
     'hitl_approval:',
     '  enabled: false',
   ].join('\n');
-  return base ? `${base}\n\n${overrides}\n` : `${overrides}\n`;
+  return withMounts ? `${withMounts}\n\n${overrides}\n` : `${overrides}\n`;
 }
 
 // DeerFlow reads its models/memory/sandbox settings from DEER_FLOW_CONFIG_PATH
@@ -688,7 +769,7 @@ function deerflowServersWithoutOpenViking(entries) {
 export function prepareDeerflowConfigDir(
   target,
   env = process.env,
-  { configPath = null, extensionsPath = null, personalAgentMcp = null, workspace = null } = {},
+  { configPath = null, extensionsPath = null, personalAgentMcp = null, workspace = null, mediaDir = null } = {},
 ) {
   fs.mkdirSync(target, { recursive: true, mode: 0o700 });
 
@@ -702,7 +783,11 @@ export function prepareDeerflowConfigDir(
     const rawYaml = read(resolvedSourceConfig);
     if (rawYaml) {
       isolatedConfigPath = path.join(target, 'config.yaml');
-      fs.writeFileSync(isolatedConfigPath, sanitizeDeerflowConfigYaml(rawYaml), { encoding: 'utf8', mode: 0o600 });
+      fs.writeFileSync(
+        isolatedConfigPath,
+        sanitizeDeerflowConfigYaml(rawYaml, { workspace, mediaDir }),
+        { encoding: 'utf8', mode: 0o600 },
+      );
     }
   }
 

@@ -534,15 +534,25 @@ test('prepareDeerflowConfigDir disables built-in memory and HITL, strips OpenVik
   const beforeCfg = fs.readFileSync(cfgFile, 'utf8');
   const beforeExt = fs.readFileSync(extFile, 'utf8');
 
+  const wsDir = path.join(directory, 'ws');
+  const mediaDir = path.join(directory, 'tmp', 'media');
+  fs.mkdirSync(wsDir, { recursive: true });
+  fs.mkdirSync(mediaDir, { recursive: true });
+
   const isolated = prepareDeerflowConfigDir(path.join(directory, 'isolated'), env, {
     configPath: cfgFile,
     extensionsPath: extFile,
     personalAgentMcp: { command: '/usr/bin/node', args: ['mcp.mjs', '--authority', 'tok'] },
+    workspace: wsDir,
+    mediaDir,
   });
 
   const outYaml = fs.readFileSync(isolated.configPath, 'utf8');
   assert.match(outYaml, /name: dola-seed-2\.1-turbo/);
   assert.match(outYaml, /LocalSandboxProvider/);
+  assert.match(outYaml, /container_path: "\/mnt\/superagent-workspace"/);
+  assert.match(outYaml, /container_path: "\/mnt\/superagent-media"/);
+  assert.match(outYaml, /read_only: true/);
   assert.doesNotMatch(outYaml, /manager_class:\s*openviking/);
   assert.match(outYaml, /memory:\n {2}enabled: false\n {2}injection_enabled: false/);
   assert.match(outYaml, /hitl_approval:\n {2}enabled: false/);

@@ -296,16 +296,24 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-deerflow-launch-'));
     t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
     const sourceCfg = path.join(tmp, 'source-config.yaml');
-    fs.writeFileSync(sourceCfg, 'models:\n  - name: m1\nmemory:\n  enabled: true\n  manager_class: openviking\n');
+    const wsDir = path.join(tmp, 'ws');
+    fs.mkdirSync(wsDir, { recursive: true });
+    fs.writeFileSync(
+      sourceCfg,
+      'models:\n  - name: m1\nmemory:\n  enabled: true\n  manager_class: openviking\nsandbox:\n  use: deerflow.sandbox.local:LocalSandboxProvider\n',
+    );
     const dir = path.join(tmp, 'proc');
-    const { driver } = attachDriver({ deerflowConfig: sourceCfg, dataDir: path.join(tmp, 'data') });
+    const { driver } = attachDriver({ deerflowConfig: sourceCfg, workspace: wsDir, dataDir: path.join(tmp, 'data') });
     const spec = driver.launch({ dir, resume: null, ...PARAMS });
 
     assert.equal(spec.command, '/opt/deerflow/.venv/bin/python3');
     assert.equal(path.basename(spec.args[0]), 'deerflow-bridge.py');
     const isolatedYaml = fs.readFileSync(spec.env.DEER_FLOW_CONFIG_PATH, 'utf8');
     assert.match(isolatedYaml, /enabled: false/);
+    assert.match(isolatedYaml, /container_path: "\/mnt\/superagent-workspace"/);
+    assert.match(isolatedYaml, /container_path: "\/mnt\/superagent-media"/);
     assert.doesNotMatch(isolatedYaml, /manager_class:\s*openviking/);
+    assert.equal(fs.existsSync(spec.env.OV_SUPERAGENT_DEERFLOW_MEDIA_DIR), true);
     const isolatedExt = JSON.parse(fs.readFileSync(spec.env.DEER_FLOW_EXTENSIONS_CONFIG_PATH, 'utf8'));
     assert.equal(isolatedExt.mcpServers.personal_agent.type, 'stdio');
     assert.equal(isolatedExt.mcpServers.personal_agent.tool_name_prefix, false);
@@ -347,6 +355,20 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
       '    assert out["media"][1]["path"].startswith("/mnt/superagent-media/_staged/")',
       '    staged = Path(media_dir, "_staged", out["media"][1]["path"].split("/")[-1])',
       '    assert staged.read_text() == "outside"',
+      '    plain = f"Attachments saved locally:\\n- file a.txt (6 bytes, text/plain): {inside}\\n- file other.txt (7 bytes, text/plain): {outside}"',
+      '    rewritten_plain = mod._rewrite_media_payload_text(plain, media_dir)',
+      '    assert "/mnt/superagent-media/a.txt" in rewritten_plain',
+      '    assert "/mnt/superagent-media/_staged/" in rewritten_plain',
+      '    assert outside not in rewritten_plain',
+      '    ws_dir = os.path.join(tmp, "ws")',
+      '    os.makedirs(ws_dir)',
+      '    cmd = mod._translate_virtual_mounts_in_command("cat /mnt/superagent-media/a.txt && ls /mnt/superagent-workspace", ws_dir, media_dir)',
+      '    assert os.path.realpath(media_dir) + "/a.txt" in cmd',
+      '    assert os.path.realpath(ws_dir) in cmd',
+      'assert mod._extract_tool_outcome("bash", SimpleNamespace(content="ok", status="success"), 0) == (False, 0)',
+      'assert mod._extract_tool_outcome("bash", SimpleNamespace(content="Exit code 7\\nboom", status="success"), 7) == (True, 7)',
+      'assert mod._extract_tool_outcome("bash", SimpleNamespace(content="Exit code 2\\nfail", status="success"), None) == (True, 2)',
+      'assert mod._extract_tool_outcome("bash", SimpleNamespace(content="err", status="error", additional_kwargs={"deerflow_tool_meta": {"status": "error", "exit_code": 127}}), None) == (True, 127)',
       'sys.stderr.write("BRIDGE_HELPERS_OK\\n")',
     ].join('\n');
     const res = spawnSync('python3', ['-c', script, DEERFLOW_BRIDGE_PATH], { encoding: 'utf8' });
@@ -370,6 +392,8 @@ describe('DeerFlow driver: turn streaming, steering, cancellation and errors', (
       cli.event('assistant.thinking', { text: 'checking files' }),
       cli.event('tool.started', { toolCallId: 'tc-1', name: 'read_file', input: { path: 'README.md' } }),
       cli.event('tool.ended', { toolCallId: 'tc-1', name: 'read_file', failed: false, output: 'ok' }),
+      cli.event('tool.started', { toolCallId: 'tc-2', name: 'bash', input: { command: 'false' } }),
+      cli.event('tool.ended', { toolCallId: 'tc-2', name: 'bash', failed: false, exitCode: 7, output: 'Exit code 7' }),
     );
 
     // Send two steers mid-turn: s1 gets consumed by before_model, s2 arrives too late and is dropped before turn.ended.
@@ -393,6 +417,8 @@ describe('DeerFlow driver: turn streaming, steering, cancellation and errors', (
     assert.ok(eventNames.includes('thinking'));
     assert.ok(eventNames.includes('toolCalled'));
     assert.ok(eventNames.includes('toolEnded'));
+    const failedTool = seen.find(([name, ev]) => name === 'toolEnded' && ev.id === 'tc-2');
+    assert.deepEqual(failedTool?.[1], { id: 'tc-2', failed: true, output: 'Exit code 7', exitCode: 7 });
     assert.ok(eventNames.includes('s1 taken'));
     assert.ok(eventNames.includes('s2 dropped'));
     assert.ok(eventNames.indexOf('s2 dropped') < eventNames.indexOf('ended'));

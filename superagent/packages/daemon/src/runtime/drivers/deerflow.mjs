@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { agentToolServer } from '../../actions/api.mjs';
 import {
@@ -142,10 +143,13 @@ export function createDeerflowDriver({ config, logger, host, timeouts, probe }) 
         input: data.input,
       });
     } else if (type === 'tool.ended') {
+      const exitCode = Number.isInteger(data.exitCode) ? data.exitCode : undefined;
+      const failed = Boolean(data.failed) || (exitCode !== undefined && exitCode !== 0);
       host.toolEnded({
         id: String(data.toolCallId || ''),
-        failed: Boolean(data.failed),
+        failed,
         output: data.output,
+        ...(exitCode !== undefined ? { exitCode } : {}),
       });
     } else if (type === 'turn.usage') {
       host.usage({
@@ -186,21 +190,26 @@ export function createDeerflowDriver({ config, logger, host, timeouts, probe }) 
     launch({ dir, authorityToken }) {
       const resolvedPython = pythonBin || resolveDeerflowPython(config, process.env) || config.deerflowPython || 'python3';
       const sourceConfig = resolveDeerflowConfigPath(config, process.env);
-      const isolated = prepareDeerflowConfigDir(path.join(dir, 'deerflow-config'), process.env, {
-        configPath: sourceConfig || null,
-        extensionsPath: config.deerflowExtensionsConfig || process.env.DEER_FLOW_EXTENSIONS_CONFIG_PATH || null,
-        personalAgentMcp: agentToolServer(config, authorityToken),
-        workspace: config.workspace,
-      });
-      const pieces = deerflowWorkspaceOpenVikingPieces(config.workspace);
-      if (pieces.length > 0) logger.warn('deerflow_workspace_openviking_pieces', { pieces });
-
       const deerflowDataDir = config.dataDir
         ? path.join(config.dataDir, 'deerflow')
         : path.join(dir, 'deerflow-data');
       const mediaDir = config.tempDir
         ? path.join(config.tempDir, 'media')
         : (config.dataDir ? path.join(config.dataDir, 'tmp', 'media') : path.join(dir, 'deerflow-media'));
+      try {
+        fs.mkdirSync(mediaDir, { recursive: true, mode: 0o700 });
+      } catch {
+        // Non-fatal: bridge will also ensure the media directory exists.
+      }
+      const isolated = prepareDeerflowConfigDir(path.join(dir, 'deerflow-config'), process.env, {
+        configPath: sourceConfig || null,
+        extensionsPath: config.deerflowExtensionsConfig || process.env.DEER_FLOW_EXTENSIONS_CONFIG_PATH || null,
+        personalAgentMcp: agentToolServer(config, authorityToken),
+        workspace: config.workspace,
+        mediaDir,
+      });
+      const pieces = deerflowWorkspaceOpenVikingPieces(config.workspace);
+      if (pieces.length > 0) logger.warn('deerflow_workspace_openviking_pieces', { pieces });
 
       return {
         command: resolvedPython,

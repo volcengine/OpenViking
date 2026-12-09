@@ -98,6 +98,10 @@ class _TurnState:
     worker: threading.Thread | None = None
     finished: threading.Event = field(default_factory=threading.Event)
     last_model_exc: BaseException | None = None
+    tool_outcomes: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+_LAST_BASH_EXIT_CODE = threading.local()
 
 
 class _RpcWriter:
@@ -305,12 +309,101 @@ def _rewrite_media_payload_text(text: str, media_dir: str) -> str:
         if changed:
             return json.dumps(rewritten, ensure_ascii=False)
 
+    # Rewrite SuperAgent's plain-text `get_message_media` lines:
+    # `- file name.txt (123 bytes, text/plain): /abs/host/path`
+    line_pattern = re.compile(r"^(\s*-\s+[^:\r\n]+:\s+)(/[^\r\n]+?)\s*$")
+    rewritten_lines: list[str] = []
+    any_line_changed = False
+    for line in text.splitlines():
+        match = line_pattern.match(line)
+        if match:
+            prefix, host_path = match.group(1), match.group(2)
+            mapped = _stage_media_file(host_path, media_dir)
+            if mapped and mapped != host_path:
+                rewritten_lines.append(f"{prefix}{mapped}")
+                any_line_changed = True
+                continue
+        rewritten_lines.append(line)
+    updated = "\n".join(rewritten_lines) if any_line_changed else text
+
     # Fallback: replace raw media_dir prefix occurrences in plain text output.
-    updated = text
     for root in sorted({os.path.normpath(media_dir), os.path.realpath(media_dir)}, key=len, reverse=True):
         if root and root in updated:
             updated = updated.replace(root, SUPERAGENT_MEDIA_MOUNT)
     return updated
+
+
+def _translate_virtual_mounts_in_command(command: str, workspace: str, media_dir: str) -> str:
+    """Translate SuperAgent virtual mount prefixes inside workspace_bash commands
+    to their host paths so bash and LocalSandbox file tools share the same view."""
+    if not command:
+        return command
+    translated = command
+    pairs: list[tuple[str, str]] = []
+    if media_dir:
+        pairs.append((SUPERAGENT_MEDIA_MOUNT, os.path.realpath(media_dir)))
+    if workspace and os.path.isdir(workspace):
+        pairs.append((SUPERAGENT_WORKSPACE_MOUNT, os.path.realpath(workspace)))
+    for mount_prefix, host_root in pairs:
+        if mount_prefix not in translated:
+            continue
+        pattern = re.compile(
+            r"(?<![A-Za-z0-9_./-])" + re.escape(mount_prefix) + r"(?=$|[\s/\"'`;|&><):])"
+        )
+        translated = pattern.sub(lambda _m, dst=host_root: dst, translated)
+    return translated
+
+
+def _extract_tool_outcome(
+    tool_name: str,
+    result: Any,
+    captured_exit_code: int | None = None,
+) -> tuple[bool, int | None]:
+    """Determine (failed, exit_code) from a tool return value or ToolMessage."""
+    exit_code: int | None = captured_exit_code if isinstance(captured_exit_code, int) else None
+    status = getattr(result, "status", None)
+    failed = status == "error"
+
+    extra = getattr(result, "additional_kwargs", None)
+    if isinstance(extra, dict):
+        meta = extra.get("deerflow_tool_meta")
+        if isinstance(meta, dict):
+            if meta.get("status") == "error":
+                failed = True
+            meta_exit = meta.get("exit_code")
+            if exit_code is None and isinstance(meta_exit, int) and not isinstance(meta_exit, bool):
+                exit_code = meta_exit
+
+    content = getattr(result, "content", result)
+    if exit_code is None and tool_name == "bash" and isinstance(content, str):
+        match = re.match(r"^Exit code (-?\d+)\b", content.strip())
+        if match:
+            exit_code = int(match.group(1))
+        elif content.startswith("Error: command timed out"):
+            failed = True
+            exit_code = 124
+
+    if isinstance(exit_code, int) and exit_code != 0:
+        failed = True
+    return failed, exit_code
+
+
+def _annotate_tool_error_result(result: Any, exit_code: int | None) -> Any:
+    """Mark a failed ToolMessage with status='error' and deerflow_tool_meta."""
+    if not hasattr(result, "model_copy") or not hasattr(result, "status"):
+        return result
+    existing_extra = getattr(result, "additional_kwargs", None)
+    extra = dict(existing_extra) if isinstance(existing_extra, dict) else {}
+    existing_meta = extra.get("deerflow_tool_meta")
+    meta = dict(existing_meta) if isinstance(existing_meta, dict) else {}
+    meta["status"] = "error"
+    if isinstance(exit_code, int):
+        meta["exit_code"] = exit_code
+    extra["deerflow_tool_meta"] = meta
+    try:
+        return result.model_copy(update={"status": "error", "additional_kwargs": extra})
+    except Exception:
+        return result
 
 
 def _rewrite_media_tool_result(result: Any, media_dir: str) -> Any:
@@ -430,8 +523,9 @@ def _build_workspace_bash_tool(bridge: "DeerFlowBridge"):
         except Exception:
             pass
 
+        resolved_command = _translate_virtual_mounts_in_command(command, cwd, bridge.media_dir)
         proc = subprocess.Popen(
-            command,
+            resolved_command,
             shell=True,
             cwd=cwd,
             stdin=subprocess.DEVNULL,
@@ -495,10 +589,13 @@ def _build_workspace_bash_tool(bridge: "DeerFlowBridge"):
         if len(output) > max_output_chars:
             output = output[:max_output_chars] + "\n... [output truncated]"
         if timed_out:
+            _LAST_BASH_EXIT_CODE.exit_code = 124
             return f"Error: command timed out after {int(timeout_s)}s\n{output}".strip()
-        if proc.returncode not in (0, None):
+        exit_code = proc.returncode if isinstance(proc.returncode, int) else 0
+        _LAST_BASH_EXIT_CODE.exit_code = exit_code
+        if exit_code != 0:
             suffix = f"\n{output}" if output else ""
-            return f"Exit code {proc.returncode}{suffix}".strip()
+            return f"Exit code {exit_code}{suffix}".strip()
         return output if output else "(no output)"
 
     return workspace_bash
@@ -603,11 +700,12 @@ def _build_middleware(bridge: "DeerFlowBridge", *, include_workspace_bash: bool 
                     turn.last_model_exc = exc
                 raise
 
-        def _prepare_tool_request(self, request: Any) -> tuple[Any, str]:
+        def _prepare_tool_request(self, request: Any) -> tuple[Any, str, str]:
             tool_call = getattr(request, "tool_call", None)
             if not isinstance(tool_call, dict):
-                return request, ""
+                return request, "", ""
             name = str(tool_call.get("name") or "")
+            call_id = str(tool_call.get("id") or "")
             args = tool_call.get("args")
             if include_workspace_bash and name in LOCAL_FILE_TOOLS and isinstance(args, dict):
                 raw_path = args.get("path")
@@ -619,21 +717,49 @@ def _build_middleware(bridge: "DeerFlowBridge", *, include_workspace_bash: bool 
                         new_call = {**tool_call, "args": {**args, "path": mapped}}
                         if hasattr(request, "override"):
                             request = request.override(tool_call=new_call)
-            return request, name
+            return request, name, call_id
+
+        def _finalize_tool_result(self, request: Any, name: str, call_id: str, result: Any) -> Any:
+            captured_exit = getattr(_LAST_BASH_EXIT_CODE, "exit_code", None)
+            _LAST_BASH_EXIT_CODE.exit_code = None
+            failed, exit_code = _extract_tool_outcome(name, result, captured_exit)
+            turn = self._turn_for(getattr(request, "runtime", None))
+            if turn is not None and call_id:
+                outcome: dict[str, Any] = {"failed": failed}
+                if isinstance(exit_code, int):
+                    outcome["exit_code"] = exit_code
+                turn.tool_outcomes[call_id] = outcome
+            if failed:
+                result = _annotate_tool_error_result(result, exit_code)
+            if bridge.media_dir and name.endswith("get_message_media"):
+                result = _rewrite_media_tool_result(result, bridge.media_dir)
+            return result
 
         def wrap_tool_call(self, request: Any, handler: Any) -> Any:
-            prepared, name = self._prepare_tool_request(request)
-            result = handler(prepared)
-            if include_workspace_bash and bridge.media_dir and name.endswith("get_message_media"):
-                return _rewrite_media_tool_result(result, bridge.media_dir)
-            return result
+            prepared, name, call_id = self._prepare_tool_request(request)
+            _LAST_BASH_EXIT_CODE.exit_code = None
+            try:
+                result = handler(prepared)
+            except Exception:
+                _LAST_BASH_EXIT_CODE.exit_code = None
+                turn = self._turn_for(getattr(request, "runtime", None))
+                if turn is not None and call_id:
+                    turn.tool_outcomes[call_id] = {"failed": True}
+                raise
+            return self._finalize_tool_result(request, name, call_id, result)
 
         async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
-            prepared, name = self._prepare_tool_request(request)
-            result = await handler(prepared)
-            if include_workspace_bash and bridge.media_dir and name.endswith("get_message_media"):
-                return _rewrite_media_tool_result(result, bridge.media_dir)
-            return result
+            prepared, name, call_id = self._prepare_tool_request(request)
+            _LAST_BASH_EXIT_CODE.exit_code = None
+            try:
+                result = await handler(prepared)
+            except Exception:
+                _LAST_BASH_EXIT_CODE.exit_code = None
+                turn = self._turn_for(getattr(request, "runtime", None))
+                if turn is not None and call_id:
+                    turn.tool_outcomes[call_id] = {"failed": True}
+                raise
+            return self._finalize_tool_result(request, name, call_id, result)
 
     return SuperAgentBridgeMiddleware()
 
@@ -780,7 +906,9 @@ class DeerFlowBridge:
                     )
                 )
             if self.media_dir:
-                Path(self.media_dir).mkdir(parents=True, exist_ok=True)
+                media_path = Path(self.media_dir)
+                if not media_path.exists():
+                    media_path.mkdir(parents=True, mode=0o700, exist_ok=True)
                 if SUPERAGENT_MEDIA_MOUNT not in existing_targets:
                     mounts.append(
                         VolumeMountConfig(
@@ -790,6 +918,14 @@ class DeerFlowBridge:
                         )
                     )
             sandbox_cfg.mounts = mounts
+            try:
+                from deerflow.sandbox import tools as sandbox_tools
+
+                custom_mounts_fn = getattr(sandbox_tools, "_get_custom_mounts", None)
+                if custom_mounts_fn is not None and hasattr(custom_mounts_fn, "_cached"):
+                    custom_mounts_fn._cached = None
+            except Exception:
+                pass
         except Exception:
             pass
 
@@ -1160,15 +1296,24 @@ class DeerFlowBridge:
                         input=tc.get("args") if isinstance(tc.get("args"), dict) else tc.get("args"),
                     )
             elif msg_type == "tool":
-                failed = bool(data.get("is_error")) or data.get("status") == "error"
-                self.rpc.emit_event(
-                    "tool.ended",
-                    session_id,
-                    toolCallId=str(data.get("tool_call_id") or data.get("id") or ""),
-                    name=str(data.get("name") or ""),
-                    failed=failed,
-                    output=data.get("content"),
+                tool_call_id = str(data.get("tool_call_id") or data.get("id") or "")
+                outcome = turn.tool_outcomes.pop(tool_call_id, None) if tool_call_id else None
+                exit_code = outcome.get("exit_code") if isinstance(outcome, dict) else None
+                failed = (
+                    bool(data.get("is_error"))
+                    or data.get("status") == "error"
+                    or bool(outcome and outcome.get("failed"))
+                    or (isinstance(exit_code, int) and exit_code != 0)
                 )
+                tool_event: dict[str, Any] = {
+                    "toolCallId": tool_call_id,
+                    "name": str(data.get("name") or ""),
+                    "failed": failed,
+                    "output": data.get("content"),
+                }
+                if isinstance(exit_code, int):
+                    tool_event["exitCode"] = exit_code
+                self.rpc.emit_event("tool.ended", session_id, **tool_event)
                 self.rpc.emit_event("model.working", session_id, working=True)
         elif etype == "end":
             usage = data.get("usage")
