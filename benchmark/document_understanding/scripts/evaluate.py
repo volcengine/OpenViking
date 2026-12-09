@@ -167,7 +167,8 @@ def main():
     if len(commands) != len(stages):
         raise RuntimeError(f"expected {len(stages)} commands, got {len(commands)}")
     try:
-        for stage, cmd in zip(stages, commands):  # noqa: B905  # length-checked above
+        for i, stage in enumerate(stages):
+            cmd = commands[i]
             manifest["status"] = stage
             save()
             with (run / f"{stage}.log").open("w") as log:
