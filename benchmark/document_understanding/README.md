@@ -16,11 +16,11 @@ Scores measured against this repository's default configuration against the publ
 
 **OmniDocBench v1.6 Full · Overall 98.58**
 
-![OmniDocBench scores](docs/images/scores/omnidocbench.png)
+![OmniDocBench scores](docs/images/scores/omnidocbench-en.png)
 
 **PureDocBench · Overall 80.45**
 
-![PureDocBench scores](docs/images/scores/puredocbench.png)
+![PureDocBench scores](docs/images/scores/puredocbench-en.png)
 
 - 🔍 **Side-by-side showcases**: hard parsing details with model-output comparisons → [docs/showcase_en.md](docs/showcase_en.md)
 - 🧪 **Reproduction steps**: follow the Quick Start below to re-parse and re-score with your own API key

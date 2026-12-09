@@ -69,10 +69,10 @@ The two charts below show a run against the default configuration of this reposi
 
 **OmniDocBench v1.6 Full · Overall 98.58**
 
-![OmniDocBench scores](images/scores/omnidocbench.png)
+![OmniDocBench scores](images/scores/omnidocbench-en.png)
 
 **PureDocBench · Overall 80.45**
 
-![PureDocBench scores](images/scores/puredocbench.png)
+![PureDocBench scores](images/scores/puredocbench-en.png)
 
 When publishing results follow the checklist above (identity, inputs, invocation, artifacts, metrics) and keep the full scoring directory for audit. Do not include API keys, authorization headers, or still-valid pre-signed URLs in reports.
