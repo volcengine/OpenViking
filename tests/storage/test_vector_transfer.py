@@ -14,6 +14,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking.storage.expr import And, Contains, Eq, In, Or, PathScope, Range, RawDSL
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb import engine as vectordb_engine
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
@@ -247,6 +248,14 @@ class _RealAclMemoryTransferBackend(_MemoryTransferBackend):
         backend = await super()._get_backend_for_context(ctx)
         backend.delete_by_filter = self.delete_by_filter
         return backend
+
+    async def get_strict(self, ids: list[str], *, ctx: RequestContext) -> list[dict[str, Any]]:
+        # 测试保留可读的记录名，按生产主键映射读取最新记录。
+        return [
+            dict(record)
+            for record in self.records.values()
+            if vector_record_id(ctx.account_id, record["uri"], record.get("level", 2)) in ids
+        ]
 
     async def scroll(
         self,
