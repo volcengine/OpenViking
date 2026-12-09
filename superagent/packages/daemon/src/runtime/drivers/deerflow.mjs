@@ -198,6 +198,9 @@ export function createDeerflowDriver({ config, logger, host, timeouts, probe }) 
       const deerflowDataDir = config.dataDir
         ? path.join(config.dataDir, 'deerflow')
         : path.join(dir, 'deerflow-data');
+      const mediaDir = config.tempDir
+        ? path.join(config.tempDir, 'media')
+        : (config.dataDir ? path.join(config.dataDir, 'tmp', 'media') : path.join(dir, 'deerflow-media'));
 
       return {
         command: resolvedPython,
@@ -209,6 +212,7 @@ export function createDeerflowDriver({ config, logger, host, timeouts, probe }) 
           DEER_FLOW_EXTENSIONS_CONFIG_PATH: isolated.extensionsPath,
           DEER_FLOW_HOME: path.join(deerflowDataDir, 'home'),
           OV_SUPERAGENT_DEERFLOW_CHECKPOINT_DB: path.join(deerflowDataDir, 'checkpoints.db'),
+          OV_SUPERAGENT_DEERFLOW_MEDIA_DIR: mediaDir,
           OV_SUPERAGENT_DEERFLOW_SUBAGENTS: config.deerflowSubagents ? '1' : '0',
         },
       };
@@ -269,14 +273,26 @@ export function createDeerflowDriver({ config, logger, host, timeouts, probe }) 
     async open(params) {
       const attached = link;
       if (params.model) assertListed(attached, params.model);
-      const result = await request(attached, 'deerflow.session.open', {
-        systemPrompt: params.systemPrompt,
-        model: params.model || '',
-        effort: params.effort || '',
-      }, timeouts.startTimeoutMs);
+      let result;
+      try {
+        result = await request(attached, 'deerflow.session.open', {
+          systemPrompt: params.systemPrompt,
+          model: params.model || '',
+          effort: params.effort || '',
+        }, timeouts.startTimeoutMs);
+      } catch (error) {
+        if (error.code !== 'UNSUPPORTED_REASONING_EFFORT' || !params.effort) throw error;
+        const targetModel = params.model || attached.model || attached.models[0]?.id || '';
+        if (targetModel) effortless.add(targetModel);
+        result = await request(attached, 'deerflow.session.open', {
+          systemPrompt: params.systemPrompt,
+          model: params.model || '',
+          effort: '',
+        }, timeouts.startTimeoutMs);
+      }
       attached.sessionId = result.sessionId;
       attached.model = typeof result.model === 'string' ? result.model : (params.model || '');
-      attached.effort = typeof result.effort === 'string' ? result.effort : (params.effort || '');
+      attached.effort = typeof result.effort === 'string' ? result.effort : '';
       updateCatalogue(attached, result.models, result.defaultModel || '');
       reportLeaks(result.openVikingLeaks);
       return {
@@ -290,15 +306,28 @@ export function createDeerflowDriver({ config, logger, host, timeouts, probe }) 
     async resume(sessionId, params) {
       const attached = link;
       if (params.model) assertListed(attached, params.model);
-      const result = await request(attached, 'deerflow.session.resume', {
-        sessionId,
-        systemPrompt: params.systemPrompt,
-        model: params.model || '',
-        effort: params.effort || '',
-      }, timeouts.startTimeoutMs);
+      let result;
+      try {
+        result = await request(attached, 'deerflow.session.resume', {
+          sessionId,
+          systemPrompt: params.systemPrompt,
+          model: params.model || '',
+          effort: params.effort || '',
+        }, timeouts.startTimeoutMs);
+      } catch (error) {
+        if (error.code !== 'UNSUPPORTED_REASONING_EFFORT' || !params.effort) throw error;
+        const targetModel = params.model || attached.model || attached.models[0]?.id || '';
+        if (targetModel) effortless.add(targetModel);
+        result = await request(attached, 'deerflow.session.resume', {
+          sessionId,
+          systemPrompt: params.systemPrompt,
+          model: params.model || '',
+          effort: '',
+        }, timeouts.startTimeoutMs);
+      }
       attached.sessionId = result.sessionId || sessionId;
       attached.model = typeof result.model === 'string' ? result.model : (params.model || '');
-      attached.effort = typeof result.effort === 'string' ? result.effort : (params.effort || '');
+      attached.effort = typeof result.effort === 'string' ? result.effort : '';
       updateCatalogue(attached, result.models, result.defaultModel || '');
       reportLeaks(result.openVikingLeaks);
       return {

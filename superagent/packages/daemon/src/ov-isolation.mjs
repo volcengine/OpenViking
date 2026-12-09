@@ -661,6 +661,30 @@ function sanitizeDeerflowConfigYaml(sourceText) {
 // files are only read: daemon-owned copies under `target` force
 // `memory.enabled: false`, strip any OpenViking MCP server or middleware, and
 // mount SuperAgent's `personal_agent` stdio MCP server with bare tool names.
+// Inspect a DeerFlow MCP server entry without matching unrelated ancestor folder
+// names (e.g. a checkout sitting under `/path/to/OpenViking/...`).
+function deerflowValueIsOpenViking(value) {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return false;
+    if (/^https?:\/\//i.test(trimmed)) return isOpenViking(trimmed);
+    if (path.isAbsolute(trimmed) || /[\\/]/.test(trimmed)) {
+      return isOpenViking(`${path.basename(path.dirname(trimmed))}/${path.basename(trimmed)}`);
+    }
+    return isOpenViking(trimmed);
+  }
+  if (Array.isArray(value)) return value.some((item) => deerflowValueIsOpenViking(item));
+  if (value && typeof value === 'object') {
+    return Object.entries(value).some(([k, v]) => isOpenViking(k) || deerflowValueIsOpenViking(v));
+  }
+  return false;
+}
+
+function deerflowServersWithoutOpenViking(entries) {
+  return Object.fromEntries(Object.entries(entries ?? {})
+    .filter(([name, value]) => !isOpenViking(name) && !deerflowValueIsOpenViking(value)));
+}
+
 export function prepareDeerflowConfigDir(
   target,
   env = process.env,
@@ -668,8 +692,10 @@ export function prepareDeerflowConfigDir(
 ) {
   fs.mkdirSync(target, { recursive: true, mode: 0o700 });
 
+  const homeConfig = env.DEER_FLOW_HOME ? path.join(env.DEER_FLOW_HOME, 'config.yaml') : '';
   const resolvedSourceConfig = configPath
     || env.DEER_FLOW_CONFIG_PATH
+    || (homeConfig && fs.existsSync(homeConfig) ? homeConfig : null)
     || (workspace ? path.join(workspace, 'config.yaml') : null);
   let isolatedConfigPath = '';
   if (resolvedSourceConfig) {
@@ -680,13 +706,15 @@ export function prepareDeerflowConfigDir(
     }
   }
 
+  const homeExtensions = env.DEER_FLOW_HOME ? path.join(env.DEER_FLOW_HOME, 'extensions_config.json') : '';
   const resolvedSourceExtensions = extensionsPath
     || env.DEER_FLOW_EXTENSIONS_CONFIG_PATH
+    || (homeExtensions && fs.existsSync(homeExtensions) ? homeExtensions : null)
     || (resolvedSourceConfig ? path.join(path.dirname(resolvedSourceConfig), 'extensions_config.json') : null)
     || (workspace ? path.join(workspace, 'extensions_config.json') : null);
   const rawExtensions = resolvedSourceExtensions ? (readJsonc(resolvedSourceExtensions) ?? {}) : {};
   const sourceServers = rawExtensions.mcpServers && typeof rawExtensions.mcpServers === 'object' && !Array.isArray(rawExtensions.mcpServers)
-    ? withoutOpenViking(rawExtensions.mcpServers)
+    ? deerflowServersWithoutOpenViking(rawExtensions.mcpServers)
     : {};
   const mcpServers = { ...sourceServers };
   if (personalAgentMcp) {

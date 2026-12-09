@@ -2205,7 +2205,12 @@ async function setupFlow({
     const before = current ? connectorsOf(current) : [];
     return ims(state).filter((im) => !before.includes(im) || (im === 'lark' && larkSource(state, current) !== 'keep'));
   };
-  const pinned = () => (state.runtime.binEnv && state.runtime.bin ? { [state.runtime.binEnv]: state.runtime.bin } : {});
+  const pinned = () => ({
+    ...(state.runtime.binEnv && state.runtime.bin ? { [state.runtime.binEnv]: state.runtime.bin } : {}),
+    ...(state.runtime.id === 'deerflow' && (probeEnv.DEER_FLOW_CONFIG_PATH || probeEnv.DEERFLOW_CONFIG)
+      ? { DEER_FLOW_CONFIG_PATH: probeEnv.DEER_FLOW_CONFIG_PATH || probeEnv.DEERFLOW_CONFIG }
+      : {}),
+  });
   const manifestWith = (agent) => (current
     ? withChangedInstance(manifest, agent, pinned()) : withInstance(manifest, { ...agent, port }, pinned()));
   // The whole instance is known before any scan, so a manifest the daemon

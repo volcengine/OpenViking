@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
+  DEERFLOW_BRIDGE_PATH,
   DEERFLOW_NOT_CONFIGURED,
   parseDeerflowModels,
   resolveDeerflowPython,
@@ -251,6 +253,20 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
       sessionId: 'df-ses-2', model: 'dola-seed-2.1-turbo', effort: '', models: MODELS, empty: true,
     });
     assert.equal((await resumedEmpty).empty, true);
+
+    // Opening on an effortless model retries without effort and marks it effortless.
+    const openedPlain = driver.open({ ...PARAMS, model: 'fast-plain', effort: 'low' });
+    await cli.next('deerflow.session.open', null, {
+      code: -32602,
+      message: 'Model fast-plain does not support reasoning effort',
+    });
+    const retryOpenReq = await cli.next('deerflow.session.open', {
+      sessionId: 'df-ses-3', model: 'fast-plain', effort: '', models: MODELS, defaultModel: 'dola-seed-2.1-turbo',
+    });
+    assert.equal(retryOpenReq.params.effort, '');
+    const plainSession = await openedPlain;
+    assert.equal(plainSession.effort, '');
+    assert.deepEqual(plainSession.models.find((m) => m.id === 'fast-plain').efforts, []);
   });
 
   it('validates models on applySettings and marks models effortless on UNSUPPORTED_REASONING_EFFORT', async () => {
@@ -294,6 +310,48 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
     assert.equal(isolatedExt.mcpServers.personal_agent.type, 'stdio');
     assert.equal(isolatedExt.mcpServers.personal_agent.tool_name_prefix, false);
     assert.deepEqual(isolatedExt.mcpServers.personal_agent.args.slice(-2), ['--authority', 'token']);
+    assert.equal(spec.env.OV_SUPERAGENT_DEERFLOW_MEDIA_DIR, path.join(tmp, 'data', 'tmp', 'media'));
+  });
+
+  it('bridge resolves recursion_limit, maps GraphRecursionError, and rewrites media paths', (t) => {
+    const py = spawnSync('python3', ['--version'], { encoding: 'utf8' });
+    if (py.status !== 0) {
+      t.skip('python3 not available on PATH');
+      return;
+    }
+    const script = [
+      'import importlib.util, json, os, sys, tempfile',
+      'from pathlib import Path',
+      'from types import SimpleNamespace',
+      'spec = importlib.util.spec_from_file_location("dfb", sys.argv[1])',
+      'mod = importlib.util.module_from_spec(spec)',
+      'sys.modules["dfb"] = mod',
+      'spec.loader.exec_module(mod)',
+      'uncapped = SimpleNamespace(_app_config=SimpleNamespace(max_recursion_limit=None))',
+      'capped = SimpleNamespace(_app_config=SimpleNamespace(max_recursion_limit=600))',
+      'assert mod._resolve_recursion_limit(uncapped, {}) == 1000',
+      'assert mod._resolve_recursion_limit(uncapped, {"OV_SUPERAGENT_DEERFLOW_RECURSION_LIMIT": "1500"}) == 1500',
+      'assert mod._resolve_recursion_limit(capped, {"OV_SUPERAGENT_DEERFLOW_RECURSION_LIMIT": "1500"}) == 600',
+      'class GraphRecursionError(Exception): pass',
+      'assert mod._extract_failure(GraphRecursionError("Recursion limit of 100 reached")) == {"code": "RECURSION_LIMIT"}',
+      'with tempfile.TemporaryDirectory() as tmp:',
+      '    media_dir = os.path.join(tmp, "media")',
+      '    os.makedirs(media_dir)',
+      '    inside = os.path.join(media_dir, "a.txt")',
+      '    Path(inside).write_text("inside")',
+      '    outside = os.path.join(tmp, "other.txt")',
+      '    Path(outside).write_text("outside")',
+      '    payload = json.dumps({"media": [{"path": inside}, {"path": outside}]})',
+      '    out = json.loads(mod._rewrite_media_payload_text(payload, media_dir))',
+      '    assert out["media"][0]["path"] == "/mnt/superagent-media/a.txt"',
+      '    assert out["media"][1]["path"].startswith("/mnt/superagent-media/_staged/")',
+      '    staged = Path(media_dir, "_staged", out["media"][1]["path"].split("/")[-1])',
+      '    assert staged.read_text() == "outside"',
+      'sys.stderr.write("BRIDGE_HELPERS_OK\\n")',
+    ].join('\n');
+    const res = spawnSync('python3', ['-c', script, DEERFLOW_BRIDGE_PATH], { encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stderr, /BRIDGE_HELPERS_OK/);
   });
 });
 

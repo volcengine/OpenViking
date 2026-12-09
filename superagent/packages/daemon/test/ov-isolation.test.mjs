@@ -521,6 +521,13 @@ test('prepareDeerflowConfigDir disables built-in memory and HITL, strips OpenVik
       openviking: { enabled: true, type: 'http', url: 'http://127.0.0.1:1933/mcp' },
       ov_proxy: { enabled: true, type: 'stdio', command: 'node', args: ['/opt/openviking-mcp.mjs'] },
       github: { enabled: true, type: 'stdio', command: 'gh-mcp', args: [] },
+      // An ordinary MCP script living under a parent folder named OpenViking must stay.
+      bench_control: {
+        enabled: true,
+        type: 'stdio',
+        command: '/usr/bin/node',
+        args: ['/workspace/OpenViking/superagent/tests/integration/support/fake-mcp.mjs', '--server', 'bench_control'],
+      },
     },
     middlewares: ['pkg:openviking_mw', 'pkg:custom_mw'],
   });
@@ -541,7 +548,7 @@ test('prepareDeerflowConfigDir disables built-in memory and HITL, strips OpenVik
   assert.match(outYaml, /hitl_approval:\n {2}enabled: false/);
 
   const outExt = JSON.parse(fs.readFileSync(isolated.extensionsPath, 'utf8'));
-  assert.deepEqual(Object.keys(outExt.mcpServers).sort(), ['github', 'personal_agent']);
+  assert.deepEqual(Object.keys(outExt.mcpServers).sort(), ['bench_control', 'github', 'personal_agent']);
   assert.equal(outExt.mcpServers.personal_agent.tool_name_prefix, false);
   assert.deepEqual(outExt.middlewares, ['pkg:custom_mw']);
 

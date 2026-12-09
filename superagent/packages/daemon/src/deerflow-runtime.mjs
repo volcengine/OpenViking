@@ -113,6 +113,7 @@ export function resolveDeerflowConfigPath(config = {}, env = process.env, option
     config.deerflowConfig,
     env.DEERFLOW_CONFIG,
     env.DEER_FLOW_CONFIG_PATH,
+    env.DEER_FLOW_HOME ? path.join(env.DEER_FLOW_HOME, 'config.yaml') : '',
     config.workspace ? path.join(config.workspace, 'config.yaml') : '',
   ].filter(Boolean);
 

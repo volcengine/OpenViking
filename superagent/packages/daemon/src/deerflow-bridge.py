@@ -19,13 +19,18 @@ stray print can corrupt the wire stream.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
 import re
+import shutil
+import signal
 import sqlite3
+import subprocess
 import sys
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,10 +53,24 @@ ERR_NOT_CONFIGURED = -32001
 ERR_SESSION_NOT_FOUND = -32002
 
 ASK_CLARIFICATION_TOOL_NAME = "ask_clarification"
+DEFAULT_RECURSION_LIMIT = 1000
+SUPERAGENT_WORKSPACE_MOUNT = "/mnt/superagent-workspace"
+SUPERAGENT_MEDIA_MOUNT = "/mnt/superagent-media"
+LOCAL_FILE_TOOLS = frozenset({"read_file", "ls", "glob", "grep", "write_file", "str_replace"})
 
 
 class _TurnCancelled(Exception):
     """Sentinel raised inside middleware or stream loop when a turn is cancelled."""
+
+
+class _ModelFallbackError(Exception):
+    """Raised when DeerFlow's LLMErrorHandlingMiddleware converts a provider error
+    into a synthetic fallback AIMessage so SuperAgent Core observes the failure."""
+
+    def __init__(self, message: str, failure: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.message = message
+        self.failure = failure
 
 
 class _RpcError(Exception):
@@ -78,6 +97,7 @@ class _TurnState:
     steer_queue: "queue.Queue[_SteerItem]" = field(default_factory=queue.Queue)
     worker: threading.Thread | None = None
     finished: threading.Event = field(default_factory=threading.Event)
+    last_model_exc: BaseException | None = None
 
 
 class _RpcWriter:
@@ -130,6 +150,12 @@ def _extract_failure(exc: Exception) -> dict[str, Any] | None:
         match = re.search(r"\b(?:HTTP\s*|status(?:\s*code)?[:=\s]+)([45]\d\d)\b", str(exc), re.IGNORECASE)
         if match:
             status = int(match.group(1))
+    if not isinstance(code, str) and (
+        exc.__class__.__name__ == "GraphRecursionError"
+        or "GRAPH_RECURSION_LIMIT" in str(exc)
+        or "recursion limit" in str(exc).lower()
+    ):
+        code = "RECURSION_LIMIT"
     failure: dict[str, Any] = {}
     if isinstance(status, int) and 100 <= status <= 599:
         failure["status"] = status
@@ -140,36 +166,367 @@ def _extract_failure(exc: Exception) -> dict[str, Any] | None:
     return failure or None
 
 
+def _extract_failure_from_fallback(
+    extra: dict[str, Any],
+    last_exc: BaseException | None = None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Build (error_message, structured_failure) from a DeerFlow error-fallback AIMessage."""
+    failure = _extract_failure(last_exc) if last_exc is not None else None
+    failure = dict(failure) if failure else {}
+
+    detail = str(extra.get("error_detail") or "").strip()
+    reason = str(extra.get("reason") or "").strip().lower()
+    error_type = str(extra.get("error_type") or "").strip()
+
+    if "status" not in failure and detail:
+        match = re.search(
+            r"\b(?:HTTP\s*|status(?:\s*code)?[:=\s]+|Error\s*code[:=\s]+)([45]\d\d)\b",
+            detail,
+            re.IGNORECASE,
+        )
+        if match:
+            failure["status"] = int(match.group(1))
+    if "status" not in failure:
+        if error_type == "RateLimitError" or reason in ("busy", "burst_rate"):
+            failure["status"] = 429
+        elif error_type == "AuthenticationError" or reason == "auth":
+            failure["status"] = 401
+        elif error_type == "PermissionDeniedError":
+            failure["status"] = 403
+        elif error_type == "BadRequestError":
+            failure["status"] = 400
+    if "code" not in failure and error_type:
+        normalized = re.sub(r"[^A-Za-z0-9]+", "_", error_type).strip("_").upper()
+        if normalized:
+            failure["code"] = normalized
+
+    message = detail or (str(last_exc) if last_exc is not None else "") or error_type or "LLM request failed"
+    return message, (failure or None)
+
+
+def _resolve_recursion_limit(client: Any, env: dict[str, str] | None = None) -> int:
+    """Resolve LangGraph recursion_limit, honoring env override and max_recursion_limit cap."""
+    source_env = env if env is not None else os.environ
+    raw = str(source_env.get("OV_SUPERAGENT_DEERFLOW_RECURSION_LIMIT") or "").strip()
+    limit = DEFAULT_RECURSION_LIMIT
+    if raw:
+        try:
+            parsed = int(raw)
+            if parsed > 0:
+                limit = parsed
+        except ValueError:
+            pass
+    app_cfg = getattr(client, "_app_config", None)
+    cap = getattr(app_cfg, "max_recursion_limit", None)
+    if isinstance(cap, int) and cap > 0:
+        return min(limit, cap)
+    return limit
+
+
+def _host_to_mount_path(candidate: str, host_root: str, mount_prefix: str) -> str | None:
+    """Translate an absolute host path under host_root (raw or realpath) to mount_prefix."""
+    if not candidate or not host_root or not os.path.isabs(candidate):
+        return None
+    norm_candidate = os.path.normpath(candidate)
+    for root in {os.path.normpath(host_root), os.path.realpath(host_root)}:
+        if norm_candidate == root:
+            return mount_prefix
+        prefix = root.rstrip(os.sep) + os.sep
+        if norm_candidate.startswith(prefix):
+            rel = norm_candidate[len(prefix) :].replace(os.sep, "/")
+            return f"{mount_prefix}/{rel}"
+    real_candidate = os.path.realpath(candidate)
+    real_root = os.path.realpath(host_root)
+    if real_candidate == real_root:
+        return mount_prefix
+    real_prefix = real_root.rstrip(os.sep) + os.sep
+    if real_candidate.startswith(real_prefix):
+        rel = real_candidate[len(real_prefix) :].replace(os.sep, "/")
+        return f"{mount_prefix}/{rel}"
+    return None
+
+
+def _stage_media_file(host_path: str, media_dir: str) -> str | None:
+    """Translate a media file host path to /mnt/superagent-media, staging if outside media_dir."""
+    if not host_path or not media_dir or not os.path.isabs(host_path):
+        return None
+    direct = _host_to_mount_path(host_path, media_dir, SUPERAGENT_MEDIA_MOUNT)
+    if direct is not None:
+        return direct
+    if not os.path.isfile(host_path):
+        return None
+    staged_dir = Path(media_dir) / "_staged"
+    staged_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(os.path.realpath(host_path).encode("utf-8")).hexdigest()[:12]
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(host_path)) or "attachment"
+    staged_file = staged_dir / f"{digest}-{safe_name}"
+    try:
+        shutil.copy2(host_path, staged_file)
+    except OSError:
+        return None
+    return f"{SUPERAGENT_MEDIA_MOUNT}/_staged/{staged_file.name}"
+
+
+def _rewrite_media_payload_text(text: str, media_dir: str) -> str:
+    """Rewrite host file paths inside get_message_media text/JSON payloads."""
+    if not text or not media_dir:
+        return text
+
+    def _rewrite_obj(obj: Any) -> tuple[Any, bool]:
+        changed = False
+        if isinstance(obj, dict):
+            out = {}
+            for key, value in obj.items():
+                if key == "path" and isinstance(value, str) and os.path.isabs(value):
+                    mapped = _stage_media_file(value, media_dir)
+                    if mapped and mapped != value:
+                        out[key] = mapped
+                        changed = True
+                        continue
+                new_val, sub_changed = _rewrite_obj(value)
+                out[key] = new_val
+                changed = changed or sub_changed
+            return out, changed
+        if isinstance(obj, list):
+            out_list = []
+            for item in obj:
+                new_item, sub_changed = _rewrite_obj(item)
+                out_list.append(new_item)
+                changed = changed or sub_changed
+            return out_list, changed
+        return obj, False
+
+    try:
+        parsed = json.loads(text)
+    except Exception:
+        parsed = None
+    if parsed is not None:
+        rewritten, changed = _rewrite_obj(parsed)
+        if changed:
+            return json.dumps(rewritten, ensure_ascii=False)
+
+    # Fallback: replace raw media_dir prefix occurrences in plain text output.
+    updated = text
+    for root in sorted({os.path.normpath(media_dir), os.path.realpath(media_dir)}, key=len, reverse=True):
+        if root and root in updated:
+            updated = updated.replace(root, SUPERAGENT_MEDIA_MOUNT)
+    return updated
+
+
+def _rewrite_media_tool_result(result: Any, media_dir: str) -> Any:
+    """Rewrite host paths in a get_message_media ToolMessage result to mounted paths."""
+    if not media_dir or result is None:
+        return result
+    content = getattr(result, "content", None)
+    if isinstance(content, str):
+        updated = _rewrite_media_payload_text(content, media_dir)
+        if updated != content:
+            try:
+                return result.model_copy(update={"content": updated})
+            except Exception:
+                result.content = updated
+        return result
+    if isinstance(content, list):
+        changed = False
+        new_blocks = []
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
+                updated_text = _rewrite_media_payload_text(block["text"], media_dir)
+                if updated_text != block["text"]:
+                    new_blocks.append({**block, "text": updated_text})
+                    changed = True
+                    continue
+            new_blocks.append(block)
+        if changed:
+            try:
+                return result.model_copy(update={"content": new_blocks})
+            except Exception:
+                result.content = new_blocks
+    return result
+
+
 def _is_openviking_name(text: str) -> bool:
     return bool(re.search(r"openviking|\bov[-_]?mcp\b", str(text or ""), re.IGNORECASE))
 
 
-def _append_system_prompt(existing: Any, addition: str, system_message_cls: Any) -> Any:
-    if not addition:
-        return existing
-    if existing is None:
-        return system_message_cls(content=addition)
+def _entry_is_openviking(value: Any) -> bool:
+    if isinstance(value, str):
+        trimmed = value.strip()
+        if not trimmed:
+            return False
+        if re.match(r"^https?://", trimmed, re.IGNORECASE):
+            return _is_openviking_name(trimmed)
+        if os.path.isabs(trimmed) or "/" in trimmed or "\\" in trimmed:
+            p = Path(trimmed)
+            return _is_openviking_name(f"{p.parent.name}/{p.name}")
+        return _is_openviking_name(trimmed)
+    if isinstance(value, list):
+        return any(_entry_is_openviking(item) for item in value)
+    if isinstance(value, dict):
+        return any(_is_openviking_name(k) or _entry_is_openviking(v) for k, v in value.items())
+    return False
+
+
+def _extract_skill_system(existing: Any) -> str:
+    """Keep DeerFlow's <skill_system> block only when at least one skill is listed."""
+    text = ""
     if isinstance(existing, str):
-        return f"{existing}\n\n{addition}" if existing.strip() else addition
-    content = getattr(existing, "content", None)
-    if isinstance(content, str):
-        combined = f"{content}\n\n{addition}" if content.strip() else addition
-        return system_message_cls(content=combined)
-    if isinstance(content, list):
-        return system_message_cls(content=[*content, {"type": "text", "text": f"\n\n{addition}"}])
-    return system_message_cls(content=f"{content}\n\n{addition}")
+        text = existing
+    elif existing is not None:
+        content = getattr(existing, "content", None)
+        if isinstance(content, str):
+            text = content
+    if not text or "<skill>" not in text:
+        return ""
+    match = re.search(r"<skill_system>[\s\S]*?</skill_system>", text)
+    return match.group(0).strip() if match else ""
 
 
-def _build_middleware(bridge: "DeerFlowBridge"):
+def _build_system_message(existing: Any, policy: str, system_message_cls: Any) -> Any:
+    """Use SuperAgent's conversation policy + SOUL as the primary system prompt
+    instead of appending it after DeerFlow's 21k-char Web-UI template."""
+    if not policy:
+        return existing
+    skills = _extract_skill_system(existing)
+    combined = f"{policy}\n\n{skills}" if skills else policy
+    return system_message_cls(content=combined)
+
+
+def _runtime_thread_id(runtime: Any) -> str:
+    context = getattr(runtime, "context", None)
+    if isinstance(context, dict):
+        tid = context.get("thread_id")
+        if isinstance(tid, str) and tid:
+            return tid
+    return ""
+
+
+def _build_workspace_bash_tool(bridge: "DeerFlowBridge"):
+    from langchain_core.tools import tool
+
+    max_output_chars = 20_000
+    default_timeout_s = 120.0
+
+    @tool("bash", parse_docstring=True)
+    def workspace_bash(command: str, description: str = "") -> str:
+        """Execute a shell command directly in the SuperAgent workspace directory.
+
+        Args:
+            command: The shell command to run inside the workspace.
+            description: Optional short description of what the command does.
+        """
+        cwd = bridge.workspace if bridge.workspace and os.path.isdir(bridge.workspace) else os.getcwd()
+        turn = bridge.current_turn
+        if turn is not None and turn.cancel_event.is_set():
+            raise _TurnCancelled("turn cancelled")
+
+        timeout_s = default_timeout_s
+        try:
+            app_cfg = getattr(bridge._client, "_app_config", None)
+            sandbox_cfg = getattr(app_cfg, "sandbox", None)
+            cfg_timeout = getattr(sandbox_cfg, "bash_command_timeout", None)
+            if isinstance(cfg_timeout, (int, float)) and cfg_timeout > 0:
+                timeout_s = float(cfg_timeout)
+        except Exception:
+            pass
+
+        proc = subprocess.Popen(
+            command,
+            shell=True,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+            close_fds=True,
+            start_new_session=True,
+        )
+        chunks: list[str] = []
+
+        def _drain() -> None:
+            assert proc.stdout is not None
+            try:
+                for chunk in iter(lambda: proc.stdout.read(4096), ""):
+                    chunks.append(chunk)
+            except Exception:
+                pass
+
+        reader = threading.Thread(target=_drain, daemon=True)
+        reader.start()
+
+        deadline = time.monotonic() + timeout_s
+        timed_out = False
+        cancelled = False
+        try:
+            while proc.poll() is None:
+                if turn is not None and turn.cancel_event.is_set():
+                    cancelled = True
+                    break
+                if time.monotonic() >= deadline:
+                    timed_out = True
+                    break
+                time.sleep(0.05)
+        finally:
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except Exception:
+                    try:
+                        proc.terminate()
+                    except Exception:
+                        pass
+                try:
+                    proc.wait(timeout=2.0)
+                except Exception:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except Exception:
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
+            reader.join(timeout=2.0)
+
+        if cancelled:
+            raise _TurnCancelled("turn cancelled")
+
+        output = "".join(chunks)
+        if len(output) > max_output_chars:
+            output = output[:max_output_chars] + "\n... [output truncated]"
+        if timed_out:
+            return f"Error: command timed out after {int(timeout_s)}s\n{output}".strip()
+        if proc.returncode not in (0, None):
+            suffix = f"\n{output}" if output else ""
+            return f"Exit code {proc.returncode}{suffix}".strip()
+        return output if output else "(no output)"
+
+    return workspace_bash
+
+
+def _build_middleware(bridge: "DeerFlowBridge", *, include_workspace_bash: bool = False):
     from langchain.agents.middleware import AgentMiddleware
     from langchain_core.messages import HumanMessage, SystemMessage
 
+    extra_tools = [_build_workspace_bash_tool(bridge)] if include_workspace_bash else []
+
     class SuperAgentBridgeMiddleware(AgentMiddleware):
         """Injects SuperAgent conversation policy, suppresses interactive prompts,
-        enforces in-place cancellation, and folds mid-turn steers into the loop."""
+        enforces in-place cancellation, exposes workspace shell when LocalSandbox
+        disables host bash, and folds mid-turn steers into the loop."""
 
-        def _drain_steers_or_cancel(self) -> dict[str, Any] | None:
-            turn = bridge.current_turn
+        tools = extra_tools
+
+        def _turn_for(self, runtime: Any) -> _TurnState | None:
+            tid = _runtime_thread_id(runtime)
+            if tid:
+                turn = bridge.turn_for_session(tid)
+                if turn is not None:
+                    return turn
+            return bridge.current_turn
+
+        def _drain_steers_or_cancel(self, runtime: Any) -> dict[str, Any] | None:
+            turn = self._turn_for(runtime)
             if turn is None:
                 return None
             if turn.cancel_event.is_set():
@@ -195,19 +552,21 @@ def _build_middleware(bridge: "DeerFlowBridge"):
             return None
 
         def before_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
-            return self._drain_steers_or_cancel()
+            return self._drain_steers_or_cancel(runtime)
 
         async def abefore_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
-            return self._drain_steers_or_cancel()
+            return self._drain_steers_or_cancel(runtime)
 
         def _prepare_request(self, request: Any) -> Any:
-            turn = bridge.current_turn
+            runtime = getattr(request, "runtime", None)
+            turn = self._turn_for(runtime)
             if turn is not None and turn.cancel_event.is_set():
                 raise _TurnCancelled("turn cancelled")
             overrides: dict[str, Any] = {}
-            policy = bridge.system_prompt
+            tid = _runtime_thread_id(runtime) or (turn.session_id if turn is not None else "")
+            policy = bridge.prompt_for_session(tid)
             if policy:
-                overrides["system_message"] = _append_system_prompt(
+                overrides["system_message"] = _build_system_message(
                     getattr(request, "system_message", None), policy, SystemMessage
                 )
             tools = getattr(request, "tools", None)
@@ -225,10 +584,56 @@ def _build_middleware(bridge: "DeerFlowBridge"):
             return request
 
         def wrap_model_call(self, request: Any, handler: Any) -> Any:
-            return handler(self._prepare_request(request))
+            prepared = self._prepare_request(request)
+            turn = self._turn_for(getattr(request, "runtime", None))
+            try:
+                return handler(prepared)
+            except Exception as exc:
+                if turn is not None:
+                    turn.last_model_exc = exc
+                raise
 
         async def awrap_model_call(self, request: Any, handler: Any) -> Any:
-            return await handler(self._prepare_request(request))
+            prepared = self._prepare_request(request)
+            turn = self._turn_for(getattr(request, "runtime", None))
+            try:
+                return await handler(prepared)
+            except Exception as exc:
+                if turn is not None:
+                    turn.last_model_exc = exc
+                raise
+
+        def _prepare_tool_request(self, request: Any) -> tuple[Any, str]:
+            tool_call = getattr(request, "tool_call", None)
+            if not isinstance(tool_call, dict):
+                return request, ""
+            name = str(tool_call.get("name") or "")
+            args = tool_call.get("args")
+            if include_workspace_bash and name in LOCAL_FILE_TOOLS and isinstance(args, dict):
+                raw_path = args.get("path")
+                if isinstance(raw_path, str) and os.path.isabs(raw_path):
+                    mapped = _host_to_mount_path(raw_path, bridge.workspace, SUPERAGENT_WORKSPACE_MOUNT)
+                    if mapped is None and bridge.media_dir:
+                        mapped = _host_to_mount_path(raw_path, bridge.media_dir, SUPERAGENT_MEDIA_MOUNT)
+                    if mapped is not None and mapped != raw_path:
+                        new_call = {**tool_call, "args": {**args, "path": mapped}}
+                        if hasattr(request, "override"):
+                            request = request.override(tool_call=new_call)
+            return request, name
+
+        def wrap_tool_call(self, request: Any, handler: Any) -> Any:
+            prepared, name = self._prepare_tool_request(request)
+            result = handler(prepared)
+            if include_workspace_bash and bridge.media_dir and name.endswith("get_message_media"):
+                return _rewrite_media_tool_result(result, bridge.media_dir)
+            return result
+
+        async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
+            prepared, name = self._prepare_tool_request(request)
+            result = await handler(prepared)
+            if include_workspace_bash and bridge.media_dir and name.endswith("get_message_media"):
+                return _rewrite_media_tool_result(result, bridge.media_dir)
+            return result
 
     return SuperAgentBridgeMiddleware()
 
@@ -244,16 +649,35 @@ class DeerFlowBridge:
         self._sqlite_conn: sqlite3.Connection | None = None
         self._deerflow_version: str = "unknown"
         self.session_id: str | None = None
+        self.workspace: str = os.getcwd()
+        self.media_dir: str = os.environ.get("OV_SUPERAGENT_DEERFLOW_MEDIA_DIR", "").strip()
         self.system_prompt: str = ""
+        self._system_prompts: dict[str, str] = {}
         self.model: str = ""
         self.effort: str = ""
         self.current_turn: _TurnState | None = None
+        self._turns_by_session: dict[str, _TurnState] = {}
         self._subagents_enabled = os.environ.get("OV_SUPERAGENT_DEERFLOW_SUBAGENTS", "0").strip().lower() in {
             "1",
             "true",
             "yes",
             "on",
         }
+
+    def turn_for_session(self, session_id: str) -> _TurnState | None:
+        with self._lock:
+            return self._turns_by_session.get(session_id)
+
+    def prompt_for_session(self, session_id: str) -> str:
+        with self._lock:
+            if session_id and session_id in self._system_prompts:
+                return self._system_prompts[session_id]
+            return self.system_prompt
+
+    def _set_workspace(self, workspace: Any) -> None:
+        value = str(workspace or "").strip()
+        if value and os.path.isdir(value):
+            self.workspace = os.path.abspath(value)
 
     # ---- client bootstrap --------------------------------------------------
 
@@ -285,7 +709,18 @@ class DeerFlowBridge:
         self._checkpointer = SqliteSaver(self._sqlite_conn)
         self._checkpointer.setup()
 
-        middleware = _build_middleware(self)
+        include_workspace_bash = False
+        try:
+            from deerflow.config.app_config import get_app_config, reload_app_config
+            from deerflow.sandbox.security import uses_local_sandbox_provider
+
+            if config_path is not None:
+                reload_app_config(config_path)
+            include_workspace_bash = bool(uses_local_sandbox_provider(get_app_config()))
+        except Exception:
+            include_workspace_bash = False
+
+        middleware = _build_middleware(self, include_workspace_bash=include_workspace_bash)
         try:
             client = DeerFlowClient(
                 config_path=config_path,
@@ -317,8 +752,46 @@ class DeerFlowBridge:
             except Exception:
                 pass
 
+        # Mount SuperAgent workspace and media directory into LocalSandboxProvider
+        # so file tools (read_file/ls/glob/grep) can open Core media attachments
+        # and workspace files instead of failing with Permission denied.
+        if include_workspace_bash:
+            self._ensure_superagent_sandbox_mounts(app_cfg)
+
         self._client = client
         return client
+
+    def _ensure_superagent_sandbox_mounts(self, app_cfg: Any) -> None:
+        sandbox_cfg = getattr(app_cfg, "sandbox", None)
+        if sandbox_cfg is None:
+            return
+        try:
+            from deerflow.config.sandbox_config import VolumeMountConfig
+
+            mounts = list(getattr(sandbox_cfg, "mounts", None) or [])
+            existing_targets = {str(getattr(m, "container_path", "")).rstrip("/") for m in mounts}
+
+            if self.workspace and os.path.isdir(self.workspace) and SUPERAGENT_WORKSPACE_MOUNT not in existing_targets:
+                mounts.append(
+                    VolumeMountConfig(
+                        host_path=os.path.realpath(self.workspace),
+                        container_path=SUPERAGENT_WORKSPACE_MOUNT,
+                        read_only=False,
+                    )
+                )
+            if self.media_dir:
+                Path(self.media_dir).mkdir(parents=True, exist_ok=True)
+                if SUPERAGENT_MEDIA_MOUNT not in existing_targets:
+                    mounts.append(
+                        VolumeMountConfig(
+                            host_path=os.path.realpath(self.media_dir),
+                            container_path=SUPERAGENT_MEDIA_MOUNT,
+                            read_only=True,
+                        )
+                    )
+            sandbox_cfg.mounts = mounts
+        except Exception:
+            pass
 
     def _detect_openviking_leaks(self) -> list[str]:
         """Report any OpenViking plugin/MCP that survived config isolation."""
@@ -334,7 +807,7 @@ class DeerFlowBridge:
                     if name == "personal_agent":
                         continue
                     enabled = True if not isinstance(entry, dict) else entry.get("enabled", True)
-                    if enabled and (_is_openviking_name(name) or _is_openviking_name(json.dumps(entry))):
+                    if enabled and (_is_openviking_name(name) or _entry_is_openviking(entry)):
                         leaks.append(f"mcp:{name}")
         except Exception:
             pass
@@ -403,6 +876,7 @@ class DeerFlowBridge:
         raise _RpcError(ERR_METHOD_NOT_FOUND, f"Unknown method: {method}")
 
     def _handle_initialize(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._set_workspace(params.get("workspace"))
         models, default_model = self._raw_models()
         leaks = self._detect_openviking_leaks()
         return {
@@ -415,6 +889,7 @@ class DeerFlowBridge:
         }
 
     def _handle_session_open(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._set_workspace(params.get("workspace"))
         models, default_model = self._raw_models()
         if not models:
             raise _RpcError(ERR_NOT_CONFIGURED, "No models configured in DeerFlow config.yaml")
@@ -422,9 +897,11 @@ class DeerFlowBridge:
         requested_effort = str(params.get("effort") or "").strip()
         resolved_model, resolved_effort = self._validate_model_and_effort(requested_model, requested_effort)
         session_id = str(params.get("sessionId") or "").strip() or f"df-{uuid.uuid4().hex[:16]}"
+        prompt_text = str(params.get("systemPrompt") or "")
         with self._lock:
             self.session_id = session_id
-            self.system_prompt = str(params.get("systemPrompt") or "")
+            self.system_prompt = prompt_text
+            self._system_prompts[session_id] = prompt_text
             self.model = resolved_model or default_model
             self.effort = resolved_effort
         return {
@@ -464,9 +941,11 @@ class DeerFlowBridge:
         requested_model = str(params.get("model") or "").strip()
         requested_effort = str(params.get("effort") or "").strip()
         resolved_model, resolved_effort = self._validate_model_and_effort(requested_model, requested_effort)
+        prompt_text = str(params.get("systemPrompt") or "")
         with self._lock:
             self.session_id = session_id
-            self.system_prompt = str(params.get("systemPrompt") or "")
+            self.system_prompt = prompt_text
+            self._system_prompts[session_id] = prompt_text
             self.model = resolved_model or default_model
             self.effort = resolved_effort
 
@@ -522,13 +1001,18 @@ class DeerFlowBridge:
                 turn.steer_queue.put(_SteerItem(message_id=message_id, prompt=prompt))
                 return {"accepted": True, "messageId": message_id, "disposition": "queued"}
 
-            if self.current_turn is not None and not self.current_turn.finished.is_set():
+            if (
+                self.current_turn is not None
+                and not self.current_turn.cancel_event.is_set()
+                and not self.current_turn.finished.is_set()
+            ):
                 raise _RpcError(ERR_TURN_REFUSED, "A turn is already in progress")
 
             turn = _TurnState(session_id=session_id, message_id=message_id)
             model_name = self.model
             effort = self.effort
             self.current_turn = turn
+            self._turns_by_session[session_id] = turn
             worker = threading.Thread(
                 target=self._run_turn,
                 args=(turn, prompt, model_name, effort),
@@ -541,13 +1025,18 @@ class DeerFlowBridge:
         return {"accepted": True, "messageId": message_id, "disposition": "started"}
 
     def _handle_turn_cancel(self, params: dict[str, Any]) -> dict[str, Any]:
+        target_session = str(params.get("sessionId") or "").strip()
         with self._lock:
-            turn = self.current_turn
+            turn = self._turns_by_session.get(target_session) if target_session else self.current_turn
+            if turn is None:
+                turn = self.current_turn
         if turn is None:
             return {"cancelled": True}
         turn.cancel_event.set()
+        # Wait briefly for an in-flight turn to unwind without blocking JSON-RPC
+        # commands (such as /new) if a turn is parked inside a held external tool call.
         if turn.worker is not None and turn.worker.is_alive():
-            turn.worker.join(timeout=12.0)
+            turn.worker.join(timeout=1.0)
         return {"cancelled": True}
 
     # ---- turn execution worker ---------------------------------------------
@@ -569,6 +1058,7 @@ class DeerFlowBridge:
                 "emit_values": False,
                 "plan_mode": False,
                 "subagent_enabled": self._subagents_enabled,
+                "recursion_limit": _resolve_recursion_limit(client),
             }
             if model_name:
                 stream_kwargs["model_name"] = model_name
@@ -581,9 +1071,15 @@ class DeerFlowBridge:
                 if turn.cancel_event.is_set():
                     cancelled = True
                     break
-                self._forward_stream_event(session_id, event)
+                self._forward_stream_event(turn, event)
         except _TurnCancelled:
             cancelled = True
+        except _ModelFallbackError as exc:
+            if turn.cancel_event.is_set():
+                cancelled = True
+            else:
+                error_msg = exc.message
+                failure_info = exc.failure
         except Exception as exc:
             if turn.cancel_event.is_set():
                 cancelled = True
@@ -626,7 +1122,8 @@ class DeerFlowBridge:
                 end_payload["failure"] = failure_info
             self.rpc.emit_event("turn.ended", session_id, **end_payload)
 
-    def _forward_stream_event(self, session_id: str, event: Any) -> None:
+    def _forward_stream_event(self, turn: _TurnState, event: Any) -> None:
+        session_id = turn.session_id
         etype = getattr(event, "type", None)
         data = getattr(event, "data", None)
         if not isinstance(data, dict):
@@ -637,6 +1134,9 @@ class DeerFlowBridge:
             if msg_type == "ai":
                 extra = data.get("additional_kwargs")
                 if isinstance(extra, dict):
+                    if extra.get("deerflow_error_fallback") is True:
+                        msg, failure = _extract_failure_from_fallback(extra, turn.last_model_exc)
+                        raise _ModelFallbackError(msg, failure)
                     reasoning = extra.get("reasoning_content")
                     if isinstance(reasoning, str) and reasoning:
                         self.rpc.emit_event("assistant.thinking", session_id, text=reasoning)

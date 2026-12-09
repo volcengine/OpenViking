@@ -177,6 +177,21 @@ export const HOST_OV_CONFIG = {
       return path.join(inner, 'mcp.json');
     },
   },
+  // `$DEER_FLOW_HOME/extensions_config.json` (ov-isolation.mjs prepareDeerflowConfigDir).
+  deerflow: {
+    variable: 'DEER_FLOW_HOME',
+    source: () => dirOf('DEER_FLOW_HOME', path.join(home(), '.deer-flow')),
+    plant(dir, source, declare) {
+      mirror(source, dir, ['extensions_config.json']);
+      const config = readJson(path.join(source, 'extensions_config.json'));
+      const mcpServers = { ...(config.mcpServers ?? {}) };
+      for (const { name, command: bin, args } of declare) {
+        mcpServers[name] = { enabled: true, type: 'stdio', command: bin, args };
+      }
+      fs.writeFileSync(path.join(dir, 'extensions_config.json'), JSON.stringify({ ...config, mcpServers }, null, 2));
+      return path.join(dir, 'extensions_config.json');
+    },
+  },
   dsh: { blocked: 'the runtime runs on a config home inside its own instance directory, and the operator\'s is never read, so there is nothing to plant in it' },
   agy: { blocked: 'the config home is derived from HOME, which the suite cannot redirect without taking every other file the harness needs with it' },
   volc: { blocked: 'the runtime has no Core tools and is out of this suite\'s scope' },
