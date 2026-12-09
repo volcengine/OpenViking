@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { ACTIVITY_METADATA_TEXT_LIMIT } from '../../daemon/src/activity.mjs';
 import { readReviewCase } from '../src/console/review-cases.mjs';
 
 test('a review attributes a terminal tool only to the input it explicitly settled', (t) => {
@@ -69,7 +70,9 @@ test('a late routing receipt identifies the Worker while keeping the earlier evi
   `);
   const insert = db.prepare("INSERT INTO activities(kind,inbound_seq,occurred_at_ms,detail_json,turn_id,status) VALUES (?,1,?,?,'turn',?)");
   const event = (kind, at, detail, status = null) => insert.run(kind, at, JSON.stringify(detail), status);
-  event('agent.turn_started', 20, { input:'before' });
+  const storedInput = 'Bearer '.padEnd(ACTIVITY_METADATA_TEXT_LIMIT, 'x') + '…';
+  event('agent.turn_started', 20, { input:storedInput });
+  event('agent.steered', 24, { input:'short message…' });
   event('agent.steered', 35, { input:'after' });
   for (const [toolId, output, status] of [
     ['unrelated', 'Created t45: follow up on t44', 'COMPLETED'],
@@ -103,5 +106,9 @@ test('a late routing receipt identifies the Worker while keeping the earlier evi
   assert.equal(result.decisionPoint.tool?.toolId, 'success');
   assert.equal(result.decisionPoint.ts, 30);
   assert.equal(result.decisionPoint.timestampSource, 'task_link');
-  assert.deepEqual(result.router.observed.map((record) => record.input.text), ['before']);
+  assert.deepEqual(result.router.observed.map((record) => record.input), [
+    { text: 'Bearer [REDACTED]…', clipped: true },
+    { text: 'short message…', clipped: false },
+  ]);
+  assert.equal(result.coverage.promptClipped, true);
 });

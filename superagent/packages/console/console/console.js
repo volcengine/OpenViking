@@ -40,7 +40,7 @@ const TASK_STATUS = localized(() => ({
   running: [t("进行中"), 'info'], waiting: [t("等待回复"), 'warn'], queued: [t("排队中"), ''],
   done: [t("已完成"), 'ok'], blocked: [t("受阻"), 'warn'], failed: [t("失败"), 'bad'], dropped: [t("无需处理"), ''], stopped: [t("已停止"), ''],
 }));
-const DELIVERY_TEXT = localized(() => ({ sent: t("✓ 已送达"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("选择不回复") }));
+const DELIVERY_TEXT = localized(() => ({ sent: t("✓ 已送达"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("不回复") }));
 
 const state = { instances: [], instance: null, page: 'status', path: [], drawerReturn: null, timer: null, seq: 0 };
 const REMOTE_PAGES = new Set(['conversation', 'activity', 'tasks', 'logs', 'openviking', 'router-review']);
@@ -690,7 +690,7 @@ function chatTitle(round) {
 const DECISION = localized(() => ({
   reply: ['✓', t("直接回复"), 'ok'],
   task: ['↗', t("创建后台任务"), 'info'],
-  silent: ['○', t("选择不回复"), ''],
+  silent: ['○', t("不回复"), ''],
   reaction: ['☺', t("用表情回应"), ''],
   processing: ['◌', t("Router 正在处理"), 'info'],
   queued: ['◌', t("排队中"), 'info'],

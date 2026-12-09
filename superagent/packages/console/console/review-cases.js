@@ -7,7 +7,7 @@ import { timelineScroll } from './timeline-scroll.js';
 
 const decisions = localized(() => ({
   create: t("新建 Worker"), route: t("路由到已有 Worker"), reopen: t("重开 Worker 任务"),
-  delegated: t("已委派 Worker"), silent: t("未直接回复"), delivered: t("已记录外发"), missing: t("缺少决策"),
+  delegated: t("已委派 Worker"), silent: t("不回复"), delivered: t("已记录外发"), missing: t("缺少决策"),
   unsettled: t("未找到处理结果"),
 }));
 const labels = localized(() => [['reasonable',t("合理")],['unreasonable',t("不合理")],['insufficient',t("证据不足")]]);
@@ -18,12 +18,13 @@ const clockTime = (value) => new Date(value).toLocaleTimeString(language === 'zh
 const outboundStates = localized(() => ({
   SENT: t("执行成功"), FAILED: t("执行失败"), PENDING: t("待处理"), UNCERTAIN: t("结果未知"),
 }));
+const outboundActions = localized(() => ({
+  'message.send': t("发送消息"), 'message.reply': t("回复消息"), 'message.react': t("表情"),
+  'message.retract': t("撤回"), 'message.reaction.delete': t("移除表情"),
+}));
 const toolStates = localized(() => ({
   COMPLETED: t("工具已返回"), FAILED: t("工具执行失败"), ERROR: t("工具执行失败"),
 }));
-// Activity metadata written by the daemon can already be clipped before the Console reads it.
-const clippedActivity = (value) => value?.clipped || (value?.text?.length === 4001 && value.text.endsWith('…'));
-
 export function reviewLookup(h, select, value = '') {
   const form = h('form', { class: 'panel trace-browser-card trace-browser-actions review-lookup' });
   const input = h('input', {
@@ -52,8 +53,8 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
     const note = (text) => h('p', { class: 'muted' }, text);
     const button = (text, fn, attrs = {}) => h('button', { type: 'button', class: 'btn small', onclick: fn, ...attrs }, text);
     const chip = (text) => h('span', { class: 'chip' }, text);
-    const detail = (name, value, clipped = value?.clipped) => value?.text ? h('details', { class: 'review-disclosure' },
-      h('summary', {}, name, clipped ? t(" · 有截断") : ''), h('pre', {}, value.text)) : null;
+    const detail = (name, value) => value?.text ? h('details', { class: 'review-disclosure' },
+      h('summary', {}, name, value.clipped ? t(" · 有截断") : ''), h('pre', {}, value.text)) : null;
     const link = (label, href) => h('a', { class: 'link', href }, label);
     root.append(pane);
 
@@ -105,10 +106,10 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
           record.memoryMarkers?.recall && chip(t("输入片段含自动召回块")),
           record.summary?.text && h('p', {}, record.summary.text),
           record.input?.text && ['agent.turn_started', 'agent.steered'].includes(record.kind)
-            ? h('details', { class: 'review-disclosure prompt-entry' }, h('summary', {}, t("模型输入"), clippedActivity(record.input) && (' · ' + t("仅显示留存的部分正文。"))),
+            ? h('details', { class: 'review-disclosure prompt-entry' }, h('summary', {}, t("模型输入"), record.input.clipped && (' · ' + t("仅显示留存的部分正文。"))),
               routerInputView(h, inputSections(record.input.text), record.input.text))
-            : detail(t("记录的输入"), record.input, clippedActivity(record.input)),
-          detail(t("记录的工具返回"), record.output, clippedActivity(record.output)))));
+            : detail(t("记录的输入"), record.input),
+          detail(t("记录的工具返回"), record.output))));
     }
 
     function workerContext(observed) {
@@ -251,7 +252,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       const point = result.decisionPoint;
       if (result.checkpoint === 'decision' && point.ledger?.coveredBy) return t("与另一条消息一起处理");
       if (point.tool?.tool) {
-        const tools = { stay_silent:t("选择不回复"), reply_message:t("回复消息"), send_message:t("发送消息"),
+        const tools = { stay_silent:t("不回复"), reply_message:t("回复消息"), send_message:t("发送消息"),
           notify_owner:t("通知负责人"), task_create:t("新建 Worker"), task_route:decisions[point.selected] || t("路由到 Worker") };
         return tools[point.tool.tool] || point.tool.tool;
       }
@@ -305,17 +306,21 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
           add(event.at, t("Router 调用 {0}", event.tool), t("活动 #") + event.id, 'router',
             toolExecution(event, receipt));
         }
-      } else if (point.tool && !(targets.length && ['task_route', 'task_create'].includes(point.tool.tool))) {
-        add(point.tool.at, t("Router · {0}", actionLabel(result)), point.tool.tool, 'router');
+      } else if (point.tool && !(targets.length && ['task_route', 'task_create'].includes(point.tool.tool))
+        && !(point.tool.tool === 'stay_silent' && point.ledger?.outcome === 'silent')) {
+        add(point.tool.at, t("Router · {0}", actionLabel(result)), null, 'router');
       }
       if (point.ledger) {
         const { at, outcome, coveredBy } = point.ledger;
-        const label = outcome === 'silent' ? t("Router 未直接回复") : decisions[outcome] || outcome;
-        add(at, label, coveredBy && t("与另一条消息一起处理"));
+        // Routing also records a silent ledger outcome. The task row already describes that decision.
+        if (coveredBy) add(at, t("与另一条消息一起处理"), decisions[outcome]);
+        else if (outcome !== 'silent' || !targets.length) add(at, decisions[outcome] || outcome);
       }
       for (const record of router.sideEffects) {
+        const action = outboundActions[record.action];
         add(record.at, t("外发 · {0}", outboundStates[record.status] || record.status),
-          [record.action, 'outbox #' + record.id].filter(Boolean).join(' · '), record.status === 'SENT' ? 'sent' : 'warn',
+          expanded ? [action || record.action, 'outbox #' + record.id].filter(Boolean).join(' · ') : action,
+          record.status === 'SENT' ? 'sent' : 'warn',
           expanded && outboundExecution(record, reportTasks.get(record.id)));
       }
       return events.sort((a, b) => (a.at || Infinity) - (b.at || Infinity));
@@ -375,7 +380,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       const scopeText = [channelLabel(result.scope.source, result.scope.connector), source, topicLabel || result.scope.threadId].filter(Boolean).join(' › ');
       const heading = card(t("消息 #") + result.anchor.seq,
         h('div', {class:'review-message-line'}, h('strong', { title: actor }, actor),
-          h('time', {}, instant(result.anchor.at)), h('span', {}, scopeText)),
+          h('time', {}, instant(result.anchor.knownAt || result.anchor.at)), h('span', {}, scopeText)),
         view !== 'after' && sequence(result),
         anchorMessage(result.anchor),
         result.selectedTaskRounds.length > 1 && h('div', {class:'trace-browser-actions'}, t("任务轮次"),
@@ -405,8 +410,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       }
       const workbarHadFocus = pane.querySelector('.review-view-switch')?.contains(document.activeElement);
       pane.replaceChildren(heading, actions,
-        (result.coverage.truncatedEvidence || result.coverage.promptClipped ||
-          result.router.observed.some((record) => clippedActivity(record.input) || clippedActivity(record.output))) &&
+        (result.coverage.truncatedEvidence || result.coverage.promptClipped) &&
           h('p', {class:'review-status'}, t("部分证据已截断。")) || '',
         ...sections.filter(Boolean));
       if (workbarHadFocus) actions.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});

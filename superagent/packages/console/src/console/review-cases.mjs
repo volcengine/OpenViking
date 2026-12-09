@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { namesFromTurns } from './chats.mjs';
+import { ACTIVITY_METADATA_TEXT_LIMIT } from '../../../daemon/src/activity.mjs';
 import { redactSensitive } from '../../../daemon/src/logger.mjs';
 import { marks, parseJson, withDatabase } from './instance.mjs';
 import { inputMemoryMarkers, messageText, outboxText } from './text.mjs';
@@ -24,6 +25,14 @@ function field(value, limit = 6000) {
   const raw = typeof value === 'string' ? value : JSON.stringify(value);
   const text = redactSensitive(raw);
   return { text: text.slice(0, limit), clipped: text.length > limit };
+}
+
+function activityField(value) {
+  // The daemon appends an ellipsis to clipped metadata. Check before redaction changes its length.
+  const clipped = typeof value === 'string' && value.length === ACTIVITY_METADATA_TEXT_LIMIT + 1 && value.endsWith('…');
+  const result = field(value);
+  if (clipped) result.clipped = true;
+  return result;
 }
 
 const normalizedTool = (value) => String(value ?? '').split('__').at(-1);
@@ -57,7 +66,7 @@ function activity(row) {
     tool: normalizedTool(detail.toolName), toolId: detail.toolId ?? null,
     inboundSeqs: Array.isArray(detail.inboundSeqs) ? detail.inboundSeqs : [],
     ...(PROMPT_EVENTS.has(row.kind) ? { memoryMarkers: inputMemoryMarkers(detail.input) } : {}),
-    input: field(detail.input), output: field(detail.output), runtime: detail.runtime ?? null,
+    input: activityField(detail.input), output: activityField(detail.output), runtime: detail.runtime ?? null,
     task: detail.task ?? null, round: detail.round ?? null,
   };
 }

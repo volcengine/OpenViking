@@ -486,7 +486,7 @@ Open **IM 会话回放** to browse IM messages by connector, conversation and to
 
 ### Activity, input memory and log history
 
-In **运行轨迹**, switch between **实时事件** and **消息与决策**. Live events keep the All, Turns and Issues tabs and the trace search. Click the turn timeline to jump to and expand that turn. Turn details group inputs, processing, and outputs and deliveries, with structured model input and the original event metadata. The latest activity is at the bottom. Scroll up or use the history button to load older events. Messages and decisions uses the same view as **消息与决策**, with filters, pagination and inline decision evidence. Older activity-only sources open the live event view.
+In **运行轨迹**, switch between **实时事件** and **消息与决策**. Live events keep the All, Turns and Issues tabs and the trace search. Click the turn timeline to jump to and expand that turn. Turn details group inputs, processing, and outputs and deliveries, with structured model input and the original event metadata. The latest activity is at the bottom. Scroll up or use the history button to load older events. The **消息与决策** tab also has a sidebar entry. Both entry points provide filters, pagination and inline decision evidence. Older activity-only sources open the live event view.
 
 The Memory page also lists preference and recall excerpts found in recorded model inputs. Each entry opens the excerpt or jumps to the original model input in the activity trace. Instance Logs can load older lines while preserving the current reading position.
 
