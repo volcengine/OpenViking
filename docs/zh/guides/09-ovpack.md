@@ -27,9 +27,9 @@ checksum，保证包内容没有偏离 manifest；如果攻击者能同时篡改
 - `viking://agent`
 
 `backup/restore` 仅允许 ROOT 或 ADMIN 调用，并以账号为边界访问所有用户内容。
-显式传 `--include-account` 且配置了账号存储时，备份还在 manifest 的 `account` 字段保存当前账号的用户 ID、
-用户角色（user/admin/global）、用户组、组成员关系及冻结文件设置。单文件和分卷、
-同步和异步操作使用同一规则。API Key、密钥哈希、OAuth token、ROOT 密钥、服务配置
+使用独立的 `ov backup-account <file.jsonl>` 保存当前账号的用户 ID、
+用户角色（user/admin/global）、用户组、组成员关系及冻结文件设置；数据包 manifest 不内嵌账号注册表。
+API Key、密钥哈希、OAuth token、ROOT 密钥、服务配置
 和插件角色定义不包含在身份快照中；没有账号存储的嵌入式/dev 部署可生成内容备份，
 但显式要求备份账号时会报错。
 用户文件仍属于内容树，包括可能存放外部凭证的 privacy 配置，因此需要保护归档。
@@ -206,34 +206,42 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 
 如果目标 account 已存在，使用它的 admin key，不要重复创建。如果其中已有业务数据，不要直接照抄这条恢复命令：先暂停写入、备份目标，并比对包内路径和目标内容，明确允许覆盖或删除的内容，或使用独立的干净目标。`overwrite` 会替换同路径内容，并删除备份声明 scope 内包中没有的旧路径；文件与目录的类型冲突可能删除已有子树。`fail` 检查 scope 根是否存在，不是逐文件冲突预检；`skip` 在 scope 已存在时跳过整次恢复。每次备份/恢复均以 account 为边界；其他 account 需要使用对应身份分别处理。
 
-使用 `ov backup ./backup.ovpack --include-account` 备份身份，再使用
-`ov restore ./backup.ovpack --on-conflict overwrite --account-mode restore` 恢复。
-两个参数都需显式选择：备份默认仅包含内容；恢复默认 `--account-mode preserve`，
-保留账号注册表。显式 `restore` 要求包内有账号快照且服务端配置了账号存储。
+账号和数据分别保存：
 
-设置 `--account-mode restore` 时，先在当前目标账号补建缺失用户并恢复角色、组成员关系，再恢复内容，
-最后应用冻结文件设置。manifest 的源 `account_id` 用于记录来源，不切换目标账号；
+```bash
+ov backup-account ./backups/account.jsonl
+ov backup ./backups/openviking.ovpack
+# 切换到已初始化目标账号的管理员配置后：
+ov restore-account ./backups/account.jsonl
+ov restore ./backups/openviking.ovpack --on-conflict overwrite
+```
+
+账号操作要求配置账号存储及 ROOT 或 ADMIN 权限，无需初始化内容和向量存储。
+两个账号命令均同步执行，不接受数据包参数。
+`restore-account` 在当前目标账号补建缺失用户并恢复角色、组成员关系和冻结设置。
+JSONL 头部的源 `account_id` 用于记录来源，不切换目标账号；
 可以恢复到另一个已初始化账号。目标已有用户的 API Key 保留，角色修改会即时影响
 其授权。补建的用户没有 API Key；通过管理员的 regenerate-key API 生成目标密钥后再切换客户端。
-旧备份没有 `account` 字段时仍仅恢复内容，需要手动注册用户。新备份应使用支持账号快照的
-服务端恢复；旧服务端不能恢复新增的身份元数据。
+数据备份和恢复不依赖账号文件；旧包内嵌的账号元数据也不会由数据恢复回放。
 
 身份恢复是合并：目标后来新增的用户和组保留；包内同名组的成员会精确恢复为快照列表，
 包内用户恢复为保存的角色。内容仍按 `on_conflict` 处理。因此 T1 备份 A，T2 删除 A、
 创建 B，T3 overwrite 恢复后，A 身份和数据恢复，B 身份保留；B 在声明 scope 内的
-包外数据会删除。A 的旧密钥不会重新生效。`skip` 或 `fail` 命中 scope 冲突时不修改身份。
+包外数据会删除。A 的旧密钥不会重新生效。数据 scope 冲突不会撤销已完成的独立账号恢复。
 
-身份结构和引用在包准备阶段校验；目标清单和向量校验完成后，在首次身份或内容修改前
+完整 JSONL 文件、身份结构和引用在修改注册表前校验；在首次身份修改前
 执行一次账号状态、删除状态和权限预检，并复用读取结果恢复身份。ADMIN 不得通过恢复
 创建 GLOBAL 用户、改变其冻结设置或增删其组成员关系；GLOBAL 不能原地转换为其他角色，
 ROOT 也不能绕过该限制。恢复不会降级正在执行的 ADMIN 操作人。
-新冻结设置仍要求 USER 目标，现有冻结文件仍会阻止内容修改；需要先按管理员流程解除
-相应限制，再恢复。用户与组总数最多 100,000，成员关系最多 1,000,000。
+新冻结设置仍要求 USER 目标，已恢复的冻结文件仍会阻止后续内容修改；需要按管理员流程
+先解除相应限制，再恢复数据，最后重新应用这些冻结设置。
+用户与组总数最多 100,000，成员关系最多 1,000,000；文件最多 256 MiB，单条 JSONL 记录最多 1 MiB。
+成员关系逐条保存，空组也保留。
 备份批量读取用户角色、冻结设置和待删除状态，存在待删除用户时拒绝备份。
 FileStore 只重读一次持久化用户文件；SQL 存储批量读取用户和组成员，
 RedisMySQL 的这些维护读取绕过 Redis。多次读取不构成原子快照。
 备份和恢复期间也应暂停身份管理写入。注册表和内容没有跨存储事务或自动回滚，
-失败可能留下部分身份修改；排除失败原因后可用同一包重新执行 overwrite。
+账号恢复失败可能留下部分身份修改；排除失败原因后可用同一 JSONL 文件重新执行 `ov restore-account`。
 
 ## Python SDK
 
@@ -269,16 +277,16 @@ def migrate_project():
 全量备份：
 
 ```python
+client.backup_account(to="./backups/account.jsonl")
 client.backup_ovpack(
     to="./backups/openviking.ovpack",
     include_vectors=True,
-    include_account=True,
 )
+client.restore_account(file_path="./backups/account.jsonl")
 client.restore_ovpack(
     file_path="./backups/openviking.ovpack",
     on_conflict="overwrite",
     vector_mode="auto",
-    account_mode="restore",
 )
 ```
 
@@ -519,8 +527,8 @@ id, uri, account_id, owner_user_id, owner_space,
 created_at, updated_at, active_count
 ```
 
-用户归属从 `viking://user/{user_id}` 路径重建；传 `--include-account` 的账号备份另带 `account` 身份快照，
-普通 export/import 不迁移身份。API Key 不属于身份快照。
+用户归属从 `viking://user/{user_id}` 路径重建；独立的 `backup-account` JSONL 文件保存身份快照，
+export/import 和数据 backup/restore 不迁移身份。API Key 不属于身份快照。
 
 如果使用 `--include-vectors`，会额外导出纯 dense 向量和 embedding 元数据。导入时即使恢复
 dense 快照，也会按目标 URI、目标账号和当前时间重建运行态字段。hybrid index 当前不支持

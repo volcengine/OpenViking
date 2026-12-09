@@ -1220,7 +1220,9 @@ export class OpenVikingClient {
         if (error instanceof OpenVikingError && error.statusCode) throw error;
         lastError = error;
         if (attempt < 2)
-          await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+          await new Promise((resolve) =>
+            setTimeout(resolve, 200 * (attempt + 1)),
+          );
       }
     }
     throw lastError;
@@ -1241,7 +1243,9 @@ export class OpenVikingClient {
           typeof task.error === "string" ? task.error : "OVPack task failed",
           {
             code: typeof result.code === "string" ? result.code : "INTERNAL",
-            ...(result.details && typeof result.details === "object" && !Array.isArray(result.details)
+            ...(result.details &&
+            typeof result.details === "object" &&
+            !Array.isArray(result.details)
               ? { details: result.details as JsonObject }
               : {}),
           },
@@ -1334,7 +1338,6 @@ export class OpenVikingClient {
   ): Promise<string> {
     const body = compact({
       include_vectors: includeVectors,
-      include_account: options.includeAccount ? true : undefined,
     });
     if (options.maxPartSize !== undefined) {
       return this.downloadPackBundle(
@@ -1402,14 +1405,6 @@ export class OpenVikingClient {
     source: string,
     options: ImportPackOptions = {},
   ): Promise<string> {
-    if (
-      options.accountMode !== undefined &&
-      options.accountMode !== "preserve" &&
-      options.accountMode !== "restore"
-    )
-      throw new TypeError(
-        "OpenViking: account_mode must be preserve or restore",
-      );
     const bundle = await detectNodePackBundle(source);
     let uploadFields: JsonObject;
     if (bundle) {
@@ -1442,13 +1437,44 @@ export class OpenVikingClient {
           ...uploadFields,
           on_conflict: options.onConflict,
           vector_mode: options.vectorMode,
-          account_mode:
-            options.accountMode === "restore" ? "restore" : undefined,
         }),
       },
     );
     return result.uri;
   }
+  /** Download an independent credential-free account JSONL snapshot. */
+  async backupAccount(
+    to: string,
+    options: RequestOptions = {},
+  ): Promise<string> {
+    const fs = await import("node:fs/promises");
+    const path = await import("node:path");
+    const info = await fs.stat(to).catch(() => undefined);
+    const output = info?.isDirectory()
+      ? path.join(to, "openviking-account.jsonl")
+      : to;
+    return this.downloadToFile(
+      "/api/v1/pack/account/backup",
+      {},
+      output,
+      options.signal,
+    );
+  }
+
+  /** Merge metadata from a standalone account snapshot into the current account. */
+  async restoreAccount(
+    source: string,
+  ): Promise<import("./types.js").AccountRestoreResult> {
+    const local = await nodePathToBlob(source, { allowDirectory: false });
+    if (!local)
+      throw new TypeError(
+        "OpenViking: restoreAccount requires an existing Node.js local file",
+      );
+    return this.request("POST", "/api/v1/pack/account/restore", {
+      body: { temp_file_id: await this.upload(local.blob, local.filename) },
+    });
+  }
+
   /** Save named inputs without execution; compile_name is required and returned unchanged. */
   createCompileTask(
     input: CompileInput & { compile_name: string },

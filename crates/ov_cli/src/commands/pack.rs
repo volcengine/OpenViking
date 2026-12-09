@@ -50,7 +50,6 @@ pub async fn backup(
     client: &HttpClient,
     to: Option<&str>,
     include_vectors: bool,
-    include_account: bool,
     max_part_size: Option<u64>,
     wait: bool,
     format: OutputFormat,
@@ -60,7 +59,6 @@ pub async fn backup(
         .backup_ovpack(
             output_path(to, wait)?,
             include_vectors,
-            include_account,
             max_part_size,
             matches!(format, OutputFormat::Table),
         )
@@ -107,7 +105,6 @@ pub async fn restore(
     file_path: &str,
     on_conflict: Option<&str>,
     vector_mode: Option<&str>,
-    account_mode: &str,
     wait: bool,
     format: OutputFormat,
     compact: bool,
@@ -117,11 +114,32 @@ pub async fn restore(
             file_path,
             on_conflict,
             vector_mode,
-            account_mode,
             wait,
             matches!(format, OutputFormat::Table),
         )
         .await?;
+    output_success(&result, format, compact);
+    Ok(())
+}
+
+pub async fn backup_account(
+    client: &HttpClient,
+    to: &str,
+    format: OutputFormat,
+    compact: bool,
+) -> Result<()> {
+    let result = client.backup_account(to).await?;
+    output_success(&result, format, compact);
+    Ok(())
+}
+
+pub async fn restore_account(
+    client: &HttpClient,
+    file_path: &str,
+    format: OutputFormat,
+    compact: bool,
+) -> Result<()> {
+    let result = client.restore_account(file_path).await?;
     output_success(&result, format, compact);
     Ok(())
 }

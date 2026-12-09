@@ -2077,14 +2077,10 @@ impl HttpClient {
         &self,
         to: Option<&str>,
         include_vectors: bool,
-        include_account: bool,
         max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
-        let mut body = serde_json::json!({"include_vectors": include_vectors});
-        if include_account {
-            body["include_account"] = serde_json::json!(true);
-        }
+        let body = serde_json::json!({"include_vectors": include_vectors});
         self.request_pack(
             "/api/v1/pack/backup",
             body,
@@ -2201,23 +2197,14 @@ impl HttpClient {
         file_path: &str,
         on_conflict: Option<&str>,
         vector_mode: Option<&str>,
-        account_mode: &str,
         wait: bool,
         show_progress: bool,
     ) -> Result<serde_json::Value> {
-        if !matches!(account_mode, "preserve" | "restore") {
-            return Err(Error::Client(
-                "account_mode must be preserve or restore".into(),
-            ));
-        }
         let conflict_policy = on_conflict.unwrap_or("fail");
         let mut body = serde_json::json!({
             "on_conflict": conflict_policy,
             "vector_mode": vector_mode.unwrap_or("auto"),
         });
-        if account_mode == "restore" {
-            body["account_mode"] = serde_json::json!(account_mode);
-        }
         self.upload_pack_input(Path::new(file_path), wait, show_progress, &mut body)
             .await?;
         self.post_pack_operation(
@@ -2226,6 +2213,44 @@ impl HttpClient {
             wait,
             show_progress,
             "Validating and restoring OVPack on server",
+        )
+        .await
+    }
+
+    pub async fn backup_account(&self, to: &str) -> Result<Value> {
+        let request = self
+            .pack_http()
+            .post(format!("{}/api/v1/pack/account/backup", self.base.base_url))
+            .headers(self.base.build_headers())
+            .query(&[("profile", "0")]);
+        let response = self.send_pack_download(request).await?;
+        let status = response.status();
+        if !status.is_success() {
+            let bytes = tokio::time::timeout(self.timeout, response.bytes())
+                .await
+                .map_err(|_| Error::Timeout("Waiting for account backup error".into()))?
+                .map_err(|e| Error::from_reqwest("Failed to read error response", e))?;
+            return Err(crate::base_client::api_error_from_body(&bytes, status));
+        }
+        let path = Path::new(to);
+        let final_path = if path.is_dir() {
+            path.join("openviking-account.jsonl")
+        } else {
+            path.to_path_buf()
+        };
+        let mut limiter = DownloadLimiter::new(self.pack_download_bytes_per_second);
+        self.stream_response_to_file(response, &final_path, None, &mut limiter)
+            .await?;
+        Ok(json!({"file": final_path.to_string_lossy()}))
+    }
+
+    pub async fn restore_account(&self, file_path: &str) -> Result<Value> {
+        let temp_file_id = self
+            .upload_pack_file(Path::new(file_path), true, false)
+            .await?;
+        self.post(
+            "/api/v1/pack/account/restore",
+            &json!({"temp_file_id": temp_file_id}),
         )
         .await
     }
@@ -2939,6 +2964,35 @@ mod tests {
     use tokio::sync::oneshot;
 
     #[tokio::test]
+    async fn independent_account_download_publishes_file_and_preserves_it_on_http_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let body = "{\"kind\":\"openviking.account\",\"version\":1,\"account_id\":\"acme\"}\n";
+        let base_url = spawn_test_response("200 OK", body).await;
+        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+        let result = client
+            .backup_account(directory.path().to_str().unwrap())
+            .await
+            .unwrap();
+        let destination = directory.path().join("openviking-account.jsonl");
+        assert_eq!(result["file"], destination.to_str().unwrap());
+        assert_eq!(std::fs::read_to_string(&destination).unwrap(), body);
+
+        let base_url = spawn_test_response(
+            "403 Forbidden",
+            r#"{"error":{"code":"PERMISSION_DENIED","message":"admin required"}}"#,
+        )
+        .await;
+        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+        let error = client
+            .backup_account(destination.to_str().unwrap())
+            .await
+            .unwrap_err();
+        assert!(matches!(error, crate::error::Error::Api { status: Some(403), .. }));
+        assert_eq!(std::fs::read_to_string(&destination).unwrap(), body);
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
     async fn admin_group_members_send_singleton_json_to_collection_route() {
         for method in ["PUT", "DELETE"] {
             let (base_url, request_rx) = spawn_request_capture_server().await;
@@ -3349,7 +3403,7 @@ mod tests {
             .unwrap();
         let start = Instant::now();
         capped_client
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, false, None, false)
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
             .await
             .unwrap();
         let capped_elapsed = start.elapsed();
@@ -3362,14 +3416,14 @@ mod tests {
             .clone()
             .with_pack_download_mbps(0.0)
             .unwrap()
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, false, None, false)
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
             .await
             .unwrap();
         assert!(start.elapsed() < capped_elapsed);
         assert_eq!(std::fs::read(&single_path).unwrap(), body2);
 
         let error = capped_client
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, false, None, false)
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
             .await
             .unwrap_err();
         assert!(matches!(error, crate::error::Error::Timeout(_)));

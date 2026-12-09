@@ -331,10 +331,9 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 Back up the current account as a restore-only `.ovpack` file. The backup includes
 `viking://resources`, all `viking://user/{user_id}` content, and `viking://agent`. Sessions
 are included through the user namespace under `user/{user_id}/sessions`. It
-excludes internal runtime data such as `temp` and `queue`. With `include_account=true`
-and a configured account store, the manifest's `account` field also includes users, roles, groups,
-memberships, and frozen-file settings, excluding OpenViking API keys and key
-hashes. Files under user privacy-config directories are included and can contain
+excludes internal runtime data such as `temp` and `queue`. Account registry metadata is
+saved separately through `backup_account`; it is never embedded in the data manifest.
+Files under user privacy-config directories are included and can contain
 external-service secrets. Only ROOT or ADMIN can call this endpoint. Set
 `include_vectors=true` to include compatible
 pure-dense vector snapshots; hybrid index types reject vector snapshot export.
@@ -346,12 +345,7 @@ server still accepts OVPack v3 backups containing only `resources` and `user`.
 Backup reads live files and does not provide an atomic point-in-time snapshot.
 Callers that require strict consistency should pause writes during the backup window.
 
-`include_account` defaults to `false`. Explicit account backup without a configured
-store fails before creating the archive. The flag also applies to async and multi-part backups.
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| include_account | boolean | No | false | Include users, roles, groups, memberships, and frozen-file settings |
+Data backup works without a configured account store, including async and multi-part backups.
 
 ```
 POST /api/v1/pack/backup
@@ -384,7 +378,7 @@ CLI:
 ```bash
 ov backup ./backups/openviking.ovpack
 ov backup ./backups/openviking.ovpack --include-vectors
-ov backup ./backups/openviking.ovpack --include-account
+ov backup-account ./backups/account.jsonl
 ```
 
 **Response**
@@ -400,6 +394,56 @@ Content-Disposition: attachment; filename="openviking-backup.ovpack"
 ```
 
 The Go SDK and CLI write the stream to the requested path and return or print that local path.
+
+---
+
+### backup_account / restore_account
+
+Account registry metadata is an independent UTF-8 JSONL artifact. Both endpoints are
+synchronous, require ROOT or ADMIN in the current account, and require a configured
+account store. Content and vector storage are not required.
+
+```text
+POST /api/v1/pack/account/backup
+POST /api/v1/pack/account/restore
+```
+
+Backup takes no body and returns `application/x-ndjson` with filename
+`openviking-account.jsonl`. Restore takes `{"temp_file_id":"<uploaded-jsonl-id>"}` after
+upload through `/api/v1/resources/temp_upload` and returns:
+
+```json
+{"status":"ok","result":{"account_id":"target","users":1,"groups":1,"memberships":1}}
+```
+
+Example artifact (group records must precede their membership records):
+
+```jsonl
+{"kind":"openviking.account","version":1,"account_id":"source"}
+{"type":"user","user_id":"alice","role":"user","frozen_files":[]}
+{"type":"group","group_id":"team"}
+{"type":"membership","group_id":"team","user_id":"alice"}
+```
+
+The full file is validated before any registry write. Limits are 100,000 users plus
+groups, 1,000,000 memberships, 256 MiB per file and 1 MiB per record. Credentials
+and extra record fields are rejected. Empty groups are preserved.
+Existing user keys and target-only users/groups survive; saved users regain their
+roles and saved groups regain exact membership. Newly created users have no API key.
+The header's source account records provenance; the authenticated target account
+determines the destination. Target state is read once directly from the account
+provider before mutation, bypassing Redis caches. Reads and writes are not an atomic
+transaction; interrupted restores may leave partial registry changes and can be retried.
+See the [guide](../guides/09-ovpack.md) for GLOBAL and frozen-setting restrictions.
+
+```bash
+ov backup-account ./backups/account.jsonl
+ov restore-account ./backups/account.jsonl
+```
+
+SDK methods: Python `backup_account(to)` / `restore_account(file_path)`,
+Go `BackupAccount(ctx, to)` / `RestoreAccount(ctx, filePath)`,
+TypeScript `backupAccount(to)` / `restoreAccount(source)`.
 
 ---
 
@@ -421,26 +465,13 @@ remains a scope-root-level skip, but the complete manifest, content checksums,
 and vector metadata are validated before it can return. Corrupt backups fail
 even with `skip`.
 
-With `account_mode=restore`, backups with `account` snapshots restore missing users, roles, and group
-memberships before content, then apply frozen settings. Existing keys survive;
-new users have no key until an administrator calls the regenerate-key API.
-Target-only users/groups survive; saved groups regain exact membership. The
-source `account_id` does not switch the current target account. The default
-`account_mode=preserve` restores content while leaving the registry unchanged,
-including when the package contains identities or no account store is configured.
-Explicit `restore` without an account snapshot or a configured store is rejected.
-Target account/deletion state and permissions are batch-read directly from the
-account store once after inventory/vector validation, before the first write;
-RedisMySQL bypasses Redis, and the resulting state is reused for identity changes.
-Identity preflight failures and scope conflicts with
-`skip`/`fail` do not change the registry; later execution failures do not roll it
-back. See the [OVPack guide](../guides/09-ovpack.md) for GLOBAL restrictions,
-freeze rules, and merge semantics.
+Data restore leaves the account registry unchanged and does not read a sibling account
+snapshot. Restore identities separately with `restore_account`, then restore content.
+See the [OVPack guide](../guides/09-ovpack.md) for merge semantics and frozen-file restrictions.
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | temp_file_id | string | Yes | - | Temporary upload file ID |
-| account_mode | string | No | preserve | `preserve` leaves identities unchanged; `restore` merges the saved account snapshot |
 | on_conflict | string | No | fail | Conflict policy: `fail`, `overwrite`, or `skip` |
 | vector_mode | string | No | auto | Vector handling: `auto`, `recompute`, or `require` |
 

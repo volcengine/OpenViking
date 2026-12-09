@@ -919,7 +919,10 @@ describe("OpenVikingClient", () => {
         const pathname = new URL(String(input)).pathname;
         if (pathname === "/api/v1/pack/export")
           return new Response(
-            JSON.stringify({ status: "ok", result: { task_id: "t1", status: "accepted" } }),
+            JSON.stringify({
+              status: "ok",
+              result: { task_id: "t1", status: "accepted" },
+            }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
         if (pathname === "/api/v1/tasks/t1")
@@ -991,7 +994,11 @@ describe("OpenVikingClient", () => {
       ).toBe("viking://resources/imported/docs");
 
       // Path traversal in manifest.json must be rejected before uploading.
-      for (const badName of ["../docs.ovpack", "/etc/passwd", "sub/part-0001.ovpack"]) {
+      for (const badName of [
+        "../docs.ovpack",
+        "/etc/passwd",
+        "sub/part-0001.ovpack",
+      ]) {
         await writeFile(
           join(bundleDir, "manifest.json"),
           JSON.stringify({
@@ -1173,32 +1180,40 @@ describe("OpenVikingClient", () => {
     }
   });
 
-  it.each([false, true])("sends opt-in account flags: %s", async (enabled) => {
+  it("uses independent account snapshot endpoints", async () => {
     const directory = await mkdtemp(join(tmpdir(), "openviking-pack-account-"));
     try {
-      const path = join(directory, "backup.ovpack");
+      const path = join(directory, "openviking-account.jsonl");
       const fetcher = vi
         .fn<typeof fetch>()
-        .mockResolvedValueOnce(new Response("archive"))
+        .mockResolvedValueOnce(new Response("snapshot"))
         .mockResolvedValueOnce(ok({ temp_file_id: "upload" }))
-        .mockResolvedValueOnce(ok({ uri: "viking://" }));
+        .mockResolvedValueOnce(
+          ok({ account_id: "target", users: 1, groups: 0, memberships: 0 }),
+        );
       const client = new OpenVikingClient({
         baseUrl: "https://example.com",
         fetch: fetcher,
       });
-      await client.backupOVPack(path, false, { includeAccount: enabled });
+      expect(await client.backupAccount(directory)).toBe(path);
+      expect(String(fetcher.mock.calls[0]![0])).toContain(
+        "/api/v1/pack/account/backup",
+      );
+      expect(await readFile(path, "utf8")).toBe("snapshot");
       const backup = JSON.parse(String(fetcher.mock.calls[0]![1]?.body));
-      expect(backup).toEqual({
-        include_vectors: false,
-        ...(enabled ? { include_account: true } : {}),
+      expect(backup).toEqual({});
+      expect(await client.restoreAccount(path)).toEqual({
+        account_id: "target",
+        users: 1,
+        groups: 0,
+        memberships: 0,
       });
-      await client.restoreOVPack(path, {
-        accountMode: enabled ? "restore" : "preserve",
-      });
+      expect(String(fetcher.mock.calls[2]![0])).toContain(
+        "/api/v1/pack/account/restore",
+      );
       const restore = JSON.parse(String(fetcher.mock.calls[2]![1]?.body));
       expect(restore).toEqual({
         temp_file_id: "upload",
-        ...(enabled ? { account_mode: "restore" } : {}),
       });
     } finally {
       await rm(directory, { recursive: true, force: true });

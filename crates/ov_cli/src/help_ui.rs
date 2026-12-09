@@ -85,7 +85,7 @@ const CONFIG_STATUS: &[HelpCommand] = help_commands![
 ];
 
 const IMPORT_EXPORT_SESSIONS: &[HelpCommand] = help_commands![
-    "import", "export", "backup", "restore", "snapshot", "session", "privacy"
+    "import", "export", "backup", "restore", "backup-account", "restore-account", "snapshot", "session", "privacy"
 ];
 
 const INTERACTIVE_ADMIN: &[HelpCommand] = help_commands![
@@ -875,6 +875,30 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
         next_steps: &[HelpItem {
             label: "ov import ./file.ovpack <target-uri>",
             description: "Import the exported pack elsewhere.",
+        }],
+    },
+    CommandHelpSpec {
+        path: &["backup-account"],
+        purpose: "Back up account users, roles, groups, memberships, and frozen settings to an independent JSONL file without API keys.",
+        examples: &[HelpItem {
+            label: "ov backup-account ./backups/account.jsonl",
+            description: "Save registry metadata separately from the OVPack data archive.",
+        }],
+        next_steps: &[HelpItem {
+            label: "ov backup ./backups/data.ovpack",
+            description: "Back up content separately during the same maintenance window.",
+        }],
+    },
+    CommandHelpSpec {
+        path: &["restore-account"],
+        purpose: "Merge an independent account JSONL snapshot into the current initialized account, preserving existing keys.",
+        examples: &[HelpItem {
+            label: "ov restore-account ./backups/account.jsonl",
+            description: "Restore users and groups before restoring content.",
+        }],
+        next_steps: &[HelpItem {
+            label: "ov restore ./backups/data.ovpack --on-conflict overwrite",
+            description: "Restore content after reviewing target data and frozen restrictions.",
         }],
     },
     CommandHelpSpec {

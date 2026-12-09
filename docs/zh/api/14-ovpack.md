@@ -329,8 +329,8 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 将当前账号的内容备份为只能通过 restore 恢复的 `.ovpack` 文件。备份包含
 `viking://resources`、所有 `viking://user/{user_id}` 和 `viking://agent`。Session 会通过 user 命名空间下的
 `user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据。
-显式设置 `include_account=true` 且配置账号存储时，manifest 的 `account` 字段还包含用户、角色、用户组、成员关系和冻结文件设置，
-不包含用于登录 OpenViking 的 API Key 或密钥哈希。用户 privacy 配置目录会包含在备份中，
+账号注册表通过独立的 `backup_account` 接口保存，不内嵌到数据包 manifest。
+用户 privacy 配置目录会包含在数据备份中，
 其中可能有外部服务密钥。该接口仅允许 ROOT 或 ADMIN 调用。
 设置 `include_vectors=true` 时，会额外导出兼容的纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝导出向量快照。
 
@@ -338,12 +338,7 @@ ZIP 包含导出文件的内容，本身不提供备份加密。含 `agent` 的�
 
 备份是在线逐文件读取，不保证同一时刻的原子快照。需要严格一致性时，调用方应在备份窗口暂停写入。
 
-`include_account` 默认 `false`。显式备份账号但没有配置账号存储时，会在生成归档前失败。
-该参数同样适用于异步和分片备份。
-
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| include_account | boolean | 否 | false | 包含用户、角色、用户组、成员关系和冻结文件设置 |
+数据备份无需配置账号存储，异步和分片备份也是如此。
 
 ```
 POST /api/v1/pack/backup
@@ -376,7 +371,7 @@ CLI：
 ```bash
 ov backup ./backups/openviking.ovpack
 ov backup ./backups/openviking.ovpack --include-vectors
-ov backup ./backups/openviking.ovpack --include-account
+ov backup-account ./backups/account.jsonl
 ```
 
 **响应**
@@ -395,6 +390,52 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 
 ---
 
+### backup_account / restore_account
+
+账号注册表保存为独立的 UTF-8 JSONL 文件。两个接口均同步执行，要求当前账号的
+ROOT 或 ADMIN 权限及已配置的账号存储，无需内容和向量存储。
+
+```text
+POST /api/v1/pack/account/backup
+POST /api/v1/pack/account/restore
+```
+
+备份无需请求体，返回 `application/x-ndjson`，下载文件名为 `openviking-account.jsonl`。
+恢复先通过 `/api/v1/resources/temp_upload` 上传 JSONL，再传
+`{"temp_file_id":"<uploaded-jsonl-id>"}`，响应示例：
+
+```json
+{"status":"ok","result":{"account_id":"target","users":1,"groups":1,"memberships":1}}
+```
+
+文件格式示例（组记录必须先于该组的成员记录）：
+
+```jsonl
+{"kind":"openviking.account","version":1,"account_id":"source"}
+{"type":"user","user_id":"alice","role":"user","frozen_files":[]}
+{"type":"group","group_id":"team"}
+{"type":"membership","group_id":"team","user_id":"alice"}
+```
+
+恢复在注册表写入前完整校验文件。上限为用户加组共 100,000、成员关系 1,000,000、
+文件 256 MiB、单条记录 1 MiB；拒绝凭证和额外记录字段，保留空组。
+已有用户密钥和目标独有用户/组保留；快照用户恢复角色，快照组恢复精确成员。
+补建用户没有 API Key。头部源账号仅记录来源，当前认证账号决定恢复目标。
+首次修改前直接从账号存储读取一次目标状态，绕过 Redis 缓存。
+读取和写入不组成原子事务，中断可能留下部分身份修改，可使用同一文件重试。
+GLOBAL 和冻结设置限制见 [指南](../guides/09-ovpack.md)。
+
+```bash
+ov backup-account ./backups/account.jsonl
+ov restore-account ./backups/account.jsonl
+```
+
+SDK：Python `backup_account(to)` / `restore_account(file_path)`，
+Go `BackupAccount(ctx, to)` / `RestoreAccount(ctx, filePath)`，
+TypeScript `backupAccount(to)` / `restoreAccount(source)`。
+
+---
+
 ### restore_ovpack
 
 将 `backup_ovpack` 生成的备份包恢复到目标账号内对应的 URI 根目录。普通 import 不接受备份包。
@@ -408,22 +449,15 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 `skip` 仍是 scope root 级跳过，但返回前也会完整校验 manifest、内容 checksum 和向量元数据。
 损坏的备份不会因为 `skip` 而返回成功。
 
-设置 `account_mode=restore` 时，含 `account` 快照的备份会先补建用户并恢复角色、组成员关系，数据完成后应用冻结设置。
-目标已有密钥保留；补建用户没有密钥，需通过管理员 regenerate-key API 生成。
-目标新增用户和组保留，包内组成员精确恢复；源 `account_id` 不改变当前目标账号。
-默认 `account_mode=preserve` 仅恢复内容，保留账号注册表；包内含身份快照或未配置账号存储时也可使用。
-显式 `restore` 时，缺少账号快照或账号存储都会在修改目标前报错。
-目标清单和向量校验后、首次写入前，直接从账号存储批量读取状态并执行一次权限及
-删除状态预检，复用结果修改身份；RedisMySQL 绕过 Redis。
-身份预检失败及 scope 的 `skip`/`fail` 冲突均不修改身份；执行后的失败不自动回滚注册表。
-GLOBAL 管理、冻结规则及身份合并的完整语义见 [OVPack 指南](../guides/09-ovpack.md)。
+数据恢复不修改账号注册表，也不读取旁边的账号快照文件。
+先通过独立的 `restore_account` 恢复身份，再恢复内容。
+身份合并及冻结文件限制见 [OVPack 指南](../guides/09-ovpack.md)。
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | temp_file_id | string | 否 | - | 单文件备份 `.ovpack` 临时上传文件 ID（与多文件参数互斥） |
 | manifest_temp_file_id | string | 否 | - | 多文件备份 `manifest.json` 的临时上传文件 ID（需与 `part_temp_file_ids` 同时传入） |
 | part_temp_file_ids | string[] | 否 | - | 按 `part_index` 顺序排列的各分片 `.ovpack` 临时上传文件 ID 列表 |
-| account_mode | string | 否 | preserve | `preserve` 保留身份；`restore` 合并恢复账号快照 |
 | on_conflict | string | 否 | fail | 冲突策略：`fail`、`overwrite` 或 `skip` |
 | vector_mode | string | 否 | auto | 向量处理方式：`auto`、`recompute` 或 `require` |
 | wait | boolean | 否 | true | 是否等待处理完成；传 `false` 时需使用 `upload_mode=shared` 上传 |

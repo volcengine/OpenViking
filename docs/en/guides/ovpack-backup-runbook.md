@@ -26,8 +26,9 @@ service if the operation fails or the operator disconnects.
   file size, compression, and temporary files all affect capacity. The 256 MB
   part setting is not a process memory bound; a large file can occupy its own
   larger part.
-- OVPack backups with `--include-account` include the current account's users, roles, groups,
-  memberships, and frozen-file settings. Back up API-key registries, service
+- The independent `backup-account` JSONL file includes users, roles, groups,
+  memberships, and frozen-file settings; data manifests contain no account snapshot.
+  Back up API-key registries, service
   configuration, and other required infrastructure separately. OVPack contains supported
   resources, user content (including sessions), and agent content, not a whole
   instance backup. Exported content is plaintext even with storage encryption.
@@ -152,10 +153,14 @@ before treating this backup as sufficient.
 
 ## 4. Generate the server archive
 
-Submit an asynchronous multipart backup with dense vectors:
+While identity and content writers are paused, save the account snapshot outside the
+bundle directory and record its checksum. Then submit the data backup with dense vectors:
 
 ```bash
-ov backup --include-account --include-vectors --max-part-size 256MB --wait false
+mkdir -p ./backups
+ov backup-account ./backups/account.jsonl
+shasum -a 256 ./backups/account.jsonl
+ov backup --include-vectors --max-part-size 256MB --wait false
 ```
 
 Omit the local output path with `--wait false`. Save the returned task ID in the
@@ -245,7 +250,9 @@ using `overwrite`:
 
 ```bash
 OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
-  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require --account-mode restore
+  ov restore-account ./backups/account.jsonl
+OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
+  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require
 ```
 
 The synchronous example is suitable for small restores that finish within the
@@ -255,7 +262,7 @@ For large bundles, submit asynchronously instead:
 
 ```bash
 OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
-  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require --account-mode restore \
+  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require \
   --wait false
 
 export OV_RESTORE_TASK_ID='<returned-restore-task-id>'
@@ -275,14 +282,17 @@ incompatible/missing vectors instead of silently re-embedding. The restore does
 not provide an atomic replacement guarantee for an existing business account.
 Keep target writers paused; a failed restore may leave partial data.
 
-With `--account-mode restore`, backups restore missing users, roles, memberships, and frozen settings;
+`restore-account` restores missing users, roles, memberships, and frozen settings;
 verify these records. Newly restored users have no API key: generate target keys
 before checking their subtrees. Existing keys survive; source keys are not
-restored. Legacy backups without identity snapshots still need manual user registration.
-Account backup rejects pending-deletion users. Restore checks current account
-state once after inventory/vector validation and before the first write, using
+restored. Data backups without a separate account file need manual user registration.
+Account backup rejects pending-deletion users. Account restore checks current account
+state once after complete JSONL validation and before the first registry write, using
 direct batch reads (bypassing Redis). Keep identity writers paused as well:
 these reads and the content restore have no shared transaction.
+Restored frozen restrictions can block content restore. Unfreeze affected files through
+the administrator API before restoring data, then reapply the saved restrictions.
+Retain the account JSONL file, its checksum, and the data bundle together as separate artifacts.
 
 Check restored file/sidecar bytes, manifest file and record counts, representative
 portable scalars/tags, vector availability, and retrieval using known queries.

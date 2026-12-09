@@ -387,7 +387,6 @@ pub(super) async fn dispatch(
         Commands::Backup {
             to,
             include_vectors,
-            include_account,
             max_part_size,
             max_download_mbps,
             wait,
@@ -395,7 +394,6 @@ pub(super) async fn dispatch(
             handlers::handle_backup(
                 to,
                 include_vectors,
-                include_account,
                 max_part_size,
                 max_download_mbps,
                 wait,
@@ -424,10 +422,15 @@ pub(super) async fn dispatch(
             file_path,
             on_conflict,
             vector_mode,
-            account_mode,
             wait,
-        } => {
-            handlers::handle_restore(file_path, on_conflict, vector_mode, account_mode, wait, ctx)
+        } => handlers::handle_restore(file_path, on_conflict, vector_mode, wait, ctx).await,
+        Commands::BackupAccount { to } => {
+            let client = ctx.get_client();
+            commands::pack::backup_account(&client, &to, ctx.output_format, ctx.compact).await
+        }
+        Commands::RestoreAccount { file_path } => {
+            let client = ctx.get_client();
+            commands::pack::restore_account(&client, &file_path, ctx.output_format, ctx.compact)
                 .await
         }
         Commands::Wait => {

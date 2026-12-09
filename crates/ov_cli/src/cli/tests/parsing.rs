@@ -3,48 +3,26 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
-fn cli_account_pack_options_are_opt_in() {
-    let cli = Cli::try_parse_from(["ov", "backup", "backup.ovpack"]).unwrap();
-    assert!(matches!(
-        cli.command,
-        Commands::Backup {
-            include_account: false,
-            ..
-        }
-    ));
-    let cli = Cli::try_parse_from(["ov", "backup", "backup.ovpack", "--include-account"]).unwrap();
-    assert!(matches!(
-        cli.command,
-        Commands::Backup {
-            include_account: true,
-            ..
-        }
-    ));
-    let cli = Cli::try_parse_from(["ov", "restore", "backup.ovpack"]).unwrap();
+fn cli_account_commands_are_independent() {
+    let cli = Cli::try_parse_from(["ov", "backup-account", "account.jsonl"]).unwrap();
+    assert!(matches!(cli.command, Commands::BackupAccount { to } if to == "account.jsonl"));
+    let cli = Cli::try_parse_from(["ov", "restore-account", "account.jsonl"]).unwrap();
     assert!(
-        matches!(cli.command, Commands::Restore { account_mode, .. } if account_mode == "preserve")
+        matches!(cli.command, Commands::RestoreAccount { file_path } if file_path == "account.jsonl")
     );
-    let cli = Cli::try_parse_from([
-        "ov",
-        "restore",
-        "backup.ovpack",
-        "--account-mode",
-        "restore",
-    ])
-    .unwrap();
-    assert!(
-        matches!(cli.command, Commands::Restore { account_mode, .. } if account_mode == "restore")
-    );
+    assert!(Cli::try_parse_from(["ov", "backup", "backup.ovpack", "--include-account"]).is_err());
     assert!(
         Cli::try_parse_from([
             "ov",
             "restore",
             "backup.ovpack",
             "--account-mode",
-            "replace"
+            "restore"
         ])
         .is_err()
     );
+    assert!(Cli::try_parse_from(["ov", "backup-account"]).is_err());
+    assert!(Cli::try_parse_from(["ov", "restore-account"]).is_err());
 }
 
 #[test]
@@ -794,7 +772,10 @@ fn cli_import_rejects_removed_force_flag() {
         vec!["ov", "backup", "./out"],
         vec!["ov", "export", "viking://resources/demo", "./out"],
     ] {
-        match Cli::try_parse_from(command.iter().copied()).unwrap().command {
+        match Cli::try_parse_from(command.iter().copied())
+            .unwrap()
+            .command
+        {
             Commands::Backup {
                 max_download_mbps, ..
             }

@@ -1160,9 +1160,6 @@ pub(crate) enum Commands {
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
-        /// Include users, roles, groups, memberships, and frozen-file settings (excludes API keys)
-        #[arg(long, default_value_t = false, help_heading = "Common options")]
-        include_account: bool,
         /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
             long,
@@ -1241,15 +1238,6 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         vector_mode: Option<String>,
-        /// Account identities: preserve leaves them unchanged; restore merges the saved snapshot
-        #[arg(
-            long,
-            default_value = "preserve",
-            value_parser = ["preserve", "restore"],
-            value_name = "mode",
-            help_heading = "Common options"
-        )]
-        account_mode: String,
         /// Wait for OVPack processing to complete
         #[arg(
             long,
@@ -1259,6 +1247,17 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         wait: bool,
+    },
+    /// [Data] Back up users, roles, groups, memberships, and frozen settings without API keys
+    BackupAccount {
+        /// Output JSONL file path or existing directory
+        #[arg(value_name = "output")]
+        to: String,
+    },
+    /// [Data] Merge an independent account JSONL snapshot into the current account
+    RestoreAccount {
+        #[arg(value_name = "path")]
+        file_path: String,
     },
     // --- Interactive Tools ---
     /// [Interactive] Interactive TUI file explorer

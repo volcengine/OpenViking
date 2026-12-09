@@ -2555,11 +2555,8 @@ class AsyncHTTPClient:
         to: str,
         include_vectors: bool = False,
         max_part_size: Optional[int] = None,
-        include_account: bool = False,
     ) -> str:
         request_data: Dict[str, Any] = {"include_vectors": include_vectors}
-        if include_account:
-            request_data["include_account"] = True
         if max_part_size is not None:
             return await self._export_pack_bundle(
                 "/api/v1/pack/backup",
@@ -2614,13 +2611,8 @@ class AsyncHTTPClient:
         file_path: str,
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
-        account_mode: str = "preserve",
     ) -> str:
-        if account_mode not in {"preserve", "restore"}:
-            raise ValueError("account_mode must be preserve or restore")
         request_data: Dict[str, Any] = {}
-        if account_mode != "preserve":
-            request_data["account_mode"] = account_mode
         if on_conflict is not None:
             request_data["on_conflict"] = on_conflict
         if vector_mode is not None:
@@ -2640,6 +2632,25 @@ class AsyncHTTPClient:
         response = await self._request("POST", "/api/v1/pack/restore", json=request_data)
         result = self._handle_response(response)
         return result.get("uri", "")
+
+    async def backup_account(self, to: str) -> str:
+        """Download an independent credential-free account JSONL snapshot."""
+        path = Path(to)
+        if path.is_dir():
+            path /= "openviking-account.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        await self._stream_to_file("POST", "/api/v1/pack/account/backup", path)
+        return str(path)
+
+    async def restore_account(self, file_path: str) -> Dict[str, Any]:
+        """Merge account metadata independently of content restoration."""
+        if not Path(file_path).is_file():
+            raise ValueError(f"Path {file_path} is not a file")
+        temp_file_id = await self._upload_temp_file(file_path)
+        response = await self._request(
+            "POST", "/api/v1/pack/account/restore", json={"temp_file_id": temp_file_id}
+        )
+        return self._handle_response(response)
 
     async def check_consistency(self, uri: str) -> Dict[str, Any]:
         response = await self._request(
@@ -4059,14 +4070,12 @@ class SyncHTTPClient:
         to: str,
         include_vectors: bool = False,
         max_part_size: Optional[int] = None,
-        include_account: bool = False,
     ) -> str:
         return run_async(
             self._async_client.backup_ovpack(
                 to,
                 include_vectors=include_vectors,
                 max_part_size=max_part_size,
-                include_account=include_account,
             )
         )
 
@@ -4091,16 +4100,20 @@ class SyncHTTPClient:
         file_path: str,
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
-        account_mode: str = "preserve",
     ) -> str:
         return run_async(
             self._async_client.restore_ovpack(
                 file_path,
                 on_conflict=on_conflict,
                 vector_mode=vector_mode,
-                account_mode=account_mode,
             )
         )
+
+    def backup_account(self, to: str) -> str:
+        return run_async(self._async_client.backup_account(to))
+
+    def restore_account(self, file_path: str) -> Dict[str, Any]:
+        return run_async(self._async_client.restore_account(file_path))
 
     def check_consistency(self, uri: str) -> Dict[str, Any]:
         return run_async(self._async_client.check_consistency(uri))

@@ -48,16 +48,20 @@ export type UploadSource = string;
 /** Options shared by OVPack export and backup operations. */
 export interface ExportPackOptions extends RequestOptions {
   maxPartSize?: number;
-  /** Backup only; defaults to false. */
-  includeAccount?: boolean;
 }
 
 /** Options shared by OVPack import and restore operations. */
 export interface ImportPackOptions {
   onConflict?: PackConflictPolicy;
   vectorMode?: PackVectorMode;
-  /** Restore only; defaults to preserve. */
-  accountMode?: "preserve" | "restore";
+}
+
+/** Counts of identities and memberships applied from an account snapshot. */
+export interface AccountRestoreResult {
+  account_id: string;
+  users: number;
+  groups: number;
+  memberships: number;
 }
 
 /** Options for creating a filesystem snapshot. */

@@ -39,11 +39,7 @@ func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOpt
 // BackupOVPack backs up public scopes into a local restore-only .ovpack file or multi-part bundle directory.
 func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions) (string, error) {
 	includeVectors := opts != nil && opts.IncludeVectors
-	includeAccount := opts != nil && opts.IncludeAccount
 	payload := map[string]any{"include_vectors": includeVectors}
-	if includeAccount {
-		payload["include_account"] = true
-	}
 	if opts != nil && opts.MaxPartSize > 0 {
 		payload["max_part_size"] = opts.MaxPartSize
 		return c.downloadPackBundle(ctx, "/api/v1/pack/backup", payload, to)
@@ -413,14 +409,6 @@ func (c *Client) ImportOVPack(ctx context.Context, filePath, parent string, opts
 // RestoreOVPack restores a local backup .ovpack file or multi-part bundle.
 func (c *Client) RestoreOVPack(ctx context.Context, filePath string, opts *ImportPackOptions) (string, error) {
 	payload := map[string]any{}
-	if opts != nil && opts.AccountMode != "" {
-		if opts.AccountMode != "preserve" && opts.AccountMode != "restore" {
-			return "", fmt.Errorf("openviking: account_mode must be preserve or restore")
-		}
-		if opts.AccountMode != "preserve" {
-			payload["account_mode"] = opts.AccountMode
-		}
-	}
 	if err := c.populatePackUploadPayload(ctx, filePath, payload); err != nil {
 		return "", err
 	}
@@ -433,6 +421,38 @@ func (c *Client) RestoreOVPack(ctx context.Context, filePath string, opts *Impor
 	}
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/pack/restore", nil, payload, &result)
 	return result.URI, err
+}
+
+// AccountRestoreResult describes the metadata merged into the target account.
+type AccountRestoreResult struct {
+	AccountID   string `json:"account_id"`
+	Users       int    `json:"users"`
+	Groups      int    `json:"groups"`
+	Memberships int    `json:"memberships"`
+}
+
+// BackupAccount downloads an independent credential-free account JSONL snapshot.
+func (c *Client) BackupAccount(ctx context.Context, to string) (string, error) {
+	if to == "" {
+		to = "."
+	}
+	if info, err := os.Stat(to); err == nil && info.IsDir() {
+		to = filepath.Join(to, "openviking-account.jsonl")
+	}
+	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/account/backup", nil, to, "")
+	return to, err
+}
+
+// RestoreAccount merges metadata from a standalone snapshot into the current account.
+func (c *Client) RestoreAccount(ctx context.Context, filePath string) (*AccountRestoreResult, error) {
+	tempID, err := c.uploadPackFile(ctx, filePath)
+	if err != nil {
+		return nil, err
+	}
+	var result AccountRestoreResult
+	err = c.doJSON(ctx, http.MethodPost, "/api/v1/pack/account/restore", nil,
+		map[string]any{"temp_file_id": tempID}, &result)
+	return &result, err
 }
 
 func (c *Client) uploadPackFile(ctx context.Context, filePath string) (string, error) {

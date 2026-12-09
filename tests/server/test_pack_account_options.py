@@ -1,71 +1,94 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Account flags reach synchronous, async, and multipart HTTP operations."""
+"""Independent account HTTP routes, authorization and upload cleanup."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from pydantic import ValidationError
 
+from openviking.server.identity import Role
 from openviking.server.routers import pack
+from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
 from tests.misc.test_ovpack_account_backup import context
 
 
+def request():
+    return SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(config=None, api_key_manager=object())),
+    )
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("wait", [False, True])
-@pytest.mark.parametrize("multipart", [False, True])
-@pytest.mark.parametrize("enabled", [False, True])
-async def test_backup_http_account_option(monkeypatch, wait, multipart, enabled):
-    service = SimpleNamespace(
-        pack=SimpleNamespace(backup_ovpack=AsyncMock()),
-        pack_tasks=SimpleNamespace(
-            submit=AsyncMock(return_value={"task_id": "task"}),
-            run_archive_sync=AsyncMock(return_value={}),
-        ),
-    )
+@pytest.mark.parametrize("fail", [False, True])
+async def test_account_backup_download_cleanup(monkeypatch, fail):
+    paths = []
+
+    async def backup(path, ctx):
+        paths.append(Path(path))
+        Path(path).write_text('{"kind":"openviking.account"}\n')
+        if fail:
+            raise InvalidArgumentError("invalid snapshot")
+
+    service = SimpleNamespace(pack=SimpleNamespace(backup_account=backup))
     monkeypatch.setattr(pack, "get_service", lambda: service)
-    body = pack.BackupRequest(
-        include_account=enabled, wait=wait, max_part_size=10 if multipart else None
-    )
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(api_key_manager=object())))
-    result = await pack.backup_ovpack(request, body, context())
-    if not wait or multipart:
-        call = service.pack_tasks.submit if not wait else service.pack_tasks.run_archive_sync
-        assert call.call_args.args[1]["include_account"] is enabled
+    if fail:
+        with pytest.raises(InvalidArgumentError):
+            await pack.backup_account(request(), context())
     else:
-        assert service.pack.backup_ovpack.call_args.kwargs["include_account"] is enabled
-        await result.background()
+        response = await pack.backup_account(request(), context())
+        assert response.media_type == "application/x-ndjson"
+        assert response.filename == "openviking-account.jsonl"
+        assert paths[0].exists()
+        await response.background()
+    assert not paths[0].exists()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("wait", [False, True])
-@pytest.mark.parametrize("multipart", [False, True])
-@pytest.mark.parametrize("mode", ["preserve", "restore"])
-async def test_restore_http_account_option(monkeypatch, wait, multipart, mode):
-    service = SimpleNamespace(
-        pack=SimpleNamespace(
-            restore_ovpack=AsyncMock(return_value="viking://"),
-            restore_ovpack_bundle=AsyncMock(return_value="viking://"),
+@pytest.mark.parametrize("fail", [False, True])
+async def test_account_restore_consumes_upload_and_cleans_on_failure(monkeypatch, fail):
+    restore = AsyncMock(return_value={"account_id": "default", "users": 1})
+    if fail:
+        restore.side_effect = InvalidArgumentError("bad record")
+    monkeypatch.setattr(
+        pack,
+        "get_service",
+        lambda: SimpleNamespace(
+            pack=SimpleNamespace(restore_account=restore),
         ),
-        pack_tasks=SimpleNamespace(submit=AsyncMock(return_value={"task_id": "task"})),
     )
-    monkeypatch.setattr(pack, "get_service", lambda: service)
-    resolved = SimpleNamespace(local_path="archive", cleanup=AsyncMock())
+    resolved = SimpleNamespace(local_path="account.jsonl", cleanup=AsyncMock())
     store = SimpleNamespace(resolve_for_consume=AsyncMock(return_value=resolved))
     monkeypatch.setattr(pack.TempUploadStore, "build", lambda config: store)
-    fields = (
-        {"manifest_temp_file_id": "manifest", "part_temp_file_ids": ["part"]}
-        if multipart
-        else {"temp_file_id": "upload"}
-    )
-    body = pack.RestoreRequest(**fields, account_mode=mode, wait=wait)
-    request = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(config=None, api_key_manager=object()))
-    )
-    await pack.restore_ovpack(request, body, context())
-    if not wait:
-        assert service.pack_tasks.submit.call_args.args[1]["account_mode"] == mode
+    ctx = context()
+    body = pack.RestoreAccountRequest(temp_file_id="upload")
+    if fail:
+        with pytest.raises(InvalidArgumentError):
+            await pack.restore_account(request(), body, ctx)
     else:
-        call = service.pack.restore_ovpack_bundle if multipart else service.pack.restore_ovpack
-        assert call.call_args.kwargs["account_mode"] == mode
-        resolved.cleanup.assert_awaited_once()
+        result = await pack.restore_account(request(), body, ctx)
+        assert result.result["account_id"] == "default"
+    restore.assert_awaited_once_with("account.jsonl", ctx=ctx)
+    store.resolve_for_consume.assert_awaited_once_with("upload", ctx)
+    resolved.cleanup.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_account_routes_require_admin():
+    with pytest.raises(PermissionDeniedError):
+        await pack.backup_account(request(), context(role=Role.USER))
+    with pytest.raises(PermissionDeniedError):
+        await pack.restore_account(
+            request(),
+            pack.RestoreAccountRequest(temp_file_id="upload"),
+            context(role=Role.USER),
+        )
+
+
+def test_data_routes_reject_coupled_account_flags():
+    with pytest.raises(ValidationError):
+        pack.BackupRequest(include_account=True)
+    with pytest.raises(ValidationError):
+        pack.RestoreRequest(temp_file_id="upload", account_mode="restore")

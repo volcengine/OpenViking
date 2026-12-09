@@ -1209,52 +1209,43 @@ func TestBackupOVPackDoesNotPublishInterruptedDownload(t *testing.T) {
 	}
 }
 
-func TestPackAccountOptions(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		t.Run(fmt.Sprintf("account=%t", enabled), func(t *testing.T) {
-			client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/api/v1/resources/temp_upload" {
-					writeOK(t, w, map[string]any{"temp_file_id": "upload"})
-					return
-				}
-				var body map[string]any
-				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-					t.Fatal(err)
-				}
-				switch r.URL.Path {
-				case "/api/v1/pack/backup":
-					if enabled && body["include_account"] != true {
-						t.Fatalf("missing include_account: %v", body)
-					}
-					if !enabled && body["include_account"] != nil {
-						t.Fatalf("default backup sends new field: %v", body)
-					}
-					_, _ = w.Write([]byte("archive"))
-				case "/api/v1/pack/restore":
-					if enabled && body["account_mode"] != "restore" {
-						t.Fatalf("missing account_mode: %v", body)
-					}
-					if !enabled && body["account_mode"] != nil {
-						t.Fatalf("default restore sends new field: %v", body)
-					}
-					writeOK(t, w, map[string]any{"uri": "viking://"})
-				default:
-					t.Fatalf("unexpected path: %s", r.URL.Path)
-				}
-			}))
-			defer closeServer()
-			path := filepath.Join(t.TempDir(), "backup.ovpack")
-			if _, err := client.BackupOVPack(context.Background(), path, &PackOptions{IncludeAccount: enabled}); err != nil {
+func TestIndependentAccountSnapshot(t *testing.T) {
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/resources/temp_upload" {
+			writeOK(t, w, map[string]any{"temp_file_id": "upload"})
+			return
+		}
+		switch r.URL.Path {
+		case "/api/v1/pack/account/backup":
+			_, _ = w.Write([]byte("snapshot"))
+		case "/api/v1/pack/account/restore":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Fatal(err)
 			}
-			mode := "preserve"
-			if enabled {
-				mode = "restore"
+			if len(body) != 1 || body["temp_file_id"] != "upload" {
+				t.Fatalf("unexpected restore body: %v", body)
 			}
-			if _, err := client.RestoreOVPack(context.Background(), path, &ImportPackOptions{AccountMode: mode}); err != nil {
-				t.Fatal(err)
-			}
-		})
+			writeOK(t, w, map[string]any{"account_id": "target", "users": 1, "groups": 0, "memberships": 0})
+		default:
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	defer closeServer()
+	directory := t.TempDir()
+	path, err := client.BackupAccount(context.Background(), directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != filepath.Join(directory, "openviking-account.jsonl") {
+		t.Fatalf("unexpected output path: %s", path)
+	}
+	result, err := client.RestoreAccount(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.AccountID != "target" || result.Users != 1 {
+		t.Fatalf("unexpected restore result: %+v", result)
 	}
 }
 

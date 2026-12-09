@@ -7,11 +7,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service.pack_service import PackService
 from openviking.storage.ovpack.accounts import AccountRestore, capture_account_snapshot
 from openviking_cli.exceptions import FailedPreconditionError, InvalidArgumentError
 from tests.misc import test_ovpack_account_backup as shared
-from tests.misc.test_ovpack_import_policy import FakeBackupVikingFS
 
 manager = shared.manager
 registry_fs = shared.registry_fs
@@ -66,21 +64,11 @@ async def test_capture_user_state_limit_precedes_group_read(manager, monkeypatch
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("multipart", [False, True])
-async def test_restore_preflights_once_after_inventory(
-    indexed_fs, manager, tmp_path, monkeypatch, multipart
-):
-    fs, backend = indexed_fs
+async def test_restore_preflights_once_without_content_inventory(manager, tmp_path, monkeypatch):
     ctx = shared.context()
-    await fs.write_file_bytes(
-        "viking://resources/doc.txt", b"old", ctx=PackService._account_maintenance_ctx(ctx)
-    )
-    source = shared.pack_service(FakeBackupVikingFS(), manager)
-    archive = tmp_path / ("bundle" if multipart else "backup.ovpack")
-    if multipart:
-        await source.backup_ovpack_bundle(ctx, output_dir=str(archive), include_account=True)
-    else:
-        await source.backup_ovpack(str(archive), ctx, include_account=True)
+    source = shared.pack_service(None, manager)
+    archive = tmp_path / "account.jsonl"
+    await source.backup_account(str(archive), ctx)
     events = []
     original = AccountRestore.preflight
 
@@ -90,14 +78,10 @@ async def test_restore_preflights_once_after_inventory(
 
     from openviking.storage.ovpack.overwrite import OverwriteChanges
 
-    prepare = OverwriteChanges.prepare
-
-    async def inventory(changes, store):
-        events.append("inventory")
-        await prepare(changes, store)
-
     monkeypatch.setattr(AccountRestore, "preflight", preflight)
-    monkeypatch.setattr(OverwriteChanges, "prepare", inventory)
+    monkeypatch.setattr(
+        OverwriteChanges, "prepare", AsyncMock(side_effect=AssertionError("inventory"))
+    )
     for name in ("get_deletion", "get_frozen_files", "get_user_membership"):
         monkeypatch.setattr(manager, name, AsyncMock(side_effect=AssertionError("point read")))
     states = AsyncMock(wraps=manager.get_account_user_states)
@@ -106,52 +90,34 @@ async def test_restore_preflights_once_after_inventory(
     monkeypatch.setattr(manager, "get_account_user_states", states)
     monkeypatch.setattr(manager, "get_group_memberships", groups)
     monkeypatch.setattr(manager, "list_frozen_files", frozen)
-    monkeypatch.setattr("openviking.storage.ovpack.operations.vectorize_file", AsyncMock())
-    monkeypatch.setattr(
-        "openviking.storage.ovpack.operations.vectorize_directory_meta", AsyncMock()
-    )
-    target = shared.pack_service(fs, manager, backend)
-    restore = target.restore_ovpack_bundle if multipart else target.restore_ovpack
-    await restore(str(archive), ctx, on_conflict="overwrite", account_mode="restore")
-    assert events == ["inventory", "preflight"]
+    await source.restore_account(str(archive), ctx)
+    assert events == ["preflight"]
     states.assert_awaited_once()
     groups.assert_awaited_once()
     frozen.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("multipart", [False, True])
-async def test_restore_sees_peer_deletion_during_inventory_before_writes(
-    indexed_fs, manager, registry_fs, tmp_path, monkeypatch, multipart
+async def test_restore_sees_peer_deletion_after_backup_before_writes(
+    manager,
+    registry_fs,
+    tmp_path,
+    monkeypatch,
 ):
-    from openviking.storage.ovpack.overwrite import OverwriteChanges
-
-    fs, backend = indexed_fs
     ctx = shared.context()
-    maintenance = PackService._account_maintenance_ctx(ctx)
-    await fs.write_file_bytes("viking://resources/doc.txt", b"old", ctx=maintenance)
     await manager.register_user("default", "pending")
-    source = shared.pack_service(FakeBackupVikingFS(), manager)
-    archive = tmp_path / ("bundle" if multipart else "backup.ovpack")
-    if multipart:
-        await source.backup_ovpack_bundle(ctx, output_dir=str(archive), include_account=True)
-    else:
-        await source.backup_ovpack(str(archive), ctx, include_account=True)
+    source = shared.pack_service(None, manager)
+    archive = tmp_path / "account.jsonl"
+    await source.backup_account(str(archive), ctx)
     peer = build_api_key_manager(root_key="root-secret", viking_fs=registry_fs)
     await peer.load()
-    prepare = OverwriteChanges.prepare
-
-    async def inventory(changes, store):
-        await prepare(changes, store)
-        await peer.begin_deletion(
-            "default",
-            "pending",
-            task_id="peer-delete",
-            owner_account_id="default",
-            owner_user_id="operator",
-        )
-
-    monkeypatch.setattr(OverwriteChanges, "prepare", inventory)
+    await peer.begin_deletion(
+        "default",
+        "pending",
+        task_id="peer-delete",
+        owner_account_id="default",
+        owner_user_id="operator",
+    )
     writes = []
     for name in (
         "restore_user_without_key",
@@ -164,12 +130,9 @@ async def test_restore_sees_peer_deletion_during_inventory_before_writes(
         write = AsyncMock(side_effect=AssertionError("registry write"))
         monkeypatch.setattr(manager, name, write)
         writes.append(write)
-    target = shared.pack_service(fs, manager, backend)
-    restore = target.restore_ovpack_bundle if multipart else target.restore_ovpack
     try:
         with pytest.raises(FailedPreconditionError, match="pending deletion"):
-            await restore(str(archive), ctx, on_conflict="overwrite", account_mode="restore")
-        assert await fs.read_file_bytes("viking://resources/doc.txt", ctx=maintenance) == b"old"
+            await source.restore_account(str(archive), ctx)
         for write in writes:
             write.assert_not_awaited()
     finally:

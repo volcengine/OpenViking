@@ -32,10 +32,9 @@ scope roots together (these are namespace roots, not a statement that their cont
 - `viking://agent`
 
 Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
-user content within the current account. With `--include-account` and a configured account store,
-backups also save user IDs, user roles (user/admin/global), groups, memberships,
-and frozen-file settings in the manifest's `account` field. Single-file,
-multi-part, synchronous, and asynchronous operations share this behavior.
+user content within the current account. Use `ov backup-account <file.jsonl>` separately
+to save user IDs, user roles (user/admin/global), groups, memberships,
+and frozen-file settings. The data manifest never embeds account registry metadata.
 Identity snapshots exclude API keys, key hashes, OAuth tokens, ROOT keys, service
 configuration, and plugin role definitions. Embedded/dev deployments without an
 account store can produce content-only backups; explicitly requesting account
@@ -230,22 +229,26 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 
 For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten or deleted, or use a separate clean target. `overwrite` replaces matching paths and deletes target-only paths in the backup's declared scopes; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
 
-Use `ov backup ./backup.ovpack --include-account` to capture identities, then
-`ov restore ./backup.ovpack --on-conflict overwrite --account-mode restore`
-to restore them. Both flags are opt-in: backup defaults to content-only;
-restore defaults to `--account-mode preserve`, leaving the registry unchanged.
-Explicit `restore` requires both an account snapshot and a configured store.
+Save accounts independently of data:
 
-With `--account-mode restore`, backups restore missing users, roles, and group memberships in the current
-target account before restoring content, then apply frozen-file settings. The
+```bash
+ov backup-account ./backups/account.jsonl
+ov backup ./backups/openviking.ovpack
+# Use the initialized target account's administrator configuration:
+ov restore-account ./backups/account.jsonl
+ov restore ./backups/openviking.ovpack --on-conflict overwrite
+```
+
+Account operations require a configured account store and ROOT or ADMIN; they do not
+require content or vector storage. They are synchronous and accept no data-pack flags.
+`restore-account` restores missing users, roles, group memberships and frozen settings
+in the current target account. The
 source `account_id` records provenance; it does not switch the target account.
 Restoring into another initialized account is supported. Existing users retain
 their API keys, and restored roles immediately affect authorization. Newly
 restored users have no API key; generate target keys through the admin
-regenerate-key API before switching clients. Legacy backups without `account`
-restore content only and still require manual user registration. Restore new
-backups using a server that supports account snapshots; older servers cannot
-restore the added identity metadata.
+regenerate-key API before switching clients. Data backup and restore remain independent
+of this file. Old embedded account metadata is not replayed by data restore.
 
 Identity restoration merges the snapshot: target-only users and groups survive;
 groups named in the snapshot regain exactly their saved membership, and saved
@@ -253,25 +256,28 @@ users regain their roles. Content follows `on_conflict`. For example, after
 backing up A at T1 and deleting A/creating B at T2, an overwrite restore at T3
 recreates A and its data while retaining B's identity. B's content absent from the
 backup is deleted within the declared scopes. A's old key is not reactivated.
-Scope conflicts with `skip` or `fail` do not change identities.
+Data scope conflicts do not undo a separately completed account restore.
 
-Snapshot structure and references are validated during package preparation.
-After target inventory/vector validation, account/deletion state and permissions
-are checked once, immediately before the first identity/content change, and the
+The entire JSONL file, structure and references are validated before registry changes.
+Account/deletion state and permissions
+are checked once, immediately before the first identity change, and the
 read state is reused for identity restoration. ADMIN cannot create GLOBAL users,
 change their freezes, or add/remove their group memberships through restore. GLOBAL
 roles cannot be changed in place, including by ROOT. Restore cannot demote the
 executing ADMIN. Adding frozen restrictions still requires a USER target;
-existing frozen files still block content changes. Administrators must unfreeze
-affected files before restoring. Snapshots allow at most 100,000 users plus
-groups and 1,000,000 memberships. Backup reads user roles, frozen settings, and
+restored frozen files still block subsequent content changes. Administrators must unfreeze
+affected files before data restore and reapply those settings afterward. Snapshots allow
+at most 100,000 users plus groups and 1,000,000 memberships, 256 MiB per file and
+1 MiB per JSONL record. Each membership is a separate record; empty groups are preserved.
+Backup reads user roles, frozen settings, and
 pending-deletion state together; a user pending deletion rejects the backup.
 FileStore reads persisted users once; SQL providers batch user and group/member
 reads, and RedisMySQL bypasses Redis for these maintenance reads. These reads
 do not form an atomic snapshot. Pause identity management as well as content
 writes during backup/restore. Registry and content writes have no shared
 transaction or automatic rollback; failures can leave partial identity changes.
-Resolve the failure and retry with the same package and overwrite policy.
+Resolve the failure and retry account restore with the same JSONL file; data restore
+is retried separately with the same package and overwrite policy.
 
 ## Python SDK
 
@@ -307,16 +313,16 @@ def migrate_project():
 Full backup:
 
 ```python
+client.backup_account(to="./backups/account.jsonl")
 client.backup_ovpack(
     to="./backups/openviking.ovpack",
     include_vectors=True,
-    include_account=True,
 )
+client.restore_account(file_path="./backups/account.jsonl")
 client.restore_ovpack(
     file_path="./backups/openviking.ovpack",
     on_conflict="overwrite",
     vector_mode="auto",
-    account_mode="restore",
 )
 ```
 
@@ -574,9 +580,9 @@ id, uri, account_id, owner_user_id, owner_space,
 created_at, updated_at, active_count
 ```
 
-User ownership is rebuilt from `viking://user/{user_id}` paths. Account backups
-with `--include-account` add an `account` identity snapshot; regular export/import does not migrate
-identities. API keys are excluded from identity snapshots.
+User ownership is rebuilt from `viking://user/{user_id}` paths. The independent
+`backup-account` JSONL file carries identity metadata; export/import and data backup/restore
+do not migrate identities. API keys are excluded from identity snapshots.
 
 With `--include-vectors`, export also stores pure-dense vectors and embedding
 metadata. Even when import restores dense snapshots, runtime fields are rebuilt
