@@ -33,6 +33,7 @@ from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH
 from openviking.observability.reporting.facts import report_registry_change
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
+    AccountStateExport,
     AccountSummary,
     AccountUserState,
     AuthSnapshot,
@@ -530,18 +531,131 @@ class SQLAccountStore(AccountStore):
         async with semaphore[1]:
             yield
 
-    async def get_account_status(self, account_id: str) -> str | None:
-        """Maintenance existence/status probe without counting users."""
-        async with self._maintenance_read(), self._session_factory() as session:
-            row = (
-                await session.execute(
-                    select(Account.deletion_task_id).where(
-                        Account.service_name == self._service_name,
-                        Account.account_id == account_id,
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        """Export one account under one admission gate, paging without credentials."""
+        async with self._maintenance_read():
+            async with self._session_factory() as session:
+                row = (
+                    await session.execute(
+                        select(Account.account_pk, Account.deletion_task_id).where(
+                            Account.service_name == self._service_name,
+                            Account.account_id == account_id,
+                        )
                     )
+                ).one_or_none()
+            if row is None:
+                return None
+            account_pk, deletion_task_id = row
+            if deletion_task_id is not None:
+                return AccountStateExport(status="deleting", users={}, groups={})
+            states = {}
+            statement = (
+                select(
+                    User.user_id,
+                    User.role,
+                    User.frozen_files,
+                    User.deletion_task_id.is_not(None),
                 )
-            ).one_or_none()
-        return ("deleting" if row[0] else "active") if row is not None else None
+                .where(User.service_name == self._service_name, User.account_pk == account_pk)
+                .order_by(User.user_id)
+                .limit(self._maintenance_batch_size)
+            )
+            cursor = None
+            while True:
+                page = statement if cursor is None else statement.where(User.user_id > cursor)
+                async with self._session_factory() as session:
+                    rows = (await session.execute(page)).all()
+                for user_id, role, value, deleting in rows:
+                    states[user_id] = AccountUserState(
+                        role=role,
+                        frozen_files=validate_frozen_files(
+                            json.loads(value) if value is not None else [], user_id
+                        ),
+                        deleting=bool(deleting),
+                    )
+                if len(rows) < self._maintenance_batch_size:
+                    break
+                cursor = rows[-1][0]
+                await asyncio.sleep(0)
+            groups: dict[str, list[str]] = {}
+            group_statement = (
+                select(Group.group_id)
+                .where(
+                    Group.service_name == self._service_name,
+                    Group.account_pk == account_pk,
+                )
+                .order_by(Group.group_id)
+                .limit(self._maintenance_batch_size)
+            )
+            group_cursor = None
+            while True:
+                page = group_statement
+                if group_cursor is not None:
+                    page = page.where(Group.group_id > group_cursor)
+                async with self._session_factory() as session:
+                    rows = (await session.execute(page)).all()
+                for (group_id,) in rows:
+                    groups[group_id] = []
+                if len(rows) < self._maintenance_batch_size:
+                    break
+                group_cursor = rows[-1][0]
+                await asyncio.sleep(0)
+            # Driving this query from GroupMember lets the composite primary key
+            # provide the cursor order without sorting the entire joined account.
+            statement = (
+                select(GroupMember.group_pk, GroupMember.user_pk, Group.group_id, User.user_id)
+                .select_from(GroupMember)
+                .join(
+                    Group,
+                    and_(
+                        Group.service_name == GroupMember.service_name,
+                        Group.account_pk == GroupMember.account_pk,
+                        Group.group_pk == GroupMember.group_pk,
+                    ),
+                )
+                .join(
+                    User,
+                    and_(
+                        User.service_name == GroupMember.service_name,
+                        User.account_pk == GroupMember.account_pk,
+                        User.user_pk == GroupMember.user_pk,
+                    ),
+                )
+                .where(
+                    GroupMember.service_name == self._service_name,
+                    GroupMember.account_pk == account_pk,
+                )
+                .order_by(GroupMember.group_pk, GroupMember.user_pk)
+                .limit(self._maintenance_batch_size)
+            )
+            cursor = None
+            while True:
+                page = statement
+                if cursor is not None:
+                    # Expand the lexicographic comparison so MySQL can range-scan
+                    # every part of the composite primary key.
+                    page = page.where(
+                        or_(
+                            GroupMember.group_pk > cursor[0],
+                            and_(
+                                GroupMember.group_pk == cursor[0],
+                                GroupMember.user_pk > cursor[1],
+                            ),
+                        )
+                    )
+                async with self._session_factory() as session:
+                    rows = (await session.execute(page)).all()
+                for _, _, group_id, user_id in rows:
+                    groups.setdefault(group_id, []).append(user_id)
+                if len(rows) < self._maintenance_batch_size:
+                    break
+                cursor = rows[-1][:2]
+                await asyncio.sleep(0)
+            for members in groups.values():
+                members.sort()
+            return AccountStateExport(
+                status="active", users=states, groups=dict(sorted(groups.items()))
+            )
 
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         async with self._session_factory() as session:
@@ -585,52 +699,6 @@ class SQLAccountStore(AccountStore):
             user_id: validate_frozen_files(json.loads(value) if value is not None else [], user_id)
             for user_id, value in rows
         }
-
-    async def get_account_user_states(self, account_id: str) -> dict[str, AccountUserState]:
-        """Collect complete metadata in bounded keyset pages, without credentials."""
-        states = {}
-        async with self._maintenance_read():
-            async with self._session_factory() as session:
-                account_pk = await session.scalar(
-                    select(Account.account_pk).where(
-                        Account.service_name == self._service_name,
-                        Account.account_id == account_id,
-                    )
-                )
-            if account_pk is None:
-                return states
-            statement = (
-                select(
-                    User.user_id,
-                    User.role,
-                    User.frozen_files,
-                    User.deletion_task_id.is_not(None),
-                )
-                .where(
-                    User.service_name == self._service_name,
-                    User.account_pk == account_pk,
-                )
-                .order_by(User.user_id)
-                .limit(self._maintenance_batch_size)
-            )
-            cursor = None
-            while True:
-                page = statement if cursor is None else statement.where(User.user_id > cursor)
-                async with self._session_factory() as session:
-                    rows = (await session.execute(page)).all()
-                for user_id, role, value, deleting in rows:
-                    states[user_id] = AccountUserState(
-                        role=role,
-                        frozen_files=validate_frozen_files(
-                            json.loads(value) if value is not None else [], user_id
-                        ),
-                        deleting=bool(deleting),
-                    )
-                if len(rows) < self._maintenance_batch_size:
-                    break
-                cursor = rows[-1][0]
-                await asyncio.sleep(0)
-        return states
 
     async def set_frozen_file(
         self, account_id: str, user_id: str, path: str, frozen: bool
@@ -1253,89 +1321,6 @@ class SQLAccountStore(AccountStore):
                     )
                 ).all()
             )
-
-    async def get_group_memberships(self, account_id: str) -> dict[str, list[str]]:
-        """Page groups and memberships separately using their existing indexes."""
-        groups: dict[str, list[str]] = {}
-        async with self._maintenance_read():
-            async with self._session_factory() as session:
-                account = await self._account_for_read(session, account_id)
-            group_statement = (
-                select(Group.group_id)
-                .where(
-                    Group.service_name == self._service_name,
-                    Group.account_pk == account.account_pk,
-                )
-                .order_by(Group.group_id)
-                .limit(self._maintenance_batch_size)
-            )
-            group_cursor = None
-            while True:
-                page = group_statement
-                if group_cursor is not None:
-                    page = page.where(Group.group_id > group_cursor)
-                async with self._session_factory() as session:
-                    rows = (await session.execute(page)).all()
-                for (group_id,) in rows:
-                    groups[group_id] = []
-                if len(rows) < self._maintenance_batch_size:
-                    break
-                group_cursor = rows[-1][0]
-                await asyncio.sleep(0)
-            # Driving this query from GroupMember lets the composite primary key
-            # provide the cursor order without sorting the entire joined account.
-            statement = (
-                select(GroupMember.group_pk, GroupMember.user_pk, Group.group_id, User.user_id)
-                .select_from(GroupMember)
-                .join(
-                    Group,
-                    and_(
-                        Group.service_name == GroupMember.service_name,
-                        Group.account_pk == GroupMember.account_pk,
-                        Group.group_pk == GroupMember.group_pk,
-                    ),
-                )
-                .join(
-                    User,
-                    and_(
-                        User.service_name == GroupMember.service_name,
-                        User.account_pk == GroupMember.account_pk,
-                        User.user_pk == GroupMember.user_pk,
-                    ),
-                )
-                .where(
-                    GroupMember.service_name == self._service_name,
-                    GroupMember.account_pk == account.account_pk,
-                )
-                .order_by(GroupMember.group_pk, GroupMember.user_pk)
-                .limit(self._maintenance_batch_size)
-            )
-            cursor = None
-            while True:
-                page = statement
-                if cursor is not None:
-                    # Expand the lexicographic comparison so MySQL can range-scan
-                    # every part of the composite primary key.
-                    page = page.where(
-                        or_(
-                            GroupMember.group_pk > cursor[0],
-                            and_(
-                                GroupMember.group_pk == cursor[0],
-                                GroupMember.user_pk > cursor[1],
-                            ),
-                        )
-                    )
-                async with self._session_factory() as session:
-                    rows = (await session.execute(page)).all()
-                for _, _, group_id, user_id in rows:
-                    groups.setdefault(group_id, []).append(user_id)
-                if len(rows) < self._maintenance_batch_size:
-                    break
-                cursor = rows[-1][:2]
-                await asyncio.sleep(0)
-        for members in groups.values():
-            members.sort()
-        return dict(sorted(groups.items()))
 
     async def get_user_group_ids(self, account_id: str, user_id: str) -> tuple[str, ...]:
         async with self._session_factory() as session:

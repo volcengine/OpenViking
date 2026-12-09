@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Data structures returned by account storage operations."""
 
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 from openviking.core.global_policy import GlobalPolicyError, validate_global_policy_path
 from openviking.core.identifiers import validate_user_id
@@ -77,6 +77,14 @@ class AccountUserState(TypedDict):
     role: str
     frozen_files: tuple[str, ...]
     deleting: bool
+
+
+class AccountStateExport(TypedDict):
+    """Credential-free account state from authoritative storage."""
+
+    status: Literal["active", "deleting"]
+    users: dict[str, AccountUserState]
+    groups: dict[str, list[str]]
 
 
 class UsersPage(TypedDict):
