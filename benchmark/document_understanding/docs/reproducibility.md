@@ -51,21 +51,11 @@ Overall = ((1 - text_edit) × 100 + table_teds + formula_cdm) / 3
 4. 对 OmniDocBench 检查 `manifest.json` 的 `status` 为 `complete`，以及标注、预测文件、评分代码的哈希记录。
 5. 使用相同的 Markdown 重新执行 `python run.py score`，对照 Overall、分项和原始评测输出。
 
-PureDocBench 当前没有与 OmniDocBench 完全一致的评分审计清单。解析阶段 `.events.jsonl` 会记录逐页任务与结果哈希；发布结果时仍需保存服务版本、输入清单和完整评分产物。
-
-## 公布分数时应提供什么
-
-| 记录 | 必须说明的内容 |
-| --- | --- |
-| 测试身份 | 日期、本仓库提交版本、接口地址、可追溯的解析服务版本 |
-| 输入 | 数据版本、完整清单、组别、页数、文件哈希 |
-| 调用 | 请求参数、并发、成功数、失败页、重试次数与最终选用任务 |
-| 产物 | 逐页 Markdown、原始评分输出、配置和版本记录 |
-| 指标 | Overall、分项、完整样本数；多轮时列出各轮分数和均值 |
+PureDocBench 当前没有与 OmniDocBench 完全一致的评分审计清单。解析阶段 `.events.jsonl` 会记录逐页任务与结果哈希；发布结果时仍需保存服务版本、输入清单和完整评分产物。公布结果时建议保留完整评分目录供审计，报告中不要包含 API Key、授权头或仍有效的预签名 URL。
 
 ## 2026-12-09 参考结果
 
-以下两张图是按本仓库默认配置在火山引擎公网 Understanding API 端点跑出的当次结果，对应提交 `HEAD` 与版本见上节“版本锁定”表。分数以重新运行结果为准。
+以下两张图是按本仓库默认配置在火山引擎公网 Understanding API 端点跑出的当次结果；评测器版本、数据集版本与镜像摘要见上节“版本锁定”。分数会随模型升级与数据集更新而变化，请以你自己重新运行的结果为准。
 
 **OmniDocBench v1.6 Full · Overall 98.58**
 
@@ -74,5 +64,3 @@ PureDocBench 当前没有与 OmniDocBench 完全一致的评分审计清单。�
 **PureDocBench · Overall 80.45**
 
 ![PureDocBench 分数](images/scores/puredocbench.png)
-
-公布结果时请参照上节“公布分数时应提供什么”列出测试身份、输入、调用参数、产物和指标，并保留完整评分目录供审计。报告中不要包含 API Key、授权头或仍有效的预签名 URL。

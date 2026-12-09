@@ -51,21 +51,11 @@ Reading order and structure TEDS are reported separately and are not included in
 4. For OmniDocBench, confirm `manifest.json` has `status: complete`, and check hashes for annotations, predictions, and scoring code.
 5. Re-run `python run.py score` on the same Markdown and compare Overall, per-metric values, and the raw evaluator output.
 
-PureDocBench currently lacks a scoring audit checklist fully equivalent to OmniDocBench. The `.events.jsonl` from the parse stage records per-page task IDs and result hashes; when publishing results also save the service version, input manifest, and full scoring artifacts.
-
-## What to provide when publishing scores
-
-| Record | Must include |
-| --- | --- |
-| Identity | Date, commit of this repository used, endpoint URL, traceable service version |
-| Input | Data version, full manifest, track, page count, file hashes |
-| Invocation | Request parameters, concurrency, success count, failed pages, retry counts and which task IDs were finally used |
-| Artifacts | Per-page Markdown, raw scoring output, configuration and version records |
-| Metrics | Overall, per-metric values, full sample count; for multi-run reports list each run and the average |
+PureDocBench currently lacks a scoring audit checklist fully equivalent to OmniDocBench. The `.events.jsonl` from the parse stage records per-page task IDs and result hashes; when publishing results also save the service version, input manifest, and full scoring artifacts. Keep the full scoring directory for audit; never include API keys, authorization headers, or still-valid pre-signed URLs in reports.
 
 ## Reference result (2026-12-09)
 
-The two charts below show a run against the default configuration of this repository using the Volcengine public Understanding API endpoint. The pinned commits and versions are listed in the table at the top of this page. Re-run to get your own numbers.
+The two charts below show a run against the default configuration of this repository using the Volcengine public Understanding API endpoint. Pinned evaluator commits, dataset revisions, and the image digest are listed in the version-lock table at the top. Scores drift as models and datasets evolve; treat your own fresh run as ground truth.
 
 **OmniDocBench v1.6 Full · Overall 98.58**
 
@@ -74,5 +64,3 @@ The two charts below show a run against the default configuration of this reposi
 **PureDocBench · Overall 80.45**
 
 ![PureDocBench scores](images/scores/puredocbench-en.png)
-
-When publishing results follow the checklist above (identity, inputs, invocation, artifacts, metrics) and keep the full scoring directory for audit. Do not include API keys, authorization headers, or still-valid pre-signed URLs in reports.
