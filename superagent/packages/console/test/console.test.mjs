@@ -1429,3 +1429,120 @@ test('the decision evidence endpoint validates its lookup and returns missing ca
     assert.equal((await get('/api/instances/alpha/review-case?seq=999')).status, 404);
   });
 });
+
+test('live activity supports a default time window with cursor pagination into older history', async () => {
+  await withConsole(async ({ get, dataDir }) => {
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    const oldAt = NOW - 48 * 3_600_000;
+    db.prepare('UPDATE activities SET occurred_at_ms = ?').run(NOW - 30 * 3_600_000);
+    db.prepare("UPDATE activities SET occurred_at_ms = ?, summary = '48h earlier' WHERE id = 1").run(oldAt);
+    const recentAt = NOW - 60_000;
+    db.prepare(`INSERT INTO activities(kind, title, summary, source_type, inbound_seq, status, detail_json, occurred_at_ms)
+      VALUES ('message.received', '收到消息', '刚刚的新消息', 'group', 20, 'DONE', '{}', ?)`).run(recentAt);
+    db.close();
+
+    // 24h window returns only the recent row, yet provides nextBefore so user can load older records
+    const since24h = NOW - 24 * 3_600_000;
+    const recent = await get(`/api/instances/alpha/activity?since=${since24h}`);
+    assert.equal(recent.status, 200);
+    assert.equal(recent.body.activities.length, 1);
+    assert.equal(recent.body.activities[0].summary, '刚刚的新消息');
+    assert.equal(recent.body.activities[0].chatId, 'oc_1');
+    assert.equal(recent.body.activities[0].connector, 'lark');
+    assert.equal(recent.body.currentEpoch, 3);
+    assert.equal(recent.body.router.runtime, 'codex');
+    assert.ok(recent.body.nextBefore != null, 'older records beyond 24h remain reachable via cursor');
+
+    // Loading earlier via cursor returns records older than the 24h window
+    const earlier = await get(`/api/instances/alpha/activity?before=${recent.body.nextBefore}`);
+    assert.equal(earlier.status, 200);
+    assert.ok(earlier.body.activities.some((row) => row.summary === '48h earlier'));
+
+    // Empty window (e.g. quiet weekend) still exposes nextBefore so the UI can offer "Load earlier"
+    const emptyWindow = await get(`/api/instances/alpha/activity?since=${NOW + 60_000}`);
+    assert.equal(emptyWindow.status, 200);
+    assert.deepEqual(emptyWindow.body.activities, []);
+    assert.ok(emptyWindow.body.nextBefore != null);
+    const recovered = await get(`/api/instances/alpha/activity?before=${emptyWindow.body.nextBefore}`);
+    assert.ok(recovered.body.activities.some((row) => row.summary === '刚刚的新消息'));
+
+    // Validation: since cannot combine with before/after/seq/input
+    assert.equal((await get(`/api/instances/alpha/activity?since=${since24h}&before=10`)).status, 400);
+    assert.equal((await get(`/api/instances/alpha/activity?since=${since24h}&after=1`)).status, 400);
+    assert.equal((await get(`/api/instances/alpha/activity?since=${since24h}&seq=7`)).status, 400);
+  });
+});
+
+test('conversations directory aggregates chats with counts, missing decisions, filters, and review-flow aroundSeq', async () => {
+  await withConsole(async ({ get, dataDir }) => {
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.exec(`
+      ALTER TABLE connector_events ADD COLUMN connector_instance TEXT DEFAULT 'lark';
+      ALTER TABLE connector_events ADD COLUMN root_id TEXT;
+      ALTER TABLE connector_events ADD COLUMN thread_root_id TEXT;
+      ALTER TABLE connector_events ADD COLUMN listen TEXT;
+      ALTER TABLE outbox ADD COLUMN conv_key TEXT;
+      ALTER TABLE outbox ADD COLUMN inbound_seq INTEGER;
+      ALTER TABLE outbox ADD COLUMN updated_at_ms INTEGER;
+      ALTER TABLE task_inputs ADD COLUMN seq INTEGER;
+      ALTER TABLE task_rounds ADD COLUMN origin_seq INTEGER;
+      ALTER TABLE tasks ADD COLUMN origin_seq INTEGER;
+      UPDATE tasks SET origin_seq = 20 WHERE id = 't1';
+    `);
+    // Add a weixin DM and a missing decision in oc_1
+    db.prepare(`INSERT INTO connector_events(seq, event_id, content, source, connector_instance, kind, chat_id, chat_type, message_id, create_time_ms, received_at_ms)
+      VALUES (50, 'e50', '微信私聊你好', 'weixin', 'weixin', 'message.created', 'wx_user@im.wechat', 'p2p', 'wm_50', ?, ?)`)
+      .run(NOW - 10_000, NOW - 10_000);
+    db.prepare(`INSERT INTO decisions(connector_instance, event_id, seq, scope_key, outcome, decided_at_ms, covered_by)
+      VALUES ('lark', 'e21', 21, 's', 'missing', ?, NULL)`).run(NOW - 48_000);
+    // Add 45 older messages in oc_1 to test aroundSeq jump
+    const add = db.prepare(`INSERT INTO connector_events(seq, event_id, content, source, connector_instance, kind, chat_id, chat_type, thread_id, message_id, create_time_ms, received_at_ms)
+      VALUES (?, ?, ?, 'lark', 'lark', 'message.created', 'oc_1', 'group', ?, ?, ?, ?)`);
+    for (let i = 1; i <= 45; i += 1) {
+      const seq = 200 + i;
+      add.run(seq, `old-${seq}`, `历史消息 ${i}`, i === 5 ? 'th_alpha' : null, `om_old_${seq}`, NOW - (100 - i) * 60_000, NOW - (100 - i) * 60_000);
+    }
+    db.close();
+
+    const all = await get('/api/instances/alpha/conversations');
+    assert.equal(all.status, 200);
+    assert.equal(all.body.total, 2);
+    assert.deepEqual(all.body.connectors.map((c) => c.connector), ['weixin', 'lark']);
+    assert.deepEqual(all.body.typeCounts, { all: 2, group: 1, p2p: 1, doc_comment: 0 });
+    const larkGroup = all.body.conversations.find((c) => c.chat === 'oc_1');
+    assert.equal(larkGroup.name, '产品讨论');
+    assert.equal(larkGroup.missingCount, 1);
+    assert.equal(larkGroup.threadCount, 1);
+
+    // Filter by channel, type, and keyword
+    const onlyWx = await get('/api/instances/alpha/conversations?connector=weixin');
+    assert.deepEqual(onlyWx.body.conversations.map((c) => c.chat), ['wx_user@im.wechat']);
+    const onlyGroup = await get('/api/instances/alpha/conversations?type=group&q=%E4%BA%A7%E5%93%81');
+    assert.deepEqual(onlyGroup.body.conversations.map((c) => c.chat), ['oc_1']);
+    assert.equal((await get('/api/instances/alpha/conversations?type=bad')).status, 400);
+
+    // Task detail includes origin chat metadata for deep linking into All Conversations
+    const task = await get('/api/instances/alpha/tasks/t1');
+    assert.equal(task.body.origin.seq, 20);
+    assert.equal(task.body.origin.chatId, 'oc_1');
+    assert.equal(task.body.origin.chatName, '产品讨论');
+
+    // review-flow returns chatInfo, threads, reactions, recalled, and supports aroundSeq jump
+    const latestFlow = await get('/api/instances/alpha/review-flow?connector=lark&chat=oc_1');
+    assert.equal(latestFlow.status, 200);
+    assert.equal(latestFlow.body.chatInfo.name, '产品讨论');
+    assert.equal(latestFlow.body.threads.length, 1);
+    assert.equal(latestFlow.body.threads[0].thread, 'th_alpha');
+    const ask = latestFlow.body.entries.find((e) => e.seq === 20);
+    assert.deepEqual(ask.reactions, ['OK']);
+    const recalled = latestFlow.body.entries.find((e) => e.source === 'outbox' && e.id === 12);
+    assert.equal(recalled.recalled, true);
+
+    // Jump to an old message (#205) not in the latest 40 messages
+    const jumped = await get('/api/instances/alpha/review-flow?connector=lark&chat=oc_1&aroundSeq=205');
+    assert.equal(jumped.status, 200);
+    assert.equal(jumped.body.hasNewer, true);
+    assert.ok(jumped.body.entries.some((e) => e.seq === 205));
+    assert.equal((await get('/api/instances/alpha/review-flow?connector=lark&chat=oc_1&cursor=100:0:1&aroundSeq=205')).status, 400);
+  });
+});

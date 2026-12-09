@@ -22,7 +22,7 @@ import { SERVICE_ACTIONS, ServiceError, createService } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
 import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readInputMemoryDetail } from './openviking.mjs';
 import { callRouter } from './router.mjs';
-import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
+import { readReviewCase, readReviewFlow, readReviewInbox, readConversations } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
 import { readTimers } from './timers.mjs';
@@ -61,13 +61,30 @@ const ROUTES = [
   ['status', ({ agent, fetchImpl }) => readStatus(agent, { fetchImpl })],
   ['runtime', ({ agent, env }) => readRuntime(agent, { env })],
   ['conversation', ({ agent, query }) => readConversation(agent, { before: int(query, 'before') })],
-  // At most one of: before (older page), after (newer rows), seq (one message's turn).
+  // At most one of: before (older page), after (newer rows), since (time window), seq (one message's turn).
   ['activity', ({ agent, query }) => {
-    const page = { before: int(query, 'before'), after: int(query, 'after'), seq: int(query, 'seq') };
+    const page = { before: int(query, 'before'), after: int(query, 'after'), since: int(query, 'since'), seq: int(query, 'seq') };
     if (Object.values(page).filter((value) => value !== null).length > 1) throw new ApiError(400, 'invalid_query');
     const input = int(query, 'input');
-    if (input != null && (page.before != null || page.after != null)) throw new ApiError(400, 'invalid_query');
+    if (input != null && (page.before != null || page.after != null || page.since != null)) throw new ApiError(400, 'invalid_query');
     return readActivity(agent, { ...page, input });
+  }],
+  ['conversations', ({ agent, query }) => {
+    const connector = query.get('connector') || null;
+    const type = query.get('type') || null;
+    const q = query.get('q') || null;
+    const rawOffset = query.get('offset');
+    let offset = 0;
+    if (rawOffset !== null) {
+      if (!/^(?:0|[1-9]\d{0,6})$/.test(rawOffset)) throw new ApiError(400, 'invalid_query');
+      offset = Number(rawOffset);
+    }
+    if ((connector != null && connector.length > 240)
+      || (type != null && !['group', 'p2p', 'doc_comment'].includes(type))
+      || (q != null && q.length > 200)) {
+      throw new ApiError(400, 'invalid_query');
+    }
+    return readConversations(agent, { connector, type, q, offset });
   }],
   ['tasks', ({ agent }) => readTasks(agent)],
   ['tasks/:task', ({ agent, params }) => found(readTask(agent, params[0]), 'task_not_found')],
@@ -82,12 +99,14 @@ const ROUTES = [
   }],
   ['review-flow', ({ agent, query }) => {
     const { connector, chat, thread, cursor, scope = 'all' } = Object.fromEntries(query);
+    const aroundSeq = int(query, 'aroundSeq');
     if (!connector || !chat || !['all', 'main', 'thread'].includes(scope)
       || (scope === 'thread') !== Boolean(thread) || [connector, chat, thread].some((value) => value?.length > 240)
-      || (cursor != null && !/^[1-9]\d{0,15}:[01]:[1-9]\d{0,15}$/.test(cursor))) {
+      || (cursor != null && !/^[1-9]\d{0,15}:[01]:[1-9]\d{0,15}$/.test(cursor))
+      || (cursor != null && aroundSeq != null)) {
       throw new ApiError(400, 'invalid_query');
     }
-    return readReviewFlow(agent, { connector, chat, thread, main: scope === 'main', cursor: cursor?.split(':').map(Number) });
+    return readReviewFlow(agent, { connector, chat, thread, main: scope === 'main', cursor: cursor?.split(':').map(Number), aroundSeq });
   }],
   ['review-case', ({ agent, query }) => {
     const task = query.get('task');

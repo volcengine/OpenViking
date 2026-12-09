@@ -3,6 +3,7 @@
 
 import { batchMembers } from './router-batch.mjs';
 import { clip, marks, parseJson, withDatabase } from './instance.mjs';
+import { contextEstimate, currentEpochOf, routerSettings } from './status.mjs';
 
 // Activity trace: the daemon's activities journal, row by row, for the page
 // that shows what the router did in each turn (thinking, tool calls, notes,
@@ -46,6 +47,7 @@ function activityView(row, chats, names) {
     sourceName: known?.name ?? row.source_name ?? null,
     chatId: chat?.chatId ?? null,
     source: chat?.source ?? null,
+    connector: chat?.connector ?? chat?.source ?? null,
     at: row.occurred_at_ms,
     detail: trimDetail(detail),
   };
@@ -84,7 +86,7 @@ function inputWindow(reader, seq, input) {
     to: end?.kind === 'agent.turn_started' ? end.id - 1 : end?.id ?? null };
 }
 
-export function readActivity(agent, { before = null, after = null, seq = null, input = null, limit = ACTIVITY_PAGE } = {}) {
+export function readActivity(agent, { before = null, after = null, since = null, seq = null, input = null, limit = ACTIVITY_PAGE } = {}) {
   return withDatabase(agent, (reader) => {
     const hidden = `kind NOT IN (${marks(ACTIVITY_HIDDEN)})`;
     let rows;
@@ -108,6 +110,23 @@ export function readActivity(agent, { before = null, after = null, seq = null, i
     } else if (after != null) {
       rows = reader.all(`SELECT * FROM activities WHERE id > ? AND ${hidden} ORDER BY id LIMIT ?`,
         after, ...ACTIVITY_HIDDEN, limit);
+    } else if (since != null) {
+      const page = reader.all(`
+        SELECT * FROM activities WHERE occurred_at_ms >= ? AND ${hidden}
+        ORDER BY occurred_at_ms DESC, id DESC LIMIT ?`, since, ...ACTIVITY_HIDDEN, limit + 1);
+      if (page.length > limit) {
+        rows = page.slice(0, limit).reverse();
+        nextBefore = rows[0].id;
+      } else {
+        rows = page.reverse();
+        if (rows.length > 0) {
+          const older = reader.get(`SELECT id FROM activities WHERE id < ? AND ${hidden} ORDER BY id DESC LIMIT 1`, rows[0].id, ...ACTIVITY_HIDDEN);
+          if (older) nextBefore = rows[0].id;
+        } else {
+          const older = reader.get(`SELECT id FROM activities WHERE ${hidden} ORDER BY id DESC LIMIT 1`, ...ACTIVITY_HIDDEN);
+          if (older) nextBefore = older.id + 1;
+        }
+      }
     } else {
       const page = reader.all(`
         SELECT * FROM activities WHERE (? IS NULL OR id < ?) AND ${hidden}
@@ -116,14 +135,27 @@ export function readActivity(agent, { before = null, after = null, seq = null, i
       rows = page.slice(0, limit).reverse();
     }
     const seqs = [...new Set(rows.map((row) => row.inbound_seq).filter((value) => value != null))];
-    const chats = new Map(reader.all(`
-      SELECT seq, chat_id, source FROM connector_events WHERE chat_id IS NOT NULL AND seq IN (${marks(seqs)})`, ...seqs)
-      .map((row) => [row.seq, { chatId: row.chat_id, source: row.source }]));
-    const names = new Map(reader.all('SELECT chat_id, name FROM chat_sources WHERE name IS NOT NULL').map((row) => [row.chat_id, row]));
+    const hasConnector = reader.hasColumn('connector_events', 'connector_instance');
+    const chats = new Map(seqs.length && reader.has('connector_events') ? reader.all(`
+      SELECT seq, chat_id, source, ${hasConnector ? 'connector_instance' : 'source'} AS connector
+      FROM connector_events WHERE chat_id IS NOT NULL AND seq IN (${marks(seqs)})`, ...seqs)
+      .map((row) => [row.seq, { chatId: row.chat_id, source: row.source, connector: row.connector ?? row.source }]) : []);
+    const names = new Map(reader.has('chat_sources')
+      ? reader.all('SELECT chat_id, name FROM chat_sources WHERE name IS NOT NULL').map((row) => [row.chat_id, row])
+      : []);
+    let summary = {};
+    if (after == null && seq == null && input == null && reader.has('meta')) {
+      const router = routerSettings(reader);
+      const currentEpoch = currentEpochOf(reader, router);
+      const rawContext = contextEstimate(reader);
+      const context = rawContext && (rawContext.epoch == null || currentEpoch == null || rawContext.epoch === currentEpoch) ? rawContext : null;
+      summary = { router, currentEpoch, context };
+    }
     return {
       activities: rows.map((row) => activityView(row, chats, names)),
       nextBefore,
       focus,
+      ...summary,
     };
   });
 }

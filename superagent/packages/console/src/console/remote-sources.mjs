@@ -10,7 +10,7 @@ import { hostPlatformId, spawn, supportsPosixSignals } from '../../../daemon/src
 
 const SOURCE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const SSH_HOST = /^[a-z0-9][a-z0-9_.-]{0,252}$/i;
-const INSTANCE_ROUTE = /^\/instances(?:\/[a-z][a-z0-9-]{0,31}\/(?:conversation|activity|logs|openviking(?:\/(?:input-memory|soul|archives\/(?:mail|meetings)))?|review-case|review-inbox|review-flow|tasks(?:\/t\d{1,6}(?:\/session)?)?))?$/;
+const INSTANCE_ROUTE = /^\/instances(?:\/[a-z][a-z0-9-]{0,31}\/(?:status|conversation|conversations|activity|chats|logs|openviking(?:\/(?:input-memory|soul|archives\/(?:mail|meetings)))?|review-case|review-inbox|review-flow|tasks(?:\/t\d{1,6}(?:\/session)?)?))?$/;
 const MAX_BODY = 16 * 1024 * 1024;
 const error = (status, code) => ({ status, body: { error: code } });
 
@@ -131,7 +131,7 @@ function requestRemote(socketPath, source, pathname, search, token) {
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {
           return resolve(error(502, 'remote_console_invalid'));
         }
-        if (/\/review-(?:case|inbox|flow)$/.test(pathname) && response.statusCode === 404 && body?.error === 'not_found') {
+        if (/\/(?:review-(?:case|inbox|flow)|conversations)$/.test(pathname) && response.statusCode === 404 && body?.error === 'not_found') {
           return resolve(error(404, 'remote_review_unavailable'));
         }
         if (!body || typeof body !== 'object' || (pathname === '/instances' && response.statusCode === 200 && !Array.isArray(body.instances))) {
@@ -183,7 +183,7 @@ async function readThroughTunnel(socket, entry, source, pathname, url, token) {
   }
   const instance = /^\/instances\/([a-z][a-z0-9-]{0,31})\/activity$/.exec(pathname)?.[1];
   if (entry.activityOnly) {
-    if (!instance) return error(404, /\/review-(?:case|inbox|flow)$/.test(pathname) ? 'remote_review_unavailable' : 'remote_activity_only');
+    if (!instance) return error(404, /\/(?:review-(?:case|inbox|flow)|conversations)$/.test(pathname) ? 'remote_review_unavailable' : 'remote_activity_only');
     return readLegacyActivity(socket, source, instance, url.searchParams, token);
   }
   const result = await requestRemote(socket, source, pathname, url.search, token);

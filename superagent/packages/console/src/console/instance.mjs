@@ -106,6 +106,11 @@ class Reader {
     return this.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table) !== null;
   }
 
+  hasColumn(table, column) {
+    if (!/^[a-z_][a-z0-9_]*$/i.test(table) || !this.has(table)) return false;
+    return this.all(`PRAGMA table_info(${table})`).some((info) => info.name === column);
+  }
+
   all(sql, ...params) {
     return this.db.prepare(sql).all(...params);
   }

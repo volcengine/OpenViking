@@ -18,22 +18,23 @@ export function reviewLookup(h, select, value = '') {
   const form = h('form', { class: 'panel trace-browser-card trace-browser-actions review-lookup' });
   const input = h('input', {
     class: 'trace-browser-search', 'aria-label': t("任务 ID 或输入序号"),
-    placeholder: t("输入序号或任务 ID"), value,
+    placeholder: t("直达 #seq 或任务 ID"), value,
   });
   const invalid = h('span', { role: 'alert', class: 'muted' });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
+    invalid.textContent = '';
     const target = input.value.trim().replace(/^#(?=\d)/, '');
     if (/^t\d{1,6}$/.test(target)) select('task', target);
     else if (/^[1-9]\d{0,15}$/.test(target)) select('seq', target);
     else invalid.textContent = t("请输入任务 ID 或正整数输入序号。");
   });
-  form.append(input, h('button', { type:'submit', class:'btn small primary' }, t("查看会话")), invalid);
+  form.append(input, h('button', { type:'submit', class:'btn small primary' }, t("定位")), invalid);
   return form;
 }
 
 export function createReviewCasePage({ h, errorText, select, channelLabel, createSelect }) {
-  return function reviewPage({ identity, instance, sourceId, alive, scopeLabel, topicLabel, senderLabel, onLabelChange }) {
+  return function reviewPage({ identity, instance, sourceId, alive, scopeLabel, topicLabel, senderLabel, onLabelChange, onOpenTrace, onResolved }) {
     const initial = identity?.value && (identity.kind === 'seq' ? { seq: identity.value }
       : identity.kind === 'task' ? { task: identity.value, round: identity.round } : null);
     const root = h('div', { class: 'trace-browser review-case' });
@@ -276,7 +277,9 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
             point.ledger.coveredBy && t(" · 由其他输入覆盖"), ' · ', instant(point.ledger.at)),
           result.router.actionEvidence.length ? h('details', {class:'review-disclosure'}, h('summary', {}, t("关联活动记录")), steps(result.router.actionEvidence)) : null,
           result.router.sideEffects.length ? messages(result.router.sideEffects) : note(t("没有按本条输入关联的外发记录。")),
-          link(t("查看本轮实时轨迹"), '#/activity/' + result.anchor.seq)),
+          onOpenTrace
+            ? button(t("查看本轮执行轨迹 ›"), () => onOpenTrace(result.anchor.seq), { class: 'link-btn' })
+            : link(t("查看本轮执行轨迹 ›"), '#/conversations?seq=' + encodeURIComponent(result.anchor.seq) + '&tab=trace')),
           worker(result), reviewContext(result));
       } else {
         sections.push(annotation(result));
@@ -304,6 +307,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       try {
         const result = await instance.reviewCase({ ...initial, checkpoint, phase, offset: offsets.at(-1) || undefined });
         if (token !== generation || !alive()) return;
+        onResolved?.(result);
         draw(result);
       } catch (err) {
         if (token === generation && alive()) pane.replaceChildren(card(t("无法打开评审用例"), note(errorText(err)), button(t("重试"), load)));

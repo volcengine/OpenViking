@@ -294,7 +294,8 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
          * `seq` (the turn that took that message up).
          * @returns {Promise<ActivityPage>}
          */
-        activity: ({ before, after, seq, input } = {}) => get(`${base}/activity`, { before, after, seq, input }),
+        activity: ({ before, after, since, seq, input } = {}) => get(`${base}/activity`, { before, after, since, seq, input }),
+        conversations: ({ connector, type, q, offset } = {}) => get(`${base}/conversations`, { connector, type, q, offset }),
         /** Every live task and the most recent ended ones. @returns {Promise<{ enabled: boolean, tasks: TaskSummary[] }>} */
         tasks: () => get(`${base}/tasks`),
         /** @returns {Promise<Task>} */

@@ -96,8 +96,30 @@ export function readTask(agent, taskId) {
     timeline.sort((a, b) => a.at - b.at);
     const finalReport = [...reports].reverse().find((report) => report.state !== 'progress') ?? null;
     const request = inputs.find((input) => input.role !== 'context') ?? null;
+    let origin = null;
+    if (task.origin_seq != null && reader.has('connector_events')) {
+      const hasConnector = reader.hasColumn('connector_events', 'connector_instance');
+      const row = reader.get(
+        `SELECT seq, source, ${hasConnector ? 'connector_instance' : 'source'} AS connector, chat_id, chat_type FROM connector_events WHERE seq = ?`,
+        task.origin_seq,
+      );
+      if (row) {
+        const chatName = row.chat_id && reader.has('chat_sources')
+          ? reader.get('SELECT name FROM chat_sources WHERE chat_id = ?', row.chat_id)?.name ?? null
+          : null;
+        origin = {
+          seq: row.seq,
+          source: row.source ?? null,
+          connector: row.connector ?? row.source ?? null,
+          chatId: row.chat_id ?? null,
+          chatType: row.chat_type ?? null,
+          chatName,
+        };
+      }
+    }
     return {
       ...taskSummary(task),
+      origin,
       note: clip(task.note, 2_000),
       request: request ? clip(request.text, 6_000) : '',
       summary: clip(task.summary, 4_000),
