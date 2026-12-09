@@ -168,32 +168,67 @@ async function readLegacyActivity(socket, source, instance, query, token) {
   } };
 }
 
-export function createRemoteSources({ file, env, spawnSsh = spawn }) {
+async function readThroughTunnel(socket, entry, source, pathname, url, token) {
+  if (pathname === '/instances') {
+    const result = await requestRemote(socket, source, pathname, url.search, token);
+    if (result.status === 200 && typeof result.body.defaultInstance === 'string' &&
+      result.body.instances.every((instance) => typeof instance?.label === 'string' && !instance.displayName)) {
+      entry.activityOnly = true;
+      const { defaultInstance, instances } = result.body;
+      return { status: 200, body: { activityOnly: true, instances: instances.map(({ id: instance, label }) => ({
+        id: instance, displayName: label || instance, isDefault: defaultInstance === instance,
+      })) } };
+    }
+    return result;
+  }
+  const instance = /^\/instances\/([a-z][a-z0-9-]{0,31})\/activity$/.exec(pathname)?.[1];
+  if (entry.activityOnly) {
+    if (!instance) return error(404, /\/review-(?:case|inbox|flow)$/.test(pathname) ? 'remote_review_unavailable' : 'remote_activity_only');
+    return readLegacyActivity(socket, source, instance, url.searchParams, token);
+  }
+  const result = await requestRemote(socket, source, pathname, url.search, token);
+  if (instance && !url.searchParams.has('seq') && result.status === 404 && result.body.error === 'not_found') {
+    // A browser can still be polling when a tunnel is re-established.
+    const legacy = await readLegacyActivity(socket, source, instance, url.searchParams, token);
+    if (legacy.status !== 404) {
+      if (legacy.status === 200) entry.activityOnly = true;
+      return legacy;
+    }
+  }
+  return result;
+}
+
+export function createRemoteSources({ file, env, spawnSsh = spawn, idleTimeoutMs = 5 * 60_000 }) {
   const tunnels = new Map();
 
-  async function socketFor(source) {
+  function closeTunnel(id) {
+    const entry = tunnels.get(id);
+    if (!entry) return;
+    tunnels.delete(id);
+    clearTimeout(entry.idle);
+    entry.stop?.();
+  }
+
+  function tunnelFor(source) {
     const identity = JSON.stringify(source);
     const old = tunnels.get(source.id);
-    if (old?.identity === identity && !old.dead) return old.ready;
-    old?.stop?.();
-    const entry = { identity, dead: false };
+    if (old?.identity === identity && !old.dead) return old;
+    closeTunnel(source.id);
+    const entry = { identity, dead: false, pending: 0 };
     entry.ready = openTunnel(source, env, spawnSsh, entry).catch((err) => {
       if (tunnels.get(source.id) === entry) tunnels.delete(source.id);
       throw err;
     });
     tunnels.set(source.id, entry);
-    return entry.ready;
+    return entry;
   }
 
   return {
     async handle(url, { method = 'GET', body } = {}) {
       const entries = readSources(file);
       if (!entries) return error(503, 'remote_config_invalid');
-      for (const [id, tunnel] of tunnels) {
-        if (!entries.has(id)) {
-          tunnel.stop?.();
-          tunnels.delete(id);
-        }
+      for (const id of tunnels.keys()) {
+        if (!entries.has(id)) closeTunnel(id);
       }
       if (method === 'POST') {
         if (url.pathname === '/api/sources') {
@@ -206,8 +241,7 @@ export function createRemoteSources({ file, env, spawnSsh = spawn }) {
         const id = /^\/api\/sources\/([a-z][a-z0-9-]{0,31})\/delete$/.exec(url.pathname)?.[1];
         if (!id || !entries.delete(id)) return error(404, 'remote_source_not_found');
         saveSources(file, entries);
-        tunnels.get(id)?.stop?.();
-        tunnels.delete(id);
+        closeTunnel(id);
         return { status: 200, body: publicSources(entries) };
       }
       if (url.pathname === '/api/sources') {
@@ -220,43 +254,25 @@ export function createRemoteSources({ file, env, spawnSsh = spawn }) {
       if (!supportsPosixSignals) return error(501, 'remote_ssh_platform');
       const token = source.apiKeyEnv ? env[source.apiKeyEnv] : null;
       if (source.apiKeyEnv && (!token || !/^[!-~]+$/.test(token))) return error(502, 'remote_console_auth');
-      let socket;
-      try { socket = await socketFor(source); } catch (err) {
-        return error(502, /^remote_ssh_|^remote_host_key$/.test(err.message) ? err.message : 'remote_ssh_failed');
-      }
-      const entry = tunnels.get(id);
-      if (!entry) return error(404, 'remote_source_not_found');
-      if (pathname === '/instances') {
-        const result = await requestRemote(socket, source, pathname, url.search, token);
-        if (result.status === 200 && typeof result.body.defaultInstance === 'string' &&
-          result.body.instances.every((instance) => typeof instance?.label === 'string' && !instance.displayName)) {
-          entry.activityOnly = true;
-          const { defaultInstance, instances } = result.body;
-          return { status: 200, body: { activityOnly: true, instances: instances.map(({ id: instance, label }) => ({
-            id: instance, displayName: label || instance, isDefault: defaultInstance === instance,
-          })) } };
+      const entry = tunnelFor(source);
+      clearTimeout(entry.idle);
+      entry.pending += 1;
+      try {
+        let socket;
+        try { socket = await entry.ready; } catch (err) {
+          return error(502, /^remote_ssh_|^remote_host_key$/.test(err.message) ? err.message : 'remote_ssh_failed');
         }
-        return result;
-      }
-      const instance = /^\/instances\/([a-z][a-z0-9-]{0,31})\/activity$/.exec(pathname)?.[1];
-      if (entry.activityOnly) {
-        if (!instance) return error(404, /\/review-(?:case|inbox|flow)$/.test(pathname) ? 'remote_review_unavailable' : 'remote_activity_only');
-        return readLegacyActivity(socket, source, instance, url.searchParams, token);
-      }
-      const result = await requestRemote(socket, source, pathname, url.search, token);
-      if (instance && !url.searchParams.has('seq') && result.status === 404 && result.body.error === 'not_found') {
-        // A browser can still be polling when a tunnel is re-established.
-        const legacy = await readLegacyActivity(socket, source, instance, url.searchParams, token);
-        if (legacy.status !== 404) {
-          if (legacy.status === 200) entry.activityOnly = true;
-          return legacy;
+        if (tunnels.get(id) !== entry) return error(404, 'remote_source_not_found');
+        return await readThroughTunnel(socket, entry, source, pathname, url, token);
+      } finally {
+        entry.pending -= 1;
+        if (!entry.pending && tunnels.get(id) === entry) {
+          entry.idle = setTimeout(() => closeTunnel(id), idleTimeoutMs).unref();
         }
       }
-      return result;
     },
     close() {
-      for (const tunnel of tunnels.values()) tunnel.stop?.();
-      tunnels.clear();
+      for (const id of tunnels.keys()) closeTunnel(id);
     },
   };
 }

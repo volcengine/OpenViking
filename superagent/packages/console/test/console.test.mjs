@@ -84,7 +84,7 @@ function seedDatabase(file) {
   activity.run('message.received', '收到消息', '上个会话的消息', 'p2p', 5, null, 'DONE', '{}', NOW - 9500);
   activity.run('message.received', '收到消息', '帮我看下接入指南', 'p2p', 7, null, 'DONE', '{}', NOW - 5000);
   activity.run('agent.turn_started', '开始一轮', '', 'p2p', 7, null, null,
-    JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark msg=om_7 event=e7 from=Ada owner=1] @Zayn 帮我看下接入指南' }), NOW - 4900);
+    JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark message_id=om_7 event=e7 from=Ada owner=1] @Zayn 帮我看下接入指南' }), NOW - 4900);
   activity.run('agent.tool_called', '调用工具', 'mcp__personal_agent__openviking_find', 'p2p', 7, null, 'RUNNING', '{"toolName":"mcp__personal_agent__openviking_find"}', NOW - 4800);
   activity.run('delivery.sent', '已回复', '已整理好', 'p2p', 7, 1, 'SENT', '{"action":"message.reply"}', NOW - 4000);
   activity.run('agent.turn_completed', '完成一轮', '', 'p2p', 7, null, 'completed',
@@ -94,7 +94,10 @@ function seedDatabase(file) {
   // Two messages taken up by one turn: the turn is keyed by the last seq.
   activity.run('message.received', '收到消息', '第一句', 'p2p', 8, null, 'DONE', '{}', NOW - 2600);
   activity.run('message.received', '收到消息', '第二句，一起回', 'p2p', 9, null, 'DONE', '{}', NOW - 2550);
-  activity.run('agent.turn_started', '开始一轮', '', 'p2p', 9, null, null, '{"runtime":"codex","inboundSeqs":[8,9]}', NOW - 2500);
+  activity.run('agent.turn_started', '开始一轮', '', 'p2p', 9, null, null, JSON.stringify({
+    runtime: 'codex', inboundSeqs: [8, 9],
+    input: '[chat=oc_1 source=lark msg=om_8 event=e8 from=Bob] 第一句',
+  }), NOW - 2500);
   db.prepare('INSERT INTO outbox(id, action, payload_json, status) VALUES (?, ?, ?, ?)')
     .run(2, 'message.reply', JSON.stringify({ content: { type: 'markdown', text: '两句一起回了' } }), 'SENT');
   activity.run('delivery.sent', '已回复', '两句一起回了', 'p2p', 9, 2, 'SENT', '{"action":"message.reply"}', NOW - 2400);
@@ -216,6 +219,7 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(round.tools, 1);
     assert.equal(round.durationMs, 6200);
     // A batch: both messages were taken up by one turn and one decision.
+    assert.equal(bySeq.get(8).sender, 'Bob');
     assert.equal(bySeq.get(8).group, 'seq:9');
     assert.equal(bySeq.get(9).group, 'seq:9');
     assert.equal(bySeq.get(8).runtime, 'codex', 'an earlier message of a batch is not left processing');

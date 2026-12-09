@@ -147,7 +147,10 @@ export async function createConsoleServer({
       if (apiKey && !hasKey(request)) return { status: 401, headers: { 'www-authenticate': 'Bearer' }, body: { error: 'unauthorized' } };
       if (sourceRoute) {
         const peer = request.socket.remoteAddress;
-        if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer) || !isLocalRequest(request, server.address().port)) {
+        const forwarded = Object.keys(request.headers).some((name) => name === 'forwarded' || name.startsWith('x-forwarded-'));
+        // A proxy can rewrite Host and omit forwarding headers. A Console
+        // configured for shared access must never borrow the local SSH identity.
+        if (apiKey || forwarded || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer)) {
           return { status: 403, body: { error: 'forbidden' } };
         }
         if (request.method === 'GET') return remoteSources.handle(url);

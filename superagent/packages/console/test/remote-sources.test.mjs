@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -10,6 +10,25 @@ import path from 'node:path';
 import test from 'node:test';
 import { createRemoteSources } from '../src/console/remote-sources.mjs';
 import { createConsoleServer } from '../src/console/server.mjs';
+
+test('a Console configured with an API key keeps the local SSH identity private', async () => {
+  const console = await createConsoleServer({
+    port: 0, host: '127.0.0.1', apiKey: 'local-test-key',
+    remoteSources: { handle: () => assert.fail('SSH source handler reached'), close() {} },
+  });
+  const request = (route, method = 'GET') => fetch(new URL(route, console.url), {
+    method, headers: { authorization: 'Bearer local-test-key' },
+  });
+  try {
+    assert.equal((await request('ready')).status, 200);
+    assert.equal((await request('api/sources')).status, 403);
+    assert.equal((await request('api/sources/staging/instances')).status, 403);
+    assert.equal((await request('api/sources', 'POST')).status, 403);
+    assert.equal((await request('api/sources/staging/delete', 'POST')).status, 403);
+  } finally {
+    await console.close();
+  }
+});
 
 test('configured remote sources share one tunnel and allow scoped GETs only', { skip: process.platform === 'win32' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vika-source-test-'));
@@ -21,9 +40,10 @@ test('configured remote sources share one tunnel and allow scoped GETs only', { 
   let starts = 0;
   let stops = 0;
   let legacy = false;
+  const stopped = new EventEmitter();
   const env = { ...process.env, TEST_REMOTE_KEY: 'remote-test-key' };
   const remoteSources = createRemoteSources({
-    file, env,
+    file, env, idleTimeoutMs: 1000,
     spawnSsh(command, args) {
       starts += 1;
       assert.equal(command, 'ssh');
@@ -46,19 +66,24 @@ test('configured remote sources share one tunnel and allow scoped GETs only', { 
         ], nextCursor: 7 };
         response.end(JSON.stringify(payload));
       }).listen(forward.split(':')[0]);
-      child.kill = () => remote.close(() => { stops += 1; child.emit('close'); });
+      child.kill = () => remote.close(() => {
+        stops += 1;
+        child.emit('close');
+        stopped.emit('tunnel');
+      });
       return child;
     },
   });
-  const console = await createConsoleServer({ port: 0, host: '127.0.0.1', apiKey: 'local-test-key', env, remoteSources });
-  const headers = { authorization: 'Bearer local-test-key' };
-  const get = (route, init = {}) => fetch(new URL(route, console.url), { headers, ...init });
+  const console = await createConsoleServer({ port: 0, host: '127.0.0.1', apiKey: null, env, remoteSources });
+  const get = (route, init = {}) => fetch(new URL(route, console.url), init);
   const prefix = 'api/sources/staging/instances';
   try {
     assert.deepEqual(await (await get('api/sources')).json(), { sources: [{ id: 'staging', label: 'Staging' }] });
     assert.equal((await get(prefix + '/alpha/service/start', { method: 'POST' })).status, 405);
     assert.equal((await get(prefix + '/alpha/router')).status, 404);
-    assert.equal((await get(prefix, { headers: { ...headers, origin: 'https://elsewhere.example' } })).status, 403);
+    assert.equal((await get(prefix, { headers: { origin: 'https://elsewhere.example' } })).status, 403);
+    assert.equal((await get(prefix, { headers: { forwarded: 'for=192.0.2.2' } })).status, 403);
+    assert.equal((await get(prefix, { headers: { 'x-forwarded-for': '192.0.2.2' } })).status, 403);
     assert.equal(starts, 0);
     const [instances, review] = await Promise.all([get(prefix), get(prefix + '/alpha/review-case?task=t1')]);
     assert.deepEqual(await instances.json(), { instances: [] });
@@ -68,7 +93,7 @@ test('configured remote sources share one tunnel and allow scoped GETs only', { 
     assert.deepEqual(requests.map(({ path }) => path).sort(), ['/api/instances', '/api/instances/alpha/review-case?task=t1']);
     assert.ok(requests.every(({ method, host, auth }) => method === 'GET' && host === '127.0.0.1:3737' && auth === 'Bearer remote-test-key'));
     assert.deepEqual(await (await get(prefix + '/alpha/review-inbox')).json(), { error: 'remote_review_unavailable' });
-    const post = (route, body) => get(route, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const post = (route, body) => get(route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const added = await post('api/sources', { label: 'Second source', sshHost: 'other-vika', port: 3740 });
     assert.equal(added.status, 201);
     assert.deepEqual((await added.json()).sources.at(-1), { id: 'other-vika', label: 'Second source' });
@@ -90,10 +115,17 @@ test('configured remote sources share one tunnel and allow scoped GETs only', { 
     const focused = await get(prefix + '/alpha/activity?input=7');
     assert.equal(focused.status, 404);
     assert.deepEqual(await focused.json(), { error: 'remote_activity_focus_unavailable' });
+
+    await once(stopped, 'tunnel', { signal: AbortSignal.timeout(5000) });
+    assert.equal(stops, 1, 'idle tunnel closes without removing its source');
+    assert.equal((await get(prefix)).status, 200);
+    assert.equal(starts, 2, 'selecting the same source reconnects');
+    const closed = once(stopped, 'tunnel', { signal: AbortSignal.timeout(5000) });
+    assert.equal((await post('api/sources/staging/delete', {})).status, 200);
+    await closed;
+    assert.equal(stops, 2, 'removing the source closes its replacement tunnel');
   } finally {
     await console.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(stops, 1);
 });

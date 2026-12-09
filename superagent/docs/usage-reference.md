@@ -494,6 +494,8 @@ The Memory page also lists preference and recall excerpts found in recorded mode
 
 On macOS or Linux, use **管理远程来源** next to the source selector to add or remove connections. The Console stores them in `console-sources.json` next to its deployment `config.json` (by default under `~/.ov-superagent`). Set `OV_SUPERAGENT_CONSOLE_SOURCES_FILE` for a different location. You can also edit the file and reload the page to refresh the choices.
 
+The source selector is available on direct loopback connections to a Console without a local API key. A Console configured with an API key disables all SSH source routes, even when it listens on loopback. Requests with proxy forwarding headers are also rejected. Keep the Console that opens SSH tunnels off shared reverse proxies.
+
 ```json
 {
   "sources": [
@@ -517,7 +519,7 @@ OpenSSH uses these settings directly, so the browser only needs the alias and re
 
 Open the local Console and choose the remote source from **数据来源**, then select an instance separately. The Console forwards the remote loopback port through an SSH tunnel and reads the remote's available APIs. The remote Console can stay bound to `127.0.0.1`; SSH is the only remote connection the local Console opens. The local Console forwards only allowlisted GET requests and never runs a remote command. Adding or removing a source only changes the local connection list. The browser remembers the selected source and its instance independently.
 
-Older activity-only releases expose their live activity feed. Single-input links, reviews, tasks, memory and logs depend on the corresponding remote Console APIs. For SSH errors, first check whether the same alias connects and permits port forwarding. A remote Console HTTP authentication failure is reported separately from an SSH authentication failure.
+Older activity-only releases expose their live activity feed. Single-input links, reviews, tasks, memory and logs depend on the corresponding remote Console APIs. The local Console closes a tunnel after five minutes without remote reads in progress and opens it again on demand. For SSH errors, first check whether the same alias connects and permits port forwarding. A remote Console HTTP authentication failure is reported separately from an SSH authentication failure.
 
 ## Runtime boundaries
 
