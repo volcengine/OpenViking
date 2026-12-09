@@ -188,6 +188,30 @@ changing the implementation, typically by restarting or rolling restarting the s
 Creating or replacing physical pooled connections and reloading a Collection do not
 refresh the selected implementation or rediscover capabilities.
 
+The enhanced cosine HNSW stored-marker optimization uses a generated
+`_ov_vector_nonzero` column and a bd-pgvector binary that validates its expression
+(MR !8). Loading, checking, querying or dropping an existing collection never
+creates this column. Upgrade
+the extension first, then migrate during a maintenance window by explicitly
+recreating the configured index metadata:
+
+```python
+collection = adapter.get_collection()
+collection.create_index("default", collection.get_index_meta_data("default"))
+```
+
+Use the configured index name if it differs from `"default"`. This reuses a
+compatible physical HNSW index. Creating a new collection also creates the marker.
+Before business-table or index DDL, a temporary empty cosine HNSW index verifies
+that the extension rejects an invalid stored expression; envelope version 1 alone
+cannot distinguish older binaries. The probe requires database `TEMP` permission
+and is rolled back completely. The migration requires table ownership, schema
+`USAGE` and extension-function `EXECUTE` privileges. Adding the stored column
+rewrites existing rows and blocks writes; concurrent marker migrations serialize
+under the collection lock. Repeating the operation validates the marker without
+rewriting it. Without the marker, the ordinary extension retains its existing
+per-query norm computation; migration enables reuse of the stored value.
+
 The current capability supports PostgreSQL 17 and full-precision HNSW vectors
 up to 2000 dimensions. Dense, hybrid and time-decay share its candidate hook;
 sparse-only queries retain the existing posting path. Candidates and fields are

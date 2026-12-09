@@ -7,7 +7,7 @@ if [ -z "${BASH_VERSION:-}" ]; then
   exit 1
 fi
 
-VERSION="2026.6.3"
+VERSION="2026.12.4"
 RELEASE_PATH="${INSTALL_RELEASE_PATH:-latest}"
 PLUGIN_ID="openviking"
 PACKAGE_NAME="openviking"
@@ -35,8 +35,6 @@ OPENVIKING_PEER_ROLE="${OPENVIKING_PEER_ROLE:-}"
 OPENVIKING_PEER_PREFIX="${OPENVIKING_PEER_PREFIX:-}"
 OPENVIKING_ACCOUNT_ID="${OPENVIKING_ACCOUNT_ID:-}"
 OPENVIKING_USER_ID="${OPENVIKING_USER_ID:-}"
-OPENVIKING_RECALL_RESOURCES="${OPENVIKING_RECALL_RESOURCES:-0}"
-OPENVIKING_RECALL_TARGET_TYPES="${OPENVIKING_RECALL_TARGET_TYPES:-}"
 
 OPENCLAW_DIR="$OPENCLAW_STATE_DIR"
 EXTENSION_DIR="$OPENCLAW_DIR/extensions/$PLUGIN_ID"
@@ -88,8 +86,6 @@ Options:
   --peer-prefix <prefix>
   --account-id <id>
   --user-id <id>
-  --recall-resources <0|1>
-  --recall-target-types <types>
   -h, --help
 EOF
 }
@@ -389,8 +385,6 @@ configure_openviking_service() {
     write_env_line "OPENVIKING_PEER_PREFIX" "$OPENVIKING_PEER_PREFIX"
     write_env_line "OPENVIKING_ACCOUNT_ID" "$OPENVIKING_ACCOUNT_ID"
     write_env_line "OPENVIKING_USER_ID" "$OPENVIKING_USER_ID"
-    write_env_line "OPENVIKING_RECALL_RESOURCES" "$OPENVIKING_RECALL_RESOURCES"
-    write_env_line "OPENVIKING_RECALL_TARGET_TYPES" "$OPENVIKING_RECALL_TARGET_TYPES"
     chmod 600 "$ENV_FILE"
   else
     info "DRY RUN: write service env -> $ENV_FILE"
@@ -404,11 +398,6 @@ configure_openviking_service() {
   [ -z "$OPENVIKING_PEER_PREFIX" ] || set -- "$@" --peer-prefix "$OPENVIKING_PEER_PREFIX"
   [ -z "$OPENVIKING_ACCOUNT_ID" ] || set -- "$@" --account-id "$OPENVIKING_ACCOUNT_ID"
   [ -z "$OPENVIKING_USER_ID" ] || set -- "$@" --user-id "$OPENVIKING_USER_ID"
-  if [ "$OPENVIKING_RECALL_RESOURCES" = "1" ] && [ -z "$OPENVIKING_RECALL_TARGET_TYPES" ]; then
-    set -- "$@" --recall-target-types resource
-    run_cmd openclaw config set plugins.entries.openviking.config.recallTargetTypes '["resource"]'
-  fi
-  [ -z "$OPENVIKING_RECALL_TARGET_TYPES" ] || set -- "$@" --recall-target-types "$OPENVIKING_RECALL_TARGET_TYPES"
   run_cmd "$@"
 }
 
@@ -523,14 +512,6 @@ while [ "$#" -gt 0 ]; do
       ;;
     --user-id)
       OPENVIKING_USER_ID="${2:-}"
-      shift 2
-      ;;
-    --recall-resources)
-      OPENVIKING_RECALL_RESOURCES="${2:-}"
-      shift 2
-      ;;
-    --recall-target-types)
-      OPENVIKING_RECALL_TARGET_TYPES="${2:-}"
       shift 2
       ;;
     -h|--help)

@@ -126,8 +126,8 @@ export function deriveAgentSessionId(prefix, input = {}) {
   return deriveHarnessSessionId(prefix, resolveNativeSessionId(input));
 }
 
-function statePath(clientId, nativeSessionId) {
-  const root = process.env.OPENVIKING_HOOK_STATE_DIR
+function statePath(clientId, nativeSessionId, { hookStateDir } = {}) {
+  const root = hookStateDir || process.env.OPENVIKING_HOOK_STATE_DIR
     || join(userOvDir(), "hook-state");
   return join(root, safePart(clientId), `${safePart(nativeSessionId)}.json`);
 }
@@ -150,7 +150,7 @@ const waiting = new Map();
  * message it answers.
  */
 export async function withAgentHookLock(clientId, nativeSessionId, callback, options = {}) {
-  const file = statePath(clientId, nativeSessionId);
+  const file = statePath(clientId, nativeSessionId, options);
   const before = waiting.get(file) || Promise.resolve();
   let done;
   const held = new Promise((resolve) => { done = resolve; });
@@ -205,17 +205,17 @@ async function withFileLock(file, callback, { waitMs = 5000, staleMs = 60_000, h
   }
 }
 
-export async function readHookState(clientId, nativeSessionId) {
+export async function readHookState(clientId, nativeSessionId, options = {}) {
   try {
-    const parsed = JSON.parse(await readFile(statePath(clientId, nativeSessionId), "utf8"));
+    const parsed = JSON.parse(await readFile(statePath(clientId, nativeSessionId, options), "utf8"));
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
     return {};
   }
 }
 
-export async function writeHookState(clientId, nativeSessionId, value) {
-  const file = statePath(clientId, nativeSessionId);
+export async function writeHookState(clientId, nativeSessionId, value, options = {}) {
+  const file = statePath(clientId, nativeSessionId, options);
   await mkdir(dirname(file), { recursive: true, mode: STATE_DIR_MODE });
   await writeFileAtomic(file, `${JSON.stringify({ version: STATE_VERSION, ...value }, null, 2)}\n`, {
     mode: STATE_FILE_MODE,
@@ -233,6 +233,7 @@ export async function writeHookState(clientId, nativeSessionId, value) {
  */
 export function makeAgentFetchJSON(cfg, cwd = process.cwd(), {
   defaultTimeoutMs,
+  minTimeoutMs,
   getActorPeerId,
   requireJsonBody = false,
 } = {}) {
@@ -240,6 +241,8 @@ export function makeAgentFetchJSON(cfg, cwd = process.cwd(), {
   const workspacePeer = () => (resolved ??= resolveEffectivePeerId({ cfg, cwd }));
   const fetchJSON = createOvHttp(cfg, {
     defaultTimeoutMs: defaultTimeoutMs ?? cfg.timeoutMs,
+    minTimeoutMs,
+    extraHeaders: cfg.extraHeaders,
     resolveActorPeerId: getActorPeerId || (() => workspacePeer().peerId),
     requireJsonBody,
   });
@@ -289,15 +292,15 @@ export async function addAgentMessage(fetchJSON, sessionId, payload) {
  * actor-peer header scopes reads, not session writes. A payload that already
  * names its peer keeps it; an empty `peerId` (peer mode off) stamps nothing.
  */
-export async function addAgentMessages(fetchJSON, sessionId, payloads, peerId = "") {
+export async function addAgentMessages(fetchJSON, sessionId, payloads, peerId = "", options = {}) {
   const stamped = peerId
     ? payloads.map((payload) => (payload.peer_id ? payload : { ...payload, peer_id: peerId }))
     : payloads;
-  return sendSessionMessages(fetchJSON, sessionId, stamped, { enqueueOnRetryable: true });
+  return sendSessionMessages(fetchJSON, sessionId, stamped, { enqueueOnRetryable: options.queue !== false, pendingDir: options.pendingDir });
 }
 
-export async function commitAgentSession(fetchJSON, sessionId, log = () => {}, payload = {}) {
-  const result = await commitSession(fetchJSON, sessionId, payload || {}, { log });
+export async function commitAgentSession(fetchJSON, sessionId, log = () => {}, payload = {}, options = {}) {
+  const result = await commitSession(fetchJSON, sessionId, payload || {}, { log, pendingDir: options.pendingDir });
   if (result.deferred) {
     log("commit", { sessionId, ok: false, queued: result.pendingQueued, reason: "pending_writes" });
     return result;
@@ -372,10 +375,11 @@ export async function recallDetailsForPrompt(fetchJSON, cfg, prompt, cwd, log = 
   if (!isRecallEnabled(cfg)) return { block: "", stage: "disabled" };
   const query = recallQuery(cfg, prompt, log);
   if (!query) return { block: "", stage: "no_query" };
-  const peer = resolveEffectivePeerId({ cfg, cwd });
+  const peer = options.peer ?? resolveEffectivePeerId({ cfg, cwd });
   const details = await buildRecallBlockDetailed(fetchJSON, cfg, query, {
     actorPeerId: peer.peerId,
     legacyPeerId: peer.legacyPeerId,
+    strictPeerScope: options.strictPeerScope,
     // Passing the OV session id is what turns on server-side query expansion
     // and the cross-turn dedup ledger for these thin harnesses.
     sessionId: options.sessionId || "",
@@ -391,10 +395,10 @@ export async function recallForPrompt(fetchJSON, cfg, prompt, cwd, log = () => {
   return (await recallDetailsForPrompt(fetchJSON, cfg, prompt, cwd, log, options)).block || null;
 }
 
-export async function buildAgentProfile(fetchJSON, cfg, cwd) {
+export async function buildAgentProfile(fetchJSON, cfg, cwd, options = {}) {
   if (cfg.noAutoInject) return null;
-  const peer = resolveEffectivePeerId({ cfg, cwd });
-  const profile = await buildProfileBlock(fetchJSON, cfg.profileTokenBudget, peer.peerId, cfg);
+  const peer = options.peer ?? resolveEffectivePeerId({ cfg, cwd });
+  const profile = await buildProfileBlock(fetchJSON, cfg.profileTokenBudget, peer.peerId, { ...cfg, ...options });
   return profile?.block || null;
 }
 

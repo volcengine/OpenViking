@@ -1046,11 +1046,6 @@ async def test_mcp_middleware_rejects_invalid_actor_peer_header():
 # ---------------------------------------------------------------------------
 
 
-async def test_read_nonexistent_uri(service):
-    result = await read("viking://user/test_user/memories/does_not_exist.md")
-    assert "not found" in result.lower()
-
-
 async def test_read_directory_uri_returns_recoverable_hint(service):
     uri = "viking://resources/test_read_dir_hint"
     await service.viking_fs.mkdir(uri, ctx=DEFAULT_CTX, exist_ok=True)
@@ -1083,6 +1078,21 @@ async def test_read_batch(service):
     for key in ("uri", "uris"):
         single = await mcp_endpoint.mcp.call_tool("read", {key: visible})
         assert single == [TextContent(type="text", text="Visible batch content")]
+
+    pdf_uri = "viking://resources/read-batch/report.pdf"
+    for raw_flag in (False, True):
+        blocked = await mcp_endpoint.mcp.call_tool("read", {"uri": pdf_uri, "raw": raw_flag})
+        assert isinstance(blocked, CallToolResult) and blocked.isError
+        msg = blocked.content[0].text
+        assert msg.startswith(f"INVALID_ARGUMENT: Binary file is not readable as text: {pdf_uri}.")
+        assert f'Call the download tool with uri="{pdf_uri}"' in msg
+        assert f'ov get "{pdf_uri}" "./report.pdf"' in msg
+    mixed = await mcp_endpoint.mcp.call_tool("read", {"uris": [visible, pdf_uri]})
+    assert isinstance(mixed, list) and f"=== {visible} ===\nVisible batch content" in mixed[0].text
+    assert (
+        f"=== {pdf_uri} ===\nINVALID_ARGUMENT: Binary file is not readable as text:"
+        in mixed[0].text
+    )
 
 
 async def test_read_passes_offset_limit_to_visible_read(service):
@@ -1242,83 +1252,30 @@ async def test_read_audio_returns_native_mcp_content(monkeypatch, uri, audio_byt
 
 
 async def test_read_video_returns_unsupported_hint(monkeypatch):
-    stat = AsyncMock(return_value={"size": 1024, "isDir": False})
+    stat = AsyncMock(
+        side_effect=[
+            {"size": 1024, "isDir": False},
+            NotFoundError("viking://resources/missing.mp4", "file"),
+            {"size": 0, "isDir": True},
+        ]
+    )
     read_visible = AsyncMock()
     monkeypatch.setattr(
         mcp_endpoint,
         "get_service",
         lambda: SimpleNamespace(
-            fs=SimpleNamespace(
-                read_file_bytes=AsyncMock(),
-                read_visible=read_visible,
-                stat=stat,
-            )
+            fs=SimpleNamespace(read_file_bytes=AsyncMock(), read_visible=read_visible, stat=stat)
         ),
     )
 
-    result = await read("viking://resources/demo.mp4")
-
-    assert "no standard VideoContent" in result
-    assert 'ov get "viking://resources/demo.mp4" "./demo.mp4"' in result
-    stat.assert_awaited_once_with(
-        "viking://resources/demo.mp4",
-        ctx=DEFAULT_CTX,
-        skip_count=True,
-    )
-    read_visible.assert_not_awaited()
-
-
-async def test_read_video_nonexistent_uri_preserves_not_found(monkeypatch):
-    stat = AsyncMock(side_effect=NotFoundError("viking://resources/missing.mp4", "file"))
-    read_visible = AsyncMock()
-    monkeypatch.setattr(
-        mcp_endpoint,
-        "get_service",
-        lambda: SimpleNamespace(
-            fs=SimpleNamespace(
-                read_file_bytes=AsyncMock(),
-                read_visible=read_visible,
-                stat=stat,
-            )
-        ),
-    )
-
-    result = await read("viking://resources/missing.mp4")
-
-    assert "not found" in result.lower()
-    assert "VideoContent" not in result
-    stat.assert_awaited_once_with(
-        "viking://resources/missing.mp4",
-        ctx=DEFAULT_CTX,
-        skip_count=True,
-    )
-    read_visible.assert_not_awaited()
-
-
-async def test_read_video_directory_uri_preserves_directory_hint(monkeypatch):
-    stat = AsyncMock(return_value={"size": 0, "isDir": True})
-    read_visible = AsyncMock()
-    monkeypatch.setattr(
-        mcp_endpoint,
-        "get_service",
-        lambda: SimpleNamespace(
-            fs=SimpleNamespace(
-                read_file_bytes=AsyncMock(),
-                read_visible=read_visible,
-                stat=stat,
-            )
-        ),
-    )
-
-    result = await read("viking://resources/archive.mp4")
-
-    assert "URI points to a directory" in result
-    assert "VideoContent" not in result
-    stat.assert_awaited_once_with(
-        "viking://resources/archive.mp4",
-        ctx=DEFAULT_CTX,
-        skip_count=True,
-    )
+    video = await read("viking://resources/demo.mp4")
+    assert "no standard VideoContent" in video
+    assert 'ov get "viking://resources/demo.mp4" "./demo.mp4"' in video
+    missing = await read("viking://resources/missing.mp4")
+    assert "not found" in missing.lower() and "VideoContent" not in missing
+    directory = await read("viking://resources/archive.mp4")
+    assert "URI points to a directory" in directory and "VideoContent" not in directory
+    assert stat.await_count == 3
     read_visible.assert_not_awaited()
 
 

@@ -2,24 +2,6 @@
 
 Community-maintained OpenViking integrations, plus examples beyond the agent plugins. Each differs in target platform, integration depth, and maintenance status — check the linked README before adopting.
 
-<a id="zcode-memory-integration"></a><a id="zcode-context-integration"></a>
-
-## ZCode
-
-ZCode is maintained by OpenViking and has moved to [ZCode](./23-zcode.md).
-
-<a id="kimi-code-memory-integration"></a><a id="kimi-code-context-integration"></a>
-
-## Kimi Code
-
-Kimi Code is maintained by OpenViking and has moved to [Kimi Code](./24-kimicode.md).
-
-<a id="antigravity-memory-integration"></a><a id="antigravity-context-integration"></a>
-
-## Antigravity
-
-Antigravity is maintained by OpenViking and has moved to [Antigravity](./25-antigravity.md).
-
 ## AstrBot plugin
 
 [AstrBot](https://github.com/AstrBotDevs/AstrBot) is a multi-platform IM bot framework supporting QQ, Telegram, Discord, Lark, and 20+ other platforms.

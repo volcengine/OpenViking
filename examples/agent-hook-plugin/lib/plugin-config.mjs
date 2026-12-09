@@ -199,7 +199,7 @@ export function buildPluginConfig(harness, {
 } = {}) {
   const name = String(harness || "");
   const key = harnessKey(name);
-  const workspaceCwd = str(cwd) || process.cwd();
+  const workspaceCwd = cwd === null ? "" : str(cwd) || process.cwd();
   const files = loadCredentialFiles(env);
   // The version answers two questions: what the User-Agent reports, and whether
   // a workspace file asking for a newer client gets to say so.

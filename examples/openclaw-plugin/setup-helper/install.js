@@ -38,7 +38,7 @@ const pluginVersionEnv = (process.env.PLUGIN_VERSION || process.env.BRANCH || ""
 let PLUGIN_VERSION = pluginVersionEnv;
 let pluginVersionExplicit = Boolean(pluginVersionEnv);
 const NPM_REGISTRY = process.env.NPM_REGISTRY || "https://registry.npmmirror.com";
-const DEFAULT_NPM_BUILD_MIN_OPENCLAW_VERSION = "2026.5.3";
+const DEFAULT_NPM_BUILD_MIN_OPENCLAW_VERSION = "2026.8.1";
 const OPENCLAW_SHORT_VERSION_YEAR = 2026;
 
 const IS_WIN = process.platform === "win32";
@@ -65,23 +65,31 @@ const FALLBACK_CURRENT = {
   id: "openviking",
   kind: "context-engine",
   slot: "contextEngine",
-  minOpenclawVersion: "2026.4.8",
-  required: ["index.ts", "config.ts", "package.json", "openclaw.plugin.json"],
-  optional: [
+  minOpenclawVersion: "2026.8.1",
+  required: [
+    "index.ts",
+    "config.ts",
     "context-engine.ts",
-    "auto-recall.ts",
-    "client.ts",
-    "process-manager.ts",
-    "memory-ranking.ts",
-    "text-utils.ts",
-    "tool-call-id.ts",
-    "session-transcript-repair.ts",
+    "flow-runtime.ts",
+    "identity.mjs",
+    "host.mjs",
+    "host.d.mts",
+    "decode.mjs",
+    "decode.d.mts",
+    "mcp-connection.ts",
     "runtime-utils.ts",
+    "request-headers.ts",
+    "shared/",
+    "plugin/",
+    "services/",
     "commands/setup.ts",
     "tsconfig.json",
-    "package-lock.json",
-    ".gitignore",
+    "tsconfig.build.json",
+    "package.json",
+    "openclaw.plugin.json",
+    "install-manifest.json",
   ],
+  optional: ["package-lock.json", ".gitignore"],
 };
 
 const PLUGIN_VARIANTS = [
@@ -96,6 +104,10 @@ let resolvedPluginKind = "";
 let resolvedPluginSlot = "";
 let resolvedFilesRequired = [];
 let resolvedFilesOptional = [];
+// Manifest entry -> repository path it is fetched from at the same ref. A
+// generated directory (shared/) is not in git, so the GitHub source reads its
+// source instead.
+let resolvedFileSources = {};
 let resolvedNpmOmitDev = true;
 let resolvedNpmBuild = false;
 let resolvedNpmBuildMinOpenclawVersion = DEFAULT_NPM_BUILD_MIN_OPENCLAW_VERSION;
@@ -125,7 +137,7 @@ let remoteApiKey = (process.env.OPENVIKING_API_KEY || "").trim();
 let remotePeerRole = (process.env.OPENVIKING_PEER_ROLE || "").trim().toLowerCase();
 let remotePeerPrefix = (process.env.OPENVIKING_PEER_PREFIX || "").trim();
 let peerRoleExplicit = !!process.env.OPENVIKING_PEER_ROLE;
-if (!remotePeerRole) remotePeerRole = "none";
+if (!remotePeerRole) remotePeerRole = "sender";
 let remoteAccountId = (process.env.OPENVIKING_ACCOUNT_ID || "").trim();
 let remoteUserId = (process.env.OPENVIKING_USER_ID || "").trim();
 let baseUrlExplicit = baseUrlFromEnv;
@@ -347,7 +359,7 @@ if (remotePeerRole === "person") {
   console.error('OPENVIKING_PEER_ROLE must be "none", "assistant", or "sender" ("person" was renamed to "sender")');
   process.exit(1);
 }
-remotePeerRole = normalizePeerRole(remotePeerRole) || "none";
+remotePeerRole = normalizePeerRole(remotePeerRole) || "sender";
 if (!isValidPeerPrefixInput(remotePeerPrefix)) {
   console.error("--peer-prefix may only contain letters, digits, underscores, and hyphens");
   process.exit(1);
@@ -377,7 +389,7 @@ function printHelp() {
   console.log("  --uninstall, --remove    Uninstall OpenViking plugin from OpenClaw (backup config, remove plugin entries)");
   console.log("  --base-url=URL           OpenViking server URL (default: $OPENVIKING_BASE_URL or http://127.0.0.1:1933)");
   console.log("  --api-key=KEY            OpenViking API key (default: $OPENVIKING_API_KEY)");
-  console.log("  --peer-role=ROLE         Memory scope: none (shared), assistant (per assistant), sender (per sender) (default: $OPENVIKING_PEER_ROLE or none)");
+  console.log("  --peer-role=ROLE         Memory scope: none (shared), assistant (per assistant), sender (per sender) (default: $OPENVIKING_PEER_ROLE or sender)");
   console.log("  --peer-prefix=PREFIX     Prefix for assistant peer_id values (default: $OPENVIKING_PEER_PREFIX)");
   console.log("  --account-id=ID          Account ID for root API key (default: $OPENVIKING_ACCOUNT_ID)");
   console.log("  --user-id=ID             User ID for root API key (default: $OPENVIKING_USER_ID)");
@@ -394,7 +406,7 @@ function printHelp() {
   console.log("  node install.js --current-version");
   console.log("");
   console.log("  # Install a specific release version");
-  console.log("  node install.js --plugin-version=2026.6.18");
+  console.log("  node install.js --plugin-version=2026.12.4");
   console.log("");
   console.log("  # Install from a fork repository");
   console.log("  node install.js --github-repo=yourname/OpenViking --plugin-version=dev-branch");
@@ -558,12 +570,12 @@ function parseJsonObjectFromOutput(output) {
 
 async function questionPeerRole(defaultValue = "none") {
   info(tr(
-    "Memory scope — none (default): viking://user/<user_id>/memories, shared across all conversations; "
+    "Memory scope — none: viking://user/<user_id>/memories, shared across all conversations; "
       + "assistant: viking://user/<user_id>/peers/<assistant_id>/memories; "
-      + "sender: viking://user/<user_id>/peers/<sender_id>/memories.",
-    "记忆归属 —— none（默认）：viking://user/<user_id>/memories，所有对话共享；"
+      + "sender (default): viking://user/<user_id>/peers/<sender_id>/memories.",
+    "记忆归属 —— none：viking://user/<user_id>/memories，所有对话共享；"
       + "assistant：viking://user/<user_id>/peers/<assistant_id>/memories；"
-      + "sender：viking://user/<user_id>/peers/<sender_id>/memories。",
+      + "sender（默认）：viking://user/<user_id>/peers/<sender_id>/memories。",
   ));
   while (true) {
     const answer = await question(
@@ -1071,6 +1083,7 @@ function applyManifestConfig(manifestData) {
   resolvedNpmPruneAfterBuild = npmConfig.pruneAfterBuild !== false;
   resolvedFilesRequired = manifestData.files?.required || [];
   resolvedFilesOptional = manifestData.files?.optional || [];
+  resolvedFileSources = manifestData.files?.sources || {};
 }
 
 function hasPrebuiltRuntimeOutputs(packageDir) {
@@ -1201,27 +1214,7 @@ async function resolvePluginConfig() {
   resolvedPluginReleaseId = "";
 
   if (manifestData) {
-    resolvedPluginId = manifestData.plugin?.id || "";
-    resolvedPluginKind = manifestData.plugin?.kind || "";
-    resolvedPluginSlot = manifestData.plugin?.slot || "";
-    resolvedMinOpenclawVersion = manifestData.compatibility?.minOpenclawVersion || "";
-    resolvedMinOpenvikingVersion = manifestData.compatibility?.minOpenvikingVersion || "";
-    resolvedPluginReleaseId = manifestData.pluginVersion || manifestData.release?.id || "";
-    const npmConfig = manifestData.npm && typeof manifestData.npm === "object"
-      ? manifestData.npm
-      : {};
-    resolvedNpmOmitDev = npmConfig.omitDev !== false;
-    resolvedNpmBuild = npmConfig.build === true || npmConfig.buildFromSource === true;
-    resolvedNpmBuildMinOpenclawVersion =
-      typeof npmConfig.buildMinOpenclawVersion === "string" && npmConfig.buildMinOpenclawVersion.trim()
-        ? npmConfig.buildMinOpenclawVersion.trim()
-        : DEFAULT_NPM_BUILD_MIN_OPENCLAW_VERSION;
-    resolvedNpmBuildScript = typeof npmConfig.buildScript === "string" && npmConfig.buildScript.trim()
-      ? npmConfig.buildScript.trim()
-      : "build";
-    resolvedNpmPruneAfterBuild = npmConfig.pruneAfterBuild !== false;
-    resolvedFilesRequired = manifestData.files?.required || [];
-    resolvedFilesOptional = manifestData.files?.optional || [];
+    applyManifestConfig(manifestData);
   } else {
     // No manifest — determine plugin identity by package.json name
     let fallbackKey = pluginDir === "openclaw-memory-plugin" ? "legacy" : "current";
@@ -1254,6 +1247,7 @@ async function resolvePluginConfig() {
     resolvedPluginSlot = fallback.slot;
     resolvedFilesRequired = fallback.required;
     resolvedFilesOptional = fallback.optional;
+    resolvedFileSources = {};
     resolvedNpmOmitDev = true;
     resolvedNpmBuild = false;
     resolvedNpmBuildMinOpenclawVersion = DEFAULT_NPM_BUILD_MIN_OPENCLAW_VERSION;
@@ -1776,7 +1770,7 @@ async function prepareStrongPluginUpgrade() {
   );
   remoteBaseUrl = upgradeRuntimeConfig.baseUrl || remoteBaseUrl;
   remoteApiKey = upgradeRuntimeConfig.apiKey || "";
-  remotePeerRole = upgradeRuntimeConfig.peer_role || remotePeerRole || "none";
+  remotePeerRole = upgradeRuntimeConfig.peer_role || remotePeerRole || "sender";
   remotePeerPrefix = upgradeRuntimeConfig.peer_prefix || "";
   remoteAccountId = upgradeRuntimeConfig.accountId || "";
   remoteUserId = upgradeRuntimeConfig.userId || "";
@@ -1878,15 +1872,15 @@ async function downloadPluginFile(destDir, fileName, url, required, index, total
   process.exit(1);
 }
 
-function githubContentsUrl(pluginDir, fileName) {
-  const path = `examples/${pluginDir}/${fileName}`.replace(/\/+$/u, "");
+function githubContentsUrl(repoPath) {
+  const path = repoPath.replace(/\/+$/u, "");
   const encodedPath = path.split("/").map((part) => encodeURIComponent(part)).join("/");
   return `https://api.github.com/repos/${REPO}/contents/${encodedPath}?ref=${encodeURIComponent(PLUGIN_VERSION)}`;
 }
 
-async function fetchGitHubDirectoryEntries(pluginDir, dirName, required) {
+async function fetchGitHubDirectoryEntries(repoDir, required) {
   const maxRetries = 3;
-  const url = githubContentsUrl(pluginDir, dirName);
+  const url = githubContentsUrl(repoDir);
   let lastStatus = 0;
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -1924,35 +1918,27 @@ async function fetchGitHubDirectoryEntries(pluginDir, dirName, required) {
   process.exit(1);
 }
 
-async function collectGitHubDirectoryFiles(pluginDir, dirName, required) {
-  const entries = await fetchGitHubDirectoryEntries(pluginDir, dirName, required);
+// Lists `repoDir` (a repository path ending in "/") recursively and names each
+// file under `dirName`, the directory it is installed as.
+async function collectGitHubDirectoryFiles(repoDir, dirName, required) {
+  const entries = await fetchGitHubDirectoryEntries(repoDir, required);
   if (!entries) return [];
 
-  const prefix = `examples/${pluginDir}/`;
   const files = [];
   for (const entry of entries) {
     if (entry?.type === "file" && entry.download_url) {
-      const relativePath = String(entry.path || "").startsWith(prefix)
-        ? String(entry.path).slice(prefix.length)
-        : `${dirName}${entry.name}`;
-      files.push({ fileName: relativePath, url: entry.download_url });
-      continue;
-    }
-
-    if (entry?.type === "dir" && entry.path) {
-      const relativeDir = String(entry.path).startsWith(prefix)
-        ? String(entry.path).slice(prefix.length)
-        : `${dirName}${entry.name}/`;
-      files.push(...await collectGitHubDirectoryFiles(pluginDir, `${relativeDir}/`, required));
+      files.push({ fileName: `${dirName}${entry.name}`, url: entry.download_url });
+    } else if (entry?.type === "dir" && entry.name) {
+      files.push(...await collectGitHubDirectoryFiles(`${repoDir}${entry.name}/`, `${dirName}${entry.name}/`, required));
     }
   }
 
   return files;
 }
 
-async function downloadPluginDirectory(destDir, pluginDir, dirName, required, index, total) {
+async function downloadPluginDirectory(destDir, repoDir, dirName, required, index, total) {
   process.stdout.write(`  [${index}/${total}] ${dirName} `);
-  const files = await collectGitHubDirectoryFiles(pluginDir, dirName, required);
+  const files = await collectGitHubDirectoryFiles(repoDir, dirName, required);
   if (files.length === 0) {
     console.log(required ? " empty" : tr(" skip", " 跳过"));
     if (!required) return;
@@ -2096,6 +2082,7 @@ async function downloadPlugin(destDir) {
 
   const ghRaw = `https://raw.githubusercontent.com/${REPO}/${PLUGIN_VERSION}`;
   const pluginDir = resolvedPluginDir;
+  const repoPath = (name) => resolvedFileSources[name] || `examples/${pluginDir}/${name}`;
   const total = resolvedFilesRequired.length + resolvedFilesOptional.length;
 
   await mkdir(destDir, { recursive: true });
@@ -2108,10 +2095,10 @@ async function downloadPlugin(destDir) {
     if (!name) continue;
     i++;
     if (name.endsWith("/")) {
-      await downloadPluginDirectory(destDir, pluginDir, name, true, i, total);
+      await downloadPluginDirectory(destDir, repoPath(name), name, true, i, total);
       continue;
     }
-    const url = `${ghRaw}/examples/${pluginDir}/${name}`;
+    const url = `${ghRaw}/${repoPath(name)}`;
     await downloadPluginFile(destDir, name, url, true, i, total);
   }
 
@@ -2120,10 +2107,10 @@ async function downloadPlugin(destDir) {
     if (!name) continue;
     i++;
     if (name.endsWith("/")) {
-      await downloadPluginDirectory(destDir, pluginDir, name, false, i, total);
+      await downloadPluginDirectory(destDir, repoPath(name), name, false, i, total);
       continue;
     }
-    const url = `${ghRaw}/examples/${pluginDir}/${name}`;
+    const url = `${ghRaw}/${repoPath(name)}`;
     await downloadPluginFile(destDir, name, url, false, i, total);
   }
 
@@ -2662,7 +2649,7 @@ async function configureOpenClawPlugin({
       }
     } catch { /* ignore parse errors, write all fields */ }
 
-    const peerRole = normalizePeerRole(effectiveRuntimeConfig.peer_role) || "none";
+    const peerRole = normalizePeerRole(effectiveRuntimeConfig.peer_role) || "sender";
     const peerVal = effectiveRuntimeConfig.peer_prefix || "";
     const usePeerFields = !allowedProps || allowedProps.has("peer_role") || allowedProps.has("peer_prefix");
     const candidates = {

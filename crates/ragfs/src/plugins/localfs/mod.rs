@@ -15,6 +15,7 @@ use grep_searcher::{
 };
 use ignore::WalkBuilder;
 
+use crate::core::context::FsContextView;
 use crate::core::errors::{Error, Result};
 use crate::core::filesystem::{validate_virtual_path, FileSystem};
 use crate::core::glob::{decode_offset_token, encode_offset_token, PreparedGlob};
@@ -996,10 +997,18 @@ impl FileSystem for LocalFileSystem {
     async fn stat(&self, path: &str) -> Result<FileInfo> {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
+        // Task-local context is not inherited by spawn_blocking.
+        let refresh = FsContextView::current().refresh();
 
         Self::run_blocking_fs(move || {
             // Get file metadata
-            let metadata = fs::metadata(&local_path).map_err(|_| Error::NotFound(path.clone()))?;
+            let metadata = if refresh {
+                // Inspect the read-only handle; it closes automatically on drop.
+                fs::File::open(&local_path).and_then(|file| file.metadata())
+            } else {
+                fs::metadata(&local_path)
+            }
+            .map_err(|_| Error::NotFound(path.clone()))?;
 
             let name = Path::new(&path)
                 .file_name()
@@ -1265,6 +1274,33 @@ mod tests {
             std::fs::create_dir_all(parent).unwrap();
         }
         std::fs::write(path, content).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_stat_refresh_open_failure_preserves_stat_error_mapping() {
+        use crate::core::context::{FsContextInner, FS_CTX};
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::Arc;
+
+        let (dir, fs) = localfs();
+        write_file(dir.path(), "file", "content");
+        std::fs::set_permissions(dir.path().join("file"), fs::Permissions::from_mode(0)).unwrap();
+        // Privileged users may still open mode-000 files.
+        if fs::File::open(dir.path().join("file")).is_ok() {
+            return;
+        }
+        assert_eq!(fs.stat("/file").await.unwrap().size, 7);
+        let bypass = Arc::new(FsContextInner::new("tenant").with_bypass_cache(true));
+        assert_eq!(
+            FS_CTX.scope(bypass, fs.stat("/file")).await.unwrap().size,
+            7
+        );
+        let refresh = Arc::new(FsContextInner::new("tenant").with_refresh(true));
+        assert!(matches!(
+            FS_CTX.scope(refresh, fs.stat("/file")).await,
+            Err(Error::NotFound(_))
+        ));
     }
 
     #[test]
