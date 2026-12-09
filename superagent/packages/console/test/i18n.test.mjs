@@ -54,6 +54,8 @@ test('language changes refresh existing labels and format Router feedback withou
     }
     assert.match(routerFeedback('model', 'example', { ok: false, code: 'model_unknown' }), /catalog/);
     assert.match(routerFeedback('model', 'example', { ok: false, message: '未能应用' }), /Could not apply/);
+    assert.equal(routerFeedback('runtime', 'agy', { ok: false, code: 'apply_failed', details: { reason: 'agy: command not found' } }),
+      'Could not apply the setting: agy: command not found');
   } finally {
     setLanguage(initial);
   }

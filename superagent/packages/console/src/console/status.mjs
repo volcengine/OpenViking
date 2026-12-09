@@ -89,6 +89,7 @@ function connectorStates(agent, health) {
     return {
       id,
       primary: id === agent.channel,
+      account: typeof state?.account === 'string' && state.account ? clip(state.account, 120) : null,
       state: state ? (state.running ? 'connected' : state.state || 'stopped') : (health.reachable ? 'unknown' : 'offline'),
       retryAt: state?.retryAt ?? null,
       error: state?.lastError ? clip(state.lastError, 200) : null,
