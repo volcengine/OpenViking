@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import ValidationError
 
 from .capture import reset_capture
-from .client import VikingError
+from .client import CALL, CallContext, VikingError, tool_scope
 from .config import MOUNT_PATH
 from .costs import cost_summary, has_prices, row_cost
 from .models import (
@@ -29,6 +29,7 @@ from .models import (
     UpstreamTestRequest,
     validation_detail,
 )
+from .observe import host_header
 from .overview import overview_summary
 from .protocols import text_content
 from .proxy import default_policy, fill_key, upstream_headers, upstream_key, upstream_url
@@ -185,11 +186,14 @@ async def caller_tool_catalog(app, management, who):
         # Records saved under openviking_auto_commit hold no key: skip them.
         keys = await management.list(who.account_id, "keys")
         key = next(filter(None, (item.get("openviking_key") for item in keys)), "")
-    return await app.state.viking.tools(key) if key else app.state.viking.last_tools or []
+    viking = app.state.viking
+    return await viking.tools(key) if key else viking.last_tools.get(tool_scope(), [])
 
 
 async def caller(request, *, require_identity=True, write=False):
     state = request.app.state
+    # The resource's own OpenViking tool list, for routes that read it.
+    CALL.set(CallContext(resource=host_header(state.config, request.headers, "resource_id") or ""))
     configured = state.config.management_key
     supplied = request.headers.get(MANAGEMENT_HEADER)
     manager = bool(

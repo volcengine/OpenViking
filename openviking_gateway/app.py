@@ -270,6 +270,8 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
                 "Claude subscription OAuth credentials are not supported",
             )
         call = CALL.get()
+        if call:
+            call.resource = record.metrics.get("resource_id", "")
         if call and config.openviking_budget_seconds:
             # The budget covers the first confirmation of a key as well.
             call.deadline = record.started + config.openviking_budget_seconds
@@ -288,8 +290,10 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
         if not credential:
             raise invalid
         if call:
-            # From here on, this account's circuit applies.
-            call.circuit = credential.get("openviking_account", credential["account"])
+            # From here on, this resource's or account's circuit applies.
+            call.circuit = call.resource or credential.get(
+                "openviking_account", credential["account"]
+            )
         if reason := app.state.viking.unavailable_reason:
             # Like recall, skip the check while OV is down instead of waiting for its timeout.
             record.metrics["revocation_reason"] = reason

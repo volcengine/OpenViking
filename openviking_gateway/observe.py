@@ -110,6 +110,13 @@ HOST_HEADERS = {
 RETRY_AFTER = {"store_unavailable", "gateway_overloaded"}
 
 
+def host_header(config, headers, field):
+    """A valid ``HOST_HEADERS`` value, honoured only with ``trusted_host_headers``."""
+    name, pattern = HOST_HEADERS[field]
+    value = headers.get(name)
+    return value if config.trusted_host_headers and value and pattern.fullmatch(value) else None
+
+
 class GatewayError(HTTPException):
     """A model-route error with a reason from ``REASONS``."""
 
@@ -238,10 +245,9 @@ class RequestRecord:
                 self.metrics["request_id_rejected"] = True
         path = request.url.path.removeprefix(request.scope.get("root_path", ""))
         self.metrics.update(method=request.method, endpoint=endpoint(path))
-        if app.state.config.trusted_host_headers:
-            for field, (name, pattern) in HOST_HEADERS.items():
-                if (value := request.headers.get(name)) and pattern.fullmatch(value):
-                    self.metrics[field] = value
+        for field in HOST_HEADERS:
+            if value := host_header(app.state.config, request.headers, field):
+                self.metrics[field] = value
 
     @contextlib.contextmanager
     def stage(self, name):

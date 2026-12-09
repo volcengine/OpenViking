@@ -67,7 +67,7 @@ The full rules, including the management API, are in the [access matrix](../api/
 
 ### Headers from a host {#headers-from-a-host}
 
-With `trusted_host_headers: true`, request records take `resource_id` and `request_source` from the `X-OpenViking-Resource-Id` and `X-OpenViking-Request-Source` request headers. The gateway cannot tell who set them, so a client that reaches the gateway directly could write any value into its own records. Turn the setting on only when a network policy admits nothing but the host in front of the gateway, and have the host replace these headers rather than pass the client's through. `X-OpenViking-Request-Id` is adopted from any caller; it only names the request and grants nothing.
+With `trusted_host_headers: true`, request records take `resource_id` and `request_source` from the `X-OpenViking-Resource-Id` and `X-OpenViking-Request-Source` request headers. The resource ID also keys the OpenViking circuit, the cached tool list and the sealed-secret cache, so OpenViking servers behind one gateway whose account and user names repeat share none of them. The gateway cannot tell who set these headers, so a client that reaches the gateway directly could write any value into its own records, or use another resource's circuit and cached tool list. Turn the setting on only when a network policy admits nothing but the host in front of the gateway, and have the host replace these headers rather than pass the client's through. `X-OpenViking-Request-Id` is adopted from any caller; it only names the request and grants nothing.
 
 ## Retention {#retention}
 

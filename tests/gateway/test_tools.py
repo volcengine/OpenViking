@@ -643,7 +643,7 @@ async def test_request_scoped_refusal_does_not_block_the_next_load(refusal):
     finally:
         if token:
             CALL.reset(token)
-    assert client.tools_retry_at == 0
+    assert not client.tools_retry_at
     assert calls == ([] if refusal == "budget_exhausted" else ["tools/list"])
     assert len(await client.tools("key")) == 1
 
@@ -814,3 +814,30 @@ async def test_malformed_mcp_result_is_a_failed_tool(setup_kernel, credential, p
     )
     assert result["failed"]
     assert result["content"] == "Invalid tool arguments or OpenViking operation failed"
+
+
+async def test_tool_catalog_is_kept_per_resource():
+    from openviking_gateway.client import CALL, CallContext, VikingClient, VikingError
+
+    async def mcp(method, key, params=None, timeout=120):
+        if key == "down":
+            raise VikingError("openviking_unavailable")
+        return {"tools": [mcp_tool("search-" + key, {})]}
+
+    client = VikingClient(None, "http://one", "0.4.16")
+    client.mcp = mcp
+
+    async def names(resource, key):
+        token = CALL.set(CallContext("r-1", resource=resource))
+        try:
+            return [tool["name"] for tool in await client.tools(key)]
+        finally:
+            CALL.reset(token)
+
+    assert await names("library-a", "a") == ["search-a"]
+    assert await names("library-b", "b") == ["search-b"]
+    assert await names("library-a", "b") == ["search-a"]
+    # A resource whose OpenViking does not answer gets no other resource's last list.
+    with pytest.raises(VikingError, match="openviking_unavailable"):
+        await names("library-c", "down")
+    assert await names("", "shared") == ["search-shared"]

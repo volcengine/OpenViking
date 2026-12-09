@@ -489,6 +489,14 @@ async def test_cache_sends_only_new_text_and_resends_on_revision(running_gateway
     assert record["seal_cache_hits"] >= 1
 
 
+def test_seal_cache_is_kept_per_resource():
+    # OpenViking servers behind one gateway may repeat account and user names.
+    sealer = sealing.Sealer(None)
+    credential = {"account": "tenant", "openviking_key": "k", "user_id": "alice"}
+    users = {sealer.session(credential, {"resource_id": r}).user for r in ("lib-a", "lib-b")}
+    assert len(users) == 2
+
+
 async def test_egress_seals_recalled_text(running_gateway):
     app, client, admin, key, captured, _ = running_gateway
     await profile(client, admin)

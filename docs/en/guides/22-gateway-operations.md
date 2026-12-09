@@ -381,7 +381,7 @@ A service in front of a headless gateway, such as one that picks the model endpo
 | `X-OpenViking-Upstream-URL` | The chosen endpoint. It must equal the `base_url` of a `default_upstreams` entry; any other value returns 403 and nothing is sent. See [Pick the upstream per request](../gateway/07-upstreams.md#upstream-url-header) |
 | `X-OpenViking-Upstream-Key` | The provider API key, for an upstream with `auth_mode: passthrough` |
 | `X-OpenViking-Request-Id` | Optional: the host's own ID for the request, matching `[A-Za-z0-9._:/-]{1,128}`. The gateway uses it as its `request_id`, so the host's log and the gateway's record share one key. A missing value gets a generated ID; an invalid one is replaced and the record gets `request_id_rejected: true` |
-| `X-OpenViking-Resource-Id` | Optional: an ID the host wants on the record (`[A-Za-z0-9._:-]{1,128}`), recorded as `resource_id` only with `trusted_host_headers: true` |
+| `X-OpenViking-Resource-Id` | Optional: an ID the host wants on the record (`[A-Za-z0-9._:-]{1,128}`), recorded as `resource_id` only with `trusted_host_headers: true`. It also keys OpenViking circuits, the cached tool list and the sealed-secret cache, for one gateway in front of several OpenViking servers |
 | `X-OpenViking-Request-Source` | Optional: the kind of caller (`[a-z0-9_-]{1,32}`), recorded as `request_source` only with `trusted_host_headers: true` |
 | Other headers | The client's own headers, such as `X-OpenViking-Session` and `X-OpenViking-Context`, passed through |
 
