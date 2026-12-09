@@ -43,8 +43,9 @@ const TASK_STATUS = localized(() => ({
 const DELIVERY_TEXT = localized(() => ({ sent: t("✓ 已送达"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("不回复") }));
 
 const state = { instances: [], instance: null, page: 'status', path: [], drawerReturn: null, timer: null, seq: 0 };
-const REMOTE_PAGES = new Set(['conversation', 'activity', 'tasks', 'logs', 'openviking', 'router-review']);
+const REMOTE_PAGES = new Set(['activity', 'tasks', 'logs', 'openviking', 'router-review']);
 const sourceState = { id: '', options: [], request: 0, pending: false, error: null, activityOnly: false };
+const supportsConversationView = () => !sourceState.id || !sourceState.activityOnly;
 const sourceAllows = (page) => !sourceState.id || (sourceState.activityOnly ? page === 'activity' : REMOTE_PAGES.has(page));
 const main = document.getElementById('main');
 const picker = document.getElementById('instance');
@@ -283,13 +284,21 @@ function updateWaitingBadge(count) {
 }
 
 function loading(title) {
-  show(pageHead(title), state.page === 'activity' && !sourceState.pending ? activityViewSwitch() : null,
-    h('div', { class: 'skeleton' }));
+  if (state.page === 'activity' && !sourceState.pending && !sourceState.error && state.instance) {
+    ensureActivityShell(title);
+    return;
+  }
+  show(pageHead(title), h('div', { class: 'skeleton' }));
 }
 
 function failed(title, error) {
+  if (state.page === 'activity' && !sourceState.pending && !sourceState.error && state.instance) {
+    showActivity(title, [instanceName()],
+      h('div', { class: 'head-actions' }, h('button', { class: 'btn', onclick: () => render() }, t("↻ 重试"))),
+      h('div', { class: 'banner bad' }, errorText(error)));
+    return;
+  }
   show(pageHead(title, [], h('button', { class: 'btn', onclick: () => render() }, t("↻ 重试"))),
-    state.page === 'activity' ? activityViewSwitch() : null,
     h('div', { class: 'banner bad' }, errorText(error)));
 }
 
@@ -428,7 +437,7 @@ async function renderStatus(seq) {
         h('div', { class: 'hero-ctx-foot num' },
           h('span', {}, t("上一轮输入 {0}", tokens(ctx.inputTokens))),
           h('span', {}, t("窗口 {0}", tokens(ctx.contextWindow))))) : null,
-      h('a', { class: 'btn', href: '#/conversation' }, t("查看消息与决策 ›"))),
+      h('a', { class: 'btn', href: '#/activity' }, t("查看活动轨迹 ›"))),
     h('div', { class: 'grid-2' }, taskPanel, runtimePanel),
     h('div', { class: 'grid-2' },
       h('section', { class: 'panel overview-card' },
@@ -653,11 +662,10 @@ async function renderConversation(seq, { inActivity = false } = {}) {
   }
 
   drawList();
-  show(
-    pageHead(inActivity ? t("运行轨迹") : t("消息与决策"),
-      [instanceName(), count, current != null ? `Epoch ${current}` : null],
-      refreshButton(() => render())),
-    inActivity ? activityViewSwitch() : null,
+  showActivity(
+    t("活动轨迹"),
+    [instanceName(), count, current != null ? `Epoch ${current}` : null],
+    h('div', { class: 'head-actions' }, refreshButton(() => render())),
     history,
     summaryCard,
     h('section', { class: 'panel' },
@@ -2626,20 +2634,89 @@ function looseView(item, openKeys) {
       h('pre', {}, pretty(row))));
 }
 
+function isActivityEventsView() {
+  if (!supportsConversationView()) return true;
+  const sub = state.path[0];
+  if (sub === 'events') return true;
+  if (sub && /^\d+$/.test(sub)) return true;
+  const rawInput = new URLSearchParams(location.hash.split('?')[1]).get('input');
+  return /^[1-9]\d{0,15}$/.test(rawInput ?? '');
+}
+
+function syncActivityTabs(nav) {
+  if (!nav) return;
+  const selected = isActivityEventsView() ? 'events' : 'messages';
+  for (const link of nav.querySelectorAll('a[data-activity-tab]')) {
+    const active = link.dataset.activityTab === selected;
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+}
+
 function activityViewSwitch() {
-  if (!sourceAllows('conversation')) return null;
-  const selected = state.path[0] === 'conversation' ? 'conversation' : 'events';
-  return h('nav', { class: 'seg-pill activity-views', 'aria-label': t("运行轨迹视图") },
-    [['events', '#/activity', t("实时事件")], ['conversation', '#/activity/conversation', t("消息与决策")]]
+  if (!supportsConversationView()) return null;
+  const selected = isActivityEventsView() ? 'events' : 'messages';
+  return h('nav', { class: 'seg-pill activity-views', 'aria-label': t("活动轨迹视图") },
+    [['messages', '#/activity', t("消息与决策")], ['events', '#/activity/events', t("实时事件")]]
       .map(([id, href, label]) => h('a', {
-        href, class: id === selected ? 'active' : null, 'aria-current': id === selected ? 'page' : null,
+        href,
+        'data-activity-tab': id,
+        'data-label': label,
+        class: id === selected ? 'active' : null,
+        'aria-current': id === selected ? 'page' : null,
       }, label)));
 }
 
+function ensureActivityShell(title) {
+  const existing = main.querySelector('[data-activity-shell]');
+  const wantTabs = supportsConversationView();
+  if (existing &&
+      existing.dataset.lang === language &&
+      existing.dataset.instance === (state.instance ?? '') &&
+      existing.dataset.source === (sourceState.id ?? '') &&
+      Boolean(existing.querySelector('.activity-views')) === wantTabs) {
+    const heading = existing.querySelector('.page-head h1');
+    if (heading && heading.textContent !== title) heading.textContent = title;
+    syncActivityTabs(existing.querySelector('.activity-views'));
+    const body = existing.querySelector('.activity-body');
+    body.setAttribute('aria-busy', 'true');
+    clearTimeout(existing._busyTimer);
+    existing._busyTimer = setTimeout(() => {
+      if (body.isConnected && body.getAttribute('aria-busy') === 'true') body.classList.add('is-loading');
+    }, 120);
+    return existing;
+  }
+  const head = pageHead(title, [instanceName()], h('div', { class: 'head-actions' }));
+  const tabs = activityViewSwitch();
+  const body = h('div', { class: 'activity-body' }, h('div', { class: 'skeleton' }));
+  const shell = h('div', {
+    class: 'activity-shell',
+    'data-activity-shell': '',
+    'data-lang': language,
+    'data-instance': state.instance ?? '',
+    'data-source': sourceState.id ?? '',
+  }, head, tabs, body);
+  show(shell);
+  return shell;
+}
+
+function showActivity(title, sub, actions, ...nodes) {
+  const shell = ensureActivityShell(title);
+  clearTimeout(shell._busyTimer);
+  const head = shell.querySelector('.page-head');
+  if (head) head.replaceWith(pageHead(title, sub, actions));
+  syncActivityTabs(shell.querySelector('.activity-views'));
+  const body = shell.querySelector('.activity-body');
+  body.removeAttribute('aria-busy');
+  body.classList.remove('is-loading');
+  body.replaceChildren(...nodes.flat(Infinity).filter((node) => node != null && node !== false));
+}
+
 function renderActivity(seq) {
-  return state.path[0] === 'conversation'
-    ? renderConversation(seq, { inActivity: true })
-    : renderActivityEvents(seq);
+  return isActivityEventsView()
+    ? renderActivityEvents(seq)
+    : renderConversation(seq, { inActivity: true });
 }
 
 async function renderActivityEvents(seq) {
@@ -2774,13 +2851,14 @@ async function renderActivityEvents(seq) {
   }
 
   draw();
-  show(
-    pageHead(focused ? t("单轮轨迹") : t("运行轨迹"), [instanceName(), sub], h('div', { class: 'head-actions' },
-      focused ? h('a', { class: 'btn', href: '#/activity' }, t("‹ 返回运行轨迹")) : liveButton,
+  showActivity(
+    focused ? t("单轮轨迹") : t("活动轨迹"),
+    [instanceName(), sub],
+    h('div', { class: 'head-actions' },
+      focused ? h('a', { class: 'btn', href: '#/activity/events' }, t("‹ 全部轨迹")) : liveButton,
       focusSeq && !sourceState.activityOnly ? h('a', { class: 'btn', href: reviewHref('seq', focusSeq) }, t("查看 Router 决策证据")) : null,
       focused ? null : h('button', { class: 'btn', type: 'button', onclick: scroll.latest }, t("↓ 最新")),
-      focused ? null : refreshButton(() => render()))),
-    activityViewSwitch(),
+      focused ? null : refreshButton(() => render())),
     focused ? null : debug.timeline,
     layout);
   layout.append(h('section', { class: 'panel trace-panel' },
@@ -2843,11 +2921,11 @@ function renderRouterReview(seq) {
   const alive = () => seq === state.seq;
   const [kind, value, round] = state.path;
   const detail = Boolean(kind || value);
-  const header = pageHead(t("IM 会话回放"), [
-    instanceName(), detail ? t("消息详情") : t("浏览 IM 群聊、私聊和话题，按消息查看 Router 的判断和 Worker 去向。"),
-  ], reviewLookup(h, openReviewCase, value));
   if (detail) {
-    const back = h('a', { class: 'link router-back', href: '#/router-review' }, t("‹ 返回 IM 会话回放"));
+    const header = pageHead(t("会话"), [
+      instanceName(), t("消息详情"),
+    ], reviewLookup(h, openReviewCase, value));
+    const back = h('a', { class: 'link router-back', href: '#/router-review' }, t("‹ 返回会话"));
     show(header, back,
       renderReviewPage({ identity: { kind, value, round: round ? Number(round) : undefined },
         instance, sourceId, alive, onLoad: ({ scope, anchor }) => {
@@ -2857,8 +2935,12 @@ function renderRouterReview(seq) {
         } }));
     return;
   }
+  const header = pageHead(t("会话"), [
+    instanceName(), t("按群聊和私聊查看消息流与决策"),
+  ], h('div', { class: 'head-actions' }, refreshButton(() => render())));
   show(header, routerReviewView({
     h, instance, instanceId: state.instance, sourceId, errorText, alive, reviewPage: renderReviewPage, createSelect,
+    channelLogo, openReviewCase, reviewLookup: () => reviewLookup(h, openReviewCase),
     ...readReviewSelection(), channelLabel: reviewChannelLabel,
     onScopeChange: writeReviewSelection,
   }));
@@ -2937,9 +3019,8 @@ settingsDialog.addEventListener('close', () => {
 
 const PAGES = localized(() => ({
   status: [t("概览"), renderStatus],
-  conversation: [t("消息与决策"), renderConversation],
-  activity: [t("运行轨迹"), renderActivity],
-  'router-review': [t("IM 会话回放"), renderRouterReview],
+  activity: [t("活动轨迹"), renderActivity],
+  'router-review': [t("会话"), renderRouterReview],
   tasks: [t("后台任务"), renderTasks],
   channels: [t("消息渠道"), renderChannels],
   timers: [t("定时任务"), renderTimers],
@@ -3032,10 +3113,11 @@ function route() {
   }
   if (settingsDialog.open) settingsDialog.close();
   if (page === 'runtime') { location.replace('#/settings'); return; }
+  if (page === 'conversation') { location.replace('#/activity'); return; }
   state.page = PAGES[page] ? page : 'status';
   state.path = state.page === page ? rest.map((part) => { try { return decodeURIComponent(part); } catch { return ''; } }).filter(Boolean) : [];
   if (!sourceAllows(state.page) ||
-    (state.page === 'activity' && state.path[0] === 'conversation' && !sourceAllows('conversation'))) {
+    (state.page === 'activity' && state.path[0] === 'conversation' && !supportsConversationView())) {
     location.replace('#/activity');
     return;
   }
@@ -3450,6 +3532,7 @@ function switchIcon(type) {
 
 function renderSourcePicker(picker = document.getElementById('source-picker')) {
   const control = createSelect({ label: t("数据来源"), value: sourceState.id,
+    className: 'select-sm select-up',
     options: [['', t("本机")], ...sourceState.options.map(({ id, label }) => [id, label])],
     onChange: changeSource, iconFor: (id) => switchIcon(id ? 'remote' : 'local') });
   const manage = h('button', { type: 'button', class: 'icon-btn sources-manage', 'aria-label': t("管理远程来源"),
@@ -3515,8 +3598,8 @@ async function changeSource(id, { resetRoute = true } = {}) {
   updateDot('');
   renderPicker();
   if (resetRoute) {
-    const page = state.page === 'activity' && state.path[0] === 'conversation' ? 'activity/conversation'
-      : sourceAllows(state.page) ? state.page : id ? 'conversation' : 'status';
+    const page = state.page === 'activity' && isActivityEventsView() && !sourceState.activityOnly ? 'activity/events'
+      : sourceAllows(state.page) ? state.page : id ? 'activity' : 'status';
     history.replaceState(history.state, '', '#/' + page);
   }
   route();

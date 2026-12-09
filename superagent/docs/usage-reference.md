@@ -482,11 +482,11 @@ Activity events persist in the same SQLite ledger and are not deleted by ordinar
 
 ### Router decision review
 
-Open **IM 会话回放** to browse IM messages by connector, conversation and topic, including the Bot's replies. Select a message to inspect the Router's evidence, action, Worker assignment and delivery in the side panel. Expand **查看 Router 决策证据** in a Router conversation row to inspect its evidence in place. The individual activity trace and task details link to the corresponding decision. The browser can save a review and export its evidence. See the [Router evaluation evidence guide](router-evaluation-evidence.md).
+Open **会话** to browse IM messages by connector, conversation and topic, including the Bot's replies. Select a message or its decision pill to inspect the Router's evidence, action, Worker assignment and delivery in the slide-over panel. Expand **查看 Router 决策证据** in **消息与决策** to inspect its evidence in place. The individual activity trace and task details link to the corresponding decision. The browser can save a review and export its evidence. See the [Router evaluation evidence guide](router-evaluation-evidence.md).
 
 ### Activity, input memory and log history
 
-In **运行轨迹**, switch between **实时事件** and **消息与决策**. Live events keep the All, Turns and Issues tabs and the trace search. Click the turn timeline to jump to and expand that turn. Turn details group inputs, processing, and outputs and deliveries, with structured model input and the original event metadata. The latest activity is at the bottom. Scroll up or use the history button to load older events. The **消息与决策** tab also has a sidebar entry. Both entry points provide filters, pagination and inline decision evidence. Older activity-only sources open the live event view.
+In **活动轨迹**, **消息与决策** is selected by default (with filters, pagination and inline decision evidence), and you can switch to **实时事件**. Live events keep the All, Turns and Issues tabs and the trace search. Click the turn timeline to jump to and expand that turn. Turn details group inputs, processing, and outputs and deliveries, with structured model input and the original event metadata. The latest activity is at the bottom. Scroll up or use the history button to load older events. Older activity-only sources open the live event view.
 
 The Memory page also lists preference and recall excerpts found in recorded model inputs. Each entry opens the excerpt or jumps to the original model input in the activity trace. Instance Logs can load older lines while preserving the current reading position.
 

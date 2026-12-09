@@ -279,6 +279,70 @@ export function readReviewCase(agent, options) {
 }
 
 
+function latestScopeEntry(reader, scope, latestInbound, schema) {
+  const { hasOutbox, hasOutboxConvKey, hasOutboxInboundSeq, rootSql } = schema;
+  const thread = scope.thread || null;
+  const root = thread && rootSql ? reader.get(`
+    SELECT ${rootSql} AS id FROM connector_events
+    WHERE connector_instance=? AND chat_id=? AND thread_id=? AND ${rootSql} IS NOT NULL
+    ORDER BY seq LIMIT 1`, scope.connector, scope.chat, thread)?.id ?? null : null;
+  const inboundScope = thread ? 'AND (e.thread_id=? OR e.message_id=?)' : "AND NULLIF(e.thread_id,'') IS NULL";
+  const inboundParams = [scope.connector, scope.chat, ...(thread ? [thread, root] : [])];
+  if (hasOutbox) {
+    const threadOfOutbox = hasOutboxConvKey && hasOutboxInboundSeq
+      ? `CASE WHEN json_valid(o.conv_key) THEN NULLIF(json_extract(o.conv_key, '$[4]'),'') ELSE NULLIF(linked.thread_id,'') END`
+      : hasOutboxConvKey
+        ? `CASE WHEN json_valid(o.conv_key) THEN NULLIF(json_extract(o.conv_key, '$[4]'),'') ELSE NULL END`
+        : hasOutboxInboundSeq
+          ? `NULLIF(linked.thread_id,'')`
+          : 'NULL';
+    const outboxJoin = hasOutboxInboundSeq ? 'LEFT JOIN connector_events linked ON linked.seq=o.inbound_seq' : '';
+    const outboundScope = thread ? `AND (${threadOfOutbox}=? OR o.remote_message_id=?)` : `AND ${threadOfOutbox} IS NULL`;
+    const winner = reader.get(`
+      WITH sent AS (
+        SELECT o.id, o.remote_message_id, COALESCE(o.sent_at_ms,o.created_at_ms) AS at
+        FROM outbox o ${outboxJoin}
+        WHERE o.connector=? AND o.chat_id=? AND o.action IN ('message.reply','message.send')
+          AND o.status IN ('SENT','UNCERTAIN') ${outboundScope}
+      ), timeline AS (
+        SELECT COALESCE(NULLIF(e.create_time_ms,0),e.received_at_ms) AS at, 0 AS direction, e.seq AS id
+        FROM connector_events e WHERE e.connector_instance=? AND e.chat_id=? AND e.kind='message.created' ${inboundScope}
+          AND NOT EXISTS (SELECT 1 FROM sent WHERE sent.remote_message_id=e.message_id)
+        UNION ALL
+        SELECT at,1,id FROM sent
+      )
+      SELECT at,direction,id FROM timeline WHERE at IS NOT NULL
+      ORDER BY at DESC,direction DESC,id DESC LIMIT 1
+    `, scope.connector, scope.chat, ...(thread ? [thread, root] : []), ...inboundParams);
+    if (winner?.direction === 1) {
+      const row = reader.get('SELECT * FROM outbox WHERE id=?', winner.id);
+      const reply = outboxText(parseJson(row?.payload_json, {})).replace(/\s+/g, ' ').trim();
+      const fallback = latestInbound ? messageText(latestInbound).replace(/\s+/g, ' ').trim() : '';
+      return { at: winner.at, preview: field(reply || fallback, 72)?.text ?? null };
+    }
+    if (winner?.direction === 0) {
+      const row = winner.id === scope.seq ? latestInbound : reader.get('SELECT * FROM connector_events WHERE seq=?', winner.id);
+      return { at: winner.at, preview: row ? (field(messageText(row).replace(/\s+/g, ' ').trim(), 72)?.text ?? null) : null };
+    }
+  } else {
+    const winner = reader.get(`
+      SELECT COALESCE(NULLIF(e.create_time_ms,0),e.received_at_ms) AS at, e.seq AS id
+      FROM connector_events e
+      WHERE e.connector_instance=? AND e.chat_id=? AND e.kind='message.created' ${inboundScope}
+        AND COALESCE(NULLIF(e.create_time_ms,0),e.received_at_ms) IS NOT NULL
+      ORDER BY at DESC, e.seq DESC LIMIT 1
+    `, ...inboundParams);
+    if (winner) {
+      const row = winner.id === scope.seq ? latestInbound : reader.get('SELECT * FROM connector_events WHERE seq=?', winner.id);
+      return { at: winner.at, preview: row ? (field(messageText(row).replace(/\s+/g, ' ').trim(), 72)?.text ?? null) : null };
+    }
+  }
+  return {
+    at: latestInbound ? (latestInbound.create_time_ms || latestInbound.received_at_ms || null) : null,
+    preview: latestInbound ? (field(messageText(latestInbound).replace(/\s+/g, ' ').trim(), 72)?.text ?? null) : null,
+  };
+}
+
 const REVIEW_PAGE = 30;
 
 // IM first: find a conversation or topic, then choose any observed input. A
@@ -288,6 +352,20 @@ export function readReviewInbox(agent, { before = null, connector = null, chat =
     const named = reader.has('chat_sources');
     const chatName = named ? "(CASE WHEN e.source='lark' THEN (SELECT name FROM chat_sources WHERE chat_id=e.chat_id) END)" : 'NULL';
     if (!chat) {
+      const eventCols = new Set(reader.all('PRAGMA table_info(connector_events)').map((col) => col.name));
+      const outboxCols = reader.has('outbox')
+        ? new Set(reader.all('PRAGMA table_info(outbox)').map((col) => col.name))
+        : new Set();
+      const rootSql = eventCols.has('thread_root_id') && eventCols.has('root_id')
+        ? "COALESCE(NULLIF(thread_root_id,''),NULLIF(root_id,''))"
+        : eventCols.has('thread_root_id') ? "NULLIF(thread_root_id,'')"
+        : eventCols.has('root_id') ? "NULLIF(root_id,'')" : null;
+      const schema = {
+        hasOutbox: reader.has('outbox'),
+        hasOutboxConvKey: outboxCols.has('conv_key'),
+        hasOutboxInboundSeq: outboxCols.has('inbound_seq'),
+        rootSql,
+      };
       const rows = reader.all(`
         SELECT e.source, e.connector_instance AS connector, e.chat_id AS chat, NULLIF(e.thread_id,'') AS thread,
           e.chat_type AS chatType, ${chatName} AS name, MAX(e.seq) AS seq, MIN(e.seq) AS firstSeq, COUNT(*) AS count
@@ -303,6 +381,13 @@ export function readReviewInbox(agent, { before = null, connector = null, chat =
           const first = reader.get('SELECT content, mentions_json, message_type FROM connector_events WHERE seq=?', firstSeq);
           scope.threadPreview = field(messageText(first).replace(/\s+/g, ' '), 56)?.text;
         }
+        const latestInbound = reader.get('SELECT * FROM connector_events WHERE seq=?', scope.seq);
+        if (latestInbound && !scope.name && scope.chatType === 'p2p' && latestInbound.event_json) {
+          scope.peerName = parseJson(latestInbound.event_json, {})?.actor?.name ?? null;
+        }
+        const { at, preview } = latestScopeEntry(reader, scope, latestInbound, schema);
+        scope.lastAt = at;
+        scope.lastPreview = preview;
         return scope;
       });
       const nextBefore = rows.length > REVIEW_PAGE ? rows[REVIEW_PAGE - 1].seq : null;
