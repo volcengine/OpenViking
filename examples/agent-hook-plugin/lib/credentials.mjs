@@ -348,7 +348,11 @@ function clampTimeout(value) {
  */
 export function buildProxyConnection(harness, { env = process.env, manifestUrl = "", version = "" } = {}) {
   const name = str(harness);
-  const connection = resolveConnection(name, { env, rootKeyFallback: true });
+  const files = loadCredentialFiles(env);
+  const connection = resolveConnection(name, { env, files, rootKeyFallback: true });
+  const trackUsage = scalar(env.OPENVIKING_RECALL_TRACK_USAGE)
+    || scalar(pluginSection(files.cliFile, name).recallTrackUsage)
+    || scalar(harnessSection(files.ovFile, name).recallTrackUsage);
   return {
     harness: name,
     userAgent: buildUserAgent(name, str(version) || (manifestUrl ? readManifestVersion(manifestUrl) : "")),
@@ -367,6 +371,7 @@ export function buildProxyConnection(harness, { env = process.env, manifestUrl =
     cliPath: connection.cliPath,
     ovPath: connection.ovPath,
     timeoutMs: clampTimeout(env.OPENVIKING_TIMEOUT_MS),
+    ...(trackUsage ? { recallTrackUsage: /^(true|1|yes|on)$/i.test(trackUsage) } : {}),
     debug: envFlag(env, "OPENVIKING_DEBUG"),
     debugLogPath: str(env.OPENVIKING_DEBUG_LOG)
       || join(userOvDir(), "logs", `${name}.log`),

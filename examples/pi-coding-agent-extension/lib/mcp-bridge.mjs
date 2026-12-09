@@ -1,6 +1,7 @@
 /** Official MCP client with pi's connection lifecycle and result conversion. */
 import { Client, ProtocolError, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { buildOvHeaders } from "../shared/ov-http.mjs";
+import { buildOvHeaders, createOvHttp } from "../shared/ov-http.mjs";
+import { deliveredUris, reportUsage, toolUsageSources, usageTurnId } from "../shared/usage-tracking.mjs";
 import { toPiResult } from "./mcp-result.mjs";
 
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -22,6 +23,7 @@ const errorMessage = (error) => (error.status ? "HTTP " + error.status + ": " : 
 export function createMcpBridge({ readConfig, clientInfo = { name: "openviking-pi", version: "0.0.0" } }) {
   const state = { connected: false, closed: false, error: null, tools: [] };
   let connection = null;
+  const usageState = {};
 
   function open(cfg, budgetMs) {
     if (state.closed) throw new Error("OpenViking MCP client is closed");
@@ -74,7 +76,7 @@ export function createMcpBridge({ readConfig, clientInfo = { name: "openviking-p
     return state;
   }
 
-  async function callTool(name, args, { signal } = {}) {
+  async function callTool(name, args, { signal, callId, turnId, deferUsage = false } = {}) {
     signal?.throwIfAborted();
     const cfg = readConfig();
     const timeout = cfg.timeoutMs || DEFAULT_TIMEOUT_MS;
@@ -96,7 +98,17 @@ export function createMcpBridge({ readConfig, clientInfo = { name: "openviking-p
       }
       throw error;
     }
-    return toPiResult(name, result);
+    const delivered = toPiResult(name, result);
+    if (cfg.recallTrackUsage && !deferUsage && !signal?.aborted) {
+      // Parse the converted provider payload: text budgets and unsupported-media
+      // substitutions happen here, after the upstream result was received.
+      const sources = toolUsageSources(name, args, delivered);
+      const text = delivered.content.map(block => block.type === "text" ? block.text : block.data || "").join("\n");
+      await reportUsage(createOvHttp(cfg), cfg, {
+        uris: deliveredUris(text, sources), state: usageState, turnId: usageTurnId(turnId || callId),
+      });
+    }
+    return delivered;
   }
 
   async function close() {

@@ -37,6 +37,12 @@ export default {
     api.registerContextEngine("openviking", () => createMemoryOpenVikingContextEngine({ flow, logger: api.logger }));
     api.registerMcpServerConnectionResolver(createMcpConnectionResolver(cfg));
     registerOpenVikingLifecycleHooks(api, flow, api.logger);
+    if (cfg.recallTrackUsage) {
+      api.on("after_tool_call", async (event, ctx) => {
+        try { await flow.reportToolUsage({ ...event, ...ctx }); }
+        catch (error) { api.logger.warn(`openviking: usage_report_failed: ${String(error)}`); }
+      });
+    }
     if (promptRecallHookGranted(api.config, api.id || "openviking")) {
       registerOpenVikingPromptRecallHook(api, flow, cfg, api.logger);
     } else {

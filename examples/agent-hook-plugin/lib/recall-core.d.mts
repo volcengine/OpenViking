@@ -47,6 +47,7 @@ export type RecallFetchJSON = (
 ) => Promise<{ ok: boolean; status?: number; result?: any; error?: any }>;
 
 export type RecallOptions = {
+  onUsageSources?: (sources: { uri: string; text: string }[]) => void;
   actorPeerId?: string;
   strictPeerScope?: boolean;
   legacyPeerId?: string;
@@ -58,6 +59,7 @@ export type RecallOptions = {
 };
 
 export type DetailedRecall = {
+  sources?: { uri: string; text: string }[];
   block: string;
   contentCount: number;
   hintCount: number;

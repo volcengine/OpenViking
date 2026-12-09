@@ -4,7 +4,9 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve as resolvePath } from "node:path";
 
-import { loadAgentHookConfig, resolveNativeSessionId } from "../lib/agent-hook-runtime.mjs";
+import { loadAgentHookConfig, resolveNativeSessionId, readHookState, writeHookState, withAgentHookLock } from "../lib/agent-hook-runtime.mjs";
+import { reportUsage, usageTurnId } from "../lib/usage-tracking.mjs";
+import { createOvHttp } from "../lib/ov-http.mjs";
 import { createLogger } from "../lib/debug-log.mjs";
 import { ovSessionId } from "../lib/flow/tool.mjs";
 import { toMcpProxyConfig } from "../lib/mcp-proxy-config.mjs";
@@ -49,5 +51,24 @@ if (isDirectRun()) {
     readConfig: (env) => readProxyConfig(env, host?.id || "agent-hook", host?.config),
     loggerFactory: createLogger,
     defaultHistorySession: historySessionFor(host),
+    onToolUsage: async (message, sources, proxyConfig) => {
+      const id = host?.mcpSession?.(message.params?._meta || {});
+      if (!id) return false;
+      const nativeId = resolveNativeSessionId({ session_id: id });
+      const state = await readHookState(host.id, nativeId);
+      const turn = state.promptEventId || state.promptAt;
+      if (!turn) return false;
+      const sessionId = ovSessionId(host, nativeId);
+      const cfg = { ...proxyConfig, baseUrl: proxyConfig.baseUrl || proxyConfig.mcpUrl.replace(/\/mcp\/?$/, "") };
+      await withAgentHookLock(host.id, nativeId, async () => {
+        const current = await readHookState(host.id, nativeId);
+        await reportUsage(createOvHttp(cfg), cfg, {
+          uris: sources.map(source => source.uri), state: current, actorPeerId: cfg.peerId,
+          turnId: usageTurnId(sessionId, "turn", turn),
+          saveState: value => writeHookState(host.id, nativeId, value),
+        });
+      });
+      return true;
+    },
   }).start();
 }

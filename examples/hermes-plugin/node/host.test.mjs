@@ -8,11 +8,12 @@ test("host preserves native session and scopes reads without directory inference
   assert.equal(host.sessionPrefix, "");
   assert.equal(host.facts.peer, "counterpart");
   assert.equal(host.canDetach, undefined);
-  const payload = { session_id: "native/id", sender: "telegram.alice", recall_scope: "peer", query: "tea" };
+  const payload = { session_id: "native/id", sender: "telegram.alice", recall_scope: "peer", query: "tea", turn_id: "turn-1" };
   const read = host.read("prompt", payload);
   assert.equal(read.session, "native/id");
   assert.equal(read.cwd, null);
   assert.equal(read.peer, "telegram.alice");
+  assert.equal(read.turnId, "turn-1");
   assert.equal(host.read("prompt", { ...payload, recall_scope: "shared" }).peer, "");
   assert.equal(host.read("prompt", { ...payload, recall_scope: undefined }).peer, "");
   assert.equal(host.read("start", { ...payload, resumed: "compact" }).resumed, "compact");

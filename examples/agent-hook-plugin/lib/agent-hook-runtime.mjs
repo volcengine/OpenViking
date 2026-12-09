@@ -399,6 +399,7 @@ export async function buildAgentProfile(fetchJSON, cfg, cwd, options = {}) {
   if (cfg.noAutoInject) return null;
   const peer = options.peer ?? resolveEffectivePeerId({ cfg, cwd });
   const profile = await buildProfileBlock(fetchJSON, cfg.profileTokenBudget, peer.peerId, { ...cfg, ...options });
+  if (cfg.recallTrackUsage && profile?.sources) options.onUsageSources?.(profile.sources);
   return profile?.block || null;
 }
 

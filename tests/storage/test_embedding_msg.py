@@ -65,6 +65,12 @@ def test_field_patch_roundtrip_and_resolution():
     restored.values["search_tags"] = ["memory_type=preferences"]
     assert restored.resolve(existing)["search_tags"] == ["memory_type=events"]
     assert restored.resolve({"context_type": "memory", "search_tags": []})["search_tags"] == []
+    existing = {"context_type": "resource", "search_tags": ["scope=old", "use_count=7"]}
+    assert FieldPatch({"search_tags": ["scope=new"]}).resolve(existing)["search_tags"] == [
+        "scope=new",
+        "use_count=7",
+    ]
+    assert FieldPatch({"search_tags": []}).resolve(existing)["search_tags"] == ["use_count=7"]
 
 
 _CONTEXT = {

@@ -59,6 +59,7 @@ export async function promptSubmit(ctx) {
       }
       return blocks;
     };
+    let recallSources = state.promptHash === promptHash ? state.recallSources || [] : [];
     const recall = async () => {
       if (state.promptHash === promptHash && state.recallBlock) return state.recallBlock;
       const details = await recallDetailsForPrompt(ctx.fetchJSON, ctx.cfg, prompt, ctx.cwd, ctx.log, {
@@ -70,6 +71,7 @@ export async function promptSubmit(ctx) {
         logError("recall", error);
         return { block: "", stage: "error" };
       });
+      recallSources = details.sources || [];
       ctx.outcome.recall = { ...details, block: undefined, latencyMs: Date.now() - now };
       return details.block || null;
     };
@@ -83,6 +85,7 @@ export async function promptSubmit(ctx) {
     parts.push(...profileBlocks);
     if (archive) parts.push(contextBlock("session-start", archive));
     if (recallBlock) parts.push(recallBlock);
+    if (ctx.cfg.recallTrackUsage) ctx.usageSources?.push(...recallSources);
 
     const delivered = deliverPointer(ctx, state);
     if (delivered.pointer) parts.push(delivered.pointer);
@@ -95,6 +98,7 @@ export async function promptSubmit(ctx) {
       promptAt: now,
       ...(counterpart ? { promptPeer: peerId, profiledPeers: [...profiledPeers] } : {}),
       recallBlock,
+      ...(ctx.cfg.recallTrackUsage ? { recallSources } : {}),
       profileStale,
       archivePending: undefined,
       ...(compaction !== undefined ? { profileCompaction: compaction } : {}),

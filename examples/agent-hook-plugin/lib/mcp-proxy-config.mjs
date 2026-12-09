@@ -27,6 +27,7 @@ export const MCP_PROXY_ENV_VARS = [
   "OPENVIKING_HOME",
   "OPENVIKING_STATE_DIR",
   "OPENVIKING_RECALL_PEER_SCOPE",
+  "OPENVIKING_RECALL_TRACK_USAGE",
   "OPENVIKING_TIMEOUT_MS",
   "OPENVIKING_DEBUG",
   "OPENVIKING_DEBUG_LOG",
@@ -58,6 +59,7 @@ export function forwardConnectionEnv(connection) {
     OPENVIKING_USER: connection.user || "",
     OPENVIKING_PEER_ID: connection.peerId || "",
     OPENVIKING_AUTH_MODE: connection.authMode,
+    ...(connection.recallTrackUsage === undefined ? {} : { OPENVIKING_RECALL_TRACK_USAGE: String(connection.recallTrackUsage) }),
   };
 }
 
@@ -206,6 +208,7 @@ export function buildMcpProxyConfig({
   peerId = "",
   userAgent = "",
   timeoutMs,
+  recallTrackUsage = false,
   debug = false,
   debugLogPath = "",
   credentialSource = "auto",
@@ -219,6 +222,7 @@ export function buildMcpProxyConfig({
     : parseExtraHeaders(env.OPENVIKING_EXTRA_HEADERS);
   return {
     mcpUrl: mcpUrl || `${trimSlash(baseUrl)}/mcp`,
+    ...(recallTrackUsage ? { recallTrackUsage: true, baseUrl: baseUrl || trimSlash(mcpUrl).replace(/\/mcp$/, "") } : {}),
     apiKey: apiKey || "",
     account: account || "",
     user: user || "",
@@ -265,6 +269,7 @@ export function toMcpProxyConfig(cfg, {
     peerId: peerId === undefined ? resolveMcpActorPeerId(cfg) : peerId,
     userAgent: cfg.userAgent,
     timeoutMs: cfg.timeoutMs,
+    recallTrackUsage: cfg.recallTrackUsage,
     debug,
     debugLogPath,
     credentialSource: cfg.credentialSource,

@@ -18,7 +18,7 @@ export interface McpBridgeCallResult {
 
 export interface McpBridge {
   connect(budgetMs?: number): Promise<McpBridgeState>;
-  callTool(name: string, args: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<McpBridgeCallResult>;
+  callTool(name: string, args: Record<string, unknown>, options?: { signal?: AbortSignal; callId?: string; turnId?: string; deferUsage?: boolean }): Promise<McpBridgeCallResult>;
   close(): Promise<void>;
   readonly state: McpBridgeState;
 }

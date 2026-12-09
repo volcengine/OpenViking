@@ -11,7 +11,11 @@ import {
   loadAgentHookConfig,
   makeAgentFetchJSON,
   resolveAgentCwd,
+  readHookState,
+  writeHookState,
+  withAgentHookLock,
 } from "../agent-hook-runtime.mjs";
+import { deliveredUris, reportUsage, toolUsageSources, usageTurnId } from "../usage-tracking.mjs";
 import { isCaptureEnabled } from "../capture-utils.mjs";
 import { isBypassed } from "../session-model.mjs";
 import { capture } from "./capture.mjs";
@@ -20,6 +24,25 @@ import { sessionCompacted, sessionStart } from "./start.mjs";
 import { eventSessionId, nativeSessionId, toolCall } from "./tool.mjs";
 
 export { toolCall };
+
+/** In-process hosts call this only after their last budget/cancellation gate. */
+export async function reportStageUsage(host, cfg, usage, text) {
+  if (!cfg.recallTrackUsage || !usage) return;
+  const uris = deliveredUris(text, usage.sources);
+  if (!uris.length) return;
+  const { fetchJSON, effectivePeer } = makeAgentFetchJSON(cfg, usage.cwd, {
+    ...(usage.actorPeerId !== undefined ? { getActorPeerId: () => usage.actorPeerId } : {}),
+  });
+  const { log, logError } = createAgentLogger(host.id, "usage", cfg);
+  await withAgentHookLock(host.id, usage.stateKey, async () => {
+    const state = await readHookState(host.id, usage.stateKey, cfg);
+    await reportUsage(fetchJSON, cfg, {
+      uris, turnId: usage.turnId, state, actorPeerId: usage.actorPeerId ?? effectivePeer.peerId, log,
+      retainedTurns: usage.retainedTurns,
+      saveState: value => writeHookState(host.id, usage.stateKey, value, cfg),
+    });
+  }, { hookStateDir: cfg.hookStateDir }).catch(error => logError("usage", error));
+}
 
 /** Stages that write to OpenViking and answer nothing the model reads. */
 const WRITE_STAGES = new Set(["turnEnd", "compactSoon", "end", "toolResult"]);
@@ -126,6 +149,7 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
     logError,
     // What the event did, for `host.observe` and an in-process caller.
     outcome,
+    ...(cfg.recallTrackUsage ? { usageSources: [] } : {}),
   };
   const skip = read.skip
     || (cfg.enabled === false && "disabled")
@@ -142,6 +166,30 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
   else output = await capture(ctx);
 
   if (output.context && host.present) output = { ...output, context: host.present(ctx, output.context) };
+  if (!skip && cfg.recallTrackUsage) {
+    let finalText = output.context || "";
+    if (stage === "toolResult") {
+      const tool = read.tool || payload;
+      const name = tool.name || tool.tool_name || tool.toolName || payload.tool_name || "";
+      const args = tool.input || tool.tool_input || payload.tool_input || {};
+      const result = tool.output || tool.tool_output || tool.tool_response || payload.tool_response || payload.tool_result;
+      // The MCP proxy owns its tool results. This hook handles host-native tools only.
+      if (!String(name).includes("mcp") && !String(name).startsWith("ov_")) {
+        const sources = toolUsageSources(name, args, result);
+        ctx.usageSources.push(...sources);
+        finalText += sources.map(source => source.text).join("\n");
+      }
+    }
+    if (ctx.usageSources.length) {
+      const state = await readHookState(host.id, ctx.stateKey, cfg).catch(() => ({}));
+      const turn = read.turnId || read.eventId || state.promptEventId || state.promptAt || read.prompt || event;
+      const usage = { sources: ctx.usageSources, sessionId: ctx.sessionId, stateKey: ctx.stateKey, cwd,
+        ...(counterpart ? { actorPeerId: peer.peerId } : {}),
+        turnId: usageTurnId(ctx.sessionId, stage === "start" ? "start" : "turn", turn) };
+      if (given && output.context) output.usage = usage;
+      else await reportStageUsage(host, cfg, usage, finalText);
+    }
+  }
   if (host.observe) {
     if (output.context) ctx.outcome.context = output.context;
     await Promise.resolve(host.observe(ctx, ctx.outcome)).catch((error) => logError("observe", error));

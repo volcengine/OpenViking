@@ -92,12 +92,16 @@ export function loadConfig(env = process.env, options = {}) {
     throw Object.assign(new Error("OpenViking: invalid"), { code: "invalid" });
   }
   // Host options may tune behavior, never connection credentials or identity.
-  const allowed = ["autoRecall", "autoCapture", "mcpEnabled", "recallMaxTokens", "recallContextTimeoutMs"];
+  const allowed = ["autoRecall", "autoCapture", "mcpEnabled", "recallMaxTokens", "recallContextTimeoutMs", "recallTrackUsage"];
   const overrides = Object.fromEntries(Object.entries(options || {}).filter(([key]) => allowed.includes(key)));
   // Preserve Magpie's strict boolean validation and nullish fallback before resolving the schema default.
   if (captureWithoutSession != null) overrides.captureWithoutSession = captureWithoutSession;
   const settingsFile = { ...file, plugin: { ...file.plugin, magpie: { ...scoped, ...overrides } } };
   const { settings, configured, sources } = resolveSettings("magpie", { env: {}, cliFile: settingsFile });
+  const usageEnv = env.OPENVIKING_RECALL_TRACK_USAGE;
+  if (typeof usageEnv === "string" && usageEnv.trim()) {
+    settings.recallTrackUsage = ["true", "1", "yes", "on"].includes(usageEnv.trim().toLowerCase());
+  }
   if (!configured.has("mcpEnabled")) settings.mcpEnabled = true;
   if (!configured.has("autoCapture")) settings.autoCapture = true;
   if (!configured.has("recallContextTimeoutMs")) settings.recallContextTimeoutMs = 2000;
