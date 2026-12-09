@@ -907,13 +907,27 @@ class CompileService:
         private_payload: Mapping[str, Any] | None = None,
     ) -> ExternalTaskSnapshot:
         """Query Runtime using args from the task's persisted public and private payloads."""
-        return self._snapshot(
+        snapshot = self._snapshot(
             await self._client().get(
                 external_task_id,
                 connection=connection,
                 args=self._merge_args(payload, private_payload),
             )
         )
+        if snapshot.status == "failed" and snapshot.error_code == "BOT_RESTARTED":
+            if payload is None:
+                raise ExternalTaskError(
+                    "INVALID_ARGUMENT", "Compile recovery requires frozen inputs.", transient=False
+                )
+            resumed_id = await self.submit(
+                external_task_id, payload, private_payload or {}, connection
+            )
+            if resumed_id != external_task_id:
+                raise ExternalTaskError(
+                    "INTERNAL", "Compile recovery changed the Runtime task ID.", transient=False
+                )
+            return ExternalTaskSnapshot(status="running", stage="recovering")
+        return snapshot
 
     async def cancel(
         self,

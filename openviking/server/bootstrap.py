@@ -51,6 +51,7 @@ from openviking_cli.utils.logger import configure_server_logging, configure_uvic
 class BotProcess:
     process: subprocess.Popen
     log_file: Optional[object] = None
+    shutdown_timeout_seconds: float = 355.0
 
 
 @dataclass
@@ -737,7 +738,17 @@ def _start_vikingbot_gateway(
 
         print(f"Vikingbot gateway started (PID: {process.pid})", flush=True)
 
-        return BotProcess(process=process, log_file=log_file)
+        from openviking.service.shutdown_budget import managed_bot_shutdown_budget
+
+        raw_config = {}
+        if resolved_config is not None and resolved_config.exists():
+            raw_config = json.loads(expand_config_environment(resolved_config.read_text()))
+        budget = managed_bot_shutdown_budget(raw_config)
+        return BotProcess(
+            process=process,
+            log_file=log_file,
+            shutdown_timeout_seconds=budget.parent_seconds,
+        )
 
     except BaseException as e:
         if process is not None and process.poll() is None:
@@ -770,7 +781,7 @@ def _stop_vikingbot_gateway(bot_process: BotProcess) -> None:
         # Try graceful termination first
         bot_process.process.terminate()
         try:
-            bot_process.process.wait(timeout=30)
+            bot_process.process.wait(timeout=bot_process.shutdown_timeout_seconds)
             print("Vikingbot gateway stopped gracefully.", flush=True)
         except subprocess.TimeoutExpired:
             # Force kill if it doesn't stop in time

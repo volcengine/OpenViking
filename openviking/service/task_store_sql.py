@@ -1710,7 +1710,11 @@ class SQLTaskWorkStore(TaskWorkStore):
             .where(
                 *self._work_query(Work, task_id, None, account_id, user_id),
                 or_(
-                    Work.state == WorkState.PENDING.value,
+                    and_(
+                        Work.state == WorkState.PENDING.value,
+                        Work.delivery_generation == 0,
+                        Work.started_at.is_(None),
+                    ),
                     and_(Work.state == WorkState.RUNNING.value, Work.queue_name == "Inline"),
                 ),
             )
@@ -1739,7 +1743,11 @@ class SQLTaskWorkStore(TaskWorkStore):
             ).one_or_none()
             if task_row is None:
                 return _not_found_result()
-            if task_row.status not in (TaskStatus.PENDING.value, TaskStatus.RUNNING.value):
+            if task_row.status not in (
+                TaskStatus.PENDING.value,
+                TaskStatus.RUNNING.value,
+                TaskStatus.CANCELLING.value,
+            ):
                 return _task_state_rejection(task_row.status, "Work cannot be started")
             result = await session.execute(
                 select(Work)
@@ -1747,6 +1755,10 @@ class SQLTaskWorkStore(TaskWorkStore):
                 .with_for_update()
             )
             work = result.scalar_one_or_none()
+            if task_row.status == TaskStatus.CANCELLING.value and (
+                work is None or (not delivery_token and work.state == WorkState.RUNNING.value)
+            ):
+                return StoreOperationResult.rejected(StoreOperationCode.ALREADY_CANCELLED)
             if work is None and queue_name is not None:
                 recovered = WorkRecord(
                     task_id=task_id,

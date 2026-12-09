@@ -1,10 +1,12 @@
-"""Small process-local JSON store for durable compile task status."""
+"""Shared JSON Compile records with independent record and execution locks."""
 
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import os
+import sys
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -32,7 +34,16 @@ class CompileTaskStore:
             self._locks[task_id] = (lock, references + 1)
         try:
             async with lock:
-                yield
+                handle = None
+                try:
+                    while handle is None:
+                        handle = self._claim(task_id, "record")
+                        if handle is None:
+                            await asyncio.sleep(0.05)
+                    yield
+                finally:
+                    if handle is not None:
+                        handle.close()
         finally:
             async with self._locks_guard:
                 current = self._locks.get(task_id)
@@ -42,6 +53,33 @@ class CompileTaskStore:
                         self._locks.pop(task_id, None)
                     else:
                         self._locks[task_id] = (lock, references - 1)
+
+    def _claim(self, task_id: str, kind: str):
+        # 保留稳定 inode；进程退出由 OS 释放锁，不能删除锁文件。
+        path = self._path(task_id).with_name(f".{task_id}.{kind}.lock")
+        handle = path.open("a+b")
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                if path.stat().st_size == 0:
+                    handle.write(b"\0")
+                    handle.flush()
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            handle.close()
+            if exc.errno in (errno.EAGAIN, errno.EACCES):
+                return None
+            raise
+        return handle
+
+    def claim_execution(self, task_id: str):
+        return self._claim(task_id, "runner")
 
     def _path(self, task_id: str) -> Path:
         if not task_id.startswith("cmp_") or any(ch in task_id for ch in "/\\"):
@@ -84,14 +122,20 @@ class CompileTaskStore:
     async def mark_interrupted_failed(self) -> int:
         count = 0
         for path in sorted(self.root.glob("cmp_*.json")):
+            owner = None
             try:
                 task_id = path.stem
+                owner = self.claim_execution(task_id)
+                if owner is None:
+                    continue
                 existing = await self.get(task_id)
                 if existing is None or existing.status in TERMINAL_STATUSES:
                     continue
 
                 def interrupt(task: CompileTask) -> None:
                     nonlocal count
+                    if task.status in TERMINAL_STATUSES:
+                        return
                     if task.status == "cancelling":
                         task.status = "cancelled"
                         task.stage = "cancelled"
@@ -109,17 +153,22 @@ class CompileTaskStore:
                 await self.update(task_id, interrupt)
             except (OSError, ValueError):
                 continue
+            finally:
+                if owner is not None:
+                    owner.close()
         return count
 
     async def prune_terminal(self, *, retention_seconds: float, max_records: int) -> int:
         cutoff = datetime.now(timezone.utc) - timedelta(seconds=retention_seconds)
         retained: list[tuple[datetime, str]] = []
         expired: list[str] = []
+        revisions: dict[str, str] = {}
         for path in sorted(self.root.glob("cmp_*.json")):
             try:
                 task = await self.get(path.stem)
                 if task is None or task.status not in TERMINAL_STATUSES:
                     continue
+                revisions[task.task_id] = task.updated_at
                 updated_at = datetime.fromisoformat(task.updated_at.replace("Z", "+00:00"))
                 if updated_at.tzinfo is None:
                     updated_at = updated_at.replace(tzinfo=timezone.utc)
@@ -132,11 +181,26 @@ class CompileTaskStore:
 
         retained.sort(reverse=True)
         task_ids = [*expired, *(task_id for _, task_id in retained[max_records:])]
+        removed = 0
         for task_id in task_ids:
-            path = self._path(task_id)
-            async with self._task_lock(task_id):
-                path.unlink(missing_ok=True)
-        return len(task_ids)
+            owner = self.claim_execution(task_id)
+            if owner is None:
+                continue
+            try:
+                path = self._path(task_id)
+                async with self._task_lock(task_id):
+                    if not path.exists():
+                        continue
+                    current = CompileTask.model_validate_json(path.read_text(encoding="utf-8"))
+                    if (
+                        current.status in TERMINAL_STATUSES
+                        and current.updated_at == revisions[task_id]
+                    ):
+                        path.unlink(missing_ok=True)
+                        removed += 1
+            finally:
+                owner.close()
+        return removed
 
     @staticmethod
     def _write_atomic(path: Path, task: CompileTask) -> None:

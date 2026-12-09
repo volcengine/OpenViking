@@ -187,6 +187,12 @@ def load_config() -> Config:
             bot_data["ov_server"] = bot_server_data
 
             config = Config.model_validate(bot_data)
+            if server_managed:
+                from openviking.service.shutdown_budget import managed_bot_shutdown_budget
+
+                budget = managed_bot_shutdown_budget(full_data)
+                config._managed_http_timeout = budget.http_seconds
+                config._compile_drain_seconds = budget.drain_seconds
             config.ov_server.set_effective_auth_mode(effective_auth_mode)
             config.ov_server.set_config_source(ov_server_source)
             config.ov_server.set_api_key_source(api_key_source)
@@ -198,7 +204,14 @@ def load_config() -> Config:
         except (json.JSONDecodeError, ValueError) as e:
             raise ValueError(f"Failed to load config from {path}: {e}") from e
 
-    return Config()
+    config = Config()
+    if _is_truthy_env(VIKINGBOT_WITH_OPENVIKING_SERVER_ENV):
+        from openviking.service.shutdown_budget import managed_bot_shutdown_budget
+
+        budget = managed_bot_shutdown_budget({})
+        config._managed_http_timeout = budget.http_seconds
+        config._compile_drain_seconds = budget.drain_seconds
+    return config
 
 
 def _merge_vlm_model_config(

@@ -433,6 +433,9 @@ def create_app(
 
         bot_module.set_bot_api_url(config.bot_api_url)
         bot_module.set_bot_api_key(bot_gateway_token)
+        from openviking.server.routers.bot_runtime import router as bot_runtime_router
+
+        app.include_router(bot_runtime_router)
         logger.info(f"Bot API proxy enabled, forwarding to {config.bot_api_url}")
     else:
         logger.info("Bot API proxy disabled (use --with-bot to enable)")

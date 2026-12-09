@@ -19,6 +19,8 @@ COMPILE_OUTPUT_ROOT = f"{COMPILE_STAGING_ROOT}/output"
 COMPILE_DRAFT_ROOT = f"{COMPILE_STAGING_ROOT}/drafts"
 OKF_VERSION = "0.1"
 TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
+MAX_COMPILE_RESTARTS = 3
+COMPILE_CANCEL_POLL_SECONDS = 0.5
 WikiLanguage = Literal["en", "zh-CN"]
 
 

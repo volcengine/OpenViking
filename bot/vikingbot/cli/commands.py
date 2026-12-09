@@ -606,6 +606,7 @@ def gateway(
             host=effective_host,
             port=effective_port,
             log_level="info",
+            timeout_graceful_shutdown=config._managed_http_timeout,
         )
         server = uvicorn.Server(config_uvicorn)
 
@@ -645,14 +646,20 @@ def gateway(
             else:
                 await server_task
         finally:
+            # 先交给 Uvicorn 排空 HTTP；Compile 随后使用独立的 Worker 预算。
+            if tasks:
+                server.should_exit = True
+                await asyncio.shield(server_task)
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             if tasks:
                 await asyncio.gather(combined, return_exceptions=True)
+            compile_closed = False
             try:
                 if hasattr(compile_service, "close"):
                     await compile_service.close()
+                compile_closed = True
                 if hasattr(heartbeat, "stop"):
                     heartbeat.stop()
                 if cron is not None and hasattr(cron, "stop"):
@@ -660,10 +667,11 @@ def gateway(
                 await agent_loop.close_mcp()
             finally:
                 try:
-                    if manager is not None:
+                    if compile_closed and manager is not None:
                         await manager.cleanup_all()
                 finally:
-                    await runtime.stop()
+                    if compile_closed:
+                        await runtime.stop()
                     signal.signal(signal.SIGTERM, previous_sigterm)
 
     try:

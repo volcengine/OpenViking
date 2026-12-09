@@ -50,7 +50,7 @@ from openviking.service.task_domain import (
     sanitize_task_result,
 )
 from openviking.service.task_events import PROCESS_EVENT_KINDS
-from openviking.service.task_execution import WorkExecution, bind_work_execution
+from openviking.service.task_execution import WorkExecution, bind_work_execution, get_work_execution
 from openviking.service.task_store import (
     SYSTEM_TASK_ACCOUNT_ID,
     SYSTEM_TASK_USER_ID,
@@ -1197,6 +1197,18 @@ class TaskTracker:
             user_id=user_id,
         )
         await self._store.reconcile_delivery(work, account_id=account_id, user_id=user_id)
+
+    async def verify_work_execution(self) -> None:
+        """在外部目标锁取得后确认当前调用仍属于持久 Work。"""
+        execution = get_work_execution()
+        if execution is not None:
+            work = await self._store.get_work(
+                execution.task_id,
+                execution.work_id,
+                account_id=execution.account_id,
+                user_id=execution.user_id,
+            )
+            execution.verify(work)
 
     async def get_work_state(
         self, task_id: str, work_id: str, *, account_id: str, user_id: str

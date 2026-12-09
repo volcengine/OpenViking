@@ -971,6 +971,8 @@ class Config(BaseSettings):
     """Root configuration for vikingbot."""
 
     _root_vlm_config: Any = PrivateAttr(default=None)
+    _managed_http_timeout: int | None = PrivateAttr(default=None)
+    _compile_drain_seconds: float = PrivateAttr(default=5.0)
 
     inherits_root_vlm_state: SkipJsonSchema[bool] = Field(default=False, repr=False)
     agents: AgentsConfig = Field(default_factory=AgentsConfig)

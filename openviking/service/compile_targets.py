@@ -1240,6 +1240,7 @@ class CompileLifecycle:
             path, timeout_secs=LOCK_TIMEOUT_SECONDS
         )
         try:
+            await self._verify_execution()
             yield
         finally:
             await self._fs._async_agfs.pathlock_release(lease)
@@ -1257,6 +1258,15 @@ class CompileLifecycle:
                 "compile_execution": deepcopy(self._checkpoint(current)),
             }
 
+    @staticmethod
+    async def _verify_execution() -> None:
+        """输出锁取得后再次确认 SQL 归属，拒绝暂停后恢复的旧执行者。"""
+        from openviking.service.task_execution import get_work_execution
+        from openviking.service.task_tracker import get_task_tracker
+
+        if get_work_execution() is not None:
+            await get_task_tracker().verify_work_execution()
+
     @asynccontextmanager
     async def _locked_output(self, to: str, ctx: RequestContext) -> AsyncIterator[Any]:
         """Hold a content lease while snapshotting or restoring, excluding Runtime writes."""
@@ -1267,6 +1277,7 @@ class CompileLifecycle:
         except LockAcquisitionError as exc:
             raise ResourceBusyError("Compile output is being processed", uri=to) from exc
         try:
+            await self._verify_execution()
             yield lease
         finally:
             await self._fs._async_agfs.pathlock_release(lease)

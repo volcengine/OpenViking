@@ -5,6 +5,7 @@
 import asyncio
 from contextlib import ExitStack
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from openviking.service.task_execution import (
     StaleTaskExecution,
@@ -153,6 +154,8 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
             raise TaskWorkRejected(f"Task {metadata.task_id} work is missing owner metadata")
 
         owner = {"account_id": metadata.account_id, "user_id": metadata.user_id}
+        # 本地队列没有 Redis 回执，但每次执行仍需独立的 SQL 领取身份。
+        delivery_token = ctx.message.get("delivery_token") or str(uuid4())
         started: StoreOperationResult | None = None
         registering = False
         handler_raised = False
@@ -173,7 +176,7 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                             metadata.account_id,
                             metadata.user_id,
                             started.delivery_generation,
-                            ctx.message["delivery_token"],
+                            delivery_token,
                         )
                     )
                 )
@@ -186,7 +189,7 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                     metadata.task_id,
                     metadata.work_id,
                     queue_name=ctx.queue,
-                    delivery_token=ctx.message.get("delivery_token"),
+                    delivery_token=delivery_token,
                     **owner,
                 )
             except InternalServiceError as exc:
@@ -202,8 +205,7 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                 if (
                     work is None
                     or not work.is_open()
-                    or not ctx.message.get("delivery_token")
-                    or work.delivery_token != ctx.message["delivery_token"]
+                    or work.delivery_token != delivery_token
                 ):
                     raise
                 started = StoreOperationResult.applied(delivery_generation=work.delivery_generation)
@@ -217,9 +219,8 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                     StoreOperationCode.ALREADY_CANCELLED,
                     StoreOperationCode.NOT_FOUND,
                 ):
-                    result = await ctx.cancel()
                     await self._tracker.settle_work(metadata.task_id, metadata.work_id, **owner)
-                    return result
+                    return ProcessResult.cancelled()
                 if started.code is StoreOperationCode.ALREADY_TERMINAL:
                     await self._tracker.settle_work(metadata.task_id, metadata.work_id, **owner)
                     return ProcessResult.success()
@@ -230,6 +231,11 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                 bind_execution()
                 # 覆盖在 SQL 领取前后暂停的旧进程，启动业务前复查原回执。
                 await ctx.ensure_current()
+            if await self._tracker.is_cancelling(metadata.task_id, **owner):
+                # 已执行的 Work 需用新领取身份清理，不能再进入业务 Handler。
+                result = await ctx.cancel()
+                await self._persist_result(metadata, result)
+                return result
             enqueued_work: list[tuple[str, str]] = []
             registering = True
             await self._tracker.register_running_task(

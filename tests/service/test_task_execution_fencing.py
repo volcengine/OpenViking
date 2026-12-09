@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from openviking.service.task_domain import TaskPatch, TaskRecord, WorkRecord, WorkState
+from openviking.service.task_domain import TaskPatch, TaskRecord, TaskStatus, WorkRecord, WorkState
 from openviking.service.task_execution import (
     StaleTaskExecution,
     WorkExecution,
@@ -75,6 +75,76 @@ async def claim(store, token):
 
 
 @pytest.mark.asyncio
+async def test_cancel_before_recovery_claim_retains_cleanup_and_fences_old_owner(
+    store, monkeypatch
+):
+    old = await claim(store, "receipt-1")
+    with bind_work_execution(old):
+        await store.requeue_work("task", "work", delta=0, **OWNER)
+    await store.request_cancellation(
+        "task", cancellable_types={"content_write"}, allow_terminal=False, **OWNER
+    )
+    assert (await store.get_task("task", **OWNER)).status is TaskStatus.CANCELLING
+    assert (await store.get_work("task", "work", **OWNER)).state is WorkState.PENDING
+    rejected = await store.start_work(
+        "task", "missing", queue_name="Semantic", delivery_token="receipt-new", **OWNER
+    )
+    assert not rejected.accepted
+    assert await store.get_work("task", "missing", **OWNER) is None
+
+    tracker = TaskTracker(store)
+    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    middleware = TaskWorkQueueMiddleware()
+    handler = AsyncMock(side_effect=AssertionError("cancelled Work entered business handler"))
+
+    async def cleanup():
+        execution = get_work_execution()
+        assert execution.expected_generation == 2
+        assert (await store.get_task("task", **OWNER)).status is TaskStatus.CANCELLING
+        with bind_work_execution(old), pytest.raises(StaleTaskExecution):
+            await store.record_outcome(
+                "task", result=None, error=None, resource_id=None, cancelled=True, **OWNER
+            )
+        await store.patch_task("task", TaskPatch(auth={"cleaned": True}), **OWNER)
+        return ProcessResult.cancelled()
+
+    ctx = process_context("receipt-2")
+    ctx.cancel = cleanup
+    result = await middleware.process(ctx, handler)
+    assert result.outcome is ProcessOutcome.CANCELLED
+    handler.assert_not_awaited()
+    task = await store.get_task("task", **OWNER)
+    assert task.status is TaskStatus.CANCELLED
+    assert (await store.get_work("task", "work", **OWNER)).state is WorkState.CANCELLED
+
+
+@pytest.mark.asyncio
+async def test_compile_output_lock_checks_durable_owner_after_waiting(store, monkeypatch):
+    from unittest.mock import Mock
+
+    from openviking.service.compile_targets import CompileLifecycle
+
+    old = await claim(store, "receipt-1")
+    tracker = TaskTracker(store)
+    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    fs = Mock()
+    fs._async_agfs.pathlock_release = AsyncMock()
+
+    async def acquire(*args, **kwargs):
+        await claim(store, "receipt-2")
+        return "output-lease"
+
+    fs._async_agfs.pathlock_acquire_tree = AsyncMock(side_effect=acquire)
+    lifecycle = CompileLifecycle(Mock(), fs)
+    effect = Mock()
+    with bind_work_execution(old), pytest.raises(StaleTaskExecution):
+        async with lifecycle._locked_output("viking://resources/output", Mock()):
+            effect()
+    effect.assert_not_called()
+    fs._async_agfs.pathlock_release.assert_awaited_once_with("output-lease")
+
+
+@pytest.mark.asyncio
 async def test_claim_response_can_be_confirmed_without_allocating_again(store):
     first = await claim(store, "receipt-1")
     repeated = await claim(store, "receipt-1")
@@ -82,6 +152,20 @@ async def test_claim_response_can_be_confirmed_without_allocating_again(store):
     work = await store.get_work("task", "work", **OWNER)
     assert work.delivery_generation == 1
     assert work.delivery_token == "receipt-1"
+
+
+@pytest.mark.asyncio
+async def test_delivery_registration_preserves_claim_and_rejects_stale_writer(store):
+    old = await claim(store, "receipt-1")
+    current = await claim(store, "receipt-2")
+    work = WorkRecord(task_id="task", work_id="work", queue_name="Semantic", **OWNER)
+    await store.reconcile_delivery(work, **OWNER)
+    await store.add_work(work, **OWNER)
+    persisted = await store.get_work("task", "work", **OWNER)
+    current.verify(persisted)
+    assert persisted.state is WorkState.RUNNING
+    with bind_work_execution(old), pytest.raises(StaleTaskExecution):
+        await store.reconcile_delivery(work, **OWNER)
 
 
 @pytest.mark.asyncio

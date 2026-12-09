@@ -405,6 +405,8 @@ async def test_requeue_keeps_work_open_for_redelivery(tracked_queue):
 
     class Handler(DequeueHandlerBase):
         async def on_dequeue(self, data):
+            if len(outcomes) == 1:
+                await tracker.complete("task-1", {"done": True}, **OWNER)
             return outcomes.pop(0)
 
     queue.set_dequeue_handler(Handler())
@@ -414,7 +416,6 @@ async def test_requeue_keeps_work_open_for_redelivery(tracked_queue):
     assert await tracker.get_work_state("task-1", metadata.work_id, **OWNER) is WorkState.PENDING
     assert await tracker.has_work("task-1", **OWNER)
 
-    await tracker.complete("task-1", {"done": True}, **OWNER)
     second = await queue.process_dequeued(message)
     assert second.outcome is ProcessOutcome.FAILED
     assert not await tracker.has_work("task-1", **OWNER)
@@ -559,7 +560,8 @@ async def test_cancellation_between_precheck_and_start_rejects_handler(tracked_q
     queue.set_dequeue_handler(Handler())
     result = await queue.process_dequeued(message)
     assert result.outcome is ProcessOutcome.CANCELLED
-    assert cleanup == [message]
+    # 未启动的 Work 已被控制面取消，不执行没有领取身份的清理回调。
+    assert cleanup == []
     assert (await tracker.get("task-1", **OWNER)).status is TaskStatus.CANCELLED
 
 

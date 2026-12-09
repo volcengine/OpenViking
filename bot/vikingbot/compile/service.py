@@ -20,6 +20,7 @@ from loguru import logger
 
 from openviking.core.namespace import classify_uri, relative_uri_path, uri_parts
 from openviking.core.skill_loader import validate_skill_format
+from openviking.service.shutdown_budget import SHUTDOWN_CLEANUP_SECONDS
 from openviking.utils.path_safety import (
     sanitize_relative_viking_path,
 )
@@ -45,9 +46,11 @@ from vikingbot.agent.tools.spawn import WaitSubagentsTool
 from vikingbot.compile import file_ops, simple
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import (
+    COMPILE_CANCEL_POLL_SECONDS,
     COMPILE_DRAFT_ROOT,
     COMPILE_STAGING_ROOT,
     DEFAULT_COMPILE_INSTRUCTION,
+    MAX_COMPILE_RESTARTS,
     TERMINAL_STATUSES,
     CompileAccepted,
     CompileErrorInfo,
@@ -251,6 +254,8 @@ class BotCompileService:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._start_lock = asyncio.Lock()
         self._started = False
+        self._closing = False
+        self._drain_timeout_seconds = getattr(self.config, "_compile_drain_seconds", 5.0)
 
     async def start(self) -> None:
         async with self._start_lock:
@@ -261,11 +266,20 @@ class BotCompileService:
             self._started = True
 
     async def close(self) -> None:
-        """Cancel active work and let task finally blocks release their sandboxes."""
+        """在共同预算内排空；清理未结束前继续持有执行锁。"""
+        self._closing = True
         tasks = list(self._tasks)
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        if not tasks:
+            return
+        _, pending = await asyncio.wait(tasks, timeout=self._drain_timeout_seconds)
+        for task in pending:
+            if not task.cancelling():
+                task.cancel()
+        deadline = time.monotonic() + SHUTDOWN_CLEANUP_SECONDS
+        while active := {task for task in self._tasks if not task.done()}:
+            _, pending = await asyncio.wait(active, timeout=max(0.0, deadline - time.monotonic()))
+            if pending:
+                raise RuntimeError("Compile executors did not finish shutdown cleanup")
 
     async def create_task(
         self,
@@ -275,6 +289,8 @@ class BotCompileService:
         task_id: str | None = None,
     ) -> CompileAccepted:
         await self.start()
+        if self._closing:
+            raise CompileFailure("UNAVAILABLE", "Compile executor is draining.", stage="queued")
         if task_id is not None:
             try:
                 existing = await self.store.get(task_id)
@@ -291,6 +307,12 @@ class BotCompileService:
                         "Compile session belongs to another principal.",
                         stage="queued",
                     )
+                connection = (
+                    request.openviking_connection.model_dump(exclude_none=True)
+                    if request.openviking_connection is not None
+                    else {}
+                )
+                await self._resume_task(existing, connection)
                 return CompileAccepted(
                     session_id=existing.task_id,
                     task_id=existing.task_id,
@@ -299,6 +321,7 @@ class BotCompileService:
                 )
         await self._admit(principal_scope)
         runner_started = False
+        execution = None
         try:
             connection = (
                 request.openviking_connection.model_dump(exclude_none=True)
@@ -319,6 +342,20 @@ class BotCompileService:
                 )
             normalized_request = await self._normalize_request(request, connection=connection)
             task_id = task_id or "cmp_" + uuid.uuid4().hex
+            execution = self.store.claim_execution(task_id)
+            if execution is None:
+                existing = await self.store.get(task_id)
+                if existing is None:
+                    raise CompileFailure(
+                        "RESOURCE_EXHAUSTED", "Compile task is being created.", stage="queued"
+                    )
+                if existing.principal_scope != principal_scope:
+                    raise CompileFailure(
+                        "PERMISSION_DENIED", "Compile principal mismatch.", stage="queued"
+                    )
+                return CompileAccepted(
+                    session_id=task_id, task_id=task_id, to=existing.sanitized_request.to
+                )
             now = utc_now()
             task = CompileTask(
                 task_id=task_id,
@@ -346,17 +383,7 @@ class BotCompileService:
                     status="accepted",
                     to=existing.sanitized_request.to,
                 )
-            runner = asyncio.create_task(
-                self._run_admitted_task(
-                    task_id,
-                    normalized_request,
-                    connection,
-                    principal_scope,
-                ),
-                name=f"compile:{task_id}",
-            )
-            self._tasks.add(runner)
-            runner.add_done_callback(self._tasks.discard)
+            self._spawn_runner(task, connection, execution)
             runner_started = True
             return CompileAccepted(
                 session_id=task_id,
@@ -365,34 +392,147 @@ class BotCompileService:
             )
         finally:
             if not runner_started:
+                if execution is not None:
+                    execution.close()
                 await self._release_admission(principal_scope)
+
+    @staticmethod
+    def _can_resume(task: CompileTask) -> bool:
+        return task.status != "cancelling" and (
+            task.status not in TERMINAL_STATUSES
+            or task.status == "failed"
+            and task.error is not None
+            and task.error.code == "BOT_RESTARTED"
+        )
+
+    async def _resume_task(self, task: CompileTask, connection: Mapping[str, Any]) -> None:
+        """只接续无 owner 的原任务；新请求不能改写冻结输入。"""
+        if self._closing or not self._can_resume(task):
+            return
+        execution = self.store.claim_execution(task.task_id)
+        if execution is None:
+            return
+        admitted = started = False
+        try:
+            current = await self.store.get(task.task_id)
+            if current is None or not self._can_resume(current):
+                return
+            if current.principal_scope != task.principal_scope:
+                raise CompileFailure(
+                    "PERMISSION_DENIED", "Compile principal changed.", stage="queued"
+                )
+            if self._openviking_auth_mode() != "dev" and not (
+                connection and str(connection.get("account_id") or "").strip()
+            ):
+                raise CompileFailure(
+                    "UNAUTHENTICATED", "Compile recovery requires authentication.", stage="queued"
+                )
+            await self._admit(current.principal_scope)
+            admitted = True
+            resumed = False
+
+            def resume(record):
+                nonlocal resumed
+                if not self._can_resume(record):
+                    return
+                restarts = record.meta.get("restarts", 0)
+                if type(restarts) is not int or not 0 <= restarts < MAX_COMPILE_RESTARTS:
+                    record.status, record.stage = "failed", "recovery"
+                    record.error = CompileErrorInfo(
+                        code="RECOVERY_EXHAUSTED", message="Compile restart limit reached."
+                    )
+                    return
+                record.status, record.stage, record.error = "accepted", "queued", None
+                record.meta["restarts"] = restarts + 1
+                resumed = True
+
+            current = await self.store.update(task.task_id, resume)
+            if not resumed:
+                return
+            self._spawn_runner(current, dict(connection), execution)
+            started = True
+            logger.info("Compile task resumed task_id={}", current.task_id)
+        finally:
+            if not started:
+                execution.close()
+                if admitted:
+                    await self._release_admission(task.principal_scope)
+
+    def _spawn_runner(self, task: CompileTask, connection: dict[str, Any], execution) -> None:
+        if self._closing:
+            raise CompileFailure("UNAVAILABLE", "Compile executor is draining.", stage="queued")
+        entered = False
+
+        async def run():
+            nonlocal entered
+            entered = True
+            await self._run_admitted_task(
+                task.task_id, task.sanitized_request, connection, task.principal_scope
+            )
+
+        async def cleanup_unstarted():
+            try:
+                await self._finish_cancellation(task.task_id)
+            finally:
+                try:
+                    await self._release_admission(task.principal_scope)
+                finally:
+                    execution.close()
+
+        def release_owner(_):
+            if entered:
+                execution.close()
+            else:
+                cleanup = asyncio.create_task(cleanup_unstarted())
+                self._tasks.add(cleanup)
+                cleanup.add_done_callback(self._tasks.discard)
+
+        runner = asyncio.create_task(run(), name=f"compile:{task.task_id}")
+        self._tasks.add(runner)
+        runner.add_done_callback(self._tasks.discard)
+        runner.add_done_callback(release_owner)
 
     async def get_task(
         self, task_id: str, *, principal_scope: str, include_recovery_proof: bool = False
     ) -> dict[str, Any] | None:
-        await self.start()
         try:
             task = await self.store.get(task_id)
         except ValueError:
             return None
         if task is None or task.principal_scope != principal_scope:
             return None
+        if task.status not in TERMINAL_STATUSES and task.status != "cancelling":
+            owner = self.store.claim_execution(task_id)
+            if owner is not None:
+                try:
+                    task = await self.store.get(task_id)
+                    if task is None or task.principal_scope != principal_scope:
+                        return None
+                    if task.status not in TERMINAL_STATUSES and task.status != "cancelling":
+                        task.status = "failed"
+                        task.error = CompileErrorInfo(
+                            code="BOT_RESTARTED",
+                            message="VikingBot executor exited before completion.",
+                        )
+                finally:
+                    owner.close()
         return task.public_dict(include_recovery_proof=include_recovery_proof)
 
     async def cancel_task(self, task_id: str, *, principal_scope: str) -> dict[str, Any] | None:
         """Request cooperative cancellation of one principal-owned Compile task."""
-        await self.start()
         try:
             task = await self.store.get(task_id)
         except ValueError:
             return None
         if task is None or task.principal_scope != principal_scope:
             return None
-        if task.status in TERMINAL_STATUSES:
+        if task.status in TERMINAL_STATUSES and not self._can_resume(task):
             return task.public_dict()
 
         def request_cancellation(current: CompileTask) -> None:
-            if current.principal_scope != principal_scope or current.status in TERMINAL_STATUSES:
+            if current.principal_scope != principal_scope or (
+                current.status in TERMINAL_STATUSES and not self._can_resume(current)
+            ):
                 return
             current.status = "cancelling"
 
@@ -402,16 +542,13 @@ class BotCompileService:
         if task.status in TERMINAL_STATUSES:
             return task.public_dict()
 
-        runner = next(
-            (
-                candidate
-                for candidate in self._tasks
-                if candidate.get_name() == f"compile:{task_id}"
-            ),
-            None,
-        )
-        if runner is None or not runner.cancel():
-            await self._finish_cancellation(task_id)
+        # 非 owner 只写取消意图，不能宣称另一副本的清理已完成。
+        owner = self.store.claim_execution(task_id)
+        if owner is not None:
+            try:
+                await self._finish_cancellation(task_id)
+            finally:
+                owner.close()
         latest = await self.store.get(task_id)
         return latest.public_dict() if latest is not None else None
 
@@ -432,6 +569,8 @@ class BotCompileService:
 
     async def _admit(self, principal_scope: str) -> None:
         async with self._admission_guard:
+            if self._closing:
+                raise CompileFailure("UNAVAILABLE", "Compile executor is draining.", stage="queued")
             principal_tasks = self._admitted_by_principal.get(principal_scope, 0)
             if (
                 self._admitted_tasks >= self.limits.accepted_tasks
@@ -469,18 +608,44 @@ class BotCompileService:
         connection: dict[str, Any],
         principal_scope: str,
     ) -> None:
+        monitor = None
         try:
+            current = await self.store.get(task_id)
+            if (
+                current is None
+                or current.status in TERMINAL_STATUSES
+                or current.status == "cancelling"
+            ):
+                return
+            monitor = asyncio.create_task(self._watch_cancellation(task_id, asyncio.current_task()))
             await self._run_task(task_id, request, connection)
         except asyncio.CancelledError:
             task = await self.store.get(task_id)
             if task is None or task.status != "cancelling":
                 raise
         finally:
+            if monitor is not None:
+                monitor.cancel()
+                await asyncio.gather(monitor, return_exceptions=True)
             try:
                 await self._finish_cancellation(task_id)
             finally:
                 await self._release_admission(principal_scope)
                 await self._prune_terminal_tasks()
+
+    async def _watch_cancellation(self, task_id, runner) -> None:
+        """共享状态不可确认时停止副作用；只有 owner 负责取消和清理。"""
+        while True:
+            try:
+                task = await self.store.get(task_id)
+            except Exception as exc:
+                logger.error("Compile state unavailable error_type={}", type(exc).__name__)
+                runner.cancel()
+                return
+            if task is None or task.status == "cancelling":
+                runner.cancel()
+                return
+            await asyncio.sleep(COMPILE_CANCEL_POLL_SECONDS)
 
     async def _finish_cancellation(self, task_id: str) -> None:
         def finish(task: CompileTask) -> None:
