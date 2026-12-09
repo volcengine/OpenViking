@@ -42,7 +42,7 @@ const REFUSED = localized(() => ({
   network: t("连不上管理台服务。"),
 }));
 
-export function createServiceControl({ h, client, show, pageHead, errorText, time, clock, kvRow, instanceName, instances, alive, onSettled, onUnauthorized }) {
+export function createServiceControl({ h, client, show, pageHead, refreshButton, errorText, time, clock, kvRow, instanceName, instances, alive, onSettled, onUnauthorized }) {
   // One block per instance, kept across the overview's refreshes so that a
   // confirmation in progress and a job being followed stay on the page.
   const blocks = new Map();
@@ -149,7 +149,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
         kvRow(t("进程"), h('span', { class: 'service-state' }, h('span', { class: `chip ${tone}` }, stateText),
           data.process.since ? h('span', { class: 'muted num' }, t("{0} 启动", time(data.process.since, { date: true }))) : null,
           data.process.restarts ? h('span', { class: 'muted num', title: t("pm2 记录的重启次数，包含升级和手动重启") }, t("重启过 {0} 次", data.process.restarts)) : null)),
-        kvRow(t("版本"), h('span', { class: 'service-state' }, h('span', { class: 'num' }, version ?? installed ?? '—'),
+        kvRow(t("版本"), h('span', { class: 'service-state' }, h('span', { class: 'version-pill num' }, version ?? installed ?? '—'),
           behind ? h('span', { class: 'chip warn', title: t("已安装的版本比这个实例运行的新，重启或升级后切过去") }, t("已安装 {0}", installed)) : null)));
 
       const job = data.job;
@@ -257,7 +257,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
     const empty = h('div', { class: 'empty', hidden: true });
     const earlier = h('div', { class: 'log-earlier', hidden: true }, t("更早的日志没有加载：在这台机器上运行 "),
       h('span', { class: 'mono' }, `ovsa logs ${instance}`), t(" 查看完整输出。"));
-    const tabs = h('div', { class: 'tabs flush', role: 'tablist' });
+    const tabs = h('div', { class: 'pill-tabs', role: 'tablist' });
     const foot = h('div', { class: 'panel-foot' });
     const liveButton = h('button', { class: 'btn', type: 'button', onclick: () => { live = !live; drawChrome(); } });
     const filter = h('input', { type: 'search', placeholder: t("筛选已加载的日志"), 'aria-label': t("筛选已加载的日志"),
@@ -294,7 +294,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
 
     function drawChrome() {
       tabs.replaceChildren(...[['out', t("输出")], ['err', t("错误输出")]].map(([key, label]) => h('button', {
-        class: `tab ${stream === key ? 'active' : ''}`, role: 'tab', 'aria-selected': String(stream === key), type: 'button',
+        class: `pill-tab ${stream === key ? 'active' : ''}`, role: 'tab', 'aria-selected': String(stream === key), type: 'button',
         onclick: () => {
           if (stream === key) return;
           stream = key;
@@ -356,7 +356,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
     drawChrome();
     show(
       pageHead(t("实例日志"), [instanceName(), t("实例进程最近写出的内容")], h('div', { class: 'head-actions' }, liveButton,
-        h('button', { class: 'btn', type: 'button', onclick: () => load() }, t("↻ 刷新")))),
+        refreshButton ? refreshButton(() => load()) : h('button', { class: 'btn', type: 'button', onclick: () => load() }, t("↻ 刷新")))),
       h('section', { class: 'panel log-panel' },
         h('div', { class: 'log-bar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, filter)),
         earlier, list, empty, foot));

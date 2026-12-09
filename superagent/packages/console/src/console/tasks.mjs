@@ -8,6 +8,9 @@ import { recentTranscript } from '../../../daemon/src/worker-transcript.mjs';
 import { sessionFile } from '../../../daemon/src/worker-executor.mjs';
 import { clip, marks, parseJson, withDatabase } from './instance.mjs';
 
+const WORKER_SLOTS = 3;
+const RESERVED_SLOTS = 1;
+
 function taskSummary(row) {
   return {
     id: row.id,
@@ -18,6 +21,8 @@ function taskSummary(row) {
     model: row.model || null,
     effort: row.effort || null,
     requester: row.requester_name,
+    question: clip(row.question, 160),
+    summary: clip(row.summary || row.draft, 160),
     turns: row.turns,
     createdAt: row.created_at_ms,
     updatedAt: row.updated_at_ms,
@@ -28,14 +33,37 @@ function taskSummary(row) {
 // Tasks: every live task and the most recent ended ones.
 export function readTasks(agent, { limit = 60 } = {}) {
   return withDatabase(agent, (reader) => {
-    if (!reader.has('tasks')) return { enabled: agent.scheduler === 'workers', tasks: [] };
+    const enabled = agent.scheduler === 'workers';
+    const int = (value, fallback) => {
+      const parsed = Number.parseInt(value ?? '', 10);
+      return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
+    };
+    const slotLimit = int(reader.setting('worker_slots'), WORKER_SLOTS);
+    const reservedLimit = int(reader.setting('worker_reserved_slots'), RESERVED_SLOTS);
+    if (!reader.has('tasks')) {
+      return {
+        enabled,
+        slots: enabled ? { used: 0, of: slotLimit, reserved: 0, reservedOf: reservedLimit } : null,
+        tasks: [],
+      };
+    }
     const rows = reader.all(`
       SELECT * FROM tasks WHERE status NOT IN ('done','blocked','dropped','failed','stopped')
       UNION ALL
       SELECT * FROM (SELECT * FROM tasks WHERE status IN ('done','blocked','dropped','failed','stopped')
         ORDER BY updated_at_ms DESC LIMIT ?)
       ORDER BY updated_at_ms DESC`, limit);
-    return { enabled: agent.scheduler === 'workers', tasks: rows.map(taskSummary) };
+    const running = rows.filter((row) => row.status === 'running').length;
+    return {
+      enabled,
+      slots: enabled ? {
+        used: Math.min(running, slotLimit),
+        of: slotLimit,
+        reserved: Math.max(0, running - slotLimit),
+        reservedOf: reservedLimit,
+      } : null,
+      tasks: rows.map(taskSummary),
+    };
   });
 }
 
