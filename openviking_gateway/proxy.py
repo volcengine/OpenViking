@@ -277,7 +277,8 @@ def upstream_url(upstream, path, query=""):
     pairs = [pair for pair in stored.split("&") if pair]
     names = query_names(pairs)
     pairs += [pair for pair in query.split("&") if pair and not query_names([pair]) & names]
-    return base + path + ("?" + "&".join(pairs) if pairs else "")
+    # The request path is decoded by ASGI. Keep path data separate from URL syntax.
+    return base + quote(path, safe="/:@!$&'()*+,;=") + ("?" + "&".join(pairs) if pairs else "")
 
 
 def upstream_key(upstream, incoming):
@@ -477,7 +478,7 @@ def host_model(schema, value, reason, location):
         raise GatewayError(reason, host_validation_detail(error, schema, location)) from None
 
 
-def host_binding(headers, binding):
+def host_binding(headers, binding, permitted_ids):
     """Overlay a trusted host's delivery on this request's authenticated binding."""
     policy, upstreams, models = binding
     supplied = host_header(headers, "upstreams", 8192, list)
@@ -490,6 +491,8 @@ def host_binding(headers, binding):
         ]
         if len({u["id"] for u in upstreams}) != len(upstreams):
             raise GatewayError("host_upstreams_invalid", "Upstream ids must be unique")
+        if permitted_ids is not None:
+            upstreams = [u for u in upstreams if u["id"] in permitted_ids]
     overlay = host_header(headers, "profile", 2048, dict)
     if overlay is not None:
         # Policy also reads stored records, where id and revision are metadata.
@@ -521,7 +524,8 @@ async def resolve_binding(management, config, credential, headers=None):
             credential["models"],
         )
     if config.host_routing and headers is not None:
-        return host_binding(headers, binding)
+        permitted = None if credential.get("source") == "openviking" else credential["upstream_ids"]
+        return host_binding(headers, binding, permitted)
     return binding
 
 
@@ -536,6 +540,9 @@ class ProxyRequest:
             app.state.store,
             app.state.management,
         )
+        # Route and authorize the same resource the provider's HTTP client addresses.
+        if "//" in path or "\\" in path or any(part in {".", ".."} for part in path.split("/")):
+            raise GatewayError("upstream_endpoint_mismatch", "Invalid upstream path")
         self.path = "/" + path
         for prefix in ("/api/v3/", "/api/compatible/v1/"):
             if self.path.startswith(prefix):
@@ -845,7 +852,8 @@ class ProxyRequest:
     def url(self, upstream):
         key = upstream_key(upstream, self.request.headers)
         filled = {**upstream, "base_url": fill_key(upstream["base_url"], key)}
-        return upstream_url(filled, self.path, self.request.url.query)
+        query = self.request.scope.get("query_string", b"").decode("latin-1")
+        return upstream_url(filled, self.path, query)
 
     async def outgoing(self, body, upstream, prepared):
         """Vendor fields and the model alias, for the client request and its summary."""

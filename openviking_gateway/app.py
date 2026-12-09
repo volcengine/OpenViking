@@ -446,7 +446,7 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
                 credential, degradation = await authenticate(request, record)
             record.identify(credential)
             # The path below the host's mount, with its /v1, /api/v3 or /api/compatible/v1 prefix.
-            route_path = request.url.path.removeprefix(request.scope.get("root_path", ""))
+            route_path = request.scope["path"].removeprefix(request.scope.get("root_path", ""))
             proxied = ProxyRequest(app, request, route_path.lstrip("/"), credential, record)
             if degradation:
                 degrade(record.metrics, degradation)
