@@ -68,5 +68,4 @@ test("a held Qoder integration directory is Not done, even when the staged copy 
   assert.deepEqual(await qoder.install(ctx, selection(platform, "qoder")), { status: "failed" });
   assert.equal(ctx.records.notDone.length, 1);
   assert.match(ctx.records.notDone[0], /^Qoder CLI is using \S*agent-integrations[\\/]qoder\. Quit Qoder CLI and run the installer again\.$/u);
-  assert.ok(ctx.state.leftUnchanged.has("qoder"), "validation does not judge the copy that stays");
 });

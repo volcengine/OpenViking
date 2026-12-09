@@ -12,7 +12,6 @@ import { stripJsonc } from "../../lib/install/jsonc-edit.mjs";
 import { runRegistration } from "../host-shell.mjs";
 import { isTransientNodeLink } from "../platform.mjs";
 import { removeLeftover } from "../steps/agent-integration.mjs";
-import { leaveUnchanged } from "../validate.mjs";
 import { versionAtLeast } from "./claude.mjs";
 import {
   BusyDirectoryError,
@@ -130,7 +129,6 @@ export function createAntigravityHost({ assembleAgentIntegration = sharedSteps.a
         // A running agent holds its integration directory (Windows): the old one stays, the other hosts go on.
         if (!(error instanceof BusyDirectoryError)) throw error;
         ctx.notDone(quitAndRerun(ctx, "Antigravity", error.dir));
-        leaveUnchanged(ctx, sel.id);
         return { status: "failed" };
       }
       const pluginDir = sel.paths.plugin;
@@ -169,7 +167,6 @@ export function createAntigravityHost({ assembleAgentIntegration = sharedSteps.a
         removeLeftover(ctx, staged);
         if (!(error instanceof BusyDirectoryError)) throw error;
         ctx.notDone(quitAndRerun(ctx, "Antigravity", pluginDir));
-        leaveUnchanged(ctx, sel.id);
         return { status: "failed" };
       }
 

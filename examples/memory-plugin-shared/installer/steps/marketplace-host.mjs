@@ -8,7 +8,6 @@ import { quitAndRerun } from "../hosts/opencode.mjs";
 import {
   marketplacePluginRegistrations, powershellArg, renderMarketplaceHooks as renderHooksForOs, renderMarketplaceManifest,
 } from "../../lib/install/registrations.mjs";
-import { leaveUnchanged } from "../validate.mjs";
 import { copyAgentIntegration, removeLeftover } from "./agent-integration.mjs";
 
 const MARKETPLACE_NAME = "openviking";
@@ -123,7 +122,6 @@ export async function installMarketplaceHost(ctx, { host, clis, qoderExec = true
     // A running host holds its integration directory (Windows): the old one stays, the other hosts go on.
     if (!(error instanceof BusyDirectoryError)) throw error;
     ctx.notDone(quitAndRerun(ctx, label, error.dir));
-    leaveUnchanged(ctx, host);
     return { status: "failed" };
   }
   const marketplace = final.marketplace;
