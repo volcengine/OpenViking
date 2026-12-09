@@ -6,6 +6,18 @@ OpenViking Server 内置 [MCP (Model Context Protocol)](https://modelcontextprot
 >
 > **接入外部 MCP Server？** 见[实时上下文接入与编排](24-live-context-arrangement.md)，了解 `ov mcps`、Tool Catalog、实时节点、Studio Arranger 和 Context as Code。
 
+
+## 协议兼容性
+
+端点通过 MCP Python SDK 2.3+ 支持 `2026-07-28` 请求，同时保留旧版
+`initialize` 客户端（包括 `2025-11-25`）接入。两条路径都执行原有认证和请求身份检查。
+支持协议版本不代表支持所有可选扩展，请以服务端声明的能力为准。
+
+注册到 OV 的外部 Streamable HTTP MCP 服务使用 SDK 自动协商：先发现新版能力，
+必要时回退到旧版初始化。注册 JSON 和已保存工具目录的协议字段名保持不变。
+直接使用 MCP SDK 类的 Python 扩展需要遵循 SDK v2 迁移说明，旧的
+`mcp.server.fastmcp` 模块和驼峰式 Python 属性不再使用。
+
 ## 前提条件
 
 准备可访问的 OpenViking 服务地址和对应凭证。需要自行部署时，先完成[快速开始](../getting-started/02-quickstart.md)；使用托管服务或已有部署时，无需在本地安装服务端。

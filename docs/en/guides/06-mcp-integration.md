@@ -6,6 +6,20 @@ OpenViking Server includes an [MCP (Model Context Protocol)](https://modelcontex
 >
 > **Connecting an external MCP server?** See [Live context integration and arrangement](24-live-context-arrangement.md) for `ov mcps`, the Tool Catalog, live nodes, Studio Arranger, and Context as Code.
 
+
+## Protocol compatibility
+
+The endpoint supports MCP `2026-07-28` requests and legacy `initialize` clients
+(including `2025-11-25`) through MCP Python SDK 2.3+. Authentication and request
+identity checks apply to both paths. Protocol support does not imply support for
+all optional extensions; use the server's advertised capabilities.
+
+Registered external Streamable HTTP MCP servers use SDK automatic negotiation:
+modern discovery first, with legacy initialization fallback. Existing registration
+JSON and stored tool catalogs keep their wire-format field names. Python extensions
+that directly import MCP SDK classes must follow the SDK v2 migration guide; the
+old `mcp.server.fastmcp` module and camelCase Python attributes are no longer used.
+
 ## Prerequisites
 
 Use a running OpenViking service and credentials for that service. For a new self-hosted deployment, follow the [Quick Start](../getting-started/02-quickstart.md) first. A managed or existing service does not require a local server installation.
