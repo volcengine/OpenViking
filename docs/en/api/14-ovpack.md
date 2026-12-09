@@ -54,6 +54,8 @@ Packages all resources under the specified URI into a `.ovpack` file for backup 
 - `openviking/service/pack_service.py` - Core service implementation
 - `crates/ov_cli/src/handlers.rs:handle_export` - CLI handler
 
+For Item-enabled VikingDB collections, OVPack v3 stores each directory's own Item UUID and attributes as index scalars, not inherited UUIDs. This does not require a vector snapshot.
+
 #### 2. Interface and Parameter Description
 
 **Parameters**

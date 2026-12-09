@@ -106,6 +106,7 @@ class CollectionAdapter(ABC):
     enable_path_glob: bool = False
     supports_partition_scope: bool = False
     supports_item_search: bool = False
+    ovpack_exports_item_declarations: bool = False
     # Full-text grep recalls candidates, then reads their files for regex matching.
     # Custom adapters opt in independently of their backend mode name.
     supports_fulltext_grep: bool = False

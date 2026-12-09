@@ -14,6 +14,9 @@ from openviking.storage.vectordb.collection.result import (
     SearchResult,
     parse_remote_search_result,
 )
+from openviking.storage.vectordb.collection.vikingdb_item_collection import (
+    VikingDBItemCollectionMixin,
+)
 from openviking.storage.vectordb.collection.vikingdb_query_scope import (
     is_account_sharded,
     is_search_or_agg,
@@ -65,14 +68,17 @@ def get_or_create_volcengine_collection(config: Dict[str, Any], meta_data: Dict[
         logger.debug("Collection creation response received http_status=%d", response.status_code)
         if response.status_code != 200:
             result = response.json()
-            if "AlreadyExists" in result.get("ResponseMetadata", {}).get("Error", {}).get(
+            if "AlreadyExists" not in result.get("ResponseMetadata", {}).get("Error", {}).get(
                 "Code", ""
             ):
-                pass
-            else:
                 raise Exception(
                     f"Failed to create collection: {response.status_code} {response.text}"
                 )
+            # A create template is not metadata for a pre-existing collection.
+            meta_data = {
+                "ProjectName": meta_data.get("ProjectName", "default"),
+                "CollectionName": collection_name,
+            }
     except Exception as e:
         logger.debug("Failed to create collection: %s", type(e).__name__)
         raise e
@@ -91,7 +97,7 @@ def get_or_create_volcengine_collection(config: Dict[str, Any], meta_data: Dict[
     )
 
 
-class VolcengineCollection(ICollection):
+class VolcengineCollection(VikingDBItemCollectionMixin, ICollection):
     def __init__(
         self,
         ak: str,
@@ -304,9 +310,11 @@ class VolcengineCollection(ICollection):
         safe_data = self._sanitize_payload(data)
         if isinstance(safe_data, dict) and "filter" in safe_data:
             safe_data["filter"] = self._normalize_date_time_filter(safe_data["filter"])
-        if is_search_or_agg(path):
-            if is_account_sharded(self.meta_data):
+        if is_account_sharded(self.meta_data):
+            if is_search_or_agg(path):
                 safe_data = with_account_partition(safe_data)
+            elif safe_data.get("partition_by") is not None:
+                safe_data = self._prepare_data_request(path, safe_data)
         response = self.data_client.do_req("POST", path, req_body=safe_data)
         if response.status_code != 200:
             error = self._build_response_error(response, path)
@@ -321,6 +329,12 @@ class VolcengineCollection(ICollection):
             if raise_for_status:
                 raise ConnectionError(f"Request to {path} failed: invalid JSON response")
             return {}
+
+    def _item_metadata(self) -> Dict[str, Any] | None:
+        return self.meta_data if "Fields" in self.meta_data else None
+
+    def _item_post(self, path: str, data: Dict[str, Any]):
+        return self._data_post(path, data, raise_for_status=True)
 
     def _data_get(self, path: str, params: Dict[str, Any]):
         response = self.data_client.do_req("GET", path, req_params=params)
@@ -435,27 +449,33 @@ class VolcengineCollection(ICollection):
         return self._console_post(data, action="DeleteVikingdbIndex")
 
     def upsert_data(self, data_list: List[Dict[str, Any]], ttl: int = 0):
+        has_item = any(row.get("item_uuids") for row in data_list)
         path = "/api/vikingdb/data/upsert"
         data = {
             "project": self.project_name,
             "collection_name": self.collection_name,
             "data": data_list,
             "ttl": ttl,
-            "ignore_unknown_fields": True,
+            "ignore_unknown_fields": not has_item,
         }
-        return self._data_post(path, data)
+        return self._data_post(path, data, raise_for_status=has_item)
 
-    def update_data(self, data_list: List[Dict[str, Any]]):
+    def update_data(self, data_list: List[Dict[str, Any]], *, partition_by: str | None = None):
         path = "/api/vikingdb/data/update"
+        has_item = any(row.get("item_uuids") for row in data_list)
         data = {
             "project": self.project_name,
             "collection_name": self.collection_name,
             "data": data_list,
-            "ignore_unknown_fields": True,
+            "ignore_unknown_fields": not has_item,
         }
-        return self._data_post(path, data)
+        if partition_by is not None and is_account_sharded(self.meta_data):
+            data["partition_by"] = partition_by
+        return self._data_post(path, data, raise_for_status=has_item)
 
-    def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
+    def fetch_data(
+        self, primary_keys: List[Any], *, partition_by: str | None = None
+    ) -> FetchDataInCollectionResult:
         path = "/api/vikingdb/data/fetch_in_collection"
         data = {
             "project": self.project_name,
@@ -463,17 +483,21 @@ class VolcengineCollection(ICollection):
             "ids": primary_keys,
             "ignore_unknown_fields": True,
         }
+        if partition_by is not None and is_account_sharded(self.meta_data):
+            data["partition_by"] = partition_by
         resp_data = self._data_post(path, data)
         # print(resp_data)
         return self._parse_fetch_result(resp_data)
 
-    def delete_data(self, primary_keys: List[Any]):
+    def delete_data(self, primary_keys: List[Any], *, partition_by: str | None = None):
         path = "/api/vikingdb/data/delete"
         data = {
             "project": self.project_name,
             "collection_name": self.collection_name,
             "ids": primary_keys,
         }
+        if partition_by is not None and is_account_sharded(self.meta_data):
+            data["partition_by"] = partition_by
         return self._data_post(path, data, raise_for_status=True)
 
     def delete_all_data(self):

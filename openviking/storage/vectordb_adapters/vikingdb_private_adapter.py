@@ -28,6 +28,7 @@ class VikingDBPrivateCollectionAdapter(CollectionAdapter):
     enable_path_glob = True
     supports_partition_scope = True
     supports_item_search = True
+    ovpack_exports_item_declarations = True
 
     def __init__(
         self,
