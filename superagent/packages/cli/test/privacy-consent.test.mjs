@@ -105,7 +105,23 @@ test('asked again, the consent starts from what was allowed; a bot-only bot is o
   const bot = asked(['', '同意']);
   assert.deepEqual(defaultCapabilities({ botOnly: true }), []);
   assert.deepEqual((await askPrivacyConsent(bot.prompter, { botOnly: true, now: NOW })).capabilities, []);
-  assert.match(bot.written(), /1\) 以你的身份读文档\s+仅机器人权限下没有你的身份（不可选）/);
+  const text = bot.written();
+  // What a bot-only app cannot read as the owner is said in one line, and the
+  // list holds only what can actually be picked.
+  assert.match(text, /仅机器人权限下没有你的身份，以你的身份读文档、看日历和通讯录、读聊天记录这里不列出来/);
+  assert.match(text, /1\) 发文档链接时给群开权限\s+在群里发文档链接时/);
+  assert.doesNotMatch(text, /以你的身份读文档\s+仅机器人权限/);
+  assert.doesNotMatch(text, /\d\) 以你的身份/);
+});
+
+test('an app with the owner\'s identity still lists and offers every capability', async () => {
+  setLanguage('zh');
+  const full = asked(['', '同意']);
+  assert.deepEqual((await askPrivacyConsent(full.prompter, { now: NOW })).capabilities, ['ownerDocs', 'ownerCalendar']);
+  const text = full.written();
+  assert.match(text, /1\) 以你的身份读文档/);
+  assert.match(text, /4\) 发文档链接时给群开权限/);
+  assert.doesNotMatch(text, /这里不列出来/);
 });
 
 test('consent to an older notice, or none, is outdated and says so', () => {
