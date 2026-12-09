@@ -331,6 +331,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
         account_id: str,
         user_id: str,
         queue_name: Optional[str] = None,
+        delivery_token: Optional[str] = None,
     ) -> StoreOperationResult:
         self._ensure_open()
         request = wire.TasksStartWorkRequest(
@@ -339,6 +340,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
             account_id=account_id,
             user_id=user_id,
             queue_name=queue_name,
+            delivery_token=delivery_token,
         )
         result = await self._service.request(wire.OPERATIONS["tasks", "start_work"], request)
         return result
@@ -390,11 +392,21 @@ class HTTPTaskWorkStore(TaskWorkStore):
         return result
 
     async def settle_work(
-        self, task_id: str, work_id: str, *, account_id: str, user_id: str
+        self,
+        task_id: str,
+        work_id: str,
+        *,
+        account_id: str,
+        user_id: str,
+        cleared: bool = False,
     ) -> StoreOperationResult:
         self._ensure_open()
         request = wire.TasksSettleWorkRequest(
-            task_id=task_id, work_id=work_id, account_id=account_id, user_id=user_id
+            task_id=task_id,
+            work_id=work_id,
+            account_id=account_id,
+            user_id=user_id,
+            cleared=cleared,
         )
         result = await self._service.request(wire.OPERATIONS["tasks", "settle_work"], request)
         return result

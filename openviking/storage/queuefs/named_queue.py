@@ -259,18 +259,32 @@ class NamedQueue:
             )
 
     async def _ack(self, ctx: AckContext) -> None:
-        await self._async_agfs.write(f"{self.path}/ack", ctx.message_id.encode("utf-8"))
+        await self._async_agfs.write(
+            f"{self.path}/ack", self._delivery_receipt(ctx.message_id, ctx.message)
+        )
         ctx.committed = True
 
-    async def retry(self, msg_id: str) -> None:
+    @staticmethod
+    def _delivery_receipt(msg_id: str, message: Optional[Dict[str, Any]]) -> bytes:
+        token = message.get("delivery_token") if message is not None else None
+        if token is None:
+            # Local backends retain the existing ID-only contract. Cache rejects it.
+            return msg_id.encode("utf-8")
+        if not isinstance(token, str) or not token:
+            raise ValueError("Invalid QueueFS delivery receipt")
+        return json.dumps({"id": msg_id, "delivery_token": token}).encode("utf-8")
+
+    async def retry(self, msg_id: str, message: Optional[Dict[str, Any]] = None) -> None:
         """Return the original delivery to pending after its Work is persisted."""
         if msg_id:
-            await self._async_agfs.write(f"{self.path}/retry", msg_id.encode("utf-8"))
+            await self._async_agfs.write(
+                f"{self.path}/retry", self._delivery_receipt(msg_id, message)
+            )
 
     async def settle_dequeued(self, message: Dict[str, Any], result: ProcessResult) -> None:
         msg_id = message.get("id", "")
         if result.outcome is ProcessOutcome.RETRY:
-            await self.retry(msg_id)
+            await self.retry(msg_id, message)
         else:
             await self.ack(msg_id, message)
 
@@ -345,8 +359,15 @@ class NamedQueue:
         async def cancel() -> ProcessResult:
             return self._validate_result(await handler.on_cancelled(ctx.message))
 
-        ctx = ProcessContext(self.name, data, cancel=cancel)
+        async def check_delivery() -> None:
+            await self._async_agfs.write(
+                f"{self.path}/check_delivery",
+                self._delivery_receipt(str(data.get("id", "")), data),
+            )
+
+        ctx = ProcessContext(self.name, data, cancel=cancel, check_delivery=check_delivery)
         try:
+            await ctx.ensure_current()
             result = self._validate_result(await self._run_middleware("process", ctx, process))
         except asyncio.CancelledError:
             self._publish_duration(data, process_started, "exception")

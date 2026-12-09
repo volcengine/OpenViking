@@ -134,7 +134,7 @@ async def test_middleware_constructor_order_and_commit(transport, operation):
         transport.write.assert_awaited_once_with("/queue/Test/enqueue", b'{"value": 1}')
     elif operation == "process":
         assert (await queue.process_dequeued(message)).value == message
-        transport.write.assert_not_awaited()
+        transport.write.assert_awaited_once_with("/queue/Test/check_delivery", b"message-1")
     elif operation == "ack":
         await queue.ack("message-1", message)
         transport.write.assert_awaited_once_with("/queue/Test/ack", b"message-1")
@@ -308,7 +308,10 @@ async def test_empty_success_result_still_acks(transport):
         middlewares=[QueueMiddleware()],
     )
     assert await queue.dequeue() is None
-    transport.write.assert_awaited_once_with("/queue/Test/ack", b"message-1")
+    assert [call.args for call in transport.write.await_args_list] == [
+        ("/queue/Test/check_delivery", b"message-1"),
+        ("/queue/Test/ack", b"message-1"),
+    ]
 
 
 async def test_clear_snapshot_error_is_not_converted_to_success(transport):
@@ -366,7 +369,7 @@ async def test_process_short_circuit_settles_once_without_acking(transport, resu
     assert queue._requeue_count == (result.outcome is ProcessOutcome.REQUEUED)
     assert events[0][0] == "queue.processed"
     assert events[0][1]["outcome"] == result.outcome.value
-    transport.write.assert_not_awaited()
+    transport.write.assert_awaited_once_with("/queue/Test/check_delivery", b"m")
 
 
 async def test_cancel_before_process_starts_leaves_no_local_inflight_state(transport):
@@ -393,7 +396,7 @@ async def test_invalid_process_result_does_not_ack(transport):
     with pytest.raises(TypeError, match="ProcessResult"):
         await queue.process_dequeued({"id": "m"})
     assert queue._error_count == 1
-    transport.write.assert_not_awaited()
+    transport.write.assert_awaited_once_with("/queue/Test/check_delivery", b"m")
 
 
 async def test_queue_account_counts_survive_retry_and_ack_failures(account_manager, monkeypatch):

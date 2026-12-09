@@ -9,7 +9,7 @@ import inspect
 import re
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
@@ -50,6 +50,7 @@ from openviking.service.task_domain import (
     sanitize_task_result,
 )
 from openviking.service.task_events import PROCESS_EVENT_KINDS
+from openviking.service.task_execution import WorkExecution, bind_work_execution
 from openviking.service.task_store import (
     SYSTEM_TASK_ACCOUNT_ID,
     SYSTEM_TASK_USER_ID,
@@ -63,6 +64,7 @@ from openviking.service.task_store import (
 )
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import TaskWorkIndex
+from openviking.storage.internal_http import InternalServiceError
 from openviking_cli.exceptions import (
     DeadlineExceededError,
     FailedPreconditionError,
@@ -230,9 +232,6 @@ async def run_tracked_operation(
             await run_to_completion(create_task)
         assert created_task is not None
         task = created_task
-        await run_to_completion(
-            lambda: tracker.start(task.task_id, account_id=account_id, user_id=user_id)
-        )
     except BaseException as exc:
         if created_task is not None:
             failure_message = str(exc) or type(exc).__name__
@@ -253,6 +252,7 @@ async def run_tracked_operation(
             user_id=user_id,
         )
         try:
+            await tracker.start(task.task_id, account_id=account_id, user_id=user_id)
             with bind_task_context(
                 task.task_id,
                 account_id,
@@ -343,9 +343,9 @@ class TaskTracker:
         self.pack_artifact_cleanup: Optional[Callable[[DeletedTask], Awaitable[None]]] = None
         self._cancel_poll_task: Optional[asyncio.Task[Any]] = None
         self._work_index = TaskWorkIndex()
-        self._running: ContextVar[tuple[str, str, str, bool] | None] = ContextVar(
-            "task_tracker_running_work", default=None
-        )
+        self._running: ContextVar[
+            tuple[str, str, str, bool, AbstractContextManager[None] | None] | None
+        ] = ContextVar("task_tracker_running_work", default=None)
         self._deletion_guard: Optional[Callable[[str, str], Any]] = None
 
     @staticmethod
@@ -495,7 +495,9 @@ class TaskTracker:
                 try:
                     await self.pack_artifact_cleanup(deleted)
                 except Exception:
-                    logger.exception("Failed to clean up pack artifact for task %s", deleted.task_id)
+                    logger.exception(
+                        "Failed to clean up pack artifact for task %s", deleted.task_id
+                    )
             logger.info(
                 "[TaskTracker] deleted expired task task_id=%s account_id=%s user_id=%s",
                 deleted.task_id,
@@ -818,6 +820,7 @@ class TaskTracker:
             raise TaskWorkRejected(f"Task {task_id} is unavailable")
         inline = work_id is None
         running_work_id = work_id or f"inline:{uuid4()}"
+        execution_scope = None
         if inline:
             registration = await self.register_work(
                 task_id,
@@ -828,33 +831,81 @@ class TaskTracker:
             )
             if registration is WorkRegistration.REJECTED:
                 raise TaskWorkRejected(f"Task {task_id} rejects inline work")
-            try:
-                accepted = await self.start_work(
-                    task_id,
-                    running_work_id,
-                    account_id=account_id,
-                    user_id=user_id,
-                )
-                if not accepted.is_applied:
-                    raise TaskWorkRejected(f"Task {task_id} rejects inline work")
-            except BaseException:
-                if registration is WorkRegistration.CREATED:
-                    await run_to_completion(
-                        lambda: self.discard_work(
-                            task_id,
-                            running_work_id,
-                            account_id=account_id,
-                            user_id=user_id,
-                        )
+            receipt = str(uuid4())
+            accepted = None
+
+            async def start_inline() -> None:
+                nonlocal accepted
+                try:
+                    accepted = await self.start_work(
+                        task_id,
+                        running_work_id,
+                        delivery_token=receipt,
+                        account_id=account_id,
+                        user_id=user_id,
                     )
+                except InternalServiceError as exc:
+                    if not exc.outcome_unknown:
+                        raise
+                    work = await self._store.get_work(
+                        task_id, running_work_id, account_id=account_id, user_id=user_id
+                    )
+                    if work is None or work.delivery_token != receipt or not work.is_open():
+                        raise
+                    accepted = StoreOperationResult.applied(
+                        delivery_generation=work.delivery_generation
+                    )
+
+            def inline_execution():
+                if accepted is None or accepted.delivery_generation is None:
+                    return bind_work_execution(None)
+                return bind_work_execution(
+                    WorkExecution(
+                        task_id,
+                        running_work_id,
+                        account_id,
+                        user_id,
+                        accepted.delivery_generation,
+                        receipt,
+                    )
+                )
+
+            try:
+                await run_to_completion(start_inline)
+                if accepted is None or not accepted.is_applied:
+                    raise TaskWorkRejected(f"Task {task_id} rejects inline work")
+            except BaseException as exc:
+                # 领取已提交时用同一身份清理；结果未知则保留原 Work。
+                unknown = isinstance(exc, InternalServiceError) and exc.outcome_unknown
+                if registration is WorkRegistration.CREATED and not unknown:
+                    failure_message = str(exc) or type(exc).__name__
+                    with inline_execution():
+                        await run_to_completion(
+                            lambda: self.fail(
+                                task_id,
+                                failure_message,
+                                account_id=account_id,
+                                user_id=user_id,
+                            )
+                        )
+                        await run_to_completion(
+                            lambda: self.discard_work(
+                                task_id,
+                                running_work_id,
+                                account_id=account_id,
+                                user_id=user_id,
+                            )
+                        )
                 raise
+            execution_scope = inline_execution()
+            execution_scope.__enter__()
         self._work_index.register_active(
             task_id,
             active_task,
             account_id=account_id,
             user_id=user_id,
         )
-        self._running.set((running_work_id, account_id, user_id, inline))
+        self._running.set((running_work_id, account_id, user_id, inline, execution_scope))
         if await self.is_cancellation_requested(task_id, account_id=account_id, user_id=user_id):
             active_task.cancel()
         return running_work_id
@@ -864,23 +915,27 @@ class TaskTracker:
         state = self._running.get()
         self._running.set(None)
         if active_task is not None and state is not None:
-            _, account_id, user_id, _ = state
+            _, account_id, user_id, _, _ = state
             self._work_index.unregister_active(
                 task_id,
                 active_task,
                 account_id=account_id,
                 user_id=user_id,
             )
-        if state is not None and state[3]:
-            work_id, account_id, user_id, _inline = state
-            await run_to_completion(
-                lambda: self.mark_work_done(
-                    task_id,
-                    work_id,
-                    account_id=account_id,
-                    user_id=user_id,
+        try:
+            if state is not None and state[3]:
+                work_id, account_id, user_id, _inline, _scope = state
+                await run_to_completion(
+                    lambda: self.mark_work_done(
+                        task_id,
+                        work_id,
+                        account_id=account_id,
+                        user_id=user_id,
+                    )
                 )
-            )
+        finally:
+            if state is not None and state[4] is not None:
+                state[4].__exit__(None, None, None)
 
     async def get(
         self,
@@ -1157,9 +1212,15 @@ class TaskTracker:
         account_id: str,
         user_id: str,
         queue_name: Optional[str] = None,
+        delivery_token: Optional[str] = None,
     ) -> StoreOperationResult:
         return await self._store.start_work(
-            task_id, work_id, account_id=account_id, user_id=user_id, queue_name=queue_name
+            task_id,
+            work_id,
+            account_id=account_id,
+            user_id=user_id,
+            queue_name=queue_name,
+            delivery_token=delivery_token,
         )
 
     async def mark_work_done(
@@ -1266,11 +1327,21 @@ class TaskTracker:
         )
 
     async def settle_work(
-        self, task_id: str, work_id: str, *, account_id: str, user_id: str
+        self,
+        task_id: str,
+        work_id: str,
+        *,
+        account_id: str,
+        user_id: str,
+        cleared: bool = False,
     ) -> None:
         await run_to_completion(
             lambda: self._store.settle_work(
-                task_id, work_id, account_id=account_id, user_id=user_id
+                task_id,
+                work_id,
+                account_id=account_id,
+                user_id=user_id,
+                cleared=cleared,
             )
         )
         await self._emit_terminal(task_id, account_id, user_id)

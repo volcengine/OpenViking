@@ -50,11 +50,15 @@ async def test_task_service_uses_configured_token_without_discovery(stores):
         assert request.headers["authorization"] == "Bearer task-token"
         assert request.headers["x-openviking-actor-peer"] == "peer"
         result = {
-            "/api/v1/inner/tasks/get": None,
-            "/api/v1/inner/tasks/watch/list-due": [],
-            "/api/v1/inner/tasks/compile/runs/update": False,
-            "/api/v1/inner/tasks/compile/configs/list": [["a", "c", {"owner_user_id": "u"}]],
-            "/api/v1/inner/tasks/compile/configs/cleanup": None,
+            "/api/v2/inner/tasks/capabilities": {
+                "protocol_version": "2",
+                "execution_fencing": True,
+            },
+            "/api/v2/inner/tasks/get": None,
+            "/api/v2/inner/tasks/watch/list-due": [],
+            "/api/v2/inner/tasks/compile/runs/update": False,
+            "/api/v2/inner/tasks/compile/configs/list": [["a", "c", {"owner_user_id": "u"}]],
+            "/api/v2/inner/tasks/compile/configs/cleanup": None,
         }[path]
         return httpx.Response(200, json={"result": result})
 
@@ -65,14 +69,15 @@ async def test_task_service_uses_configured_token_without_discovery(stores):
         assert calls == [
             (
                 "task.internal",
-                "/api/v1/inner/tasks/get",
+                "/api/v2/inner/tasks/get",
                 {"task_id": "task", "account_id": "a", "user_id": "u"},
             ),
         ]
         await task.load()
         await watch.initialize()
         await compile_store.load()
-        assert len(calls) == 1
+        assert len(calls) == 4
+        assert calls[-1][1] == "/api/v2/inner/tasks/capabilities"
         assert await task.get_task("task") is None
         client = task._service._client
         assert client is not None
@@ -89,7 +94,7 @@ async def test_task_service_uses_configured_token_without_discovery(stores):
             ("a", "c", {"owner_user_id": "u"})
         ]
         await compile_store.delete_config("a", "u")
-        assert calls[-1][2] == {"account_id": "a", "owner_user_id": "u"}
+        assert calls[-1][2] == {"account_id": "a", "owner_user_id": "u", "execution": None}
     finally:
         for store in stores:
             await store.close()
@@ -114,7 +119,32 @@ async def test_rejects_service_token_without_retry_or_logging_remote_body(stores
         await store.close()
     assert caught.value.status_code == 401
     assert "task-token" not in str(caught.value)
-    assert calls == ["/api/v1/inner/tasks/get"]
+    assert calls == ["/api/v2/inner/tasks/get"]
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"protocol_version": "1", "execution_fencing": True},
+        {"protocol_version": "2", "execution_fencing": False},
+    ],
+)
+async def test_load_refuses_peer_without_execution_fencing(stores, result):
+    store = stores[0]
+    calls = []
+
+    def handle(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"result": result})
+
+    store._service._transport = httpx.MockTransport(handle)
+    try:
+        with pytest.raises(InternalServiceError) as caught:
+            await store.load()
+        assert not caught.value.outcome_unknown
+        assert calls == ["/api/v2/inner/tasks/capabilities"]
+    finally:
+        await store.close()
 
 
 async def test_compile_schedule_scan_pages_enabled_configs_across_accounts(stores, tmp_path):
@@ -125,7 +155,17 @@ async def test_compile_schedule_scan_pages_enabled_configs_across_accounts(store
     requests = []
 
     async def handle(request):
-        assert request.url.path == "/api/v1/inner/tasks/compile/configs/list"
+        if request.url.path == "/api/v2/inner/tasks/capabilities":
+            return httpx.Response(
+                200,
+                json={
+                    "result": {
+                        "protocol_version": "2",
+                        "execution_fencing": True,
+                    }
+                },
+            )
+        assert request.url.path == "/api/v2/inner/tasks/compile/configs/list"
         args = ListConfigsRequest.model_validate_json(request.content)
         requests.append(args)
         rows = [row async for row in backend.list_configs(**args.model_dump())]

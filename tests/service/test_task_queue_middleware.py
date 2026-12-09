@@ -227,6 +227,7 @@ async def test_failed_replacement_enqueue_preserves_existing_work(tracked_queue,
             return ProcessResult.success({"recovered": True})
 
     queue.set_dequeue_handler(Handler())
+    transport.write.side_effect = None
     result = await queue.process_dequeued(message)
     assert result.value == {"recovered": True}
     assert await tracker.get_work_state("task-1", metadata.work_id, **OWNER) is WorkState.DONE
@@ -448,6 +449,8 @@ async def test_native_retry_persists_work_before_returning_original_delivery(
     else:
 
         async def write(path, data):
+            if path.endswith("/check_delivery"):
+                return 0
             assert path == "/queue/Embedding/retry"
             assert data == b"message-1"
             assert (
@@ -460,10 +463,14 @@ async def test_native_retry_persists_work_before_returning_original_delivery(
 
         transport.write.side_effect = write
     await queue.dequeue()
+    settlements = [
+        call.args for call in transport.write.await_args_list
+        if not call.args[0].endswith("/check_delivery")
+    ]
     if failure == "work":
-        transport.write.assert_not_awaited()
+        assert settlements == []
     else:
-        transport.write.assert_awaited_once_with("/queue/Embedding/retry", b"message-1")
+        assert settlements == [("/queue/Embedding/retry", b"message-1")]
     assert await tracker.has_work("task-1", **OWNER)
 
 
@@ -483,7 +490,7 @@ async def test_terminal_task_settles_redelivery_without_handler(tracked_queue):
 
     handler.on_dequeue.assert_not_awaited()
     handler.on_cancelled.assert_not_awaited()
-    transport.write.assert_awaited_once_with("/queue/Embedding/ack", b"message-1")
+    transport.write.assert_any_await("/queue/Embedding/ack", b"message-1")
     after = await tracker.get_with_events("task-1", **OWNER)
     assert after.to_dict(include_events=True) == before.to_dict(include_events=True)
     assert await tracker.get_work_state("task-1", metadata.work_id, **OWNER) is WorkState.DONE

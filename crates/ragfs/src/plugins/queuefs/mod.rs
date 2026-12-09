@@ -35,7 +35,7 @@ use backend::{MemoryBackend, QueueBackend, SQLiteQueueBackend, SQLiteQueueOption
 pub use backend::{Message, QueueState};
 #[cfg(feature = "cache")]
 use cache_backend::CacheQueueStorage;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 #[cfg(feature = "cache")]
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -90,6 +90,10 @@ const CONTROL_FILES: &[ControlFileSpec] = &[
         name: "retry",
         mode: 0o222,
     },
+    ControlFileSpec {
+        name: "check_delivery",
+        mode: 0o222,
+    },
 ];
 
 /// Dequeue response format (matches Go libagfsbinding format)
@@ -99,6 +103,31 @@ struct QueueMessage {
     data: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     timestamp: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    delivery_token: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeliveryReceipt {
+    id: String,
+    delivery_token: Option<String>,
+}
+
+impl DeliveryReceipt {
+    fn decode(data: &[u8]) -> Result<Self> {
+        let value = std::str::from_utf8(data)
+            .map_err(|error| Error::Serialization(error.to_string()))?
+            .trim();
+        if value.starts_with('{') {
+            Ok(serde_json::from_str(value)?)
+        } else {
+            Ok(Self {
+                id: value.to_string(),
+                delivery_token: None,
+            })
+        }
+    }
 }
 
 fn queue_message_timestamp(msg: &Message) -> Option<f64> {
@@ -271,23 +300,48 @@ impl QueueStorage {
         }
     }
 
-    async fn ack(&self, queue_name: &str, message_id: &str) -> Result<bool> {
+    async fn ack(&self, queue_name: &str, message_id: &str, token: Option<&str>) -> Result<bool> {
         match self {
             Self::Local(backend) => backend.lock().await.ack(queue_name, message_id),
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.ack(queue_name, message_id).await,
             #[cfg(feature = "cache")]
-            Self::Cache(storage) => storage.ack(queue_name, message_id).await,
+            Self::Cache(storage) => {
+                storage
+                    .ack(queue_name, message_id, token.unwrap_or(""))
+                    .await
+            }
         }
     }
 
-    async fn retry(&self, queue_name: &str, message_id: &str) -> Result<bool> {
+    async fn retry(&self, queue_name: &str, message_id: &str, token: Option<&str>) -> Result<bool> {
         match self {
             Self::Local(backend) => backend.lock().await.retry(queue_name, message_id),
             #[cfg(feature = "postgres")]
             Self::Postgres(storage) => storage.retry(queue_name, message_id).await,
             #[cfg(feature = "cache")]
-            Self::Cache(storage) => storage.retry(queue_name, message_id).await,
+            Self::Cache(storage) => {
+                storage
+                    .retry(queue_name, message_id, token.unwrap_or(""))
+                    .await
+            }
+        }
+    }
+
+    async fn check_delivery(
+        &self,
+        queue_name: &str,
+        message_id: &str,
+        token: Option<&str>,
+    ) -> Result<bool> {
+        match self {
+            #[cfg(feature = "cache")]
+            Self::Cache(storage) => {
+                storage
+                    .check_delivery(queue_name, message_id, token.unwrap_or(""))
+                    .await
+            }
+            _ => Ok(true),
         }
     }
 }
@@ -464,6 +518,7 @@ impl FileSystem for QueueFileSystem {
                     id: msg.id,
                     data: data_str,
                     timestamp,
+                    delivery_token: msg.delivery_token,
                 };
                 Ok(serde_json::to_vec(&response)?)
             }
@@ -477,6 +532,7 @@ impl FileSystem for QueueFileSystem {
                     id: msg.id.clone(),
                     data: data_str,
                     timestamp: queue_message_timestamp(&msg),
+                    delivery_token: None,
                 };
                 Ok(serde_json::to_vec(&response)?)
             }
@@ -500,6 +556,7 @@ impl FileSystem for QueueFileSystem {
                             id: msg.id,
                             data: String::from_utf8_lossy(&msg.data).to_string(),
                             timestamp,
+                            delivery_token: None,
                         }
                     })
                     .collect::<Vec<_>>();
@@ -539,13 +596,24 @@ impl FileSystem for QueueFileSystem {
                 Ok(0)
             }
             "ack" => {
-                let msg_id = String::from_utf8_lossy(data).trim().to_string();
-                self.storage.ack(&queue_name, &msg_id).await?;
+                let receipt = DeliveryReceipt::decode(data)?;
+                self.storage
+                    .ack(&queue_name, &receipt.id, receipt.delivery_token.as_deref())
+                    .await?;
                 Ok(0)
             }
             "retry" => {
-                let msg_id = String::from_utf8_lossy(data).trim().to_string();
-                self.storage.retry(&queue_name, &msg_id).await?;
+                let receipt = DeliveryReceipt::decode(data)?;
+                self.storage
+                    .retry(&queue_name, &receipt.id, receipt.delivery_token.as_deref())
+                    .await?;
+                Ok(0)
+            }
+            "check_delivery" => {
+                let receipt = DeliveryReceipt::decode(data)?;
+                self.storage
+                    .check_delivery(&queue_name, &receipt.id, receipt.delivery_token.as_deref())
+                    .await?;
                 Ok(0)
             }
             _ => Err(Error::InvalidOperation(format!(
@@ -1128,6 +1196,7 @@ mod tests {
         id: String,
         data: String,
         timestamp: Option<f64>,
+        delivery_token: Option<String>,
     }
 
     #[test]
@@ -1136,6 +1205,7 @@ mod tests {
             id: "legacy".to_string(),
             data: "payload".to_string(),
             timestamp: None,
+            delivery_token: None,
         };
         let value = serde_json::to_value(response).unwrap();
         assert!(value.get("timestamp").is_none());
@@ -1148,12 +1218,22 @@ mod tests {
         let original = dequeue_msg(fs, "retry-jobs").await;
         let later = enqueue_serial(fs, "retry-jobs", "A", b"follower").await;
         let cold = enqueue_serial(fs, "retry-jobs", "B", b"cold").await;
-        for _ in 0..2 {
+        settle_delivery(fs, "retry-jobs", "retry", &original).await;
+        if original.delivery_token.is_some() {
+            assert!(fs
+                .write("/retry-jobs/retry", &receipt(&original), 0, WriteFlag::None)
+                .await
+                .is_err());
+            assert!(fs
+                .write("/retry-jobs/ack", &receipt(&original), 0, WriteFlag::None)
+                .await
+                .is_err());
+        } else {
             fs.write("/retry-jobs/retry", first.as_bytes(), 0, WriteFlag::None)
                 .await
                 .unwrap();
+            ack_message(fs, "retry-jobs", &first).await;
         }
-        ack_message(fs, "retry-jobs", &first).await; // Pending ACK must be a no-op.
         assert_eq!(queue_size(fs, "retry-jobs").await, 3);
         let one = dequeue_msg(fs, "retry-jobs").await;
         let two = dequeue_msg(fs, "retry-jobs").await;
@@ -1163,15 +1243,16 @@ mod tests {
         assert_eq!(replay.data, original.data);
         assert_eq!(replay.timestamp, original.timestamp);
         assert_eq!(fs.read("/retry-jobs/dequeue", 0, 0).await.unwrap(), b"{}");
-        ack_message(fs, "retry-jobs", &cold).await;
-        fs.write("/retry-jobs/retry", first.as_bytes(), 0, WriteFlag::None)
-            .await
-            .unwrap();
-        assert_eq!(dequeue_msg(fs, "retry-jobs").await.id, first);
+        let cold_delivery = if one.id == cold { &one } else { &two };
+        settle_delivery(fs, "retry-jobs", "ack", cold_delivery).await;
+        settle_delivery(fs, "retry-jobs", "retry", replay).await;
+        let final_delivery = dequeue_msg(fs, "retry-jobs").await;
+        assert_eq!(final_delivery.id, first);
         assert_eq!(fs.read("/retry-jobs/dequeue", 0, 0).await.unwrap(), b"{}");
-        ack_message(fs, "retry-jobs", &first).await;
-        assert_eq!(dequeue_msg(fs, "retry-jobs").await.id, later);
-        ack_message(fs, "retry-jobs", &later).await;
+        settle_delivery(fs, "retry-jobs", "ack", &final_delivery).await;
+        let follower = dequeue_msg(fs, "retry-jobs").await;
+        assert_eq!(follower.id, later);
+        settle_delivery(fs, "retry-jobs", "ack", &follower).await;
         assert_eq!(
             fs.read("/retry-jobs/status", 0, 0).await.unwrap(),
             br#"{"pending":0,"processing":0}"#
@@ -1231,17 +1312,13 @@ mod tests {
         first.mkdir("/node-retry", 0o755).await.unwrap();
         let n1 = enqueue_group(&first, "node-retry", "N", b"one").await;
         let n2 = enqueue_group(&first, "node-retry", "N", b"two").await;
-        assert_eq!(dequeue_msg(&first, "node-retry").await.id, n1);
-        assert_eq!(dequeue_msg(&first, "node-retry").await.id, n2);
-        first
-            .write("/node-retry/retry", n1.as_bytes(), 0, WriteFlag::None)
-            .await
-            .unwrap();
+        let one = dequeue_msg(&first, "node-retry").await;
+        let two = dequeue_msg(&first, "node-retry").await;
+        assert_eq!(one.id, n1);
+        assert_eq!(two.id, n2);
+        settle_delivery(&first, "node-retry", "retry", &one).await;
         assert_eq!(peer.read("/node-retry/dequeue", 0, 0).await.unwrap(), b"{}");
-        first
-            .write("/node-retry/retry", n2.as_bytes(), 0, WriteFlag::None)
-            .await
-            .unwrap();
+        settle_delivery(&first, "node-retry", "retry", &two).await;
         assert_eq!(dequeue_msg(&peer, "node-retry").await.id, n1);
         assert_eq!(dequeue_msg(&peer, "node-retry").await.id, n2);
         first.remove_all("/node-retry").await.unwrap();
@@ -1267,6 +1344,32 @@ mod tests {
     async fn dequeue_msg(fs: &dyn FileSystem, queue: &str) -> TestQueueMessage {
         let result = fs.read(&format!("/{queue}/dequeue"), 0, 0).await.unwrap();
         serde_json::from_slice(&result).unwrap()
+    }
+
+    fn receipt(message: &TestQueueMessage) -> Vec<u8> {
+        match &message.delivery_token {
+            Some(token) => serde_json::to_vec(&serde_json::json!({
+                "id": message.id, "delivery_token": token
+            }))
+            .unwrap(),
+            None => message.id.as_bytes().to_vec(),
+        }
+    }
+
+    async fn settle_delivery(
+        fs: &QueueFileSystem,
+        queue: &str,
+        operation: &str,
+        message: &TestQueueMessage,
+    ) {
+        fs.write(
+            &format!("/{queue}/{operation}"),
+            &receipt(message),
+            0,
+            WriteFlag::None,
+        )
+        .await
+        .unwrap();
     }
 
     /// Read the queue size control file as usize.
@@ -1523,32 +1626,46 @@ mod tests {
         let group = enqueue_group(&first, "mixed", "用户:A", b"g1").await;
         let group_two = enqueue_group(&first, "mixed", "用户:A", b"g2").await;
         enqueue(&first, "mixed", b"plain").await;
-        let mut ids = Vec::new();
+        let mut deliveries = Vec::new();
         for _ in 0..4 {
-            ids.push(dequeue_msg(&first, "mixed").await.id);
+            deliveries.push(dequeue_msg(&first, "mixed").await);
         }
-        assert!(ids.contains(&serial) && ids.contains(&group) && ids.contains(&group_two));
-        assert!(!ids.contains(&later));
+        let ids = deliveries
+            .iter()
+            .map(|message| &message.id)
+            .collect::<Vec<_>>();
+        assert!(ids.contains(&&serial) && ids.contains(&&group) && ids.contains(&&group_two));
+        assert!(!ids.contains(&&later));
         assert!(maybe_dequeue(&peer, "mixed").await.is_none());
         let group_three = enqueue_group(&peer, "mixed", "用户:A", b"g3").await;
         enqueue(&peer, "mixed", b"another plain").await;
         assert_eq!(dequeue_msg(&peer, "mixed").await.data, "another plain");
         assert!(maybe_dequeue(&peer, "mixed").await.is_none());
-        assert_eq!(dequeue_msg(&first, "mixed").await.id, group_three);
-        ack_message(&first, "mixed", &serial).await;
-        assert_eq!(dequeue_msg(&peer, "mixed").await.id, later);
+        let third_delivery = dequeue_msg(&first, "mixed").await;
+        assert_eq!(third_delivery.id, group_three);
+        let serial_delivery = deliveries
+            .iter()
+            .find(|message| message.id == serial)
+            .unwrap();
+        settle_delivery(&first, "mixed", "ack", serial_delivery).await;
+        let later_delivery = dequeue_msg(&peer, "mixed").await;
+        assert_eq!(later_delivery.id, later);
         let last_serial = enqueue_serial(&first, "mixed", "用户:A", b"s3").await;
-        ack_message(&first, "mixed", &serial).await;
+        assert!(first
+            .write("/mixed/ack", &receipt(serial_delivery), 0, WriteFlag::None)
+            .await
+            .is_err());
         assert!(maybe_dequeue(&peer, "mixed").await.is_none());
         for id in [&group, &group_two] {
-            ack_message(&first, "mixed", id).await;
+            let delivery = deliveries.iter().find(|message| &message.id == id).unwrap();
+            settle_delivery(&first, "mixed", "ack", delivery).await;
         }
         let last_group = enqueue_group(&peer, "mixed", "用户:A", b"g4").await;
         assert!(maybe_dequeue(&peer, "mixed").await.is_none());
-        ack_message(&first, "mixed", &group_three).await;
+        settle_delivery(&first, "mixed", "ack", &third_delivery).await;
         assert_eq!(dequeue_msg(&peer, "mixed").await.id, last_group);
         assert!(maybe_dequeue(&first, "mixed").await.is_none());
-        ack_message(&peer, "mixed", &later).await;
+        settle_delivery(&peer, "mixed", "ack", &later_delivery).await;
         assert_eq!(dequeue_msg(&first, "mixed").await.id, last_serial);
         first
             .write("/mixed/clear", b"", 0, WriteFlag::None)
@@ -1629,23 +1746,30 @@ mod tests {
         } else {
             (&second, &first)
         };
-        assert_eq!(one.or(two).unwrap().id, s1);
+        let serial_delivery = one.or(two).unwrap();
+        assert_eq!(serial_delivery.id, s1);
         let independent = enqueue_serial(owner, "serial", "B", b"other key").await;
         assert_eq!(dequeue_msg(peer, "serial").await.id, independent);
         assert!(maybe_dequeue(owner, "serial").await.is_none());
         let n1 = enqueue_group(owner, "node", "A", b"node one").await;
         let n2 = enqueue_group(owner, "node", "A", b"node two").await;
         let n3 = enqueue_group(owner, "node", "A", b"node three").await;
-        assert_eq!(dequeue_msg(owner, "node").await.id, n1);
-        assert_eq!(dequeue_msg(owner, "node").await.id, n2);
+        let node_one = dequeue_msg(owner, "node").await;
+        let node_two = dequeue_msg(owner, "node").await;
+        assert_eq!(node_one.id, n1);
+        assert_eq!(node_two.id, n2);
         assert!(maybe_dequeue(peer, "node").await.is_none());
-        ack_message(owner, "node", &n1).await;
-        ack_message(owner, "node", &n1).await;
+        settle_delivery(owner, "node", "ack", &node_one).await;
+        assert!(owner
+            .write("/node/ack", &receipt(&node_one), 0, WriteFlag::None)
+            .await
+            .is_err());
         assert!(maybe_dequeue(peer, "node").await.is_none());
-        ack_message(owner, "node", &n2).await;
+        settle_delivery(owner, "node", "ack", &node_two).await;
         // All in-flight messages ACKed: pending messages may choose a new owner.
-        assert_eq!(dequeue_msg(peer, "node").await.id, n3);
-        ack_message(peer, "node", &n3).await;
+        let node_three = dequeue_msg(peer, "node").await;
+        assert_eq!(node_three.id, n3);
+        settle_delivery(peer, "node", "ack", &node_three).await;
         let r1 = enqueue_group(owner, "node", "R", b"recover one").await;
         let r2 = enqueue_group(owner, "node", "R", b"recover two").await;
         let r3 = enqueue_group(owner, "node", "R", b"pending").await;
@@ -1666,12 +1790,21 @@ mod tests {
         .unwrap();
         assert_eq!(recovered.id, s1);
         assert!(maybe_dequeue(&third, "serial").await.is_none());
-        ack_message(peer, "serial", &s1).await;
-        assert_eq!(dequeue_msg(&third, "serial").await.id, s2);
-        ack_message(peer, "serial", &s1).await;
+        settle_delivery(peer, "serial", "ack", &recovered).await;
+        let next_serial = dequeue_msg(&third, "serial").await;
+        assert_eq!(next_serial.id, s2);
+        assert!(peer
+            .write(
+                "/serial/ack",
+                &receipt(&serial_delivery),
+                0,
+                WriteFlag::None
+            )
+            .await
+            .is_err());
         let s3 = enqueue_serial(peer, "serial", "A", b"still blocked").await;
         assert!(maybe_dequeue(peer, "serial").await.is_none());
-        ack_message(&third, "serial", &s2).await;
+        settle_delivery(&third, "serial", "ack", &next_serial).await;
         assert_eq!(dequeue_msg(peer, "serial").await.id, s3);
         // Each queue recovers atomically, but the background sweep visits them separately.
         tokio::time::timeout(std::time::Duration::from_secs(12), async {
@@ -1694,19 +1827,31 @@ mod tests {
         } else {
             (&third, peer)
         };
-        let mut recovered_ids = vec![one.or(two).unwrap().id];
-        recovered_ids.push(dequeue_msg(new_owner, "node").await.id);
-        recovered_ids.push(dequeue_msg(new_owner, "node").await.id);
+        let mut recovered_deliveries = vec![one.or(two).unwrap()];
+        recovered_deliveries.push(dequeue_msg(new_owner, "node").await);
+        recovered_deliveries.push(dequeue_msg(new_owner, "node").await);
+        let mut recovered_ids = recovered_deliveries
+            .iter()
+            .map(|message| message.id.clone())
+            .collect::<Vec<_>>();
         recovered_ids.sort();
         let mut expected = vec![r1, r2, r3];
         expected.sort();
         assert_eq!(recovered_ids, expected);
         for id in &recovered_ids[..2] {
-            ack_message(new_owner, "node", id).await;
+            let delivery = recovered_deliveries
+                .iter()
+                .find(|message| &message.id == id)
+                .unwrap();
+            settle_delivery(new_owner, "node", "ack", delivery).await;
         }
         let next = enqueue_group(peer, "node", "R", b"next").await;
         assert!(maybe_dequeue(other, "node").await.is_none());
-        ack_message(new_owner, "node", &recovered_ids[2]).await;
+        let delivery = recovered_deliveries
+            .iter()
+            .find(|message| message.id == recovered_ids[2])
+            .unwrap();
+        settle_delivery(new_owner, "node", "ack", delivery).await;
         assert_eq!(dequeue_msg(other, "node").await.id, next);
         peer.write("/node/clear", b"", 0, WriteFlag::None)
             .await
@@ -1826,7 +1971,7 @@ mod tests {
 
         // Queue directory should list control files
         let entries = fs.read_dir("/test", None, None, None, None).await.unwrap();
-        assert_eq!(entries.len(), 10);
+        assert_eq!(entries.len(), 11);
 
         let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
         assert!(names.contains(&"enqueue".to_string()));

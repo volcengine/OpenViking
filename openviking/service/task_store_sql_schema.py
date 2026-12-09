@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from sqlalchemy import JSON as SQLJSON
-from sqlalchemy import Boolean, Double, Index, Integer, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Double, Index, Integer, UniqueConstraint
 from sqlalchemy import String as SQLString
 from sqlalchemy import Text as SQLText
 from sqlalchemy.dialects import mysql, postgresql
@@ -229,6 +229,10 @@ def make_task_store_models(
         queue_name: Mapped[str] = mapped_column(String(255, collation="utf8mb4_bin"))
         state: Mapped[str] = mapped_column(String(16, collation="ascii_bin"))
         requeue_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+        delivery_generation: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+        delivery_token: Mapped[Optional[str]] = mapped_column(
+            String(255, collation="ascii_bin"), nullable=True
+        )
         error: Mapped[Optional[str]] = mapped_column(Text(), nullable=True)
         errors: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
         context_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

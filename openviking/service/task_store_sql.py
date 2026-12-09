@@ -43,6 +43,11 @@ from openviking.service.task_domain import (
     summarize_works,
 )
 from openviking.service.task_events import TaskEventHistory, append_task_event
+from openviking.service.task_execution import (
+    MAX_DELIVERY_GENERATION,
+    StaleTaskExecution,
+    get_work_execution,
+)
 from openviking.service.task_store import (
     DeleteTasksResult,
     QueueWorkCounts,
@@ -294,6 +299,8 @@ class SQLTaskWorkStore(TaskWorkStore):
             started_at=float(row.started_at) if row.started_at is not None else None,
             finished_at=float(row.finished_at) if row.finished_at is not None else None,
             updated_at=float(row.updated_at),
+            delivery_generation=int(row.delivery_generation),
+            delivery_token=row.delivery_token,
         )
 
     async def _load_task(
@@ -305,6 +312,15 @@ class SQLTaskWorkStore(TaskWorkStore):
         user_id: Optional[str],
         lock: bool = False,
     ) -> Any:
+        cached = session.info.get("execution_task")
+        if (
+            lock
+            and cached is not None
+            and cached.task_id == task_id
+            and (account_id is None or cached.account_id == account_id)
+            and (user_id is None or cached.user_id == user_id)
+        ):
+            return cached
         Task = self._models.Task
         statement = select(Task).where(*self._task_query(Task, task_id, account_id, user_id))
         if lock:
@@ -315,6 +331,14 @@ class SQLTaskWorkStore(TaskWorkStore):
         self, session: AsyncSession, task_id: str, *, account_id: str, user_id: str
     ) -> bool:
         """Serialize Work closure with registration and deletion, Task before Work."""
+        cached = session.info.get("execution_task")
+        if (
+            cached is not None
+            and cached.task_id == task_id
+            and cached.account_id == account_id
+            and cached.user_id == user_id
+        ):
+            return True
         Task = self._models.Task
         return (
             await session.scalar(
@@ -323,6 +347,40 @@ class SQLTaskWorkStore(TaskWorkStore):
                 .with_for_update()
             )
         ) is not None
+
+    async def _lock_work(
+        self,
+        session: AsyncSession,
+        task_id: str,
+        work_id: str,
+        *,
+        account_id: Optional[str] = None,
+        user_id: Optional[str] = None,
+    ) -> Any:
+        """复用同一事务已校验的 Work 锁读，不跨事务缓存归属。"""
+        cached = session.info.get("execution_work")
+        if (
+            cached is not None
+            and cached.task_id == task_id
+            and cached.work_id == work_id
+            and (account_id is None or cached.account_id == account_id)
+            and (user_id is None or cached.user_id == user_id)
+        ):
+            return cached
+        Work = self._models.Work
+        return await session.scalar(
+            select(Work)
+            .where(
+                *self._work_query(
+                    Work,
+                    task_id,
+                    work_id,
+                    account_id,
+                    user_id,
+                )
+            )
+            .with_for_update()
+        )
 
     async def _task_exists(
         self,
@@ -441,19 +499,66 @@ class SQLTaskWorkStore(TaskWorkStore):
                 delete(Event).where(*self._event_query(Event, task_id), Event.seq < items[0]["seq"])
             )
 
-    async def _lock_work(self, session: AsyncSession, task_id: str, work_id: str) -> Any:
-        Work = self._models.Work
-        return await session.scalar(
-            select(Work)
-            .where(*self._work_query(Work, task_id, work_id, None, None))
-            .with_for_update()
-        )
-
     @asynccontextmanager
-    async def _transaction(self) -> AsyncGenerator[AsyncSession, None]:
+    async def _transaction(
+        self,
+        *,
+        execution_task: str | None = None,
+        execution_work: str | None = None,
+    ) -> AsyncGenerator[AsyncSession, None]:
         async with self._session_factory() as session:
             async with session.begin():
+                await self._verify_execution(session)
+                await self._require_execution(session, execution_task, execution_work)
                 yield session
+
+    async def _require_execution(
+        self,
+        session: AsyncSession,
+        task_id: str | None,
+        work_id: str | None,
+    ) -> None:
+        if task_id is None or get_work_execution() is not None:
+            return
+        Task, Work = self._models.Task, self._models.Work
+        await session.scalar(
+            select(Task.task_id)
+            .where(
+                *self._task_query(Task, task_id, None, None),
+            )
+            .with_for_update()
+        )
+        predicates = [
+            *self._work_query(Work, task_id, work_id, None, None),
+            Work.delivery_generation > 0,
+        ]
+        if await session.scalar(select(Work.work_id).where(*predicates).limit(1)):
+            raise StaleTaskExecution("Claimed Work writes require an execution identity")
+
+    async def _verify_execution(self, session: AsyncSession) -> None:
+        execution = get_work_execution()
+        if execution is None:
+            return
+        # 与原写入统一锁顺序，校验与变更之间不释放锁。
+        task = await self._load_task(
+            session,
+            execution.task_id,
+            account_id=execution.account_id,
+            user_id=execution.user_id,
+            lock=True,
+        )
+        if task is None:
+            raise StaleTaskExecution("Task execution is unavailable")
+        work = await self._lock_work(
+            session,
+            execution.task_id,
+            execution.work_id,
+            account_id=execution.account_id,
+            user_id=execution.user_id,
+        )
+        execution.verify(work)
+        session.info["execution_task"] = task
+        session.info["execution_work"] = work
 
     async def create(
         self, task: TaskRecord, *, reject_if_active: bool = False
@@ -1010,13 +1115,14 @@ class SQLTaskWorkStore(TaskWorkStore):
         user_id: Optional[str],
     ) -> StoreOperationResult:
         Task = self._models.Task
-        async with self._transaction() as session:
-            row = await session.execute(
-                select(Task.status, Task.stage, Task.updated_at)
-                .where(*self._task_query(Task, task_id, account_id, user_id))
-                .with_for_update()
+        async with self._transaction(execution_task=task_id) as session:
+            row = await self._load_task(
+                session,
+                task_id,
+                account_id=account_id,
+                user_id=user_id,
+                lock=True,
             )
-            row = row.one_or_none()
             if row is None:
                 return _not_found_result()
             if row.status not in (TaskStatus.PENDING.value, TaskStatus.RUNNING.value):
@@ -1057,22 +1163,14 @@ class SQLTaskWorkStore(TaskWorkStore):
         user_id: str,
     ) -> StoreOperationResult:
         Task = self._models.Task
-        async with self._transaction() as session:
-            selected = [Task.status, Task.updated_at]
-            if "stage" in patch.clear_fields or patch.stage is not None:
-                selected.append(Task.stage)
-            if "meta" not in patch.clear_fields and patch.meta is not None:
-                selected.append(Task.meta)
-            if "auth" not in patch.clear_fields and (
-                patch.auth is not None or patch.add_enqueue_complete_work_ids
-            ):
-                selected.append(Task.auth)
-            result = await session.execute(
-                select(*selected)
-                .where(*self._task_query(Task, task_id, account_id, user_id))
-                .with_for_update()
+        async with self._transaction(execution_task=task_id) as session:
+            row = await self._load_task(
+                session,
+                task_id,
+                account_id=account_id,
+                user_id=user_id,
+                lock=True,
             )
-            row = result.one_or_none()
             if row is None:
                 return _not_found_result()
             if row.status not in {item.value for item in ACTIVE_TASK_STATUSES}:
@@ -1141,17 +1239,14 @@ class SQLTaskWorkStore(TaskWorkStore):
         user_id: str,
     ) -> StoreOperationResult:
         Task = self._models.Task
-        async with self._transaction() as session:
-            query_result = await session.execute(
-                select(
-                    Task.status,
-                    Task.stage,
-                    Task.updated_at,
-                )
-                .where(*self._task_query(Task, task_id, account_id, user_id))
-                .with_for_update()
+        async with self._transaction(execution_task=task_id) as session:
+            row = await self._load_task(
+                session,
+                task_id,
+                account_id=account_id,
+                user_id=user_id,
+                lock=True,
             )
-            row = query_result.one_or_none()
             if row is None:
                 return _not_found_result()
             if row.status not in {item.value for item in ACTIVE_TASK_STATUSES}:
@@ -1260,24 +1355,15 @@ class SQLTaskWorkStore(TaskWorkStore):
         user_id: Optional[str],
     ) -> StoreOperationResult:
         Task = self._models.Task
-        async with self._transaction() as session:
-            query_result = await session.execute(
-                select(
-                    Task.status,
-                    Task.stage,
-                    Task.error,
-                    Task.resource_id,
-                    Task.auth,
-                    Task.updated_at,
-                    Task.task_type,
-                    Task.account_id,
-                    Task.user_id,
-                    Task.reject_if_active,
-                )
-                .where(*self._task_query(Task, task_id, account_id, user_id))
-                .with_for_update()
+        control_cancel = cancelled and result is None and error is None and resource_id is None
+        async with self._transaction(execution_task=None if control_cancel else task_id) as session:
+            row = await self._load_task(
+                session,
+                task_id,
+                account_id=account_id,
+                user_id=user_id,
+                lock=True,
             )
-            row = query_result.one_or_none()
             if row is None:
                 return _not_found_result()
             if row.status not in {item.value for item in ACTIVE_TASK_STATUSES}:
@@ -1552,7 +1638,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         self, task_id: str, work_id: str, *, account_id: str, user_id: str
     ) -> StoreOperationResult:
         Work = self._models.Work
-        async with self._transaction() as session:
+        async with self._transaction(execution_task=task_id, execution_work=work_id) as session:
             if not await self._lock_task(session, task_id, account_id=account_id, user_id=user_id):
                 return StoreOperationResult.noop(StoreOperationCode.NOT_FOUND)
             result = await session.execute(
@@ -1639,6 +1725,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         account_id: str,
         user_id: str,
         queue_name: Optional[str] = None,
+        delivery_token: Optional[str] = None,
     ) -> StoreOperationResult:
         Work = self._models.Work
         Task = self._models.Task
@@ -1694,6 +1781,17 @@ class SQLTaskWorkStore(TaskWorkStore):
                 return StoreOperationResult.rejected(StoreOperationCode.ALREADY_CANCELLED)
             if work.state in (WorkState.DONE.value, WorkState.FAILED.value):
                 return StoreOperationResult.noop(StoreOperationCode.WORK_NOT_OPEN)
+            generation = work.delivery_generation
+            if generation > 0 and delivery_token is None:
+                raise StaleTaskExecution("Claimed Work requires a delivery receipt")
+            if delivery_token is not None:
+                if not delivery_token or len(delivery_token) > 255:
+                    raise ValueError("Invalid delivery token")
+                if work.delivery_token == delivery_token:
+                    return StoreOperationResult.applied(delivery_generation=generation)
+                if generation >= MAX_DELIVERY_GENERATION:
+                    raise OverflowError("Work delivery generation exhausted")
+                generation += 1
             now = time.time()
             if task_row.status == TaskStatus.PENDING.value:
                 previous = TaskRecord(
@@ -1725,9 +1823,13 @@ class SQLTaskWorkStore(TaskWorkStore):
                     started_at=work.started_at or now,
                     finished_at=None,
                     updated_at=now,
+                    delivery_generation=generation,
+                    delivery_token=delivery_token,
                 )
             )
-            return StoreOperationResult.applied()
+            return StoreOperationResult.applied(
+                delivery_generation=generation if delivery_token else None
+            )
 
     async def finish_work(
         self,
@@ -1744,22 +1846,27 @@ class SQLTaskWorkStore(TaskWorkStore):
         if state not in (WorkState.DONE, WorkState.FAILED, WorkState.CANCELLED):
             raise ValueError(f"Non-terminal Work state: {state}")
         Work = self._models.Work
-        Task = self._models.Task
-        async with self._transaction() as session:
-            if not await self._lock_task(session, task_id, account_id=account_id, user_id=user_id):
+        async with self._transaction(execution_task=task_id, execution_work=work_id) as session:
+            task = await self._load_task(
+                session,
+                task_id,
+                account_id=account_id,
+                user_id=user_id,
+                lock=True,
+            )
+            if task is None:
                 return StoreOperationResult.noop(
                     StoreOperationCode.WORK_NOT_OPEN,
                     f"Work {work_id} is unavailable",
                 )
-            task_status = await session.scalar(
-                select(Task.status).where(*self._task_query(Task, task_id, account_id, user_id))
+            task_status = task.status
+            work = await self._lock_work(
+                session,
+                task_id,
+                work_id,
+                account_id=account_id,
+                user_id=user_id,
             )
-            result = await session.execute(
-                select(Work.state, Work.error, Work.context_count)
-                .where(*self._work_query(Work, task_id, work_id, account_id, user_id))
-                .with_for_update()
-            )
-            work = result.one_or_none()
             if work is None or work.state in {
                 WorkState.DONE.value,
                 WorkState.FAILED.value,
@@ -1811,21 +1918,24 @@ class SQLTaskWorkStore(TaskWorkStore):
         user_id: str,
     ) -> StoreOperationResult:
         Work = self._models.Work
-        Task = self._models.Task
-        async with self._transaction() as session:
-            task_status = await session.scalar(
-                select(Task.status)
-                .where(*self._task_query(Task, task_id, account_id, user_id))
-                .with_for_update()
+        async with self._transaction(execution_task=task_id, execution_work=work_id) as session:
+            task = await self._load_task(
+                session,
+                task_id,
+                account_id=account_id,
+                user_id=user_id,
+                lock=True,
             )
-            if task_status is None:
+            if task is None:
                 return _not_found_result()
-            result = await session.execute(
-                select(Work.state, Work.requeue_count, Work.started_at)
-                .where(*self._work_query(Work, task_id, work_id, account_id, user_id))
-                .with_for_update()
+            task_status = task.status
+            work = await self._lock_work(
+                session,
+                task_id,
+                work_id,
+                account_id=account_id,
+                user_id=user_id,
             )
-            work = result.one_or_none()
             if work is None or work.state not in {WorkState.PENDING.value, WorkState.RUNNING.value}:
                 return StoreOperationResult.noop(
                     StoreOperationCode.WORK_NOT_OPEN,
@@ -1862,15 +1972,16 @@ class SQLTaskWorkStore(TaskWorkStore):
         user_id: str,
     ) -> StoreOperationResult:
         Work = self._models.Work
-        async with self._transaction() as session:
+        async with self._transaction(execution_task=task_id, execution_work=work_id) as session:
             if not await self._lock_task(session, task_id, account_id=account_id, user_id=user_id):
                 return StoreOperationResult.noop(StoreOperationCode.WORK_NOT_OPEN)
-            result = await session.execute(
-                select(Work.error)
-                .where(*self._work_query(Work, task_id, work_id, account_id, user_id))
-                .with_for_update()
+            work = await self._lock_work(
+                session,
+                task_id,
+                work_id,
+                account_id=account_id,
+                user_id=user_id,
             )
-            work = result.one_or_none()
             if work is None:
                 return StoreOperationResult.noop(StoreOperationCode.WORK_NOT_OPEN)
             if work.error:
@@ -1883,12 +1994,32 @@ class SQLTaskWorkStore(TaskWorkStore):
             return StoreOperationResult.applied()
 
     async def settle_work(
-        self, task_id: str, work_id: str, *, account_id: str, user_id: str
+        self,
+        task_id: str,
+        work_id: str,
+        *,
+        account_id: str,
+        user_id: str,
+        cleared: bool = False,
     ) -> StoreOperationResult:
         Work = self._models.Work
         async with self._transaction() as session:
-            if not await self._lock_task(session, task_id, account_id=account_id, user_id=user_id):
+            task = await self._load_task(
+                session,
+                task_id,
+                account_id=account_id,
+                user_id=user_id,
+                lock=True,
+            )
+            if task is None:
                 return StoreOperationResult.noop(StoreOperationCode.NOT_FOUND)
+            if not cleared and task.status not in {
+                TaskStatus.COMPLETED.value,
+                TaskStatus.FAILED.value,
+                TaskStatus.CANCELLED.value,
+                TaskStatus.CANCELLING.value,
+            }:
+                return StoreOperationResult.noop(StoreOperationCode.WORK_NOT_OPEN)
             result = await session.execute(
                 select(Work.state, Work.error)
                 .where(*self._work_query(Work, task_id, work_id, account_id, user_id))
@@ -1899,7 +2030,16 @@ class SQLTaskWorkStore(TaskWorkStore):
                 return StoreOperationResult.noop(StoreOperationCode.NOT_FOUND)
             changed = False
             if work.state in {WorkState.PENDING.value, WorkState.RUNNING.value}:
-                settled_state = WorkState.FAILED.value if work.error else WorkState.DONE.value
+                if task.status in (TaskStatus.CANCELLING.value, TaskStatus.CANCELLED.value):
+                    settled_state = WorkState.CANCELLED.value
+                elif cleared:
+                    settled_state = WorkState.FAILED.value
+                else:
+                    settled_state = (
+                        WorkState.FAILED.value
+                        if work.error or task.status == TaskStatus.FAILED.value
+                        else WorkState.DONE.value
+                    )
                 settled_at = time.time()
                 changed = True
                 await session.execute(
@@ -1909,6 +2049,7 @@ class SQLTaskWorkStore(TaskWorkStore):
                         state=settled_state,
                         finished_at=settled_at,
                         updated_at=settled_at,
+                        error=(work.error or "Queue delivery cleared") if cleared else work.error,
                     )
                 )
             finalized = await self._finalize_if_closed(

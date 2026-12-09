@@ -9,13 +9,13 @@ from openviking.service.compile_targets import CompileConfigKey
 from openviking.storage.internal_http import InternalServiceError, Route, WireModel
 
 from .http_client import HTTPTaskService
-from .protocol import BASE_PATH
+from .protocol import BASE_PATH, ExecutionRequest
 
 COMPILE_BASE_PATH = f"{BASE_PATH}/compile"
 _CONFIG_PAGE_SIZE = 128
 
 
-class CreateConfigRequest(WireModel):
+class CreateConfigRequest(ExecutionRequest):
     account_id: str
     owner_user_id: str
     compile_name: str
@@ -33,7 +33,7 @@ class ListConfigsRequest(WireModel):
     after_key: CompileConfigKey | None = None
 
 
-class UpdateConfigRequest(WireModel):
+class UpdateConfigRequest(ExecutionRequest):
     account_id: str
     owner_user_id: str
     compile_name: str
@@ -41,12 +41,12 @@ class UpdateConfigRequest(WireModel):
     expected: Mapping[str, Any] | None = None
 
 
-class CleanupRequest(WireModel):
+class CleanupRequest(ExecutionRequest):
     account_id: str
     owner_user_id: str | None = None
 
 
-class CreateRunRequest(WireModel):
+class CreateRunRequest(ExecutionRequest):
     account_id: str
     owner_user_id: str
     compile_name: str
@@ -66,7 +66,7 @@ class ListRunsRequest(WireModel):
     after_key: tuple[float, int, str] | None = None
 
 
-class UpdateRunRequest(WireModel):
+class UpdateRunRequest(ExecutionRequest):
     account_id: str
     owner_user_id: str
     compile_name: str
@@ -76,7 +76,7 @@ class UpdateRunRequest(WireModel):
     replace: bool = False
 
 
-class DeleteRunRequest(WireModel):
+class DeleteRunRequest(ExecutionRequest):
     account_id: str
     owner_user_id: str
     compile_name: str

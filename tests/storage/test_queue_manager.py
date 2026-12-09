@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 
@@ -342,10 +342,10 @@ async def test_concurrent_worker_uses_process_and_ack_middleware(transport, fail
     assert queue._processed == (not fail)
     assert queue._error_count == fail
     assert events == (["process"] if fail else ["process", "ack"])
-    if fail:
-        transport.write.assert_not_awaited()
-    else:
-        transport.write.assert_awaited_once_with("/queue/Test/ack", b"message-1")
+    expected = [call("/queue/Test/check_delivery", b"message-1")]
+    if not fail:
+        expected.append(call("/queue/Test/ack", b"message-1"))
+    assert transport.write.await_args_list == expected
 
 
 async def test_bootstrap_restores_legacy_messages_into_store(transport):
