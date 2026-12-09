@@ -165,26 +165,6 @@ test("a server the user disabled stays disabled", () => {
   assert.equal(updateOpencodeConfig(raw, { pluginSpec: "", mcpProxy: PROXY }), raw);
 });
 
-// Windows editors save CRLF; the spliced lines ended in LF and left the file with mixed line endings.
-test("lines spliced into a CRLF file end in CRLF; an LF file keeps LF", () => {
-  const crlf = [
-    "{",
-    "  // keep this user note",
-    '  "plugin": ["@openviking/opencode-plugin@0.3.1", "some-other-plugin"],',
-    '  "mcp": {',
-    '    "other": { "type": "local", "command": ["node", "other.js"] }',
-    "  }",
-    "}",
-    "",
-  ].join("\r\n");
-  const next = updateOpencodeConfig(crlf, { pluginSpec: SPEC, mcpProxy: PROXY });
-  assert.doesNotMatch(next, /[^\r]\n/, "no bare LF");
-  assert.deepEqual(parse(next).plugin, ["some-other-plugin", SPEC]);
-  assert.equal(parse(next).mcp.openviking.command[1], PROXY);
-  assert.equal(updateOpencodeConfig(next, { pluginSpec: SPEC, mcpProxy: PROXY }), next, "a second run changes nothing");
-  assert.doesNotMatch(updateOpencodeConfig(crlf.replaceAll("\r\n", "\n"), { pluginSpec: SPEC, mcpProxy: PROXY }), /\r/);
-});
-
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const installer = join(repoRoot, "examples", "memory-plugin-shared", "install.sh");
 
