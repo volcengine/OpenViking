@@ -777,22 +777,36 @@ async def test_listing_loads_file_abstracts_after_filtering_and_pagination(
         page = entries[offset : offset + node_limit if node_limit else None]
         return [dict(entry) for entry in page]
 
-    async def filter_tags(**_kwargs):
-        return [
-            {
-                **entry,
-                "level": 2,
-                "search_tags": ["env=dev" if index == 0 else "env=prod"],
-            }
-            for index, entry in enumerate(entries)
-        ]
+    async def scroll_tags(**kwargs):
+        output_fields = kwargs.get("output_fields") or []
+        include_abstract_field = "abstract" in output_fields
+        return (
+            [
+                {
+                    **entry,
+                    "level": 2,
+                    "search_tags": ["env=dev" if index == 0 else "env=prod"],
+                    **(
+                        {"abstract": "Indexed file summary"}
+                        if include_abstract_field and entry["uri"] == selected["uri"]
+                        else ({"abstract": ""} if include_abstract_field else {})
+                    ),
+                }
+                for index, entry in enumerate(entries)
+            ],
+            None,
+        )
+
+    def fake_stat(path, **_kwargs):
+        return {"name": path.rsplit("/", 1)[-1], "isDir": path == "/local/default/resources"}
 
     selected = entries[2 if tags else 1]
     lookup = AsyncMock(return_value={selected["uri"]: "Indexed file summary"})
     store = SimpleNamespace(
-        get_l2_abstracts_by_uris=lookup, filter=AsyncMock(side_effect=filter_tags)
+        get_l2_abstracts_by_uris=lookup,
+        scroll=AsyncMock(side_effect=scroll_tags),
     )
-    viking_fs = VikingFS(agfs=SimpleNamespace(), vector_store=store)
+    viking_fs = VikingFS(agfs=SimpleNamespace(stat=fake_stat), vector_store=store)
     monkeypatch.setattr(viking_fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(viking_fs, "_ls_original", fetch)
     monkeypatch.setattr(viking_fs, "_tree_original", fetch)
@@ -814,7 +828,10 @@ async def test_listing_loads_file_abstracts_after_filtering_and_pagination(
     assert page.entries[0]["uri"] == selected["uri"]
     assert page.entries[0]["abstract"] == "Indexed file summary"
     assert page.entries[0]["overview"] == ""
-    lookup.assert_awaited_once_with([selected["uri"]], ctx=request_context)
+    if tags:
+        lookup.assert_not_awaited()
+    else:
+        lookup.assert_awaited_once_with([selected["uri"]], ctx=request_context)
 
 
 @pytest.mark.asyncio
@@ -1006,53 +1023,49 @@ async def test_tagged_grep_reuses_tags_returned_by_viking_fs(request_context):
 
 @pytest.mark.asyncio
 async def test_ls_filters_and_paginates_before_reading_summaries(request_context, monkeypatch):
-    entries = [
-        {
-            "uri": f"viking://resources/unmatched-{index:03d}.md",
-            "isDir": False,
-        }
-        for index in range(256)
-    ] + [
-        {"uri": "viking://resources/b.md", "isDir": False},
-        {"uri": "viking://resources/docs", "isDir": True},
-        {"uri": "viking://resources/d.md", "isDir": False},
-    ]
-
-    async def fake_ls(*_args, offset=0, node_limit=None, **_kwargs):
-        return entries[offset:] if node_limit is None else entries[offset : offset + node_limit]
-
-    viking_fs = VikingFS(agfs=SimpleNamespace())
+    ls_original = AsyncMock(side_effect=AssertionError("tagged ls should query vector index first"))
+    viking_fs = VikingFS(
+        agfs=SimpleNamespace(
+            stat=lambda path, **_kw: {
+                "name": path.rsplit("/", 1)[-1],
+                "isDir": not path.endswith(".md"),
+            }
+        )
+    )
     monkeypatch.setattr(viking_fs, "_ensure_access", AsyncMock())
-    monkeypatch.setattr(viking_fs, "_ls_original", AsyncMock(side_effect=fake_ls))
+    monkeypatch.setattr(viking_fs, "_ls_original", ls_original)
     summary = AsyncMock(
         side_effect=lambda uri, field, ctx: "L0 summary" if field == "abstract" else "L1 overview"
     )
     monkeypatch.setattr(viking_fs, "_read_directory_summary", summary)
 
     class FakeVikingDB:
-        async def filter(self, **_kwargs):
-            return [
-                {
-                    "uri": "viking://resources/b.md",
-                    "level": 2,
-                    "search_tags": ["team=search", "env=prod"],
-                },
-                {
-                    "uri": "viking://resources/docs",
-                    "level": 0,
-                    "search_tags": ["team=search"],
-                },
-                {
-                    "uri": "viking://resources/docs",
-                    "level": 1,
-                    "search_tags": ["env=prod", "team=search"],
-                },
-                {
-                    "uri": "viking://resources/d.md",
-                    "level": 2,
-                    "search_tags": ["team=search", "env=prod"],
-                },
-            ]
+        async def scroll(self, **_kwargs):
+            return (
+                [
+                    {
+                        "uri": "viking://resources/alpha",
+                        "level": 0,
+                        "search_tags": ["team=search", "env=prod"],
+                    },
+                    {
+                        "uri": "viking://resources/docs",
+                        "level": 0,
+                        "search_tags": ["team=search"],
+                    },
+                    {
+                        "uri": "viking://resources/docs",
+                        "level": 1,
+                        "search_tags": ["env=prod", "team=search"],
+                    },
+                    {
+                        "uri": "viking://resources/d.md",
+                        "level": 2,
+                        "search_tags": ["team=search", "env=prod"],
+                    },
+                ],
+                None,
+            )
 
     service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
     result = await service.ls(
@@ -1065,18 +1078,14 @@ async def test_ls_filters_and_paginates_before_reading_summaries(request_context
         include_overview=True,
     )
 
-    assert result == ListingPage(
-        entries=[
-            {
-                "uri": "viking://resources/docs",
-                "isDir": True,
-                "tags": ["team=search", "env=prod"],
-                "abstract": "L0 summary",
-                "overview": "L1 overview",
-            }
-        ],
-        has_more=True,
-    )
+    assert result.has_more is True
+    assert len(result.entries) == 1
+    assert result.entries[0]["uri"] == "viking://resources/docs"
+    assert result.entries[0]["isDir"] is True
+    assert result.entries[0]["tags"] == ["team=search", "env=prod"]
+    assert result.entries[0]["abstract"] == "L0 summary"
+    assert result.entries[0]["overview"] == "L1 overview"
+    ls_original.assert_not_awaited()
     summary.assert_has_awaits(
         [
             call("viking://resources/docs", "abstract", ctx=request_context),
@@ -1092,34 +1101,37 @@ async def test_tree_projects_directory_tags_before_pagination_and_summaries(
     request_context, monkeypatch
 ):
     directory = {"uri": "viking://resources/docs", "isDir": True}
-    entries = [
-        {"uri": "viking://resources/unmatched", "isDir": True},
-        {"uri": "viking://resources/skipped", "isDir": True},
-        directory,
-    ]
-    viking_fs = VikingFS(agfs=SimpleNamespace())
-    monkeypatch.setattr(viking_fs, "tree", AsyncMock(return_value=entries))
+    viking_fs = VikingFS(
+        agfs=SimpleNamespace(
+            stat=lambda path, **_kw: {"name": path.rsplit("/", 1)[-1], "isDir": True}
+        )
+    )
+    tree_mock = AsyncMock(side_effect=AssertionError("tagged tree should query vector index first"))
+    monkeypatch.setattr(viking_fs, "tree", tree_mock)
     summary = AsyncMock(
         side_effect=lambda uri, field, ctx: "L0 summary" if field == "abstract" else "L1 overview"
     )
     monkeypatch.setattr(viking_fs, "_read_directory_summary", summary)
 
     class FakeVikingDB:
-        async def filter(self, **_kwargs):
-            return [
-                {
-                    "uri": "viking://resources/skipped",
-                    "level": 0,
-                    "search_tags": ["team=search", "env=prod"],
-                },
-                {"uri": "viking://resources/docs", "level": 0, "search_tags": ["team=search"]},
-                {
-                    "uri": "viking://resources/docs",
-                    "level": 1,
-                    "search_tags": ["env=prod", "team=search"],
-                },
-                {"uri": "viking://resources/docs", "level": 2, "search_tags": ["ignored=true"]},
-            ]
+        async def scroll(self, **_kwargs):
+            return (
+                [
+                    {
+                        "uri": "viking://resources/alpha",
+                        "level": 0,
+                        "search_tags": ["team=search", "env=prod"],
+                    },
+                    {"uri": "viking://resources/docs", "level": 0, "search_tags": ["team=search"]},
+                    {
+                        "uri": "viking://resources/docs",
+                        "level": 1,
+                        "search_tags": ["env=prod", "team=search"],
+                    },
+                    {"uri": "viking://resources/docs", "level": 2, "search_tags": ["ignored=true"]},
+                ],
+                None,
+            )
 
     service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
     result = await service.tree(
@@ -1132,22 +1144,14 @@ async def test_tree_projects_directory_tags_before_pagination_and_summaries(
         include_overview=True,
     )
 
-    assert result == ListingPage(
-        entries=[
-            {
-                **directory,
-                "tags": ["team=search", "env=prod"],
-                "abstract": "L0 summary",
-                "overview": "L1 overview",
-            }
-        ],
-        has_more=False,
-    )
-    # Intermediate pages must not load summaries before tag filtering selects the final page.
-    fetch_options = viking_fs.tree.await_args.kwargs
-    assert fetch_options["output"] == "original"
-    assert fetch_options["include_abstract"] is None
-    assert fetch_options["include_overview"] is False
+    assert result.has_more is False
+    assert len(result.entries) == 1
+    assert result.entries[0]["uri"] == directory["uri"]
+    assert result.entries[0]["isDir"] is True
+    assert result.entries[0]["tags"] == ["team=search", "env=prod"]
+    assert result.entries[0]["abstract"] == "L0 summary"
+    assert result.entries[0]["overview"] == "L1 overview"
+    tree_mock.assert_not_awaited()
     summary.assert_has_awaits(
         [
             call(directory["uri"], "abstract", ctx=request_context),
