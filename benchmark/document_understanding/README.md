@@ -38,7 +38,7 @@ benchmark/document_understanding/
 | PureDocBench Digital | 1,475 | [digital.jsonl](examples/puredocbench/digital.jsonl) |
 | PureDocBench Real | 1,475 | [real.jsonl](examples/puredocbench/real.jsonl) |
 | Single-page example | 1 | [pages.jsonl](examples/pages.jsonl) |
-| **Showcase images** | 10 | [examples/cases/](examples/cases/) · [showcase notes](docs/showcase.md) (for illustration, not a runnable manifest) |
+| **Showcase images** | 10 | [examples/cases/](examples/cases/) · [7 illustrated cases](docs/showcase.md) (for illustration, not a runnable manifest) |
 
 Use the manifests as-is; you do not need to download or upload any images yourself.
 
