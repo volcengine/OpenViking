@@ -97,12 +97,11 @@ const ROUTES = [
     const seq = int(query, 'seq');
     const round = int(query, 'round');
     const offset = int(query, 'offset') ?? 0;
-    const checkpoint = query.get('checkpoint');
     const phase = query.get('phase') ?? 'before';
     if ((seq === null) === (task === null) || (task !== null && !/^t\d{1,6}$/.test(task))
-      || (round !== null && task === null) || (checkpoint !== null && !['decision', 'routing'].includes(checkpoint))
+      || (round !== null && task === null)
       || !['before', 'after'].includes(phase)) throw new ApiError(400, 'invalid_query');
-    return found(readReviewCase(agent, { seq, task, round, offset, checkpoint, phase }), 'review_case_not_found');
+    return found(readReviewCase(agent, { seq, task, round, offset, phase }), 'review_case_not_found');
   }],
   ['channels', ({ agent, fetchImpl }) => readChannels(agent, { fetchImpl })],
   ['channels/lark', ({ agent, lark }) => lark.read(agent)],

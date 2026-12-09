@@ -12,9 +12,9 @@ const topicName = (scope) => scope.threadPreview || scope.thread || t("主会话
 
 const DECISION_TYPES = {
   worker: () => t("交给 Worker"),
-  silent: () => t("保持静默"),
-  delivered: () => t("投递结算"),
-  covered: () => t("合并结算"),
+  silent: () => t("不回复"),
+  delivered: () => t("已记录外发"),
+  covered: () => t("与另一条消息一起处理"),
   held: () => t("监听暂留"),
   missing: () => t("缺少决策"),
   pending: () => t("已进 Router，未见决策"),
@@ -37,7 +37,7 @@ function messageStatus(message) {
 
 export function routerReviewView({
   h, instance, instanceId, sourceId, errorText, alive, reviewPage, createSelect,
-  initialScope, initialChannel = '', onScopeChange, channelLabel,
+  initialScope, initialChannel = '', initialMessage, onScopeChange, channelLabel,
 }) {
   const status = (className = '') => h('div', { class: 'muted review-status ' + className, role: 'status' });
   const select = (label, onChange, options = [], value, placeholder = label) => {
@@ -57,6 +57,8 @@ export function routerReviewView({
   const scopeMore = h('button', { type: 'button', class: 'btn small', hidden: true }, t("加载更多会话和话题"));
   const feedMoreLabel = t("加载更早消息");
   const feedMore = h('button', { type: 'button', class: 'history-link', hidden: true }, feedMoreLabel);
+  const feedLatest = h('button', { type: 'button', class: 'btn small', hidden: true,
+    onclick: () => chooseScope(scope, scope.view) }, t("查看最新消息"));
   const feed = h('ol', { class: 'review-flow-feed', 'aria-label': t("会话消息流") });
   const empty = (text) => h('li', { class: 'empty' }, text);
   const layout = h('div', { class: 'review-flow-layout' });
@@ -90,6 +92,7 @@ export function routerReviewView({
   const marked = new Set();
   const prefix = 'vika-review:' + sourceId + ':' + instanceId + ':';
   let scope, feedCursor;
+  let focusMessage;
   let generation = 0;
   let activeKey = null;
   let locatorRun = 0;
@@ -111,7 +114,8 @@ export function routerReviewView({
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
         if (!key?.startsWith(prefix)) continue;
-        const match = /^(\d+):[^:]+:[^:]+:[^:]+:(.+)$/.exec(key.slice(prefix.length));
+        // A settlement annotation for a Worker task belongs to the retired view.
+        const match = /^(\d+):(?:routing:t\d+:\d+|decision:-:-):(.+)$/.exec(key.slice(prefix.length));
         if (!match) continue;
         try {
           const values = JSON.parse(localStorage.getItem(key));
@@ -219,7 +223,8 @@ export function routerReviewView({
     const kind = !bot && decisionType(item);
     const tone = kind === 'worker' ? 'info' : kind === 'missing' ? 'warn' : kind === 'delivered' ? 'ok' : '';
     return h('li', { class: 'review-flow-item' + (bot ? ' review-flow-item-bot' : '') +
-      (selected ? ' review-flow-selected' : ''), 'data-timeline-key': entryKey(item) },
+      (selected ? ' review-flow-selected' : '') + (!bot && item.seq === focusMessage?.seq ? ' review-flow-located' : ''),
+      'data-timeline-key': entryKey(item) },
       h('article', { class: 'review-flow-bubble' },
         h('header', {},
           bot ? h('span', { class: 'review-flow-avatar', 'aria-hidden': 'true' }, 'V') : null,
@@ -321,6 +326,7 @@ export function routerReviewView({
     if (!scope || feedMore.disabled) return;
     const token = generation;
     const cursor = feedCursor;
+    const target = cursor == null ? focusMessage : null;
     feedMore.disabled = true;
     feedMore.textContent = t("加载中…");
     feedError.textContent = '';
@@ -328,10 +334,15 @@ export function routerReviewView({
     feed.setAttribute('aria-busy', 'true');
     if (!entries.size) feedCount.textContent = t("正在读取消息…");
     try {
-      const page = await instance.reviewFlow({
-        connector: scope.connector, chat: scope.chat, scope: scope.view, thread: scope.thread, cursor,
-      });
+      const query = { connector: scope.connector, chat: scope.chat, scope: scope.view, thread: scope.thread };
+      let page = await instance.reviewFlow({ ...query, cursor });
       if (!alive() || token !== generation) return;
+      if (target && page.next && !page.entries.some((item) => !isBot(item) && item.seq === target.seq)) {
+        // The cursor is exclusive. Start just after this incoming message.
+        page = await instance.reviewFlow({ ...query, cursor: `${target.at}:0:${target.seq + 1}` });
+        if (!alive() || token !== generation) return;
+        feedLatest.hidden = false;
+      }
       const position = scroll.capture();
       const older = new Map();
       for (const item of page.entries) {
@@ -345,8 +356,12 @@ export function routerReviewView({
       feedMore.hidden = feedCursor == null;
       feedMore.textContent = feedMoreLabel;
       renderMessages();
-      if (cursor != null) scroll.restore(position, { prepend: true });
+      if (target && bySeq.has(target.seq)) {
+        scroll.restore({ key: entryKey(bySeq.get(target.seq)), offset: 12 });
+        locationStatus.textContent = t("已定位到消息 #{0}", target.seq);
+      } else if (cursor != null) scroll.restore(position, { prepend: true });
       else scroll.latest();
+      if (target && !bySeq.has(target.seq)) locationStatus.textContent = t("会话中未找到消息 #{0}", target.seq);
       feedCount.textContent = t("已加载 ") + entries.size + t(" 条");
       return true;
     } catch (err) {
@@ -410,13 +425,14 @@ export function routerReviewView({
     updateScopeSummary();
   }
 
-  function chooseScope(item, view = 'all') {
+  function chooseScope(item, view = 'all', message = null) {
     hideReview();
     locatorRun += 1;
     locating = false;
     decision.setValue('');
     locationStatus.textContent = '';
     scope = item ? { ...item, view, thread: view === 'thread' ? item.thread : null } : null;
+    focusMessage = scope ? message : null;
     feedCursor = null;
     generation += 1;
     entries.clear();
@@ -424,13 +440,14 @@ export function routerReviewView({
     syncLocator();
     filter.setValue('all');
     renderScopeOptions();
-    onScopeChange?.(scope, selectedChannel);
+    onScopeChange?.(scope, selectedChannel, focusMessage);
     filter.setDisabled(!scope);
     messageFilter.hidden = !scope;
     locator.hidden = !scope;
     feedCount.textContent = '';
     feedError.textContent = '';
     feedMore.hidden = true;
+    feedLatest.hidden = true;
     feedMore.disabled = false;
     feed.removeAttribute('aria-busy');
     if (scope) {
@@ -506,7 +523,7 @@ export function routerReviewView({
       chooseScope(visibleGroups()[0]?.[1][0]);
     } else {
       renderScopeOptions();
-      onScopeChange?.(scope, selectedChannel);
+      onScopeChange?.(scope, selectedChannel, focusMessage);
     }
     renderCatalogStatus();
     if (scopedCatalog && selectedChannel && catalogFor(selectedChannel).next === undefined) void loadScopes();
@@ -540,7 +557,7 @@ export function routerReviewView({
     scopeStatus);
   layout.append(h('section', { class: 'panel review-flow', 'aria-label': t("会话消息流") },
     h('div', { class: 'review-flow-controls' },
-      h('div', { class: 'review-flow-range' }, filterToggle, scopeSummary, feedMore, feedCount), locator, filterPanel),
+      h('div', { class: 'review-flow-range' }, filterToggle, scopeSummary, feedMore, feedLatest, feedCount), locator, filterPanel),
     h('div', { class: 'review-flow-feedback' }, locationStatus, feedError),
     feed), evidence);
   const preferredFilters = storage.getItem(filterKey);
@@ -551,7 +568,7 @@ export function routerReviewView({
     // Deep links may refer to a conversation or topic on a later catalog page.
     channels.set(initialScope.connector, null);
     groups.set(groupKey(initialScope), [initialScope]);
-    chooseScope(initialScope, initialScope.view);
+    chooseScope(initialScope, initialScope.view, initialMessage);
   } else if (selectedChannel) {
     chooseScope(null);
   } else {
