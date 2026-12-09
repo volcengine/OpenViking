@@ -805,6 +805,7 @@ function closeDrawer() {
   drawer.hidden = true;
   backdrop.hidden = true;
   drawer.replaceChildren();
+  for (const card of main.querySelectorAll('.card.selected')) card.classList.remove('selected');
   const target = state.drawerReturn;
   state.drawerReturn = null;
   if (target?.isConnected) target.focus({ preventScroll: true });
@@ -2698,6 +2699,18 @@ pickerMenu.addEventListener('keydown', (event) => {
   event.stopPropagation();
   act();
 });
+const KBD_NAV_KEYS = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
+const setKeyboardNav = (active) => document.documentElement.classList.toggle('kbd-nav', active);
+document.addEventListener('keydown', (event) => {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (KBD_NAV_KEYS.has(event.key)) setKeyboardNav(true);
+}, true);
+for (const type of ['pointerdown', 'mousedown', 'touchstart']) {
+  document.addEventListener(type, () => setKeyboardNav(false), true);
+}
+window.addEventListener('blur', () => setKeyboardNav(false));
+document.addEventListener('visibilitychange', () => { if (document.hidden) setKeyboardNav(false); });
+
 document.addEventListener('pointerdown', (event) => {
   if (!event.target.closest?.('#instance-picker')) closePicker();
   closeOpenSelects(event.target.closest?.('.ui-select'));

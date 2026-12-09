@@ -139,7 +139,8 @@ SuperAgent 管理台采用低噪声的中性色骨架搭配节制的语义色强
 
 - 所有图标按钮、关闭按钮、搜索框与开关提供 `aria-label` 或可见文字，开关按钮维护 `aria-pressed`。
 - 自定义下拉、单选组、胶囊标签页使用 `role`、`aria-selected`、`aria-checked`、`aria-expanded`、`aria-activedescendant`，并支持方向键、Home/End、Enter/Space 与 Escape。
-- 正文对比度 ≥ 4.5:1，控件边界 ≥ 3:1，状态不单靠颜色区分，均配有文字或图标。
+- **焦点模态与悬停克制**：管理台通过键盘模态标记 `html.kbd-nav` 区分真实键盘导航与指针/系统快捷键（仅在无修饰键按下 `Tab`、方向键、`Home`/`End`/`PageUp`/`PageDown` 时启用，鼠标点击、带 `Cmd`/`Ctrl`/`Alt` 的快捷键及窗口 `blur` / 页面隐藏时立即清除）。所有非文本输入框控件的焦点环均收敛在 `html.kbd-nav :focus-visible` 下，贴合圆角（`outline-offset: 1px`），避免 `Cmd + Shift + A` 截图或鼠标点击误出蓝框；文本输入框保留正常聚焦态。卡片、按钮、列表项与下拉触发器的 `:hover` 仅做克制的底色和文字提亮，不闪出醒目亮边框。
+- **焦点与对比度**：正文对比度 ≥ 4.5:1，控件边界 ≥ 3:1，状态不单靠颜色区分，均配有文字或图标。
 
 ## 新增样式的约定
 
