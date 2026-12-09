@@ -31,25 +31,85 @@ function nameKey(name) {
   return String(name ?? '').toLocaleLowerCase().replace(/[\s_]+/g, ' ').trim();
 }
 
-// Defensive parse of `lark-cli im +chat-members-list` JSON: users[]/bots[]
-// buckets (plus common fallbacks) of entries carrying a name and an open_id.
-export function collectRosterMembers(data) {
+const OPEN_ID_RE = /^ou_[A-Za-z0-9_-]{8,}$/;
+const ID_FIELDS = ['open_id', 'member_id', 'id', 'user_id'];
+const NAME_FIELDS = ['name', 'display_name', 'en_name', 'nickname'];
+const KNOWN_BUCKETS = ['users', 'bots', 'members', 'items'];
+
+// The same `ou_` + 8 chars stub the line formatters show the model, so a log
+// line can be matched to a transcript without writing the full open_id.
+function redactOpenId(id) {
+  const text = String(id ?? '');
+  return OPEN_ID_RE.test(text) ? text.slice(0, 11) : 'invalid';
+}
+
+function rosterBuckets(data) {
+  if (Array.isArray(data)) return [['(root)', data]];
+  if (!data || typeof data !== 'object') return [];
+  const names = [
+    ...KNOWN_BUCKETS,
+    // lark-cli has used more than one payload shape; accept any other
+    // top-level array of objects instead of silently dropping it.
+    ...Object.keys(data).filter((key) => !KNOWN_BUCKETS.includes(key)),
+  ];
+  return names
+    .filter((key) => Array.isArray(data[key]) && data[key].some((entry) => entry && typeof entry === 'object' && !Array.isArray(entry)))
+    .map((key) => [key, data[key]]);
+}
+
+// Defensive parse of `lark-cli im +chat-members-list` JSON (users[]/bots[] of
+// { member_id, name }, plus other shapes). Besides the members it reports what
+// it had to drop, so a later name miss can be told apart: "not in the roster"
+// vs "in the roster without a usable name".
+export function parseRosterPayload(data) {
   const members = [];
   const seen = new Set();
-  const buckets = [data?.users, data?.bots, data?.members, data?.items];
-  for (const bucket of buckets) {
-    if (!Array.isArray(bucket)) continue;
+  const unnamedIds = new Set();
+  let droppedNoId = 0;
+  const buckets = rosterBuckets(data);
+  for (const [, bucket] of buckets) {
     for (const entry of bucket) {
       if (!entry || typeof entry !== 'object') continue;
-      const id = [entry.open_id, entry.member_id, entry.id]
-        .find((value) => typeof value === 'string' && /^ou_[A-Za-z0-9_-]{8,}$/.test(value));
-      const name = sanitizeMemberName(entry.name);
-      if (!id || !name || seen.has(id)) continue;
+      const id = ID_FIELDS.map((field) => entry[field])
+        .find((value) => typeof value === 'string' && OPEN_ID_RE.test(value));
+      if (!id) { droppedNoId += 1; continue; }
+      const name = NAME_FIELDS.map((field) => sanitizeMemberName(entry[field])).find(Boolean) ?? null;
+      if (!name) { if (!seen.has(id)) unnamedIds.add(id); continue; }
+      if (seen.has(id)) continue;
       seen.add(id);
+      unnamedIds.delete(id);
       members.push({ id, name });
     }
   }
-  return members;
+  const incomplete = Boolean(data && typeof data === 'object' && !Array.isArray(data)
+    && (data.has_more === true || Number(data.truncations) > 0));
+  return {
+    members,
+    unnamedIds,
+    droppedNoId,
+    buckets: buckets.map(([key, bucket]) => `${key}:${bucket.length}`),
+    incomplete,
+  };
+}
+
+export function collectRosterMembers(data) {
+  return parseRosterPayload(data).members;
+}
+
+// Pre-parsed [{ id, name }] arrays (connectors that already normalize members).
+function parsePlainMembers(raw) {
+  const members = [];
+  const unnamedIds = new Set();
+  let droppedNoId = 0;
+  for (const member of raw) {
+    const id = member?.id;
+    if (typeof id !== 'string' || !id) { droppedNoId += 1; continue; }
+    const name = sanitizeMemberName(member?.name);
+    if (!name) { unnamedIds.add(id); continue; }
+    members.push({ id, name });
+  }
+  for (const member of members) unnamedIds.delete(member.id);
+  return { members, unnamedIds, droppedNoId, buckets: [`(array):${raw.length}`], incomplete: false };
 }
 
 export class ChatRoster {
@@ -65,7 +125,7 @@ export class ChatRoster {
     this.warmTimeoutMs = warmTimeoutMs;
     this.logger = logger;
     this.now = now;
-    this.cache = new Map();    // chatId -> { atMs, members, byId, byKey }
+    this.cache = new Map();    // chatId -> { atMs, members, byId, byKey, unnamedIds, incomplete, missLogged }
     this.inflight = new Map(); // chatId -> Promise<boolean>
   }
 
@@ -78,7 +138,29 @@ export class ChatRoster {
   // callers fall back to the shortened id stub.
   nameForId(chatId, openId) {
     if (!chatId || !openId) return null;
-    return this.cache.get(chatId)?.byId.get(openId) ?? null;
+    const entry = this.cache.get(chatId);
+    if (!entry) return null;
+    const name = entry.byId.get(openId);
+    if (name) return name;
+    this._logMiss(chatId, openId, entry);
+    return null;
+  }
+
+  // A roster was fetched but this member has no name in it. Logged once per
+  // member per fetched roster (formatters call nameForId many times per turn),
+  // with what is needed to tell the causes apart afterwards.
+  _logMiss(chatId, openId, entry) {
+    if (!OPEN_ID_RE.test(String(openId)) || entry.missLogged.has(openId)) return;
+    entry.missLogged.add(openId);
+    this.logger?.warn?.('roster_name_miss', {
+      chatId,
+      member: redactOpenId(openId),
+      reason: entry.unnamedIds.has(openId) ? 'no_usable_name' : 'not_in_roster',
+      rosterSize: entry.members.length,
+      rosterAgeMs: this.now() - entry.atMs,
+      stale: !this._fresh(chatId),
+      incomplete: entry.incomplete,
+    });
   }
 
   // Bounded best-effort refresh for the ingest path. Resolves within
@@ -107,11 +189,10 @@ export class ChatRoster {
     const task = (async () => {
       try {
         const raw = await this.fetchMembers(chatId);
-        const members = Array.isArray(raw)
-          ? raw
-            .map((member) => ({ id: member?.id, name: sanitizeMemberName(member?.name) }))
-            .filter((member) => typeof member.id === 'string' && member.id && member.name)
-          : collectRosterMembers(raw);
+        const parsed = Array.isArray(raw)
+          ? parsePlainMembers(raw)
+          : parseRosterPayload(raw);
+        const { members, unnamedIds, incomplete } = parsed;
         const byId = new Map(members.map((member) => [member.id, member.name]));
         const byKey = new Map();
         for (const member of members) {
@@ -119,11 +200,24 @@ export class ChatRoster {
           if (!byKey.has(key)) byKey.set(key, []);
           byKey.get(key).push(member);
         }
-        this.cache.set(chatId, { atMs: this.now(), members, byId, byKey });
+        this.cache.set(chatId, {
+          atMs: this.now(), members, byId, byKey, unnamedIds, incomplete, missLogged: new Set(),
+        });
+        const details = {
+          chatId,
+          members: members.length,
+          unnamed: unnamedIds.size,
+          droppedNoId: parsed.droppedNoId,
+          buckets: parsed.buckets,
+          incomplete,
+        };
+        if (incomplete || unnamedIds.size > 0 || parsed.droppedNoId > 0) this.logger?.info?.('roster_refreshed', details);
+        else this.logger?.debug?.('roster_refreshed', details);
         return true;
       } catch (error) {
         // Roster is a best-effort enrichment: keep any stale entry and move on.
         this.logger?.warn?.('roster_fetch_failed', {
+          chatId,
           error: error instanceof Error ? error.message : String(error),
         });
         return false;
