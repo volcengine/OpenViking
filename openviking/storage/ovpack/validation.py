@@ -393,6 +393,7 @@ def _validate_internal_members(
     base_name: str,
     manifest: dict[str, Any],
 ) -> None:
+    records_info = manifest_index_records_info(manifest)
     expected_files = {
         internal_zip_path(base_name, OVPACK_MANIFEST_ZIP_LEAF),
         internal_zip_path(base_name, OVPACK_INDEX_RECORDS_PATH),
@@ -408,7 +409,7 @@ def _validate_internal_members(
         manifest.get("scopes")
         or len(manifest.get("entries", [])) > 1
         or manifest_dense_info(manifest) is not None
-        or manifest.get("index", {}).get("records", {}).get("count", 0) != 0
+        or records_info["count"] != 0
     ):
         raise InvalidArgumentError("Account packages cannot contain data or vectors")
 

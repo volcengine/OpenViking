@@ -94,7 +94,7 @@ class PackService:
             if os.path.isdir(path):
                 path = os.path.join(path, "manifest.json")
             with open(path, "rb") as stream:
-                manifest = parse_bundle_manifest(stream.read(), path)
+                manifest = parse_bundle_manifest(stream.read())
         else:
             try:
                 with zipfile.ZipFile(path) as archive:

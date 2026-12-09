@@ -1158,7 +1158,7 @@ pub(crate) enum Commands {
         #[arg(value_name = "output", required_if_eq("wait", "true"))]
         to: Option<String>,
         /// Include dense vector snapshot when compatible metadata is available
-        #[arg(long, num_args = 0..=1, default_missing_value = "true", help_heading = "Common options")]
+        #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help_heading = "Common options")]
         include_vectors: Option<bool>,
         /// Business domains to back up (full is reserved and not implemented)
         #[arg(long = "type", default_value = "data", value_parser = ["data", "account", "full"])]

@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import threading
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -218,11 +219,14 @@ async def test_mysql_restore_replaces_sole_admin_across_batches(mysql_accounts, 
     # A snapshot without any replacement must still fail the last-admin guard.
     for user in snapshot["users"]:
         user["role"] = "user"
+    before_write = AsyncMock()
+    batches = AsyncMock(wraps=manager.restore_batch)
+    manager.restore_batch = batches
     with pytest.raises(FailedPreconditionError, match="last active account admin"):
-        await AccountRestore(manager, ctx, snapshot).restore_identities()
-    assert any(
-        u["role"] == "admin" for u in (await manager.get_account_user_states("acme")).values()
-    )
+        await AccountRestore(manager, ctx, snapshot, before_write=before_write).restore_identities()
+    before_write.assert_not_awaited()
+    batches.assert_not_awaited()
+    assert await manager.get_account_user_states("acme") == states
 
 
 async def test_mysql_restore_batch_rechecks_deletion_and_tenant_scope(mysql_accounts, mysql_params):

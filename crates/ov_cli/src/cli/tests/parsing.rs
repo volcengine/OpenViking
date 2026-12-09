@@ -33,6 +33,61 @@ fn cli_account_domains_use_existing_commands() {
 }
 
 #[test]
+fn cli_backup_vector_flag_preserves_output_position() {
+    for args in [
+        vec![
+            "ov",
+            "backup",
+            "--include-vectors",
+            "./backups/openviking.ovpack",
+        ],
+        vec![
+            "ov",
+            "backup",
+            "./backups/openviking.ovpack",
+            "--include-vectors",
+        ],
+        vec![
+            "ov",
+            "backup",
+            "--include-vectors=true",
+            "./backups/openviking.ovpack",
+        ],
+    ] {
+        let cli = Cli::try_parse_from(args).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Backup { to: Some(to), include_vectors: Some(true), .. }
+                if to == "./backups/openviking.ovpack"
+        ));
+    }
+    let cli = Cli::try_parse_from([
+        "ov",
+        "backup",
+        "--include-vectors=false",
+        "./backups/openviking.ovpack",
+    ])
+    .unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Backup {
+            include_vectors: Some(false),
+            ..
+        }
+    ));
+    let cli =
+        Cli::try_parse_from(["ov", "backup", "--include-vectors", "--wait", "false"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Backup {
+            to: None,
+            include_vectors: Some(true),
+            ..
+        }
+    ));
+}
+
+#[test]
 fn cli_account_backup_and_data_restore() {
     let cli = Cli::try_parse_from([
         "ov",

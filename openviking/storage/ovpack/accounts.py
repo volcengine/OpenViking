@@ -231,6 +231,8 @@ class AccountRestore:
         for user in self.snapshot["users"]:
             user_id, role = user["user_id"], user["role"]
             current = current_users.get(user_id)
+            if current is None and len(user_id) > 64:
+                raise InvalidArgumentError("user_id must not exceed 64 characters.")
             if current and current["deleting"]:
                 raise FailedPreconditionError("Cannot restore a user pending deletion")
             current_role = current["role"] if current else None
@@ -254,6 +256,15 @@ class AccountRestore:
                 raise PermissionDeniedError("Only ROOT can restore GLOBAL identities")
             if ctx.role != Role.ROOT and user_id == ctx.user.user_id and role != Role.ADMIN:
                 raise FailedPreconditionError("Restore cannot demote the executing administrator")
+        final_roles = {user["user_id"]: user["role"] for user in self.snapshot["users"]}
+        if not any(
+            not state["deleting"] and final_roles.get(user_id, state["role"]) == Role.ADMIN
+            for user_id, state in current_users.items()
+        ) and not any(
+            user_id not in current_users and role == Role.ADMIN
+            for user_id, role in final_roles.items()
+        ):
+            raise FailedPreconditionError("Cannot demote the last active account admin")
         current_groups = await manager.get_group_memberships(ctx.account_id)
         for group in self.snapshot["groups"]:
             current = set(current_groups.get(group["group_id"], []))

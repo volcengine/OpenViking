@@ -391,6 +391,113 @@ async def test_batch_bounds_and_commit_pacing(manager, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_preflight_blocks_all_admin_demotions_before_any_batch(manager, monkeypatch):
+    await manager.restore_batch(
+        "default",
+        "create_user",
+        [{"user_id": f"admin{i:03}", "role": "admin"} for i in range(100)],
+    )
+    before = await manager.get_account_user_states("default")
+    snapshot = {
+        "version": 1,
+        "account_id": "source",
+        "users": [{"user_id": user_id, "role": "user", "frozen_files": []} for user_id in before],
+        "groups": [],
+    }
+    write = AsyncMock(wraps=manager.restore_batch)
+    before_write = AsyncMock()
+    monkeypatch.setattr(manager, "restore_batch", write)
+    with pytest.raises(FailedPreconditionError, match="last active account admin"):
+        await AccountRestore(
+            manager, context(role=Role.ROOT), snapshot, before_write=before_write
+        ).restore_identities()
+    write.assert_not_awaited()
+    before_write.assert_not_awaited()
+    assert await manager.get_account_user_states("default") == before
+
+
+@pytest.mark.asyncio
+async def test_preflight_does_not_count_an_admin_pending_deletion(manager):
+    await manager.register_user("default", "pending-admin", Role.ADMIN)
+    await manager.begin_deletion(
+        "default",
+        "pending-admin",
+        task_id="delete",
+        owner_account_id="default",
+        owner_user_id="operator",
+    )
+    before = await manager.get_account_user_states("default")
+    snapshot = {
+        "version": 1,
+        "account_id": "source",
+        "groups": [],
+        "users": [{"user_id": "operator", "role": "user", "frozen_files": []}],
+    }
+    before_write = AsyncMock()
+    with pytest.raises(FailedPreconditionError, match="last active account admin"):
+        await AccountRestore(
+            manager, context(role=Role.ROOT), snapshot, before_write=before_write
+        ).restore_identities()
+    before_write.assert_not_awaited()
+    assert await manager.get_account_user_states("default") == before
+
+
+@pytest.mark.asyncio
+async def test_preflight_rejects_long_new_user_before_creating_prior_batches(manager, monkeypatch):
+    before = await manager.get_account_user_states("default")
+    snapshot = {
+        "version": 1,
+        "account_id": "source",
+        "users": [
+            *[{"user_id": f"u{i:03}", "role": "user", "frozen_files": []} for i in range(101)],
+            {"user_id": "z" * 65, "role": "user", "frozen_files": []},
+        ],
+        "groups": [],
+    }
+    write, before_write = AsyncMock(wraps=manager.restore_batch), AsyncMock()
+    monkeypatch.setattr(manager, "restore_batch", write)
+    with pytest.raises(InvalidArgumentError, match="64 characters"):
+        await AccountRestore(
+            manager, context(), snapshot, before_write=before_write
+        ).restore_identities()
+    write.assert_not_awaited()
+    before_write.assert_not_awaited()
+    assert await manager.get_account_user_states("default") == before
+    snapshot["users"] = [{"user_id": "z" * 64, "role": "user", "frozen_files": []}]
+    await AccountRestore(manager, context(), snapshot).restore_identities()
+    assert "z" * 64 in await manager.get_account_user_states("default")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replacement", ["create", "promote"])
+async def test_file_restore_promotes_replacement_before_demoting_sole_admin(manager, replacement):
+    await manager.create_account("target", "a-admin")
+    users = [{"user_id": f"z{i:03}", "role": "admin", "frozen_files": []} for i in range(101)]
+    if replacement == "promote":
+        for start in range(0, len(users), 100):
+            await manager.restore_batch(
+                "target",
+                "create_user",
+                [
+                    {"user_id": user["user_id"], "role": "user"}
+                    for user in users[start : start + 100]
+                ],
+            )
+    snapshot = {
+        "version": 1,
+        "account_id": "source",
+        "groups": [],
+        "users": [{"user_id": "a-admin", "role": "user", "frozen_files": []}, *users],
+    }
+    await AccountRestore(
+        manager, context("target", "a-admin", Role.ROOT), snapshot
+    ).restore_identities()
+    states = await manager.get_account_user_states("target")
+    assert states["a-admin"]["role"] == "user"
+    assert all(states[user["user_id"]]["role"] == "admin" for user in users)
+
+
+@pytest.mark.asyncio
 async def test_service_domain_and_initialization_guards(tmp_path):
     bare = PackService()
     for role in (Role.USER, Role.GLOBAL):
@@ -514,6 +621,50 @@ async def test_http_corrupt_zip_is_400_and_cleaned(http_pack, damage):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["index", "records"])
+@pytest.mark.parametrize("value", [None, [], "invalid", False])
+async def test_http_invalid_index_shape_is_400_before_writes(
+    http_pack, manager, monkeypatch, field, value
+):
+    path = Path(http_pack.resolved.local_path)
+    with zipfile.ZipFile(path) as archive:
+        members = {info.filename: archive.read(info) for info in archive.infolist()}
+    manifest = json.loads(members[MANIFEST])
+    if field == "index":
+        manifest["index"] = value
+    else:
+        manifest["index"]["records"] = value
+    members[MANIFEST] = json.dumps(manifest).encode()
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, raw in members.items():
+            archive.writestr(name, raw)
+    write = AsyncMock(wraps=manager.restore_batch)
+    monkeypatch.setattr(manager, "restore_batch", write)
+    response = await http_pack.client.post("/api/v1/pack/restore", json={"temp_file_id": "upload"})
+    assert response.status_code == 400 and response.json()["error"]["code"] == "INVALID_ARGUMENT"
+    assert response.json()["error"]["details"]["field"] == (
+        "index" if field == "index" else "index.records"
+    )
+    write.assert_not_awaited()
+    http_pack.resolved.cleanup.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw", [b"not JSON", b"[]", b'{"kind":"invalid"}'])
+async def test_http_corrupt_bundle_manifest_hides_host_path(http_pack, raw):
+    path = Path(http_pack.resolved.local_path)
+    path.write_bytes(raw)
+    response = await http_pack.client.post(
+        "/api/v1/pack/restore",
+        json={"manifest_temp_file_id": "manifest-upload", "part_temp_file_ids": ["part-upload"]},
+    )
+    assert response.status_code == 400 and response.json()["error"]["code"] == "INVALID_ARGUMENT"
+    assert response.json()["error"]["details"]["manifest_path"] == "manifest.json"
+    assert str(path) not in response.text and str(path.parent) not in response.text
+    http_pack.resolved.cleanup.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("bundle", [False, True])
 @pytest.mark.parametrize("backup_type", [None, "data", "account"])
 async def test_async_submission_never_downloads(monkeypatch, bundle, backup_type):
@@ -545,7 +696,16 @@ async def test_async_submission_never_downloads(monkeypatch, bundle, backup_type
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bundle", [False, True])
 @pytest.mark.parametrize(
-    "scenario", ["success", "interrupt", "read_only", "deleting", "permission", "invalid_options"]
+    "scenario",
+    [
+        "success",
+        "interrupt",
+        "read_only",
+        "deleting",
+        "permission",
+        "invalid_options",
+        "corrupt_manifest",
+    ],
 )
 async def test_worker_preflight_and_partial_write_state(
     manager, tmp_path, monkeypatch, bundle, scenario
@@ -561,6 +721,12 @@ async def test_worker_preflight_and_partial_write_state(
         await manager.register_user("default", "global-reader", Role.GLOBAL)
     service = pack_service(None, manager)
     path = await account_archive(service, tmp_path, bundle)
+    if scenario == "corrupt_manifest":
+        if bundle:
+            part_names = [p["filename"] for p in json.loads(Path(path).read_text())["parts"]]
+            Path(path).write_bytes(b"not JSON")
+        else:
+            Path(path).write_bytes(b"not ZIP")
     await manager.create_account("target", "operator")
     if scenario == "read_only":
         monkeypatch.setattr(type(manager._store), "read_only", property(lambda self: True))
@@ -600,7 +766,9 @@ async def test_worker_preflight_and_partial_write_state(
             "manifest_temp_file_id": "manifest.json",
             "part_temp_file_ids": [
                 p["filename"] for p in json.loads(Path(path).read_text())["parts"]
-            ],
+            ]
+            if scenario != "corrupt_manifest"
+            else part_names,
         }
         if bundle
         else {"temp_file_id": "upload"}
@@ -631,4 +799,9 @@ async def test_worker_preflight_and_partial_write_state(
         assert "target_may_be_partial" not in (task.result or {})
         if scenario != "success":
             assert task.stage not in {"writing", "files_written"}
+    if scenario == "corrupt_manifest":
+        assert task.result["code"] == "INVALID_ARGUMENT"
+        assert str(tmp_path) not in json.dumps(task.result) and str(tmp_path) not in task.error
+        if bundle:
+            assert task.result["details"]["manifest_path"] == "manifest.json"
     assert cleanup.await_count == handler.upload_store.resolve_for_consume.await_count
