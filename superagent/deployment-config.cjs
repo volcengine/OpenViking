@@ -879,6 +879,8 @@ function consoleTargetsFor(deployment) {
 
 module.exports = {
   AGENT_FIELDS,
+  BUILTIN_CHANNELS,
+  BUILTIN_CONNECTORS,
   INSTANCE_ID,
   LISTEN_JUDGE_APIS,
   LISTEN_JUDGE_KEY_ENV,
