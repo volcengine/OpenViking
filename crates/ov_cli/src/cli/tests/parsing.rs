@@ -941,6 +941,9 @@ fn compile_name_normalizes_spaces() {
     assert!(
         matches!(parsed.command, Commands::Compile { compile_name: Some(value), .. } if value == "研发_周报")
     );
+    for name in ["日报\n", "日报\t"] {
+        assert!(Cli::try_parse_from(["ov", "compile", "--compile-name", name]).is_err());
+    }
 }
 
 #[test]

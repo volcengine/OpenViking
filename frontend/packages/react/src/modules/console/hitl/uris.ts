@@ -132,7 +132,10 @@ export function overlapsSource(
 }
 
 export function normalizeCompileName(name: string) {
-  return name.split(/\s+/).filter(Boolean).join('_');
+  return name
+    .split(/[ \u3000]+/)
+    .filter(Boolean)
+    .join('_');
 }
 
 export function validCompileName(name: string) {

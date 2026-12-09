@@ -21,7 +21,7 @@ const api = vi.hoisted(() => ({
   createCompileConfig: vi.fn(),
   isCompileName: (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(name),
   normalizeCompileName: (name: string) =>
-    name.split(/\s+/).filter(Boolean).join('_'),
+    name.split(/[ \u3000]+/).filter(Boolean).join('_'),
   fetchCompileConfig: vi.fn(),
   updateCompileConfig: vi.fn(),
   lookupSubmission: vi.fn(),

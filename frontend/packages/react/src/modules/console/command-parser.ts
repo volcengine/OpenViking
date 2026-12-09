@@ -31,6 +31,7 @@ export interface Argument {
   helpDefault?: Argument['defaultValue'];
   choices?: readonly string[];
   pattern?: RegExp;
+  normalize?: (value: string) => string;
   min?: number;
   max?: number;
 }

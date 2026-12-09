@@ -86,7 +86,7 @@ export function outputDirectories(
   const stem =
     answer?.kind === 'text'
       ? normalizeCompileName(answer.value)
-      : (previous.name?.trim() ?? '');
+      : normalizeCompileName(previous.name ?? '');
   const suffix = outputSuffix(output);
   const path =
     suffix && stem && stem !== '.' && stem !== '..' && !/[\\/]/.test(stem)

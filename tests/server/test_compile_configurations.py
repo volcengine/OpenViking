@@ -322,6 +322,8 @@ async def test_creation_rejects_invalid_input_before_side_effects(
         {**INPUTS, "compile_name": ""},
         {**INPUTS, "compile_name": "a" * 32 + "汉"},
         {**INPUTS, "compile_name": "../state"},
+        {**INPUTS, "compile_name": "日报\n"},
+        {**INPUTS, "compile_name": "日报\t"},
     ):
         response = await client.post("/api/v1/compile/create", json=body)
         assert response.status_code == 400, response.text
@@ -363,9 +365,27 @@ def test_compile_name_openapi_contract(app):
     for schema in schemas:
         Draft202012Validator.check_schema(schema)
         validator = Draft202012Validator(schema)
-        for name in ("研发周报", "a" * 64, "𠀀" * 32, "a" * 31 + "〇"):
+        for name in (
+            "研发周报",
+            "a" * 64,
+            "𠀀" * 32,
+            "a" * 31 + "〇",
+            "research summary",
+            "研发 周报",
+            "  research summary  ",
+        ):
             assert validator.is_valid(name), (schema, name)
-        for name in ("", "a" * 65, "汉" * 33, "a" * 32 + "汉", "-日报", "日报。", "日报\n", "😀"):
+        for name in (
+            "",
+            "a" * 65,
+            "汉" * 33,
+            "a" * 32 + "汉",
+            "-日报",
+            "日报。",
+            "日报\n",
+            "日报\t",
+            "😀",
+        ):
             assert not validator.is_valid(name), (schema, name)
 
 
@@ -426,6 +446,14 @@ async def test_compile_name_spaces_are_normalized_across_api(service, app, clien
     )
     assert fetched.status_code == 200, fetched.text
     assert fetched.json()["result"]["compile_name"] == "research_summary"
+    await client.post("/api/v1/compile/create", json={**INPUTS, "compile_name": "research zeta"})
+    page = await client.get(
+        "/api/v1/compile/configs", params={"cursor": "research summary", "limit": 10}
+    )
+    assert page.status_code == 200, page.text
+    assert [config["compile_name"] for config in page.json()["result"]["configs"]] == [
+        "research_zeta"
+    ]
 
 
 async def test_same_name_configuration_and_runs_are_user_scoped(service, app, client, monkeypatch):
