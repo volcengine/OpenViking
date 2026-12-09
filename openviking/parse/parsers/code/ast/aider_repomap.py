@@ -128,7 +128,7 @@ def _clean_repromap_rendered(rendered: str) -> str:
 
 def _query_captures(rel_name: str, content: str):
     from grep_ast import filename_to_lang
-    from grep_ast.tsl import get_language, get_parser
+    from grep_ast.tsl import get_parser
 
     lang = filename_to_lang(rel_name)
     if not lang:
@@ -149,16 +149,8 @@ def _query_captures(rel_name: str, content: str):
 
     prefetch([query_lang])
     parser = get_parser(query_lang)
-    language = get_language(query_lang)
     tree = parser.parse(content.encode("utf-8"))
-    if hasattr(language, "query"):
-        # tree-sitter <= 0.24
-        query = language.query(query_scm)
-    else:
-        # tree-sitter >= 0.25 moved query construction to Query.
-        from tree_sitter import Query
-
-        query = Query(language, query_scm)
+    query = _compile_tag_query(query_lang, query_scm)
     if hasattr(query, "captures"):
         captures = query.captures(tree.root_node)
     else:
@@ -166,6 +158,22 @@ def _query_captures(rel_name: str, content: str):
 
         captures = QueryCursor(query).captures(tree.root_node)
     return lang, captures
+
+
+@lru_cache(maxsize=None)
+def _compile_tag_query(query_lang: str, query_scm: str):
+    """Compile a tags query once per language; compilation dominates small files."""
+
+    from grep_ast.tsl import get_language
+
+    language = get_language(query_lang)
+    if hasattr(language, "query"):
+        # tree-sitter <= 0.24
+        return language.query(query_scm)
+    # tree-sitter >= 0.25 moved query construction to Query.
+    from tree_sitter import Query
+
+    return Query(language, query_scm)
 
 
 def _definition_lines(captures) -> list[int]:
