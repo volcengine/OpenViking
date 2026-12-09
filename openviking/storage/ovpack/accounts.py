@@ -23,8 +23,6 @@ from openviking_cli.exceptions import (
     PermissionDeniedError,
 )
 
-MAX_ACCOUNT_IDENTITIES = 100_000
-MAX_ACCOUNT_MEMBERSHIPS = 1_000_000
 ACCOUNT_SNAPSHOT_KIND = "openviking.account"
 MAX_ACCOUNT_FILE_BYTES = 256 * 1024 * 1024
 MAX_ACCOUNT_LINE_BYTES = 1024 * 1024
@@ -77,7 +75,7 @@ def write_account_snapshot(to: str, snapshot: dict[str, Any]) -> str:
 def read_account_snapshot(file_path: str) -> dict[str, Any]:
     """Read bounded records and validate all references before registry writes."""
     users, groups = [], {}
-    total = memberships = 0
+    total = 0
     snapshot = None
     with open(file_path, "rb") as stream:
         while line := stream.readline(MAX_ACCOUNT_LINE_BYTES + 1):
@@ -116,14 +114,8 @@ def read_account_snapshot(file_path: str) -> dict[str, Any]:
                 if group_id not in groups:
                     raise InvalidArgumentError("Account snapshot membership precedes its group")
                 groups[group_id].append(record["user_id"])
-                memberships += 1
             else:
                 raise InvalidArgumentError("Invalid account snapshot record fields")
-            if (
-                len(users) + len(groups) > MAX_ACCOUNT_IDENTITIES
-                or memberships > MAX_ACCOUNT_MEMBERSHIPS
-            ):
-                raise InvalidArgumentError("Account snapshot exceeds registry limits")
     if snapshot is None:
         raise InvalidArgumentError("Empty account snapshot")
     snapshot["groups"] = [{"group_id": key, "members": value} for key, value in groups.items()]
@@ -149,12 +141,8 @@ def validate_account_snapshot(value: object) -> dict[str, Any]:
     if error := validate_account_id(account_id):
         raise InvalidArgumentError(error)
     users, groups = value["users"], value["groups"]
-    if (
-        not isinstance(users, list)
-        or not isinstance(groups, list)
-        or len(users) + len(groups) > MAX_ACCOUNT_IDENTITIES
-    ):
-        raise InvalidArgumentError("OVPack account snapshot exceeds the identity limit")
+    if not isinstance(users, list) or not isinstance(groups, list):
+        raise InvalidArgumentError("OVPack account users and groups must be lists")
     user_ids = set()
     for user in users:
         if not isinstance(user, dict) or set(user) != {"user_id", "role", "frozen_files"}:
@@ -167,7 +155,6 @@ def validate_account_snapshot(value: object) -> dict[str, Any]:
             raise InvalidArgumentError("OVPack account role must be user, admin, or global")
         validate_frozen_files(user["frozen_files"], user_id)
     group_ids = set()
-    membership_count = 0
     for group in groups:
         if not isinstance(group, dict) or set(group) != {"group_id", "members"}:
             raise InvalidArgumentError("Invalid OVPack account group fields")
@@ -178,9 +165,6 @@ def validate_account_snapshot(value: object) -> dict[str, Any]:
         members = group["members"]
         if not isinstance(members, list):
             raise InvalidArgumentError("OVPack group members must be a list")
-        membership_count += len(members)
-        if membership_count > MAX_ACCOUNT_MEMBERSHIPS:
-            raise InvalidArgumentError("OVPack account snapshot exceeds the membership limit")
         seen = set()
         for member in members:
             member = _identifier(member, "user_id")
@@ -191,11 +175,11 @@ def validate_account_snapshot(value: object) -> dict[str, Any]:
 
 
 async def capture_account_snapshot(manager, ctx: RequestContext) -> dict[str, Any]:
-    """Read fresh, bounded maintenance metadata without credentials or point reads."""
+    """Read complete fresh maintenance metadata without credentials or point reads."""
     account = await manager.get_account(ctx.account_id)
     if account is None or account["status"] != "active":
         raise FailedPreconditionError("Backup requires an active registered account")
-    states = await _read_user_states(manager, ctx.account_id)
+    states = await manager.get_account_user_states(ctx.account_id)
     users = []
     for user_id, user in states.items():
         if user["deleting"]:
@@ -208,15 +192,8 @@ async def capture_account_snapshot(manager, ctx: RequestContext) -> dict[str, An
             }
         )
     groups = []
-    membership_count = 0
     for group_id, members in (await manager.get_group_memberships(ctx.account_id)).items():
         members = sorted(members)
-        membership_count += len(members)
-        if (
-            len(users) + len(groups) + 1 > MAX_ACCOUNT_IDENTITIES
-            or membership_count > MAX_ACCOUNT_MEMBERSHIPS
-        ):
-            raise InvalidArgumentError("OVPack account snapshot exceeds registry limits")
         groups.append({"group_id": group_id, "members": members})
     return validate_account_snapshot(
         {
@@ -226,13 +203,6 @@ async def capture_account_snapshot(manager, ctx: RequestContext) -> dict[str, An
             "groups": sorted(groups, key=lambda group: group["group_id"]),
         }
     )
-
-
-async def _read_user_states(manager, account_id):
-    states = await manager.get_account_user_states(account_id, limit=MAX_ACCOUNT_IDENTITIES + 1)
-    if len(states) > MAX_ACCOUNT_IDENTITIES:
-        raise InvalidArgumentError("OVPack account snapshot exceeds the identity limit")
-    return states
 
 
 class AccountRestore:
@@ -256,7 +226,7 @@ class AccountRestore:
         account = await manager.get_account(ctx.account_id)
         if account is None or account["status"] != "active":
             raise FailedPreconditionError("Restore requires an active registered target account")
-        current_users = await _read_user_states(manager, ctx.account_id)
+        current_users = await manager.get_account_user_states(ctx.account_id)
         roles = {}
         for user in self.snapshot["users"]:
             user_id, role = user["user_id"], user["role"]

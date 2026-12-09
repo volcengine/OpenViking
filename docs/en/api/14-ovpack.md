@@ -436,9 +436,9 @@ Example artifact (group records must precede their membership records):
 {"type":"membership","group_id":"team","user_id":"alice"}
 ```
 
-The full file is validated before any registry write. Limits are 100,000 users plus
-groups, 1,000,000 memberships, 256 MiB per file and 1 MiB per record. Credentials
-and extra record fields are rejected. Empty groups are preserved.
+The full file is validated before any registry write. User, group, and membership
+counts have no fixed limit. Files are limited to 256 MiB and individual records
+to 1 MiB. Credentials and extra record fields are rejected. Empty groups are preserved.
 Existing user keys and target-only users/groups survive; saved users regain their
 roles and saved groups regain exact membership. Newly created users have no API key.
 The header's source account records provenance; the authenticated target account

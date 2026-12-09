@@ -1,14 +1,20 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Bounded maintenance reads, peer freshness, and restore preflight timing."""
+"""Complete maintenance reads, peer freshness, and restore preflight timing."""
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.storage.ovpack.accounts import AccountRestore, capture_account_snapshot
-from openviking_cli.exceptions import FailedPreconditionError, InvalidArgumentError
+from openviking.storage.ovpack.accounts import (
+    AccountRestore,
+    capture_account_snapshot,
+    read_account_snapshot,
+    write_account_snapshot,
+)
+from openviking_cli.exceptions import FailedPreconditionError
 from tests.misc import test_ovpack_account_backup as shared
 
 manager = shared.manager
@@ -52,15 +58,54 @@ async def test_capture_detects_peer_deletion_hidden_from_active_user_list(manage
 
 
 @pytest.mark.asyncio
-async def test_capture_user_state_limit_precedes_group_read(manager, monkeypatch):
-    await manager.register_user("default", "one")
-    await manager.register_user("default", "two")
-    monkeypatch.setattr("openviking.storage.ovpack.accounts.MAX_ACCOUNT_IDENTITIES", 2)
-    monkeypatch.setattr(
-        manager, "get_group_memberships", AsyncMock(side_effect=AssertionError("group read"))
+async def test_backup_and_restore_preflight_include_users_beyond_old_count_limit(
+    manager, monkeypatch, tmp_path
+):
+    states = {
+        "operator": {"role": "admin", "frozen_files": (), "deleting": False},
+        **{
+            f"user-{index:05d}": {"role": "user", "frozen_files": (), "deleting": False}
+            for index in range(100_000)
+        },
+    }
+    read = AsyncMock(return_value=states)
+    monkeypatch.setattr(manager, "get_account_user_states", read)
+    source = shared.pack_service(None, manager)
+    path = await source.backup_account(str(tmp_path / "account.jsonl"), shared.context())
+    snapshot = read_account_snapshot(path)
+    assert len(snapshot["users"]) == 100_001
+    assert snapshot["users"][-1]["user_id"] == "user-99999"
+    read.assert_awaited_once_with("default")
+    restore = AccountRestore(manager, shared.context(), snapshot)
+    current_users, _ = await restore.preflight()
+    assert len(current_users) == 100_001
+    states["user-99999"]["deleting"] = True
+    with pytest.raises(FailedPreconditionError, match="pending deletion"):
+        await restore.preflight()
+
+
+@pytest.mark.asyncio
+async def test_snapshot_roundtrip_includes_memberships_beyond_old_count_limit(tmp_path):
+    members = [f"user-{index}" for index in range(1001)]
+    states = {user: {"role": "user", "frozen_files": (), "deleting": False} for user in members}
+    groups = {f"group-{index}": members for index in range(1000)}
+    manager = SimpleNamespace(
+        get_account=AsyncMock(return_value={"status": "active"}),
+        get_account_user_states=AsyncMock(return_value=states),
+        get_group_memberships=AsyncMock(return_value=groups),
+        require_writable=lambda: None,
     )
-    with pytest.raises(InvalidArgumentError, match="identity limit"):
-        await capture_account_snapshot(manager, shared.context())
+    snapshot = await capture_account_snapshot(manager, shared.context())
+    path = write_account_snapshot(str(tmp_path / "account.jsonl"), snapshot)
+    restored = read_account_snapshot(path)
+    assert len(restored["users"]) == 1001
+    assert len(restored["groups"]) == 1000
+    assert sum(len(group["members"]) for group in restored["groups"]) == 1_001_000
+    assert restored == snapshot
+    current_users, current_groups = await AccountRestore(
+        manager, shared.context(), restored
+    ).preflight()
+    assert current_users == states and current_groups == groups
 
 
 @pytest.mark.asyncio

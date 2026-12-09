@@ -18,7 +18,6 @@ from openviking.storage.ovpack.accounts import (
     AccountRestore,
     capture_account_snapshot,
     read_account_snapshot,
-    validate_account_snapshot,
     write_account_snapshot,
 )
 from openviking_cli.exceptions import (
@@ -367,14 +366,6 @@ def test_snapshot_size_limits(monkeypatch, tmp_path):
         "users": [{"user_id": "a", "role": "user", "frozen_files": []}],
         "groups": [{"group_id": "g", "members": ["a"]}],
     }
-    monkeypatch.setattr("openviking.storage.ovpack.accounts.MAX_ACCOUNT_IDENTITIES", 1)
-    with pytest.raises(InvalidArgumentError, match="identity limit"):
-        validate_account_snapshot(snapshot)
-    monkeypatch.setattr("openviking.storage.ovpack.accounts.MAX_ACCOUNT_IDENTITIES", 10)
-    monkeypatch.setattr("openviking.storage.ovpack.accounts.MAX_ACCOUNT_MEMBERSHIPS", 0)
-    with pytest.raises(InvalidArgumentError, match="membership limit"):
-        validate_account_snapshot(snapshot)
-    monkeypatch.setattr("openviking.storage.ovpack.accounts.MAX_ACCOUNT_MEMBERSHIPS", 10)
     path = tmp_path / "a.jsonl"
     write_account_snapshot(str(path), snapshot)
     original = path.read_bytes()
@@ -386,15 +377,7 @@ def test_snapshot_size_limits(monkeypatch, tmp_path):
         read_account_snapshot(str(path))
 
 
-@pytest.mark.parametrize(
-    ("limit", "value", "message"),
-    [
-        ("MAX_ACCOUNT_LINE_BYTES", 20, "size limit"),
-        ("MAX_ACCOUNT_IDENTITIES", 1, "registry limits"),
-        ("MAX_ACCOUNT_MEMBERSHIPS", 0, "registry limits"),
-    ],
-)
-def test_jsonl_reader_enforces_streaming_limits(monkeypatch, tmp_path, limit, value, message):
+def test_jsonl_reader_enforces_record_size_limit(monkeypatch, tmp_path):
     path = tmp_path / "a.jsonl"
     write_account_snapshot(
         str(path),
@@ -405,8 +388,8 @@ def test_jsonl_reader_enforces_streaming_limits(monkeypatch, tmp_path, limit, va
             "groups": [{"group_id": "g", "members": ["a"]}],
         },
     )
-    monkeypatch.setattr(f"openviking.storage.ovpack.accounts.{limit}", value)
-    with pytest.raises(InvalidArgumentError, match=message):
+    monkeypatch.setattr("openviking.storage.ovpack.accounts.MAX_ACCOUNT_LINE_BYTES", 20)
+    with pytest.raises(InvalidArgumentError, match="size limit"):
         read_account_snapshot(str(path))
 
 

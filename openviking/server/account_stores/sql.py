@@ -552,11 +552,7 @@ class SQLAccountStore(AccountStore):
             for user_id, value in rows
         }
 
-    async def get_account_user_states(
-        self, account_id: str, *, limit: int
-    ) -> dict[str, AccountUserState]:
-        if limit <= 0:
-            raise InvalidArgumentError("User state limit must be positive")
+    async def get_account_user_states(self, account_id: str) -> dict[str, AccountUserState]:
         async with self._session_factory() as session:
             rows = (
                 await session.execute(
@@ -578,7 +574,6 @@ class SQLAccountStore(AccountStore):
                         Account.account_id == account_id,
                     )
                     .order_by(User.user_id)
-                    .limit(limit)
                 )
             ).all()
         return {

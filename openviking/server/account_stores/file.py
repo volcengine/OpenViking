@@ -1568,14 +1568,10 @@ class FileStore(AccountStore):
             for user_id, user in (data or {}).get("users", {}).items()
         }
 
-    async def get_account_user_states(
-        self, account_id: str, *, limit: int
-    ) -> dict[str, AccountUserState]:
+    async def get_account_user_states(self, account_id: str) -> dict[str, AccountUserState]:
         """Read users.json once, independent of watcher and authentication caches."""
         if error := validate_account_id(account_id):
             raise InvalidArgumentError(error)
-        if limit <= 0:
-            raise InvalidArgumentError("User state limit must be positive")
         data = await self._read_json(USERS_PATH_TEMPLATE.format(account_id=account_id))
         users = (data or {}).get("users", {})
         states = {}
@@ -1585,8 +1581,6 @@ class FileStore(AccountStore):
                 frozen_files=validate_frozen_files(user.get("frozen_files", []), user_id),
                 deleting=bool(user.get("deletion")),
             )
-            if len(states) >= limit:
-                break
         return states
 
     async def set_frozen_file(

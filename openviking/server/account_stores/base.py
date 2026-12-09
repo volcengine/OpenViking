@@ -97,10 +97,8 @@ class AccountStore(ABC):
         """
         return await self.get_user(account_id, user_id)
 
-    async def get_account_user_states(
-        self, account_id: str, *, limit: int
-    ) -> dict[str, AccountUserState]:
-        """Read bounded maintenance metadata directly from authoritative storage.
+    async def get_account_user_states(self, account_id: str) -> dict[str, AccountUserState]:
+        """Read complete maintenance metadata directly from authoritative storage.
 
         Include deleting users and empty frozen lists; never return credentials.
         Cache-backed providers must bypass their authentication caches here.

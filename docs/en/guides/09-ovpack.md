@@ -296,9 +296,10 @@ change their freezes, or add/remove their group memberships through restore. GLO
 roles cannot be changed in place, including by ROOT. Restore cannot demote the
 executing ADMIN. Adding frozen restrictions still requires a USER target;
 restored frozen files still block subsequent content changes. Administrators must unfreeze
-affected files before data restore and reapply those settings afterward. Snapshots allow
-at most 100,000 users plus groups and 1,000,000 memberships, 256 MiB per file and
-1 MiB per JSONL record. Each membership is a separate record; empty groups are preserved.
+affected files before data restore and reapply those settings afterward.
+User, group, and membership counts have no fixed limit. Snapshots allow 256 MiB per
+file and 1 MiB per JSONL record. Each membership is a separate record; empty groups
+are preserved. Maintenance reads include the complete account without truncating users.
 Backup reads user roles, frozen settings, and
 pending-deletion state together; a user pending deletion rejects the backup.
 FileStore reads persisted users once; SQL providers batch user and group/member

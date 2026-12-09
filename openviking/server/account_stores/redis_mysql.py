@@ -745,12 +745,8 @@ class RedisMySQLAccountStore(AccountStore):
     async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
         return await self._read_mysql(lambda: self._mysql.list_frozen_files(account_id))
 
-    async def get_account_user_states(
-        self, account_id: str, *, limit: int
-    ) -> dict[str, AccountUserState]:
-        return await self._read_mysql(
-            lambda: self._mysql.get_account_user_states(account_id, limit=limit)
-        )
+    async def get_account_user_states(self, account_id: str) -> dict[str, AccountUserState]:
+        return await self._read_mysql(lambda: self._mysql.get_account_user_states(account_id))
 
     async def set_frozen_file(
         self, account_id: str, user_id: str, path: str, frozen: bool

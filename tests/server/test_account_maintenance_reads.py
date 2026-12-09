@@ -103,8 +103,8 @@ def authority(request):
 
 
 @pytest.mark.asyncio
-async def test_user_states_are_one_bounded_credential_free_query(authority):
-    states = await authority.store.get_account_user_states("acme", limit=10)
+async def test_user_states_are_one_complete_credential_free_query(authority):
+    states = await authority.store.get_account_user_states("acme")
     assert states == {
         "alice": {
             "role": "user",
@@ -115,8 +115,18 @@ async def test_user_states_are_one_bounded_credential_free_query(authority):
     }
     assert len(authority.queries) == 1
     assert "credential" not in str(authority.queries[0]).lower()
-    assert "LIMIT" in str(authority.queries[0])
-    assert list(await authority.store.get_account_user_states("acme", limit=1)) == ["alice"]
+    assert "LIMIT" not in str(authority.queries[0])
+    with authority.engine.begin() as connection:
+        for index in range(100):
+            connection.exec_driver_sql(
+                "INSERT INTO ov_accounts_users VALUES (?, 'service-a', 1, ?, 'user', NULL, NULL)",
+                (index + 10, f"user-{index}"),
+            )
+    authority.queries.clear()
+    states = await authority.store.get_account_user_states("acme")
+    assert set(states) == {"alice", "pending"} | {f"user-{index}" for index in range(100)}
+    assert len(authority.queries) == 1
+    assert "LIMIT" not in str(authority.queries[0])
 
 
 @pytest.mark.asyncio
@@ -149,7 +159,7 @@ async def test_redis_maintenance_reads_bypass_cache_and_see_peer_commit(authorit
     reader._cache_runtime = SimpleNamespace(
         execute_script=AsyncMock(side_effect=AssertionError("Redis script"))
     )
-    assert (await reader.get_account_user_states("acme", limit=10))["alice"]["role"] == "user"
+    assert (await reader.get_account_user_states("acme"))["alice"]["role"] == "user"
     assert await reader.get_group_memberships("acme") == {"empty": [], "team": ["alice"]}
     with authority.engine.begin() as connection:
         connection.exec_driver_sql(
@@ -160,7 +170,7 @@ async def test_redis_maintenance_reads_bypass_cache_and_see_peer_commit(authorit
             "INSERT INTO ov_accounts_group_members VALUES ('service-a', 1, 2, 2)"
         )
     authority.queries.clear()
-    states = await reader.get_account_user_states("acme", limit=10)
+    states = await reader.get_account_user_states("acme")
     assert states["alice"]["role"] == "admin"
     assert states["alice"]["deleting"] is True
     assert await reader.get_group_memberships("acme") == {"empty": ["pending"], "team": ["alice"]}
