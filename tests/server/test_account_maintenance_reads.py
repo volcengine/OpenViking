@@ -3,6 +3,8 @@
 """SQL account maintenance paging, concurrency admission, and Redis cache bypass."""
 
 import asyncio
+import copy
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -10,10 +12,12 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from openviking.server.account_stores.file import FileStore
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
+from openviking_cli.exceptions import InvalidArgumentError
+from tests.server.account_store_fakes import InMemoryAGFS
 
 
 async def run_inline(load):
@@ -107,6 +111,8 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
 
     async def integer_booleans(session, statement):
         result = await execute(session, statement)
+        if "frozen_files" not in statement.selected_columns.keys():
+            return result
         rows = [
             (user_id, role, frozen_files, int(deleting))
             for user_id, role, frozen_files, deleting in result.all()
@@ -114,7 +120,8 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
         return SimpleNamespace(all=lambda: rows)
 
     monkeypatch.setattr(ReadSession, "execute", integer_booleans)
-    states = await authority.store.get_account_user_states("acme")
+    export = await authority.store.export_account_state("acme")
+    states = export["users"]
     assert states == {
         "alice": {
             "role": "user",
@@ -124,7 +131,7 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
         "pending": {"role": "admin", "frozen_files": (), "deleting": True},
     }
     assert all(type(state["deleting"]) is bool for state in states.values())
-    assert await authority.store.get_account_user_states("missing") == {}
+    assert await authority.store.export_account_state("missing") is None
 
     with authority.engine.begin() as connection:
         for index in range(4):
@@ -133,10 +140,11 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
                 (index + 10, f"user-{index}"),
             )
     authority.queries.clear()
-    states = await authority.store.get_account_user_states("acme")
+    export = await authority.store.export_account_state("acme")
+    states = export["users"]
     assert set(states) == {"alice", "pending", "user-0", "user-1", "user-2", "user-3"}
     # Exact multiple (6 users, batch 3): 1 account lookup + 2 full pages + 1 empty terminator.
-    assert len(authority.queries) == 4
+    assert len(authority.queries) == 6
     for query in authority.queries[1:]:
         assert query._limit_clause.value == 3
         assert query._offset_clause is None
@@ -163,23 +171,25 @@ async def test_group_memberships_keyset_pagination_and_empty_groups(authority, b
                 ('service-a', 1, 1, 2), ('service-a', 1, 1, 10), ('service-a', 1, 1, 11),
                 ('service-a', 1, 10, 1), ('service-a', 1, 10, 11), ('service-a', 1, 11, 2)"""
         )
-    assert await authority.store.get_group_memberships("acme") == {
+    assert (await authority.store.export_account_state("acme"))["groups"] == {
         "after": ["aaron", "alice"],
         "empty": [],
         "team": ["aaron", "alice", "pending", "zulu"],
         "zzz": ["pending"],
     }
-    assert len(authority.queries) == 1 + 4 // batch_size + 1 + 7 // batch_size + 1
+    assert (
+        len(authority.queries)
+        == 1 + 4 // batch_size + 1 + 4 // batch_size + 1 + 7 // batch_size + 1
+    )
     for query in authority.queries[1:]:
         assert query._limit_clause.value == batch_size
         assert query._offset_clause is None
         assert "credential" not in str(query).lower()
-    with pytest.raises(NotFoundError):
-        await authority.store.get_group_memberships("missing")
+    assert await authority.store.export_account_state("missing") is None
 
 
 @pytest.mark.asyncio
-async def test_redis_maintenance_reads_bypass_cache_and_status_avoids_count(authority):
+async def test_redis_export_bypasses_cache_and_deleting_skips_scans(authority):
     reader = object.__new__(RedisMySQLAccountStore)
     reader._mysql = authority.store
     reader._closing = False
@@ -189,28 +199,43 @@ async def test_redis_maintenance_reads_bypass_cache_and_status_avoids_count(auth
     reader._cache_runtime = SimpleNamespace(
         execute_script=AsyncMock(side_effect=AssertionError("Redis script"))
     )
-
-    assert await reader.get_account_status("acme") == "active"
-    assert await reader.get_account_status("missing") is None
+    assert (await reader.export_account_state("acme"))["status"] == "active"
+    account_queries = [
+        q
+        for q in authority.queries
+        if "ov_accounts_users" not in str(q)
+        and "ov_accounts_groups" not in str(q)
+        and "ov_accounts_group_members" not in str(q)
+    ]
+    assert len(account_queries) == 1
     for query in authority.queries:
-        sql = str(query).lower()
-        assert "count(" not in sql and "ov_accounts_users" not in sql and "for update" not in sql
-
+        assert "count(" not in str(query).lower() and "for update" not in str(query).lower()
     with authority.engine.begin() as connection:
         connection.exec_driver_sql(
-            "UPDATE ov_accounts_users SET role='admin', deletion_task_id='peer-delete' "
-            "WHERE service_name='service-a' AND user_id='alice'"
+            "UPDATE ov_accounts_users SET role='admin', deletion_task_id='peer-delete' WHERE service_name='service-a' AND user_id='alice'"
         )
         connection.exec_driver_sql(
             "INSERT INTO ov_accounts_group_members VALUES ('service-a', 1, 2, 2)"
         )
+    export = await reader.export_account_state("acme")
+    assert export["users"]["alice"]["role"] == "admin"
+    assert export["users"]["alice"]["deleting"] is True
+    assert export["groups"] == {"empty": ["pending"], "team": ["alice"]}
+    with authority.engine.begin() as connection:
+        # Invalid user metadata must never be decoded for a deleting account.
         connection.exec_driver_sql(
             "UPDATE ov_accounts SET deletion_task_id='peer' WHERE account_pk=1"
         )
-    states = await reader.get_account_user_states("acme")
-    assert states["alice"]["role"] == "admin" and states["alice"]["deleting"] is True
-    assert await reader.get_group_memberships("acme") == {"empty": ["pending"], "team": ["alice"]}
-    assert await reader.get_account_status("acme") == "deleting"
+        connection.exec_driver_sql(
+            "UPDATE ov_accounts_users SET frozen_files='broken' WHERE account_pk=1"
+        )
+    for account_id, expected in [
+        ("acme", {"status": "deleting", "users": {}, "groups": {}}),
+        ("missing", None),
+    ]:
+        authority.queries.clear()
+        assert await reader.export_account_state(account_id) == expected
+        assert len(authority.queries) == 1
     reader._read_through.assert_not_awaited()
     reader._cache_runtime.execute_script.assert_not_awaited()
 
@@ -269,12 +294,12 @@ async def test_maintenance_concurrency_limit_release_and_nonblocking_regular_rea
     monkeypatch.setattr(ReadSession, "__aexit__", exit)
     monkeypatch.setattr(ReadSession, "execute", execute)
 
-    running = asyncio.create_task(authority.store.get_account_user_states("acme"))
+    running = asyncio.create_task(authority.store.export_account_state("acme"))
     await asyncio.wait_for(entered.wait(), 2)
     # Regular account reads do not wait on the maintenance scan limiter.
     account = await asyncio.wait_for(authority.store.get_account("acme"), 2)
     assert account["status"] == "active" and account["user_count"] == 2
-    waiting = asyncio.create_task(authority.store.get_group_memberships("acme"))
+    waiting = asyncio.create_task(authority.store.export_account_state("acme"))
     await asyncio.sleep(0)
     assert active == 1
     waiting.cancel()
@@ -285,7 +310,9 @@ async def test_maintenance_concurrency_limit_release_and_nonblocking_regular_rea
         await running
     assert active == 0 and peak <= 2
     # Both cancelled waiter and failed scan released admission cleanly.
-    assert await asyncio.wait_for(authority.store.get_account_status("acme"), 2) == "active"
+    assert (await asyncio.wait_for(authority.store.export_account_state("acme"), 2))[
+        "status"
+    ] == "active"
 
 
 @pytest.mark.parametrize("provider", [MySQLAccountStore, PostgresAccountStore])
@@ -307,3 +334,70 @@ def test_maintenance_options_validation_and_driver_isolation(provider):
     assert store._maintenance_batch_size == 7 and store._maintenance_concurrency == 2
     assert "maintenance_batch_size" not in store._engine_options
     assert "maintenance_concurrency" not in store._engine_options
+
+
+@pytest.mark.asyncio
+async def test_file_export_reads_disk_without_locks_credentials_or_cache_changes():
+    agfs = InMemoryAGFS()
+    store = FileStore(SimpleNamespace(agfs=agfs))
+    registry = {
+        "/local/_system/accounts.json": {"accounts": {"acme": {}}},
+        "/local/acme/_system/users.json": {
+            "users": {
+                "pending": {"role": "admin", "deletion": {"task_id": "delete"}, "key": "secret"},
+                "alice": {
+                    "role": "user",
+                    "frozen_files": ["viking://user/alice/settings/locked.md"],
+                    "key_hash": "secret-hash",
+                    "key_prefix": "secret-prefix",
+                },
+            }
+        },
+        "/local/acme/_system/groups.json": {
+            "groups": {
+                "team": {"members": ["pending", "alice"]},
+                "empty": {"members": []},
+            }
+        },
+    }
+    for name, data in registry.items():
+        agfs.write(name, json.dumps(data).encode())
+    before = copy.deepcopy((store._accounts, store._account_key_indexes, store._user_group_ids))
+    store._read_json = AsyncMock(wraps=store._read_json)
+    async with store._mutation_lock, store._reload_lock:
+        export = await asyncio.wait_for(store.export_account_state("acme"), 2)
+    assert export == {
+        "status": "active",
+        "users": {
+            "alice": {
+                "role": "user",
+                "frozen_files": ("viking://user/alice/settings/locked.md",),
+                "deleting": False,
+            },
+            "pending": {"role": "admin", "frozen_files": (), "deleting": True},
+        },
+        "groups": {"empty": [], "team": ["alice", "pending"]},
+    }
+    assert before == (store._accounts, store._account_key_indexes, store._user_group_ids)
+    assert [call.args[0] for call in store._read_json.await_args_list] == list(registry)
+    with pytest.raises(InvalidArgumentError):
+        await store.export_account_state("../invalid")
+    assert store._read_json.await_count == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "accounts, expected",
+    [
+        ({}, None),
+        (
+            {"acme": {"deletion": {"task_id": "delete"}}},
+            {"status": "deleting", "users": {}, "groups": {}},
+        ),
+    ],
+)
+async def test_file_export_missing_and_deleting_skip_child_reads(accounts, expected):
+    store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
+    store._read_json = AsyncMock(return_value={"accounts": accounts})
+    assert await store.export_account_state("acme") == expected
+    store._read_json.assert_awaited_once_with("/local/_system/accounts.json")

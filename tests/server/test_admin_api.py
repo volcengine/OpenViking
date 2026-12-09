@@ -4058,7 +4058,7 @@ async def test_trusted_gateway_admin_restores_own_account_backup(
     account, user = _uid(), "gateway-admin"
     manager = trusted_admin_app.state.api_key_manager
     await manager.ensure_trusted_identities({account: {user}})
-    before = await manager.get_account_user_states(account)
+    before = (await manager.export_account_state(account))["users"]
     assert before[user]["role"] == Role.USER
     monkeypatch.setattr(admin_service.pack, "_account_manager", manager)
     backup = await admin_service.pack.backup_ovpack(
@@ -4078,7 +4078,7 @@ async def test_trusted_gateway_admin_restores_own_account_backup(
         json={"temp_file_id": "snapshot", "type": "account"},
     )
     assert resp.status_code == 200, resp.text
-    assert await manager.get_account_user_states(account) == before
+    assert (await manager.export_account_state(account))["users"] == before
     upload.cleanup.assert_awaited_once()
 
 
