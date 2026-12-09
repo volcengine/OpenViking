@@ -284,6 +284,7 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
         dsh: () => get(`${base}/dsh`),
         saveDsh: payload => get(`${base}/dsh`, null, payload),
         /** @returns {Promise<Conversation>} */
+        reviewInbox: (query) => get(`${base}/review-inbox`, query),
         conversation: ({ before } = {}) => get(`${base}/conversation`, { before }),
         /**
          * The newest page, or one of: `before` an id (the older page), `after` an id (rows since, for polling),

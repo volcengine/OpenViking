@@ -13,6 +13,7 @@
 // console/client.js is the client for it.
 
 import { readDshSettings, saveDshSettings } from './dsh.mjs';
+import { readReviewInbox } from './review-inbox.mjs';
 import { readActivity } from './activity.mjs';
 import { readChat, readChats } from './chats.mjs';
 import { readConversation } from './conversation.mjs';
@@ -61,6 +62,14 @@ const ROUTES = [
   ['runtime', ({ agent, env }) => readRuntime(agent, { env })],
   ['conversation', ({ agent, query }) => readConversation(agent, { before: int(query, 'before') })],
   // At most one of: before (older page), after (newer rows), seq (one message's turn).
+  ['review-inbox', ({ agent, query }) => {
+    const { connector, chat, thread } = Object.fromEntries(query);
+    if ((connector == null) !== (chat == null) || (thread != null && chat == null)
+      || [connector, chat, thread].some((value) => value != null && (!value || value.length > 240))) {
+      throw new ApiError(400, 'invalid_query');
+    }
+    return readReviewInbox(agent, { connector, chat, thread, before: int(query, 'before') });
+  }],
   ['activity', ({ agent, query }) => {
     const page = { before: int(query, 'before'), after: int(query, 'after'), seq: int(query, 'seq') };
     if (Object.values(page).filter((value) => value !== null).length > 1) throw new ApiError(400, 'invalid_query');

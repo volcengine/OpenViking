@@ -1657,7 +1657,7 @@ function buildTrace(rows) {
     }
     if (kind === 'agent.turn_started') {
       startTurn(row, false);
-      for (const seq of row.detail.inboundSeqs ?? [row.inboundSeq]) {
+      for (const seq of Array.isArray(row.detail.inboundSeqs) ? row.detail.inboundSeqs : [row.inboundSeq]) {
         const message = pendingMessages.get(seq);
         if (message && !message.claimed) { message.claimed = true; open.messages.push(message.row); noteChat(open, message.row); }
       }
@@ -1683,7 +1683,7 @@ function buildTrace(rows) {
       continue;
     }
     if (kind === 'agent.steered') {
-      for (const seq of row.detail.inboundSeqs ?? [row.inboundSeq]) {
+      for (const seq of Array.isArray(row.detail.inboundSeqs) ? row.detail.inboundSeqs : [row.inboundSeq]) {
         const message = pendingMessages.get(seq);
         if (message && !message.claimed) { message.claimed = true; open.messages.push(message.row); }
       }
@@ -1850,8 +1850,10 @@ async function renderActivity(seq) {
       : filter === 'turns' ? item.type === 'turn'
         : item.type === 'turn' ? turnIssue(item) : looseIssue(item));
     if (focusSeq) {
-      // The focused turn is the one whose messages include the seq.
-      const turn = items.find((item) => item.type === 'turn' && item.messages.some((row) => row.inboundSeq === focusSeq));
+      const turn = items.find((item) => item.type === 'turn' && (
+        item.messages.some((row) => row.inboundSeq === focusSeq) ||
+        [item.start, item.end, ...item.steps.filter((step) => step.type === 'input').map((step) => step.row)]
+          .some((row) => row && (row.inboundSeq === focusSeq || (Array.isArray(row.detail.inboundSeqs) && row.detail.inboundSeqs.includes(focusSeq))))));
       list.replaceChildren(turn ? turnView(turn, openKeys, { focus: true })
         : h('div', { class: 'empty' }, first.focus?.missing ? t("没有找到这条消息的处理记录。") : t("这条消息还没有进入 Router 的回合。")),
         ...items.filter((item) => item !== turn && item.type === 'turn').map((item) => turnView(item, openKeys)));

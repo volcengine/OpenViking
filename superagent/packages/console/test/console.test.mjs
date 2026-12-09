@@ -295,6 +295,39 @@ test('console lists every chat of a channel and shows one chat\'s messages', asy
   });
 });
 
+test('a secondary batch member has a focused trace and shared input evidence without inheriting the primary decision', async () => {
+  await withConsole(async ({ get, dataDir }) => {
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.exec(`
+      ALTER TABLE connector_events ADD COLUMN connector_instance TEXT DEFAULT 'lark';
+      ALTER TABLE task_inputs ADD COLUMN seq INTEGER;
+      ALTER TABLE task_rounds ADD COLUMN origin_seq INTEGER;
+      ALTER TABLE tasks ADD COLUMN origin_seq INTEGER;
+      INSERT INTO activities(kind,title,inbound_seq,detail_json,occurred_at_ms)
+        VALUES ('agent.steered','batch',20,'{"inboundSeqs":[20,21]}',100),
+               ('agent.steered','invalid',20,'{"inboundSeqs":22}',102),
+               ('agent.steered','invalid',20,'{broken',103),
+               ('agent.turn_completed','done',20,'{"inboundSeqs":[20,21]}',104);
+      INSERT INTO decisions VALUES ('lark','e20',20,'scope','silent',110,NULL);
+    `);
+    db.close();
+
+    const focus = await get('/api/instances/alpha/activity?seq=21');
+    assert.equal(focus.status, 200);
+    assert.equal(focus.body.activities[0].kind, 'agent.turn_started');
+    assert.equal(focus.body.activities.at(-1).kind, 'agent.turn_completed');
+    assert.ok(focus.body.activities.some(row => row.kind === 'agent.steered' && row.detail.inboundSeqs?.includes?.(21)));
+    const inbox = await get('/api/instances/alpha/review-inbox?connector=lark&chat=oc_1');
+    assert.equal(inbox.status, 200);
+    const bySeq = new Map(inbox.body.entries.map(row => [row.seq, row]));
+    assert.equal(bySeq.get(21).routerInput, true);
+    assert.equal(bySeq.get(21).ledger, null);
+    assert.equal(bySeq.get(20).ledger, 'silent');
+    assert.equal(bySeq.get(22).routerInput, false);
+    assert.equal((await get('/api/instances/alpha/review-inbox?thread=alone')).status, 400);
+  });
+});
+
 test('console reads the activity trace, a page at a time, live after an id, and one message\'s turn', async () => {
   await withConsole(async ({ get, dataDir, before }) => {
     const all = await get('/api/instances/alpha/activity');
