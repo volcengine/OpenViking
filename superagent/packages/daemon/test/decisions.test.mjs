@@ -146,7 +146,7 @@ describe('turn-end decision settlement', () => {
     for (const [index, item] of submitted.entries()) {
       assert.equal(item.seq, row.seq);
       assert.equal(item.receiptId, undefined);
-      assert.match(item.text, /^\[chat=oc_p2p12345678 source=lark chat_type=p2p msg=om_forgot1234567 event=message:om_forgot1234567 time=\S+ from=\S+ undecided=1\] hello$/);
+      assert.match(item.text, /^\[chat=oc_p2p12345678 source=lark chat_type=p2p message_id=om_forgot1234567 event=message:om_forgot1234567 time=\S+ from=\S+ undecided=1\] hello$/);
       assert.equal(logs.filter((line) => line.message === 'decision_nudged')[index].reminder, index + 1);
     }
     assert.doesNotMatch(JSON.stringify(logs), /oc_p2p|om_forgot/);
@@ -235,7 +235,7 @@ describe('turn-end decision settlement', () => {
     // The timer reminds, mid-turn, with the input's seq.
     assert.equal(await fire(), 1);
     assert.deepEqual(activities.slice(1).map(({ status, inboundSeq }) => [status, inboundSeq]), [['NUDGED', held.seq]]);
-    assert.match(submitted.at(-1).text, /msg=om_heldA12345678 [^\]]* undecided=1\]/);
+    assert.match(submitted.at(-1).text, /message_id=om_heldA12345678 [^\]]* undecided=1\]/);
     assert.equal(submitted.at(-1).seq, held.seq);
     // Then the shared turn-end steps: two more reminders, then MISSING.
     await turn([held.seq]);
@@ -287,10 +287,10 @@ describe('turn-end decision settlement', () => {
     const mail = store.ingest(mailEvent({ uid: 7 })).inbound;
     await turn([card.seq, quote.seq, group.seq, mail.seq]);
     assert.deepEqual(activities.map(({ inboundSeq }) => inboundSeq), [card.seq, quote.seq, group.seq]);
-    const line = (messageId) => submitted.find((item) => item.text.includes(` msg=${messageId} `)).text;
+    const line = (messageId) => submitted.find((item) => item.text.includes(` message_id=${messageId} `)).text;
     assert.match(line('om_quoteMe123456'), / reply_to=me undecided=1\]/);
     assert.match(line('ca_answer1234567'), / reply_to=me undecided=1\]/);
-    assert.match(line('om_ambient123456'), /msg=om_ambient123456 [^\]]* undecided=1\]/);
+    assert.match(line('om_ambient123456'), /message_id=om_ambient123456 [^\]]* undecided=1\]/);
     assert.deepEqual([settlement().expected_unsettled, settlement().optional_unsettled, settlement().nudged], [3, 1, 3]);
   });
 
@@ -340,7 +340,7 @@ describe('loop-stopped turn recovery', () => {
     // settled it.
     await stopped([looped.seq, waiting.seq, older.seq, mail.seq]);
     assert.deepEqual(submitted.map((item) => item.seq), [waiting.seq, older.seq, mail.seq]);
-    assert.match(submitted[0].text, /msg=om_waiting123456 event=message:om_waiting123456 [^\]]* undecided=1\] hello$/);
+    assert.match(submitted[0].text, /message_id=om_waiting123456 event=message:om_waiting123456 [^\]]* undecided=1\] hello$/);
     assert.deepEqual(logs.filter((line) => line.message === 'stopped_turn_settlement').at(-1),
       { message: 'stopped_turn_settlement', decided: 1, redelivered: 3, missing: 0 });
     assert.deepEqual(activities.map(({ status, inboundSeq, metadata }) => [status, inboundSeq, metadata.expectation]),

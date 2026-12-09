@@ -157,12 +157,12 @@ describe('daemon context block', () => {
     const woken = say({ messageId: 'om_wake', content: '@bot 看看' });
 
     const block = context(woken, { canList: true });
-    assert.equal(block[0], '[daemon context msg=om_wake: the last 20 of the 25 lines in this chat since your last input from it, '
+    assert.equal(block[0], '[daemon context message_id=om_wake: the last 20 of the 25 lines in this chat since your last input from it, '
       + 'oldest first; list_chat_messages reads the earlier ones]');
     assert.deepEqual(block.slice(1).map((line) => line.split(': ')[1]), Array.from({ length: 20 }, (_, i) => `held ${i + 6}`));
     // Without history to read, the header only counts.
     assert.equal(context(woken)[0],
-      '[daemon context msg=om_wake: the last 20 of the 25 lines in this chat since your last input from it, oldest first]');
+      '[daemon context message_id=om_wake: the last 20 of the 25 lines in this chat since your last input from it, oldest first]');
   });
 
   it('shows what came since the last input, and never fewer than five lines when the chat has them', () => {
@@ -171,17 +171,17 @@ describe('daemon context block', () => {
     say({ messageId: 'om_h2', content: 'held 2' }, 'held');
     const woken = say({ messageId: 'om_wake', content: 'and now?' });
     assert.deepEqual(context(woken, { canList: true }), [
-      '[daemon context msg=om_wake: the last 5 lines before it in this chat, oldest first]',
-      '- 2026-12-01T09:05Z from=ou-qin msg=om_r5: routed 5', '- 2026-12-01T09:06Z from=ou-qin msg=om_r6: routed 6',
-      '- 2026-12-01T09:07Z from=ou-qin msg=om_r7: routed 7', '- 2026-12-01T09:08Z from=ou-qin msg=om_h1: held 1',
-      '- 2026-12-01T09:09Z from=ou-qin msg=om_h2: held 2']);
+      '[daemon context message_id=om_wake: the last 5 lines before it in this chat, oldest first]',
+      '- 2026-12-01T09:05Z from=ou-qin message_id=om_r5: routed 5', '- 2026-12-01T09:06Z from=ou-qin message_id=om_r6: routed 6',
+      '- 2026-12-01T09:07Z from=ou-qin message_id=om_r7: routed 7', '- 2026-12-01T09:08Z from=ou-qin message_id=om_h1: held 1',
+      '- 2026-12-01T09:09Z from=ou-qin message_id=om_h2: held 2']);
 
     // Eight lines since the last input: all of them, more than the floor.
     for (let i = 3; i <= 10; i += 1) say({ messageId: `om_h${i}`, content: `held ${i}` }, 'held');
     const later = say({ messageId: 'om_later', content: 'still there?' });
     const block = context(later, { canList: true });
-    assert.equal(block[0], '[daemon context msg=om_later: the last 8 lines before it in this chat, oldest first]');
-    assert.equal(block.at(-1), '- 2026-12-01T09:18Z from=ou-qin msg=om_h10: held 10');
+    assert.equal(block[0], '[daemon context message_id=om_later: the last 8 lines before it in this chat, oldest first]');
+    assert.equal(block.at(-1), '- 2026-12-01T09:18Z from=ou-qin message_id=om_h10: held 10');
   });
 
   it('opens a short thread with its root and points a long one at the thread\'s history', () => {
@@ -191,13 +191,13 @@ describe('daemon context block', () => {
     say({ messageId: 'om_chat', content: 'not in the thread' }, 'held');
     const short = say({ ...thread, messageId: 'om_t2', content: '@bot 定一下' });
     assert.deepEqual(context(short, { canList: true }), [
-      '[daemon context msg=om_t2: the last 2 lines before it in this thread, oldest first]',
-      '- 2026-12-01T09:01Z from=ou-qin msg=om_root: 发版计划', '- 2026-12-01T09:02Z from=ou-qin msg=om_t1: 周五？']);
+      '[daemon context message_id=om_t2: the last 2 lines before it in this thread, oldest first]',
+      '- 2026-12-01T09:01Z from=ou-qin message_id=om_root: 发版计划', '- 2026-12-01T09:02Z from=ou-qin message_id=om_t1: 周五？']);
 
     for (let i = 1; i <= 22; i += 1) say({ ...thread, messageId: `om_th${i}`, content: `thread ${i}` }, 'held');
     const long = context(say({ ...thread, messageId: 'om_t3', content: '@bot 然后呢' }), { canList: true });
-    assert.equal(long[0], '[daemon context msg=om_t3: the last 20 of the 22 lines in this thread since your last input from it, '
+    assert.equal(long[0], '[daemon context message_id=om_t3: the last 20 of the 22 lines in this thread since your last input from it, '
       + 'oldest first; list_thread_messages reads the earlier ones]');
-    assert.equal(long[1], '- 2026-12-01T09:07Z from=ou-qin msg=om_th3: thread 3');
+    assert.equal(long[1], '- 2026-12-01T09:07Z from=ou-qin message_id=om_th3: thread 3');
   });
 });

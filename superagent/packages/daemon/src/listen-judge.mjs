@@ -89,7 +89,7 @@ function combined(probabilities) {
 }
 
 // One line of chat text as the judge sees it: flat, without anything that
-// could pass for the daemon's own markup (`[daemon …]`, `[chat=… msg=…]`) or
+// could pass for the daemon's own markup (`[daemon …]`, `[chat=… message_id=…]`) or
 // for the wrapper tags of this prompt, and clipped.
 const DAEMON_MARKUP = /\[\s*(?:daemon\b|[a-z_]+=)[^\]]*\]/gi;
 const WRAPPER_TAGS = /<\s*\/?\s*(?:profile|context|messages|instructions|output_contract)\b[^>]*>/gi;

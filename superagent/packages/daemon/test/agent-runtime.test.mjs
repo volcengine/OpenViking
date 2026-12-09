@@ -1692,7 +1692,7 @@ describe('[contract] a /runtime switch hands on what it cut off', () => {
     assert.deepEqual(seqsOf(backends.claude.submitted), [[null, rows.opened.seq, rows.steered.seq, rows.unstarted.seq]]);
     const [notice, ...lines] = backends.claude.submitted[0];
     assert.match(notice.text, /^\[daemon notice\] \/runtime switched from codex to you/);
-    assert.deepEqual(lines.map((item) => /msg=(om-\w+)/.exec(item.text)[1]), ['om-a1', 'om-b1', 'om-c1']);
+    assert.deepEqual(lines.map((item) => /message_id=(om-\w+)/.exec(item.text)[1]), ['om-a1', 'om-b1', 'om-c1']);
     assert.deepEqual(backends.codex.submitted, []);
     assert.deepEqual(seen.failed, []);
   });

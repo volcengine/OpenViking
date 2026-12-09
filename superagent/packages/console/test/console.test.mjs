@@ -84,7 +84,7 @@ function seedDatabase(file) {
   activity.run('message.received', '收到消息', '上个会话的消息', 'p2p', 5, null, 'DONE', '{}', NOW - 9500);
   activity.run('message.received', '收到消息', '帮我看下接入指南', 'p2p', 7, null, 'DONE', '{}', NOW - 5000);
   activity.run('agent.turn_started', '开始一轮', '', 'p2p', 7, null, null,
-    JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark msg=om_7 event=e7 from=Ada owner=1] @Zayn 帮我看下接入指南' }), NOW - 4900);
+    JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark message_id=om_7 event=e7 from=Ada owner=1] @Zayn 帮我看下接入指南' }), NOW - 4900);
   activity.run('agent.tool_called', '调用工具', 'mcp__personal_agent__openviking_find', 'p2p', 7, null, 'RUNNING', '{"toolName":"mcp__personal_agent__openviking_find"}', NOW - 4800);
   activity.run('delivery.sent', '已回复', '已整理好', 'p2p', 7, 1, 'SENT', '{"action":"message.reply"}', NOW - 4000);
   activity.run('agent.turn_completed', '完成一轮', '', 'p2p', 7, null, 'completed',
@@ -130,8 +130,10 @@ function seedDatabase(file) {
   sent.run(12, 'message.send', JSON.stringify({ chat_id: 'oc_1', content: { type: 'markdown', text: '发错了' } }), 'SENT', 'om_r12', NOW - 30_000, NOW - 30_000);
   sent.run(13, 'message.retract', JSON.stringify({ message_id: 'om_r12' }), 'SENT', null, NOW - 29_000, NOW - 29_000);
   sent.run(14, 'message.send', JSON.stringify({ chat_id: 'oc_1', content: { type: 'markdown', text: '没发出去' } }), 'FAILED', null, NOW - 20_000, null);
+  // Deliberately mix the current message_id= tag with the legacy msg= tag so
+  // console sender-name parsing keeps working on historical stored turns.
   activity.run('agent.turn_started', '开始一轮', '', 'group', 20, null, null,
-    JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark msg=om_20 event=e20 from=Ada] @Zayn 周报发了吗\n[chat=oc_1 source=lark msg=om_21 event=e21 from=Bob] [图片]' }), NOW - 58_000);
+    JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark message_id=om_20 event=e20 from=Ada] @Zayn 周报发了吗\n[chat=oc_1 source=lark msg=om_21 event=e21 from=Bob] [图片]' }), NOW - 58_000);
   db.prepare(`INSERT INTO timers(timer_id, title, text, timezone, next_run_at_ms, schedule_json, delivery_json, created_at_ms)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run('tm_1', '汇总当天进展', '汇总', 'Asia/Shanghai', NOW + 3_600_000,
     '{"type":"daily","time":"18:00"}', '{"mode":"owner"}', NOW);

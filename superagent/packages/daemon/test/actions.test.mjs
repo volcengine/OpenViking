@@ -763,7 +763,7 @@ describe('agent tools', () => {
     const { call, connectors, inbound, store } = setup(t, { ids: ['lark', 'slack'] });
     inbound({ messageId: 'om_inThread12345', chatId: 'oc_group12345678', threadId: 'omt_topic1234567' });
     inbound({ messageId: 'om_mainChat12345', chatId: 'oc_group12345678' });
-    // A card action's msg= is internal; the reply goes to its card.
+    // A card action's message_id= is internal; the reply goes to its card.
     inbound({ messageId: 'ca_cardAction123', chatId: 'oc_group12345678', threadId: 'omt_topic7654321',
       messageType: 'card_action', parentId: 'om_card123456789' });
     inbound({ source: 'slack', messageId: 'sl:T1:C1:1700000001.000200', chatId: 'C1', threadId: '1700000000.000100',
@@ -1218,7 +1218,7 @@ describe('decision references', () => {
     const work = store.ingest(subjectEvent({ instance: 'calendar-work', eventId: 'reminder-1' })).inbound;
 
     await assert.rejects(send(call, 'om_twice123456789'),
-      (error) => error.code === 'unknown_decision' && /msg= is not accepted/.test(error.message));
+      (error) => error.code === 'unknown_decision' && /message_id= is not accepted/.test(error.message));
     await assert.rejects(send(call, 'evt-edited', { response_to_id: 'om_twice123456789' }),
       (error) => error.code === 'attribution_rejected');
     await assert.rejects(send(call, 'reminder-1'),
@@ -1243,15 +1243,15 @@ describe('decision references', () => {
 
     const stale = await reply('evt-question').catch((error) => error);
     assert.equal(stale.code, 'stale_decision');
-    assert.doesNotMatch(stale.message, /msg=/);
+    assert.doesNotMatch(stale.message, /message_id=/);
     // It is no longer in the inbox, so the refusal quotes it.
     assert.match(stale.detail, /^event=evt-follow-up time=\S+Z from=\S+: hello$/);
     // Copy the tag the hint names from the newer input's line, as the model would.
     const [, tag] = /use the newest (\w+)= as decision_id/.exec(stale.message);
     const line = formatInboundLine(followUp);
-    const wrong = await reply(/ msg=(\S+)/.exec(line)[1]).catch((error) => error);
+    const wrong = await reply(/ message_id=(\S+)/.exec(line)[1]).catch((error) => error);
     assert.equal(wrong.code, 'unknown_decision');
-    assert.match(wrong.message, /not the event= of an accepted .* \(msg= is not accepted\)/);
+    assert.match(wrong.message, /not the event= of an accepted .* \(message_id= is not accepted\)/);
     await reply(new RegExp(` ${tag}=(\\S+)`).exec(line)[1]);
     // The reply still answers the question it targets.
     assert.deepEqual(outbox(store), [question.seq]);
@@ -1391,7 +1391,7 @@ describe('owner notices and owner-only actions', () => {
     store.ingest(chatEvent({ messageId: 'om_alice12345678', eventId: 'evt-alice', chatId: 'oc_group12345678',
       chatType: 'group', senderId: 'ou_alice12345678' }));
     // The mail line carries its reply target.
-    assert.match(formatInboundLine(mail), /^\[source=email kind=email\.received msg=mail:1:7 event=imap:1:7 subject=thread:gmail:100 /);
+    assert.match(formatInboundLine(mail), /^\[source=email kind=email\.received message_id=mail:1:7 event=imap:1:7 subject=thread:gmail:100 /);
 
     const reply = (decision, text) => call('reply_message', { message_id: 'mail:1:7', markdown: text, decision_id: decision });
     for (const [decision, text] of [['evt-hello', 'borrowed'], ['imap:1:7', 'proposed'], ['evt-alice', 'asked by a colleague']]) {
@@ -1433,7 +1433,7 @@ describe('owner notices and owner-only actions', () => {
     store.ingest(mailEvent({ uid: 7, instance: 'email-gmail', reply: { from: 'me@gmail.com', to, subject: 'Re: a' } }));
     const qq = mailEvent({ uid: 8, instance: 'email-qq', thread: 'gmail:108', reply: { from: 'me@qq.com', to, subject: 'Re: b' } });
     store.ingest(qq);
-    assert.match(formatInboundLine(qq), /^\[source=email instance=email-qq kind=email\.received msg=mail:1:8 /);
+    assert.match(formatInboundLine(qq), /^\[source=email instance=email-qq kind=email\.received message_id=mail:1:8 /);
 
     // source=email names the connector; the mailbox the mail arrived in answers.
     await call('reply_message', { source: 'email', message_id: 'mail:1:8', markdown: '好的', decision_id: 'imap:1:8' });
@@ -1596,7 +1596,7 @@ describe('owner notices and owner-only actions', () => {
     await harness.deliverNote(pressed, approvalNote(pressed.question.draft, settled));
     assert.equal(input.length, 1);
     assert.equal(input[0].seq, null);
-    assert.equal(input[0].text.replace(/ time=\S+/, ''), '[chat=oc_p2p12345678 source=lark chat_type=p2p msg=ca_card-click-1 event=card-click-1 '
+    assert.equal(input[0].text.replace(/ time=\S+/, ''), '[chat=oc_p2p12345678 source=lark chat_type=p2p message_id=ca_card-click-1 event=card-click-1 '
       + `card=${CARD} from=${OWNER.id.slice(0, 11)} reply_to=me] [mail reply sent] `
       + '{"subject":"Re: 周四开会？","to":["alice@example.com"],"text":"周五下午三点可以，回头见","edited_by_owner":true}');
   });
@@ -1786,7 +1786,7 @@ describe('stay_silent decisions', () => {
     const { store, call, inbound } = setupOn(t);
     inbound({ messageId: 'om_known12345678', chatId: 'oc_known12345678' });
     await assert.rejects(call('stay_silent', { decision_id: 'om_known12345678' }),
-      (error) => error.code === 'unknown_decision' && /^Silence not recorded: .*msg= is not accepted/.test(error.message));
+      (error) => error.code === 'unknown_decision' && /^Silence not recorded: .*message_id= is not accepted/.test(error.message));
     store.ingest(subjectEvent({ instance: 'calendar-personal', eventId: 'reminder-1' }));
     const work = store.ingest(subjectEvent({ instance: 'calendar-work', eventId: 'reminder-1' })).inbound;
     await assert.rejects(call('stay_silent', { decision_id: 'reminder-1' }),
@@ -2474,7 +2474,7 @@ describe('workers scheduler', () => {
     await new Promise((resolve) => setImmediate(resolve));
     const [report] = reports().slice(-1);
     assert.match(report, /^\[task report\] task=t1 round=2 state=done /);
-    assert.match(report, /\norigin: chat=\S+ source=lark chat_type=group msg=om_followMore1234 event=message:om_followMore1234\n/);
+    assert.match(report, /\norigin: chat=\S+ source=lark chat_type=group message_id=om_followMore1234 event=message:om_followMore1234\n/);
     await call('reply_message', {
       message_id: 'om_followMore1234', markdown: '我来处理', interim: true, decision_id: 'message:om_followMore1234',
     });
@@ -2526,7 +2526,7 @@ describe('workers scheduler', () => {
 
     store.ingest(chatEvent({ messageId: 'om_progAsk123456', chatType: 'group', chatId: 'oc_group12345678', content: '我那个问题怎么样了' }));
     assert.match((await call('task_list', { for_event: 'message:om_progAsk123456' })).text, /^t1 \[done\] "查 X" .* · result sent 0m ago/);
-    assert.match((await call('task_list', { task_id: 't1' })).text, /\nsent \S+Z as msg=\S*: X 慢是因为缺索引\n/);
+    assert.match((await call('task_list', { task_id: 't1' })).text, /\nsent \S+Z as message_id=\S*: X 慢是因为缺索引\n/);
     store.ingest(chatEvent({ messageId: 'om_progOther1234', chatType: 'group', chatId: 'oc_group12345678', senderId: 'ou_someoneElse12' }));
     assert.equal((await call('task_list', { for_event: 'message:om_progOther1234' })).text, 'No tasks asked for by that person in this chat.');
     store.ingest(chatEvent({ messageId: 'om_progElse12345', chatType: 'group', chatId: 'oc_otherGroup1234' }));
