@@ -878,7 +878,7 @@ export class TaskManager {
         task.id, task.round ?? 1, task.turns, from, task.model ?? this.runtimes?.modelFor?.(from)?.model ?? null, session, transcript, to, settings.model, reason,
         clip(detail, 600), this.now());
     }
-    this.db.prepare('UPDATE tasks SET runtime = ?, model = ?, effort = ?, native_session = NULL, updated_at_ms = ? WHERE id = ?')
+    this.db.prepare('UPDATE tasks SET runtime = ?, model = ?, effort = ?, native_session = NULL, last_session = NULL, updated_at_ms = ? WHERE id = ?')
       .run(to, settings.model, settings.effort, this.now(), task.id);
     this.recordActivity('task.runtime_switched', {
       summary: `${task.id} ${from} → ${to} (${reason})${detail ? `: ${clip(detail, 160)}` : ''}`,

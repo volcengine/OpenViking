@@ -189,9 +189,10 @@ function modelEffortVariants(runtime, modelId, models = []) {
 }
 
 function effortInline(item, defaultLabel = t("默认"), { compactFollow = false } = {}) {
-  const effort = item?.effort || '';
-  const fallback = item?.defaultEffort || inferredModelEffort(item);
-  const followsRouter = item?.effortSource === 'router';
+  const modelEffort = item?.runtime === 'agy' ? splitModelEffort(item.model)?.effort : '';
+  const effort = item?.effort || modelEffort;
+  const fallback = inferredModelEffort(item);
+  const followsRouter = (item?.effort ? item.effortSource : item?.modelSource) === 'router';
   if (effort) {
     const chip = h('span', { class: 'chip' }, effort);
     if (!followsRouter) return chip;
@@ -874,7 +875,7 @@ async function renderTasks(seq) {
           h('span', { class: `count num ${tasks.length ? '' : 'zero'}`.trim() }, tasks.length)),
         columnCards(tasks, key, filter === 'all' && (key === 'done' || key === 'other') ? 4 : Infinity, {
           filtered: Boolean(query),
-          writable: Boolean(data.writable),
+          writable: !sourceState.id && Boolean(data.writable),
         }));
     }).filter(Boolean);
     boardWrap.replaceChildren(h('div', { class: 'board', style: `--cols:${columns.length}` }, columns));
@@ -1006,20 +1007,25 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
     try {
       task = await api().task(taskId);
     } catch (error) {
-      if (instance === state.instance && !drawer.hidden) body.replaceChildren(h('div', { class: 'section' }, h('div', { class: 'banner bad' }, errorText(error))));
+      if (instance === state.instance && !drawer.hidden) {
+        body.replaceChildren(h('div', { class: 'section' },
+          notice ? h('div', { class: 'task-stop-note ok', role: 'status' }, notice) : null,
+          h('div', { class: 'banner bad' }, errorText(error))));
+      }
       return;
     }
     if (instance !== state.instance || drawer.hidden) return;
     const [statusText, tone] = TASK_STATUS[task.status] ?? [task.status, ''];
     const live = isLiveTask(task);
-    const canStop = live && Boolean(task.writable);
+    const local = !sourceState.id;
+    const canStop = local && live && Boolean(task.writable);
     const taskEffort = task.effort || inferredModelEffort(task);
     let confirming = Boolean(initialConfirm && canStop);
     let stopping = false;
     let stopError = '';
     const stopArea = h('div', { class: 'task-stop-area' });
 
-    const triggerStopBtn = live ? h('button', {
+    const triggerStopBtn = local && live ? h('button', {
       class: 'btn small danger', type: 'button',
       disabled: !canStop,
       title: canStop ? t("结束这个任务") : t("配置管理台 API Key 后可在页面结束任务，或在私聊发送 /tasks stop {0}", task.id),
@@ -1037,17 +1043,25 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
       stopping = true;
       stopError = '';
       drawStopArea();
+      let result = t("已结束任务。请求人不会自动收到通知，未读的追加消息已交回 Router。");
       try {
         await api().stopTask(task.id, {});
-        if (instance !== state.instance || drawer.hidden) return;
-        if (state.page === 'tasks' || state.page === 'status') void render();
-        await drawTask(false, t("已结束任务。请求人不会自动收到通知，未读的追加消息已交回 Router。"));
       } catch (error) {
         if (instance !== state.instance || drawer.hidden) return;
-        stopping = false;
-        stopError = TASK_STOP_ERRORS[error?.code] ?? errorText(error);
-        drawStopArea();
+        if (error?.code !== 'task_already_ended') {
+          stopping = false;
+          stopError = TASK_STOP_ERRORS[error?.code] ?? errorText(error);
+          drawStopArea();
+          return;
+        }
+        result = TASK_STOP_ERRORS.task_already_ended;
       }
+      if (instance !== state.instance || drawer.hidden) return;
+      confirming = false;
+      triggerStopBtn.disabled = true;
+      drawStopArea();
+      if (state.page === 'tasks' || state.page === 'status') void render();
+      await drawTask(false, result);
     }
 
     function drawStopArea() {
@@ -1059,7 +1073,7 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
           h('div', { class: 'service-confirm-actions' },
             h('button', { class: 'btn small', type: 'button', disabled: stopping, onclick: () => { confirming = false; stopError = ''; drawStopArea(); triggerStopBtn?.focus(); } }, t("取消")),
             h('button', { class: 'btn small danger', type: 'button', disabled: stopping, 'data-confirm-stop': '1', onclick: runStop }, stopping ? t("正在结束…") : t("确认结束")))));
-      } else if (live && !canStop) {
+      } else if (local && live && !canStop) {
         nodes.push(h('div', { class: 'muted small-line' }, t("只读模式：配置 API Key 后可在此结束，或在私聊发送 "), h('span', { class: 'mono' }, `/tasks stop ${task.id}`), t("。")));
       }
       if (stopError) nodes.push(h('div', { class: 'banner bad', role: 'status' }, stopError));

@@ -1492,6 +1492,35 @@ test('console reads active agy worker sessions via last_session before native_se
       { role: 'tool', text: 'run_command {"CommandLine":"npm test"}' },
       { role: 'worker', text: 'Tests are passing.' },
     ]);
+
+    // Old databases can retain the previous runtime's session after a handover.
+    const moved = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    moved.exec("CREATE TABLE task_handovers(task_id TEXT, turn INTEGER)");
+    moved.exec("INSERT INTO task_handovers VALUES ('t244', 1)");
+    moved.exec("UPDATE tasks SET runtime = 'claude' WHERE id = 't244'");
+    moved.close();
+    assert.equal((await get('/api/instances/alpha/tasks/t244')).body.hasSession, false);
+    assert.equal((await get('/api/instances/alpha/tasks/t244/session')).body.state, 'none');
+  });
+});
+
+test('console reads Qoder sessions from the configured site and directory', async () => {
+  await withConsole(async ({ get, dataDir, manifest, root }) => {
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.exec("UPDATE tasks SET runtime = 'qoder', native_session = 'session-q' WHERE id = 't1'");
+    db.close();
+    const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    for (const [site, key] of [['cn', 'QODERCN_CONFIG_DIR'], ['global', 'QODER_CONFIG_DIR']]) {
+      config.env.OV_SUPERAGENT_QODER_SITE = site;
+      config.env[key] = path.join(root, site);
+      fs.writeFileSync(manifest, JSON.stringify(config));
+      const dir = path.join(config.env[key], 'projects', 'worker');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'session-q.jsonl'), JSON.stringify({ type: 'user', message: { content: site } }));
+      const { body } = await get('/api/instances/alpha/tasks/t1/session');
+      assert.equal(body.state, 'ok');
+      assert.deepEqual(body.entries, [{ role: 'input', text: site }]);
+    }
   });
 });
 

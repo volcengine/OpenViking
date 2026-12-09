@@ -242,7 +242,7 @@ export function createServiceControl({ h, client, show, pageHead, refreshButton,
 
   // Tokenize JSON-like structured log payloads (including truncated lines ending
   // with `…`) into syntax-highlighted spans without altering row.textContent.
-  const JSON_TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false)\b|\b(null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}\[\]:,])/g;
+  const JSON_TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false)\b|\b(null)\b|((?<!\w)-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|([{}\[\]:,])/g;
   const PLAIN_TOKEN = /("(?:\\.|[^"\\])*")|(\b[A-Za-z_][A-Za-z0-9_.-]*)(=)|(\b(?:true|false)\b)|(\bnull\b)|(\b\d+(?:\.\d+)?(?:ms|s)?\b)/g;
 
   function highlightJson(text) {
@@ -275,7 +275,15 @@ export function createServiceControl({ h, client, show, pageHead, refreshButton,
 
   function highlightPlain(text) {
     const trimmed = text.trimStart();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) return highlightJson(text);
+    if (trimmed.startsWith('{')) return highlightJson(text);
+    if (trimmed.startsWith('[')) {
+      try {
+        JSON.parse(trimmed);
+        return highlightJson(text);
+      } catch {
+        // A plain log message can start with a timestamp or a level in brackets.
+      }
+    }
     const frag = document.createDocumentFragment();
     let last = 0;
     PLAIN_TOKEN.lastIndex = 0;
