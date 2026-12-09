@@ -99,28 +99,8 @@ export function isServerUrl(value) {
   }
 }
 
-/**
- * The key travels as an HTTP header value, which takes printable ASCII only: a full-width or CJK character made the
- * request fail before it was sent, reported as an unreachable server. Empty means no key.
- */
-export function isSendableApiKey(value) {
-  return /^[\x20-\x7e]*$/u.test(String(value));
-}
-
-/** The text that refuses an API key `isSendableApiKey` rejects; `name` is the flag or env name, or "" at the prompt. */
-export function apiKeyProblem(t, name = "") {
-  return name
-    ? t(`Invalid ${name}: the API key contains characters other than printable ASCII (such as full-width or CJK characters), which cannot be sent in a request header. Copy the key again.`,
-      `${name} 无效：API key 含有可打印 ASCII 以外的字符（例如全角或中文字符），无法放进请求头发送。请重新复制密钥。`)
-    : t("The API key contains characters other than printable ASCII (such as full-width or CJK characters), which cannot be sent in a request header. Copy the key again.",
-      "API key 含有可打印 ASCII 以外的字符（例如全角或中文字符），无法放进请求头发送。请重新复制密钥。");
-}
-
-/** A server URL or API key that cannot be used is a usage error, like an unknown argument. `argv` tells a flag from the env name. */
+/** A server URL that cannot be used is a usage error, like an unknown argument. `argv` tells a flag from the env name. */
 export function checkConnectionArgs(options, argv, t) {
-  if (options.apiKey !== UNSET && !isSendableApiKey(options.apiKey)) {
-    throw new InstallerExit(2, apiKeyProblem(t, argv.includes("--api-key") ? "--api-key" : "OPENVIKING_API_KEY"), { usage: true });
-  }
   if (options.url && !isServerUrl(options.url)) {
     const name = argv.includes("--url") ? "--url" : "OPENVIKING_URL";
     throw new InstallerExit(2, t(

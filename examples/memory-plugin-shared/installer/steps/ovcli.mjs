@@ -3,7 +3,7 @@
 
 import fs from "node:fs";
 
-import { apiKeyProblem, isSendableApiKey, isServerUrl } from "../args.mjs";
+import { isServerUrl } from "../args.mjs";
 import { DEFAULT_SERVER_URL, SERVICE_URLS, UNSET } from "../catalog.mjs";
 import { StepFailure, cancelRun } from "../errors.mjs";
 import { httpGet } from "../http.mjs";
@@ -160,10 +160,6 @@ export async function promptConnection(ctx, currentUrl, currentKey) {
       reply = reply.trim();
     }
     reply ??= "";
-    if (!isSendableApiKey(reply)) {
-      ctx.error(apiKeyProblem(t));
-      continue;
-    }
     let key;
     if (reply === "-") key = "";
     else if (reply) key = reply;

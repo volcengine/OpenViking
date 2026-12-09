@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { collectArgv, isSendableApiKey, isServerUrl, parseArgs } from "./args.mjs";
+import { collectArgv, isServerUrl, parseArgs } from "./args.mjs";
 import { UNSET } from "./catalog.mjs";
 import { main } from "./install.mjs";
 import { createPlatform } from "./platform.mjs";
@@ -47,23 +47,4 @@ test("a server URL new URL() cannot read, or not http(s), is a usage error like 
   const env = await run(["--yes", "--lang", "en"], win({ OPENVIKING_URL: "not a url" }));
   assert.equal(env.status, 2, env.out);
   assert.match(env.out, /Invalid OPENVIKING_URL: not a url/u);
-});
-
-// fetch refused to build the header and the run reported "Cannot reach <url>" for a server that was fine.
-test("an API key with characters outside printable ASCII is a usage error; empty still means no key", async () => {
-  assert.equal(isSendableApiKey(""), true);
-  assert.equal(isSendableApiKey("key with spaces-_.~!"), true);
-  for (const bad of ["ｓｋ－ｆｕｌｌｗｉｄｔｈ", "sk-密钥", "sk-é", "sk\tx", "sk\r"]) assert.equal(isSendableApiKey(bad), false, JSON.stringify(bad));
-  const run = async (argv, platform) => {
-    let out = "";
-    const io = { stdout: { write: (s) => { out += s; return true; } }, stderr: { write: (s) => { out += s; return true; } }, color: false };
-    return { status: await main({ argv, platform, io, engine: { root: "/nowhere", kind: "zip", checkoutDir: null } }), out };
-  };
-  const flag = await run(["--yes", "--lang", "en", "--url", "http://127.0.0.1:9", "--api-key", "sk-密钥"], linux());
-  assert.equal(flag.status, 2, flag.out);
-  assert.match(flag.out, /^xx {2}Invalid --api-key: the API key contains characters other than printable ASCII \(such as full-width or CJK characters\), which cannot be sent in a request header\. Copy the key again\.\nUsage: install\.sh/u);
-  assert.doesNotMatch(flag.out, /密钥/u, "the key itself is not printed");
-  const env = await run(["--yes", "--lang", "zh"], win({ OPENVIKING_API_KEY: "ｓｋ" }));
-  assert.equal(env.status, 2, env.out);
-  assert.match(env.out, /OPENVIKING_API_KEY 无效：API key 含有可打印 ASCII 以外的字符/u);
 });
