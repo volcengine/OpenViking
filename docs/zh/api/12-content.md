@@ -733,6 +733,10 @@ ov attrs batch-set-tags \
 
 ### reindex()
 
+源端索引修复统一由 `reindex` 负责。OVPack 导出和备份只校验并打包源数据；
+向量快照校验发现缺失记录时，对受影响的源 URI 执行 `reindex`，等待完成后重试。
+保留语义侧文件使用 `vectors_only`；需要同时重建语义时使用 `semantic_and_vectors`。
+
 对已经存储在 OpenViking 中的现有内容，校验并修复语义产物和/或向量索引。对于 resource 和 skill，reindex 会比较正式内容与已有向量记录：缺失或过期的记录会被重建，内容已不存在的孤儿向量会被删除，状态一致的记录会被跳过。只有完整读取两边状态后才允许删除；需要无条件重建现有内容时使用 `force=true`，但完整性检查仍会执行。
 
 这个接口面向已有的 `viking://...` 内容，不负责导入新文件。常规导入请使用 [Resources](02-resources.md)。

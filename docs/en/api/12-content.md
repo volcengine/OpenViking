@@ -733,6 +733,11 @@ ov attrs batch-set-tags \
 
 ### reindex()
 
+Source index repair is handled by `reindex`. OVPack export and backup only
+validate and package source data; when vector snapshot validation finds missing
+records, run `reindex` on the affected source URIs, wait for completion, and retry.
+Use `vectors_only` to preserve semantic sidecars or `semantic_and_vectors` to rebuild semantics too.
+
 Validate and repair semantic and/or vector artifacts for existing content already stored in OpenViking. For resources and skills, reindex compares persisted content with existing vector records: missing or stale records are rebuilt, vector records whose content no longer exists are deleted, and matching records are skipped. Deletion is allowed only after both sides are read completely. Use `force=true` to rebuild existing content unconditionally; completeness checks still apply.
 
 This API operates on existing `viking://...` content. It does not import new files. For normal ingestion, use [Resources](02-resources.md).

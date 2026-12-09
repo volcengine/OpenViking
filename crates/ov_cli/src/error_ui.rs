@@ -18,6 +18,7 @@ const CARD_WIDTH: usize = 72;
 pub(crate) struct ErrorAction {
     command: String,
     description: String,
+    copyable: bool,
 }
 
 impl ErrorAction {
@@ -25,7 +26,13 @@ impl ErrorAction {
         Self {
             command: command.into(),
             description: description.into(),
+            copyable: false,
         }
+    }
+
+    fn copyable(mut self) -> Self {
+        self.copyable = true;
+        self
     }
 }
 
@@ -319,6 +326,11 @@ pub(crate) fn report_for_runtime_error(command: impl Into<String>, error: &Error
             }
             report
         }
+        Error::Api { message, details: Some(details), .. }
+            if details["reason"] == "incomplete_vector_index" =>
+        {
+            ovpack_index_error_report(command, error.code(), message, details, language)
+        }
         Error::Api { message, .. } if error.code() == "UNAUTHENTICATED" => ErrorReport::new(
             copy(language, "Authentication Error", "认证错误"),
             api_error_message(error.code(), message),
@@ -396,6 +408,142 @@ fn config_error_actions(message: &str, language: Language) -> Vec<ErrorAction> {
             copy(language, "Show the active config", "显示当前配置"),
         ),
     ]
+}
+
+fn ovpack_index_error_report(
+    command: String,
+    code: &str,
+    message: &str,
+    details: &Value,
+    language: Language,
+) -> ErrorReport {
+    let mut summary = api_error_message(code, message);
+    if let Some(count) = details["missing_record_count"].as_u64() {
+        summary.push_str(&format!(
+            "\n{} {count}.",
+            copy(language, "Missing index records:", "缺失索引记录数：")
+        ));
+    }
+    if let Some(uri) = diagnostic_uri(&details["source_uri"]) {
+        summary.push_str(&format!(
+            "\n{} {uri}.",
+            copy(language, "Source:", "源范围：")
+        ));
+    }
+    if let Some(part_index) = details["part_index"].as_u64() {
+        summary.push_str(&format!(
+            "\n{} {part_index}; {}",
+            copy(language, "Checked part:", "当前校验分片："),
+            copy(
+                language,
+                "counts apply to this part only.",
+                "数量仅覆盖当前分片。"
+            )
+        ));
+    }
+    if let Some(records) = details["missing_index_records"].as_array() {
+        for record in records.iter().take(20) {
+            if let (Some(uri), Some(level @ 0..=2)) =
+                (diagnostic_uri(&record["uri"]), record["level"].as_u64())
+            {
+                summary.push_str(&format!("\n{uri} (L{level})"));
+            }
+        }
+    }
+    if details["missing_records_truncated"] == true {
+        summary.push_str(copy(
+            language,
+            "\nThe missing-record list is truncated; run consistency for more detail.",
+            "\n缺失清单已截断；可执行一致性检查查看详情。",
+        ));
+    }
+    summary.push_str(copy(
+        language,
+        "\nUse the source server config and an identity authorized to reindex. Check completion and consistency before retrying the archive.",
+        "\n请使用源服务配置及有权执行 reindex 的身份。确认修复完成并检查一致性后，再重试打包。",
+    ));
+
+    let mut actions = Vec::new();
+    if let Some(requests) = details["reindex_requests"].as_array() {
+        for request in requests.iter().take(20) {
+            if let Some(action) = reindex_action(request, language, false) {
+                actions.push(action);
+            }
+        }
+    }
+    if details["reindex_requests_truncated"] == true {
+        summary.push_str(copy(
+            language,
+            "\nRepair suggestions are truncated.",
+            "\n修复建议已截断。",
+        ));
+    }
+    if let Some(action) = reindex_action(&details["reindex_all_request"], language, true) {
+        actions.push(action);
+    }
+    if let Some(uri) = diagnostic_uri(&details["source_uri"]) {
+        actions.push(
+            ErrorAction::new(
+                format!("ov system consistency {}", quote_diagnostic_uri(uri)),
+                copy(
+                    language,
+                    "Check source index completeness",
+                    "检查源索引完整性",
+                ),
+            )
+            .copyable(),
+        );
+    }
+    ErrorReport::new(
+        copy(language, "Incomplete Vector Index", "向量索引不完整"),
+        summary,
+    )
+    .with_command(command)
+    .with_detail(details.to_string())
+    .with_actions(actions)
+}
+
+fn diagnostic_uri(value: &Value) -> Option<&str> {
+    value
+        .as_str()
+        .filter(|uri| uri.starts_with("viking://") && !uri.chars().any(char::is_control))
+}
+
+fn quote_diagnostic_uri(uri: &str) -> String {
+    if uri
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || "/:._-".contains(ch))
+    {
+        uri.to_string()
+    } else {
+        format!("'{}'", uri.replace('\'', "'\\''"))
+    }
+}
+
+fn reindex_action(request: &Value, language: Language, whole_account: bool) -> Option<ErrorAction> {
+    let uri = diagnostic_uri(&request["uri"])?;
+    if request["mode"] != "vectors_only" || request["recursive"] != true || request["wait"] != true
+    {
+        return None;
+    }
+    Some(
+        ErrorAction::new(
+            format!(
+                "ov reindex {} --mode vectors_only --recursive true --wait true",
+                quote_diagnostic_uri(uri)
+            ),
+            if whole_account {
+                copy(
+                    language,
+                    "Alternative: repair the whole account",
+                    "可选：修复全账号范围",
+                )
+            } else {
+                copy(language, "Repair this source subtree", "修复该源子树")
+            },
+        )
+        .copyable(),
+    )
 }
 
 fn is_config_file_load_error(message: &str) -> bool {
@@ -730,6 +878,13 @@ fn action_command_width(actions: &[ErrorAction], width: usize) -> usize {
 }
 
 fn render_action_line(action: &ErrorAction, command_width: usize, width: usize) -> String {
+    if action.copyable {
+        return format!(
+            "  {}\n  {}",
+            theme::muted(&action.description),
+            theme::command(&action.command).bold()
+        );
+    }
     if width <= 4 {
         return truncate_to_display_width(&action.command, width);
     }
@@ -1154,6 +1309,71 @@ Usage: ov config [OPTIONS] [COMMAND]
         assert!(!rendered.contains("ov config setup-cli to initialize"));
         assert!(!rendered.contains("no longer available"));
         assert!(!rendered.contains("deprecated"));
+    }
+
+    #[test]
+    fn ovpack_diagnostics_show_complete_uris_and_copyable_commands() {
+        let uri = "viking://resources/a long project's notes";
+        let details = serde_json::json!({
+            "reason": "incomplete_vector_index",
+            "source_uri": uri,
+            "checked_scope": "part",
+            "part_index": 3,
+            "missing_record_count": 25,
+            "missing_records_truncated": true,
+            "missing_index_records": [{"uri": uri, "path": "", "level": 1}],
+            "reindex_requests": [
+                {"uri": uri, "mode": "vectors_only", "recursive": true, "wait": true}
+            ],
+            "reindex_requests_truncated": true,
+        });
+        let error = Error::api_response(
+            Some("INVALID_ARGUMENT".to_string()),
+            "Cannot export incomplete OpenViking vector index snapshot",
+            Some(details.clone()),
+            400,
+        );
+        let report = report_for_runtime_error("ov export", &error);
+        assert!(report.message.contains(&format!("{uri} (L1)")));
+        assert!(report.message.contains('3'));
+        assert!(report.message.contains("25"));
+        let command = "ov reindex 'viking://resources/a long project'\\''s notes' --mode vectors_only --recursive true --wait true";
+        for width in [30, CARD_WIDTH] {
+            let rendered = strip_ansi(&render_report_with_width(&report, false, width));
+            assert!(rendered.contains(command), "{rendered}");
+        }
+        let json: serde_json::Value =
+            serde_json::from_str(&render_json_error(&error, true)).unwrap();
+        assert_eq!(json["error"]["details"], details);
+    }
+
+    #[test]
+    fn ovpack_diagnostics_ignore_malformed_requests_and_offer_account_alternative() {
+        let details = serde_json::json!({
+            "reason": "incomplete_vector_index",
+            "source_uri": "viking://",
+            "reindex_requests": [
+                null, {},
+                {"uri": "viking://bad\nuri", "mode": "vectors_only", "recursive": true, "wait": true},
+                {"uri": "viking://resources", "mode": "unknown", "recursive": true, "wait": true}
+            ],
+            "reindex_all_request": {
+                "uri": "viking://", "mode": "vectors_only", "recursive": true, "wait": true
+            }
+        });
+        let error = Error::api_response(
+            Some("INVALID_ARGUMENT".to_string()),
+            "Incomplete index",
+            Some(details),
+            400,
+        );
+        let report = report_for_runtime_error("ov backup", &error);
+        assert_eq!(report.actions.len(), 2);
+        assert_eq!(
+            report.actions[0].command,
+            "ov reindex viking:// --mode vectors_only --recursive true --wait true"
+        );
+        assert_eq!(report.actions[1].command, "ov system consistency viking://");
     }
 
     #[test]

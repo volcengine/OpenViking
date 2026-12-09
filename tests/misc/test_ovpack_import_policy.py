@@ -22,7 +22,9 @@ from openviking.service.pack_service import PackService
 from openviking.storage.acl import AclManager, AclMode
 from openviking.storage.index_consistency import IndexConsistencyReport, IndexExpectation
 from openviking.storage.ovpack.operations import (
+    _export_index_diagnostics,
     backup_ovpack,
+    backup_ovpack_bundle,
     export_ovpack,
     export_ovpack_bundle,
     import_ovpack,
@@ -618,7 +620,8 @@ def test_index_consistency_report_limits_public_and_error_records():
 
     details = report.details()
     assert details["missing_record_count"] == 25
-    assert details["missing_records"] == ["file_0.md#level=2"]
+    assert details["missing_records"] == [f"file_{index}.md#level=2" for index in range(20)]
+    assert details["missing_index_records"] == public["missing_records"]
     assert details["missing_records_truncated"] is True
 
 
@@ -931,27 +934,142 @@ async def test_restore_ovpack_applies_backup_manifest_scalar_metadata(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["export", "backup"])
+@pytest.mark.parametrize("multipart", [False, True])
 async def test_export_include_vectors_rejects_missing_index_records(
-    temp_ovpack_path: Path, request_ctx: RequestContext
+    tmp_path, request_ctx, operation, multipart
 ):
-    with pytest.raises(
-        InvalidArgumentError,
-        match=r"incomplete OpenViking vector index snapshot",
-    ) as exc_info:
-        await export_ovpack(
-            FakeExportVikingFS(),
-            "viking://resources/demo",
-            str(temp_ovpack_path),
-            ctx=request_ctx,
-            vector_store=(vector_store := IncompleteVectorStore()),
-            vector_config_resolver=vector_store,
-            include_vectors=True,
-        )
+    fs = FakeExportVikingFS() if operation == "export" else FakeBackupVikingFS()
+    mutations = [
+        AsyncMock(side_effect=AssertionError("pack must not modify source data")) for _ in range(4)
+    ]
+    for name, mutation in zip(
+        ("write_file", "write_file_bytes", "mkdir", "rm"), mutations, strict=True
+    ):
+        setattr(fs, name, mutation)
+    vector_store = IncompleteVectorStore()
+    vector_store.upsert = AsyncMock(side_effect=AssertionError("pack must not write indexes"))
+    options = {
+        "ctx": request_ctx,
+        "vector_store": vector_store,
+        "vector_config_resolver": vector_store,
+        "include_vectors": True,
+    }
+    if multipart:
+        options["output_dir"] = str(tmp_path / "bundle")
+        action = export_ovpack_bundle if operation == "export" else backup_ovpack_bundle
+        args = [fs, "viking://resources/demo"] if operation == "export" else [fs]
+    else:
+        action = export_ovpack if operation == "export" else backup_ovpack
+        args = [fs, "viking://resources/demo"] if operation == "export" else [fs]
+        args.append(str(tmp_path / "snapshot.ovpack"))
+    with pytest.raises(InvalidArgumentError, match="run reindex") as exc_info:
+        await action(*args, **options)
+    details = exc_info.value.details
+    assert details["reason"] == "incomplete_vector_index"
+    assert details["checked_scope"] == ("part" if multipart else "subtree")
+    if multipart:
+        assert details["part_index"] == 1
+    else:
+        assert "part_index" not in details
+        assert not (tmp_path / "snapshot.ovpack").exists()
+    source_uri = "viking://resources/demo" if operation == "export" else "viking://"
+    assert details["source_uri"] == source_uri
+    assert details["missing_record_count"] == len(details["missing_index_records"])
+    assert details["missing_records_truncated"] is False
+    assert details["missing_index_records"][0]["uri"].startswith("viking://")
+    assert details["reindex_requests"]
+    if operation == "export":
+        assert details["missing_index_records"] == [
+            {"uri": source_uri, "path": "", "level": level, "key": f".#level={level}"}
+            for level in (0, 1)
+        ] + [
+            {
+                "uri": source_uri + "/notes.txt",
+                "path": "notes.txt",
+                "level": 2,
+                "key": "notes.txt#level=2",
+            }
+        ]
+        assert details["reindex_requests"] == [
+            {"uri": source_uri, "mode": "vectors_only", "recursive": True, "wait": True}
+        ]
+    else:
+        assert details["reindex_all_request"]["uri"] == "viking://"
+    options["include_vectors"] = False
+    assert await action(*args, **options)
+    for mutation in [*mutations, vector_store.upsert]:
+        mutation.assert_not_awaited()
 
-    assert exc_info.value.details["missing_record_count"] == 3
-    assert exc_info.value.details["missing_records"] == [".#level=0"]
-    assert exc_info.value.details["missing_records_truncated"] is True
-    assert not temp_ovpack_path.read_bytes()
+
+def test_export_index_diagnostics_bounds_backup_repair_targets():
+    missing = tuple(
+        IndexExpectation(
+            uri=f"viking://resources/project_{index}/notes.md",
+            rel_path=f"resources/project_{index}/notes.md",
+            level=2,
+        )
+        for index in range(25)
+    )
+    details = _export_index_diagnostics(
+        IndexConsistencyReport(expected=missing, missing_records=missing),
+        "viking://",
+        part_index=3,
+    )
+    assert details["missing_record_count"] == 25
+    assert len(details["missing_index_records"]) == 20
+    assert details["missing_records_truncated"] is True
+    assert details["reindex_request_count"] == 25
+    assert len(details["reindex_requests"]) == 20
+    assert details["reindex_requests_truncated"] is True
+    assert details["part_index"] == 3
+
+
+@pytest.mark.parametrize(
+    "root_uri",
+    ["viking://agent/skills/demo/subdir", "viking://user/alice/skills/demo/subdir"],
+)
+def test_export_index_diagnostics_repairs_skill_contents_via_package(root_uri):
+    missing = (IndexExpectation(uri=root_uri + "/notes.md", rel_path="notes.md", level=2),)
+    details = _export_index_diagnostics(
+        IndexConsistencyReport(expected=missing, missing_records=missing),
+        root_uri,
+        part_index=None,
+    )
+    assert details["reindex_requests"][0]["uri"] == root_uri.rsplit("/", 1)[0]
+
+
+def test_export_index_diagnostics_groups_backup_repair_scopes():
+    missing = tuple(
+        IndexExpectation(uri=uri, rel_path=uri.removeprefix("viking://"), level=2)
+        for uri in (
+            "viking://user/alice/resources/project/a.md",
+            "viking://user/alice/skills/demo/SKILL.md",
+            "viking://agent/skills/demo/SKILL.md",
+            "viking://agent/skills/demo/nested/a.md",
+            "viking://resources/project/a.md",
+            "viking://resources/project/b.md",
+        )
+    )
+    details = _export_index_diagnostics(
+        IndexConsistencyReport(expected=missing, missing_records=missing),
+        "viking://",
+        part_index=None,
+    )
+    assert details["reindex_requests"] == [
+        {"uri": uri, "mode": "vectors_only", "recursive": True, "wait": True}
+        for uri in (
+            "viking://agent/skills",
+            "viking://resources/project",
+            "viking://user/alice",
+        )
+    ]
+    assert details["reindex_all_request"] == {
+        "uri": "viking://",
+        "mode": "vectors_only",
+        "recursive": True,
+        "wait": True,
+    }
 
 
 @pytest.mark.asyncio

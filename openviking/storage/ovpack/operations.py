@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Optional
 
 from openviking.core.namespace import (
+    classify_uri,
     content_owner_context_for_uri,
     context_type_for_uri,
     is_session_uri,
@@ -26,7 +27,11 @@ from openviking.core.namespace import (
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
-from openviking.storage.index_consistency import check_index_consistency, is_index_source_uri
+from openviking.storage.index_consistency import (
+    IndexConsistencyReport,
+    check_index_consistency,
+    is_index_source_uri,
+)
 from openviking.storage.ovpack.format import (
     OVPACK_BACKUP_NAME,
     OVPACK_BACKUP_TYPE,
@@ -109,6 +114,69 @@ logger = get_logger(__name__)
 
 OPTIONAL_ABSTRACT_OVERVIEW_FILES = frozenset({".abstract.md", ".overview.md"})
 _VECTORIZE_CONCURRENCY = 32
+_REINDEX_REQUEST_LIMIT = 20
+
+
+def _reindex_target_uri(uri: str) -> str:
+    """Skill files must be repaired through their package root."""
+    classification = classify_uri(uri)
+    if classification.is_skill and classification.content_index is not None:
+        return "viking://" + "/".join(classification.parts[: classification.content_index + 2])
+    return uri
+
+
+def _export_index_diagnostics(
+    report: IndexConsistencyReport, root_uri: str, *, part_index: int | None
+) -> dict[str, Any]:
+    details = report.details()
+    details.update(
+        reason="incomplete_vector_index",
+        source_uri=root_uri,
+        checked_scope="part" if part_index is not None else "subtree",
+    )
+    if part_index is not None:
+        details["part_index"] = part_index
+
+    if root_uri not in {"viking://", "viking://agent"}:
+        targets = [_reindex_target_uri(root_uri)]
+    else:
+        # Suggest affected content roots, not an account-wide repair for every missing file.
+        targets = sorted(
+            {
+                _reindex_target_uri("viking://" + "/".join(classify_uri(item.uri).parts[:2]))
+                for item in report.missing_records
+                if len(classify_uri(item.uri).parts) >= 2 or item.uri == "viking://resources"
+            }
+        )
+    details["reindex_requests"] = [
+        {"uri": uri, "mode": "vectors_only", "recursive": True, "wait": True}
+        for uri in targets[:_REINDEX_REQUEST_LIMIT]
+    ]
+    details["reindex_request_count"] = len(targets)
+    details["reindex_requests_truncated"] = len(targets) > _REINDEX_REQUEST_LIMIT
+    if root_uri == "viking://":
+        details["reindex_all_request"] = {
+            "uri": "viking://",
+            "mode": "vectors_only",
+            "recursive": True,
+            "wait": True,
+        }
+    return details
+
+
+async def _check_export_index(
+    viking_fs, vector_store, root_uri, entries, ctx, *, include_root=True, part_index=None
+) -> None:
+    """Validate source indexes without repairing or otherwise changing source data."""
+    report = await check_index_consistency(
+        viking_fs, vector_store, root_uri, entries, ctx, include_root=include_root
+    )
+    if not report.ok:
+        raise InvalidArgumentError(
+            "Cannot export incomplete OpenViking vector index snapshot; "
+            "run reindex on the affected source URIs, wait for completion, and retry",
+            details=_export_index_diagnostics(report, root_uri, part_index=part_index),
+        )
 
 
 def _raise_single_file_limit_exceeded(observed_bytes: int, max_single_file_bytes: int) -> None:
@@ -764,18 +832,13 @@ async def export_ovpack(
     )
     if include_vectors:
         await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
-        report = await check_index_consistency(
+        await _check_export_index(
             viking_fs,
             vector_store,
             uri,
             entries,
             ctx,
         )
-        if not report.ok:
-            raise InvalidArgumentError(
-                "Cannot export incomplete OpenViking vector index snapshot",
-                details=report.details(),
-            )
     await _write_single_archive(
         viking_fs,
         uri,
@@ -814,18 +877,13 @@ async def backup_ovpack(
     )
     if include_vectors:
         await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
-        report = await check_index_consistency(
+        await _check_export_index(
             viking_fs,
             vector_store,
             "viking://",
             entries,
             ctx,
         )
-        if not report.ok:
-            raise InvalidArgumentError(
-                "Cannot export incomplete OpenViking vector index snapshot",
-                details=report.details(),
-            )
     await _write_single_archive(
         viking_fs,
         "viking://",
@@ -904,19 +962,15 @@ async def _write_bundle_archive(
         nonlocal total_files, total_bytes, total_dense_count, bundle_embedding
         try:
             if include_vectors:
-                report = await check_index_consistency(
+                await _check_export_index(
                     viking_fs,
                     vector_store,
                     root_uri,
                     builder.consistency_entries,
                     ctx,
                     include_root=(index == 1 and root_uri != "viking://"),
+                    part_index=index,
                 )
-                if not report.ok:
-                    raise InvalidArgumentError(
-                        "Cannot export incomplete OpenViking vector index snapshot",
-                        details=report.details(),
-                    )
             manifest = await builder.finalize(
                 vector_config_resolver,
                 ctx,
