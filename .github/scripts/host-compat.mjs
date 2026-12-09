@@ -84,9 +84,16 @@ function rejectedPeers(manifest, pattern, version, pluginDir, includePrerelease)
 function checkRelease(host, release) {
   const pattern = new RegExp(host.packages);
   const source = join(ROOT, host.plugin);
-  const work = mkdtempSync(join(tmpdir(), `host-compat-${host.id}-`));
+  // Some plugin tests import the shared test harness beside the plugin in the
+  // repository. Keep that layout in the scratch tree so those imports resolve.
+  const staging = mkdtempSync(join(tmpdir(), `host-compat-${host.id}-`));
+  const work = join(staging, basename(source));
   try {
     cpSync(source, work, { recursive: true, filter: (path) => basename(path) !== "node_modules" });
+    cpSync(join(ROOT, "examples", "memory-plugin-shared"), join(staging, "memory-plugin-shared"), {
+      recursive: true,
+      filter: (path) => basename(path) !== "node_modules",
+    });
     const manifestPath = join(work, "package.json");
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
     retarget(manifest, pattern, release.version);
@@ -107,7 +114,7 @@ function checkRelease(host, release) {
     if (!tests.ok) return { stage: "tests", log: tail(tests.output) };
     return host.smoke ? smoke(host, release, work) : undefined;
   } finally {
-    rmSync(work, { recursive: true, force: true });
+    rmSync(staging, { recursive: true, force: true });
   }
 }
 
