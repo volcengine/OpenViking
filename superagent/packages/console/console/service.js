@@ -238,13 +238,73 @@ export function createServiceControl({ h, client, show, pageHead, refreshButton,
 
   // ------------------------------------------------------------ logs
 
-  const LEVEL = { error: 'bad', warn: 'warn', debug: 'faint' };
+  const LEVEL = { error: 'bad', warn: 'warn', info: 'info', debug: 'faint' };
+
+  // Tokenize JSON-like structured log payloads (including truncated lines ending
+  // with `…`) into syntax-highlighted spans without altering row.textContent.
+  const JSON_TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false)\b|\b(null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}\[\]:,])/g;
+  const PLAIN_TOKEN = /("(?:\\.|[^"\\])*")|(\b[A-Za-z_][A-Za-z0-9_.-]*)(=)|(\b(?:true|false)\b)|(\bnull\b)|(\b\d+(?:\.\d+)?(?:ms|s)?\b)/g;
+
+  function highlightJson(text) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    JSON_TOKEN.lastIndex = 0;
+    let match;
+    while ((match = JSON_TOKEN.exec(text)) !== null) {
+      if (match.index > last) frag.append(text.slice(last, match.index));
+      const [full, str, colon, bool, nil, num, punc] = match;
+      if (str !== undefined) {
+        frag.append(h('span', { class: colon ? 'log-tok-key' : 'log-tok-str' }, str));
+        if (colon) frag.append(h('span', { class: 'log-tok-punc' }, colon));
+      } else if (bool !== undefined) {
+        frag.append(h('span', { class: 'log-tok-bool' }, bool));
+      } else if (nil !== undefined) {
+        frag.append(h('span', { class: 'log-tok-null' }, nil));
+      } else if (num !== undefined) {
+        frag.append(h('span', { class: 'log-tok-num' }, num));
+      } else if (punc !== undefined) {
+        frag.append(h('span', { class: 'log-tok-punc' }, punc));
+      } else {
+        frag.append(full);
+      }
+      last = match.index + full.length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    return frag;
+  }
+
+  function highlightPlain(text) {
+    const trimmed = text.trimStart();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) return highlightJson(text);
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    PLAIN_TOKEN.lastIndex = 0;
+    let match;
+    while ((match = PLAIN_TOKEN.exec(text)) !== null) {
+      if (match.index > last) frag.append(text.slice(last, match.index));
+      const [full, str, key, eq, bool, nil, num] = match;
+      if (str !== undefined) frag.append(h('span', { class: 'log-tok-str' }, str));
+      else if (key !== undefined) {
+        frag.append(h('span', { class: 'log-tok-key' }, key), h('span', { class: 'log-tok-punc' }, eq));
+      } else if (bool !== undefined) frag.append(h('span', { class: 'log-tok-bool' }, bool));
+      else if (nil !== undefined) frag.append(h('span', { class: 'log-tok-null' }, nil));
+      else if (num !== undefined) frag.append(h('span', { class: 'log-tok-num' }, num));
+      else frag.append(full);
+      last = match.index + full.length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    return frag;
+  }
 
   function logRow(line) {
-    return h('div', { class: `log-row ${LEVEL[line.level] ?? ''}` },
+    const levelClass = LEVEL[String(line.level ?? '').toLowerCase()] ?? '';
+    const hasDetail = Boolean(line.detail);
+    return h('div', { class: `log-row ${levelClass}`.trim() },
       h('span', { class: 'log-time num' }, line.at ? clock(line.at) : ''),
       h('span', { class: 'log-level' }, line.level ?? ''),
-      h('span', { class: 'log-text' }, line.text, line.detail ? h('span', { class: 'log-detail' }, ` ${line.detail}`) : null));
+      h('span', { class: 'log-text' },
+        hasDetail ? h('span', { class: 'log-event' }, line.text) : highlightPlain(line.text),
+        hasDetail ? h('span', { class: 'log-detail' }, ' ', highlightJson(line.detail)) : null));
   }
 
   async function renderLogs(seq, instance, readLogs = client.instance(instance).logs) {

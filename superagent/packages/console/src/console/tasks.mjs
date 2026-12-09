@@ -120,7 +120,7 @@ export function readTask(agent, taskId) {
       })),
       finalReport: finalReport ? { state: finalReport.state, draft: clip(finalReport.draft, 6_000), at: finalReport.created_at_ms } : null,
       timeline,
-      hasSession: Boolean(task.native_session),
+      hasSession: Boolean(taskSessionId(task)),
     };
   });
 }
@@ -128,13 +128,25 @@ export function readTask(agent, taskId) {
 const TIMELINE_KINDS = ['task.created', 'task.turn_started', 'task.turn_completed', 'task.reported', 'task.reopened',
   'task.ended', 'task.runtime_switched'];
 
+// Resumable checkpoint first, then the last/live session reported by a turn,
+// then the preassigned session_id for runtimes that take `--session-id` from
+// the start of their first turn.
+function taskSessionId(task) {
+  if (!task) return null;
+  if (task.native_session) return task.native_session;
+  if (task.last_session) return task.last_session;
+  if (task.turns > 0 && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) return task.session_id;
+  return null;
+}
+
 // A task's worker session, as far as its runtime's session file still holds it.
 export function readTaskSession(agent, taskId, { env = agent.sessionEnv ?? process.env } = {}) {
   const task = withDatabase(agent, (reader) => (reader.has('tasks')
-    ? reader.get('SELECT id, runtime, native_session FROM tasks WHERE id = ?', taskId) : null));
+    ? reader.get('SELECT * FROM tasks WHERE id = ?', taskId) : null));
   if (!task) return null;
-  if (!task.native_session) return { runtime: task.runtime, state: 'none', entries: [] };
-  const file = sessionFile({ dataDir: agent.dataDir }, env, task.runtime, task.id, task.native_session);
+  const sessionId = taskSessionId(task);
+  if (!sessionId) return { runtime: task.runtime, state: 'none', entries: [] };
+  const file = sessionFile({ dataDir: agent.dataDir }, env, task.runtime, task.id, sessionId);
   if (!file) return { runtime: task.runtime, state: 'missing', entries: [] };
   const entries = recentTranscript(file, task.runtime, {
     entries: 40, entryChars: 2_000, toolChars: 160, inputChars: 2_000, chars: 40_000,

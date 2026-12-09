@@ -1345,6 +1345,12 @@ export class TaskManager {
     try {
       slot.handle = this.executor.start({
         task: this.get(task.id), prompt, authority: token, fork,
+        // Record the live session as soon as the runtime reports it so the
+        // console can inspect an in-progress turn without marking native_session
+        // as a resumable checkpoint before the turn completes.
+        onSession: (sessionId) => {
+          this.db.prepare('UPDATE tasks SET last_session = ? WHERE id = ?').run(sessionId, task.id);
+        },
       });
       result = await slot.handle.done;
     } catch (error) {
