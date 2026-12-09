@@ -36,9 +36,12 @@ from openviking_cli.exceptions import (
 from openviking_cli.session.user_id import UserIdentifier
 from tests.misc.test_ovpack_import_policy import FakeBackupVikingFS, FakeVikingFS
 from tests.server.account_store_fakes import InMemoryAGFS
-from tests.storage.test_transfer_merge_binding import binding_fs as binding_fs
-from tests.storage.test_transfer_merge_binding import indexed_fs as indexed_fs
+from tests.storage import test_transfer_merge_binding as transfer_fixtures
 from tests.test_task_tracker import _FakeAgfs
+
+# Register shared fixtures explicitly; pytest injects them by parameter name.
+binding_fs = transfer_fixtures.binding_fs
+indexed_fs = transfer_fixtures.indexed_fs
 
 MANIFEST = "openviking-backup/_ovpack/manifest.json"
 
