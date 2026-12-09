@@ -686,6 +686,8 @@ html.kbd-nav .chat-row:focus-visible { outline: 2px solid color-mix(in srgb, var
 /* Activity trace */
 .head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .trace-panel { margin-top: 14px; }
+.activity-views { margin-bottom: 14px; }
+.activity-views a { height: var(--control-small); font-size: var(--type-label); }
 .trace-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .trace-toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .trace-list { display: flex; flex-direction: column; padding: 6px 0 10px; }

@@ -920,6 +920,8 @@ export default {
   "当前实例找不到这条输入或任务轮次。": "This input or task round is missing from the selected instance.",
   "按群和话题查看 ›": "Browse chats and topics ›",
   "实时事件": "Live events",
+  "消息与决策": "Messages and decisions",
+  "活动轨迹视图": "Activity views",
   "{0} 轮 · {1} 条记录{2}": "{0} turns · {1} records{2}",
   "定位原始输入": "Jump to original input",
   "当前轨迹里找不到所选的模型输入。": "The selected model input is unavailable in this trace.",

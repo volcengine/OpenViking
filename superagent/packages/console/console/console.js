@@ -250,11 +250,13 @@ function updateWaitingBadge(count) {
 }
 
 function loading(title) {
-  show(pageHead(title), h('div', { class: 'skeleton' }));
+  show(pageHead(title), state.page === 'activity' && !sourceState.pending ? activityViewSwitch() : null,
+    h('div', { class: 'skeleton' }));
 }
 
 function failed(title, error) {
   show(pageHead(title, [], h('button', { class: 'btn', onclick: () => render() }, t("↻ 重试"))),
+    state.page === 'activity' ? activityViewSwitch() : null,
     h('div', { class: 'banner bad' }, errorText(error)));
 }
 
@@ -481,13 +483,15 @@ function writeReviewSelection(page, scope, channel) {
   if (location.hash !== hash) history.replaceState(history.state, '', hash);
 }
 
-async function renderConversation(seq, before = null, previous = [], options = {}) {
-  const data = await api().conversation({ before });
+async function renderConversation(seq, { inActivity = false } = {}) {
+  const apiInstance = api();
+  const data = await apiInstance.conversation();
   if (seq !== state.seq) return;
-  const rounds = [...data.rounds, ...previous];
+  const rounds = [...data.rounds];
   const current = data.currentEpoch;
-  let filter = options.filter ?? 'all';
-  let sortDesc = options.sortDesc ?? true;
+  let filter = 'all';
+  let sortDesc = true;
+  let cursor = data.nextBefore;
 
   const ctx = data.context;
   const percent = ctx?.remaining != null && ctx?.contextWindow ? Math.round((ctx.remaining / ctx.contextWindow) * 100) : null;
@@ -522,15 +526,41 @@ async function renderConversation(seq, before = null, previous = [], options = {
   const tabs = h('div', { class: 'pill-tabs', role: 'tablist' });
   const sortBtn = h('button', { class: 'btn small', type: 'button', onclick: () => { sortDesc = !sortDesc; drawList(); } });
   const listWrap = h('div', { class: 'conv' });
+  const history = h('div', {});
+  const count = h('span', {});
+  const notice = h('div', { class: 'banner bad', role: 'status', hidden: true });
+  const olderButton = h('button', { class: 'btn small', type: 'button', onclick: loadOlder }, t("加载更早的消息"));
+  const more = h('div', { class: 'more' }, olderButton);
 
-  const history = current != null && rounds.some((round) => round.epoch != null && round.epoch < current);
-  const oldest = rounds.find((round) => round.epoch != null);
-  const historyBar = history ? h('div', { class: 'history-bar' },
-    h('span', {}, h('b', {}, t("正在浏览历史会话")), h('span', { class: 'muted' },
-      t(" · 最早到 {0} · {1}", time(oldest.at, { date: true }), runtimeLabel(oldest.runtime)))),
-    h('button', { class: 'btn small', onclick: () => { main.dataset.page = ''; render(); } }, t("返回当前会话"))) : null;
+  async function loadOlder() {
+    if (!cursor || olderButton.disabled || seq !== state.seq) return;
+    olderButton.disabled = true;
+    notice.hidden = true;
+    try {
+      const page = await apiInstance.conversation({ before: cursor });
+      if (seq !== state.seq) return;
+      rounds.unshift(...page.rounds);
+      cursor = page.nextBefore;
+      drawList();
+    } catch (error) {
+      if (seq !== state.seq) return;
+      if (error?.status === 401) showLogin();
+      else { notice.textContent = errorText(error); notice.hidden = false; }
+    } finally {
+      olderButton.disabled = false;
+    }
+  }
 
   function drawList() {
+    count.textContent = t("{0} 轮", rounds.length);
+    const oldest = rounds.find((round) => round.epoch != null);
+    history.replaceChildren();
+    if (oldest && current != null && oldest.epoch < current) {
+      history.append(h('div', { class: 'history-bar' },
+        h('span', {}, h('b', {}, t("正在浏览历史会话")), h('span', { class: 'muted' },
+          t(" · 最早到 {0} · {1}", time(oldest.at, { date: true }), runtimeLabel(oldest.runtime)))),
+        h('button', { class: 'btn small', onclick: () => { main.dataset.page = ''; render(); } }, t("返回当前会话"))));
+    }
     const p2pCount = rounds.filter((r) => r.sourceType === 'p2p').length;
     const groupCount = rounds.filter((r) => r.sourceType === 'group').length;
     const filterItems = [
@@ -547,9 +577,7 @@ async function renderConversation(seq, before = null, previous = [], options = {
     const filtered = rounds.filter((round) => filter === 'all' ? true : round.sourceType === filter);
     const ordered = sortDesc ? [...filtered].reverse() : filtered;
     const nodes = [];
-    if (!sortDesc && data.nextBefore) {
-      nodes.push(h('div', { class: 'more' }, h('button', { class: 'btn small', onclick: () => renderConversation(seq, data.nextBefore, rounds, { filter, sortDesc }) }, t("加载更早的消息"))));
-    }
+    if (!sortDesc && cursor) nodes.push(more);
     let lastGroup = '';
     let lastEpoch;
     ordered.forEach((round, index) => {
@@ -574,24 +602,24 @@ async function renderConversation(seq, before = null, previous = [], options = {
       nodes.push(roundView(round, { joinsPrev, joinsNext }));
     });
     if (!ordered.length) nodes.push(h('div', { class: 'empty' }, t("还没有收到消息。")));
-    if (sortDesc && data.nextBefore) {
-      nodes.push(h('div', { class: 'more' }, h('button', { class: 'btn small', onclick: () => renderConversation(seq, data.nextBefore, rounds, { filter, sortDesc }) }, t("加载更早的消息"))));
-    }
+    if (sortDesc && cursor) nodes.push(more);
     listWrap.replaceChildren(...nodes);
   }
 
   drawList();
   show(
-    pageHead(t("Router 会话"), [instanceName(), t("{0} 轮", rounds.length), current != null ? `Epoch ${current}` : null].filter(Boolean),
+    pageHead(inActivity ? t("活动轨迹") : t("Router 会话"),
+      [instanceName(), count, current != null ? `Epoch ${current}` : null],
       refreshButton(() => render())),
-    historyBar,
+    inActivity ? activityViewSwitch() : null,
+    history,
     summaryCard,
     h('section', { class: 'panel' },
       h('div', { class: 'conv-toolbar' },
         tabs,
         h('a', { class: 'link', href: '#/router-review' }, t("按群和话题查看 ›")),
         h('div', { class: 'conv-toolbar-right' }, sortBtn, h('span', {}, t("左：入站消息 · 右：Router 决策与投递")))),
-      listWrap));
+      notice, listWrap));
 }
 
 function sessionDivider(round, rounds, current) {
@@ -2396,7 +2424,23 @@ function looseView(item, openKeys) {
       h('pre', {}, pretty(row))));
 }
 
-async function renderActivity(seq) {
+function activityViewSwitch() {
+  if (!sourceAllows('conversation')) return null;
+  const selected = state.path[0] === 'conversation' ? 'conversation' : 'events';
+  return h('nav', { class: 'seg-pill activity-views', 'aria-label': t("活动轨迹视图") },
+    [['events', '#/activity', t("实时事件")], ['conversation', '#/activity/conversation', t("消息与决策")]]
+      .map(([id, href, label]) => h('a', {
+        href, class: id === selected ? 'active' : null, 'aria-current': id === selected ? 'page' : null,
+      }, label)));
+}
+
+function renderActivity(seq) {
+  return state.path[0] === 'conversation'
+    ? renderConversation(seq, { inActivity: true })
+    : renderActivityEvents(seq);
+}
+
+async function renderActivityEvents(seq) {
   const focusSeq = !sourceState.activityOnly && state.path[0] && /^\d+$/.test(state.path[0]) ? Number(state.path[0]) : null;
   const rawInput = sourceState.activityOnly ? null : new URLSearchParams(location.hash.split('?')[1]).get('input');
   const focusInput = /^[1-9]\d{0,15}$/.test(rawInput ?? '') && Number.isSafeInteger(Number(rawInput)) ? Number(rawInput) : null;
@@ -2534,6 +2578,7 @@ async function renderActivity(seq) {
       focusSeq && !sourceState.activityOnly ? h('a', { class: 'btn', href: reviewHref('seq', focusSeq) }, t("查看 Router 决策证据")) : null,
       focused ? null : h('button', { class: 'btn', type: 'button', onclick: scroll.latest }, t("↓ 最新")),
       focused ? null : refreshButton(() => render()))),
+    activityViewSwitch(),
     focused ? null : debug.timeline,
     layout);
   layout.append(h('section', { class: 'panel trace-panel' },
@@ -2767,9 +2812,13 @@ function route() {
   }
   if (settingsDialog.open) settingsDialog.close();
   if (page === 'runtime') { location.replace('#/settings'); return; }
-  if (!sourceAllows(page)) { location.replace('#/activity'); return; }
   state.page = PAGES[page] ? page : 'status';
   state.path = state.page === page ? rest.map((part) => { try { return decodeURIComponent(part); } catch { return ''; } }).filter(Boolean) : [];
+  if (!sourceAllows(state.page) ||
+    (state.page === 'activity' && state.path[0] === 'conversation' && !sourceAllows('conversation'))) {
+    location.replace('#/activity');
+    return;
+  }
   closeDrawer();
   setupPage.leave();
   main.dataset.page = '';
@@ -3221,7 +3270,8 @@ async function changeSource(id, { resetRoute = true } = {}) {
   updateDot('');
   renderPicker();
   if (resetRoute) {
-    const page = sourceAllows(state.page) ? state.page : id ? 'conversation' : 'status';
+    const page = state.page === 'activity' && state.path[0] === 'conversation' ? 'activity/conversation'
+      : sourceAllows(state.page) ? state.page : id ? 'conversation' : 'status';
     history.replaceState(history.state, '', '#/' + page);
   }
   route();
