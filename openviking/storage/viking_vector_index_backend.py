@@ -1471,11 +1471,15 @@ class VikingVectorIndexBackend:
     async def _get_item_backend(self, ctx: RequestContext) -> _SingleAccountBackend:
         backend = await self._get_backend_for_context(ctx)
         if not backend._adapter.supports_item_search:
-            raise UnimplementedError("Item Search requires a commercial VikingDB backend")
+            raise UnimplementedError("The configured backend does not support Item Search")
         return backend
 
     async def require_item_support(self, ctx: RequestContext) -> None:
         await self._get_item_backend(ctx)
+
+    async def item_roots_require_acl_check(self, ctx: RequestContext) -> bool:
+        backend = await self._get_item_backend(ctx)
+        return backend._mode in {"local", "cuvs"} and await self._acl_enabled(ctx)
 
     async def catalog_execute(
         self, request: Dict[str, Any], *, ctx: RequestContext
@@ -1527,8 +1531,15 @@ class VikingVectorIndexBackend:
         self._resolved_backends[account_id] = backend
         return backend
 
+    async def account_exports_item_declarations(self, account_id: str) -> bool:
+        backend = await self.get_account_backend(account_id)
+        return backend._adapter.ovpack_exports_item_declarations
+
     async def account_uses_content_field(self, account_id: str) -> bool:
         return (await self.get_account_backend(account_id))._adapter.USE_CONTENT_FIELD
+
+    async def account_uses_local_index(self, account_id: str) -> bool:
+        return (await self.get_account_backend(account_id))._mode in {"local", "cuvs"}
 
     async def release_account(self, account_id: str) -> None:
         """Release derived resources after account data cleanup; never drop a collection."""
@@ -3059,7 +3070,9 @@ class VikingVectorIndexBackend:
         backend = await self._get_backend_for_context(ctx)
         preserve_root_id = (
             vector_record_id(ctx.account_id, preserve_item_root, level=0)
-            if not recursive and preserve_item_root and backend._mode in {"vikingdb", "volcengine"}
+            if not recursive
+            and preserve_item_root
+            and backend._mode in {"local", "cuvs", "vikingdb", "volcengine"}
             else None
         )
         deleted_count = 0

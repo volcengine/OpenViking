@@ -21,6 +21,7 @@ from openviking.storage.ovpack.format import (
     OVPACK_INDEX_RECORDS_PATH,
     OVPACK_KIND,
 )
+from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.logger import get_logger
 from openviking_cli.utils.uri import VikingURI
@@ -73,14 +74,18 @@ async def call_vector_filter(
     ctx: RequestContext,
     *,
     include_vectors: bool = False,
+    include_item_fields: bool = False,
 ) -> list[dict[str, Any]]:
     if not vector_store or not hasattr(vector_store, "filter"):
         return []
 
+    fields = EXPORT_VECTOR_FIELDS if include_vectors else PORTABLE_VECTOR_SCALAR_FIELDS
+    if include_item_fields:
+        fields = [*fields, "item_uuids", "item_attrs"]
     kwargs = {
         "filter": Eq("uri", uri),
         "limit": 10,
-        "output_fields": EXPORT_VECTOR_FIELDS if include_vectors else PORTABLE_VECTOR_SCALAR_FIELDS,
+        "output_fields": fields,
     }
     try:
         return await vector_store.filter(**kwargs, ctx=ctx)
@@ -129,7 +134,18 @@ async def index_records_for_uri(
 ) -> list[dict[str, Any]]:
     if is_skill_history_uri(uri):
         return []
-    records = await call_vector_filter(vector_store, uri, ctx, include_vectors=include_vectors)
+    include_item_fields = (
+        is_dir
+        and isinstance(vector_store, VikingVectorIndexBackend)
+        and await vector_store.account_exports_item_declarations(ctx.account_id)
+    )
+    records = await call_vector_filter(
+        vector_store,
+        uri,
+        ctx,
+        include_vectors=include_vectors,
+        include_item_fields=include_item_fields,
+    )
     records_by_level = {record_level(record): record for record in records}
     texts = await directory_vector_texts(viking_fs, uri, ctx) if is_dir else {}
 
@@ -140,6 +156,11 @@ async def index_records_for_uri(
             "level": level,
             "scalars": portable_scalars(source_record),
         }
+        if include_item_fields and level == 0 and source_record.get("item_uuids"):
+            scalars = item["scalars"]
+            scalars["item_uuids"] = source_record["item_uuids"]
+            if source_record.get("item_attrs") is not None:
+                scalars["item_attrs"] = source_record["item_attrs"]
         text = texts.get(level)
         if text:
             item["text"] = text

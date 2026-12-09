@@ -176,6 +176,37 @@ class IndexEngineProxy:
             return labels, scores, json.loads(search_result.extra_json or "{}")
         return labels, scores
 
+    def search_items(
+        self,
+        *,
+        scope: str,
+        query_vector: List[float],
+        sparse_vector: Dict[str, float],
+        filters: Dict[str, Any],
+        max_groups: int,
+        sum_scores: bool,
+        score_threshold: Optional[float],
+        store,
+        row_codec,
+        table: str,
+    ) -> Dict[str, Any]:
+        native = self.index_engine
+        if native is None:
+            raise RuntimeError("Index engine not initialized")
+        req = engine.SearchRequest()
+        req.query = (
+            normalize_vector(query_vector)
+            if query_vector and self.normalize_vector_flag
+            else query_vector
+        )
+        req.topk = max_groups
+        req.dsl = json.dumps(filters)
+        req.sparse_raw_terms = list(sparse_vector)
+        req.sparse_values = list(sparse_vector.values())
+        return json.loads(
+            native.search_items(req, scope, sum_scores, score_threshold, store, row_codec, table)
+        )
+
     def search_with_filter_token(
         self,
         query_vector: List[float],

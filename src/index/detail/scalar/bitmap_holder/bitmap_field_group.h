@@ -95,6 +95,26 @@ class BitmapGroupBase {
   int count_field_enums(std::map<std::string, uint32_t>& enum_count,
                         std::map<std::string, const BitmapPtr>& enum_bitmaps);
 
+  template <typename Visitor>
+  void visit_postings(Visitor&& visit) const {
+    for (const auto& [value, bitmap] : bitmap_group_) visit(value, *bitmap);
+  }
+
+  template <typename Visitor>
+  bool visit_postings_with_prefix(const std::string& prefix, Visitor&& visit) const {
+    for (auto it = bitmap_group_.lower_bound(prefix);
+         it != bitmap_group_.end() && it->first.compare(0, prefix.size(), prefix) == 0; ++it) {
+      if (!visit(it->first, *it->second)) return false;
+    }
+    return true;
+  }
+
+  template <typename Visitor>
+  void visit_posting(const std::string& key, Visitor&& visit) const {
+    const auto it = bitmap_group_.find(key);
+    if (it != bitmap_group_.end()) visit(it->first, *it->second);
+  }
+
   // Get union of bitmaps whose keys match the prefix
   BitmapPtr get_bitmap_by_prefix(const std::string& prefix);
 
@@ -131,7 +151,7 @@ class FieldBitmapGroup : public BitmapGroupBase {
 
   virtual int add_field_data(const std::string& field_str, int offset) {
     auto found = field_str.find(';');
-    if (found != std::string::npos) {
+    if (!dir_index_ && found != std::string::npos) {
       std::vector<std::string> keys;
       split(keys, field_str, ";");
       for (auto& key_i : keys) {
@@ -204,7 +224,7 @@ class FieldBitmapGroup : public BitmapGroupBase {
     }
 
     auto found = field_str.find(';');
-    if (found != std::string::npos) {
+    if (!dir_index_ && found != std::string::npos) {
       std::vector<std::string> keys;
       split(keys, field_str, ";");
       for (auto& key_i : keys) {

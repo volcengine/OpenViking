@@ -788,10 +788,11 @@ async def test_init_context_collection_backfills_metadata_for_empty_legacy_colle
     assert '"provider": "local"' in updates[0]
     assert len(schema_updates) == 1
     fields, scalar_index = schema_updates[0]
+    expected_new_fields = {"tags", "item_uuids", "item_attrs"}
     assert {field["FieldName"] for field in fields} - {
         field["FieldName"] for field in existing_fields
-    } == {"tags"}
-    assert set(scalar_index) - set(existing_scalar_index) == {"tags"}
+    } == expected_new_fields
+    assert set(scalar_index) - set(existing_scalar_index) == expected_new_fields
 
 
 @pytest.mark.asyncio

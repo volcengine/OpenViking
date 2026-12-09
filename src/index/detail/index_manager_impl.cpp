@@ -9,6 +9,8 @@
 #include <chrono>
 #include <limits>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include "spdlog/spdlog.h"
 #include "common/ann_utils.h"
 #include "index/detail/scalar/filter/op_base.h"
@@ -782,6 +784,415 @@ int64_t IndexManagerImpl::dump(const std::string& dir) {
 int IndexManagerImpl::get_state(StateResult& state_result) {
   state_result.update_timestamp = manager_meta_->update_timestamp;
   return 0;
+}
+
+namespace {
+
+constexpr size_t kNoItemGroup = std::numeric_limits<size_t>::max();
+
+struct ItemDeclaration {
+  std::string uuid;
+  uint32_t offset;
+  size_t group = kNoItemGroup;
+};
+// Keys refer to URI postings protected by the index read lock.
+using ItemRoots = std::unordered_map<std::string_view, ItemDeclaration>;
+using GroupPredicate = std::function<bool(const ItemDeclaration&, uint32_t)>;
+
+struct ItemFilter {
+  // Null means this part of the filter does not constrain member candidates.
+  BitmapPtr candidates;
+  GroupPredicate matches;
+};
+
+std::string_view member_text(const JsonValue& obj, const char* name) {
+  if (!obj.IsObject() || !obj.HasMember(name) || !obj[name].IsString()) return {};
+  const auto& value = obj[name];
+  return {value.GetString(), value.GetStringLength()};
+}
+
+bool contains_attrs(const JsonValue& filter) {
+  if (member_text(filter, "field") == "item_attrs") return true;
+  const auto op = member_text(filter, "op");
+  if (op != "and" && op != "or") return false;
+  if (!filter.HasMember("conds") || !filter["conds"].IsArray()) {
+    throw std::invalid_argument("Invalid Item filter conditions");
+  }
+  const auto children = filter["conds"].GetArray();
+  return std::any_of(children.begin(), children.end(), contains_attrs);
+}
+
+std::string_view item_path(const JsonValue& filter) {
+  if (member_text(filter, "op") != "must" || member_text(filter, "field") != "uri" ||
+      !filter.HasMember("conds") || !filter["conds"].IsArray() ||
+      filter["conds"].Size() != 1 || !filter["conds"][0].IsString()) return {};
+  auto path = std::string_view(filter["conds"][0].GetString(), filter["conds"][0].GetStringLength());
+  if (path.size() < 2 || path.front() != '/' || path.find("//") != std::string_view::npos) return {};
+  if (path.back() == '/') path.remove_suffix(1);
+  return path;
+}
+
+// Only required positive paths may restrict the walk, including a flat union
+// of recursive PathScope leaves. The candidate bitmap still applies the full filter.
+std::vector<std::string_view> required_item_paths(const JsonValue& filter) {
+  const auto op = member_text(filter, "op");
+  if ((op == "and" || op == "or") && filter.HasMember("conds") && filter["conds"].IsArray()) {
+    const auto children = filter["conds"].GetArray();
+    if (op == "or") {
+      if (children.Size() == 1) return required_item_paths(children[0]);
+      std::vector<std::string_view> paths;
+      for (const auto& child : children) {
+        const auto path = item_path(child);
+        if (path.empty() || member_text(child, "para") != "-d=-1") return {};
+        paths.push_back(path);
+      }
+      return paths;
+    }
+    std::vector<std::string_view> narrowest;
+    size_t best = 0;
+    for (const auto& child : children) {
+      auto paths = required_item_paths(child);
+      if (paths.empty()) continue;
+      size_t shortest = paths.front().size();
+      for (auto path : paths) shortest = std::min(shortest, path.size());
+      if (shortest > best) {
+        best = shortest;
+        narrowest = std::move(paths);
+      }
+    }
+    return narrowest;
+  }
+  const auto path = item_path(filter);
+  return path.empty() ? std::vector<std::string_view>{} : std::vector<std::string_view>{path};
+}
+
+BitmapPtr member_bitmap(const JsonValue& filter, const FieldBitmapGroupSetPtr& fields) {
+  JsonDoc doc;
+  doc.CopyFrom(filter, doc.GetAllocator());
+  const auto parsed = parse_filter_json_doc(doc);
+  if (!parsed) throw std::invalid_argument("Invalid Item member filter");
+  auto bitmap = parsed->calc_bitmap(fields, nullptr, parsed->op_name());
+  return bitmap ? bitmap : std::make_shared<Bitmap>();
+}
+
+// The bitmap is a candidate-level approximation. Evaluating the same tree
+// against a particular group preserves the meaning of OR with member filters,
+// or multiple attribute conditions on a nested candidate.
+ItemFilter compile_item_filter(const JsonValue& filter, const FieldBitmapGroupSetPtr& fields) {
+  if (!contains_attrs(filter)) {
+    auto bitmap = member_bitmap(filter, fields);
+    return {bitmap, [bitmap](const ItemDeclaration&, uint32_t offset) {
+      return bitmap->Isset(offset);
+    }};
+  }
+
+  const auto op = member_text(filter, "op");
+  if (op == "and" || op == "or") {
+    const bool conjunction = op == "and";
+    std::vector<GroupPredicate> tests;
+    BitmapPtr candidates;
+    bool unrestricted = false;
+    for (const auto& child : filter["conds"].GetArray()) {
+      auto compiled = compile_item_filter(child, fields);
+      if (!compiled.candidates) {
+        unrestricted = unrestricted || !conjunction;
+      } else if (!unrestricted) {
+        if (!candidates) {
+          candidates = std::make_shared<Bitmap>();
+          candidates->Union(*compiled.candidates);
+        } else if (conjunction) {
+          candidates->Intersect(*compiled.candidates);
+        } else {
+          candidates->Union(*compiled.candidates);
+        }
+      }
+      tests.push_back(std::move(compiled.matches));
+    }
+    if (unrestricted) candidates.reset();
+    return {std::move(candidates),
+            [tests = std::move(tests), conjunction](const ItemDeclaration& root, uint32_t offset) {
+      auto match = [&](const auto& test) { return test(root, offset); };
+      return conjunction ? std::all_of(tests.begin(), tests.end(), match)
+                         : std::any_of(tests.begin(), tests.end(), match);
+    }};
+  }
+
+  if ((op != "must" && op != "must_not") || !filter.HasMember("conds") ||
+      !filter["conds"].IsArray()) {
+    throw std::invalid_argument("item_attrs requires must or must_not and a list of strings");
+  }
+  const auto match = member_bitmap(filter, fields);
+  return {nullptr, [match](const ItemDeclaration& root, uint32_t) {
+    return match->Isset(root.offset);
+  }};
+}
+
+struct ItemEvidence {
+  float score;
+  uint64_t label;
+  const std::string* uri;
+};
+
+bool better(const ItemEvidence& left, const ItemEvidence& right) {
+  return left.score != right.score ? left.score > right.score : left.label < right.label;
+}
+
+struct ItemGroup {
+  const ItemRoots::value_type* root;
+  double score = 0;
+  uint64_t count = 0;
+  std::vector<ItemEvidence> members;
+
+  void add(ItemEvidence member, bool sum) {
+    constexpr size_t kEvidenceLimit = 1000;
+    score = sum ? score + member.score : count ? std::max<double>(score, member.score)
+                                               : member.score;
+    ++count;
+    if (members.size() < kEvidenceLimit) {
+      members.push_back(member);
+      if (members.size() == kEvidenceLimit) {
+        std::make_heap(members.begin(), members.end(), better);
+      }
+    } else if (better(member, members.front())) {
+      std::pop_heap(members.begin(), members.end(), better);
+      members.back() = member;
+      std::push_heap(members.begin(), members.end(), better);
+    }
+  }
+};
+
+JsonValue text(std::string_view value, JsonAllocator& alloc) {
+  return JsonValue(value.data(), value.size(), alloc);
+}
+
+std::string render(std::vector<ItemGroup>& groups, const ItemSearchOptions& options,
+                   bool filter_only) {
+  std::vector<ItemGroup*> top;
+  for (auto& group : groups) {
+    if (group.count && (filter_only || !options.score_threshold ||
+                        group.score >= *options.score_threshold)) {
+      top.push_back(&group);
+    }
+  }
+  const auto count = std::min<size_t>(options.max_groups, top.size());
+  std::partial_sort(top.begin(), top.begin() + count, top.end(),
+                    [](const auto* a, const auto* b) {
+    return a->score != b->score ? a->score > b->score
+                                : a->root->second.uuid < b->root->second.uuid;
+  });
+
+  JsonDoc result(rapidjson::kObjectType);
+  auto& alloc = result.GetAllocator();
+  JsonValue output(rapidjson::kArrayType);
+  for (size_t i = 0; i < count; ++i) {
+    auto& group = *top[i];
+    const auto& [uri, declaration] = *group.root;
+    JsonValue item(rapidjson::kObjectType);
+    item.AddMember("entity_id", text(declaration.uuid, alloc), alloc);
+    item.AddMember("entity_uri", text(uri, alloc), alloc);
+    item.AddMember("entity_score", group.score, alloc);
+    item.AddMember("candidate_members_count", group.count, alloc);
+    item.AddMember("candidate_members_truncated", group.count > group.members.size(), alloc);
+    std::sort(group.members.begin(), group.members.end(), better);
+    JsonValue members(rapidjson::kArrayType);
+    for (const auto& hit : group.members) {
+      auto uri = std::string_view(*hit.uri);
+      members.PushBack(text(uri, alloc), alloc);
+    }
+    item.AddMember("candidate_members_uri", std::move(members), alloc);
+    output.PushBack(std::move(item), alloc);
+  }
+  result.AddMember("groups", std::move(output), alloc);
+  return json_stringify(result);
+}
+
+}  // namespace
+
+std::string IndexManagerImpl::search_items(const SearchRequest& req,
+                                           const ItemSearchOptions& options) {
+  if (options.scope.empty() || options.max_groups == 0 ||
+      (options.score_threshold && !std::isfinite(*options.score_threshold))) {
+    throw std::invalid_argument("Invalid Item Search options");
+  }
+  std::vector<ItemGroup> groups;
+
+  JsonDoc dsl;
+  dsl.Parse(req.dsl.data(), req.dsl.size());
+  if (dsl.HasParseError() || !dsl.IsObject() || dsl.HasMember("sorter")) {
+    throw std::invalid_argument("Invalid Item Search filter");
+  }
+  const auto& predicate = dsl.HasMember("filter") ? dsl["filter"] : dsl;
+  if (!predicate.IsObject()) throw std::invalid_argument("Invalid Item Search predicate");
+
+  std::shared_lock read_lock(rw_mutex_);
+  if (!req.query.empty() && req.query.size() != vector_index_->get_embedding_dim()) {
+    throw std::invalid_argument("Invalid Item query dimension");
+  }
+  const auto fields = scalar_index_->get_field_sets();
+  auto candidates = fields->get_bitmap("account_id", options.scope);
+  if (!candidates || candidates->empty()) return render(groups, options, req.query.empty());
+  BitmapPtr filtered;
+  GroupPredicate matches;
+  if (!predicate.ObjectEmpty()) {
+    if (contains_attrs(predicate)) {
+      auto plan = compile_item_filter(predicate, fields);
+      if (plan.candidates) plan.candidates->Intersect(*candidates);
+      filtered = std::move(plan.candidates);
+      matches = std::move(plan.matches);
+    } else {
+      filtered = member_bitmap(predicate, fields);
+      filtered->Intersect(*candidates);
+    }
+    if (filtered) candidates = filtered.get();
+  }
+  if (candidates->empty()) return render(groups, options, req.query.empty());
+
+  // Join the existing scalar postings for this request only. No Item store,
+  // snapshot, move hook, or mutable per-row membership index.
+  const auto* account = fields->get_bitmap("account_id", options.scope);
+  const auto* l0 = fields->get_bitmap("level", "0");
+  const auto ids = fields->find_field_group("item_uuids");
+  const auto uris = fields->find_field_group("uri");
+  if (!ids || !uris || !l0) return render(groups, options, req.query.empty());
+  ItemRoots roots;
+  std::unordered_map<uint32_t, const std::string*> member_paths;
+  std::vector<uint32_t> offsets;
+  const auto path_scopes = required_item_paths(predicate);
+  const auto visit_paths = [&](const auto& visit) {
+    if (path_scopes.empty()) {
+      uris->visit_postings(visit);
+      return true;
+    }
+    const bool multiple = path_scopes.size() > 1;
+    std::unordered_set<std::string_view> targets, ancestors;
+    if (multiple) targets.insert(path_scopes.begin(), path_scopes.end());
+    for (auto scope : path_scopes) {
+      if (multiple) {
+        if (ancestors.find(scope) != ancestors.end()) continue;
+        bool covered = false;
+        for (auto parent = scope.substr(0, scope.rfind('/')); !parent.empty();
+             parent = parent.substr(0, parent.rfind('/'))) {
+          if (targets.find(parent) != targets.end()) {
+            covered = true;
+            break;
+          }
+        }
+        if (covered) continue;
+      }
+      if (!uris->visit_postings_with_prefix(std::string(scope) + '/', visit)) return false;
+      // The prefix omits the scope itself and its ancestors.
+      for (auto path = scope; !path.empty(); path = path.substr(0, path.rfind('/'))) {
+        if (multiple && !ancestors.insert(path).second) break;
+        bool keep_going = true;
+        uris->visit_posting(std::string(path), [&](const std::string& uri, const Bitmap& posting) {
+          keep_going = visit(uri, posting);
+        });
+        if (!keep_going) return false;
+      }
+    }
+    return true;
+  };
+
+  // Resolve small scopes from existing L0 rows instead of scanning every UUID.
+  // Large scopes keep the in-memory join rather than reading many Store rows.
+  constexpr size_t kScopeProbeLimit = 128;
+  std::vector<std::pair<const std::string*, uint32_t>> root_rows;
+  bool point_read = false;
+  if (!path_scopes.empty() && candidates->nbit() <= kScopeProbeLimit && options.fetch_root_fields) {
+    size_t remaining_paths = kScopeProbeLimit;
+    point_read = visit_paths([&](const std::string& uri, const Bitmap& posting) {
+      if (remaining_paths == 0) return false;
+      --remaining_paths;
+      offsets.clear();
+      // Common single-row postings do not need a temporary bitmap.
+      if (posting.nbit() <= 1) {
+        posting.get_set_list(offsets);
+      } else {
+        Bitmap scoped(posting);
+        scoped.Intersect(*account);
+        scoped.get_set_list(offsets);
+      }
+      for (auto n : offsets) {
+        if (candidates->Isset(n)) member_paths.emplace(n, &uri);
+        if (account->Isset(n) && l0->Isset(n)) {
+          if (root_rows.size() == kScopeProbeLimit) return false;
+          root_rows.emplace_back(&uri, n);
+        }
+      }
+      return true;
+    });
+  }
+  if (point_read && !root_rows.empty()) {
+    std::vector<uint64_t> labels;
+    labels.reserve(root_rows.size());
+    for (const auto& row : root_rows) labels.push_back(vector_index_->get_label_by_offset(row.second));
+    const auto payloads = options.fetch_root_fields(labels);
+    for (size_t i = 0; i < root_rows.size(); ++i) {
+      if (payloads[i].empty()) continue;
+      const auto& [uri, offset] = root_rows[i];
+      JsonDoc row;
+      row.Parse(payloads[i].data(), payloads[i].size());
+      if (row.HasParseError() || member_text(row, "account_id") != options.scope ||
+          member_text(row, "uri") != *uri || !row.HasMember("level") ||
+          !row["level"].IsInt() || row["level"].GetInt() != 0 ||
+          !row.HasMember("item_uuids")) continue;
+      const auto& values = row["item_uuids"];
+      if (!values.IsArray() || values.Size() != 1 || !values[0].IsString()) continue;
+      std::string uuid(values[0].GetString(), values[0].GetStringLength());
+      // The Store can be ahead of the index during an ordinary write.
+      const auto* posting = ids->get_bitmap(uuid);
+      if (!uuid.empty() && posting && posting->Isset(offset)) {
+        roots.emplace(*uri, ItemDeclaration{std::move(uuid), offset});
+      }
+    }
+  } else if (!point_read) {
+    std::unordered_map<uint32_t, std::string> declared;
+    ids->visit_postings([&](const std::string& uuid, const Bitmap& posting) {
+      if (uuid.empty()) return;
+      offsets.clear();
+      posting.get_set_list(offsets);
+      for (auto n : offsets) if (account->Isset(n) && l0->Isset(n)) declared.emplace(n, uuid);
+    });
+    if (declared.empty()) return render(groups, options, req.query.empty());
+    visit_paths([&](const std::string& uri, const Bitmap& posting) {
+      offsets.clear();
+      posting.get_set_list(offsets);
+      for (auto n : offsets) {
+        const auto root = declared.find(n);
+        if (root != declared.end()) roots.emplace(uri, ItemDeclaration{root->second, n});
+        if (candidates->Isset(n)) member_paths.emplace(n, &uri);
+      }
+      return true;
+    });
+  }
+  if (roots.empty()) return render(groups, options, req.query.empty());
+  VectorRecallRequest request{
+      .dense_vector = req.query.empty() ? nullptr : req.query.data(),
+      .topk = 0,
+      .bitmap = candidates,
+      .sparse_terms = req.sparse_raw_terms.empty() ? nullptr : &req.sparse_raw_terms,
+      .sparse_values = req.sparse_values.empty() ? nullptr : &req.sparse_values};
+  vector_index_->visit_scores(request, [&](size_t, uint64_t label, uint32_t offset, float score) {
+    auto member = member_paths.find(offset);
+    if (member == member_paths.end() || !std::isfinite(score)) return;
+    const auto* uri = member->second;
+    std::string_view path(*uri);
+    while (!path.empty()) {
+      auto root = roots.find(path);
+      if (root != roots.end() && (!matches || matches(root->second, offset))) {
+        auto& group = root->second.group;
+        if (group == kNoItemGroup) {
+          group = groups.size();
+          groups.push_back({&*root, 0, 0, {}});
+        }
+        groups[group].add({score, label, uri}, options.sum);
+      }
+      const auto slash = path.rfind('/');
+      if (slash == std::string_view::npos) break;
+      path = path.substr(0, slash);
+    }
+  });
+  return render(groups, options, req.query.empty());
 }
 
 }  // namespace vectordb

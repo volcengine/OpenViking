@@ -211,9 +211,9 @@ class _SemanticMixin:
             return FindResult(memories=[], resources=[], skills=[])
 
         root_uris = [group["entity_uri"] for group in groups]
-        access = (
-            await self._can_access_many(root_uris, ctx) if ctx.data_access is not None else None
-        )
+        # A readable member does not imply that its Item root is readable.
+        check_roots = ctx.data_access is not None or await storage.item_roots_require_acl_check(ctx)
+        access = await self._can_access_many(root_uris, ctx) if check_roots else None
         buckets: dict[ContextType, list[MatchedContext]] = {
             ContextType.MEMORY: [],
             ContextType.RESOURCE: [],
