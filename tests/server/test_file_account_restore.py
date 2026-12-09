@@ -56,7 +56,7 @@ async def test_restore_preserves_peer_rotation_and_recreates_deleted_user(watch_
         await reader.restore_batch("acme", "create_user", [{"user_id": "deleted", "role": "user"}])
         assert (await reader.get_trusted_auth_snapshot("acme", "deleted"))["group_ids"] == ()
         assert await reader.get_user_group_ids("acme", "alice") == ("team",)
-        assert (await reader.get_account_user_states("acme"))["deleted"]["role"] == "user"
+        assert ((await reader.export_account_state("acme"))["users"])["deleted"]["role"] == "user"
         assert await reader.get_user_key_fingerprint("acme", "deleted") is None
         with pytest.raises(UnauthenticatedError):
             await reader.resolve_identity(deleted_key)
@@ -112,7 +112,7 @@ async def test_restore_waits_for_peer_deletion_to_clear_memberships(monkeypatch)
         )
         try:
             await asyncio.wait_for(restoring.wait(), 2)
-            assert "alice" in await reader.get_account_user_states("acme")
+            assert "alice" in (await reader.export_account_state("acme"))["users"]
             assert not restore.done()
         finally:
             release.set()
@@ -139,15 +139,15 @@ async def test_watched_status_reads_peer_account_deletion_and_creation():
             owner_account_id="acme",
             owner_user_id="admin",
         )
-        assert await reader.get_account_status("acme") == "deleting"
+        assert (await reader.export_account_state("acme"))["status"] == "deleting"
         with pytest.raises(FailedPreconditionError):
             await reader.restore_batch("acme", "create_user", [{"user_id": "new", "role": "user"}])
         await writer.finish_deletion("acme", None, "delete")
-        assert await reader.get_account_status("acme") is None
+        assert await reader.export_account_state("acme") is None
         await writer.create_account("acme", "new-admin")
-        assert await reader.get_account_status("acme") == "active"
+        assert (await reader.export_account_state("acme"))["status"] == "active"
         await reader.restore_batch("acme", "create_user", [{"user_id": "new", "role": "user"}])
-        assert set(await reader.get_account_user_states("acme")) == {"new-admin", "new"}
+        assert set((await reader.export_account_state("acme"))["users"]) == {"new-admin", "new"}
     finally:
         await reader.close()
         await writer.close()
@@ -173,7 +173,7 @@ async def test_file_batches_are_atomic_and_recheck_last_admin():
         with pytest.raises(error):
             await store.restore_batch("acme", "create_user", records)
         assert fs.agfs.read("/local/acme/_system/users.json") == before
-        assert set(await store.get_account_user_states("acme")) == {"admin"}
+        assert set((await store.export_account_state("acme"))["users"]) == {"admin"}
     with pytest.raises(FailedPreconditionError, match="last active account admin"):
         await store.restore_batch("acme", "set_role", [{"user_id": "admin", "role": "user"}])
     assert fs.agfs.read("/local/acme/_system/users.json") == before
@@ -196,7 +196,7 @@ async def test_file_concurrent_demotions_preserve_one_admin():
     assert (
         sum(
             user["role"] == "admin"
-            for user in (await writer.get_account_user_states("acme")).values()
+            for user in ((await writer.export_account_state("acme"))["users"]).values()
         )
         == 1
     )
@@ -209,7 +209,7 @@ async def test_file_restore_role_batch_accepts_noop_in_account_without_admin():
     await store.load()
     await store.ensure_trusted_identities({"acme": {"alice"}})
     await store.restore_batch("acme", "set_role", [{"user_id": "alice", "role": "user"}])
-    assert (await store.get_account_user_states("acme"))["alice"]["role"] == Role.USER
+    assert ((await store.export_account_state("acme"))["users"])["alice"]["role"] == Role.USER
 
 
 @pytest.mark.asyncio
