@@ -3,6 +3,51 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
+fn cli_account_pack_options_are_opt_in() {
+    let cli = Cli::try_parse_from(["ov", "backup", "backup.ovpack"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Backup {
+            include_account: false,
+            ..
+        }
+    ));
+    let cli = Cli::try_parse_from(["ov", "backup", "backup.ovpack", "--include-account"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Backup {
+            include_account: true,
+            ..
+        }
+    ));
+    let cli = Cli::try_parse_from(["ov", "restore", "backup.ovpack"]).unwrap();
+    assert!(
+        matches!(cli.command, Commands::Restore { account_mode, .. } if account_mode == "preserve")
+    );
+    let cli = Cli::try_parse_from([
+        "ov",
+        "restore",
+        "backup.ovpack",
+        "--account-mode",
+        "restore",
+    ])
+    .unwrap();
+    assert!(
+        matches!(cli.command, Commands::Restore { account_mode, .. } if account_mode == "restore")
+    );
+    assert!(
+        Cli::try_parse_from([
+            "ov",
+            "restore",
+            "backup.ovpack",
+            "--account-mode",
+            "replace"
+        ])
+        .is_err()
+    );
+}
+
+#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",

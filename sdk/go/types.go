@@ -572,13 +572,15 @@ type ListTasksOptions struct {
 // PackOptions controls ovpack export/backup.
 type PackOptions struct {
 	IncludeVectors bool
+	IncludeAccount bool // Backup only; defaults to false.
 	MaxPartSize    int64
 }
 
 // ImportPackOptions controls ovpack import/restore.
 type ImportPackOptions struct {
-	OnConflict string
-	VectorMode string
+	OnConflict  string
+	VectorMode  string
+	AccountMode string // Restore only: preserve (default) or restore.
 }
 
 // FindResult is the structured retrieval response returned by Find and Search.

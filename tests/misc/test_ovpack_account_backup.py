@@ -134,12 +134,12 @@ async def test_account_backup_restore_real_content_and_registry(
     archive_path = tmp_path / ("bundle" if multipart else "backup.ovpack")
     if multipart:
         manifest = await pack.backup_ovpack_bundle(
-            source_ctx, max_part_size=5, output_dir=str(archive_path)
+            source_ctx, max_part_size=5, output_dir=str(archive_path), include_account=True
         )
         assert manifest["total_parts"] > 1
         assert manifest["account"]["account_id"] == "default"
     else:
-        await pack.backup_ovpack(str(archive_path), source_ctx)
+        await pack.backup_ovpack(str(archive_path), source_ctx, include_account=True)
         with zipfile.ZipFile(archive_path) as archive:
             manifest = json.loads(archive.read(MANIFEST))
             assert not any("/_system/" in name for name in archive.namelist())
@@ -176,7 +176,12 @@ async def test_account_backup_restore_real_content_and_registry(
         "openviking.storage.ovpack.operations.vectorize_directory_meta", AsyncMock()
     )
     restore = pack.restore_ovpack_bundle if multipart else pack.restore_ovpack
-    assert await restore(str(archive_path), target_ctx, on_conflict="overwrite") == "viking://"
+    assert (
+        await restore(
+            str(archive_path), target_ctx, on_conflict="overwrite", account_mode="restore"
+        )
+        == "viking://"
+    )
     monkeypatch.setattr(fs, "write_file_bytes", original_write)
     assert writes
     assert (await manager.get_user_membership("target", "userA"))["role"] == Role.ADMIN
@@ -252,7 +257,9 @@ async def test_t1_deleted_a_t2_created_b_t3_restore_recreates_a_without_old_key(
 async def test_invalid_snapshot_fails_before_any_write(manager, tmp_path, change):
     await seed_registry(manager)
     archive = tmp_path / "backup.ovpack"
-    await pack_service(FakeBackupVikingFS(), manager).backup_ovpack(str(archive), context())
+    await pack_service(FakeBackupVikingFS(), manager).backup_ovpack(
+        str(archive), context(), include_account=True
+    )
     rewrite_snapshot(archive, lambda manifest: change(manifest["account"]))
     fs = FakeVikingFS()
     before = await capture_account_snapshot(manager, context())
@@ -266,12 +273,18 @@ async def test_invalid_snapshot_fails_before_any_write(manager, tmp_path, change
 async def test_snapshot_and_vector_preflight_precede_registry_writes(manager, tmp_path):
     archive = tmp_path / "backup.ovpack"
     await manager.register_user("default", "source-user")
-    await pack_service(FakeBackupVikingFS(), manager).backup_ovpack(str(archive), context())
+    await pack_service(FakeBackupVikingFS(), manager).backup_ovpack(
+        str(archive), context(), include_account=True
+    )
     await manager.create_account("target", "operator")
     fs = FakeVikingFS()
     with pytest.raises(InvalidArgumentError):
         await pack_service(fs, manager).restore_ovpack(
-            str(archive), context("target"), vector_mode="require", on_conflict="overwrite"
+            str(archive),
+            context("target"),
+            vector_mode="require",
+            on_conflict="overwrite",
+            account_mode="restore",
         )
     assert await manager.get_user_membership("target", "source-user") is None
     assert fs.written_files == []
@@ -283,7 +296,9 @@ async def test_overwrite_inventory_failure_does_not_change_registry(
 ):
     await manager.register_user("default", "source-user")
     archive = tmp_path / "backup.ovpack"
-    await pack_service(FakeBackupVikingFS(), manager).backup_ovpack(str(archive), context())
+    await pack_service(FakeBackupVikingFS(), manager).backup_ovpack(
+        str(archive), context(), include_account=True
+    )
     await manager.create_account("target", "operator")
     target_ctx = context("target")
     await binding_fs.write_file_bytes(
@@ -297,7 +312,7 @@ async def test_overwrite_inventory_failure_does_not_change_registry(
     )
     with pytest.raises(InvalidArgumentError, match="inventory"):
         await pack_service(binding_fs, manager).restore_ovpack(
-            str(archive), target_ctx, on_conflict="overwrite"
+            str(archive), target_ctx, on_conflict="overwrite", account_mode="restore"
         )
     assert await manager.get_user_membership("target", "source-user") is None
     assert await binding_fs.read_file_bytes("viking://resources/old.txt", ctx=target_ctx) == b"old"
@@ -308,15 +323,21 @@ async def test_overwrite_inventory_failure_does_not_change_registry(
 async def test_scope_conflict_does_not_restore_identities(manager, tmp_path, conflict):
     await manager.register_user("default", "source-user")
     archive = tmp_path / "backup.ovpack"
-    await pack_service(FakeBackupVikingFS(), manager).backup_ovpack(str(archive), context())
+    await pack_service(FakeBackupVikingFS(), manager).backup_ovpack(
+        str(archive), context(), include_account=True
+    )
     await manager.create_account("target", "operator")
     pack = pack_service(FakeVikingFS({"viking://resources"}), manager)
     if conflict == "fail":
         with pytest.raises(ConflictError):
-            await pack.restore_ovpack(str(archive), context("target"), on_conflict=conflict)
+            await pack.restore_ovpack(
+                str(archive), context("target"), on_conflict=conflict, account_mode="restore"
+            )
     else:
         assert (
-            await pack.restore_ovpack(str(archive), context("target"), on_conflict=conflict)
+            await pack.restore_ovpack(
+                str(archive), context("target"), on_conflict=conflict, account_mode="restore"
+            )
             == "viking://"
         )
     assert await manager.get_user_membership("target", "source-user") is None
@@ -368,12 +389,14 @@ async def test_restore_missing_account_store_rejects_new_snapshot_but_accepts_le
     manager, tmp_path, monkeypatch
 ):
     archive = tmp_path / "backup.ovpack"
-    await pack_service(FakeBackupVikingFS(), manager).backup_ovpack(str(archive), context())
+    await pack_service(FakeBackupVikingFS(), manager).backup_ovpack(
+        str(archive), context(), include_account=True
+    )
     fs = FakeVikingFS()
     fs.stat = AsyncMock(side_effect=NotFoundError("viking://resources", "file"))
     pack = PackService(fs)
     with pytest.raises(FailedPreconditionError, match="no account store"):
-        await pack.restore_ovpack(str(archive), context())
+        await pack.restore_ovpack(str(archive), context(), account_mode="restore")
     rewrite_snapshot(archive, lambda manifest: manifest.pop("account"))
     monkeypatch.setattr("openviking.storage.ovpack.operations.vectorize_file", AsyncMock())
     monkeypatch.setattr(
@@ -403,7 +426,7 @@ async def test_async_backup_download_includes_identity_snapshot(
         payload, _ = prepare_task_payload(
             {
                 "operation": "backup",
-                "args": {"max_part_size": 10} if multipart else {},
+                "args": {"include_account": True, **({"max_part_size": 10} if multipart else {})},
                 "role": Role.ADMIN,
                 "group_ids": [],
                 "actor_peer_id": None,
@@ -435,7 +458,7 @@ async def test_async_restore_worker_preserves_account_snapshot(
     archive_path = tmp_path / ("bundle" if multipart else "backup.ovpack")
     if multipart:
         manifest = await source.backup_ovpack_bundle(
-            context(), max_part_size=10, output_dir=str(archive_path)
+            context(), max_part_size=10, output_dir=str(archive_path), include_account=True
         )
         paths = {"manifest": archive_path / "manifest.json"}
         paths.update(
@@ -443,10 +466,11 @@ async def test_async_restore_worker_preserves_account_snapshot(
         )
         args = {"manifest_temp_file_id": "manifest", "part_temp_file_ids": list(paths)[1:]}
     else:
-        await source.backup_ovpack(str(archive_path), context())
+        await source.backup_ovpack(str(archive_path), context(), include_account=True)
         paths = {"upload": archive_path}
         args = {"temp_file_id": "upload"}
     args["on_conflict"] = "overwrite"
+    args["account_mode"] = "restore"
     await manager.create_account("target", "operator")
     ctx = context("target")
     owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
@@ -493,7 +517,9 @@ async def test_async_restore_worker_preserves_account_snapshot(
         assert not await binding_fs.exists("viking://resources/README.md", ctx=ctx)
         monkeypatch.setattr(manager, "restore_user_without_key", create_user)
         assert (
-            await handler._pack.restore_ovpack(str(archive_path), ctx, on_conflict="overwrite")
+            await handler._pack.restore_ovpack(
+                str(archive_path), ctx, on_conflict="overwrite", account_mode="restore"
+            )
             == "viking://"
         )
         assert await binding_fs.exists("viking://resources/README.md", ctx=ctx)
@@ -517,3 +543,67 @@ def test_snapshot_size_limits(monkeypatch):
     monkeypatch.setattr("openviking.storage.ovpack.accounts.MAX_ACCOUNT_MEMBERSHIPS", 0)
     with pytest.raises(InvalidArgumentError, match="membership limit"):
         validate_account_snapshot(snapshot)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+@pytest.mark.parametrize("include_account", [False, True])
+async def test_default_restore_preserves_registry_and_backup_is_opt_in(
+    manager, tmp_path, monkeypatch, multipart, include_account
+):
+    source = pack_service(FakeBackupVikingFS(), manager)
+    archive_path = tmp_path / ("bundle" if multipart else "backup.ovpack")
+    if multipart:
+        manifest = await source.backup_ovpack_bundle(
+            context(), output_dir=str(archive_path), include_account=include_account
+        )
+    else:
+        await source.backup_ovpack(str(archive_path), context(), include_account=include_account)
+        with zipfile.ZipFile(archive_path) as archive:
+            manifest = json.loads(archive.read(MANIFEST))
+    assert ("account" in manifest) is include_account
+    await manager.register_user("default", "added-after-backup")
+    before = await capture_account_snapshot(manager, context())
+    fs = FakeVikingFS()
+    fs.stat = AsyncMock(side_effect=NotFoundError("viking://resources", "file"))
+    monkeypatch.setattr("openviking.storage.ovpack.operations.vectorize_file", AsyncMock())
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations.vectorize_directory_meta", AsyncMock()
+    )
+    # Content restore works even without an account store when preserving identities.
+    target = PackService(fs)
+    restore = target.restore_ovpack_bundle if multipart else target.restore_ovpack
+    assert await restore(str(archive_path), context()) == "viking://"
+    assert fs.written_files
+    assert await capture_account_snapshot(manager, context()) == before
+    if not include_account:
+        fs.written_files.clear()
+        fs.created_dirs.clear()
+        with pytest.raises(FailedPreconditionError, match="does not contain an account"):
+            await restore(str(archive_path), context(), account_mode="restore")
+        assert fs.written_files == fs.created_dirs == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+async def test_explicit_account_backup_requires_store(tmp_path, multipart):
+    pack = PackService(FakeBackupVikingFS())
+    with pytest.raises(FailedPreconditionError, match="configured account store"):
+        if multipart:
+            await pack.backup_ovpack_bundle(
+                context(), output_dir=str(tmp_path / "bundle"), include_account=True
+            )
+        else:
+            await pack.backup_ovpack(
+                str(tmp_path / "backup.ovpack"), context(), include_account=True
+            )
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+async def test_invalid_account_mode_rejected_before_reading_archive(multipart):
+    pack = PackService(FakeVikingFS())
+    restore = pack.restore_ovpack_bundle if multipart else pack.restore_ovpack
+    with pytest.raises(InvalidArgumentError, match="account_mode"):
+        await restore("missing.ovpack", context(), account_mode="replace")

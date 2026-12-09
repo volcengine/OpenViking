@@ -49,6 +49,7 @@ class BackupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     include_vectors: bool = False
+    include_account: bool = False
     wait: bool = True
     max_part_size: Optional[int] = None
 
@@ -81,6 +82,7 @@ class RestoreRequest(BaseModel):
     part_temp_file_ids: Optional[list[str]] = None
     on_conflict: Optional[Literal["fail", "overwrite", "skip"]] = None
     vector_mode: Optional[Literal["auto", "recompute", "require"]] = None
+    account_mode: Literal["preserve", "restore"] = "preserve"
     wait: bool = True
 
 
@@ -186,11 +188,16 @@ async def backup_ovpack(
     """Back up the current account as a single .ovpack stream or multi-part OVPack bundle."""
     service = get_service()
     include_vectors = bool(body.include_vectors) if body is not None else False
+    include_account = bool(body.include_account) if body is not None else False
     wait = body.wait if body is not None else True
     max_part_size = normalize_max_part_size(body.max_part_size) if body is not None else None
 
     if max_part_size is not None:
-        args = {"include_vectors": include_vectors, "max_part_size": max_part_size}
+        args = {
+            "include_vectors": include_vectors,
+            "include_account": include_account,
+            "max_part_size": max_part_size,
+        }
         if not wait:
             result = await service.pack_tasks.submit("backup", args, ctx)
             return Response(status="ok", result=result)
@@ -199,7 +206,7 @@ async def backup_ovpack(
 
     if not wait:
         result = await service.pack_tasks.submit(
-            "backup", {"include_vectors": include_vectors}, ctx
+            "backup", {"include_vectors": include_vectors, "include_account": include_account}, ctx
         )
         return Response(status="ok", result=result)
 
@@ -211,6 +218,7 @@ async def backup_ovpack(
             temp_file,
             ctx=ctx,
             include_vectors=include_vectors,
+            include_account=include_account,
         )
 
         def cleanup():
@@ -317,6 +325,7 @@ async def restore_ovpack(
                 expected_part_count=len(body.part_temp_file_ids),
                 on_conflict=body.on_conflict,
                 vector_mode=body.vector_mode,
+                account_mode=body.account_mode,
             )
         finally:
             await manifest_resolved.cleanup()
@@ -330,6 +339,7 @@ async def restore_ovpack(
             ctx=ctx,
             on_conflict=body.on_conflict,
             vector_mode=body.vector_mode,
+            account_mode=body.account_mode,
         )
     finally:
         await resolved.cleanup()

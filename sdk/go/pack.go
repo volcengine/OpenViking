@@ -39,16 +39,17 @@ func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOpt
 // BackupOVPack backs up public scopes into a local restore-only .ovpack file or multi-part bundle directory.
 func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions) (string, error) {
 	includeVectors := opts != nil && opts.IncludeVectors
+	includeAccount := opts != nil && opts.IncludeAccount
+	payload := map[string]any{"include_vectors": includeVectors}
+	if includeAccount {
+		payload["include_account"] = true
+	}
 	if opts != nil && opts.MaxPartSize > 0 {
-		return c.downloadPackBundle(ctx, "/api/v1/pack/backup", map[string]any{
-			"include_vectors": includeVectors,
-			"max_part_size":   opts.MaxPartSize,
-		}, to)
+		payload["max_part_size"] = opts.MaxPartSize
+		return c.downloadPackBundle(ctx, "/api/v1/pack/backup", payload, to)
 	}
 	outPath := packOutputPath(to, "", "openviking-backup")
-	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/backup", map[string]any{
-		"include_vectors": includeVectors,
-	}, outPath, "")
+	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/backup", payload, outPath, "")
 	return outPath, err
 }
 
@@ -412,6 +413,14 @@ func (c *Client) ImportOVPack(ctx context.Context, filePath, parent string, opts
 // RestoreOVPack restores a local backup .ovpack file or multi-part bundle.
 func (c *Client) RestoreOVPack(ctx context.Context, filePath string, opts *ImportPackOptions) (string, error) {
 	payload := map[string]any{}
+	if opts != nil && opts.AccountMode != "" {
+		if opts.AccountMode != "preserve" && opts.AccountMode != "restore" {
+			return "", fmt.Errorf("openviking: account_mode must be preserve or restore")
+		}
+		if opts.AccountMode != "preserve" {
+			payload["account_mode"] = opts.AccountMode
+		}
+	}
 	if err := c.populatePackUploadPayload(ctx, filePath, payload); err != nil {
 		return "", err
 	}

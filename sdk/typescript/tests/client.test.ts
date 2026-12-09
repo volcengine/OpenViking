@@ -1173,6 +1173,38 @@ describe("OpenVikingClient", () => {
     }
   });
 
+  it.each([false, true])("sends opt-in account flags: %s", async (enabled) => {
+    const directory = await mkdtemp(join(tmpdir(), "openviking-pack-account-"));
+    try {
+      const path = join(directory, "backup.ovpack");
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response("archive"))
+        .mockResolvedValueOnce(ok({ temp_file_id: "upload" }))
+        .mockResolvedValueOnce(ok({ uri: "viking://" }));
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      await client.backupOVPack(path, false, { includeAccount: enabled });
+      const backup = JSON.parse(String(fetcher.mock.calls[0]![1]?.body));
+      expect(backup).toEqual({
+        include_vectors: false,
+        ...(enabled ? { include_account: true } : {}),
+      });
+      await client.restoreOVPack(path, {
+        accountMode: enabled ? "restore" : "preserve",
+      });
+      const restore = JSON.parse(String(fetcher.mock.calls[2]![1]?.body));
+      expect(restore).toEqual({
+        temp_file_id: "upload",
+        ...(enabled ? { account_mode: "restore" } : {}),
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("keeps snapshot restore read-only when requested and decodes binary revisions", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

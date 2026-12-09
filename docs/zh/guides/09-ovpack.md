@@ -27,10 +27,11 @@ checksum，保证包内容没有偏离 manifest；如果攻击者能同时篡改
 - `viking://agent`
 
 `backup/restore` 仅允许 ROOT 或 ADMIN 调用，并以账号为边界访问所有用户内容。
-配置了账号存储时，新备份还在 manifest 的 `account` 字段保存当前账号的用户 ID、
+显式传 `--include-account` 且配置了账号存储时，备份还在 manifest 的 `account` 字段保存当前账号的用户 ID、
 用户角色（user/admin/global）、用户组、组成员关系及冻结文件设置。单文件和分卷、
 同步和异步操作使用同一规则。API Key、密钥哈希、OAuth token、ROOT 密钥、服务配置
-和插件角色定义不包含在身份快照中；没有账号存储的嵌入式/dev 部署仍生成内容备份。
+和插件角色定义不包含在身份快照中；没有账号存储的嵌入式/dev 部署可生成内容备份，
+但显式要求备份账号时会报错。
 用户文件仍属于内容树，包括可能存放外部凭证的 privacy 配置，因此需要保护归档。
 
 Session 通过 user 命名空间一起迁移，路径为
@@ -205,7 +206,12 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 
 如果目标 account 已存在，使用它的 admin key，不要重复创建。如果其中已有业务数据，不要直接照抄这条恢复命令：先暂停写入、备份目标，并比对包内路径和目标内容，明确允许覆盖或删除的内容，或使用独立的干净目标。`overwrite` 会替换同路径内容，并删除备份声明 scope 内包中没有的旧路径；文件与目录的类型冲突可能删除已有子树。`fail` 检查 scope 根是否存在，不是逐文件冲突预检；`skip` 在 scope 已存在时跳过整次恢复。每次备份/恢复均以 account 为边界；其他 account 需要使用对应身份分别处理。
 
-新备份恢复时，先在当前目标账号补建缺失用户并恢复角色、组成员关系，再恢复内容，
+使用 `ov backup ./backup.ovpack --include-account` 备份身份，再使用
+`ov restore ./backup.ovpack --on-conflict overwrite --account-mode restore` 恢复。
+两个参数都需显式选择：备份默认仅包含内容；恢复默认 `--account-mode preserve`，
+保留账号注册表。显式 `restore` 要求包内有账号快照且服务端配置了账号存储。
+
+设置 `--account-mode restore` 时，先在当前目标账号补建缺失用户并恢复角色、组成员关系，再恢复内容，
 最后应用冻结文件设置。manifest 的源 `account_id` 用于记录来源，不切换目标账号；
 可以恢复到另一个已初始化账号。目标已有用户的 API Key 保留，角色修改会即时影响
 其授权。补建的用户没有 API Key；通过管理员的 regenerate-key API 生成目标密钥后再切换客户端。
@@ -262,11 +268,13 @@ def migrate_project():
 client.backup_ovpack(
     to="./backups/openviking.ovpack",
     include_vectors=True,
+    include_account=True,
 )
 client.restore_ovpack(
     file_path="./backups/openviking.ovpack",
     on_conflict="overwrite",
     vector_mode="auto",
+    account_mode="restore",
 )
 ```
 
@@ -304,7 +312,7 @@ fmt.Println(importedURI)
 backupPath, err := client.BackupOVPack(
     ctx,
     "./backups/openviking.ovpack",
-    &openviking.PackOptions{IncludeVectors: true},
+    &openviking.PackOptions{IncludeVectors: true, IncludeAccount: true},
 )
 if err != nil {
     return err
@@ -316,6 +324,7 @@ restoredURI, err := client.RestoreOVPack(
     &openviking.ImportPackOptions{
         OnConflict: "overwrite",
         VectorMode: "auto",
+        AccountMode: "restore",
     },
 )
 if err != nil {
@@ -506,7 +515,7 @@ id, uri, account_id, owner_user_id, owner_space,
 created_at, updated_at, active_count
 ```
 
-用户归属从 `viking://user/{user_id}` 路径重建；账号备份另带 `account` 身份快照，
+用户归属从 `viking://user/{user_id}` 路径重建；传 `--include-account` 的账号备份另带 `account` 身份快照，
 普通 export/import 不迁移身份。API Key 不属于身份快照。
 
 如果使用 `--include-vectors`，会额外导出纯 dense 向量和 embedding 元数据。导入时即使恢复

@@ -1421,8 +1421,10 @@ async def restore_ovpack(
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     prepare_account_restore: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
+    account_mode: str = "preserve",
 ) -> str:
     """Restore a single backup .ovpack package to the current account."""
+    _validate_account_mode(account_mode)
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"File not found: {file_path}")
 
@@ -1448,7 +1450,9 @@ async def restore_ovpack(
         backup_scopes = backup_scopes_from_manifest(manifest, manifest_entries)
         members = validated_import_members(infolist, base_name, root_uri)
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
-        account_restore = await _prepare_account_restore(manifest, prepare_account_restore)
+        account_restore = await _prepare_account_restore(
+            manifest, prepare_account_restore, account_mode
+        )
 
         existing_roots = []
         for scope in backup_scopes:
@@ -1787,8 +1791,10 @@ async def restore_ovpack_bundle(
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     prepare_account_restore: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
+    account_mode: str = "preserve",
 ) -> str:
     """Restore a multi-part backup OVPack v3 bundle to the current account."""
+    _validate_account_mode(account_mode)
     if os.path.isdir(manifest_path):
         manifest_path = os.path.join(manifest_path, OVPACK_MANIFEST_FILENAME)
     if not os.path.isfile(manifest_path):
@@ -1824,7 +1830,9 @@ async def restore_ovpack_bundle(
         archives,
         incoming,
     ):
-        account_restore = await _prepare_account_restore(bundle_manifest, prepare_account_restore)
+        account_restore = await _prepare_account_restore(
+            bundle_manifest, prepare_account_restore, account_mode
+        )
         existing_roots = []
         for scope in backup_scopes:
             scope_uri = f"viking://{scope}"
@@ -1894,10 +1902,21 @@ async def restore_ovpack_bundle(
     return root_uri
 
 
-async def _prepare_account_restore(manifest, prepare):
+def _validate_account_mode(account_mode):
+    if account_mode not in {"preserve", "restore"}:
+        raise InvalidArgumentError("account_mode must be preserve or restore")
+
+
+async def _prepare_account_restore(manifest, prepare, account_mode):
     if "account" not in manifest:
+        if account_mode == "restore":
+            from openviking_cli.exceptions import FailedPreconditionError
+
+            raise FailedPreconditionError("This backup does not contain an account snapshot")
         return None
     snapshot = validate_account_snapshot(manifest["account"])
+    if account_mode == "preserve":
+        return None
     if prepare is None:
         from openviking_cli.exceptions import FailedPreconditionError
 

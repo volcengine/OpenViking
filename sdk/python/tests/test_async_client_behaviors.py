@@ -1139,6 +1139,48 @@ async def test_export_and_backup_ovpack_append_default_suffixes(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+@pytest.mark.parametrize("include_account", [False, True])
+async def test_backup_account_option_transport(tmp_path, multipart, include_account):
+    client = AsyncHTTPClient(url="http://localhost:1933")
+    client._export_pack_bundle = AsyncMock(return_value="bundle")
+    client._stream_to_file = AsyncMock()
+    await client.backup_ovpack(
+        str(tmp_path / "backup"),
+        max_part_size=10 if multipart else None,
+        include_account=include_account,
+    )
+    if multipart:
+        payload = client._export_pack_bundle.call_args.args[1]
+    else:
+        payload = client._stream_to_file.call_args.kwargs["json"]
+    assert payload == {
+        "include_vectors": False,
+        **({"include_account": True} if include_account else {}),
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("account_mode", ["preserve", "restore"])
+async def test_restore_account_option_transport(tmp_path, account_mode):
+    client = AsyncHTTPClient(url="http://localhost:1933")
+    path = tmp_path / "backup.ovpack"
+    path.write_bytes(b"archive")
+    client._upload_temp_file = AsyncMock(return_value="upload")
+    client._request = AsyncMock(
+        return_value=httpx.Response(200, json={"status": "ok", "result": {"uri": "viking://"}})
+    )
+    assert await client.restore_ovpack(str(path), account_mode=account_mode) == "viking://"
+    expected = {"temp_file_id": "upload"}
+    if account_mode == "restore":
+        expected["account_mode"] = "restore"
+    assert client._request.call_args.kwargs["json"] == expected
+    with pytest.raises(ValueError, match="account_mode"):
+        await client.restore_ovpack(str(path), account_mode="replace")
+    assert client._upload_temp_file.await_count == 1
+
+
+@pytest.mark.asyncio
 async def test_backup_ovpack_preserves_existing_file_when_replace_fails(tmp_path):
     client = AsyncHTTPClient(url="http://localhost:1933")
     client._http = SimpleNamespace(

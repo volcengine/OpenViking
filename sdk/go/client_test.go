@@ -1209,6 +1209,55 @@ func TestBackupOVPackDoesNotPublishInterruptedDownload(t *testing.T) {
 	}
 }
 
+func TestPackAccountOptions(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("account=%t", enabled), func(t *testing.T) {
+			client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v1/resources/temp_upload" {
+					writeOK(t, w, map[string]any{"temp_file_id": "upload"})
+					return
+				}
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Fatal(err)
+				}
+				switch r.URL.Path {
+				case "/api/v1/pack/backup":
+					if enabled && body["include_account"] != true {
+						t.Fatalf("missing include_account: %v", body)
+					}
+					if !enabled && body["include_account"] != nil {
+						t.Fatalf("default backup sends new field: %v", body)
+					}
+					_, _ = w.Write([]byte("archive"))
+				case "/api/v1/pack/restore":
+					if enabled && body["account_mode"] != "restore" {
+						t.Fatalf("missing account_mode: %v", body)
+					}
+					if !enabled && body["account_mode"] != nil {
+						t.Fatalf("default restore sends new field: %v", body)
+					}
+					writeOK(t, w, map[string]any{"uri": "viking://"})
+				default:
+					t.Fatalf("unexpected path: %s", r.URL.Path)
+				}
+			}))
+			defer closeServer()
+			path := filepath.Join(t.TempDir(), "backup.ovpack")
+			if _, err := client.BackupOVPack(context.Background(), path, &PackOptions{IncludeAccount: enabled}); err != nil {
+				t.Fatal(err)
+			}
+			mode := "preserve"
+			if enabled {
+				mode = "restore"
+			}
+			if _, err := client.RestoreOVPack(context.Background(), path, &ImportPackOptions{AccountMode: mode}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestSessionExistsHandlesNotFound(t *testing.T) {
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(t, w, http.StatusNotFound, "NOT_FOUND", map[string]any{"type": "session"})

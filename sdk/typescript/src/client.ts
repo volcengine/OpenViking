@@ -1332,10 +1332,14 @@ export class OpenVikingClient {
     includeVectors = false,
     options: ExportPackOptions = {},
   ): Promise<string> {
+    const body = compact({
+      include_vectors: includeVectors,
+      include_account: options.includeAccount ? true : undefined,
+    });
     if (options.maxPartSize !== undefined) {
       return this.downloadPackBundle(
         "/api/v1/pack/backup",
-        { include_vectors: includeVectors },
+        body,
         to,
         options.maxPartSize,
         options.signal,
@@ -1344,7 +1348,7 @@ export class OpenVikingClient {
     const output = await packOutputPath(to, undefined, "openviking-backup");
     return this.downloadToFile(
       "/api/v1/pack/backup",
-      { include_vectors: includeVectors },
+      body,
       output,
       options.signal,
     );
@@ -1398,6 +1402,14 @@ export class OpenVikingClient {
     source: string,
     options: ImportPackOptions = {},
   ): Promise<string> {
+    if (
+      options.accountMode !== undefined &&
+      options.accountMode !== "preserve" &&
+      options.accountMode !== "restore"
+    )
+      throw new TypeError(
+        "OpenViking: account_mode must be preserve or restore",
+      );
     const bundle = await detectNodePackBundle(source);
     let uploadFields: JsonObject;
     if (bundle) {
@@ -1430,6 +1442,8 @@ export class OpenVikingClient {
           ...uploadFields,
           on_conflict: options.onConflict,
           vector_mode: options.vectorMode,
+          account_mode:
+            options.accountMode === "restore" ? "restore" : undefined,
         }),
       },
     );

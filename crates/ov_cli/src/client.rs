@@ -2077,12 +2077,17 @@ impl HttpClient {
         &self,
         to: Option<&str>,
         include_vectors: bool,
+        include_account: bool,
         max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
+        let mut body = serde_json::json!({"include_vectors": include_vectors});
+        if include_account {
+            body["include_account"] = serde_json::json!(true);
+        }
         self.request_pack(
             "/api/v1/pack/backup",
-            serde_json::json!({"include_vectors": include_vectors}),
+            body,
             to,
             "openviking-backup",
             max_part_size,
@@ -2196,14 +2201,23 @@ impl HttpClient {
         file_path: &str,
         on_conflict: Option<&str>,
         vector_mode: Option<&str>,
+        account_mode: &str,
         wait: bool,
         show_progress: bool,
     ) -> Result<serde_json::Value> {
+        if !matches!(account_mode, "preserve" | "restore") {
+            return Err(Error::Client(
+                "account_mode must be preserve or restore".into(),
+            ));
+        }
         let conflict_policy = on_conflict.unwrap_or("fail");
         let mut body = serde_json::json!({
             "on_conflict": conflict_policy,
             "vector_mode": vector_mode.unwrap_or("auto"),
         });
+        if account_mode == "restore" {
+            body["account_mode"] = serde_json::json!(account_mode);
+        }
         self.upload_pack_input(Path::new(file_path), wait, show_progress, &mut body)
             .await?;
         self.post_pack_operation(
@@ -3335,7 +3349,7 @@ mod tests {
             .unwrap();
         let start = Instant::now();
         capped_client
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, false, None, false)
             .await
             .unwrap();
         let capped_elapsed = start.elapsed();
@@ -3348,14 +3362,14 @@ mod tests {
             .clone()
             .with_pack_download_mbps(0.0)
             .unwrap()
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, false, None, false)
             .await
             .unwrap();
         assert!(start.elapsed() < capped_elapsed);
         assert_eq!(std::fs::read(&single_path).unwrap(), body2);
 
         let error = capped_client
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, false, None, false)
             .await
             .unwrap_err();
         assert!(matches!(error, crate::error::Error::Timeout(_)));

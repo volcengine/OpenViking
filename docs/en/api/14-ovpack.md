@@ -331,8 +331,8 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 Back up the current account as a restore-only `.ovpack` file. The backup includes
 `viking://resources`, all `viking://user/{user_id}` content, and `viking://agent`. Sessions
 are included through the user namespace under `user/{user_id}/sessions`. It
-excludes internal runtime data such as `temp` and `queue`. With a configured
-account store, the manifest's `account` field also includes users, roles, groups,
+excludes internal runtime data such as `temp` and `queue`. With `include_account=true`
+and a configured account store, the manifest's `account` field also includes users, roles, groups,
 memberships, and frozen-file settings, excluding OpenViking API keys and key
 hashes. Files under user privacy-config directories are included and can contain
 external-service secrets. Only ROOT or ADMIN can call this endpoint. Set
@@ -345,6 +345,13 @@ server still accepts OVPack v3 backups containing only `resources` and `user`.
 
 Backup reads live files and does not provide an atomic point-in-time snapshot.
 Callers that require strict consistency should pause writes during the backup window.
+
+`include_account` defaults to `false`. Explicit account backup without a configured
+store fails before creating the archive. The flag also applies to async and multi-part backups.
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| include_account | boolean | No | false | Include users, roles, groups, memberships, and frozen-file settings |
 
 ```
 POST /api/v1/pack/backup
@@ -377,6 +384,7 @@ CLI:
 ```bash
 ov backup ./backups/openviking.ovpack
 ov backup ./backups/openviking.ovpack --include-vectors
+ov backup ./backups/openviking.ovpack --include-account
 ```
 
 **Response**
@@ -413,13 +421,15 @@ remains a scope-root-level skip, but the complete manifest, content checksums,
 and vector metadata are validated before it can return. Corrupt backups fail
 even with `skip`.
 
-New backups with `account` snapshots restore missing users, roles, and group
+With `account_mode=restore`, backups with `account` snapshots restore missing users, roles, and group
 memberships before content, then apply frozen settings. Existing keys survive;
 new users have no key until an administrator calls the regenerate-key API.
 Target-only users/groups survive; saved groups regain exact membership. The
-source `account_id` does not switch the current target account. Legacy backups
-still restore content only. Restoring an identity snapshot without a configured
-account store is rejected. Identity preflight failures and scope conflicts with
+source `account_id` does not switch the current target account. The default
+`account_mode=preserve` restores content while leaving the registry unchanged,
+including when the package contains identities or no account store is configured.
+Explicit `restore` without an account snapshot or a configured store is rejected.
+Identity preflight failures and scope conflicts with
 `skip`/`fail` do not change the registry; later execution failures do not roll it
 back. See the [OVPack guide](../guides/09-ovpack.md) for GLOBAL restrictions,
 freeze rules, and merge semantics.
@@ -427,6 +437,7 @@ freeze rules, and merge semantics.
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | temp_file_id | string | Yes | - | Temporary upload file ID |
+| account_mode | string | No | preserve | `preserve` leaves identities unchanged; `restore` merges the saved account snapshot |
 | on_conflict | string | No | fail | Conflict policy: `fail`, `overwrite`, or `skip` |
 | vector_mode | string | No | auto | Vector handling: `auto`, `recompute`, or `require` |
 

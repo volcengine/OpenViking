@@ -20,7 +20,7 @@
   支持对应参数。准备下载示例需要的 `curl`、`jq` 和 `shasum`。
 - 预留服务端临时/归档存储及本地备份空间。Dense 数据、文件大小、压缩和临时文件都影响
   容量。256 MB 分片参数不是进程内存上限；大文件可能独占更大的分片。
-- 新 OVPack 备份包含当前账号的用户、角色、用户组、成员关系和冻结文件设置。
+- 传 `--include-account` 的 OVPack 备份包含当前账号的用户、角色、用户组、成员关系和冻结文件设置。
   API Key 注册表、服务配置及其他所需基础设施仍需另行备份。OVPack 包含受支持
   的 resources、用户内容（包括 session）及 agent 内容，不是全实例备份。
   即使源存储加密，导出包内容仍是明文。
@@ -129,7 +129,7 @@ v3 导出的是可迁移标量白名单。所需字段不在白名单时，先�
 异步提交带 dense 向量的分片备份：
 
 ```bash
-ov backup --include-vectors --max-part-size 256MB --wait false
+ov backup --include-account --include-vectors --max-part-size 256MB --wait false
 ```
 
 `--wait false` 时不传本地输出路径。记录返回的 task ID，再设置供后续示例使用：
@@ -208,7 +208,7 @@ done < ./backup-evidence/parts.tsv
 
 ```bash
 OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
-  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require
+  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require --account-mode restore
 ```
 
 上述同步示例适用于能在配置的 HTTP 超时内完成的小包恢复，默认超时为 60 秒。
@@ -217,7 +217,7 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 
 ```bash
 OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
-  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require \
+  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require --account-mode restore \
   --wait false
 
 export OV_RESTORE_TASK_ID='<returned-restore-task-id>'
@@ -234,7 +234,7 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 避免静默重新 embedding。恢复不提供现有业务账号原子替换保证。
 目标保持停写；恢复失败可能留下部分数据。
 
-新备份会补建用户并恢复角色、组成员和冻结设置；核对这些身份数据。
+设置 `--account-mode restore` 会补建用户并恢复角色、组成员和冻结设置；核对这些身份数据。
 补建用户没有 API Key，先由管理员生成目标密钥再检查用户子树。已有密钥保留，
 源 API Key 不会恢复。旧备份没有身份快照时，仍需按源 `user_id` 手动注册用户。
 

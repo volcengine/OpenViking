@@ -32,13 +32,14 @@ scope roots together (these are namespace roots, not a statement that their cont
 - `viking://agent`
 
 Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
-user content within the current account. With a configured account store, new
+user content within the current account. With `--include-account` and a configured account store,
 backups also save user IDs, user roles (user/admin/global), groups, memberships,
 and frozen-file settings in the manifest's `account` field. Single-file,
 multi-part, synchronous, and asynchronous operations share this behavior.
 Identity snapshots exclude API keys, key hashes, OAuth tokens, ROOT keys, service
 configuration, and plugin role definitions. Embedded/dev deployments without an
-account store still produce content-only backups. User files, including privacy
+account store can produce content-only backups; explicitly requesting account
+backup requires a configured store. User files, including privacy
 configuration containing external credentials, remain part of the content tree.
 
 Sessions are included through the user namespace at
@@ -229,7 +230,13 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 
 For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten or deleted, or use a separate clean target. `overwrite` replaces matching paths and deletes target-only paths in the backup's declared scopes; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
 
-New backups restore missing users, roles, and group memberships in the current
+Use `ov backup ./backup.ovpack --include-account` to capture identities, then
+`ov restore ./backup.ovpack --on-conflict overwrite --account-mode restore`
+to restore them. Both flags are opt-in: backup defaults to content-only;
+restore defaults to `--account-mode preserve`, leaving the registry unchanged.
+Explicit `restore` requires both an account snapshot and a configured store.
+
+With `--account-mode restore`, backups restore missing users, roles, and group memberships in the current
 target account before restoring content, then apply frozen-file settings. The
 source `account_id` records provenance; it does not switch the target account.
 Restoring into another initialized account is supported. Existing users retain
@@ -297,11 +304,13 @@ Full backup:
 client.backup_ovpack(
     to="./backups/openviking.ovpack",
     include_vectors=True,
+    include_account=True,
 )
 client.restore_ovpack(
     file_path="./backups/openviking.ovpack",
     on_conflict="overwrite",
     vector_mode="auto",
+    account_mode="restore",
 )
 ```
 
@@ -339,7 +348,7 @@ Full backup:
 backupPath, err := client.BackupOVPack(
     ctx,
     "./backups/openviking.ovpack",
-    &openviking.PackOptions{IncludeVectors: true},
+    &openviking.PackOptions{IncludeVectors: true, IncludeAccount: true},
 )
 if err != nil {
     return err
@@ -351,6 +360,7 @@ restoredURI, err := client.RestoreOVPack(
     &openviking.ImportPackOptions{
         OnConflict: "overwrite",
         VectorMode: "auto",
+        AccountMode: "restore",
     },
 )
 if err != nil {
@@ -559,7 +569,7 @@ created_at, updated_at, active_count
 ```
 
 User ownership is rebuilt from `viking://user/{user_id}` paths. Account backups
-add an `account` identity snapshot; regular export/import does not migrate
+with `--include-account` add an `account` identity snapshot; regular export/import does not migrate
 identities. API keys are excluded from identity snapshots.
 
 With `--include-vectors`, export also stores pure-dense vectors and embedding

@@ -26,7 +26,7 @@ service if the operation fails or the operator disconnects.
   file size, compression, and temporary files all affect capacity. The 256 MB
   part setting is not a process memory bound; a large file can occupy its own
   larger part.
-- New OVPack backups include the current account's users, roles, groups,
+- OVPack backups with `--include-account` include the current account's users, roles, groups,
   memberships, and frozen-file settings. Back up API-key registries, service
   configuration, and other required infrastructure separately. OVPack contains supported
   resources, user content (including sessions), and agent content, not a whole
@@ -155,7 +155,7 @@ before treating this backup as sufficient.
 Submit an asynchronous multipart backup with dense vectors:
 
 ```bash
-ov backup --include-vectors --max-part-size 256MB --wait false
+ov backup --include-account --include-vectors --max-part-size 256MB --wait false
 ```
 
 Omit the local output path with `--wait false`. Save the returned task ID in the
@@ -245,7 +245,7 @@ using `overwrite`:
 
 ```bash
 OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
-  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require
+  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require --account-mode restore
 ```
 
 The synchronous example is suitable for small restores that finish within the
@@ -255,7 +255,7 @@ For large bundles, submit asynchronously instead:
 
 ```bash
 OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
-  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require \
+  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require --account-mode restore \
   --wait false
 
 export OV_RESTORE_TASK_ID='<returned-restore-task-id>'
@@ -275,7 +275,7 @@ incompatible/missing vectors instead of silently re-embedding. The restore does
 not provide an atomic replacement guarantee for an existing business account.
 Keep target writers paused; a failed restore may leave partial data.
 
-New backups restore missing users, roles, memberships, and frozen settings;
+With `--account-mode restore`, backups restore missing users, roles, memberships, and frozen settings;
 verify these records. Newly restored users have no API key: generate target keys
 before checking their subtrees. Existing keys survive; source keys are not
 restored. Legacy backups without identity snapshots still need manual user registration.
