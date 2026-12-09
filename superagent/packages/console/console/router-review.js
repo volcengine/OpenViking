@@ -52,13 +52,14 @@ export function routerReviewView({
     ['all', t("全部消息")], ['bot', t("只看 Bot")], ['unmarked', t("未标注")], ['worker', t("关联 Worker")],
   ], 'all');
   const scopeStatus = status();
-  const feedStatus = status();
+  const feedCount = status('review-flow-count');
+  const feedError = status('review-flow-error');
   const scopeMore = h('button', { type: 'button', class: 'btn small', hidden: true }, t("加载更多会话和话题"));
-  const feedMore = h('button', { type: 'button', class: 'btn small history-action', hidden: true }, t("加载更早消息"));
+  const feedMoreLabel = t("加载更早消息");
+  const feedMore = h('button', { type: 'button', class: 'history-link', hidden: true }, feedMoreLabel);
   const feed = h('ol', { class: 'review-flow-feed', 'aria-label': t("会话消息流") });
   const empty = (text) => h('li', { class: 'empty' }, text);
   const layout = h('div', { class: 'review-flow-layout' });
-  const feedBody = h('div', {});
   const evidence = h('aside', { id: 'router-review-details', class: 'panel review-side', 'aria-label': t("审查详情"), hidden: true });
   const sideContent = h('div', { class: 'review-side-content', tabindex: '0' });
   const sideTitle = h('h2', { tabindex: '-1' });
@@ -96,7 +97,7 @@ export function routerReviewView({
   const scroll = timelineScroll(feed, { loadOlder: () => { if (feedCursor && !locating) void loadMessages(); } });
 
   function setFiltersOpen(open, { remember = true } = {}) {
-    const position = feed.isConnected && !feedBody.hidden ? scroll.capture() : null;
+    const position = feed.isConnected ? scroll.capture() : null;
     filterPanel.hidden = !open;
     filterToggle.setAttribute('aria-expanded', String(open));
     layout.classList.toggle('has-open-filters', open);
@@ -321,9 +322,11 @@ export function routerReviewView({
     const token = generation;
     const cursor = feedCursor;
     feedMore.disabled = true;
+    feedMore.textContent = t("加载中…");
+    feedError.textContent = '';
     syncLocator();
     feed.setAttribute('aria-busy', 'true');
-    feedStatus.textContent = t("正在读取消息…");
+    if (!entries.size) feedCount.textContent = t("正在读取消息…");
     try {
       const page = await instance.reviewFlow({
         connector: scope.connector, chat: scope.chat, scope: scope.view, thread: scope.thread, cursor,
@@ -340,15 +343,16 @@ export function routerReviewView({
       for (const [key, item] of [...older, ...current]) entries.set(key, item);
       feedCursor = page.next;
       feedMore.hidden = feedCursor == null;
-      feedMore.textContent = t("加载更早消息");
+      feedMore.textContent = feedMoreLabel;
       renderMessages();
       if (cursor != null) scroll.restore(position, { prepend: true });
       else scroll.latest();
-      feedStatus.textContent = t("已加载 ") + entries.size + t(" 条");
+      feedCount.textContent = t("已加载 ") + entries.size + t(" 条");
       return true;
     } catch (err) {
       if (alive() && token === generation) {
-        feedStatus.textContent = errorText(err);
+        if (!entries.size) feedCount.textContent = '';
+        feedError.textContent = errorText(err);
         feedMore.hidden = false;
         feedMore.textContent = t("重试读取消息");
       }
@@ -424,7 +428,8 @@ export function routerReviewView({
     filter.setDisabled(!scope);
     messageFilter.hidden = !scope;
     locator.hidden = !scope;
-    feedStatus.textContent = '';
+    feedCount.textContent = '';
+    feedError.textContent = '';
     feedMore.hidden = true;
     feedMore.disabled = false;
     feed.removeAttribute('aria-busy');
@@ -527,9 +532,6 @@ export function routerReviewView({
   }
   feedMore.onclick = loadMessages;
   scopeMore.onclick = () => loadScopes();
-  feedBody.append(
-    h('div', { class: 'review-flow-history' }, feedMore, locationStatus, feedStatus),
-    feed);
   filterPanel.append(
     h('div', { class: 'review-flow-toolbar' },
       h('div', { class: 'review-flow-field' }, t("渠道"), channel.el),
@@ -538,8 +540,9 @@ export function routerReviewView({
     scopeStatus);
   layout.append(h('section', { class: 'panel review-flow', 'aria-label': t("会话消息流") },
     h('div', { class: 'review-flow-controls' },
-      h('div', { class: 'review-flow-range' }, filterToggle, scopeSummary), filterPanel, locator),
-    feedBody), evidence);
+      h('div', { class: 'review-flow-range' }, filterToggle, scopeSummary, feedMore, feedCount), locator, filterPanel),
+    h('div', { class: 'review-flow-feedback' }, locationStatus, feedError),
+    feed), evidence);
   const preferredFilters = storage.getItem(filterKey);
   setFiltersOpen(preferredFilters === 'true', { remember: false });
   updateScopeSummary();

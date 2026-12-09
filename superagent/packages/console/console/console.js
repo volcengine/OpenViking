@@ -529,12 +529,13 @@ async function renderConversation(seq, { inActivity = false } = {}) {
   const history = h('div', {});
   const count = h('span', {});
   const notice = h('div', { class: 'banner bad', role: 'status', hidden: true });
-  const olderButton = h('button', { class: 'btn small', type: 'button', onclick: loadOlder }, t("加载更早的消息"));
-  const more = h('div', { class: 'more' }, olderButton);
+  const olderLabel = t("加载更早的消息");
+  const olderButton = h('button', { class: 'history-link', type: 'button', onclick: loadOlder }, olderLabel);
 
   async function loadOlder() {
     if (!cursor || olderButton.disabled || seq !== state.seq) return;
     olderButton.disabled = true;
+    olderButton.textContent = t("加载中…");
     notice.hidden = true;
     try {
       const page = await apiInstance.conversation({ before: cursor });
@@ -548,6 +549,7 @@ async function renderConversation(seq, { inActivity = false } = {}) {
       else { notice.textContent = errorText(error); notice.hidden = false; }
     } finally {
       olderButton.disabled = false;
+      olderButton.textContent = olderLabel;
     }
   }
 
@@ -573,11 +575,11 @@ async function renderConversation(seq, { inActivity = false } = {}) {
       onclick: () => { filter = key; drawList(); },
     }, label, h('span', { class: 'tab-count num' }, n))));
     sortBtn.textContent = sortDesc ? t("最新在前 ↓") : t("最早在前 ↑");
+    olderButton.hidden = !cursor;
 
     const filtered = rounds.filter((round) => filter === 'all' ? true : round.sourceType === filter);
     const ordered = sortDesc ? [...filtered].reverse() : filtered;
     const nodes = [];
-    if (!sortDesc && cursor) nodes.push(more);
     let lastGroup = '';
     let lastEpoch;
     ordered.forEach((round, index) => {
@@ -602,7 +604,6 @@ async function renderConversation(seq, { inActivity = false } = {}) {
       nodes.push(roundView(round, { joinsPrev, joinsNext }));
     });
     if (!ordered.length) nodes.push(h('div', { class: 'empty' }, t("还没有收到消息。")));
-    if (sortDesc && cursor) nodes.push(more);
     listWrap.replaceChildren(...nodes);
   }
 
@@ -618,7 +619,7 @@ async function renderConversation(seq, { inActivity = false } = {}) {
       h('div', { class: 'conv-toolbar' },
         tabs,
         h('a', { class: 'link', href: '#/router-review' }, t("按群和话题查看 ›")),
-        h('div', { class: 'conv-toolbar-right' }, sortBtn, h('span', {}, t("左：入站消息 · 右：Router 决策与投递")))),
+        h('div', { class: 'conv-toolbar-right' }, olderButton, sortBtn, h('span', {}, t("左：入站消息 · 右：Router 决策与投递")))),
       notice, listWrap));
 }
 
@@ -2502,7 +2503,7 @@ async function renderActivityEvents(seq) {
     return { id, tab, count };
   });
   const sub = h('span', {});
-  const more = h('button', { type: 'button', class: 'btn small history-action', onclick: loadOlder });
+  const more = h('button', { type: 'button', class: 'history-link', onclick: loadOlder });
   const liveButton = h('button', { class: 'btn', onclick: () => { live = !live; draw(); } });
   const notice = h('div', { class: 'banner warn', role: 'status', hidden: true });
 
@@ -2583,8 +2584,9 @@ async function renderActivityEvents(seq) {
     layout);
   layout.append(h('section', { class: 'panel trace-panel' },
     focused ? null : h('div', { class: 'trace-toolbar' }, tabs,
-      h('div', { class: 'trace-toolbar-right' }, hideBtn, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search))),
-    more, notice, list), debug.sidebar);
+      h('div', { class: 'trace-toolbar-right' }, more, hideBtn,
+        h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search))),
+    notice, list), debug.sidebar);
   if (!focused) scroll.latest();
 
   if (focused) {
