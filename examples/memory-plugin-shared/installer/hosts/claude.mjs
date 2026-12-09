@@ -458,7 +458,8 @@ export default {
   },
 
   async nextSteps(ctx, sel) {
-    if (!ctx.hasCli(sel.bin) || !(await hasPluginSubcommand(ctx, sel.bin))) return null;
+    // --uninstall only needs the command, so it does not probe the CLI.
+    if (!ctx.hasCli(sel.bin) || (!ctx.options.uninstall && !(await hasPluginSubcommand(ctx, sel.bin)))) return null;
     const id = pluginId(ctx.platform);
     const automatic = (ctx.state.claudeUrlBins || []).includes(sel.bin);
     const command = commandForUser(ctx, sel.bin);
