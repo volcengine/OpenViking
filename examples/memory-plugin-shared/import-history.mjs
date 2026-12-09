@@ -115,9 +115,10 @@ const HARNESS_ALIASES = {
   claude: "claude_code", "claude-code": "claude_code", claude_code: "claude_code", codex: "codex",
   cursor: "cursor", trae: "trae", "trae-cn": "trae_cn", trae_cn: "trae_cn", "trae-cli": "trae_cli", trae_cli: "trae_cli",
   zcode: "zcode", kimicode: "kimicode", codebuddy: "codebuddy", qoder: "qoder", antigravity: "antigravity", copilot: "copilot",
+  mcode: "mcode",
   opencode: "opencode", pi: "pi", dsh: "dsh", openclaw: "openclaw", hermes: "hermes",
 };
-const INPUT_NAMES = "claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity, copilot, opencode, pi, dsh, openclaw, hermes";
+const INPUT_NAMES = "claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity, copilot, mcode, opencode, pi, dsh, openclaw, hermes";
 // The harness name the plugin passes to its config loader, for ov.conf's
 // legacy section and the `{harness}` peer template variable. OpenClaw and
 // Hermes do not use that loader and name their peers after the agent, not
@@ -125,6 +126,7 @@ const INPUT_NAMES = "claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimi
 const PLUGIN_HARNESS = {
   claude_code: "claude-code", codex: "codex", cursor: "cursor", trae: "trae", trae_cn: "trae-cn", trae_cli: "codex",
   zcode: "zcode", kimicode: "kimicode", codebuddy: "codebuddy", qoder: "qoder", antigravity: "antigravity", copilot: "copilot",
+  mcode: "mcode",
   opencode: "opencode", pi: "pi", dsh: "dsh",
 };
 
@@ -142,7 +144,7 @@ file and --input imports that.
 Options:
   --harness <name>        claude (Claude Code) or codex; with --input also cursor, trae,
                           trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity,
-                          copilot, opencode, pi, dsh, openclaw, hermes
+                          copilot, mcode, opencode, pi, dsh, openclaw, hermes
   --input <file.jsonl>    import the sessions in this file instead of the agent's history
   --cwd <dir>             the project whose sessions to import (default: the current directory)
   --all-projects          import sessions from every project instead
