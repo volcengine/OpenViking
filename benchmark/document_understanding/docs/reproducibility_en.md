@@ -67,8 +67,12 @@ PureDocBench currently lacks a scoring audit checklist fully equivalent to OmniD
 
 The two charts below show a run against the default configuration of this repository using the Volcengine public Understanding API endpoint. The pinned commits and versions are listed in the table at the top of this page. Re-run to get your own numbers.
 
-| OmniDocBench v1.6 Full · Overall 98.58 | PureDocBench · Overall 80.45 |
-| :-: | :-: |
-| ![OmniDocBench scores](images/scores/omnidocbench.png) | ![PureDocBench scores](images/scores/puredocbench.png) |
+**OmniDocBench v1.6 Full · Overall 98.58**
+
+![OmniDocBench scores](images/scores/omnidocbench.png)
+
+**PureDocBench · Overall 80.45**
+
+![PureDocBench scores](images/scores/puredocbench.png)
 
 When publishing results follow the checklist above (identity, inputs, invocation, artifacts, metrics) and keep the full scoring directory for audit. Do not include API keys, authorization headers, or still-valid pre-signed URLs in reports.

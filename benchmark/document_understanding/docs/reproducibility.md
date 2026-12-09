@@ -67,8 +67,12 @@ PureDocBench 当前没有与 OmniDocBench 完全一致的评分审计清单。�
 
 以下两张图是按本仓库默认配置在火山引擎公网 Understanding API 端点跑出的当次结果，对应提交 `HEAD` 与版本见上节“版本锁定”表。分数以重新运行结果为准。
 
-| OmniDocBench v1.6 Full · Overall 98.58 | PureDocBench · Overall 80.45 |
-| :-: | :-: |
-| ![OmniDocBench 分数](images/scores/omnidocbench.png) | ![PureDocBench 分数](images/scores/puredocbench.png) |
+**OmniDocBench v1.6 Full · Overall 98.58**
+
+![OmniDocBench 分数](images/scores/omnidocbench.png)
+
+**PureDocBench · Overall 80.45**
+
+![PureDocBench 分数](images/scores/puredocbench.png)
 
 公布结果时请参照上节“公布分数时应提供什么”列出测试身份、输入、调用参数、产物和指标，并保留完整评分目录供审计。报告中不要包含 API Key、授权头或仍有效的预签名 URL。

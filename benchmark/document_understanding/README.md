@@ -14,9 +14,13 @@ The repository ships with complete image manifests for both datasets. Once you h
 
 Scores measured against this repository's default configuration against the public Volcengine Understanding API endpoint (2026-12-09):
 
-| OmniDocBench v1.6 Full · Overall **98.58** | PureDocBench · Overall **80.45** |
-| :-: | :-: |
-| ![OmniDocBench scores](docs/images/scores/omnidocbench.png) | ![PureDocBench scores](docs/images/scores/puredocbench.png) |
+**OmniDocBench v1.6 Full · Overall 98.58**
+
+![OmniDocBench scores](docs/images/scores/omnidocbench.png)
+
+**PureDocBench · Overall 80.45**
+
+![PureDocBench scores](docs/images/scores/puredocbench.png)
 
 - 🔍 **Side-by-side showcases**: hard parsing details with model-output comparisons → [docs/showcase_en.md](docs/showcase_en.md)
 - 🧪 **Reproduction steps**: follow the Quick Start below to re-parse and re-score with your own API key

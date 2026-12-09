@@ -14,9 +14,13 @@
 
 按本仓库默认配置在火山引擎公网 Understanding API 端点（2026-12-09）跑出的结果：
 
-| OmniDocBench v1.6 Full · Overall **98.58** | PureDocBench · Overall **80.45** |
-| :-: | :-: |
-| ![OmniDocBench 分数](docs/images/scores/omnidocbench.png) | ![PureDocBench 分数](docs/images/scores/puredocbench.png) |
+**OmniDocBench v1.6 Full · Overall 98.58**
+
+![OmniDocBench 分数](docs/images/scores/omnidocbench.png)
+
+**PureDocBench · Overall 80.45**
+
+![PureDocBench 分数](docs/images/scores/puredocbench.png)
 
 - 🔍 **典型案例**：看并排对比、理解容易出错的细节 → [docs/showcase.md](docs/showcase.md)
 - 🧪 **复现步骤**：下方快速开始章节给出完整解析与打分命令，用你自己的 API Key 可重新跑出结果
