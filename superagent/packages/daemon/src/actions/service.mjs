@@ -1143,7 +1143,9 @@ export class ActionService {
     const names = input.mention_names ?? [];
     if (ids.length === 0 && names.length === 0) return [];
     if (!spec.mentions) throw blocked('unsupported', `mentions are not supported on this connector or target. ${NO_ACTION}`);
-    const mentions = new Map(ids.map((id) => [id, { id }]));
+    const owner = this.connectors.owner?.(connector);
+    const mentions = new Map(ids.map((id) => [id,
+      owner?.name && owner.id === id ? { id, name: owner.name } : { id }]));
     if (names.length > 0 && this.manifest(connector)?.name !== 'lark') {
       // The Connector resolves a name against the people it showed the model there.
       for (const name of names) mentions.set(`name:${name}`, { name });

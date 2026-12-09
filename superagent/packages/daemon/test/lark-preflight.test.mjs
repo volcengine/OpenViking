@@ -39,6 +39,10 @@ it('reports the owner as the user the profile is logged in as, or none without a
   }, quietLogger).preflight();
   const loggedIn = { code: 0, stdout: JSON.stringify({ identities: { user: { openId: 'ou_owner12345678' } } }), stderr: '' };
   assert.deepEqual((await preflight(loggedIn)).owner, { id: 'ou_owner12345678', target: { user_id: 'ou_owner12345678' } });
+  const named = { code: 0, stdout: JSON.stringify({ identities: { user: { openId: 'ou_owner12345678', userName: 'Test User' } } }), stderr: '' };
+  assert.deepEqual((await preflight(named)).owner, {
+    id: 'ou_owner12345678', name: 'Test_User', target: { user_id: 'ou_owner12345678' },
+  });
   const botOnly = { code: 0, stdout: JSON.stringify({ identities: { user: { available: false } } }), stderr: '' };
   assert.equal((await preflight(botOnly)).owner, null);
   assert.equal((await preflight({ code: 1, stdout: '', stderr: 'boom' })).owner, null);

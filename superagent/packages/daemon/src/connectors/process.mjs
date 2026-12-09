@@ -28,9 +28,9 @@ function unavailable(id) {
 // as an event actor there, `target` the message.send input that reaches them.
 function ownerIdentity(value) {
   if (!value || typeof value !== 'object') return null;
-  const { id, target } = value;
+  const { id, name, target } = value;
   if (typeof id !== 'string' || !id || !target || typeof target !== 'object' || Array.isArray(target)) return null;
-  return Object.freeze({ id, target: Object.freeze({ ...target }) });
+  return Object.freeze({ id, ...(typeof name === 'string' && name ? { name } : {}), target: Object.freeze({ ...target }) });
 }
 
 // The bot itself as a Connector reported it at check: `id` is how the bot

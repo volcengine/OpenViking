@@ -19,6 +19,7 @@ import { isLarkVideo, videoCover } from './lark-video.mjs';
 import { convertHint, isLarkAudio, needsVoiceConversion, probeVoiceDurationMs, toOpus } from './lark-audio.mjs';
 import { LarkImageCache } from './lark-image-cache.mjs';
 import { larkMessageFormat } from './lark-message-format.mjs';
+import { sanitizeMemberName } from './roster.mjs';
 import {
   DOC_COMMENT_EVENT, WHOLE_COMMENT_TYPES, commentContent, commentMessageId, commentPeople, docChatId, isDocChatId,
   normalizeDocComment, parseCommentMessageId, parseCommentNotice,
@@ -247,12 +248,18 @@ export class LarkClient {
       timeoutMs: 10_000,
     });
     let openId = null;
-    try { openId = JSON.parse(status.stdout)?.identities?.user?.openId ?? null; } catch {}
+    let userName = null;
+    try {
+      const user = JSON.parse(status.stdout)?.identities?.user;
+      openId = user?.openId ?? null;
+      userName = user?.userName ?? null;
+    } catch {}
     if (status.code !== 0 || typeof openId !== 'string' || !/^ou_[A-Za-z0-9_-]+$/.test(openId)) {
       this.logger.warn('lark_owner_unknown', { reason: status.code !== 0 ? 'auth_status_failed' : 'no_user_login' });
       return null;
     }
-    return { id: openId, target: { user_id: openId } };
+    const name = sanitizeMemberName(userName);
+    return { id: openId, ...(name ? { name } : {}), target: { user_id: openId } };
   }
 
   startSubscription(onLine, onUnexpectedExit) {

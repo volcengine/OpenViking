@@ -61,6 +61,14 @@ function setup(t, { modes = {}, delays = [50, 100] } = {}) {
 }
 
 describe('Connector supervision', () => {
+  it('keeps the owner display name a Connector reports', async (t) => {
+    const { manager } = setup(t, { modes: { alpha: 'owner' } });
+    await manager.preflight();
+    assert.deepEqual(manager.owner('alpha'), {
+      id: 'ou_owner12345678', name: 'Alice', target: { user_id: 'ou_owner12345678' },
+    });
+  });
+
   it('restarts only the Connector that exited while the others keep running', async (t) => {
     const { manager, events, statuses, setMode, spawns, start } = setup(t, { modes: { beta: 'exit-after-start' } });
     await manager.preflight();

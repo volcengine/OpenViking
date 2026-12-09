@@ -505,6 +505,17 @@ describe('agent tools', () => {
     ]);
   });
 
+  it('names the owner mention by id so an inline @Name is not doubled', async (t) => {
+    const owners = { lark: { id: 'ou_owner12345678', name: 'Alice', target: { user_id: 'ou_owner12345678' } } };
+    const { call, connectors, inbound } = setup(t, { owners });
+    inbound({ messageId: 'om_decision123456', chatId: 'oc_chat12345678' });
+    await call('send_message', { chat_id: 'oc_chat12345678', markdown: '@Alice hi',
+      mention_user_ids: ['ou_owner12345678', 'ou_bob1234567890'], decision_id: 'message:om_decision123456' });
+    assert.deepEqual(connectors.calls[0].input.content.mentions, [
+      { id: 'ou_owner12345678', name: 'Alice' }, { id: 'ou_bob1234567890' },
+    ]);
+  });
+
   it('re-checks freshness and authority after an awaited mention lookup', async (t) => {
     let finishLookup = null;
     const roster = { resolveNames: (_chatId, names) => new Promise((resolve) => {
