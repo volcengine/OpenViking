@@ -319,6 +319,33 @@ Search 和 Find 请求的默认 `limit` 为 `10`，可以在每次 API 或 SDK �
 | `parse_output.local_root` | 路径或 `null` | 系统临时目录 | local parser artifact 的根目录 |
 | `skip_process_lock` | boolean | `false` | 是否跳过 workspace 进程锁；仅在明确接受并发写风险时启用 |
 | `watch_store.provider` | `file`、`mysql`、`postgres` | `file` | Watch 元数据和运行占用；关系型 provider 共享持久化记录 |
+| `task_notifications.provider` | `local`、`redis` | `local` | Task/Work 等待唤醒通道；完成状态始终以持久化记录为准 |
+| `task_notifications.cache_instance` | 实例名 | `"default"` | Redis 通道使用的顶层 `cache.instances` 中已有的 Redis 实例 |
+| `task_notifications.publish_timeout_ms` | 正整数 | `10000` | 单次后台发布总时限，包含建连和服务发现，单位毫秒 |
+| `task_notifications.hint_ttl_ms` | 正整数 | `30000` | 提示从入队到重试的最大有效时间，单位毫秒 |
+
+跨进程唤醒 Task/Work 等待者时，在 `storage` 中加入
+`"task_notifications": {"provider": "redis", "cache_instance": "default"}`。
+连接、认证和 TLS 参数复用所选 Redis cache 实例。参与进程应使用相同的
+`service_name`、同一 Redis 服务和共享的持久化 Task/Work 存储。
+Redis Pub/Sub 频道不按 Redis DB 编号隔离，独立部署应使用不同的服务名。
+Task 通知支持 `standalone` 和 `sentinel` 模式。通知选择的 Redis cache 实例
+若配置 `mode=cluster`，会在配置校验时拒绝，因为 redis-py 6.4.0 的
+异步 Cluster 客户端没有 `pubsub()` API。其他 Redis 功能仍可
+使用 Cluster 实例，包括通知通道使用 `local` 的场景。
+
+通知是持久化成功后发送的尽力投递提示。等待者先登记通知，再读取状态，
+收到提示后重新查询存储；Redis 不可用或消息丢失时仍由轮询兜底。
+该通道不提供调度、锁、领导者选举或可靠消息投递，也不会让进程本地的
+存储后端自动获得安全共享能力。
+
+发布保留所选 Redis 实例的建连和命令超时配置；`command_timeout_ms`
+默认值为 `5000`，必须大于 `0`。独立订阅连接持续等待消息，不定时读取。
+建连及 SUBSCRIBE 确认的总时限为 `connect_timeout_ms + command_timeout_ms`；
+断线后重连，关闭时取消等待中的读取。单次发布总时限独立于
+Socket 超时和启动/关闭时的 250 ms 等待预算。发布失败后按 100 ms 到 1 s
+退避，保留当前提示和有界队列；提示过期、队列满或关闭时允许丢弃。
+接收提示时直接查找 Task 和 owner 索引，不重新计算哈希或遍历其他 Task。
 
 PostgreSQL Watch 存储需要安装 `openviking[postgres]`，并执行
 `openviking/service/sql/001_watch_tasks_postgres.sql` 建表。在
