@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import threading
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -18,7 +19,9 @@ from sqlalchemy import text
 
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.mysql_schema import Account
+from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
+from openviking.storage.ovpack.accounts import AccountRestore
 from openviking_cli.exceptions import (
     AlreadyExistsError,
     FailedPreconditionError,
@@ -27,6 +30,7 @@ from openviking_cli.exceptions import (
     PermissionDeniedError,
     UnauthenticatedError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.fixture
@@ -184,6 +188,45 @@ async def test_mysql_restore_batches_atomic_bounds_keys_and_last_admin(mysql_acc
         "viking://user/u002/settings/locked.md",
         "viking://user/u002/settings/other.md",
     )
+
+
+@pytest.mark.parametrize("replacement", ["create", "promote", "mixed"])
+async def test_mysql_restore_replaces_sole_admin_across_batches(mysql_accounts, replacement):
+    manager = await mysql_accounts()
+    await manager.create_account("acme", "a-admin")
+    users = [{"user_id": f"z{i:03}", "role": "admin", "frozen_files": []} for i in range(101)]
+    existing = users if replacement == "promote" else users[-1:] if replacement == "mixed" else []
+    for offset in range(0, len(existing), 100):
+        await manager.restore_batch(
+            "acme",
+            "create_user",
+            [{"user_id": u["user_id"], "role": "user"} for u in existing[offset : offset + 100]],
+        )
+    snapshot = {
+        "version": 1,
+        "account_id": "source",
+        "groups": [],
+        "users": [
+            {"user_id": "a-admin", "role": "user", "frozen_files": []},
+            *users,
+        ],
+    }
+    ctx = RequestContext(user=UserIdentifier("acme", "a-admin"), role=Role.ROOT)
+    await AccountRestore(manager, ctx, snapshot).restore_identities()
+    states = await manager.get_account_user_states("acme")
+    assert states["a-admin"]["role"] == "user"
+    assert all(states[u["user_id"]]["role"] == "admin" for u in users)
+    # A snapshot without any replacement must still fail the last-admin guard.
+    for user in snapshot["users"]:
+        user["role"] = "user"
+    before_write = AsyncMock()
+    batches = AsyncMock(wraps=manager.restore_batch)
+    manager.restore_batch = batches
+    with pytest.raises(FailedPreconditionError, match="last active account admin"):
+        await AccountRestore(manager, ctx, snapshot, before_write=before_write).restore_identities()
+    before_write.assert_not_awaited()
+    batches.assert_not_awaited()
+    assert await manager.get_account_user_states("acme") == states
 
 
 async def test_mysql_restore_batch_rechecks_deletion_and_tenant_scope(mysql_accounts, mysql_params):
