@@ -157,7 +157,7 @@ def rate_limit_retry_delay(attempt: int) -> float:
     """Exponential backoff delay with jitter for LLM rate-limit retries."""
     delay = min(
         RATE_LIMIT_RETRY_MAX_DELAY_SECONDS,
-        RATE_LIMIT_RETRY_BASE_DELAY_SECONDS * (2 ** max(0, attempt - 1)),
+        RATE_LIMIT_RETRY_BASE_DELAY_SECONDS * (2 ** min(5, max(0, attempt - 1))),
     )
     return delay * random.uniform(0.8, 1.2)
 

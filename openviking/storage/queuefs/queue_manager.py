@@ -11,6 +11,7 @@ import threading
 from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Set, Union
 
 from openviking.observability.log_safety import safe_path_for_log, short_hash
+from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
 from openviking_cli.utils.logger import get_logger
 
@@ -127,12 +128,6 @@ class QueueManager:
         self._agfs = agfs
         self.timeout = timeout
         self.mount_point = mount_point
-        from openviking.utils.model_aimd import ModelAimd
-
-        self._model_windows = {
-            self.EMBEDDING: ModelAimd(max_concurrent_embedding),
-            self.SEMANTIC: ModelAimd(max_concurrent_semantic),
-        }
         self._max_concurrent_embedding = max_concurrent_embedding
         self._max_concurrent_semantic = max_concurrent_semantic
         self._max_concurrent_external_parse = max_concurrent_external_parse
@@ -252,9 +247,7 @@ class QueueManager:
         from openviking.storage.queuefs import SemanticProcessor
 
         # Embedding Queue
-        embedding_handler = TextEmbeddingHandler(
-            vector_store, embedding_provider, model_window=self._model_windows[self.EMBEDDING]
-        )
+        embedding_handler = TextEmbeddingHandler(vector_store, embedding_provider)
         self.get_queue(
             self.EMBEDDING,
             dequeue_handler=embedding_handler,
@@ -269,7 +262,6 @@ class QueueManager:
             embedding_worker_stopped=self._embedding_worker_stopped.is_set,
             vlm_resolver=self._vlm_resolver,
             runtime_config_manager=self._runtime_config_manager,
-            model_window=self._model_windows[self.SEMANTIC],
         )
         self.get_queue(
             self.SEMANTIC,
@@ -354,17 +346,13 @@ class QueueManager:
             if queue.name in {self.SESSION_COMMIT, self.EXTERNAL_TASK}
             else self._poll_interval
         )
-        model_window = self._model_windows.get(queue.name)
         try:
-            if max_concurrent > 1:
+            if max_concurrent > 1 or queue.name == self.EMBEDDING:
                 loop.run_until_complete(
                     self._worker_async_concurrent(queue, stop_event, max_concurrent)
                 )
             else:
                 while not stop_event.is_set():
-                    if model_window is not None and model_window.cooling_down:
-                        stop_event.wait(poll_interval)
-                        continue
                     try:
                         queue_size = loop.run_until_complete(queue.size())
                         if queue.has_dequeue_handler() and queue_size > 0:
@@ -423,15 +411,17 @@ class QueueManager:
             if queue.name in {self.SESSION_COMMIT, self.EXTERNAL_TASK}
             else self._poll_interval
         )
-        model_window = self._model_windows.get(queue.name)
         sem = asyncio.Semaphore(max_concurrent)
         active_tasks: Set[asyncio.Task] = set()
 
-        async def process_one(data: Dict[str, Any]) -> None:
+        async def process_one(data: Dict[str, Any], admission=None) -> None:
+            from openviking.utils.embedding_admission import bind_embedding_admission
+
             async with sem:
                 try:
-                    result = await queue.process_dequeued(data)
-                    await queue.settle_dequeued(data, result)
+                    with bind_embedding_admission(admission):
+                        result = await queue.process_dequeued(data)
+                        await queue.settle_dequeued(data, result)
                 except Exception as e:
                     # The message remains in processing and will be recovered.
                     logger.info(
@@ -444,16 +434,32 @@ class QueueManager:
             # Prune completed tasks
             active_tasks = {t for t in active_tasks if not t.done()}
 
-            # While capacity remains, keep draining the queue
-            while len(active_tasks) < max_concurrent:
-                if not queue.has_dequeue_handler() or (
-                    model_window is not None and model_window.cooling_down
-                ):
+            # Scan one bounded pass past blocked models, without admitting their Work.
+            blocked = scheduled = False
+            seen = set()
+            scanned = 0
+            scan_limit = max(32, 4 * max_concurrent)
+            while len(active_tasks) < max_concurrent and scanned < scan_limit:
+                if not queue.has_dequeue_handler():
                     break
                 data = await queue.dequeue_raw()
                 if data is None:
                     break
-                task = asyncio.create_task(process_one(data))
+                scanned += 1
+                prepare = getattr(queue, "try_admit", None)
+                admission = await prepare(data) if prepare is not None else None
+                if admission is False:
+                    await queue.settle_dequeued(data, ProcessResult.retry(retry_settlement=True))
+                    blocked = True
+                    message_id = data.get("id")
+                    if message_id in seen:
+                        break
+                    seen.add(message_id)
+                    continue
+                task = asyncio.create_task(process_one(data, admission))
+                if getattr(admission, "close", None) is not None:
+                    task.add_done_callback(lambda _task, permit=admission: permit.close())
+                scheduled = True
                 active_tasks.add(task)
                 logger.debug(
                     "Dispatched concurrent task for %s (active=%s)",
@@ -461,7 +467,9 @@ class QueueManager:
                     len(active_tasks),
                 )
 
-            await asyncio.sleep(poll_interval)
+            await asyncio.sleep(
+                max(1.0, poll_interval) if blocked and not scheduled else poll_interval
+            )
 
         # Drain remaining in-flight tasks on shutdown (with timeout)
         if active_tasks:

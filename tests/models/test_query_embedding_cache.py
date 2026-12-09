@@ -120,6 +120,7 @@ async def test_account_query_cache_isolated_by_account_and_config(mock_openai_tr
     mock_openai_transport(respond)
     base = OpenVikingConfig.from_dict(
         {
+            "vlm": {"model": "test", "provider": "openai", "api_key": "test"},
             "embedding": {
                 "dense": {
                     "model": "shared-name",
@@ -128,7 +129,7 @@ async def test_account_query_cache_isolated_by_account_and_config(mock_openai_tr
                     "api_key": "cluster-key",
                     "api_base": "https://provider.example.test/v1",
                 }
-            }
+            },
         }
     )
     set_openviking_config(base)

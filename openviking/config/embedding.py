@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import threading
 from dataclasses import dataclass, field
 
@@ -17,6 +18,8 @@ from openviking.models.embedder.retry_embedder import RetryEmbedder
 from openviking.models.vlm.token_usage import TokenUsageTracker
 from openviking.service.task_tracker_concurrency import KeyedAsyncLockPool
 from openviking.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
+from openviking.utils.model_aimd import ModelAimd
+from openviking_cli.utils.config.embedding_config import resolve_vikingdb_session_token
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -43,6 +46,7 @@ class _EmbeddingResource:
     borrowers: int = 0
     retired: bool = False
     closed: bool = False
+    model_window: ModelAimd | None = None
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def try_borrow(self) -> bool:
@@ -144,6 +148,7 @@ class AccountEmbeddingProvider:
         self._usage: dict[str, TokenUsageTracker] = {}
         self._lock = threading.RLock()
         self._closed = False
+        self._model_windows: dict[str, tuple[ModelAimd, set[_EmbeddingResource]]] = {}
         config_events.add_update_consumer(
             scope=ScopeKind.ACCOUNT,
             sections={"embedding"},
@@ -167,6 +172,7 @@ class AccountEmbeddingProvider:
         resource.retire()
         if resource.status().closed:
             with self._lock:
+                self._forget_model_window(resource)
                 self._retired.discard(resource)
 
     async def get_status(self, account_id: str) -> EmbeddingResourceStatus:
@@ -249,7 +255,108 @@ class AccountEmbeddingProvider:
     def _discard_retired(self, resource: _EmbeddingResource) -> None:
         if resource.status().closed:
             with self._lock:
+                self._forget_model_window(resource)
                 self._retired.discard(resource)
+
+    def _model_window_for(self, resource):
+        with self._lock:
+            if self._closed:
+                raise asyncio.CancelledError("Account embedding provider is closed")
+            if resource.model_window is not None:
+                return resource.model_window
+            routes = []
+            for mode in ("dense", "sparse", "hybrid"):
+                config = getattr(resource.settings.embedding, mode, None)
+                if config is None:
+                    continue
+                for credential in config.credentials or (None,):
+                    route = {}
+                    for key in (
+                        "provider",
+                        "model",
+                        "api_key",
+                        "api_base",
+                        "api_version",
+                        "ak",
+                        "sk",
+                        "session_token",
+                        "region",
+                        "host",
+                        "cost_bearer",
+                    ):
+                        value = getattr(credential, key, None)
+                        route[key] = value or getattr(config, key, None)
+                    route["session_token"] = resolve_vikingdb_session_token(
+                        credential or config, config
+                    )
+                    route["extra_headers"] = (
+                        getattr(credential, "extra_headers", None) or config.extra_headers or {}
+                    )
+                    routes.append(route)
+            identity = hashlib.sha256(
+                json.dumps(routes, sort_keys=True, default=str).encode()
+            ).hexdigest()
+            entry = self._model_windows.get(identity)
+            if entry is None:
+                entry = (
+                    ModelAimd(
+                        resource.settings.embedding.max_concurrent,
+                        role=f"Embedding:{identity[:12]}",
+                        model_name="|".join(
+                            dict.fromkeys(route["model"] for route in routes if route.get("model"))
+                        ),
+                        provider="|".join(
+                            dict.fromkeys(
+                                route["provider"] for route in routes if route.get("provider")
+                            )
+                        ),
+                    ),
+                    set(),
+                )
+                self._model_windows[identity] = entry
+            window, resources = entry
+            resources.add(resource)
+            window.configure(min(item.settings.embedding.max_concurrent for item in resources))
+            resource.model_window = window
+            return window
+
+    def _forget_model_window(self, resource):
+        window = resource.model_window
+        if window is None:
+            return
+        resource.model_window = None
+        for key, (candidate, resources) in tuple(self._model_windows.items()):
+            if candidate is not window:
+                continue
+            resources.discard(resource)
+            if resources:
+                window.configure(min(item.settings.embedding.max_concurrent for item in resources))
+            else:
+                self._model_windows.pop(key)
+            return
+
+    async def try_admit(self, account_id: str, requeues: int):
+        with self._lock:
+            if self._closed:
+                raise asyncio.CancelledError("Account embedding provider is closed")
+            cached = self._cache.get(account_id)
+            if cached is not None and cached.model_window is not None:
+                window = cached.model_window
+                if window.cooling_down or window._active >= window.limit:
+                    return False
+        resource = await self._borrow(account_id)
+        try:
+            window = self._model_window_for(resource)
+            attempt = window.try_attempt(requeues)
+            if attempt is not None:
+                return EmbeddingAdmission(self, account_id, resource, window, attempt)
+        except BaseException:
+            resource.release()
+            self._discard_retired(resource)
+            raise
+        resource.release()
+        self._discard_retired(resource)
+        return False
 
     async def max_retries(self, account_id: str) -> int:
         return (await self._resolver.resolve(account_id)).embedding.max_retries
@@ -326,3 +433,27 @@ class AccountBoundEmbedder:
 
     def get_token_usage(self):
         return self.provider.get_token_usage(self.account_id)
+
+
+class EmbeddingAdmission(AccountBoundEmbedder):
+    def __init__(self, provider, account_id, resource, window, attempt):
+        super().__init__(provider, account_id)
+        self.resource = resource
+        self.window = window
+        self.attempt = attempt
+        self._closed = False
+
+    async def embed_compatible(self, content, *, is_query=False):
+        if self.provider._closed:
+            from asyncio import CancelledError
+
+            raise CancelledError("Account embedding provider is closed")
+        prepared = self.resource.embedder.prepare_embedding_input(content)
+        return await self.provider._execute(self.resource, prepared, is_query)
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            self.attempt.release()
+            self.resource.release()
+            self.provider._discard_retired(self.resource)

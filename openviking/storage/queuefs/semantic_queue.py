@@ -89,7 +89,6 @@ class SemanticQueue(NamedQueue):
         msg.queue_enqueued_at = time.time()
 
         payload = msg.to_dict()
-        payload["_model_retry_serial"] = True
         return await super().enqueue(payload, serial_key=msg.id, message_id=delivery_id)
 
     async def _enqueue(self, ctx: EnqueueContext) -> str:

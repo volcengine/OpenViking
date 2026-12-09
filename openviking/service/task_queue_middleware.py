@@ -39,6 +39,7 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
 
     def __init__(self) -> None:
         self._enqueue_locks = KeyedAsyncLockPool()
+        self._process_locks = KeyedAsyncLockPool()
 
     @property
     def _tracker(self) -> "TaskTracker":
@@ -133,6 +134,17 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
             return await call_next(ctx)
         if not metadata.account_id or not metadata.user_id:
             raise TaskWorkRejected(f"Task {metadata.task_id} work is missing owner metadata")
+
+        key = (metadata.account_id, metadata.user_id, metadata.task_id, metadata.work_id)
+        async with self._process_locks.acquire(key):
+            return await self._process_tracked(ctx, call_next, metadata)
+
+    async def _process_tracked(
+        self,
+        ctx: ProcessContext,
+        call_next: ProcessNext,
+        metadata: "QueueTaskMetadata",
+    ) -> ProcessResult:
 
         owner = {"account_id": metadata.account_id, "user_id": metadata.user_id}
         started: StoreOperationResult | None = None

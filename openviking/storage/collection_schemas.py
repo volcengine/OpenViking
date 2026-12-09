@@ -56,6 +56,7 @@ from openviking.storage.viking_vector_index_backend import (
 from openviking.telemetry import bind_ingestion_source_type, bind_telemetry, resolve_telemetry
 from openviking.utils.circuit_breaker import CircuitBreakerOpen
 from openviking.utils.log_correlation import log_correlation
+from openviking.utils.model_aimd import ModelCallDeferred
 from openviking.utils.tags import merge_search_tags
 from openviking.utils.time_utils import get_current_timestamp
 from openviking_cli.session.user_id import UserIdentifier
@@ -690,6 +691,57 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             raise RuntimeError(f"failed to create missing vector record: {record_id}")
         return {"id": record_id, "status": "created"}
 
+    async def try_admit(self, data):
+        try:
+            message = EmbeddingMsg.from_dict(json.loads(data["data"]))
+        except Exception:
+            return None
+        if (
+            not message._model_retry_serial_key
+            or message.action not in {IndexAction.UPSERT, IndexAction.MERGE}
+            or not isinstance(message.message, (str, list))
+        ):
+            return None
+        prepare = getattr(self._embedding_provider, "try_admit", None)
+        if prepare is None:
+            return None
+        try:
+            result = await prepare(
+                message.context_data["account_id"], message.failure_requeue_count
+            )
+        except Exception as exc:
+            from openviking.storage.queuefs.model_requeue import is_permanent_queue_error
+
+            if is_permanent_queue_error(exc):
+                raise
+            result = False
+        if result is False:
+            from openviking.service.task_domain import TERMINAL_TASK_STATUSES, WorkState
+            from openviking.service.task_tracker import get_task_tracker
+            from openviking.service.task_work_index import extract_task_metadata
+
+            metadata = extract_task_metadata(data)
+            if metadata is not None:
+                tracker = get_task_tracker()
+                owner = {"account_id": metadata.account_id, "user_id": metadata.user_id}
+                task = await tracker.get(metadata.task_id, **owner)
+                if (
+                    task is None
+                    or task.status in TERMINAL_TASK_STATUSES
+                    or task.status.value == "cancelling"
+                ):
+                    return None
+                states = await tracker.get_work_states(
+                    metadata.task_id, [metadata.work_id], **owner
+                )
+                if states.get(metadata.work_id) in {
+                    WorkState.DONE,
+                    WorkState.FAILED,
+                    WorkState.CANCELLED,
+                }:
+                    return None
+        return result
+
     async def on_dequeue(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
         """Process dequeued message and add embedding vector(s)."""
         if not data:
@@ -702,8 +754,26 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             message = EmbeddingMsg.from_dict(payload)
         except Exception as exc:
             return self._embedding_failed(None, f"Invalid embedding message: {exc}")
+        from openviking.utils.embedding_admission import (
+            bind_embedding_admission,
+            current_embedding_admission,
+            embedding_admission_prepared,
+        )
+
+        admission = current_embedding_admission.get()
+        if not embedding_admission_prepared.get():
+            try:
+                admission = await self.try_admit(data)
+            except Exception as exc:
+                return self._embedding_failed(
+                    message, str(exc), error=exc, kind=model_error_kind(exc)
+                )
+            if admission is False:
+                return ProcessResult.retry(retry_settlement=True)
+            with bind_embedding_admission(admission):
+                return await self.on_dequeue(data)
         adaptive = (
-            self._model_window is not None
+            (admission is not None or self._model_window is not None)
             and bool(message._model_retry_serial_key)
             and message.action in {IndexAction.UPSERT, IndexAction.MERGE}
         )
@@ -822,7 +892,10 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 provider = self._embedding_provider
                 if provider is None:
                     raise RuntimeError("Account embedding provider is not initialized")
-                embedder = provider.bind(account_id)
+                from openviking.utils.embedding_admission import current_embedding_admission
+
+                admission = current_embedding_admission.get() if delivery is not None else None
+                embedder = admission if admission is not None else provider.bind(account_id)
 
                 # Generate embedding vector(s)
                 if embedder:
@@ -836,11 +909,13 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         )
 
                         invoke = embed_compat
-                        if adaptive:
+                        if adaptive or admission is not None:
                             from functools import partial
 
-                            attempt = self._model_window.attempt(
-                                embedding_msg.failure_requeue_count
+                            attempt = (
+                                admission.attempt
+                                if admission is not None
+                                else self._model_window.attempt(embedding_msg.failure_requeue_count)
                             )
                             invoke = partial(attempt.call, embed_compat)
                         purpose = embedding_msg.context_data.get("context_type", "unknown")
@@ -891,6 +966,9 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             kind=model_error_kind(embed_err),
                             error=embed_err,
                         )
+                    except ModelCallDeferred:
+                        execute_status = "deferred"
+                        return ProcessResult.retry(retry_settlement=True)
                     except Exception as embed_err:
                         from openviking.utils.model_aimd import ModelRateLimited
 

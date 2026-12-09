@@ -22,6 +22,28 @@ queue_retry_stopped: ContextVar[Callable[[], bool] | None] = ContextVar(
     "queue_retry_stopped", default=None
 )
 T = TypeVar("T")
+_PERMANENT_QUEUE_ERRORS = (
+    TaskWorkRejected,
+    ValueError,
+    TypeError,
+    AttributeError,
+    KeyError,
+    FileNotFoundError,
+    AGFSNotFoundError,
+    AGFSInvalidOperationError,
+    AGFSInvalidPathError,
+    AGFSNotSupportedError,
+    AGFSPermissionDeniedError,
+)
+
+
+def is_permanent_queue_error(error: BaseException) -> bool:
+    from openviking.models.model_error import model_error_kind
+    from openviking.utils.model_retry import is_retryable_api_error
+
+    return isinstance(error, _PERMANENT_QUEUE_ERRORS) or bool(
+        model_error_kind(error) and not is_retryable_api_error(error)
+    )
 
 
 def model_delivery_id(queue: str, logical_id: str, requeues: int):
@@ -50,19 +72,7 @@ async def retry_queue_io(operation: Callable[[], Awaitable[T]]) -> T:
             receipt = await operation()
             if receipt:
                 return receipt
-        except (
-            TaskWorkRejected,
-            ValueError,
-            TypeError,
-            AttributeError,
-            KeyError,
-            FileNotFoundError,
-            AGFSNotFoundError,
-            AGFSInvalidOperationError,
-            AGFSInvalidPathError,
-            AGFSNotSupportedError,
-            AGFSPermissionDeniedError,
-        ):
+        except _PERMANENT_QUEUE_ERRORS:
             raise
         except Exception as exc:
             logger.warning("Retrying queue settlement error_type=%s", type(exc).__name__)

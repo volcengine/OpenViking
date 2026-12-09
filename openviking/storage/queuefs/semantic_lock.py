@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
 
 from openviking.observability.log_safety import safe_path_for_log
-from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.pathlock_recovery import adopt_or_reacquire
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import get_viking_fs
@@ -23,7 +22,6 @@ class SemanticLockScope:
 
     lock: Optional[Dict[str, Any]]  # lease dict or None
     _owned: bool = False  # True when this scope owns the lease (must release)
-    reacquired: bool = False
 
     @classmethod
     async def resolve(
@@ -62,35 +60,14 @@ class SemanticLockScope:
                     )
                 return [{"path": path, "kind": kind}]
 
-            reacquired = False
-
-            def mark_reacquired():
-                nonlocal reacquired
-                reacquired = True
-
             lease = await adopt_or_reacquire(
                 viking_fs._async_agfs,
                 lock_handoff,
                 ctx=ctx,
                 fallback_requests=requests if fallback_path_factory else None,
-                on_reacquired=mark_reacquired,
             )
-            return cls(lease, _owned=True, reacquired=reacquired)
+            return cls(lease, _owned=True)
         return cls(None)
-
-    async def acquire_replay_root(self, uri: str, ctx: Any, *, root_is_file: bool) -> None:
-        """Fence a replay whose queued message did not carry a lock."""
-        viking_fs = get_viking_fs()
-        path = viking_fs._uri_to_path(uri, ctx=ctx)
-        agfs = viking_fs._async_agfs
-        acquire = agfs.pathlock_acquire_exact if root_is_file else agfs.pathlock_acquire_tree
-
-        async def acquire_owned():
-            self.lock = await acquire(path)
-            self._owned = True
-            self.reacquired = True
-
-        await run_to_completion(acquire_owned)
 
     async def close(self) -> None:
         """Release the owned lock lease if held."""

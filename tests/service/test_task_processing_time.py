@@ -183,8 +183,8 @@ async def test_semantic_retry_cooldown_counts_full_worker_occupied_time(monkeypa
         now[0] += delay
         assert (await tracker.get("task", **OWNER)).processing_seconds == 33
 
-    async def enqueue(msg, *, deduplicate_memory):
-        assert deduplicate_memory is False
+    async def enqueue(msg, *, deduplicate_memory=True):
+        assert deduplicate_memory is (context_type != "skill")
         now[0] += 2
         enqueued.append(msg.id)
 

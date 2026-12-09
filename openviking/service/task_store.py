@@ -23,7 +23,6 @@ from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundErr
 from openviking.service.task_domain import (
     ACTIVE_TASK_STATUSES,
     TERMINAL_TASK_STATUSES,
-    TERMINAL_WORK_STATES,
     DeletedTask,
     DeleteExpiredResult,
     TaskPatch,
@@ -620,8 +619,6 @@ class PersistentTaskStore(TaskWorkStore):
             if patch.is_empty():
                 return StoreOperationResult.noop()
             _apply_task_patch(task, patch)
-            if patch.auth and "semantic_progress" in patch.auth:
-                _settle_semantic_embedding_dependencies(task, work_set.works)
             return StoreOperationResult.applied()
 
         return await self._mutate_task(task_id, account_id, user_id, mutate)
@@ -681,7 +678,7 @@ class PersistentTaskStore(TaskWorkStore):
             if task.status is not TaskStatus.CANCELLING:
                 task.auth = {
                     key: deepcopy(task.auth[key])
-                    for key in ("enqueue_complete_work_ids", "semantic_progress")
+                    for key in ("enqueue_complete_work_ids",)
                     if key in task.auth
                 }
             finalize_task(task, work_set.works.values())
@@ -1856,24 +1853,6 @@ class PersistentTaskStore(TaskWorkStore):
 
     def _task_path(self, account_id: str, user_id: str, task_id: str) -> str:
         return f"{self._task_dir(account_id, user_id)}/{task_id}.json"
-
-
-def _settle_semantic_embedding_dependencies(task: TaskRecord, works: Dict[str, WorkRecord]) -> None:
-    # Reconcile known Work only at Semantic checkpoint writes. Work settlement
-    # must not rewrite the Task's buffered model results for every Embedding.
-    for snapshot in (task.auth.get("semantic_progress") or {}).values():
-        pending = snapshot.get("pending_embedding_work_ids") or []
-        remaining = []
-        for work_id in pending:
-            work = works.get(work_id)
-            if work is None or work.state not in TERMINAL_WORK_STATES:
-                remaining.append(work_id)
-            elif work.state is not WorkState.DONE:
-                snapshot["embedding_failure"] = work.state.value
-                if task.error is None:
-                    task.error = sanitize_error(work.error or f"Embedding Work {work.state.value}")
-        if len(remaining) != len(pending):
-            snapshot["pending_embedding_work_ids"] = remaining
 
 
 def _deep_merge(target: Dict[str, Any], values: Dict[str, Any]) -> None:

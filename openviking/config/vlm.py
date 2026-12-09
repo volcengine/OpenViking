@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
+import json
 import threading
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Literal, Protocol
@@ -14,6 +16,7 @@ from openviking.config.account_config import AccountConfig
 from openviking.config.manager import ConfigChangeEvent, RuntimeConfigManager
 from openviking.config.scope import ScopeKind
 from openviking.models.vlm.token_usage import TokenUsageTracker
+from openviking.utils.model_aimd import OfflineVLMQueue, offline_vlm_calls
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from openviking_cli.utils.config.vlm_config import VLMConfig
@@ -77,6 +80,7 @@ class _VLMResource:
     borrowers: int = 0
     retired: bool = False
     closed: bool = False
+    offline_queue: OfflineVLMQueue | None = None
 
     def close_if_idle(self) -> None:
         if self.retired and not self.borrowers and not self.closed:
@@ -176,6 +180,7 @@ class AccountVLMProvider:
         self._bindings: dict[_RequestKey, _VLMResource] = {}
         self._resources: dict[_ResourceKey, _VLMResource] = {}
         self._retired: set[_VLMResource] = set()
+        self._offline_queues: dict[str, tuple[OfflineVLMQueue, set[_VLMResource]]] = {}
         self._usage: dict[str, TokenUsageTracker] = {}
         self._planner_usage: dict[str, TokenUsageTracker] = {}
         self._lock = threading.RLock()
@@ -328,9 +333,80 @@ class AccountVLMProvider:
         resource = await self._borrow(handle._account_id, handle._role)
         handle._refresh(resource)
         try:
+            if offline_vlm_calls.get():
+                queue = self._offline_queue_for(resource)
+                return await queue.call(getattr(resource.config, method), *args, **kwargs)
             return await getattr(resource.config, method)(*args, **kwargs)
         finally:
             self._release(resource)
+
+    def _offline_queue_for(self, resource: _VLMResource) -> OfflineVLMQueue:
+        with self._lock:
+            if self._closed:
+                raise asyncio.CancelledError("Account VLM provider is closed")
+            if resource.offline_queue is not None:
+                return resource.offline_queue
+            routes = []
+            for credential in resource.config.credentials:
+                effective = resource.config.build_vlm_config_dict_for_credential(credential)
+                routes.append(
+                    {
+                        key: effective.get(key)
+                        for key in (
+                            "provider",
+                            "model",
+                            "api_base",
+                            "api_key",
+                            "api_version",
+                            "forward_api_key",
+                            "extra_headers",
+                            "cost_bearer",
+                        )
+                    }
+                )
+            fingerprint = hashlib.sha256(
+                json.dumps(routes, sort_keys=True, default=str).encode()
+            ).hexdigest()
+            entry = self._offline_queues.get(fingerprint)
+            if entry is None:
+                entry = (
+                    OfflineVLMQueue(
+                        resource.config.max_concurrent,
+                        resource_id=fingerprint[:12],
+                        model_name="|".join(
+                            dict.fromkeys(route["model"] for route in routes if route.get("model"))
+                        ),
+                        provider="|".join(
+                            dict.fromkeys(
+                                route["provider"] for route in routes if route.get("provider")
+                            )
+                        ),
+                    ),
+                    set(),
+                )
+                self._offline_queues[fingerprint] = entry
+            queue, resources = entry
+            resources.add(resource)
+            # Shared endpoints honor the most restrictive live configuration.
+            queue.configure(min(item.config.max_concurrent for item in resources))
+            resource.offline_queue = queue
+            return queue
+
+    def _forget_offline_queue(self, resource: _VLMResource) -> None:
+        queue = resource.offline_queue
+        if queue is None:
+            return
+        resource.offline_queue = None
+        for key, (candidate, resources) in tuple(self._offline_queues.items()):
+            if candidate is not queue:
+                continue
+            resources.discard(resource)
+            if resources:
+                queue.configure(min(item.config.max_concurrent for item in resources))
+            else:
+                queue.close()
+                self._offline_queues.pop(key)
+            return
 
     async def _invoke_maybe_async(
         self,
@@ -352,6 +428,7 @@ class AccountVLMProvider:
             resource.borrowers -= 1
             resource.close_if_idle()
             if resource.closed:
+                self._forget_offline_queue(resource)
                 self._retired.discard(resource)
 
     async def _on_account_config_change(self, event: ConfigChangeEvent) -> None:
@@ -366,11 +443,7 @@ class AccountVLMProvider:
     def _invalidate(self, matches: Callable[[_RequestKey], bool]) -> None:
         with self._lock:
             self._epoch += 1
-            removed = [
-                self._bindings.pop(key)
-                for key in list(self._bindings)
-                if matches(key)
-            ]
+            removed = [self._bindings.pop(key) for key in list(self._bindings) if matches(key)]
             for resource in removed:
                 resource.bindings -= 1
                 if resource.bindings:
@@ -380,11 +453,14 @@ class AccountVLMProvider:
                 self._retired.add(resource)
                 resource.close_if_idle()
                 if resource.closed:
+                    self._forget_offline_queue(resource)
                     self._retired.discard(resource)
 
     async def close(self) -> None:
         with self._lock:
             self._closed = True
+            for queue, _resources in self._offline_queues.values():
+                queue.close()
         self._invalidate(lambda _key: True)
         while True:
             with self._lock:

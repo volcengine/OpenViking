@@ -200,6 +200,38 @@ async def test_enqueue_failure_records_failed_work(tracked_queue):
     assert task.error == "write failed"
 
 
+async def test_concurrent_redelivery_runs_tracked_work_handler_once(tracked_queue):
+    queue, tracker, transport = tracked_queue
+    message = await enqueue_task(queue, tracker, transport)
+    metadata = extract_task_metadata(message)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    calls = 0
+
+    class Handler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            nonlocal calls
+            calls += 1
+            entered.set()
+            await release.wait()
+            return ProcessResult.success({"vector_written": True})
+
+    queue.set_dequeue_handler(Handler())
+    first = asyncio.create_task(queue.process_dequeued(message))
+    await asyncio.wait_for(entered.wait(), timeout=5)
+    second = asyncio.create_task(queue.process_dequeued(message))
+    await asyncio.sleep(0)
+    assert calls == 1
+
+    release.set()
+    first_result, second_result = await asyncio.gather(first, second)
+
+    assert first_result.outcome is ProcessOutcome.SUCCESS
+    assert second_result.outcome is ProcessOutcome.SUCCESS
+    assert calls == 1
+    assert await tracker.get_work_state("task-1", metadata.work_id, **OWNER) is WorkState.DONE
+
+
 @pytest.mark.parametrize("state", [WorkState.PENDING, WorkState.RUNNING])
 @pytest.mark.parametrize("failure", [OSError("write failed"), asyncio.CancelledError()])
 async def test_failed_replacement_enqueue_preserves_existing_work(tracked_queue, state, failure):

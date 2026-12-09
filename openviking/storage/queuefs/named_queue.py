@@ -387,22 +387,60 @@ class NamedQueue:
             )
             return None
 
+    async def try_admit(self, data):
+        prepare = getattr(self._dequeue_handler, "try_admit", None)
+        if prepare is None:
+            return None
+        try:
+            return await prepare(data)
+        except Exception as exc:
+            from openviking.storage.queuefs.model_requeue import is_permanent_queue_error
+
+            if is_permanent_queue_error(exc):
+                return ProcessResult.failed(str(exc))
+            # A model-specific I/O outage must not hold the shared dispatcher.
+            return False
+
     async def process_dequeued(self, data: Dict[str, Any]) -> ProcessResult:
         """Process one fetched delivery and settle local status exactly once."""
         handler = self._dequeue_handler
         if handler is None:
             return ProcessResult.success(data)
+        from openviking.utils.embedding_admission import (
+            bind_embedding_admission,
+            embedding_admission_prepared,
+        )
+
+        if not embedding_admission_prepared.get():
+            admission = await self.try_admit(data)
+            if admission is False:
+                return ProcessResult.retry(retry_settlement=True)
+            with bind_embedding_admission(admission):
+                return await self.process_dequeued(data)
         process_started = time.perf_counter()
 
         async def process(ctx: ProcessContext) -> ProcessResult:
-            return self._validate_result(await handler.on_dequeue(ctx.message))
+            from openviking.utils.embedding_admission import current_embedding_admission
+            from openviking.utils.model_aimd import ModelRecoveryExhausted
+
+            preparation = current_embedding_admission.get()
+            if isinstance(preparation, ProcessResult):
+                return preparation
+
+            try:
+                return self._validate_result(await handler.on_dequeue(ctx.message))
+            except ModelRecoveryExhausted as exc:
+                return ProcessResult(ProcessOutcome.FAILED, error=str(exc), retry_settlement=True)
 
         async def cancel() -> ProcessResult:
             return self._validate_result(await handler.on_cancelled(ctx.message))
 
         ctx = ProcessContext(self.name, data, cancel=cancel)
         try:
-            result = self._validate_result(await self._run_middleware("process", ctx, process))
+            from openviking.utils.model_aimd import offline_model_scope
+
+            with offline_model_scope():
+                result = self._validate_result(await self._run_middleware("process", ctx, process))
         except asyncio.CancelledError:
             self._publish_duration(data, process_started, "exception", error_code="CANCELLED")
             raise

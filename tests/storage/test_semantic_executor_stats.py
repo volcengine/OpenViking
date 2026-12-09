@@ -173,6 +173,40 @@ def _patch_semantic_config(monkeypatch, *, overview_sample_limit=32):
     )
 
 
+async def test_resource_cancellation_stops_own_model_jobs_without_stopping_scheduler(monkeypatch):
+    from openviking.utils.model_aimd import OfflineVLMQueue
+
+    root = "viking://resources/cancel"
+    fs = _FakeVikingFS({root: [{"name": "a.txt", "isDir": False}]})
+    monkeypatch.setattr("openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fs)
+    _patch_semantic_config(monkeypatch)
+    entered, release = asyncio.Event(), asyncio.Event()
+    queue = OfflineVLMQueue(1)
+
+    class Processor(_FakeProcessor):
+        async def _generate_single_file_summary(self, file_path, **kwargs):
+            async def invoke():
+                entered.set()
+                await release.wait()
+                return {"name": "a.txt", "summary": "ok"}
+
+            return await queue.call(invoke)
+
+    ctx = RequestContext(user=UserIdentifier("acc1", "user1"), role=Role.USER)
+    executor = SemanticTreeExecutor(Processor(), "resource", 1, ctx, skip_vectorization=True)
+    pending = asyncio.create_task(executor.run(root))
+    await entered.wait()
+    pending.cancel()
+    try:
+        await asyncio.wait({pending}, timeout=0.1)
+        assert pending.done(), "cancelled Plan must cancel its pending model calls"
+        assert queue.active == 0
+        assert all(not worker.cancelled() for worker in executor._scheduler._workers)
+    finally:
+        release.set()
+        await asyncio.gather(pending, return_exceptions=True)
+
+
 @pytest.mark.asyncio
 async def test_semantic_executor_stats_collects_nodes(monkeypatch):
     root_uri = "viking://resources/root"

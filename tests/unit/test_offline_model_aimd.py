@@ -1,9 +1,53 @@
 import asyncio
+import logging
 
 import pytest
 
 from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.utils.exceptions import AllCredentialsFailedError
+
+
+@pytest.mark.parametrize("requeues", [0, 1, 8])
+def test_rate_limit_cooldown_is_one_second_and_stale_feedback_does_not_extend_it(
+    monkeypatch, requeues
+):
+    from openviking.utils import model_aimd
+
+    now = 10.0
+    monkeypatch.setattr(model_aimd.time, "monotonic", lambda: now)
+    window = model_aimd.ModelAimd(4)
+    window._limited(0, requeues)
+    assert window.limit == 2
+    assert window.cooldown_until == 11.0
+
+    now = 10.5
+    window._limited(0, requeues + 1)
+    assert window.limit == 2
+    assert window.cooldown_until == 11.0
+
+
+@pytest.mark.parametrize("requeues", [0, 8])
+def test_floor_backoff_uses_floor_failures_with_jitter_and_ignores_stale_feedback(
+    monkeypatch, requeues
+):
+    from openviking.utils import model_aimd
+
+    now = 10.0
+    monkeypatch.setattr(model_aimd.time, "monotonic", lambda: now)
+    monkeypatch.setattr("openviking.utils.model_retry.random.uniform", lambda *_: 1.2)
+    window = model_aimd.ModelAimd(2)
+    window._limited(0, requeues)
+    assert window.limit == 1
+    assert window.cooldown_until == 11.0
+
+    window._limited(1, requeues + 1, floor_failures=1)
+    assert window.cooldown_until == 16.0
+
+    now = 10.5
+    window._limited(1, requeues + 2, floor_failures=8)
+    assert window.cooldown_until == 16.0
+    window._limited(2, requeues + 2, floor_failures=2)
+    assert window.cooldown_until == 22.5
 
 
 async def test_rate_limit_halves_once_per_epoch_and_successes_increase_window():
@@ -83,7 +127,7 @@ async def test_fallback_success_counts_once_and_cancel_returns_permit(monkeypatc
     async def limited():
         raise rate_limit
 
-    monkeypatch.setattr("openviking.utils.model_retry.rate_limit_retry_delay", lambda _: 0)
+    monkeypatch.setattr("openviking.utils.model_aimd.MODEL_RATE_LIMIT_COOLDOWN_SECONDS", 0)
     with pytest.raises(ModelRateLimited):
         await window.attempt(0).call(limited)
     assert window.limit == 1
@@ -110,3 +154,39 @@ async def test_fallback_success_counts_once_and_cancel_returns_permit(monkeypatc
 
     assert await asyncio.wait_for(window.attempt(1).call(fallback), 1) == "backup"
     assert window.limit == 2
+
+
+async def test_aimd_logs_decrease_and_additive_increase(caplog, monkeypatch):
+    from openviking.utils import model_aimd
+    from openviking.utils.model_aimd import ModelAimd, ModelRateLimited
+
+    capture_logger = logging.getLogger("test.model_aimd")
+    monkeypatch.setattr(model_aimd, "logger", capture_logger)
+    caplog.set_level(logging.INFO, logger=capture_logger.name)
+    monkeypatch.setattr("openviking.utils.model_aimd.MODEL_RATE_LIMIT_COOLDOWN_SECONDS", 0)
+    window = ModelAimd(4, role="Semantic")
+    rate_limit = ModelError(ModelErrorKind.RATE_LIMIT_ERROR, "429")
+
+    async def limited():
+        raise rate_limit
+
+    with pytest.raises(ModelRateLimited):
+        await window.attempt(0).call(limited)
+
+    async def success():
+        return "ok"
+
+    for _ in range(2):
+        assert await window.attempt(0).call(success) == "ok"
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        "model_aimd event=decrease role=Semantic epoch=1 old_limit=4 new_limit=2 "
+        "cooldown_seconds=0.000 requeue_count=0" in message
+        for message in messages
+    )
+    assert any(
+        "model_aimd event=increase role=Semantic epoch=1 old_limit=2 new_limit=3 "
+        "success_credit=2" in message
+        for message in messages
+    )
