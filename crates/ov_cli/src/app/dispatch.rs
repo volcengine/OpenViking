@@ -184,6 +184,28 @@ pub(super) async fn dispatch(
                 )
                 .await
             }
+            SkillCommands::Sync {
+                dir,
+                skills,
+                parent,
+                dry_run,
+                prune,
+                force,
+            } => {
+                let client = ctx.get_client();
+                commands::skills::sync(
+                    &client,
+                    &dir,
+                    skills,
+                    parent.as_deref(),
+                    dry_run,
+                    prune,
+                    force,
+                    ctx.output_format,
+                    ctx.compact,
+                )
+                .await
+            }
             SkillCommands::Remove {
                 skills,
                 all,
