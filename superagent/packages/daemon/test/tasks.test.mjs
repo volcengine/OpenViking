@@ -735,9 +735,13 @@ describe('TaskManager', () => {
       const warned = [];
       const logger = { info() {}, warn: (event, fields) => warned.push([event, fields]), error() {} };
       const { tasks, executor, workspace } = setup(t, { now: () => now, logger });
+      // Git for Windows opens "NUL" as a real path and fails with "Invalid
+      // argument"; an empty file ignores the global config on every platform.
+      const gitConfig = path.join(workspace, 'empty.gitconfig');
+      fs.writeFileSync(gitConfig, '');
       const git = (cwd, ...args) => {
         const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'init.defaultBranch=main', ...args],
-          { cwd, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : os.devNull } });
+          { cwd, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: gitConfig } });
         assert.equal(result.status, 0, result.stderr);
       };
       const remote = path.join(workspace, 'remote.git');
