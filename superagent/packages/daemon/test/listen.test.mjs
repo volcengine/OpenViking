@@ -267,7 +267,7 @@ describe('listen gate in the harness', () => {
     let unblock;
     const blocked = new Promise((resolve) => { unblock = resolve; });
     let first = true;
-    const recall = { forEvent: async () => { if (first) { first = false; await blocked; } return ''; } };
+    const recall = { forEventResult: async () => { if (first) { first = false; await blocked; } return { recall: '', skills: '' }; } };
     const { delivered, harness } = setup(t, { listen: { '*': 'all' }, options: { recall } });
     // A direct line keeps the ingress queue busy while the group lines arrive.
     harness.handleConnectorEvent(chatEvent({ messageId: 'om_dm', chatType: 'p2p', content: 'hi' }).envelope);
@@ -283,7 +283,7 @@ describe('listen gate in the harness', () => {
     let stopping = false;
     const { delivered, receive, listenOf, time, harness } = setup(t, {
       listen: { '*': 'all' },
-      options: { isStopping: () => stopping, recall: { forEvent: async () => { stopping = true; return ''; } } },
+      options: { isStopping: () => stopping, recall: { forEventResult: async () => { stopping = true; return { recall: '', skills: '' }; } } },
     });
     await receive(group({ messageId: 'om_1', content: '一' }));
     await receive(group({ messageId: 'om_2', content: '二' }));
