@@ -1239,6 +1239,38 @@ button.users-space-trigger:focus-visible {
   height: 28px;
 }
 
+/* The shared Drawer portals outside theme.css root selectors; supply its surface/mask tokens and edge separation. */
+.ov-drawer {
+  --ov-ui-overlay-default: rgb(0 0 0 / 40%);
+  --ov-ui-bg-1-default: #ffffff;
+  --ov-ui-text-1-default: #0b0b0f;
+  --ov-ui-shadow-default: #0f172a;
+  --ov-ui-fill-hover-default: #f1f2f9;
+  --ov-ui-focus-default: #5252ff;
+  --ov-ui-focus-ring-default: rgb(82 82 255 / 30%);
+}
+.dark .ov-drawer {
+  --ov-ui-overlay-default: rgb(0 0 0 / 64%);
+  --ov-ui-bg-1-default: #131416;
+  --ov-ui-text-1-default: #c7ccd6;
+  --ov-ui-shadow-default: #000000;
+  --ov-ui-fill-hover-default: #23252a;
+  --ov-ui-focus-default: #5f5fff;
+  --ov-ui-focus-ring-default: rgb(69 131 255 / 30%);
+}
+.ov-drawer > .ov-drawer__panel {
+  border-inline-start: 1px solid var(--border);
+  box-shadow:
+    -1px 0 0 rgb(15 23 42 / 6%),
+    -8px 0 28px rgb(15 23 42 / 14%);
+}
+.dark .ov-drawer > .ov-drawer__panel {
+  border-inline-start-color: var(--border);
+  box-shadow:
+    -1px 0 0 rgb(255 255 255 / 6%),
+    -12px 0 32px rgb(0 0 0 / 48%);
+}
+
 /* The Agent Connect drawer portals outside the workbench. Stretch its content wrapper. */
 .ov-file-browser-action-bar__drawer .ov-drawer__body > div:has(> .ov-agent-connect) {
   display: flex;
