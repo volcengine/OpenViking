@@ -750,6 +750,7 @@ function fakeJobs() {
     hold: null,
     records,
     start(action, target) {
+      if (action === 'upgrade' && jobs.upgradeAvailable === false) return { refused: 'upgrade_unavailable' };
       if (jobs.refuse) return { refused: jobs.refuse };
       jobs.asked.push([action, target]);
       const job = { id: `job-${records.length + 1}`, action, target, status: 'running', ...(action === 'upgrade' ? { phase: 'publishing' } : {}),
