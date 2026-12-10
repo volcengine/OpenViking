@@ -26,6 +26,42 @@ export const CONTINUATION_TEXT = 'Your previous turn was interrupted before it f
   + '(files, commits, issues, comments) before repeating any of them, then finish the task and report with task_report.';
 
 /**
+ * The text of input that was waiting in a lost session's inbox.
+ *
+ * A steer is written into the durable inbox before the harness reads it, so a
+ * session that was killed in that window holds input the transcript never saw.
+ * Clearing the inbox without carrying this text loses it: the run it belonged to
+ * is over, and for a task channel nothing else would ever ask again.
+ * @param {readonly {content?: readonly {type?: string, text?: string}[]}[]} messages - `inbox.nextStep`
+ *   and `inbox.nextTurn`, in that order.
+ * @returns {string} the text blocks joined, '' when there is nothing waiting.
+ */
+export function pendingInputText(messages) {
+  return (messages ?? [])
+    .flatMap((message) => (message?.content ?? []).filter((block) => block?.type === 'text'))
+    .map((block) => block.text ?? '')
+    .map((text) => text.trim())
+    .filter((text) => text.length > 0)
+    .join('\n\n');
+}
+
+/**
+ * What a repaired session is asked next, or null when it is asked nothing.
+ *
+ * A task channel carries on with its own work; a conversation channel says
+ * nothing at all, because its turn was already reported to the daemon as failed
+ * and the person it was answering has not asked anything since.
+ * @param {{kind?: string, pending?: string}} options - the channel's kind and the text that was
+ *   still waiting in the inbox.
+ * @returns {string|null} the message to send, or null for none.
+ */
+export function continuationText({ kind, pending = '' }) {
+  if (kind !== 'task') return null;
+  if (!pending) return CONTINUATION_TEXT;
+  return `${CONTINUATION_TEXT}\n\nWhat was waiting in this session and never read:\n\n${pending}`;
+}
+
+/**
  * Whether loading this session's log had to close a turn it found open.
  * @param {{filterEvents: Function, readEvent: Function}|null|undefined} query - `ctx.sessionQuery`.
  * @param {string} sessionId - the resumed session.

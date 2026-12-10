@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { repairedOpenTurn } from '../src/dsh-host/resume.mjs';
+import { CONTINUATION_TEXT, continuationText, pendingInputText, repairedOpenTurn } from '../src/dsh-host/resume.mjs';
 
 // What the session-query service answers for one resumed session.
 function query({ ends = [], reason = null, error = null } = {}) {
@@ -51,4 +51,34 @@ test('no query service means no claim either way', async () => {
   assert.equal(await repairedOpenTurn(undefined, 'ses-1'), false);
   // A composition whose service cannot read events is the same as none.
   assert.equal(await repairedOpenTurn({ filterEvents: () => [] }, 'ses-1'), false);
+});
+
+test('input that was waiting in the inbox goes on with the continuation', () => {
+  const message = (...blocks) => ({ content: blocks });
+  // A steer the harness wrote into the inbox but never read.
+  assert.equal(pendingInputText([message({ type: 'text', text: '  also fix the second one  ' })]),
+    'also fix the second one');
+  // Every text block, in the order the harness would have read them.
+  assert.equal(pendingInputText([
+    message({ type: 'text', text: 'first' }, { type: 'image', source: {} }),
+    message({ type: 'text', text: 'second' }),
+  ]), 'first\n\nsecond');
+  // Nothing waiting, and nothing that is only whitespace or not text at all.
+  assert.equal(pendingInputText([]), '');
+  assert.equal(pendingInputText(undefined), '');
+  assert.equal(pendingInputText([message({ type: 'text', text: '   ' }), message({ type: 'image' })]), '');
+  // The continuation keeps saying what happened even when nothing was waiting.
+  assert.match(CONTINUATION_TEXT, /interrupted before it finished/);
+  assert.match(CONTINUATION_TEXT, /task_report/);
+});
+
+test('only a task channel is asked to go on, and it keeps what was waiting', () => {
+  // A conversation waits for the next message: its turn was reported failed and
+  // the person has not asked anything since, so anything queued stays unsent.
+  assert.equal(continuationText({ kind: 'conversation', pending: 'left over' }), null);
+  // A task goes on with its own work, and the input the lost turn never read.
+  assert.equal(continuationText({ kind: 'task', pending: '' }), CONTINUATION_TEXT);
+  const carried = continuationText({ kind: 'task', pending: 'also fix the second one' });
+  assert.ok(carried.startsWith(CONTINUATION_TEXT));
+  assert.match(carried, /never read[^]*also fix the second one$/);
 });

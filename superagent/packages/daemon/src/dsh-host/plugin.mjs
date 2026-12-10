@@ -10,7 +10,7 @@ import { DshBridgeFramer } from '../dsh-bridge/framer.mjs';
 import { createBridgeHandlers, bridgeErrorFrame } from '../dsh-bridge/handlers.mjs';
 import { createMcpHandler } from '../actions/mcp.mjs';
 import { DSH_BRIDGE_DAEMON_METHODS } from '../dsh-runtime.mjs';
-import { CONTINUATION_TEXT, repairedOpenTurn } from './resume.mjs';
+import { continuationText, pendingInputText, repairedOpenTurn } from './resume.mjs';
 import { rolePreset, ROUTER_TOOLS, WORKER_TOOLS } from './presets.mjs';
 
 const requireDsh = createRequire(fs.realpathSync(process.argv[1]));
@@ -101,13 +101,15 @@ export function apply(ctx, config) {
     }
     if (!repaired) return false;
     const agent = rec.handle.agent;
+    // Input still waiting in the durable inbox was written before the session
+    // was lost and never read by the transcript: what the turn was killed
+    // between taking it and answering. It is carried, not dropped, into what
+    // follows; a conversation channel drops it with the turn the daemon already
+    // reported failed, and waits for the next message.
+    const pending = pendingInputText([...agent.inbox.nextStep, ...agent.inbox.nextTurn]);
     agent.inbox.clear();
-    // A task channel continues its own work. A conversation channel says
-    // nothing: its turn was reported to the daemon as failed, and the person it
-    // was answering has not asked anything since.
-    if (rec.spec.kind === 'task') {
-      agent.followup(createUserMessage({ content: [{ type: 'text', text: CONTINUATION_TEXT }], source: { kind: 'user' } }));
-    }
+    const text = continuationText({ kind: rec.spec.kind, pending });
+    if (text) agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }));
     return true;
   }
 
