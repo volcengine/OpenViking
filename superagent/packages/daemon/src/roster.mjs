@@ -66,6 +66,26 @@ function byKeyOf(members) {
   return byKey;
 }
 
+// Check longer names first, including members outside the requested audience.
+// Look only at the greeting, never across another address, markup or a newline.
+function rosterGreeting(text, byKey) {
+  const candidate = text.slice(0, MAX_NAME_CHARS).split(/[@<>\r\n]/u, 1)[0];
+  for (let end = candidate.length; end > 0; end--) {
+    if (/\s/u.test(candidate[end - 1])) continue;
+    const next = text[end];
+    if (next && !/[\s@,，:：、!！?？。]/u.test(next)) continue;
+    const name = candidate.slice(0, end);
+    const members = byKey.get(nameKey(name));
+    if (!members) continue;
+    // A space before another Latin word can be part of an unlisted name
+    // (e.g. "Alex Ye Jr"). Leave that address in the caller's original text.
+    if (members.length !== 1 || (/\p{Script=Latin}$/u.test(name)
+      && /^[ \t]+\p{Script=Latin}/u.test(text.slice(end)))) return null;
+    return { id: members[0].id, name };
+  }
+  return null;
+}
+
 export class ChatRoster {
   constructor({
     fetchMembers,
@@ -100,6 +120,26 @@ export class ChatRoster {
     return this.cache.get(chatId)?.byId.get(openId) ?? null;
   }
 
+  // Placement is optional. Only consume consecutive opening addresses verified
+  // against the complete target roster and the recipients supplied by the caller.
+  async placeGreetingMentions(chatId, text, mentions) {
+    if (!await this.warm(chatId)) return mentions;
+    const entry = this._fresh(chatId);
+    if (!entry || entry.truncated) return mentions;
+    const requested = new Set(mentions.map((mention) => mention.id));
+    const placements = new Map();
+    let start = 0;
+    while (text[start] === '@') {
+      const match = rosterGreeting(text.slice(start + 1), entry.byKey);
+      if (!match || !requested.has(match.id) || placements.has(match.id)) break;
+      placements.set(match.id, { leadingName: match.name, leadingOffset: start });
+      start += 1 + match.name.length;
+      while (text[start] === ' ' || text[start] === '\t') start++;
+    }
+    return mentions.map((mention) => !mention.name && placements.has(mention.id)
+      ? { ...mention, ...placements.get(mention.id) } : mention);
+  }
+
   // Bounded best-effort refresh for the ingest path. Resolves within
   // warmTimeoutMs even if lark-cli is slow; never rejects; a failed fetch keeps
   // any stale cache so formatting degrades to stubs instead of breaking a turn.
@@ -132,11 +172,12 @@ export class ChatRoster {
             .filter((member) => typeof member.id === 'string' && member.id && member.name)
           : collectRosterMembers(raw);
         const byId = new Map(members.map((member) => [member.id, member.name]));
-        this.cache.set(chatId, { atMs: this.now(), members, byId, byKey: byKeyOf(members) });
+        const truncated = Array.isArray(raw?.truncations) && raw.truncations.length > 0;
+        this.cache.set(chatId, { atMs: this.now(), members, byId, byKey: byKeyOf(members), truncated });
         // Lark lists at most 100 users of a chat to a bot, paged or not: the
         // rest are named by their messages (lark-sender-names.mjs) and
         // mentioned through seenMembers.
-        if (Array.isArray(raw?.truncations) && raw.truncations.length > 0 && !this.capped.has(chatId)) {
+        if (truncated && !this.capped.has(chatId)) {
           this.capped.add(chatId);
           this.logger?.info?.('roster_truncated', {
             chatRef: opaqueRef(chatId), listed: Array.isArray(raw.users) ? raw.users.length : null,

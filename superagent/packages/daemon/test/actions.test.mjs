@@ -28,6 +28,7 @@ import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
 import { ListenFile } from '../src/listen-config.mjs';
 import { LarkClient } from '../src/lark.mjs';
+import { ChatRoster } from '../src/roster.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
 import { fakeConnectors, larkConnectors } from './action-fixture.mjs';
 import { beforeFreshnessCheck } from './freshness-fixture.mjs';
@@ -505,6 +506,77 @@ describe('agent tools', () => {
     assert.deepEqual(connectors.calls[0].input.content.mentions, [
       { id: 'ou_bob1234567890' }, { name: 'Alice', id: 'ou_alice12345678' },
     ]);
+  });
+
+  it('uses an ID mention once for a verified Lark greeting and preserves its retry key', async (t) => {
+    const alex = 'ou_alex123456789';
+    const other = 'ou_other12345678';
+    const chat = 'oc_target12345678';
+    let members = { users: [{ open_id: alex, name: 'Alex Ye' }] };
+    let failLookup = false;
+    let fetches = 0;
+    const roster = new ChatRoster({ fetchMembers: async (id) => {
+      assert.equal(id, chat);
+      fetches++;
+      if (failLookup) throw new Error('roster unavailable');
+      return members;
+    } });
+    const connectors = larkConnectors({ tempDir: os.tmpdir(), run: async () => ({
+      code: 0, stdout: JSON.stringify({ ok: true, data: { message_id: 'om_delivered123456' } }), stderr: '',
+    }) });
+    const { call, inbound } = setup(t, { roster, connectors });
+    let seq = 0;
+    const send = async (text, ids = [alex]) => {
+      const messageId = 'om_request123456' + seq++;
+      inbound({ messageId, chatId: 'oc_owner12345678' });
+      const input = { chat_id: chat, decision_id: 'message:' + messageId, markdown: text, mention_user_ids: ids };
+      await call('send_message', input);
+      const { args } = connectors.calls.at(-1);
+      return { input, body: args[args.indexOf('--text') + 1] };
+    };
+    const tag = '<at user_id="' + alex + '"></at>';
+    assert.equal((await send('评测完成')).body, tag + ' 评测完成');
+    assert.equal(fetches, 0);
+    assert.equal((await send('@Alex Ye Jr，另一人')).body, tag + ' @Alex Ye Jr，另一人');
+    members.users.push({ open_id: other, name: 'Alice' });
+    await roster.warm(chat, { force: true });
+    assert.equal((await send('@Alice，另一人')).body, tag + ' @Alice，另一人');
+    const greeting = await send('@Alex Ye，评测完成。原文中也写了 @Alex Ye。');
+    assert.equal(greeting.body, tag + '，评测完成。原文中也写了 @Alex Ye。');
+    members.users[1].name = 'Alex Ye';
+    await roster.warm(chat, { force: true });
+    const calls = connectors.calls.length;
+    assert.match((await call('send_message', greeting.input)).text, /Already delivered/);
+    assert.equal(connectors.calls.length, calls);
+    assert.equal((await send('@Alex Ye，重名')).body, tag + ' @Alex Ye，重名');
+    members.users[1].name = 'Alice';
+    const bob = 'ou_bob123456789';
+    const zhang = 'ou_zhang12345678';
+    const li = 'ou_li1234567890';
+    const junior = 'ou_junior1234567';
+    const at = (id) => `<at user_id="${id}"></at>`;
+    members.users.push(
+      { open_id: bob, name: 'Bob' }, { open_id: zhang, name: '张三' },
+      { open_id: li, name: '李四（Leo）' }, { open_id: junior, name: 'Alex Ye Jr' },
+    );
+    await roster.warm(chat, { force: true });
+    const cases = [
+      ['@张三 评测跑完了。', [zhang], at(zhang) + ' 评测跑完了。'],
+      ['@李四（Leo），完成', [li], at(li) + '，完成'],
+      ['@Alex Ye @Bob，完成', [bob, alex], tag + ' ' + at(bob) + '，完成'],
+      ['@Alex Ye Jr，完成', [alex], tag + ' @Alex Ye Jr，完成'],
+      ['@Alex Ye Jr，完成', [junior], at(junior) + '，完成'],
+    ];
+    for (const [text, ids, expected] of cases) {
+      assert.equal((await send(text, ids)).body, expected, text);
+    }
+
+    members = { users: [{ open_id: alex, name: 'Alex Ye' }], truncations: ['users'] };
+    await roster.warm(chat, { force: true });
+    assert.equal((await send('@Alex Ye，名单不全')).body, tag + ' @Alex Ye，名单不全');
+    failLookup = true;
+    roster.cache.clear();
+    assert.equal((await send('@Alex Ye，查询失败')).body, tag + ' @Alex Ye，查询失败');
   });
 
   it('re-checks freshness and authority after an awaited mention lookup', async (t) => {
