@@ -28,7 +28,7 @@ use super::filesystem::{
     apply_read_dir_options, compile_grep_regex, is_excluded_path, normalize_prefix_path,
     paginate_entries, relative_depth, relative_match_file, FileSystem,
 };
-use super::grep::{default_grep_concurrency, GrepThreadReservation};
+use super::grep::GrepThreadReservation;
 use super::types::{
     FileInfo, GlobPage, GrepMatch, GrepOptions, GrepResult, ListSortBy, SortOrder, TreeEntry, WriteFlag,
 };
@@ -504,7 +504,8 @@ impl FileSystem for EncryptionWrappedFS {
         let ctx = FS_CTX.try_with(Arc::clone).ok();
         let root_key = self.root_key;
         let account_keys = Arc::clone(&self.account_keys);
-        let reservation = Arc::new(GrepThreadReservation::acquire(default_grep_concurrency()));
+        let concurrency = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let reservation = Arc::new(GrepThreadReservation::acquire(concurrency));
         let parallelism = reservation.threads();
         let matches = files.map(|path| {
             let re = re.clone();
