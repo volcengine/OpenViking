@@ -106,3 +106,10 @@ export function overlapsSource(
     );
   });
 }
+
+export function normalizeCompileName(name: string) {
+  return name
+    .split(/[ \u3000]+/)
+    .filter(Boolean)
+    .join('_');
+}

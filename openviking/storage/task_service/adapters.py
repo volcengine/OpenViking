@@ -541,6 +541,14 @@ class HTTPWatchStore(WatchStore):
 
     async def create_task(self, task: WatchTask, *, initial_run_id: Optional[str] = None) -> None:
         self._ensure_open()
+        # Native Watch datetimes may be local and naive; HTTP must preserve their epoch.
+        task = task.model_copy(
+            update={
+                name: value.astimezone()
+                for name in ("created_at", "last_execution_time", "next_execution_time")
+                if (value := getattr(task, name)) is not None
+            }
+        )
         request = wire.WatchesCreateTaskRequest(task=task, initial_run_id=initial_run_id)
         result = await self._service.request(wire.OPERATIONS["watches", "create_task"], request)
         return result

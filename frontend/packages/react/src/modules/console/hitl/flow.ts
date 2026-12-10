@@ -2,6 +2,7 @@ import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/
 import {
   compileTargetError,
   formatCompileUriLabel,
+  normalizeCompileName,
   parseCompileUri,
   parseSourceUris,
 } from './uris.js';
@@ -90,7 +91,8 @@ export function outputDirectories(
     return [];
   const name = group.cards.find((item) => item.cardType === 'compile_name');
   const answer = name && answers[name.id];
-  const stem = answer?.kind === 'text' ? answer.value.trim() : '';
+  const stem =
+    answer?.kind === 'text' ? normalizeCompileName(answer.value) : '';
   const suffix =
     output === 'markdown' ? '_daily_report' : output === 'wiki' ? '_wiki' : '';
   const path =

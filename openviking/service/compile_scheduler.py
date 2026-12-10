@@ -317,7 +317,7 @@ class _ExpiryHandler:
         identity = request.identity
         compile_name = identity.local_id
         try:
-            validate_compile_name(compile_name)
+            compile_name = validate_compile_name(compile_name)
             if error := validate_user_id(identity.user_id):
                 raise InvalidArgumentError(error)
         except InvalidArgumentError:

@@ -17,6 +17,7 @@ import { TargetField } from './target-field.js';
 import { checkDestination } from './directory-validation.js';
 import {
   compileTargetError,
+  normalizeCompileName,
   overlapsSource,
   parseCompileUri,
   parseSourceUris,
@@ -112,7 +113,10 @@ function cardFields(
       ...fields?.value,
       validate: async (value, answer, context) => {
         if (required && !value.trim()) return <FieldError code="required" />;
-        if (cardType === 'compile_name' && !validCompileName(value))
+        if (
+          cardType === 'compile_name' &&
+          !validCompileName(normalizeCompileName(value))
+        )
           return <FieldError code="nameInvalid" />;
         if (cardType === 'compile_source' && !parseSourceUris(value)?.length)
           return <FieldError code="uriInvalid" />;
