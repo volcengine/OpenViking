@@ -10,7 +10,21 @@ List, inspect, update, and trigger watch tasks created via [`add_resource`](02-r
 
 #### 1. API Implementation Overview
 
-Locate a task by `task_id`, or use `to_uri` when exactly one accessible task matches. Multiple Connector Watches can share a target; URI lookup then returns `409 Conflict` and requires a `task_id`. If both keys are supplied, they must identify the same task or the request returns `400`.
+Locate a task by `task_id`, or use `to_uri` when exactly one accessible task matches. Connector Watches can share a target with any Watch; URI lookup then returns `409 Conflict` when multiple accessible Watches match and requires a `task_id`. If both keys are supplied, they must identify the same task or the request returns `400`.
+
+For Connector Watches, `to` is the import destination and may be a shared parent directory.
+Connector Watches do not participate in target exclusivity; only two native Watches
+with the same target in one account conflict.
+Registration, manual triggers, and periodic runs do not acquire a data-directory lock
+on `to`, and running Connector Watches do not block `mkdir`, `rm`, `mv`, or `cp`.
+Each Watch still permits only one run at a time. File operations retain their own
+PathLocks. Public `mkdir` still checks native Watch running occupancy: when the
+creation path equals, contains, or lies under a running native Watch's target, it
+waits and reports busy on timeout. The Watch coordination paths for `rm`, `mv`,
+and `cp` also retain native Watch running protection. This protection continues
+while a native Watch is paused or deleted until its current run settles. Removing or moving
+an import directory does not cancel a running Connector; it may continue writing
+to the destination submitted for that run.
 
 **Operations**:
 - **List** (`GET /api/v1/watches`) — returns `{tasks, total}`; pass `?active_only=true` to filter, `?limit=100` for pagination, or `?to_uri=...` for a single-task lookup
@@ -61,7 +75,8 @@ the snapshot. Exact totals still require counting matching rows.
 | instruction | string | Update semantic processing instruction. |
 
 Automatic scheduling reads current parameters and reserves each selected Watch
-under its target lock before returning from due selection. Edits after reservation
+before returning from due selection; native Watches also hold their target lock
+during reservation. Edits after reservation
 apply to the next run. Pausing prevents future automatic selection; a selected or running job
 continues, and manual triggering remains available while paused.
 
