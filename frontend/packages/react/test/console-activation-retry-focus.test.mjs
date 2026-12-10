@@ -63,6 +63,7 @@ for (const [outcome, ownsFocus] of [
         await act(() => pending.reject(new Error('Still unavailable')));
       else await act(() => pending.resolve(outcome === 'ready'));
       await tick();
+      await host.waitForCommandPanel();
 
       if (outcome === 'disabled') {
         assert.equal(panel.isConnected, false);
