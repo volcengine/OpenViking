@@ -351,7 +351,7 @@ Data backup works without a configured account store, including async and multi-
 |-----------|------|----------|---------|-------------|
 | type | string | No | data | `data` or `account`; `full` is reserved and returns 501 UNIMPLEMENTED |
 | include_vectors | boolean | No | false | Optional dense snapshot for data; explicitly supplying it for account returns 400 |
-| max_part_size | integer | No | - | Maximum uncompressed payload bytes per v3 part |
+| max_part_size | integer | No | - | For data, the uncompressed payload target per v3 part; for account, the maximum finalized ZIP bytes per part |
 | wait | boolean | No | true | Set false to submit an asynchronous backup |
 
 ```
@@ -452,6 +452,13 @@ The manifest records the business `type` and checksums. `_ovpack/account.jsonl`
 is independent of index records; multipart archives carry ordered fragments
 with per-part and aggregate checksums. Existing data packages without `type`
 remain data packages. Account packages do not contain content, vectors, or ACL records.
+
+Account sharding targets `max_part_size * 0.8` payload bytes and extends to the
+end of a JSONL record. Each finalized ZIP must fit the original `max_part_size`;
+oversized candidates are split again before publication. A single oversized
+record may be split into byte fragments, which restore concatenates before
+decoding and validating the complete snapshot. A limit too small for ZIP metadata
+fails explicitly. The bundle manifest retains the original limit.
 
 Example artifact (group records must precede their membership records):
 

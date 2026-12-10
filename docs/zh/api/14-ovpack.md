@@ -344,7 +344,7 @@ ZIP 包含导出文件的内容，本身不提供备份加密。含 `agent` 的�
 |------|------|------|--------|------|
 | type | string | 否 | data | `data` 或 `account`；`full` 预留，返回 501 UNIMPLEMENTED |
 | include_vectors | boolean | 否 | false | data 可选 dense 快照；account 显式传入时返回 400 |
-| max_part_size | integer | 否 | - | v3 每个分片的最大未压缩载荷字节数 |
+| max_part_size | integer | 否 | - | data 为 v3 每片未压缩载荷的目标字节数；account 为每片最终 ZIP 的最大字节数 |
 | wait | boolean | 否 | true | 传 false 提交异步备份 |
 
 ```
@@ -441,6 +441,11 @@ POST /api/v1/pack/restore
 manifest 记录业务 `type` 与校验。`_ovpack/account.jsonl` 不耦合向量记录；
 分片按顺序存储账号片段，校验各片段及拼接后的完整快照。
 旧数据包未声明 `type` 时按 data 处理。账号包不包含内容、向量或 ACL 记录。
+
+账号分片以 `max_part_size * 0.8` 作为载荷目标，并延伸到完整 JSONL 行的末尾。
+最终 ZIP 必须不超过原始 `max_part_size`，超限候选在发布前重新拆分。
+单条记录仍超限时可拆为字节片段，恢复先按序拼接，再解码和校验完整快照。
+limit 小到无法容纳 ZIP 元数据时明确报错；bundle manifest 保留原始 limit。
 
 文件格式示例（组记录必须先于该组的成员记录）：
 

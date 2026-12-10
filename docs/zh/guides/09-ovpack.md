@@ -212,6 +212,9 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 
 manifest 声明 `data` 或 `account` 与校验；账号保存到
 `_ovpack/account.jsonl`，大快照按顺序分片。数据和可选向量沿用原有结构。
+账号分片按 `--max-part-size` 的 80% 载荷目标延伸到完整行，随后按原始上限检查
+最终 ZIP 大小；超限时在发布前重拆，超大单行使用字节片段兜底。
+恢复先拼接再解析；上限不足以容纳 ZIP 元数据时明确报错。
 备份默认 data，恢复省略类型时按包推断。data 默认不带向量。
 采集没有跨存储快照事务，需要一致性时仍须暂停身份和内容写入。
 

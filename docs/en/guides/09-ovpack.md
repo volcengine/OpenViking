@@ -237,6 +237,10 @@ Vector snapshots remain optional for data.
 The package manifest declares `data` or `account` and checksums.
 Account JSONL occupies `_ovpack/account.jsonl`; multipart packages split it into
 ordered fragments. Data and optional vectors retain their existing structure.
+Account parts target 80% of `--max-part-size` at JSONL record boundaries, then
+check the finalized ZIP size against the full limit. Oversized parts are split
+again before publication, using byte fragments for an oversized single record.
+Restore joins fragments before parsing; a limit below ZIP metadata overhead fails.
 Backup defaults to data. Restore infers the domain from the package when omitted.
 Data omits vectors by default. Pause identity and content writes
 when consistency is required; capture has no cross-store snapshot transaction.
