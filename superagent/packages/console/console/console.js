@@ -31,12 +31,16 @@ const RUNTIME_BRANDS = new Map([
 ]);
 const RUNTIME_LABELS = { codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', traex: 'TraeX', pi: 'Pi', durable: 'Durable', agy: 'Antigravity', dsh: 'DSH', qoder: 'Qoder', copilot: 'GitHub Copilot', droid: 'Factory Droid', deerflow: 'DeerFlow', volc: 'Ark' };
 const CHANNEL_LABELS = localized(() => ({ lark: t("飞书"), weixin: t("微信"), telegram: 'Telegram', slack: 'Slack', qq: 'QQ', onebot: 'OneBot', dingtalk: t("钉钉"), email: t("邮件") }));
+// The three modes are nested, not parallel: inbox queues a message that arrives while the
+// model works; workers keeps that inbox and adds independent worker sessions for tasks.
+// The labels are the config values (agents[].scheduler) so the console, the manifest and
+// the docs name a mode the same way; what each one does goes in the description.
 const SCHEDULER_TEXT = localized(() => ({
-  workers: ['Workers', t("Router 受理，独立 Worker 执行")],
-  inbox: ['Inbox', t("模型工作时新消息排队，在检查点读取")],
-  legacy: ['Legacy', t("消息直接进入正在运行的回合")],
+  workers: ['Workers', t("消息先进 Inbox 排队，再由独立 Worker 执行，只有这一档有后台任务")],
+  inbox: ['Inbox', t("消息只排队，不派 Worker，由 Router 自己回答，没有后台任务")],
+  legacy: ['Legacy', t("不排队也不派 Worker，消息直接进入正在运行的回合")],
 }));
-const schedulerLabel = (mode) => (mode === 'inbox' ? t("直答") : SCHEDULER_TEXT[mode]?.[0] ?? mode);
+const schedulerLabel = (mode) => SCHEDULER_TEXT[mode]?.[0] ?? mode;
 const TASK_STATUS = localized(() => ({
   running: [t("进行中"), 'info'], waiting: [t("等待回复"), 'warn'], queued: [t("排队中"), ''],
   done: [t("已完成"), 'ok'], blocked: [t("受阻"), 'warn'], failed: [t("失败"), 'bad'], dropped: [t("无需处理"), ''], stopped: [t("已停止"), ''],
@@ -1288,9 +1292,10 @@ const ROUTER_SETTING_ERRORS = localized(() => ({
 
 // Short lists use the setup wizard's radio cards. Longer catalogues share the
 // console picker's trigger and menu styling and keep the selection in the form.
-function routerChoiceField(label, options, initial, onChange) {
+function routerChoiceField(label, options, initial, onChange, note = '') {
   const dropdown = options.length > 4;
-  const field = h('fieldset', { class: 'router-choice-field' }, h('legend', {}, label));
+  const field = h('fieldset', { class: 'router-choice-field' }, h('legend', {}, label),
+    note ? h('p', { class: 'router-change-note muted' }, note) : null);
   if (!options.length) {
     field.append(h('p', { class: 'muted' }, t("当前 Runtime 未提供可选模型。")));
     return field;
@@ -1463,9 +1468,11 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
     }
 
     const activeScheduler = live?.scheduler ?? configuredScheduler;
+    // Widest first: Workers contains Inbox, so the row reads as a range rather than
+    // three equal alternatives.
     const schedulerChoices = activeScheduler === 'legacy' || configuredScheduler === 'legacy'
-      ? ['legacy', 'inbox', 'workers']
-      : ['inbox', 'workers'];
+      ? ['workers', 'inbox', 'legacy']
+      : ['workers', 'inbox'];
     schedulerGroup.replaceChildren(...schedulerChoices.map((mode) => {
       const active = mode === activeScheduler;
       return h('button', {
@@ -1473,6 +1480,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
         class: `router-pill ${active ? 'active info' : ''}`.trim(),
         'aria-pressed': String(active),
         'aria-haspopup': 'dialog',
+        title: SCHEDULER_TEXT[mode]?.[1],
         disabled: !writable || !restartAvailable || busy,
         onclick: (event) => edit('scheduler', t("切换 Router 调度模式"), mode, event.currentTarget),
       }, schedulerLabel(mode));
@@ -1511,7 +1519,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
 
   function edit(key, title, preset = null, triggerEl = null) {
     const live = current.live;
-    let options, initial, hint, label;
+    let options, initial, hint, label, note = '';
     if (key === 'runtime') {
       label = t("目标 Runtime");
       options = live.runtimes.map((id) => [id, runtimeLabel(id)]);
@@ -1534,15 +1542,16 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
       hint = t("档位选项来自当前模型。保存后从下一轮生效。");
     } else {
       label = t("目标调度模式");
-      options = Object.entries(SCHEDULER_TEXT).map(([id, [, description]]) => [id, schedulerLabel(id), description]);
+      options = Object.entries(SCHEDULER_TEXT).map(([id, [name, description]]) => [id, name, description]);
       initial = current.configuredScheduler;
-      hint = t("切换模式会重启当前实例。离开 Workers 后，后台任务会暂停调度。");
+      note = t("三者是包含关系，不是三个并列的选项：Inbox 负责排队，Workers 在排队之外再加独立 Worker 和后台任务，Legacy 两者都没有。");
+      hint = t("切换会重启当前实例。Inbox 和 Legacy 都没有后台任务，切回 Workers 才能继续调度。");
     }
     const expected = current.configuredScheduler;
     const feedback = h('p', { class: 'router-change-feedback', role: 'status' });
     const startValue = preset && options.some(([id]) => id === preset) ? preset : initial;
     let value = options.some(([id]) => id === startValue) ? startValue : '';
-    const choice = routerChoiceField(label, options, startValue, (id) => { value = id; describe(); });
+    const choice = routerChoiceField(label, options, startValue, (id) => { value = id; describe(); }, note);
     const submit = h('button', { class: 'btn primary', type: 'submit' }, key === 'scheduler' ? t("保存并重启") : t("应用"));
     const form = h('form', { class: 'section router-change', onsubmit: apply },
       choice, h('p', { class: 'muted router-change-hint' }, hint),

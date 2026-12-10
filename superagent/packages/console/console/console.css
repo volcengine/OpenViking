@@ -992,6 +992,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .router-change { display: grid; gap: 11px; }
 .router-choice-field { min-width: 0; position: relative; border: 0; margin: 0; padding: 0; }
 .router-choice-field legend { padding: 0; margin-bottom: 10px; font-weight: 650; }
+.router-change-note { margin: -2px 0 10px; font-size: var(--type-meta); line-height: 1.55; }
 .router-choice-field .instance-trigger { height: auto; min-height: 40px; padding-block: 8px; }
 .router-choice-menu { width: 100%; max-width: none; }
 .router-choice-menu .instance-option { width: 100%; border: 0; background: transparent; text-align: left; }
