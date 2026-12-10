@@ -46,6 +46,7 @@ from openviking_cli.exceptions import (
     PermissionDeniedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
+from tests.server import ovpack_test_helpers as account_fixtures
 from tests.server.ovpack_test_helpers import (
     MANIFEST,
     account_archive,
@@ -53,14 +54,11 @@ from tests.server.ovpack_test_helpers import (
     pack_service,
     seed_registry,
 )
-from tests.server.ovpack_test_helpers import (
-    manager as manager,
-)
-from tests.server.ovpack_test_helpers import (
-    registry_fs as registry_fs,
-)
 from tests.storage.test_transfer_merge_binding import binding_fs as binding_fs
 from tests.storage.test_transfer_merge_binding import indexed_fs as indexed_fs
+
+manager = account_fixtures.manager
+registry_fs = account_fixtures.registry_fs
 
 
 @pytest.mark.asyncio
