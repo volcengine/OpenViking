@@ -17,9 +17,7 @@ from openviking.storage.expr import And, Contains, Eq, In, Or, PathScope, Range,
 from openviking.storage.vectordb import engine as vectordb_engine
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
-from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
-    VikingDBPrivateCollectionAdapter,
-)
+from openviking.storage.vectordb_adapters.vikingdb_adapter import VikingDBCollectionAdapter
 from openviking.storage.viking_vector_index_backend import (
     VectorTransferRollbackError,
     VikingVectorIndexBackend,
@@ -527,7 +525,8 @@ async def test_transfer_scan_emits_supported_aggregate_request(
     ]
     backend = _RealAclMemoryTransferBackend(records)
     backend.backend_mode = mode
-    adapter = VikingDBPrivateCollectionAdapter(
+    adapter = VikingDBCollectionAdapter(
+        mode="vikingdb",
         host="unused.invalid",
         headers=None,
         project_name="test",
@@ -587,7 +586,8 @@ async def test_private_adapter_reads_file_and_manifest_vectors(monkeypatch):
     target = "viking://resources/target"
     source_path = "/resources/source/a.md"
     backend = _MemoryTransferBackend([])
-    adapter = VikingDBPrivateCollectionAdapter(
+    adapter = VikingDBCollectionAdapter(
+        mode="vikingdb",
         host="unused.invalid",
         headers=None,
         project_name="test",
