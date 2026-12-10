@@ -325,7 +325,7 @@ Codex 首次启动会停在 `Hooks need review`，选 `Trust all and continue`�
 
 **记得住团队的事，也懂得何时开口。** OpenViking SuperAgent 把你自己电脑或云主机上的 Agent（Claude Code、Codex 等）接进团队群聊。每个群、每个渠道里聊过的事都记进同一份 OpenViking，没人 @ 也会在有用时开口；重活交给你的 Agent，它用本机的文件和工具干完，再把结果发回来。
 
-<a href="https://openviking.ai/superagent?lang=zh&amp;utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme"><img src="../images/superagent-overview.png" alt="聊天和邮件接入 SuperAgent，再交给你本机或云主机上的 Agent；Agent 使用工作区工具，OpenViking 提供本地或远程的知识与记忆。" width="100%" /></a>
+<a href="https://openviking.ai/superagent?lang=zh&amp;utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/superagent-overview-dark.png"><img src="../images/superagent-overview.png" alt="聊天和邮件接入 SuperAgent，再交给你本机或云主机上的 Agent；Agent 使用工作区工具，OpenViking 提供本地或远程的知识与记忆。" width="100%" /></picture></a>
 
 **[到官网看使用场景 →](https://openviking.ai/superagent?lang=zh&utm_source=github&utm_medium=referral&utm_campaign=readme)** · [安装（macOS、Linux、Windows）](../../superagent/install.md) · [文档](../../superagent/README.md) · 需要本地或远程的 OpenViking 服务。
 

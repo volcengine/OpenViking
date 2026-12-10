@@ -326,7 +326,7 @@ Download:
 
 **Never forgets. Reads the room.** OpenViking SuperAgent brings the agent on your own computer or cloud VM (Claude Code, Codex and others) into your team's chats. It keeps what every chat and channel discusses in one OpenViking memory, speaks up when it has something useful to add, and hands heavy work to your agent, which uses your local files and tools and replies with the result.
 
-<a href="https://openviking.ai/superagent?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme"><img src="docs/images/superagent-overview.png" alt="Chat and email connect to SuperAgent and your agent on your machine or cloud VM; the agent uses workspace tools, while OpenViking provides local or remote knowledge and memory." width="100%" /></a>
+<a href="https://openviking.ai/superagent?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/superagent-overview-dark.png"><img src="docs/images/superagent-overview.png" alt="Chat and email connect to SuperAgent and your agent on your machine or cloud VM; the agent uses workspace tools, while OpenViking provides local or remote knowledge and memory." width="100%" /></picture></a>
 
 **[See the use cases on openviking.ai →](https://openviking.ai/superagent?utm_source=github&utm_medium=referral&utm_campaign=readme)** · [Install on macOS, Linux or Windows](superagent/install.md) · [Docs](superagent/README.md) · Requires a local or remote OpenViking service.
 
