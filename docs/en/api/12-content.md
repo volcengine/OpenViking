@@ -6,13 +6,15 @@ The Content API reads L0/L1/L2 content, writes text, and maintains semantic and 
 
 ### abstract()
 
-Read the L0 abstract, excluding the OKF header. Directory abstracts have a default limit of 256 characters; this is not a token count.
+Read the target object's abstract: directories return the L0 summary from `.abstract.md`, excluding the OKF header; files return the stored `abstract` from their L2 vector record without reading the body or generating a summary on demand. Directory abstracts have a default limit of 256 characters; this is not a token count.
+
+File URIs return the file's own abstract instead of falling back to the parent directory. An empty or unset abstract in an existing record returns an empty string; a missing file or L2 index record returns `NOT_FOUND`. A file's abstract may lag behind its current body.
 
 **Parameters**
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| uri | str | Yes | - | Viking URI (must be a directory) |
+| uri | str | Yes | - | File or directory Viking URI |
 
 
 **Python SDK**
@@ -55,6 +57,7 @@ curl -X GET "http://localhost:1933/api/v1/content/abstract?uri=viking://resource
 
 ```bash
 ov abstract viking://resources/docs/
+ov abstract viking://resources/docs/report.md
 ```
 
 

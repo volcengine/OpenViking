@@ -272,7 +272,7 @@ func (c *Client) DownloadBytes(ctx context.Context, uri string) ([]byte, error) 
 	return data, nil
 }
 
-// Abstract reads L0 abstract content.
+// Abstract reads a directory's L0 summary or a file's stored index abstract.
 func (c *Client) Abstract(ctx context.Context, uri string) (string, error) {
 	query := url.Values{"uri": []string{NormalizeURI(uri)}}
 	var result string

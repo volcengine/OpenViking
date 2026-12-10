@@ -894,7 +894,7 @@ export class OpenVikingClient {
       },
     );
   }
-  /** Read L0 abstract content. */
+  /** Read a directory's L0 summary or a file's stored index abstract. */
   abstract(uri: string): Promise<string> {
     return this.request("GET", "/api/v1/content/abstract", {
       query: { uri: normalizeURI(uri) },

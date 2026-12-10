@@ -3,9 +3,11 @@
 
 """Tests for content endpoints: read, abstract, overview, reindex."""
 
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi.openapi.utils import get_openapi
 
@@ -18,6 +20,7 @@ from openviking.server.routers.content import (
     batch_write,
 )
 from openviking.service.task_tracker import get_task_tracker
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_api_resources import _wait_task_terminal
@@ -257,6 +260,114 @@ async def test_abstract_content(client_with_resource, service):
     body = resp.json()
     assert body["status"] == "ok"
     assert body["result"] == f"# {uri} [Directory abstract is not ready]"
+
+
+@pytest.mark.parametrize("abstract", ["  文件摘要\n<!-- keep stored metadata -->\n", "", None])
+@pytest.mark.parametrize(
+    "uri", ["viking://resources/docs/page.md", "viking://resources/docs/image.png"]
+)
+async def test_file_abstract_reads_its_own_index(client, service, monkeypatch, abstract, uri):
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    await service.viking_fs.write_file(uri, "file body", ctx=ctx)
+    index_read = AsyncMock(return_value=[{"uri": uri, "level": 2, "abstract": abstract}])
+    store = service.viking_fs._get_vector_store()
+    monkeypatch.setattr(store, "get_strict", index_read)
+    directory_read = AsyncMock(side_effect=AssertionError("must not read parent summary"))
+    monkeypatch.setattr(service.viking_fs, "_read_directory_summary", directory_read)
+    response = await client.get("/api/v1/content/abstract", params={"uri": uri})
+    assert response.status_code == 200, response.text
+    assert response.json()["result"] == (abstract if abstract is not None else "")
+    assert index_read.await_args.args == ([vector_record_id(ctx.account_id, uri, level=2)],)
+    assert index_read.await_args.kwargs["ctx"].account_id == ctx.account_id
+    directory_read.assert_not_awaited()
+
+
+@pytest.mark.parametrize("record", [None, {"level": 0}, {"uri": "viking://resources/other.md"}])
+async def test_file_abstract_missing_index_does_not_fall_back(client, service, monkeypatch, record):
+    uri = "viking://resources/docs/page.md"
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    await service.viking_fs.write_file(uri, "file body", ctx=ctx)
+    await service.viking_fs.write_file("viking://resources/docs/.abstract.md", "parent", ctx=ctx)
+    records = [] if record is None else [{"uri": uri, "level": 2, "abstract": "wrong"} | record]
+    monkeypatch.setattr(
+        service.viking_fs._get_vector_store(), "get_strict", AsyncMock(return_value=records)
+    )
+    response = await client.get("/api/v1/content/abstract", params={"uri": uri})
+    assert response.status_code == 404, response.text
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+async def test_file_abstract_storage_errors_are_not_missing_indexes(app, service, monkeypatch):
+    uri = "viking://resources/docs/page.md"
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    await service.viking_fs.write_file(uri, "file body", ctx=ctx)
+    store = service.viking_fs._get_vector_store()
+    for outcome in (
+        RuntimeError("vector storage unavailable"),
+        [{"uri": uri, "level": 2, "abstract": 1}],
+    ):
+        read = AsyncMock()
+        if isinstance(outcome, Exception):
+            read.side_effect = outcome
+        else:
+            read.return_value = outcome
+        monkeypatch.setattr(store, "get_strict", read)
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            response = await client.get("/api/v1/content/abstract", params={"uri": uri})
+        assert response.status_code == 500, response.text
+
+
+async def test_file_abstract_checks_namespace_before_index(client, app, service, monkeypatch):
+    uri = "viking://user/alice/memories/private.md"
+    read = AsyncMock(return_value=[])
+    monkeypatch.setattr(service.viking_fs._get_vector_store(), "get_strict", read)
+    caller = RequestContext(user=UserIdentifier(service.user.account_id, "bob"), role=Role.USER)
+    app.dependency_overrides[get_request_context] = lambda: caller
+    response = await client.get("/api/v1/content/abstract", params={"uri": uri})
+    assert response.status_code == 403, response.text
+    l2_id = vector_record_id(caller.account_id, uri, level=2)
+    assert all(l2_id not in call.args[0] for call in read.await_args_list)
+
+
+async def test_file_abstract_requires_an_existing_file(client, service, monkeypatch):
+    uri = "viking://resources/missing.md"
+    read = AsyncMock(return_value=[{"uri": uri, "level": 2, "abstract": "stale index"}])
+    monkeypatch.setattr(service.viking_fs._get_vector_store(), "get_strict", read)
+    response = await client.get("/api/v1/content/abstract", params={"uri": uri})
+    assert response.status_code == 404, response.text
+    l2_id = vector_record_id(service.user.account_id, uri, level=2)
+    assert all(l2_id not in call.args[0] for call in read.await_args_list)
+
+
+async def test_file_abstract_isolated_by_account(client, app, service):
+    uri = "viking://resources/report.md"
+    store = service.viking_fs._get_vector_store()
+    contexts = [
+        RequestContext(user=service.user, role=Role.ROOT),
+        RequestContext(user=UserIdentifier("other-account", "owner"), role=Role.ADMIN),
+    ]
+    for ctx in contexts:
+        await service.initialize_account_directories(ctx)
+        await service.viking_fs.write_file(uri, "file body", ctx=ctx)
+        backend = await store.get_account_backend(ctx.account_id)
+        await store._upsert_many_raw(
+            [
+                {
+                    "id": vector_record_id(ctx.account_id, uri, level=2),
+                    "uri": uri,
+                    "level": 2,
+                    "abstract": ctx.account_id,
+                    "vector": [0.1] * backend.vector_dim,
+                }
+            ],
+            ctx=ctx,
+        )
+    for ctx in contexts:
+        app.dependency_overrides[get_request_context] = partial(lambda caller: caller, ctx)
+        response = await client.get("/api/v1/content/abstract", params={"uri": uri})
+        assert response.status_code == 200, response.text
+        assert response.json()["result"] == ctx.account_id
 
 
 async def test_overview_content(client_with_resource, service):

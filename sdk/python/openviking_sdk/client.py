@@ -1760,6 +1760,7 @@ class AsyncHTTPClient:
         return bytes(response.content)
 
     async def abstract(self, uri: str) -> str:
+        """Read a directory's L0 summary or a file's stored index abstract."""
         response = await self._request(
             "GET", "/api/v1/content/abstract", params={"uri": VikingURI.normalize(uri)}
         )
@@ -3748,6 +3749,7 @@ class SyncHTTPClient:
         return run_async(self._async_client.download_bytes(uri))
 
     def abstract(self, uri: str) -> str:
+        """Read a directory's L0 summary or a file's stored index abstract."""
         return run_async(self._async_client.abstract(uri))
 
     def overview(self, uri: str) -> str:
