@@ -36,7 +36,6 @@ class AccountStore(ABC):
         records: list[AccountRestoreRecord],
     ) -> None:
         """Apply at most 100 mutations atomically, checking roles against the final state."""
-        ...
 
     @abstractmethod
     async def load(self) -> None: ...
