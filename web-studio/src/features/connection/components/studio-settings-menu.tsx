@@ -1,7 +1,6 @@
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { useStudioService } from '#/features/connection/hooks/use-studio-service'
 import { StudioVersion } from '#/features/connection/components/studio-version'
-import { validateFilesystemSearch } from '#/shared/lib/filesystem-search'
 import { cn } from '#/shared/lib/utils'
 import { Link } from '@tanstack/react-router'
 import { Popover, PopoverContent, PopoverTrigger } from '#/shared/ui/popover'
@@ -14,7 +13,6 @@ import {
   LockKeyholeIcon,
   LanguagesIcon,
   MoonIcon,
-  PieChartIcon,
   SettingsIcon,
   ShieldCheckIcon,
   SunMoonIcon,
@@ -181,20 +179,6 @@ export function StudioSettingsMenu({
         </div>
         {!managementMode && provider === 'opensource' && !isGatewayHost ? (
           <div className="border-b border-border/70 pb-1">
-            <Link
-              to="/usage"
-              search={(previous) => {
-                const { file, uri, panel, session } =
-                  validateFilesystemSearch(previous)
-                return { file, uri, panel, session }
-              }}
-              onClick={() => setOpen(false)}
-              className={MENU_ITEM}
-            >
-              <PieChartIcon className="size-4 shrink-0 text-muted-foreground" />
-              <span className="flex-1">{t('home:myUsage')}</span>
-              <ChevronRightIcon className="size-3 text-muted-foreground" />
-            </Link>
             <Link
               to="/monitoring"
               onClick={() => setOpen(false)}

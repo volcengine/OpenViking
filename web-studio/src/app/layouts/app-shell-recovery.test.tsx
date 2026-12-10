@@ -333,3 +333,12 @@ it('keeps management setup reachable from an ordinary User workbench without a c
   expect(screen.getByLabelText('Management API Key')).toBeTruthy()
   expect(screen.getByText('http://service.test')).toBeTruthy()
 })
+
+it('renders the documentation link in the header with the book icon instead of a question mark', () => {
+  state.pathname = '/filesystem'
+  render(<StudioLayout>{null}</StudioLayout>)
+  const docsLink = screen.getByRole('link', { name: 'Documentation' })
+  expect(docsLink.getAttribute('href')).toBe('https://docs.openviking.ai/')
+  expect(docsLink.querySelector('.lucide-book-open')).toBeTruthy()
+  expect(docsLink.querySelector('.lucide-circle-help')).toBeNull()
+})

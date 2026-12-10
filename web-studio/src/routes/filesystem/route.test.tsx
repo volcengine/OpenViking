@@ -441,21 +441,47 @@ describe('filesystem workbench', () => {
     expect(mocks.getContentDownload).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['importMenu.manageSync', { to: '/watches' }],
-    [
-      'importMenu.manageCompileSchedules',
-      { to: '/compile', search: { tab: 'schedules' } },
-    ],
-  ])(
-    'opens the management page for %s from the import menu',
-    async (name, target) => {
-      renderFilesystem()
-      await userEvent.click(screen.getByRole('button', { name: 'Import data' }))
-      await userEvent.click(await screen.findByRole('menuitem', { name }))
-      expect(mocks.navigate).toHaveBeenCalledWith(target)
-    },
-  )
+  it('opens compile schedule management from the import menu', async () => {
+    renderFilesystem()
+    await userEvent.click(screen.getByRole('button', { name: 'Import data' }))
+    expect(
+      screen.queryByRole('menuitem', { name: 'importMenu.manageSync' }),
+    ).toBeNull()
+    await userEvent.click(
+      await screen.findByRole('menuitem', {
+        name: 'importMenu.manageCompileSchedules',
+      }),
+    )
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      to: '/compile',
+      search: { tab: 'schedules' },
+    })
+  })
+
+  it('places sync task management below remote file in the sync submenu with a distinct icon', async () => {
+    renderFilesystem()
+    await userEvent.click(screen.getByRole('button', { name: 'Import data' }))
+    const syncTrigger = await screen.findByRole('menuitem', {
+      name: 'importMenu.sync',
+    })
+    await userEvent.hover(syncTrigger)
+    const manageSyncItem = await screen.findByRole('menuitem', {
+      name: 'importMenu.manageSync',
+    })
+    const remoteFileItem = screen.getByRole('menuitem', {
+      name: 'addResource:sourcePicker.remoteFile',
+    })
+    expect(
+      Boolean(
+        remoteFileItem.compareDocumentPosition(manageSyncItem) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true)
+    expect(manageSyncItem.querySelector('.lucide-list-checks')).toBeTruthy()
+    expect(manageSyncItem.querySelector('.lucide-refresh-cw')).toBeNull()
+    await userEvent.click(manageSyncItem)
+    expect(mocks.navigate).toHaveBeenCalledWith({ to: '/watches' })
+  })
 
   it('keeps the current resource when FileBrowser blocks a navigation during editing', async () => {
     mocks.agent.mockImplementation(({ children }) => children(undefined))

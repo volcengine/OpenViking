@@ -88,7 +88,7 @@ function openMenu(managementMode = false) {
 }
 it('shows saved local connections and preferences without exposing credentials', () => {
   openMenu()
-  expect(screen.getByRole('link', { name: 'home:myUsage' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'home:myUsage' })).toBeNull()
   const profiles = within(
     screen.getByRole('group', { name: 'studioSettings.connections' }),
   )
@@ -112,14 +112,19 @@ it('shows saved local connections and preferences without exposing credentials',
   expect(document.body.textContent).not.toContain('root-key')
   expect(state.activateProfile).not.toHaveBeenCalled()
 })
-it('hides personal usage for a hosted API key connection', () => {
+it('hides open-source workbench shortcuts for a hosted API key connection', () => {
   state.connection.baseUrl = 'https://api.vikingdb.cn-beijing.volces.com'
   openMenu()
   expect(screen.queryByRole('link', { name: 'home:myUsage' })).toBeNull()
+  expect(
+    screen.queryByRole('link', { name: 'navigation.monitoring.title' }),
+  ).toBeNull()
+  expect(screen.queryByRole('link', { name: 'oauth:verify.title' })).toBeNull()
 })
 it('links ordinary workbench users to cross-device verification and monitoring', () => {
   state.role = 'user'
   openMenu()
+  expect(screen.queryByRole('link', { name: 'home:myUsage' })).toBeNull()
   expect(
     screen
       .getByRole('link', { name: 'oauth:verify.title' })
@@ -212,12 +217,10 @@ it('keeps language and appearance controls together', () => {
   fireEvent.click(screen.getByRole('button', { name: 'studioSettings.dark' }))
   expect(state.setTheme).toHaveBeenCalledWith('dark')
 })
-it('offers personal usage and connection management to a user connection', () => {
+it('omits personal usage while keeping connection management for a user connection', () => {
   state.role = 'user'
   openMenu()
-  expect(
-    screen.getByRole('link', { name: 'home:myUsage' }).getAttribute('href'),
-  ).toBe('/usage')
+  expect(screen.queryByRole('link', { name: 'home:myUsage' })).toBeNull()
   expect(
     screen
       .getByRole('link', { name: 'studioSettings.manageConnections' })

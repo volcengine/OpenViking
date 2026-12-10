@@ -12,7 +12,7 @@ import { OpenVikingMark } from '#/shared/components/openviking-mark'
 import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
 import { SidebarTrigger } from '#/shared/ui/sidebar'
 import { Link, useRouterState } from '@tanstack/react-router'
-import { CircleHelpIcon, GalleryVerticalEndIcon } from 'lucide-react'
+import { BookOpenIcon, GalleryVerticalEndIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 export function StudioHeader({
@@ -133,7 +133,8 @@ export function StudioHeader({
               : 'flex size-8 items-center justify-center rounded-full text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:mx-1'
           }
         >
-          <CircleHelpIcon
+          <BookOpenIcon
+            aria-hidden="true"
             className={managementMode ? 'size-4' : 'size-[18px]'}
           />
         </a>

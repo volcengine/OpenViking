@@ -1,6 +1,7 @@
 import {
   CalendarClockIcon,
   LinkIcon,
+  ListChecksIcon,
   PuzzleIcon,
   RefreshCwIcon,
   UploadIcon,
@@ -81,12 +82,13 @@ export function ResourceImportMenu({
                   {t(`addResource:sourcePicker.${type}`)}
                 </DropdownMenuItem>
               ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={onManageSync}>
+                <ListChecksIcon />
+                {t('importMenu.manageSync')}
+              </DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
-          <DropdownMenuItem onClick={onManageSync}>
-            <RefreshCwIcon />
-            {t('importMenu.manageSync')}
-          </DropdownMenuItem>
           <DropdownMenuItem onClick={onManageCompileSchedules}>
             <CalendarClockIcon />
             {t('importMenu.manageCompileSchedules')}
