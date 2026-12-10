@@ -1595,6 +1595,35 @@ pub async fn handle_write(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
+pub async fn handle_batch_write(
+    root_uri: Option<String>,
+    manifest: Option<String>,
+    wait: bool,
+    use_snapshot: bool,
+    processing_mode: String,
+    defer_processing: bool,
+    skip_conflicts: bool,
+    ctx: CliContext,
+) -> Result<()> {
+    let (root_uri, targets) =
+        commands::content::load_batch_manifest(manifest.as_deref(), root_uri.as_deref())?;
+    let client = ctx.get_client();
+    commands::content::batch_write(
+        &client,
+        &root_uri,
+        targets,
+        wait,
+        use_snapshot,
+        &processing_mode,
+        defer_processing,
+        skip_conflicts,
+        ctx.output_format,
+        ctx.compact,
+    )
+    .await
+}
+
 pub async fn handle_set_tags(
     uri: String,
     tags: Vec<String>,

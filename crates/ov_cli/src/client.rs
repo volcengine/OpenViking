@@ -565,6 +565,30 @@ impl HttpClient {
         self.post("/api/v1/content/write", &body).await
     }
 
+    /// Write many targets under one root in a single request.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn batch_write(
+        &self,
+        root_uri: &str,
+        operations: Vec<Value>,
+        wait: bool,
+        use_snapshot: bool,
+        processing_mode: &str,
+        defer_processing: bool,
+        skip_conflicts: bool,
+    ) -> Result<serde_json::Value> {
+        let body = serde_json::json!({
+            "root_uri": root_uri,
+            "operations": operations,
+            "wait": wait,
+            "use_snapshot": use_snapshot,
+            "processing_mode": processing_mode,
+            "defer_processing": defer_processing,
+            "skip_conflicts": skip_conflicts,
+        });
+        self.post("/api/v1/content/batch-write", &body).await
+    }
+
     pub async fn set_tags(
         &self,
         uri: &str,

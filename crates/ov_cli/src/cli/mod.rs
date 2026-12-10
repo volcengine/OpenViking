@@ -772,6 +772,35 @@ pub(crate) enum Commands {
         #[arg(long, value_parser = |s: &str| serde_json::from_str::<serde_json::Value>(s))]
         acl: Option<serde_json::Value>,
     },
+    /// [Data] Write many files in one request: one content lock, one index refresh
+    BatchWrite {
+        /// Root directory that every target in the manifest must live under
+        #[arg(long = "root-uri", value_name = "uri", help_heading = "Common options")]
+        root_uri: Option<String>,
+        /// Local JSON batch manifest (default: read it from stdin)
+        #[arg(long = "manifest", value_name = "path", help_heading = "Common options")]
+        manifest: Option<String>,
+        /// Wait for async processing to finish
+        #[arg(long, default_value = "false", help_heading = "Common options")]
+        wait: bool,
+        /// Commit the whole batch as one snapshot
+        #[arg(long, help_heading = "Advanced options")]
+        use_snapshot: bool,
+        /// Content post-write processing mode
+        #[arg(
+            long = "processing-mode",
+            default_value = "semantic_and_vectors",
+            value_parser = ["semantic_and_vectors", "vectors_only"],
+            help_heading = "Advanced options"
+        )]
+        processing_mode: String,
+        /// Save content without semantic or vector processing
+        #[arg(long = "defer-processing", help_heading = "Advanced options")]
+        defer_processing: bool,
+        /// Write the valid targets and report conflicting ones instead of failing the whole batch
+        #[arg(long = "skip-conflicts", help_heading = "Advanced options")]
+        skip_conflicts: bool,
+    },
     /// [Data] Update explicit retrieval tags metadata for a file or directory
     #[command(hide = true)]
     SetTags {

@@ -799,6 +799,27 @@ pub(super) async fn dispatch(
             )
             .await
         }
+        Commands::BatchWrite {
+            root_uri,
+            manifest,
+            wait,
+            use_snapshot,
+            processing_mode,
+            defer_processing,
+            skip_conflicts,
+        } => {
+            handlers::handle_batch_write(
+                root_uri,
+                manifest,
+                wait,
+                use_snapshot,
+                processing_mode,
+                defer_processing,
+                skip_conflicts,
+                ctx,
+            )
+            .await
+        }
         Commands::SetTags {
             uri,
             tags,

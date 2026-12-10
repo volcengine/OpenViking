@@ -68,6 +68,7 @@ const CORE_WORKFLOW: &[HelpCommand] = help_commands![
     "find",
     "read",
     "write",
+    "batch-write",
     "add-memory",
     "set-tags",
 ];
@@ -492,6 +493,30 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
             HelpItem {
                 label: "ov task list",
                 description: "Inspect processing if not using --wait.",
+            },
+        ],
+    },
+    CommandHelpSpec {
+        path: &["batch-write"],
+        purpose: "Write many files under one root in a single request: one content lock, one index refresh.",
+        examples: &[
+            HelpItem {
+                label: "ov batch-write --root-uri viking://resources/wiki --manifest batch.json",
+                description: "Write every target listed in a local JSON manifest.",
+            },
+            HelpItem {
+                label: "ov batch-write --root-uri viking://resources/wiki < batch.json",
+                description: "Read the manifest from stdin.",
+            },
+        ],
+        next_steps: &[
+            HelpItem {
+                label: "ov task list",
+                description: "Inspect processing when the batch did not wait.",
+            },
+            HelpItem {
+                label: "ov read <uri>",
+                description: "Confirm one written file.",
             },
         ],
     },
@@ -2450,6 +2475,7 @@ fn localized_command_description<'a>(
         "find" => "语义检索相关上下文",
         "read" => "读取精确资源内容",
         "write" => "更新已有资源",
+        "batch-write" => "批量写入同一目录下的多个文件",
         "add-memory" => "直接添加记忆",
         "ls" => "列出目录内容",
         "tree" => "查看范围内的资源树",

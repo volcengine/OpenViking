@@ -14,13 +14,16 @@ page is validated here and written once, new pages with --mode create and existi
 
 import argparse
 import concurrent.futures
+import concurrent.futures
+import hashlib
 import json
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-from _common import with_retries
+from _common import atomic_write, with_retries
 
 REQUIRED_FIELDS = {
     "match_text", "problem_description", "reason", "severity", "state", "begin_time",
@@ -138,19 +141,74 @@ def remove_page(ov: str, uri: str) -> bool:
     return False
 
 
-def batch(ov: str, manifest_path: Path, workers: int = 8) -> int:
+def supports_batch_write(ov: str) -> bool:
+    """Whether this CLI knows `batch-write`; older releases fall back to one write per page."""
+    returncode, _, _ = run_command([ov, "batch-write", "--help"])
+    return returncode == 0
+
+
+def load_progress(path: Path) -> dict:
+    """Previously written pages and their content digests, for a resumed run."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def batch_write_pages(ov: str, root_uri: str, tasks: list) -> tuple:
+    """One `ov batch-write` call for a set of pages: (written rels, conflicts, ok)."""
+    operations = []
+    for rel, uri, content, file, mode in tasks:
+        count = count_unfixed(content)
+        operation = {"path": rel, "mode": mode, "tag_mode": "append",
+                     "tags": [f"has_conflict={'true' if count else 'false'}", f"conflict_num={count}"]}
+        if file and Path(file).is_file():
+            operation["from_file"] = file
+        else:
+            operation["content"] = content
+        operations.append(operation)
+    with tempfile.TemporaryDirectory(prefix="ov-batch-") as directory:
+        manifest = Path(directory) / "batch.json"
+        manifest.write_text(json.dumps({"root_uri": root_uri, "operations": operations}, ensure_ascii=False), encoding="utf-8")
+        returncode, stdout, stderr = with_retries(
+            lambda: run_command([ov, "batch-write", "--root-uri", root_uri, "--manifest", str(manifest), "--skip-conflicts"])
+        )
+    if returncode != 0:
+        detail = (stderr or stdout).strip()
+        if detail:
+            print(f"write_wiki: batch-write failed, falling back to single writes: {detail[:400]}", file=sys.stderr)
+        return set(), [], False
+    try:
+        payload = json.loads(stdout[stdout.find("{"):])
+        result = payload.get("result") if isinstance(payload.get("result"), dict) else payload
+        done = set()
+        for key in ("created", "updated", "unchanged"):
+            values = result.get(key) or []
+            if isinstance(values, list):
+                done.update(value for value in values if isinstance(value, str))
+        conflicts = [item for item in (result.get("conflicts") or []) if isinstance(item, dict)]
+    except ValueError:
+        return set(), [], False
+    rel_of = {uri: rel for rel, uri, _, _, _ in tasks}
+    written = {rel_of.get(uri, uri.rsplit("/", 1)[-1]) for uri in done}
+    return written, conflicts, True
+
+
+def batch(ov: str, manifest_path: Path, workers: int = 8, batch_pages: int = 40, batch_bytes: int = 2 * 1024 * 1024) -> int:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     base = manifest["to"].rstrip("/")
     is_viking = base.startswith("viking://")
     written, skipped, failed, deleted = 0, 0, 0, 0
-    tasks = []
+    progress_path = manifest_path.parent / "write_progress.json"
+    progress = load_progress(progress_path) if is_viking else {}
+    tasks, delete_tasks = [], []
     for page in manifest["pages"]:
         if page.get("mode") == "skip":
             skipped += 1
             continue
         uri = f"{base}/{page['path']}" if is_viking else str(Path(base) / page["path"])
         if page.get("mode") == "delete":
-            tasks.append((page["path"], uri, "", "", "delete"))
+            delete_tasks.append((page["path"], uri, "", "", "delete"))
             continue
         file = page["file"] if Path(page["file"]).is_file() else str(manifest_path.parent / page["file"])
         try:
@@ -160,33 +218,80 @@ def batch(ov: str, manifest_path: Path, workers: int = 8) -> int:
             print(f"write_wiki: {page['path']}: {error}", file=sys.stderr)
             failed += 1
             continue
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        if progress.get(page["path"]) == digest:
+            skipped += 1
+            continue
         mode = "create" if page.get("mode") == "create" else "replace"
         tasks.append((page["path"], uri, content, file, mode))
 
-    # Concurrent writes for remote viking://; sequential for local mock ov to avoid .tags.json races.
-    pool_workers = max(1, min(workers, len(tasks))) if (is_viking and tasks) else 1
+    # Deletions are few and per-target; writes go in bounded batches so one call owns one lock.
+    for task in delete_tasks:
+        if remove_page(ov, task[1]):
+            deleted += 1
+            print(f"removed {task[0]}")
+        else:
+            failed += 1
+
+    use_batches = is_viking and len(tasks) > 1 and supports_batch_write(ov)
+    pending = list(tasks)
+    if use_batches:
+        batch, batch_size = [], 0
+
+        def flush() -> None:
+            nonlocal written, failed, batch, batch_size
+            if not batch:
+                return
+            done, conflicts, ok = batch_write_pages(ov, base, batch)
+            if ok:
+                for rel, uri, content, _, _ in batch:
+                    if rel in done:
+                        progress[rel] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+                        written += 1
+                        print(f"wrote {rel} (batch)")
+                    else:
+                        failed += 1
+                        print(f"write_wiki: {rel} was not written by the batch", file=sys.stderr)
+                for conflict in conflicts:
+                    print(f"write_wiki: {conflict.get('uri', '?')}: {conflict.get('reason', 'conflict')}", file=sys.stderr)
+                atomic_write(progress_path, json.dumps(progress, ensure_ascii=False, indent=2) + "\n")
+            else:
+                pending.extend(batch)
+            batch, batch_size = [], 0
+
+        for task in tasks:
+            size = len(task[2].encode("utf-8"))
+            if batch and (len(batch) >= batch_pages or batch_size + size > batch_bytes):
+                flush()
+            batch.append(task)
+            batch_size += size
+        flush()
+        pending = []
+
+    # Concurrent single writes for remote viking://; sequential for local mock ov to avoid .tags.json races.
+    pool_workers = max(1, min(workers, len(pending))) if (is_viking and pending) else 1
 
     def _exec(task: tuple) -> tuple:
         rel, uri, content, file, mode = task
-        ok = remove_page(ov, uri) if mode == "delete" else write_page(ov, uri, content, file, mode)
-        return rel, mode, ok
+        return rel, content, write_page(ov, uri, content, file, mode)
 
-    if pool_workers == 1:
-        results = [_exec(t) for t in tasks]
-    else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=pool_workers) as pool:
-            results = list(pool.map(_exec, tasks))
-
-    for rel, mode, ok in results:
-        if not ok:
-            failed += 1
-            continue
-        if mode == "delete":
-            deleted += 1
-            print(f"removed {rel}")
+    if pending:
+        if pool_workers == 1:
+            results = [_exec(t) for t in pending]
         else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=pool_workers) as pool:
+                results = list(pool.map(_exec, pending))
+        for rel, content, ok in results:
+            if not ok:
+                failed += 1
+                continue
             written += 1
-            print(f"wrote {rel} ({mode})")
+            print(f"wrote {rel}")
+            if is_viking:
+                progress[rel] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        if is_viking:
+            atomic_write(progress_path, json.dumps(progress, ensure_ascii=False, indent=2) + "\n")
+
     print(f"write_wiki: {written} written, {deleted} removed, {skipped} unchanged, {failed} failed")
     return 1 if failed else 0
 
