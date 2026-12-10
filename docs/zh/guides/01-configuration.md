@@ -2420,7 +2420,7 @@ ov add-resource ./docs --exclude "*.tmp"
 | `port` | int | 绑定端口 | `1933` |
 | `auth_mode` | str / null | 内置模式：`"dev"`、`"api_key"`、`"trusted"`、`"oidc"`、`"ldap"`。省略或设为 null 时，有非空 `root_api_key` 则推导为 `api_key`，否则为 `dev`。 | `null` |
 | `root_api_key` | str | `api_key` 模式必填的 Root API Key；`trusted` 模式在所有部署中均必填，包括 localhost，不负责解析普通用户身份 | `null` |
-| `account_store.provider` | str | 完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
+| `account_store.provider` | str | 完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"`、`"sqlite"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"sqlite"` 使用本地持久化数据库。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
 | `account_store.params` | object | Provider 启动参数。不能通过这里覆盖框架注入的 VikingFS 和 File Provider API Key Hash 配置。 | `{}` |
 | `account_store.params.read_only` | bool | 仅 File Provider。只读取 writer 已创建的注册表，启动时不写锁、不初始化、不迁移凭据，并拒绝身份变更。副本数据盘仍保持只读挂载，设置 `reconcile_system_assets_on_startup=false`；开启 `api_key_watch_enabled` 感知 writer 的变更。注册表缺失时拒绝启动。[任务历史清理](#task-history-cleanup)需另行配置。 | `false` |
 | `enable_task_history_cleanup` | bool | 是否在本节点定期清理过期的 Task 和 Compile 历史。 | `true` |
@@ -2520,6 +2520,40 @@ PG 凭证存储支持与 MySQL 相同的 `hash` 和 `encrypted` 模式及
 跨实例认证直接读取 PG 最新已提交状态；用户分页及统计使用同一 MVCC 快照。
 已有 File/MySQL 账号数据不会自动迁移。此设置仅替换 Account Store；
 Task、Work 和 Watch 的存储配置分别独立。
+
+SQLite Account Store 使用项目已包含的 `aiosqlite` 依赖：
+
+```json
+{
+  "service_name": "production",
+  "server": {
+    "account_store": {
+      "provider": "sqlite",
+      "params": {
+        "path": "/var/lib/openviking/accounts.db",
+        "busy_timeout_ms": 5000,
+        "maxsize": 10,
+        "credential_storage": "hash"
+      }
+    }
+  }
+}
+```
+
+省略 `params.path`（或整个 `params`）时，默认使用
+`<storage.workspace>/_system/accounts.db`。显式提供的 `path` 必须指向本地持久化
+数据库，相对路径按服务启动工作目录解析；空字符串或非法路径会报错。
+父目录会自动创建。顶层 `service_name` 必填，用于隔离共享同一数据库的部署。
+SQLite 在启动时自动创建账号表，并在独立的 `ov_account_store_schema` 表中记录
+版本。凭据支持与 MySQL/PostgreSQL 相同的 `hash`（默认）和 `encrypted` 模式，
+不持久化明文 API Key；加密模式需配置 `credential_encryption_key`。
+
+SQLite 启用 WAL 和外键约束，写事务通过 `BEGIN IMMEDIATE` 保护读取后修改的操作，
+用户分页及统计使用同一个读取快照。`busy_timeout_ms` 为等待数据库写锁的超时，
+默认 5000 毫秒，必须为正整数；`maxsize` 为每个 Store 的连接上限，
+默认 10，必须为正整数。支持同一主机多个进程共享数据库，应使用支持 SQLite
+锁和 WAL 的本地存储；跨主机部署应选择服务端数据库。已有账号不会自动迁移。
+Account Store 与 Task、Work、Watch、QueueFS 和 PathLock 的存储配置分别独立。
 
 `redis_mysql` 需要安装 `mysql` extra。`mysql` 部分使用与 MySQL provider
 相同的参数；`cache` 只能包含 `instance`，用于选择顶层

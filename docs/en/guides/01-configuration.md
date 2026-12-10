@@ -2476,7 +2476,7 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `port` | int | Bind port | `1933` |
 | `auth_mode` | str / null | Built-in modes: `"dev"`, `"api_key"`, `"trusted"`, `"oidc"`, `"ldap"`. When omitted/null, infer `api_key` from a non-empty `root_api_key`; otherwise infer `dev`. | `null` |
 | `root_api_key` | str | Root API key for multi-tenant auth in `api_key` mode. In `trusted` mode it is required on every deployment, including localhost; it does not become the source of user identity | `null` |
-| `account_store.provider` | str | Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
+| `account_store.provider` | str | Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, `"sqlite"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"sqlite"` uses a local durable database. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
 | `account_store.params` | object | Provider-specific startup parameters. Framework-owned filesystem and File-provider API-key hashing dependencies cannot be overridden here. | `{}` |
 | `account_store.params.read_only` | bool | File provider only. Load an existing writer-created registry without locks, bootstrap, or credential migrations, and reject identity mutations. Keep the replica's data mount read-only and set `reconcile_system_assets_on_startup=false`; enable `api_key_watch_enabled` to observe writer changes. A missing registry prevents startup. Configure [task history cleanup](#task-history-cleanup) separately. | `false` |
 | `enable_task_history_cleanup` | bool | Periodically delete expired Task and Compile history on this node. | `true` |
@@ -2585,6 +2585,44 @@ committed PG state across instances; user pages and their counts share one MVCC
 snapshot. Existing File/MySQL accounts are not migrated automatically. This
 setting replaces only Account Store; Task, Work, and Watch stores have independent
 configuration.
+
+SQLite Account Store uses the bundled `aiosqlite` dependency:
+
+```json
+{
+  "service_name": "production",
+  "server": {
+    "account_store": {
+      "provider": "sqlite",
+      "params": {
+        "path": "/var/lib/openviking/accounts.db",
+        "busy_timeout_ms": 5000,
+        "maxsize": 10,
+        "credential_storage": "hash"
+      }
+    }
+  }
+}
+```
+
+Omitting `params.path` (or all of `params`) uses
+`<storage.workspace>/_system/accounts.db`. An explicitly supplied `path` must
+identify a persistent local database; relative paths resolve against the server's
+working directory. Empty or invalid paths are rejected, and parent directories are created.
+The top-level `service_name` is required and isolates deployments sharing the file.
+SQLite creates its account tables on startup and tracks their version separately in
+`ov_account_store_schema`. It supports the same `hash` (default) and `encrypted`
+credential modes as MySQL/PostgreSQL and never persists plaintext API keys.
+Encrypted mode requires `credential_encryption_key`.
+
+SQLite enables WAL and foreign-key enforcement. Writes use `BEGIN IMMEDIATE` to
+protect read/modify/write operations; user pages and counts share a read snapshot.
+`busy_timeout_ms` is the positive writer-lock wait timeout (default 5000 ms);
+`maxsize` is the positive per-Store connection limit (default 10). Multiple processes
+may share the database on one host. Use local storage that supports SQLite locking
+and WAL; choose a server database for deployments on multiple hosts. Existing
+accounts are not migrated automatically. Account Store configuration is independent
+of Task, Work, Watch, QueueFS, and PathLock storage.
 
 `redis_mysql` requires the `mysql` extra. Its `mysql` block uses the
 same parameters as the MySQL provider. Its `cache` block contains only

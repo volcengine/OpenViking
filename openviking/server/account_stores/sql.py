@@ -223,7 +223,7 @@ def _auth_snapshot_statement(has_account_hint: bool, has_user_hint: bool):
 
 @sql_runtime_store
 class SQLAccountStore(AccountStore):
-    """A manually provisioned relational account store scoped by service name."""
+    """A relational account store scoped by service name."""
 
     provider_name: str
     dependency_extra: str
@@ -361,6 +361,20 @@ class SQLAccountStore(AccountStore):
     def _revocation_timestamp(self):
         raise NotImplementedError
 
+    def _configure_engine(self, engine: AsyncEngine) -> None:
+        """Install provider-specific connection and transaction settings."""
+
+    async def _initialize_schema(self, engine: AsyncEngine) -> None:
+        """Server databases are provisioned externally; local providers may create tables."""
+
+    async def _bootstrap_account(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        async with sessions() as session:
+            await session.execute(self._default_account_insert())
+            await session.commit()
+
+    async def _begin_read_snapshot(self, session: AsyncSession) -> None:
+        await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+
     async def load(self) -> None:
         if self._engine is not None:
             return
@@ -376,15 +390,16 @@ class SQLAccountStore(AccountStore):
 
         try:
             engine = create_async_engine(self._url, **self._engine_options)
+            self._configure_engine(engine)
+            await self._initialize_schema(engine)
             sessions: async_sessionmaker[AsyncSession] = async_sessionmaker(
                 engine, class_=SQLAsyncSession, expire_on_commit=False
             )
             async with sessions() as session:
                 for model in (Account, User, Group, GroupMember, Credential):
                     await session.execute(select(*model.__table__.columns).limit(1))
-                if self._bootstrap_default_account:
-                    await session.execute(self._default_account_insert())
-                    await session.commit()
+            if self._bootstrap_default_account:
+                await self._bootstrap_account(sessions)
         except ImportError:
             await wait_sql_cleanup(cleanup_failed_load())
             raise RuntimeError(
@@ -400,7 +415,13 @@ class SQLAccountStore(AccountStore):
                 or getattr(exc.orig, "sqlstate", None) in {"42P01", "42703"}
                 or any(
                     marker in message
-                    for marker in ("unknown column", "doesn't exist", "does not exist")
+                    for marker in (
+                        "unknown column",
+                        "doesn't exist",
+                        "does not exist",
+                        "no such table",
+                        "no such column",
+                    )
                 )
             ):
                 raise RuntimeError(
@@ -915,7 +936,7 @@ class SQLAccountStore(AccountStore):
         del fresh
         async with self._session_factory() as session:
             # One HTTP response must derive its rows and summary from one MVCC snapshot.
-            await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+            await self._begin_read_snapshot(session)
             account = await self._account_for_read(session, account_id)
             base = [
                 User.service_name == self._service_name,
