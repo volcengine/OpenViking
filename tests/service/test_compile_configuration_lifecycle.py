@@ -1578,6 +1578,18 @@ async def test_sqlite_snapshot_gc_tombstone_roundtrip(tmp_path):
         await store.close()
 
 
+async def test_sqlite_snapshot_gc_retried_rows_sink(tmp_path):
+    store = SQLiteCompileStore({"path": str(tmp_path / "compile.db")}, "test")
+    await store.load()
+    for i in range(12):
+        await store.save_snapshot_gc(f"acct{i:02d}", "u", {"oids": [str(i)]})
+    await asyncio.sleep(0.01)
+    for row in await store.iter_snapshot_gc(10):
+        await store.save_snapshot_gc(*row)
+    assert [r[0] for r in await store.iter_snapshot_gc(10)][:2] == ["acct10", "acct11"]
+    await store.close()
+
+
 async def test_oneoff_snapshot_cleanup_reclaims_task_snapshots(setup):
     other = new_record(PARAMS)
     other["progress"] = {"source_commit": "b" * 40}

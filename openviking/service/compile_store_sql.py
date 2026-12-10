@@ -688,7 +688,7 @@ class SQLCompileStore:
             rows = await session.execute(
                 select(table.c.account_id, table.c.user_id, table.c.payload)
                 .where(table.c.service_name == self._service_name)
-                .order_by(table.c.account_id, table.c.user_id)
+                .order_by(table.c.updated_at, table.c.account_id, table.c.user_id)
                 .limit(limit)
             )
             return [
