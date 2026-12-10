@@ -46,6 +46,7 @@ for (const mode of [undefined, 'conversation', 'command']) {
       assert.equal(document.activeElement, host.button('VikingBot'));
       await act(() => eligible.resolve(false));
       await tick();
+      await host.waitForCommandPanel();
       assert.equal(host.container.querySelector('.ov-console__modes'), null);
       const input = host.input;
       assert.ok(input);
