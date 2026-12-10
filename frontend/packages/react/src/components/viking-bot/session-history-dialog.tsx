@@ -96,6 +96,7 @@ export function SessionHistoryDialog({
     <ScopedModal
       open
       title={heading}
+      showTitle
       triggerRef={triggerRef}
       locale={locale}
       onClose={pending ? undefined : close}
@@ -103,14 +104,13 @@ export function SessionHistoryDialog({
     >
       <form
         noValidate
-        aria-labelledby={id}
+        aria-label={heading}
         aria-busy={pending || undefined}
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
       >
-        <h2 id={id}>{heading}</h2>
         {renaming ? (
           <InteractionFormItem
             id={`${id}-name`}

@@ -60,7 +60,7 @@ curl -fsSL https://openviking.ai/install | bash
 ```
 
 ```powershell [Windows PowerShell (Beta)]
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 ```
 
 :::

@@ -63,9 +63,7 @@ for (const [status, type] of [
       assert.equal(document.querySelectorAll('.ov-task-notice-card').length, 0);
       await act(() => finish({ id: 'compile-task', status }));
       assert.ok(
-        document.querySelector(
-          `.ov-task-notice-card.arco-notification-${type}`,
-        ),
+        document.querySelector(`.ov-task-notice-card.ov-notification--${type}`),
       );
     } finally {
       await host.dispose();
@@ -112,16 +110,15 @@ for (const [status, type] of [
     try {
       await tick();
       const card = document.querySelector(
-        '.ov-task-notice-card.arco-notification-info:has(.arco-icon-loading)',
+        '.ov-task-notice-card.ov-notification--loading',
       );
       assert.ok(card);
-      assert.equal(card.querySelectorAll('.arco-icon-loading').length, 1);
-      assert.equal(Boolean(card.querySelector('[aria-busy="true"]')), true);
+      assert.equal(card.getAttribute('aria-busy'), 'true');
       await act(() => finish({ id: 'task', status }));
-      assert.equal(card.classList.contains(`arco-notification-${type}`), true);
+      assert.equal(card.classList.contains(`ov-notification--${type}`), true);
       assert.equal(document.querySelectorAll('.ov-task-notice-card').length, 1);
-      assert.equal(card.querySelectorAll('.arco-icon-loading').length, 0);
-      assert.equal(card.querySelector('[aria-busy]'), null);
+      assert.equal(card.classList.contains('ov-notification--loading'), false);
+      assert.equal(card.getAttribute('aria-busy'), null);
     } finally {
       await host.dispose();
     }

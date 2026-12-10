@@ -1,3 +1,7 @@
+import {
+  routeManagementCredential,
+  invalidateManagementCredential,
+} from '#/shared/api/management-credentials'
 import i18n from '#/i18n/core'
 import { resolveApiKeyAuth } from '#/shared/api/auth'
 import type { InternalAxiosRequestConfig } from 'axios'
@@ -16,7 +20,10 @@ import type {
   OvConnectionState,
   OvErrorEnvelope,
 } from '#/shared/api/ov-client/types'
-import { DEFAULT_API_KEY_STORAGE_KEY } from '#/shared/api/ov-client/types'
+import {
+  readSessionSecret,
+  writeSessionSecret,
+} from '#/shared/lib/session-secret-storage'
 
 const DEFAULT_TELEMETRY_PATHS = new Set([
   '/api/v1/search/find',
@@ -44,31 +51,11 @@ function normalizeBaseUrl(baseUrl?: string): string {
 }
 
 function readSessionStorage(key: string): string {
-  if (!key || !isBrowser()) {
-    return ''
-  }
-
-  try {
-    return window.sessionStorage.getItem(key) || ''
-  } catch {
-    return ''
-  }
+  return readSessionSecret(key)
 }
 
 function writeSessionStorage(key: string, value: string): void {
-  if (!key || !isBrowser()) {
-    return
-  }
-
-  try {
-    if (value) {
-      window.sessionStorage.setItem(key, value)
-      return
-    }
-    window.sessionStorage.removeItem(key)
-  } catch {
-    // Ignore storage failures in restricted browser environments.
-  }
+  writeSessionSecret(key, value)
 }
 
 function resolvePathname(rawUrl?: string): string {
@@ -177,7 +164,7 @@ export function createOvClient(options: OvClientOptions = {}): OvClientAdapter {
     apiKeyAuth:
       options.apiKeyAuth ??
       resolveApiKeyAuth(normalizeBaseUrl(options.baseUrl)),
-    apiKeyStorageKey: options.apiKeyStorageKey ?? DEFAULT_API_KEY_STORAGE_KEY,
+    apiKeyStorageKey: options.apiKeyStorageKey ?? '',
     baseUrl: normalizeBaseUrl(options.baseUrl),
     defaultTelemetry: options.defaultTelemetry ?? true,
   }
@@ -202,7 +189,7 @@ export function createOvClient(options: OvClientOptions = {}): OvClientAdapter {
     throwOnError: true,
   })
 
-  instance.interceptors.request.use((config) => {
+  instance.interceptors.request.use(async (config) => {
     const headers = AxiosHeaders.from(config.headers)
     config.baseURL = runtimeOptions.baseUrl
 
@@ -268,11 +255,19 @@ export function createOvClient(options: OvClientOptions = {}): OvClientAdapter {
     config.headers = headers
     maybeInjectTelemetry(config, runtimeOptions.defaultTelemetry)
 
+    if (
+      runtimeOptions.credentialScope !== 'data' &&
+      !connection.identityHeaders &&
+      runtimeOptions.apiKeyAuth === 'header'
+    ) {
+      return routeManagementCredential(config)
+    }
     return config
   })
 
   instance.interceptors.response.use(
     (response) => {
+      invalidateManagementCredential(response.config)
       const requestId = readHeader(response.headers, 'x-request-id')
 
       if (isEnvelopeError(response.data)) {
@@ -292,6 +287,13 @@ export function createOvClient(options: OvClientOptions = {}): OvClientAdapter {
       return response
     },
     (error) => {
+      if (
+        axios.isAxiosError(error) &&
+        error.config &&
+        (error.response?.status === 401 || error.response?.status === 403)
+      ) {
+        invalidateManagementCredential(error.config, true)
+      }
       const normalized = normalizeOvClientError(error)
       return Promise.reject(normalized)
     },

@@ -18,7 +18,13 @@ import type {
   DownloadSlotProps,
   FileViewerResource,
   ViewerHandle,
-} from '@ark-design/ui/file-viewer/core';
+} from './viewer-types.js';
+export type {
+  ConfirmSlotProps,
+  DownloadSlotProps,
+  FileViewerResource,
+  ViewerHandle,
+} from './viewer-types.js';
 import type {
   ComponentType,
   ForwardRefExoticComponent,

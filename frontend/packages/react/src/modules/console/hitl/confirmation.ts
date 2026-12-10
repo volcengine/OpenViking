@@ -119,7 +119,7 @@ export function wikiConfirmation(
           : value.mode === 'daily'
             ? labels.daily(value.time)
             : labels.weekly(
-                interaction.weekdays[value.weekday - 1]!,
+                interaction.weekdays[value.weekday - 1],
                 value.time,
               );
       if (value.mode !== 'none' && request.timezone)

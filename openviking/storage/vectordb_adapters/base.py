@@ -104,7 +104,6 @@ class CollectionAdapter(ABC):
     # Remote glob can use this adapter's random-search post-processing path.
     # Used when enable_path_glob is unspecified in VectorDB configuration.
     enable_path_glob: bool = False
-    supports_partition_scope: bool = False
     supports_item_search: bool = False
     # Full-text grep recalls candidates, then reads their files for regex matching.
     # Custom adapters opt in independently of their backend mode name.
@@ -487,45 +486,36 @@ class CollectionAdapter(ABC):
             return [str(item) for item in result if item is not None]
         return []
 
-    def update_data(
-        self, data_list: list[Dict[str, Any]], *, partition_by: str | None = None
-    ) -> list[str]:
+    def update_data(self, data_list: list[Dict[str, Any]]) -> list[str]:
         if not data_list:
             return []
         normalized = [self._normalize_record_for_write(item) for item in data_list]
         coll = self.get_collection()
         batch_size = self._DATA_BATCH_SIZE
-        kwargs = {"partition_by": partition_by} if partition_by is not None else {}
         if not batch_size or len(normalized) <= batch_size:
-            return self._extract_update_ids(coll.update_data(normalized, **kwargs), normalized)
+            return self._extract_update_ids(coll.update_data(normalized), normalized)
         updated_ids: list[str] = []
         for start in range(0, len(normalized), batch_size):
             batch = normalized[start : start + batch_size]
-            updated_ids.extend(self._extract_update_ids(coll.update_data(batch, **kwargs), batch))
+            updated_ids.extend(self._extract_update_ids(coll.update_data(batch), batch))
         return updated_ids
 
-    def get(self, ids: list[str], *, partition_by: str | None = None) -> list[Dict[str, Any]]:
+    def get(self, ids: list[str]) -> list[Dict[str, Any]]:
         if not ids:
             return []
         coll = self.get_collection()
         batch_size = self._DATA_BATCH_SIZE
 
         if not batch_size or len(ids) <= batch_size:
-            return self._fetch_and_normalize(coll, ids, partition_by=partition_by)
+            return self._fetch_and_normalize(coll, ids)
 
         records: list[Dict[str, Any]] = []
         for i in range(0, len(ids), batch_size):
-            records.extend(
-                self._fetch_and_normalize(coll, ids[i : i + batch_size], partition_by=partition_by)
-            )
+            records.extend(self._fetch_and_normalize(coll, ids[i : i + batch_size]))
         return records
 
-    def _fetch_and_normalize(
-        self, coll: Collection, ids: list[str], *, partition_by: str | None = None
-    ) -> list[Dict[str, Any]]:
-        result = coll.fetch_data(
-            ids, **({"partition_by": partition_by} if partition_by is not None else {})
-        )
+    def _fetch_and_normalize(self, coll: Collection, ids: list[str]) -> list[Dict[str, Any]]:
+        result = coll.fetch_data(ids)
         records: list[Dict[str, Any]] = []
         if isinstance(result, FetchDataInCollectionResult):
             for item in result.items:
@@ -713,7 +703,6 @@ class CollectionAdapter(ABC):
         *,
         ids: Optional[list[str]] = None,
         filter: Optional[Dict[str, Any] | FilterExpr] = None,
-        partition_by: str | None = None,
         preserve_item_root_id: str | None = None,
     ) -> int:
         """Submit IDs for deletion in batches, without waiting for index visibility."""
@@ -721,10 +710,7 @@ class CollectionAdapter(ABC):
         batch_size = self._DATA_BATCH_SIZE or 100
         if ids is not None:
             for start in range(0, len(ids), batch_size):
-                coll.delete_data(
-                    ids[start : start + batch_size],
-                    **({"partition_by": partition_by} if partition_by is not None else {}),
-                )
+                coll.delete_data(ids[start : start + batch_size])
             return len(ids)
         if filter is None:
             return 0
@@ -752,7 +738,7 @@ class CollectionAdapter(ABC):
                     row["id"] == preserve_item_root_id and row.get("item_uuids") for row in matched
                 ):
                     # The scalar index can return an inherited UUID. Check the stored root.
-                    root = self.get([preserve_item_root_id], partition_by=partition_by)
+                    root = self.get([preserve_item_root_id])
                     if any(row.get("item_uuids") for row in root):
                         batch_ids = [
                             record_id
@@ -767,10 +753,7 @@ class CollectionAdapter(ABC):
 
             pending_ids.seek(0)
             for batch in pending_ids:
-                coll.delete_data(
-                    json.loads(batch),
-                    **({"partition_by": partition_by} if partition_by is not None else {}),
-                )
+                coll.delete_data(json.loads(batch))
             return deleted_count
 
     @staticmethod

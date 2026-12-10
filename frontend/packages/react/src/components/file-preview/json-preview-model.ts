@@ -54,7 +54,7 @@ function formatJsonPreview(
   };
 
   for (let index = 0; index < content.length; index += 1) {
-    const character = content[index]!;
+    const character = content[index];
     if (inString) {
       if (!append(character)) return { foldable: false, text: content };
       if (escaped) escaped = false;
@@ -70,7 +70,7 @@ function formatJsonPreview(
     if (/\s/.test(character)) continue;
     if (character === '{' || character === '[') {
       let next = index + 1;
-      while (next < content.length && /\s/.test(content[next]!)) next += 1;
+      while (next < content.length && /\s/.test(content[next])) next += 1;
       const closing = character === '{' ? '}' : ']';
       if (content[next] === closing) {
         if (!append(`${character}${closing}`))
@@ -130,7 +130,7 @@ export function createJsonPreviewModel(
     if (foldable && closes) {
       const opening = openLines.pop();
       if (opening !== undefined) {
-        const openLine = lines[opening]!;
+        const openLine = lines[opening];
         openLine.closeLine = index;
         openLine.collapsedText = `${openLine.text} … ${trimmed}`;
       }

@@ -36,7 +36,7 @@ export function useCommandConsoleAssistPosition(
     const pendingChecks = new Set<ReturnType<typeof setTimeout>>();
     const outsideListeners = roots.map((eventRoot, index) => {
       const listener = (event: Event) => {
-        seen[index]!.add(event);
+        seen[index].add(event);
         const innerHost = index ? hosts[index - 1] : null;
         if (innerHost && event.composedPath().includes(innerHost)) {
           // Closed roots hide their internals from outer listeners. Wait until
@@ -45,7 +45,7 @@ export function useCommandConsoleAssistPosition(
           // seen; a direct press on host whitespace has no such mark.
           const pending = setTimeout(() => {
             pendingChecks.delete(pending);
-            if (!seen[index - 1]!.has(event)) dismiss();
+            if (!seen[index - 1].has(event)) dismiss();
           }, 0);
           pendingChecks.add(pending);
           return;
@@ -55,20 +55,24 @@ export function useCommandConsoleAssistPosition(
       eventRoot.addEventListener('pointerdown', listener, true);
       return listener;
     });
-    const escape = (event: KeyboardEvent) => {
+    const escapeRoot = roots[0];
+    const escape = (event: Event) => {
+      const keyboardEvent = event as KeyboardEvent;
       if (
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.keyCode === 229 ||
-        event.key !== 'Escape'
+        keyboardEvent.defaultPrevented ||
+        keyboardEvent.isComposing ||
+        keyboardEvent.keyCode === 229 ||
+        keyboardEvent.key !== 'Escape'
       )
         return;
-      event.preventDefault();
+      const path = keyboardEvent.composedPath();
+      if (!path.includes(anchor) && !path.includes(panel)) return;
+      keyboardEvent.preventDefault();
       dismiss();
     };
-    // Capture presses at every root boundary. Each closed root can inspect the
-    // section of the composed path hidden from its parent root.
-    anchor.ownerDocument.addEventListener('keydown', escape);
+    // Only intercept Escape originating from the input area or assist panel so
+    // host modals/dialogs outside the console still receive Escape.
+    escapeRoot.addEventListener('keydown', escape);
     if (!('popover' in HTMLElement.prototype)) {
       panel.removeAttribute('popover');
       panel.dataset.inline = '';
@@ -77,11 +81,11 @@ export function useCommandConsoleAssistPosition(
         roots.forEach((eventRoot, index) =>
           eventRoot.removeEventListener(
             'pointerdown',
-            outsideListeners[index]!,
+            outsideListeners[index],
             true,
           ),
         );
-        anchor.ownerDocument.removeEventListener('keydown', escape);
+        escapeRoot.removeEventListener('keydown', escape);
       };
     }
     const nativeAnchors = CSS.supports(
@@ -146,11 +150,11 @@ export function useCommandConsoleAssistPosition(
       roots.forEach((eventRoot, index) =>
         eventRoot.removeEventListener(
           'pointerdown',
-          outsideListeners[index]!,
+          outsideListeners[index],
           true,
         ),
       );
-      anchor.ownerDocument.removeEventListener('keydown', escape);
+      escapeRoot.removeEventListener('keydown', escape);
       anchor.style.setProperty('anchor-name', previousAnchor);
       if (panel.matches(':popover-open')) panel.hidePopover();
     };

@@ -11,7 +11,7 @@ import tempfile
 import time
 import uuid
 import zipfile
-from contextlib import AsyncExitStack, asynccontextmanager, nullcontext, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Optional
@@ -26,6 +26,7 @@ from openviking.core.namespace import (
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.index_consistency import check_index_consistency, is_index_source_uri
 from openviking.storage.ovpack.accounts import AccountRestore
 from openviking.storage.ovpack.domains import (
@@ -690,9 +691,14 @@ async def _write_single_archive(
     backup_type: str | None = None,
     account_path: str | None = None,
 ) -> str:
-    with tempfile.TemporaryDirectory(prefix="ovpack-idx-") as work_dir:
+    ensure_dir_exists(to)
+    with (
+        tempfile.TemporaryDirectory(prefix="ovpack-idx-") as work_dir,
+        tempfile.TemporaryDirectory(prefix=".ovpack-", dir=Path(to).parent) as archive_dir,
+    ):
+        temporary = os.path.join(archive_dir, Path(to).name)
         builder = _PartArchiveBuilder(
-            to,
+            temporary,
             work_dir,
             base_name,
             root_uri,
@@ -758,11 +764,10 @@ async def _write_single_archive(
                     del data
 
             await builder.finalize(vector_config_resolver, ctx)
+            os.replace(temporary, to)
             return to
         except BaseException:
             builder.close()
-            with suppress(FileNotFoundError):
-                os.unlink(to)
             raise
 
 
@@ -908,7 +913,15 @@ async def _write_bundle_archive(
     if output_dir is None and on_part_ready is None:
         raise ValueError("Either output_dir or on_part_ready must be provided")
     if output_dir is not None:
-        os.makedirs(output_dir, exist_ok=True)
+        # Claim a new directory atomically before opening any part. Reusing one
+        # could truncate archives still referenced by its previous manifest.
+        try:
+            os.makedirs(output_dir, exist_ok=False)
+        except FileExistsError as exc:
+            raise ConflictError(
+                "OVPack bundle output directory already exists. Choose a new directory.",
+                resource=output_dir,
+            ) from exc
     if include_vectors:
         await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
 
@@ -1513,8 +1526,16 @@ async def restore_ovpack(
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
         selected_type = restore_type(manifest, backup_type, data_options)
         if selected_type == "account":
-            snapshot = await asyncio.to_thread(
-                read_archive_account, [(file_path, base_name, manifest)]
+            if on_conflict is not None:
+                raise InvalidArgumentError("on_conflict is not supported for account restore")
+            # Keep the validated reader alive until copying finishes, including
+            # when cancellation arrives while its worker thread is still active.
+            snapshot = await run_to_completion(
+                lambda: asyncio.to_thread(
+                    read_archive_account,
+                    [(zf, base_name, manifest)],
+                    expected=dict(manifest["account"]),
+                )
             )
             if account_manager is None:
                 raise FailedPreconditionError("Account restore requires a configured account store")
@@ -1524,8 +1545,7 @@ async def restore_ovpack(
                 snapshot,
                 before_write=(lambda: on_write(root_uri, False)) if on_write is not None else None,
             )
-            users = await account_restore.restore_identities()
-            await account_restore.restore_frozen_files(users)
+            await account_restore.restore()
             return root_uri
 
         existing_roots = []
@@ -1902,6 +1922,8 @@ async def restore_ovpack_bundle(
         incoming,
     ):
         if selected_type == "account":
+            if on_conflict is not None:
+                raise InvalidArgumentError("on_conflict is not supported for account restore")
             snapshot = await asyncio.to_thread(
                 read_archive_account,
                 [(paths[index], base_name, manifest) for index, manifest, _, _ in archives],
@@ -1915,8 +1937,7 @@ async def restore_ovpack_bundle(
                 snapshot,
                 before_write=(lambda: on_write(root_uri, False)) if on_write is not None else None,
             )
-            users = await account_restore.restore_identities()
-            await account_restore.restore_frozen_files(users)
+            await account_restore.restore()
             return root_uri
         existing_roots = []
         for scope in backup_scopes:

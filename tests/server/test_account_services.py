@@ -17,6 +17,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from openviking.server.account_stores.file import FileStore
+from openviking.server.account_stores.models import GroupCreate, UserCreate, UserRoleChange
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.mysql_schema import (
     Account,
@@ -30,6 +31,8 @@ from openviking.server.store_assembly import build_api_key_manager
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
 from openviking_cli.exceptions import (
+    AlreadyExistsError,
+    FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
     PermissionDeniedError,
@@ -611,6 +614,110 @@ async def test_file_user_deletion_fence_survives_concurrent_role_update():
         await store.close()
 
 
+@pytest.mark.parametrize("first_operation", ["delete", "restore"])
+async def test_file_restore_and_deletion_preserve_one_active_admin(monkeypatch, first_operation):
+    fs = SimpleNamespace(agfs=InMemoryAGFS())
+    first, peer = FileStore(fs), FileStore(fs)
+    await first.load()
+    await first.create_account_with_api_key("acme", "alice", "alice-key")
+    await first.create_user_with_api_key("acme", "bob", "admin", "bob-key")
+    await peer.load()
+    entered, release = asyncio.Event(), asyncio.Event()
+    acquire = first._async_agfs.pathlock_acquire_exact
+
+    async def pause(path, *args, **kwargs):
+        if path == "/local/acme/_system/users.json":
+            entered.set()
+            await release.wait()
+        return await acquire(path, *args, **kwargs)
+
+    monkeypatch.setattr(first._async_agfs, "pathlock_acquire_exact", pause)
+
+    async def delete(store):
+        return await store.begin_deletion(
+            "acme", "alice", task_id="delete", owner_account_id="acme", owner_user_id="alice"
+        )
+
+    async def restore(store):
+        await store.set_roles(
+            "acme", [UserRoleChange(**record) for record in [{"user_id": "bob", "role": "user"}]]
+        )
+
+    operations = {"delete": delete, "restore": restore}
+    task = asyncio.create_task(operations[first_operation](first))
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        await operations["restore" if first_operation == "delete" else "delete"](peer)
+        release.set()
+        with pytest.raises(FailedPreconditionError, match="last active account admin"):
+            await asyncio.wait_for(task, 5)
+        users = (await peer.export_account_state("acme"))["users"]
+        assert sum(u["role"] == "admin" and not u["deleting"] for u in users.values()) == 1
+        assert not fs.agfs._leases
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        await peer.close()
+        await first.close()
+
+
+@pytest.mark.parametrize("hashing", [False, True])
+@pytest.mark.parametrize("deleted", [False, True])
+async def test_file_rotation_writes_last_preserving_restored_state(monkeypatch, hashing, deleted):
+    fs = SimpleNamespace(agfs=InMemoryAGFS())
+    first, peer = (
+        FileStore(fs, api_key_hashing_enabled=hashing),
+        FileStore(fs, api_key_hashing_enabled=hashing),
+    )
+    await first.load()
+    await first.create_account_with_api_key("acme", "alice", "alice-key")
+    await first.create_user_with_api_key("acme", "bob", "user", "bob-old")
+    await first.set_frozen_file("acme", "bob", "settings/locked.md", True)
+    await first.set_role("acme", "bob", "admin")
+    await peer.load()
+    entered, release = asyncio.Event(), asyncio.Event()
+    acquire = first._async_agfs.pathlock_acquire_exact
+
+    async def pause(path, *args, **kwargs):
+        if path == "/local/acme/_system/users.json":
+            entered.set()
+            await release.wait()
+        return await acquire(path, *args, **kwargs)
+
+    monkeypatch.setattr(first._async_agfs, "pathlock_acquire_exact", pause)
+    task = asyncio.create_task(
+        first.replace_active_user_api_key("acme", "bob", "bob-new", expected_api_key="bob-old")
+    )
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        await peer.set_roles(
+            "acme", [UserRoleChange(**record) for record in [{"user_id": "bob", "role": "user"}]]
+        )
+        if deleted:
+            await peer.begin_deletion(
+                "acme", "bob", task_id="delete", owner_account_id="acme", owner_user_id="alice"
+            )
+        release.set()
+        if deleted:
+            with pytest.raises(UnauthenticatedError):
+                await asyncio.wait_for(task, 5)
+        else:
+            await asyncio.wait_for(task, 5)
+        await peer._reload()
+        users = (await peer.export_account_state("acme"))["users"]
+        assert users["bob"]["role"] == "user"
+        assert users["bob"]["deleting"] is deleted
+        assert users["bob"]["frozen_files"] == ("viking://user/bob/settings/locked.md",)
+        assert await peer.verify_api_key("bob-new") == (None if deleted else ("acme", "bob"))
+        assert await peer.verify_api_key("bob-old") is None
+        assert not fs.agfs._leases
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        await peer.close()
+        await first.close()
+
+
 async def test_file_store_keeps_global_role_immutable():
     """GLOBAL is creation-only: it can be neither a role-change source nor target."""
     store = _file_store()
@@ -655,6 +762,38 @@ async def test_group_deletion_preserves_users_and_persists_membership_removal():
 
         with pytest.raises(NotFoundError, match="Group not found"):
             await manager.delete_group("acme", "engineering")
+
+        carol = {"user_id": "carol", "role": "user"}
+        with pytest.raises(AlreadyExistsError):
+            await manager._create_user_identities(
+                "acme", [UserCreate(**record) for record in [carol, {**carol, "user_id": "alice"}]]
+            )
+        assert await manager.get_user("acme", "carol") is None
+        await manager._create_user_identities("acme", [UserCreate(**record) for record in [carol]])
+        assert await manager.get_user_key_fingerprint("acme", "carol") is None
+        rotated_bob = await reloaded.regenerate_key("acme", "bob")
+        await manager.set_roles(
+            "acme", [UserRoleChange(**record) for record in [{"user_id": "bob", "role": "admin"}]]
+        )
+        assert (await manager.resolve_identity(rotated_bob)).role == Role.ADMIN
+        with pytest.raises(UnauthenticatedError):
+            await manager.resolve_identity(bob_key)
+        demote = [{**carol, "user_id": "alice"}, {**carol, "user_id": "bob"}]
+        with pytest.raises(FailedPreconditionError, match="last active account admin"):
+            await manager.set_roles("acme", [UserRoleChange(**record) for record in demote])
+        await manager.create_groups(
+            "acme", [GroupCreate(**record) for record in [{"group_id": "restored"}]]
+        )
+        await manager.add_group_members("acme", "restored", ["carol"])
+        assert await manager.get_user_group_ids("acme", "carol") == ("restored",)
+        await manager.remove_group_members("acme", "restored", ["carol"])
+        assert await manager.get_user_group_ids("acme", "carol") == ()
+        with pytest.raises(PermissionDeniedError):
+            await manager.set_frozen_file("acme", "alice", "settings/locked.md", True)
+        await manager.set_frozen_file("acme", "carol", "settings/locked.md", True)
+        assert await manager.get_frozen_files("acme", "carol") == (
+            "viking://user/carol/settings/locked.md",
+        )
     finally:
         await reloaded.close()
         await manager.close()
@@ -708,6 +847,7 @@ async def test_file_batch_group_removal_is_atomic_and_persists_indexes(monkeypat
 
 async def test_file_concurrent_batch_group_removals_preserve_all_updates(monkeypatch):
     store = _file_store()
+    peer = FileStore(SimpleNamespace(agfs=store._viking_fs.agfs))
     await store.load()
     try:
         await store.create_account_with_api_key("acme", "alice", "alice-key")
@@ -715,20 +855,22 @@ async def test_file_concurrent_batch_group_removals_preserve_all_updates(monkeyp
             await store.create_user("acme", user_id, "user")
         await store.create_group("acme", "engineering")
         await store.add_group_members("acme", "engineering", ["alice", "bob", "carol"])
+        await peer.load()
         write = store._write_groups_json
 
-        async def yielding_write(account_id, groups):
+        async def yielding_write(*args, **kwargs):
             await asyncio.sleep(0)
-            await write(account_id, groups)
+            await write(*args, **kwargs)
 
         monkeypatch.setattr(store, "_write_groups_json", yielding_write)
         assert await asyncio.gather(
             store.remove_group_members("acme", "engineering", ["alice"]),
-            store.remove_group_members("acme", "engineering", ["bob", "missing"]),
+            peer.remove_group_members("acme", "engineering", ["bob", "missing"]),
         ) == [True, True]
         await store.load()
         assert await store.get_group_members("acme", "engineering") == ["carol"]
         assert await store.get_user_group_ids("acme", "alice") == ()
         assert await store.get_user_group_ids("acme", "bob") == ()
     finally:
+        await peer.close()
         await store.close()

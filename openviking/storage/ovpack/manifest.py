@@ -97,7 +97,9 @@ def _validate_manifest_header(
                 or metadata["size"] <= 0
             ):
                 raise invalid_manifest("Missing or invalid bundle account metadata", manifest_path)
-            normalize_sha256(metadata["sha256"], field="account.sha256", path=manifest_path)
+            metadata["sha256"] = normalize_sha256(
+                metadata["sha256"], field="account.sha256", path=manifest_path
+            )
         elif "account" in manifest:
             raise invalid_manifest("Data bundles cannot contain account metadata", manifest_path)
     return manifest

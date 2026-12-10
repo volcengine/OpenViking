@@ -504,14 +504,13 @@ test("the docs download tree holds what the installer fetches, under the address
     const version = published.match(/^INSTALLER_VERSION="(\d{8}-[0-9a-f]{10})"$/m)?.[1];
     assert.ok(version, "the installer names the date and commit it was built from");
     assert.equal(published.replace(`"${version}"`, '"dev"'), readFileSync(installer, "utf8"));
-    assert.equal(
-      readFileSync(join(out, "memory-plugin-shared", "bootstrap.sh"), "utf8"),
-      readFileSync(join(dirname(installer), "bootstrap.sh"), "utf8"),
-    );
-    assert.equal(
-      readFileSync(join(out, "memory-plugin-shared", "import-history.mjs"), "utf8"),
-      readFileSync(join(dirname(installer), "import-history.mjs"), "utf8"),
-    );
+    for (const name of ["bootstrap.sh", "bootstrap.ps1", "import-history.mjs"]) {
+      assert.equal(
+        readFileSync(join(out, "memory-plugin-shared", name), "utf8"),
+        readFileSync(join(dirname(installer), name), "utf8"),
+        name,
+      );
+    }
 
     const manifest = JSON.parse(readFileSync(join(out, "plugins", "claude", "marketplace.json"), "utf8"));
     const [entry] = manifest.plugins;

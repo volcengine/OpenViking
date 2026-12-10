@@ -134,6 +134,37 @@ async def test_busy_watches_do_not_hold_capacity(make_runtime, service):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("manual", [False, True])
+async def test_connector_runs_start_without_target_lock_and_settle(make_runtime, service, manual):
+    runtime = await make_runtime()
+    manager = runtime.watch_manager
+    service._connector = SimpleNamespace(
+        restore_watch_request=AsyncMock(return_value=("api-key", "tos", {}, None))
+    )
+    target = "viking://resources"
+    async with manager.locks.tree("default", target):
+        task = await manager.create_task(
+            path="tos://bucket/doc",
+            to_uri=target,
+            auth_state={"provider": "connector_encrypted", "ciphertext": "unused"},
+            watch_interval=1,
+        )
+        await shape_watch(manager.store, task.task_id, next_run_at=1)
+        if manual:
+            receipt = await manager.trigger(task.task_id)
+            assert receipt and not receipt.reused
+        else:
+            assert await runtime.dispatch_due() == 1
+            await drain(runtime)
+        saved = await manager.get_task(task.task_id)
+        assert saved.last_status == "completed"
+        assert await manager.store.running() == []
+        assert not await manager.has_running_overlap("default", [target])
+    service.refresh_resource.assert_awaited_once()
+    assert service.refresh_resource.await_args.kwargs["to"] == target
+
+
+@pytest.mark.asyncio
 async def test_selected_run_executes_old_parameters_after_pause(make_runtime, service):
     runtime = await make_runtime()
     task = await create_watch(runtime, instruction="selected instruction")

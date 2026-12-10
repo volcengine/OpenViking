@@ -11,4 +11,9 @@ export const getBuiltInLabels = localizedCopy(() => ({
   statusCode: i18next.t('feedback_status_code', 'HTTP 状态码'),
   requestId: i18next.t('feedback_request_id', 'Request ID'),
   unavailable: i18next.t('feedback_unavailable', '请求未完成，请重试'),
+  moreNotices: (count: number) =>
+    i18next.t('feedback_more_notices', '还有 {count} 条通知', {
+      count,
+    }),
+  collapseNotices: i18next.t('console_task_notice_collapse', '收起'),
 }));

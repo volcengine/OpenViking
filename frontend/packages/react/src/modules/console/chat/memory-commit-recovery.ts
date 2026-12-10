@@ -41,7 +41,7 @@ export async function readRecoveredMemoryCommit(
 
 export function memoryCommitCheckpoint(messages: readonly VikingBotMessage[]) {
   for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index]!;
+    const message = messages[index];
     if (
       !message.clientError &&
       (message.role === 'user' || message.role === 'assistant')
