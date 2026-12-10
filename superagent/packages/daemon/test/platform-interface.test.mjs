@@ -32,7 +32,7 @@ test('console and upgrade availability follow independent platform policies', ()
     assert.ok(Object.isFrozen(support));
     assert.ok(Object.isFrozen(support.connectors));
   }
-  assert.deepEqual(capabilitiesFor(termux), { console: false, upgrade: false, autostart: true, connectors: { email: true } });
+  assert.deepEqual(capabilitiesFor({ ...termux, hostPlatformId: 'termux-arm64' }), { console: false, upgrade: false, autostart: true, connectors: { email: true } });
   for (const hostPlatformId of ['unknown-arm64', 'win32-arm64']) {
     const support = capabilitiesFor({ ...posix, hostPlatformId });
     assert.equal(support.upgrade, false, hostPlatformId);

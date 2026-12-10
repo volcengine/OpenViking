@@ -251,21 +251,27 @@ test('a console stuck restarting is waited for, then started directly once', { s
   assert.equal(again, 1);
 });
 
-test('ovsa job reports a job, follows it with --wait, and refuses what is not a job id', { skip: !posix || !capabilities.upgrade }, async (t) => {
+test('ovsa job reports a job, follows it with --wait, and refuses what is not a job id', { skip: !posix || !capabilities.console }, async (t) => {
   let finish;
   const server = await fakeConsole(t, {
-    upgrade: async () => {
+    upgradeAvailable: false,
+    updateSelf: async ({ upgrade }) => {
+      assert.equal(upgrade, false);
+      return { release: path.dirname(server.socketPath) };
+    },
+    restart: async () => {
       await new Promise((resolve) => { finish = resolve; });
-      return { apps: ['superagent-beta'], skipped: [], upgraded: ['superagent-beta'], release: '/r/0.6.0' };
+      return { apps: ['superagent-beta'], release: '/r/0.6.0' };
     },
   });
-  const accepted = await run(server, ['beta']);
-  const [, jobId] = /Job (\S+) accepted/.exec(accepted.stdout);
+  const accepted = sink();
+  assert.equal(await consoleRestartCommand('beta', { socketPath: server.socketPath, stdout: accepted, stderr: sink() }), 0);
+  const [, jobId] = /Job (\S+) accepted/.exec(accepted.text);
   const options = () => ({ socketPath: server.socketPath, stdout: sink(), stderr: sink(), pollIntervalMs: 5 });
 
   const running = options();
   assert.equal(await jobCommand(jobId, running), 0);
-  assert.match(running.stdout.text, new RegExp(`^Job ${jobId} \\(upgrade beta\\) is still running, since \\S+; add --wait to follow it\\n$`));
+  assert.match(running.stdout.text, new RegExp(`^Job ${jobId} \\(restart beta\\) is still running, since \\S+; add --wait to follow it\\n$`));
 
   const waiting = options();
   const followed = jobCommand(jobId, { ...waiting, wait: true });

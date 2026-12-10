@@ -187,7 +187,7 @@ export function createService({
       const busy = jobs?.busy() ?? null;
       return {
         writable,
-        // Process control is available on Termux even without automatic upgrades.
+        // Process control is independent of automatic upgrades.
         controllable: Boolean(jobs),
         upgradeAvailable: Boolean(jobs) && jobs.upgradeAvailable !== false,
         process: {
