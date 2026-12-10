@@ -47,7 +47,7 @@ from openviking.storage.abstract_overview import (
 from openviking.storage.acl import AclAction, AclLevel, is_acl_uri
 from openviking.storage.expr import And, Eq, In, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
-from openviking.storage.read_result import ReadField, ReadMeta, ReadResult, validate_read_field
+from openviking.storage.read_result import ReadField, ReadMeta, ReadResult
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs._base import (
     LS_ALL_NODES,
@@ -2640,12 +2640,12 @@ class _OpsMixin:
         """Read file text or the abstract stored in its L2 vector record.
 
         File text supports line slicing and opt-in metadata read before the body
-        without locking writers. Index abstracts are read in full without metadata.
+        without locking writers. Index abstracts are read in full; their optional
+        metadata describes the current file, not the version used to build the index.
 
         ``acl_checked`` is for trusted internal callers that already checked the
         resolved URI's ACL. Namespace visibility is still enforced.
         """
-        validate_read_field(field, offset=offset, limit=limit, with_meta=with_meta)
         if max_bytes is not None and max_bytes < 0:
             raise InvalidArgumentError("max_bytes must be non-negative")
         ctx = self._ctx_or_default(ctx)
@@ -2659,9 +2659,12 @@ class _OpsMixin:
         if field == "abstract":
             if uri_leaf_name(uri) in ABSTRACT_OVERVIEW_FILENAMES:
                 raise InvalidArgumentError("Index abstract reads require an L2 file URI")
+            meta = ReadMeta(timestamp_version=None) if with_meta else None
             try:
                 info = await self._async_agfs.stat(
-                    self._uri_to_path(uri, ctx=ctx), fs_ctx={"account_id": ctx.account_id}
+                    self._uri_to_path(uri, ctx=ctx),
+                    fs_ctx={"account_id": ctx.account_id},
+                    refresh=with_meta,
                 )
             except Exception as exc:
                 if not is_not_found_error(exc):
@@ -2670,6 +2673,8 @@ class _OpsMixin:
             else:
                 if info.get("isDir", info.get("is_dir")):
                     raise InvalidArgumentError("Index abstract reads require an L2 file URI")
+                if with_meta:
+                    meta = ReadMeta(timestamp_version=info.get("timestamp_version"))
             vector_store = self._get_vector_store()
             if vector_store is None:
                 raise NotInitializedError("Vector store")
@@ -2692,7 +2697,7 @@ class _OpsMixin:
                     "Index abstract exceeds the read byte limit",
                     details={"reason": "read_limit_exceeded", "max_bytes": max_bytes},
                 )
-            return abstract
+            return ReadResult(abstract, meta) if with_meta else abstract
         stat = None
         meta = None
         if with_meta:

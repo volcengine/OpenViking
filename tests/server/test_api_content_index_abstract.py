@@ -13,7 +13,10 @@ from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.mark.parametrize("raw", [False, True])
-async def test_read_index_abstract_preserves_stored_value(client, service, monkeypatch, raw):
+@pytest.mark.parametrize("with_meta", [False, True])
+async def test_read_index_abstract_preserves_stored_value(
+    client, service, monkeypatch, raw, with_meta
+):
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     vector_store = service.viking_fs._get_vector_store()
     stored = '摘要\n<!-- MEMORY_FIELDS {"keep":"stored"} -->'
@@ -30,14 +33,17 @@ async def test_read_index_abstract_preserves_stored_value(client, service, monke
         "viking://resources/wiki/report.pdf",
     ):
         await service.viking_fs.write_file(uri, "new file body", ctx=ctx)
+        info = await service.viking_fs.stat_raw(uri, ctx=ctx, refresh=True)
+        file_meta = {"timestamp_version": info["timestamp_version"]}
         for abstract in (stored, ""):
             index_read.return_value = [{"uri": uri, "level": 2, "abstract": abstract}]
             response = await client.get(
-                "/api/v1/content/read", params={"uri": uri, "field": "abstract", "raw": raw}
+                "/api/v1/content/read",
+                params={"uri": uri, "field": "abstract", "raw": raw, "with_meta": with_meta},
             )
             assert response.status_code == 200, response.text
             assert response.json()["result"] == abstract
-            assert response.json()["meta"] is None
+            assert response.json()["meta"] == (file_meta if with_meta else None)
             args = index_read.await_args
             assert args.args == ([vector_record_id(ctx.account_id, uri, level=2)],)
             assert args.kwargs["ctx"].account_id == ctx.account_id
@@ -68,7 +74,12 @@ async def test_read_index_abstract_errors(client, app, service, monkeypatch):
         )
         assert response.status_code == 400, response.text
         assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
-    for options in ({"offset": 1}, {"limit": 1}, {"with_meta": True}, {"field": "unknown"}):
+    for options in (
+        {"offset": 1},
+        {"limit": 1},
+        {"offset": 1, "with_meta": True},
+        {"field": "unknown"},
+    ):
         response = await client.get(
             "/api/v1/content/read", params={"uri": uri, "field": "abstract"} | options
         )

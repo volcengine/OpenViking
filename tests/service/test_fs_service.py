@@ -553,7 +553,7 @@ async def test_read_visible_strips_memory_metadata_before_slicing(request_contex
     uri = "viking://user/ryoma/memories/notes/private.md"
 
     assert await service.read_visible(uri, ctx=request_context, offset=3, limit=1) == ""
-    viking_fs.read_file.assert_awaited_once_with(uri, ctx=request_context)
+    viking_fs.read_file.assert_awaited_once_with(uri, ctx=request_context, field="content")
 
 
 @pytest.mark.parametrize(

@@ -90,7 +90,7 @@ from openviking.storage.queuefs.content_write_msg import ContentWriteMsg
 from openviking.storage.queuefs.semantic_msg import build_semantic_coalesce_key
 from openviking.storage.queuefs.semantic_ops.directory_refresh import enqueue_directory_refresh
 from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
-from openviking.storage.read_result import ReadField, ReadMeta, ReadResult, validate_read_field
+from openviking.storage.read_result import ReadField, ReadMeta, ReadResult
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_fs._ops import extract_entry_tags
@@ -1281,8 +1281,6 @@ class FSService:
         if field == "content" and _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
         read_options = {}
-        if field != "content":
-            read_options["field"] = field
         if with_meta:
             read_options["with_meta"] = True
         if max_bytes is not None:
@@ -1290,7 +1288,7 @@ class FSService:
         if authorized:
             read_options["acl_checked"] = True
         try:
-            content = await viking_fs.read_file(resolved_uri, ctx=ctx, **read_options)
+            content = await viking_fs.read_file(resolved_uri, ctx=ctx, field=field, **read_options)
         except Exception as exc:
             if field == "abstract":
                 raise
@@ -1300,7 +1298,7 @@ class FSService:
                 raise NotFoundError(resolved_uri, "file") from exc
             legacy_uri = validate_safe_viking_uri_path(resolved_uri.replace("%20", " "))
             return await self._read_content(
-                legacy_uri, ctx, max_bytes=max_bytes, with_meta=with_meta
+                legacy_uri, ctx, max_bytes=max_bytes, with_meta=with_meta, field=field
             )
         if isinstance(content, ReadResult):
             return resolved_uri, content.content, content.meta
@@ -1317,15 +1315,13 @@ class FSService:
         field: ReadField = "content",
     ) -> str | ReadResult:
         """Read an index abstract or file content with metadata and Privacy restoration."""
-        validate_read_field(field, offset=offset, limit=limit, with_meta=with_meta)
         uri = await self._resolve_uri(uri, ctx)
         ctx = self._ensure_initialized().authorize_read(ctx, [uri])
-        read_options = {"field": field} if field != "content" else {}
         resolved_uri, content, meta = await self._read_content(
-            uri, ctx, with_meta=with_meta, **read_options
+            uri, ctx, with_meta=with_meta, field=field
         )
         if field == "abstract":
-            return content
+            return ReadResult(content, meta) if with_meta else content
         scope = PrivacySanitizer.scope_from_uri(resolved_uri, ctx)
         if (
             self._privacy_config_service is not None
@@ -1380,7 +1376,6 @@ class FSService:
         File content hides reserved memory metadata; index abstracts retain their stored value.
         Accepts a Viking URI or a 32-char hex vector record id.
         """
-        validate_read_field(field, offset=offset, limit=limit, with_meta=with_meta)
         # Resolve id to URI before classify_uri / visible_content which expect
         # a real viking:// URI.
         viking_fs = self._ensure_initialized()
@@ -1389,10 +1384,10 @@ class FSService:
         if acl_checked and not viking_fs._is_accessible(resolved_uri, ctx):
             raise PermissionDeniedError(f"Access denied for {resolved_uri}", resource=resolved_uri)
         if field == "abstract":
-            _, content, _ = await self._read_content(
-                resolved_uri, ctx, authorized=acl_checked, field=field
+            _, content, meta = await self._read_content(
+                resolved_uri, ctx, authorized=acl_checked, with_meta=with_meta, field=field
             )
-            return content
+            return ReadResult(content, meta) if with_meta else content
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
         settings = await self._visible_read_settings(resolved_uri, ctx, user_settings=user_settings)
@@ -1408,6 +1403,7 @@ class FSService:
                 max_bytes=max_bytes,
                 authorized=acl_checked,
                 with_meta=with_meta,
+                field=field,
             )
         except ResourceExhaustedError as exc:
             if not exc.details or exc.details.get("reason") != "read_limit_exceeded":

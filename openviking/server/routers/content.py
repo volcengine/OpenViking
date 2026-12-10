@@ -30,9 +30,15 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.models import ReadResponse, Response
 from openviking.server.telemetry import run_operation
 from openviking.storage.acl import AclSpec
+from openviking.storage.read_result import ReadField
 from openviking.storage.vector_ids import is_vector_record_id
 from openviking.telemetry import TelemetryRequest
-from openviking_cli.exceptions import NotFoundError, OpenVikingError, PermissionDeniedError
+from openviking_cli.exceptions import (
+    InvalidArgumentError,
+    NotFoundError,
+    OpenVikingError,
+    PermissionDeniedError,
+)
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -186,7 +192,7 @@ def _authorize_reindex_uri(uri: str, ctx: RequestContext) -> str:
 @router.get("/read", response_model=ReadResponse)
 async def read(
     uri: str = Query(..., description="Viking URI"),
-    field: Literal["content", "abstract"] = Query(
+    field: ReadField = Query(
         "content", description="Read file content or the abstract stored in its L2 vector record"
     ),
     offset: int = Query(0, description="Starting line number (0-indexed)"),
@@ -202,8 +208,9 @@ async def read(
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """Read L2 file content or its stored index abstract."""
+    if field == "abstract" and (offset != 0 or limit != -1):
+        raise InvalidArgumentError("Reading an index abstract requires offset=0 and limit=-1")
     service = get_service()
-    read_options = {"field": field} if field != "content" else {}
     # If the argument is a raw 32-hex vector record id, skip URI validation
     # (id lookup + access check happens inside VikingFS.read_file).
     if is_vector_record_id(uri):
@@ -213,11 +220,11 @@ async def read(
     try:
         if raw:
             read_result = await service.fs.read(
-                resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta, **read_options
+                resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta, field=field
             )
         else:
             read_result = await service.fs.read_visible(
-                resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta, **read_options
+                resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta, field=field
             )
         result = read_result.content if with_meta else read_result
         meta = read_result.meta if with_meta else None

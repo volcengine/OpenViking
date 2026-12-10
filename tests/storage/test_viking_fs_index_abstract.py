@@ -9,6 +9,7 @@ import pytest
 from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.collection_schemas import CollectionSchemas
+from openviking.storage.read_result import ReadResult
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import (
@@ -89,10 +90,12 @@ async def test_index_abstract_isolated_with_real_vector_backend(
 
 
 @pytest.mark.parametrize("abstract", ["", None])
-async def test_empty_index_abstract_is_not_a_missing_record(indexed_file, abstract):
+@pytest.mark.parametrize("with_meta", [False, True])
+async def test_empty_index_abstract_is_not_a_missing_record(indexed_file, abstract, with_meta):
     fs, vector_store, ctx = indexed_file
     vector_store.get_strict.return_value[0]["abstract"] = abstract
-    assert await fs.read_file(URI, ctx=ctx, field="abstract") == ""
+    result = await fs.read_file(URI, ctx=ctx, field="abstract", with_meta=with_meta)
+    assert (result.content if with_meta else result) == ""
 
 
 @pytest.mark.parametrize(
@@ -107,10 +110,12 @@ async def test_missing_l2_record_reports_index_state(indexed_file, records):
     assert "not have been indexed yet" in exc.value.details["reason"]
 
 
-async def test_stored_abstract_remains_readable_without_file_body(indexed_file):
+@pytest.mark.parametrize("with_meta", [False, True])
+async def test_stored_abstract_remains_readable_without_file_body(indexed_file, with_meta):
     fs, _, ctx = indexed_file
     fs._async_agfs.stat.side_effect = AGFSNotFoundError("file was deleted")
-    assert await fs.read_file(URI, ctx=ctx, field="abstract") == "摘要"
+    result = await fs.read_file(URI, ctx=ctx, field="abstract", with_meta=with_meta)
+    assert result == (ReadResult("摘要", {"timestamp_version": None}) if with_meta else "摘要")
 
 
 async def test_index_storage_failure_is_not_a_missing_record(indexed_file):
@@ -145,15 +150,15 @@ async def test_directory_does_not_fall_back_or_aggregate(indexed_file):
     vector_store.get_strict.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    "options", [{"offset": 1}, {"limit": 1}, {"with_meta": True}, {"field": "overview"}]
-)
-async def test_unsupported_read_options_fail_before_storage(indexed_file, options):
+async def test_index_abstract_metadata_uses_one_fresh_file_stat(indexed_file):
     fs, vector_store, ctx = indexed_file
-    with pytest.raises(InvalidArgumentError):
-        await fs.read_file(URI, ctx=ctx, **({"field": "abstract"} | options))
-    vector_store.get_strict.assert_not_awaited()
-    fs._async_agfs.stat.assert_not_awaited()
+    fs._async_agfs.stat.return_value = {"isDir": False, "timestamp_version": 1700000000123}
+    result = await fs.read_file(URI, ctx=ctx, field="abstract", with_meta=True)
+    assert result == ReadResult("摘要", {"timestamp_version": 1700000000123})
+    fs._async_agfs.stat.assert_awaited_once()
+    assert fs._async_agfs.stat.await_args.kwargs["refresh"] is True
+    vector_store.get_strict.assert_awaited_once()
+    fs._async_agfs.read.assert_not_awaited()
 
 
 @pytest.mark.parametrize("acl_checked", [False, True])
