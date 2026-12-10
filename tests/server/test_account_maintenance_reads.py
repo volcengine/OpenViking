@@ -262,8 +262,20 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend):
             ),
             (store.create_groups, [GroupCreate("new"), GroupCreate("team")], AlreadyExistsError),
         ):
-            with pytest.raises(error):
+            with pytest.raises(error) as caught:
                 await write("acme", records)
+            if backend == "sql" and error is AlreadyExistsError:
+                assert caught.value.code == "ALREADY_EXISTS"
+                assert caught.value.details["resource"] == "<batch>"
+            assert await store.export_account_state("acme") == before
+        for write, records, resource, resource_type in (
+            (store.create_users, [UserCreate("alice", "user")], "alice", "user"),
+            (store.create_groups, [GroupCreate("team")], "team", "group"),
+        ):
+            with pytest.raises(AlreadyExistsError) as caught:
+                await write("acme", records)
+            assert caught.value.code == "ALREADY_EXISTS"
+            assert caught.value.details == {"resource": resource, "type": resource_type}
             assert await store.export_account_state("acme") == before
         for write, records in (
             (store.create_users, [UserCreate("new", "user"), UserCreate("../bad", "user")]),
