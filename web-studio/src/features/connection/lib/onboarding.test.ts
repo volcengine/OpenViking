@@ -503,31 +503,40 @@ it.each(['user', 'admin'])(
   },
 )
 
-it('uses the credential that actually authenticated trusted mode when both fields are supplied', async () => {
-  get
-    .mockResolvedValueOnce({
-      data: {
-        version: 'test',
-        auth_mode: 'trusted',
-        role: 'user',
-        account_id: 'team',
-        user_id: 'alice',
-      },
+it.each([
+  [undefined, 'verified-root', 'ordinary-user-key'],
+  ['trusted', 'ordinary-user-key', 'verified-root'],
+] as const)(
+  'uses the credential that actually authenticated trusted mode when both fields are supplied (authMode=%s)',
+  async (authMode, apiKey, adminApiKey) => {
+    get
+      .mockResolvedValueOnce({
+        data: {
+          version: 'test',
+          auth_mode: 'trusted',
+          role: 'user',
+          account_id: 'team',
+          user_id: 'alice',
+        },
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: {},
+        data: { status: 'ok', result: [] },
+      })
+    const result = await verifyStudioSetup(
+      { ...draft, authMode, apiKey, adminApiKey },
+      new AbortController().signal,
+    )
+    expect(result).toMatchObject({ apiKey: '', adminApiKey: 'verified-root' })
+    expect(vi.mocked(createClient).mock.calls[0]?.[0]?.headers).toMatchObject({
+      'X-API-Key': 'verified-root',
     })
-    .mockResolvedValueOnce({
-      status: 200,
-      headers: {},
-      data: { status: 'ok', result: [] },
-    })
-  const result = await verifyStudioSetup(
-    { ...draft, apiKey: 'verified-root', adminApiKey: 'ordinary-user-key' },
-    new AbortController().signal,
-  )
-  expect(result).toMatchObject({ apiKey: '', adminApiKey: 'verified-root' })
-  expect(vi.mocked(createClient).mock.calls.at(-1)?.[0]?.headers).toMatchObject(
-    { 'X-API-Key': 'verified-root' },
-  )
-})
+    expect(
+      vi.mocked(createClient).mock.calls.at(-1)?.[0]?.headers,
+    ).toMatchObject({ 'X-API-Key': 'verified-root' })
+  },
+)
 it('recovers a stale User key only after confirming trusted mode and validating the separate Root key', async () => {
   get
     .mockRejectedValueOnce(

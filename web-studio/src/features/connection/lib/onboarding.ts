@@ -1,4 +1,7 @@
-import { createConnectionHealthHeaders } from '#/features/connection/lib/auth'
+import {
+  createConnectionHealthHeaders,
+  resolveConnectionHealthApiKey,
+} from '#/features/connection/lib/auth'
 import {
   flushCredentialStorage,
   readCredentialStorage,
@@ -175,11 +178,18 @@ export async function verifyStudioSetup(
   if (!isValidConnectionUrl(connection.baseUrl))
     throw new Error(i18n.t('studio:errors.invalidServerUrl'))
   if (connection.serviceSelection === 'volcengine') connection.adminApiKey = ''
-  let verifiedKey = connection.apiKey || connection.adminApiKey
+  const initialCredential: 'control' | 'data' = connection.apiKey
+    ? 'data'
+    : 'control'
+  let verifiedKey = resolveConnectionHealthApiKey(
+    connection,
+    initialCredential,
+    connection.authMode,
+  )
   let health = await fetchConnectionHealth(
     connection,
     signal,
-    connection.apiKey ? 'data' : 'control',
+    initialCredential,
     connection.authMode,
   ).catch(async (error: unknown) => {
     if (
@@ -189,7 +199,7 @@ export async function verifyStudioSetup(
     ) {
       try {
         const discovery = await fetchConnectionHealth(
-          { ...connection, apiKey: '', adminApiKey: '' },
+          { ...connection, apiKey: '', adminApiKey: '', authMode: undefined },
           signal,
           'data',
         )
@@ -201,15 +211,23 @@ export async function verifyStudioSetup(
           if (discoveredMode === 'oidc') {
             throw new StudioSetupError('unsupportedOidcMode')
           }
-          // Only server-confirmed trusted mode may replace a data key with Root.
-          if (discoveredMode === 'trusted') {
+          // Only server-confirmed trusted mode may retry with the other entered key.
+          const fallbackKey =
+            verifiedKey === connection.adminApiKey
+              ? connection.apiKey
+              : connection.adminApiKey
+          if (
+            discoveredMode === 'trusted' &&
+            fallbackKey &&
+            fallbackKey !== verifiedKey
+          ) {
             const trusted = await fetchConnectionHealth(
-              connection,
+              { ...connection, apiKey: '', adminApiKey: fallbackKey },
               signal,
               'control',
               'trusted',
             )
-            verifiedKey = connection.adminApiKey
+            verifiedKey = fallbackKey
             return trusted
           }
         }
@@ -223,7 +241,7 @@ export async function verifyStudioSetup(
       normalizeOvClientError(error).statusCode === 401
     ) {
       const discovery = await fetchConnectionHealth(
-        { ...connection, apiKey: '', adminApiKey: '' },
+        { ...connection, apiKey: '', adminApiKey: '', authMode: undefined },
         signal,
         'data',
       ).catch(() => null)
