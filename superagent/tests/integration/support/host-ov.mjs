@@ -119,7 +119,7 @@ export const HOST_OV_CONFIG = {
       return path.join(dir, 'traecli.toml');
     },
   },
-  // `<agent dir>/mcp.json` (pi 1.7.0 extensions/mcp). Pi's isolation filters
+  // `<agent dir>/mcp.json` (pi 1.9.0 extensions/mcp). Pi's isolation filters
   // its extensions, not this file: whatever the case then sees is the answer.
   pi: {
     variable: 'PI_CODING_AGENT_DIR',
