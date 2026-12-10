@@ -919,11 +919,12 @@ async function renderTasks(seq) {
 
   function drawBoard() {
     const matched = query
-      ? data.tasks.filter((task) => `${task.id} ${task.title} ${task.requester ?? ''} ${runtimeLabel(task.runtime)}`.toLowerCase().includes(query))
+      ? data.tasks.filter((task) => `${task.id} ${task.title} ${task.requester ?? ''} ${runtimeLabel(task.runtime)} ${task.model ?? ''} ${task.question ?? ''} ${task.summary ?? ''}`.toLowerCase().includes(query))
       : data.tasks;
     const allCounts = Object.fromEntries(BOARD.map(([key, , statuses]) => [key, bucketTasks(data.tasks, key, statuses).length]));
     const filterButtons = [
       ['all', null, t("全部看板 ({0})", data.tasks.length)],
+      ...(allCounts.running ? [['running', 'info', t("进行中 ({0})", allCounts.running)]] : []),
       ...(allCounts.waiting ? [['waiting', 'warn', t("等待回复 ({0})", allCounts.waiting)]] : []),
       ['done', 'ok', t("已完成 ({0})", allCounts.done)],
       ...(allCounts.other ? [['other', 'bad', t("其他已结束 ({0})", allCounts.other)]] : []),
@@ -937,20 +938,19 @@ async function renderTasks(seq) {
       if (filter !== 'all' && filter !== key) return null;
       const tasks = bucketTasks(matched, key, statuses);
       if (filter === 'all' && key === 'other' && !allCounts.other) return null;
-      const subLabel = key === 'running' && data.slots ? t("{0}/{1} 槽位", data.slots.used, data.slots.of)
-        : key === 'waiting' && tasks.length ? t("需确认") : null;
+      const subLabel = key === 'running' && data.slots ? t("{0}/{1} 槽位", data.slots.used, data.slots.of) : null;
       return h('section', { class: `column ${tone}`, 'aria-label': label },
         h('div', { class: 'column-head' },
-          h('span', { class: 'dot' }),
-          h('span', {}, label),
-          subLabel ? h('span', { class: 'column-sub num' }, subLabel) : null,
-          h('span', { class: `count num ${tasks.length ? '' : 'zero'}`.trim() }, tasks.length)),
+          h('span', { class: 'column-pill' }, label),
+          h('span', { class: `column-count num ${tasks.length ? '' : 'zero'}`.trim() }, tasks.length),
+          subLabel ? h('span', { class: 'column-sub num' }, subLabel) : null),
         columnCards(tasks, key, filter === 'all' && (key === 'done' || key === 'other') ? 4 : Infinity, {
           filtered: Boolean(query),
           writable: Boolean(data.writable),
         }));
     }).filter(Boolean);
-    boardWrap.replaceChildren(h('div', { class: 'board', style: `--cols:${columns.length}` }, columns));
+    const singleCol = filter !== 'all' && columns.length === 1;
+    boardWrap.replaceChildren(h('div', { class: `board ${singleCol ? 'single-col' : ''}`.trim(), style: `--cols:${columns.length}` }, columns));
   }
 
   drawBoard();
@@ -971,61 +971,81 @@ function columnCards(tasks, key, limit, { filtered = false, writable = false } =
     }
     return h('div', { class: 'empty' }, t("暂无"));
   }
-  const shown = tasks.slice(0, limit).map((task) => taskCard(task, key, { writable }));
-  if (tasks.length <= limit) return shown;
+  const list = h('div', { class: 'column-list' },
+    tasks.slice(0, limit).map((task) => taskCard(task, key, { writable })));
+  if (tasks.length <= limit) return list;
   const foot = h('div', { class: 'column-foot' },
-    h('button', { class: 'link-btn', type: 'button', onclick: () => {
-      foot.replaceWith(...tasks.slice(limit).map((task) => taskCard(task, key, { writable })));
+    h('button', { class: 'column-more-btn', type: 'button', onclick: () => {
+      list.append(...tasks.slice(limit).map((task) => taskCard(task, key, { writable })));
+      foot.remove();
     } }, t("仅展示最近 {0} 条 · 共 {1} 项", limit, tasks.length)));
-  return [...shown, foot];
+  return [list, foot];
+}
+
+function requesterTone(name) {
+  let hash = 0;
+  for (const ch of String(name ?? '')) hash = ((hash * 31) + ch.codePointAt(0)) & 0x7fffffff;
+  return hash % 4;
+}
+
+function requesterInitial(name) {
+  const trimmed = String(name ?? '').trim();
+  if (!trimmed) return '?';
+  return Array.from(trimmed)[0].toUpperCase();
 }
 
 function taskCard(task, key, { writable = false } = {}) {
-  const [statusText] = TASK_STATUS[task.status] ?? [task.status, ''];
-  const idMark = key === 'waiting' ? ['●', 'warn']
-    : key === 'done' ? ['✓', 'ok']
-      : key === 'other' ? ['!', 'bad'] : ['●', 'info'];
+  const [statusText, statusTone] = TASK_STATUS[task.status] ?? [task.status, ''];
   const excerpt = key === 'waiting' ? (task.question || task.summary) : task.summary;
-  const metaLeft = h('span', { class: 'card-foot-left' },
-    runtimeIcon(task.runtime),
-    h('span', {}, [runtimeLabel(task.runtime), task.requester].filter(Boolean).join(' · ')));
-
-  let bodyNode = null;
-  let footNode = null;
   const hasQuickStop = key === 'waiting' && writable;
-  if (key === 'waiting') {
-    bodyNode = excerpt ? h('p', { class: 'card-desc' }, excerpt) : null;
-    footNode = h('div', { class: 'card-foot' }, metaLeft,
-      h('span', { class: 'card-actions' },
-        hasQuickStop ? h('button', {
-          class: 'card-action-btn danger', type: 'button',
-          onclick: (event) => {
-            event.stopPropagation();
-            const cardEl = event.currentTarget.closest('.card');
-            openTask(task.id, cardEl, { confirmStop: true });
-          },
-        }, t("结束")) : null,
-        h('span', { class: 'card-action-tag warn' }, t("查看"))));
-  } else if (key === 'done') {
-    footNode = h('div', { class: 'card-foot' },
-      excerpt ? h('span', { class: 'card-foot-summary', title: excerpt }, excerpt) : metaLeft,
-      h('span', { class: 'muted' }, runtimeLabel(task.runtime)));
+
+  const pills = [];
+  if (key === 'running' && task.status === 'queued') {
+    pills.push(h('span', { class: 'card-pill info' }, statusText));
   } else if (key === 'other') {
-    bodyNode = h('div', { class: 'card-callout' }, excerpt ? `${statusText} · ${excerpt}` : statusText);
-    footNode = h('div', { class: 'card-foot' }, metaLeft, h('span', { class: 'card-action-tag' }, t("详情")));
-  } else {
-    bodyNode = excerpt ? h('p', { class: 'card-desc' }, excerpt) : null;
-    footNode = h('div', { class: 'card-foot' }, metaLeft,
-      task.model ? h('span', { class: 'chip num' }, task.model) : null);
+    pills.push(h('span', { class: `card-pill ${statusTone || ''}`.trim() }, statusText));
+  }
+  if (task.runtime) {
+    pills.push(h('span', { class: 'card-pill card-pill-runtime' }, runtimeIcon(task.runtime), h('span', {}, runtimeLabel(task.runtime))));
+  }
+  if (task.model) {
+    pills.push(h('span', { class: 'card-pill card-pill-model num', title: task.model }, task.model));
   }
 
+  const personNode = task.requester
+    ? h('span', { class: 'card-person' },
+      h('span', { class: `card-avatar tone-${requesterTone(task.requester)}`, 'aria-hidden': 'true' }, requesterInitial(task.requester)),
+      h('span', { class: 'card-person-name' }, task.requester))
+    : null;
+  const metaNode = h('div', { class: 'card-meta' },
+    personNode,
+    h('span', { class: 'card-time-id' },
+      h('span', { class: 'num' }, time(task.updatedAt, { date: true })),
+      h('span', { class: 'card-id-muted num' }, task.id)));
+
+  const noteTone = key === 'waiting' ? 'warn' : key === 'other' ? 'bad' : '';
+  const noteNode = excerpt
+    ? h('p', { class: `card-note ${noteTone}`.trim(), title: excerpt }, h('span', { class: 'card-note-text' }, excerpt))
+    : null;
+
+  const actionNode = hasQuickStop
+    ? h('div', { class: 'card-actions-bar' },
+      h('button', {
+        class: 'card-action-btn danger', type: 'button',
+        onclick: (event) => {
+          event.stopPropagation();
+          const cardEl = event.currentTarget.closest('.card');
+          openTask(task.id, cardEl, { confirmStop: true });
+        },
+      }, t("结束任务")))
+    : null;
+
   const children = [
-    h('div', { class: 'card-top' },
-      h('span', { class: `card-id num ${idMark[1]}` }, h('span', { 'aria-hidden': 'true' }, idMark[0]), task.id),
-      h('span', { class: 'num' }, time(task.updatedAt, { date: true }))),
     h('div', { class: 'card-title' }, task.title),
-    bodyNode,
-    footNode,
+    pills.length ? h('div', { class: 'card-pills' }, ...pills) : null,
+    metaNode,
+    noteNode,
+    actionNode,
   ];
   if (hasQuickStop) {
     return h('div', {
