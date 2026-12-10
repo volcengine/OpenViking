@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import json
 import os
 import random
@@ -103,6 +104,21 @@ async def test_account_archive_requires_metadata_and_positive_size(
             manifest["account"] = {}
         else:
             manifest["account"]["size"] = {"zero": 0, "negative": -1, "bool": True}[invalid]
+        if invalid == "zero":
+            manifest["account"]["sha256"] = sha256_hex(b"")
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as empty_account:
+                for member in archive.infolist():
+                    empty_account.writestr(
+                        member,
+                        b"" if member.filename.endswith("/account.jsonl") else archive.read(member),
+                    )
+            with zipfile.ZipFile(buffer) as empty_account:
+                with pytest.raises(InvalidArgumentError, match="account"):
+                    validate_manifest_content(
+                        empty_account, manifest, empty_account.infolist(), "openviking-backup"
+                    )
+            return
         with pytest.raises(InvalidArgumentError, match="account"):
             validate_manifest_content(archive, manifest, archive.infolist(), "openviking-backup")
 
