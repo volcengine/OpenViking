@@ -51,6 +51,7 @@ Termux:Boot. Android battery restrictions can still stop background processes.
 
 Run `ovsa upgrade all --wait` to download and verify the latest Linux arm64
 release, check it with native Node, and restart the console and instances.
-For a manual update, rerun the installer and then run `ovsa restart`.
+If the installed release predates this feature, or to update manually, rerun
+the installer and then run `ovsa restart`.
 Release rollback restores application code. System Node, native CLIs,
 credentials and data are managed separately.

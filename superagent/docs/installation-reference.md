@@ -420,7 +420,8 @@ ovsa pi                                        # Open bundled Pi, e.g. /login
 
 ## Upgrade and rollback
 
-`ovsa upgrade` works on macOS, Linux and Windows:
+`ovsa upgrade` works on macOS, Linux and Windows. For native Termux arm64,
+see [Termux updates](termux.md#updates).
 
 ```bash
 ovsa upgrade <instance-id>
