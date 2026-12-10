@@ -21,7 +21,7 @@ use crate::core::context::FsContextView;
 use crate::core::errors::{Error, Result};
 use crate::core::filesystem::{validate_virtual_path, FileSystem};
 use crate::core::glob::{decode_offset_token, encode_offset_token, PreparedGlob};
-use crate::core::grep::{default_grep_concurrency, GrepLineCollector};
+use crate::core::grep::{default_grep_concurrency, GrepLineCollector, GrepThreadReservation};
 use crate::core::plugin::ServicePlugin;
 use crate::core::types::{
     ConfigParameter, ConfigValue, FileInfo, GlobEntry, GlobPage, GrepContextLine, GrepOptions,
@@ -534,15 +534,24 @@ impl LocalFileSystem {
         // NAS-backed mounts walk the directory in parallel: per-file I/O
         // latency dominates there, so the shared grep concurrency window
         // replaces the sequential iterator.
+        let started = std::time::Instant::now();
         if parallel {
-            return Ok(Self::grep_dir_parallel(
+            // Reserve against the process-wide thread budget so concurrent
+            // greps share the walk window instead of each fanning out fully.
+            let reservation =
+                GrepThreadReservation::acquire(Self::grep_walk_threads(options.max_threads));
+            let threads = reservation.threads();
+            let out = Self::grep_dir_parallel(
                 &mut builder,
                 &matcher,
                 &local_root,
                 &exclude_rel,
                 options,
                 limit,
-            ));
+                threads,
+            );
+            Self::log_grep(true, options.max_threads, threads, started.elapsed());
+            return Ok(out);
         }
 
         for dent in builder.build() {
@@ -589,17 +598,37 @@ impl LocalFileSystem {
             );
         }
 
+        Self::log_grep(false, options.max_threads, 1, started.elapsed());
         Ok(out)
     }
 
-    /// Thread count for the parallel directory walk.
+    /// Log one INFO line for a directory grep: whether the parallel walk ran,
+    /// the caller's thread bound (the record count under the query root), the
+    /// thread count used for the walk, and the traversal time.
+    fn log_grep(
+        parallel: bool,
+        max_threads: Option<usize>,
+        threads: usize,
+        elapsed: std::time::Duration,
+    ) {
+        tracing::info!(
+            "grep parallel={} max_threads={} threads={} elapsed_ms={}",
+            parallel,
+            max_threads.map_or_else(|| "none".to_string(), |n| n.to_string()),
+            threads,
+            elapsed.as_millis()
+        );
+    }
+
+    /// Requested thread window for the parallel directory walk.
     ///
     /// `max_threads` is the caller's estimate of the work under the query root
     /// (the number of indexed records). It shrinks the walk for small
     /// directories but never below `ignore`'s own default (`min(cores, 12)`),
     /// so an under-estimate cannot make traversal slower than a plain
     /// `WalkParallel`. Without an estimate the full grep concurrency window
-    /// is used.
+    /// is used. The returned window is the per-request maximum; the caller
+    /// scales it against the process-wide budget before spawning threads.
     fn grep_walk_threads(max_threads: Option<usize>) -> usize {
         let ignore_default = std::thread::available_parallelism()
             .map_or(1, |n| n.get())
@@ -610,7 +639,7 @@ impl LocalFileSystem {
     }
 
     /// Parallel directory grep over the same WalkBuilder configuration as
-    /// the sequential path, using the shared grep concurrency window.
+    /// the sequential path, using `threads` (the budgeted walk window).
     ///
     /// Mirrors s3fs's `grep_files_concurrent`: per-worker searchers and
     /// matcher clones, an atomic matched counter for lock-free early
@@ -622,8 +651,9 @@ impl LocalFileSystem {
         exclude_rel: &Option<String>,
         options: GrepOptions<'_>,
         limit: usize,
+        threads: usize,
     ) -> GrepResult {
-        builder.threads(Self::grep_walk_threads(options.max_threads));
+        builder.threads(threads);
         let shared = Arc::new(Mutex::new(GrepResult::new()));
         let matched_count = Arc::new(AtomicUsize::new(0));
 
