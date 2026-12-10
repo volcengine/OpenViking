@@ -7,6 +7,7 @@ import volcengineMark from '#/assets/volcengine-mark.png'
 import './studio-setup.css'
 import { ErrorMessage } from '#/shared/components/error-message'
 import { SetupIdentityDirectory } from '#/features/connection/components/setup-identity-directory'
+import { StudioUiVersionSwitch } from '#/features/connection/components/studio-ui-version-switch'
 import type { ConnectionDraft } from '#/features/connection/lib/connection-runtime'
 import { readCredentialStorage } from '#/features/connection/lib/credential-storage'
 import {
@@ -491,25 +492,28 @@ export function StudioSetup({
             alt={t('productName')}
             className="setup-brand"
           />
-          <div
-            className="setup-languages"
-            role="group"
-            aria-label={t('language')}
-          >
-            {LANGUAGES.map(([value, label]) => (
-              <button
-                type="button"
-                key={value}
-                aria-pressed={language === value}
-                onClick={() => {
-                  setError('')
-                  void setUserLanguage(value, i18n)
-                  document.documentElement.lang = value
-                }}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="setup-header-actions">
+            <StudioUiVersionSwitch variant="setup" />
+            <div
+              className="setup-languages"
+              role="group"
+              aria-label={t('language')}
+            >
+              {LANGUAGES.map(([value, label]) => (
+                <button
+                  type="button"
+                  key={value}
+                  aria-pressed={language === value}
+                  onClick={() => {
+                    setError('')
+                    void setUserLanguage(value, i18n)
+                    document.documentElement.lang = value
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
           {onCancel && canReturnToWorkspace ? (
             <Button
