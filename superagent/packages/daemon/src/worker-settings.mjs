@@ -13,7 +13,7 @@
 // task, to another runtime, through a handover (tasks.mjs).
 
 import { classifyRuntimeFailure } from './notices.mjs';
-import { getRuntimeDefinition } from './runtime-catalog.mjs';
+import { classifyModelError, getRuntimeDefinition, MODEL_ERROR_KINDS } from './runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
 
 // How long a runtime whose quota ran out is left out of new work and of the
@@ -55,6 +55,25 @@ export function classifyWorkerFailure(error) {
   if (EXHAUSTED.test(message)) return { exhausted: true, recoverable: true };
   const { blocked, recoverable } = classifyRuntimeFailure(message);
   return { exhausted: false, recoverable: !blocked && recoverable };
+}
+
+// A CLI refusing the effort level it was given: Codex relays the API's
+// `unsupported_value` on `reasoning.effort`, DSH says it does not support the
+// reasoning effort.
+const EFFORT_REFUSED = /(?:unsupported|not supported|does not support|invalid)[^\n]{0,300}(?:reasoning[._ ]?effort|thinking[._ ]level)|(?:reasoning[._ ]?effort|thinking[._ ]level)[^\n]{0,300}(?:unsupported|not supported|invalid)/i;
+
+// What a failed worker turn's CLI refused of the model and effort it was
+// given: 'effort' (the model has no such level), 'model' (the CLI or the
+// account does not know it: Claude Code "There's an issue with the selected
+// model", Codex "The '…' model is not supported"), or null. A model refusal
+// must name the model, and an outage or a rejected key is never one
+// (classifyModelError).
+export function refusedSetting(error, { model = null, effort = null } = {}) {
+  const message = String(error ?? '');
+  if (!message || message === 'stopped') return null;
+  if (effort && EFFORT_REFUSED.test(message)) return 'effort';
+  if (model && message.includes(model) && classifyModelError({ message }).kind === MODEL_ERROR_KINDS.UNKNOWN_MODEL) return 'model';
+  return null;
 }
 
 export function isWorkerRuntime(runtime) {
@@ -218,10 +237,13 @@ export class WorkerSettings {
 
   // The runtime a new task, or a round that cannot go on in its session, starts on:
   // the preferred one, unless it is out of quota and the fallback is not.
-  // `asked`: the runtime task_create asked for the task, which goes before
-  // the preferred one under the same rule.
+  // `asked`: the runtime task_create asked for the task, which goes first;
+  // while it is out, the task goes where a task leaving it would
+  // (switchTarget), so a task lands in one place whether it moves before its
+  // first turn or after one.
   forNewWork(asked = null) {
-    const preferred = isWorkerRuntime(asked) ? asked : this.preferred();
+    if (isWorkerRuntime(asked)) return this.unavailable(asked) ? this.switchTarget(asked) ?? asked : asked;
+    const preferred = this.preferred();
     if (!this.unavailable(preferred)) return preferred;
     const backup = this.fallback();
     return backup && backup !== preferred && !this.unavailable(backup) ? backup : preferred;
@@ -239,5 +261,11 @@ export class WorkerSettings {
 
   efforts(runtime) {
     return getRuntimeDefinition(runtime)?.efforts ?? [];
+  }
+
+  // agents[].taskWorkerChoice: whether task_create may ask a task's own
+  // runtime, model and effort (actions/service.mjs). Off by default.
+  taskChoice() {
+    return this.config.taskWorkerChoice === true;
   }
 }

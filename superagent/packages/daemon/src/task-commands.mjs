@@ -123,10 +123,12 @@ function extras(task) {
   return [
     ...(task.round > 1 ? [`${task.round} 次请求`] : []),
     ...(task.parent_id ? [`跟进 ${task.parent_id}`] : []),
-    // What task_create asked its worker to run on, and a runtime it had to leave.
+    // What task_create asked its worker to run on, a runtime it had to leave,
+    // and what a worker's CLI refused of it.
     ...(task.movedFrom ? [moved(task)] : task.asked_runtime ? [`指定 ${task.asked_runtime}`] : []),
     ...(task.asked_model ? [`模型 ${task.asked_model}`] : []),
     ...(task.asked_effort ? [`档位 ${task.asked_effort}`] : []),
+    ...(task.refused ?? []).map((entry) => `${entry.runtime} 不支持${entry.what === 'model' ? '模型' : '档位'} ${entry.value}`),
   ];
 }
 
@@ -492,6 +494,8 @@ export function executeWorkerCommand(command, { event, connectors, tasks, settin
     ['备选 Runtime', fallback ?? '未设置'],
     ['模型', supported ? model.model ?? 'CLI 默认' : '—'],
     ['推理档位', supported ? model.effort ?? 'CLI 默认' : '—'],
+    // agents[].taskWorkerChoice: whether the router may ask a task's own.
+    ['按任务指定', settings.taskChoice?.() ? '开：router 可为单个任务指定 Runtime、模型和档位' : '关'],
   ];
   const counts = [
     ['常规槽位', `${slots.used} / ${slots.of}`],

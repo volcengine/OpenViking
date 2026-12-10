@@ -134,6 +134,7 @@ const AGENT_FIELDS = Object.freeze([
   'soulUri',
   'groupAddressedOnly',
   'scheduler',
+  'taskWorkerChoice',
   'model',
   'primaryRuntime',
   'fallbackRuntime',
@@ -479,6 +480,9 @@ function parseAgent(value, index, ignored) {
   if (value.scheduler !== undefined && !SCHEDULERS.includes(value.scheduler)) {
     throw new Error(`${label}.scheduler must be ${SCHEDULERS.join(' or ')}`);
   }
+  if (value.taskWorkerChoice !== undefined && typeof value.taskWorkerChoice !== 'boolean') {
+    throw new Error(`${label}.taskWorkerChoice must be a boolean`);
+  }
   if (value.meetingNotes !== undefined && typeof value.meetingNotes !== 'boolean') {
     throw new Error(`${label}.meetingNotes must be a boolean`);
   }
@@ -534,6 +538,9 @@ function parseAgent(value, index, ignored) {
     ovAutoRecall: value.ovAutoRecall ?? false,
     soulUri: value.soulUri ?? null,
     scheduler: value.scheduler ?? 'workers',
+    // Whether the router may ask a task's own worker runtime, model and
+    // effort (workers scheduler). Off unless the owner turns it on.
+    taskWorkerChoice: value.taskWorkerChoice ?? false,
     // Legacy: when on, the daemon writes "*": "mention" into a listen.json
     // without "*" at start. Setup moves it into listen.json and drops it.
     // TODO(2027-03-01): Remove no later than this date, with OV_SUPERAGENT_GROUP_ADDRESSED_ONLY.
@@ -839,6 +846,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   // TODO(2027-03-01): Remove no later than this date, with the field: it only seeds listen.json's "*".
   env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
+  env.OV_SUPERAGENT_TASK_WORKER_CHOICE = agent.taskWorkerChoice ? 'true' : 'false';
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
   // Set or removed, so another instance's consent never leaks in.
   if (agent.privacyConsent) env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON = JSON.stringify(agent.privacyConsent.capabilities);

@@ -274,7 +274,7 @@ pull request, a document), and it takes only what is about that result:
 
 | Tool | Does |
 |---|---|
-| `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one. |
+| `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one; with `agents[].taskWorkerChoice`, also the task's own `runtime`, `model` and `effort` (see A task's own runtime, model and effort). |
 | `task_route` | Lines for a task: `owner` (something on the result it works toward or delivered; for an ended task, a new round) or `context` (background for a task at work). Refused for a stopped task, and `context` for an ended one. |
 | `task_stop` | Stops a task and its worker; only when the requester or the owner asks. |
 | `task_list` | The working set (every live task but the dormant ones, named in one line, and the 32 most recently ended), one task in detail, the tasks one person asked for (`for_event`), or a search over titles, dormant tasks included. Each line says how long a task has been working and whether its latest result was sent (how long ago, as which message). |
@@ -451,6 +451,48 @@ reported as before. A failure another runtime would share (a cancelled turn,
 a rejected key, a bad request) moves nothing. A turn whose worker filed its
 final report before the failure is complete: the report stands, and the
 runtime is only marked out.
+
+### A task's own runtime, model and effort
+
+With `agents[].taskWorkerChoice` on (off by default), `task_create` takes a
+task's own `runtime`, `model` and `effort` over the workers' settings. Off,
+the tool has no such fields: the Core refuses them in any call, so a runtime
+or model a person names takes no effect, and the tool tells the router to
+create the task without it and say so. On:
+
+- **When.** The router passes what the owner names for the work; it may pass
+  a stronger or lighter model or effort when the work clearly calls for it,
+  and never a runtime the person did not name. The tool's description gives
+  the workers' own runtime, model and effort, and the runtimes that can start
+  on this machine with their effort levels.
+- **Who.** Only the owner's request chooses: the choice spends the owner's
+  quota. For anyone else's request the router creates the task without one
+  and tells them their choice is not applied; a call that carries one is
+  refused.
+- **Checked.** The runtime must be a worker runtime that can start here
+  (`runtimeAvailability`). The model must be an id that runtime takes, never
+  a name the catalogue lists for another runtime (the refusal tells the router
+  not to add that runtime unless the person named it), and one the runtime
+  lists here where it lists them in full (Codex's and TraeX's model cache,
+  hidden models included; Pi's models with a key; `agy models`). The effort
+  must be a level of the runtime, and of the model when that list says which.
+- **Kept.** What was asked stays with the task through its rounds and moves.
+  A task asked onto a runtime that cannot serve starts, or a fresh round
+  starts, where a task leaving that runtime would go (the workers' runtime,
+  then their fallback), and comes back to the asked runtime when a fresh
+  session starts while it serves. The asked model applies on the runtime it
+  was checked against, the asked effort on any runtime that has that level;
+  elsewhere the task takes the workers' settings for that runtime.
+- **Refused by the CLI.** A turn whose CLI refuses an asked model (Claude Code
+  "There's an issue with the selected model", Codex "The '…' model is not
+  supported") or effort (Codex relaying `unsupported_value` on
+  `reasoning.effort`) runs again at once on the workers' setting; the task
+  stops asking for it. A refusal of a model the workers' settings name fails
+  the turn as before.
+- **Told.** While a task's worker does not run as asked, the `task_create`
+  result and each `[task report]` carry a `worker:` line with what it runs on
+  and why, for the router to tell the person. `/task` shows what was asked,
+  what a CLI refused, and the moves.
 
 ### Slots
 

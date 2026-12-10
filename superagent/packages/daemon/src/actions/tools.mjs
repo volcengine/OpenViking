@@ -21,7 +21,8 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // under task authority, subject to its connector and capability requirements.
 // Both discovery and execution use this metadata; `workersInput` holds
 // the fields a delivery gains with the workers scheduler (the tasks it
-// answers for).
+// answers for), and `workerChoiceInput` those task_create gains on an
+// instance that lets a task choose its worker (agents[].taskWorkerChoice).
 
 const ID = '^[A-Za-z0-9_.:@=+-]{1,256}$';
 const SOURCE = {
@@ -223,7 +224,7 @@ export const TOOLS = [
     name: 'task_create',
     router: true,
     title: 'Hand a request to a worker',
-    description: 'Start a task: a worker in its own session works on the request and reports back to you as a [task report] input; you relay the result. Use it for requests that need more than a few lookups, and for every new piece of work, also when it builds on a task: then pass follows. More work on what a task delivered (a change, fix or re-run of its pull request, branch or document) is not a new task: task_route it there. Pass the event= of the request line(s), the request itself first. The worker reads the original messages; do not restate the request. Pass model and effort only when the work calls for it: a stronger model or higher effort for heavy work, lighter ones for trivial work; omitted, the worker runs on the workers\' defaults. Pass runtime only when the person names the runtime the work should run on.',
+    description: 'Start a task: a worker in its own session works on the request and reports back to you as a [task report] input; you relay the result. Use it for requests that need more than a few lookups, and for every new piece of work, also when it builds on a task: then pass follows. More work on what a task delivered (a change, fix or re-run of its pull request, branch or document) is not a new task: task_route it there. Pass the event= of the request line(s), the request itself first. The worker reads the original messages; do not restate the request.',
     inputSchema: schema({
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'event= values of the input lines that make up the request, oldest first; the first is the one the result answers.' },
@@ -231,11 +232,13 @@ export const TOOLS = [
       note: { type: 'string', maxLength: 400, description: 'Optional, at most 30 words: routing facts only (who asked, constraints the person stated). Never a plan.' },
       leads: { type: 'string', maxLength: 3000, description: 'What your memory lookups for this request turned up, for the worker to start from: one line per useful hit (its viking:// URI and what it says), then the queries you ran. Omit it when they found nothing.' },
       follows: { ...TASK_ID, description: 'The task whose result this separate work builds on: the new worker starts from what that task produced. Not for changing that result itself: that is task_route to that task.' },
-      runtime: { type: 'string', minLength: 1, maxLength: 16, description: 'Optional: the runtime this task\'s worker runs on (pi, codex, traex, claude or agy) instead of the workers\' own. The task comes back to it in later rounds; while it cannot serve, the task runs on the workers\' fallback.' },
-      model: { type: 'string', minLength: 1, maxLength: 100, description: 'Optional: the model this task\'s worker runs on, as the workers\' runtime names it (claude: opus, sonnet, haiku or a full id). Kept through the task\'s rounds.' },
-      effort: { type: 'string', minLength: 1, maxLength: 16, description: 'Optional: the reasoning effort of this task\'s worker, one the workers\' runtime has (low, medium, high, xhigh, max on every one). Kept through the task\'s rounds.' },
       decision_instance: DECISION_INSTANCE,
     }, ['trigger_ids', 'title']),
+    workerChoiceInput: {
+      runtime: { type: 'string', minLength: 1, maxLength: 16, description: 'Optional, only when the person names it: the runtime this task\'s worker runs on instead of the workers\' own, one of those listed above. The task comes back to it in later rounds; while it cannot serve, the task runs where the workers\' tasks go then.' },
+      model: { type: 'string', minLength: 1, maxLength: 100, description: 'Optional: the model this task\'s worker runs on, as the task\'s runtime names it. It applies on that runtime only, through the task\'s rounds.' },
+      effort: { type: 'string', minLength: 1, maxLength: 16, description: 'Optional: the reasoning effort of this task\'s worker, one of the levels listed above for the task\'s runtime. Kept through the task\'s rounds where the runtime has it.' },
+    },
     annotations: LOCAL_WRITE,
   },
   {
@@ -645,16 +648,27 @@ export const TOOLS = [
   },
 ];
 
+// What task_create says on an instance that does not let a task choose its
+// worker (agents[].taskWorkerChoice off): its schema has no such fields, so
+// a person's choice cannot take effect, and the router tells them.
+export const WORKER_CHOICE_OFF = 'This agent does not let a task choose its worker\'s runtime, model or effort: when the person asks for one, create the task without it and tell them the choice is not applied here.';
+
 // A tool as this instance offers it: with the workers scheduler its
 // `workersInput` fields, and on a bot-only Lark instance the bot identity, join
-// the schema as optional properties.
-export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false } = {}) {
+// the schema as optional properties. `workerChoice`: on an instance that lets
+// a task choose its worker, what task_create says of the choice (the
+// runtimes here and the workers' own settings), and its `workerChoiceInput`
+// fields join the schema; otherwise it says WORKER_CHOICE_OFF.
+export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false, workerChoice = null } = {}) {
   const botOnly = larkMessageAccess === 'bot';
+  const choice = Boolean(tool.workerChoiceInput && workerChoice);
   const extra = {
     ...(workers ? tool.workersInput : {}),
+    ...(choice ? tool.workerChoiceInput : {}),
     ...(botOnly && tool.identityInput ? { as: BOT_IDENTITY } : {}),
   };
-  const description = (botOnly && tool.botOnlyDescription) || tool.description;
+  const base = (botOnly && tool.botOnlyDescription) || tool.description;
+  const description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
   if (Object.keys(extra).length === 0 && description === tool.description) return tool;
   return { ...tool, description, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...extra } } };
 }

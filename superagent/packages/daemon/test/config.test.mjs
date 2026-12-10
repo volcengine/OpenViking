@@ -218,6 +218,15 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_SCHEDULER must be one of: legacy, inbox, workers/);
     setEnv('OV_SUPERAGENT_SCHEDULER', undefined);
   });
+  it('lets a task choose its own worker only on an instance that turns it on', () => {
+    setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
+    assert.equal(getConfig().taskWorkerChoice, false);
+    setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', 'true');
+    assert.equal(getConfig().taskWorkerChoice, true);
+    setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', 'false');
+    assert.equal(getConfig().taskWorkerChoice, false);
+    setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
+  });
   it('takes the worker slots from the instance, the built-in counts by default', () => {
     setEnv('OV_SUPERAGENT_WORKER_SLOTS', undefined);
     setEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', undefined);

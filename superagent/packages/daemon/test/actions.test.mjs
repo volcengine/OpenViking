@@ -21,6 +21,7 @@ import { normalizeEvent } from '../src/event.mjs';
 import { Harness } from '../src/harness.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { TaskManager } from '../src/tasks.mjs';
+import { WorkerSettings } from '../src/worker-settings.mjs';
 import { formatInboundLine } from '../src/runtime-input.mjs';
 import { personDirectory, personId } from '../src/ov-person.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
@@ -40,7 +41,8 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   ovTools = null, openVikingConfigPath = undefined,
   owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
-  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined, listen = false, judge = false, onDelivered = null } = {}) {
+  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined, listen = false, judge = false, onDelivered = null,
+  taskWorkerChoice = undefined } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
   fs.mkdirSync(workspace);
@@ -55,7 +57,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
     hasTurnInput: (seq) => seq === currentInput,
     config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
       larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
-      ...(scheduler !== undefined ? { scheduler } : {}) },
+      ...(scheduler !== undefined ? { scheduler } : {}), ...(taskWorkerChoice !== undefined ? { taskWorkerChoice } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress, onStaleDecision,
     onDelivered, listen: listenFile,
     logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
@@ -2317,7 +2319,7 @@ describe('inbox scheduler', () => {
 });
 
 describe('workers scheduler', () => {
-  function attachTasks(service, store, workspace, runtime = 'pi') {
+  function attachTasks(service, store, workspace, runtime = 'pi', { runtimes = null, ...here } = {}) {
     const turns = [];
     const executor = {
       start({ task, prompt, authority }) {
@@ -2329,8 +2331,8 @@ describe('workers scheduler', () => {
       },
     };
     const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
-    const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, lineFor: (row) => `line ${row.seq}` });
-    service.attachTasks(tasks, { runtime: () => runtime, supports: (id) => ['pi', 'codex', 'traex', 'claude'].includes(id) });
+    const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, lineFor: (row) => `line ${row.seq}`, runtimes });
+    service.attachTasks(tasks, { runtime: () => runtime, supports: (id) => ['pi', 'codex', 'traex', 'claude'].includes(id), ...here });
     return { tasks, turns };
   }
 
@@ -2688,27 +2690,84 @@ describe('workers scheduler', () => {
       (error) => error.code === 'invalid_input' && /A \[context\] line asks nothing of you/.test(error.message), 'context is ignored, not handed back');
   });
 
-  it('task_create takes a runtime for the task\'s worker, and checks the model and effort against it', async (t) => {
+  it('task_create offers no worker choice unless the instance turns it on, and refuses one with what to tell the person', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
-    // Workers run on pi.
-    const { tasks, turns } = attachTasks(service, store, workspace);
-    store.ingest(chatEvent({ messageId: 'om_runtimeOrigin1', chatType: 'group', content: '用 claude 重构整个模块' }));
-    const refused = (input, pattern) => assert.rejects(call('task_create', { trigger_ids: ['message:om_runtimeOrigin1'], title: '重构', ...input }),
-      (error) => error.code === 'invalid_input' && pattern.test(error.message));
-    // Not a worker runtime, or one this instance's workers cannot run on.
-    await refused({ runtime: 'volc' }, /workers cannot run on "volc"\. Pass one of codex, traex, claude, pi, or omit runtime/);
-    await refused({ runtime: 'agy' }, /workers cannot run on "agy"/);
-    // The effort is one the asked runtime has, not one the workers' runtime has.
-    await refused({ runtime: 'claude', effort: 'off' }, /the asked runtime is claude, whose effort is one of low, medium, high, xhigh, max; got "off"/);
-    // A model the catalogue lists for another runtime is not this runtime's.
-    await refused({ runtime: 'codex', model: 'opus' }, /"opus" is a claude model and the worker would run on codex\. Pass a model codex takes/);
-    await refused({ runtime: 'claude', model: 'deepseek-official/deepseek-flash' }, /is a dsh model and the worker would run on claude, which names sonnet, opus, haiku, fable or takes a full model id/);
-    await refused({ runtime: 'claude', model: '--dangerously-skip-permissions' }, /model must be a model id/);
+    const { tasks } = attachTasks(service, store, workspace);
+    const definition = service.tools().find((tool) => tool.name === 'task_create');
+    assert.deepEqual(['runtime', 'model', 'effort'].filter((key) => key in definition.inputSchema.properties), []);
+    assert.match(definition.description, /does not let a task choose its worker's runtime, model or effort: when the person asks for one, create the task without it and tell them/);
+    store.ingest(chatEvent({ messageId: 'om_choiceOff12345', chatType: 'p2p', senderId: OWNER.id, content: '用 claude 的 opus 跑' }));
+    for (const [input, fields] of [
+      [{ runtime: 'claude' }, 'runtime'],
+      [{ model: 'opus', effort: 'max' }, 'model, effort'],
+    ]) {
+      await assert.rejects(call('task_create', { trigger_ids: ['message:om_choiceOff12345'], title: '重构', ...input }),
+        (error) => error.code === 'worker_choice_off'
+          && error.message.includes(`does not let a task choose its worker's ${fields}. Create the task without`)
+          && /tell the person their choice is not applied here/.test(error.message));
+    }
+    assert.equal(tasks.get('t1'), null, 'a refused call creates nothing');
+  });
+
+  it('task_create takes the owner\'s runtime, model and effort for a task\'s worker, checked against what runs here', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
+    // Workers run on pi; qoder is supported but not installed here, and
+    // codex lists its models with their effort levels.
+    const { tasks, turns } = attachTasks(service, store, workspace, 'pi', {
+      supports: (id) => ['pi', 'codex', 'traex', 'claude', 'qoder'].includes(id),
+      available: (id) => id !== 'qoder',
+      modelFor: (id) => (id === 'pi' ? { model: 'openai/gpt-6-luna', effort: 'high' } : { model: null, effort: null }),
+      models: async (id) => (id === 'codex' ? [{ id: 'gpt-6-astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
+        { id: 'gpt-6-luna', efforts: [] }] : null),
+    });
+    const definition = service.tools().find((tool) => tool.name === 'task_create');
+    assert.deepEqual(['runtime', 'model', 'effort'].filter((key) => key in definition.inputSchema.properties), ['runtime', 'model', 'effort']);
+    assert.match(definition.description, /when anyone else names one, create the task without it and tell them their choice is not applied/);
+    assert.match(definition.description, /never pass a runtime the owner did not name, also not to make a model fit/);
+    assert.match(definition.description, /Workers run on pi \(model openai\/gpt-6-luna, effort high\)\. Runtimes here: codex \(effort none, minimal, low, medium, high, xhigh, max, ultra\); traex \(.*\); claude \(effort low, medium, high, xhigh, max\); pi \(.*\)\.$/);
+    assert.doesNotMatch(definition.description, /qoder/, 'a runtime that cannot start here is not offered');
+
+    store.ingest(chatEvent({ messageId: 'om_runtimeOrigin1', chatType: 'group', senderId: OWNER.id, content: '用 claude 重构整个模块' }));
+    store.ingest(chatEvent({ messageId: 'om_runtimeOther12', chatType: 'group', content: '用 opus 跑' }));
+    const refused = (input, code, pattern, trigger = 'om_runtimeOrigin1') => assert.rejects(
+      call('task_create', { trigger_ids: [`message:${trigger}`], title: '重构', ...input }),
+      (error) => error.code === code && pattern.test(error.message));
+    for (const [input, code, pattern, trigger] of [
+      // Only the owner's request chooses; anyone may still have a task.
+      [{ model: 'opus' }, 'not_owner', /only the owner may choose a task's worker runtime, model or effort.*tell the person their choice is not applied/, 'om_runtimeOther12'],
+      // Not a worker runtime, or one that cannot start here.
+      [{ runtime: 'volc' }, 'invalid_input', /workers cannot run on "volc" here\. Pass one of codex, traex, claude, pi, or omit runtime/],
+      [{ runtime: 'qoder' }, 'invalid_input', /workers cannot run on "qoder" here/],
+      // The effort is one the asked runtime has, and its model too when listed.
+      [{ runtime: 'claude', effort: 'off' }, 'invalid_input', /claude has effort low, medium, high, xhigh, max; got "off"/],
+      [{ runtime: 'codex', model: 'gpt-6-astra', effort: 'minimal' }, 'invalid_input', /gpt-6-astra on codex has effort low, medium, high, xhigh, max, ultra; got "minimal"/],
+      // A model the runtime does not list here, where it lists them in full.
+      [{ runtime: 'codex', model: 'gpt-9-ultra-pro' }, 'invalid_input', /codex here has no model "gpt-9-ultra-pro"; it lists gpt-6-astra, gpt-6-luna\. Pass one of those, or omit model/],
+      // A model of another runtime is never a reason to pass that runtime.
+      [{ runtime: 'codex', model: 'opus' }, 'invalid_input', /"opus" is a claude model, and this task's worker runs on codex\. Do not pass runtime claude for it unless the person named that runtime: ask them/],
+      [{ model: 'opus' }, 'invalid_input', /"opus" is a claude model, and this task's worker runs on pi/],
+      [{ runtime: 'claude', model: 'deepseek-official/deepseek-flash' }, 'invalid_input', /is a dsh model, and this task's worker runs on claude, which names sonnet, opus, haiku, fable or takes a full model id/],
+      [{ runtime: 'claude', model: '--dangerously-skip-permissions' }, 'invalid_input', /model must be a model id/],
+    ]) await refused(input, code, pattern, trigger);
     assert.equal(tasks.get('t1'), null, 'a refused call creates nothing');
 
     const created = await call('task_create', { trigger_ids: ['message:om_runtimeOrigin1'], title: '重构', runtime: ' Claude ', model: 'opus', effort: 'max' });
-    assert.match(created.text, /^Created t1 \(runtime claude, model opus, effort max\): a worker is on it\./);
-    assert.deepEqual(['runtime', 'asked_runtime', 'model', 'effort'].map((key) => turns[0].task[key]), ['claude', 'claude', 'opus', 'max']);
+    assert.match(created.text, /^Created t1 \(runtime claude, model opus, effort max\): a worker is on it\. Acknowledge/);
+    assert.deepEqual(['runtime', 'asked_runtime', 'model', 'effort', 'asked_model_runtime'].map((key) => turns[0].task[key]), ['claude', 'claude', 'opus', 'max', 'claude']);
+    // A listed model is taken as the list spells it.
+    store.ingest(chatEvent({ messageId: 'om_runtimeOrigin2', chatType: 'p2p', senderId: OWNER.id, content: '用 codex 的 GPT-6-Astra' }));
+    await call('task_create', { trigger_ids: ['message:om_runtimeOrigin2'], title: '另一件', runtime: 'codex', model: 'GPT-6-Astra', effort: 'ultra' });
+    assert.deepEqual(['runtime', 'model', 'effort'].map((key) => tasks.get('t2')[key]), ['codex', 'gpt-6-astra', 'ultra']);
+  });
+
+  it('task_create says where a task asked onto a runtime that cannot serve starts instead, for the person', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
+    const settings = new WorkerSettings({ store, router: () => ({ runtime: 'pi', model: 'openai/gpt-6-luna', effort: 'high' }) });
+    settings.markUnavailable('claude', 'Claude AI usage limit reached');
+    attachTasks(service, store, workspace, 'pi', { runtimes: settings, modelFor: (id) => settings.modelFor(id) });
+    store.ingest(chatEvent({ messageId: 'om_claudeIsOut123', chatType: 'p2p', senderId: OWNER.id, content: '用 claude 的 opus 跑' }));
+    const created = await call('task_create', { trigger_ids: ['message:om_claudeIsOut123'], title: '跑', runtime: 'claude', model: 'opus' });
+    assert.match(created.text, /^Created t1 \(runtime claude, model opus\): a worker is on it\. Its worker starts on pi \(model openai\/gpt-6-luna, effort high\), not as asked: claude cannot serve now \(its quota or usage limit is used up\); model opus is one of claude: tell the person\./);
   });
 
   it('refuses a task on a runtime workers do not run on', async (t) => {

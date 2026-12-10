@@ -17,7 +17,7 @@ import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-in
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
-import { settingsModels } from './settings-models.mjs';
+import { settingsModels, workerModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, listenStatusText, nextDraft, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
@@ -412,7 +412,13 @@ export class PersonalAgentDaemon {
           logger: this.logger.child({ component: 'tasks' }),
           recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         });
-        this.actions.attachTasks(this.tasks, { runtime: () => this.workerSettings.forNewWork(), supports: (id) => executor.supports(id) });
+        this.actions.attachTasks(this.tasks, {
+          runtime: () => this.workerSettings.forNewWork(),
+          supports: (id) => executor.supports(id),
+          available: (id) => this.runtimesAvailableHere()[id]?.available === true,
+          modelFor: (id) => this.workerSettings.modelFor(id),
+          models: (id) => workerModels(id, this.config),
+        });
       }
       this.harness = new Harness({
         listen: new Listen({

@@ -8,7 +8,7 @@ import { draftRules } from './conversation-policy.mjs';
 import { chatTag, chatTypeTag, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
-import { classifyWorkerFailure } from './worker-settings.mjs';
+import { classifyWorkerFailure, refusedSetting } from './worker-settings.mjs';
 import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 
 // Workers (agents[].scheduler = workers). The main session is the router: it
@@ -276,14 +276,22 @@ const COLUMNS = [
   ['tasks', 'effort', 'TEXT'],
   ['tasks', 'last_session', 'TEXT'],
   // The model and effort task_create asked for this task, over the workers'
-  // settings. They stay with it through its rounds; a move to another runtime
-  // drops the model (it names one of the runtime it left) and keeps the effort
-  // when that runtime has it.
+  // settings (agents[].taskWorkerChoice). They stay with it through its
+  // rounds and its moves, and apply where they can (settingsFor): the model on
+  // the runtime it was asked for (asked_model_runtime), the effort on a
+  // runtime that has it.
   ['tasks', 'asked_model', 'TEXT'],
   ['tasks', 'asked_effort', 'TEXT'],
   // The runtime task_create asked for this task. It stays for good: a round
   // that starts a fresh session goes back to it, unless it cannot serve then.
   ['tasks', 'asked_runtime', 'TEXT'],
+  ['tasks', 'asked_model_runtime', 'TEXT'],
+  // What a worker's CLI refused of what was asked (JSON [{what, value,
+  // runtime, round, error}]): the task stopped asking for it (dropAsked).
+  ['tasks', 'asked_refused', "TEXT NOT NULL DEFAULT '[]'"],
+  // How the worker that filed a report ran, when that was not what was asked
+  // (workerLine); the router is told with the report.
+  ['task_reports', 'worker', "TEXT NOT NULL DEFAULT ''"],
 ];
 
 // Lookups on every input line, so that they cost the same with ten thousand
@@ -311,6 +319,17 @@ function clip(text, chars) {
 // for a daemon-authenticated input line.
 function quoted(text) {
   return String(text ?? '').split('\n').map((line) => `| ${line}`).join('\n');
+}
+
+// What a worker's CLI refused of what task_create asked for a task
+// (asked_refused): [{ what, value, runtime, round, error }].
+function refusals(task) {
+  try {
+    const list = JSON.parse(task?.asked_refused || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
 }
 
 // Overlapping character pairs: a crude tokenizer that works for Chinese and
@@ -508,9 +527,10 @@ export class TaskManager {
     const where = task.origin_chat ? `chat=${chatTag(metadataTag(task.origin_chat), task.origin_thread)}` : `source=${task.origin_source}`;
     const delivery = this.delivery(task);
     const rounds = task.round > 1 ? ` (${task.round} rounds)` : '';
-    // What task_create asked its worker to run on.
+    // What task_create asked its worker to run on, and what a CLI refused of it.
     const asked = [task.asked_runtime && `runtime ${task.asked_runtime}`, task.asked_model && `model ${task.asked_model}`,
-      task.asked_effort && `effort ${task.asked_effort}`].filter(Boolean);
+      task.asked_effort && `effort ${task.asked_effort}`,
+      ...refusals(task).map((entry) => `${entry.what} ${entry.value} refused by ${entry.runtime}`)].filter(Boolean);
     const from = this.movedFrom(task);
     const head = `${task.id} [${task.status}] "${oneLine(task.title)}" for ${task.requester_name ?? 'unknown'} in ${where}${rounds}${asked.length ? ` (${asked.join(', ')})` : ''}${from ? ` (moved from ${from} to ${task.runtime})` : ''}${task.parent_id ? ` (follows ${task.parent_id})` : ''}${this.progressNote(task, delivery)}`;
     if (!detail) return head;
@@ -763,22 +783,23 @@ export class TaskManager {
     fs.mkdirSync(workdir, { recursive: true });
     // A task asked onto a runtime starts there, whatever workers run on now.
     if (askedRuntime) runtime = askedRuntime;
-    const asked = { model: model || null, effort: effort || null };
+    // An asked model is one of the runtime it was checked against.
+    const asked = { asked_model: model || null, asked_model_runtime: model ? runtime : null, asked_effort: effort || null };
     const settings = this.settingsFor(runtime, asked);
     this.transaction(() => {
       this.db.prepare(`INSERT INTO tasks(id, title, status, origin_seq, origin_event, origin_instance, origin_scope, origin_chat,
         origin_thread, origin_message, origin_chat_type, origin_source, requester_id, requester_name, note, leads, runtime, model, effort,
-        asked_model, asked_effort, asked_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
-        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        asked_model, asked_effort, asked_runtime, asked_model_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
+        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, clip(title, 120), origin.seq, origin.event_id, origin.connector_instance, origin.scope_key, origin.chat_id ?? null,
         origin.thread_id ?? null, origin.message_id ?? null, origin.chat_type ?? null, origin.source, origin.sender_id ?? null,
         requester, clip(note, 400), clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort,
-        asked.model, asked.effort, askedRuntime || null, randomUUID(), workdir, parent, time, time,
+        asked.asked_model, asked.asked_effort, askedRuntime || null, asked.asked_model_runtime, randomUUID(), workdir, parent, time, time,
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
       for (const row of rows) this.addInput(id, row, 'owner', 1);
-      // The asked runtime is out of quota: the task starts where new work
-      // goes then, as a move off it (the asked model stays behind).
+      // The asked runtime cannot serve now: the task starts where a task
+      // leaving it would go, as a move off it; the asked model waits for it.
       const start = askedRuntime ? this.startRuntime(askedRuntime) : null;
       if (start && start !== askedRuntime) {
         this.handOver(this.get(id), start, { reason: 'exhausted', detail: this.runtimes?.unavailable?.(askedRuntime)?.reason ?? '' });
@@ -873,7 +894,7 @@ export class TaskManager {
     } else if (this.runtimes && session !== 'kept') {
       // A fresh session on the same runtime: the model and effort set for it
       // now, under what task_create asked for this task.
-      const settings = this.settingsFor(task.runtime, { model: task.asked_model, effort: task.asked_effort });
+      const settings = this.settingsFor(task.runtime, task);
       this.db.prepare('UPDATE tasks SET model = ?, effort = ? WHERE id = ?').run(settings.model, settings.effort, task.id);
     }
     return this.roundOf({ ...task, round: number });
@@ -898,14 +919,59 @@ export class TaskManager {
 
   // The model and effort a task starting on `runtime` takes: '' for the CLI's
   // own default, null (a task without settings follows the router's) when
-  // there are no worker settings. What task_create asked for the task
-  // (`asked`) goes before either.
-  settingsFor(runtime, asked = {}) {
+  // there are no worker settings. What task_create asked for the task goes
+  // before either where it applies: the model on the runtime it was asked
+  // for (a model of one runtime means nothing on another), the effort on a
+  // runtime that has that level.
+  settingsFor(runtime, { asked_model = null, asked_model_runtime = null, asked_effort = null } = {}) {
     const set = this.runtimes && runtime ? this.runtimes.modelFor(runtime) : null;
+    const model = asked_model && (asked_model_runtime ?? runtime) === runtime ? asked_model : null;
+    const levels = this.runtimes?.efforts?.(runtime) ?? null;
+    const effort = asked_effort && (!levels || levels.includes(asked_effort)) ? asked_effort : null;
     return {
-      model: asked.model || (set ? set.model ?? '' : null),
-      effort: asked.effort || (set ? set.effort ?? '' : null),
+      model: model || (set ? set.model ?? '' : null),
+      effort: effort || (set ? set.effort ?? '' : null),
     };
+  }
+
+  // A worker's CLI refused the model or effort task_create asked for this
+  // task, which its turn ran on (refusedSetting): the task stops asking for
+  // it, takes the workers' setting instead, and records the refusal for the
+  // router (workerLine). False when the refused value was not an asked one.
+  dropAsked(task, what, error) {
+    const value = what === 'model' ? task.asked_model : task.asked_effort;
+    if (!value || value !== task[what]) return false;
+    const rest = { ...task, [`asked_${what}`]: null };
+    const settings = this.settingsFor(task.runtime, rest);
+    const refused = [...refusals(task), { what, value, runtime: task.runtime, round: task.round ?? 1, error: clip(oneLine(error), 300) }];
+    this.db.prepare(`UPDATE tasks SET asked_${what} = NULL, model = ?, effort = ?, asked_refused = ?, updated_at_ms = ? WHERE id = ?`)
+      .run(settings.model, settings.effort, JSON.stringify(refused), this.now(), task.id);
+    this.recordActivity('task.asked_refused', {
+      summary: `${task.id} ${task.runtime} refused ${what} ${value}: ${clip(oneLine(error), 160)}`,
+      metadata: { task: task.id, round: task.round ?? 1, runtime: task.runtime, what, value },
+    });
+    return true;
+  }
+
+  // How a task's worker runs when that is not what task_create asked for it,
+  // for the report the router relays (task_reports.worker): another runtime
+  // than the asked one, an asked model or effort that does not apply there,
+  // or one a CLI refused this round. '' when it runs as asked, or nothing was
+  // asked.
+  workerLine(task) {
+    const refused = refusals(task).filter((entry) => (entry.round ?? 1) === (task.round ?? 1));
+    const runtime = task.asked_runtime && task.runtime !== task.asked_runtime ? task.asked_runtime : null;
+    const model = task.asked_model && task.model !== task.asked_model ? task.asked_model : null;
+    const effort = task.asked_effort && task.effort !== task.asked_effort ? task.asked_effort : null;
+    if (!runtime && !model && !effort && !refused.length) return '';
+    const ran = [task.model ? `model ${task.model}` : 'its default model', task.effort ? `effort ${task.effort}` : 'its default effort'];
+    const why = [
+      runtime && `${runtime} ${this.runtimes?.unavailable?.(runtime) ? 'cannot serve now (its quota or usage limit is used up)' : 'could not serve when this worker started'}`,
+      model && `model ${model} is one of ${task.asked_model_runtime ?? task.asked_runtime ?? 'another runtime'}`,
+      effort && `${task.runtime} has no effort ${effort}`,
+      ...refused.map((entry) => `${entry.runtime} refused ${entry.what} ${entry.value} (${JSON.stringify(clip(entry.error, 160))})`),
+    ].filter(Boolean);
+    return `on ${task.runtime} (${ran.join(', ')}), not as asked: ${why.join('; ')}`;
   }
 
   // Moves a task to another runtime. A task that has worked leaves a session
@@ -914,9 +980,8 @@ export class TaskManager {
   // task's directory stays where it is. Called inside a transaction.
   handOver(task, to, { reason, detail = '' }) {
     const from = task.runtime;
-    // The effort task_create asked for goes along when the new runtime has it.
-    const effort = task.asked_effort && this.runtimes?.efforts?.(to)?.includes(task.asked_effort) ? task.asked_effort : null;
-    const settings = this.settingsFor(to, { effort });
+    // What task_create asked for stays with the task, applied where it can be.
+    const settings = this.settingsFor(to, task);
     if (task.turns > 0) {
       const session = task.last_session ?? task.native_session ?? null;
       let transcript = null;
@@ -927,8 +992,8 @@ export class TaskManager {
         task.id, task.round ?? 1, task.turns, from, task.model ?? this.runtimes?.modelFor?.(from)?.model ?? null, session, transcript, to, settings.model, reason,
         clip(detail, 600), this.now());
     }
-    this.db.prepare(`UPDATE tasks SET runtime = ?, model = ?, effort = ?, asked_model = NULL, asked_effort = ?, native_session = NULL,
-      last_session = NULL, updated_at_ms = ? WHERE id = ?`).run(to, settings.model, settings.effort, effort, this.now(), task.id);
+    this.db.prepare('UPDATE tasks SET runtime = ?, model = ?, effort = ?, native_session = NULL, last_session = NULL, updated_at_ms = ? WHERE id = ?')
+      .run(to, settings.model, settings.effort, this.now(), task.id);
     this.recordActivity('task.runtime_switched', {
       summary: `${task.id} ${from} → ${to} (${reason})${detail ? `: ${clip(detail, 160)}` : ''}`,
       metadata: { task: task.id, round: task.round ?? 1, from, to, reason, handover: task.turns > 0 },
@@ -1157,8 +1222,9 @@ export class TaskManager {
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
     const reportArtifacts = [...new Set(artifacts.map((item) => clip(item, 300)))];
-    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1, JSON.stringify(reportArtifacts));
+    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json, worker)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1,
+      JSON.stringify(reportArtifacts), this.workerLine(task));
     const known = JSON.parse(task.artifacts_json);
     const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
     this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
@@ -1440,6 +1506,14 @@ export class TaskManager {
     const failure = result.error ? classifyWorkerFailure(result.error) : null;
     if (failure?.exhausted) this.runtimes?.markUnavailable?.(task.runtime, result.error);
     if (failed && failure.exhausted && this.moveOff(task, 'exhausted', result.error)) return;
+    // The CLI refused a model or effort task_create asked for: the turn runs
+    // again at once on the workers' setting, and the report says so.
+    const refused = failed && !failure.exhausted ? refusedSetting(result.error, { model: task.model, effort: task.effort }) : null;
+    if (refused && this.dropAsked(task, refused, result.error)) {
+      this.setStatus(taskId, 'queued');
+      this.request(taskId);
+      return;
+    }
     // A passing failure (one the CLI calls transient, or one the router's
     // failure policy calls recoverable; never a used-up quota, which would only
     // fail again here) runs the turn again; so does one whose resumed session
@@ -1462,9 +1536,9 @@ export class TaskManager {
       // No final report: the worker's last words are its answer, marked as
       // such; a failed turn reports the failure.
       const state = result.error ? 'failed' : 'done';
-      const id = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round)
-        VALUES (?, ?, ?, ?, '', 0, ?, ?)`).run(taskId, state, clip(result.error ?? structured?.summary ?? '', 4_000),
-        clip(result.error ? '' : result.text, 20_000), this.now(), task.round ?? 1).lastInsertRowid;
+      const id = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, worker)
+        VALUES (?, ?, ?, ?, '', 0, ?, ?, ?)`).run(taskId, state, clip(result.error ?? structured?.summary ?? '', 4_000),
+        clip(result.error ? '' : result.text, 20_000), this.now(), task.round ?? 1, this.workerLine(task)).lastInsertRowid;
       report = this.db.prepare('SELECT * FROM task_reports WHERE id = ?').get(id);
       if (!result.error && result.text) this.db.prepare('UPDATE tasks SET draft = ? WHERE id = ?').run(clip(result.text, 20_000), taskId);
     }
@@ -1539,6 +1613,8 @@ export class TaskManager {
       `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)} message_id=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
       // The router's own routing note, such as where the result goes.
       ...(task.note ? [`note: ${oneLine(task.note)}`] : []),
+      // The worker did not run as task_create asked: the requester should know.
+      ...(report.worker ? [`worker: ran ${oneLine(report.worker)}. Say so when you relay this.`] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),
       ...(again ? [`You were shown this report before and have not answered for ${task.id}: relay it now with task_ids=["${task.id}"], or, if a reply you already sent covers it, call stay_silent on its origin event= with task_ids=["${task.id}"].`] : []),
       // This is execution context, not a compact task-list preview. Keep the
@@ -1927,6 +2003,7 @@ export class TaskManager {
       turnStartedAt: this.running.get(task.id)?.startedAt ?? null,
       chatName: this.chatName(task.origin_chat),
       movedFrom: this.movedFrom(task),
+      refused: refusals(task),
       report: delivery ? { id: delivery.reportId, state: delivery.reportState, createdAt: delivery.createdAt,
         delivery: delivery.state, sentAt: delivery.sent?.at ?? null } : null,
     };

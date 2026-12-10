@@ -61,8 +61,12 @@ it('shows capacity and the effective worker fallback only to the direct-chat own
   const lines = elements.filter(({ tag }) => tag === 'markdown').flatMap(({ content }) => content.split('\n'));
   assert.ok(lines.includes("<font color='grey'>新任务 Runtime</font>　traex"));
   assert.ok(lines.includes("<font color='grey'>模型</font>　备用模型"));
+  // agents[].taskWorkerChoice: off unless the instance turns it on.
+  assert.ok(lines.includes("<font color='grey'>按任务指定</font>　关"));
   assert.ok(lines.some((line) => /排队 \*\*1\*\*/.test(line)));
   assert.ok(lines.some((line) => /^<font color='orange'>首选 Runtime 暂停接单/.test(line)), 'why the header is orange');
+  settings.config = { taskWorkerChoice: true };
+  assert.match((await query('p2p', true)).text, /^按任务指定：开：router 可为单个任务指定 Runtime、模型和档位$/m);
   for (const refused of [await query('group', true), await query('p2p', false), await query('p2p', true, 'stop')]) {
     assert.equal(refused.ok, false);
     assert.doesNotMatch(refused.text, /备用模型|2 \/ 3/);
