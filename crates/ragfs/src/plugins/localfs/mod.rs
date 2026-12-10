@@ -6,6 +6,8 @@
 use async_trait::async_trait;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use std::io::{self, ErrorKind};
 
@@ -13,17 +15,17 @@ use grep_regex::RegexMatcher;
 use grep_searcher::{
     BinaryDetection, Searcher, SearcherBuilder, Sink, SinkContext, SinkContextKind, SinkMatch,
 };
-use ignore::WalkBuilder;
+use ignore::{WalkBuilder, WalkState};
 
 use crate::core::context::FsContextView;
 use crate::core::errors::{Error, Result};
 use crate::core::filesystem::{validate_virtual_path, FileSystem};
 use crate::core::glob::{decode_offset_token, encode_offset_token, PreparedGlob};
-use crate::core::grep::GrepLineCollector;
+use crate::core::grep::{default_grep_concurrency, GrepLineCollector, GrepThreadReservation};
 use crate::core::plugin::ServicePlugin;
 use crate::core::types::{
-    ConfigParameter, FileInfo, GlobEntry, GlobPage, GrepContextLine, GrepOptions, GrepResult,
-    PluginConfig, WriteFlag,
+    ConfigParameter, ConfigValue, FileInfo, GlobEntry, GlobPage, GrepContextLine, GrepOptions,
+    GrepResult, PluginConfig, WriteFlag,
 };
 
 struct LocalGrepSink<'a> {
@@ -92,6 +94,8 @@ impl Sink for LocalGrepSink<'_> {
 pub struct LocalFileSystem {
     /// Base path of the mounted directory
     base_path: PathBuf,
+    /// Grep directories with a parallel walk (for NAS-backed mounts).
+    parallel_grep: bool,
 }
 
 impl LocalFileSystem {
@@ -127,7 +131,19 @@ impl LocalFileSystem {
 
         Ok(Self {
             base_path: canonical,
+            parallel_grep: false,
         })
+    }
+
+    /// Enable the parallel grep walk for this mount.
+    ///
+    /// Intended for locally-mounted NAS volumes where per-file I/O latency
+    /// dominates: directory traversal switches from the sequential
+    /// `WalkBuilder::build()` iterator to `WalkBuilder::build_parallel()`
+    /// with the shared grep concurrency window.
+    pub fn with_parallel_grep(mut self, enabled: bool) -> Self {
+        self.parallel_grep = enabled;
+        self
     }
 
     /// Resolve a virtual path to actual local path
@@ -425,11 +441,16 @@ impl LocalFileSystem {
     /// - respect .gitignore/.ignore
     /// - skip hidden files/dirs by default
     /// - skip binary files by default
+    ///
+    /// When `parallel` is set (NAS-backed mounts), directory traversal uses
+    /// `WalkBuilder::build_parallel()` with the shared grep concurrency
+    /// window instead of the sequential iterator.
     fn grep_via_libs(
         base_path: &Path,
         virtual_path: &str,
         pattern: &str,
         options: GrepOptions<'_>,
+        parallel: bool,
     ) -> Result<GrepResult> {
         let local_root = Self::resolve_virtual_path(base_path, virtual_path);
         if !local_root.exists() {
@@ -510,6 +531,27 @@ impl LocalFileSystem {
             builder.max_depth(Some(1));
         }
 
+        // NAS-backed mounts walk the directory in parallel: per-file I/O
+        // latency dominates there, so the shared grep concurrency window
+        // replaces the sequential iterator.
+        if parallel {
+            // Reserve against the process-wide thread budget so concurrent
+            // greps share the walk window instead of each fanning out fully.
+            let reservation =
+                GrepThreadReservation::acquire(Self::grep_walk_threads(options.max_threads));
+            let threads = reservation.threads();
+            let out = Self::grep_dir_parallel(
+                &mut builder,
+                &matcher,
+                &local_root,
+                &exclude_rel,
+                options,
+                limit,
+                threads,
+            );
+            return Ok(out);
+        }
+
         for dent in builder.build() {
             if out.count >= limit {
                 break;
@@ -555,6 +597,132 @@ impl LocalFileSystem {
         }
 
         Ok(out)
+    }
+
+    /// Requested thread window for the parallel directory walk.
+    ///
+    /// `max_threads` is the caller's estimate of the work under the query root
+    /// (the number of indexed records). It shrinks the walk for small
+    /// directories but never below `ignore`'s own default (`min(cores, 12)`),
+    /// so an under-estimate cannot make traversal slower than a plain
+    /// `WalkParallel`. Without an estimate the full grep concurrency window
+    /// is used. The returned window is the per-request maximum; the caller
+    /// scales it against the process-wide budget before spawning threads.
+    fn grep_walk_threads(max_threads: Option<usize>) -> usize {
+        let ignore_default = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(12);
+        max_threads.map_or_else(default_grep_concurrency, |n| {
+            n.clamp(ignore_default, default_grep_concurrency())
+        })
+    }
+
+    /// Parallel directory grep over the same WalkBuilder configuration as
+    /// the sequential path, using `threads` (the budgeted walk window).
+    ///
+    /// Mirrors s3fs's `grep_files_concurrent`: per-worker searchers and
+    /// matcher clones, an atomic matched counter for lock-free early
+    /// termination, and a mutex-guarded shared result.
+    fn grep_dir_parallel(
+        builder: &mut WalkBuilder,
+        matcher: &RegexMatcher,
+        local_root: &Path,
+        exclude_rel: &Option<String>,
+        options: GrepOptions<'_>,
+        limit: usize,
+        threads: usize,
+    ) -> GrepResult {
+        builder.threads(threads);
+        let shared = Arc::new(Mutex::new(GrepResult::new()));
+        let matched_count = Arc::new(AtomicUsize::new(0));
+
+        builder.build_parallel().run(|| {
+            let mut searcher = SearcherBuilder::new()
+                .line_number(true)
+                .binary_detection(BinaryDetection::quit(b'\x00'))
+                .before_context(options.before_context)
+                .after_context(options.after_context)
+                .build();
+            let matcher = matcher.clone();
+            let shared = Arc::clone(&shared);
+            let matched_count = Arc::clone(&matched_count);
+            Box::new(move |dent| {
+                if matched_count.load(Ordering::Acquire) >= limit {
+                    return WalkState::Quit;
+                }
+
+                let dent = match dent {
+                    Ok(d) => d,
+                    Err(_) => return WalkState::Continue,
+                };
+                if !dent.file_type().map(|t| t.is_file()).unwrap_or(false) {
+                    return WalkState::Continue;
+                }
+
+                let file_path = dent.path().to_path_buf();
+                let file_virtual = match Self::local_to_query_relative_path(local_root, &file_path)
+                {
+                    Some(p) => p,
+                    None => return WalkState::Continue,
+                };
+
+                if let Some(excl_rel) = exclude_rel.as_deref() {
+                    if Self::is_excluded_virtual(&file_virtual, excl_rel) {
+                        return WalkState::Continue;
+                    }
+                }
+
+                if let Some(max_depth) = options.level_limit {
+                    if Self::virtual_depth(&file_virtual) > max_depth {
+                        return WalkState::Continue;
+                    }
+                }
+
+                let remaining = limit.saturating_sub(matched_count.load(Ordering::Acquire));
+                if remaining == 0 {
+                    return WalkState::Quit;
+                }
+
+                // Per-file options: exclude and level filtering already ran
+                // above, so only the context window is forwarded.
+                let file_options = GrepOptions {
+                    exclude_path: None,
+                    level_limit: None,
+                    ..options
+                };
+
+                let mut local = GrepResult::new();
+                Self::grep_file_via_searcher(
+                    &mut searcher,
+                    &matcher,
+                    &file_path,
+                    file_virtual,
+                    file_options,
+                    remaining,
+                    &mut local,
+                );
+
+                {
+                    let mut r = shared.lock().unwrap();
+                    for m in local.matches {
+                        if r.count >= limit {
+                            break;
+                        }
+                        r.matches.push(m);
+                        r.count += 1;
+                    }
+                    matched_count.store(r.count, Ordering::Release);
+                }
+
+                if matched_count.load(Ordering::Acquire) >= limit {
+                    return WalkState::Quit;
+                }
+                WalkState::Continue
+            })
+        });
+
+        let mut guard = shared.lock().unwrap();
+        std::mem::take(&mut *guard)
     }
 
     fn grep_file_via_searcher(
@@ -1185,8 +1353,10 @@ impl FileSystem for LocalFileSystem {
         let level_limit = options.level_limit;
         let before_context = options.before_context;
         let after_context = options.after_context;
+        let max_threads = options.max_threads;
 
         // Directory walking and file reads are blocking I/O.
+        let parallel_grep = self.parallel_grep;
         Self::run_blocking_fs(move || {
             let options = GrepOptions {
                 recursive,
@@ -1196,12 +1366,14 @@ impl FileSystem for LocalFileSystem {
                 level_limit,
                 before_context,
                 after_context,
+                max_threads,
             };
             LocalFileSystem::grep_via_libs(
                 base_path.as_path(),
                 &path_owned,
                 &pattern_owned,
                 options,
+                parallel_grep,
             )
         })
         .await
@@ -1764,6 +1936,169 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_localfs_parallel_grep_matches_sequential() {
+        let dir = TempDir::new().unwrap();
+        write_file(dir.path(), ".gitignore", "ignored.txt\n");
+        write_file(dir.path(), "a.txt", "alpha hit\nplain\n");
+        write_file(dir.path(), "ignored.txt", "hit\n");
+        std::fs::create_dir_all(dir.path().join(".hidden")).unwrap();
+        write_file(dir.path(), ".hidden/secret.txt", "hit\n");
+        write_file(dir.path(), "sub/b.txt", "hit deeper\n");
+        write_file(dir.path(), "sub/deep/c.txt", "hit deepest\n");
+        write_file(dir.path(), "sub/deep/too/deep.txt", "hit too deep\n");
+
+        let options = GrepOptions {
+            recursive: true,
+            level_limit: Some(2),
+            exclude_path: Some("/sub/deep"),
+            before_context: 1,
+            after_context: 1,
+            ..Default::default()
+        };
+
+        let sequential = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
+        let parallel = LocalFileSystem::new(dir.path().to_str().unwrap())
+            .unwrap()
+            .with_parallel_grep(true);
+
+        let seq = sequential.grep("/", "hit", options).await.unwrap();
+        let par = parallel.grep("/", "hit", options).await.unwrap();
+
+        // Parallel completion order is nondeterministic; compare sorted
+        // serialized matches so every field (including context) is checked.
+        let mut seq_json: Vec<String> = seq
+            .matches
+            .iter()
+            .map(|m| serde_json::to_string(m).unwrap())
+            .collect();
+        seq_json.sort();
+        let mut par_json: Vec<String> = par
+            .matches
+            .iter()
+            .map(|m| serde_json::to_string(m).unwrap())
+            .collect();
+        par_json.sort();
+        assert_eq!(seq_json, par_json);
+
+        // gitignore, hidden, exclude, and depth filters must all hold.
+        assert_eq!(par.count, 2);
+        let files: Vec<&str> = par.matches.iter().map(|m| m.file.as_str()).collect();
+        assert!(files.contains(&"a.txt"));
+        assert!(files.contains(&"sub/b.txt"));
+    }
+
+    #[tokio::test]
+    async fn test_localfs_parallel_grep_respects_node_limit() {
+        let dir = TempDir::new().unwrap();
+        for i in 0..50 {
+            write_file(dir.path(), &format!("f{i:02}.txt"), "hit\n");
+        }
+
+        let fs = LocalFileSystem::new(dir.path().to_str().unwrap())
+            .unwrap()
+            .with_parallel_grep(true);
+
+        let out = fs
+            .grep(
+                "/",
+                "hit",
+                GrepOptions {
+                    recursive: true,
+                    node_limit: Some(2),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(out.count, 2);
+        assert_eq!(out.matches.len(), 2);
+    }
+
+    #[test]
+    fn test_localfs_parallel_grep_threads_follow_size_estimate() {
+        let default = default_grep_concurrency();
+        let ignore_default = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(12);
+
+        // Without an estimate the full grep concurrency window is used.
+        assert_eq!(LocalFileSystem::grep_walk_threads(None), default);
+        // Small estimates, including under-estimates, stop at `ignore`'s default.
+        assert_eq!(LocalFileSystem::grep_walk_threads(Some(0)), ignore_default);
+        assert_eq!(LocalFileSystem::grep_walk_threads(Some(1)), ignore_default);
+        // Estimates inside the window are used as-is.
+        assert_eq!(LocalFileSystem::grep_walk_threads(Some(13)), 13);
+        // Larger estimates are capped by the window.
+        assert_eq!(
+            LocalFileSystem::grep_walk_threads(Some(default + 1)),
+            default
+        );
+        assert_eq!(
+            LocalFileSystem::grep_walk_threads(Some(usize::MAX)),
+            default
+        );
+    }
+
+    #[tokio::test]
+    async fn test_localfs_parallel_grep_with_max_threads_matches_sequential() {
+        let dir = TempDir::new().unwrap();
+        for i in 0..20 {
+            write_file(dir.path(), &format!("f{i:02}.txt"), "hit\n");
+        }
+
+        let options = GrepOptions {
+            recursive: true,
+            max_threads: Some(1),
+            ..Default::default()
+        };
+        let sequential = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
+        let parallel = LocalFileSystem::new(dir.path().to_str().unwrap())
+            .unwrap()
+            .with_parallel_grep(true);
+
+        let seq = sequential.grep("/", "hit", options).await.unwrap();
+        let par = parallel.grep("/", "hit", options).await.unwrap();
+
+        assert_eq!(par.count, 20);
+        assert_eq!(par.matches.len(), seq.matches.len());
+    }
+
+    #[tokio::test]
+    async fn test_localfs_mount_enables_parallel_grep_from_config() {
+        let dir = TempDir::new().unwrap();
+        write_file(dir.path(), "a.txt", "hit\n");
+
+        let fs = MountableFS::new();
+        fs.register_plugin(LocalFSPlugin::new()).await;
+        let params = HashMap::from([
+            (
+                "local_dir".to_string(),
+                ConfigValue::String(dir.path().to_string_lossy().into_owned()),
+            ),
+            ("parallel_grep".to_string(), ConfigValue::Bool(true)),
+        ]);
+        fs.mount(PluginConfig::single_backend("localfs", "/local", params))
+            .await
+            .unwrap();
+
+        let out = fs
+            .grep(
+                "/local",
+                "hit",
+                GrepOptions {
+                    recursive: true,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(out.count, 1);
+        assert_eq!(out.matches[0].file, "a.txt");
+    }
+
+    #[tokio::test]
     async fn test_localfs_glob_paginates_with_local_cursor_tokens() {
         let (dir, fs) = localfs();
         write_file(dir.path(), "a.md", "");
@@ -1944,13 +2279,18 @@ impl LocalFSPlugin {
     /// Create a new LocalFS plugin
     pub fn new() -> Self {
         Self {
-            config_params: vec![ConfigParameter {
-                name: "local_dir".to_string(),
-                param_type: "string".to_string(),
-                required: true,
-                default: None,
-                description: "Local directory path to expose (must exist)".to_string(),
-            }],
+            config_params: vec![
+                ConfigParameter::required_string(
+                    "local_dir",
+                    "Local directory path to expose (must exist)",
+                ),
+                ConfigParameter::optional(
+                    "parallel_grep",
+                    "bool",
+                    "false",
+                    "Grep directories with a parallel walk. Intended for locally-mounted NAS volumes where per-file I/O latency dominates",
+                ),
+            ],
         }
     }
 }
@@ -1982,6 +2322,15 @@ CONFIGURATION:
 
     [plugins.localfs.config]
     local_dir = "/path/to/local/directory"
+
+  NAS-backed mount (parallel directory grep):
+  [plugins.localfs]
+  enabled = true
+  path = "/local"
+
+    [plugins.localfs.config]
+    local_dir = "/mnt/nas/openviking"
+    parallel_grep = true
 
   Multiple local mounts:
   [plugins.localfs_home]
@@ -2023,7 +2372,7 @@ VERSION: 1.0.0
             .params
             .get("local_dir")
             .and_then(|v| match v {
-                crate::core::types::ConfigValue::String(s) => Some(s),
+                ConfigValue::String(s) => Some(s),
                 _ => None,
             })
             .ok_or_else(|| Error::plugin("local_dir is required in configuration".to_string()))?;
@@ -2045,6 +2394,15 @@ VERSION: 1.0.0
             )));
         }
 
+        // Validate parallel_grep type when present
+        if let Some(value) = config.params.get("parallel_grep") {
+            if !matches!(value, ConfigValue::Bool(_)) {
+                return Err(Error::config(
+                    "invalid parallel_grep: expected bool".to_string(),
+                ));
+            }
+        }
+
         Ok(())
     }
 
@@ -2054,12 +2412,21 @@ VERSION: 1.0.0
             .params
             .get("local_dir")
             .and_then(|v| match v {
-                crate::core::types::ConfigValue::String(s) => Some(s),
+                ConfigValue::String(s) => Some(s),
                 _ => None,
             })
             .ok_or_else(|| Error::plugin("local_dir is required".to_string()))?;
 
-        let fs = LocalFileSystem::new(local_dir)?;
+        let parallel_grep = config
+            .params
+            .get("parallel_grep")
+            .and_then(|v| match v {
+                ConfigValue::Bool(b) => Some(*b),
+                _ => None,
+            })
+            .unwrap_or(false);
+
+        let fs = LocalFileSystem::new(local_dir)?.with_parallel_grep(parallel_grep);
         Ok(Box::new(fs))
     }
 

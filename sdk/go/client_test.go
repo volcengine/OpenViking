@@ -634,6 +634,9 @@ func TestSearchContextSendsContextOptionsAndRejectsModeOverride(t *testing.T) {
 func TestWriteSendsProcessingModeAndExtra(t *testing.T) {
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := readJSONBody(t, r)
+		if body["expected_timestamp_version"] != float64(0) {
+			t.Fatalf("timestamp version = %#v", body["expected_timestamp_version"])
+		}
 		if body["processing_mode"] != "vectors_only" || body["future_flag"] != float64(0) || body["wait"] != true || !reflect.DeepEqual(body["tags"], []any{}) || body["tag_mode"] != "replace" || body["use_snapshot"] != true || body["resolve_conflicts"] != true {
 			t.Fatalf("body = %#v", body)
 		}
@@ -649,6 +652,8 @@ func TestWriteSendsProcessingModeAndExtra(t *testing.T) {
 		UseSnapshot:      true,
 		ResolveConflicts: true,
 		Extra:            map[string]any{"future_flag": 0},
+
+		ExpectedTimestampVersion: new(int64),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -684,6 +689,8 @@ func TestBatchWriteAndDownloadBytes(t *testing.T) {
 					"acl_mode": "restricted",
 					"entries":  []any{map[string]any{"principal": "group:engineering", "level": "write"}},
 				},
+
+				"expected_timestamp_version": float64(0),
 			}) {
 				t.Fatalf("operation = %#v", operations[0])
 			}
@@ -708,6 +715,8 @@ func TestBatchWriteAndDownloadBytes(t *testing.T) {
 			Tags:           []string{"team=search"},
 			TagMode:        "append",
 			ACL:            &ACLSpec{ACLMode: "restricted", Entries: []ACLEntry{{Principal: "group:engineering", Level: "write"}}},
+
+			ExpectedTimestampVersion: new(int64),
 		},
 	}
 	for _, wait = range []*bool{nil, Bool(false), Bool(true)} {

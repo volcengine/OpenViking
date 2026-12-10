@@ -695,6 +695,9 @@ pub(crate) enum Commands {
         /// Number of lines to read; -1 reads to the end
         #[arg(long, default_value_t = -1, allow_negative_numbers = true, value_parser = clap::value_parser!(i64).range(-1..), help_heading = "Common options")]
         limit: i64,
+        /// Include stored metadata, including timestamp_version, with the content
+        #[arg(long, help_heading = "Common options")]
+        with_meta: bool,
     },
     /// [Data] Read abstract content (Level 0)
     Abstract {
@@ -740,6 +743,9 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         mode: Option<String>,
+        /// Write only if the file still has this timestamp version
+        #[arg(long, help_heading = "Advanced options")]
+        expected_timestamp_version: Option<u64>,
         /// Wait for async processing to finish
         #[arg(long, default_value = "false", help_heading = "Common options")]
         wait: bool,

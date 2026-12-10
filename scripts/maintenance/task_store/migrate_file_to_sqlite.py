@@ -723,7 +723,7 @@ async def migrate(
     workspace = layout.workspace
     storage = config.get("storage", {})
     agfs = storage.get("agfs", {})
-    if agfs.get("backend", "local") != "local":
+    if agfs.get("backend", "local") not in ("local", "local_to_nas"):
         raise ValueError("This offline script requires a local FileStore source")
     if queue_db is None:
         configured = agfs.get("queuefs", {}).get("db_path") or agfs.get("queue_db_path")

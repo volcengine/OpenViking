@@ -537,12 +537,19 @@ async def test_write_omits_legacy_defaults_and_preserves_explicit_empty_content(
                     "use_snapshot": True,
                     "resolve_conflicts": True,
                     "processing_mode": "vectors_only",
+                    "expected_timestamp_version": 0,
                 },
             )
     finally:
         await client.close()
     assert requests[0]["content"] == ""
-    assert {"processing_mode", "regenerate_semantics", "revectorize"}.isdisjoint(requests[0])
+    assert {
+        "processing_mode",
+        "regenerate_semantics",
+        "revectorize",
+        "expected_timestamp_version",
+    }.isdisjoint(requests[0])
+    assert requests[1]["expected_timestamp_version"] == 0
     assert requests[1]["use_snapshot"] is True
     assert requests[1]["processing_mode"] == "vectors_only"
 
@@ -1016,6 +1023,7 @@ async def test_batch_write_serializes_processing_mode_and_operation_metadata():
                 "uri": "viking://resources/wiki/a.md",
                 "content": "new",
                 "expected_sha256": "a" * 64,
+                "expected_timestamp_version": 123,
                 "resolve_conflicts": True,
                 "tags": ["team=search"],
                 "tag_mode": "append",
@@ -1034,6 +1042,7 @@ async def test_batch_write_serializes_processing_mode_and_operation_metadata():
     assert payload["skip_conflicts"] is True
     assert payload["use_snapshot"] is True
     assert payload["operations"][0]["expected_sha256"] == "a" * 64
+    assert payload["operations"][0]["expected_timestamp_version"] == 123
     assert payload["operations"][0]["resolve_conflicts"] is True
     assert payload["operations"][0]["tags"] == ["team=search"]
     assert payload["operations"][0]["tag_mode"] == "append"

@@ -160,7 +160,10 @@ class _FakeVikingFS:
 
 
 @pytest.mark.asyncio
-async def test_stat_optionally_skips_count_and_reports_lock(request_context, local_fs_service):
+@pytest.mark.parametrize("refresh", [False, True])
+async def test_stat_optionally_skips_count_and_reports_lock(
+    request_context, local_fs_service, refresh, monkeypatch
+):
     service, viking_fs = local_fs_service
     uri = "viking://resources/docs"
     await viking_fs.mkdir(uri, ctx=request_context)
@@ -185,7 +188,12 @@ async def test_stat_optionally_skips_count_and_reports_lock(request_context, loc
         is_enabled=AsyncMock(return_value=True),
         resolve_many=resolve_many,
     )
-    raw = await viking_fs.stat_raw(uri, ctx=request_context)
+    backend_stat = AsyncMock(wraps=viking_fs._async_agfs.stat)
+    monkeypatch.setattr(viking_fs._async_agfs, "stat", backend_stat)
+    raw = await viking_fs.stat_raw(uri, ctx=request_context, refresh=refresh)
+    backend_stat.assert_awaited_once_with(
+        viking_fs._uri_to_path(uri, ctx=request_context), refresh=refresh
+    )
     assert raw["uri"] == uri
     assert raw["isDir"] is True
     assert "access" not in raw
@@ -193,7 +201,10 @@ async def test_stat_optionally_skips_count_and_reports_lock(request_context, loc
     resolve_many.assert_not_awaited()
 
     with pytest.raises(PermissionDeniedError):
-        await viking_fs.stat_raw("viking://user/other/memories/private.md", ctx=request_context)
+        await viking_fs.stat_raw(
+            "viking://user/other/memories/private.md", ctx=request_context, refresh=refresh
+        )
+    assert backend_stat.await_count == 1
 
 
 @pytest.mark.asyncio
@@ -569,11 +580,19 @@ async def test_read_visible_strips_supported_memory_metadata_trailers(
 
 
 @pytest.mark.asyncio
-async def test_read_visible_preserves_non_memory_content(request_context):
+@pytest.mark.parametrize("with_meta", [False, True])
+@pytest.mark.parametrize("acl_checked", [False, True])
+async def test_read_visible_preserves_non_memory_content(request_context, with_meta, acl_checked):
     raw = 'visible\n<!-- MEMORY_FIELDS {"example":true} -->'
     viking_fs = VikingFS(agfs=SimpleNamespace())
     viking_fs._async_agfs = SimpleNamespace(
-        stat=AsyncMock(return_value={"isDir": False, "size": len(raw.encode())}),
+        stat=AsyncMock(
+            return_value={
+                "isDir": False,
+                "size": len(raw.encode()),
+                "timestamp_version": 1700000000123,
+            }
+        ),
         read=AsyncMock(return_value=raw.encode()),
     )
     service = FSService(
@@ -585,20 +604,27 @@ async def test_read_visible_preserves_non_memory_content(request_context):
         ),
     )
 
-    assert (
-        await service.read_visible(
-            "viking://resources/example.md",
-            ctx=request_context,
-            offset=1,
-            limit=1,
-        )
-        == '<!-- MEMORY_FIELDS {"example":true} -->'
+    result = await service.read_visible(
+        "viking://resources/example.md",
+        ctx=request_context,
+        offset=1,
+        limit=1,
+        with_meta=with_meta,
+        acl_checked=acl_checked,
     )
+    assert (result.content if with_meta else result) == '<!-- MEMORY_FIELDS {"example":true} -->'
+    viking_fs._async_agfs.stat.assert_awaited_once()
+    assert viking_fs._async_agfs.stat.await_args.kwargs.get("refresh", False) is with_meta
 
     # A file that grows after stat must still be rejected by the bounded read.
     viking_fs._async_agfs.read.return_value = raw.encode() + b"extra"
     with pytest.raises(ResourceExhaustedError) as exc:
-        await service.read_visible("viking://resources/example.md", ctx=request_context)
+        await service.read_visible(
+            "viking://resources/example.md",
+            ctx=request_context,
+            with_meta=with_meta,
+            acl_checked=acl_checked,
+        )
     assert exc.value.details["reason"] == "privacy_visible_read_limit_exceeded"
     service._privacy_sanitizer.sanitize.assert_awaited_once()
 
