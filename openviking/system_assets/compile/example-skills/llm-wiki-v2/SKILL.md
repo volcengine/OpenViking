@@ -2,6 +2,8 @@
 name: llm-wiki
 description: Compile source materials into a new LLM Wiki or incrementally update an existing one. Detect conflicting claims within and across sources and against existing Wiki pages, and flag `unfixed` conflicts on the affected pages.
 format_version: 2
+# This Skill reads the pages the Skill below produced, so it can update them incrementally.
+updates_output_of: viking://system/compile/example-skills/llm-wiki
 ---
 
 # LLM Wiki
