@@ -137,6 +137,17 @@ async def test_mysql_restore_batches_atomic_bounds_keys_and_last_admin(mysql_acc
         )
     assert (await writer.get_user("acme", "admin"))["role"] == "admin"
     assert (await writer.get_user("acme", "u000"))["role"] == "admin"
+    await writer.restore_batch(
+        "acme",
+        "set_role",
+        [
+            {"user_id": "admin", "role": "user"},
+            {"user_id": "u000", "role": "user"},
+            {"user_id": "u001", "role": "admin"},
+        ],
+    )
+    assert (await writer.get_user("acme", "admin"))["role"] == "user"
+    assert (await writer.get_user("acme", "u001"))["role"] == "admin"
 
     await writer.restore_batch(
         "acme", "create_group", [{"group_id": "large"}, {"group_id": "empty"}]
@@ -172,7 +183,7 @@ async def test_mysql_restore_batches_atomic_bounds_keys_and_last_admin(mysql_acc
             "set_frozen_file",
             [
                 {"user_id": "u002", "path": "settings/locked.md", "frozen": True},
-                {"user_id": "admin", "path": "settings/locked.md", "frozen": True},
+                {"user_id": "u001", "path": "settings/locked.md", "frozen": True},
             ],
         )
     assert await writer.get_frozen_files("acme", "u002") == ()
@@ -234,7 +245,7 @@ async def test_mysql_restore_batch_rechecks_deletion_and_tenant_scope(mysql_acco
     await writer.create_account("acme", "admin")
     await writer.create_account("other", "foreign")
     await writer.create_group("acme", "team")
-    peer = await mysql_accounts(service_name="foreign")
+    peer = await mysql_accounts(service_name=f"foreign-{uuid4().hex}")
     await peer.create_account("acme", "foreign")
     with pytest.raises(NotFoundError):
         await writer.restore_batch(
