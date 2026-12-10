@@ -142,7 +142,8 @@ html.kbd-nav :is(.nav a, .system-link):focus-visible .nav-label, html.kbd-nav :i
 .settings-dialog-head .icon-btn { border-color: transparent; color: var(--muted); font-size: 20px; }
 .settings-dialog-head .icon-btn:hover { color: var(--text); }
 html.kbd-nav .settings-dialog-head .icon-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--blue) 80%, transparent); outline-offset: 1px; }
-.settings-dialog-foot { border-top: 1px solid var(--line); }
+.settings-dialog-foot { border-top: 1px solid var(--line); flex-direction: column; align-items: flex-start; gap: 8px; }
+.settings-dialog-foot p { margin: 0; font-size: var(--type-label); line-height: 1.6; }
 @media (max-height: 420px) { #system-dialog { overflow: auto; } }
 .login .preference-choices { width: fit-content; margin-top: 14px; }
 .preferences .list-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 66%); align-items: center; min-height: 62px; padding: 14px 24px; }
@@ -666,6 +667,7 @@ html.kbd-nav .channel-card:focus-visible { outline: 2px solid color-mix(in srgb,
 .login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
 .login h1 { margin: 0 0 8px; font-size: 20px; font-weight: 700; }
 .login p { margin: 0 0 18px; font-size: var(--type-label); line-height: 1.6; }
+.login .login-recovery { margin-bottom: 0; }
 .login-row { display: flex; gap: 8px; }
 .login-row input { appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; height: var(--control); padding: 0 12px; border-radius: var(--control-radius); border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font: inherit; box-shadow: var(--shadow-sm); transition: border-color 120ms ease, box-shadow 120ms ease; }
 .login-note { min-height: 20px; margin-top: 10px; color: var(--red); font-size: var(--type-label); }

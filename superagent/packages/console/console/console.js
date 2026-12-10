@@ -1501,7 +1501,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
       if (seq !== syncSeq) return;
       current = next;
       draw();
-      const unavailable = !current.writable ? t("配置管理台 API Key 后可修改 Router 设置。")
+      const unavailable = !current.writable ? t("要修改 Router 设置，请在运行管理台的机器上执行 ovsa console auth，再用 API key 登录。启用后，管理台会隐藏 SSH 远程来源。")
         : !current.live ? t("暂时无法读取运行中的 Router。请确认实例已启动并已升级。")
           : '';
       if (!preserveStatus || unavailable) {
@@ -3055,6 +3055,10 @@ function openSystemSettings() {
   settingsDialog.showModal();
 }
 
+function consoleAuthOffHint() {
+  return t("要关闭 API key 登录并恢复本机只读访问，请在运行管理台的机器上执行 ovsa console auth --off。");
+}
+
 function renderSystemSettings() {
   const changeLanguage = (next) => {
     setLanguage(next);
@@ -3092,7 +3096,8 @@ function renderSystemSettings() {
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': t("关闭"), onclick: () => settingsDialog.close() }, '×')),
     h('div', { class: 'preferences' },
       kvRow(t("界面语言"), languagePicker(changeLanguage)), kvRow(themeLabel, themes)),
-    ...(signOut ? [h('footer', { class: 'settings-dialog-foot' }, signOut)] : []));
+    ...(signOut ? [h('footer', { class: 'settings-dialog-foot' }, signOut,
+      h('p', { class: 'muted' }, t("退出登录会清除此浏览器保存的 key。"), ' ', consoleAuthOffHint()))] : []));
 }
 
 settingsTrigger.addEventListener('click', openSystemSettings);
@@ -3558,7 +3563,9 @@ function showLogin(refused = Boolean(storage.getItem(KEY_STORE)), draftKey = '')
   brandClone ? h('div', { class: 'login-brand' }, brandClone, h('span', { class: 'brand-text' }, h('b', {}, 'SuperAgent'), h('small', {}, 'OpenViking'))) : null,
   h('h1', {}, t("SuperAgent 管理台")),
   h('p', { class: 'muted' }, t("这个管理台开启了远程访问，需要 API key。在运行 SuperAgent 的机器上执行 "), h('span', { class: 'mono' }, 'ovsa console auth --show'), t(" 查看。")),
-  h('div', { class: 'login-row' }, input, button), note, languagePicker((next) => {
+  h('div', { class: 'login-row' }, input, button), note,
+  h('p', { class: 'muted login-recovery' }, consoleAuthOffHint()),
+  languagePicker((next) => {
     const draftKey = input.value;
     setLanguage(next);
     labelShell();
