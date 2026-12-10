@@ -196,6 +196,7 @@ chart 不创建 Ingress。把代理指向它的 Service，并保持 `fullnameOve
 | `/gateway/uploads` | 工具上传 |
 | `/gateway/downloads` | 工具下载 |
 | `/gateway/admin/` | 管理 API，需要认证 |
+| `/gateway/host/` | 供宿主使用的上游检查，仅在打开 [`host_routing`](#host-routing) 时提供，不需要凭证 |
 
 因此客户端使用下面的 Base URL，把 `http://127.0.0.1:1933` 换成你的 Server 地址即可。各客户端的具体设置见[把客户端接入 OpenViking 网关](../gateway/03-connect-clients.md#connect-clients)。
 
@@ -403,6 +404,26 @@ Redis 部署使用 `RollingUpdate`，配置 `maxUnavailable: 0`、`maxSurge: 1`�
 | `Retry-After` | `store_unavailable` 和 `gateway_overloaded` 响应 | `1` |
 
 非 2xx 响应如果没有 `X-OpenViking-Error-Reason`，就是服务商自己的错误，网关原样转发。只有带 `X-OpenViking-Upstream-Attempted: 0` 的响应，宿主才可以把请求改发到别处；为 `1` 时服务商可能已经收到了请求。网关处理请求时发给 OpenViking 的调用，在 `X-Request-ID` 中带上同一个 ID。
+
+### 宿主下发的上游和配置 {#host-routing}
+
+`host_routing: true` 时，宿主可以随每个请求发送上游和上下文配置字段，不必把它们保存在网关里。这个设置要求 `trusted_host_headers: true` 和 `management_api: false`，缺少任何一项网关都不会启动。不打开这个设置时，网关忽略下面两个请求头。
+
+| 请求头 | 值 |
+| --- | --- |
+| `X-OpenViking-Upstreams` | JSON 数组，最多 16 个上游，不超过 8,192 字节。每一项使用[上游字段](../gateway/13-configuration.md#upstream-settings)，另外必须带 `id`（`[A-Za-z0-9._:-]{1,128}`，在数组内唯一）和 `api_key`（1 到 1,024 个可见 ASCII 字符）。`name` 可以不填，`auth_mode` 只能是 `managed`，`base_url` 必须是 ASCII。这些条目在本次请求中取代密钥已保存的上游和部署默认上游，模型列表也一样，并且忽略 `X-OpenViking-Upstream-URL` |
+| `X-OpenViking-Profile` | JSON 对象，不超过 2,048 字节，内容是[上下文配置字段](../gateway/13-configuration.md#context-profile-settings)。这些字段替换请求本来使用的配置中的同名字段，结果必须是一份有效的配置。结果允许时，客户端的 `X-OpenViking-Context` 仍在此基础上生效 |
+
+每个请求头都必须是 ASCII JSON，只能出现一次，不能有未知字段。否则请求返回 400 `host_upstreams_invalid` 或 `host_profile_invalid`，不会向服务商发送任何内容；`detail` 最多指出字段，例如 `Invalid field at upstreams[0].base_url`，从不包含值。
+
+下发的上游与已保存的上游一样参与路由：模型匹配、优先级、[自动切换](../gateway/07-upstreams.md#failover)和 `X-OpenViking-Upstream-Id` 都使用这些条目和它们的 `id`。对话按 `id` 留在原来的上游上，对已保存 Responses 响应的调用也发给创建它的那个 `id` 的条目，所以同一个上游在每个请求里都要用同一个 `id`。套餐 Key 要像已保存的上游一样设置 `coding_plan` 和 `allow_coding_plan`，它的调用才会记为 `auth_mode: "coding_plan"`。例如：
+
+```text
+X-OpenViking-Upstreams: [{"id":"svc-a.chat","protocol":"chat","base_url":"https://models.example.com/v1","api_key":"<provider-key>","models":["example-model"],"priority":1,"failover":true}]
+X-OpenViking-Profile: {"max_tokens":3000,"client_overrides":false}
+```
+
+宿主要在使用上游之前检查它，可以调用 `POST /gateway/host/upstreams/test` 和 `POST /gateway/host/upstreams/models`，见[宿主的上游检查](../api/25-gateway.md#host-upstream-checks)。网络、宿主和出网设置各自要保证什么，见[宿主下发的上游和配置](../gateway/11-security-and-data.md#host-routing)。
 
 ## Redis 内存策略 {#redis-memory-policy}
 

@@ -48,6 +48,8 @@ REASONS = {
     "websocket_unsupported": Reason(426, "gateway", "config_error"),
     "model_missing": Reason(400, "gateway", "config_error"),
     "model_not_allowed": Reason(403, "gateway", "config_error"),
+    "host_upstreams_invalid": Reason(400, "gateway", "config_error"),
+    "host_profile_invalid": Reason(400, "gateway", "config_error"),
     "context_override_invalid": Reason(400, "gateway", "config_error"),
     "context_override_not_allowed": Reason(403, "gateway", "config_error"),
     "peer_invalid": Reason(400, "gateway", "config_error"),

@@ -147,6 +147,8 @@ class GatewayConfig(BaseModel):
     snapshot_interval_seconds: float = Field(default=0, ge=0)
     # Record X-OpenViking-Resource-Id and X-OpenViking-Request-Source from a fronting service.
     trusted_host_headers: bool = False
+    # Allow a trusted fronting service to supply request-scoped routes and policy.
+    host_routing: bool = False
     log_retention_days: int = Field(default=30, ge=1)
     max_body_bytes: int = Field(default=256 * 1024**2, ge=1024)
     upstream_timeout_seconds: float = Field(default=600, gt=0)
@@ -178,6 +180,10 @@ class GatewayConfig(BaseModel):
 
     @model_validator(mode="after")
     def validate_tenancy(self):
+        if self.host_routing and (not self.trusted_host_headers or self.management_api):
+            raise ValueError(
+                "host_routing requires trusted_host_headers: true and management_api: false"
+            )
         if self.tenancy == "key" and self.management_api:
             raise ValueError("tenancy 'key' requires management_api: false")
         if self.request_log_sink == "file" and not self.request_log_path:

@@ -34,6 +34,7 @@ description: 根据现象、Studio 标签或错误码，找到 OpenViking 网关
 | --- | --- |
 | v0.5 数据缺少旧密钥（`holds data encrypted by OpenViking Gateway 0.5`） | 存储目录里有 v0.5 网关加密的数据，但既没有 `OPENVIKING_GATEWAY_ENCRYPTION_KEY`，`storage_path` 下也没有 `encryption.key`。提供原来的密钥，见[迁移](../guides/22-gateway-operations.md#migration)第 5 步。 |
 | 已移除的参数或字段（`unrecognized argument --…`、`Extra inputs are not permitted`） | 独立网关启动时用了已移除的 `openviking-gateway` 参数，或者 `gateway.conf` 里还留着它不接受的字段，例如 `enabled`。把这些设置移到 `gateway.conf` 或环境变量中，见[迁移](../guides/22-gateway-operations.md#migration)第 2 步。`ov.conf` 的 `gateway` 段里残留的旧字段只会打印 `Ignoring removed gateway settings`，不会阻止启动。 |
+| 打开了宿主路由但缺少前提（`host_routing requires trusted_host_headers: true and management_api: false`） | 设置 `trusted_host_headers: true` 和 `management_api: false`，或者关闭 `host_routing`。见[宿主下发的上游和配置](../guides/22-gateway-operations.md#host-routing)。 |
 | 管理密钥太短（`management_key must resolve to at least 32 characters`） | [网关管理密钥](../guides/22-gateway-operations.md#gateway-management-key)至少要 32 个字符；用 `$VAR` 引用的环境变量没有设置时，也会报这个错。 |
 | 加密设置（`Gateway data is encrypted; configure the encryption settings it was written with`，或加密配置错误） | Server 的 `encryption` 段（嵌入）或 `gateway.conf` 的 `encryption` 块（独立）缺失、不合法，或者加载不了加密根密钥。见[加密指南](../guides/08-encryption.md)。 |
 | 存储格式不兼容（`Unsupported gateway schema`） | 存储目录由不兼容的网关版本写入（更旧的版本，或降级前更新的版本）。换一个空的 `storage_path`。 |
@@ -91,6 +92,7 @@ Studio 无法为你加载网关时，会用一张设置卡片代替网关标签�
 | 400 `peer_invalid` | 请求的 Peer 不是合法的 Peer ID，例如含有 `/` 或空格。见[按 Peer 区分记忆](03-connect-clients.md#peer)。 |
 | 400 `context_override_invalid`、403 `context_override_not_allowed` | `X-OpenViking-Context` 不是合法的配置覆盖，或者密钥的上下文配置不接受覆盖。`detail` 会说明是哪一种。 |
 | 503 `secret_seal_failed`、400 `secret_seal_invalid_request`、502 `secret_unseal_failed` | 密钥的上下文配置打开了**封存密钥**，而封存无法完成。503：OpenViking 版本过旧或不可达，或者封存调用失败。400：请求本身无法封存（文本过大、请求体经过压缩或无法解析、工具调用无法启封），`detail` 写明是哪一种。502：回复中的工具调用无法启封。未封存的内容没有发给模型。排除原因，或者关闭**封存密钥**，见[无法封存时](14-seal-secrets.md#when-sealing-cannot-be-done)。 |
+| 400 `host_upstreams_invalid`、400 `host_profile_invalid` | 宿主发送的 `X-OpenViking-Upstreams` 或 `X-OpenViking-Profile` 请求头无效：不是类型正确的 ASCII JSON、过长、出现了两次，或者有未知或无效的字段。`detail` 最多指出字段，从不包含值。请修正宿主的下发内容，见[宿主下发的上游和配置](../guides/22-gateway-operations.md#host-routing)。 |
 | 403 `upstream_url_not_allowed` | `X-OpenViking-Upstream-URL` 与密钥绑定的任何上游的 Base URL 都不相同。见[按请求指定上游](07-upstreams.md#upstream-url-header)。 |
 | 403 `upstream_address_blocked` | 检查上游是否使用 HTTPS 和公网地址。如果受信服务商的域名解析到内网地址，运维可以将该域名加入 `upstream_egress_exempt_hosts`。见[上游地址](11-security-and-data.md#upstream-egress)。 |
 | 401 `upstream_key_missing` | 上游要求每个客户端在 `X-OpenViking-Upstream-Key` 中自带 API Key，或者由网关保管 API Key 的上游没有填写。见[凭证](07-upstreams.md#credentials)。 |

@@ -521,13 +521,12 @@ def gateway_config():
 
 
 @asynccontextmanager
-async def serve_gateway(tmp_path, gateway_backend, gateway_config):
+async def serve_gateway(tmp_path, gateway_backend, gateway_config, *, encrypted=True):
     base, captured, writes, override = gateway_backend
     settings = {"storage_path": str(tmp_path), **gateway_config}
     config = GatewayConfig.model_validate(settings)
-    app = create_app(
-        config, openviking_url=base, encryptor=local_encryptor(tmp_path / "master.key")
-    )
+    encryptor = local_encryptor(tmp_path / "master.key") if encrypted else None
+    app = create_app(config, openviking_url=base, encryptor=encryptor)
     app.state.test_backend = override
     async with app.router.lifespan_context(app):
         # Requests arrive as the hosts mount the gateway: below root_path /gateway.
@@ -568,6 +567,22 @@ async def serve_gateway(tmp_path, gateway_backend, gateway_config):
 @pytest_asyncio.fixture
 async def running_gateway(tmp_path, gateway_backend, gateway_config):
     async with serve_gateway(tmp_path, gateway_backend, gateway_config) as gateway:
+        yield gateway
+
+
+@pytest_asyncio.fixture
+async def host_gateway(tmp_path, gateway_backend, gateway_config):
+    settings = {
+        "openviking_keys": True,
+        "management_api": False,
+        "trusted_host_headers": True,
+        "host_routing": True,
+        "tenancy": "key",
+        "default_upstreams": default_upstreams(gateway_backend[0]),
+        "default_profile": {"gateway_tools": False},
+        **gateway_config,
+    }
+    async with serve_gateway(tmp_path, gateway_backend, settings, encrypted=False) as gateway:
         yield gateway
 
 

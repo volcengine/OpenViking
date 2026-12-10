@@ -7,8 +7,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
+from yarl import URL
 
 from openviking_gateway.models import Upstream
+from openviking_gateway.observe import RequestRecord
 from openviking_gateway.proxy import ProxyRequest, upstream_headers, upstream_url
 
 VECTORS = json.loads(
@@ -29,6 +31,25 @@ def test_upstream_url_vectors(vector):
         assert error.value.status_code == 404
     else:
         assert upstream_url(upstream, vector["path"], vector.get("query", "")) == vector["expected"]
+
+
+def test_opaque_response_id_and_query_remain_separate():
+    target = {"protocol": "responses", "base_url": "https://provider.example/v1"}
+    assert upstream_url(target, "/v1/responses/report#1", "include=usage") == (
+        "https://provider.example/v1/responses/report%231?include=usage"
+    )
+
+
+def test_raw_query_bytes_are_forwarded_percent_encoded():
+    app = SimpleNamespace(state=SimpleNamespace(config=None, store=None, management=None))
+    client = SimpleNamespace(headers={}, scope={"query_string": b"q=caf\xc3\xa9&bad=\xff"})
+    record = RequestRecord(app, None, recorded=False)
+    request = ProxyRequest(app, client, "v1/chat/completions", {}, record)
+    url = request.url(
+        {"protocol": "chat", "base_url": "https://provider.example/v1", "api_key": "k"}
+    )
+    assert url == "https://provider.example/v1/chat/completions?q=caf%C3%A9&bad=%FF"
+    assert str(URL(url)) == url
 
 
 def test_upstream_url_can_skip_endpoint_path():
@@ -99,7 +120,11 @@ def test_upstream_auth_headers(protocol):
         {
             "protocol": protocol,
             "api_key": "secret",
-            "headers": {"authorization": "wrong", "x-api-key": "gateway-plan-key"},
+            "headers": {
+                "authorization": "wrong",
+                "x-api-key": "gateway-plan-key",
+                "X-OpenViking-Request-Id": "host-only",
+            },
         },
         {
             "authorization": "Bearer ovgw_fake",
@@ -108,6 +133,7 @@ def test_upstream_auth_headers(protocol):
         },
     )
     assert headers["Authorization"] == "Bearer secret"
+    assert "X-OpenViking-Request-Id" not in headers
     assert "authorization" not in headers
     # A configured x-api-key reaches Bearer upstreams; Anthropic's own header replaces it.
     assert headers.get("x-api-key") == ("secret" if protocol == "anthropic" else "gateway-plan-key")

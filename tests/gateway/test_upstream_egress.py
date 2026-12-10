@@ -8,13 +8,16 @@ from types import SimpleNamespace
 import aiohttp
 import pytest
 import pytest_asyncio
-from aiohttp import web
+from aiohttp import ClientSession, web
 from aiohttp.test_utils import RawTestServer
 from conftest import serve_gateway
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from pydantic import ValidationError
+from test_host_routing import headers
+from test_host_routing import upstream as delivered_upstream
+from yarl import URL
 
 from openviking_gateway import proxy
 from openviking_gateway.config import GatewayConfig
@@ -22,6 +25,17 @@ from openviking_gateway.models import routable
 
 CHAT = {"model": "model", "messages": [{"role": "user", "content": "Hello there"}]}
 ADMIN = {"X-API-Key": "admin-key"}
+
+
+@pytest.mark.parametrize("mode", ["any", "public"])
+async def test_host_provider_sessions_do_not_retain_response_cookies(mode):
+    config = GatewayConfig(
+        host_routing=True, trusted_host_headers=True, management_api=False, upstream_egress=mode
+    )
+    provider = URL("https://provider.example/")
+    async with ClientSession() as backend, proxy.upstream_session(config, backend) as session:
+        session.cookie_jar.update_cookies({"affinity": "first-request"}, response_url=provider)
+        assert not session.cookie_jar.filter_cookies(provider)
 
 
 @pytest_asyncio.fixture
@@ -282,3 +296,71 @@ async def test_public_gives_upstreams_their_own_session(tmp_path, gateway_backen
     async with serve_gateway(tmp_path, gateway_backend, settings) as (app, *_rest):
         assert app.state.upstream_http is not app.state.http
         assert isinstance(app.state.upstream_http.connector._resolver, proxy.PublicResolver)
+
+
+@pytest.mark.parametrize(
+    "gateway_config",
+    [
+        {
+            "upstream_egress": "public",
+            "upstream_egress_exempt_hosts": ["model.test"],
+            "default_upstreams": {},
+        }
+    ],
+)
+async def test_delivered_upstreams_follow_public_egress_and_can_fail_over(
+    host_gateway, tls_contexts, monkeypatch
+):
+    _, client, *_ = host_gateway
+    received = []
+
+    async def reply(request):
+        received.append((request.path, request.headers["Authorization"]))
+        return web.json_response({"choices": []})
+
+    async def resolve(_self, host, port=0, family=socket.AF_INET):
+        return [
+            {
+                "hostname": host,
+                "host": "127.0.0.1",
+                "port": port,
+                "family": socket.AF_INET,
+                "proto": 0,
+                "flags": 0,
+            }
+        ]
+
+    monkeypatch.setattr(proxy.DefaultResolver, "resolve", resolve)
+    server_tls, client_tls = tls_contexts
+    open_upstream = proxy.open_upstream
+
+    async def trust_test_ca(*args, **kwargs):
+        return await open_upstream(*args, ssl=client_tls, **kwargs)
+
+    monkeypatch.setattr(proxy, "open_upstream", trust_test_ca)
+    server = RawTestServer(reply)
+    await server.start_server(ssl=server_tls)
+    try:
+        allowed = delivered_upstream("allowed", f"https://model.test:{server.port}/v1")
+        for url in (
+            f"http://model.test:{server.port}/v1",
+            f"https://127.0.0.1:{server.port}/v1",
+            f"https://private.test:{server.port}/v1",
+        ):
+            blocked = delivered_upstream("blocked", url, priority=1, failover=True)
+            response = await client.post(
+                "/v1/chat/completions", json=CHAT, headers=headers([blocked])
+            )
+            assert (
+                response.status_code == 403
+                and response.json()["reason"] == "upstream_address_blocked"
+            )
+        assert not received
+        response = await client.post(
+            "/v1/chat/completions", json=CHAT, headers=headers([blocked, allowed])
+        )
+        assert response.status_code == 200, response.text
+        assert response.headers["x-openviking-upstream-id"] == "allowed"
+        assert received == [("/v1/chat/completions", "Bearer key-allowed")]
+    finally:
+        await server.close()

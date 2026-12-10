@@ -805,7 +805,7 @@ async def test_summary_call_is_limited_by_summary_timeout(configured, total):
     )
     request = proxy.ProxyRequest(
         app,
-        SimpleNamespace(headers={}, url=SimpleNamespace(query="")),
+        SimpleNamespace(headers={}, scope={"query_string": b""}),
         "v1/chat/completions",
         {},
         proxy.RequestRecord(None, None),

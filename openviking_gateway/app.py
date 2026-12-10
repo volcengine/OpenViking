@@ -28,6 +28,7 @@ from .kernel import MemoryKernel
 from .management import (
     import_vlm_objects,
     openviking_credential,
+    register_host_checks,
     register_management,
     request_credential,
 )
@@ -333,6 +334,8 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
 
     if config.management_api:
         register_management(app)
+    if config.host_routing:
+        register_host_checks(app)
 
     @app.get("/api/compatible/v1/models")
     @app.get("/api/v3/models")
@@ -342,7 +345,7 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
         CALL.set(CallContext(record.metrics["request_id"]))
         try:
             credential, _ = await authenticate(request, record)
-            binding = await resolve_binding(management, config, credential)
+            binding = await resolve_binding(management, config, credential, request.headers)
         except Exception as error:
             return record.decorate(record.error_response(error))
         names = sorted(
@@ -443,7 +446,7 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
                 credential, degradation = await authenticate(request, record)
             record.identify(credential)
             # The path below the host's mount, with its /v1, /api/v3 or /api/compatible/v1 prefix.
-            route_path = request.url.path.removeprefix(request.scope.get("root_path", ""))
+            route_path = request.scope["path"].removeprefix(request.scope.get("root_path", ""))
             proxied = ProxyRequest(app, request, route_path.lstrip("/"), credential, record)
             if degradation:
                 degrade(record.metrics, degradation)

@@ -12,6 +12,8 @@ A [context profile](../guides/15-gateway.md#key-terms) is a named set of memory 
 
 In embedded dev mode, startup seeds `default_profile` into the `default` account once; later edits to `ov.conf` do not change that saved profile, so edit it in Studio.
 
+With `host_routing: true`, a service in front of the gateway can also send profile fields in the `X-OpenViking-Profile` header; for that request they replace the same fields of the profile the request uses. See [Upstreams and profile from the host](../guides/22-gateway-operations.md#host-routing).
+
 Besides its name, the [Let clients override settings](#client-overrides) switch and the two [Seal secrets](#seal-secrets) switches below it, a profile has four sections. The defaults below are also the recommended settings:
 
 | Section | What it does | Main settings and defaults |

@@ -69,6 +69,16 @@ SQLite 文件只有运行网关的系统用户能读取；Redis 由网络和 ACL
 
 `trusted_host_headers: true` 时，请求记录从请求头 `X-OpenViking-Resource-Id` 和 `X-OpenViking-Request-Source` 取得 `resource_id` 和 `request_source`，`X-OpenViking-Probe: true` 让这个请求成为一次普通的模型调用：无论它指向哪个对话，网关都不为它添加上下文或工具，也不写回它的任何内容。资源 ID 还用来区分 OpenViking 熔断、缓存的工具列表和封存密钥的缓存，因此同一网关后面账号名和用户名重复的多个 OpenViking 服务互不共享这些状态。网关无法分辨这些请求头是谁设置的，能直接访问网关的客户端就可以往自己的记录里写入任意值，或使用其他资源的熔断和缓存的工具列表。只有网络策略只允许网关前面的宿主访问网关时，才打开这个设置；并让宿主覆盖这些请求头，而不是透传客户端发来的值。`X-OpenViking-Request-Id` 对任何调用方都会采用，它只用于标识请求，不授予任何权限。
 
+### 宿主下发的上游和配置 {#host-routing}
+
+[`host_routing: true`](../guides/22-gateway-operations.md#host-routing) 时，网关从 `X-OpenViking-Upstreams` 和 `X-OpenViking-Profile` 请求头取得每个请求的上游、服务商 API Key 和配置字段，并且不需要凭证就提供 `/gateway/host/upstreams/test` 和 `/gateway/host/upstreams/models`。网关直接采信这些请求头和路由，因此部署必须保证：
+
+- 网络策略只允许宿主访问网关；
+- 宿主转发请求前删除客户端发来的这两个请求头，并且不转发 `/gateway/host/` 路径；
+- `upstream_egress` 为 `public`，因为宿主传来的地址是用户填写的，见[上游地址](#upstream-egress)。
+
+下发的服务商 API Key 只用于它所在的请求：网关从不保存、记录或返回它，请求结束后它就不复存在。请求记录和对话状态只保留上游的 `id` 和主机名，服务商的 Cookie 也不会在请求之间保留。
+
 ### 上游地址 {#upstream-egress}
 
 上游的 Base URL 由配置上游的人决定。默认（`upstream_egress: any`）网关可以连接任何地址，包括它所在内网的地址。只应访问公网服务商的共享部署可以设置 `upstream_egress: public`：

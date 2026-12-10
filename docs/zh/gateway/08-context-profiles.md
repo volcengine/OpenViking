@@ -12,6 +12,8 @@ description: 创建上下文配置，决定 OpenViking 网关为每个网关密�
 
 嵌入式 dev 模式在启动时将 `default_profile` 一次性写入 `default` 账号；之后修改 `ov.conf` 不会改变已保存的配置，请在 Studio 中修改。
 
+`host_routing: true` 时，网关前面的服务还可以在 `X-OpenViking-Profile` 请求头中发送配置字段，在本次请求中替换请求所用配置的同名字段。见[宿主下发的上游和配置](../guides/22-gateway-operations.md#host-routing)。
+
 除了名称、[允许客户端覆盖设置](#client-overrides)开关和它下方的两个[封存密钥](#seal-secrets)开关，一份配置分为四个部分，下表中的默认值也就是推荐设置：
 
 | 部分 | 作用 | 主要设置和默认值 |

@@ -59,6 +59,14 @@ def validation_detail(error: ValidationError) -> str:
     )
 
 
+def host_validation_detail(error: ValidationError, schema: type[BaseModel], location: str) -> str:
+    """Report only a schema field; unknown names and dictionary keys may contain credentials."""
+    path = error.errors(include_input=False, include_context=False)[0]["loc"]
+    if path and path[0] in schema.model_fields:
+        location += "." + path[0]
+    return "Invalid field at " + location
+
+
 class CaptureReset(BaseModel):
     session: str = Field(min_length=1, max_length=128)
     protocol: ProtocolName
@@ -236,9 +244,38 @@ class Upstream(BaseModel):
         return value
 
 
+HostUpstreamId = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")]
+
+
+class DraftHostUpstream(Upstream):
+    """A credentialed upstream the trusted host may check before assigning a routing id."""
+
+    id: HostUpstreamId | None = None
+    name: str = ""
+    auth_mode: Literal["managed"] = "managed"
+    api_key: str = Field(min_length=1, max_length=1024, pattern=r"^[!-~]+$", repr=False)
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_ascii_url(cls, value: str) -> str:
+        if not value.isascii():
+            raise ValueError("base_url must be ASCII")
+        return value
+
+
+class HostUpstream(DraftHostUpstream):
+    """A request's routing candidates each require a stable id."""
+
+    id: HostUpstreamId
+
+
 class UpstreamTestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     model: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+class HostUpstreamCheck(UpstreamTestRequest):
+    upstream: DraftHostUpstream
 
 
 class KeyRequest(BaseModel):
