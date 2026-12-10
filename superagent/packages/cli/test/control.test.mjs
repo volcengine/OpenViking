@@ -127,6 +127,28 @@ test('restart replaces a running app; stop leaves a stopped app; both save the p
   assert.equal(f.commands.at(-1), 'save');
 });
 
+test('starting the console retires the superagent-updater of a release from before the rename', { skip: !capabilities.upgrade }, async (t) => {
+  // install.sh moved `current` to this release; the old console still runs
+  // under its old name and holds the socket.
+  const restart = fixture(t, ['superagent-updater']);
+  await assert.rejects(restartCommand('console', restart.options), /console did not become ready/);
+  const verbs = (f) => f.commands.filter((command) => !command.startsWith('jlist'));
+  assert.equal(verbs(restart)[0], 'delete superagent-updater');
+  assert.match(verbs(restart)[1], /^start .* --only superagent-console --update-env$/);
+  assert.equal(restart.apps.has('superagent-updater'), false);
+
+  const start = fixture(t, ['superagent-updater']);
+  await startCommand(undefined, start.options);
+  assert.equal(verbs(start)[0], 'delete superagent-updater');
+  assert.equal(start.apps.has('superagent-updater'), false);
+
+  // Only a console start touches it.
+  const instance = fixture(t, ['superagent-updater', 'superagent-alpha']);
+  await restartCommand('alpha', instance.options);
+  assert.equal(instance.apps.get('superagent-updater'), 'online');
+  assert.ok(!instance.commands.includes('delete superagent-updater'));
+});
+
 test('delete and stop wait longer than the app kill_timeout', async (t) => {
   assert.equal(pm2StopTimeout({ pm2_env: { kill_timeout: 30000 } }), 60_000);
   assert.equal(pm2StopTimeout({ pm2_env: { kill_timeout: 5000 } }), 35_000);

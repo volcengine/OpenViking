@@ -120,6 +120,20 @@ async function waitForConsole(socketPath, { attempts = 30, intervalMs = 1000 } =
   throw new Error(`console did not become ready on ${socketPath}`);
 }
 
+// Hand-over (ecosystem.config.cjs): a release from before the rename runs the
+// console as the pm2 app superagent-updater, on the same socket. An install
+// that moved `current` without asking it (install.sh, then `ovsa restart`)
+// leaves it running from the old release, and superagent-console cannot listen
+// while it holds the socket. It is retired before the console starts.
+const LEGACY_CONSOLE_APP = 'superagent-updater';
+
+async function retireLegacyConsole(apps, running, context) {
+  const legacy = running.get(LEGACY_CONSOLE_APP);
+  if (!legacy || !apps.some((spec) => spec.app === CONSOLE_APP)) return;
+  await context.execFileImpl(context.pm2Bin, ['delete', LEGACY_CONSOLE_APP], { timeout: pm2StopTimeout(legacy), env: context.pm2Env });
+  running.delete(LEGACY_CONSOLE_APP);
+}
+
 async function startOne(spec, context) {
   const { release, configPath, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env, socketPath } = context;
   if (spec.app !== CONSOLE_APP) {
@@ -183,6 +197,7 @@ export async function startCommand(target, options) {
   const s = styler(context.stdout, context.env);
   const failures = [];
   const record = (app, error) => failures.push({ app, reason: String(error?.message ?? error) });
+  await retireLegacyConsole(apps, running, context);
 
   // 1. Register everything that is not online yet: every instance first, then
   // the console, without waiting for any of them to become ready.
@@ -235,6 +250,7 @@ export async function restartCommand(target, options) {
   const apps = appsFor(target, loadTargets(context.env));
   Object.assign(context, await installedRelease(context.releaseLink));
   const running = new Map((await pm2Processes(context)).map((processInfo) => [processInfo?.name, processInfo]));
+  await retireLegacyConsole(apps, running, context);
   for (const spec of apps) {
     await step(context, t(`重启 ${spec.app}`, `Restarting ${spec.app}`), t(`${spec.app} 已就绪`, `${spec.app} is ready`), async () => {
       if (running.has(spec.app)) {
