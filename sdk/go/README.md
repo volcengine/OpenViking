@@ -58,24 +58,28 @@ tenant identity through OpenViking headers.
 
 This SDK does not implement legacy `agent_id` compatibility.
 
-## Request-Scoped Request ID
+## Request-Scoped Options
 
 Reuse the base client and derive a lightweight view for each incoming business
-request that needs log correlation:
+request that needs log correlation or per-request identity headers (such as
+multi-agent / multi-peer gateways in `trusted` mode):
 
 ```go
 requestClient := client.WithOptions(openviking.ClientOptions{
-        RequestID: businessRequestID,
+    RequestID:   businessRequestID,
+    User:        agentUserID,
+    ActorPeerID: actorPeerID,
 })
 
 results, err := requestClient.Find(ctx, "deployment guide", nil)
 ```
 
-The view sends `X-Request-ID` on every OpenViking call. It shares the base
-client's `http.Client` and connection pool and does not mutate the base client.
-Call `CloseIdleConnections` on the base client only.
-An empty or whitespace-only `RequestID` adds no request-level override and
-retains any `X-Request-ID` configured in the base client's `ExtraHeaders`.
+The view sends `X-Request-ID`, `X-OpenViking-User`, and
+`X-OpenViking-Actor-Peer` overrides on every OpenViking call. It shares the
+base client's `http.Client` and connection pool and does not mutate the base
+client. Call `CloseIdleConnections` on the base client only.
+Empty or whitespace-only fields add no request-level override and retain the
+base client's configured values (including any `ExtraHeaders`).
 
 ## Common Operations
 

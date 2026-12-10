@@ -5,6 +5,7 @@
 import asyncio
 import copy
 import json
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -13,10 +14,16 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from openviking.server.account_stores.file import FileStore
+from openviking.server.account_stores.models import GroupCreate, UserCreate, UserRoleChange
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.exceptions import (
+    AlreadyExistsError,
+    FailedPreconditionError,
+    InvalidArgumentError,
+    NotFoundError,
+)
 from tests.server.account_store_fakes import InMemoryAGFS
 
 
@@ -35,13 +42,22 @@ class ReadSession:
     async def __aexit__(self, *args):
         self.session.close()
 
-    async def execute(self, statement):
+    async def execute(self, statement, parameters=None):
         self.queries.append(statement)
-        return self.session.execute(statement)
+        return self.session.execute(statement, parameters)
 
     async def scalar(self, statement):
         self.queries.append(statement)
         return self.session.scalar(statement)
+
+    async def scalars(self, statement):
+        self.queries.append(statement)
+        return self.session.scalars(statement)
+
+    @asynccontextmanager
+    async def begin(self):
+        with self.session.begin():
+            yield
 
 
 @pytest.fixture
@@ -57,12 +73,14 @@ def authority():
         connection.exec_driver_sql(
             """CREATE TABLE ov_accounts_users (
                 user_pk INTEGER PRIMARY KEY, service_name TEXT, account_pk INTEGER,
-                user_id TEXT, role TEXT, frozen_files TEXT, deletion_task_id TEXT)"""
+                user_id TEXT, role TEXT, frozen_files TEXT, deletion_task_id TEXT,
+                created_at DATETIME, deletion_owner_account_id TEXT,
+                deletion_owner_user_id TEXT, UNIQUE(service_name, account_pk, user_id))"""
         )
         connection.exec_driver_sql(
             """CREATE TABLE ov_accounts_groups (
                 group_pk INTEGER PRIMARY KEY, service_name TEXT, account_pk INTEGER,
-                group_id TEXT)"""
+                group_id TEXT, UNIQUE(service_name, account_pk, group_id))"""
         )
         connection.exec_driver_sql(
             """CREATE TABLE ov_accounts_group_members (
@@ -75,7 +93,9 @@ def authority():
                 (3, 'service-a', 'other', '2026-01-01', NULL, NULL, NULL)"""
         )
         connection.exec_driver_sql(
-            """INSERT INTO ov_accounts_users VALUES
+            """INSERT INTO ov_accounts_users (
+                user_pk, service_name, account_pk, user_id, role, frozen_files, deletion_task_id
+            ) VALUES
                 (1, 'service-a', 1, 'alice', 'user',
                  '["viking://user/alice/settings/locked.md"]', NULL),
                 (2, 'service-a', 1, 'pending', 'admin', NULL, 'delete'),
@@ -103,6 +123,36 @@ def authority():
         yield SimpleNamespace(store=store, engine=engine, queries=queries)
     finally:
         engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["file", "sql"])
+@pytest.mark.parametrize("length", [255, 256])
+async def test_restore_group_identifier_length_matches_backends(authority, backend, length):
+    if backend == "file":
+        store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
+        await store.load()
+        await store.create_account_with_api_key("acme", "alice", "alice-key")
+    else:
+        store = authority.store
+        with authority.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "ALTER TABLE ov_accounts_groups ADD COLUMN created_at DATETIME"
+            )
+    record = {"group_id": "g" * length}
+    try:
+        if length == 256:
+            before = await store.export_account_state("acme")
+            with pytest.raises(InvalidArgumentError, match="group_id must not exceed 255"):
+                await store.create_groups("acme", [GroupCreate(**record)])
+            assert await store.export_account_state("acme") == before
+        else:
+            await store.create_groups("acme", [GroupCreate(**record)])
+            groups = (await store.export_account_state("acme"))["groups"]
+            assert groups[record["group_id"]] == []
+    finally:
+        if backend == "file":
+            await store.close()
 
 
 @pytest.mark.asyncio
@@ -136,7 +186,9 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
     with authority.engine.begin() as connection:
         for index in range(4):
             connection.exec_driver_sql(
-                "INSERT INTO ov_accounts_users VALUES (?, 'service-a', 1, ?, 'user', NULL, NULL)",
+                "INSERT INTO ov_accounts_users "
+                "(user_pk, service_name, account_pk, user_id, role, frozen_files, deletion_task_id) "
+                "VALUES (?, 'service-a', 1, ?, 'user', NULL, NULL)",
                 (index + 10, f"user-{index}"),
             )
     authority.queries.clear()
@@ -150,6 +202,87 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
         assert query._offset_clause is None
         assert "credential" not in str(query).lower()
     assert "ov_accounts_users.user_id >" in str(authority.queries[2])
+    monkeypatch.undo()
+    with pytest.raises(InvalidArgumentError, match="at most 100"):
+        await authority.store.create_users(
+            "acme",
+            [
+                UserCreate(**record)
+                for record in [{"user_id": f"x{i}", "role": "user"} for i in range(101)]
+            ],
+        )
+    alice_user = {"user_id": "alice", "role": "user"}
+    await authority.store.set_roles(
+        "acme", [UserRoleChange(**record) for record in [{"user_id": "alice", "role": "admin"}]]
+    )
+    with pytest.raises(FailedPreconditionError, match="last active account admin"):
+        await authority.store.set_roles(
+            "acme", [UserRoleChange(**record) for record in [alice_user]]
+        )
+    await authority.store.set_roles(
+        "acme",
+        [
+            UserRoleChange(**record)
+            for record in [alice_user, {"user_id": "user-0", "role": "admin"}]
+        ],
+    )
+    users = (await authority.store.export_account_state("acme"))["users"]
+    assert (users["alice"]["role"], users["user-0"]["role"]) == ("user", "admin")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["file", "sql"])
+async def test_typed_write_batches_validate_and_roll_back(authority, backend):
+    if backend == "file":
+        store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
+        await store.load()
+        await store.create_account_with_api_key("acme", "alice", "alice-key")
+        await store.create_group("acme", "team")
+    else:
+        store = authority.store
+        with authority.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "ALTER TABLE ov_accounts_groups ADD COLUMN created_at DATETIME"
+            )
+    try:
+        before = await store.export_account_state("acme")
+        for write in (store.create_users, store.set_roles, store.create_groups):
+            await write("acme", [])
+        assert await store.export_account_state("acme") == before
+        for write, records, error in (
+            (
+                store.create_users,
+                [UserCreate("new", "user"), UserCreate("alice", "user")],
+                AlreadyExistsError,
+            ),
+            (
+                store.set_roles,
+                [UserRoleChange("alice", "admin"), UserRoleChange("missing", "user")],
+                NotFoundError,
+            ),
+            (store.create_groups, [GroupCreate("new"), GroupCreate("team")], AlreadyExistsError),
+        ):
+            with pytest.raises(error):
+                await write("acme", records)
+            assert await store.export_account_state("acme") == before
+        for write, records in (
+            (store.create_users, [UserCreate("new", "user"), UserCreate("../bad", "user")]),
+            (store.create_users, [UserCreate("new", "user")] * 2),
+            (store.set_roles, [UserRoleChange("alice", "admin")] * 2),
+            (store.create_groups, [GroupCreate("new")] * 2),
+        ):
+            with pytest.raises(InvalidArgumentError):
+                await write("acme", records)
+            assert await store.export_account_state("acme") == before
+        with pytest.raises(InvalidArgumentError, match="at most 100"):
+            await store.create_users("acme", [UserCreate(f"u{i}", "user") for i in range(101)])
+        await store.create_users("acme", [UserCreate(f"u{i}", "user") for i in range(100)])
+        assert (
+            len((await store.export_account_state("acme"))["users"]) == len(before["users"]) + 100
+        )
+    finally:
+        if backend == "file":
+            await store.close()
 
 
 @pytest.mark.asyncio
@@ -158,7 +291,9 @@ async def test_group_memberships_keyset_pagination_and_empty_groups(authority, b
     authority.store._maintenance_batch_size = batch_size
     with authority.engine.begin() as connection:
         connection.exec_driver_sql(
-            """INSERT INTO ov_accounts_users VALUES
+            """INSERT INTO ov_accounts_users (
+                user_pk, service_name, account_pk, user_id, role, frozen_files, deletion_task_id
+            ) VALUES
                 (10, 'service-a', 1, 'zulu', 'user', NULL, NULL),
                 (11, 'service-a', 1, 'aaron', 'user', NULL, NULL)"""
         )
@@ -238,22 +373,21 @@ async def test_redis_export_bypasses_cache_and_deleting_skips_scans(authority):
         assert len(authority.queries) == 1
     reader._read_through.assert_not_awaited()
     reader._cache_runtime.execute_script.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("failure", [None, RuntimeError("failed"), asyncio.CancelledError()])
-async def test_redis_restore_batch_invalidates_account_after_commit_or_failure(failure):
-    writer = object.__new__(RedisMySQLAccountStore)
-    writer._mysql = SimpleNamespace(restore_batch=AsyncMock(side_effect=failure))
-    writer._bump_generation = AsyncMock()
-    records = [{"user_id": "alice", "role": "user"}]
-    if failure is None:
-        await writer.restore_batch("acme", "create_user", records)
-    else:
-        with pytest.raises(type(failure)):
-            await writer.restore_batch("acme", "create_user", records)
-    writer._mysql.restore_batch.assert_awaited_once_with("acme", "create_user", records)
-    writer._bump_generation.assert_awaited_once_with("acme", None)
+    reader._mysql = SimpleNamespace(create_users=AsyncMock(), set_frozen_file=AsyncMock())
+    reader._bump_generation = AsyncMock()
+    await reader.create_users("acme", [UserCreate(**record) for record in []])
+    reader._mysql.create_users.assert_not_awaited()
+    await reader.set_frozen_file("acme", "alice", "settings/locked.md", True)
+    reader._bump_generation.assert_awaited_once()
+    await reader.create_users(
+        "acme", [UserCreate(**record) for record in [{"user_id": "bob", "role": "user"}]]
+    )
+    reader._mysql.create_users.side_effect = RuntimeError("failed")
+    with pytest.raises(RuntimeError):
+        await reader.create_users(
+            "acme", [UserCreate(**record) for record in [{"user_id": "bob", "role": "user"}]]
+        )
+    assert reader._bump_generation.await_count == 3
 
 
 @pytest.mark.asyncio

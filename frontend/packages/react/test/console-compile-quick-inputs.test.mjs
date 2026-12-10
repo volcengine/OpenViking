@@ -76,7 +76,7 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
     );
     assert.deepEqual(
       view.quickInputs.map(({ description }) => description),
-      ['支持指定数据源并编译为Wiki', '支持指定数据源并编译为日报'],
+      ['支持指定数据源并编译为Wiki', '支持指定数据源并编译为日报或周报'],
     );
     await choose(0);
     assert.equal(draft, wiki);

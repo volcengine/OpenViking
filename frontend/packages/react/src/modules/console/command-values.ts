@@ -112,7 +112,7 @@ export function parseValue(
       throw new ConsoleCommandError('expectedUri', invalid);
     const items = mergeList(previous, uris);
     return argument.kind === 'uri-or-list' && items.length === 1
-      ? items[0]!
+      ? items[0]
       : items;
   }
   if (argument.kind === 'integer-list')

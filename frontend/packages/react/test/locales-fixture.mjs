@@ -85,12 +85,7 @@ const cases = [
     '从左侧选中一个文件预览',
     'Select a file on the left to preview it',
   ],
-  [
-    Console,
-    { defaultMode: 'command' },
-    'CLI 直接操作上下文',
-    'Work directly with your context through the CLI',
-  ],
+  [Console, { defaultMode: 'command' }, '命令历史', 'Command history'],
 ];
 
 export {

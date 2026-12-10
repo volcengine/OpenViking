@@ -42,12 +42,14 @@ for (const mode of [undefined, 'conversation', 'command']) {
       }),
     );
     try {
-      const input = host.input;
       await focus(host.button('VikingBot'));
       assert.equal(document.activeElement, host.button('VikingBot'));
       await act(() => eligible.resolve(false));
       await tick();
+      await host.waitForCommandPanel();
       assert.equal(host.container.querySelector('.ov-console__modes'), null);
+      const input = host.input;
+      assert.ok(input);
       assert.equal(input.closest('.ov-console__panel').hidden, false);
       assert.equal(document.activeElement, input);
       assert.deepEqual(changes, []);

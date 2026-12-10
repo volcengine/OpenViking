@@ -7,17 +7,18 @@ from abc import ABC, abstractmethod
 from typing_extensions import deprecated
 
 from openviking.server.account_stores.models import (
-    AccountRestoreOperation,
-    AccountRestoreRecord,
     AccountStateExport,
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
+    GroupCreate,
     GroupSummary,
     TrustedAuthSnapshot,
+    UserCreate,
+    UserRoleChange,
     UsersPage,
     UserSummary,
-    validate_restore_batch,
+    _FrozenFilePolicy,
 )
 
 
@@ -29,29 +30,17 @@ class AccountStore(ABC):
         """Whether management writes must be rejected before acquiring locks."""
         return False
 
-    async def restore_batch(
-        self,
-        account_id: str,
-        operation: AccountRestoreOperation,
-        records: list[AccountRestoreRecord],
-    ) -> None:
-        """Replay at most 100 mutations; relational stores commit one transaction."""
-        validate_restore_batch(operation, records)
-        for record in records:
-            if operation == "create_user":
-                await self.create_user(account_id, record["user_id"], record["role"])
-            elif operation == "set_role":
-                await self.set_role(account_id, record["user_id"], record["role"])
-            elif operation == "create_group":
-                await self.create_group(account_id, record["group_id"])
-            elif operation == "add_member":
-                await self.add_group_members(account_id, record["group_id"], [record["user_id"]])
-            elif operation == "set_frozen_file":
-                await self.set_frozen_file(
-                    account_id, record["user_id"], record["path"], record["frozen"]
-                )
-            else:
-                await self.remove_group_members(account_id, record["group_id"], [record["user_id"]])
+    @abstractmethod
+    async def create_users(self, account_id: str, users: list[UserCreate]) -> None:
+        """Create at most 100 identities atomically, without credentials."""
+
+    @abstractmethod
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        """Update at most 100 roles atomically, protecting the last active admin."""
+
+    @abstractmethod
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        """Create at most 100 empty groups atomically."""
 
     @abstractmethod
     async def load(self) -> None: ...
@@ -77,7 +66,13 @@ class AccountStore(ABC):
         return {}
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
     ) -> tuple[str, ...]:
         """Atomically change one path; providers without this capability reject it."""
         from openviking_cli.exceptions import FailedPreconditionError

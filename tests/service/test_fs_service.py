@@ -1271,17 +1271,27 @@ async def test_resource_rm_deactivates_only_resource_watches(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("connector_registration", [False, True])
 async def test_resource_mv_rolls_back_exact_watch_move_when_filesystem_fails(
-    request_context, local_watch_fs_service, monkeypatch
+    request_context, local_watch_fs_service, monkeypatch, connector_registration
 ):
     service, viking_fs, manager = local_watch_fs_service
     source, target = "viking://resources/source", "viking://resources/target"
     await viking_fs.write_file(source + "/doc.txt", "original", ctx=request_context)
     watch = await manager.create_task("source", to_uri=source)
     file_error = OSError("filesystem move failed")
+    connector = None
 
     async def fail_after_watch_move(*args, **kwargs):
+        nonlocal connector
         assert (await manager.store.get_task(watch.task_id)).to_uri == target
+        if connector_registration:
+            connector = await manager.create_task(
+                "tos://bucket/new/",
+                to_uri=source,
+                auth_state={"provider": "connector_encrypted", "ciphertext": "unused"},
+                initial_run_id="connector-first",
+            )
         raise file_error
 
     monkeypatch.setattr(viking_fs, "mv", fail_after_watch_move)
@@ -1293,6 +1303,11 @@ async def test_resource_mv_rolls_back_exact_watch_move_when_filesystem_fails(
     assert (await manager.store.get_task(watch.task_id)).to_uri == source
     assert await viking_fs.read_file(source + "/doc.txt", ctx=request_context) == "original"
     assert not await viking_fs.exists(target, ctx=request_context)
+    if connector_registration:
+        state = await manager.store.get_state(connector.task_id)
+        assert state.task.to_uri == source
+        assert state.current_run_id == "connector-first"
+        assert not await manager.has_running_overlap(request_context.account_id, [source, target])
 
 
 @pytest.mark.asyncio
@@ -2062,6 +2077,87 @@ async def test_fs_operation_reports_retryable_busy_while_watch_keeps_running(
     assert viking_fs._async_agfs.held == 0
     assert viking_fs.mv_calls == viking_fs.cp_calls == viking_fs.rm_calls == []
     viking_fs.mkdir.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation,phase,shared_parent",
+    [
+        ("rm", "connector-first", False),
+        ("mv", "connector-periodic", False),
+        ("cp", "connector-first", True),
+        ("mkdir", "connector-periodic", True),
+        ("rm", "native-periodic", True),
+        ("mv", "native-first", False),
+        ("cp", "native-periodic", False),
+        ("mkdir", "native-first", True),
+    ],
+)
+async def test_fs_operations_ignore_running_connector_but_protect_native_watch(
+    request_context, local_watch_fs_service, monkeypatch, operation, phase, shared_parent
+):
+    service, viking_fs, manager = local_watch_fs_service
+    monkeypatch.setattr(fs_module, "WATCH_BUSY_WAIT_SECONDS", 0)
+    monkeypatch.setattr(fs_module, "vectorize_directory_meta", AsyncMock())
+    monkeypatch.setattr(
+        fs_module,
+        "enqueue_directory_refresh",
+        AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None)),
+    )
+    source, target = "viking://resources/sibling", "viking://resources/destination"
+    await viking_fs.write_file(source + "/doc.txt", "content", ctx=request_context)
+    watch = await manager.create_task(
+        "source",
+        to_uri="viking://resources" if shared_parent else source,
+        account_id=request_context.account_id,
+        auth_state=(
+            {"provider": "connector_encrypted", "ciphertext": "unused"}
+            if phase.startswith("connector")
+            else None
+        ),
+        initial_run_id=None if phase.endswith("periodic") else "first-run",
+    )
+    if phase.endswith("periodic"):
+        async with manager.locks.tree(request_context.account_id, watch.to_uri):
+            run = await manager.store.begin_run(
+                await manager.store.get_candidate(watch.task_id), manual=True
+            )
+            assert await manager.store.attach_task(
+                watch.task_id, "periodic-run", started_at=run.started_at
+            )
+
+    async def operate():
+        if operation == "rm":
+            return await service.rm(source, recursive=True, ctx=request_context)
+        if operation == "mkdir":
+            return await service.mkdir(source + "/new", ctx=request_context)
+        return await getattr(service, operation)(
+            source,
+            target,
+            ctx=request_context,
+            **({"recursive": True} if operation == "cp" else {}),
+        )
+
+    if phase.startswith("connector"):
+        await asyncio.wait_for(operate(), 5)
+        assert await viking_fs.exists(source + "/doc.txt", ctx=request_context) is (
+            operation in {"cp", "mkdir"}
+        )
+        if operation in {"mv", "cp"}:
+            assert await viking_fs.read_file(target + "/doc.txt", ctx=request_context) == "content"
+        if operation == "mkdir":
+            assert (await viking_fs.stat(source + "/new", ctx=request_context))["isDir"]
+        state = await manager.store.get_state(watch.task_id)
+        assert state.current_run_id == (
+            "first-run" if phase == "connector-first" else "periodic-run"
+        )
+    else:
+        with pytest.raises(ResourceBusyError) as raised:
+            await operate()
+        assert raised.value.conflict_type == "watch_running"
+        assert await viking_fs.read_file(source + "/doc.txt", ctx=request_context) == "content"
+        if operation == "mkdir":
+            assert not await viking_fs.exists(source + "/new", ctx=request_context)
 
 
 @pytest.fixture
