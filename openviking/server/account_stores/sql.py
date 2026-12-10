@@ -313,6 +313,8 @@ class SQLAccountStore(AccountStore):
         self._sql_lease = False
         self._engine: AsyncEngine | None = None
         self._sessions: async_sessionmaker[AsyncSession] | None = None
+        self._restore_lock_engine: AsyncEngine | None = None
+        self._restore_lock_sessions: async_sessionmaker[AsyncSession] | None = None
 
     @staticmethod
     def _validate_credential_storage(mode: object) -> str:
@@ -411,8 +413,11 @@ class SQLAccountStore(AccountStore):
             return
         await self._sql_runtime.acquire()
         self._sql_lease = True
+        engine = lock_engine = None
 
-        async def cleanup_failed_load(engine: AsyncEngine | None = None) -> None:
+        async def cleanup_failed_load() -> None:
+            if lock_engine is not None:
+                await lock_engine.dispose()
             if engine is not None:
                 await engine.dispose()
             if self._sql_lease:
@@ -430,13 +435,23 @@ class SQLAccountStore(AccountStore):
                 if self._bootstrap_default_account:
                     await session.execute(self._default_account_insert())
                     await session.commit()
+            # Long-lived advisory locks must not consume the connections used
+            # by preflight and batch writes, even when the business pool is one.
+            # At most two lock connections per store; further restores wait here.
+            lock_engine = create_async_engine(
+                self._url,
+                **{**self._engine_options, "pool_size": 2, "max_overflow": 0},
+            )
+            lock_sessions = async_sessionmaker(
+                lock_engine, class_=SQLAsyncSession, expire_on_commit=False
+            )
         except ImportError:
             await wait_sql_cleanup(cleanup_failed_load())
             raise RuntimeError(
                 f"{self.provider_name} account storage requires openviking[{self.dependency_extra}]"
             ) from None
         except DBAPIError as exc:
-            await wait_sql_cleanup(cleanup_failed_load(engine if "engine" in locals() else None))
+            await wait_sql_cleanup(cleanup_failed_load())
             original_args = getattr(exc.orig, "args", ())
             error_code = original_args[0] if original_args else None
             message = str(exc).lower()
@@ -454,14 +469,20 @@ class SQLAccountStore(AccountStore):
                 ) from exc
             raise
         except BaseException:
-            await wait_sql_cleanup(cleanup_failed_load(engine if "engine" in locals() else None))
+            await wait_sql_cleanup(cleanup_failed_load())
             raise
         self._engine = engine
         self._sessions = sessions
+        self._restore_lock_engine = lock_engine
+        self._restore_lock_sessions = lock_sessions
 
     async def close(self) -> None:
 
         async def cleanup() -> None:
+            if self._restore_lock_engine is not None:
+                await self._restore_lock_engine.dispose()
+            self._restore_lock_engine = None
+            self._restore_lock_sessions = None
             if self._engine is not None:
                 await self._engine.dispose()
             self._engine = None
@@ -880,7 +901,7 @@ class SQLAccountStore(AccountStore):
 
     @asynccontextmanager
     async def _account_restore_guard(self, account_id: str):
-        """Use a separate advisory lock; batch transactions keep their normal lifetime."""
+        """Hold an advisory lock in a separate, bounded pool throughout restore."""
         _validate(account_id, validate_account_id, "account_id", _SQL_IDENTIFIER_MAX_LENGTH)
         digest = hashlib.sha256(f"ovpack:{self._service_name}:{account_id}".encode()).digest()
         postgres = self.provider_name == "PostgreSQL"
@@ -888,7 +909,8 @@ class SQLAccountStore(AccountStore):
         acquire = (
             "SELECT pg_try_advisory_xact_lock(:key)" if postgres else "SELECT GET_LOCK(:key, 0)"
         )
-        async with self._transaction() as session:
+        assert self._restore_lock_sessions is not None
+        async with self._restore_lock_sessions() as session, session.begin():
             try:
                 acquired = await session.scalar(text(acquire), {"key": key})
                 if not acquired:

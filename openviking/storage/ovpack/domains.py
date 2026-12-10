@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
+import hashlib
 import tempfile
 import zipfile
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 from openviking.storage.ovpack.accounts import read_account_snapshot, write_account_snapshot
-from openviking.storage.ovpack.format import internal_zip_path, sha256_file
+from openviking.storage.ovpack.format import (
+    OVPACK_IO_CHUNK_SIZE,
+    internal_zip_path,
+    normalize_sha256,
+)
 from openviking_cli.exceptions import InvalidArgumentError, UnimplementedError
 
 ACCOUNT_PATH = "_ovpack/account.jsonl"
@@ -46,22 +50,34 @@ async def account_snapshot_file(snapshot):
 
 
 def read_archive_account(sources, expected=None):
-    """Concatenate validated part fragments, then preflight all JSONL references."""
+    """Copy account fragments from paths or borrowed ZIP readers before parsing."""
     with tempfile.TemporaryDirectory(prefix="ovpack-account-read-") as directory:
         path = f"{directory}/account.jsonl"
         found = False
+        size, digest = 0, hashlib.sha256()
         with open(path, "wb") as target:
             for archive, base_name, manifest in sources:
                 if "account" not in manifest:
                     continue
                 found = True
-                with zipfile.ZipFile(archive) as zf:
+                # A borrowed reader retains the exact single-file snapshot that
+                # was validated, even if another backup replaces its path.
+                with (
+                    nullcontext(archive)
+                    if isinstance(archive, zipfile.ZipFile)
+                    else zipfile.ZipFile(archive)
+                ) as zf:
                     with zf.open(internal_zip_path(base_name, ACCOUNT_PATH)) as member:
-                        shutil.copyfileobj(member, target)
+                        while chunk := member.read(OVPACK_IO_CHUNK_SIZE):
+                            target.write(chunk)
+                            size += len(chunk)
+                            digest.update(chunk)
         if not found:
             raise InvalidArgumentError("Account package is missing account.jsonl")
         if expected is not None:
-            size, digest = sha256_file(path)
-            if expected != {"size": size, "sha256": digest}:
-                raise InvalidArgumentError("OVPack bundle account checksum does not match")
+            expected_digest = normalize_sha256(
+                expected["sha256"], field="account.sha256", path=ACCOUNT_PATH
+            )
+            if expected["size"] != size or expected_digest != digest.hexdigest():
+                raise InvalidArgumentError("OVPack account checksum does not match")
         return read_account_snapshot(path)

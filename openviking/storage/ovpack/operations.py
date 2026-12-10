@@ -26,6 +26,7 @@ from openviking.core.namespace import (
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.index_consistency import check_index_consistency, is_index_source_uri
 from openviking.storage.ovpack.accounts import AccountRestore
 from openviking.storage.ovpack.domains import (
@@ -912,7 +913,15 @@ async def _write_bundle_archive(
     if output_dir is None and on_part_ready is None:
         raise ValueError("Either output_dir or on_part_ready must be provided")
     if output_dir is not None:
-        os.makedirs(output_dir, exist_ok=True)
+        # Claim a new directory atomically before opening any part. Reusing one
+        # could truncate archives still referenced by its previous manifest.
+        try:
+            os.makedirs(output_dir, exist_ok=False)
+        except FileExistsError as exc:
+            raise ConflictError(
+                "OVPack bundle output directory already exists. Choose a new directory.",
+                resource=output_dir,
+            ) from exc
     if include_vectors:
         await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
 
@@ -1517,8 +1526,14 @@ async def restore_ovpack(
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
         selected_type = restore_type(manifest, backup_type, data_options)
         if selected_type == "account":
-            snapshot = await asyncio.to_thread(
-                read_archive_account, [(file_path, base_name, manifest)]
+            # Keep the validated reader alive until copying finishes, including
+            # when cancellation arrives while its worker thread is still active.
+            snapshot = await run_to_completion(
+                lambda: asyncio.to_thread(
+                    read_archive_account,
+                    [(zf, base_name, manifest)],
+                    expected=dict(manifest["account"]),
+                )
             )
             if account_manager is None:
                 raise FailedPreconditionError("Account restore requires a configured account store")

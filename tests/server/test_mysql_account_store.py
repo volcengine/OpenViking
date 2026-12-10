@@ -30,6 +30,7 @@ from openviking_cli.exceptions import (
     UnauthenticatedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
+from tests.server.account_restore_pool_helpers import assert_small_pool_restore
 
 
 @pytest.fixture
@@ -49,7 +50,7 @@ async def mysql_accounts(mysql_params):
     service = "test-" + uuid4().hex
     managers = []
 
-    async def make(*, mode="hash", service_name=service):
+    async def make(*, mode="hash", service_name=service, pool_size=2):
         manager = build_api_key_manager(
             "root",
             None,
@@ -59,7 +60,7 @@ async def mysql_accounts(mysql_params):
                 **runtime_params,
                 "credential_storage": mode,
                 "credential_encryption_key": base64.b64encode(b"x" * 32).decode(),
-                "maxsize": 2,
+                "maxsize": pool_size,
             },
         )
         managers.append(manager)
@@ -76,6 +77,12 @@ async def mysql_accounts(mysql_params):
             with connection.cursor() as cursor:
                 for name in {manager._store._service_name for manager in managers}:
                     cursor.execute("DELETE FROM ov_accounts WHERE service_name=%s", (name,))
+
+
+@pytest.mark.parametrize("pool_size,concurrent", [(1, 1), (1, 2), (2, 3)])
+async def test_mysql_restore_with_small_business_pool(mysql_accounts, pool_size, concurrent):
+    manager = await mysql_accounts(pool_size=pool_size)
+    await assert_small_pool_restore(manager, pool_size, concurrent)
 
 
 async def test_mysql_restore_guard_excludes_peer_and_allows_batch_transactions(mysql_accounts):

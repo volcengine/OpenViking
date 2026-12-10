@@ -394,7 +394,8 @@ async def test_sql_restore_guard_excludes_peer_and_releases_after_interruption(s
         instance = object.__new__(store_type)
         instance._service_name = "service-a"
         instance._sql_runtime = SimpleNamespace(run=run_inline)
-        instance._sessions = LockSession
+        instance._restore_lock_sessions = LockSession
+        instance._sessions = lambda: pytest.fail("Restore guard borrowed a business connection")
         return instance
 
     first, peer = store(), store()
@@ -442,9 +443,15 @@ async def test_mysql_failed_lock_release_discards_connection():
 
     @asynccontextmanager
     async def transaction():
+        yield
+
+    session.begin = transaction
+
+    @asynccontextmanager
+    async def lock_session():
         yield session
 
-    store._transaction = transaction
+    store._restore_lock_sessions = lock_session
     with pytest.raises(RuntimeError, match="lock release failed"):
         async with store.account_restore_guard("acme"):
             pass

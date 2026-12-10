@@ -4,9 +4,11 @@
 
 import asyncio
 import json
+import os
+import threading
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import pytest_asyncio
@@ -15,12 +17,14 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
 from openviking.service.pack_service import PackService
 from openviking.storage.errors import ResourceBusyError
+from openviking.storage.ovpack import operations
 from openviking.storage.ovpack.accounts import (
     AccountRestore,
     read_account_snapshot,
 )
 from openviking.storage.ovpack.operations import _PartArchiveBuilder
 from openviking_cli.exceptions import (
+    ConflictError,
     FailedPreconditionError,
     InvalidArgumentError,
     PermissionDeniedError,
@@ -69,6 +73,7 @@ def pack_service(fs, mgr, backend=None):
 
 async def account_archive(service, directory, bundle=False):
     if bundle:
+        directory = directory / "bundle"
         await service.backup_ovpack_bundle(
             context(), backup_type="account", max_part_size=101, output_dir=str(directory)
         )
@@ -192,6 +197,74 @@ async def test_failed_backup_preserves_previous_archive(manager, tmp_path, monke
 
 
 @pytest.mark.asyncio
+async def test_bundle_rejects_overwrite_and_preserves_restorable_backup(
+    manager, tmp_path, monkeypatch
+):
+    await seed_registry(manager)
+    service = pack_service(None, manager)
+    archive = await account_archive(service, tmp_path, bundle=True)
+    directory = Path(archive).parent
+    original = {path.name: path.read_bytes() for path in directory.iterdir()}
+    assert len(original) > 2  # Manifest and multiple account fragments.
+    await manager.register_user("default", "new-user", Role.USER)
+    with monkeypatch.context() as patch:
+        open_part = Mock()
+        patch.setattr(_PartArchiveBuilder, "__init__", open_part)
+        with pytest.raises(ConflictError, match="Choose a new directory"):
+            await account_archive(service, tmp_path, bundle=True)
+        open_part.assert_not_called()
+    assert {path.name: path.read_bytes() for path in directory.iterdir()} == original
+
+    await manager.create_account("fresh", "admin")
+    await service.restore_ovpack_bundle(archive, context("fresh", role=Role.ROOT))
+    restored = await manager.export_account_state("fresh")
+    assert restored["groups"]["team"] == ["reader", "userA"]
+    assert restored["users"]["reader"]["frozen_files"] == (
+        "viking://user/reader/settings/locked.md",
+    )
+    assert "new-user" not in restored["users"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("existing", ["directory", "file", "symlink"])
+async def test_bundle_rejects_existing_output_path(manager, tmp_path, existing):
+    directory = tmp_path / "bundle"
+    if existing == "directory":
+        directory.mkdir()
+    elif existing == "file":
+        directory.write_bytes(b"existing file")
+    else:
+        directory.symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ConflictError, match="Choose a new directory"):
+        await pack_service(None, manager).backup_ovpack_bundle(
+            context(), backup_type="account", output_dir=str(directory)
+        )
+    if existing == "directory":
+        assert list(directory.iterdir()) == []
+    elif existing == "file":
+        assert directory.read_bytes() == b"existing file"
+    else:
+        assert directory.is_symlink()
+        assert list(tmp_path.iterdir()) == [directory]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_bundle_backups_claim_output_directory_once(manager, tmp_path):
+    service = pack_service(None, manager)
+    results = await asyncio.gather(
+        account_archive(service, tmp_path, bundle=True),
+        account_archive(service, tmp_path, bundle=True),
+        return_exceptions=True,
+    )
+    archives = [result for result in results if isinstance(result, str)]
+    assert len(archives) == 1
+    assert sum(isinstance(result, ConflictError) for result in results) == 1
+    await manager.create_account("fresh", "admin")
+    await service.restore_ovpack_bundle(archives[0], context("fresh", role=Role.ROOT))
+    assert (await manager.export_account_state("fresh"))["users"]["operator"]["role"] == Role.ADMIN
+
+
+@pytest.mark.asyncio
 async def test_backup_creates_parent_and_replaces_completed_archive(manager, tmp_path):
     service = pack_service(None, manager)
     directory = tmp_path / "new"
@@ -224,6 +297,100 @@ async def test_freeze_promote_backup_restore(manager, tmp_path, bundle, existing
     assert user["frozen_files"] == ("viking://user/reader/settings/locked.md",)
     with pytest.raises(PermissionDeniedError):
         await manager.set_frozen_file("fresh", "reader", "settings/new.md", True)
+
+
+@pytest.mark.asyncio
+async def test_single_restore_retains_validated_snapshot_after_path_replacement(
+    manager, tmp_path, monkeypatch
+):
+    await seed_registry(manager)
+    service = pack_service(None, manager)
+    first = await account_archive(service, tmp_path / "first")
+    await manager.register_user("default", "replacement-user", Role.USER)
+    await manager.remove_group_members("default", "team", ["reader"])
+    second = await account_archive(service, tmp_path / "second")
+    await manager.create_account("fresh", "admin")
+    validate = operations.validate_manifest_content
+
+    def replace_after_validation(zf, manifest, *args):
+        result = validate(zf, manifest, *args)
+        # Uppercase hashes remain legal in both validation and the copied snapshot.
+        manifest["account"]["sha256"] = manifest["account"]["sha256"].upper()
+        os.replace(second, first)
+        return result
+
+    monkeypatch.setattr(operations, "validate_manifest_content", replace_after_validation)
+    await service.restore_ovpack(first, context("fresh", role=Role.ROOT))
+    restored = await manager.export_account_state("fresh")
+    assert "replacement-user" not in restored["users"]
+    assert restored["groups"]["team"] == ["reader", "userA"]
+    assert restored["users"]["reader"]["frozen_files"] == (
+        "viking://user/reader/settings/locked.md",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["size", "sha256"])
+async def test_single_restore_rechecks_copied_snapshot_before_mutation(
+    manager, tmp_path, monkeypatch, field
+):
+    service = pack_service(None, manager)
+    archive = await account_archive(service, tmp_path)
+    await manager.create_account("fresh", "admin")
+    before = await manager.export_account_state("fresh")
+    validate = operations.validate_manifest_content
+
+    def change_expected_after_validation(zf, manifest, *args):
+        result = validate(zf, manifest, *args)
+        if field == "size":
+            manifest["account"]["size"] += 1
+        else:
+            digest = manifest["account"]["sha256"]
+            manifest["account"]["sha256"] = ("0" if digest[0] != "0" else "1") + digest[1:]
+        return result
+
+    write = AsyncMock(wraps=manager.restore_batch)
+    monkeypatch.setattr(operations, "validate_manifest_content", change_expected_after_validation)
+    monkeypatch.setattr(manager, "restore_batch", write)
+    with pytest.raises(InvalidArgumentError, match="account checksum"):
+        await service.restore_ovpack(archive, context("fresh", role=Role.ROOT))
+    write.assert_not_awaited()
+    assert await manager.export_account_state("fresh") == before
+
+
+@pytest.mark.asyncio
+async def test_cancelled_single_restore_keeps_reader_open_until_copy_finishes(
+    manager, tmp_path, monkeypatch
+):
+    service = pack_service(None, manager)
+    archive = await account_archive(service, tmp_path)
+    await manager.create_account("fresh", "admin")
+    before = await manager.export_account_state("fresh")
+    entered, release = threading.Event(), threading.Event()
+    read = operations.read_archive_account
+    readers = []
+
+    def hold_copy(sources, **kwargs):
+        readers.append(sources[0][0])
+        entered.set()
+        assert release.wait(5)
+        assert readers[0].fp is not None
+        return read(sources, **kwargs)
+
+    monkeypatch.setattr(operations, "read_archive_account", hold_copy)
+    task = asyncio.create_task(service.restore_ovpack(archive, context("fresh", role=Role.ROOT)))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+        assert readers[0].fp is not None
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert readers[0].fp is None
+    assert await manager.export_account_state("fresh") == before
 
 
 @pytest.mark.asyncio
