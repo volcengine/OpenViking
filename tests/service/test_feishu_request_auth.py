@@ -11,19 +11,34 @@ from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.mark.asyncio
+async def test_app_id_only_is_allowed_for_normal_import():
+    service = ResourceService()
+    ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.USER)
+    normalized = await service._normalize_add_resource_args(
+        {"feishu_app_id": " request-app "}, watch_interval=0, ctx=ctx
+    )
+    assert normalized.processor_kwargs["feishu_app_id"] == "request-app"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "args",
     [
-        {"feishu_app_id": " request-app "},
+        {"feishu_app_secret": " request-secret "},
         {"feishu_app_id": " request-app ", "feishu_app_secret": " request-secret "},
+        {
+            "feishu_access_token": " user-token ",
+            "feishu_refresh_token": " refresh-token ",
+            "feishu_app_id": " request-app ",
+            "feishu_app_secret": " request-secret ",
+        },
     ],
 )
-async def test_application_credentials_allowed_for_normal_import(args):
+async def test_request_app_secret_is_rejected(args):
     service = ResourceService()
     ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.USER)
-    normalized = await service._normalize_add_resource_args(args, watch_interval=0, ctx=ctx)
-    assert normalized.processor_kwargs["feishu_app_id"] == "request-app"
-    assert args["feishu_app_id"] == " request-app "
+    with pytest.raises(InvalidArgumentError, match="feishu_app_secret is not supported"):
+        await service._normalize_add_resource_args(args, watch_interval=30, ctx=ctx)
 
 
 @pytest.mark.asyncio
