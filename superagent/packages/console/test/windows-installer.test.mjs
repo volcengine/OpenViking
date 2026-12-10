@@ -61,10 +61,13 @@ function installerStub({ baseDir, releasesRoot, calls, installVersion, fail = nu
       })}\n`);
     }
     if (previous && previous !== release) await linkDir(previous, path.join(baseDir, 'rollback.next'));
-    fs.rmSync(path.join(baseDir, 'current'), { force: true });
+    // `current` is a directory link, and Node 24's rmSync refuses a link to a
+    // directory without `recursive` (ERR_FS_EISDIR); it still removes only the
+    // link, never the release it points at.
+    fs.rmSync(path.join(baseDir, 'current'), { recursive: true, force: true });
     await linkDir(release, path.join(baseDir, 'current'));
     if (previous && previous !== release) {
-      fs.rmSync(path.join(baseDir, 'rollback'), { force: true });
+      fs.rmSync(path.join(baseDir, 'rollback'), { recursive: true, force: true });
       fs.renameSync(path.join(baseDir, 'rollback.next'), path.join(baseDir, 'rollback'));
     }
     return { stdout: '', stderr: '' };
