@@ -8,8 +8,6 @@ Provides ovpack export/import and backup/restore operations (single-file and mul
 
 from __future__ import annotations
 
-import asyncio
-import os
 import zipfile
 from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
 
@@ -17,12 +15,11 @@ from openviking.server.identity import RequestContext, Role
 from openviking.storage.ovpack.accounts import (
     capture_account_snapshot,
 )
-from openviking.storage.ovpack.domains import normalize_backup_type, restore_type
+from openviking.storage.ovpack.domains import normalize_backup_type
 from openviking.storage.ovpack.format import (
     OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
     OVPACK_DEFAULT_PART_SIZE_BYTES,
 )
-from openviking.storage.ovpack.manifest import parse_bundle_manifest, read_manifest
 from openviking.storage.ovpack.operations import (
     backup_ovpack as local_backup_ovpack,
 )
@@ -47,7 +44,6 @@ from openviking.storage.ovpack.operations import (
 from openviking.storage.ovpack.operations import (
     restore_ovpack_bundle as local_restore_ovpack_bundle,
 )
-from openviking.storage.ovpack.validation import base_name_from_entries
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -86,23 +82,6 @@ class PackService:
         if self._account_manager is None:
             raise FailedPreconditionError("Account backup requires a configured account store")
         return await capture_account_snapshot(self._account_manager, ctx)
-
-    def _restore_fs(self, path, backup_type, data_options, *, bundle=False):
-        if backup_type is not None:
-            normalize_backup_type(backup_type)
-        if bundle:
-            if os.path.isdir(path):
-                path = os.path.join(path, "manifest.json")
-            with open(path, "rb") as stream:
-                manifest = parse_bundle_manifest(stream.read())
-        else:
-            try:
-                with zipfile.ZipFile(path) as archive:
-                    manifest = read_manifest(archive, base_name_from_entries(archive.infolist()))
-            except zipfile.BadZipFile as exc:
-                raise InvalidArgumentError("Invalid OVPack ZIP archive.") from exc
-        selected = restore_type(manifest, backup_type, data_options)
-        return None if selected == "account" else self._ensure_initialized()
 
     def set_viking_fs(self, viking_fs: VikingFS) -> None:
         """Set VikingFS instance (for deferred initialization)."""
@@ -322,10 +301,9 @@ class PackService:
             for key, value in (("on_conflict", on_conflict), ("vector_mode", vector_mode))
             if value is not None
         }
-        viking_fs = await asyncio.to_thread(self._restore_fs, file_path, backup_type, data_options)
         return await self._restore_archive(
             local_restore_ovpack,
-            viking_fs,
+            self._viking_fs,
             file_path,
             ctx=maintenance_ctx,
             on_conflict=on_conflict,
@@ -359,12 +337,9 @@ class PackService:
             for key, value in (("on_conflict", on_conflict), ("vector_mode", vector_mode))
             if value is not None
         }
-        viking_fs = await asyncio.to_thread(
-            self._restore_fs, manifest_path, backup_type, data_options, bundle=True
-        )
         return await self._restore_archive(
             local_restore_ovpack_bundle,
-            viking_fs,
+            self._viking_fs,
             manifest_path,
             ctx=maintenance_ctx,
             resolve_part=resolve_part,

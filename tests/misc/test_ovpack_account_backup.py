@@ -75,6 +75,23 @@ async def target_manager():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b'{"kind":"wrong"}\n',
+        b"\xff",
+        b'{"kind":"openviking.account","version":1,"account_id":"acme"}\n{"type":"user"',
+    ],
+)
+async def test_restore_rejects_invalid_account_jsonl(content, tmp_path):
+    path = tmp_path / "bad.jsonl"
+    path.write_bytes(content)
+    with pytest.raises(InvalidArgumentError):
+        read_account_snapshot(str(path))
+
+
+@pytest.mark.asyncio
 async def test_restore_frozen_changes_batch_removals_before_additions(monkeypatch):
     manager = SimpleNamespace(set_frozen_files=AsyncMock())
     users = [
@@ -608,13 +625,13 @@ async def test_roundtrip_peer_freshness_credentials_and_write_markers(
     monkeypatch.setattr(
         manager, "list_frozen_files", AsyncMock(side_effect=AssertionError("reread"))
     )
-    original, loop_thread = service._restore_fs, threading.get_ident()
+    original, loop_thread = operations.read_archive_account, threading.get_ident()
 
     def inspect(*args, **kwargs):
         assert threading.get_ident() != loop_thread
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(service, "_restore_fs", inspect)
+    monkeypatch.setattr(operations, "read_archive_account", inspect)
     restore = service.restore_ovpack_bundle if bundle else service.restore_ovpack
     ctx, on_write = context("default", "restore-operator"), AsyncMock()
     assert await restore(path, ctx, on_write=on_write) == "viking://"
@@ -885,7 +902,7 @@ async def test_service_domain_and_initialization_guards(tmp_path):
     with pytest.raises(FailedPreconditionError, match="configured account store"):
         await bare.backup_ovpack(str(tmp_path / "a"), context(), backup_type="account")
     for restore in (bare.restore_ovpack, bare.restore_ovpack_bundle):
-        with pytest.raises(UnimplementedError):
+        with pytest.raises(FileNotFoundError):
             await restore("missing", context(), backup_type="full")
     for requested in (None, "data", "account", "full"):
         with pytest.raises(UnimplementedError):
