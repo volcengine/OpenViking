@@ -112,6 +112,6 @@ impl<'a> GrepLineCollector<'a> {
 /// small and large hosts.
 pub(crate) fn default_grep_concurrency() -> usize {
     std::thread::available_parallelism()
-        .map(|n| (n.get() * 2).clamp(16, 100))
+        .map(|n| (n.get() * 2).clamp(16, 80))
         .unwrap_or(16)
 }
