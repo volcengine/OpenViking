@@ -331,8 +331,8 @@ async def run_tracked_operation(
 class TaskTracker:
     """Thin coordinator over the semantic :class:`TaskWorkStore` contract."""
 
-    TTL_COMPLETED = 86_400
-    TTL_FAILED = 604_800
+    TTL_COMPLETED = 300
+    TTL_FAILED = 600
     CLEANUP_INTERVAL = 300
     CLEANUP_BATCH = 256
 

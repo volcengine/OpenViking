@@ -739,18 +739,18 @@ async def test_cursor_prunes_cold_expired_records_without_loading_cache():
     store = PersistentTaskStore(agfs)
     tracker = TaskTracker(store)
     owner = {"account_id": "acme", "user_id": "alice"}
-    for task_id, status, days in [
-        ("expired-complete", TaskStatus.COMPLETED, 2),
-        ("expired-cancelled", TaskStatus.CANCELLED, 2),
-        ("expired-failed", TaskStatus.FAILED, 8),
-        ("recent-failed", TaskStatus.FAILED, 2),
-        ("active", TaskStatus.RUNNING, 8),
+    for task_id, status, age in [
+        ("expired-complete", TaskStatus.COMPLETED, tracker.TTL_COMPLETED + 1),
+        ("expired-cancelled", TaskStatus.CANCELLED, tracker.TTL_COMPLETED + 1),
+        ("expired-failed", TaskStatus.FAILED, tracker.TTL_FAILED + 1),
+        ("recent-failed", TaskStatus.FAILED, tracker.TTL_COMPLETED + 1),
+        ("active", TaskStatus.RUNNING, tracker.TTL_FAILED + 1),
     ]:
         task = await tracker.create("compile", task_id=task_id, **owner)
         path = f"/local/acme/_system/tasks/alice/{task.task_id}.json"
         payload = json.loads(agfs.files[path])
         payload["status"] = status.value
-        payload["updated_at"] = time.time() - days * 86400
+        payload["updated_at"] = time.time() - age
         agfs.files[path] = json.dumps(payload).encode()
     store = PersistentTaskStore(agfs)
     tracker = TaskTracker(store)
