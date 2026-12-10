@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { projectDir as daemonProjectDir } from '../src/config.mjs';
 import { capabilities } from '../src/capabilities.mjs';
+import { hostPlatformId } from '../src/platform/index.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -91,12 +92,13 @@ describe('module boundaries', () => {
       }
       fs.rmSync(directory, { recursive: true, force: true });
     }
+    const hasLegacyUpdater = capabilities.console && capabilities.upgrade && hostPlatformId !== 'termux-arm64';
     assert.deepEqual(
       ecosystem.apps.map((app) => app.name),
       ['superagent-alpha', 'superagent-beta',
         ...(capabilities.console ? ['superagent-console'] : []),
         // Compatibility entry for releases that predate the console rename.
-        ...(capabilities.console && capabilities.upgrade ? ['superagent-updater'] : [])],
+        ...(hasLegacyUpdater ? ['superagent-updater'] : [])],
     );
     const [alpha, beta, consoleApp] = ecosystem.apps;
     assert.match(alpha.script, /packages[\\/]daemon[\\/]src[\\/]main\.mjs$/);
@@ -154,7 +156,7 @@ describe('module boundaries', () => {
       assert.equal(manifestOnlyConsole, undefined);
     }
     const legacyConsole = ecosystem.apps.find((app) => app.name === 'superagent-updater');
-    if (capabilities.console && capabilities.upgrade) {
+    if (hasLegacyUpdater) {
       assert.deepEqual(legacyConsole, { ...consoleApp, name: 'superagent-updater' });
     } else {
       assert.equal(legacyConsole, undefined);

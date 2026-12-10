@@ -4,8 +4,8 @@
 'use strict';
 
 const fs = require('node:fs');
-const { homeDir: platformHomeDir } = require('./packages/daemon/src/platform/index.mjs');
-const { capabilities } = require('./packages/daemon/src/capabilities.mjs');
+const { homeDir: platformHomeDir, hostPlatformId } = require('./packages/daemon/src/platform/index.mjs');
+const { capabilities, TERMUX_ARM64 } = require('./packages/daemon/src/capabilities.mjs');
 const { ecosystemSearchPath, pm2Bin, pm2Options } = require('./packages/console/src/pm2-platform.mjs');
 const { defaultConsoleEndpoint } = require('./packages/console/src/targets.mjs');
 const path = require('node:path');
@@ -130,7 +130,8 @@ function buildEcosystem(sourceEnv = process.env) {
         // Under that name main.mjs only replaces itself with superagent-console.
         // Nothing else starts this entry. Delete it, with the two other places
         // marked "hand-over", once no install from before the rename is upgraded.
-        ...(capabilities.upgrade ? [{ ...consoleApp, name: 'superagent-updater' }] : []),
+        // Termux installs have never used the legacy updater app.
+        ...(capabilities.upgrade && hostPlatformId !== TERMUX_ARM64 ? [{ ...consoleApp, name: 'superagent-updater' }] : []),
       ] : []),
     ],
   };
