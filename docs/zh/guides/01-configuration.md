@@ -2280,7 +2280,6 @@ openviking-server --config /path/to/ov.conf
   - 既无显式 policy、也无部署级默认 policy 的新 Session 会带上下方内置 policy。
   - `idle_backend="local"` 时，`scheduler` 节点启动 `SessionAutoCommitScheduler` 并立即扫描；扫描过程以 `scan_rate_limit_files_per_second` 为上限串行读取 session `.meta.json`，每轮结束后至少等待 `check_interval_seconds`。
   - `idle_backend="redis"` 时，顶层 `expiry` 配置控制共享调度：`scheduler` 节点发布到期事件，`queue_worker` 节点执行 callback。
-  - 使用 Valkey 时，通过 `expiry.cache.instance` 选择对应的 Redis 兼容 CacheRuntime。
 - token 和 message-count 自动触发在消息写入后内联执行，不依赖 scheduler，但同样以 session 是否带有 `auto_commit_policy` 为前提。
 
 #### 分布式 Expiry 配置
@@ -2334,6 +2333,8 @@ openviking-server --config /path/to/ov.conf
 所选 `cache.instances.<instance>` 必须使用 `provider="redis"`，并设置
 `params.default_ttl_seconds=0`。expiry 状态是持久调度状态，只有其 Lua 脚本会为
 metadata 和 owner lease 设置 TTL。
+
+Valkey 使用相同的配置：保留 `provider="redis"`，将实例的 `endpoints` 指向 Valkey 服务。
 
 启用 Redis idle auto commit 时必须配置 `service_name` 和 `cache.instance`。Redis
 地址、认证、连接池和超时配置位于

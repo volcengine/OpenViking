@@ -2332,7 +2332,6 @@ Notes:
   - Sessions without an explicit or deployment-default policy get the built-in policy below.
   - With `idle_backend="local"`, `scheduler` nodes run `SessionAutoCommitScheduler`, which scans immediately and waits at least `check_interval_seconds` between rounds. Session `.meta.json` files are read serially at no more than `scan_rate_limit_files_per_second`.
   - With `idle_backend="redis"`, top-level `expiry` settings control shared scheduling: `scheduler` nodes publish due events and `queue_worker` nodes execute callbacks.
-  - With Valkey, select its Redis-compatible CacheRuntime using `expiry.cache.instance`.
 - Token- and message-count auto commit run inline after message writes, do not depend on the scheduler, but still require the session to carry an `auto_commit_policy`.
 
 #### Distributed Expiry Configuration
@@ -2386,6 +2385,9 @@ All nodes sharing expiry state must use the same stable `service_name`. It ident
 The selected `cache.instances.<instance>` must use `provider="redis"` and set
 `params.default_ttl_seconds=0`. Expiry state is durable scheduling state, so
 only its Lua scripts set TTLs for metadata and owner leases.
+
+Valkey uses the same configuration: keep `provider="redis"` and point the
+instance's `endpoints` at the Valkey server.
 
 `service_name` and `cache.instance` are required when Redis idle auto commit is
 enabled. Redis endpoints, credentials, pool size, and timeouts belong in

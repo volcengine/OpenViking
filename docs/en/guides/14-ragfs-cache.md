@@ -65,12 +65,13 @@ Configure named top-level `cache.instances`, then select an instance under
 }
 ```
 
-Start Redis and OpenViking. Valkey 7.2–9.1 is also supported with the same
-`redis` provider and endpoint format; run `valkey-server` instead of
-`redis-server` when using Valkey:
+Start Redis and OpenViking. Valkey works too, with the same `redis` provider
+and endpoint format:
 
 ```bash
 redis-server
+# or, with Valkey:
+valkey-server
 ```
 
 In a second terminal, start OpenViking:
@@ -89,7 +90,7 @@ Available Providers:
 
 | Provider | Best for | Notes |
 |----------|----------|-------|
-| `redis` | Default delivery on standard networks | Built into RAGFS; supports standalone, Cluster, and Sentinel, including Valkey 7.2–9.1 |
+| `redis` | Default delivery on standard networks | Built into RAGFS; supports standalone, Cluster, and Sentinel; works with Redis and Valkey |
 | `dynamic` | YuanRong, Mooncake, or closed-source cache systems | Loaded from an external shared library through the versioned C ABI |
 
 `MemoryMockProvider` is only used by unit and smoke tests; it is not a production configuration option.
@@ -101,8 +102,8 @@ between OpenViking processes through the shared Redis CacheRuntime.
 OpenViking derives the PathLock Redis namespace from top-level `service_name`.
 Use distinct service names for independent deployments. Distributed path
 locking does not remove the single-writer requirement of CachedFileSystem.
-Cache-backed PathLock only supports the built-in Redis Provider; Valkey 7.2–9.1
-is compatible through the same provider.
+Cache-backed PathLock only supports the built-in Redis Provider, which also
+works with Valkey.
 
 Distributed PathLock can also use `provider="postgres"` to coordinate through a
 shared PostgreSQL primary without Redis or CacheRuntime. It is configured separately
