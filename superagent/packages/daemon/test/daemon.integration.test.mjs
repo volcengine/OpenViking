@@ -191,12 +191,15 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     // The model decides on the input, so no reminder shows it again.
     const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
+      // The chat's member list names nobody, as past Lark's cap: the Lark
+      // Connector reads the sender's name back from the message.
+      fs.writeFileSync(path.join(env.dir, 'senders.json'), JSON.stringify({ 'om-e2e': '王五' }));
       env.receive(textMessage({ messageId: 'om-e2e', text: '请回复我' }));
       await env.waitForCodexInput(/om-e2e/);
 
       const delivered = env.codexInput();
       assert.equal(delivered.length, 1);
-      assert.match(delivered[0].text, /\[chat=oc-e2e source=lark chat_type=p2p message_id=om-e2e event=evt-om-e2e time=.* from=ou-e2e\] 请回复我/);
+      assert.match(delivered[0].text, /\[chat=oc-e2e source=lark chat_type=p2p message_id=om-e2e event=evt-om-e2e time=.* from=王五\] 请回复我/);
 
       assert.equal(env.daemon.store.stats().inbound.DONE, 1);
       // No outbox rows are ever created in steer mode.

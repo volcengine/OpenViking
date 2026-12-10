@@ -116,9 +116,10 @@ export function isoMinute(ms) {
 // Senders that are another bot or app: integrations, alerts, other agents.
 export const BOT_SENDERS = new Set(['bot', 'app']);
 
-// Lark names come from the chat roster, or from the event where there is no
-// roster (a document comment); other connectors name the sender in the event
-// itself.
+// Lark names come from the chat roster, then from the event: the Lark
+// Connector names a message's sender itself, and the Core gives an actor it
+// did not name the name they last had (lark-message-events.mjs). Other
+// connectors name the sender in the event itself.
 // The name a line's `from=` shows for its sender, as the OV sync writes it
 // (formatCognitionJournalLine): OV memory files a person's preferences under
 // this name.

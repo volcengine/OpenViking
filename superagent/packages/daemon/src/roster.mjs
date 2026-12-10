@@ -6,9 +6,12 @@
 // Names are untrusted remote data; everything stored here is pre-sanitized so a
 // malicious display name can never forge bracket metadata in a formatted line.
 
+import { opaqueRef } from './logger.mjs';
+
 const DEFAULT_TTL_MS = 10 * 60 * 1_000;
 const DEFAULT_WARM_TIMEOUT_MS = 1_500;
 const MAX_NAME_CHARS = 40;
+const OPEN_ID = /^ou_[A-Za-z0-9_-]{8,}$/;
 
 // A from= label must stay one whitespace-free token inside the daemon-authenticated
 // leading bracket. Strategy: control chars and the bracket-metadata syntax chars
@@ -42,7 +45,7 @@ export function collectRosterMembers(data) {
     for (const entry of bucket) {
       if (!entry || typeof entry !== 'object') continue;
       const id = [entry.open_id, entry.member_id, entry.id]
-        .find((value) => typeof value === 'string' && /^ou_[A-Za-z0-9_-]{8,}$/.test(value));
+        .find((value) => typeof value === 'string' && OPEN_ID.test(value));
       const name = sanitizeMemberName(entry.name);
       if (!id || !name || seen.has(id)) continue;
       seen.add(id);
@@ -52,21 +55,37 @@ export function collectRosterMembers(data) {
   return members;
 }
 
+// Members by match key, each a { id, name } with a sanitized name.
+function byKeyOf(members) {
+  const byKey = new Map();
+  for (const member of members) {
+    const key = nameKey(member.name);
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(member);
+  }
+  return byKey;
+}
+
 export class ChatRoster {
   constructor({
     fetchMembers,
+    seenMembers = null,
     ttlMs = DEFAULT_TTL_MS,
     warmTimeoutMs = DEFAULT_WARM_TIMEOUT_MS,
     logger = null,
     now = Date.now,
   }) {
     this.fetchMembers = fetchMembers; // async (chatId) => raw lark-cli data or member array
+    // (chatId) => [{ id, name }]: the people a chat has shown by name (who
+    // wrote there, whom they mentioned), for names past a capped list.
+    this.seenMembers = seenMembers;
     this.ttlMs = ttlMs;
     this.warmTimeoutMs = warmTimeoutMs;
     this.logger = logger;
     this.now = now;
     this.cache = new Map();    // chatId -> { atMs, members, byId, byKey }
     this.inflight = new Map(); // chatId -> Promise<boolean>
+    this.capped = new Set();   // chats whose capped member list was logged
   }
 
   _fresh(chatId) {
@@ -113,13 +132,17 @@ export class ChatRoster {
             .filter((member) => typeof member.id === 'string' && member.id && member.name)
           : collectRosterMembers(raw);
         const byId = new Map(members.map((member) => [member.id, member.name]));
-        const byKey = new Map();
-        for (const member of members) {
-          const key = nameKey(member.name);
-          if (!byKey.has(key)) byKey.set(key, []);
-          byKey.get(key).push(member);
+        this.cache.set(chatId, { atMs: this.now(), members, byId, byKey: byKeyOf(members) });
+        // Lark lists at most 100 users of a chat to a bot, paged or not: the
+        // rest are named by their messages (lark-sender-names.mjs) and
+        // mentioned through seenMembers.
+        if (Array.isArray(raw?.truncations) && raw.truncations.length > 0 && !this.capped.has(chatId)) {
+          this.capped.add(chatId);
+          this.logger?.info?.('roster_truncated', {
+            chatRef: opaqueRef(chatId), listed: Array.isArray(raw.users) ? raw.users.length : null,
+            total: Number.isSafeInteger(raw.user_total) ? raw.user_total : null,
+          });
         }
-        this.cache.set(chatId, { atMs: this.now(), members, byId, byKey });
         return true;
       } catch (error) {
         // Roster is a best-effort enrichment: keep any stale entry and move on.
@@ -135,27 +158,34 @@ export class ChatRoster {
     return task;
   }
 
-  // Resolve display names to open_ids for mention rendering. One forced refresh
-  // on an unknown name before failing; unknown and ambiguous names throw clear
+  // Resolve display names to open_ids for mention rendering: the member list
+  // first, then the people the chat has shown by name. One forced refresh on
+  // an unknown name before failing; unknown and ambiguous names throw clear
   // errors listing what the caller can do instead.
   async resolveNames(chatId, names) {
     if (!this._fresh(chatId)) await this._refresh(chatId);
     const lookup = () => {
       const entry = this.cache.get(chatId);
-      return names.map((name) => ({
+      const results = names.map((name) => ({
         name,
         matches: entry?.byKey.get(nameKey(name)) ?? [],
       }));
+      if (!this.seenMembers || results.every((result) => result.matches.length > 0)) return results;
+      const seen = byKeyOf(this.seenMembers(chatId)
+        .map((member) => ({ id: member?.id, name: sanitizeMemberName(member?.name) }))
+        .filter((member) => typeof member.id === 'string' && OPEN_ID.test(member.id) && member.name));
+      return results.map((result) => (result.matches.length > 0 ? result
+        : { name: result.name, matches: seen.get(nameKey(result.name)) ?? [] }));
     };
     let results = lookup();
     if (results.some((result) => result.matches.length === 0)) {
       await this._refresh(chatId);
       results = lookup();
     }
-    if (!this.cache.has(chatId)) {
+    const unknown = results.filter((result) => result.matches.length === 0);
+    if (unknown.length > 0 && !this.cache.has(chatId)) {
       throw new Error('mention_names could not be resolved: the chat member roster is unavailable; use mention_user_ids with full ou_ IDs from trusted metadata');
     }
-    const unknown = results.filter((result) => result.matches.length === 0);
     if (unknown.length > 0) {
       throw new Error(`mention_names contains unknown member name(s) for this chat: ${unknown.map((result) => result.name).join(', ')}. Use a name exactly as it appears in from= metadata or trusted tool output.`);
     }

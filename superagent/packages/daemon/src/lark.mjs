@@ -688,6 +688,23 @@ export class LarkClient {
     }));
   }
 
+  // The display names of these messages' senders, by message id, read as the
+  // bot. Unlike the chat member list (which Lark caps at 100 users for a
+  // bot), it names anyone in a chat of any size, people of other
+  // organizations too (lark-sender-names.mjs).
+  async messageSenderNames(ids) {
+    const data = await this.cli([
+      'api', 'GET', '/open-apis/im/v1/messages/mget', '--as', 'bot',
+      '--params', JSON.stringify({ message_ids: ids, with_sender_name: true }), '--format', 'json',
+    ], 'read sender names', { timeoutMs: 8_000 });
+    const names = new Map();
+    for (const message of Array.isArray(data.items) ? data.items : []) {
+      const name = oneLineLabel(message?.sender?.sender_name, 100);
+      if (typeof message?.message_id === 'string' && name) names.set(message.message_id, name);
+    }
+    return names;
+  }
+
   // As the owner by default; as the bot, the search covers only the chats it
   // has joined (needs the app's own search:message).
   async searchMessages({ query, chat_id: chatId, start, end, limit = 20, as = 'user' }) {

@@ -1541,6 +1541,22 @@ export class Store {
     return row?.name ?? null;
   }
 
+  // The people a chat has shown by name in its newest `limit` lines, newest
+  // name first: who wrote there and whom they mentioned. A mention by name
+  // finds them where the chat's member list stops (roster.mjs).
+  chatPeople(chatId, limit = 2_000) {
+    const people = new Map();
+    const add = (id, name) => {
+      if (typeof id === 'string' && id && typeof name === 'string' && name.trim() && !people.has(id)) people.set(id, name);
+    };
+    for (const row of this.db.prepare(`SELECT sender_id, json_extract(event_json, '$.actor.name') AS name, mentions_json
+      FROM connector_events WHERE chat_id = ? ORDER BY seq DESC LIMIT ?`).all(chatId, limit)) {
+      add(row.sender_id, row.name);
+      for (const mention of JSON.parse(row.mentions_json || '[]')) add(mention?.id, mention?.name);
+    }
+    return [...people].map(([id, name]) => ({ id, name }));
+  }
+
   // Whether the agent answered an input from `senderId` in this chat with a
   // message or reply since `sinceMs` (person stickiness).
   answeredSender({ connector, chatId, senderId, sinceMs }) {

@@ -158,8 +158,13 @@ every delivery. Provider-native stable event ids are preferred when available.
 `occurred_at` is UTC epoch milliseconds. `subject.type` and `subject.id` are
 required; `actor`, `content.title`, `content.text`, and `content.attachments` are
 optional. `actor.name` is an optional display name as the Connector saw it: an
-untrusted label the Core shows as `from=` for connectors other than Lark (whose
-names come from the chat roster). An actor of type `bot` or `app` is another
+untrusted label the Core shows as `from=`. For Lark the chat member roster's
+name comes first, then the event's: Lark lists at most 100 users of a chat to a
+bot, so the Lark Connector reads each message's sender name back from the
+message (once per person; a line waits at most 3 s for it, and only its own
+chat waits behind it). An actor a Lark event does not name (a reaction, a card
+click, a recall, a name read that failed) gets the name the person last had in
+that Connector's events. An actor of type `bot` or `app` is another
 bot or app, shown to the model as `sender=bot`. Each attachment is a reference with `id` and `type`, not inline bytes.
 An event such as `reminder.due` can have no actor or text and still wake the agent.
 

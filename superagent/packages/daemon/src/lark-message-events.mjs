@@ -5,6 +5,17 @@ import { normalizeEvent } from './event.mjs';
 
 export const LARK_MESSAGE_EVENT_KINDS = new Set(['message.recalled', 'message.reaction.created', 'message.reaction.deleted']);
 
+// A person the Lark event does not name (a reaction, a card click or a recall
+// names only who did it, and the Connector's read of a sender's name can time
+// out) keeps the name they last had in this Connector's events.
+export function withLastKnownName(store, event) {
+  if (!event.actor || event.senderName || event.senderId === 'bot' || event.data?.supported === false) return event;
+  const name = store.latestSenderName(event.connectorInstance, event.senderId);
+  if (!name) return event;
+  const actor = { ...event.actor, name };
+  return { ...event, actor, senderName: name, envelope: { ...event.envelope, actor } };
+}
+
 // Places a Lark recall or reaction in the conversation of the message it is
 // about, from the daemon's own history: a recall by the message someone sent
 // here, a reaction only by the bot's newest message in that chat/thread, where
