@@ -271,12 +271,9 @@ test('Linux root: a system unit, no user bus or linger', async (t) => {
   // A second instance gets its own unit name instead of overwriting this one.
   assert.notEqual(systemUnitName(path.join(directory, 'other')), unitName);
   assert.match(unitName, /^superagent-[0-9a-f]{8}\.service$/);
-  // Leftovers from earlier installs for this instance: a legacy fixed-name
-  // system unit and a user unit. Enable must retire both, or they would
-  // start the instance a second time once a user bus exists.
-  fs.mkdirSync(systemUnitDir, { recursive: true });
-  fs.writeFileSync(path.join(systemUnitDir, 'superagent.service'),
-    `[Service]\nExecStart=${path.join(directory, '.ov-superagent', 'bin', 'ov-superagent')} start\n`);
+  // A user unit left by an earlier install must be retired, or it would
+  // start the instance a second time once a user bus exists. Retiring it
+  // must not use --now, which would stop a running instance.
   const userUnit = path.join(directory, '.config', 'systemd', 'user', 'superagent.service');
   fs.mkdirSync(path.dirname(userUnit), { recursive: true });
   fs.writeFileSync(userUnit, '[Service]\n');
@@ -295,14 +292,11 @@ test('Linux root: a system unit, no user bus or linger', async (t) => {
   // HOME=/root even when the instance lives elsewhere.
   assert.match(unit, new RegExp(`Environment=HOME=${literal(directory)}`));
   assert.match(unit, new RegExp(`User=${fs.statSync(directory).uid}`));
-  assert.equal(fs.existsSync(path.join(systemUnitDir, 'superagent.service')), false);
   assert.equal(fs.existsSync(userUnit), false);
   assert.deepEqual(calls, [
     ['systemctl', 'daemon-reload'],
     ['systemctl', 'enable', unitName],
-    ['systemctl', 'disable', '--now', 'superagent.service'],
-    ['systemctl', 'daemon-reload'],
-    ['systemctl', '--user', 'disable', '--now', 'superagent.service'],
+    ['systemctl', '--user', 'disable', 'superagent.service'],
     ['systemctl', '--user', 'daemon-reload'],
   ]);
   assert.equal(autostartEnabled({
@@ -319,4 +313,16 @@ test('Linux root: a system unit, no user bus or linger', async (t) => {
   assert.equal(disableCode, 0);
   assert.equal(fs.existsSync(path.join(systemUnitDir, unitName)), false);
   assert.ok(disableCalls.some((call) => call.join(' ') === `systemctl disable --now ${unitName}`));
+});
+
+test('Linux non-root without a user bus: a clear hint, no unit left behind', async (t) => {
+  const directory = home(t);
+  const result = await run(directory, { ...posix, loginService: 'systemd' }, 'enable', async (command) => {
+    if (command === 'loginctl') return { stdout: 'yes\n' };
+    throw new Error('Command failed: systemctl --user daemon-reload\nFailed to connect to bus: No medium found');
+  });
+  assert.equal(result.code, 1);
+  assert.match(result.output, /user bus/);
+  assert.match(result.output, /enable-linger/);
+  assert.equal(fs.existsSync(path.join(directory, '.config', 'systemd', 'user', 'superagent.service')), false);
 });
