@@ -27,7 +27,7 @@ from openviking.server.auth import (
 from openviking.server.dependencies import get_service
 from openviking.server.error_mapping import map_exception
 from openviking.server.identity import RequestContext, Role
-from openviking.server.models import Response
+from openviking.server.models import ReadResponse, Response
 from openviking.server.telemetry import run_operation
 from openviking.storage.acl import AclSpec
 from openviking.storage.vector_ids import is_vector_record_id
@@ -61,6 +61,7 @@ class WriteContentRequest(BaseModel):
     # Mark this edit as conflict resolution.
     resolve_conflicts: bool = False
     defer_processing: bool = False
+    expected_timestamp_version: int | None = Field(default=None, strict=True, ge=0)
 
 
 class BatchWriteOperation(BaseModel):
@@ -72,6 +73,7 @@ class BatchWriteOperation(BaseModel):
     mode: Literal["replace", "append", "create", "upsert"] = "replace"
     # Optional byte revision, checked under the existing file locks before any writes.
     expected_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    expected_timestamp_version: int | None = Field(default=None, strict=True, ge=0)
     # Atomically create only when the target does not exist.
     if_absent: bool = False
     resolve_conflicts: bool = False
@@ -85,6 +87,8 @@ class BatchWriteOperation(BaseModel):
             raise ValueError("exactly one of content or content_base64 is required")
         if self.if_absent and self.expected_sha256 is not None:
             raise ValueError("if_absent cannot be combined with expected_sha256")
+        if self.if_absent and self.expected_timestamp_version is not None:
+            raise ValueError("if_absent cannot be combined with expected_timestamp_version")
         if self.if_absent and self.mode == "append":
             raise ValueError("if_absent cannot be combined with append mode")
         return self
@@ -179,11 +183,15 @@ def _authorize_reindex_uri(uri: str, ctx: RequestContext) -> str:
     return uri
 
 
-@router.get("/read", response_model=Response)
+@router.get("/read", response_model=ReadResponse)
 async def read(
     uri: str = Query(..., description="Viking URI"),
     offset: int = Query(0, description="Starting line number (0-indexed)"),
     limit: int = Query(-1, description="Number of lines to read, -1 means read to end"),
+    with_meta: bool = Query(
+        False,
+        description="Read fresh stored metadata, including timestamp_version, before the content",
+    ),
     raw: bool = Query(
         False,
         description="When true, return stored content without memory-field cleanup or live tool execution",
@@ -200,13 +208,22 @@ async def read(
         resolved = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
         if raw:
-            result = await service.fs.read(resolved, ctx=_ctx, offset=offset, limit=limit)
+            read_result = await service.fs.read(
+                resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta
+            )
         else:
-            result = await service.fs.read_visible(resolved, ctx=_ctx, offset=offset, limit=limit)
+            read_result = await service.fs.read_visible(
+                resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta
+            )
+        result = read_result.content if with_meta else read_result
+        meta = read_result.meta if with_meta else None
+        if not raw:
             if offset == 0 and limit == -1:
                 live_result = await service.mcps.read_live_context(result, _ctx)
                 if live_result is not None:
                     result = live_result
+                    if with_meta:
+                        meta = {"timestamp_version": None}
     except AGFSNotFoundError:
         raise NotFoundError(uri, "file")
     except AGFSClientError as e:
@@ -215,7 +232,7 @@ async def read(
             raise mapped from e
         raise
 
-    return Response(status="ok", result=result)
+    return ReadResponse(status="ok", result=result, meta=meta)
 
 
 @router.get("/abstract")
@@ -318,6 +335,7 @@ async def write(
             resolve_conflicts=request.resolve_conflicts,
             use_snapshot=request.use_snapshot,
             defer_processing=request.defer_processing,
+            expected_timestamp_version=request.expected_timestamp_version,
         ),
     )
     return Response(

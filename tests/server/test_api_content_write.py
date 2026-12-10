@@ -8,6 +8,39 @@ import json
 import pytest
 
 
+async def test_write_timestamp_cas_from_read(client, service):
+    from openviking.server.identity import RequestContext, Role
+
+    uri = "viking://resources/timestamp-cas/a.md"
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    await service.viking_fs.write_file(uri, "old", ctx=ctx)
+    version = (
+        await client.get("/api/v1/content/read", params={"uri": uri, "with_meta": True})
+    ).json()["meta"]["timestamp_version"]
+    assert type(version) is int
+    operation = {
+        "uri": uri,
+        "content": "new",
+        "expected_timestamp_version": version + 1,
+    }
+    stale = await client.post("/api/v1/content/write", json={**operation, "defer_processing": True})
+    details = {
+        "resource": uri,
+        "conflict_type": "timestamp_version_mismatch",
+        "expected_timestamp_version": version + 1,
+        "actual_timestamp_version": version,
+    }
+    assert stale.status_code == 409 and stale.json()["error"]["details"] == details
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == "old"
+
+    operation["expected_timestamp_version"] = version
+    matched = await client.post(
+        "/api/v1/content/write", json={**operation, "defer_processing": True}
+    )
+    assert matched.status_code == 200
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == "new"
+
+
 async def _first_file_uri(client, root_uri: str) -> str:
     resp = await client.get(
         "/api/v1/fs/ls",

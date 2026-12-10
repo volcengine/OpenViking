@@ -362,6 +362,7 @@ describe("OpenVikingClient", () => {
     await client.write("resources/demo.md", "", {
       resolveConflicts: true,
       useSnapshot: true,
+      expectedTimestampVersion: 0,
     });
 
     expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
@@ -369,6 +370,7 @@ describe("OpenVikingClient", () => {
       content: "",
       resolve_conflicts: true,
       use_snapshot: true,
+      expected_timestamp_version: 0,
     });
   });
 
@@ -396,6 +398,7 @@ describe("OpenVikingClient", () => {
           content: "hello",
           mode: "upsert",
           expectedSha256: "a".repeat(64),
+          expectedTimestampVersion: 0,
           tags: ["team=search"],
           tagMode: "append",
           acl: {
@@ -426,6 +429,7 @@ describe("OpenVikingClient", () => {
         content: "hello",
         mode: "upsert",
         expected_sha256: "a".repeat(64),
+        expected_timestamp_version: 0,
         tags: ["team=search"],
         tag_mode: "append",
         acl: {

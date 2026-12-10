@@ -27,11 +27,31 @@ def test_business_events_reach_prometheus(registry, render_prometheus):
                 "end_to_end_duration_seconds": 9.0,
             },
         )
+        try_publish_event(
+            "task.terminal",
+            {
+                "task_type": "session_commit",
+                "status": "failed",
+                "end_to_end_duration_seconds": 15.0,
+                "error_code": "deadline_exceeded",
+            },
+        )
         text = render_prometheus(registry)
         schema = re.search(r'bucket_schema="([0-9a-f]{16})"', text).group(1)
-        labels = f'bucket_schema="{schema}",outcome="success",queue="SessionCommit"'
-        assert f"openviking_queue_process_duration_seconds_count{{{labels}}} 1" in text
-        assert f"openviking_queue_end_to_end_duration_seconds_count{{{labels}}} 1" in text
+        process_labels = (
+            f'bucket_schema="{schema}",error_code="",outcome="success",queue="SessionCommit"'
+        )
+        e2e_labels = f'bucket_schema="{schema}",outcome="success",queue="SessionCommit"'
+        assert f"openviking_queue_process_duration_seconds_count{{{process_labels}}} 1" in text
+        assert f"openviking_queue_end_to_end_duration_seconds_count{{{e2e_labels}}} 1" in text
+        assert (
+            f'openviking_task_end_to_end_duration_seconds_count{{bucket_schema="{schema}",'
+            'status="failed",task_type="session_commit"} 1' in text
+        )
+        assert (
+            'openviking_task_error_events_total{error_code="DEADLINE_EXCEEDED",'
+            'task_type="session_commit"} 1' in text
+        )
         error = VikingDBException("rate limited", code="-55900461", retryable=True)
         VikingDBEventDataSource.record_operation(
             backend="vikingdb",
