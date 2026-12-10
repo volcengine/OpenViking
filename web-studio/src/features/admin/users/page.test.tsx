@@ -201,6 +201,9 @@ it('hides the API key security notice and API Keys column in trusted mode while 
     </QueryClientProvider>,
   )
   await screen.findByText('alice')
+  expect(
+    screen.getByRole('heading', { name: 'adminNavigation.usersTrusted' }),
+  ).toBeTruthy()
   expect(screen.queryByText('userManagement.keyNotice')).toBeNull()
   expect(
     screen.queryByRole('columnheader', {
@@ -219,6 +222,9 @@ it('hides the API key security notice and API Keys column in trusted mode while 
     </QueryClientProvider>,
   )
   await screen.findByText('alice')
+  expect(
+    screen.getByRole('heading', { name: 'adminNavigation.users' }),
+  ).toBeTruthy()
   expect(screen.getByText('userManagement.keyNotice')).toBeTruthy()
   expect(
     screen.getByRole('columnheader', {

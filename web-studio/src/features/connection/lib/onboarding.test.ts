@@ -2,12 +2,14 @@
 import {
   completeStudioSetup,
   needsStudioSetup,
+  savedSetupConnections,
   SETUP_STORAGE_KEY,
   studioSetupDestination,
   StudioSetupRequestError,
   verifyStudioSetup,
   WORKSPACE_SESSION_KEY,
 } from '#/features/connection/lib/onboarding'
+import { encodeBasicAuthToken } from '#/shared/lib/auth-credentials'
 import { PROFILES_STORAGE_KEY } from '#/features/connection/lib/profiles'
 import type * as ClientModule from '#/gen/ov-client/client'
 import { createClient } from '#/gen/ov-client/client'
@@ -662,4 +664,118 @@ it('exposes the verified trusted control connection when initial data verificati
       userId: '',
     },
   })
+})
+
+it('verifies LDAP with Basic Auth and stores credentials only in encrypted sessionStorage', async () => {
+  const basicToken = encodeBasicAuthToken('alice', 's3cr3t:pw')
+  get
+    .mockResolvedValueOnce({
+      data: {
+        version: 'test',
+        auth_mode: 'ldap',
+        role: 'user',
+        account_id: 'corp',
+        user_id: 'alice',
+      },
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      headers: {},
+      data: { status: 'ok', result: [] },
+    })
+
+  const verified = await verifyStudioSetup(
+    {
+      ...draft,
+      authMode: 'ldap',
+      apiKey: basicToken,
+      adminApiKey: '',
+    },
+    new AbortController().signal,
+  )
+  expect(verified).toMatchObject({
+    authMode: 'ldap',
+    apiKey: basicToken,
+    adminApiKey: '',
+    accountId: 'corp',
+    userId: 'alice',
+  })
+  expect(vi.mocked(createClient).mock.calls.at(-1)?.[0]?.headers).toEqual({
+    Authorization: `Basic ${basicToken}`,
+  })
+
+  await completeStudioSetup(verified, 'Corporate LDAP')
+  expect(localStorage.getItem(PROFILES_STORAGE_KEY)).not.toContain(basicToken)
+  expect(localStorage.getItem('ov_console_connection')).not.toContain(
+    basicToken,
+  )
+  expect(savedSetupConnections()[0]?.connection.apiKey).toBe(basicToken)
+
+  sessionStorage.clear()
+  expect(savedSetupConnections()[0]?.connection.apiKey).toBe('')
+  expect(needsStudioSetup()).toBe(true)
+})
+
+it('normalizes OIDC Bearer prefix, sends Authorization Bearer, and rejects expired JWTs', async () => {
+  const futurePayload = btoa(
+    JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }),
+  )
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+  const validJwt = `eyJhbGciOiJSUzI1NiJ9.${futurePayload}.sig`
+
+  get
+    .mockResolvedValueOnce({
+      data: {
+        version: 'test',
+        auth_mode: 'oidc',
+        role: 'user',
+        account_id: 'sso-org',
+        user_id: 'alice',
+      },
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      headers: {},
+      data: { status: 'ok', result: [] },
+    })
+
+  const verified = await verifyStudioSetup(
+    {
+      ...draft,
+      authMode: 'oidc',
+      apiKey: `Bearer ${validJwt}`,
+      adminApiKey: '',
+    },
+    new AbortController().signal,
+  )
+  expect(verified).toMatchObject({
+    authMode: 'oidc',
+    apiKey: validJwt,
+    accountId: 'sso-org',
+    userId: 'alice',
+  })
+  expect(vi.mocked(createClient).mock.calls.at(-1)?.[0]?.headers).toEqual({
+    Authorization: `Bearer ${validJwt}`,
+  })
+
+  const expiredPayload = btoa(
+    JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 60 }),
+  )
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+  const expiredJwt = `eyJhbGciOiJSUzI1NiJ9.${expiredPayload}.sig`
+  await expect(
+    verifyStudioSetup(
+      {
+        ...draft,
+        authMode: 'oidc',
+        apiKey: expiredJwt,
+        adminApiKey: '',
+      },
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow('oidcTokenExpired')
 })

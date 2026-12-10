@@ -3,6 +3,11 @@ import {
   readCredentialStorage,
   writeCredentialStorage,
 } from '#/features/connection/lib/credential-storage'
+import {
+  hydrateLdapSecretFromSession,
+  stripLdapSecretForDisk,
+  writeLdapSessionCredential,
+} from '#/features/connection/lib/ldap-session'
 import type { ConnectionDraft } from '#/features/connection/lib/types'
 import { createRandomUuid } from '#/shared/lib/browser-crypto'
 import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
@@ -235,6 +240,10 @@ export function readConnectionProfiles(
     if (parsed?.profiles.length) {
       return {
         ...parsed,
+        profiles: parsed.profiles.map((profile) => ({
+          ...profile,
+          connection: hydrateLdapSecretFromSession(profile.connection),
+        })),
         activeId: parsed.profiles.some((p) => p.id === parsed.activeId)
           ? parsed.activeId
           : parsed.profiles[0].id,
@@ -255,15 +264,39 @@ export function readConnectionProfiles(
   }
 }
 
+function sanitizeProfileForDisk(profile: ConnectionProfile): ConnectionProfile {
+  if (profile.connection.authMode !== 'ldap') {
+    return profile
+  }
+  if (profile.connection.apiKey.trim()) {
+    writeLdapSessionCredential(
+      profile.connection.baseUrl,
+      profile.connection.apiKey,
+    )
+  }
+  return {
+    ...profile,
+    connection: stripLdapSecretForDisk(profile.connection),
+    ...(profile.workbenchIdentity
+      ? { workbenchIdentity: { ...profile.workbenchIdentity, apiKey: '' } }
+      : {}),
+    identities: undefined,
+  }
+}
+
 export function persistConnectionProfiles(
   value: ConnectionProfiles,
   changedIds?: Iterable<string>,
 ): void {
   const edited = changedIds ? [...changedIds] : undefined
   try {
+    const sanitized: ConnectionProfiles = {
+      ...value,
+      profiles: value.profiles.map(sanitizeProfileForDisk),
+    }
     writeCredentialStorage(
       PROFILES_STORAGE_KEY,
-      JSON.stringify(value),
+      JSON.stringify(sanitized),
       (stored, incoming) => mergeConnectionProfiles(stored, incoming, edited),
     )
   } catch {

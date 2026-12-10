@@ -35,6 +35,7 @@ export function probeConnection(
     apiKeyAuth: resolveApiKeyAuth(
       connection.baseUrl,
       connection.serviceSelection,
+      serverMode,
     ),
     accountId: connection.accountId || DEFAULT_ACCOUNT_ID,
     userId: connection.userId || DEFAULT_USER_ID,

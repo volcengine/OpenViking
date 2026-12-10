@@ -64,10 +64,12 @@ import type {
 } from '#/features/connection/lib/types'
 import i18n from '#/i18n'
 import { normalizeOvClientError, ovClient } from '#/shared/api/ov-client/index'
+import { inspectJwtExpiry } from '#/shared/lib/auth-credentials'
 import { identifyServiceProvider } from '#/shared/lib/studio-service'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import * as React from 'react'
+import { toast } from 'sonner'
 
 const AppConnectionContext =
   React.createContext<AppConnectionContextValue | null>(null)
@@ -305,7 +307,24 @@ export function AppConnectionProvider({
       void navigate({ to })
     }
   }, [navigate, pathname, studioMode])
+  const notifyAuthExpiryIfNeeded = React.useEffectEvent(() => {
+    if (
+      (serverMode === 'oidc' || connection.authMode === 'oidc') &&
+      connection.apiKey
+    ) {
+      const expiry = inspectJwtExpiry(connection.apiKey)
+      toast.error(
+        i18n.t(
+          expiry.expired
+            ? 'studio:errors.oidcTokenExpired'
+            : 'studio:errors.oidcTokenRejected',
+        ),
+        { id: 'ov-oidc-auth-error' },
+      )
+    }
+  })
   const onBootstrapAuthError = React.useEffectEvent(() => {
+    notifyAuthExpiryIfNeeded()
     openConnectionSettings()
   })
 
@@ -611,6 +630,45 @@ export function AppConnectionProvider({
   ])
 
   React.useEffect(() => {
+    if (serverMode !== 'oidc' || !connection.apiKey) return
+    const expiry = inspectJwtExpiry(connection.apiKey)
+    if (!expiry.hasExp || expiry.remainingMs === null) return
+    const timers: number[] = []
+    if (expiry.expired) {
+      toast.error(i18n.t('studio:errors.oidcTokenExpired'), {
+        id: 'ov-oidc-token-expiry',
+      })
+      return
+    }
+    const warnDelay = expiry.remainingMs - 5 * 60 * 1000
+    if (warnDelay <= 0) {
+      toast.warning(i18n.t('studio:errors.oidcTokenExpiringSoon'), {
+        id: 'ov-oidc-token-expiring',
+      })
+    } else if (warnDelay < 2_147_483_647) {
+      timers.push(
+        window.setTimeout(() => {
+          toast.warning(i18n.t('studio:errors.oidcTokenExpiringSoon'), {
+            id: 'ov-oidc-token-expiring',
+          })
+        }, warnDelay),
+      )
+    }
+    if (expiry.remainingMs < 2_147_483_647) {
+      timers.push(
+        window.setTimeout(() => {
+          toast.error(i18n.t('studio:errors.oidcTokenExpired'), {
+            id: 'ov-oidc-token-expiry',
+          })
+        }, expiry.remainingMs),
+      )
+    }
+    return () => {
+      for (const timer of timers) window.clearTimeout(timer)
+    }
+  }, [serverMode, connection.apiKey])
+
+  React.useEffect(() => {
     const interceptorId = ovClient.instance.interceptors.response.use(
       (response) => response,
       (error) => {
@@ -618,6 +676,9 @@ export function AppConnectionProvider({
           shouldRedirectToLoginOnApiError(error) &&
           Date.now() >= authPromptSuppressedUntilRef.current
         ) {
+          authPromptSuppressedUntilRef.current =
+            Date.now() + AUTH_PROMPT_SUPPRESSION_MS
+          notifyAuthExpiryIfNeeded()
           openConnectionSettings()
         }
         return Promise.reject(error)
@@ -801,7 +862,11 @@ export function AppConnectionProvider({
         userId,
       }) => {
         assertSourceConnection()
-        if (serverMode === 'dev' || serverMode === 'checking') {
+        if (
+          serverMode === 'checking' ||
+          serverMode === 'ldap' ||
+          serverMode === 'oidc'
+        ) {
           throw createConnectionError('identitySwitchUnsupported')
         }
 
@@ -816,23 +881,36 @@ export function AppConnectionProvider({
         const requested = normalizeConnectionDraft({
           ...connection,
           accountId,
-          apiKey: serverMode === 'trusted' ? '' : apiKey,
+          apiKey:
+            serverMode === 'trusted' || serverMode === 'dev' ? '' : apiKey,
           userId,
         })
-        const identity = await detectConnectionIdentity(
-          requested,
-          'data',
-          signal,
-          serverMode,
-        )
-        assertCurrentConnection()
-        const resolvedIdentity = resolveSwitchedIdentity(
-          requested,
-          identity,
-          allowLegacyIdentityFallback,
-        )
-        if (!resolvedIdentity) {
-          throw createConnectionError('credentialMismatch')
+        let resolvedIdentity: Pick<ConnectionDraft, 'accountId' | 'userId'>
+        if (serverMode === 'dev') {
+          if (!requested.accountId || !requested.userId) {
+            throw createConnectionError('credentialMismatch')
+          }
+          resolvedIdentity = {
+            accountId: requested.accountId,
+            userId: requested.userId,
+          }
+        } else {
+          const identity = await detectConnectionIdentity(
+            requested,
+            'data',
+            signal,
+            serverMode,
+          )
+          assertCurrentConnection()
+          const verifiedIdentity = resolveSwitchedIdentity(
+            requested,
+            identity,
+            allowLegacyIdentityFallback,
+          )
+          if (!verifiedIdentity) {
+            throw createConnectionError('credentialMismatch')
+          }
+          resolvedIdentity = verifiedIdentity
         }
 
         if (pathname === '/directory' || pathname === '/memories') {

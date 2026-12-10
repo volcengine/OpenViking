@@ -15,6 +15,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   verify: vi.fn(),
   complete: vi.fn(),
+  health: vi.fn(),
   language: vi.fn(),
   theme: vi.fn(),
 }))
@@ -47,6 +48,10 @@ vi.mock('react-i18next', async (original) => ({
     },
   }),
 }))
+vi.mock('#/features/connection/lib/health', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  fetchConnectionHealth: mocks.health,
+}))
 vi.mock('#/features/connection/lib/onboarding', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   markStudioSetupPending: vi.fn(),
@@ -59,6 +64,7 @@ afterEach(() => {
 })
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.health.mockRejectedValue(new Error('offline'))
   localStorage.clear()
 })
 
@@ -557,7 +563,8 @@ it('opens the identity directory automatically when a trusted root key fails def
   expect(screen.getByRole('alert').textContent).toContain(
     'Account default not found',
   )
-  expect(screen.getByLabelText<HTMLInputElement>('keyLabel').value).toBe('')
+  expect(screen.getByText('trustedControlVerified')).toBeTruthy()
+  expect(screen.queryByLabelText('keyLabel')).toBeNull()
 
   fireEvent.click(pickUser)
   mocks.verify.mockImplementationOnce(async (draft) => draft)
@@ -648,15 +655,63 @@ it('keeps API keys masked until explicitly revealed', () => {
   expect(key.type).toBe('password')
 })
 
-it('can hide and reveal the service address without changing the draft', () => {
+it('keeps the service address as a plain URL field without a password visibility toggle', () => {
   render(<StudioSetup onComplete={vi.fn()} />)
   const url = screen.getByLabelText<HTMLInputElement>('settings:fields.baseUrl')
   fireEvent.change(url, { target: { value: 'https://service.test' } })
-  fireEvent.click(screen.getByRole('button', { name: 'hideAddress' }))
-  expect(url.type).toBe('password')
-  expect(url.value).toBe('https://service.test')
-  fireEvent.click(screen.getByRole('button', { name: 'showAddress' }))
   expect(url.type).toBe('url')
+  expect(screen.queryByRole('button', { name: 'hideAddress' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'showAddress' })).toBeNull()
+})
+
+it('adapts the onboarding form dynamically when /health detects dev, ldap, or oidc mode', async () => {
+  mocks.health.mockResolvedValueOnce({ version: 'test', auth_mode: 'dev' })
+  render(<StudioSetup onComplete={vi.fn()} />)
+  fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
+    target: { value: 'http://127.0.0.1:1933' },
+  })
+  expect(await screen.findByText('devNoKeyHint')).toBeTruthy()
+  expect(screen.queryByLabelText('keyLabel')).toBeNull()
+
+  mocks.health.mockResolvedValueOnce({ version: 'test', auth_mode: 'ldap' })
+  fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
+    target: { value: 'http://ldap.test:1933' },
+  })
+  const userInput = await screen.findByLabelText('ldapUsernameLabel')
+  const passInput = screen.getByLabelText('ldapPasswordLabel')
+  expect(screen.queryByRole('button', { name: 'advanced' })).toBeNull()
+  fireEvent.change(userInput, { target: { value: 'alice' } })
+  fireEvent.change(passInput, { target: { value: 'secret' } })
+  mocks.verify.mockImplementationOnce(async (draft) => draft)
+  fireEvent.click(screen.getByRole('button', { name: 'connectAndEnter' }))
+  await waitFor(() =>
+    expect(mocks.verify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        authMode: 'ldap',
+        apiKey: btoa('alice:secret'),
+      }),
+      expect.any(AbortSignal),
+    ),
+  )
+
+  cleanup()
+  mocks.health.mockResolvedValueOnce({ version: 'test', auth_mode: 'oidc' })
+  render(<StudioSetup onComplete={vi.fn()} />)
+  fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
+    target: { value: 'http://oidc.test:1933' },
+  })
+  const tokenInput = await screen.findByLabelText('oidcTokenLabel')
+  expect(screen.queryByRole('button', { name: 'advanced' })).toBeNull()
+  const expiredPayload = btoa(
+    JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 30 }),
+  )
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+  fireEvent.change(tokenInput, {
+    target: { value: `Bearer eyJhbGciOiJSUzI1NiJ9.${expiredPayload}.sig` },
+  })
+  expect(screen.getByRole('alert').textContent).toContain('oidcTokenExpired')
 })
 
 it('moves focus to the API key when selecting the hosted service', () => {

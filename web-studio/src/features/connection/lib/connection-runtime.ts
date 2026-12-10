@@ -18,7 +18,13 @@ import type {
 } from '#/features/connection/lib/types'
 import i18n from '#/i18n'
 import { fetchAdminAccounts } from '#/shared/api/admin'
+import {
+  hydrateLdapSecretFromSession,
+  stripLdapSecretForDisk,
+  writeLdapSessionCredential,
+} from '#/features/connection/lib/ldap-session'
 import { resolveApiKeyAuth } from '#/shared/api/auth'
+import { normalizeOidcToken } from '#/shared/lib/auth-credentials'
 import { isOvClientError, ovClient } from '#/shared/api/ov-client/index'
 import { identifyServiceProvider } from '#/shared/lib/studio-service'
 
@@ -172,7 +178,13 @@ export function persistConnection(connection: ConnectionDraft): void {
   }
 
   try {
-    writeCredentialStorage(CONNECTION_STORAGE_KEY, JSON.stringify(connection))
+    if (connection.authMode === 'ldap' && connection.apiKey.trim()) {
+      writeLdapSessionCredential(connection.baseUrl, connection.apiKey)
+    }
+    writeCredentialStorage(
+      CONNECTION_STORAGE_KEY,
+      JSON.stringify(stripLdapSecretForDisk(connection)),
+    )
   } catch {
     // Ignore localStorage failures in restricted environments.
   }
@@ -181,6 +193,7 @@ export function persistConnection(connection: ConnectionDraft): void {
 export function normalizeConnectionDraft(
   connection: ConnectionDraft,
 ): ConnectionDraft {
+  const trimmedApiKey = connection.apiKey.trim()
   return {
     authMode: connection.authMode,
     serviceSelection:
@@ -190,7 +203,10 @@ export function normalizeConnectionDraft(
         : 'auto',
     accountId: connection.accountId.trim(),
     adminApiKey: connection.adminApiKey.trim(),
-    apiKey: connection.apiKey.trim(),
+    apiKey:
+      connection.authMode === 'oidc'
+        ? normalizeOidcToken(trimmedApiKey)
+        : trimmedApiKey,
     // Keep the URL as typed (whitespace trimmed only). Stripping the trailing
     // slash here ran on every keystroke and fought the input: typing the "//"
     // of "http://" kept collapsing back to "http:". Trailing slashes are
@@ -310,12 +326,17 @@ export function applyConnection(
   serverMode: ServerMode,
   studioMode: StudioMode = 'management',
 ): void {
+  const effectiveMode =
+    serverMode !== 'checking' && serverMode !== 'offline'
+      ? serverMode
+      : connection.authMode
   ovClient.setOptions({
     credentialScope: studioMode === 'management' ? 'control' : 'data',
     baseUrl: connection.baseUrl,
     apiKeyAuth: resolveApiKeyAuth(
       connection.baseUrl,
       connection.serviceSelection,
+      effectiveMode,
     ),
   })
   ovClient.setConnection({
@@ -484,24 +505,26 @@ export function readInitialConnection(): ConnectionDraft {
     envApiKey: ENV_API_KEY,
     storedApiKey: storedConnection.apiKey,
   })
-  return normalizeConnectionDraft({
-    ...DEFAULT_CONNECTION,
-    ...storedConnection,
-    accountId: resolveIdentityField(
-      ENV_ACCOUNT,
-      storedConnection.accountId,
-      DEFAULT_CONNECTION.accountId,
-    ),
-    adminApiKey,
-    apiKey,
-    baseUrl:
-      ENV_BASE_URL || storedConnection.baseUrl || DEFAULT_CONNECTION.baseUrl,
-    userId: resolveIdentityField(
-      ENV_USER,
-      storedConnection.userId,
-      DEFAULT_CONNECTION.userId,
-    ),
-  })
+  return hydrateLdapSecretFromSession(
+    normalizeConnectionDraft({
+      ...DEFAULT_CONNECTION,
+      ...storedConnection,
+      accountId: resolveIdentityField(
+        ENV_ACCOUNT,
+        storedConnection.accountId,
+        DEFAULT_CONNECTION.accountId,
+      ),
+      adminApiKey,
+      apiKey,
+      baseUrl:
+        ENV_BASE_URL || storedConnection.baseUrl || DEFAULT_CONNECTION.baseUrl,
+      userId: resolveIdentityField(
+        ENV_USER,
+        storedConnection.userId,
+        DEFAULT_CONNECTION.userId,
+      ),
+    }),
+  )
 }
 
 export function summarizeConnectionIdentity(

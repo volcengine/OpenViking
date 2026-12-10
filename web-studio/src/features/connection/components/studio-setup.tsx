@@ -10,6 +10,11 @@ import { SetupIdentityDirectory } from '#/features/connection/components/setup-i
 import type { ConnectionDraft } from '#/features/connection/lib/connection-runtime'
 import { readCredentialStorage } from '#/features/connection/lib/credential-storage'
 import {
+  fetchConnectionHealth,
+  isUsableServerHealth,
+  resolveServerAuthMode,
+} from '#/features/connection/lib/health'
+import {
   CLOUD_SETUP_URL,
   StudioSetupError,
   StudioSetupRequestError,
@@ -23,7 +28,14 @@ import {
   isValidConnectionUrl,
 } from '#/features/connection/lib/profiles'
 import { setUserLanguage } from '#/i18n/core'
+import {
+  decodeBasicAuthUsername,
+  encodeBasicAuthToken,
+  inspectJwtExpiry,
+  normalizeOidcToken,
+} from '#/shared/lib/auth-credentials'
 import { PLAIN_INPUT_PROPS } from '#/shared/lib/form-input'
+import type { ServerAuthMode } from '#/shared/types/auth'
 import { Button } from '#/shared/ui/button'
 import { Input } from '#/shared/ui/input'
 import {
@@ -90,6 +102,10 @@ function newConnectionDraft(
   }
 }
 
+function formatRemainingMinutes(ms: number): number {
+  return Math.max(1, Math.ceil(ms / 60_000))
+}
+
 export function StudioSetup({
   onComplete,
   onCancel,
@@ -101,7 +117,6 @@ export function StudioSetup({
 }) {
   const { t, i18n } = useTranslation(['onboarding', 'studio', 'settings'])
   const [showKey, setShowKey] = useState(false)
-  const [showAddress, setShowAddress] = useState(true)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [controlVerified, setControlVerified] = useState(false)
   const [directoryOpen, setDirectoryOpen] = useState(false)
@@ -161,6 +176,19 @@ export function StudioSetup({
     }
     return newConnectionDraft('opensource')
   })
+  const [detectedMode, setDetectedMode] = useState<ServerAuthMode | null>(() =>
+    initialProfile?.connection.serviceSelection === 'opensource'
+      ? (initialProfile.connection.authMode ?? null)
+      : null,
+  )
+  const [ldapUsername, setLdapUsername] = useState(() =>
+    initialProfile?.connection.authMode === 'ldap'
+      ? decodeBasicAuthUsername(initialProfile.connection.apiKey) ||
+        initialProfile.connection.userId ||
+        ''
+      : '',
+  )
+  const [ldapPassword, setLdapPassword] = useState('')
   const newDraftsRef = useRef<
     Partial<Record<(typeof PROVIDERS)[number][0], ConnectionDraft>>
   >({})
@@ -204,6 +232,60 @@ export function StudioSetup({
     }
     focusKeyOnProviderSwitchRef.current = false
   }, [draft.serviceSelection])
+  useEffect(() => {
+    if (
+      draft.serviceSelection !== 'opensource' ||
+      !isValidConnectionUrl(draft.baseUrl)
+    ) {
+      setDetectedMode(null)
+      return
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void fetchConnectionHealth(
+        {
+          ...draft,
+          apiKey: '',
+          adminApiKey: '',
+          authMode: undefined,
+        },
+        controller.signal,
+        'data',
+      )
+        .then((health) => {
+          if (!controller.signal.aborted && isUsableServerHealth(health)) {
+            setDetectedMode(resolveServerAuthMode(health))
+          }
+        })
+        .catch(() => {
+          /* Ignore unreachable/in-progress addresses during passive discovery. */
+        })
+    }, 300)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [draft.serviceSelection, draft.baseUrl])
+  const effectiveMode: ServerAuthMode | null =
+    draft.serviceSelection === 'opensource'
+      ? (draft.authMode ?? detectedMode)
+      : null
+  const isTrustedControlActive =
+    controlVerified && effectiveMode === 'trusted' && Boolean(draft.adminApiKey)
+  const oidcExpiry =
+    effectiveMode === 'oidc' && draft.apiKey.trim()
+      ? inspectJwtExpiry(draft.apiKey)
+      : null
+  const connectDescriptionKey =
+    effectiveMode === 'dev'
+      ? 'connectDescriptionDev'
+      : effectiveMode === 'trusted'
+        ? 'connectDescriptionTrusted'
+        : effectiveMode === 'ldap'
+          ? 'connectDescriptionLdap'
+          : effectiveMode === 'oidc'
+            ? 'connectDescriptionOidc'
+            : 'connectDescription'
   const language = (i18n.resolvedLanguage ?? i18n.language).startsWith('zh')
     ? 'zh-CN'
     : 'en'
@@ -211,6 +293,10 @@ export function StudioSetup({
     if ('baseUrl' in next || 'adminApiKey' in next) {
       setControlVerified(false)
       setDirectoryOpen(false)
+    }
+    if ('baseUrl' in next) {
+      setDetectedMode(null)
+      next = { ...next, authMode: undefined }
     }
     if (
       'baseUrl' in next ||
@@ -238,14 +324,21 @@ export function StudioSetup({
     setSelectedDirectoryIdentity(false)
     setSelectedConnectionId(id)
     providerSelectionsRef.current[provider] = id
-    setDraft(
+    const nextConnection =
       id === NEW_CONNECTION
         ? (newDraftsRef.current[provider] ?? newConnectionDraft(provider))
         : withoutCredentials(
             providerConnections.find((profile) => profile.id === id)!
               .connection,
-          ),
+          )
+    setDraft(nextConnection)
+    setDetectedMode(
+      provider === 'opensource' ? (nextConnection.authMode ?? null) : null,
     )
+    setLdapUsername(
+      nextConnection.authMode === 'ldap' ? nextConnection.userId || '' : '',
+    )
+    setLdapPassword('')
     setVerified(null)
     setError('')
   }
@@ -275,17 +368,22 @@ export function StudioSetup({
     const savedHostedConnection = savedConnections.find(
       (profile) => profile.connection.serviceSelection === 'volcengine',
     )?.connection
-    setDraft(
+    const nextDraft =
       nextId === NEW_CONNECTION
         ? (newDraftsRef.current[provider] ??
-            (provider === 'volcengine' && savedHostedConnection
-              ? withoutCredentials(savedHostedConnection)
-              : newConnectionDraft(provider)))
+          (provider === 'volcengine' && savedHostedConnection
+            ? withoutCredentials(savedHostedConnection)
+            : newConnectionDraft(provider)))
         : withoutCredentials(
             savedConnections.find((profile) => profile.id === nextId)!
               .connection,
-          ),
+          )
+    setDraft(nextDraft)
+    setDetectedMode(
+      provider === 'opensource' ? (nextDraft.authMode ?? null) : null,
     )
+    setLdapUsername(nextDraft.authMode === 'ldap' ? nextDraft.userId || '' : '')
+    setLdapPassword('')
     setVerified(null)
     setError('')
   }
@@ -331,12 +429,48 @@ export function StudioSetup({
       keyInputRef.current?.focus()
       return
     }
+    let submissionDraft: ConnectionDraft = draft
+    if (effectiveMode === 'ldap') {
+      if (!ldapUsername.trim() || !ldapPassword) {
+        setError(t('ldapCredentialsRequired'))
+        return
+      }
+      submissionDraft = {
+        ...draft,
+        authMode: 'ldap',
+        apiKey: encodeBasicAuthToken(ldapUsername.trim(), ldapPassword),
+        adminApiKey: '',
+      }
+    } else if (effectiveMode === 'oidc') {
+      const normalizedToken = normalizeOidcToken(draft.apiKey)
+      if (!normalizedToken) {
+        setError(t('keyRequired'))
+        keyInputRef.current?.focus()
+        return
+      }
+      if (inspectJwtExpiry(normalizedToken).expired) {
+        setError(t('oidcTokenExpired'))
+        keyInputRef.current?.focus()
+        return
+      }
+      submissionDraft = {
+        ...draft,
+        authMode: 'oidc',
+        apiKey: normalizedToken,
+        adminApiKey: '',
+      }
+    } else if (effectiveMode) {
+      submissionDraft = {
+        ...draft,
+        authMode: effectiveMode,
+      }
+    }
     const controller = new AbortController()
     const connectionRevision = connectionRevisionRef.current
     abortRef.current = controller
     setBusy(true)
     try {
-      const result = await verifyStudioSetup(draft, controller.signal)
+      const result = await verifyStudioSetup(submissionDraft, controller.signal)
       if (
         !controller.signal.aborted &&
         connectionRevision === connectionRevisionRef.current
@@ -349,6 +483,7 @@ export function StudioSetup({
           setError(t('directoryIdentityMismatch'))
           return
         }
+        if (result.authMode) setDetectedMode(result.authMode)
         setControlVerified(
           result.serviceSelection === 'opensource' &&
             Boolean(result.adminApiKey),
@@ -368,10 +503,17 @@ export function StudioSetup({
     } catch (err) {
       if (!controller.signal.aborted) {
         if (
+          err instanceof StudioSetupError &&
+          err.code === 'ldapCredentialsRequired'
+        ) {
+          setDetectedMode('ldap')
+        }
+        if (
           err instanceof StudioSetupRequestError &&
           err.verifiedControlConnection &&
           connectionRevision === connectionRevisionRef.current
         ) {
+          setDetectedMode(err.verifiedControlConnection.authMode ?? 'trusted')
           setDraft(err.verifiedControlConnection)
           setControlVerified(true)
           setDirectoryOpen(true)
@@ -381,7 +523,7 @@ export function StudioSetup({
             ? t(err.code)
             : err instanceof StudioSetupRequestError
               ? err
-              : new StudioSetupRequestError('data', err, draft),
+              : new StudioSetupRequestError('data', err, submissionDraft),
         )
       }
     } finally {
@@ -440,7 +582,7 @@ export function StudioSetup({
             <h1 ref={headingRef} tabIndex={-1}>
               {t('connectTitle')}
             </h1>
-            <p>{t('connectDescription')}</p>
+            <p>{t(connectDescriptionKey)}</p>
           </div>
           <form
             onSubmit={(event) => void submit(event)}
@@ -545,83 +687,193 @@ export function StudioSetup({
                       {draft.baseUrl}
                     </p>
                   ) : (
+                    <Input
+                      ref={urlInputRef}
+                      id="setup-new-url"
+                      type="url"
+                      value={draft.baseUrl}
+                      aria-label={t('settings:fields.baseUrl')}
+                      placeholder={t('addressPlaceholder')}
+                      aria-invalid={
+                        Boolean(draft.baseUrl) &&
+                        !isValidConnectionUrl(draft.baseUrl)
+                      }
+                      onChange={(event) =>
+                        update({ baseUrl: event.target.value })
+                      }
+                      {...PLAIN_INPUT_PROPS}
+                    />
+                  )}
+                </div>
+              ) : null}
+              {effectiveMode === 'dev' ? (
+                <p
+                  role="status"
+                  className="rounded-lg border border-border bg-muted/40 p-3 text-xs leading-5 text-muted-foreground"
+                >
+                  {t('devNoKeyHint')}
+                </p>
+              ) : isTrustedControlActive ? (
+                <p
+                  role="status"
+                  className="rounded-lg border border-emerald-600/20 bg-emerald-600/5 p-3 text-xs leading-5 text-emerald-700 dark:text-emerald-400"
+                >
+                  {t('trustedControlVerified')}
+                </p>
+              ) : effectiveMode === 'ldap' ? (
+                <>
+                  <div className="setup-field">
+                    <label htmlFor="setup-ldap-username">
+                      {t('ldapUsernameLabel')}
+                    </label>
+                    <Input
+                      id="setup-ldap-username"
+                      name="ldapUsername"
+                      type="text"
+                      placeholder={t('ldapUsernamePlaceholder')}
+                      value={ldapUsername}
+                      onChange={(event) => {
+                        setLdapUsername(event.target.value)
+                        setVerified(null)
+                        setError('')
+                      }}
+                      {...PLAIN_INPUT_PROPS}
+                      autoComplete="username"
+                    />
+                  </div>
+                  <div className="setup-field">
+                    <label htmlFor="setup-ldap-password">
+                      {t('ldapPasswordLabel')}
+                    </label>
                     <div className="setup-key-input">
                       <Input
-                        ref={urlInputRef}
-                        id="setup-new-url"
-                        type={showAddress ? 'url' : 'password'}
-                        value={draft.baseUrl}
-                        aria-label={t('settings:fields.baseUrl')}
-                        placeholder={t('addressPlaceholder')}
-                        aria-invalid={
-                          Boolean(draft.baseUrl) &&
-                          !isValidConnectionUrl(draft.baseUrl)
-                        }
-                        onChange={(event) =>
-                          update({ baseUrl: event.target.value })
-                        }
+                        ref={keyInputRef}
+                        id="setup-ldap-password"
+                        name="ldapPassword"
+                        type={showKey ? 'text' : 'password'}
+                        placeholder={t('ldapPasswordPlaceholder')}
+                        value={ldapPassword}
+                        onChange={(event) => {
+                          setLdapPassword(event.target.value)
+                          setVerified(null)
+                          setError('')
+                        }}
                         {...PLAIN_INPUT_PROPS}
+                        autoComplete="current-password"
                       />
                       <button
                         type="button"
                         aria-label={t(
-                          showAddress ? 'hideAddress' : 'showAddress',
+                          showKey ? 'hideLdapPassword' : 'showLdapPassword',
                         )}
-                        aria-pressed={!showAddress}
-                        onClick={() => setShowAddress((show) => !show)}
+                        aria-pressed={showKey}
+                        onClick={() => setShowKey((show) => !show)}
                       >
-                        {showAddress ? (
-                          <img src={eyeIcon} alt="" />
-                        ) : (
+                        {showKey ? (
                           <EyeOffIcon aria-hidden="true" />
+                        ) : (
+                          <img src={eyeIcon} alt="" />
                         )}
                       </button>
                     </div>
-                  )}
-                </div>
-              ) : null}
-              <div className="setup-field">
-                <label htmlFor="setup-key">{t('keyLabel')}</label>
-                <div className="setup-key-input">
-                  <Input
-                    ref={keyInputRef}
-                    id="setup-key"
-                    name="apiKey"
-                    type={showKey ? 'text' : 'password'}
-                    placeholder={t('keyPlaceholder')}
-                    value={draft.apiKey}
-                    aria-invalid={error === t('keyRequired')}
-                    aria-describedby={
-                      error === t('keyRequired') ? 'setup-key-error' : undefined
-                    }
-                    onChange={(event) => update({ apiKey: event.target.value })}
-                    {...PLAIN_INPUT_PROPS}
-                    autoComplete="off"
-                  />
-                  <button
-                    type="button"
-                    aria-label={t(showKey ? 'hideKey' : 'showKey')}
-                    aria-pressed={showKey}
-                    onClick={() => setShowKey((show) => !show)}
-                  >
-                    {showKey ? (
-                      <EyeOffIcon aria-hidden="true" />
-                    ) : (
-                      <img src={eyeIcon} alt="" />
+                    <p className="mt-1.5 text-xs text-muted-foreground">
+                      {t('ldapSessionHint')}
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <div className="setup-field">
+                  <label htmlFor="setup-key">
+                    {t(
+                      effectiveMode === 'trusted'
+                        ? 'trustedKeyLabel'
+                        : effectiveMode === 'oidc'
+                          ? 'oidcTokenLabel'
+                          : 'keyLabel',
                     )}
-                  </button>
+                  </label>
+                  <div className="setup-key-input">
+                    <Input
+                      ref={keyInputRef}
+                      id="setup-key"
+                      name="apiKey"
+                      type={showKey ? 'text' : 'password'}
+                      placeholder={t(
+                        effectiveMode === 'trusted'
+                          ? 'trustedKeyPlaceholder'
+                          : effectiveMode === 'oidc'
+                            ? 'oidcTokenPlaceholder'
+                            : 'keyPlaceholder',
+                      )}
+                      value={draft.apiKey}
+                      aria-invalid={
+                        error === t('keyRequired') ||
+                        Boolean(oidcExpiry?.expired)
+                      }
+                      aria-describedby={
+                        error === t('keyRequired')
+                          ? 'setup-key-error'
+                          : undefined
+                      }
+                      onChange={(event) =>
+                        update({ apiKey: event.target.value })
+                      }
+                      {...PLAIN_INPUT_PROPS}
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      aria-label={t(showKey ? 'hideKey' : 'showKey')}
+                      aria-pressed={showKey}
+                      onClick={() => setShowKey((show) => !show)}
+                    >
+                      {showKey ? (
+                        <EyeOffIcon aria-hidden="true" />
+                      ) : (
+                        <img src={eyeIcon} alt="" />
+                      )}
+                    </button>
+                  </div>
+                  {oidcExpiry?.hasExp ? (
+                    <p
+                      role={oidcExpiry.expired ? 'alert' : 'status'}
+                      className={`mt-1.5 text-xs ${
+                        oidcExpiry.expired
+                          ? 'text-destructive'
+                          : oidcExpiry.expiringSoon
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-muted-foreground'
+                      }`}
+                    >
+                      {oidcExpiry.expired
+                        ? t('oidcTokenExpired')
+                        : t(
+                            oidcExpiry.expiringSoon
+                              ? 'oidcTokenExpiringSoon'
+                              : 'oidcTokenValidFor',
+                            {
+                              minutes: formatRemainingMinutes(
+                                oidcExpiry.remainingMs ?? 0,
+                              ),
+                            },
+                          )}
+                    </p>
+                  ) : null}
+                  {error === t('keyRequired') ? (
+                    <p
+                      id="setup-key-error"
+                      role="alert"
+                      className="text-sm text-destructive"
+                    >
+                      {error}
+                    </p>
+                  ) : null}
                 </div>
-                {error === t('keyRequired') ? (
-                  <p
-                    id="setup-key-error"
-                    role="alert"
-                    className="text-sm text-destructive"
-                  >
-                    {error}
-                  </p>
-                ) : null}
-              </div>
-              {draft.serviceSelection === 'opensource' && !controlVerified ? (
+              )}
+              {draft.serviceSelection === 'opensource' &&
+              !controlVerified &&
+              effectiveMode !== 'ldap' &&
+              effectiveMode !== 'oidc' ? (
                 <div>
                   <button
                     type="button"
@@ -643,52 +895,50 @@ export function StudioSetup({
                     className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${advancedOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
                   >
                     <div className="min-h-0 overflow-hidden">
-                      <div className="grid gap-3 pt-3">
-                        <div className="grid gap-2 text-sm font-medium">
-                          <label htmlFor="setup-adminApiKey">
-                            {t('settings:fields.rootApiKey')}
-                          </label>
-                          <Input
-                            id="setup-adminApiKey"
-                            aria-describedby="setup-control-hint"
-                            type="password"
-                            value={draft.adminApiKey}
-                            onChange={(event) =>
-                              update({ adminApiKey: event.target.value })
-                            }
-                            className="h-11 rounded-lg"
-                            {...PLAIN_INPUT_PROPS}
-                            autoComplete="off"
-                          />
-                          <p
-                            id="setup-control-hint"
-                            className="text-xs font-normal text-muted-foreground"
-                          >
-                            {t('verifyDirectoryHint')}
-                          </p>
-                        </div>
+                      <div className="grid gap-4 pt-3">
+                        {effectiveMode !== 'dev' ? (
+                          <div className="setup-field">
+                            <label htmlFor="setup-adminApiKey">
+                              {t('settings:fields.rootApiKey')}
+                            </label>
+                            <Input
+                              id="setup-adminApiKey"
+                              aria-describedby="setup-control-hint"
+                              type="password"
+                              value={draft.adminApiKey}
+                              onChange={(event) =>
+                                update({ adminApiKey: event.target.value })
+                              }
+                              {...PLAIN_INPUT_PROPS}
+                              autoComplete="off"
+                            />
+                            <p
+                              id="setup-control-hint"
+                              className="mt-1.5 text-xs font-normal text-muted-foreground"
+                            >
+                              {t('verifyDirectoryHint')}
+                            </p>
+                          </div>
+                        ) : null}
                         {ADVANCED_FIELDS.map((key) => (
-                          <label
-                            className="grid gap-2 text-sm"
-                            key={key}
-                            htmlFor={`setup-${key}`}
-                          >
-                            {t(
-                              `settings:fields.${key === 'accountId' ? 'account' : 'user'}`,
-                            )}
+                          <div className="setup-field" key={key}>
+                            <label htmlFor={`setup-${key}`}>
+                              {t(
+                                `settings:fields.${key === 'accountId' ? 'account' : 'user'}`,
+                              )}
+                            </label>
                             <Input
                               id={`setup-${key}`}
-                              className="focus-visible:ring-inset"
                               name={key}
-                              type={'text'}
+                              type="text"
                               value={draft[key]}
                               onChange={(event) =>
                                 update({ [key]: event.target.value })
                               }
                               {...PLAIN_INPUT_PROPS}
-                              autoComplete={'off'}
+                              autoComplete="off"
                             />
-                          </label>
+                          </div>
                         ))}
                       </div>
                     </div>

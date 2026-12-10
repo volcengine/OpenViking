@@ -98,7 +98,13 @@ export function UserManagementRoute() {
   return (
     <section className="studio-users-page">
       <header className="users-page-heading">
-        <h1>{t('adminNavigation.users')}</h1>
+        <h1>
+          {t(
+            serverMode === 'trusted'
+              ? 'adminNavigation.usersTrusted'
+              : 'adminNavigation.users',
+          )}
+        </h1>
         <Tooltip>
           <TooltipTrigger
             aria-label={t('userManagement.help')}

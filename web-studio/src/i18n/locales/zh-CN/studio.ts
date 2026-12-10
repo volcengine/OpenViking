@@ -36,6 +36,10 @@ const studio = {
   errors: {
     requestInvalid: '请求参数无效，请检查填写内容后重试。',
     authenticationFailed: 'API Key 缺失或无效，请检查连接凭据。',
+    oidcTokenExpired: 'OIDC 访问令牌已过期，请在连接设置中重新粘贴有效令牌。',
+    oidcTokenExpiringSoon: 'OIDC 访问令牌将在 5 分钟内过期，请准备更新令牌。',
+    oidcTokenRejected:
+      'OIDC 访问令牌校验失败，请在连接设置中重新粘贴有效令牌。',
     permissionDenied: '当前身份没有执行此操作的权限。',
     resourceNotFound: '请求的资源不存在，请刷新后重试。',
     requestConflict: '资源已发生变化或已存在，请刷新后重试。',

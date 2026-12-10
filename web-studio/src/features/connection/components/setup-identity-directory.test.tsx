@@ -168,6 +168,8 @@ it.each(['user', 'admin'])(
       ),
     )
     expect(onSelect).not.toHaveBeenCalled()
+    expect(screen.getByText('directoryTrustedHint')).toBeTruthy()
+    expect(screen.queryByText('directoryKeyHint')).toBeNull()
     expect(mocks.accounts).toHaveBeenCalledWith(
       expect.objectContaining({ apiKey: 'root-secret' }),
     )

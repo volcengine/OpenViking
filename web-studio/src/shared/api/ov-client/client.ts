@@ -4,6 +4,7 @@ import {
 } from '#/shared/api/management-credentials'
 import i18n from '#/i18n/core'
 import { resolveApiKeyAuth } from '#/shared/api/auth'
+import { normalizeOidcToken } from '#/shared/lib/auth-credentials'
 import type { InternalAxiosRequestConfig } from 'axios'
 import axios, { AxiosHeaders } from 'axios'
 
@@ -214,12 +215,15 @@ export function createOvClient(options: OvClientOptions = {}): OvClientAdapter {
       headers.delete('X-API-Key')
       headers.delete('Authorization')
     }
-    const credentialHeader =
-      runtimeOptions.apiKeyAuth === 'bearer' ? 'Authorization' : 'X-API-Key'
+    const usesAuthorizationHeader =
+      runtimeOptions.apiKeyAuth === 'bearer' ||
+      runtimeOptions.apiKeyAuth === 'basic'
+    const credentialHeader = usesAuthorizationHeader
+      ? 'Authorization'
+      : 'X-API-Key'
     if (!readHeader(headers, credentialHeader)?.trim()) {
       const apiKey =
-        runtimeOptions.apiKeyAuth === 'bearer' ||
-        runtimeOptions.credentialScope === 'data'
+        usesAuthorizationHeader || runtimeOptions.credentialScope === 'data'
           ? connection.trustedAuth
             ? connection.adminApiKey
             : connection.apiKey
@@ -229,13 +233,14 @@ export function createOvClient(options: OvClientOptions = {}): OvClientAdapter {
               (connection.identityHeaders || canUseControlCredential(config)
                 ? connection.adminApiKey
                 : '')
-      setOptionalHeader(
-        headers,
-        credentialHeader,
-        apiKey && runtimeOptions.apiKeyAuth === 'bearer'
-          ? `Bearer ${apiKey}`
-          : apiKey,
-      )
+      const headerValue = !apiKey
+        ? ''
+        : runtimeOptions.apiKeyAuth === 'bearer'
+          ? `Bearer ${normalizeOidcToken(apiKey)}`
+          : runtimeOptions.apiKeyAuth === 'basic'
+            ? `Basic ${apiKey.trim().replace(/^Basic\s+/i, '')}`
+            : apiKey
+      setOptionalHeader(headers, credentialHeader, headerValue)
     }
     if (
       connection.identityHeaders &&

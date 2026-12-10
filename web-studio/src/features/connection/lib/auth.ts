@@ -8,28 +8,33 @@ export function createConnectionHealthHeaders(
   serverMode?: ServerMode,
 ): Record<string, string> {
   const headers: Record<string, string> = {}
+  const effectiveMode =
+    serverMode && serverMode !== 'checking' && serverMode !== 'offline'
+      ? serverMode
+      : connection.authMode
   const auth = resolveApiKeyAuth(
     connection.baseUrl,
     connection.serviceSelection,
+    effectiveMode,
   )
   const apiKey =
-    auth === 'bearer'
+    auth === 'bearer' || auth === 'basic'
       ? connection.apiKey
-      : serverMode === 'trusted'
+      : effectiveMode === 'trusted'
         ? connection.adminApiKey || connection.apiKey
         : credential === 'data'
           ? connection.apiKey
           : connection.adminApiKey || connection.apiKey
-  if (!apiKey && serverMode !== 'dev') return headers
+  if (!apiKey && effectiveMode !== 'dev') return headers
   if (apiKey) Object.assign(headers, createApiKeyHeaders(apiKey, auth))
-  const isHosted = auth === 'bearer'
+  const skipIdentityHeaders = auth === 'bearer' || auth === 'basic'
   const assertedIdentity = !(
-    serverMode === 'trusted' && credential === 'control'
+    effectiveMode === 'trusted' && credential === 'control'
   )
-  if (!isHosted && assertedIdentity && connection.accountId) {
+  if (!skipIdentityHeaders && assertedIdentity && connection.accountId) {
     headers['X-OpenViking-Account'] = connection.accountId
   }
-  if (!isHosted && assertedIdentity && connection.userId) {
+  if (!skipIdentityHeaders && assertedIdentity && connection.userId) {
     headers['X-OpenViking-User'] = connection.userId
   }
   return headers

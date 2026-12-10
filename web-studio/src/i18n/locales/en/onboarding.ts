@@ -6,6 +6,35 @@ export default {
   connectTitle: 'Connect to OpenViking',
   connectDescription:
     'Connect with an API key using a hosted service or your own deployment.',
+  connectDescriptionDev:
+    'Development mode connects directly to your local server without an API key.',
+  connectDescriptionTrusted:
+    'Trusted mode authenticates with the server Root key and accesses data as the selected identity.',
+  connectDescriptionLdap: 'Sign in with your LDAP username and password.',
+  connectDescriptionOidc:
+    'Paste an OIDC access token (JWT) to authenticate and open your workspace.',
+  devNoKeyHint:
+    'Development mode detected — no API key is required. Expand Advanced options below if you need a custom Account or User.',
+  trustedKeyLabel: 'Root API Key',
+  trustedKeyPlaceholder: 'Enter the server Root API Key',
+  trustedControlVerified:
+    'Trusted mode detected — Root API Key is verified. Select an Account and User below to continue.',
+  ldapUsernameLabel: 'LDAP Username',
+  ldapUsernamePlaceholder: 'Enter your LDAP username',
+  ldapPasswordLabel: 'Password',
+  ldapPasswordPlaceholder: 'Enter your LDAP password',
+  showLdapPassword: 'Show password',
+  hideLdapPassword: 'Hide password',
+  ldapSessionHint:
+    'Credentials are encrypted in this tab’s session storage only and cleared when the tab closes.',
+  ldapCredentialsRequired: 'Enter your LDAP username and password to continue.',
+  oidcTokenLabel: 'Access Token (JWT)',
+  oidcTokenPlaceholder:
+    'Paste your JWT access token (with or without Bearer prefix)',
+  oidcTokenValidFor: 'Token valid for about {{minutes}} min.',
+  oidcTokenExpiringSoon: 'Token expires in about {{minutes}} min.',
+  oidcTokenExpired:
+    'This OIDC token has expired. Paste a fresh access token to continue.',
   privateDeployment: 'Self-hosted',
   hostedService: 'Volcengine',
   addressPlaceholder: 'e.g. http://your-server:1933',
@@ -35,6 +64,8 @@ export default {
     'An Admin key can select users only in its own account. Enter that user’s API Key to access data.',
   directoryKeyHint:
     'Selecting an identity does not grant data access. Enter its User API Key, or leave it empty to manage accounts only.',
+  directoryTrustedHint:
+    'Trusted mode uses the verified Root API Key for the selected Account and User; no separate User API Key is required.',
   directoryIdentityMismatch:
     'This User API Key belongs to a different account or user. Enter the key for the selected identity.',
 

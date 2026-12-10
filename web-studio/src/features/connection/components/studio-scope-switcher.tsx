@@ -72,6 +72,8 @@ export function StudioScopeSwitcher({
   } = useAppConnection()
   const { provider } = useStudioService()
   const trusted = serverMode === 'trusted' && Boolean(connection.adminApiKey)
+  const isDev = serverMode === 'dev'
+  const externalIdentity = serverMode === 'ldap' || serverMode === 'oidc'
   const [open, setOpen] = React.useState<Scope | null>(null)
   const [search, setSearch] = React.useState('')
   const [pending, setPending] = React.useState(false)
@@ -214,7 +216,8 @@ export function StudioScopeSwitcher({
     }
     setPending(true)
     try {
-      const candidates = trusted
+      const assertedSwitch = trusted || isDev
+      const candidates = assertedSwitch
         ? [identity]
         : identities.filter(
             ({ accountId, userId }) =>
@@ -233,7 +236,10 @@ export function StudioScopeSwitcher({
           return
         } catch (error) {
           const { statusCode, code } = normalizeOvClientError(error)
-          if (trusted || (statusCode !== 401 && code !== 'UNAUTHENTICATED'))
+          if (
+            assertedSwitch ||
+            (statusCode !== 401 && code !== 'UNAUTHENTICATED')
+          )
             throw error
         }
       }
@@ -285,7 +291,6 @@ export function StudioScopeSwitcher({
     id: identity.userId,
     label: identity.userId,
     icon: <UserRoundIcon className="size-4" />,
-    disabled: serverMode === 'dev',
   }))
   if (
     assertedIdentity &&
@@ -296,7 +301,6 @@ export function StudioScopeSwitcher({
       id: connection.userId,
       label: connection.userId,
       icon: <UserRoundIcon className="size-4" />,
-      disabled: true,
     })
   }
   const notice = (text: string) => (
@@ -406,7 +410,7 @@ export function StudioScopeSwitcher({
         />
         {showAccountScope ? (
           <>
-            {managementMode && !canListAccounts ? (
+            {(managementMode && !canListAccounts) || externalIdentity ? (
               <ScopeSelector
                 kind="fixed"
                 identity={{
@@ -448,7 +452,13 @@ export function StudioScopeSwitcher({
                   onSearchKeywordChange: setSearch,
                   onSelect: (option) => {
                     if (canListAccounts) void chooseAccount(option.id)
-                    else if (option.id !== connection.accountId) {
+                    else if (isDev && option.id !== connection.accountId) {
+                      void chooseSavedIdentity({
+                        accountId: option.id,
+                        userId: connection.userId || 'default',
+                        apiKey: '',
+                      })
+                    } else if (option.id !== connection.accountId) {
                       const identity = identities.find(
                         (entry) => entry.accountId === option.id,
                       )
@@ -469,13 +479,58 @@ export function StudioScopeSwitcher({
                         {t(
                           canListAccounts
                             ? 'serverAccountsTitle'
-                            : 'scope.savedAccounts',
+                            : isDev
+                              ? 'scope.devAccounts'
+                              : 'scope.savedAccounts',
                         )}
                       </p>
-                      {searchControl}
+                      {isDev ? (
+                        <div className="px-2 py-1">
+                          <Input
+                            type="search"
+                            aria-label={t('searchPlaceholder')}
+                            placeholder={t('scope.devAccountPlaceholder')}
+                            value={search}
+                            onChange={(event) =>
+                              setSearch(event.currentTarget.value)
+                            }
+                          />
+                        </div>
+                      ) : (
+                        searchControl
+                      )}
                       {list}
+                      {isDev &&
+                      search.trim() &&
+                      !accountOptions.some(
+                        (option) => option.id === search.trim(),
+                      ) ? (
+                        <Button
+                          variant="ghost"
+                          className="w-full justify-start"
+                          disabled={pending}
+                          onClick={() =>
+                            void chooseSavedIdentity({
+                              accountId: search.trim(),
+                              userId: connection.userId || 'default',
+                              apiKey: '',
+                            })
+                          }
+                        >
+                          <Building2Icon className="size-4" />
+                          {t('scope.useDevAccount', {
+                            account: search.trim(),
+                          })}
+                        </Button>
+                      ) : null}
                       {!canListAccounts
-                        ? notice(t('scope.savedAccountsHint'))
+                        ? notice(
+                            t(
+                              isDev
+                                ? 'scope.devIdentityHint'
+                                : 'scope.savedAccountsHint',
+                            ),
+                          )
                         : null}
                       {canListAccounts && managementMode && !isGatewayHost ? (
                         <ScopeCreateAccount
@@ -489,7 +544,18 @@ export function StudioScopeSwitcher({
               />
             )}
             {!managementMode ? (
-              <>
+              externalIdentity ? (
+                <ScopeSelector
+                  kind="fixed"
+                  identity={{ key: 'user', ariaLabel: t('scope.switchUser') }}
+                  trigger={{
+                    label: connection.userId || t('unset'),
+                    icon: (
+                      <UserRoundIcon className="size-3.5 text-muted-foreground" />
+                    ),
+                  }}
+                />
+              ) : (
                 <ScopeSelector
                   kind="selectable"
                   identity={{ key: 'user', ariaLabel: t('scope.switchUser') }}
@@ -520,6 +586,14 @@ export function StudioScopeSwitcher({
                     onVisibleChange: changeOpen('user'),
                     onSearchKeywordChange: setSearch,
                     onSelect: (option) => {
+                      if (isDev) {
+                        void chooseSavedIdentity({
+                          accountId: connection.accountId || 'default',
+                          userId: option.id,
+                          apiKey: '',
+                        })
+                        return
+                      }
                       const identity = savedUsers.find(
                         (item) => item.userId === option.id,
                       )
@@ -537,7 +611,7 @@ export function StudioScopeSwitcher({
                       <>
                         <p className="px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground">
                           {t(
-                            trusted
+                            assertedIdentity
                               ? 'scope.trustedUsersInAccount'
                               : 'scope.usersInAccount',
                             {
@@ -545,7 +619,7 @@ export function StudioScopeSwitcher({
                             },
                           )}
                         </p>
-                        {trusted ? (
+                        {trusted || isDev ? (
                           !trustedUsers.isError ? (
                             <div className="px-2 py-1">
                               <Input
@@ -563,10 +637,10 @@ export function StudioScopeSwitcher({
                           searchControl
                         )}
                         {list}
-                        {trusted &&
+                        {(trusted || isDev) &&
                         search.trim() &&
-                        !savedUsers.some(
-                          (identity) => identity.userId === search.trim(),
+                        !userOptions.some(
+                          (option) => option.id === search.trim(),
                         ) ? (
                           <Button
                             variant="ghost"
@@ -574,7 +648,7 @@ export function StudioScopeSwitcher({
                             disabled={pending}
                             onClick={() =>
                               void chooseSavedIdentity({
-                                accountId: connection.accountId,
+                                accountId: connection.accountId || 'default',
                                 userId: search.trim(),
                                 apiKey: '',
                               })
@@ -586,9 +660,11 @@ export function StudioScopeSwitcher({
                         ) : null}
                         {notice(
                           t(
-                            assertedIdentity
-                              ? 'scope.assertedIdentity'
-                              : 'scope.savedUsersHint',
+                            isDev
+                              ? 'scope.devIdentityHint'
+                              : assertedIdentity
+                                ? 'scope.assertedIdentity'
+                                : 'scope.savedUsersHint',
                           ),
                         )}
                         {!assertedIdentity ? (
@@ -608,7 +684,7 @@ export function StudioScopeSwitcher({
                     ),
                   }}
                 />
-              </>
+              )
             ) : null}
           </>
         ) : null}

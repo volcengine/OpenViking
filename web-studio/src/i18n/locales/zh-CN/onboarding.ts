@@ -6,6 +6,31 @@ export default {
   connectTitle: '连接 OpenViking',
   connectDescription:
     '用 API Key 连接 OpenViking，可使用火山服务或你自己部署的服务',
+  connectDescriptionDev: '开发模式无需 API Key，可直接连接本地服务进入工作台。',
+  connectDescriptionTrusted:
+    '可信模式使用服务端 Root API Key 连接，并按所选空间与用户身份访问数据。',
+  connectDescriptionLdap: '使用企业 LDAP 账号和密码登录 OpenViking。',
+  connectDescriptionOidc: '粘贴 OIDC 访问令牌（JWT）以完成认证并进入工作台。',
+  devNoKeyHint:
+    '已识别开发（dev）模式，无需填写 API Key，可直接连接；如需指定非默认空间或用户，可展开下方高级选项。',
+  trustedKeyLabel: 'Root API Key',
+  trustedKeyPlaceholder: '请输入服务端的 Root API Key',
+  trustedControlVerified:
+    '已识别可信（trusted）模式，Root API Key 已生效，在下方选择空间和用户即可进入。',
+  ldapUsernameLabel: 'LDAP 用户名',
+  ldapUsernamePlaceholder: '请输入 LDAP 用户名',
+  ldapPasswordLabel: '密码',
+  ldapPasswordPlaceholder: '请输入 LDAP 密码',
+  showLdapPassword: '显示密码',
+  hideLdapPassword: '隐藏密码',
+  ldapSessionHint:
+    '凭据仅加密保存在当前标签页会话中，不会写入 localStorage，关闭标签页自动清除。',
+  ldapCredentialsRequired: '请输入 LDAP 用户名和密码后重试。',
+  oidcTokenLabel: '访问令牌（JWT）',
+  oidcTokenPlaceholder: '粘贴 JWT 访问令牌（支持带或不带 Bearer 前缀）',
+  oidcTokenValidFor: '令牌有效期剩余约 {{minutes}} 分钟。',
+  oidcTokenExpiringSoon: '令牌即将过期（剩余约 {{minutes}} 分钟）。',
+  oidcTokenExpired: '该 OIDC 令牌已过期，请重新粘贴有效的访问令牌。',
   privateDeployment: '私有化部署',
   hostedService: '火山服务',
   addressPlaceholder: '如：http://your-server:1933',
@@ -34,6 +59,8 @@ export default {
     'Admin Key 仅可选择所属 Account 中的用户。访问数据还需填写该用户的 API Key。',
   directoryKeyHint:
     '选择身份不会自动授予数据权限。请填写对应的 User API Key；留空则仅进入账号管理。',
+  directoryTrustedHint:
+    '可信模式将复用已验证的 Root API Key 访问所选空间与用户，无需填写个人 User API Key。',
   directoryIdentityMismatch:
     '此 User API Key 属于其他账号或用户，请输入所选身份对应的密钥。',
 

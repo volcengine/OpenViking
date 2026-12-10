@@ -42,6 +42,12 @@ const studio = {
     requestInvalid: 'The request is invalid. Check your input and try again.',
     authenticationFailed:
       'The API Key is missing or invalid. Check your connection credentials.',
+    oidcTokenExpired:
+      'Your OIDC access token has expired. Paste a fresh token in Connection Settings to continue.',
+    oidcTokenExpiringSoon:
+      'Your OIDC access token will expire within 5 minutes. Prepare a fresh token.',
+    oidcTokenRejected:
+      'The OIDC access token was rejected. Paste a valid token in Connection Settings.',
     permissionDenied: 'You do not have permission to perform this action.',
     resourceNotFound:
       'The requested resource was not found. Refresh and try again.',
