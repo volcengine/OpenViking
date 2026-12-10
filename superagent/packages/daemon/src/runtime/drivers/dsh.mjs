@@ -239,13 +239,10 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     },
     async resume(sessionId, params) {
       const attached = link;
-      const resumed = await request(attached, 'session/resume', { sessionId }, timeouts.startTimeoutMs);
+      await request(attached, 'session/resume', { sessionId }, timeouts.startTimeoutMs);
       attached.sessionId = sessionId;
       const selected = await select(attached, params.model || attached.model, attached.effort, timeouts.startTimeoutMs);
-      // The host closed a turn this session's log had left open, and continued a
-      // task's work itself: nothing here re-sends what it already has.
-      return { sessionId, ...selected, models: attached.models, empty: false,
-        interrupted: resumed?.interrupted === true };
+      return { sessionId, ...selected, models: attached.models, empty: false };
     },
     async applySettings({ model, effort }) {
       if (dirty()) return null; // Engine relaunches at an idle boundary.

@@ -88,8 +88,8 @@ export function apply(ctx, config) {
 
   // A resumed session that was left inside a turn goes on by itself, because
   // nobody else will: the run that owned that turn is gone. What the session
-  // still had queued for it is dropped first, so nothing that was waiting days
-  // ago runs now, without the message it was answering.
+  // still had queued for that turn is taken out of the inbox first, so nothing
+  // that was waiting days ago runs on its own, without the message it answered.
   async function continueRepairedTurn(rec) {
     let repaired = false;
     try {
