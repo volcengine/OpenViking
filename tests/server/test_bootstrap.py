@@ -486,3 +486,42 @@ def test_restart_recovery_does_not_overwrite_external_changes(tmp_path, monkeypa
     with pytest.raises(RuntimeError, match="refusing to overwrite"):
         recovery.rollback()
     assert path.read_bytes() == b"external edit"
+
+
+def test_server_bootstrap_does_not_eagerly_import_lark_oapi():
+    import json
+    import subprocess
+    import sys
+
+    lazy_modules = [
+        "openviking.server.bootstrap",
+        "openviking.parse.accessors.feishu_accessor",
+        "openviking.parse.accessors.feishu_session",
+        "openviking.parse.accessors.feishu_token",
+        "openviking.resource.feishu_watch_auth",
+    ]
+    script = (
+        "import importlib, json, sys\n"
+        f"modules = {lazy_modules!r}\n"
+        "loaded = {}\n"
+        "for name in modules:\n"
+        "    importlib.import_module(name)\n"
+        "    loaded[name] = sorted(\n"
+        "        module\n"
+        "        for module in sys.modules\n"
+        "        if module == 'lark_oapi' or module.startswith('lark_oapi.')\n"
+        "    )\n"
+        "print(json.dumps(loaded))\n"
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    loaded = json.loads(result.stdout.strip().splitlines()[-1])
+    eager = {name: modules[:5] for name, modules in loaded.items() if modules}
+
+    assert not eager, f"Importing the server bootstrap path eagerly loads lark_oapi: {eager}"
