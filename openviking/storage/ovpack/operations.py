@@ -11,7 +11,7 @@ import tempfile
 import time
 import uuid
 import zipfile
-from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Optional
@@ -111,6 +111,7 @@ from openviking_cli.exceptions import (
     ConflictError,
     InvalidArgumentError,
     NotFoundError,
+    NotInitializedError,
 )
 from openviking_cli.utils.logger import get_logger
 from openviking_cli.utils.uri import VikingURI
@@ -887,7 +888,105 @@ async def backup_ovpack(
     return to
 
 
+@contextmanager
+def _bundle_output_directory(output_dir: str | None):
+    """Claim an empty destination and publish only a complete bundle."""
+    if output_dir is None:
+        yield None
+        return
+    created = False
+    claimed = False
+    completed = False
+    published: list[Path] = []
+    directory = Path(output_dir)
+    claim = directory / ".ovpack-export.lock"
+    try:
+        try:
+            directory.mkdir(parents=True)
+            created = True
+        except FileExistsError:
+            if directory.is_symlink() or not directory.is_dir():
+                raise ConflictError(
+                    "OVPack bundle output path is not an empty directory. Choose a new directory.",
+                    resource=output_dir,
+                ) from None
+        try:
+            fd = os.open(claim, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            raise ConflictError(
+                "OVPack bundle output directory is in use. Choose a new directory.",
+                resource=output_dir,
+            ) from None
+        claimed = True
+        os.close(fd)
+        if any(path != claim for path in directory.iterdir()):
+            raise ConflictError(
+                "OVPack bundle output directory is not empty. Choose a new directory.",
+                resource=output_dir,
+            )
+        with tempfile.TemporaryDirectory(prefix=".ovpack-", dir=directory) as staging:
+            yield staging
+            # Publish the manifest last so incomplete artifacts are never usable.
+            paths = sorted(
+                Path(staging).iterdir(), key=lambda path: path.name == OVPACK_MANIFEST_FILENAME
+            )
+            for path in paths:
+                destination = directory / path.name
+                os.replace(path, destination)
+                published.append(destination)
+        completed = True
+    finally:
+        if not completed:
+            for path in published:
+                path.unlink(missing_ok=True)
+        if claimed:
+            claim.unlink(missing_ok=True)
+        if created and not completed:
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+
+
 async def _write_bundle_archive(
+    viking_fs,
+    root_uri: str,
+    base_name: str,
+    entry_stream: AsyncIterator[dict[str, Any]],
+    ctx: RequestContext,
+    vector_store,
+    vector_config_resolver,
+    *,
+    max_part_size: Optional[int] = None,
+    package_type: str | None = None,
+    scopes: list[str] | None = None,
+    include_vectors: bool = False,
+    on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
+    output_dir: str | None = None,
+    backup_type: str | None = None,
+    account_path: str | None = None,
+) -> dict[str, Any]:
+    with _bundle_output_directory(output_dir) as staging:
+        return await _write_bundle_parts(
+            viking_fs,
+            root_uri,
+            base_name,
+            entry_stream,
+            ctx,
+            vector_store,
+            vector_config_resolver,
+            max_part_size=max_part_size,
+            package_type=package_type,
+            scopes=scopes,
+            include_vectors=include_vectors,
+            on_part_ready=on_part_ready,
+            output_dir=staging,
+            backup_type=backup_type,
+            account_path=account_path,
+        )
+
+
+async def _write_bundle_parts(
     viking_fs,
     root_uri: str,
     base_name: str,
@@ -908,16 +1007,6 @@ async def _write_bundle_archive(
     part_limit = normalize_max_part_size(max_part_size) or OVPACK_DEFAULT_PART_SIZE_BYTES
     if output_dir is None and on_part_ready is None:
         raise ValueError("Either output_dir or on_part_ready must be provided")
-    if output_dir is not None:
-        # Claim a new directory atomically before opening any part. Reusing one
-        # could truncate archives still referenced by its previous manifest.
-        try:
-            os.makedirs(output_dir, exist_ok=False)
-        except FileExistsError as exc:
-            raise ConflictError(
-                "OVPack bundle output directory already exists. Choose a new directory.",
-                resource=output_dir,
-            ) from exc
     if include_vectors:
         await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
 
@@ -1078,9 +1167,7 @@ async def _write_bundle_archive(
                         isinstance(hint_size, int)
                         and not isinstance(hint_size, bool)
                         and hint_size > 0
-                        and (
-                            current_builder.file_count > 0 or "account" in current_builder.manifest
-                        )
+                        and current_builder.file_count > 0
                         and current_builder.payload_bytes + hint_size > part_limit
                     ):
                         await seal_part(
@@ -1099,8 +1186,9 @@ async def _write_bundle_archive(
                         )
                         raise
                     if (
-                        current_builder.file_count > 0 or "account" in current_builder.manifest
-                    ) and current_builder.payload_bytes + len(data) > part_limit:
+                        current_builder.file_count > 0
+                        and current_builder.payload_bytes + len(data) > part_limit
+                    ):
                         await seal_part(
                             part_index, current_temp_dir, current_builder, current_part_path
                         )
@@ -1548,6 +1636,8 @@ async def restore_ovpack(
 
         manifest_entries = manifest_entries_by_path(manifest)
         restore_type(manifest)
+        if viking_fs is None:
+            raise NotInitializedError("VikingFS")
         backup_scopes = backup_scopes_from_manifest(manifest, manifest_entries)
         members = validated_import_members(infolist, base_name, root_uri)
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
@@ -1911,6 +2001,8 @@ async def restore_ovpack_bundle(
             details={"root": base_name},
         )
     restore_type(bundle_manifest)
+    if viking_fs is None:
+        raise NotInitializedError("VikingFS")
     backup_scopes = backup_scopes_from_bundle_manifest(bundle_manifest)
     part_resolver = resolve_part or _local_dir_part_resolver(
         os.path.dirname(os.path.abspath(manifest_path)), bundle_manifest

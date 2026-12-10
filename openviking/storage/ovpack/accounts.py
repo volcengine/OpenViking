@@ -64,52 +64,6 @@ def write_account_snapshot(to: str, snapshot: dict[str, Any]) -> str:
     return str(path)
 
 
-def read_account_snapshot(file_path: str) -> dict[str, Any]:
-    """Read JSONL records and validate all references before registry writes."""
-    users, groups = [], {}
-    snapshot = None
-    with open(file_path, "rb") as stream:
-        for line in stream:
-            try:
-                record = json.loads(line)
-            except (ValueError, UnicodeError) as exc:
-                raise InvalidArgumentError("Invalid account snapshot JSONL record") from exc
-            if not isinstance(record, dict):
-                raise InvalidArgumentError("Account snapshot records must be objects")
-            if snapshot is None:
-                if (
-                    set(record) != {"kind", "version", "account_id"}
-                    or record["kind"] != ACCOUNT_SNAPSHOT_KIND
-                ):
-                    raise InvalidArgumentError("Invalid account snapshot header")
-                snapshot = {
-                    "version": record["version"],
-                    "account_id": record["account_id"],
-                    "users": users,
-                    "groups": [],
-                }
-                continue
-            record_type = record.get("type")
-            if record_type == "user" and set(record) == {"type", "user_id", "role", "frozen_files"}:
-                users.append({key: value for key, value in record.items() if key != "type"})
-            elif record_type == "group" and set(record) == {"type", "group_id"}:
-                group_id = _identifier(record["group_id"], "group_id")
-                if group_id in groups:
-                    raise InvalidArgumentError("Duplicate account snapshot group")
-                groups[group_id] = []
-            elif record_type == "membership" and set(record) == {"type", "group_id", "user_id"}:
-                group_id = _identifier(record["group_id"], "group_id")
-                if group_id not in groups:
-                    raise InvalidArgumentError("Account snapshot membership precedes its group")
-                groups[group_id].append(record["user_id"])
-            else:
-                raise InvalidArgumentError("Invalid account snapshot record fields")
-    if snapshot is None:
-        raise InvalidArgumentError("Empty account snapshot")
-    snapshot["groups"] = [{"group_id": key, "members": value} for key, value in groups.items()]
-    return validate_account_snapshot(snapshot)
-
-
 def _identifier(value: object, name: str) -> str:
     error = validate_identifier_part(value, name)
     if error:

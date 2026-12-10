@@ -21,18 +21,11 @@ def normalize_backup_type(value):
     return value
 
 
-def restore_type(manifest, requested=None, data_options=()):
+def restore_type(manifest):
     source = normalize_backup_type(manifest.get("type", "data"))
-    selected = source if requested is None else normalize_backup_type(requested)
-    if selected != source:
-        raise InvalidArgumentError(f"Cannot restore type {selected} from a {source} package")
-    if selected == "account" and data_options:
-        raise InvalidArgumentError(
-            "Data options are not valid for type account: " + ", ".join(data_options)
-        )
-    if selected == "account":
+    if source == "account":
         raise UnimplementedError("OVPack account restore is not implemented")
-    return selected
+    return source
 
 
 @asynccontextmanager
