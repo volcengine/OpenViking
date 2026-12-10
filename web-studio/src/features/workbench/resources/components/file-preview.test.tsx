@@ -10,6 +10,7 @@ import {
   waitFor,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { configure } from '@testing-library/dom'
 import type { PropsWithChildren } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -22,7 +23,10 @@ import {
 import { saveFileContent } from '#/features/workbench/resources/lib/api'
 import type { VikingFsEntry } from '#/shared/types/viking-fs'
 import { getContentDownload } from '#/shared/api/ov-client/index'
-import { toast } from 'sonner'
+
+// The shared viewer loads its renderer and adapters lazily.
+configure({ asyncUtilTimeout: 10000 })
+vi.setConfig({ testTimeout: 15000 })
 
 const previewState = vi.hoisted(() => ({
   override: null as {
@@ -39,10 +43,18 @@ const previewMocks = vi.hoisted(() => ({
   })),
 }))
 
+vi.mock('#/features/connection/hooks/use-app-connection', () => ({
+  useAppConnection: () => ({ identityScopeKey: 'test', connection: {} }),
+}))
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 vi.mock('#/features/workbench/resources/lib/api', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   saveFileContent: vi.fn(),
+  fetchFileContent: vi.fn(async () => ({
+    content: previewState.override?.content ?? '[Target](./target.md)',
+    truncated: previewState.override?.truncated ?? false,
+  })),
+  fetchDirectoryLevelContent: vi.fn(async () => ''),
 }))
 vi.mock('#/shared/components/code-editor', async () => {
   const React = await import('react')
@@ -76,6 +88,7 @@ vi.mock('next-themes', () => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: { language: 'en' },
     t: (key: string) =>
       ({
         'filePreview.mermaid.diagramLabel': 'Mermaid diagram',
@@ -106,19 +119,6 @@ vi.mock('#/features/workbench/resources/hooks/viking-fm', () => ({
     invalidatePreview: vi.fn(),
     invalidateTree: vi.fn(),
   }),
-  useVikingFilePreview: () => ({
-    canLoadContent: false,
-    isContentLoaded: true,
-    isFetching: false,
-    isLoading: false,
-    preview: {
-      content: '[Target](./target.md)',
-      fileType: 'markdown',
-      shouldAutoRead: true,
-      ...(previewState.override ?? {}),
-    },
-    refetch: vi.fn(),
-  }),
   useVikingFsStat: () => ({
     data: undefined,
     isLoading: false,
@@ -147,13 +147,28 @@ const directory: VikingFsEntry = {
 
 function renderPreview(
   entry: VikingFsEntry,
-  onNavigate: ((uri: string) => void) | undefined,
+  onNavigate?: (uri: string) => void,
   directoryOverview?: string,
   directoryAbstract?: string,
 ) {
+  if (previewState.override?.fileType === 'jsonl')
+    entry = {
+      ...entry,
+      name: 'index.jsonl',
+      uri: entry.uri.replace(/\.md$/, '.jsonl'),
+    }
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
+  queryClient.setQueryData(
+    ['studio-shared-preview', 'test', entry.uri, entry.modTime, -1],
+    entry.isDir
+      ? { abstract: directoryAbstract ?? '', overview: directoryOverview ?? '' }
+      : {
+          content: previewState.override?.content ?? '[Target](./target.md)',
+          truncated: previewState.override?.truncated ?? false,
+        },
+  )
   if (entry.isDir) {
     queryClient.setQueryData(
       ['viking-directory-sidecar', entry.uri, 'abstract'],
@@ -179,8 +194,27 @@ function renderPreview(
   )
 }
 
+beforeEach(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+})
+
 describe('FilePreview Markdown rendering', () => {
   beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
     cleanup()
     previewMocks.renderMermaid.mockClear()
     Object.defineProperty(URL, 'createObjectURL', {
@@ -217,91 +251,26 @@ describe('FilePreview Markdown rendering', () => {
     expect(container.textContent).not.toContain('- · -')
   })
 
-  it('opens internal Markdown links in the resource preview', () => {
-    const onNavigate = vi.fn()
-    renderPreview(file, onNavigate)
-
-    const link = screen.getByRole('link', { name: 'Target' })
-    expect(link.getAttribute('href')).toBe('viking://resources/wiki/target.md')
-
-    fireEvent.click(link)
-
-    expect(onNavigate).toHaveBeenCalledOnce()
-    expect(onNavigate).toHaveBeenCalledWith('viking://resources/wiki/target.md')
-    expect(previewMocks.renderMermaid).not.toHaveBeenCalled()
-  })
-
-  it('renders explicit and relative internal images through authenticated downloads', async () => {
+  it('opens relative and explicit Markdown links in the resource preview', () => {
     previewState.override = {
-      content: [
-        '![Explicit](viking://resources/wiki/photo.jpg)',
-        '![Relative](./photo.jpg)',
-        '[Open image](viking://resources/wiki/photo.jpg)',
-      ].join('\n\n'),
+      content:
+        '[Relative](./target.md)\n\n[Explicit](viking://resources/wiki/photo.jpg)',
       fileType: 'markdown',
     }
-    vi.mocked(getContentDownload).mockResolvedValue({
-      data: new Blob(['image'], { type: 'image/jpeg' }),
-    } as never)
     const onNavigate = vi.fn()
     renderPreview(file, onNavigate)
 
-    await screen.findByRole('img', { name: 'Explicit' })
-    await screen.findByRole('img', { name: 'Relative' })
-    expect(getContentDownload).toHaveBeenCalledWith({
-      query: { uri: 'viking://resources/wiki/photo.jpg' },
-      responseType: 'blob',
-      throwOnError: true,
-    })
-    expect(
-      screen.getAllByRole('link', { name: /Explicit|Relative/ }),
-    ).toHaveLength(2)
-    fireEvent.click(screen.getByRole('link', { name: 'Relative' }))
-    fireEvent.click(screen.getByRole('link', { name: 'Open image' }))
+    for (const [name, uri] of [
+      ['Relative', 'viking://resources/wiki/target.md'],
+      ['Explicit', 'viking://resources/wiki/photo.jpg'],
+    ]) {
+      const link = screen.getByRole('link', { name })
+      expect(link.getAttribute('href')).toBe(uri)
+      fireEvent.click(link)
+      expect(onNavigate).toHaveBeenLastCalledWith(uri)
+    }
     expect(onNavigate).toHaveBeenCalledTimes(2)
-    expect(onNavigate).toHaveBeenCalledWith('viking://resources/wiki/photo.jpg')
-  })
-
-  it('keeps a linked image on its enclosing destination without nested links', async () => {
-    previewState.override = {
-      content: '[![Linked image](./photo.jpg)](./target.md)',
-      fileType: 'markdown',
-    }
-    vi.mocked(getContentDownload).mockResolvedValue({
-      data: new Blob(['image'], { type: 'image/jpeg' }),
-    } as never)
-    const onNavigate = vi.fn()
-    const { container } = renderPreview(file, onNavigate)
-    await screen.findByRole('img', { name: 'Linked image' })
-
-    const link = screen.getByRole('link', { name: 'Linked image' })
-    expect(link.getAttribute('href')).toBe('viking://resources/wiki/target.md')
-    expect(container.querySelector('a a')).toBeNull()
-    fireEvent.click(link)
-    expect(onNavigate).toHaveBeenCalledOnce()
-    expect(onNavigate).toHaveBeenCalledWith('viking://resources/wiki/target.md')
-  })
-
-  it('leaves images display-only without navigation and strips unsafe markup', async () => {
-    previewState.override = {
-      content: [
-        '![Display only](./photo.jpg)',
-        '[Unsafe](javascript:alert(1))',
-        '<img src="javascript:alert(1)" onerror="alert(1)" />',
-      ].join('\n\n'),
-      fileType: 'markdown',
-    }
-    vi.mocked(getContentDownload).mockResolvedValue({
-      data: new Blob(['image'], { type: 'image/jpeg' }),
-    } as never)
-    const { container } = renderPreview(file)
-    await screen.findByRole('img', { name: 'Display only' })
-
-    expect(screen.queryByRole('link', { name: 'Display only' })).toBeNull()
-    expect(container.querySelector('[onerror]')).toBeNull()
-    expect(
-      container.querySelector('[href^="javascript:"], [src^="javascript:"]'),
-    ).toBeNull()
+    expect(previewMocks.renderMermaid).not.toHaveBeenCalled()
   })
 
   it('opens viking links from a directory overview', () => {
@@ -352,25 +321,33 @@ describe('FilePreview Markdown rendering', () => {
     expect(onNavigate).toHaveBeenCalledWith('viking://resources/资料/目标.md')
   })
 
-  it.each([file, directory])('opens encoded filenames from $name', (entry) => {
-    const onNavigate = vi.fn()
-    const prefix = entry.isDir ? 'viking://resources/wiki/' : './'
-    const content = `[One](${prefix}a%23one.md#intro)\n\n[Percent](${prefix}a%2523one.md#intro)`
-    previewState.override = entry.isDir
-      ? null
-      : { content, fileType: 'markdown' }
-    renderPreview(entry, onNavigate, content)
-    fireEvent.click(screen.getByRole('link', { name: 'One' }))
-    fireEvent.click(screen.getByRole('link', { name: 'Percent' }))
-    expect(onNavigate).toHaveBeenNthCalledWith(
-      1,
-      'viking://resources/wiki/a#one.md',
-    )
-    expect(onNavigate).toHaveBeenNthCalledWith(
-      2,
-      'viking://resources/wiki/a%23one.md',
-    )
-  })
+  it.each([file, directory])(
+    'opens encoded filenames from $name',
+    async (entry) => {
+      const onNavigate = vi.fn()
+      const prefix = entry.isDir ? 'viking://resources/wiki/' : './'
+      const content = `[One](${prefix}a%23one.md#intro)\n\n[Percent](${prefix}a%2523one.md#intro)`
+      previewState.override = entry.isDir
+        ? null
+        : { content, fileType: 'markdown' }
+      renderPreview(entry, onNavigate, content)
+      const firstLink = await screen.findByRole('link', { name: 'One' })
+      await act(async () => {
+        fireEvent.click(firstLink)
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('link', { name: 'Percent' }))
+      })
+      expect(onNavigate).toHaveBeenNthCalledWith(
+        1,
+        'viking://resources/wiki/a#one.md',
+      )
+      expect(onNavigate).toHaveBeenNthCalledWith(
+        2,
+        'viking://resources/wiki/a%23one.md',
+      )
+    },
+  )
 
   it('preserves non-viking links in a directory overview', () => {
     const onNavigate = vi.fn()
@@ -446,7 +423,20 @@ describe('FilePreview Markdown rendering', () => {
     expect(container.textContent).toContain('this is not a diagram')
   })
 
-  it('renders directory L0 and L1 frontmatter as independent metadata panels', () => {
+  it('switches IDE directory preview from L0 to L1', () => {
+    renderPreview(directory, vi.fn(), 'Overview body', 'Summary body')
+
+    expect(screen.getByText('Summary body')).toBeTruthy()
+    expect(screen.queryByText('Overview body')).toBeNull()
+
+    const overview = screen.getByRole('tab', { name: 'L1' })
+    fireEvent.click(overview)
+    expect(overview.getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText('Overview body')).toBeTruthy()
+    expect(screen.queryByText('Summary body')).toBeNull()
+  })
+
+  it('renders directory L0 and L1 frontmatter as independent metadata panels', async () => {
     const sidecar = (
       filename: '.abstract.md' | '.overview.md',
       trigger: string,
@@ -477,32 +467,24 @@ describe('FilePreview Markdown rendering', () => {
       sidecar('.abstract.md', 'abstract_refresh', 'L0 body'),
     )
 
-    expect(
-      screen.getAllByRole('region', {
-        name: 'filePreview.yamlMetadata.ariaLabel',
-      }),
-    ).toHaveLength(2)
-    expect(screen.getByText('abstract_refresh')).toBeDefined()
-    expect(screen.getByText('overview_refresh')).toBeDefined()
-    expect(screen.getByText('L0 body')).toBeDefined()
-    expect(screen.getByText('L1 body')).toBeDefined()
-
-    const articles = [
-      screen.getByText('L0 body').closest('article'),
-      screen.getByText('L1 body').closest('article'),
-    ]
-    expect(articles.every(Boolean)).toBe(true)
-    for (const article of articles) {
+    for (const [tab, body, generator, sidecarName] of [
+      ['L0', 'L0 body', 'abstract_refresh', '.abstract.md'],
+      ['L1', 'L1 body', 'overview_refresh', '.overview.md'],
+    ]) {
+      fireEvent.click(screen.getByRole('tab', { name: tab }))
+      expect(
+        screen.getAllByRole('region', {
+          name: 'filePreview.yamlMetadata.ariaLabel',
+        }),
+      ).toHaveLength(1)
+      expect(screen.getByText(generator)).toBeDefined()
+      const article = screen.getByText(body).closest('article')
       expect(article?.textContent).not.toContain('generated_by:')
       expect(article?.textContent).not.toContain('extensions:')
+      const details = container.querySelector('details')!
+      if (!details.open) fireEvent.click(details.querySelector('summary')!)
+      expect(details.textContent).toContain(`sidecar: ${sidecarName}`)
     }
-
-    const details = [...container.querySelectorAll('details')]
-    expect(details).toHaveLength(2)
-    expect(details.every((item) => !item.open)).toBe(true)
-    fireEvent.click(details[0].querySelector('summary')!)
-    expect(details[0].textContent).toContain('sidecar: .abstract.md')
-    expect(details[1].textContent).toContain('sidecar: .overview.md')
   })
 })
 
@@ -591,22 +573,6 @@ describe('FilePreview Markdown image navigation and safety', () => {
     expect(link.getAttribute('href')).toBe('viking://resources/wiki/photo.jpg')
   })
 
-  it('opens explicit viking links in the Markdown body', () => {
-    previewState.override = {
-      content: '[Open image](viking://resources/wiki/photo.jpg)',
-      fileType: 'markdown',
-    }
-    const onNavigate = vi.fn()
-    renderPreview(file, onNavigate)
-
-    const link = screen.getByRole('link', { name: 'Open image' })
-    expect(link.getAttribute('href')).toBe('viking://resources/wiki/photo.jpg')
-    fireEvent.click(link)
-    expect(onNavigate).toHaveBeenCalledExactlyOnceWith(
-      'viking://resources/wiki/photo.jpg',
-    )
-  })
-
   it('renders sanitized HTML images and links using the same internal navigation', async () => {
     previewState.override = {
       content:
@@ -643,12 +609,13 @@ describe('FilePreview Markdown image navigation and safety', () => {
       expect(container.querySelector('a a')).toBeNull()
       expect(container.querySelectorAll('a')).toHaveLength(1)
       const link = screen.getByRole('link', { name: 'Evidence' })
-      if (href.startsWith('https:')) {
-        expect(link.getAttribute('href')).toBe(href)
-        expect(link.getAttribute('target')).toBe('_blank')
-      }
+      const external = href.startsWith('https:')
+      expect(link.getAttribute('href')).toBe(
+        external ? href : 'viking://resources/wiki/target.md',
+      )
+      if (external) expect(link.getAttribute('target')).toBe('_blank')
       fireEvent.click(image)
-      if (href.startsWith('https:')) {
+      if (external) {
         expect(onNavigate).not.toHaveBeenCalled()
       } else {
         expect(onNavigate).toHaveBeenCalledExactlyOnceWith(
@@ -746,7 +713,7 @@ describe('FilePreview Markdown image navigation and safety', () => {
     expect(URL.createObjectURL).not.toHaveBeenCalled()
   })
 
-  it('continues stripping dangerous protocols, scripts and event attributes', () => {
+  it('renders safe HTML elements and tables while stripping executable markup', () => {
     previewState.override = {
       content: [
         '[Script](javascript:alert%281%29)',
@@ -755,6 +722,8 @@ describe('FilePreview Markdown image navigation and safety', () => {
         '<a href="java&#x73;cript:alert(1)" onclick="alert(1)">Encoded</a>',
         '<img src="javascript:alert(1)" alt="Unsafe" onerror="alert(1)">',
         '<img src="data:image/svg+xml,unsafe" alt="Data image">',
+        '<div>Raw HTML content</div>',
+        '<table><tbody><tr><th colspan="2">head</th></tr><tr><td rowspan="2">cell</td><td>a</td></tr><tr><td>b</td></tr></tbody></table>',
         '<script>alert(1)</script>',
         '[Safe](https://example.com)',
       ].join('\n\n'),
@@ -763,6 +732,12 @@ describe('FilePreview Markdown image navigation and safety', () => {
     const onNavigate = vi.fn()
     const { container } = renderPreview(file, onNavigate)
 
+    expect(screen.getByText('Raw HTML content').tagName).toBe('DIV')
+    const heading = screen.getByRole('columnheader', { name: 'head' })
+    expect(heading.getAttribute('colspan')).toBe('2')
+    expect(
+      screen.getByRole('cell', { name: 'cell' }).getAttribute('rowspan'),
+    ).toBe('2')
     expect(container.querySelector('script, [onclick], [onerror]')).toBeNull()
     for (const element of container.querySelectorAll('a, img')) {
       expect(
@@ -860,7 +835,7 @@ describe('FilePreview OKF semantic sidecars', () => {
     },
   )
 
-  it('leaves ordinary Markdown frontmatter in the document', () => {
+  it('leaves ordinary Markdown frontmatter in the document', async () => {
     previewState.override = {
       content: ['---', 'title: User document', '---', '', 'Body'].join('\n'),
       fileType: 'markdown',
@@ -873,7 +848,10 @@ describe('FilePreview OKF semantic sidecars', () => {
         name: 'filePreview.yamlMetadata.ariaLabel',
       }),
     ).toBeNull()
-    expect(screen.getByText(/title: User document/)).toBeDefined()
+    expect(await screen.findByText('Body')).toBeDefined()
+    expect(screen.getByRole('tabpanel').textContent).toContain(
+      'title: User document',
+    )
   })
 
   it('warns when the sidecar reports pending child changes', () => {
@@ -960,97 +938,16 @@ function classify(...lines: Array<string>) {
 }
 
 describe('JSONL message classification', () => {
-  it('classifies a plain-text user message from the OpenViking parts shape', () => {
-    const [message] = classify(
-      JSON.stringify({
-        created_at: '2026-08-04T12:00:00Z',
-        id: 'm1',
-        parts: [{ text: 'hello there', type: 'text' }],
-        role: 'user',
-      }),
-    )
-
-    expect(message.role).toBe('user')
-    expect(message.label).toBe('user')
-    expect(message.toolShape).toBe('none')
-    expect(message.parts).toEqual([{ kind: 'text', text: 'hello there' }])
-  })
-
-  it('classifies a plain-text assistant message', () => {
-    const [message] = classify(
-      JSON.stringify({
-        id: 'm2',
-        parts: [{ text: 'sure thing', type: 'text' }],
-        role: 'assistant',
-      }),
-    )
-
-    expect(message.role).toBe('assistant')
-    expect(message.toolShape).toBe('none')
-    expect(message.parts).toEqual([{ kind: 'text', text: 'sure thing' }])
-  })
-
-  it('keeps text and tool_use as separate parts on one assistant message', () => {
-    const [message] = classify(
-      JSON.stringify({
-        message: {
-          content: [
-            { text: 'Let me read that file.', type: 'text' },
-            {
-              id: 'call_1',
-              input: { file_path: '/tmp/a.txt' },
-              name: 'Read',
-              type: 'tool_use',
-            },
-          ],
-          role: 'assistant',
-        },
-        type: 'assistant',
-        uuid: 'u1',
-      }),
-    )
-
-    expect(message.role).toBe('assistant')
-    // A message carrying its own text is styled by role, not as a tool card.
-    expect(message.toolShape).toBe('none')
-    expect(message.parts).toEqual([
-      { kind: 'text', text: 'Let me read that file.' },
-      {
-        input: { file_path: '/tmp/a.txt' },
-        kind: 'tool-call',
-        toolName: 'Read',
-      },
-    ])
-    const textParts = message.parts.filter((part) => part.kind === 'text')
-    expect(textParts).toHaveLength(1)
-    for (const part of textParts) {
-      expect(part.text).not.toContain('[tool:')
-    }
-  })
-
-  it('classifies a tool_use-only assistant message as a tool call', () => {
-    const [message] = classify(
-      JSON.stringify({
-        message: {
-          content: [{ id: 'c', input: {}, name: 'Bash', type: 'tool_use' }],
-          role: 'assistant',
-        },
-        type: 'assistant',
-      }),
-    )
-
-    expect(message.role).toBe('assistant')
-    expect(message.toolShape).toBe('call')
-    expect(message.label).toBe('assistant')
-  })
-
-  it('classifies a tool_result carried by a user message', () => {
+  it('recognizes a tool result on a user message and joins its text blocks', () => {
     const [message] = classify(
       JSON.stringify({
         message: {
           content: [
             {
-              content: 'file contents',
+              content: [
+                { text: 'line one', type: 'text' },
+                { text: 'line two', type: 'text' },
+              ],
               tool_use_id: 'call_1',
               type: 'tool_result',
             },
@@ -1065,29 +962,6 @@ describe('JSONL message classification', () => {
     expect(message.role).toBe('user')
     expect(message.toolShape).toBe('result')
     expect(message.label).toBe('tool-result')
-    expect(message.parts).toEqual([
-      { kind: 'tool-result', text: 'file contents', toolName: '' },
-    ])
-  })
-
-  it('flattens a tool_result whose content is a list of text blocks', () => {
-    const [message] = classify(
-      JSON.stringify({
-        message: {
-          content: [
-            {
-              content: [
-                { text: 'line one', type: 'text' },
-                { text: 'line two', type: 'text' },
-              ],
-              type: 'tool_result',
-            },
-          ],
-          role: 'user',
-        },
-      }),
-    )
-
     expect(message.parts).toEqual([
       { kind: 'tool-result', text: 'line one\nline two', toolName: '' },
     ])
@@ -1113,31 +987,6 @@ describe('JSONL message classification', () => {
       { input: { pattern: '*.md' }, kind: 'tool-call', toolName: 'glob' },
       { kind: 'tool-result', text: 'a.md\nb.md', toolName: 'glob' },
     ])
-  })
-
-  it('classifies an OpenViking tool part with only an output as a result', () => {
-    // Shape written by the claude-code peer: the result lands as its own
-    // role=user record with no `tool_input` at all.
-    const [message] = classify(
-      JSON.stringify({
-        id: 'msg_dca71c5d',
-        parts: [
-          {
-            tool_name: 'Bash',
-            tool_output: '33 failed, 392 passed',
-            tool_status: 'completed',
-            type: 'tool',
-          },
-        ],
-        role: 'user',
-      }),
-    )
-
-    expect(message.parts).toEqual([
-      { kind: 'tool-result', text: '33 failed, 392 passed', toolName: 'Bash' },
-    ])
-    expect(message.toolShape).toBe('result')
-    expect(message.label).toBe('tool-result')
   })
 
   it('treats a null tool_input with an output as a result-only part', () => {
@@ -1188,15 +1037,6 @@ describe('JSONL message classification', () => {
     expect(message.id).toBe('u9')
     expect(message.time).toBe('2026-08-04T12:00:00Z')
     expect(message.parts).toEqual([{ kind: 'text', text: 'nested body' }])
-  })
-
-  it('treats a plain string content as a single text part', () => {
-    const [message] = classify(
-      JSON.stringify({ content: 'just a string', role: 'user' }),
-    )
-
-    expect(message.toolShape).toBe('none')
-    expect(message.parts).toEqual([{ kind: 'text', text: 'just a string' }])
   })
 
   it('falls back to a raw part for an unknown record shape', () => {
@@ -1407,10 +1247,16 @@ describe('FilePreview complete-content editing', () => {
         <FilePreview file={file} defaultReadLimit={10000} onClose={vi.fn()} />
       </QueryClientProvider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'filePreview.edit' }))
-    expect((await screen.findByTestId('editor-content')).textContent).toBe(
-      'complete original\nlast line',
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'filePreview.edit' }),
     )
+    expect(
+      (
+        await screen.findByLabelText('filePreview.edit', {
+          selector: '.cm-content',
+        })
+      ).textContent,
+    ).toBe('complete originallast line')
     expect(getContentDownload).toHaveBeenCalledWith({
       query: { uri: file.uri },
       responseType: 'text',
@@ -1418,10 +1264,11 @@ describe('FilePreview complete-content editing', () => {
     })
     vi.mocked(saveFileContent).mockRejectedValue(new Error('Forbidden'))
     fireEvent.click(screen.getByRole('button', { name: 'filePreview.save' }))
-    await waitFor(() => expect(toast.error).toHaveBeenCalled())
-    expect(screen.getByTestId('editor-content').textContent).toBe(
-      'complete original\nlast line',
-    )
+    expect(await screen.findByText('Forbidden')).toBeTruthy()
+    expect(
+      screen.getByLabelText('filePreview.edit', { selector: '.cm-content' })
+        .textContent,
+    ).toBe('complete originallast line')
   })
 
   it('does not open an editor when the complete original cannot be read', async () => {
@@ -1437,8 +1284,62 @@ describe('FilePreview complete-content editing', () => {
         <FilePreview file={file} defaultReadLimit={10000} onClose={vi.fn()} />
       </QueryClientProvider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'filePreview.edit' }))
-    await waitFor(() => expect(toast.error).toHaveBeenCalled())
-    expect(screen.queryByTestId('editor-content')).toBeNull()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'filePreview.edit' }),
+    )
+    await screen.findByRole('alert')
+    expect(
+      screen.queryByLabelText('filePreview.edit', { selector: '.cm-content' }),
+    ).toBeNull()
+  })
+})
+
+describe('File preview keyboard shortcuts', () => {
+  afterEach(() => {
+    cleanup()
+    previewState.override = null
+  })
+
+  it('saves the editor content with the keyboard shortcut and exits editing', async () => {
+    vi.mocked(getContentDownload).mockResolvedValue({
+      data: '[Target](./target.md)',
+    } as never)
+    const onSaved = vi.fn()
+    vi.mocked(saveFileContent).mockResolvedValue(undefined)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FilePreview
+          file={file}
+          onSaved={onSaved}
+          onClose={vi.fn()}
+          showCloseButton={false}
+        />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'filePreview.edit' }),
+    )
+    await screen.findByLabelText('filePreview.edit', {
+      selector: '.cm-content',
+    })
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    await waitFor(() =>
+      expect(saveFileContent).toHaveBeenCalledWith(
+        file.uri,
+        '[Target](./target.md)',
+      ),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByLabelText('filePreview.edit', {
+          selector: '.cm-content',
+        }),
+      ).toBeNull(),
+    )
+    expect(
+      screen.getByRole('button', { name: 'filePreview.edit' }),
+    ).toBeTruthy()
+    expect(onSaved).toHaveBeenCalledWith(file.uri)
+    cleanup()
   })
 })

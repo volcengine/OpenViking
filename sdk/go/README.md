@@ -58,6 +58,29 @@ tenant identity through OpenViking headers.
 
 This SDK does not implement legacy `agent_id` compatibility.
 
+## Request-Scoped Options
+
+Reuse the base client and derive a lightweight view for each incoming business
+request that needs log correlation or per-request identity headers (such as
+multi-agent / multi-peer gateways in `trusted` mode):
+
+```go
+requestClient := client.WithOptions(openviking.ClientOptions{
+    RequestID:   businessRequestID,
+    User:        agentUserID,
+    ActorPeerID: actorPeerID,
+})
+
+results, err := requestClient.Find(ctx, "deployment guide", nil)
+```
+
+The view sends `X-Request-ID`, `X-OpenViking-User`, and
+`X-OpenViking-Actor-Peer` overrides on every OpenViking call. It shares the
+base client's `http.Client` and connection pool and does not mutate the base
+client. Call `CloseIdleConnections` on the base client only.
+Empty or whitespace-only fields add no request-level override and retain the
+base client's configured values (including any `ExtraHeaders`).
+
 ## Common Operations
 
 Imports return a `task_id` by default. Query `client.GetTask(ctx, taskID)` to check progress.
@@ -170,7 +193,7 @@ Implemented:
 | Skill management | `ListSkills`, `FindSkills`, `ValidateSkill`, `GetSkill`, `UpdateSkill`, `DeleteSkill` |
 | MCP servers and live context | `AddMCP`, `RemoveMCP`, `ListMCPs`, `FindMCPTools`, `ValidateMCP`, `GetMCP`, `SyncMCP`, `GetMCPStatus`, `InvokeMCPTool`, `MountMCPTool`, `BatchMountMCPTools`, `UnmountMCPTool`, `BatchUnmountMCPTools`, `ListMCPMounts` |
 | Watch management | `ListWatches`, `GetWatch`, `UpdateWatch`, `DeleteWatch`, `TriggerWatch` |
-| Filesystem and content | `List`, `ListPage`, `Tree`, `TreePage`, `Stat`, `Attrs`, `Mkdir`, `Remove`, `Move`, `Read`, `Abstract`, `Overview`, `Write`, `SetTags`, `Reindex` |
+| Filesystem and content | `List`, `ListPage`, `Tree`, `TreePage`, `Stat`, `Attrs`, `Mkdir`, `Remove`, `Move`, `Read`, `Abstract`, `Overview`, `Write`, `SetTags`, `BatchSetTags`, `Reindex` |
 | Retrieval | `Find`, `Search`, `Grep`, `Glob` |
 | Sessions and tasks | `CreateSession`, `ListSessions`, `GetSession`, `UpdateSessionConfig`, `SessionExists`, `GetSessionContext`, `GetSessionArchive`, `DeleteSession`, `AddMessage`, `BatchAddMessages`, `CommitSession`, `GetTask`, `ListTasks` |
 | Packs | `ExportOVPack`, `BackupOVPack`, `ImportOVPack`, `RestoreOVPack` |

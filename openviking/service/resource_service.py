@@ -28,7 +28,7 @@ from openviking.connector.auth import (
     validate_feishu_auth_args,
 )
 from openviking.core.namespace import is_content_root_uri
-from openviking.observability.http_error_context import sanitize_public_http_error
+from openviking.observability.log_safety import safe_uri_for_log
 from openviking.parse.backend import ParserBackend, normalize_parser_backend
 from openviking.parse.mode import ParseMode, normalize_parse_mode
 from openviking.parse.network import (
@@ -67,8 +67,13 @@ from openviking.server.user_config import (
     effective_resource_add_target,
     effective_skill_add_target,
 )
-from openviking.service.task_domain import TaskPatch, collect_queue_work_errors
+from openviking.service.task_domain import (
+    TaskPatch,
+    collect_queue_work_errors,
+    resolve_queue_status_error_code,
+)
 from openviking.storage.acl import AclAction, AclSpec
+from openviking.storage.catalog import ITEM_ATTRS_OMITTED, validate_item_declaration
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs import QueueManager, get_queue_manager
 from openviking.storage.queuefs.add_resource_msg import AddResourcePhase
@@ -86,7 +91,7 @@ from openviking.utils.git_auth import (
 )
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.media_processor import _smart_stem
-from openviking.utils.network_guard import ensure_public_remote_target
+from openviking.utils.network_guard import RequestValidator, ensure_public_remote_target
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking.utils.skill_processor import SkillProcessingPreparation, SkillProcessor
@@ -98,6 +103,7 @@ from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotInitializedError,
     OpenVikingError,
+    UnimplementedError,
 )
 from openviking_cli.utils import get_logger
 
@@ -133,6 +139,7 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "enforce_public_remote_targets",
         "resource_lock",
         "stage_callback",
+        "target_was_reserved",
         "args",
         "strict",
         "source_name",
@@ -153,8 +160,9 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "tags",
         "tag_mode",
         "acl",
+        "as_item",
+        "item_attrs",
         "internal_task",
-        "target_validator",
         "on_task_created",
         "task_id",
         "api_key",
@@ -181,7 +189,6 @@ _INTERNAL_INGESTION_FIELDS = frozenset(
         "parser_backend",
         "resolved_extension",
         "prepared_resource",
-        "target_validator",
         "on_task_created",
         "task_id",
     }
@@ -249,7 +256,6 @@ class ResourceService:
         self._runtime_config_manager = runtime_config_manager
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._connector_delegate: Optional["ConnectorDelegate"] = None
-        self.compile_versions: Optional[Any] = None
 
     def set_dependencies(
         self,
@@ -273,29 +279,6 @@ class ResourceService:
     def _get_watch_manager(self) -> Optional["WatchManager"]:
         return self._watch_manager
 
-    async def _ensure_resource_target_available(
-        self, uri: str, ctx: RequestContext, *, is_parent: bool = False
-    ) -> None:
-        """Reject active Compile output destinations in this account before ingestion.
-
-        A parent only supplies a new child's location; an exact destination mirrors
-        its subtree and must also exclude Compile targets nested beneath it.
-        """
-        if self.compile_versions is None or not uri:
-            return
-        uri = normalize_storage_target_uri(uri)
-        await self._viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
-        target = await self.compile_versions.owning_target(ctx.account_id, uri)
-        if target is None and not is_parent:
-            targets = await self.compile_versions._targets_under(ctx.account_id, uri)
-            if targets:
-                target = targets[0]
-        if target is not None:
-            raise ConflictError(
-                "Add-resource destination overlaps a Compile target.",
-                resource="COMPILE_TARGET",
-            )
-
     async def record_watch_execution(
         self,
         task_id: str,
@@ -309,19 +292,11 @@ class ResourceService:
         if not execution_task_id or self._watch_manager is None:
             return
         applied = await self._watch_manager.settle(task_id, execution_task_id)
-        sanitized_error = (
-            sanitize_public_http_error(code="WATCH_EXECUTION_FAILED", message=error).message
-            if error
-            else None
-        )
         logger.info(
-            "[ResourceService] Watch first round recorded: watch_task_id=%s status=%s "
-            "execution_task_id=%s applied=%s%s",
-            task_id,
-            status,
-            execution_task_id,
+            "Watch execution recorded applied=%s%s",
             applied,
-            f" error={sanitized_error}" if sanitized_error else "",
+            " error=[REDACTED]" if error else "",
+            extra={"task_id": task_id, "task_status": status, "target_id": execution_task_id},
         )
 
     def _sanitize_watch_processor_kwargs(self, processor_kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -340,6 +315,9 @@ class ResourceService:
                 "temp_file_id",
                 "git_head_sha_hint",
                 "resource_lock",
+                "target_was_reserved",
+                "as_item",
+                "item_attrs",
             }:
                 continue
             try:
@@ -497,8 +475,28 @@ class ResourceService:
                 except ConflictError:
                     raise
                 except Exception as e:
-                    logger.warning(
-                        f"[ResourceService] Failed to create watch task for {watch_to}: {e}"
+                    log_failure = (
+                        logger.info
+                        if isinstance(e, OpenVikingError)
+                        and e.code
+                        in {
+                            "INVALID_ARGUMENT",
+                            "NOT_FOUND",
+                            "PERMISSION_DENIED",
+                            "UNAUTHENTICATED",
+                            "FAILED_PRECONDITION",
+                            "ALREADY_EXISTS",
+                            "CONFLICT",
+                            "RESOURCE_EXHAUSTED",
+                        }
+                        else logger.error
+                    )
+                    log_failure(
+                        "Watch task creation failed",
+                        extra={
+                            "target_id": safe_uri_for_log(watch_to),
+                            "error_type": type(e).__name__,
+                        },
                     )
                     raise
             elif to:
@@ -507,7 +505,10 @@ class ResourceService:
                 except ConflictError:
                     raise
                 except Exception as e:
-                    logger.warning(f"[ResourceService] Failed to cancel watch task for {to}: {e}")
+                    logger.info(
+                        "Watch task cancellation skipped after failure",
+                        extra={"target_id": safe_uri_for_log(to), "error_type": type(e).__name__},
+                    )
 
     async def _normalize_add_resource_args(
         self,
@@ -637,6 +638,13 @@ class ResourceService:
         if not self._viking_fs:
             raise NotInitializedError("VikingFS")
 
+    async def require_item_support(self, ctx: RequestContext) -> None:
+        self._ensure_initialized()
+        storage = self._viking_fs._get_vector_store()
+        if storage is None:
+            raise NotInitializedError("Item storage")
+        await storage.require_item_support(ctx)
+
     async def _lock_to_handoff_payload(self, lock_ref: Any) -> Optional[Dict[str, Any]]:
         """Convert either a native pathlock ref or legacy lease into a handoff payload."""
         if lock_ref is None:
@@ -701,7 +709,7 @@ class ResourceService:
         try:
             if not await self._viking_fs.exists(root_uri, ctx=ctx):
                 return True
-            stat = await self._viking_fs.stat(root_uri, ctx=ctx, skip_count=True)
+            stat = await self._viking_fs.stat_raw(root_uri, ctx=ctx)
             if not isinstance(stat, dict) or not stat.get("isDir"):
                 return False
             entries = await self._viking_fs.ls(
@@ -715,15 +723,15 @@ class ResourceService:
             await self._viking_fs.rm(
                 root_uri,
                 recursive=True,
+                no_vector=True,
                 ctx=ctx,
                 lease_ref=resource_lock,
             )
             return True
         except Exception as exc:
-            logger.warning(
-                "[ResourceService] Failed to clean empty reserved target %s: %s",
-                root_uri,
-                exc,
+            logger.info(
+                "Empty reserved target cleanup failed; retaining target",
+                extra={"target_id": safe_uri_for_log(root_uri), "error_type": type(exc).__name__},
             )
             return False
 
@@ -805,7 +813,13 @@ class ResourceService:
 
             async def dispatch() -> str:
                 nonlocal enqueued
-                with bind_task_context(task.task_id, task_account_id, task_user_id):
+                with bind_task_context(
+                    task.task_id,
+                    task_account_id,
+                    task_user_id,
+                    task_type=task.task_type,
+                    mode=task.meta.get("mode"),
+                ):
                     result = await get_queue_manager().enqueue(queue_name, msg.to_dict())
                 enqueued = True
                 if on_enqueued is not None:
@@ -891,6 +905,9 @@ class ResourceService:
                 internal_kwargs["create_parent"] = True
             if msg.source_name is not None:
                 internal_kwargs["source_name"] = msg.source_name
+            internal_kwargs["as_item"] = msg.as_item
+            if msg.item_attrs is not None:
+                internal_kwargs["item_attrs"] = msg.item_attrs
             if msg.git_head_sha_hint:
                 # One-shot SHA resolved by the add_resource preflight; lets
                 # the accessor download an immutable revision without a second
@@ -933,6 +950,9 @@ class ResourceService:
                         viking_fs=self._viking_fs,
                         ctx=ctx,
                     )
+            internal_kwargs["target_was_reserved"] = (
+                msg.cleanup_empty_target_on_failure and not msg.defer_target_resolution
+            )
             if msg.defer_target_resolution:
                 from openviking_cli.utils.uri import VikingURI
 
@@ -1168,6 +1188,7 @@ class ResourceService:
             source_info = await self._preflight_git_source(
                 path,
                 auth_config=preflight_git_auth,
+                request_validator=processor_kwargs.get("request_validator"),
                 branch=processor_kwargs.get("branch") or processor_kwargs.get("ref"),
                 commit=processor_kwargs.get("commit"),
             )
@@ -1205,8 +1226,14 @@ class ResourceService:
                 feishu_access_token=token.strip() if isinstance(token, str) else None,
                 feishu_config=feishu_config,
                 **({"feishu_recursive": True} if recursive else {}),
+                **(
+                    {"lark_file": processor_kwargs["lark_file"]}
+                    if processor_kwargs.get("lark_file") is not None
+                    else {}
+                ),
             )
             source_name = source_name or preflight.source_name
+            feishu_kwargs["_feishu_resolved_type"] = preflight.doc_type
             source_info = _ResourceSourceInfo(
                 source_name=source_name,
                 source_path=path,
@@ -1229,8 +1256,7 @@ class ResourceService:
                 if watch_auth_state is None:
                     task_auth = {}
             else:
-                source_type, _ = FeishuAccessor._parse_feishu_url(path)
-                if source_type in {"folder", "file"} or recursive:
+                if preflight.doc_type in {"folder", "file", "slides"} or recursive:
                     if processor_kwargs.get("lark_file") is not None:
                         raise InvalidArgumentError(
                             "Feishu sources requiring preparation use args.feishu_access_token "
@@ -1442,6 +1468,8 @@ class ResourceService:
                 skip_watch_management=not manage_watch,
                 tags=tags,
                 tag_mode=tag_mode,
+                as_item=processor_kwargs.get("as_item", False),
+                item_attrs=processor_kwargs.get("item_attrs"),
                 allow_local_path_resolution=(
                     True
                     if (plan.staged_source is not None or plan.shared_source is not None)
@@ -1589,9 +1617,6 @@ class ResourceService:
             create_parent=create_parent,
         )
         if candidate_uri and defer_candidate_resolution:
-            await self._ensure_resource_target_available(
-                candidate_uri.rpartition("/")[0], ctx, is_parent=True
-            )
             await self._resource_processor.ensure_candidate_parent_write_access(
                 candidate_uri=candidate_uri,
                 ctx=ctx,
@@ -1601,11 +1626,9 @@ class ResourceService:
             root_uri, resource_lock = await self._resource_processor.reserve_unique_candidate(
                 candidate_uri=candidate_uri,
                 ctx=ctx,
-                target_validator=self._ensure_resource_target_available,
             )
             return root_uri, resource_lock, False, True
 
-        await self._ensure_resource_target_available(root_uri, ctx)
         await self._viking_fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
         # A tree lock may materialize an empty directory marker, so ownership
         # must be recorded immediately before acquiring it. The zero-timeout
@@ -1613,7 +1636,7 @@ class ResourceService:
         # that the target is empty before deleting it.
         target_preexisting = await self._viking_fs.exists(root_uri, ctx=ctx)
         if to_is_directory and target_preexisting:
-            target_stat = await self._viking_fs.stat(root_uri, ctx=ctx, skip_count=True)
+            target_stat = await self._viking_fs.stat_raw(root_uri, ctx=ctx)
             if not target_stat.get("isDir"):
                 raise FailedPreconditionError(
                     "Target URI already exists as a file and cannot be used as a "
@@ -1652,6 +1675,7 @@ class ResourceService:
         source: str,
         *,
         auth_config: Optional[GitHttpAuthConfig] = None,
+        request_validator: Optional[RequestValidator] = None,
         branch: Optional[str] = None,
         commit: Optional[str] = None,
     ) -> _ResourceSourceInfo:
@@ -1681,15 +1705,15 @@ class ResourceService:
             ref = "HEAD"
             ls_remote_args = ["git", "ls-remote", repo_url, "HEAD"]
 
+        env = build_git_http_auth_env(auth_config, repo_url) if auth_config is not None else None
+        env = overlay_parser_subprocess_env(
+            ParserNetworkContext(ParserNetworkOperation.GIT_COMMAND, repo_url),
+            env,
+            request_validator=request_validator,
+        )
+
         proc = None
         try:
-            env = (
-                build_git_http_auth_env(auth_config, repo_url) if auth_config is not None else None
-            )
-            env = overlay_parser_subprocess_env(
-                ParserNetworkContext(ParserNetworkOperation.GIT_COMMAND, repo_url),
-                env,
-            )
             proc = await asyncio.create_subprocess_exec(
                 *ls_remote_args,
                 env=env,
@@ -1759,9 +1783,15 @@ class ResourceService:
         connector_auth_config: Optional[Dict[str, Any]] = None,
         shared_source: Optional["SharedSource"] = None,
         acl: AclSpec | dict[str, Any] | None = None,
+        as_item: bool = False,
+        item_attrs: Any = ITEM_ATTRS_OMITTED,
         **kwargs,
     ) -> Dict[str, Any]:
         """Accept and route a new resource-add request."""
+        normalized_item_attrs = validate_item_declaration(as_item, item_attrs)
+        kwargs["as_item"] = as_item
+        if normalized_item_attrs is not None:
+            kwargs["item_attrs"] = normalized_item_attrs
         internal_fields = sorted(set(kwargs).intersection(_INTERNAL_INGESTION_FIELDS))
         if internal_fields:
             raise InvalidArgumentError(
@@ -1884,9 +1914,9 @@ class ResourceService:
         """Validate and route one resource ingestion request.
 
         Watch ownership:
-            Native Watches require an unoccupied resolved target and keep it while
-            paused. Connector Watches may share targets only with other Connector
-            Watches; repeating a source and target creates another independent task.
+            Native Watches exclusively own their resolved target among native
+            Watches, even while paused. Connector Watches may share targets with
+            any Watch; repeating a source and target creates another independent task.
             Re-importing never updates or resumes an existing Watch: use
             PATCH /api/v1/watches/{task_id}, or delete it before creating a replacement.
             URI lookup is ambiguous when multiple accessible Watches share a target;
@@ -1938,6 +1968,8 @@ class ResourceService:
             InvalidArgumentError: If the URI scope is not 'resources'
         """
         self._ensure_initialized()
+        if kwargs.get("as_item", False):
+            await self.require_item_support(ctx)
         has_target = bool((to or "").strip() or (parent or "").strip())
         if is_active is False and (watch_interval <= 0 or not has_target):
             raise InvalidArgumentError(
@@ -2017,10 +2049,11 @@ class ResourceService:
         self._ensure_single_resource_target(to=to, parent=parent)
         target_to = to or ""
         target_parent = parent or ""
-        await self._ensure_resource_target_available(
-            target_to, ctx, is_parent=is_content_root_uri(target_to, kind="resource")
-        )
-        await self._ensure_resource_target_available(target_parent, ctx, is_parent=True)
+        for target in (target_to, target_parent):
+            if target:
+                await self._viking_fs._ensure_access(
+                    normalize_storage_target_uri(target), ctx, action=AclAction.WRITE
+                )
         target_create_parent = bool(kwargs.get("create_parent", False))
         if acl is not None:
             acl = AclSpec.model_validate(acl)
@@ -2054,6 +2087,11 @@ class ResourceService:
                     "parameters did not route to the Connector integration."
                 )
         if delegate_to_connector:
+            if kwargs.get("as_item", False):
+                raise UnimplementedError(
+                    "Connector-backed add_resource does not support as_item until the "
+                    "platform ingestion protocol is adapted"
+                )
             resolved = connector.resolve_add_type(path, add_type)
             if resolved is None:  # pragma: no cover - should_delegate already resolved it
                 raise InvalidArgumentError(f"'{path}' does not match any Connector source type.")
@@ -2273,8 +2311,13 @@ class ResourceService:
             "errors": [task.error],
         }
         if isinstance(task.result, dict):
-            code = task.result.get("code")
-            if isinstance(code, str) and code:
+            raw_code = task.result.get("code")
+            code = (
+                raw_code
+                if isinstance(raw_code, str) and raw_code
+                else resolve_queue_status_error_code(task.result.get("queue_status"), default="")
+            )
+            if code:
                 failure["code"] = code
             details = task.result.get("details")
             if isinstance(details, dict):
@@ -2338,10 +2381,6 @@ class ResourceService:
             self._ensure_single_resource_target(to=to, parent=parent)
             target_to = to or ""
             target_parent = parent or ""
-            await self._ensure_resource_target_available(
-                target_to, ctx, is_parent=is_content_root_uri(target_to, kind="resource")
-            )
-            await self._ensure_resource_target_available(target_parent, ctx, is_parent=True)
             if to_is_directory is None:
                 to_is_directory = bool(target_to)
             watch_to_is_directory = to_is_directory
@@ -2366,7 +2405,6 @@ class ResourceService:
                 stage_callback=stage_callback,
                 allow_local_path_resolution=allow_local_path_resolution,
                 prepared_resource=prepared_resource,
-                target_validator=self._ensure_resource_target_available,
                 defer_post_processing=True,
                 tags=tags,
                 tag_mode=tag_mode,
@@ -2562,7 +2600,10 @@ class ResourceService:
             )
             result["memory_linking"] = link_result
         except Exception as exc:
-            logger.warning("[ResourceService] Failed to link resource reason memory: %s", exc)
+            logger.info(
+                "Resource ingestion completed without reason memory linking",
+                extra={"error_type": type(exc).__name__, "degraded": True},
+            )
             result.setdefault("warnings", []).append(f"Memory linking failed: {exc}")
 
     @staticmethod
@@ -2574,7 +2615,15 @@ class ResourceService:
             and (int(group.get("error_count", 0) or 0) > 0 or bool(group.get("errors")))
         }
         if failed:
-            raise InternalError(f"queue processing failed: {failed}")
+            code = resolve_queue_status_error_code(failed, default="INTERNAL")
+            if code == "INTERNAL":
+                raise InternalError(f"queue processing failed: {failed}")
+            work_errors = collect_queue_work_errors({"queue_status": failed})
+            raise OpenVikingError(
+                f"queue processing failed: {failed}",
+                code=code,
+                details={"errors": work_errors} if work_errors else None,
+            )
 
     # ── Connector routing ──
 
@@ -2613,14 +2662,14 @@ class ResourceService:
     ) -> Optional["WatchTask"]:
         """Create the watch task for the resolved target URI.
 
-        Native Watches require an unoccupied target; Connector Watches may share
-        only with other Connector Watches. Paused Watches retain ownership.
+        Native Watches cannot share a target with another native Watch, even
+        while paused. Connector Watches do not participate in target exclusivity.
         Callers using ``parent`` pass the root URI resolved after ingestion.
         *initial_run_id* creates the Watch occupied by the caller's ingestion
         Task; *lease_ref* is a PathLock lease the caller holds on the target.
 
         Raises:
-            ConflictError: If the target URI has an incompatible Watch
+            ConflictError: If another native Watch already owns the target URI
         """
         watch_manager = self._get_watch_manager()
         if not watch_manager:
@@ -2648,7 +2697,10 @@ class ResourceService:
             initial_run_id=initial_run_id,
             lease_ref=lease_ref,
         )
-        logger.info(f"[ResourceService] Created watch task {task.task_id} for {to_uri}")
+        logger.info(
+            "Watch task created",
+            extra={"task_id": task.task_id, "target_id": safe_uri_for_log(to_uri)},
+        )
         return task
 
     async def _handle_watch_task_cancellation(self, to_uri: str, ctx: RequestContext) -> None:
@@ -2662,12 +2714,20 @@ class ResourceService:
         if not watch_manager:
             return
 
+        from openviking.connector.delegate import ConnectorDelegate
+
         existing_task = await watch_manager.get_task_by_uri(
             to_uri=to_uri,
             account_id=ctx.account_id,
             user_id=ctx.user.user_id,
             role=str(ctx.role),
         )
+        if existing_task and ConnectorDelegate.is_watch_auth_state(existing_task.auth_state):
+            logger.debug(
+                "Connector watch task deactivation skipped",
+                extra={"task_id": existing_task.task_id, "target_id": safe_uri_for_log(to_uri)},
+            )
+            return
         if existing_task:
             await watch_manager.update_task(
                 task_id=existing_task.task_id,
@@ -2678,7 +2738,8 @@ class ResourceService:
                 invalidate_source_checkpoint=True,
             )
             logger.info(
-                f"[ResourceService] Deactivated watch task {existing_task.task_id} for {to_uri}"
+                "Watch task deactivated",
+                extra={"task_id": existing_task.task_id, "target_id": safe_uri_for_log(to_uri)},
             )
 
     async def add_skill(
@@ -2694,6 +2755,9 @@ class ResourceService:
         source_metadata: Optional[Dict[str, Any]] = None,
         task_id: Optional[str] = None,
         owner_lease_ref: Optional[Dict[str, Any]] = None,
+        request_id: Optional[str] = None,
+        before_hash: Optional[str] = None,
+        as_item: bool = False,
     ) -> Dict[str, Any]:
         """Add skill to OpenViking.
 
@@ -2706,6 +2770,9 @@ class ResourceService:
             Processing result
         """
         self._ensure_initialized()
+        validate_item_declaration(as_item)
+        if as_item:
+            await self.require_item_support(ctx)
         if not target_uri:
             from openviking.server.dependencies import get_server_config
 
@@ -2723,23 +2790,6 @@ class ResourceService:
         outcome_recorded = False
         telemetry_id = get_current_telemetry().telemetry_id
         telemetry_cleanup_scheduled = False
-
-        async def record_package(skill_uri: str, lease_ref: Any) -> None:
-            """Record an ordinary Skill package operation under its content lease."""
-            if (
-                self.compile_versions is not None
-                and owner_lease_ref is None
-                and (source_metadata or {}).get("source") != "compile"
-                and (target := await self.compile_versions.owning_target(ctx.account_id, skill_uri))
-                and await self.compile_versions._write_meta(ctx.account_id, target)
-            ):
-                await self.compile_versions.record_operation(
-                    [skill_uri],
-                    ctx,
-                    "agent_revise",
-                    {},
-                    lambda: self.compile_versions.register_transfer(ctx),
-                )
 
         try:
             # Establish ownership before any queue work can start. Descendant
@@ -2771,6 +2821,8 @@ class ResourceService:
                     ctx.account_id,
                     ctx.user.user_id,
                     work_id=running_work_id,
+                    task_type=task.task_type,
+                    mode=task.meta.get("mode"),
                 ):
                     if isinstance(data, SkillProcessingPreparation):
                         result = await self._skill_processor.process_prepared_skill(
@@ -2782,7 +2834,9 @@ class ResourceService:
                             target_uri=target_uri,
                             source_metadata=source_metadata,
                             owner_lease_ref=owner_lease_ref,
-                            on_package_written=record_package,
+                            request_id=request_id,
+                            before_hash=before_hash,
+                            as_item=as_item,
                         )
                     else:
                         result = await self._skill_processor.process_skill(
@@ -2796,7 +2850,9 @@ class ResourceService:
                             target_uri=target_uri,
                             source_metadata=source_metadata,
                             owner_lease_ref=owner_lease_ref,
-                            on_package_written=record_package,
+                            request_id=request_id,
+                            before_hash=before_hash,
+                            as_item=as_item,
                         )
                 if isinstance(result, dict) and "root_uri" not in result and result.get("uri"):
                     result["root_uri"] = result["uri"]
@@ -2883,11 +2939,11 @@ class ResourceService:
                 unregister_telemetry(telemetry_id)
 
     async def cancel_skill_processing(self, task_id: str, ctx: RequestContext) -> None:
-        """Stop one failed update's work before its caller restores the old package."""
+        """Stop one failed update's work before its caller releases the package lock."""
         from openviking.service.task_tracker import get_task_tracker
 
         tracker = get_task_tracker()
-        task = await tracker.cancel_skill_update_for_rollback(
+        task = await tracker.cancel_skill_processing(
             task_id, account_id=ctx.account_id, user_id=ctx.user.user_id
         )
         if task is None:
@@ -2931,20 +2987,36 @@ class ResourceService:
         self._ensure_initialized()
         return await self._resource_processor.summarize(resource_uris, ctx, **kwargs)
 
-    async def wait_processed(self) -> Dict[str, Any]:
+    async def wait_processed(self, ctx: Optional[RequestContext] = None) -> Dict[str, Any]:
         """Wait for all queued processing to complete.
 
         Returns:
             Queue status
         """
         qm = get_queue_manager()
-        status = await qm.wait_complete()
+        if ctx is None:
+            status = await qm.wait_complete()
+        else:
+            from openviking.service.task_tracker import get_task_tracker
+            from openviking_cli.exceptions import UnavailableError
+
+            tracker = get_task_tracker()
+            try:
+                while await tracker.has_work(account_id=ctx.account_id, exclude_inline=True):
+                    await asyncio.sleep(5)
+                status = await qm.check_status(account_id=ctx.account_id)
+            except Exception as exc:
+                logger.exception("Account wait task-store query failed")
+                raise UnavailableError("task store", "account wait query failed") from exc
         return {
             name: {
                 "processed": s.processed,
                 "requeue_count": getattr(s, "requeue_count", 0),
                 "error_count": s.error_count,
-                "errors": [{"message": e.message} for e in s.errors],
+                "errors": [
+                    {"message": e.message if ctx is None else "Queue processing error"}
+                    for e in s.errors
+                ],
             }
             for name, s in status.items()
         }

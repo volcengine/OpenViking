@@ -22,6 +22,7 @@ def _configure_test_env(monkeypatch, tmp_path):
                     "agfs": {"backend": "local"},
                     "vectordb": {"backend": "local"},
                 },
+                "vlm": {"provider": "openai", "model": "test-vlm", "api_key": "unused"},
                 "embedding": {
                     "dense": {
                         "provider": "openai",
@@ -79,20 +80,17 @@ async def test_add_locations_resource_server_default_and_precedence(
     app.state.config.user_config_defaults = UserConfig(
         add_targets=AddTargetsConfig(resource_uri="viking://~/resources")
     )
-    assert (
-        app.state.config.user_config_defaults.add_targets.resource_uri == "viking://~/resources"
-    )
-
     root_uri = await _add_resource(client, sample_markdown_file.name)
     assert root_uri.startswith("viking://user/default/resources/")
 
     response = await client.patch(
         "/api/v1/user-settings/add-locations",
-        json={"resource_uri": "viking://~/resources/project-a"},
+        json={"resource_uri": "viking://~/resources/project-a", "skill_uri": "viking://~/skills"},
     )
     assert response.status_code == 200, response.text
     body = response.json()["result"]
     assert body["effective"]["resource_uri"] == "viking://user/default/resources/project-a"
+    assert body["effective"]["skill_uri"] == "viking://user/default/skills"
 
     root_uri = await _add_resource(client, sample_markdown_file.name)
     assert root_uri.startswith("viking://user/default/resources/project-a/")
@@ -162,26 +160,6 @@ async def test_add_locations_skill_server_default(
     assert response.json()["result"]["root_uri"] == "viking://agent/skills/default-agent-skill"
 
 
-async def test_add_locations_patch_accepts_home_alias_uris(
-    app,
-    user_role_client: httpx.AsyncClient,
-    sample_markdown_file,
-    upload_temp_dir,
-):
-    client = user_role_client
-    response = await client.patch(
-        "/api/v1/user-settings/add-locations",
-        json={"resource_uri": "viking://~/resources/project-a", "skill_uri": "viking://~/skills"},
-    )
-    assert response.status_code == 200, response.text
-    effective = response.json()["result"]["effective"]
-    assert effective["resource_uri"] == "viking://user/default/resources/project-a"
-    assert effective["skill_uri"] == "viking://user/default/skills"
-
-    root_uri = await _add_resource(client, sample_markdown_file.name)
-    assert root_uri.startswith("viking://user/default/resources/project-a/")
-
-
 async def test_add_locations_patch_rejects_bad_uris(client: httpx.AsyncClient):
     response = await client.patch(
         "/api/v1/user-settings/add-locations",
@@ -227,7 +205,6 @@ def test_add_targets_accepts_supported_skill_uris(uri):
 @pytest.mark.parametrize(
     "uri",
     [
-        "viking://user/resources/project-a",
         "viking://user/skills",
         "viking://user/memories",
         "viking://~/memories",
@@ -244,7 +221,6 @@ def test_add_targets_rejects_invalid_resource_uris(uri):
 @pytest.mark.parametrize(
     "uri",
     [
-        "viking://user/skills",
         "viking://user/skills/nested",
         "viking://user/resources",
         "viking://~/skills/nested",
@@ -257,22 +233,17 @@ def test_add_targets_rejects_invalid_skill_uris(uri):
         AddTargetsConfig(skill_uri=uri)
 
 
-@pytest.mark.parametrize(
-    ("field", "uri"),
-    [
-        ("resource_uri", "viking://user/skills"),
-        ("resource_uri", "viking://user/alice/resources"),
-        ("skill_uri", "viking://user/alice/skills"),
-    ],
-)
-def test_load_server_config_rejects_bad_add_locations(tmp_path, field, uri):
+def test_load_server_config_add_locations(tmp_path):
     config_path = tmp_path / "ov.conf"
     config_path.write_text(
         json.dumps(
             {
                 "server": {
                     "user_config_defaults": {
-                        "add_targets": {field: uri}
+                        "add_targets": {
+                            "resource_uri": "viking://user/resources",
+                            "skill_uri": "viking://user/skills",
+                        }
                     }
                 }
             }
@@ -280,5 +251,20 @@ def test_load_server_config_rejects_bad_add_locations(tmp_path, field, uri):
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match=field):
-        load_server_config(str(config_path))
+    config = load_server_config(str(config_path))
+    assert config.user_config_defaults.add_targets.model_dump() == {
+        "resource_uri": "viking://~/resources",
+        "skill_uri": "viking://~/skills",
+    }
+
+    for field, uri in [
+        ("resource_uri", "viking://user/skills"),
+        ("resource_uri", "viking://user/alice/resources"),
+        ("skill_uri", "viking://user/alice/skills"),
+    ]:
+        config_path.write_text(
+            json.dumps({"server": {"user_config_defaults": {"add_targets": {field: uri}}}}),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match=field):
+            load_server_config(str(config_path))

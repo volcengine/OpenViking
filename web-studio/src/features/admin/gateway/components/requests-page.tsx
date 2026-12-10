@@ -66,6 +66,7 @@ import {
   keyName,
   kindLabel,
 } from '#/features/admin/gateway/lib/localize'
+import { sealError } from '#/features/admin/gateway/lib/sealing'
 import type { RequestsFilter } from '#/features/admin/gateway/lib/search'
 import {
   useGateway,
@@ -93,13 +94,16 @@ const SEGMENT_KINDS: Partial<Record<Segment, LogKind>> = {
 
 type KindFilter = LogKind | 'all'
 
-/** Degraded, saving retrying or paused, or an HTTP error. */
+/**
+ * Degraded, a finished turn not saved, an HTTP error, or a sealing error,
+ * which a streamed reply records under the upstream's status (200).
+ */
 function hasIssue(record: LogRecord): boolean {
   return (
     Boolean(record.degradation) ||
-    record.capture_status === 'retrying' ||
-    record.capture_status === 'paused' ||
-    (record.status ?? 0) >= 400
+    record.capture_status === 'failed' ||
+    (record.status ?? 0) >= 400 ||
+    Boolean(sealError(record))
   )
 }
 

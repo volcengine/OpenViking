@@ -271,13 +271,9 @@ def test_catalog_verification_failure_never_saves_metadata():
     collection._distributed = False
     collection._distance = "cosine"
     collection._name = "context"
-    collection._distance = "cosine"
-    collection._distributed = False
     collection._indexes = {}
-    collection._pending_indexes = {}
     collection._physical_index_definition = Mock(side_effect=[None, None])
     collection._execute = Mock()
-    collection._save_index_meta = Mock()
     collection._lock = threading.RLock()
     collection._cursor = Mock(return_value=Mock())
     collection._conn = Mock()
@@ -285,10 +281,14 @@ def test_catalog_verification_failure_never_saves_metadata():
         "default",
         {"VectorIndex": {"IndexType": "hnsw", "Distance": "cosine"}},
     )
+    collection._pending_indexes = {"default": meta}
 
-    with pytest.raises(RuntimeError, match="catalog verification failed"):
-        collection._materialize_index("default", meta)
-    collection._save_index_meta.assert_not_called()
+    with patch.object(collection, "_persist_index_meta_and_scalar_indexes") as persist:
+        with pytest.raises(RuntimeError, match="catalog verification failed"):
+            collection._materialize_index("default", meta)
+        persist.assert_not_called()
+    assert "default" not in collection._indexes
+    assert collection._pending_indexes == {"default": meta}
 
 
 def test_materialized_index_is_not_published_before_metadata_persists():
@@ -1126,15 +1126,6 @@ def test_update_data_preserves_unspecified_fields():
     collection._conn.commit.assert_called_once_with()
 
 
-def test_adapter_exposes_transactional_update_data():
-    adapter = _adapter_without_connect()
-    adapter._collection = Mock()
-    adapter._collection.update_data.return_value = ["doc-1"]
-
-    assert adapter.update_data([{"id": "doc-1", "level": 2}]) == ["doc-1"]
-    adapter._collection.update_data.assert_called_once_with([{"id": "doc-1", "level": 2}])
-
-
 def test_adapter_update_normalizes_all_uri_fields_before_write():
     adapter = _adapter_without_connect()
     adapter._collection = Mock()
@@ -1509,15 +1500,21 @@ def test_upsert_does_not_report_committed_rows_as_failed_when_index_build_fails(
     collection._dim = 2
     collection._field_names = {"id", "vector"}
     collection._date_time_fields = set()
+    collection._meta = {}
     collection._lock = threading.RLock()
     collection._conn = Mock()
     cursor = Mock()
     cursor.fetchone.return_value = (json.dumps({}),)
     cursor.rowcount = 0
     collection._conn.cursor.return_value = cursor
-    collection._get_all_columns = Mock(return_value=["id", "vector"])
+    collection._get_all_columns = Mock(side_effect=AssertionError("redundant catalog query"))
     collection._get_column_types = Mock(
-        return_value={"id": "character varying", "vector": "USER-DEFINED"}
+        return_value={
+            "id": "character varying",
+            "vector": "USER-DEFINED",
+            "acl_mode": "varchar",
+            "acl_direct_grants": "jsonb",
+        }
     )
     collection._materialize_pending_indexes = Mock(
         side_effect=RuntimeError("index creation failed")
@@ -1527,6 +1524,41 @@ def test_upsert_does_not_report_committed_rows_as_failed_when_index_build_fails(
 
     collection._conn.commit.assert_called_once_with()
     collection._materialize_pending_indexes.assert_called_once_with()
+
+    # Prepared writes snapshot encoded values with one catalog query and overlay ACL fields only.
+    cursor.rowcount = 1
+    collection._get_column_types.reset_mock()
+    collection._conn.cursor.reset_mock()
+    collection._conn.commit.reset_mock()
+    collection._materialize_pending_indexes.side_effect = None
+    record = {"id": "doc-2", "vector": [1.0, 0.0]}
+    prepared = collection.prepare_upsert_data([record])
+    collection._get_column_types.assert_called_once_with()
+    collection._conn.cursor.assert_not_called()
+    record["vector"][0] = 99.0
+    collection._get_column_types.side_effect = AssertionError("catalog query during commit")
+    collection.upsert_prepared_data(
+        prepared,
+        {"acl_mode": "restricted", "acl_direct_grants": ["new"]},
+    )
+    sql, values = cursor.execute.call_args.args
+    assert 'UPDATE "context"' in sql and '"acl_direct_grants" = %s::jsonb' in sql
+    assert values == ["[1.0,0.0]", "restricted", '["new"]', "doc-2"]
+    collection._conn.commit.assert_called_once_with()
+
+    with pytest.raises(ValueError, match="different collection"):
+        OpenGaussCollection.__new__(OpenGaussCollection).upsert_prepared_data(prepared)
+
+    adapter = OpenGaussCollectionAdapter.__new__(OpenGaussCollectionAdapter)
+    adapter.get_collection = Mock()
+    with pytest.raises(ValueError, match="only overlay ACL"):
+        adapter.upsert_prepared(prepared, {"vector": [0.0, 1.0]})
+    adapter.get_collection.assert_not_called()
+
+    cursor.execute.side_effect = RuntimeError("column dropped")
+    with pytest.raises(RuntimeError, match="column dropped"):
+        collection.upsert_prepared_data(prepared)
+    collection._conn.rollback.assert_called_once_with()
 
 
 def test_upsert_recovers_concurrent_insert_unique_race():

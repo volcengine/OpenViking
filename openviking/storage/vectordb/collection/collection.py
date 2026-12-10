@@ -22,6 +22,16 @@ class ICollection(ABC):
     def __init__(self):
         pass
 
+    def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        """Execute Catalog operations; declarations are scoped to an account.
+
+        Inheritance mode configuration applies to the field in the collection.
+        """
+        raise NotImplementedError("Catalog is not supported by this collection")
+
+    def search_item_groups(self, index_name: str, **options: Any) -> Dict[str, Any]:
+        raise NotImplementedError("This collection does not support Item search")
+
     @abstractmethod
     def update(self, fields: Optional[Dict[str, Any]] = None, description: Optional[str] = None):
         raise NotImplementedError
@@ -83,6 +93,9 @@ class ICollection(ABC):
         output_fields: Optional[List[str]] = None,
         mode: Optional[str] = None,
         fields: Optional[List[str]] = None,
+        bm25_k1: Optional[float] = None,
+        bm25_b: Optional[float] = None,
+        advance: Optional[Dict[str, Any]] = None,
     ) -> SearchResult:
         raise NotImplementedError
 
@@ -162,6 +175,14 @@ class ICollection(ABC):
     def upsert_data(self, data_list: List[Dict[str, Any]], ttl=0):
         raise NotImplementedError
 
+    def prepare_upsert_data(self, data_list: List[Dict[str, Any]]) -> Any:
+        """Optional preparation hook for collections with deferred SQL writes."""
+        raise NotImplementedError("Collection does not support prepared upserts")
+
+    def upsert_prepared_data(self, prepared: Any, fields: Optional[Dict[str, Any]] = None) -> Any:
+        """Optional commit hook paired with prepare_upsert_data."""
+        raise NotImplementedError("Collection does not support prepared upserts")
+
     @abstractmethod
     def update_data(self, data_list: List[Dict[str, Any]]):
         raise NotImplementedError
@@ -224,14 +245,15 @@ class Collection:
         )
         self.__collection: Optional[ICollection] = collection
 
-    def __del__(self):
-        """
-        Destructor method that cleans up the underlying ICollection instance.
-        Closes the collection connection and sets the reference to None to free resources.
-        """
-        if self.__collection:
-            self.__collection.close()
-            self.__collection = None
+    def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        if self.__collection is None:
+            raise RuntimeError("Collection is closed")
+        return self.__collection.catalog_execute(request)
+
+    def search_item_groups(self, index_name: str, **kwargs: Any) -> Dict[str, Any]:
+        if self.__collection is None:
+            raise RuntimeError("Collection is closed")
+        return self.__collection.search_item_groups(index_name, **kwargs)
 
     def update(self, fields: Optional[Dict[str, Any]] = None, description: Optional[str] = None):
         """
@@ -397,6 +419,9 @@ class Collection:
         output_fields: Optional[List[str]] = None,
         mode: Optional[str] = None,
         fields: Optional[List[str]] = None,
+        bm25_k1: Optional[float] = None,
+        bm25_b: Optional[float] = None,
+        advance: Optional[Dict[str, Any]] = None,
     ):
         """Search by keywords or query string using vectorization.
 
@@ -409,6 +434,9 @@ class Collection:
             filters (Optional[Dict[str, Any]]): Query filters to narrow down results. Defaults to None.
             output_fields (Optional[List[str]]): List of field names to include in results.
                 If None, returns all fields. Defaults to None.
+            bm25_k1 (Optional[float]): BM25 k1 parameter. Defaults to None (engine default).
+            bm25_b (Optional[float]): BM25 b parameter. Defaults to None (engine default).
+            advance (Optional[Dict[str, Any]]): Advanced engine options. Defaults to None.
 
         Returns:
             SearchResult: Search results containing matching documents with scores and field values.
@@ -429,6 +457,9 @@ class Collection:
             offset=offset,
             filters=filters,
             output_fields=output_fields,
+            bm25_k1=bm25_k1,
+            bm25_b=bm25_b,
+            advance=advance,
         )
 
     def search_by_id(
@@ -627,6 +658,18 @@ class Collection:
             raise RuntimeError("Collection is closed")
         return self.__collection.drop_index(index_name)
 
+    def prepare_upsert_data(self, data_list: List[Dict[str, Any]]) -> Any:
+        """Prepare a write on collections supporting deferred SQL commits."""
+        if self.__collection is None:
+            raise RuntimeError("Collection is closed")
+        return self.__collection.prepare_upsert_data(data_list)
+
+    def upsert_prepared_data(self, prepared: Any, fields: Dict[str, Any]) -> Any:
+        """Commit a prepared SQL write with freshly resolved ACL fields."""
+        if self.__collection is None:
+            raise RuntimeError("Collection is closed")
+        return self.__collection.upsert_prepared_data(prepared, fields)
+
     def upsert_data(self, data_list: List[Dict[str, Any]], ttl: Optional[int] = 0) -> Any:
         """
         Insert new data into the collection or update existing data (based on primary key).
@@ -721,7 +764,7 @@ class Collection:
     def close(self):
         """
         Close the connection to the collection and release associated resources.
-        Should be called explicitly when the collection is no longer needed (in addition to destructor).
+        The owner must call this before releasing the collection or reopening its path.
         """
         if self.__collection:
             self.__collection.close()

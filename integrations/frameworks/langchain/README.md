@@ -36,6 +36,7 @@ from openviking_sdk import SyncHTTPClient
 client = SyncHTTPClient(
     url="http://127.0.0.1:1933",
     api_key="your-user-api-key",
+    auth_mode="api_key",
 )
 client.initialize()
 retriever = OpenVikingRetriever(
@@ -48,6 +49,12 @@ try:
 finally:
     client.close()
 ```
+
+For API-key-only integrations, pass `auth_mode="api_key"` alongside `api_key`.
+The authentication mode is forwarded to owned synchronous and asynchronous SDK
+clients, including clients rebuilt during safe-read recovery. Leaving it unset
+preserves the SDK's existing configuration defaults. The same option is available
+on the recorder, retriever, message history, store, tools, and context wrappers.
 
 The package also provides `OpenVikingSessionRecorder`,
 `OpenVikingContextMiddleware`, `OpenVikingStore`,
@@ -90,5 +97,5 @@ python -m pytest -q --noconftest -o addopts='' \
   integrations/frameworks/langchain/tests tests/unit/test_langchain_package_boundary.py
 ```
 
-Package metadata and source headers declare AGPL-3.0; see [LICENSE](https://github.com/volcengine/OpenViking/blob/main/integrations/frameworks/langchain/LICENSE).
-The runnable [examples](https://github.com/volcengine/OpenViking/blob/main/integrations/frameworks/langchain/examples/LICENSE) retain Apache-2.0.
+Package metadata and source headers declare Apache-2.0; see [LICENSE](https://github.com/volcengine/OpenViking/blob/main/integrations/frameworks/langchain/LICENSE).
+The runnable [examples](https://github.com/volcengine/OpenViking/blob/main/integrations/frameworks/langchain/examples/LICENSE) also use Apache-2.0.

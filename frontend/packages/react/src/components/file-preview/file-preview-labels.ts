@@ -1,31 +1,26 @@
-import type { FilePreviewFileTab, FilePreviewLabels } from './types.js';
+import {
+  getRenderErrors,
+  getJsonPreviewLabels,
+  getBuiltInLabels,
+} from './built-in-labels.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+import type { FilePreviewLabels } from './types.js';
+import { mergeLabels } from '../../shared/locale.js';
 
-/** 组件内置文案，宿主可通过面板或页签级 `labels` 覆盖。 */
-export const DEFAULT_LABELS: Required<FilePreviewLabels> = {
-  copyContent: 'Copy content',
-  copyContentSuccess: 'Content copied',
-  copyContentEmpty: 'Nothing to copy',
-  copyPath: 'Copy path',
-  copyPathSuccess: 'Path copied',
-  openParent: 'Open parent directory',
-  edit: 'Edit',
-  save: 'Save',
-  cancel: 'Cancel',
-  preview: 'Preview',
-  source: 'Source',
-  retry: 'Retry',
-  loadFailed: 'Failed to load the file',
-  saveFailed: 'Failed to save',
-  unsupported: 'Preview is not supported for this format',
-  loading: 'Loading…',
-  download: 'Download',
-  binaryUnsupported: 'Binary preview requires FileViewer',
-};
+export const getDefaultLabels = getBuiltInLabels;
 
-/** 从文件页签的 `source` 里取出可复制的纯文本；拿不到时返回 `undefined`。 */
-export function readCopyableText(tab: FilePreviewFileTab): string | undefined {
-  const { content } = tab.source;
-  return typeof content === 'string' && content.length > 0
-    ? content
-    : undefined;
+export function resolveFilePreviewLabels(
+  labels?: FilePreviewLabels,
+): Required<FilePreviewLabels> {
+  return mergeLabels<Required<FilePreviewLabels>>(getBuiltInLabels(), labels);
+}
+
+/** Private render-failure copy; independent of request errors and public label overrides. */
+export function useRenderErrors() {
+  useI18nRevision();
+  return getRenderErrors();
+}
+
+export function resolveJsonPreviewLabels() {
+  return getJsonPreviewLabels();
 }

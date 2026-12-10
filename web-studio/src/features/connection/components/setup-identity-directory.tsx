@@ -35,6 +35,9 @@ export function SetupIdentityDirectory({
   const [accounts, setAccounts] = useState<AdminAccount[]>([])
   const [users, setUsers] = useState<AdminUser[]>([])
   const [role, setRole] = useState<'root' | 'admin' | null>(null)
+  const [trustedMode, setTrustedMode] = useState(
+    connection.authMode === 'trusted',
+  )
   const [loadedAccount, setLoadedAccount] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -49,6 +52,7 @@ export function SetupIdentityDirectory({
     setAccounts([])
     setUsers([])
     setRole(null)
+    setTrustedMode(connection.authMode === 'trusted')
     setLoadedAccount('')
     setLoading(false)
     setError('')
@@ -102,8 +106,9 @@ export function SetupIdentityDirectory({
       // control key. Like detectConnectionIdentity, verify Root capability by
       // actually listing accounts; a failed probe must not fall back to the
       // data user's admin role and incorrectly pin the directory to one tenant.
-      const listRootAccounts =
-        health.auth_mode === 'trusted' || health.role === 'root'
+      const isTrusted = health.auth_mode === 'trusted'
+      setTrustedMode(isTrusted)
+      const listRootAccounts = isTrusted || health.role === 'root'
       const directoryRole = listRootAccounts ? 'root' : 'admin'
       const identity = readServerIdentity(health)
       const scopedConnection = {
@@ -267,7 +272,13 @@ export function SetupIdentityDirectory({
             </Select>
           </div>
           <p className="text-xs text-muted-foreground sm:col-span-2">
-            {t(role === 'admin' ? 'directoryAdminHint' : 'directoryKeyHint')}
+            {t(
+              trustedMode
+                ? 'directoryTrustedHint'
+                : role === 'admin'
+                  ? 'directoryAdminHint'
+                  : 'directoryKeyHint',
+            )}
           </p>
           {!loading && loadedAccount && users.length === 0 && (
             <p className="text-xs text-muted-foreground sm:col-span-2">

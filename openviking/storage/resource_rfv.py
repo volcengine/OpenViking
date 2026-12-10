@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from openviking.concurrency import bounded_map
+from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.namespace import context_type_for_uri
 from openviking.server.error_mapping import is_not_found_error
 from openviking.storage.abstract_overview import body_for_preview
@@ -88,7 +88,6 @@ async def build_rfv_snapshot(
     ctx: Any,
     request_intent: RequestIntent,
     recursive: bool = True,
-    source_read_concurrency: int = 8,
     root_is_dir: bool | None = None,
     formal_inventory: tuple[bool, list[Mapping[str, Any]], bool] | None = None,
     vector_inventory: Mapping[str, Mapping[str, Any]] | None = None,
@@ -110,7 +109,7 @@ async def build_rfv_snapshot(
     if formal_inventory is not None:
         resolved_root_is_dir = bool(formal_inventory[0])
     if resolved_root_is_dir is None and not recursive:
-        stat = await viking_fs.stat(root, ctx=ctx, skip_count=True)
+        stat = await viking_fs.stat_raw(root, ctx=ctx)
         resolved_root_is_dir = bool(stat.get("isDir", stat.get("is_dir")))
     include_direct_children = bool(resolved_root_is_dir) and not recursive
 
@@ -119,7 +118,7 @@ async def build_rfv_snapshot(
             return formal_inventory
         is_dir = resolved_root_is_dir
         if is_dir is None:
-            stat = await viking_fs.stat(root, ctx=ctx, skip_count=True)
+            stat = await viking_fs.stat_raw(root, ctx=ctx)
             is_dir = bool(stat.get("isDir", stat.get("is_dir")))
         if not is_dir:
             return is_dir, [], True
@@ -169,9 +168,7 @@ async def build_rfv_snapshot(
     if not complete:
         raise ValueError("cannot build RFV snapshot from an incomplete formal tree")
 
-    nodes: dict[str, tuple[str, bool]] = (
-        {"": (root, root_is_dir)} if root_exists else {}
-    )
+    nodes: dict[str, tuple[str, bool]] = {"": (root, root_is_dir)} if root_exists else {}
     sidecars: dict[tuple[str, int], str] = {}
     source_metadata_uri: str | None = None
     for raw in raw_entries:
@@ -271,7 +268,7 @@ async def build_rfv_snapshot(
     await bounded_map(
         source_jobs,
         read_source,
-        concurrency=max(1, source_read_concurrency),
+        concurrency=FILE_TASK_CONCURRENCY,
     )
     source_metadata = None
     if source_metadata_uri is not None:

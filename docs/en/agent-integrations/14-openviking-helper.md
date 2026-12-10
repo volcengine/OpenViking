@@ -2,7 +2,7 @@
 
 OpenViking Helper is a desktop console for local coding agents. It brings OpenViking setup that would otherwise be spread across commands, configuration files, and installation scripts into one interface, together with session inspection and local memory and skill management.
 
-Helper does not replace the Claude Code, Codex, Cursor, TRAE, or OpenCode integrations. It uses the same OpenViking configuration to install them, check their status, and show whether OpenViking is actually active in a session.
+Helper does not replace the Claude Code, Codex, Cursor, TRAE, or OpenCode integrations. It uses the same OpenViking configuration to install them, check their status, and show whether OpenViking is actually active in a session. To set up the same integrations from a terminal instead, on macOS, Linux or Windows, use the [installer](./01-overview.md#install-the-plugins).
 
 OpenViking Helper is currently in beta and supports macOS and Windows x64. The application UI is available in English and Chinese; switch languages at any time under **Settings → General → Display Language**.
 
@@ -60,8 +60,8 @@ Helper reads the relevant local agent configuration and data to display integrat
 
 - [Capability Reference](./16-capability-reference.md)
 - [Agent integrations overview](./01-overview.md)
-- [Claude Code Memory Plugin](./02-claude-code.md)
-- [Codex Memory Plugin](./04-codex.md)
-- [Cursor Memory Integration](./12-cursor.md)
-- [TRAE Memory Integration](./13-trae.md)
+- [Claude Code Plugin](./02-claude-code.md)
+- [Codex Plugin](./04-codex.md)
+- [Cursor Integration](./12-cursor.md)
+- [TRAE Integration](./13-trae.md)
 - [OpenCode Plugin](./10-opencode.md)

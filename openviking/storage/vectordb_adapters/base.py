@@ -13,6 +13,7 @@ from tempfile import TemporaryFile
 from typing import Any, Dict, Iterable, Optional
 from urllib.parse import urlparse
 
+from openviking.observability.log_safety import short_hash
 from openviking.storage.errors import CollectionNotFoundError
 from openviking.storage.expr import (
     And,
@@ -100,6 +101,14 @@ class CollectionAdapter(ABC):
     _DATA_BATCH_SIZE: int | None = None
 
     mode: str
+    # Remote glob can use this adapter's random-search post-processing path.
+    # Used when enable_path_glob is unspecified in VectorDB configuration.
+    enable_path_glob: bool = False
+    supports_item_search: bool = False
+    # Full-text grep recalls candidates, then reads their files for regex matching.
+    # Custom adapters opt in independently of their backend mode name.
+    supports_fulltext_grep: bool = False
+    fulltext_candidate_limit: int = 100000
     _URI_FIELD_NAMES = {"uri", "parent_uri"}
 
     # Only derived fields may be shortened silently. An oversized abstract is
@@ -113,11 +122,9 @@ class CollectionAdapter(ABC):
     _STRING_FIELD_BYTE_LIMIT: int | None = None
     _TEXT_FIELD_BYTE_LIMIT: int | None = None
 
-    # Whether this backend actually stores the ``content`` (full text) field.
-    # Only VikingDB-backed adapters use ``content`` (for server-side full-text grep).
-    # All other backends leave this ``False`` so that ``content`` is silently dropped
-    # on write -- a new backend that does not need ``content`` requires no extra code.
-    # See ``viking_fs._resolve_grep_engine`` which must stay consistent with this flag.
+    # Whether this backend stores the ``content`` (full text) field on writes.
+    # Independent of full-text read support: an adapter may read existing content
+    # without writing it, or store content while using filesystem grep.
     USE_CONTENT_FIELD: bool = False
 
     def __init__(self, collection_name: str, index_name: str = DEFAULT_INDEX_NAME):
@@ -131,8 +138,21 @@ class CollectionAdapter(ABC):
         return self._collection_name
 
     @property
+    def supports_event_time_decay(self) -> bool:
+        return True
+
+    @property
     def index_name(self) -> str:
         return self._index_name
+
+    def fulltext_available(self) -> bool | None:
+        """Report serving readiness, or defer to collection metadata with ``None``.
+
+        Adapters may override this hook to probe their actual serving plane and
+        own any readiness cache. ``False`` forces filesystem grep; ``True`` skips
+        metadata validation. The default preserves the collection-schema probe.
+        """
+        return None
 
     @classmethod
     @abstractmethod
@@ -204,18 +224,22 @@ class CollectionAdapter(ABC):
                 try:
                     coll.drop_index(index_name)
                 except Exception as e:
-                    logger.warning("Failed to drop index %s: %s", index_name, e)
+                    logger.info(
+                        "Failed to drop index %s: %s", short_hash(str(index_name)), type(e).__name__
+                    )
         except Exception as e:
-            logger.warning("Failed to list indexes before dropping collection: %s", e)
+            logger.info("Failed to list indexes before dropping collection: %s", type(e).__name__)
 
         try:
             coll.drop()
-        except NotImplementedError:
-            logger.warning("Collection drop is not supported by backend mode=%s", self.mode)
+        except NotImplementedError as _log_error:
+            logger.info(
+                "Collection drop is not supported by backend mode=%s error_type=%s",
+                self.mode,
+                type(_log_error).__name__,
+            )
             return False
-        finally:
-            self._collection = None
-
+        self._collection = None
         return True
 
     def close(self) -> None:
@@ -442,6 +466,40 @@ class CollectionAdapter(ABC):
             coll.upsert_data(normalized)
         return ids
 
+    def _extract_update_ids(self, result: Any, batch: list[Dict[str, Any]]) -> list[str]:
+        """Extract updated primary keys from a backend update_data response."""
+        if not isinstance(result, dict) and hasattr(result, "ids"):
+            values = result.ids
+            if isinstance(values, list):
+                return [str(item) for item in values if item is not None]
+            return []
+        if isinstance(result, dict):
+            for key in ("primary_keys", "ids"):
+                values = result.get(key)
+                if isinstance(values, list):
+                    return [str(item) for item in values if item is not None]
+            updated = result.get("updated")
+            if isinstance(updated, int) and not isinstance(updated, bool) and updated == len(batch):
+                return [str(item["id"]) for item in batch if item.get("id") is not None]
+            return []
+        if isinstance(result, list):
+            return [str(item) for item in result if item is not None]
+        return []
+
+    def update_data(self, data_list: list[Dict[str, Any]]) -> list[str]:
+        if not data_list:
+            return []
+        normalized = [self._normalize_record_for_write(item) for item in data_list]
+        coll = self.get_collection()
+        batch_size = self._DATA_BATCH_SIZE
+        if not batch_size or len(normalized) <= batch_size:
+            return self._extract_update_ids(coll.update_data(normalized), normalized)
+        updated_ids: list[str] = []
+        for start in range(0, len(normalized), batch_size):
+            batch = normalized[start : start + batch_size]
+            updated_ids.extend(self._extract_update_ids(coll.update_data(batch), batch))
+        return updated_ids
+
     def get(self, ids: list[str]) -> list[Dict[str, Any]]:
         if not ids:
             return []
@@ -473,6 +531,40 @@ class CollectionAdapter(ABC):
                 records.append(self._normalize_record_for_read(record))
         return records
 
+    def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        """Translate URI encoding only; Catalog semantics belong to the backend."""
+        request = dict(request)
+        collection = self.get_collection()
+        for field in ("uri", "from_uri", "to_uri"):
+            if field in request:
+                request[field] = self._encode_uri_field_value(request[field])
+        if "uris" in request:
+            request["uris"] = [self._encode_uri_field_value(uri) for uri in request["uris"]]
+        return self._normalize_record_for_read(collection.catalog_execute(request))
+
+    def search_item_groups(
+        self,
+        *,
+        query_vector: Optional[list[float]] = None,
+        sparse_query_vector: Optional[Dict[str, float]] = None,
+        filter: Optional[Dict[str, Any] | FilterExpr] = None,
+        **options: Any,
+    ) -> Dict[str, Any]:
+        result = self.get_collection().search_item_groups(
+            self._index_name,
+            dense_vector=query_vector,
+            sparse_vector=sparse_query_vector,
+            filters=self._compile_filter(filter),
+            **options,
+        )
+        for group in result["groups"]:
+            group["entity_uri"] = self._decode_uri_field_value(group["entity_uri"])
+            if "candidate_members_uri" in group:
+                group["candidate_members_uri"] = [
+                    self._decode_uri_field_value(uri) for uri in group["candidate_members_uri"]
+                ]
+        return result
+
     def query(
         self,
         *,
@@ -487,7 +579,7 @@ class CollectionAdapter(ABC):
         advance: Optional[Dict[str, Any]] = None,
     ) -> list[Dict[str, Any]]:
         decay_request = (advance or {}).get("time_decay")
-        if decay_request is not None and self.mode != "opengauss":
+        if decay_request is not None and self.mode not in {"opengauss", "pgvector"}:
             from openviking.utils.time_decay import (
                 build_time_decay_fusion_spec,
                 build_time_decay_post_process_ops,
@@ -611,6 +703,7 @@ class CollectionAdapter(ABC):
         *,
         ids: Optional[list[str]] = None,
         filter: Optional[Dict[str, Any] | FilterExpr] = None,
+        preserve_item_root_id: str | None = None,
     ) -> int:
         """Submit IDs for deletion in batches, without waiting for index visibility."""
         coll = self.get_collection()
@@ -622,28 +715,46 @@ class CollectionAdapter(ABC):
         if filter is None:
             return 0
 
+        output_fields = ["id", "item_uuids"] if preserve_item_root_id is not None else ["id"]
         # Enumerate before deleting so our own deletes cannot shift offset pages.
         # Spool only IDs to disk to keep memory bounded for large accounts.
         with TemporaryFile(mode="w+t", encoding="utf-8") as pending_ids:
             offset = 0
+            deleted_count = 0
             while True:
                 matched = self.query(
                     filter=filter,
                     limit=batch_size,
                     offset=offset,
-                    output_fields=["id"],
+                    output_fields=output_fields,
                     order_by="updated_at",
                     order_desc=False,
                 )
                 if not matched:
                     break
-                pending_ids.write(json.dumps([record["id"] for record in matched]) + "\n")
                 offset += len(matched)
+                batch_ids = [record["id"] for record in matched]
+                if preserve_item_root_id is not None and any(
+                    row["id"] == preserve_item_root_id and row.get("item_uuids") for row in matched
+                ):
+                    # The scalar index can return an inherited UUID. Check the stored root.
+                    root = self.get([preserve_item_root_id])
+                    if any(row.get("item_uuids") for row in root):
+                        batch_ids = [
+                            record_id
+                            for record_id in batch_ids
+                            if record_id != preserve_item_root_id
+                        ]
+                if batch_ids:
+                    pending_ids.write(json.dumps(batch_ids) + "\n")
+                    deleted_count += len(batch_ids)
+                if len(matched) < batch_size:
+                    break
 
             pending_ids.seek(0)
             for batch in pending_ids:
                 coll.delete_data(json.loads(batch))
-            return offset
+            return deleted_count
 
     @staticmethod
     def _coerce_int(value: Any) -> Optional[int]:
@@ -705,17 +816,20 @@ class CollectionAdapter(ABC):
         output_fields: Optional[list[str]] = None,
         mode: Optional[str] = None,
         fields: Optional[list[str]] = None,
+        bm25_k1: Optional[float] = None,
+        bm25_b: Optional[float] = None,
+        advance: Optional[Dict[str, Any]] = None,
     ) -> list[Dict[str, Any]]:
         coll = self.get_collection()
         compiled_filter = self._compile_filter(filter)
         logger.debug(
-            "search_by_keywords: keywords=%s query=%s limit=%s offset=%s filter=%s output_fields=%s",
-            keywords,
-            query,
+            "Keyword search prepared keyword_count=%d query_length=%d limit=%s offset=%s has_filter=%s",
+            # input params choose either keywords or query
+            len(keywords or ()),
+            len(query or ""),
             limit,
             offset,
-            json.dumps(compiled_filter, ensure_ascii=False),
-            output_fields,
+            bool(compiled_filter),
         )
         result = coll.search_by_keywords(
             index_name=self._index_name,
@@ -727,6 +841,9 @@ class CollectionAdapter(ABC):
             offset=offset,
             filters=compiled_filter,
             output_fields=output_fields,
+            bm25_k1=bm25_k1,
+            bm25_b=bm25_b,
+            advance=advance,
         )
         records: list[Dict[str, Any]] = []
         for item in result.data:

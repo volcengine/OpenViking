@@ -9,7 +9,8 @@ FROM node:24-trixie-slim AS web-studio-builder
 ARG TARGETPLATFORM
 WORKDIR /app/web-studio
 
-# Keep npm install cached when only Studio sources change.
+# Studio uses the shared UI workspace as a local npm dependency.
+COPY frontend/ ../frontend/
 COPY web-studio/package.json web-studio/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm,id=npm-${TARGETPLATFORM} npm ci
 COPY web-studio/ ./
@@ -34,6 +35,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ccache \
     cmake \
     git \
+    libssl-dev \
+    pkg-config \
  && rm -rf /var/lib/apt/lists/*
 
 # Route gcc/g++/cc through ccache so cmake (which asks shutil.which("gcc")) picks
@@ -84,19 +87,18 @@ RUN --mount=type=cache,target=/root/.cache/uv,id=uv-${TARGETPLATFORM} \
     fi; \
     case "${UV_LOCK_STRATEGY}" in \
         locked) \
-            uv sync --locked --no-editable --reinstall-package openviking --extra bot --extra gemini --extra opengauss --extra expiry --extra mysql --extra redis-mysql \
             ;; \
         auto) \
             if ! uv lock --check; then \
                 uv lock; \
             fi; \
-            uv sync --locked --no-editable --reinstall-package openviking --extra bot --extra gemini --extra opengauss --extra expiry --extra mysql --extra redis-mysql \
             ;; \
         *) \
             echo "Unsupported UV_LOCK_STRATEGY: ${UV_LOCK_STRATEGY}" >&2; \
             exit 2 \
             ;; \
-    esac
+    esac; \
+    uv sync --locked --no-editable --reinstall-package openviking --extra bot --extra gemini --extra opengauss --extra expiry --extra mysql --extra reporting
 
 # Preload every tree-sitter grammar at build time. The build network can reach
 # GitHub, while production usually cannot, so the populated cache is copied into

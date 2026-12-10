@@ -1,6 +1,6 @@
 use super::super::envelope::QueryCacheEnvelope;
 use super::*;
-use crate::cache_runtime::{CacheRuntime, MemoryMockProvider};
+use crate::cache_runtime::{CacheRuntime, MemoryMockProvider, ScoredMember};
 use crate::core::{FileInfo, FileSystem, WriteFlag};
 use crate::plugins::memfs::MemFileSystem;
 use serde_json::json;
@@ -8,6 +8,46 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const SERVICE_NAME: &str = "query-cache-test";
+
+/// An external write must be visible to an uncached stat, without caching its result.
+#[tokio::test]
+async fn stat_refresh_and_bypass_skip_stale_query_cache() {
+    use crate::core::context::{FsContextInner, FS_CTX};
+    use crate::plugins::localfs::LocalFileSystem;
+
+    for refresh in [false, true] {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("file");
+        std::fs::write(&path, b"old").unwrap();
+        let backend = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
+        let runtime = CacheRuntime::memory_with_provider(Arc::new(MemoryMockProvider::new()));
+        let cached = CachedFileSystem::with_runtime(Box::new(backend), runtime, SERVICE_NAME);
+        assert_eq!(cached.stat("/file").await.unwrap().size, 3);
+        std::fs::write(&path, b"new content").unwrap();
+        assert_eq!(cached.stat("/file").await.unwrap().size, 3);
+        let context = if refresh {
+            FsContextInner::new("tenant").with_refresh(true)
+        } else {
+            FsContextInner::new("tenant").with_bypass_cache(true)
+        };
+        FS_CTX
+            .scope(Arc::new(context), async {
+                assert_eq!(cached.stat("/file").await.unwrap().size, 11);
+                std::fs::remove_file(&path).unwrap();
+                assert!(matches!(
+                    cached.stat("/file").await,
+                    Err(crate::core::Error::NotFound(_))
+                ));
+            })
+            .await;
+        // Bypassed responses neither read nor populate the query cache.
+        assert_eq!(cached.stat("/file").await.unwrap().size, 3);
+        let metrics = cached.metrics().snapshot();
+        assert_eq!(metrics.query_misses, 1);
+        assert_eq!(metrics.query_hits, 2);
+        assert_eq!(metrics.puts, 1);
+    }
+}
 
 /// Return a sorted list of entry names for stable assertions.
 fn sorted_names(entries: Vec<FileInfo>) -> Vec<String> {
@@ -244,11 +284,23 @@ async fn query_index_gc_removes_expired_members_after_change_threshold() {
     let fresh_bucket = query_bucket_key(SERVICE_NAME, "/fresh", "read_dir");
 
     runtime
-        .zadd(&index_key, 0.0, &expired_bucket)
+        .zadd(
+            &index_key,
+            vec![ScoredMember {
+                member: expired_bucket.clone(),
+                score: 0.0,
+            }],
+        )
         .await
         .unwrap();
     runtime
-        .zadd(&index_key, u64::MAX as f64, &fresh_bucket)
+        .zadd(
+            &index_key,
+            vec![ScoredMember {
+                member: fresh_bucket.clone(),
+                score: u64::MAX as f64,
+            }],
+        )
         .await
         .unwrap();
 
@@ -267,4 +319,36 @@ async fn query_index_gc_removes_expired_members_after_change_threshold() {
             .unwrap(),
         vec![fresh_bucket]
     );
+}
+
+#[tokio::test]
+async fn query_bucket_expiration_uses_override_or_provider_default() {
+    for (override_seconds, expected_seconds) in [(Some(60), 60), (None, 300)] {
+        let backend = MemFileSystem::new();
+        backend.mkdir("/docs", 0o755).await.unwrap();
+        backend
+            .write("/docs/a.txt", b"a", 0, WriteFlag::Create)
+            .await
+            .unwrap();
+        let provider = Arc::new(MemoryMockProvider::new());
+        let runtime = CacheRuntime::memory_with_provider(Arc::clone(&provider));
+        let cached = CachedFileSystem::with_runtime(Box::new(backend), runtime, SERVICE_NAME)
+            .with_shared_redis_ttl(override_seconds.map(Duration::from_secs));
+
+        cached
+            .read_dir("/docs", None, None, None, None)
+            .await
+            .unwrap();
+
+        let bucket_key = query_bucket_key(SERVICE_NAME, "/docs", "read_dir");
+        let remaining = provider
+            .expiration_remaining(&bucket_key)
+            .await
+            .expect("the read_dir bucket should carry an expiration");
+        assert!(
+            (Duration::from_secs(expected_seconds - 5)..=Duration::from_secs(expected_seconds))
+                .contains(&remaining),
+            "expected TTL near {expected_seconds}s with override {override_seconds:?}, got {remaining:?}"
+        );
+    }
 }

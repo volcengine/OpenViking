@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from dataclasses import replace
 from typing import Any
 
 from openviking.core.namespace import classify_uri, resolve_request_uri
@@ -109,7 +110,7 @@ async def _scan_privacy_content(
     files: list[dict[str, Any]] = []
     truncated = False
     try:
-        stat = await service.viking_fs.stat(root, ctx=ctx, skip_count=True)
+        stat = await service.viking_fs.stat(root, ctx=ctx)
     except (NotFoundError, FileNotFoundError):
         raise NotFoundError(root, "privacy scan target") from None
     if stat.get("isDir", stat.get("is_dir", False)):
@@ -124,11 +125,7 @@ async def _scan_privacy_content(
         # VikingFS does not expose a has_more bit on this internal tree call.
         # Treat an exactly full page conservatively as truncated.
         truncated = len(entries) >= node_limit
-        files.extend(
-            entry
-            for entry in entries
-            if not entry.get("isDir") and entry.get("uri")
-        )
+        files.extend(entry for entry in entries if not entry.get("isDir") and entry.get("uri"))
     else:
         files.append({"uri": root, "size": stat.get("size")})
 
@@ -147,6 +144,7 @@ async def _scan_privacy_content(
     stop_reason: str | None = None
     fix_truncated = False
     last_read_at = 0.0
+    settings = replace(await service.privacy_configs.get_settings(ctx), mode="registered")
 
     def skip(reason: str) -> None:
         skipped_files[reason] = skipped_files.get(reason, 0) + 1
@@ -164,7 +162,7 @@ async def _scan_privacy_content(
         size = _entry_size(entry)
         if size is None:
             try:
-                file_stat = await service.viking_fs.stat(file_uri, ctx=ctx, skip_count=True)
+                file_stat = await service.viking_fs.stat(file_uri, ctx=ctx)
                 size = _entry_size(file_stat)
             except (NotFoundError, FileNotFoundError):
                 skip("not_found")
@@ -181,9 +179,7 @@ async def _scan_privacy_content(
             min_interval = 1.0 / PRIVACY_SCAN_FILES_PER_SECOND
             delay = min_interval - (time.monotonic() - last_read_at)
             if delay > 0:
-                remaining = PRIVACY_SCAN_MAX_DURATION_SECONDS - (
-                    time.monotonic() - started_at
-                )
+                remaining = PRIVACY_SCAN_MAX_DURATION_SECONDS - (time.monotonic() - started_at)
                 if remaining <= delay:
                     truncated = True
                     stop_reason = "duration_limit"
@@ -216,13 +212,28 @@ async def _scan_privacy_content(
         except UnicodeDecodeError:
             skip("non_utf8")
             continue
-        result = await sanitizer.sanitize(
-            content,
-            ctx=ctx,
-            uri=file_uri,
-            max_replacements=PRIVACY_SCAN_MAX_REPLACEMENTS_PER_FILE,
-            fail_on_match_limit=False,
-        )
+        try:
+            result = await sanitizer.sanitize(
+                content,
+                ctx=ctx,
+                uri=file_uri,
+                max_replacements=PRIVACY_SCAN_MAX_REPLACEMENTS_PER_FILE,
+                fail_on_match_limit=False,
+                settings=settings,
+            )
+        except InvalidArgumentError as exc:
+            if exc.details.get("reason") != "privacy_structure_changed":
+                raise
+            skip("privacy_structure_changed")
+            matches.append(
+                {
+                    "uri": file_uri,
+                    "fixable": False,
+                    "fixed": False,
+                    "reason": "privacy_structure_changed",
+                }
+            )
+            continue
         if result.match_limit_exceeded:
             skip("match_limit_exceeded")
             matches.append(
@@ -240,9 +251,7 @@ async def _scan_privacy_content(
             continue
         if not result.replacements and not result.ambiguous_references:
             continue
-        all_references = sorted(
-            {replacement.reference for replacement in result.replacements}
-        )
+        all_references = sorted({replacement.reference for replacement in result.replacements})
         all_ambiguous = sorted(set(result.ambiguous_references))
         references_truncated = len(all_references) > PRIVACY_SCAN_MAX_REFERENCE_DETAILS_PER_FILE
         ambiguous_truncated = len(all_ambiguous) > PRIVACY_SCAN_MAX_REFERENCE_DETAILS_PER_FILE
@@ -260,7 +269,7 @@ async def _scan_privacy_content(
                 len(candidates) > PRIVACY_SCAN_MAX_REFERENCE_DETAILS_PER_FILE
                 for candidates in all_ambiguous
             ),
-            "fixable": not result.ambiguous_references,
+            "fixable": True,
             "fixed": False,
         }
         if fix and item["fixable"]:

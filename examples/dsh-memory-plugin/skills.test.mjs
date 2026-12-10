@@ -1,3 +1,5 @@
+// First: the modules below read the home as they load.
+import "../memory-plugin-shared/testing/temp-home.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,6 +29,7 @@ test("the bundled skill stays readable without watching the installed package", 
   };
   const provider = new FileSystemSkillProvider({
     get: name => name === "fs" ? filesystem : undefined,
+    inject() {},
     logger: { warn() {} },
   }, {
     signal: new AbortController().signal,
@@ -39,6 +42,7 @@ test("the bundled skill stays readable without watching the installed package", 
       "openviking-rule-search",
       "openviking-skills",
       "ov-experience-memory",
+      "ov-memory-doctor",
     ]);
     for (const candidate of candidates) {
       assert.equal(candidate.source, "bundled", candidate.name);

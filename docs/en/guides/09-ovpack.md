@@ -5,6 +5,10 @@ backing up supported content trees under `viking://`. It stores file content,
 semantic sidecar files, portable index scalar fields, and optional dense vector
 snapshots.
 
+For maintenance-window steps, asynchronous archive completion, download, and an
+isolated restore rehearsal, see the
+[Backup and Restore Runbook](./ovpack-backup-runbook.md).
+
 OVPack is not a raw ZIP copy and is not a trusted publishing format. Import
 validates the manifest, file list, directory list, and checksums so package
 content cannot drift from the manifest. If an attacker can rewrite both content
@@ -18,12 +22,14 @@ Regular `export/import` handles one package root:
 
 - `viking://resources/...`
 - `viking://user/...`
+- `viking://agent/...`
 
 Full migration uses the separate `backup/restore` flow. It packages public
 scope roots together (these are namespace roots, not a statement that their content is publicly readable):
 
 - `viking://resources`
 - all `viking://user/{user_id}` content in the current account
+- `viking://agent`
 
 Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
 user content within the current account. Backup packages do not contain user
@@ -152,8 +158,39 @@ Do not use `export viking://` for full migration. Use a backup package:
 ov backup ./backups/openviking.ovpack
 ```
 
+When exported or backed-up content exceeds the single-file threshold (default `256MB`, configurable via `pack.max_single_file_bytes`), the server rejects single-file mode and instructs callers to use multi-part sharding. Both `export` and `backup` accept `--max-part-size` to produce an OVPack v3 multi-part directory (`manifest.json` + `part-0001.ovpack`...); a single file larger than the part threshold occupies its own part:
+
+```bash
+# Multi-part export and backup (defaults to 256MB when no size value is given)
+ov export viking://resources/my-project ./exports/my-project --max-part-size 256MB
+ov backup ./backups/openviking --max-part-size 256MB
+
+# Import and restore auto-detect a single .ovpack file or a multi-part directory / manifest.json
+ov import ./exports/my-project viking://resources/imported/
+ov restore ./backups/openviking --on-conflict overwrite
+```
+
 Backup packages can only be restored with `restore`; regular `import` rejects
 them.
+
+Limit client download bandwidth for export and backup:
+
+```bash
+ov backup ./backups/openviking --max-part-size 256MB --max-download-mbps 20
+ov export viking://resources/my-project ./exports/my-project.ovpack --max-download-mbps 10
+```
+
+Backup/export downloads default to **20 MB/s**. Use `--max-download-mbps` to
+override the rate, or `--max-download-mbps 0` for unlimited downloads.
+The rate is a CLI option only; there is no `ovcli.conf` setting.
+Rates accept decimals and use MB/s (1 MB = 1,000,000 bytes). All parts, retries,
+and the manifest share one budget per operation, measured in downloaded response
+content bytes. Separate clients or concurrent operations have separate budgets.
+Chunked reads and pacing apply backpressure; network buffers can still burst briefly.
+This does not limit server-side file reads, compression, or vector export work,
+and has no effect on task submissions that do not download an artifact.
+When capped, `timeout` still bounds connection, response-header, and individual
+network-read waits; intentional pacing does not count toward the read timeout.
 
 Backup reads live files and is not an atomic point-in-time snapshot. Content
 that changes during backup may represent different moments. Pause writes during
@@ -184,7 +221,7 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
   ov restore ./backups/openviking.ovpack --on-conflict overwrite
 ```
 
-For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten, or use a separate clean target. `overwrite` replaces matching paths; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
+For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten or deleted, or use a separate clean target. `overwrite` replaces matching paths and deletes target-only paths in the backup's declared scopes; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
 
 After restoring content, register the remaining users with the same `user_id` values found in the package. Existing user directories do not mean that user accounts exist. The target generates new API keys; source keys are not restored. Verify reads with each target user's key before switching clients.
 
@@ -340,18 +377,41 @@ curl -f -X POST http://localhost:1933/api/v1/pack/backup \
 | Value | Behavior |
 | --- | --- |
 | `fail` | Default. Return `409 CONFLICT` when the target root exists. |
-| `overwrite` | Delete the existing root, then write package content and rebuild index state. |
+| `overwrite` | Replace the existing root with package content and rebuild index state; retry with overwrite if interrupted. |
 | `skip` | Return the existing root URI without writing package content. |
 
-`skip` is a root-level skip, not a file-level merge.
+Single-file and multi-part import/restore validate package integrity and vector compatibility
+before changing the target. Multi-part validation also checks every part, cross-part paths,
+and bundle counts. All validated local parts remain available until application finishes;
+this requires temporary disk space for the uploaded bundle. Only one ZIP reader is open at a time.
 
-The table above describes regular `import`. For full `restore`, `overwrite`
-performs a merge-upsert: missing target paths are created, matching paths are
-overwritten, and target-only paths absent from the backup are normally preserved. If a package file replaces an existing directory (or vice versa), restore removes the conflicting target first; existing descendants of that directory are also removed. Restore
-does not delete the full `viking://resources` or `viking://user` tree, and it
-does not create or write the aggregate `viking://user` container itself.
-Vectors are restored or recomputed only for package content that is added or
-overwritten; vectors for target-only content remain unchanged.
+Overwrite prepares file metadata and vector IDs without copying old files or exporting old
+vectors. On unencrypted storage it checks sizes before reading matching files to compare
+plaintext checksums; encrypted storage compares plaintext without using ciphertext sizes.
+Identical file writes are skipped. Files without checksums are written directly. Metadata and vector
+IDs still consume memory proportional to the target size. Old vectors are cleared before
+replacement; target-only files are removed after all package files and synchronous vectors
+are applied. Type conflicts remove the conflicting path and its descendants first.
+Preparation failures leave target content unchanged.
+Explicit target ACL rules are retained in index metadata while semantic vectors are replaced.
+Their placeholder embeddings are rebuilt during index restoration or recomputation.
+
+There is no automatic rollback or rollback option. Before replacing valuable data, run
+`ov backup` yourself or restore into a clean target. A failure, cancellation, or crash after
+writing starts may leave partial content or indexes. Submit a fresh `ov import` or
+`ov restore` with `--on-conflict overwrite` and the same package to complete replacement.
+Tasks retain `target_may_be_partial: true` until successful terminal completion, including
+background indexing; `files_written: true` alone does not establish index completion.
+Failure to record the initial writing state aborts before content mutation.
+
+For full restore, replacement is limited to the scopes declared by the backup. Target-only
+paths in those scopes are deleted; other scopes and excluded runtime/control files remain.
+Restore does not write the aggregate `viking://user` container itself.
+`skip` skips the whole existing root or restore, rather than merging individual files.
+Multi-part recomputation is submitted only after every part's files have been applied.
+Pack task locks serialize import/restore tasks; they do not provide a maintenance mode
+that blocks ordinary business reads/writes or task cancellation. Pause business writes
+externally for the restore window and verify task completion and index consistency.
 
 Every conflict policy first validates the complete manifest, files, checksums,
 and vector metadata. A corrupt package fails even with `skip`; it cannot return
@@ -512,7 +572,7 @@ Result:
 viking://resources/imported/a
 ```
 
-Top-level scope packages can only be imported to `viking://`:
+Top-level scope packages can only be imported to `viking://`. Overwriting an existing `resources` or `agent` root requires the ROOT role.
 
 ```bash
 ov export viking://resources ./exports/resources.ovpack
