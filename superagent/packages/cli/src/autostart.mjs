@@ -114,17 +114,6 @@ export function startupEntry(homeDir, pathValue = null) {
   ].join('\r\n') + '\r\n';
 }
 
-// The pre-suffix system unit name. It only counts as this instance's when it
-// points at this homeDir; another instance's legacy unit is not ours to touch.
-function legacySystemUnit(systemUnitDir, homeDir) {
-  const file = path.join(systemUnitDir, 'superagent.service');
-  try {
-    return fs.readFileSync(file, 'utf8').includes(path.join(homeDir, '.ov-superagent')) ? file : null;
-  } catch {
-    return null;
-  }
-}
-
 export function autostartEnabled({ env = process.env, homeDir = defaultPlatform.homeDir(env) || os.homedir(), platform = defaultPlatform, uid = process.getuid?.(), systemUnitDir = '/etc/systemd/system' } = {}) {
   if (platform.loginService === 'runit') {
     const directory = serviceDirectory(env);
@@ -133,8 +122,7 @@ export function autostartEnabled({ env = process.env, homeDir = defaultPlatform.
   if (!capabilitiesFor(platform).autostart) return false;
   // Root installs a system unit (see autostartCommand); check there too.
   if (uid === 0 && platform.loginService === 'systemd'
-    && (fs.existsSync(path.join(systemUnitDir, systemUnitName(homeDir)))
-      || legacySystemUnit(systemUnitDir, homeDir))) return true;
+    && fs.existsSync(path.join(systemUnitDir, systemUnitName(homeDir)))) return true;
   return fs.existsSync(targets(homeDir, platform, env).file);
 }
 
@@ -189,10 +177,8 @@ export async function autostartCommand([action, ...extra], {
     if (platform.loginService === 'launchd') await execFileImpl('launchctl', ['bootout', `gui/${uid}`, file]).catch(() => {});
     else if (uid === 0) {
       // Root may have a system unit instead of (or besides) a user unit.
-      const names = [systemUnitName(homeDir)];
-      if (legacySystemUnit(systemUnitDir, homeDir)) names.push('superagent.service');
       let removed = false;
-      for (const name of names) {
+      for (const name of [systemUnitName(homeDir)]) {
         const systemFile = path.join(systemUnitDir, name);
         if (!fs.existsSync(systemFile)) continue;
         await execFileImpl('systemctl', ['disable', '--now', name]).catch(() => {});
@@ -246,17 +232,12 @@ export async function autostartCommand([action, ...extra], {
       await execFileImpl('systemctl', ['daemon-reload']).catch(() => {});
       throw error;
     }
-    // Retire units an earlier install left for this instance, or both would
-    // start it once a user bus exists again: the legacy fixed-name system
-    // unit and the user unit under homeDir.
-    const legacy = legacySystemUnit(systemUnitDir, homeDir);
-    if (legacy) {
-      await execFileImpl('systemctl', ['disable', '--now', 'superagent.service']).catch(() => {});
-      fs.rmSync(legacy, { force: true });
-      await execFileImpl('systemctl', ['daemon-reload']).catch(() => {});
-    }
+    // Retire a user unit an earlier install left for this instance, or both
+    // would start it once a user bus exists again. No --now: that would stop
+    // a currently running instance, and the new system unit is only enabled,
+    // not started, so the agent would stay down until the next reboot.
     if (fs.existsSync(file)) {
-      await execFileImpl('systemctl', ['--user', 'disable', '--now', 'superagent.service']).catch(() => {});
+      await execFileImpl('systemctl', ['--user', 'disable', 'superagent.service']).catch(() => {});
       fs.rmSync(file, { force: true });
       await execFileImpl('systemctl', ['--user', 'daemon-reload']).catch(() => {});
     }
@@ -288,6 +269,14 @@ export async function autostartCommand([action, ...extra], {
   } catch (error) {
     restore();
     await execFileImpl('systemctl', ['--user', 'daemon-reload']).catch(() => {});
+    // No user bus (container, or no logind session): systemctl's raw error
+    // does not say what to do. Name the likely causes and the ways out.
+    const detail = `${error?.message ?? ''} ${error?.stderr ?? ''}`;
+    if (/Failed to connect to bus|No medium found/i.test(detail)) {
+      output.write(t('无法连接 systemd 用户总线（user bus），未写入用户服务。常见于容器或没有 logind 登录会话的环境：请先登录一次桌面/SSH 会话并确认 loginctl enable-linger "$USER" 已开启后重试；容器里请以 root 运行 ovsa autostart enable，将改装 system unit。\n',
+        'Could not reach the systemd user bus; the user service was not installed. This is common in containers or without a logind session: log in once (desktop/SSH), make sure loginctl enable-linger "$USER" is on, then retry; in a container, run ovsa autostart enable as root to install a system unit instead.\n'));
+      return 1;
+    }
     throw error;
   }
   output.write(t(`开机自启已开启（${file}）\n`, `Autostart is on (${file})\n`));
