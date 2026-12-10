@@ -35,7 +35,7 @@ function affectedInput(event) {
 }
 
 // What happens when a model turn fails: one bounded backup window, then one
-// failure notice per conversation until the
+// failure notice per conversation (and one owner notice per runtime) until the
 // runtime recovers, so a failure is reported once and never repeated.
 export class FailurePolicy {
   constructor({
@@ -74,6 +74,15 @@ export class FailurePolicy {
     // @-mention of the bot still gets a notice. Not persisted: a restart may
     // report once more.
     this.failureNoticeMutes = new Map();
+    // In-memory: runtime -> { summary, atMs } of the owner notice about a
+    // recoverable failure there. A usage limit or a broken model fails every
+    // input on that runtime, so the owner is told once, not once per input,
+    // until any turn succeeds. Not persisted, like the mutes above.
+    this.runtimeFailureMutes = new Map();
+    // In-memory: primary runtime -> atMs of the owner notice that the backup
+    // took over. Each timed return that finds the primary still down switches
+    // again; the owner is told once, until a turn succeeds on that primary.
+    this.fallbackNoticeMutes = new Map();
     // Automatic runtime fallback state (see tryModelFallback).
     this.fallbackInProgress = false;
     this.lastFallbackAtMs = 0;
@@ -83,6 +92,12 @@ export class FailurePolicy {
   // broken model is runtime-wide), so every conversation may be told again.
   onTurnSucceeded() {
     this.failureNoticeMutes.clear();
+    this.runtimeFailureMutes.clear();
+    if (this.fallbackNoticeMutes.size > 0) this.fallbackNoticeMutes.delete(this.activeRuntime());
+  }
+
+  activeRuntime() {
+    return this.store.getCognitionState?.()?.runtime ?? this.runtime?.runtime ?? null;
   }
 
   // A transport can report a late failure after the turn already made every
@@ -149,9 +164,12 @@ export class FailurePolicy {
 
   // Explicit selections, including the currently active backup, take ownership
   // from the timer. Automatic switches do not change the preferred primary.
+  // An operator's choice starts the owner notices over as well.
   onRuntimeSelected(runtime) {
     this.stop();
     this.primaryRuntime = runtime;
+    this.runtimeFailureMutes.clear();
+    this.fallbackNoticeMutes.clear();
   }
 
   async returnToPrimary(window) {
@@ -221,18 +239,23 @@ export class FailurePolicy {
       if (row?.eventId) rows.push(row);
     }
     if (rows.length === 0) return false; // nothing to retry on the fallback model
-    const model = this.config.fallbackModel || (backupRuntime === 'codex' ? 'gpt-5.6-sol' : undefined);
+    // FALLBACK_MODEL is a preference. Without it the backup starts on its saved
+    // or own default model; with it, a model the backup's live catalogue no
+    // longer lists gives way to one it does list (allowModelFallback).
+    const model = this.config.fallbackModel || undefined;
     const primaryModel = this.runtime.model;
     this.stop();
     const errorSummary = safeError(error);
     this.fallbackInProgress = true;
     this.lastFallbackAtMs = now;
+    let applied = model;
     try {
       const result = await this.runtime.transition({
         kind: 'select-runtime', runtime: backupRuntime, model, expectedRuntime: primaryRuntime,
-        persistPreference: false,
+        persistPreference: false, allowModelFallback: true,
       });
       if (result.ok === false) throw new Error(result.reason || 'runtime switch failed');
+      applied = result.model || model;
     } catch (switchError) {
       this.recordActivity('agent.fallback', {
         summary: safeError(switchError),
@@ -246,12 +269,13 @@ export class FailurePolicy {
     } finally {
       this.fallbackInProgress = false;
     }
+    const noticeMuted = this.fallbackNoticeMutes.has(primaryRuntime);
     this.recordActivity('agent.fallback', {
-      summary: `${primaryRuntime} 失败，已自动切换到 ${model || backupRuntime} 重试`,
+      summary: `${primaryRuntime} 失败，已自动切换到 ${applied || backupRuntime} 重试`,
       status: 'SWITCHED',
       conversationKey: rows.at(-1)?.conversationKey,
       inboundSeq: seqs.at(-1),
-      metadata: { model, error: errorSummary, inboundSeqs: seqs },
+      metadata: { model: applied, error: errorSummary, inboundSeqs: seqs, ...(noticeMuted ? { noticeMuted } : {}) },
     });
     const last = rows.at(-1);
     const returnAfterMs = this.config.fallbackReturnAfterMs ?? 600_000;
@@ -259,7 +283,8 @@ export class FailurePolicy {
       revision: this.runtime.snapshot?.().revision, returning: false,
       deadline: this.clock() + returnAfterMs };
     this.backupWindow = window;
-    const notice = (`${primaryRuntime} 运行异常，已自动切换到 ${model || backupRuntime} 重试。\n`
+    const notice = (`${primaryRuntime} 运行异常，已自动切换到 ${applied || backupRuntime} 重试。`
+      + `${primaryRuntime} 恢复前，再次切换不另行通知。\n`
       + `异常：${errorSummary}\n受影响消息：${affectedInput(last)}`).slice(0, 1200);
     // Preserve input identities and the shared action ledger across runtimes.
     // This is a turn retry, not a promise of exactly-once arbitrary shell tools.
@@ -275,8 +300,13 @@ export class FailurePolicy {
     }
     if (admitted?.accepted === false) throw new Error(`fallback retry rejected: ${admitted.reason}`);
     // Delivery cannot delay retry admission or the start of the return clock.
-    try { await this.actions.notifyOwnerForEvent(last, notice, 'fallback-notice'); } catch (noticeError) {
-      this.logger.warn('model_fallback_notice_failed', { error: safeError(noticeError) });
+    if (!noticeMuted) {
+      try {
+        const sent = await this.actions.notifyOwnerForEvent(last, notice, 'fallback-notice');
+        if (sent?.ok) this.fallbackNoticeMutes.set(primaryRuntime, this.clock());
+      } catch (noticeError) {
+        this.logger.warn('model_fallback_notice_failed', { error: safeError(noticeError) });
+      }
     }
     return true;
   }
@@ -287,6 +317,17 @@ export class FailurePolicy {
     const seq = seqs.at(-1) ?? null;
     const inbound = seq === null || seq === undefined ? null : this.store.inboundBySeq(seq);
     const errorSummary = safeError(error);
+    const runtime = this.activeRuntime();
+    if (this.runtimeFailureMutes.has(runtime)) {
+      this.recordActivity('agent.failure_notice', {
+        summary: errorSummary,
+        status: 'MUTED',
+        conversationKey: inbound?.conversationKey,
+        inboundSeq: seq ?? undefined,
+        metadata: { notify: 'owner', runtime, reason: 'owner_already_notified_until_recovery' },
+      });
+      return;
+    }
     this.recordActivity('agent.failure_notice', {
       summary: errorSummary,
       status: inbound ? 'NOTIFYING_OWNER' : 'NO_TARGET',
@@ -295,10 +336,13 @@ export class FailurePolicy {
       metadata: { notify: 'owner' },
     });
     if (!inbound) return;
-    const notice = (`Runtime 处理失败，未向原用户暴露异常。\n异常：${errorSummary}\n`
-      + `受影响消息：${affectedInput(inbound)}`).slice(0, 1200);
+    const notice = (`Runtime 处理失败，未向原用户暴露异常。${runtime ? `${runtime} ` : ''}恢复前，后续失败不再逐条通知。\n`
+      + `异常：${errorSummary}\n受影响消息：${affectedInput(inbound)}`).slice(0, 1200);
     const sent = await this.actions.notifyOwnerForEvent(inbound, notice, 'runtime-failure-notice');
-    if (!sent.ok) {
+    if (sent.ok) {
+      // Only a delivered notice arms the mute; a failed send stays eligible to retry.
+      this.runtimeFailureMutes.set(runtime, { summary: errorSummary, atMs: this.clock() });
+    } else {
       this.recordActivity('agent.failure_notice', {
         summary: safeChatLookupError(sent.error),
         status: 'FAILED',

@@ -414,9 +414,9 @@ export function getConfig() {
     // while an unpack and a second instance start at the same time. A start that
     // times out fails the daemon, so the bound is adjustable.
     dshStartTimeoutMs: intEnv('OV_SUPERAGENT_DSH_START_TIMEOUT_MS', 30_000, { min: 1_000 }),
-    // Only Codex uses the legacy model default; other backends keep their own
-    // saved/configured model and effort unless explicitly overridden.
-    fallbackModel: process.env.FALLBACK_MODEL || (fallbackRuntime === 'codex' ? 'gpt-5.6-sol' : ''),
+    // Every backup, Codex included, keeps its own saved/configured model and
+    // effort unless explicitly overridden (notices.mjs tryModelFallback).
+    fallbackModel: process.env.FALLBACK_MODEL || '',
     host,
     port: intEnv('OV_SUPERAGENT_PORT', 3738, { min: 1, max: 65535 }),
     httpEnabled: boolEnv('OV_SUPERAGENT_HTTP_ENABLED', true),

@@ -10,8 +10,9 @@ import { mentionTarget as mentionTargetOf } from '../src/runtime-input.mjs';
 import { chatEvent } from './event-fixture.mjs';
 
 describe('automatic claude fallback', () => {
-  function makeFallbackPolicy({ runtime = 'claude', setModelError = null, fallbackModel } = {}) {
+  function makeFallbackPolicy({ runtime = 'claude', setModelError = null, fallbackModel, appliedModel, ownerNoticeFails = 0 } = {}) {
     const calls = [];
+    const requests = [];
     const delivered = [];
     const replies = [];
     const ownerNotices = [];
@@ -22,9 +23,10 @@ describe('automatic claude fallback', () => {
         assert.equal(request.kind, 'select-runtime');
         assert.equal(request.runtime, 'codex');
         calls.push(['setModel', request.model]);
+        requests.push(request);
         if (setModelError) throw setModelError;
         this.runtime = 'codex';
-        return { ok: true, runtimeChanged: true, runtime: 'codex', model: request.model };
+        return { ok: true, runtimeChanged: true, runtime: 'codex', model: appliedModel ?? request.model };
       },
       submit(items) { delivered.push(items); return { accepted: true }; },
     };
@@ -40,7 +42,30 @@ describe('automatic claude fallback', () => {
         createTimeMs: Date.UTC(2026, 7, 7, 10, 0),
         mentions: [],
       },
+      2: {
+        seq: 2,
+        messageId: 'om_failed_234567',
+        chatId: 'oc_other123456',
+        threadId: 'omt_thread123456',
+        conversationKey: 'profile:tenant:oc_other123456:omt_thread123456',
+        senderId: 'ou_sender234567',
+        content: '在吗',
+        createTimeMs: Date.UTC(2026, 7, 7, 10, 1),
+        mentions: [],
+      },
+      3: {
+        seq: 3,
+        messageId: 'om_failed_345678',
+        chatId: 'oc_chat123456',
+        threadId: null,
+        conversationKey: 'profile:tenant:oc_chat123456:main',
+        senderId: 'ou_sender123456',
+        content: '还有这个',
+        createTimeMs: Date.UTC(2026, 7, 7, 10, 2),
+        mentions: [],
+      },
     };
+    let noticesToFail = ownerNoticeFails;
     const policy = new FailurePolicy({
       config: fallbackModel === undefined ? { fallbackModel: 'gpt-5.6-sol' } : { fallbackModel },
       store: {
@@ -49,13 +74,17 @@ describe('automatic claude fallback', () => {
       },
       actions: {
         async replyToEvent(event, text) { replies.push({ messageId: event.messageId, text }); return { ok: true }; },
-        async notifyOwnerForEvent(event, text) { ownerNotices.push({ messageId: event.messageId, text }); return { ok: true }; },
+        async notifyOwnerForEvent(event, text) {
+          if (noticesToFail > 0) { noticesToFail -= 1; return { ok: false, error: new Error('send failed') }; }
+          ownerNotices.push({ messageId: event.messageId, text });
+          return { ok: true };
+        },
       },
       logger: createLogger('error', { test: 'claude-fallback' }),
       runtime: agentRuntime,
       recordActivity(kind, fields) { activities.push({ kind, ...fields }); return true; },
     });
-    return { policy, agentRuntime, calls, delivered, replies, ownerNotices, activities };
+    return { policy, agentRuntime, calls, requests, delivered, replies, ownerNotices, activities };
   }
 
   it('hard-switches to the fallback model, notifies only the owner, and retries the failed turn', async () => {
@@ -79,10 +108,20 @@ describe('automatic claude fallback', () => {
     assert.equal(fallback.metadata.model, 'gpt-5.6-sol');
   });
 
-  it('honours FALLBACK_MODEL from config', async () => {
-    const { policy, calls } = makeFallbackPolicy({ fallbackModel: 'gpt-6-luna' });
+  it('honours FALLBACK_MODEL from config as a preference the live catalogue may overrule', async () => {
+    const { policy, calls, requests } = makeFallbackPolicy({ fallbackModel: 'gpt-6-luna' });
     await policy.onTurnFailed({ inboundSeqs: [1], error: 'boom' });
     assert.deepEqual(calls, [['setModel', 'gpt-6-luna']]);
+    assert.equal(requests[0].allowModelFallback, true);
+  });
+
+  it('names no backup model without FALLBACK_MODEL and reports the one the backup started on', async () => {
+    const { policy, requests, ownerNotices, activities } = makeFallbackPolicy({ fallbackModel: '', appliedModel: 'gpt-6.2-sol' });
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: "You've hit your weekly limit · resets 6pm (UTC)" }), true);
+    assert.equal(requests[0].model, undefined);
+    assert.equal(requests[0].allowModelFallback, true);
+    assert.match(ownerNotices[0].text, /已自动切换到 gpt-6\.2-sol 重试/);
+    assert.equal(activities.find((entry) => entry.kind === 'agent.fallback').metadata.model, 'gpt-6.2-sol');
   });
 
   it('never falls back from the codex runtime and sends recoverable faults only to the owner', async () => {
@@ -127,6 +166,31 @@ describe('automatic claude fallback', () => {
     policy.lastFallbackAtMs = Date.now() - 6 * 60 * 1_000;
     await policy.onTurnFailed({ inboundSeqs: [1], error: 'boom again' });
     assert.equal(calls.length, 2);
+    assert.equal(ownerNotices.length, 1, 'the owner was already told claude is down');
+  });
+
+  it('tells the owner about switches away from a primary once, until that primary serves a turn', async () => {
+    const { policy, agentRuntime, calls, ownerNotices, activities } = makeFallbackPolicy();
+    const limit = "You've hit your weekly limit · resets 6pm (UTC)";
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: limit }), true);
+    assert.equal(ownerNotices.length, 1);
+    assert.match(ownerNotices[0].text, /claude 恢复前，再次切换不另行通知/);
+    // The backup serving turns says nothing about claude.
+    policy.onTurnSucceeded();
+    // Each timed return finds claude still out of quota and switches again.
+    for (const seq of [2, 3]) {
+      agentRuntime.runtime = 'claude';
+      policy.lastFallbackAtMs = 0;
+      assert.equal(await policy.onTurnFailed({ inboundSeqs: [seq], error: limit }), true);
+    }
+    assert.equal(calls.length, 3);
+    assert.equal(ownerNotices.length, 1);
+    assert.equal(activities.filter((entry) => entry.kind === 'agent.fallback').at(-1).metadata.noticeMuted, true);
+    // claude serves a turn again: its next outage is news.
+    agentRuntime.runtime = 'claude';
+    policy.onTurnSucceeded();
+    policy.lastFallbackAtMs = 0;
+    await policy.onTurnFailed({ inboundSeqs: [1], error: limit });
     assert.equal(ownerNotices.length, 2);
   });
 
@@ -151,6 +215,42 @@ describe('automatic claude fallback', () => {
     assert.equal(replies.length, 0);
     assert.equal(ownerNotices.length, 1);
     assert.match(ownerNotices[0].text, /5-hour limit/);
+  });
+
+  it('tells the owner once per runtime while every input fails there, until a turn succeeds', async () => {
+    const { policy, agentRuntime, ownerNotices, activities, replies } = makeFallbackPolicy({ runtime: 'codex' });
+    const limit = "You've hit your weekly limit · resets 6pm (UTC)";
+    // Two chats, one of them twice: the limit is the runtime's, not a chat's.
+    for (const seq of [1, 2, 3]) assert.equal(await policy.onTurnFailed({ inboundSeqs: [seq], error: limit }), false);
+    assert.equal(replies.length, 0);
+    assert.equal(ownerNotices.length, 1);
+    assert.match(ownerNotices[0].text, /^Runtime 处理失败，未向原用户暴露异常。codex 恢复前，后续失败不再逐条通知。\n异常：You've hit your weekly limit/);
+    const statuses = () => activities.filter((entry) => entry.kind === 'agent.failure_notice').map((entry) => entry.status);
+    assert.deepEqual(statuses(), ['NOTIFYING_OWNER', 'MUTED', 'MUTED']);
+    // Another runtime failing is news to the owner.
+    agentRuntime.runtime = 'pi';
+    await policy.onTurnFailed({ inboundSeqs: [1], error: limit });
+    assert.equal(ownerNotices.length, 2);
+    // Any successful turn ends every mute.
+    policy.onTurnSucceeded();
+    agentRuntime.runtime = 'codex';
+    await policy.onTurnFailed({ inboundSeqs: [2], error: limit });
+    assert.equal(ownerNotices.length, 3);
+    // So does an operator's runtime choice.
+    policy.onRuntimeSelected('codex');
+    await policy.onTurnFailed({ inboundSeqs: [3], error: limit });
+    assert.equal(ownerNotices.length, 4);
+  });
+
+  it('keeps the owner notice eligible while its delivery fails', async () => {
+    const { policy, ownerNotices, activities } = makeFallbackPolicy({ runtime: 'codex', ownerNoticeFails: 1 });
+    await policy.onTurnFailed({ inboundSeqs: [1], error: 'quota exceeded' });
+    await policy.onTurnFailed({ inboundSeqs: [2], error: 'quota exceeded' });
+    await policy.onTurnFailed({ inboundSeqs: [3], error: 'quota exceeded' });
+    assert.equal(ownerNotices.length, 1);
+    assert.equal(ownerNotices[0].messageId, 'om_failed_234567');
+    assert.deepEqual(activities.filter((entry) => entry.kind === 'agent.failure_notice').map((entry) => entry.status),
+      ['NOTIFYING_OWNER', 'FAILED', 'NOTIFYING_OWNER', 'MUTED']);
   });
 
   it('does not fallback legacy Claude for explicitly non-retryable failures', async () => {
