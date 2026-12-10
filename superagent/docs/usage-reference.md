@@ -252,11 +252,12 @@ Enable long-connection `card.action.trigger` in Feishu callback configuration be
 - The instance's Role (its soul) lives at `viking://~/SOUL.md` of the instance's own OV user by default, or at `agents[].soulUri`: another `viking://` address or an absolute local file path. The root file is a setting, not a memory. An older manifest that omitted `soulUri` falls back to `viking://~/memories/soul.md` only when the root file is absent or empty, so root `SOUL.md` wins when both exist. This automatic legacy behavior is a bounded migration aid and will be removed no later than March 31, 2027; move the contents to root `SOUL.md` before then. Setup pins that historical address when the instance is next saved, while preserving every explicitly configured address. Explicit custom `soulUri` values remain configurable after the automatic compatibility is removed. The daemon reads the selected file at daemon start, before a `/runtime` switch, and on `/new`. A changed Soul rebuilds the backend; restart to pick up packaged protocol changes. With an unreadable or empty Soul on startup, the agent has the system protocols and the pointer to its Soul. Setup seeds an empty Soul from the bundled habits and a built-in role, `colleague` (AI coworker collaborating in work groups) or `qa` (verified product answers with privacy and topic boundaries), and asks before replacing one that has text. Existing Souls, including those seeded by older releases, keep their contents on upgrade. Edit the soul (in OpenViking, or the local file), or ask the agent to, then restart. Owner/product knowledge belongs in OV memory, not the soul. `agents[].role` from older releases is ignored.
 - Conversation policy assembles system protocols first, then the active instance Soul. Memory lookup is part of the built-in OpenViking policy; task routing, acknowledgement delivery flags, and report settlement remain built-in. The Soul is ordinary Markdown loaded in full by the main conversation runtimes; connector and tool preferences apply only in their supported context. The Soul controls voice, length, message rhythm, task acknowledgements, unsolicited progress, and participation within system boundaries; it may further restrict authorization and disclosure. Identity, actual capabilities, privacy, delivery and task protocols remain binding. Workers load a fixed bundled execution policy without the instance Soul; their task preferences cannot override policy or tool permissions. Worker runtime, model and effort remain independently configurable. See [conversation policy](conversation-policy.md) for the template map.
 
-- Setup's instance **Other settings** toggles meeting notes, sets **Woken in groups by** (群里叫醒它): *when addressed* (被找时, level `mention`), *when judged relevant* (判断相关时, level `smart`, offered once a judge backend is set) or *every line* (每条消息, level `all`), the default level of [what wakes the agent in groups](#what-wakes-the-agent-in-groups), and sets the **Judge backend** (判定后端) of [`smart`](#smart-and-its-judge). Save/restart applies changes. A new `colleague` instance starts at `mention`, a `qa` instance at `all`; the first Feishu colleague also enables meeting notes. The confirmation screen lists defaults. These fields may also be edited in `config.json`. Saving an instance drops the retired `explicitSilence`, `stagedReplies` and `naturalWriting` fields; until then they are reported as ignored.
+- Setup's instance **Other settings** toggles meeting notes and, on an instance on the workers scheduler, **Per-task model** (按任务指定模型, `taskWorkerChoice`, off by default), sets **Woken in groups by** (群里叫醒它): *when addressed* (被找时, level `mention`), *when judged relevant* (判断相关时, level `smart`, offered once a judge backend is set) or *every line* (每条消息, level `all`), the default level of [what wakes the agent in groups](#what-wakes-the-agent-in-groups), and sets the **Judge backend** (判定后端) of [`smart`](#smart-and-its-judge). Save/restart applies changes. A new `colleague` instance starts at `mention`, a `qa` instance at `all`; the first Feishu colleague also enables meeting notes. The confirmation screen lists defaults. These fields may also be edited in `config.json`. Saving an instance drops the retired `explicitSilence`, `stagedReplies` and `naturalWriting` fields; until then they are reported as ignored.
 - `agents[].meetingNotes` stores enabled smart notes and transcripts from your Feishu meetings in private OV `viking://~/resources/meetings/<meeting_id>/`: `note.md`, `transcript.md`, and long-text recall `chunks/`. The agent reads full text with `read_meeting_note`. At startup and every 15 minutes it queries recent meetings as the owner, initially looking back 30 days, and checks new/waiting meetings. Notes generally appear 1–4 minutes after meetings and are archived about 15–20 minutes later; after two hours without notes, polling stops for that meeting. No Feishu events or extra app configuration are needed; ingestion does not wake the agent or send messages. Minutes without read permission are not stored; linked documents are read on demand, not copied. Enable this on only one instance per machine to avoid duplicate ingestion. The first Feishu colleague defaults on, QA off; disable the old instance before moving it. State is `<dataDir>/meeting-notes/meetings.sqlite3`, with waiting/pending/stored/none/skipped/failed per meeting.
 - Explicit silence is always on: each input requires a delivery or `stay_silent`, recorded in SQLite `decisions`; every chat input needs its own decision. On an action, `decision_id` is only the freshness fence (the newest input seen there), while `covers` lists exactly the inputs the action settles; omitted `covers` means the one input a delivery answers (`response_to_id`, else the message it replies or reacts to, else `decision_id`), and `decision_id` alone for `stay_silent`. Undecided inputs are offered again with `undecided=1` at turn end, up to two times by default (`OV_SUPERAGENT_DECISION_REMINDER_LIMIT`, 0–100), then recorded missing. Each reminder keeps the original seq so the next turn can settle it. An input whose delivery the freshness fence rejected gets one extra reminder first, from a timer, if still undecided 60 s later (`OV_SUPERAGENT_DECISION_REMINDER_DELAY_MS`). Reactions need no decision. The former `agents[].explicitSilence` is ignored; an instance that had it set to false gets a new policyHash, so its first turn after the upgrade starts a new session.
 - Interim delivery accounting is always on. The active Soul guides text acknowledgements and progress updates. The `react_to_message` tool describes temporary working indicators and final reactions; optional acknowledgement timing follows the Soul. The bundled Soul starts real investigation with `OnIt` (a short message on WeChat/Telegram), followed only by verified intermediate findings and a self-contained final answer. Existing custom Souls keep their own acknowledgement and progress habits. A necessary question is that turn's final response; elapsed time is never consent. Intermediate `send_message`/`reply_message` calls use `interim: true`, text only, in the originating chat/thread. They neither complete the decision nor remove `OnIt`. The former `agents[].stagedReplies` is ignored; an instance that had it off gets a new policyHash, so its first turn after the upgrade starts a new session.
 - An instance runs the **workers** scheduler unless `agents[].scheduler` says otherwise; `ovsa setup` writes `workers` for a new instance on Pi, Codex, TraeX, Claude Code, Qoder or Antigravity and `legacy` on other runtimes, and keeps the value when an instance is edited. With legacy, every input goes into the running turn as soon as it arrives. With `agents[].scheduler: "inbox"`, an input that arrives while the model works waits in an inbox instead. About 3 seconds after the first of a burst, the model gets one `[daemon inbox]` notice naming the chats with waiting inputs (count, latest senders, `owner=1`/`mention=me`), never their text; it reads them oldest first with the `message_check` tool at a checkpoint in its work. When the runtime is idle, waiting inputs start a turn by themselves (a direct line at once, a group line after the usual 400 ms burst window). A delivery held by the freshness fence while newer input there is still waiting delivers that input right away. Waiting inputs are kept in SQLite `inbox_pending` and delivered after a restart (up to the event age limit). Legacy keeps prompt, tools, policyHash and database exactly as before. Changing the setting changes policyHash. OpenCode, which cannot take input mid-turn, gets no notices and reads waiting inputs when its turn ends. With `agents[].scheduler: "workers"` the inbox comes with workers: the main session routes, answers what is quick, and hands longer work to worker sessions on Pi, Codex, TraeX, Claude Code, Qoder or Antigravity (the router's runtime unless the owner's `/runtime` card sets another) with `task_create`; it relays each worker's `[task report]` where the request was made, so it stays the only one that messages people. See [scheduler.md](scheduler.md).
+- `agents[].taskWorkerChoice` (default `false`; setup's **Other settings** → **Per-task model** on an instance on the workers scheduler, or `config.json`) lets the router choose one task's worker runtime, model and effort over the workers' settings: the ones the owner names in their request, and a stronger or lighter model or effort when the work clearly calls for it. Off, `task_create` has no such fields, so a named runtime or model takes no effect and the router tells the person it is not applied. On, only the owner's request chooses them; a runtime must be one that can start on this machine, and a model one the runtime lists here where it lists them in full (Codex, TraeX, Pi, Antigravity). Switching it changes only `task_create`, not the model's session. `/worker` shows the setting. See [scheduler.md](scheduler.md#a-tasks-own-runtime-model-and-effort).
 - Anyone can request research, documents, and similar work. lark-cli acts only as bot or owner, so actions in another person's own account (their calendar/tasks/meetings) are unavailable; the agent should explain and supply details they can add themselves.
 - Replies quoting an agent message carry `reply_to=me` and a `quote=` excerpt to relate delayed answers to the original question. Replies quoting someone else's message carry `reply_to=<name>` and a `quote=` excerpt of that message; a quoted message the daemon has not seen carries its full id (`reply_to=<message id>`).
 - Feishu document-comment mentions and replies to comments the bot joined wake it. A document is `chat=doc:<type>:<token>` and each comment is a thread. The bot reads the comment, referenced passage, prior replies, and title as bot; read failures still wake the model with an explanation. `reply_message` answers in plain text only. Resolved/whole-document comments cannot accept replies, so a new whole-document comment mentions the asker. Everyone with document access can see it; group privacy rules apply. The API has no idempotency key, so uncertain replies are not retried. Only comments on documents shared with the bot are received.
@@ -482,15 +483,59 @@ The console at [http://127.0.0.1:3737/](http://127.0.0.1:3737/) is served by `su
 
 Activity events persist in the same SQLite ledger and are not deleted by ordinary state cleanup. Listener records close on process takeover or normal shutdown, retaining historical starts while only the current listener appears active. Each daemon's `/api/activity` returns redacted source/session references, cognitive epochs, and clipped bodies, not Feishu chat/message IDs, native session IDs, idempotency keys, or raw events.
 
+### Router decision review
+
+Open **会话** to browse IM messages by connector, conversation and topic, including the Bot's replies. Select a message or its decision pill to inspect the Router's evidence, action, Worker assignment and delivery in the slide-over panel. Expand **查看 Router 决策证据** in **消息与决策** to inspect its evidence in place. The individual activity trace and task details link to the corresponding decision. The browser can save a review and export its evidence. See the [Router evaluation evidence guide](router-evaluation-evidence.md).
+
+### Activity, input memory and log history
+
+In **活动轨迹**, **消息与决策** is selected by default (with filters, pagination and inline decision evidence), and you can switch to **实时事件**. Live events keep the All, Turns and Issues tabs and the trace search. Click the turn timeline to jump to and expand that turn. Turn details group inputs, processing, and outputs and deliveries, with structured model input and the original event metadata. The latest activity is at the bottom. Scroll up or use the history button to load older events. Older activity-only sources open the live event view.
+
+The Memory page also lists preference and recall excerpts found in recorded model inputs. Each entry opens the excerpt or jumps to the original model input in the activity trace. Instance Logs can load older lines while preserving the current reading position.
+
+### Remote Console sources
+
+On macOS or Linux, use **管理远程来源** next to the source selector to add or remove connections. The Console stores them in `console-sources.json` next to its deployment `config.json` (by default under `~/.ov-superagent`). Set `OV_SUPERAGENT_CONSOLE_SOURCES_FILE` for a different location. You can also edit the file and reload the page to refresh the choices.
+
+The source selector is available on direct loopback connections to a Console without a local API key. A Console configured with an API key disables all SSH source routes, even when it listens on loopback. Requests with proxy forwarding headers are also rejected. Keep the Console that opens SSH tunnels off shared reverse proxies.
+
+```json
+{
+  "sources": [
+    { "id": "staging", "label": "Staging", "sshHost": "vika-staging", "port": 3737 }
+  ]
+}
+```
+
+`sshHost` is the OpenSSH `Host` alias. For example, add this to the configuration of the user running the local Console:
+
+```sshconfig
+Host vika-staging
+  HostName vika.example.org
+  User ubuntu
+  IdentityFile ~/.ssh/vika-staging.pem
+  IdentitiesOnly yes
+  ProxyJump vika-bastion
+```
+
+OpenSSH uses these settings directly, so the browser only needs the alias and remote Console port. Optionally set `sshConfigFile` to the absolute path to a separate OpenSSH config. Check the target and jump host fingerprints in the terminal and load passphrase-protected keys in `ssh-agent` before connecting. If the remote Console requires an API key, add `"apiKeyEnv": "VIKA_STAGING_CONSOLE_KEY"` and provide that variable to the local Console process.
+
+Open the local Console and choose the remote source from **数据来源**, then select an instance separately. The Console forwards the remote loopback port through an SSH tunnel and reads the remote's available APIs. The remote Console can stay bound to `127.0.0.1`; SSH is the only remote connection the local Console opens. The local Console forwards only allowlisted GET requests and never runs a remote command. Adding or removing a source only changes the local connection list. The browser remembers the selected source and its instance independently.
+
+Older activity-only releases expose their live activity feed. Single-input links, reviews, tasks, memory and logs depend on the corresponding remote Console APIs. The local Console closes a tunnel after five minutes without remote reads in progress and opens it again on demand. For SSH errors, first check whether the same alias connects and permits port forwarding. A remote Console HTTP authentication failure is reported separately from an SSH authentication failure.
+
 ## Runtime boundaries
 
 ### Automatic runtime fallback
 
-The instance's `model` selector remains its primary runtime and model. Recognized
-model-service failures (network errors, timeouts, rate limits, upstream failures,
-or an empty stream) can retry the failed turn once on a backup. Backup failures
-do not recursively switch again. Cancellation, denied credentials, tool failures
-and business errors do not activate the configurable route.
+The instance's `model` selector remains its primary runtime and model. With a
+backup runtime configured (`fallbackRuntime`), recognized model-service failures
+(network errors, timeouts, rate limits, upstream failures, or an empty stream) can
+retry the failed turn once on the backup. There is no backup by default: a switch
+spends another runtime's quota, often another account's, so without one the owner
+decides where to go (see below). Backup failures do not recursively switch again.
+Cancellation, denied credentials, tool failures and business errors do not
+activate the configurable route.
 
 Configure `agents[]` in `config.json`, then restart the instance:
 
@@ -505,8 +550,10 @@ Configure `agents[]` in `config.json`, then restart the instance:
 
 These are fields of an existing agent entry, not a complete deployment manifest.
 `primaryRuntime` is optional: it defaults to the runtime named by `model` (Claude
-for the legacy unconfigured failure policy). `fallbackRuntime` defaults to Codex.
-Both accept `codex`, `claude`, `traex`, `pi`, `opencode`, `agy`, `dsh`,
+for the legacy unconfigured failure policy). `fallbackRuntime` has no default:
+without it nothing switches automatically. Earlier releases defaulted to Codex;
+set `"fallbackRuntime": "codex"` to keep that. Both accept `codex`, `claude`,
+`traex`, `pi`, `opencode`, `agy`, `dsh`,
 `copilot`, or `droid`, subject to the same backend/connector compatibility checks as manual
 runtime selection. A primary equal to the backup disables switching.
 
@@ -529,11 +576,33 @@ changes invalidate a pending return rather than being silently overwritten.
 For deployments using environment settings, the corresponding names are
 `OV_SUPERAGENT_PRIMARY_RUNTIME`, `OV_SUPERAGENT_FALLBACK_RUNTIME`, and
 `OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS`; per-agent fields override manifest-wide
-environment defaults. `FALLBACK_MODEL` remains an optional backup-model override
-(legacy default `gpt-5.6-sol` for Codex only). For Pi and other backends, omit it
-or set it to an empty string to retain that backend's saved/configured model and
-effort. For example, Pi's existing model and `OV_SUPERAGENT_PI_EFFORT` are not
-replaced by TraeX's settings.
+environment defaults. `FALLBACK_MODEL` remains an optional backup-model override.
+Omit it or set it to an empty string to retain the backup's saved/configured model
+and effort; Codex then starts on its own default. For example, Pi's existing model
+and `OV_SUPERAGENT_PI_EFFORT` are not replaced by TraeX's settings. A model the
+backup's live catalogue no longer lists does not stop the switch: the backup starts
+on its own default, or on another model the catalogue lists, instead. The owner
+notice names what started (the backup runtime, when it runs its own default) and
+the model that was unavailable, so a stale `FALLBACK_MODEL` can be removed.
+
+The owner hears about a switch away from the primary once. Later switches away
+from it, such as each timed return that finds the primary still out of quota, are
+recorded in Activity only, until a turn succeeds on the primary. When no switch
+is possible (no backup, or the backup failing too), a recoverable failure notifies
+the owner once per runtime, and the sender is not told; later failures there are
+recorded as `MUTED` until a turn succeeds on that runtime or an explicit
+`/runtime` selection is made. Turns the backup serves do not end the primary's
+mute. A backup that fails along with the primary is reported once per outage of
+the primary. Mutes live in memory, so a restart may report once more.
+
+The notice about a failing runtime says how to move on: `/runtime <name>`, naming
+the runtimes this machine can start that are not known to be down, or
+`/model <name>`. The Core answers these commands itself, so they work while the
+model is out of quota; a request in plain words would go to that model. Where the
+owner's direct chat takes cards (Lark), the Runtime and model card follows the
+notice. A switch made this way is saved like any `/runtime` selection and has no
+timed return. Messages whose turns already failed are not answered again after
+the switch.
 
 Handoff uses Core's existing authority fence, shared outbox, and OpenViking recent
 context; it does not transfer native reasoning or guarantee exactly-once execution
@@ -563,7 +632,7 @@ Agent tools have one definition/implementation in Core `ActionService`. Codex/Tr
 - The 400 ms group window batches transport only; it creates no chat-specific native session/history/memory. A crash in the window can leave persisted messages undelivered to the runtime. This version adds no durable replay/delivery ledger for that gap.
 - Slash commands and subsequent input share an ingress barrier, but commands do not wait for the model. Read-only commands reply concurrently; session changes interrupt the old turn, start a second runtime instance (of the same runtime for `/new`, of the target for `/runtime`), atomically CAS epoch/session/authority/model in SQLite, then activate it and stop the old one. A failed start or CAS preserves cognition and leaves the old instance in use. Cross-runtime switches preflight the destination before handoff. Model/effort changes save settings without interrupting or replacing sessions, applying next turn: Codex/TraeX per-turn parameters, Pi `set_model` / `set_thinking_level` RPC, Claude process replacement resuming the same session, DSH `superagent/session/model/select` against the running session, OpenCode `session/set_config_option`, Antigravity `session/set_model`, Copilot `session.model.switchTo`, Droid `droid.update_session_settings`, Qoder `set_model` on the live session. Input is delivered only after successful application. Repeating current settings is a no-op.
 - SQLite retains active runtime/session, idempotency ledger, and OV sync outbox. Cross-runtime context comes only from recent raw OV session messages, with older raw archives queried on demand. Older OV services, including managed services, may generate Working Memory summaries; OpenViking SuperAgent neither changes that setting nor uses those summaries. Native sessions retain native compaction. OV failures allow new sessions without history, never replaying the local journal. See [OV session context](ov-session-context.md).
-- Input is one line, `[chat=… msg=… event=… time=… from=…] body`. Full chat/message/event IDs serve as tool arguments; display-name/thread representations may be shortened. `msg=` identifies the reply target and `event=` the decision. Non-chat inputs may lack `msg=` and still use `event=` for notifications. New sessions receive prior cross-chat history separated by `--- history above, new messages below ---`.
+- Input is one line, `[chat=… message_id=… event=… time=… from=…] body`. Full chat/message/event IDs serve as tool arguments; display-name/thread representations may be shortened. `message_id=` identifies the reply target and `event=` the decision. Non-chat inputs may lack `message_id=` and still use `event=` for notifications. New sessions receive prior cross-chat history separated by `--- history above, new messages below ---`.
 - Local runtimes use Core Agent tools for messaging.
 - Raw Feishu events are not stored wholesale, avoiding header tokens; bodies are retained for context.
 - Activity retains redacted short summaries of input, turns, steering, outputs, and delivery. Old entries fold in the UI rather than disappearing with business-table cleanup.

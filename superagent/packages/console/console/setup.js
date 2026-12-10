@@ -241,12 +241,20 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
     ], actions);
   }
 
+  function setupIcon() {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.innerHTML = '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>';
+    return h('span', { class: 'panel-icon info' }, svg);
+  }
+
   function intro(note = null) {
     formFor = null;
     const begin = h('button', { class: 'btn primary', onclick: () => { begin.disabled = true; send(() => client.setup.start(language)); } }, t("开始"));
     show(head(null), note,
       h('section', { class: 'panel setup-intro' },
-        h('h2', {}, t("新建、修改或删除实例")),
+        h('div', { class: 'setup-intro-head' }, setupIcon(), h('h2', {}, t("新建、修改或删除实例"))),
         h('p', {}, t("向导会依次问 OpenViking 连接、机器人的名字和角色、Agent 运行时、要接入的消息渠道，确认后扫码接入并启动。修改已有实例时只改你选的那几项。")),
         h('p', { class: 'muted' }, t("确认之前不会保存任何配置，中途可以取消。同一时间只能有一个向导在进行。")),
         h('div', { class: 'setup-actions' }, begin)));
@@ -314,7 +322,7 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       if (!state.writable) {
         show(pageHead(t("实例管理")),
           h('section', { class: 'panel setup-intro' },
-            h('h2', {}, t("先给管理台设置 API key")),
+            h('div', { class: 'setup-intro-head' }, setupIcon(), h('h2', {}, t("先给管理台设置 API key"))),
             h('p', {}, t("在网页上新建、修改或删除实例会改动这台机器，所以只对带 API key 的管理台开放。在运行 SuperAgent 的机器上执行：")),
             h('p', {}, h('span', { class: 'mono setup-command' }, 'ovsa console auth')),
             h('p', { class: 'muted' }, t("命令会生成一个 key 并重启管理台，之后刷新这个页面，用它登录。也可以继续在终端里用 "), h('span', { class: 'mono' }, 'ovsa setup'), '。')));

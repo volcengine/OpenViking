@@ -33,12 +33,14 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS', undefined);
     setEnv('FALLBACK_MODEL', undefined);
     assert.equal(getConfig().primaryRuntime, '');
-    assert.equal(getConfig().fallbackRuntime, 'codex');
+    assert.equal(getConfig().fallbackRuntime, '', 'no backup unless one is configured');
     assert.equal(getConfig().fallbackReturnAfterMs, 600_000);
+    assert.equal(getConfig().fallbackModel, '', 'a backup names no model of its own either');
     setEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', 'traex');
     setEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', 'pi');
     setEnv('OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS', '2000');
     assert.equal(getConfig().primaryRuntime, 'traex');
+    assert.equal(getConfig().fallbackRuntime, 'pi');
     assert.equal(getConfig().fallbackModel, '');
     assert.equal(getConfig().fallbackReturnAfterMs, 2000);
     setEnv('OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS', '-1');
@@ -217,6 +219,15 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_SCHEDULER', 'parallel');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_SCHEDULER must be one of: legacy, inbox, workers/);
     setEnv('OV_SUPERAGENT_SCHEDULER', undefined);
+  });
+  it('lets a task choose its own worker only on an instance that turns it on', () => {
+    setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
+    assert.equal(getConfig().taskWorkerChoice, false);
+    setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', 'true');
+    assert.equal(getConfig().taskWorkerChoice, true);
+    setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', 'false');
+    assert.equal(getConfig().taskWorkerChoice, false);
+    setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
   });
   it('takes the worker slots from the instance, the built-in counts by default', () => {
     setEnv('OV_SUPERAGENT_WORKER_SLOTS', undefined);

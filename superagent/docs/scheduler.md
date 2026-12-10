@@ -26,7 +26,7 @@ Two problems with putting every input into the running turn at once:
 
 The inbox (`packages/daemon/src/inbox.mjs`) changes when and how inputs reach the
 model, not what they look like: an input line is the same line either way, with
-the same `event=`, `msg=` and authenticated tags.
+the same `event=`, `message_id=` and authenticated tags.
 
 ### Flow
 
@@ -113,7 +113,7 @@ router ──reply_message / send_message──▶ ActionService ──▶ Conne
 ### Tasks
 
 A task is a row in `tasks` (created on first use, like `inbox_pending`): its
-origin (the input the result answers: `event=`, `msg=`, chat, thread, requester),
+origin (the input the result answers: `event=`, `message_id=`, chat, thread, requester),
 title, the router's note (≤ 30 words of routing facts, never a plan), status,
 the worker's session, and the latest summary, draft, question and artifacts.
 `task_inputs` holds every line routed to it, in order. `task_input_claims`
@@ -274,7 +274,7 @@ pull request, a document), and it takes only what is about that result:
 
 | Tool | Does |
 |---|---|
-| `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one. |
+| `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one; with `agents[].taskWorkerChoice`, also the task's own `runtime`, `model` and `effort` (see A task's own runtime, model and effort). |
 | `task_route` | Lines for a task: `owner` (something on the result it works toward or delivered; for an ended task, a new round) or `context` (background for a task at work). Refused for a stopped task, and `context` for an ended one. |
 | `task_stop` | Stops a task and its worker; only when the requester or the owner asks. |
 | `task_list` | The working set (every live task but the dormant ones, named in one line, and the 32 most recently ended), one task in detail, the tasks one person asked for (`for_event`), or a search over titles, dormant tasks included. Each line says how long a task has been working and whether its latest result was sent (how long ago, as which message). |
@@ -444,13 +444,57 @@ that is another runtime. The one exception is a runtime that cannot serve:
   as before; if it still fails, the task moves.
 
 A task that must move goes to the runtime workers are set to, when that is
-another one, else to the fallback: by default the router's `fallbackRuntime` when workers can run there. Never to a runtime that
+another one, else to the fallback: by default the router's `fallbackRuntime` when workers can run there (none unless configured). Never to a runtime that
 is out itself. One round moves at most twice for failures, so two failing
 runtimes are not tried back and forth; with nowhere to go, the failure is
 reported as before. A failure another runtime would share (a cancelled turn,
 a rejected key, a bad request) moves nothing. A turn whose worker filed its
 final report before the failure is complete: the report stands, and the
 runtime is only marked out.
+
+### A task's own runtime, model and effort
+
+With `agents[].taskWorkerChoice` on (off by default; setup's Other settings →
+按任务指定模型), `task_create` takes a task's own `runtime`, `model` and
+`effort` over the workers' settings. Off, the tool has no such fields: the
+Core refuses them in any call, so a runtime or model a person names takes no
+effect, and the tool tells the router to create the task without it and say
+so. Switching it changes only `task_create`, which the router gets with its
+tools after the restart, not its session. On:
+
+- **When.** The router passes what the owner names for the work; it may pass
+  a stronger or lighter model or effort when the work clearly calls for it,
+  and never a runtime the person did not name. The tool's description gives
+  the workers' own runtime, model and effort, and the runtimes that can start
+  on this machine with their effort levels.
+- **Who.** Only the owner's request chooses: the choice spends the owner's
+  quota. For anyone else's request the router creates the task without one
+  and tells them their choice is not applied; a call that carries one is
+  refused.
+- **Checked.** The runtime must be a worker runtime that can start here
+  (`runtimeAvailability`). The model must be an id that runtime takes, never
+  a name the catalogue lists for another runtime (the refusal tells the router
+  not to add that runtime unless the person named it), and one the runtime
+  lists here where it lists them in full (Codex's and TraeX's model cache,
+  hidden models included; Pi's models with a key; `agy models`). The effort
+  must be a level of the runtime, and of the model when that list says which.
+- **Kept.** What was asked stays with the task through its rounds and moves.
+  A task asked onto a runtime that cannot serve starts, or a fresh round
+  starts, where a task leaving that runtime would go (the workers' runtime,
+  then their fallback), and comes back to the asked runtime when a fresh
+  session starts while it serves. The asked model applies on the runtime it
+  was checked against, the asked effort on any runtime that has that level;
+  elsewhere the task takes the workers' settings for that runtime.
+- **Refused by the CLI.** A turn whose CLI refuses an asked model (Claude Code
+  "There's an issue with the selected model", Codex "The '…' model is not
+  supported") or effort (Codex relaying `unsupported_value` on
+  `reasoning.effort`) runs again at once on the workers' setting; the task
+  stops asking for it. A refusal of a model the workers' settings name fails
+  the turn as before.
+- **Told.** While a task's worker does not run as asked, the `task_create`
+  result and each `[task report]` carry a `worker:` line with what it runs on
+  and why, for the router to tell the person. `/task` shows what was asked,
+  what a CLI refused, and the moves.
 
 ### Slots
 
@@ -466,7 +510,8 @@ Configure slot counts through the daemon environment. Existing per-instance
 slot overrides in SQLite still take precedence over the environment and survive
 restart. `/tasks` shows the counts in force. The `/workers` command, including
 its settings subcommands, is no longer available. Existing fallback overrides
-also remain effective; without one, workers use the router's `fallbackRuntime`.
+also remain effective; without one, workers use the router's `fallbackRuntime`,
+and have no fallback when it is not configured.
 
 The default is the old 3 and 1. More slots buy more concurrent turns only
 while the endpoint, the machine and the router can carry them: each turn is
@@ -569,7 +614,7 @@ Antigravity keep their own session files in their homes; those are not swept.
 
 ```
 [task report] task=t3 round=2 state=done title="排查飞书名字泄露" requester=陈锦
-origin: chat=oc_... thread=omt_... source=lark msg=om_... event=...
+origin: chat=oc_... thread=omt_... source=lark message_id=om_... event=...
 summary:
 | ...
 draft:
@@ -579,7 +624,7 @@ draft:
 `round=` appears once a task has had more than one round; the origin is that
 round's. Worker text is quoted (`| `), so it cannot pass for an input line. The router
 receives the full stored draft (up to the 20,000-character reporting limit)
-and presents it with `reply_message` to the origin `msg=`. The worker writes a
+and presents it with `reply_message` to the origin `message_id=`. The worker writes a
 complete result under its fixed policy without loading the instance SOUL. The
 router applies applicable explicit SOUL instructions for reply language, tone,
 length or organization; without them it relays the draft and question as written.

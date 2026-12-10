@@ -132,16 +132,23 @@ describe('OpenViking tool client', () => {
     assert.deepEqual(request.body, {
       query: 'what do I know', limit: 20, target_uri: 'viking://resources', context_type: 'resource', score_threshold: 0.3,
     });
-    assert.match(found.text, /\[memory 81%\] viking:\/\/user\/u\/memories\/a\.md/);
+    assert.match(found.text, /\[memory, ranking score=0\.8123\] viking:\/\/user\/u\/memories\/a\.md/);
     // A person's preference says whose it is.
-    assert.match(found.text, /\[memory, preferences of 李四 70%\] viking:\/\/user\/u\/memories\/preferences\/李四\/保密\.md/);
+    assert.match(found.text, /\[memory, preferences of 李四, ranking score=0\.7\] viking:\/\/user\/u\/memories\/preferences\/李四\/保密\.md/);
     assert.equal(found.data.hits.find((hit) => hit.person).person, '李四');
     // Both skill files collapse onto the package's SKILL.md, keeping the better hit.
     assert.equal(found.data.hits.filter((hit) => hit.uri.endsWith('SKILL.md')).length, 1);
     assert.equal(found.data.hits.find((hit) => hit.type === 'skill').score, 0.75);
     assert.match(found.text, /Use openviking_read to expand a URI/);
 
-    await client(ov).search({ query: 'exact words', search_type: 'keywords' });
+    // BM25 scores can exceed one. Preserve the backend's scale in both outputs.
+    ov.state.searchResult = {
+      memories: [{ uri: 'viking://user/u/memories/a.md', score: 56.4831, abstract: 'literal match' }],
+      total: 1,
+    };
+    const searched = await client(ov).search({ query: 'exact words', search_type: 'keywords' });
+    assert.match(searched.text, /\[memory, ranking score=56\.4831\]/);
+    assert.equal(searched.data.hits[0].score, 56.4831);
     assert.deepEqual(requests(ov, 'POST /api/v1/search/search').at(-1).body, {
       query: 'exact words', limit: 10, search_type: 'keywords',
     });

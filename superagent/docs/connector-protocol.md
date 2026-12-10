@@ -158,8 +158,13 @@ every delivery. Provider-native stable event ids are preferred when available.
 `occurred_at` is UTC epoch milliseconds. `subject.type` and `subject.id` are
 required; `actor`, `content.title`, `content.text`, and `content.attachments` are
 optional. `actor.name` is an optional display name as the Connector saw it: an
-untrusted label the Core shows as `from=` for connectors other than Lark (whose
-names come from the chat roster). An actor of type `bot` or `app` is another
+untrusted label the Core shows as `from=`. For Lark the chat member roster's
+name comes first, then the event's: Lark lists at most 100 users of a chat to a
+bot, so the Lark Connector reads each message's sender name back from the
+message (once per person; a line waits at most 3 s for it, and only its own
+chat waits behind it). An actor a Lark event does not name (a reaction, a card
+click, a recall, a name read that failed) gets the name the person last had in
+that Connector's events. An actor of type `bot` or `app` is another
 bot or app, shown to the model as `sender=bot`. Each attachment is a reference with `id` and `type`, not inline bytes.
 An event such as `reminder.due` can have no actor or text and still wake the agent.
 
@@ -241,12 +246,12 @@ Generic runtime inputs retain the event semantics:
 [source=github instance=github-personal kind=issue.opened event=delivery-123 subject=issue:owner/repo#123 time=2026-10-09T10:00Z] title and body
 ```
 
-Chat input keeps `chat=`, `msg=`, thread, mentions and reply context, and also
+Chat input keeps `chat=`, `message_id=`, thread, mentions and reply context, and also
 carries `event=`. A non-chat event that can itself be answered (a mail) carries
-its reply target as `msg=` as well:
+its reply target as `message_id=` as well:
 
 ```text
-[source=email instance=email-gmail kind=email.received msg=mail:3f2a9c1b:1:18475 event=imap:3f2a9c1b:1:18475 subject=thread:gmail:1878… time=2026-10-13T08:17Z actor=email:alice@example.com] subject ⏎ From: … ⏎ [mail stored: viking://~/resources/emails/3f2a9c1b-1-18475/body.md; the first 500 of its 4210 characters are below] ⏎ [attachment 01 report.pdf (application/pdf, 1.2 MB): viking://…/attachments/01-report.pdf] ⏎ start of the body…
+[source=email instance=email-gmail kind=email.received message_id=mail:3f2a9c1b:1:18475 event=imap:3f2a9c1b:1:18475 subject=thread:gmail:1878… time=2026-10-13T08:17Z actor=email:alice@example.com] subject ⏎ From: … ⏎ [mail stored: viking://~/resources/emails/3f2a9c1b-1-18475/body.md; the first 500 of its 4210 characters are below] ⏎ [attachment 01 report.pdf (application/pdf, 1.2 MB): viking://…/attachments/01-report.pdf] ⏎ start of the body…
 ```
 The email Connector stores each mail in the owner's private OpenViking area
 before it reports it, so a mail line carries links and the start of the text;
@@ -313,7 +318,7 @@ cannot retract a delivery already submitted by Core. Outbox remains authoritativ
 for those outcomes, and a timeout must not be interpreted as proof of non-delivery.
 
 Every delivery names the input it acts on as `decision_id`: that input's
-`event=`, copied as the tag shows it; a `msg=` is never a reference, since one
+`event=`, copied as the tag shows it; a `message_id=` is never a reference, since one
 message can carry several events and a message id can equal another event's id.
 The Core resolves it to one accepted event `(instance, event_id, seq,
 scope_key)`. Event ids are unique only per instance, so an id accepted on
@@ -703,7 +708,7 @@ replies create new group messages. Opt-in DWS user delivery sends Markdown on
 With DWS CLI 1.0.70, DWS groups with `sendAs: "user"` also accept Core
 file attachments. Both actions deliver a separate file message to the
 target group and require a confirmed DWS delivery receipt.
-`msg=dtm_<group>.<message>` carries both base64url DingTalk IDs. Owner notices and
+`message_id=dtm_<group>.<message>` carries both base64url DingTalk IDs. Owner notices and
 email approvals go to the primary IM.
 
 Stream commits each event to `<dataDir>/dingtalk/state.sqlite3` before

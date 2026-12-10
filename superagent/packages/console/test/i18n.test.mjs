@@ -20,7 +20,7 @@ test('console messages have English copy with the same interpolation slots', asy
     assert.ok(translation.trim(), source);
     assert.deepEqual(slots(translation), slots(source), source);
   }
-  for (const file of ['console.js', 'service.js', 'setup.js', 'router-feedback.js']) {
+  for (const file of ['console.js', 'service.js', 'setup.js', 'channel-form.js', 'channel-add.js', 'instance-new.js', 'router-feedback.js', 'router-review.js', 'review-cases.js', 'router-input.js', 'trace-debug.js']) {
     const source = await readFile(new URL('../console/' + file, import.meta.url), 'utf8');
     for (const [, , message] of source.matchAll(/\bt\((["'])(.*?)\1/g)) {
       assert.ok(Object.hasOwn(english, message), file + ': ' + message);

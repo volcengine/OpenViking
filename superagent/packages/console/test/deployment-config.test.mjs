@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import nodeTest from 'node:test';
+import { cleanPm2ControlEnv } from '../src/pm2.mjs';
 // The Windows preview does not ship the console (docs/windows.md), so its
 // suite has no Windows behavior to measure. Keep the same cases for POSIX.
 const test = (name, ...rest) => {
@@ -143,6 +144,22 @@ test('passes timer storage selection from the manifest into the daemon environme
     applyDeploymentDaemonEnv(env, deployment);
     assert.equal(env.OV_SUPERAGENT_TIMER_STORAGE, 'sqlite');
     assert.equal(resolvedDeploymentDaemonEnv(deployment, { OV_SUPERAGENT_TIMER_STORAGE: 'ov' }).OV_SUPERAGENT_TIMER_STORAGE, 'ov');
+  });
+});
+
+test('DF_BASH_SANDBOX reaches the daemon from the manifest and the shell that runs ovsa', () => {
+  const manifest = validManifest();
+  withManifest(manifest, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, {}).DF_BASH_SANDBOX, undefined);
+    const shell = cleanPm2ControlEnv({ HOME: os.homedir(), DF_BASH_SANDBOX: '1' });
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, shell).DF_BASH_SANDBOX, '1');
+  });
+  manifest.env.DF_BASH_SANDBOX = '1';
+  withManifest(manifest, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(deployment.ignoredFields, []);
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, {}).DF_BASH_SANDBOX, '1');
   });
 });
 
@@ -729,6 +746,25 @@ test('the scheduler is workers unless an instance picks legacy or the inbox, and
   broken.agents[0].scheduler = 'parallel';
   withManifest(broken, (manifestPath) => {
     assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.scheduler must be legacy or inbox or workers/);
+  });
+});
+
+test('a task chooses its own worker only on an instance that turns it on, always pinned in the daemon env', () => {
+  const manifest = validManifest();
+  manifest.agents[1].taskWorkerChoice = true;
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_TASK_WORKER_CHOICE: 'true' };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').taskWorkerChoice, false);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_TASK_WORKER_CHOICE, 'false', 'neither the shell nor another instance leaks in');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_TASK_WORKER_CHOICE, 'true');
+  });
+  const broken = validManifest();
+  broken.agents[0].taskWorkerChoice = 'on';
+  withManifest(broken, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.taskWorkerChoice must be a boolean/);
   });
 });
 

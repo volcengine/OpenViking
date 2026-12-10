@@ -711,8 +711,10 @@ async function askMailboxes(ctx, state) {
 // The instance's on/off settings, under 其他设置, and what each is when the
 // manifest does not say. OpenViking memory has no switch here: OpenViking SuperAgent always
 // owns it (agents[].ovAutoRecall stays a config-file-only option).
-const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false });
+const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false, taskWorkerChoice: false });
 // Switching one of these changes the model's policy: a new session.
+// taskWorkerChoice changes only task_create's fields, which the model gets
+// with its tools after the restart on save; its session stays.
 const POLICY_SWITCHES = new Set(['meetingNotes']);
 
 // The default listen levels setup offers, in the order 其他设置 cycles them;
@@ -852,16 +854,28 @@ const LISTEN_SETTING = () => ({ label: t('群里叫醒它', 'Woken in groups by'
 const JUDGE_SETTING = () => ({ label: t('判定后端', 'Judge backend'),
   hint: t('「判断相关时」用的小模型：每批没叫醒它的群消息问它一次', 'the small model "when judged relevant" asks, once per batch of group lines nothing else woke it for') });
 
+// `workers`: a switch only an instance on the workers scheduler has.
 const SWITCHES = () => [
   { key: 'meetingNotes', label: t('会议纪要入库', 'Meeting notes'),
     hint: t('你参加的飞书会议，智能纪要和文字记录存进 OpenViking；一台机器上只有一个实例能开',
       'the Feishu/Lark AI notes and transcripts of your meetings go into OpenViking; one instance per machine') },
+  { key: 'taskWorkerChoice', label: t('按任务指定模型', 'Per-task model'), workers: true,
+    hint: t('开：任务可按你点名换 Runtime、模型和档位（只认你本人），活很重或很轻时也会自己调模型和档位；关：都按 /worker 的设置跑',
+      'on: a task runs on the runtime, model or effort you name (only yours), and on a stronger or lighter model or effort when the work clearly calls for it; off: every task runs on the /worker settings') },
 ];
+
+// The switches an instance has: the per-task worker choice only where it runs
+// the workers scheduler, as a saved instance says (workers when it does not)
+// or as build() sets it for a new one.
+function switchesOf(state, current) {
+  const workers = current ? (current.scheduler ?? 'workers') === 'workers' : WORKER_RUNTIMES.includes(state.runtime?.id);
+  return SWITCHES().filter((entry) => !entry.workers || workers);
+}
 
 const onOff = (value) => (value ? t('开', 'on') : t('关', 'off'));
 
-function switchesShown(state) {
-  const on = SWITCHES().filter(({ key }) => state.switches[key]).map(({ label }) => label);
+function switchesShown(state, { current } = {}) {
+  const on = switchesOf(state, current).filter(({ key }) => state.switches[key]).map(({ label }) => label);
   const switches = on.length ? t(`开着：${list(on)}`, `on: ${list(on)}`) : t('都关着', 'all off');
   const judge = state.judge ? ` · ${JUDGE_SETTING().label}${t('：', ': ')}${judgeShown(state.judge)}` : '';
   return `${LISTEN_SETTING().label}${t('：', ': ')}${listenLabel(state.listen)}${judge} · ${switches}`;
@@ -884,7 +898,7 @@ async function askSwitches(ctx, state) {
       prompter.rewind(mark);
       if (notice) prompter.warn(notice);
       notice = null;
-      const switches = SWITCHES();
+      const switches = switchesOf(state, ctx.current);
       const listen = LISTEN_SETTING();
       const judge = JUDGE_SETTING();
       const labelWidth = Math.max(width(listen.label), width(judge.label), ...switches.map(({ label }) => width(label))) + 2;
@@ -2205,7 +2219,12 @@ async function setupFlow({
     const before = current ? connectorsOf(current) : [];
     return ims(state).filter((im) => !before.includes(im) || (im === 'lark' && larkSource(state, current) !== 'keep'));
   };
-  const pinned = () => (state.runtime.binEnv && state.runtime.bin ? { [state.runtime.binEnv]: state.runtime.bin } : {});
+  const pinned = () => ({
+    ...(state.runtime.binEnv && state.runtime.bin ? { [state.runtime.binEnv]: state.runtime.bin } : {}),
+    ...(state.runtime.id === 'deerflow' && (probeEnv.DEER_FLOW_CONFIG_PATH || probeEnv.DEERFLOW_CONFIG)
+      ? { DEER_FLOW_CONFIG_PATH: probeEnv.DEER_FLOW_CONFIG_PATH || probeEnv.DEERFLOW_CONFIG }
+      : {}),
+  });
   const manifestWith = (agent) => (current
     ? withChangedInstance(manifest, agent, pinned()) : withInstance(manifest, { ...agent, port }, pinned()));
   // The whole instance is known before any scan, so a manifest the daemon

@@ -60,6 +60,17 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_COPILOT_EFFORT',
   'OV_SUPERAGENT_DROID_MODEL',
   'OV_SUPERAGENT_DROID_EFFORT',
+  'OV_SUPERAGENT_DEERFLOW_MODEL',
+  'OV_SUPERAGENT_DEERFLOW_EFFORT',
+  'OV_SUPERAGENT_DEERFLOW_SUBAGENTS',
+  'OV_SUPERAGENT_DEERFLOW_RECURSION_LIMIT',
+  'DEERFLOW_BIN',
+  'DEERFLOW_PYTHON',
+  'DEERFLOW_CONFIG',
+  'DEERFLOW_EXTENSIONS_CONFIG',
+  'DEER_FLOW_CONFIG_PATH',
+  'DEER_FLOW_EXTENSIONS_CONFIG_PATH',
+  'DF_BASH_SANDBOX',
   'OV_SUPERAGENT_QODER_MODEL',
   'OV_SUPERAGENT_QODER_MCP_CONFIG',
   'OV_SUPERAGENT_QODER_SITE',
@@ -135,6 +146,7 @@ const AGENT_FIELDS = Object.freeze([
   'soulUri',
   'groupAddressedOnly',
   'scheduler',
+  'taskWorkerChoice',
   'model',
   'primaryRuntime',
   'fallbackRuntime',
@@ -392,7 +404,7 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.port must be an integer between 1 and 65535`);
   }
   const model = manifestString(value.model, `${label}.model`);
-  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'opencode', 'agy', 'dsh', 'copilot', 'droid', 'qoder'];
+  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'opencode', 'agy', 'dsh', 'copilot', 'droid', 'qoder', 'deerflow'];
   for (const field of ['primaryRuntime', 'fallbackRuntime']) {
     if (value[field] !== undefined && !runtimeIds.includes(value[field])) throw new Error(`${label}.${field} must name a supported runtime`);
   }
@@ -483,6 +495,9 @@ function parseAgent(value, index, ignored) {
   if (value.scheduler !== undefined && !SCHEDULERS.includes(value.scheduler)) {
     throw new Error(`${label}.scheduler must be ${SCHEDULERS.join(' or ')}`);
   }
+  if (value.taskWorkerChoice !== undefined && typeof value.taskWorkerChoice !== 'boolean') {
+    throw new Error(`${label}.taskWorkerChoice must be a boolean`);
+  }
   if (value.meetingNotes !== undefined && typeof value.meetingNotes !== 'boolean') {
     throw new Error(`${label}.meetingNotes must be a boolean`);
   }
@@ -539,6 +554,9 @@ function parseAgent(value, index, ignored) {
     ovSkillRecall: value.ovSkillRecall ?? true,
     soulUri: value.soulUri ?? null,
     scheduler: value.scheduler ?? 'workers',
+    // Whether the router may ask a task's own worker runtime, model and
+    // effort (workers scheduler). Off unless the owner turns it on.
+    taskWorkerChoice: value.taskWorkerChoice ?? false,
     // Legacy: when on, the daemon writes "*": "mention" into a listen.json
     // without "*" at start. Setup moves it into listen.json and drops it.
     // TODO(2027-03-01): Remove no later than this date, with OV_SUPERAGENT_GROUP_ADDRESSED_ONLY.
@@ -845,6 +863,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   // TODO(2027-03-01): Remove no later than this date, with the field: it only seeds listen.json's "*".
   env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
+  env.OV_SUPERAGENT_TASK_WORKER_CHOICE = agent.taskWorkerChoice ? 'true' : 'false';
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
   // Set or removed, so another instance's consent never leaks in.
   if (agent.privacyConsent) env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON = JSON.stringify(agent.privacyConsent.capabilities);
@@ -885,6 +904,8 @@ function consoleTargetsFor(deployment) {
 
 module.exports = {
   AGENT_FIELDS,
+  BUILTIN_CHANNELS,
+  BUILTIN_CONNECTORS,
   INSTANCE_ID,
   LISTEN_JUDGE_APIS,
   LISTEN_JUDGE_KEY_ENV,

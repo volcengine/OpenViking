@@ -360,6 +360,30 @@ export const RUNTIME_CATALOG = Object.freeze({
       agentTools: 'core',
     },
   }),
+  deerflow: runtimeDefinition({
+    id: 'deerflow',
+    // Daemon writes isolated config.yaml (memory.enabled: false) and
+    // extensions_config.json (OpenViking MCP stripped, Core's personal_agent
+    // mounted) under the process's private dir (ov-isolation.mjs).
+    ovIsolation: 'config-home',
+    aliases: ['deerflow', 'deer-flow'],
+    directAliases: ['deerflow', 'deer-flow'],
+    canonicalDefault: 'deerflow',
+    efforts: ['minimal', 'low', 'medium', 'high'],
+    // Embedded DeerFlowClient driven over NDJSON JSON-RPC via deerflow-bridge.py:
+    // SQLite-persisted threads, live list_models() + reasoning effort catalog,
+    // mid-turn steering via before_model middleware, and in-place cancellation.
+    capabilities: {
+      modelCatalog: 'dynamic',
+      effortControl: 'selectable',
+      activeInput: 'steer',
+      scopePolicy: 'any',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: false,
+      agentTools: 'core',
+    },
+  }),
 });
 
 export const RUNTIME_IDS = frozenStrings(Object.keys(RUNTIME_CATALOG));
@@ -627,7 +651,8 @@ export function parseRuntimeModelSelector(value) {
   };
 }
 
-function staticModelRuntime(model) {
+// The runtime whose static catalogue names this model, or null.
+export function staticModelRuntime(model) {
   return RUNTIME_IDS.find((id) => RUNTIME_CATALOG[id].models.includes(model)) ?? null;
 }
 

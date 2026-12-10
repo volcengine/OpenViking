@@ -285,7 +285,7 @@ describe('Pi runtime: start', () => {
     assert.deepEqual(agent.state, { connected: true, activeTurn: 0, queued: 0 });
     assert.deepEqual([store.global().runtime, store.global().sessionId, store.global().sessionReady], ['pi', agent.threadId, true]);
 
-    await deliver(agent, '[chat=oc_now12345678 msg=om_now12345678] current request', 7);
+    await deliver(agent, '[chat=oc_now12345678 message_id=om_now12345678] current request', 7);
     const [prompt] = persistent[0].prompts;
     assert.match(prompt, /daemon OpenViking context/);
     assert.match(prompt, /earlier question/);

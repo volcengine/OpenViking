@@ -17,7 +17,7 @@ import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-in
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
-import { settingsModels } from './settings-models.mjs';
+import { settingsModels, workerModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, listenStatusText, nextDraft, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
@@ -37,7 +37,7 @@ import { pruneLarkMedia } from './lark-media.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
 import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
-import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
+import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent, withLastKnownName } from './lark-message-events.mjs';
 import { LarkMessageEdits } from './lark-message-edits.mjs';
 import { ListenFile, seedDefaultLevel } from './listen-config.mjs';
 import { migrateDingTalkPolicy, migrateOneBotPolicy } from './policy-migration.mjs';
@@ -244,8 +244,11 @@ export class PersonalAgentDaemon {
       await this.meeting.prepare();
       // Best-effort member roster so inbound lines carry display names instead
       // of id stubs. The formatters read it through the process-wide resolver.
+      // Past the member list's cap, a mention finds the people the chat has
+      // shown by name.
       this.roster = new ChatRoster({
         fetchMembers: (chatId) => this.connectors.listChatMembers(chatId),
+        seenMembers: (chatId) => this.store.chatPeople(chatId),
         logger: this.logger.child({ component: 'roster' }),
       });
       registerNameResolver((chatId, userId) => this.roster.nameForId(chatId, userId));
@@ -362,6 +365,12 @@ export class PersonalAgentDaemon {
         isOwner: (event) => this.connectors.isOwner(event),
         mentionTarget: (event) => this.connectors.mentionTarget(event),
         isStopping: () => this.shuttingDown,
+        // Without a backup the owner chooses where the agent goes: the notice
+        // names the runtimes this machine can start, and the Runtime and model
+        // card follows it where the owner's direct chat takes cards.
+        switchOptions: () => Object.entries(this.runtimesAvailableHere())
+          .filter(([, state]) => state?.available === true).map(([id]) => id),
+        switchCard: () => this.ownerSettingsCard(),
       });
       // The inbox scheduler (agents[].scheduler): inputs that arrive while
       // the model works wait here, and the model reads them at a checkpoint.
@@ -422,7 +431,13 @@ export class PersonalAgentDaemon {
           logger: this.logger.child({ component: 'tasks' }),
           recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         });
-        this.actions.attachTasks(this.tasks, { runtime: () => this.workerSettings.forNewWork(), supports: (id) => executor.supports(id) });
+        this.actions.attachTasks(this.tasks, {
+          runtime: () => this.workerSettings.forNewWork(),
+          supports: (id) => executor.supports(id),
+          available: (id) => this.runtimesAvailableHere()[id]?.available === true,
+          modelFor: (id) => this.workerSettings.modelFor(id),
+          models: (id) => workerModels(id, this.config),
+        });
       }
       this.harness = new Harness({
         listen: new Listen({
@@ -455,9 +470,9 @@ export class PersonalAgentDaemon {
         roster: this.roster,
         liveness: this.liveness,
         recall: this.recall,
-        prepareEvent: (event) => event.source !== 'lark' ? event
-          : event.kind === 'message.action' ? resolveCardAction(this.store.db, event, this.config.profile)
-            : LARK_MESSAGE_EVENT_KINDS.has(event.kind) ? resolveLarkMessageEvent(this.store.db, event) : event,
+        prepareEvent: (event) => event.source !== 'lark' ? event : withLastKnownName(this.store,
+          event.kind === 'message.action' ? resolveCardAction(this.store.db, event, this.config.profile)
+            : LARK_MESSAGE_EVENT_KINDS.has(event.kind) ? resolveLarkMessageEvent(this.store.db, event) : event),
         eventHandler: (event) => {
           // A choice on the Runtime and model card: the Core redraws or
           // applies it (handleSettingsCard); it never reaches the model.
@@ -543,6 +558,7 @@ export class PersonalAgentDaemon {
               summary: `控制台 /${command}`, status: ok ? 'OK' : 'FAILED',
             }),
             logger: this.logger,
+            tasks: this.tasks,
           });
         } catch (error) {
           this.logger.warn('console_router_control_unavailable', { error: safeError(error) });
@@ -771,10 +787,14 @@ export class PersonalAgentDaemon {
   // Who the agent is, for the judge asked about a line's chat: names, owner,
   // the soul's opening, open tasks, the chat and its focus. The judge
   // sanitizes and clips every string. A Lark chat's roster is warmed first,
-  // as before a delivery, so the profile, the batch and its context name
-  // their senders; elsewhere the owner is named as their own lines name them.
+  // as before a delivery (waited for only when the line does not name its
+  // sender), so the profile, the batch and its context name their senders;
+  // elsewhere the owner is named as their own lines name them.
   async judgeProfile(event) {
-    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
+    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') {
+      const warming = this.roster?.warm(event.chatId);
+      if (!event.senderName) await warming;
+    }
     const instance = event.connectorInstance ?? event.source;
     const owner = this.connectors.owner(instance);
     return {
@@ -825,6 +845,14 @@ export class PersonalAgentDaemon {
       this._runtimesHere = { at: now, value: runtimeAvailability(this.config) };
     }
     return this._runtimesHere.value;
+  }
+
+  // The Runtime and model card as /runtime draws it for the owner: what an
+  // owner notice about a failing runtime offers to switch on (FailurePolicy).
+  async ownerSettingsCard() {
+    const snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
+    return settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config),
+      settings: this.workerSettings ?? null, saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
   }
 
   // A choice on the Runtime and model card, made in the direct chat it was

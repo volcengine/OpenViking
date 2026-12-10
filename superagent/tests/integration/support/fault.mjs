@@ -135,6 +135,35 @@ export const MODEL_FAULT = {
       return { env: { TRAE_HOME: dir, SA_IT_FAULT_KEY: 'sa-it-fault' } };
     },
   },
+  // DeerFlow reads its model endpoint from `config.yaml` (`$DEER_FLOW_HOME/config.yaml`
+  // when `DEER_FLOW_CONFIG_PATH` is cleared).
+  deerflow: {
+    breaks: ['deerflow'],
+    how: 'a model provider in config.yaml of a temporary DEER_FLOW_HOME',
+    build: (gateway, dir) => {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(dir, 'config.yaml'), [
+        'models:',
+        `  - name: ${PROVIDER}`,
+        `    display_name: ${PROVIDER}`,
+        '    use: langchain_openai:ChatOpenAI',
+        '    model: fault-model',
+        `    base_url: "${gateway.url}/v1"`,
+        '    api_key: "sa-it-fault"',
+        '    max_retries: 0',
+        '    timeout: 15.0',
+        'llm_call:',
+        '  retry_max_attempts: 1',
+        'sandbox:',
+        '  use: deerflow.sandbox.local:LocalSandboxProvider',
+        '',
+      ].join('\n'));
+      return {
+        env: { DEER_FLOW_HOME: dir, DEER_FLOW_CONFIG_PATH: '', DEERFLOW_CONFIG: '' },
+        model: PROVIDER,
+      };
+    },
+  },
   dsh: { blocked: 'its model routes live in a profile inside its own config home, written by `ovsa dsh model`, and the suite has not pinned the shape of that file' },
   opencode: { blocked: 'its provider options are copied into a daemon-owned config home, and whether a base url planted in the operator\'s survives that copy is unverified' },
   copilot: { blocked: 'the product\'s source shows no provider or base-url setting for it' },

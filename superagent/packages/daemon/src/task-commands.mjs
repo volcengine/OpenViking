@@ -113,9 +113,23 @@ function state(task, now) {
   return `${STATUS[task.status] ?? task.status} · ${elapsed(task, now)}`;
 }
 
+// A task that left the runtime it was asked onto, or one that could not serve.
+function moved(task) {
+  return `已从 ${task.movedFrom} 切到 ${task.runtime}`;
+}
+
 // What else marks a task in a list: more than one round, the task it follows.
 function extras(task) {
-  return [...(task.round > 1 ? [`${task.round} 次请求`] : []), ...(task.parent_id ? [`跟进 ${task.parent_id}`] : [])];
+  return [
+    ...(task.round > 1 ? [`${task.round} 次请求`] : []),
+    ...(task.parent_id ? [`跟进 ${task.parent_id}`] : []),
+    // What task_create asked its worker to run on, a runtime it had to leave,
+    // and what a worker's CLI refused of it.
+    ...(task.movedFrom ? [moved(task)] : task.asked_runtime ? [`指定 ${task.asked_runtime}`] : []),
+    ...(task.asked_model ? [`模型 ${task.asked_model}`] : []),
+    ...(task.asked_effort ? [`档位 ${task.asked_effort}`] : []),
+    ...(task.refused ?? []).map((entry) => `${entry.runtime} 不支持${entry.what === 'model' ? '模型' : '档位'} ${entry.value}`),
+  ];
 }
 
 // What became of its latest result, for a task that has one to show.
@@ -405,7 +419,7 @@ function detailParts(task, now) {
       reason: HANDOVER_REASON[handover.reason] ?? handover.reason, pending: !handover.taken_at_ms,
     })),
     children: task.children.map((child) => `${child.id}（${STATUS[child.status] ?? child.status}）`).join('、'),
-    runtime: task.runtime ? `${task.runtime}${task.model ? ` · 模型 ${task.model}` : ''}${task.effort ? ` · 档位 ${task.effort}` : ''}` : '',
+    runtime: task.runtime ? `${task.runtime}${task.model ? ` · 模型 ${task.model}` : ''}${task.effort ? ` · 档位 ${task.effort}` : ''}${task.movedFrom ? `（${moved(task)}）` : ''}` : '',
     artifacts: JSON.parse(task.artifacts_json || '[]').slice(0, 5),
     dir: `${task.workdir}${task.dir?.removed_at_ms ? '（已清理）' : task.dir?.pruned_at_ms ? '（依赖目录已清理）' : ''}`,
   };
@@ -480,6 +494,9 @@ export function executeWorkerCommand(command, { event, connectors, tasks, settin
     ['备选 Runtime', fallback ?? '未设置'],
     ['模型', supported ? model.model ?? 'CLI 默认' : '—'],
     ['推理档位', supported ? model.effort ?? 'CLI 默认' : '—'],
+    // agents[].taskWorkerChoice (setup's 其他设置): whether the router may ask
+    // a task's own.
+    ['按任务指定模型', settings.taskChoice?.() ? '开：router 可为单个任务指定 Runtime、模型和档位' : '关（ovsa setup 的其他设置里可开）'],
   ];
   const counts = [
     ['常规槽位', `${slots.used} / ${slots.of}`],

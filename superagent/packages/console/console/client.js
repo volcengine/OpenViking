@@ -31,10 +31,14 @@
 // response's nextBefore as `before` for the older page; null means no more.
 
 export class ConsoleError extends Error {
-  constructor(status, code) {
+  constructor(status, code, details = null) {
     super(code);
     this.status = status;
     this.code = code;
+    if (details) {
+      if (details.fieldErrors) this.fieldErrors = details.fieldErrors;
+      if (details.message) this.detailMessage = details.message;
+    }
   }
 }
 
@@ -97,7 +101,7 @@ export class ConsoleError extends Error {
  * @property {string | null} sender
  * @property {string} text
  * @property {string | null} messageType
- * @property {'reply' | 'task' | 'silent' | 'reaction' | 'covered' | 'queued' | 'processing' | 'missing' | 'unrecorded'} decision
+ * @property {'reply' | 'task' | 'silent' | 'reaction' | 'recorded' | 'covered' | 'queued' | 'processing' | 'missing' | 'unrecorded'} decision
  * @property {string | null} group  Rounds one decision settled share a group.
  * @property {number | null} epoch  The router session the message went to.
  * @property {{ id: string, title: string, status: string, runtime: string | null, reopened: boolean }[]} tasks
@@ -132,7 +136,7 @@ export class ConsoleError extends Error {
  * @property {object} detail  Per kind: toolName, input, output, runtime, inboundSeqs, durationMs, …
  *
  * @typedef {{ activities: Activity[], nextBefore: number | null,
- *   focus: { seq: number, missing?: true, from?: number, to?: number | null, truncated?: boolean } | null }} ActivityPage
+ *   focus: { seq: number | null, missing?: true, from?: number, to?: number | null, truncated?: boolean } | null }} ActivityPage
  *   activities are oldest first; focus is set when one message's turn was asked for.
  *
  * @typedef {{ id: string, title: string, status: 'running' | 'waiting' | 'done' | 'blocked' | 'dropped' | 'failed' | 'stopped' | string,
@@ -142,11 +146,11 @@ export class ConsoleError extends Error {
  * @typedef {TaskSummary & {
  *   note: string, request: string, summary: string, draft: string, question: string, artifacts: string[],
  *   rounds: { round: number, requester: string | null, openedAt: number, endedAt: number | null, outcome: string | null }[],
- *   inputs: { role: string, text: string, at: number, deliveredAt: number | null }[],
+ *   inputs: { role: string, round?: number | null, text: string, at: number, deliveredAt: number | null }[],
  *   reports: { state: string, summary: string, at: number, settledAt: number | null }[],
  *   finalReport: { state: string, draft: string, at: number } | null,
  *   timeline: { kind: 'task.created' | 'task.turn_started' | 'task.turn_completed' | 'task.reported' | 'task.reopened' | 'task.ended'
- *     | 'task.runtime_switched' | 'task.delivered' | 'task.unrelayed', detail: string, at: number }[],
+ *     | 'task.runtime_switched' | 'task.delivered' | 'task.unrelayed' | 'task.report_settled' | 'task.report_silent' | 'task.report_handed_back' | 'task.report_queued' | 'task.report_sent' | 'task.report_uncertain', detail: string, at: number }[],
  *   hasSession: boolean }} Task
  *
  * @typedef {{ runtime: string | null, state: 'ok' | 'none' | 'missing' | 'unsupported',
@@ -176,7 +180,7 @@ export class ConsoleError extends Error {
  *
  * @typedef {{ count: number, lastAt: number | null }} Archive  entries in one of the daemon's archives in OpenViking
  * @typedef {{ id: number, seq: number | null, at: number, from: string | null, source: string | null, chatType: string | null,
- *   chatName: string | null, ownerFiles: number, senderFiles: number, search: 'off' | 'hits' | 'none' | 'timeout' | 'failed',
+ *   chatName: string | null, ownerFiles: number, senderFiles: number, search: 'unknown' | 'off' | 'hits' | 'none' | 'timeout' | 'failed',
  *   hits: { uri: string, category: string, score: number }[] }} AttachedMemory  what the daemon attached to one line
  * @typedef {{ state: 'ok' | 'not_configured' | 'unreachable' | 'unauthorized' | 'error',
  *   sync: { synced: number, archived: number, archivedAt: number | null, pending: number } | null,
@@ -216,11 +220,12 @@ export class ConsoleError extends Error {
  *   lines: { at: number | null, level: string | null, text: string, detail: string }[] }} Logs
  */
 
-export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globalThis.fetch } = {}) {
+export function createConsoleClient({ baseUrl = '', source = null, apiKey = null, fetch = globalThis.fetch } = {}) {
   function url(path, query = {}) {
     query ??= {};
     const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value != null));
-    return `${baseUrl}${path}${params.size ? `?${params}` : ''}`;
+    const target = source ? `/api/sources/${encodeURIComponent(source)}${path.slice('/api'.length)}` : path;
+    return `${baseUrl}${target}${params.size ? `?${params}` : ''}`;
   }
 
   // `body`, when given, is sent as JSON with POST.
@@ -239,12 +244,15 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
   async function get(path, query, sent) {
     const response = await request(path, query, sent);
     const body = await response.json().catch(() => null);
-    if (!response.ok) throw new ConsoleError(response.status, body?.error ?? 'error');
+    if (!response.ok) throw new ConsoleError(response.status, body?.error ?? 'error', body);
     if (!body || typeof body !== 'object') throw new ConsoleError(response.status, 'malformed');
     return body;
   }
 
   return {
+    sources: () => get('/api/sources'),
+    addSource: (input) => get('/api/sources', undefined, input),
+    deleteSource: (id) => get(`/api/sources/${encodeURIComponent(id)}/delete`, undefined, {}),
     /** @returns {Promise<{ instances: Instance[] }>} */
     instances: () => get('/api/instances'),
 
@@ -273,6 +281,17 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
       cancel: (id) => get(`/api/setup/sessions/${id}/cancel`, undefined, {}),
     },
 
+    /** Standalone form-based instance creation (#/instances/new). */
+    newInstance: {
+      preflight: ({ refresh = false } = {}) => get('/api/setup/new-instance/preflight', refresh ? { refresh: '1' } : {}),
+      checkOv: (body) => get('/api/setup/new-instance/check-ov', undefined, body),
+      checkDsh: (body) => get('/api/setup/new-instance/check-dsh', undefined, body),
+      startFlow: (body) => get('/api/setup/new-instance/flows', undefined, body),
+      readFlow: (id, { version } = {}) => get(`/api/setup/new-instance/flows/${id}`, { version: version || undefined }),
+      submitFlowInput: (id, value) => get(`/api/setup/new-instance/flows/${id}/input`, undefined, { value }),
+      cancelFlow: (id) => get(`/api/setup/new-instance/flows/${id}/cancel`, undefined, {}),
+    },
+
     /** The routes of one instance. */
     instance(id) {
       const base = `/api/instances/${encodeURIComponent(id)}`;
@@ -283,22 +302,54 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
         runtime: () => get(`${base}/runtime`),
         dsh: () => get(`${base}/dsh`),
         saveDsh: payload => get(`${base}/dsh`, null, payload),
-        /** @returns {Promise<Conversation>} */
-        conversation: ({ before } = {}) => get(`${base}/conversation`, { before }),
+        /** The page ending at a message seq, or an older page by receipt activity id. @returns {Promise<Conversation | null>} */
+        conversation: async ({ before, seq } = {}) => {
+          if (seq == null) return get(`${base}/conversation`, { before });
+          // The existing conversation cursor is exclusive and uses activity IDs.
+          // Resolve the message through the trace API so this also works on older remote consoles.
+          const { activities } = await get(`${base}/activity`, { seq });
+          const receipt = activities.findLast((row) => row.kind === 'message.received' && row.inboundSeq === seq);
+          if (receipt && Number.isSafeInteger(receipt.id + 1)) {
+            const page = await get(`${base}/conversation`, { before: receipt.id + 1 });
+            if (page.rounds.some((round) => round.seq === seq)) return page;
+          }
+          // IM messages are stored independently of their receipt in the activity journal.
+          const review = await get(`${base}/review-case`, { seq }).catch((error) => {
+            if (error.code === 'review_case_not_found') return null;
+            if (['remote_review_unavailable', 'not_found'].includes(error.code)) {
+              throw new ConsoleError(404, 'conversation_lookup_unavailable');
+            }
+            throw error;
+          });
+          if (!review) return null;
+          if (review.anchor?.seq !== seq) throw new ConsoleError(502, 'malformed');
+          throw new ConsoleError(404, 'conversation_trace_unavailable');
+        },
         /**
          * The newest page, or one of: `before` an id (the older page), `after` an id (rows since, for polling),
          * `seq` (the turn that took that message up).
          * @returns {Promise<ActivityPage>}
          */
-        activity: ({ before, after, seq } = {}) => get(`${base}/activity`, { before, after, seq }),
+        activity: ({ before, after, seq, input } = {}) => get(`${base}/activity`, { before, after, seq, input }),
         /** Every live task and the most recent ended ones. @returns {Promise<{ enabled: boolean, tasks: TaskSummary[] }>} */
         tasks: () => get(`${base}/tasks`),
         /** @returns {Promise<Task>} */
         task: (taskId) => get(`${base}/tasks/${encodeURIComponent(taskId)}`),
         /** @returns {Promise<TaskSession>} */
         taskSession: (taskId) => get(`${base}/tasks/${encodeURIComponent(taskId)}/session`),
+        /** Stops a running, queued, or waiting task. */
+        stopTask: (taskId, body = {}) => get(`${base}/tasks/${encodeURIComponent(taskId)}/stop`, undefined, body),
+        reviewFlow: (options) => get(`${base}/review-flow`, options),
+        reviewInbox: (options) => get(`${base}/review-inbox`, options),
+        reviewCase: (options) => get(`${base}/review-case`, options),
         /** @returns {Promise<Channels>} */
         channels: () => get(`${base}/channels`),
+        channelCatalog: () => get(`${base}/channels/catalog`),
+        addChannel: (body) => get(`${base}/channels`, undefined, body),
+        startChannelFlow: (body) => get(`${base}/channels/flows`, undefined, body),
+        readChannelFlow: (flowId, { version } = {}) => get(`${base}/channels/flows/${flowId}`, { version: version || undefined }),
+        submitChannelFlowInput: (flowId, value) => get(`${base}/channels/flows/${flowId}/input`, undefined, { value }),
+        cancelChannelFlow: (flowId) => get(`${base}/channels/flows/${flowId}/cancel`, undefined, {}),
         /** @returns {Promise<LarkProfile>} */
         lark: () => get(`${base}/channels/lark`),
         /**
@@ -317,6 +368,7 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
         chat: (chatId, { before } = {}) => get(`${base}/chats/${encodeURIComponent(chatId)}`, { before }),
         /** @returns {Promise<OpenViking>} */
         openviking: () => get(`${base}/openviking`),
+        memoryInput: (activity) => get(`${base}/openviking/input-memory`, { activity }),
         memorySoul: () => get(`${base}/openviking/soul`),
         memoryArchive: (kind, id) => get(`${base}/openviking/archives/${kind}`, { id }),
         routerControls: () => get(`${base}/router`),
@@ -352,7 +404,7 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
          * rotated or grew past one read.
          * @returns {Promise<Logs>}
          */
-        logs: ({ stream = 'out', after } = {}) => get(`${base}/logs`, { stream, after: after || undefined }),
+        logs: ({ stream = 'out', after, before } = {}) => get(`${base}/logs`, { stream, after: after || undefined, before }),
       };
     },
   };

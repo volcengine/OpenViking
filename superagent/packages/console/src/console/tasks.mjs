@@ -8,6 +8,9 @@ import { recentTranscript } from '../../../daemon/src/worker-transcript.mjs';
 import { sessionFile } from '../../../daemon/src/worker-executor.mjs';
 import { clip, marks, parseJson, withDatabase } from './instance.mjs';
 
+const WORKER_SLOTS = 3;
+const RESERVED_SLOTS = 1;
+
 function taskSummary(row) {
   return {
     id: row.id,
@@ -18,6 +21,8 @@ function taskSummary(row) {
     model: row.model || null,
     effort: row.effort || null,
     requester: row.requester_name,
+    question: clip(row.question, 160),
+    summary: clip(row.summary || row.draft, 160),
     turns: row.turns,
     createdAt: row.created_at_ms,
     updatedAt: row.updated_at_ms,
@@ -28,14 +33,37 @@ function taskSummary(row) {
 // Tasks: every live task and the most recent ended ones.
 export function readTasks(agent, { limit = 60 } = {}) {
   return withDatabase(agent, (reader) => {
-    if (!reader.has('tasks')) return { enabled: agent.scheduler === 'workers', tasks: [] };
+    const enabled = agent.scheduler === 'workers';
+    const int = (value, fallback) => {
+      const parsed = Number.parseInt(value ?? '', 10);
+      return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
+    };
+    const slotLimit = int(reader.setting('worker_slots'), WORKER_SLOTS);
+    const reservedLimit = int(reader.setting('worker_reserved_slots'), RESERVED_SLOTS);
+    if (!reader.has('tasks')) {
+      return {
+        enabled,
+        slots: enabled ? { used: 0, of: slotLimit, reserved: 0, reservedOf: reservedLimit } : null,
+        tasks: [],
+      };
+    }
     const rows = reader.all(`
       SELECT * FROM tasks WHERE status NOT IN ('done','blocked','dropped','failed','stopped')
       UNION ALL
       SELECT * FROM (SELECT * FROM tasks WHERE status IN ('done','blocked','dropped','failed','stopped')
         ORDER BY updated_at_ms DESC LIMIT ?)
       ORDER BY updated_at_ms DESC`, limit);
-    return { enabled: agent.scheduler === 'workers', tasks: rows.map(taskSummary) };
+    const running = rows.filter((row) => row.status === 'running').length;
+    return {
+      enabled,
+      slots: enabled ? {
+        used: Math.min(running, slotLimit),
+        of: slotLimit,
+        reserved: Math.max(0, running - slotLimit),
+        reservedOf: reservedLimit,
+      } : null,
+      tasks: rows.map(taskSummary),
+    };
   });
 }
 
@@ -46,12 +74,15 @@ export function readTask(agent, taskId) {
     const task = reader.get('SELECT * FROM tasks WHERE id = ?', taskId);
     if (!task) return null;
     const rounds = reader.all('SELECT round, requester_name, opened_at_ms, ended_at_ms, outcome FROM task_rounds WHERE task_id = ? ORDER BY round', taskId);
-    const inputs = reader.all('SELECT id, role, text, created_at_ms, delivered_at_ms FROM task_inputs WHERE task_id = ? ORDER BY id', taskId);
-    const reports = reader.all('SELECT r.id, r.state, r.summary, r.draft, r.question, r.created_at_ms, r.relayed_at_ms, d.settled_at_ms, d.settled_by '
-      + 'FROM task_reports r LEFT JOIN task_report_deliveries d ON d.report_id = r.id WHERE r.task_id = ? ORDER BY r.id', taskId);
-    // The timeline: the task's own activity rows, plus when each final report
-    // was delivered (task.delivered) or the router chose not to relay it
-    // (task.unrelayed).
+    const inputs = reader.all('SELECT * FROM task_inputs WHERE task_id = ? ORDER BY id', taskId);
+    const hasOutboxId = reader.all('PRAGMA table_info(task_report_deliveries)').some(({ name }) => name === 'outbox_id');
+    const hasUpdatedAt = hasOutboxId && reader.all('PRAGMA table_info(outbox)').some(({ name }) => name === 'updated_at_ms');
+    const reports = reader.all(`SELECT r.*, d.settled_at_ms, d.settled_by,
+        ${hasUpdatedAt ? 'o.updated_at_ms' : 'NULL'} AS outbox_updated_at_ms,
+        ${hasOutboxId ? 'o.status, o.sent_at_ms' : 'NULL AS status, NULL AS sent_at_ms'}
+      FROM task_reports r LEFT JOIN task_report_deliveries d ON d.report_id = r.id
+      ${hasOutboxId ? 'LEFT JOIN outbox o ON o.id = d.outbox_id' : ''}
+      WHERE r.task_id = ? ORDER BY r.id`, taskId);
     const timeline = reader.all(`
       SELECT kind, summary, occurred_at_ms FROM activities
       WHERE kind IN (${marks(TIMELINE_KINDS)}) AND (detail_json LIKE ? OR summary LIKE ?) ORDER BY id`,
@@ -61,12 +92,18 @@ export function readTask(agent, taskId) {
       at: row.occurred_at_ms,
     }));
     for (const report of reports) {
-      if (report.settled_at_ms && report.state !== 'progress') {
-        timeline.push({ kind: report.settled_by === 'unrelayed' ? 'task.unrelayed' : 'task.delivered', detail: '', at: report.settled_at_ms });
-      }
+      if (!report.settled_at_ms || report.state === 'progress') continue;
+      const kind = { stay_silent: 'task.report_silent', handed_back: 'task.report_handed_back', unrelayed: 'task.unrelayed' }[report.settled_by];
+      const receipt = { SENT: 'task.report_sent', UNCERTAIN: 'task.report_uncertain' }[report.status];
+      const queued = report.status === 'PENDING' || receipt != null;
+      timeline.push({ kind: kind ?? (queued ? 'task.report_queued' : 'task.report_settled'), detail: '', at: report.settled_at_ms });
+      const receiptAt = report.status === 'SENT' ? report.sent_at_ms : report.outbox_updated_at_ms;
+      if (receipt && receiptAt != null) timeline.push({ kind: receipt, detail: '', at: receiptAt });
     }
     timeline.sort((a, b) => a.at - b.at);
-    const finalReport = [...reports].reverse().find((report) => report.state !== 'progress') ?? null;
+    const returnedRounds = new Set(rounds.filter((round) => round.outcome === 'handed_back').map((round) => round.round));
+    const finalReport = [...reports].reverse().find((report) =>
+      report.state !== 'progress' && report.settled_by !== 'handed_back' && !returnedRounds.has(report.round)) ?? null;
     const request = inputs.find((input) => input.role !== 'context') ?? null;
     return {
       ...taskSummary(task),
@@ -83,7 +120,7 @@ export function readTask(agent, taskId) {
         endedAt: round.ended_at_ms,
         outcome: round.outcome,
       })),
-      inputs: inputs.map((input) => ({ role: input.role, text: clip(input.text, 2_000), at: input.created_at_ms, deliveredAt: input.delivered_at_ms })),
+      inputs: inputs.map((input) => ({ role: input.role, round: input.round ?? null, text: clip(input.text, 2_000), at: input.created_at_ms, deliveredAt: input.delivered_at_ms })),
       reports: reports.map((report) => ({
         state: report.state,
         summary: clip(report.summary, 2_000),
@@ -92,7 +129,7 @@ export function readTask(agent, taskId) {
       })),
       finalReport: finalReport ? { state: finalReport.state, draft: clip(finalReport.draft, 6_000), at: finalReport.created_at_ms } : null,
       timeline,
-      hasSession: Boolean(task.native_session),
+      hasSession: Boolean(taskSessionId(reader, task)),
     };
   });
 }
@@ -100,19 +137,35 @@ export function readTask(agent, taskId) {
 const TIMELINE_KINDS = ['task.created', 'task.turn_started', 'task.turn_completed', 'task.reported', 'task.reopened',
   'task.ended', 'task.runtime_switched'];
 
+// Resumable checkpoint first, then the last/live session reported by a turn,
+// then the preassigned session_id for runtimes that take `--session-id` from
+// the start of their first turn.
+function taskSessionId(reader, task) {
+  // Until the next turn starts, all stored IDs belong to the previous runtime.
+  if (reader.has('task_handovers') && reader.get(
+    'SELECT 1 FROM task_handovers WHERE task_id = ? AND turn = ? LIMIT 1', task.id, task.turns)) return null;
+  if (task.native_session) return task.native_session;
+  if (task.last_session) return task.last_session;
+  if (task.turns > 0 && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) return task.session_id;
+  return null;
+}
+
 // A task's worker session, as far as its runtime's session file still holds it.
 export function readTaskSession(agent, taskId, { env = agent.sessionEnv ?? process.env } = {}) {
-  const task = withDatabase(agent, (reader) => (reader.has('tasks')
-    ? reader.get('SELECT id, runtime, native_session FROM tasks WHERE id = ?', taskId) : null));
-  if (!task) return null;
-  if (!task.native_session) return { runtime: task.runtime, state: 'none', entries: [] };
-  const file = sessionFile({ dataDir: agent.dataDir }, env, task.runtime, task.id, task.native_session);
-  if (!file) return { runtime: task.runtime, state: 'missing', entries: [] };
-  const entries = recentTranscript(file, task.runtime, {
+  const session = withDatabase(agent, (reader) => {
+    const task = reader.has('tasks') && reader.get('SELECT * FROM tasks WHERE id = ?', taskId);
+    return task ? { runtime: task.runtime, sessionId: taskSessionId(reader, task) } : null;
+  });
+  if (!session) return null;
+  const { runtime, sessionId } = session;
+  if (!sessionId) return { runtime, state: 'none', entries: [] };
+  const file = sessionFile({ dataDir: agent.dataDir, qoderSite: env.OV_SUPERAGENT_QODER_SITE }, env, runtime, taskId, sessionId);
+  if (!file) return { runtime, state: 'missing', entries: [] };
+  const entries = recentTranscript(file, runtime, {
     entries: 40, entryChars: 2_000, toolChars: 160, inputChars: 2_000, chars: 40_000,
   });
   return {
-    runtime: task.runtime,
+    runtime,
     state: entries.length ? 'ok' : 'unsupported',
     entries,
   };

@@ -21,6 +21,7 @@ import { normalizeEvent } from '../src/event.mjs';
 import { Harness } from '../src/harness.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { TaskManager } from '../src/tasks.mjs';
+import { WorkerSettings } from '../src/worker-settings.mjs';
 import { formatInboundLine } from '../src/runtime-input.mjs';
 import { personDirectory, personId } from '../src/ov-person.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
@@ -28,6 +29,7 @@ import { Store } from '../src/store.mjs';
 import { ListenFile } from '../src/listen-config.mjs';
 import { OVToolClient } from '../src/ov-tools.mjs';
 import { LarkClient } from '../src/lark.mjs';
+import { ChatRoster } from '../src/roster.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
 import { fakeConnectors, larkConnectors } from './action-fixture.mjs';
 import { beforeFreshnessCheck } from './freshness-fixture.mjs';
@@ -42,7 +44,8 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   ovTools = null, openVikingConfigPath = undefined,
   owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
-  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined, listen = false, judge = false, onDelivered = null } = {}) {
+  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined, listen = false, judge = false, onDelivered = null,
+  taskWorkerChoice = undefined } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
   fs.mkdirSync(workspace);
@@ -57,7 +60,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
     hasTurnInput: (seq) => seq === currentInput,
     config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
       larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
-      ...(scheduler !== undefined ? { scheduler } : {}) },
+      ...(scheduler !== undefined ? { scheduler } : {}), ...(taskWorkerChoice !== undefined ? { taskWorkerChoice } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress, onStaleDecision,
     onDelivered, listen: listenFile,
     logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
@@ -507,6 +510,77 @@ describe('agent tools', () => {
     ]);
   });
 
+  it('uses an ID mention once for a verified Lark greeting and preserves its retry key', async (t) => {
+    const alex = 'ou_alex123456789';
+    const other = 'ou_other12345678';
+    const chat = 'oc_target12345678';
+    let members = { users: [{ open_id: alex, name: 'Alex Ye' }] };
+    let failLookup = false;
+    let fetches = 0;
+    const roster = new ChatRoster({ fetchMembers: async (id) => {
+      assert.equal(id, chat);
+      fetches++;
+      if (failLookup) throw new Error('roster unavailable');
+      return members;
+    } });
+    const connectors = larkConnectors({ tempDir: os.tmpdir(), run: async () => ({
+      code: 0, stdout: JSON.stringify({ ok: true, data: { message_id: 'om_delivered123456' } }), stderr: '',
+    }) });
+    const { call, inbound } = setup(t, { roster, connectors });
+    let seq = 0;
+    const send = async (text, ids = [alex]) => {
+      const messageId = 'om_request123456' + seq++;
+      inbound({ messageId, chatId: 'oc_owner12345678' });
+      const input = { chat_id: chat, decision_id: 'message:' + messageId, markdown: text, mention_user_ids: ids };
+      await call('send_message', input);
+      const { args } = connectors.calls.at(-1);
+      return { input, body: args[args.indexOf('--text') + 1] };
+    };
+    const tag = '<at user_id="' + alex + '"></at>';
+    assert.equal((await send('评测完成')).body, tag + ' 评测完成');
+    assert.equal(fetches, 0);
+    assert.equal((await send('@Alex Ye Jr，另一人')).body, tag + ' @Alex Ye Jr，另一人');
+    members.users.push({ open_id: other, name: 'Alice' });
+    await roster.warm(chat, { force: true });
+    assert.equal((await send('@Alice，另一人')).body, tag + ' @Alice，另一人');
+    const greeting = await send('@Alex Ye，评测完成。原文中也写了 @Alex Ye。');
+    assert.equal(greeting.body, tag + '，评测完成。原文中也写了 @Alex Ye。');
+    members.users[1].name = 'Alex Ye';
+    await roster.warm(chat, { force: true });
+    const calls = connectors.calls.length;
+    assert.match((await call('send_message', greeting.input)).text, /Already delivered/);
+    assert.equal(connectors.calls.length, calls);
+    assert.equal((await send('@Alex Ye，重名')).body, tag + ' @Alex Ye，重名');
+    members.users[1].name = 'Alice';
+    const bob = 'ou_bob123456789';
+    const zhang = 'ou_zhang12345678';
+    const li = 'ou_li1234567890';
+    const junior = 'ou_junior1234567';
+    const at = (id) => `<at user_id="${id}"></at>`;
+    members.users.push(
+      { open_id: bob, name: 'Bob' }, { open_id: zhang, name: '张三' },
+      { open_id: li, name: '李四（Leo）' }, { open_id: junior, name: 'Alex Ye Jr' },
+    );
+    await roster.warm(chat, { force: true });
+    const cases = [
+      ['@张三 评测跑完了。', [zhang], at(zhang) + ' 评测跑完了。'],
+      ['@李四（Leo），完成', [li], at(li) + '，完成'],
+      ['@Alex Ye @Bob，完成', [bob, alex], tag + ' ' + at(bob) + '，完成'],
+      ['@Alex Ye Jr，完成', [alex], tag + ' @Alex Ye Jr，完成'],
+      ['@Alex Ye Jr，完成', [junior], at(junior) + '，完成'],
+    ];
+    for (const [text, ids, expected] of cases) {
+      assert.equal((await send(text, ids)).body, expected, text);
+    }
+
+    members = { users: [{ open_id: alex, name: 'Alex Ye' }], truncations: ['users'] };
+    await roster.warm(chat, { force: true });
+    assert.equal((await send('@Alex Ye，名单不全')).body, tag + ' @Alex Ye，名单不全');
+    failLookup = true;
+    roster.cache.clear();
+    assert.equal((await send('@Alex Ye，查询失败')).body, tag + ' @Alex Ye，查询失败');
+  });
+
   it('re-checks freshness and authority after an awaited mention lookup', async (t) => {
     let finishLookup = null;
     const roster = { resolveNames: (_chatId, names) => new Promise((resolve) => {
@@ -690,6 +764,62 @@ describe('agent tools', () => {
     assert.equal(store.decisionFor(event.connectorInstance, event.eventId), null);
   });
 
+  it('follows an owner notice with a card in the owner\'s direct chat, where a choice on it comes back', async (t) => {
+    const delivered = { markdown: 'om_ownerNotice12345', card: 'om_ownerCard123456' };
+    const run = (_connector, _action, input) => ({ message_id: delivered[input.content.type], chat_id: 'oc_ownerDm123456' });
+    const card = { schema: '2.0', header: { title: { tag: 'plain_text', content: 'Runtime 与模型' } }, body: { elements: [] } };
+    const { store, service, connectors, inbound } = setup(t, { profile: 'test-profile', run });
+    store.ingest(chatEvent({ messageId: 'om_ownerDmLine123', chatType: 'p2p', chatId: 'oc_ownerDm123456', senderId: OWNER.id }));
+    const event = inbound({ messageId: 'om_runtimeDown123', chatId: 'oc_group12345678' });
+    let built = 0;
+    let draw;
+    const drawn = new Promise((resolve) => { draw = resolve; });
+    const build = async () => { await drawn; built += 1; return card; };
+    assert.deepEqual(await service.notifyOwnerForEvent(event, 'claude 处理失败', 'runtime-failure-notice', { card: build }), { ok: true });
+    // The notice is answered before its card is drawn; close waits for the card.
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content.type), ['markdown']);
+    draw();
+    await service.close();
+    // Once per event, like the notice.
+    assert.deepEqual(await service.notifyOwnerForEvent(event, 'claude 处理失败', 'runtime-failure-notice', { card: build }), { ok: true });
+    await service.close();
+    assert.deepEqual(connectors.calls.map(({ input }) => [input.user_id, input.content.type]), [[OWNER.id, 'markdown'], [OWNER.id, 'card']]);
+    assert.deepEqual(connectors.calls[1].input.content, { type: 'card', card });
+    assert.equal(built, 1);
+    // A choice on the card resolves as one made in the owner's direct chat,
+    // where the daemon acts on the Runtime and model card (handleSettingsCard).
+    const click = resolveCardAction(store.db, normalizeEvent(eventMessage('lark', {
+      id: 'card-click-runtime', kind: 'message.action', occurred_at: Date.now(),
+      subject: { type: 'message', id: delivered.card }, actor: { type: 'user', id: OWNER.id },
+      message: { id: 'ca_card-click-runtime', type: 'card_action' }, content: { text: '[card action]' },
+      data: { interaction: { message_id: delivered.card, conversation_id: 'oc_ownerDm123456', tag: 'select_static',
+        value: { superagent_settings: 'runtime', side: 'router' }, option: 'codex' } },
+    })), 'test-profile');
+    assert.deepEqual([click.chatType, click.chatId, click.messageType, click.parentId],
+      ['p2p', 'oc_ownerDm123456', 'card_action', delivered.card]);
+  });
+
+  it('sends an owner notice alone where its card could not be chosen on', async (t) => {
+    const card = { schema: '2.0', body: { elements: [] } };
+    const run = () => ({ message_id: 'om_ownerNotice12345', chat_id: 'oc_ownerDm123456' });
+    // The Core never saw the owner's direct chat: a choice there would not be
+    // known as one made in a direct chat.
+    const unknown = setup(t, { run });
+    const first = unknown.inbound({ messageId: 'om_runtimeDown123', chatId: 'oc_group12345678' });
+    assert.deepEqual(await unknown.service.notifyOwnerForEvent(first, 'x', 'runtime-failure-notice', { card: async () => card }), { ok: true });
+    await unknown.service.close();
+    assert.deepEqual(unknown.connectors.calls.map(({ input }) => input.content.type), ['markdown']);
+    // A card that cannot be drawn leaves the notice as it was.
+    const known = setup(t, { run });
+    known.store.ingest(chatEvent({ messageId: 'om_ownerDmLine123', chatType: 'p2p', chatId: 'oc_ownerDm123456', senderId: OWNER.id }));
+    const second = known.inbound({ messageId: 'om_runtimeDown456', chatId: 'oc_group12345678' });
+    const failing = async () => { throw new Error('catalogue unreadable'); };
+    assert.deepEqual(await known.service.notifyOwnerForEvent(second, 'x', 'runtime-failure-notice', { card: failing }), { ok: true });
+    await known.service.close();
+    assert.deepEqual(known.connectors.calls.map(({ input }) => input.content.type), ['markdown']);
+    assert.ok(known.logs.some((entry) => entry.message === 'daemon_owner_notice' && entry.outcome === 'failed'));
+  });
+
   it('sends a notice the console left to the owner once per notice id', async (t) => {
     const { service, connectors } = setup(t);
     assert.deepEqual(await service.notifyOwnerOf('upgrade-a-00000001', '✅ 已升级到 0.6.0', 'owner-notice:upgrade'), { ok: true });
@@ -765,7 +895,7 @@ describe('agent tools', () => {
     const { call, connectors, inbound, store } = setup(t, { ids: ['lark', 'slack'] });
     inbound({ messageId: 'om_inThread12345', chatId: 'oc_group12345678', threadId: 'omt_topic1234567' });
     inbound({ messageId: 'om_mainChat12345', chatId: 'oc_group12345678' });
-    // A card action's msg= is internal; the reply goes to its card.
+    // A card action's message_id= is internal; the reply goes to its card.
     inbound({ messageId: 'ca_cardAction123', chatId: 'oc_group12345678', threadId: 'omt_topic7654321',
       messageType: 'card_action', parentId: 'om_card123456789' });
     inbound({ source: 'slack', messageId: 'sl:T1:C1:1700000001.000200', chatId: 'C1', threadId: '1700000000.000100',
@@ -1278,7 +1408,7 @@ describe('decision references', () => {
     const work = store.ingest(subjectEvent({ instance: 'calendar-work', eventId: 'reminder-1' })).inbound;
 
     await assert.rejects(send(call, 'om_twice123456789'),
-      (error) => error.code === 'unknown_decision' && /msg= is not accepted/.test(error.message));
+      (error) => error.code === 'unknown_decision' && /message_id= is not accepted/.test(error.message));
     await assert.rejects(send(call, 'evt-edited', { response_to_id: 'om_twice123456789' }),
       (error) => error.code === 'attribution_rejected');
     await assert.rejects(send(call, 'reminder-1'),
@@ -1303,15 +1433,15 @@ describe('decision references', () => {
 
     const stale = await reply('evt-question').catch((error) => error);
     assert.equal(stale.code, 'stale_decision');
-    assert.doesNotMatch(stale.message, /msg=/);
+    assert.doesNotMatch(stale.message, /message_id=/);
     // It is no longer in the inbox, so the refusal quotes it.
     assert.match(stale.detail, /^event=evt-follow-up time=\S+Z from=\S+: hello$/);
     // Copy the tag the hint names from the newer input's line, as the model would.
     const [, tag] = /use the newest (\w+)= as decision_id/.exec(stale.message);
     const line = formatInboundLine(followUp);
-    const wrong = await reply(/ msg=(\S+)/.exec(line)[1]).catch((error) => error);
+    const wrong = await reply(/ message_id=(\S+)/.exec(line)[1]).catch((error) => error);
     assert.equal(wrong.code, 'unknown_decision');
-    assert.match(wrong.message, /not the event= of an accepted .* \(msg= is not accepted\)/);
+    assert.match(wrong.message, /not the event= of an accepted .* \(message_id= is not accepted\)/);
     await reply(new RegExp(` ${tag}=(\\S+)`).exec(line)[1]);
     // The reply still answers the question it targets.
     assert.deepEqual(outbox(store), [question.seq]);
@@ -1451,7 +1581,7 @@ describe('owner notices and owner-only actions', () => {
     store.ingest(chatEvent({ messageId: 'om_alice12345678', eventId: 'evt-alice', chatId: 'oc_group12345678',
       chatType: 'group', senderId: 'ou_alice12345678' }));
     // The mail line carries its reply target.
-    assert.match(formatInboundLine(mail), /^\[source=email kind=email\.received msg=mail:1:7 event=imap:1:7 subject=thread:gmail:100 /);
+    assert.match(formatInboundLine(mail), /^\[source=email kind=email\.received message_id=mail:1:7 event=imap:1:7 subject=thread:gmail:100 /);
 
     const reply = (decision, text) => call('reply_message', { message_id: 'mail:1:7', markdown: text, decision_id: decision });
     for (const [decision, text] of [['evt-hello', 'borrowed'], ['imap:1:7', 'proposed'], ['evt-alice', 'asked by a colleague']]) {
@@ -1493,7 +1623,7 @@ describe('owner notices and owner-only actions', () => {
     store.ingest(mailEvent({ uid: 7, instance: 'email-gmail', reply: { from: 'me@gmail.com', to, subject: 'Re: a' } }));
     const qq = mailEvent({ uid: 8, instance: 'email-qq', thread: 'gmail:108', reply: { from: 'me@qq.com', to, subject: 'Re: b' } });
     store.ingest(qq);
-    assert.match(formatInboundLine(qq), /^\[source=email instance=email-qq kind=email\.received msg=mail:1:8 /);
+    assert.match(formatInboundLine(qq), /^\[source=email instance=email-qq kind=email\.received message_id=mail:1:8 /);
 
     // source=email names the connector; the mailbox the mail arrived in answers.
     await call('reply_message', { source: 'email', message_id: 'mail:1:8', markdown: '好的', decision_id: 'imap:1:8' });
@@ -1656,7 +1786,7 @@ describe('owner notices and owner-only actions', () => {
     await harness.deliverNote(pressed, approvalNote(pressed.question.draft, settled));
     assert.equal(input.length, 1);
     assert.equal(input[0].seq, null);
-    assert.equal(input[0].text.replace(/ time=\S+/, ''), '[chat=oc_p2p12345678 source=lark chat_type=p2p msg=ca_card-click-1 event=card-click-1 '
+    assert.equal(input[0].text.replace(/ time=\S+/, ''), '[chat=oc_p2p12345678 source=lark chat_type=p2p message_id=ca_card-click-1 event=card-click-1 '
       + `card=${CARD} from=${OWNER.id.slice(0, 11)} reply_to=me] [mail reply sent] `
       + '{"subject":"Re: 周四开会？","to":["alice@example.com"],"text":"周五下午三点可以，回头见","edited_by_owner":true}');
   });
@@ -1846,7 +1976,7 @@ describe('stay_silent decisions', () => {
     const { store, call, inbound } = setupOn(t);
     inbound({ messageId: 'om_known12345678', chatId: 'oc_known12345678' });
     await assert.rejects(call('stay_silent', { decision_id: 'om_known12345678' }),
-      (error) => error.code === 'unknown_decision' && /^Silence not recorded: .*msg= is not accepted/.test(error.message));
+      (error) => error.code === 'unknown_decision' && /^Silence not recorded: .*message_id= is not accepted/.test(error.message));
     store.ingest(subjectEvent({ instance: 'calendar-personal', eventId: 'reminder-1' }));
     const work = store.ingest(subjectEvent({ instance: 'calendar-work', eventId: 'reminder-1' })).inbound;
     await assert.rejects(call('stay_silent', { decision_id: 'reminder-1' }),
@@ -2377,7 +2507,7 @@ describe('inbox scheduler', () => {
 });
 
 describe('workers scheduler', () => {
-  function attachTasks(service, store, workspace, runtime = 'pi') {
+  function attachTasks(service, store, workspace, runtime = 'pi', { runtimes = null, ...here } = {}) {
     const turns = [];
     const executor = {
       start({ task, prompt, authority }) {
@@ -2389,8 +2519,8 @@ describe('workers scheduler', () => {
       },
     };
     const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
-    const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, lineFor: (row) => `line ${row.seq}` });
-    service.attachTasks(tasks, { runtime: () => runtime, supports: (id) => ['pi', 'codex', 'traex', 'claude'].includes(id) });
+    const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, lineFor: (row) => `line ${row.seq}`, runtimes });
+    service.attachTasks(tasks, { runtime: () => runtime, supports: (id) => ['pi', 'codex', 'traex', 'claude'].includes(id), ...here });
     return { tasks, turns };
   }
 
@@ -2558,7 +2688,7 @@ describe('workers scheduler', () => {
     await new Promise((resolve) => setImmediate(resolve));
     const [report] = reports().slice(-1);
     assert.match(report, /^\[task report\] task=t1 round=2 state=done /);
-    assert.match(report, /\norigin: chat=\S+ source=lark chat_type=group msg=om_followMore1234 event=message:om_followMore1234\n/);
+    assert.match(report, /\norigin: chat=\S+ source=lark chat_type=group message_id=om_followMore1234 event=message:om_followMore1234\n/);
     await call('reply_message', {
       message_id: 'om_followMore1234', markdown: '我来处理', interim: true, decision_id: 'message:om_followMore1234',
     });
@@ -2610,7 +2740,7 @@ describe('workers scheduler', () => {
 
     store.ingest(chatEvent({ messageId: 'om_progAsk123456', chatType: 'group', chatId: 'oc_group12345678', content: '我那个问题怎么样了' }));
     assert.match((await call('task_list', { for_event: 'message:om_progAsk123456' })).text, /^t1 \[done\] "查 X" .* · result sent 0m ago/);
-    assert.match((await call('task_list', { task_id: 't1' })).text, /\nsent \S+Z as msg=\S*: X 慢是因为缺索引\n/);
+    assert.match((await call('task_list', { task_id: 't1' })).text, /\nsent \S+Z as message_id=\S*: X 慢是因为缺索引\n/);
     store.ingest(chatEvent({ messageId: 'om_progOther1234', chatType: 'group', chatId: 'oc_group12345678', senderId: 'ou_someoneElse12' }));
     assert.equal((await call('task_list', { for_event: 'message:om_progOther1234' })).text, 'No tasks asked for by that person in this chat.');
     store.ingest(chatEvent({ messageId: 'om_progElse12345', chatType: 'group', chatId: 'oc_otherGroup1234' }));
@@ -2770,6 +2900,86 @@ describe('workers scheduler', () => {
     await call('task_route', { task_id: 't1', trigger_ids: ['message:om_handContext123'], role: 'context' });
     await assert.rejects(call('task_handback', { trigger_ids: ['message:om_handContext123'], reason: 'x' }, token),
       (error) => error.code === 'invalid_input' && /A \[context\] line asks nothing of you/.test(error.message), 'context is ignored, not handed back');
+  });
+
+  it('task_create offers no worker choice unless the instance turns it on, and refuses one with what to tell the person', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks } = attachTasks(service, store, workspace);
+    const definition = service.tools().find((tool) => tool.name === 'task_create');
+    assert.deepEqual(['runtime', 'model', 'effort'].filter((key) => key in definition.inputSchema.properties), []);
+    assert.match(definition.description, /does not let a task choose its worker's runtime, model or effort: when the person asks for one, create the task without it and tell them/);
+    store.ingest(chatEvent({ messageId: 'om_choiceOff12345', chatType: 'p2p', senderId: OWNER.id, content: '用 claude 的 opus 跑' }));
+    for (const [input, fields] of [
+      [{ runtime: 'claude' }, 'runtime'],
+      [{ model: 'opus', effort: 'max' }, 'model, effort'],
+    ]) {
+      await assert.rejects(call('task_create', { trigger_ids: ['message:om_choiceOff12345'], title: '重构', ...input }),
+        (error) => error.code === 'worker_choice_off'
+          && error.message.includes(`does not let a task choose its worker's ${fields}. Create the task without`)
+          && /tell the person their choice is not applied here/.test(error.message));
+    }
+    assert.equal(tasks.get('t1'), null, 'a refused call creates nothing');
+  });
+
+  it('task_create takes the owner\'s runtime, model and effort for a task\'s worker, checked against what runs here', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
+    // Workers run on pi; qoder is supported but not installed here, and
+    // codex lists its models with their effort levels.
+    const { tasks, turns } = attachTasks(service, store, workspace, 'pi', {
+      supports: (id) => ['pi', 'codex', 'traex', 'claude', 'qoder'].includes(id),
+      available: (id) => id !== 'qoder',
+      modelFor: (id) => (id === 'pi' ? { model: 'openai/gpt-6-luna', effort: 'high' } : { model: null, effort: null }),
+      models: async (id) => (id === 'codex' ? [{ id: 'gpt-6-astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
+        { id: 'gpt-6-luna', efforts: [] }] : null),
+    });
+    const definition = service.tools().find((tool) => tool.name === 'task_create');
+    assert.deepEqual(['runtime', 'model', 'effort'].filter((key) => key in definition.inputSchema.properties), ['runtime', 'model', 'effort']);
+    assert.match(definition.description, /when anyone else names one, create the task without it and tell them their choice is not applied/);
+    assert.match(definition.description, /never pass a runtime the owner did not name, also not to make a model fit/);
+    assert.match(definition.description, /Workers run on pi \(model openai\/gpt-6-luna, effort high\)\. Runtimes here: codex \(effort none, minimal, low, medium, high, xhigh, max, ultra\); traex \(.*\); claude \(effort low, medium, high, xhigh, max\); pi \(.*\)\.$/);
+    assert.doesNotMatch(definition.description, /qoder/, 'a runtime that cannot start here is not offered');
+
+    store.ingest(chatEvent({ messageId: 'om_runtimeOrigin1', chatType: 'group', senderId: OWNER.id, content: '用 claude 重构整个模块' }));
+    store.ingest(chatEvent({ messageId: 'om_runtimeOther12', chatType: 'group', content: '用 opus 跑' }));
+    const refused = (input, code, pattern, trigger = 'om_runtimeOrigin1') => assert.rejects(
+      call('task_create', { trigger_ids: [`message:${trigger}`], title: '重构', ...input }),
+      (error) => error.code === code && pattern.test(error.message));
+    for (const [input, code, pattern, trigger] of [
+      // Only the owner's request chooses; anyone may still have a task.
+      [{ model: 'opus' }, 'not_owner', /only the owner may choose a task's worker runtime, model or effort.*tell the person their choice is not applied/, 'om_runtimeOther12'],
+      // Not a worker runtime, or one that cannot start here.
+      [{ runtime: 'volc' }, 'invalid_input', /workers cannot run on "volc" here\. Pass one of codex, traex, claude, pi, or omit runtime/],
+      [{ runtime: 'qoder' }, 'invalid_input', /workers cannot run on "qoder" here/],
+      // The effort is one the asked runtime has, and its model too when listed.
+      [{ runtime: 'claude', effort: 'off' }, 'invalid_input', /claude has effort low, medium, high, xhigh, max; got "off"/],
+      [{ runtime: 'codex', model: 'gpt-6-astra', effort: 'minimal' }, 'invalid_input', /gpt-6-astra on codex has effort low, medium, high, xhigh, max, ultra; got "minimal"/],
+      // A model the runtime does not list here, where it lists them in full.
+      [{ runtime: 'codex', model: 'gpt-9-ultra-pro' }, 'invalid_input', /codex here has no model "gpt-9-ultra-pro"; it lists gpt-6-astra, gpt-6-luna\. Pass one of those, or omit model/],
+      // A model of another runtime is never a reason to pass that runtime.
+      [{ runtime: 'codex', model: 'opus' }, 'invalid_input', /"opus" is a claude model, and this task's worker runs on codex\. Do not pass runtime claude for it unless the person named that runtime: ask them/],
+      [{ model: 'opus' }, 'invalid_input', /"opus" is a claude model, and this task's worker runs on pi/],
+      [{ runtime: 'claude', model: 'deepseek-official/deepseek-flash' }, 'invalid_input', /is a dsh model, and this task's worker runs on claude, which names sonnet, opus, haiku, fable or takes a full model id/],
+      [{ runtime: 'claude', model: '--dangerously-skip-permissions' }, 'invalid_input', /model must be a model id/],
+    ]) await refused(input, code, pattern, trigger);
+    assert.equal(tasks.get('t1'), null, 'a refused call creates nothing');
+
+    const created = await call('task_create', { trigger_ids: ['message:om_runtimeOrigin1'], title: '重构', runtime: ' Claude ', model: 'opus', effort: 'max' });
+    assert.match(created.text, /^Created t1 \(runtime claude, model opus, effort max\): a worker is on it\. Acknowledge/);
+    assert.deepEqual(['runtime', 'asked_runtime', 'model', 'effort', 'asked_model_runtime'].map((key) => turns[0].task[key]), ['claude', 'claude', 'opus', 'max', 'claude']);
+    // A listed model is taken as the list spells it.
+    store.ingest(chatEvent({ messageId: 'om_runtimeOrigin2', chatType: 'p2p', senderId: OWNER.id, content: '用 codex 的 GPT-6-Astra' }));
+    await call('task_create', { trigger_ids: ['message:om_runtimeOrigin2'], title: '另一件', runtime: 'codex', model: 'GPT-6-Astra', effort: 'ultra' });
+    assert.deepEqual(['runtime', 'model', 'effort'].map((key) => tasks.get('t2')[key]), ['codex', 'gpt-6-astra', 'ultra']);
+  });
+
+  it('task_create says where a task asked onto a runtime that cannot serve starts instead, for the person', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
+    const settings = new WorkerSettings({ store, router: () => ({ runtime: 'pi', model: 'openai/gpt-6-luna', effort: 'high' }) });
+    settings.markUnavailable('claude', 'Claude AI usage limit reached');
+    attachTasks(service, store, workspace, 'pi', { runtimes: settings, modelFor: (id) => settings.modelFor(id) });
+    store.ingest(chatEvent({ messageId: 'om_claudeIsOut123', chatType: 'p2p', senderId: OWNER.id, content: '用 claude 的 opus 跑' }));
+    const created = await call('task_create', { trigger_ids: ['message:om_claudeIsOut123'], title: '跑', runtime: 'claude', model: 'opus' });
+    assert.match(created.text, /^Created t1 \(runtime claude, model opus\): a worker is on it\. Its worker starts on pi \(model openai\/gpt-6-luna, effort high\), not as asked: claude cannot serve now \(its quota or usage limit is used up\); model opus is one of claude: tell the person\./);
   });
 
   it('refuses a task on a runtime workers do not run on', async (t) => {

@@ -251,7 +251,11 @@ export function getConfig() {
   const dataDir = manifestDirEnv('OV_SUPERAGENT_DATA_DIR', configuredDataDir);
   const primaryRuntime = process.env.OV_SUPERAGENT_PRIMARY_RUNTIME
     ? enumEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', '', RUNTIME_IDS) : '';
-  const fallbackRuntime = enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', 'codex', RUNTIME_IDS);
+  // No backup unless one is configured: switching spends another runtime's
+  // quota, often another account's, so by default the owner chooses
+  // (FailurePolicy tells them how).
+  const fallbackRuntime = process.env.OV_SUPERAGENT_FALLBACK_RUNTIME
+    ? enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', '', RUNTIME_IDS) : '';
   const configuredTempDir = (process.env.OV_SUPERAGENT_TEMP_DIR ?? '').trim();
   if (configuredTempDir && !path.isAbsolute(configuredTempDir)) {
     throw new Error('OV_SUPERAGENT_TEMP_DIR must be an absolute path');
@@ -364,6 +368,10 @@ export function getConfig() {
     agyBin: process.env.AGY_BIN || 'agy',
     copilotBin: process.env.COPILOT_BIN || 'copilot',
     droidBin: process.env.DROID_BIN || 'droid',
+    deerflowBin: process.env.DEERFLOW_BIN || 'deerflow',
+    deerflowPython: process.env.DEERFLOW_PYTHON || '',
+    deerflowConfig: process.env.DEERFLOW_CONFIG || process.env.DEER_FLOW_CONFIG_PATH || '',
+    deerflowExtensionsConfig: process.env.DEERFLOW_EXTENSIONS_CONFIG || process.env.DEER_FLOW_EXTENSIONS_CONFIG_PATH || '',
     initialModel: process.env.OV_SUPERAGENT_MODEL || '',
     primaryRuntime,
     fallbackRuntime,
@@ -395,6 +403,9 @@ export function getConfig() {
       'medium',
       ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     ),
+    deerflowModel: process.env.OV_SUPERAGENT_DEERFLOW_MODEL || '',
+    deerflowEffort: enumEnv('OV_SUPERAGENT_DEERFLOW_EFFORT', '', ['', 'minimal', 'low', 'medium', 'high']),
+    deerflowSubagents: boolEnv('OV_SUPERAGENT_DEERFLOW_SUBAGENTS', false),
     dshBin: process.env.DSH_BIN || 'dsh',
     dshVersion: process.env.OV_SUPERAGENT_DSH_VERSION || null,
     dshHomeMode,
@@ -417,9 +428,9 @@ export function getConfig() {
     // while an unpack and a second instance start at the same time. A start that
     // times out fails the daemon, so the bound is adjustable.
     dshStartTimeoutMs: intEnv('OV_SUPERAGENT_DSH_START_TIMEOUT_MS', 30_000, { min: 1_000 }),
-    // Only Codex uses the legacy model default; other backends keep their own
-    // saved/configured model and effort unless explicitly overridden.
-    fallbackModel: process.env.FALLBACK_MODEL || (fallbackRuntime === 'codex' ? 'gpt-5.6-sol' : ''),
+    // Every backup, Codex included, keeps its own saved/configured model and
+    // effort unless explicitly overridden (notices.mjs tryModelFallback).
+    fallbackModel: process.env.FALLBACK_MODEL || '',
     host,
     port: intEnv('OV_SUPERAGENT_PORT', 3738, { min: 1, max: 65535 }),
     httpEnabled: boolEnv('OV_SUPERAGENT_HTTP_ENABLED', true),
@@ -458,6 +469,10 @@ export function getConfig() {
     // the main session hands longer work to (tasks.mjs), and is the default.
     // Read at start only.
     scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'workers', ['legacy', 'inbox', 'workers']),
+    // agents[].taskWorkerChoice: with the workers scheduler, whether the router
+    // may ask a task's own runtime, model and effort (task_create). Off, they
+    // are not in the tool at all, and the workers' settings decide.
+    taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', false),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
     // RESERVED_SLOTS these defaults must equal; worker-settings.mjs

@@ -19,10 +19,10 @@ export function dwsFileAttachment(content) {
 }
 
 export function dwsFileLabel(file, id) {
-  return `[file name=${JSON.stringify(file.name)} msg=${id}]`;
+  return `[file name=${JSON.stringify(file.name)} message_id=${id}]`;
 }
 
-// The DingTalk openConversationId of a chat= or msg= id.
+// The DingTalk openConversationId of a chat= or message_id= id.
 export function parseChatId(id) {
   const match = /^dtc_([\w-]+)$/.exec(String(id ?? ''));
   if (!match) throw new Error('DingTalk chat_id must be a dtc_ group id');

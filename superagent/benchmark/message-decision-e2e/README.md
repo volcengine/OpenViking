@@ -65,7 +65,9 @@ Its arrival injection wraps the action service only in a test fixture; the
 production delivery path has no test hook.
 
 Verify unrelated questions in one thread and separate answers across two
-threads in the same chat with the real model:
+threads in the same chat with the real model. A rejected attempt to send a thread
+answer to the main chat fails this check even if the Router later replies in the
+correct thread. The result file lists those attempts in `wrongThreadSends`.
 
 ```sh
 RUN_TOPIC_BOUNDARIES=1 node --test benchmark/message-decision-e2e/topic-boundaries.test.mjs

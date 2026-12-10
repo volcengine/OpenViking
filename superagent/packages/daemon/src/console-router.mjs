@@ -10,6 +10,7 @@ import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, 
 import { parseUniqueJson } from './unique-json.mjs';
 
 export const CONSOLE_ROUTER_PATH = '/api/console/router';
+export const CONSOLE_TASK_STOP = /^\/api\/console\/tasks\/(t\d{1,6})\/stop$/;
 export const CONSOLE_ROUTER_HEADER = 'x-superagent-router-token';
 export const CONSOLE_ROUTER_TOKEN = 'console-router.token';
 const COMMANDS = new Set(['runtime', 'model', 'effort']);
@@ -26,7 +27,7 @@ async function readRequest(request) {
   try { return parseUniqueJson(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
 }
 
-export function createConsoleRouter({ config, runtime, available, ready, record, logger }) {
+export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null }) {
   const token = randomBytes(32);
   const generation = randomUUID();
   const file = path.join(config.dataDir, CONSOLE_ROUTER_TOKEN);
@@ -51,7 +52,7 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     };
   }
 
-  return async function handle(request) {
+  return async function handle(request, url = null) {
     const header = request.headers[CONSOLE_ROUTER_HEADER];
     if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress)
       || typeof header !== 'string' || !/^[0-9a-f]{64}$/.test(header)
@@ -59,6 +60,27 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
       return { status: 403, body: { error: 'forbidden' } };
     }
     if (!ready()) return { status: 503, body: { error: 'router_unavailable' } };
+    const pathname = url?.pathname ?? CONSOLE_ROUTER_PATH;
+    const stopTaskId = CONSOLE_TASK_STOP.exec(pathname)?.[1] ?? null;
+    if (stopTaskId) {
+      if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
+      if (!tasks) return { status: 409, body: { error: 'tasks_disabled' } };
+      const body = await readRequest(request);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return { status: 400, body: { error: 'invalid_body' } };
+      }
+      const rawReason = body.reason ?? '';
+      if (typeof rawReason !== 'string' || rawReason.length > 200 || /[\r\n\u0000]/.test(rawReason)) {
+        return { status: 400, body: { error: 'invalid_body' } };
+      }
+      const task = tasks.get(stopTaskId);
+      if (!task) return { status: 404, body: { error: 'task_not_found' } };
+      if (!tasks.isLive(task)) return { status: 409, body: { error: 'task_already_ended', status: task.status } };
+      const reason = rawReason.trim();
+      const stopped = tasks.stop(stopTaskId, reason ? `console: ${reason}` : 'console');
+      record?.(`tasks stop ${stopTaskId}`, true);
+      return { status: 200, body: { ok: true, id: stopped.id, status: stopped.status, endedAt: stopped.ended_at_ms } };
+    }
     if (request.method === 'GET') {
       return { status: 200, body: settings(await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }))) };
     }

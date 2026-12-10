@@ -749,7 +749,7 @@ describe('group participation', () => {
     for (const assemble of [assembleConversationPolicy]) {
       const text = assemble(config);
       assert.equal(assemble({ ...config, groupAddressedOnly: true }), text);
-      assert.match(text, /The daemon wakes you for some group messages and keeps the others as context, so these lines may include messages you were never woken for\. Its lines have no `event=`: they cannot be a `decision_id` and need no decision; their `msg=` is a valid `reply_message` or `react_to_message` target\./);
+      assert.match(text, /The daemon wakes you for some group messages and keeps the others as context, so these lines may include messages you were never woken for\. Its lines have no `event=`: they cannot be a `decision_id` and need no decision; their `message_id=` is a valid `reply_message` or `react_to_message` target\./);
       assert.match(text, /never reply to, react to, or start a task for those old lines as if they were new\.[^\n]*answering an earlier line is fine when a new input calls for it\./);
       assert.doesNotMatch(text, /## Group replies|addressed-only/);
     }

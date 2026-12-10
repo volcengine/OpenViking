@@ -173,7 +173,7 @@ function setup(t, { listen = {}, database = ':memory:', owner = null, options = 
   return { store, harness, gate, time, delivered, receive, listenOf, close, activities, notices };
 }
 
-const msgs = (items) => items.map((item) => item.text.match(/msg=(\S+)/)[1]);
+const msgs = (items) => items.map((item) => item.text.match(/message_id=(\S+)/)[1]);
 const contextBlocks = (items) => items.filter((item) => item.text.includes('[daemon context')).length;
 
 describe('listen gate in the harness', () => {
@@ -219,7 +219,7 @@ describe('listen gate in the harness', () => {
     await receive(group({ messageId: 'om_me', content: 'Vika 你怎么看' }));
     await harness.ingressBarrier;
     assert.deepEqual(msgs(delivered), ['om_kw', 'om_me']);
-    assert.match(delivered[0].text, /\[daemon context msg=om_kw[^\n]*\n- [^\n]* 早/);
+    assert.match(delivered[0].text, /\[daemon context message_id=om_kw[^\n]*\n- [^\n]* 早/);
     assert.equal(contextBlocks(delivered), 1);
     assert.equal(listenOf('om_kw'), null);
     assert.equal(listenOf('om_held'), 'held');
@@ -356,7 +356,7 @@ describe('listen gate with the judge', () => {
     judge.calls[0].resolve({ p: 0.8, reason: 'a bug in its work' });
     await settled(harness);
     assert.deepEqual(msgs(delivered), ['om_1', 'om_2', 'om_3']);
-    assert.match(delivered[0].text, /\[daemon context msg=om_1[^\n]*\n- [^\n]* 早/);
+    assert.match(delivered[0].text, /\[daemon context message_id=om_1[^\n]*\n- [^\n]* 早/);
     assert.equal(contextBlocks(delivered), 1);
     assert.doesNotMatch(delivered.map((item) => item.text).join('\n'), /0\.8|a bug in its work/, 'the verdict is never shown to the model');
     assert.deepEqual(['om_1', 'om_2', 'om_3'].map(listenOf), [null, null, null]);
@@ -456,7 +456,7 @@ describe('listen gate with the judge', () => {
     await receive(group({ messageId: 'om_me', content: 'Vika 看下这个' }));
     await harness.ingressBarrier;
     assert.deepEqual(msgs(delivered), ['om_me']);
-    assert.match(delivered[0].text, /\[daemon context msg=om_me[^\n]*\n- [^\n]* 有人在吗/);
+    assert.match(delivered[0].text, /\[daemon context message_id=om_me[^\n]*\n- [^\n]* 有人在吗/);
     assert.equal(listenOf('om_c'), 'held');
     assert.equal(judge.calls.length, 0);
   });

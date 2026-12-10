@@ -278,7 +278,7 @@ function formatHits(result) {
     }
   }
   if (hits.length === 0) return { text: 'No matching context found.', data: { hits: [], total: 0 } };
-  const lines = hits.map((hit) => `- [${hit.type}${hit.person ? `, preferences of ${hit.person}` : ''} ${Math.round(hit.score * 100)}%] ${hit.uri}\n    ${hit.abstract || '(no abstract)'}`);
+  const lines = hits.map((hit) => `- [${hit.type}${hit.person ? `, preferences of ${hit.person}` : ''}, ranking score=${hit.score}] ${hit.uri}\n    ${hit.abstract || '(no abstract)'}`);
   let text = `Found ${hits.length} item(s):\n\n${lines.join('\n')}\n\nUse openviking_read to expand a URI.`;
   if (text.length > FIND_TEXT_MAX_CHARS) {
     const note = '\n\n(Result truncated; narrow the query or lower the limit.)';

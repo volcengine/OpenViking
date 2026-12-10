@@ -36,6 +36,22 @@ function writeSession(dir, name, events) {
 }
 
 describe('recentTranscript', () => {
+  it('reads TraeX history appends in order and renders each item once across event representations', (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'traex-transcript-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const items = CODEX_SESSION.filter((event) => event.type === 'response_item').map((event) => event.payload);
+    const expected = recentTranscript(writeSession(dir, 'codex.jsonl', CODEX_SESSION), 'codex');
+    const legacy = writeSession(dir, 'legacy.jsonl', CODEX_SESSION);
+    assert.deepEqual(recentTranscript(legacy, 'traex'), expected);
+    const file = writeSession(dir, 'native.jsonl', [
+      { type: 'history_mutation', payload: { operation: 'append', items: items.slice(0, 5) } },
+      { type: 'event_msg', payload: { type: 'item_completed', item: items[4] } },
+      { type: 'history_mutation', payload: { operation: 'replace', items } },
+      { type: 'history_mutation', payload: { operation: 'append', items: items.slice(5) } },
+    ]);
+    assert.deepEqual(recentTranscript(file, 'traex'), expected);
+  });
+
   it('reads the last messages of a Codex, Pi or Claude Code session: inputs, words and one line per tool call', (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -81,6 +97,18 @@ describe('recentTranscript', () => {
     assert.ok(entries.every((entry) => entry.role !== 'worker' || entry.text.length <= 1_201));
     assert.deepEqual(recentTranscript(path.join(dir, 'missing.jsonl'), 'pi'), []);
     assert.deepEqual(recentTranscript(pi, 'dsh'), []);
+    const agy = writeSession(dir, 'transcript_full.jsonl', [
+      { step_index: 1, type: 'USER_INPUT', source: 'USER_EXPLICIT', content: '[task t244] export frontend\nmore details' },
+      { step_index: 2, type: 'PLANNER_RESPONSE', source: 'MODEL', thinking: 'internal', tool_calls: [{ name: 'run_command', args: { CommandLine: 'git status' } }] },
+      { step_index: 3, type: 'GENERIC', source: 'MODEL', content: 'tool result ignored' },
+      { step_index: 4, type: 'SYSTEM_MESSAGE', source: 'SYSTEM', content: 'system notice ignored' },
+      { step_index: 5, type: 'PLANNER_RESPONSE', source: 'MODEL', content: 'Checked git status; creating the PR now.' },
+    ]);
+    assert.deepEqual(recentTranscript(agy, 'agy'), [
+      { role: 'input', text: '[task t244] export frontend (…)' },
+      { role: 'tool', text: 'run_command {"CommandLine":"git status"}' },
+      { role: 'worker', text: 'Checked git status; creating the PR now.' },
+    ]);
   });
 });
 
@@ -92,9 +120,9 @@ function fakeExecutor(sessions) {
     turns,
     supports: (runtime) => ['pi', 'codex', 'traex', 'claude'].includes(runtime),
     transcriptFile: (runtime, taskId, sessionId) => sessions.get(`${runtime}:${sessionId}`) ?? null,
-    start({ task, prompt }) {
+    start({ task, prompt, onSession }) {
       let finish;
-      const turn = { task, prompt };
+      const turn = { task, prompt, onSession };
       turn.done = new Promise((resolve) => { finish = resolve; });
       turn.finish = (result = { text: '' }) => finish(result);
       turns.push(turn);
@@ -129,7 +157,7 @@ function setup(t, { router = { runtime: 'codex', model: 'gpt-5.6-sol', effort: '
   const settings = new WorkerSettings({ store, config, router: () => router, now: () => clock.now });
   const tasks = new TaskManager({
     db, config: { workspace }, executor, inbox, runtimes: settings, now: () => clock.now,
-    lineFor: (input) => `[chat=${input.chat_id} msg=${input.message_id} event=${input.event_id}] ${input.content}`,
+    lineFor: (input) => `[chat=${input.chat_id} message_id=${input.message_id} event=${input.event_id}] ${input.content}`,
     recordActivity: (kind, fields) => activities.push({ kind, ...fields }),
   });
   t.after(() => { tasks.shutdown(); inbox.stop(); });
@@ -154,6 +182,96 @@ describe('worker runtime handover', () => {
     assert.equal(executor.turns[1].task.model, 'volcengine-ark/ep-1');
     assert.doesNotMatch(executor.turns[1].prompt, /\[handover\]/);
     assert.equal(tasks.handovers('t1').length, 0);
+  });
+
+  it('keeps what task_create asked for a task through its moves: the asked runtime, its model, and an effort where the runtime has it', async (t) => {
+    const { tasks, executor, settings, activities, relayed } = setup(t);
+    // Workers run on codex (the router's, gpt-5.6-sol), with pi as their fallback.
+    const picked = () => ['runtime', 'model', 'effort', 'asked_runtime', 'asked_model'].map((key) => tasks.get('t1')[key]);
+    const finish = async (session) => {
+      tasks.report('t1', { state: 'done', draft: 'done' });
+      executor.turns.at(-1).finish({ text: '', nativeSession: session });
+      await settle();
+    };
+    tasks.create({ rows: [row({ content: '用 claude 的 opus 重构' })], title: '重构', requester: 'weihan', askedRuntime: 'claude', model: 'opus', effort: 'max' });
+    assert.deepEqual(picked(), ['claude', 'opus', 'max', 'claude', 'opus']);
+    assert.equal(tasks.get('t1').asked_model_runtime, 'claude');
+    assert.equal(tasks.movedFrom(tasks.get('t1')), null);
+    await finish('s-1');
+    assert.doesNotMatch(relayed.at(-1).text, /^worker:/m, 'a worker that runs as asked says nothing of it');
+
+    // A round that starts a fresh session stays on the asked runtime, not the workers' codex.
+    executor.sessionState = () => 'large';
+    tasks.route('t1', [row({ content: '再加个测试' })], 'owner', { requester: 'weihan' });
+    assert.deepEqual([tasks.get('t1').native_session, ...picked()], [null, 'claude', 'opus', 'max', 'claude', 'opus']);
+    assert.equal(tasks.handovers('t1').length, 0);
+    await finish('s-2');
+
+    // claude is out of quota: the next fresh session goes where a task leaving
+    // it goes (the workers' codex), on codex's model with the asked effort,
+    // and keeps the asked model for claude. The report tells the router.
+    settings.markUnavailable('claude', 'usage limit');
+    tasks.route('t1', [row({ content: '再改个名' })], 'owner', { requester: 'weihan' });
+    assert.deepEqual(picked(), ['codex', 'gpt-5.6-sol', 'max', 'claude', 'opus']);
+    assert.equal(tasks.movedFrom(tasks.get('t1')), 'claude');
+    await finish('s-3');
+    assert.match(relayed.at(-1).text, /^worker: ran on codex \(model gpt-5\.6-sol, effort max\), not as asked: claude cannot serve now \(its quota or usage limit is used up\); model opus is one of claude\. Say so when you relay this\.$/m);
+
+    // claude serves again: the next fresh session is back on it, on the asked model.
+    settings.clearUnavailable('claude');
+    tasks.route('t1', [row({ content: '最后一处' })], 'owner', { requester: 'weihan' });
+    assert.deepEqual(picked(), ['claude', 'opus', 'max', 'claude', 'opus']);
+    assert.equal(tasks.movedFrom(tasks.get('t1')), null);
+
+    // Asked onto a runtime that is out when the task is created: it lands where
+    // a task leaving that runtime would (the workers' own first, then the
+    // fallback), at once and recorded as a switch, whether or not a slot is free.
+    settings.markUnavailable('claude', 'usage limit');
+    const t2 = tasks.create({ rows: [row({ content: '用 claude 查一下' })], title: '查一下', requester: 'weihan', askedRuntime: 'claude', model: 'opus' });
+    assert.deepEqual(['runtime', 'model', 'asked_runtime', 'asked_model'].map((key) => t2[key]), ['codex', 'gpt-5.6-sol', 'claude', 'opus']);
+    assert.equal(tasks.movedFrom(t2), 'claude');
+    assert.ok(activities.some((activity) => activity.kind === 'task.runtime_switched' && /^t2 claude → codex \(exhausted\): usage limit/.test(activity.summary)));
+    assert.equal(tasks.workerLine(t2), 'on codex (model gpt-5.6-sol, effort medium), not as asked: claude cannot serve now (its quota or usage limit is used up); model opus is one of claude');
+    settings.markUnavailable('codex', 'quota');
+    const t3 = tasks.create({ rows: [row({ content: '用 claude 再查' })], title: '再查', requester: 'weihan', askedRuntime: 'claude' });
+    assert.deepEqual([t3.runtime, t3.asked_runtime, tasks.movedFrom(t3)], ['pi', 'claude', 'claude']);
+  });
+
+  it('runs a turn again on the workers\' setting when the CLI refuses an asked model or effort, and tells the router', async (t) => {
+    const { tasks, executor, settings, activities, relayed } = setup(t);
+    // Claude Code does not know the asked model: the turn runs again at once
+    // on claude's own model, keeping the asked effort.
+    tasks.create({ rows: [row({ content: '用 claude-opus-9 跑' })], title: '跑一下', requester: 'weihan', askedRuntime: 'claude', model: 'claude-opus-9', effort: 'max' });
+    assert.deepEqual([executor.turns[0].task.model, executor.turns[0].task.effort], ['claude-opus-9', 'max']);
+    executor.turns[0].finish({ text: '', error: 'There\'s an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it. Run --model to pick a different model.' });
+    await settle();
+    assert.equal(executor.turns.length, 2);
+    assert.deepEqual(['runtime', 'model', 'effort'].map((key) => executor.turns[1].task[key]), ['claude', '', 'max']);
+    assert.deepEqual(['asked_model', 'asked_effort'].map((key) => tasks.get('t1')[key]), [null, 'max']);
+    assert.deepEqual(tasks.facts(tasks.get('t1')).refused.map(({ what, value, runtime, round }) => [what, value, runtime, round]), [['model', 'claude-opus-9', 'claude', 1]]);
+    assert.ok(activities.some((activity) => activity.kind === 'task.asked_refused' && /^t1 claude refused model claude-opus-9: There's an issue/.test(activity.summary)));
+    tasks.report('t1', { state: 'done', draft: 'done' });
+    executor.turns[1].finish({ text: '' });
+    await settle();
+    assert.match(relayed.at(-1).text, /^worker: ran on claude \(its default model, effort max\), not as asked: claude refused model claude-opus-9 \("There's an issue with the selected model \(claude-opus-9\)\./m);
+
+    // The model has no such effort (Codex relays the API's refusal): again on
+    // the workers' effort for codex, keeping the asked model.
+    tasks.create({ rows: [row({ content: '用 gpt-6-astra minimal' })], title: '再跑', requester: 'weihan', askedRuntime: 'codex', model: 'gpt-6-astra', effort: 'minimal' });
+    executor.turns[2].finish({ text: '', error: '{"type":"error","error":{"message":"Unsupported value: \'minimal\' is not supported with the \'gpt-6-astra\' model. Supported values are: \'low\', \'medium\', \'high\', \'xhigh\', and \'max\'.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"},"status":400}' });
+    await settle();
+    assert.deepEqual(['model', 'effort'].map((key) => executor.turns[3].task[key]), ['gpt-6-astra', 'medium']);
+    assert.deepEqual(['asked_model', 'asked_effort'].map((key) => tasks.get('t2')[key]), ['gpt-6-astra', null]);
+
+    // A model the workers' own settings name is not task_create's to drop:
+    // the failure is reported as before, with no second turn.
+    settings.setModel('pi', 'bad-model');
+    settings.setRuntime('pi');
+    tasks.create({ rows: [row({ content: '普通任务' })], title: '普通', requester: 'weihan', runtime: settings.forNewWork() });
+    executor.turns[4].finish({ text: '', error: 'There\'s an issue with the selected model (bad-model). It may not exist or you may not have access to it.' });
+    await settle();
+    assert.equal(executor.turns.length, 5);
+    assert.equal(tasks.get('t3').status, 'failed');
   });
 
   it('goes on in a reopened task\'s session where it is, and moves only a round whose session cannot go on', async (t) => {
@@ -290,5 +408,20 @@ describe('worker runtime handover', () => {
     assert.deepEqual(tasks.handovers('t1').map((row) => `${row.from_runtime}→${row.to_runtime}`), ['codex→pi', 'pi→codex']);
     assert.equal(tasks.get('t1').status, 'failed');
     assert.equal(executor.turns.length, 9);
+  });
+
+  it('persists last_session mid-turn via onSession without prematurely setting native_session', async (t) => {
+    const { tasks, executor, create } = setup(t);
+    create('live session visibility');
+    const turn = executor.turns[0];
+    assert.equal(tasks.get('t1').native_session, null);
+    assert.equal(tasks.get('t1').last_session, null);
+    turn.onSession('conv-live-123');
+    assert.equal(tasks.get('t1').last_session, 'conv-live-123');
+    assert.equal(tasks.get('t1').native_session, null);
+    turn.finish({ text: 'done', nativeSession: 'conv-live-123' });
+    await settle();
+    assert.equal(tasks.get('t1').native_session, 'conv-live-123');
+    assert.equal(tasks.get('t1').last_session, 'conv-live-123');
   });
 });
