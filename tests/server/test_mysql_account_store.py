@@ -16,7 +16,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
-from openviking.server.account_stores.models import UserCreate, UserRoleChange
+from openviking.server.account_stores.models import GroupCreate, UserCreate, UserRoleChange
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.mysql_schema import Account
 from openviking.server.store_assembly import build_api_key_manager
@@ -278,11 +278,18 @@ async def test_mysql_duplicate_writes_and_group_batches_roll_back(mysql_accounts
     assert await manager.get_group_members("acme", "team") == []
     assert (await manager.get_account("acme"))["user_count"] == 2
     bob = {"user_id": "bob", "role": "user"}
-    with pytest.raises(AlreadyExistsError):
+    with pytest.raises(AlreadyExistsError) as conflict:
         await manager._create_user_identities(
             "acme", [UserCreate(**record) for record in [bob, {**bob, "user_id": "admin"}]]
         )
+    assert conflict.value.message == "User already exists: admin"
+    assert conflict.value.details == {"resource": "admin", "type": "user"}
     assert await manager.get_user("acme", "bob") is None
+    with pytest.raises(AlreadyExistsError) as conflict:
+        await manager.create_groups("acme", [GroupCreate("new"), GroupCreate("team")])
+    assert conflict.value.message == "Group already exists: team"
+    assert conflict.value.details == {"resource": "team", "type": "group"}
+    assert "new" not in {group["group_id"] for group in await manager.get_groups("acme")}
     await manager._create_user_identities("acme", [UserCreate(**record) for record in [bob]])
     assert await manager.get_user_key_fingerprint("acme", "bob") is None
     swap = [{**bob, "user_id": "admin"}, {"user_id": "alice", "role": "admin"}]

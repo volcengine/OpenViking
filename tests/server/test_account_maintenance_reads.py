@@ -232,7 +232,7 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["file", "sql"])
-async def test_typed_write_batches_validate_and_roll_back(authority, backend):
+async def test_typed_write_batches_validate_and_roll_back(authority, backend, monkeypatch):
     if backend == "file":
         store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
         await store.load()
@@ -264,9 +264,16 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend):
         ):
             with pytest.raises(error) as caught:
                 await write("acme", records)
-            if backend == "sql" and error is AlreadyExistsError:
+            if error is AlreadyExistsError:
+                resource, resource_type = (
+                    ("alice", "user") if isinstance(records[0], UserCreate) else ("team", "group")
+                )
                 assert caught.value.code == "ALREADY_EXISTS"
-                assert caught.value.details["resource"] == "<batch>"
+                assert (
+                    caught.value.message
+                    == f"{resource_type.capitalize()} already exists: {resource}"
+                )
+                assert caught.value.details == {"resource": resource, "type": resource_type}
             assert await store.export_account_state("acme") == before
         for write, records, resource, resource_type in (
             (store.create_users, [UserCreate("alice", "user")], "alice", "user"),
@@ -277,6 +284,48 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend):
             assert caught.value.code == "ALREADY_EXISTS"
             assert caught.value.details == {"resource": resource, "type": resource_type}
             assert await store.export_account_state("acme") == before
+        # If a conflicting row appears after precheck, the unique constraint still
+        # rolls back the batch and the fresh lookup reports the actual conflicting ID.
+        if backend == "sql":
+            find_conflict = store._find_create_conflict
+            for write, records, resource, resource_type in (
+                (
+                    store.create_users,
+                    [UserCreate("new", "user"), UserCreate("alice", "user")],
+                    "alice",
+                    "user",
+                ),
+                (store.create_groups, [GroupCreate("new"), GroupCreate("team")], "team", "group"),
+            ):
+                calls = 0
+
+                async def miss_precheck(*args):
+                    nonlocal calls
+                    calls += 1
+                    return None if calls == 1 else await find_conflict(*args)
+
+                with monkeypatch.context() as patch:
+                    patch.setattr(store, "_find_create_conflict", miss_precheck)
+                    with pytest.raises(AlreadyExistsError) as caught:
+                        await write("acme", records)
+                assert calls == 2
+                assert caught.value.details == {"resource": resource, "type": resource_type}
+                assert await store.export_account_state("acme") == before
+        # Both providers report the first conflicting input ID when several exist.
+        await store.create_users("acme", [UserCreate("z-existing", "user")])
+        await store.create_groups("acme", [GroupCreate("z-existing")])
+        for write, records, resource_type in (
+            (
+                store.create_users,
+                [UserCreate("z-existing", "user"), UserCreate("alice", "user")],
+                "user",
+            ),
+            (store.create_groups, [GroupCreate("z-existing"), GroupCreate("team")], "group"),
+        ):
+            with pytest.raises(AlreadyExistsError) as caught:
+                await write("acme", records)
+            assert caught.value.details == {"resource": "z-existing", "type": resource_type}
+        before = await store.export_account_state("acme")
         for write, records in (
             (store.create_users, [UserCreate("new", "user"), UserCreate("../bad", "user")]),
             (store.create_users, [UserCreate("new", "user")] * 2),
