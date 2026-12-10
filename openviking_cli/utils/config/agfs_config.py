@@ -139,8 +139,11 @@ class QueueFSConfig(BaseModel):
     )
 
     recover_stale_sec: int = Field(
-        default=0,
-        description="Recover processing messages older than this many seconds on startup (0 = recover all).",
+        default=300,
+        description=(
+            "Recover processing messages older than this many seconds on mount and "
+            "periodically while the SQLite backend remains open (0 = recover all once on mount)."
+        ),
     )
 
     busy_timeout_ms: int = Field(

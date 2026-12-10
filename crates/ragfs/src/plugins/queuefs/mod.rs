@@ -763,8 +763,8 @@ impl QueueFSPlugin {
                 ConfigParameter::optional(
                     "recover_stale_sec",
                     "int",
-                    "0",
-                    "Recover processing messages older than this many seconds on startup (0 = recover all)",
+                    "300",
+                    "Recover processing messages older than this many seconds on mount and periodically while the SQLite backend remains open (0 = recover all once on mount)",
                 ),
                 ConfigParameter::optional(
                     "busy_timeout_ms",
@@ -859,7 +859,7 @@ impl QueueFSPlugin {
             }
         };
 
-        let recover_stale_sec = Self::get_int_param(config, "recover_stale_sec").unwrap_or(0);
+        let recover_stale_sec = Self::get_int_param(config, "recover_stale_sec").unwrap_or(300);
         let busy_timeout_ms = Self::get_int_param(config, "busy_timeout_ms")
             .unwrap_or(5_000)
             .max(0) as u64;
