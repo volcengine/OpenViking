@@ -505,12 +505,9 @@ html.kbd-nav .card:focus-visible, html.kbd-nav .btn:focus-visible, html.kbd-nav 
 .card-pill.bad { border-color: var(--red-border); background: var(--red-bg); color: var(--red); }
 
 .card-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; font-size: var(--type-meta); color: var(--muted); }
-.card-person { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text); font-weight: 500; }
+.card-person { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--text); font-weight: 500; }
 .card-person-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-avatar { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; font-weight: 600; line-height: 1; background: var(--blue-bg); color: var(--blue); border: 1px solid color-mix(in srgb, currentColor 24%, transparent); }
-.card-avatar.tone-1 { background: var(--green-bg); color: var(--green); }
-.card-avatar.tone-2 { background: var(--amber-bg); color: var(--amber); }
-.card-avatar.tone-3 { background: var(--orange-bg); color: var(--orange); }
+.card-person-ico { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--faint); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .card-time-id { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; color: var(--faint); white-space: nowrap; }
 .card-id-muted { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--faint); }
 

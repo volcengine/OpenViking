@@ -982,18 +982,6 @@ function columnCards(tasks, key, limit, { filtered = false, writable = false } =
   return [list, foot];
 }
 
-function requesterTone(name) {
-  let hash = 0;
-  for (const ch of String(name ?? '')) hash = ((hash * 31) + ch.codePointAt(0)) & 0x7fffffff;
-  return hash % 4;
-}
-
-function requesterInitial(name) {
-  const trimmed = String(name ?? '').trim();
-  if (!trimmed) return '?';
-  return Array.from(trimmed)[0].toUpperCase();
-}
-
 function taskCard(task, key, { writable = false } = {}) {
   const [statusText, statusTone] = TASK_STATUS[task.status] ?? [task.status, ''];
   const excerpt = key === 'waiting' ? (task.question || task.summary) : task.summary;
@@ -1014,7 +1002,7 @@ function taskCard(task, key, { writable = false } = {}) {
 
   const personNode = task.requester
     ? h('span', { class: 'card-person' },
-      h('span', { class: `card-avatar tone-${requesterTone(task.requester)}`, 'aria-hidden': 'true' }, requesterInitial(task.requester)),
+      svgIcon(ICON_USER, 'card-person-ico'),
       h('span', { class: 'card-person-name' }, task.requester))
     : null;
   const metaNode = h('div', { class: 'card-meta' },
@@ -3285,6 +3273,7 @@ const ICON_REFRESH = '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"
 const ICON_BOLT = '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/>';
 const ICON_PLUS = '<path d="M12 5v14M5 12h14"/>';
 const ICON_CHAT = '<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8M8 12h5"/>';
+const ICON_USER = '<circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"/>';
 const ICON_CLOCK = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
 const ICON_SYNC = '<path d="M21 12a9 9 0 0 0-15.5-6.3L3 8M3 3v5h5M3 12a9 9 0 0 0 15.5 6.3L21 16M21 21v-5h-5"/>';
 const ICON_DATABASE = '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>';
