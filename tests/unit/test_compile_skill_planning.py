@@ -12,6 +12,9 @@ SCRIPTS = Path(__file__).resolve().parents[2] / "openviking" / "system_assets" /
 
 
 def load(name: str):
+    # The Skill's scripts import each other by name, as they do when a node runs them.
+    if str(SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS))
     spec = importlib.util.spec_from_file_location(f"llm_wiki_{name}", SCRIPTS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -19,6 +22,7 @@ def load(name: str):
 
 
 planning = load("planning")
+workspace_init = load("workspace_init")
 
 
 def entries(count, prefix="docs/topic/file"):
@@ -363,3 +367,105 @@ def test_node_io_reports_a_missing_input_and_an_empty_output(tmp_path):
     (node / "out").mkdir(parents=True)
     pushed = subprocess_run([sys.executable, str(SCRIPTS / "node_io.py"), "push", "--manifest", manifest_uri, "--dir", str(node), "--ov", str(ov)])
     assert pushed.returncode == 1
+
+
+def test_duplicates_and_empty_documents_are_folded_and_values_keep_documents_apart():
+    base = "Refunds must be requested within 30 days of purchase for all store products and digital goods alike. " * 20
+    texts = {
+        "a.md": base,
+        "b copy.md": base,
+        "c one more sentence.md": base + " Guest checkout is available for every store.",
+        "d another deadline.md": base.replace("30 days", "14 days"),
+        "e empty.md": "  \n ",
+        "f other.md": "The shopping cart keeps up to 99 different products for every visitor.",
+    }
+    dropped = planning.fold_duplicates(texts)
+    assert dropped["b copy.md"] == ("a.md", "identical text")
+    assert dropped["c one more sentence.md"] == ("a.md", "near-duplicate text")
+    assert dropped["e empty.md"] == (None, "empty document")
+    # A document that states another value says something else, however close its fingerprint is.
+    assert "d another deadline.md" not in dropped and "f other.md" not in dropped and "a.md" not in dropped
+
+
+def test_folding_a_corpus_of_templates_stays_fast():
+    base = "Refunds must be requested within 30 days of purchase for all store products and digital goods alike. " * 40
+    templates = {"f%05d.md" % number: base + " variation %d " % number for number in range(1500)}
+    started = time.monotonic()
+    assert planning.fold_duplicates(templates) == {}
+    assert time.monotonic() - started < 10
+
+
+def make_listing_ov(root: Path, tree: dict):
+    """An `ov` whose non-recursive `ls` answers from {directory: [(name, is_dir)]}."""
+    ov = root / "ov"
+    ov.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        f"tree = {tree!r}\n"
+        "args = sys.argv[1:]\n"
+        "uri = args[args.index('ls') + 1]\n"
+        "if uri not in tree:\n"
+        "    print(json.dumps({'ok': False, 'error': {'code': 'NOT_FOUND', 'message': 'not found'}})); sys.exit(1)\n"
+        "items = [{'uri': uri.rstrip('/') + '/' + name, 'name': name, 'isDir': is_dir} for name, is_dir in tree[uri]]\n"
+        "print(json.dumps({'ok': True, 'result': items, 'has_more': False}))\n"
+    )
+    ov.chmod(0o755)
+    return ov
+
+
+def test_sources_are_enumerated_one_directory_at_a_time_so_depth_is_not_capped(tmp_path):
+    tree = {
+        "viking://src": [("top.md", False), ("deep", True), (".hidden", True)],
+        "viking://src/deep": [("a", True)],
+        "viking://src/deep/a": [("b", True)],
+        "viking://src/deep/a/b": [("c", True)],
+        "viking://src/deep/a/b/c": [("d", True)],
+        "viking://src/deep/a/b/c/d": [("leaf.md", False), ("notes.txt", False)],
+        "viking://src/.hidden": [("secret.md", False)],
+    }
+    ov = make_listing_ov(tmp_path, tree)
+    found = workspace_init.list_viking(str(ov), "viking://src", ["*.md"])
+    assert found == ["viking://src/deep/a/b/c/d/leaf.md", "viking://src/top.md"]
+    assert workspace_init.list_viking(str(ov), "viking://nowhere", ["*.md"], allow_not_found=True) == []
+
+
+def test_planning_stage_2_again_keeps_the_batches_that_finished(tmp_path):
+    """One failed merge worker used to cost every finished batch as well."""
+    pairs = [("a", "Alpha"), ("b", "Alpha notes"), ("c", "Beta"), ("d", "Beta notes"), ("e", "Gamma"), ("f", "Gamma notes"),
+             ("g", "Delta"), ("h", "Delta notes"), ("i", "Epsilon"), ("j", "Epsilon notes")]
+    workspace = make_draft_workspace(tmp_path, [("shard_01", name, title) for name, title in pairs])
+    skill_dir = str(SCRIPTS.parent)
+    first = subprocess_run([sys.executable, str(SCRIPTS / "merge_plan.py"), "--workspace", str(workspace), "--skill-dir", skill_dir])
+    assert first.returncode == 3
+    # Two drafts per subject: five groups, packed into two worker batches.
+    (workspace / "semantic_groups.json").write_text(json.dumps({"buckets": [
+        {"name": subject, "documents": [f"#1", f"#2"]} for subject in ("Alpha", "Beta", "Gamma", "Delta", "Epsilon")
+    ]}), encoding="utf-8")
+    (workspace / "semantic_groups.json").write_text(json.dumps({"buckets": [
+        {"name": subject, "documents": [f"#{2 * index + 1}", f"#{2 * index + 2}"]} for index, subject in enumerate(("Alpha", "Beta", "Gamma", "Delta", "Epsilon"))
+    ]}), encoding="utf-8")
+    planned = subprocess_run([sys.executable, str(SCRIPTS / "merge_plan.py"), "--workspace", str(workspace), "--skill-dir", skill_dir])
+    assert planned.returncode == 0, planned.stderr
+    plan = json.loads((workspace / "merge_plan.json").read_text(encoding="utf-8"))
+    assert len(plan["merge_groups"]) == 2 and not any(group.get("done") for group in plan["merge_groups"])
+
+    # The first batch's worker finishes; the second one fails and the stage is planned again.
+    done = plan["merge_groups"][0]
+    (workspace / "consolidated" / "pages" / "concept").mkdir(parents=True, exist_ok=True)
+    (workspace / "consolidated" / "pages" / "concept" / "Alpha.md").write_text("---\ntype: concept\ntitle: Alpha\ndescription: d\n---\n# Alpha\n", encoding="utf-8")
+    (workspace / done["result_file"]).write_text(json.dumps({"output_pages": ["concept/Alpha.md"], "redirect_map": {}}), encoding="utf-8")
+    replanned = subprocess_run([sys.executable, str(SCRIPTS / "merge_plan.py"), "--workspace", str(workspace), "--skill-dir", skill_dir])
+    assert replanned.returncode == 0, replanned.stderr
+    assert "1 finished batch(es) carried over" in replanned.stdout
+    plan = json.loads((workspace / "merge_plan.json").read_text(encoding="utf-8"))
+    assert plan["merge_groups"][0].get("done") is True and not plan["merge_groups"][1].get("done")
+    assert (workspace / "consolidated" / "pages" / "concept" / "Alpha.md").is_file()
+    assert Path(plan["merge_groups"][1]["task_sheet"]).is_file()
+
+    # A draft that changed since makes the batch stale, so it is planned as work again.
+    (workspace / "extractions" / "shard_01" / "pages" / "concept" / "k.md").write_text("x", encoding="utf-8")
+    draft = workspace / "extractions" / "shard_01" / "pages" / "concept" / "a.md"
+    draft.write_text(draft.read_text(encoding="utf-8") + "Changed.\n", encoding="utf-8")
+    subprocess_run([sys.executable, str(SCRIPTS / "merge_plan.py"), "--workspace", str(workspace), "--skill-dir", skill_dir])
+    plan = json.loads((workspace / "merge_plan.json").read_text(encoding="utf-8"))
+    assert not any(group.get("done") for group in plan["merge_groups"])

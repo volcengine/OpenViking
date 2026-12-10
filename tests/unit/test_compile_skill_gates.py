@@ -203,14 +203,140 @@ def test_baseline_index_takes_sources_section_only(tmp_path):
     assert index["viking://src/terms.md"]["pages"] == ["concept/Refunds.md"]
 
 
-def test_affected_pages_map_changes_and_deletions(tmp_path):
-    index = {
-        "viking://src/a.md": {"title": "A", "pages": ["concept/One.md", "concept/Two.md"]},
-        "viking://src/b.md": {"title": "B", "pages": ["concept/Two.md"]},
+def test_a_page_touched_only_by_a_deletion_belongs_to_one_shard(tmp_path):
+    """Every shard used to receive every deletion-touched page, and each rewrote the others' work."""
+    baseline = tmp_path / "page.md"
+    baseline.write_text("# P\n\nText.\n\n## Sources\n\n- [A](<viking://src/a.md>)\n- [B](<viking://src/b.md>)\n", encoding="utf-8")
+    index = workspace_init.baseline_cite_index([{"id": "concept/P.md", "local_path": str(baseline)}], tmp_path)
+    shards = [{"id": "shard_01"}, {"id": "shard_02"}]
+    deleted = [{"uri": "viking://src/a.md", "diff": "- old"}, {"uri": "viking://src/gone.md", "diff": "- x"}]
+    workspace_init.assign_affected_pages(shards, [], index, deleted)
+    owners = [shard["id"] for shard in shards if "concept/P.md" in shard["affected_pages"]]
+    assert len(owners) == 1
+    owner = next(shard for shard in shards if "concept/P.md" in shard["affected_pages"])
+    # Only the deletion that touches the page is handed over, and only to the owning shard.
+    assert [item["uri"] for item in owner["deleted_diffs"]] == ["viking://src/a.md"]
+    other = next(shard for shard in shards if shard is not owner)
+    assert other["affected_pages"] == [] and other["deleted_diffs"] == []
+    # The assignment is stable from one run to the next.
+    again = [{"id": "shard_01"}, {"id": "shard_02"}]
+    workspace_init.assign_affected_pages(again, [], index, deleted)
+    assert [shard["affected_pages"] for shard in again] == [shard["affected_pages"] for shard in shards]
+
+
+def test_a_changed_source_takes_its_page_to_its_own_shard(tmp_path):
+    baseline = tmp_path / "page.md"
+    baseline.write_text("# P\n\nText.\n\n## Sources\n\n- [A](<viking://src/a.md>)\n", encoding="utf-8")
+    index = workspace_init.baseline_cite_index([{"id": "concept/P.md", "local_path": str(baseline)}], tmp_path)
+    shards = [{"id": "shard_01"}, {"id": "shard_02"}]
+    docs = [{"id": "a.md", "shard": "shard_02", "chunks": [{"cite": "viking://src/a.md"}]}]
+    workspace_init.assign_affected_pages(shards, docs, index, [])
+    assert [shard["affected_pages"] for shard in shards] == [[], ["concept/P.md"]]
+
+
+def test_a_new_source_is_pointed_at_existing_pages_on_its_subject(tmp_path):
+    page = tmp_path / "refunds.md"
+    page.write_text(
+        "---\ntype: concept\ntitle: Refund policy\ndescription: How customers get money back.\n---\n# Refund policy\n\n## Windows\n", encoding="utf-8"
+    )
+    other = tmp_path / "cart.md"
+    other.write_text("---\ntype: concept\ntitle: Shopping cart\ndescription: d\n---\n# Shopping cart\n", encoding="utf-8")
+    baseline = [{"id": "concept/Refund policy.md", "local_path": str(page)}, {"id": "concept/Shopping cart.md", "local_path": str(other)}]
+    index = workspace_init.baseline_cite_index(baseline, tmp_path)
+    shards = [{"id": "shard_01", "affected_pages": []}]
+    docs = [{"id": "new.md", "shard": "shard_01", "title": "Refund policy windows", "chunks": [{"cite": "viking://src/new.md"}]}]
+    workspace_init.recall_related_pages(shards, docs, index, baseline, tmp_path)
+    assert shards[0]["related_pages"] == ["concept/Refund policy.md"]
+    assert "concept/Refund policy.md" in shards[0]["affected_pages"]  # its text is handed to the worker
+    # A source an existing page already cites is not new and is not recalled again.
+    index["viking://src/new.md"] = {"title": "t", "pages": ["concept/Shopping cart.md"]}
+    shards = [{"id": "shard_01", "affected_pages": []}]
+    workspace_init.recall_related_pages(shards, docs, index, baseline, tmp_path)
+    assert shards[0]["related_pages"] == []
+
+
+def incremental_workspace(root: Path, pages: dict, deleted: list, drafts: dict, declared=()):
+    """A workspace for one incremental run: existing ``pages`` {path: (title, [cites])}."""
+    workspace = root / "ws"
+    (workspace / "shards").mkdir(parents=True)
+    (workspace / "extractions" / "shard_01" / "pages" / "concept").mkdir(parents=True)
+    cites = sorted({cite for _, sources in pages.values() for cite in sources})
+    sources = [{"id": cite.rsplit("/", 1)[-1], "cite": cite, "title": cite, "bytes": 5, "shard": "shard_01", "doc_id": cite.rsplit("/", 1)[-1]} for cite in cites if cite not in deleted]
+    baseline = []
+    for rel, (title, page_cites) in pages.items():
+        path = workspace / "baseline" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"---\ntype: concept\ntitle: {title}\ndescription: d\n---\n# {title}\n\nOld text.\n\n## Sources\n\n" + "\n".join(f"- [S](<{cite}>)" for cite in page_cites) + "\n\n<!-- CONFLICTS_CONTENT\n-->\n", encoding="utf-8")
+        baseline.append({"id": rel, "local_path": str(path), "title": title})
+    ledger = {
+        "mode": "standard", "to": str(root / "to"), "instructions": "", "sources": sources,
+        "logical_docs": [{"id": s["id"], "cite": s["cite"], "title": s["title"], "bytes": 5, "shard": "shard_01", "chunks": [s["id"]]} for s in sources],
+        "baseline": baseline, "baseline_cites": workspace_init.baseline_cite_index(baseline, workspace),
+        "baseline_titles": workspace_init.baseline_titles(baseline, workspace),
+        "deleted_diffs": [{"uri": uri, "diff": "- old"} for uri in deleted], "packs": [],
     }
-    docs = [{"id": "a.md", "cite": "viking://src/a.md", "chunks": [{"id": "a.md", "cite": "viking://src/a.md"}]}]
-    affected = workspace_init.affected_pages_for_shard(docs, index, [{"uri": "viking://src/b.md", "diff": ""}])
-    assert affected == ["concept/One.md", "concept/Two.md"]
+    (workspace / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
+    (workspace / "shards" / "shard_01.json").write_text(json.dumps({"id": "shard_01", "blocks": [], "budget_bytes": 0}), encoding="utf-8")
+    coverage = {}
+    for name, (title, body_cites) in drafts.items():
+        body = " ".join(f"Claim ([S](<{cite}#L1>))." for cite in body_cites)
+        (workspace / "extractions" / "shard_01" / "pages" / "concept" / f"{name}.md").write_text(
+            f"---\ntype: concept\ntitle: {title}\ndescription: d\n---\n# {title}\n\n{body}\n", encoding="utf-8"
+        )
+        coverage.update({cite.rsplit("/", 1)[-1]: f"concept/{name}.md" for cite in body_cites if cite not in deleted})
+    (workspace / "extractions" / "shard_01" / "result.json").write_text(json.dumps({"coverage": coverage, "skipped": [], "conflicts": [], "deleted_pages": list(declared)}), encoding="utf-8")
+    return workspace
+
+
+def render(workspace: Path):
+    result = subprocess.run([sys.executable, str(SCRIPTS_DIR / "render_staging.py"), "--workspace", str(workspace)], capture_output=True, text=True, check=False)
+    return result, (result.stderr + result.stdout)
+
+
+def test_a_page_may_be_deleted_only_when_every_source_it_cites_was_deleted(tmp_path):
+    a, b = "viking://src/a.md", "viking://src/b.md"
+    workspace = incremental_workspace(tmp_path, {"concept/P.md": ("P", [a, b])}, [a], {}, declared=["concept/P.md"])
+    result, output = render(workspace)
+    assert result.returncode == 1 and "DELETE_BLOCKED" in output, output
+    assert "still exists" in output
+
+
+def test_a_page_whose_sources_were_all_deleted_must_not_be_kept_silently(tmp_path):
+    a = "viking://src/a.md"
+    kept = incremental_workspace(tmp_path, {"concept/P.md": ("P", [a])}, [a], {})
+    result, output = render(kept)
+    assert result.returncode == 1 and "DELETE_UNDECLARED" in output, output
+    declared = incremental_workspace(tmp_path / "declared", {"concept/P.md": ("P", [a])}, [a], {}, declared=["concept/P.md"])
+    result, output = render(declared)
+    assert result.returncode == 0, output
+    assert not (declared / "staging_to" / "concept" / "P.md").exists()
+    manifest = json.loads((declared / "write_manifest.json").read_text(encoding="utf-8"))
+    assert [item["mode"] for item in manifest["pages"] if item["path"] == "concept/P.md"] == ["delete"]
+
+
+def test_a_rewritten_page_may_not_cite_a_deleted_source(tmp_path):
+    a, b = "viking://src/a.md", "viking://src/b.md"
+    drafts = {"P": ("P", [a, b])}
+    workspace = incremental_workspace(tmp_path, {"concept/P.md": ("P", [a, b])}, [a], drafts)
+    result, output = render(workspace)
+    assert result.returncode == 1 and "SOURCE_DELETED" in output, output
+    fixed = incremental_workspace(tmp_path / "fixed", {"concept/P.md": ("P", [a, b])}, [a], {"P": ("P", [b])})
+    result, output = render(fixed)
+    assert result.returncode == 0, output
+    staged = (fixed / "staging_to" / "concept" / "P.md").read_text(encoding="utf-8")
+    assert "viking://src/a.md" not in staged and "viking://src/b.md" in staged
+
+
+def test_a_page_keeps_the_path_an_earlier_skill_gave_it(tmp_path):
+    """A page written under another spelling of its path is updated there, not duplicated."""
+    a = "viking://src/a.md"
+    workspace = incremental_workspace(tmp_path, {"concept/Refund-policy.md": ("Refund Policy", [a])}, [], {"Refund Policy": ("Refund Policy", [a])})
+    result, output = render(workspace)
+    assert result.returncode == 0, output
+    assert (workspace / "staging_to" / "concept" / "Refund-policy.md").is_file()
+    assert not (workspace / "staging_to" / "concept" / "Refund Policy.md").exists()
+    manifest = json.loads((workspace / "write_manifest.json").read_text(encoding="utf-8"))
+    assert {item["path"]: item["mode"] for item in manifest["pages"]}["concept/Refund-policy.md"] == "replace"
 
 
 def make_render_workspace(root: Path, deleted, human=False):
@@ -248,7 +374,9 @@ def make_render_workspace(root: Path, deleted, human=False):
             {"id": "concept/Gone.md", "local_path": str(gone), "title": "Gone"},
             {"id": "concept/Human.md", "local_path": str(protected), "title": "Human"},
         ],
-        "baseline_cites": {},
+        "baseline_cites": workspace_init.baseline_cite_index(
+            [{"id": "concept/Gone.md", "local_path": str(gone)}, {"id": "concept/Human.md", "local_path": str(protected)}], root
+        ),
         "deleted_diffs": [{"uri": "viking://src/a.md", "diff": ""}],
         "packs": [],
     }

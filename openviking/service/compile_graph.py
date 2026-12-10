@@ -179,8 +179,10 @@ class CompileGraph:
         request: dict,
         scripts_dir: Path,
         concurrency: int,
+        token_budget: int,
     ) -> None:
         self._fs, self._ctx, self._request = fs, ctx, request
+        self._token_budget = token_budget
         self._nodes = NodeStore(store, account_id, task_id)
         self._task_id = task_id
         self._skill = request["skill"]
@@ -230,6 +232,7 @@ class CompileGraph:
         return sorted(found)
 
     async def remove_staging(self) -> None:
+        """Drop every staged file of the task. A failure is reported on the task itself."""
         await self._fs.rm(self.root, recursive=True, ctx=self._ctx)
 
     # ---- lifecycle -------------------------------------------------------------------------------
@@ -266,7 +269,7 @@ class CompileGraph:
         """Create the stage record and the plan node of a new graph."""
         # The stage record is bookkeeping, never dispatched: it is born finished.
         nodes = [self._new_node([], "graph", None, [])]
-        nodes[0].update(status="done", payload={"stage": "plan"})
+        nodes[0].update(status="done", payload={"stage": "plan", "token_budget": self._token_budget})
         plan = self._new_node(nodes, "plan", None, [])
         nodes.append(plan)
         input_dir = self.node_uri(plan["node_id"], "in")
@@ -295,6 +298,7 @@ class CompileGraph:
         ``archive_session`` is called for each session that ended, before its id is dropped.
         """
         nodes = await self.load()
+        before = json.dumps(nodes, sort_keys=True, default=str)
         for index, node in enumerate(nodes):
             if node["status"] == "running" and node.get("session_id"):
                 settled = await self._settle(node, get_session)
@@ -306,7 +310,8 @@ class CompileGraph:
                 nodes[index] = settled
         await self._expand(nodes)
         await self._dispatch(nodes, create_session)
-        await self._nodes.save(nodes)
+        if json.dumps(nodes, sort_keys=True, default=str) != before:
+            await self._nodes.save(nodes)
 
         failed = [node for node in nodes if node["status"] == "failed" and node["kind"] != "graph"]
         if failed:
@@ -411,15 +416,18 @@ class CompileGraph:
         changes = self._request.get("changes")
         sources = " ".join(f"--from {quoted(uri)}" for uri in self._request.get("from") or [])
         incremental = f" --changes-json {quoted(json.dumps(changes, ensure_ascii=False))}" if changes else ""
-        stage = f"python3 ./skill/scripts/workspace_init.py {sources} --to {quoted(self._to)} --workspace ./node/ws --skill-dir ./skill"
+        stage = (
+            f"python3 ./skill/scripts/workspace_init.py {sources} --to {quoted(self._to)} --workspace ./node/ws "
+            f"--skill-dir ./skill --token-budget {self._token_budget}"
+        )
         return self._node_task(
             plan,
             "You prepare one compile. You do not write Wiki pages.\n\n"
             f"1. Stage the sources and write the plan listing:\n\n   `{stage} --plan-only --max-nodes 0{incremental}`\n\n"
             "2. Read `./node/ws/plan/plan_task.md`. Group the documents it lists into buckets, write "
             "`./node/ws/plan/bucket_plan.json`, and run its check command until it prints `plan: OK`.\n\n"
-            "3. Cut the nodes with the first command again, replacing `--plan-only` with "
-            "`--bucket-plan ./node/ws/plan/bucket_plan.json`.\n\n"
+            f"3. Cut the nodes with the same command and the plan:\n\n   `{stage} "
+            "--bucket-plan ./node/ws/plan/bucket_plan.json`\n\n"
             "4. `python3 ./skill/scripts/node_io.py collect --ws ./node/ws --dir ./node/out/plan`\n\n"
             "Read paths and titles only; do not read the source documents.\n",
         )
@@ -506,14 +514,17 @@ class CompileGraph:
             manifest["sources"].append({"id": source["id"], "cite": source["cite"], "path": rel, "doc_id": source.get("doc_id")})
             manifest["inputs"].append(rel)
         affected = shard.get("affected_pages") or []
-        cites = ledger.get("baseline_cites") or {}
-        for rel in affected:
+        related = shard.get("related_pages") or []
+        manifest["related_pages"] = related
+        for rel in sorted(set(affected) | set(related)):
             writes.append(self._write(self._join(input_dir, f"baseline_pages/{rel}"), await self._read(self._join(self._to, rel))))
             manifest["baseline_pages"].append({"id": rel, "path": f"baseline_pages/{rel}"})
             manifest["inputs"].append(f"baseline_pages/{rel}")
-        for deleted in ledger.get("deleted_diffs") or []:
-            if set((cites.get(deleted.get("uri")) or {}).get("pages") or []) & set(affected):
-                manifest["deleted_diffs"].append(deleted)
+        deleted = shard.get("deleted_diffs")
+        if deleted is None:  # a plan node that ran an older Stage 0
+            cites = ledger.get("baseline_cites") or {}
+            deleted = [item for item in ledger.get("deleted_diffs") or [] if set((cites.get(item.get("uri")) or {}).get("pages") or []) & set(affected)]
+        manifest["deleted_diffs"] = deleted
         work = (
             "Run `python3 ./skill/scripts/workspace_init.py --node ./node --skill-dir ./skill`.\n\n"
             "It bundles this node's sources and writes `./node/ws/shards/worker_task_01.md`. Read that task sheet "
@@ -696,6 +707,8 @@ class CompileGraph:
             "Name each related page by its Wiki path from the catalog.\n"
             "- When pages from different groups state incompatible rules, numbers, dates, defaults or owners, open the cited "
             "sources of both sides, copy verbatim quotes, and record the conflict.\n"
+            "- When two pages from different groups cover one subject, keep one: write the kept page, with the other's\
+ content merged in, to `./node/out/pages/<Wiki path>`, and write `./node/out/redirects.json` as `{\"<merged-away page path>\": \"<kept page path>\"}`.\n"
             "- Write `./node/out/patches.json`: `[{\"page\": \"<Wiki path>\", \"append\": \"<markdown>\"}]`.\n"
             "- Write `./node/out/conflicts.json`: the conflicts, each with `id` (starting `GLOBAL-C`), `conflict_type`, "
             "`severity`, `problem_description`, `reason`, and `claims` carrying `source`, `line` and a verbatim `quote`. "
@@ -795,11 +808,19 @@ class CompileGraph:
                     pages[target] = self._append(pages[target], str(patch.get("append") or ""))
             for uri in await self._list(self._join(out, "pages")):
                 pages[uri.split("/out/pages/", 1)[1]] = await self._read(uri)
-            conflicts = await self._optional_json(self._join(out, "conflicts.json"))
-            if conflicts:
+            conflicts = await self._optional_json(self._join(out, "conflicts.json")) or []
+            redirects = await self._optional_json(self._join(out, "redirects.json")) or {}
+            # Links to a merged-away page are pointed at the kept one by the render step, which
+            # reads the map from a merge result and no longer carries the old page over.
+            stale = [old for old, kept in redirects.items() if old not in pages or kept not in pages]
+            if stale:
+                raise GraphFailed(f"Node {global_node['node_id']} redirects pages it did not deliver: {stale[:3]}")
+            if conflicts or redirects:
                 name = "merge_result_99.json"
                 (workspace / "consolidation").mkdir(exist_ok=True)
-                (workspace / "consolidation" / name).write_text(json.dumps({"new_conflicts": conflicts}, ensure_ascii=False), encoding="utf-8")
+                (workspace / "consolidation" / name).write_text(
+                    json.dumps({"new_conflicts": conflicts, "redirect_map": redirects}, ensure_ascii=False), encoding="utf-8"
+                )
                 results.append({"id": "merge_99", "result_file": str(workspace / "consolidation" / name)})
         for rel, content in pages.items():
             target = workspace / "consolidated" / "pages" / rel
@@ -834,12 +855,25 @@ class CompileGraph:
 
         async def flush() -> None:
             nonlocal batch, size, written
-            if batch:
+            if not batch:
+                return
+            result = await self._fs.batch_write(
+                root_uri=base, operations=batch, ctx=self._ctx, wait=False, skip_conflicts=True,
+                processing_mode="semantic_and_vectors",
+            )
+            # With skip_conflicts the call succeeds even when it leaves a target out, so the
+            # answer is compared with what was asked for.
+            done = set()
+            for key in ("created", "updated", "unchanged"):
+                done.update(uri for uri in (result or {}).get(key) or [] if isinstance(uri, str))
+            left = [operation for operation in batch if operation["uri"] not in done]
+            for operation in left:
+                # A target left out once is written on its own, where the error is not hidden.
                 await self._fs.batch_write(
-                    root_uri=base, operations=batch, ctx=self._ctx, wait=False, skip_conflicts=True,
+                    root_uri=base, operations=[operation], ctx=self._ctx, wait=False, skip_conflicts=False,
                     processing_mode="semantic_and_vectors",
                 )
-                written += len(batch)
+            written += len(batch)
             batch, size = [], 0
 
         for page in manifest["pages"]:

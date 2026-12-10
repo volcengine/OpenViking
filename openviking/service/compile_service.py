@@ -953,13 +953,18 @@ class CompileService:
         return await self._lifecycle.on_finish(task, snapshot)
 
     async def _finish_graph(self, handle: str, task: TaskRecord, snapshot: ExternalTaskSnapshot) -> None:
-        """Drop what a finished graph no longer needs; a failed one is kept for diagnosis."""
+        """Drop the staged files and node records of a graph that reached a terminal state.
+
+        A failed graph keeps them only when the deployment asks for it, to diagnose the failure.
+        """
         graph = self._graph(
             handle[len(compile_graph.GRAPH_HANDLE):],
             task.meta.get("request"),
             {**(task.auth.get("openviking_connection") or {}), "account_id": task.account_id},
         )
-        if graph is None or snapshot.status not in _TERMINAL_STATUSES or snapshot.status == "failed":
+        if graph is None or snapshot.status not in _TERMINAL_STATUSES:
+            return
+        if snapshot.status == "failed" and self._config.graph_keep_failed_staging:
             return
         try:
             await graph.remove_staging()
@@ -1082,6 +1087,7 @@ class CompileService:
             request=request,
             scripts_dir=SYSTEM_ASSETS_DIR / "compile" / "example-skills" / "llm-wiki-v2" / "scripts",
             concurrency=self._config.graph_concurrency,
+            token_budget=compile_graph.token_budget_of(request.get("args"), self._config.graph_token_budget),
         )
 
     async def _start_graph(

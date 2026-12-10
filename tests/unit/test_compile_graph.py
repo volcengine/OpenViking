@@ -39,6 +39,8 @@ class FakeFS:
         self.files = dict(files or {})
         self.batches: list[dict] = []
         self.removed: list[str] = []
+        self.leave_out = ""         # a path suffix the server leaves out of a batch
+        self.written_before: set = set()
 
     async def write_file_bytes(self, uri, content, ctx=None, **_):
         self.files[uri] = content.encode("utf-8") if isinstance(content, str) else content
@@ -56,8 +58,15 @@ class FakeFS:
 
     async def batch_write(self, *, root_uri, operations, ctx, **_):
         self.batches.append({"root_uri": root_uri, "operations": operations})
+        done = {"created": [], "updated": [], "unchanged": []}
         for operation in operations:
+            # `skip_conflicts` lets the server leave a target out while still answering success.
+            if self.leave_out and operation["uri"].endswith(self.leave_out) and len(operations) > 1:
+                continue
             self.files[operation["uri"]] = operation["content"].encode("utf-8")
+            done["replace" if operation["uri"] in self.written_before else "created"].append(operation["uri"])
+            self.written_before.add(operation["uri"])
+        return {"root_uri": root_uri, "queue_status": None, "conflicts": [], **done}
 
     async def rm(self, uri, recursive=False, ctx=None, **_):
         self.removed.append(uri)
@@ -189,7 +198,7 @@ def make_graph(fs: FakeFS, store: MemoryStore, **request_extra):
     return compile_graph.CompileGraph(
         fs=fs, store=store, account_id="acct", task_id=TASK, user_id="u1", ctx=context(),
         request={"skill": compile_graph.PACKAGED_SKILL, "from": ["viking://resources/src"], "to": TO, "instruction": "", "args": None, **request_extra},
-        scripts_dir=SCRIPTS, concurrency=3,
+        scripts_dir=SCRIPTS, concurrency=3, token_budget=compile_graph.token_budget_of(request_extra.get("args"), 60_000),
     )
 
 
@@ -393,3 +402,83 @@ async def test_a_runtime_that_does_not_answer_the_capability_query_keeps_the_gra
     service, graph = compile_service(_RuntimeWithoutShell(ExternalTaskError("NOT_FOUND", "no such route", transient=False)))
     assert await service._start_graph(REQUEST, CONNECTION, TASK, None) == compile_graph.graph_handle(TASK)
     assert graph.start.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_the_token_budget_of_the_request_reaches_the_plan_command(staged):
+    fs, store = staged, MemoryStore()
+    runtime = FakeRuntime(fs, lambda payload: act(fs, payload))
+    graph = make_graph(fs, store, args={"token_budget": 90_000})
+    await graph.start()
+    await drive(graph, runtime)
+    plan = runtime.requests[0]["payload"]
+    assert plan["args"]["compile_node"]["kind"] == "plan"
+    # Both Stage 0 calls of the plan node cut nodes with the requested budget.
+    assert plan["instruction"].count("--token-budget 90000") == 2
+
+
+@pytest.mark.asyncio
+async def test_a_page_the_batch_left_out_is_still_written(staged):
+    fs, store = staged, MemoryStore()
+    fs.leave_out = "Money back.md"
+    runtime = FakeRuntime(fs, lambda payload: act(fs, payload))
+    graph = make_graph(fs, store)
+    await graph.start()
+    snapshot = await drive(graph, runtime)
+    assert snapshot["status"] == "completed", snapshot
+    assert fs.files[f"{TO}/concept/Money back.md"]
+    # The page was asked for again on its own, where a failure would not be hidden.
+    alone = [batch for batch in fs.batches if len(batch["operations"]) == 1 and batch["operations"][0]["uri"].endswith("Money back.md")]
+    assert len(alone) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_global_node_may_fold_one_page_into_another(staged):
+    fs, store = staged, MemoryStore()
+
+    async def merging(payload):
+        await act(fs, payload)
+        node = node_of(fs, payload)
+        if node["kind"] == "global":
+            out = node["output_dir"]
+            fs.files[f"{out}/pages/concept/Money back.md"] = (
+                "---\ntype: concept\ntitle: Money back\ndescription: Refunds, returns and the cart.\n---\n# Money back\n\n"
+                "[[S2-C1]]A refund can be requested within 30 days ([Refunds](<viking://resources/src/billing/refunds.md#L3>)) "
+                "while a return is accepted within 14 days ([Returns](<viking://resources/src/billing/returns.md#L3>)).[[/S2-C1]] "
+                "The cart keeps up to 99 products ([Cart](<viking://resources/src/shop/cart.md#L3>)).\n"
+            ).encode("utf-8")
+            fs.files[f"{out}/redirects.json"] = json.dumps({"concept/Cart.md": "concept/Money back.md"}).encode("utf-8")
+
+    runtime = FakeRuntime(fs, merging)
+    graph = make_graph(fs, store)
+    await graph.start()
+    snapshot = await drive(graph, runtime)
+    assert snapshot["status"] == "completed", snapshot
+    assert f"{TO}/concept/Cart.md" in fs.removed  # merged away: its page is deleted
+    assert "Cart" in fs.files[f"{TO}/concept/Money back.md"].decode("utf-8")
+    assert "concept/Cart.md" not in fs.files[f"{TO}/index.md"].decode("utf-8")
+
+
+@pytest.mark.asyncio
+async def test_a_failed_graph_drops_its_staging_unless_the_deployment_keeps_it(staged):
+    from types import SimpleNamespace
+
+    from openviking.service.compile_service import CompileService
+    from openviking.service.external_task_service import ExternalTaskSnapshot
+    from openviking_cli.utils.config.open_viking_config import CompileApiConfig
+
+    fs, store = staged, MemoryStore()
+    graph = make_graph(fs, store)
+    await graph.start()
+    assert any(name.startswith(ROOT) for name in fs.files)
+    service = CompileService(CompileApiConfig(), None, None)
+    service._lifecycle = SimpleNamespace(store=store)
+    service._fs = SimpleNamespace(_viking_fs=fs)
+    task = SimpleNamespace(
+        account_id="acct",
+        auth={"external_task_id": compile_graph.graph_handle(TASK), "openviking_connection": {"user_id": "u1"}},
+        meta={"request": {"skill": compile_graph.PACKAGED_SKILL, "from": ["viking://resources/src"], "to": TO, "instruction": "", "args": None}},
+    )
+    await service._finish_graph(compile_graph.graph_handle(TASK), task, ExternalTaskSnapshot(status="failed"))
+    assert not any(name.startswith(ROOT) for name in fs.files)
+    assert store.nodes == []  # nothing of the graph is left behind
