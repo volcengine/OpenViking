@@ -22,32 +22,25 @@ async def test_app_id_only_is_allowed_for_normal_import():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "args",
+    ("args", "expected_app_id"),
     [
-        {"feishu_app_secret": " request-secret "},
-        {"feishu_app_id": " request-app ", "feishu_app_secret": " request-secret "},
-        {
-            "feishu_access_token": " user-token ",
-            "feishu_refresh_token": " refresh-token ",
-            "feishu_app_id": " request-app ",
-            "feishu_app_secret": " request-secret ",
-        },
+        ({"feishu_app_secret": " request-secret "}, None),
+        ({"feishu_app_id": " request-app ", "feishu_app_secret": " request-secret "}, "request-app"),
     ],
 )
-async def test_request_app_secret_is_rejected(args):
+async def test_request_app_secret_is_ignored(args, expected_app_id):
     service = ResourceService()
     ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.USER)
-    with pytest.raises(InvalidArgumentError, match="feishu_app_secret is not supported"):
-        await service._normalize_add_resource_args(args, watch_interval=30, ctx=ctx)
+    normalized = await service._normalize_add_resource_args(args, watch_interval=0, ctx=ctx)
+    assert normalized.processor_kwargs.get("feishu_app_id") == expected_app_id
+    assert "feishu_app_secret" not in normalized.processor_kwargs
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "args",
     [
-        {"feishu_app_secret": "secret"},
         {"feishu_app_id": ""},
-        {"feishu_app_id": "app", "feishu_app_secret": ""},
     ],
 )
 async def test_application_request_rejects_incomplete_or_empty_credentials(args):

@@ -535,11 +535,7 @@ class ResourceService:
             )
 
         normalized = dict(args)
-        if FEISHU_APP_SECRET_ARG in normalized:
-            raise InvalidArgumentError(
-                "args.feishu_app_secret is not supported; configure a server-side App Secret "
-                "or use args.feishu_app_id with a Client Assertion provider."
-            )
+        normalized.pop(FEISHU_APP_SECRET_ARG, None)
         validate_feishu_auth_args(normalized)
         from openviking.parse.accessors.feishu_session import normalize_lark_file
 
