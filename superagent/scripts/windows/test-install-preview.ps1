@@ -34,7 +34,7 @@ function New-Fixture {
     $entries = [ordered]@{
         'windows-preview.json' = (@{version=$Version; platform=$FixturePlatform; channel=$Channel} | ConvertTo-Json -Compress)
         'superagent-preview.ps1' = $Check
-        'runtime/node.exe' = ''
+        'runtime/node.exe' = "node $Version"
         'packages/cli/bin/ov-superagent.mjs' = ''
     }
     if ($OvCheck) { $entries['packages/cli/src/check-ov.mjs'] = '' }
@@ -127,6 +127,7 @@ try {
     if ($run.Output -notmatch 'OpenViking SuperAgent 0\.4\.0-windows-preview-test') { throw "the install line does not name the version:`n$($run.Output)" }
     if (Test-Path -LiteralPath (Join-Path $testHome 'releases')) { throw 'an isolated install wrote into OV_SUPERAGENT_HOME' }
     if (Test-Path -LiteralPath (Join-Path $testHome 'bin')) { throw 'an isolated install created a launcher' }
+    if (Test-Path -LiteralPath (Join-Path $testHome 'runtime')) { throw 'an isolated install linked the console Node' }
     Expect-Failure 'existing destination' @('-File', $valid, '-Destination', $destination, '-Lang', 'en') 'Destination already exists' | Out-Null
 
     # ---- the same refusals as before, now in the installer's words ----------
@@ -198,6 +199,11 @@ try {
     if ($run.Output -notmatch 'OpenViking SuperAgent 0\.5\.0-windows-preview-test \S+ ') { throw "the install line is missing:`n$($run.Output)" }
     if ($run.Output -notmatch 'next: run .*ovsa(?:\.cmd)? setup') { throw "no next step is named:`n$($run.Output)" }
     if (Test-Path -LiteralPath (Join-Path $testHome 'deploy.lock')) { throw 'the lock was not released' }
+    # The console runs from one fixed Node path, so a Windows Firewall answer
+    # for it survives every upgrade (ecosystem.config.cjs uses this link).
+    $runtimeNode = Join-Path $testHome 'runtime\node.exe'
+    if (-not (Test-Path -LiteralPath $runtimeNode -PathType Leaf)) { throw 'the console Node was not linked' }
+    if ((Get-Content -LiteralPath $runtimeNode -Raw).Trim() -ne 'node 0.5.0-windows-preview-test') { throw "the console Node is not the installed release's: $((Get-Content -LiteralPath $runtimeNode -Raw))" }
     if (-not (Test-Path -LiteralPath (Join-Path $testHome 'language'))) { throw '-Lang was not saved for later commands' }
     if ((Get-Content -LiteralPath (Join-Path $testHome 'language') -Raw).Trim() -ne 'en') { throw 'the saved language is not the one asked for' }
 
@@ -244,6 +250,7 @@ if (`$command.CommandType -eq 'Alias' -and `$command.Definition -eq (Join-Path `
     if ((Resolve-LinkOrFile (Join-Path $testHome 'current')) -ne $two) { throw 'current did not move to the new release' }
     if ((Resolve-LinkOrFile (Join-Path $testHome 'rollback')) -ne $one) { throw 'rollback does not point at the previous release' }
     if (-not (Test-Path -LiteralPath $one)) { throw 'the previous release was removed' }
+    if ((Get-Content -LiteralPath $runtimeNode -Raw).Trim() -ne 'node 0.6.0-windows-preview-test') { throw 'the console Node did not follow the upgrade' }
 
     # With an instance installed the next step is the restart, as install.sh says.
     Set-Content -LiteralPath (Join-Path $testHome 'config.json') -Value '{}' -Encoding ascii

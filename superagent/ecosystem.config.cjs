@@ -94,8 +94,24 @@ function buildEcosystem(sourceEnv = process.env) {
     }),
   }));
 
+  // The console accepts connections from other machines when the owner opened
+  // it (`ovsa console auth`), and Windows Firewall matches a program by its exact
+  // image path. The Windows installer links the installed release's Node at
+  // <base>\runtime\node.exe, so the console runs on that one path and the
+  // firewall's answer for it outlives every upgrade. Only the installed release
+  // uses it: a source checkout, an isolated copy and every other app keep the
+  // release's own Node.
+  const consoleNode = path.join(baseDir, 'runtime', 'node.exe');
+  // realpath: a runner's 8.3 temp path and the release's real name can differ.
+  const installedHere = (() => {
+    try {
+      const relative = path.relative(fs.realpathSync(path.join(baseDir, 'releases')), fs.realpathSync(releaseDir));
+      return relative !== '' && !relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative);
+    } catch { return false; }
+  })();
   const consoleApp = {
     ...common,
+    ...(installedHere && fs.existsSync(consoleNode) ? { interpreter: consoleNode } : {}),
     name: 'superagent-console',
     script: path.join(consoleDir, 'src', 'main.mjs'),
     cwd: consoleDir,

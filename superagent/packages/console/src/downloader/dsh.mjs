@@ -7,10 +7,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { assertManagedDshNode, dshInstallRoot, installedDshBin, testedDshVersion } from '../../../../managed-dsh.cjs';
 import { probeDsh } from '../../../cli/src/runtime-probe.mjs';
 
 const exec = promisify(execFile);
+
+// The console can run on the fixed runtime\node.exe that keeps its Windows
+// Firewall answer (ecosystem.config.cjs), and that directory has no npm: npm is
+// the release's, next to the release's own Node.
+const consoleRelease = fileURLToPath(new URL('../../../../', import.meta.url));
+
+export function releaseNode(root = consoleRelease) {
+  return [
+    path.join(root, 'runtime', 'node.exe'),
+    path.join(root, 'node', 'bin', 'node'),
+    path.join(root, 'node', 'bin', 'node.exe'),
+  ].find((candidate) => fs.existsSync(candidate)) ?? process.execPath;
+}
 
 // Official Node archives put npm beside node.exe on Windows and under lib on
 // Unix. A Windows path is recognized by its drive or separators, not by the
@@ -34,6 +48,7 @@ export async function installManagedDsh({ version, env = process.env, run = exec
   assertManagedDshNode(version);
   const target = dshInstallRoot(version, env);
   const parent = path.dirname(target);
+  const node = releaseNode();
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
   const lock = `${target}.lock`;
   try { fs.mkdirSync(lock); }
@@ -52,16 +67,16 @@ export async function installManagedDsh({ version, env = process.env, run = exec
     fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({
       private: true, dependencies: { '@deepseek-ai/dsh': version },
     }));
-    const npm = npmForNode();
+    const npm = npmForNode(node);
     // Ignore operator npm configs. In particular, do not execute global prefix
     // changes or lifecycle scripts and never use a host DSH/DSH_HOME.
     const childEnv = Object.fromEntries(Object.entries(env).filter(([key]) =>
       !/^(npm_config_|DSH_|NODE_OPTIONS$|NODE_PATH$)/i.test(key)));
-    childEnv.PATH = path.dirname(process.execPath) + path.delimiter + (env.PATH || '');
+    childEnv.PATH = path.dirname(node) + path.delimiter + (env.PATH || '');
     const config = path.join(stage, 'empty.npmrc');
     fs.writeFileSync(config, '');
     fs.writeFileSync(config + '.global', '');
-    await run(process.execPath, [npm, 'install', '--package-lock=false', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--no-update-notifier',
+    await run(node, [npm, 'install', '--package-lock=false', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--no-update-notifier',
       '--registry=https://registry.npmjs.org', `--userconfig=${config}`, `--globalconfig=${config}.global`,
       `--cache=${path.join(parent, '.npm-cache')}`],
     { cwd: stage, env: childEnv, timeout: 600_000, maxBuffer: 2_000_000, windowsHide: true }).catch(() => {
@@ -79,7 +94,7 @@ export async function installManagedDsh({ version, env = process.env, run = exec
   }
 
   async function verify(bin) {
-    const result = await run(process.execPath, [bin, '--version'], { env: { ...env, PATH: path.dirname(process.execPath) + path.delimiter + (env.PATH || '') }, timeout: 30_000, windowsHide: true });
+    const result = await run(node, [bin, '--version'], { env: { ...env, PATH: path.dirname(node) + path.delimiter + (env.PATH || '') }, timeout: 30_000, windowsHide: true });
     if (String(result.stdout).trim() !== version) throw new Error(`Managed DSH did not report expected version ${version}`);
     const resultProbe = await probe(bin, { env });
     if (!resultProbe.compatible) throw new Error(`Managed DSH ${version} failed its SDK check: ${resultProbe.reason}`);

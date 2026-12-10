@@ -122,3 +122,41 @@ test('a Windows release runs its daemon on the Node it ships in runtime/', t => 
   const expected = path.join(release, 'runtime', 'node.exe');
   for (const app of JSON.parse(output).apps) assert.equal(app.interpreter, expected, app.name);
 });
+
+test('the installed console runs on the installer\'s fixed Node so one firewall answer covers every release', t => {
+  const source = fileURLToPath(new URL('../../../', import.meta.url));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-release-home-'));
+  const base = path.join(home, '.ov-superagent');
+  const release = path.join(base, 'releases', '0.5.8-windows-preview-test');
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-release-copy-'));
+  t.after(() => {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(copy, { recursive: true, force: true });
+  });
+  for (const root of [release, copy]) {
+    fs.mkdirSync(path.join(root, 'runtime'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'runtime', 'node.exe'), '');
+    fs.symlinkSync(path.join(source, 'packages'), path.join(root, 'packages'), 'junction');
+    for (const file of ['ecosystem.config.cjs', 'deployment-config.cjs', 'managed-dsh.cjs', 'dsh-versions.json']) {
+      fs.copyFileSync(path.join(source, file), path.join(root, file));
+    }
+  }
+  // scripts/windows/install-preview.ps1 links the release Node here.
+  const stable = path.join(base, 'runtime', 'node.exe');
+  fs.mkdirSync(path.dirname(stable), { recursive: true });
+  fs.writeFileSync(stable, '');
+  const config = path.join(home, 'config.json');
+  fs.writeFileSync(config, JSON.stringify({ version: 1, env: {}, defaultInstance: 'primary', agents: [{
+    id: 'primary', displayName: 'Primary', profile: 'test', port: 3738, dataDir: path.join(home, 'data'),
+    workspace: path.join(home, 'work'), ovConfig: path.join(home, 'ov.json'), model: 'pi',
+  }] }));
+  const ecosystem = (root) => JSON.parse(execFileSync(process.execPath, ['-e', `
+    const {buildEcosystem} = require(${JSON.stringify(path.join(root, 'ecosystem.config.cjs'))});
+    console.log(JSON.stringify(buildEcosystem({HOME: process.env.HOME, OV_SUPERAGENT_CONFIG: process.env.OV_SUPERAGENT_CONFIG, Path: 'inherited'})));
+  `], { env: { ...process.env, HOME: home, OV_SUPERAGENT_CONFIG: config }, encoding: 'utf8' })).apps;
+  for (const app of ecosystem(release)) {
+    assert.equal(app.interpreter, ['superagent-console', 'superagent-updater'].includes(app.name) ? stable : path.join(release, 'runtime', 'node.exe'), app.name);
+  }
+  // An isolated copy is not the installed release and must not run the installed one's Node.
+  for (const app of ecosystem(copy)) assert.equal(app.interpreter, path.join(copy, 'runtime', 'node.exe'), app.name);
+});
