@@ -208,8 +208,8 @@ export function createService({
     // Starts the job; 409 `busy` while another runs.
     act(agent, action, { all = false } = {}) {
       if (!jobs) throw new ServiceError(503, 'control_unavailable');
-      if (action === 'upgrade' && jobs.upgradeAvailable === false) throw new ServiceError(403, 'upgrade_unavailable');
       const started = jobs.start(action, all && action === 'upgrade' ? 'all' : agent.id);
+      if (started.refused === 'upgrade_unavailable') throw new ServiceError(403, 'upgrade_unavailable');
       if (started.refused) throw new ServiceError(started.refused === 'busy' ? 409 : 503, started.refused === 'busy' ? 'busy' : 'console_restarting');
       return { job: jobView(started.job, appOf(agent)) };
     },

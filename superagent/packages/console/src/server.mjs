@@ -791,12 +791,12 @@ export async function createUpgradeServer({
   // an environment here, so pm2 runs in the console's own (pagePm2Env).
   const pageJobs = {
     upgradeAvailable,
-    // { job }, or { refused: 'restarting' | 'busy' } when the console takes no work.
+    // { job }, or { refused: 'upgrade_unavailable' | 'restarting' | 'busy' }.
     start(action, target, { beforeStart } = {}) {
+      if (action === 'upgrade' && !upgradeAvailable) return { refused: 'upgrade_unavailable' };
       if (restarting) return { refused: 'restarting' };
       if (active) return { refused: 'busy' };
       if (!Object.hasOwn(actions, action)) throw new Error('action must be start, stop, restart or upgrade');
-      if (action === 'upgrade' && !upgradeAvailable) return { refused: 'upgrade_unavailable' };
       if (action === 'upgrade') assertUpgradeTarget(target);
       else restartSpecs(target);
       const options = { pm2Env: pageEnv(), publish: action === 'upgrade' };
