@@ -28,7 +28,7 @@ export function SourceSelectionTags({
 }) {
   useI18nRevision();
   const labels = hitlLabels();
-  const uri = uris[0]!;
+  const uri = uris[0];
   const path = (
     <button
       ref={uriRef}

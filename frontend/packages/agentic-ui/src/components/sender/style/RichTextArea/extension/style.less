@@ -1,0 +1,128 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../token.less';
+
+.@{agentic-prefix}-sender-rich-text-area-extension--media-tag-slot-wrapper {
+  display: inline-block;
+  background-color: transparent;
+  height: 24px;
+  line-height: @agentic-sender-rich-text-area-extension--media-tag-slot-wrapper-line-height;
+  vertical-align: top;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--media-tag-slot-wrapper:active {
+  opacity: 0.6;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--mode-tag-slot-wrapper {
+  padding: @agentic-sender-rich-text-area-extension--mode-tag-slot-wrapper-padding;
+  display: inline-flex;
+  align-items: center;
+  color: rgb(var(--primary-6));
+  height: 24px;
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension--mode-tag-slot-wrapper-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension--mode-tag-slot-wrapper-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension--mode-tag-slot-wrapper-line-height;
+  letter-spacing: 0.045px;
+  margin-right: @agentic-sender-rich-text-area-extension--mode-tag-slot-wrapper-margin-right;
+  cursor: pointer;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--mode-tag-slot-wrapper:hover {
+  border-radius: @agentic-sender-rich-text-area-extension--mode-tag-slot-wrapper-border-radius;
+  background-color: var(--color-primary-light-1);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--link-tag-slot-wrapper {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  height: 24px;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--link-tag-slot-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: @agentic-sender-rich-text-area-extension--link-tag-slot-inner-gap;
+  height: 24px;
+  padding: @agentic-sender-rich-text-area-extension--link-tag-slot-inner-padding;
+  border-radius: @agentic-sender-rich-text-area-extension--link-tag-slot-inner-border-radius;
+  background-color: var(--color-bg-5);
+  color: rgb(var(--purple-6));
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension--link-tag-slot-inner-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension--link-tag-slot-inner-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension--link-tag-slot-inner-line-height;
+  cursor: pointer;
+  max-width: 240px;
+  transition: background-color 0.15s ease;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--link-tag-slot-inner:hover {
+  background-color: var(--color-primary-light-1);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--link-tag-slot-icon {
+  flex-shrink: 0;
+  font-size: @agentic-sender-rich-text-area-extension--link-tag-slot-icon-font-size;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--link-tag-slot-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--mention-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-3) transparent;
+  display: flex;
+  flex-direction: column;
+  min-width: 140px;
+  max-width: 200px;
+  align-items: flex-start;
+  gap: @agentic-sender-rich-text-area-extension--mention-list-gap;
+  max-height: @agentic-sender-rich-text-area-extension--mention-list-max-height;
+  overflow: auto;
+  background: var(--color-bg-1);
+  border-radius: @agentic-sender-rich-text-area-extension--mention-list-border-radius;
+  padding: @agentic-sender-rich-text-area-extension--mention-list-padding;
+  border: @agentic-border-width solid var(--color-border-1);
+  box-shadow:
+    @agentic-sender-shadow-geometry-5
+      color-mix(in srgb, var(--color-black) 5%, transparent),
+    @agentic-sender-shadow-geometry-6
+      color-mix(in srgb, var(--color-black) 5%, transparent);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--mention-list
+  .@{agentic-prefix}-sender-rich-text-area-extension--mention-list-item {
+  display: flex;
+  padding: @agentic-sender-rich-text-area-extension--mention-list-padding;
+  align-items: center;
+  gap: @agentic-sender-rich-text-area-extension--mention-list-gap-2;
+  align-self: stretch;
+  border-radius: @agentic-sender-rich-text-area-extension--mention-list-border-radius;
+  cursor: pointer;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--mention-list
+  .@{agentic-prefix}-sender-rich-text-area-extension--mention-list-item.@{agentic-prefix}-sender-rich-text-area-extension--active {
+  background: var(--color-bg-5);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--mention-list
+  .@{agentic-prefix}-sender-rich-text-area-extension--mention-list-item
+  .@{agentic-prefix}-sender-rich-text-area-extension--icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  aspect-ratio: 1;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension--mention-list
+  .@{agentic-prefix}-sender-rich-text-area-extension--mention-list-item
+  .@{agentic-prefix}-sender-rich-text-area-extension--label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension--mention-list-font-size;
+  font-style: normal;
+  font-weight: @agentic-sender-rich-text-area-extension--mention-list-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension--mention-list-line-height;
+  letter-spacing: 0.045px;
+}

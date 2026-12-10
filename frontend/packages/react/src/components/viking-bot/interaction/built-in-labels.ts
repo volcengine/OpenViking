@@ -73,7 +73,7 @@ export const getBuiltInLabels = localizedCopy(() => ({
     '目录加载失败',
   ),
   directoryParent: (uri: string) =>
-    i18next.t('viking_bot_interaction_directory_parent', '父目录：{{uri}}', {
+    i18next.t('viking_bot_interaction_directory_parent', '父目录：{uri}', {
       uri,
     }),
   directoryPickerTitle: i18next.t(

@@ -51,7 +51,7 @@ export function initI18n(
     ns: [namespace],
     defaultNS: namespace,
     fallbackLng: false,
-    interpolation: { escapeValue: false },
+    interpolation: { escapeValue: false, prefix: '{', suffix: '}' },
     resources: {
       en: { [namespace]: { ...en, ...(language === 'en' ? resource : {}) } },
       zh: { [namespace]: language === 'zh' ? { ...resource } : {} },

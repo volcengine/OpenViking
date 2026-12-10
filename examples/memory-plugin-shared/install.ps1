@@ -17,14 +17,16 @@
 #   - The core lists every change and asks before making any; with --yes it
 #     prints the same list and proceeds. No administrator rights are needed.
 #
+# This file is published at https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 (and the same path on
+# docs.openviking.net); https://openviking.ai/install.ps1 fetches it from there and runs it with your arguments.
 # Run it from PowerShell (Windows PowerShell 5.1 or PowerShell 7):
-#   irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+#   irm https://openviking.ai/install.ps1 | iex
 # With options:
-#   & ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --url <server-url> --api-key <key>
+#   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --url <server-url> --api-key <key>
 # From cmd or CI, end with `exit $LASTEXITCODE` so the process exit code is the installer's. In cmd:
-#   powershell -NoProfile -Command "irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex; exit $LASTEXITCODE"
+#   powershell -NoProfile -Command "irm https://openviking.ai/install.ps1 | iex; exit $LASTEXITCODE"
 # From PowerShell, a CI step or bash, in single quotes (in double quotes that shell expands $LASTEXITCODE first):
-#   powershell -NoProfile -Command 'irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex; exit $LASTEXITCODE'
+#   powershell -NoProfile -Command 'irm https://openviking.ai/install.ps1 | iex; exit $LASTEXITCODE'
 # --help lists every option; a plain `irm | iex` run reads OPENVIKING_YES=1, OPENVIKING_HARNESS,
 # OPENVIKING_URL, OPENVIKING_API_KEY, OPENVIKING_LANG and OPENVIKING_INSTALL_NODE=1 from the environment.
 #

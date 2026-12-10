@@ -8,6 +8,7 @@ from copy import deepcopy
 from typing import Any, Dict
 
 from openviking.storage.vectordb.collection.collection import Collection
+from openviking.storage.vectordb.collection.vikingdb_item_collection import supports_item_catalog
 from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
     VolcengineApiKeyCollection,
 )
@@ -65,7 +66,6 @@ class VolcengineCollectionAdapter(CollectionAdapter):
         for field, expected in (("ProjectName", project_name), ("CollectionName", collection_name)):
             if self._collection_meta.get(field, expected) != expected:
                 raise ValueError(f"Volcengine collection_meta {field} does not match configuration")
-        self.supports_partition_scope = bool(api_key)
         self.supports_item_search = self._uses_api_key_auth()
 
     @classmethod
@@ -120,6 +120,11 @@ class VolcengineCollectionAdapter(CollectionAdapter):
 
     def _uses_api_key_auth(self) -> bool:
         return bool(self._api_key)
+
+    def validate_item_support(self) -> None:
+        super().validate_item_support()
+        if "Fields" in self._collection_meta and not supports_item_catalog(self._collection_meta):
+            raise NotImplementedError("VikingDB collection does not have the Item schema")
 
     def _new_collection_handle(self) -> Collection:
         if self._uses_api_key_auth():

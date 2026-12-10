@@ -29,6 +29,7 @@ from typing import (
 )
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
+from openviking.core.item_search import ITEM_ROOT_FIELDS
 from openviking.core.namespace import (
     resolve_uri,
     uri_parts,
@@ -420,11 +421,6 @@ class _SingleAccountBackend:
             self._mode,
         )
 
-    def _partition_kwargs(self) -> Dict[str, Any]:
-        if getattr(self._adapter, "supports_partition_scope", False) is True:
-            return {"partition_by": self._bound_account_id}
-        return {}
-
     @asynccontextmanager
     async def operation(self):
         """Borrow across every I/O step, including nested backend operations."""
@@ -760,9 +756,7 @@ class _SingleAccountBackend:
 
         if options.partial_update:
             try:
-                existing_records = await self._async_adapter.call(
-                    "get", [payload["id"]], **self._partition_kwargs()
-                )
+                existing_records = await self._async_adapter.call("get", [payload["id"]])
                 if self._bound_account_id:
                     existing_records = [
                         record
@@ -862,7 +856,12 @@ class _SingleAccountBackend:
             seen_ids: set[str] = set()
             for item in data_list:
                 payload = dict(item)
-                if self._bound_account_id and not payload.get("account_id"):
+                if self._bound_account_id:
+                    account_id = payload.get("account_id")
+                    if account_id and account_id != self._bound_account_id:
+                        raise ValueError(
+                            "record account_id does not match the request context account_id"
+                        )
                     payload["account_id"] = self._bound_account_id
 
                 record_id = payload.get("id")
@@ -888,9 +887,7 @@ class _SingleAccountBackend:
                 lambda items: [self._prepare_update_payload(item) for item in items],
                 payloads,
             )
-            ids = await self._async_adapter.call(
-                "update_data", prepared, **self._partition_kwargs()
-            )
+            ids = await self._async_adapter.call("update_data", prepared)
             normalized_ids = [str(item) for item in (ids or []) if item is not None]
             ok = len(normalized_ids) == len(prepared)
             return UpdateResult(
@@ -933,7 +930,7 @@ class _SingleAccountBackend:
     @_backend_operation
     async def get(self, ids: List[str]) -> List[Dict[str, Any]]:
         try:
-            records = await self._async_adapter.call("get", ids, **self._partition_kwargs())
+            records = await self._async_adapter.call("get", ids)
             if self._bound_account_id:
                 records = [r for r in records if r.get("account_id") == self._bound_account_id]
             return records
@@ -956,9 +953,14 @@ class _SingleAccountBackend:
         return And([account_filter, filter])
 
     @_backend_operation
-    async def get_strict(self, ids: List[str]) -> List[Dict[str, Any]]:
+    async def get_strict(
+        self, ids: List[str], *, output_fields: Optional[List[str]] = None
+    ) -> List[Dict[str, Any]]:
         """Fetch records without converting backend errors to misses."""
-        records = await self._async_adapter.call("get", ids, **self._partition_kwargs())
+        if output_fields is not None:
+            records = await self._async_adapter.call("get", ids, output_fields=output_fields)
+        else:
+            records = await self._async_adapter.call("get", ids)
         if self._bound_account_id:
             records = [r for r in records if r.get("account_id") == self._bound_account_id]
         return records
@@ -987,9 +989,7 @@ class _SingleAccountBackend:
                 ]
         if not ids:
             return 0
-        return int(
-            await self._async_adapter.call("delete", ids=ids, **self._partition_kwargs()) or 0
-        )
+        return int(await self._async_adapter.call("delete", ids=ids) or 0)
 
     @_backend_operation
     async def strict_query(
@@ -1032,21 +1032,16 @@ class _SingleAccountBackend:
                     logger.warning("Attempted to delete records outside bound account")
                 ids = valid_ids
 
-            return await self._async_adapter.call("delete", ids=ids, **self._partition_kwargs())
+            return await self._async_adapter.call("delete", ids=ids)
         except Exception as e:
             logger.debug("Error deleting records: %s", type(e).__name__)
             raise
 
     @_backend_operation
-    async def delete_by_filter(
-        self, filter: FilterExpr, *, preserve_item_root_id: str | None = None
-    ) -> int:
+    async def delete_by_filter(self, filter: FilterExpr) -> int:
         """Root-only: 直接通过 filter 删除"""
         try:
-            options = self._partition_kwargs()
-            if preserve_item_root_id is not None:
-                options["preserve_item_root_id"] = preserve_item_root_id
-            return await self._async_adapter.call("delete", filter=filter, **options)
+            return await self._async_adapter.call("delete", filter=filter)
         except Exception as e:
             logger.debug("Error deleting by filter: %s", type(e).__name__)
             raise
@@ -1122,7 +1117,7 @@ class _SingleAccountBackend:
         sparse_query_vector: Optional[Dict[str, float]] = None,
         filter: Optional[Dict[str, Any] | FilterExpr] = None,
         **options: Any,
-    ) -> Dict[str, Any]:
+    ) -> list[Dict[str, Any]]:
         self._validate_vector_dimension(query_vector)
         return await self._async_adapter.call(
             "search_item_groups",
@@ -1472,23 +1467,39 @@ class VikingVectorIndexBackend:
         backend = await self._get_backend_for_context(ctx)
         if not backend._adapter.supports_item_search:
             raise UnimplementedError("Item Search requires a commercial VikingDB backend")
+        try:
+            await backend._async_adapter.call("validate_item_support")
+        except NotImplementedError as exc:
+            raise UnimplementedError(str(exc)) from exc
         return backend
 
     async def require_item_support(self, ctx: RequestContext) -> None:
         await self._get_item_backend(ctx)
 
-    async def catalog_execute(
-        self, request: Dict[str, Any], *, ctx: RequestContext
-    ) -> Dict[str, Any]:
+    async def get_item_roots(
+        self, ctx: RequestContext, uris: Sequence[str]
+    ) -> dict[str, Dict[str, Any]]:
         backend = await self._get_item_backend(ctx)
-        try:
-            return await backend._async_adapter.call(
-                "catalog_execute", {**request, "scope": ctx.account_id}
-            )
-        except NotImplementedError as exc:
-            raise UnimplementedError(str(exc)) from exc
-        except ValueError as exc:
-            raise InvalidArgumentError(str(exc)) from exc
+        if not uris:
+            return {}
+        id_to_uri: dict[str, str] = {}
+        for uri in uris:
+            stripped = uri.rstrip("/")
+            canonical = "viking://" if stripped in ("", "viking:") else stripped
+            id_to_uri[vector_record_id(ctx.account_id, canonical, level=0)] = canonical
+        records = await backend.get_strict(list(id_to_uri), output_fields=list(ITEM_ROOT_FIELDS))
+        roots: dict[str, Dict[str, Any]] = {}
+        for record in records:
+            raw_uri = str(record.get("uri", "")).rstrip("/")
+            record_uri = "viking://" if raw_uri in ("", "viking:") else raw_uri
+            if (
+                record.get("account_id") != ctx.account_id
+                or record.get("level") != 0
+                or id_to_uri.get(str(record.get("id", ""))) != record_uri
+            ):
+                raise InvalidArgumentError("Invalid account-scoped Item root record")
+            roots[record_uri] = record
+        return roots
 
     def set_vector_config_resolver(self, resolver) -> None:
         self._vector_config_resolver = resolver
@@ -2234,13 +2245,11 @@ class VikingVectorIndexBackend:
         extra_filter: Optional[FilterExpr | Dict[str, Any]] = None,
         level: Optional[List[int]] = None,
         limit: int = 10,
-        item_tags: Optional[List[str]] = None,
         aggregation: str = "max",
         score_threshold: Optional[float] = None,
-        filter_only: bool = False,
         keywords_query: Optional[str] = None,
         keywords_args: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+    ) -> list[Dict[str, Any]]:
         acl_enabled = await self._acl_enabled(ctx)
         scope_filter = self._build_scope_filter(
             ctx=ctx,
@@ -2257,10 +2266,8 @@ class VikingVectorIndexBackend:
                 sparse_query_vector=sparse_query_vector,
                 filter=scope_filter,
                 max_groups=limit,
-                **({"item_tags": item_tags} if item_tags else {}),
                 aggregation=aggregation,
                 score_threshold=score_threshold,
-                filter_only=filter_only,
                 keywords_query=keywords_query,
                 keywords_args=keywords_args,
             )
@@ -3050,18 +3057,12 @@ class VikingVectorIndexBackend:
         uris: List[str],
         *,
         recursive: bool = False,
-        preserve_item_root: str | None = None,
     ) -> int:
         """Return the number of records submitted for URI-scoped deletion."""
         unique_uris = list(dict.fromkeys(uris))
         if not unique_uris:
             return 0
         backend = await self._get_backend_for_context(ctx)
-        preserve_root_id = (
-            vector_record_id(ctx.account_id, preserve_item_root, level=0)
-            if not recursive and preserve_item_root and backend._mode in {"vikingdb", "volcengine"}
-            else None
-        )
         deleted_count = 0
         for start in range(0, len(unique_uris), 50):
             chunk = unique_uris[start : start + 50]
@@ -3073,13 +3074,8 @@ class VikingVectorIndexBackend:
                 uri_filter = Or(
                     [*[Eq("uri", u) for u in chunk], In("uri", [f"{u}/" for u in chunk])]
                 )
-            options = (
-                {"preserve_item_root_id": preserve_root_id}
-                if preserve_root_id is not None and preserve_item_root in chunk
-                else {}
-            )
             deleted_count += await backend.delete_by_filter(
-                And([Eq("account_id", ctx.account_id), uri_filter]), **options
+                And([Eq("account_id", ctx.account_id), uri_filter])
             )
         return deleted_count
 
@@ -3393,48 +3389,63 @@ class VikingVectorIndexBackend:
             seen_cursors.add(next_cursor)
             cursor = next_cursor
 
+    async def _clear_transfer_targets(
+        self,
+        ctx: RequestContext,
+        affected_ids: Sequence[str],
+        target_payloads: Sequence[Dict[str, Any]],
+    ) -> None:
+        """Delete overwritten target records while preserving destination Item identities."""
+        ids = list(affected_ids)
+        if not ids:
+            return
+        backend = await self._get_backend_for_context(ctx)
+        if not (
+            isinstance(backend, _SingleAccountBackend) and backend._adapter.supports_item_search
+        ):
+            await self._delete_vector_transfer_ids(ctx, ids)
+            return
+        fetched = await backend.get_strict(ids, output_fields=list(ITEM_ROOT_FIELDS))
+        replacements_by_id = {str(p["id"]): p for p in target_payloads}
+        preserved: set[str] = set()
+        for record in fetched:
+            if record.get("level") != 0 or not record.get("item_uuids"):
+                continue
+            record_id = str(record["id"])
+            if record_id != vector_record_id(ctx.account_id, str(record["uri"]), 0):
+                continue
+            payload = replacements_by_id.get(record_id)
+            if payload is None:
+                preserved.add(record_id)
+            elif not payload.get("item_uuids"):
+                payload["item_uuids"] = record["item_uuids"]
+                payload["item_attrs"] = record.get("item_attrs") or []
+        delete_ids = [record_id for record_id in ids if record_id not in preserved]
+        if delete_ids:
+            await self._delete_vector_transfer_ids(ctx, delete_ids, records=fetched)
+
     async def _delete_vector_transfer_ids(
         self,
         ctx: RequestContext,
         ids: List[str],
         *,
         batch_size: int = 100,
-        replacements: List[Dict[str, Any]] | None = None,
+        records: Sequence[Dict[str, Any]] | None = None,
     ) -> int:
-        deleted = 0
-        backend = await self._get_backend_for_context(ctx) if replacements is not None else None
-        if getattr(backend, "_mode", None) not in {"vikingdb", "volcengine"}:
-            backend = None
-        replacements_by_id = (
-            {str(payload["id"]): payload for payload in replacements}
-            if backend is not None and replacements is not None
-            else {}
+        records_by_id = (
+            {str(record["id"]): record for record in records if record.get("id")}
+            if records is not None
+            else None
         )
+        deleted = 0
         for offset in range(0, len(ids), batch_size):
             batch = ids[offset : offset + batch_size]
-            if backend is not None:
-                # Reuse the tenant check that precedes a transfer's deletion.
-                # The point read exposes the root's own UUID, without inheritance.
-                records = await backend.strict_get(batch)
-                preserved = set()
-                for record in records:
-                    if record.get("level") != 0 or not record.get("item_uuids"):
-                        continue
-                    record_id = str(record["id"])
-                    if record_id != vector_record_id(ctx.account_id, str(record["uri"]), 0):
-                        continue
-                    payload = replacements_by_id.get(record_id)
-                    if payload is None:
-                        preserved.add(record_id)
-                    elif not payload.get("item_uuids"):
-                        payload["item_uuids"] = record["item_uuids"]
-                        payload["item_attrs"] = record.get("item_attrs") or []
-                batch = [record_id for record_id in batch if record_id not in preserved]
-                if not batch:
-                    continue
-                batch_deleted = await backend.strict_delete(batch, records=records)
-            else:
-                batch_deleted = await self._strict_transfer_delete(ctx, batch)
+            batch_records = (
+                [records_by_id[rid] for rid in batch if rid in records_by_id]
+                if records_by_id is not None
+                else None
+            )
+            batch_deleted = await self._strict_transfer_delete(ctx, batch, records=batch_records)
             residual = await self._strict_transfer_get(ctx, batch)
             if residual:
                 raise RuntimeError(
@@ -3766,12 +3777,7 @@ class VikingVectorIndexBackend:
         if not target_payloads:
             return result
 
-        if prepared.affected_target_ids:
-            await self._delete_vector_transfer_ids(
-                ctx,
-                list(prepared.affected_target_ids),
-                replacements=target_payloads,
-            )
+        await self._clear_transfer_targets(ctx, prepared.affected_target_ids, target_payloads)
         attempted_target_ids: List[str] = []
         try:
             for offset in range(0, len(target_payloads), 100):
@@ -3876,12 +3882,7 @@ class VikingVectorIndexBackend:
                 payload.update(acl_fields)
             target_payloads.append(payload)
         target_ids = [str(payload["id"]) for payload in target_payloads]
-        if prepared.affected_target_ids:
-            await self._delete_vector_transfer_ids(
-                ctx,
-                list(prepared.affected_target_ids),
-                replacements=target_payloads,
-            )
+        await self._clear_transfer_targets(ctx, prepared.affected_target_ids, target_payloads)
         attempted_target_ids: List[str] = []
         try:
             for offset in range(0, len(target_payloads), 100):

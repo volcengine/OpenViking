@@ -21,13 +21,13 @@ const getDefaultLabels = localizedCopy(() => ({
   wikiConflictCount: (count: number) =>
     i18next.t(
       'file_browser_dashboard_wiki_conflict_count',
-      '{{count}} 条待解决冲突',
+      '{count} 条待解决冲突',
       { count },
     ),
   wikiConflictFileCount: (count: number) =>
     i18next.t(
       'file_browser_dashboard_wiki_conflict_file_count',
-      '{{displayCount}} 个存在待解决冲突的文件',
+      '{displayCount} 个存在待解决冲突的文件',
       { displayCount: count > 99 ? '99+' : count },
     ),
   failed: i18next.t('file_browser_dashboard_failed', '看板信息加载失败'),

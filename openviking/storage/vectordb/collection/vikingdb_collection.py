@@ -20,7 +20,6 @@ from openviking.storage.vectordb.collection.vikingdb_clients import (
 from openviking_cli.utils.logger import get_logger
 
 from .vikingdb_item_collection import VikingDBItemCollectionMixin
-from .vikingdb_query_scope import is_account_sharded
 
 logger = get_logger(__name__)
 
@@ -225,7 +224,7 @@ class VikingDBCollection(VikingDBItemCollectionMixin, ICollection):
         }
         return self._data_post(path, data)
 
-    def update_data(self, data_list: List[Dict[str, Any]], *, partition_by: str | None = None):
+    def update_data(self, data_list: List[Dict[str, Any]]):
         path = "/api/vikingdb/data/update"
         data = {
             "project": self.project_name,
@@ -233,34 +232,30 @@ class VikingDBCollection(VikingDBItemCollectionMixin, ICollection):
             "data": data_list,
             "ignore_unknown_fields": True,
         }
-        if partition_by is not None and is_account_sharded(self.meta_data):
-            data["partition_by"] = partition_by
         return self._data_post(path, data)
 
     def fetch_data(
-        self, primary_keys: List[Any], *, partition_by: str | None = None
+        self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
     ) -> FetchDataInCollectionResult:
         path = "/api/vikingdb/data/fetch_in_collection"
-        data = {
+        data: Dict[str, Any] = {
             "project": self.project_name,
             "collection_name": self.collection_name,
             "ids": primary_keys,
             "ignore_unknown_fields": True,
         }
-        if partition_by is not None and is_account_sharded(self.meta_data):
-            data["partition_by"] = partition_by
+        if output_fields is not None:
+            data["output_fields"] = output_fields
         resp_data = self._data_post(path, data)
         return self._parse_fetch_result(resp_data)
 
-    def delete_data(self, primary_keys: List[Any], *, partition_by: str | None = None):
+    def delete_data(self, primary_keys: List[Any]):
         path = "/api/vikingdb/data/delete"
         data = {
             "project": self.project_name,
             "collection_name": self.collection_name,
             "ids": primary_keys,
         }
-        if partition_by is not None and is_account_sharded(self.meta_data):
-            data["partition_by"] = partition_by
         return self._data_post(path, data)
 
     def delete_all_data(self):

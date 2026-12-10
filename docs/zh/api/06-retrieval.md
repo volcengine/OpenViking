@@ -27,7 +27,7 @@ Item Search 仅商业版 VikingDB 支持，且需要配置 Item 字段。本地�
 
 Item Search 按声明的目录归并文件命中。字幕和镜头说明同时命中时，同一视频目录只出现一次。
 
-通过 [`mkdir`](03-filesystem.md#mkdir) 或 [`add_resource`](02-resources.md#add-resource) 的 `as_item=true` 声明目录。`item_attrs` 可附加根目录的字符串键值对。支持 Item 的后端会默认声明首次安装的 Skill。Item 重导或在可索引目录之间移动时保留 UUID，移入 `viking://system` 时清理源子树的声明。
+通过 [`mkdir`](03-filesystem.md#mkdir) 或 [`add_resource`](02-resources.md#add-resource) 的 `as_item=true` 声明目录。`item_attrs` 可附加根目录的字符串键值对。[首次安装 Skill](04-skills.md) 默认不声明为 Item，需显式传入 `as_item=true`。Item 重导或在可索引目录之间移动时保留 UUID，移入 `viking://system` 时清理源子树的声明。
 
 HTTP、SDK 和 MCP 的 `find` 或列表模式 `search` 传 `search_as_item=true`，CLI 用 `--search-as-item` 和 `--aggregation`。声明视频目录并索引字幕和镜头说明后，可向 `POST /api/v1/search/find` 发送以下请求体。
 
@@ -40,13 +40,9 @@ HTTP、SDK 和 MCP 的 `find` 或列表模式 `search` 传 `search_as_item=true`
 }
 ```
 
-`level: [2]` 匹配正文文件，结果返回 `level=0` 的 Item 根。`args.aggregation` 默认取最高成员分（`max`），也可以求和（`sum`）。文本和图片查询在聚合后应用 `score_threshold`，纯过滤结果为 0 分。Item 检索直接使用引擎分数，跳过会话上下文，`read_content`、`include_provenance` 和 `events_time_decay_protection` 使用默认值。
+`level: [2]` 匹配正文文件，结果返回 `level=0` 的 Item 根。`args.aggregation` 默认取最高成员分（`max`），也可以求和（`sum`）。`score_threshold` 在聚合后生效。Item 检索要求提供 `query` 或 `image_url`（暂不支持纯标量过滤），直接使用引擎分数，跳过会话上下文，`read_content`、`include_provenance` 和 `events_time_decay_protection` 使用默认值。
 
-Item 模式下，每个 tag 可以命中正文的检索标签或本组 Item 根上的属性，多个 tag 同时满足才返回该 Item。根属性用写入时的 `key=value` 原文匹配。VikingDB 的纯过滤已支持根属性，向量和 BM25 的根属性匹配依赖平台分组支持。
-
-VikingDB 集合需按 `account_id` 分片，`uri` 为 path 类型。两个 Item 字段均为 `list<string>`，`item_uuids` 按 `uri` 以 `union` 模式继承，`item_attrs` 仅存根。首次以 Item 导入需用 `semantic_and_vectors` 构建 L0。显式传 `filter` 的 `item_attrs` 条件时，值用 `key=value`。VikingDB 检查候选记录，按根属性筛选时可能漏掉命中的 L2 文件。
-
-VikingDB 纯过滤 Item 检索会分页扫描所有匹配成员，`limit` 只限制最终返回的 Item 数。即使 `limit=1`，匹配成员跨越更多页时，请求数也会增加。
+VikingDB 集合需按 `account_id` 分片，`uri` 为 path 类型。两个 Item 字段均为 `list<string>`，`item_uuids` 按 `uri` 以 `union` 模式继承，`item_attrs` 仅存根。首次以 Item 导入需用 `semantic_and_vectors` 构建 L0。显式传 `filter` 或 `tags` 匹配根属性时，值用 `key=value`；VikingDB 在候选记录级过滤，按根属性筛选时可能漏掉命中的 L2 文件。
 
 ## 检索流程
 

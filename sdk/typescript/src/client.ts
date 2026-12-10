@@ -47,6 +47,8 @@ import type {
   MountMCPToolOptions,
   ObserverFormat,
   PreflightAssetOptions,
+  ReadOptions,
+  ReadResult,
   ReindexOptions,
   RequestOptions,
   ResolveAssetsOptions,
@@ -831,11 +833,50 @@ export class OpenVikingClient {
       body: { from_uri: normalizeURI(fromUri), to_uri: normalizeURI(toUri) },
     });
   }
-  /** Read text content. */
-  read(uri: string, offset = 0, limit = -1): Promise<string> {
-    return this.request("GET", "/api/v1/content/read", {
-      query: { uri: normalizeURI(uri), offset, limit },
-    });
+  /** Read text; withMeta: true also returns metadata including timestampVersion. */
+  read(
+    uri: string,
+    offset?: number,
+    limit?: number,
+    options?: ReadOptions & { withMeta?: false },
+  ): Promise<string>;
+  read(
+    uri: string,
+    offset: number | undefined,
+    limit: number | undefined,
+    options: ReadOptions & { withMeta: true },
+  ): Promise<ReadResult>;
+  read(
+    uri: string,
+    offset: number | undefined,
+    limit: number | undefined,
+    options: ReadOptions,
+  ): Promise<string | ReadResult>;
+  async read(
+    uri: string,
+    offset = 0,
+    limit = -1,
+    options: ReadOptions = {},
+  ): Promise<string | ReadResult> {
+    const query = {
+      uri: normalizeURI(uri),
+      offset,
+      limit,
+      ...(options.withMeta ? { with_meta: true } : {}),
+    };
+    if (!options.withMeta)
+      return this.request("GET", "/api/v1/content/read", { query });
+    const envelope = await this.transport.requestEnvelope<string>(
+      "GET",
+      "/api/v1/content/read",
+      {
+        query,
+      },
+    );
+    return {
+      content: envelope.result!,
+      meta: { timestampVersion: envelope.meta?.timestamp_version ?? null },
+    };
   }
   /** Download raw stored bytes. */
   downloadBytes(uri: string): Promise<Uint8Array> {
@@ -887,6 +928,7 @@ export class OpenVikingClient {
       telemetry: options.telemetry,
       resolve_conflicts: options.resolveConflicts,
       defer_processing: options.deferProcessing,
+      expected_timestamp_version: options.expectedTimestampVersion,
     });
     return this.request("POST", "/api/v1/content/write", {
       body: mergeExtra(body, options.extra),
@@ -907,6 +949,7 @@ export class OpenVikingClient {
           content_base64: operation.contentBase64,
           mode: operation.mode,
           expected_sha256: operation.expectedSha256,
+          expected_timestamp_version: operation.expectedTimestampVersion,
           if_absent: operation.ifAbsent,
           resolve_conflicts: operation.resolveConflicts,
           tags: operation.tags,
@@ -1435,7 +1478,7 @@ export class OpenVikingClient {
     );
     return result.uri;
   }
-  /** Save named inputs without execution; compile_name is required and returned unchanged. */
+  /** Save named inputs without execution; compile_name is required, spaces become underscores, and the normalized name is returned. */
   createCompileTask(
     input: CompileInput & { compile_name: string },
   ): Promise<{ compile_name: string }> {

@@ -144,6 +144,7 @@ Read the complete text of an L0, L1, or L2 file.
 | uri | str | Yes | - | Viking URI (e.g. `viking://resources/docs/api.md`) or a 32-character hex vector record `id` (returned by `stat()`) |
 | offset | int | No | 0 | Starting line number (0-indexed) |
 | limit | int | No | -1 | Number of lines to read, `-1` means read to end |
+| with_meta | bool | No | false | Read stored metadata including `timestamp_version`; Python uses `with_meta`, TypeScript uses `withMeta`, Go uses `ReadMeta()`, CLI uses `--with-meta` |
 | raw | bool | No | false | Skip default sanitization and MEMORY_FIELDS cleanup, and restore Skill/Session placeholders according to Privacy settings. Live Context nodes return only their stored definition without tool execution. In Python, use `client.read_raw(uri)`. |
 
 **Notes**
@@ -194,6 +195,8 @@ curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/do
 
 ```bash
 ov read viking://resources/docs/api.md
+ov read viking://resources/docs/api.md --with-meta -o json
+ov write viking://resources/docs/api.md --content "Updated." --expected-timestamp-version 1796601600123
 ```
 
 
@@ -205,6 +208,10 @@ ov read viking://resources/docs/api.md
   "result": "# API Documentation\n\nFull content of the file..."
 }
 ```
+
+The HTTP envelope adds `meta` (`null` by default). With `with_meta=true`, it contains `{"timestamp_version":1796601600123}` from a fresh stat before reading; ordinary reads add no version stat. Line slicing and Privacy projections retain this version; live MCP output and unavailable versions return `null`.
+Python/TypeScript `read()` keep returning strings by default; `with_meta=True` / `withMeta: true` returns `{content, meta}` (Python `meta["timestamp_version"]`, TypeScript `meta.timestampVersion`). Go uses `ReadMeta()` with `Meta.TimestampVersion`.
+Versions derive from the stored modification time in Unix milliseconds; `modTime` is unchanged. S3 retains second precision, and reads do not lock writers: versions are not unique revisions and metadata/body are not an atomic snapshot. Use `expected_sha256` as well when byte identity is required.
 
 ---
 
@@ -226,11 +233,15 @@ Write a file and automatically refresh related semantics and vectors.
 | tags | string[] | No | Unset | Explicit retrieval tags for the written file, for example `["team=search", "env=prod"]` |
 | tag_mode | string | No | `replace` | Tag update mode: `replace` overwrites tags, `append` merges by key, and `clear` removes existing tags without requiring `tags` |
 | resolve_conflicts | bool | No | false | Resolve conflicts |
+| expected_timestamp_version | integer | No | None | Require the observed timestamp version from a versioned read to match before writing |
 
 **Notes**
 
+- `expected_timestamp_version` is checked with a fresh backend stat under the write lock. A changed version or missing file returns `CONFLICT` (HTTP 409) before content, snapshots, or indexing tasks are written. Omitted or `null` preserves the existing behavior; `0` is a valid version. Empty strings, numeric strings, booleans, floats, and negative values are rejected.
+- Timestamp CAS errors include `details.conflict_type="timestamp_version_mismatch"`, `expected_timestamp_version`, and `actual_timestamp_version` (null when the target is missing or its version is unavailable). Batch `conflicts` preserves these details.
+- CacheFS query metadata retains milliseconds in the `v2` cache namespace. During rolling upgrades, bypass query caching until all writers use `v2`, because old writers only invalidate `v1`. Old entries expire when a TTL is configured; non-expiring entries and the old index require separate cleanup after the upgrade.
 - Use the Skill API to edit an installed Skill, including files inside its `resources/` and `memories/` directories. This applies to every combination of `wait` and `defer_processing`.
-- `replace`, `append`, and the `create` compatibility alias create a missing target file. `append` uses the supplied content as the initial file content in that case; `create` otherwise behaves exactly like `replace`. Directories are always rejected.
+- `replace`, `append`, and the `create` compatibility alias create a missing target file. `append` uses the supplied content as the initial file content in that case; `create` otherwise behaves exactly like `replace`. Directory targets return `INVALID_ARGUMENT` (HTTP 400) before timestamp comparison.
 - Creating a missing file with any mode only accepts text-writable extensions: `.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.py`, `.js`, `.ts`. Parent directories are created automatically for every write mode.
 - Existing `.abstract.md` and `.overview.md` bodies may be updated, but public APIs cannot create them. A body-only request preserves stored OKF metadata; a full-OKF request must match the stored metadata. Unknown metadata fields are silently dropped. A sidecar body write rebuilds only the directory's existing L0/L1 vectors and does not regenerate semantics.
 - A single write creates a persistent content-write task only when both flags are false. In that case it returns a `task_id` after saving the file.
@@ -360,7 +371,8 @@ Each operation contains:
 | `content_base64` | string | Conditional | Base64-encoded bytes; not supported for Memory targets |
 | `mode` | string | No | `replace` (default), `append`, `create`, or `upsert` |
 | `expected_sha256` | string | No | Require the existing bytes to match this lowercase SHA-256 digest |
-| `if_absent` | boolean | No | Create only when the target does not exist; incompatible with `expected_sha256` and `append` |
+| `expected_timestamp_version` | integer | No | Check the file timestamp version under the batch locks before any writes; omitted or `null` disables the check; must otherwise be a nonnegative integer |
+| `if_absent` | boolean | No | Create only when the target does not exist; incompatible with `expected_sha256`, `expected_timestamp_version`, and `append` |
 | `resolve_conflicts` | boolean | No | Treat this replacement as manual conflict resolution for an existing Resource Markdown file |
 | `tags` | string[] | No | - | Explicit retrieval tags for this file |
 | `tag_mode` | string | No | `replace` | Tag write mode for this file: `replace`, `append`, or `clear` |
@@ -375,6 +387,8 @@ Each operation contains:
 - `processing_mode` applies to the whole batch; operations cannot mix semantic modes. `vectors_only` maintains changed-file vectors without refreshing parent semantics.
 - `tags`, `tag_mode`, and `acl` apply per operation. Tags travel with the file's first vector upsert; `clear` does not require `tags` and ignores supplied tag values.
 - `expected_sha256` and `if_absent` are checked while all target locks are held. With `skip_conflicts=true`, failed guards are returned in `conflicts` without overwriting those targets; permission, transport, and write failures remain errors.
+- `expected_timestamp_version` follows the same conflict handling. Every operation is checked before any writes; it may be combined with `expected_sha256` to require both guards to pass.
+- Directory targets are classified before timestamp comparison: they return `INVALID_ARGUMENT` unless `skip_conflicts=true`, which records a directory conflict and skips that operation.
 - `resolve_conflicts=true` compares the previous and edited Markdown, preserves conflict history, and updates `has_conflict` and `conflict_num` tags. It applies to `replace` and its `create` compatibility alias, requires text content, and cannot be combined with `defer_processing`; non-existing, non-Resource, non-Markdown, `append`, and `upsert` targets keep ordinary write behavior.
 - The batch acquires exact locks for all targets before validating and writing. Disjoint files can be written concurrently. Overlapping writes and parent-directory moves or deletions still conflict. File locks protect the batch and its associated work. Parent refresh runs independently.
 - Batch writes submit changes once per direct parent directory. Parent refreshes run independently under the same rules as `write()`.

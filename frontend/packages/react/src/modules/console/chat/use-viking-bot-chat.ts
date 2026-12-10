@@ -7,8 +7,9 @@ import { latestCommitTurn } from './memory-commit-history.js';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { createChatController } from './chat-controller.js';
 import { useBotService } from './use-service.js';
-import { useLocale } from '../../../shared/locale-context.js';
+import { useI18nRevision, useLocale } from '../../../shared/locale-context.js';
 import { localizeBotError } from './errors.js';
+import { presentVikingBotMessage } from './viking-bot-message.js';
 import type { UseVikingBotChatOptions, VikingBotChatResult } from './types.js';
 
 /** Headless chat with instance-owned requests; output feeds VikingBot directly. */
@@ -27,7 +28,8 @@ export function useVikingBotChat(
       ? native.getSessionCommitTask
       : undefined;
   }, [options.service, native, hasProvider]);
-  useLocale(options.locale);
+  const locale = useLocale(options.locale);
+  const copyRevision = useI18nRevision();
   const { track, tasks, source, tracker } = useTaskTracking(options);
   const {
     service = native,
@@ -159,21 +161,29 @@ export function useVikingBotChat(
       controller.refreshMemoryCommit?.();
     }
   }, [controller, toolTaskId, toolTaskStatus]);
-  const error = localizeBotError(state.error);
-  const messages = projected.messages.some((message) => message.clientError)
-    ? projected.messages.map((message) => {
-        if (!message.clientError) return message;
-        const clientError =
-          message.clientError === state.error
-            ? error!
-            : localizeBotError(message.clientError)!;
-        return {
-          ...message,
-          clientError,
-          parts: [{ type: 'text' as const, text: clientError.message }],
-        };
-      })
-    : projected.messages;
+  const error = useMemo(() => {
+    void locale;
+    void copyRevision;
+    return localizeBotError(state.error);
+  }, [state.error, locale, copyRevision]);
+  const messages = useMemo(() => {
+    void locale;
+    void copyRevision;
+    return projected.messages.map((message) => {
+      if (!message.clientError) {
+        return presentVikingBotMessage(message);
+      }
+      const clientError =
+        message.clientError === state.error
+          ? error!
+          : localizeBotError(message.clientError)!;
+      return {
+        ...message,
+        clientError,
+        parts: [{ type: 'text' as const, text: clientError.message }],
+      };
+    });
+  }, [projected.messages, state.error, error, locale, copyRevision]);
   tagData(monitoring, messages, readData(monitoring, [state.messages]));
   tagData(
     monitoring,

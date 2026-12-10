@@ -2,7 +2,7 @@ import { opaqueIdentity } from '../../shared/monitoring/clock.js';
 import { useMediaSource } from './use-media-source.js';
 import { useMediaMonitoring } from './use-media-monitoring.js';
 import { useRenderedMonitoring } from '../../shared/monitoring/context.js';
-import type { FileViewerState } from '@ark-design/ui/file-viewer/core';
+import type { FileViewerState } from '@openviking/agentic-ui/file-viewer/core';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type {

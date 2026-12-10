@@ -14,6 +14,7 @@ import {
 import {
   compileTargetError,
   formatCompileUriLabel,
+  normalizeCompileName,
   overlapsSource,
   parseCompileUri,
   parseSourceUris,
@@ -58,7 +59,7 @@ export function wikiConfirmation(
     let display: string | undefined;
     if (cardType === 'compile_name' && request.kind === 'text') {
       const name = request.initialValue;
-      if (name && validCompileName(name))
+      if (name && validCompileName(normalizeCompileName(name)))
         answer = { kind: 'text', value: name };
     } else if (cardType === 'compile_source' && request.kind === 'text') {
       const candidates = payload.suggested_values;
@@ -118,7 +119,7 @@ export function wikiConfirmation(
           : value.mode === 'daily'
             ? labels.daily(value.time)
             : labels.weekly(
-                interaction.weekdays[value.weekday - 1]!,
+                interaction.weekdays[value.weekday - 1],
                 value.time,
               );
       if (value.mode !== 'none' && request.timezone)

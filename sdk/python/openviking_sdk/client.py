@@ -29,6 +29,7 @@ from typing import (
     TypeVar,
     Union,
     cast,
+    overload,
 )
 from urllib.parse import quote
 
@@ -90,6 +91,7 @@ from .options import (
     UpdateSkillOptions,
     WriteOptions,
 )
+from .read_result import ReadResult
 from .uploads import zip_directory
 
 ERROR_CODE_TO_EXCEPTION = {
@@ -1690,17 +1692,47 @@ class AsyncHTTPClient:
         )
         self._handle_response(response)
 
-    async def read(self, uri: str, offset: int = 0, limit: int = -1) -> str:
+    @overload
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[False] = False
+    ) -> str:
+        pass
+
+    @overload
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[True]
+    ) -> ReadResult:
+        pass
+
+    @overload
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool
+    ) -> Union[str, ReadResult]:
+        pass
+
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool = False
+    ) -> Union[str, ReadResult]:
+        """Read text; with_meta=True also returns metadata including timestamp_version."""
+        params = {
+            "uri": VikingURI.normalize_file_reference(uri),
+            "offset": offset,
+            "limit": limit,
+        }
+        if with_meta:
+            params["with_meta"] = True
         response = await self._request(
             "GET",
             "/api/v1/content/read",
-            params={
-                "uri": VikingURI.normalize_file_reference(uri),
-                "offset": offset,
-                "limit": limit,
-            },
+            params=params,
         )
-        return self._handle_response(response)
+        data = self._handle_response_data(response)
+        if with_meta:
+            return ReadResult(
+                content=data["result"],
+                meta=data.get("meta") or {"timestamp_version": None},
+            )
+        return data.get("result")
 
     async def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
         """Read the exact UTF-8 content stored for a file, including hidden metadata."""
@@ -2138,7 +2170,8 @@ class AsyncHTTPClient:
     ) -> Dict[str, Any]:
         """Save a persistent Compile configuration without starting an execution.
 
-        compile_name is unique for the caller within the account and is returned unchanged.
+        compile_name is unique for the caller within the account; spaces become underscores,
+        and the normalized name is returned.
         Scheduling controls belong in options.args; no execution is started.
         """
         if not compile_name:
@@ -3682,8 +3715,31 @@ class SyncHTTPClient:
     def mv(self, from_uri: str, to_uri: str) -> None:
         run_async(self._async_client.mv(from_uri, to_uri))
 
-    def read(self, uri: str, offset: int = 0, limit: int = -1) -> str:
-        return run_async(self._async_client.read(uri, offset=offset, limit=limit))
+    @overload
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[False] = False
+    ) -> str:
+        pass
+
+    @overload
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[True]
+    ) -> ReadResult:
+        pass
+
+    @overload
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool
+    ) -> Union[str, ReadResult]:
+        pass
+
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool = False
+    ) -> Union[str, ReadResult]:
+        """Read text; with_meta=True also returns metadata including timestamp_version."""
+        return run_async(
+            self._async_client.read(uri, offset=offset, limit=limit, with_meta=with_meta)
+        )
 
     def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
         return run_async(self._async_client.read_raw(uri, offset=offset, limit=limit))
@@ -3940,7 +3996,7 @@ class SyncHTTPClient:
         *,
         compile_name: str,
     ) -> Dict[str, Any]:
-        """Save a Compile configuration and return its compile_name without executing it."""
+        """Save a Compile configuration and return its normalized compile_name without executing it."""
         return run_async(
             self._async_client.create_compile_task(
                 from_uris, to, skill, options, compile_name=compile_name
