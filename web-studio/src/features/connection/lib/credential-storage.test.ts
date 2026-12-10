@@ -174,4 +174,43 @@ describe('automatic credential encryption', () => {
     await reloaded.initialize()
     expect(reloaded.read(profilesSlot)).toBe('second-window-key')
   })
+  it('remerges simultaneous writes when both windows read the same record', async () => {
+    const f = await fixture()
+    const first = f.open()
+    const second = f.open()
+    await Promise.all([first.initialize(), second.initialize()])
+    const append = (stored: string | null, incoming: string) =>
+      stored ? `${stored},${incoming}` : incoming
+    first.write(profilesSlot, 'alice', append)
+    second.write(profilesSlot, 'bob', append)
+    await Promise.all([first.flush(), second.flush()])
+    const reloaded = f.open()
+    await reloaded.initialize()
+    expect(reloaded.read(profilesSlot)?.split(',').sort()).toEqual([
+      'alice',
+      'bob',
+    ])
+  })
+  it('reports recovery only after every failed slot has been saved', async () => {
+    const f = await fixture()
+    const recovered = vi.fn()
+    let failing = true
+    const disk = {
+      ...f.disk,
+      setItem: (slot: string, value: string) => {
+        if (failing && slot === profilesSlot) throw new Error('quota')
+        f.disk.setItem(slot, value)
+      },
+    }
+    const store = new CredentialStorage(disk, f.getKey, vi.fn(), recovered)
+    await store.initialize()
+    store.write(profilesSlot, 'new-key')
+    store.write(connectionSlot, 'connection')
+    await expect(store.flush()).rejects.toThrow('quota')
+    expect(recovered).not.toHaveBeenCalled()
+    failing = false
+    store.write(profilesSlot, 'new-key')
+    await store.flush()
+    expect(recovered).toHaveBeenCalledOnce()
+  })
 })
