@@ -624,7 +624,10 @@ def test_index_consistency_report_limits_public_and_error_records():
 
 @pytest.mark.asyncio
 async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
-    temp_ovpack_path: Path, request_ctx: RequestContext, monkeypatch: pytest.MonkeyPatch
+    temp_ovpack_path: Path,
+    request_ctx: RequestContext,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ):
     vector_store = FakeVectorStore()
     await export_ovpack(
@@ -679,7 +682,7 @@ async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
     assert limit_exc.value.details["reason"] == "single_file_size_limit_exceeded"
 
     # Multi-part v3 bundle splits files across parts and allows oversized single files to occupy one part.
-    bundle_dir = temp_ovpack_path.parent / "demo-bundle"
+    bundle_dir = tmp_path / "demo-bundle"
     bundle_manifest = await export_ovpack_bundle(
         FakeExportVikingFS(),
         "viking://resources/demo",
@@ -746,6 +749,7 @@ async def test_export_ovpack_skips_missing_abstract_overviews(
 async def test_backup_restore_contract(
     temp_ovpack_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ):
     admin_ctx = RequestContext(user=UserIdentifier("acct", "admin"), role=Role.ADMIN)
     backup_fs = FakeBackupVikingFS()
@@ -822,7 +826,7 @@ async def test_backup_restore_contract(
     assert "viking://user" not in fake_fs.created_dirs
 
     # Multi-part backup bundle traverses depth > 3 recursively and restores across parts.
-    bundle_dir = temp_ovpack_path.parent / "backup-bundle"
+    bundle_dir = tmp_path / "backup-bundle"
     bundle_manifest = await PackService(FakeBackupVikingFS()).backup_ovpack_bundle(
         ctx=admin_ctx,
         max_part_size=20,
