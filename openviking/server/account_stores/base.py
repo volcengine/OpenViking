@@ -7,6 +7,8 @@ from abc import ABC, abstractmethod
 from typing_extensions import deprecated
 
 from openviking.server.account_stores.models import (
+    AccountRestoreOperation,
+    AccountRestoreRecord,
     AccountStateExport,
     AccountSummary,
     AuthSnapshot,
@@ -25,6 +27,15 @@ class AccountStore(ABC):
     def read_only(self) -> bool:
         """Whether management writes must be rejected before acquiring locks."""
         return False
+
+    @abstractmethod
+    async def restore_batch(
+        self,
+        account_id: str,
+        operation: AccountRestoreOperation,
+        records: list[AccountRestoreRecord],
+    ) -> None:
+        """Apply at most 100 mutations atomically, checking roles against the final state."""
 
     @abstractmethod
     async def load(self) -> None: ...

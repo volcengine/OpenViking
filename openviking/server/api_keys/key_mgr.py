@@ -15,10 +15,13 @@ from openviking.observability.reporting.facts import (
 )
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
+    AccountRestoreOperation,
+    AccountRestoreRecord,
     AccountStateExport,
     DeletionRecord,
     TrustedAuthSnapshot,
     UserSummary,
+    validate_restore_batch,
 )
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking_cli.exceptions import (
@@ -244,6 +247,42 @@ class APIKeyManager:
             registration_source="admin_api",
         )
         return key
+
+    async def restore_batch(
+        self,
+        account_id: str,
+        operation: AccountRestoreOperation,
+        records: list[AccountRestoreRecord],
+    ) -> None:
+        """Restore bounded batches without issuing credentials."""
+        self.require_writable()
+        validate_restore_batch(operation, records)
+        frozen_users = (
+            {record["user_id"] for record in records} if operation == "set_frozen_file" else set()
+        )
+        if self._data_policies is not None:
+            for user_id in frozen_users:
+                self._data_policies.invalidate_frozen(account_id, user_id)
+        try:
+            await self._store.restore_batch(account_id, operation, records)
+        finally:
+            if self._data_policies is not None:
+                for user_id in frozen_users:
+                    self._data_policies.invalidate_frozen(account_id, user_id)
+        if operation in {"create_user", "set_role"}:
+            for user_id, role in {record["user_id"]: record["role"] for record in records}.items():
+                _report_registry_change(
+                    "membership_change",
+                    account_id,
+                    user_id,
+                    "created" if operation == "create_user" else "updated",
+                    role=role,
+                    **(
+                        {"registration_source": "backup_restore"}
+                        if operation == "create_user"
+                        else {}
+                    ),
+                )
 
     async def regenerate_key(self, account_id, user_id, seed=None, *, expected_api_key=None):
         if not self._issue_user_keys:
