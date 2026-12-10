@@ -241,12 +241,8 @@ async def test_async_http_client_initialize_forwards_event_hooks(sdk_transport):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
 async def test_initialize_is_idempotent_and_can_reinitialize_after_close(client_type):
-    clients = [
-        SimpleNamespace(aclose=AsyncMock()) for _ in range(2)
-    ]
-    with patch(
-        "openviking_sdk.client.httpx.AsyncClient", side_effect=clients
-    ) as mock_async_client:
+    clients = [SimpleNamespace(aclose=AsyncMock()) for _ in range(2)]
+    with patch("openviking_sdk.client.httpx.AsyncClient", side_effect=clients) as mock_async_client:
         client = client_type(url="http://localhost:1933")
         async_client = client if client_type is AsyncHTTPClient else client._async_client
 
