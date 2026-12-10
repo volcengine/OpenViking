@@ -88,7 +88,10 @@ function openMenu(managementMode = false) {
 }
 it('shows saved local connections and preferences without exposing credentials', () => {
   openMenu()
-  expect(screen.queryByRole('link', { name: 'home:myUsage' })).toBeNull()
+  expect(screen.getByRole('link', { name: 'home:myUsage' })).toBeTruthy()
+  expect(
+    screen.queryByRole('link', { name: 'navigation.monitoring.title' }),
+  ).toBeNull()
   const profiles = within(
     screen.getByRole('group', { name: 'studioSettings.connections' }),
   )
@@ -121,21 +124,21 @@ it('hides open-source workbench shortcuts for a hosted API key connection', () =
   ).toBeNull()
   expect(screen.queryByRole('link', { name: 'oauth:verify.title' })).toBeNull()
 })
-it('links ordinary workbench users to cross-device verification and monitoring', () => {
+it('links ordinary workbench users to cross-device verification without component monitoring', () => {
   state.role = 'user'
   openMenu()
-  expect(screen.queryByRole('link', { name: 'home:myUsage' })).toBeNull()
   expect(
     screen
       .getByRole('link', { name: 'oauth:verify.title' })
       .getAttribute('href'),
   ).toBe('/oauth/verify')
   expect(
-    screen.getByRole('link', { name: 'navigation.monitoring.title' }),
-  ).toBeTruthy()
+    screen.queryByRole('link', { name: 'navigation.monitoring.title' }),
+  ).toBeNull()
 })
 it('omits workbench shortcuts from the management menu', () => {
   openMenu(true)
+  expect(screen.queryByRole('link', { name: 'home:myUsage' })).toBeNull()
   expect(screen.queryByRole('link', { name: 'oauth:verify.title' })).toBeNull()
   expect(
     screen.queryByRole('link', { name: 'navigation.monitoring.title' }),
@@ -217,10 +220,15 @@ it('keeps language and appearance controls together', () => {
   fireEvent.click(screen.getByRole('button', { name: 'studioSettings.dark' }))
   expect(state.setTheme).toHaveBeenCalledWith('dark')
 })
-it('omits personal usage while keeping connection management for a user connection', () => {
+it('offers personal usage and connection management to a user connection', () => {
   state.role = 'user'
   openMenu()
-  expect(screen.queryByRole('link', { name: 'home:myUsage' })).toBeNull()
+  expect(
+    screen.getByRole('link', { name: 'home:myUsage' }).getAttribute('href'),
+  ).toBe('/usage')
+  expect(
+    screen.queryByRole('link', { name: 'navigation.monitoring.title' }),
+  ).toBeNull()
   expect(
     screen
       .getByRole('link', { name: 'studioSettings.manageConnections' })
