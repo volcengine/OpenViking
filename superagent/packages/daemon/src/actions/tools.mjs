@@ -122,7 +122,7 @@ export const TOOLS = [
     name: 'send_message',
     action: 'message.send',
     title: 'Send a message to a chat',
-    description: 'Start one new bot message in a chat, outside any thread: exactly one of markdown, file_path, file_key, sticker, card, or choices. Use a full chat id from daemon-authenticated metadata or list_chats. Never answer a thread= message with it: reply to its message_id= with reply_in_thread instead. choices returns immediately; the answer arrives later as authenticated card input. The decision must be a chat message; a non-chat event (email, calendar, issue, ...) can only notify_owner. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
+    description: 'Start one new bot message in a chat, outside any thread: exactly one of markdown, file_path, file_key, sticker, card, or choices. Use a full chat id from daemon-authenticated metadata or list_chats. To answer someone in an existing thread, use reply_message with their message_id=. choices returns immediately; the answer arrives later as authenticated card input. The decision must be a chat message; a non-chat event (email, calendar, issue, ...) can only notify_owner. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
     inputSchema: schema({
       source: SOURCE,
       chat_id: { type: 'string', pattern: ID, description: 'Full chat id (the chat= value). Never guess or shorten.' },
@@ -152,12 +152,12 @@ export const TOOLS = [
     name: 'reply_message',
     action: 'message.reply',
     title: 'Reply to a message',
-    description: 'Reply as the bot to one message with exactly one of markdown, file_path, file_key, sticker, card, or choices. Lark and Slack: set reply_in_thread to continue or start its thread (on Slack a reply to a message inside a thread always stays in it); for a card action, message_id is its card= id. A mail (source=email) is never answered directly: your markdown becomes a draft the owner confirms in their direct chat on the primary IM (a card on Lark, a numbered message elsewhere), and it is sent only if the owner confirms it there, possibly after editing it. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
+    description: 'Reply as the bot to one message with exactly one of markdown, file_path, file_key, sticker, card, or choices. On Lark, select the message_id you are answering; the daemon continues its known thread automatically. Set reply_in_thread to start a thread on a top-level message. On Slack a reply inside a thread always stays in it; for a card action, message_id is its card= id. A mail (source=email) is never answered directly: your markdown becomes a draft the owner confirms in their direct chat on the primary IM (a card on Lark, a numbered message elsewhere), and it is sent only if the owner confirms it there, possibly after editing it. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
     inputSchema: schema({
       source: SOURCE,
       message_id: { type: 'string', pattern: ID, description: 'Full message id (message_id= or card=) to reply to. Never guess or shorten.' },
       ...CONTENT_PROPERTIES, ...MENTIONS,
-      reply_in_thread: { type: 'boolean', default: false, description: 'Lark and Slack: reply inside the message thread. Set it on every reply to a message that has thread=.' },
+      reply_in_thread: { type: 'boolean', description: 'Lark and Slack: true to request threaded delivery. Omit on Lark to follow a known target thread; set true if the target thread is unknown.' },
       ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['message_id', 'decision_id']),
     workersInput: TASK_IDS,

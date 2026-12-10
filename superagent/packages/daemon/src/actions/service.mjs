@@ -910,7 +910,7 @@ export class ActionService {
     const row = this.resolveDecision(input, caller);
     // Left out, covers is the input the delivery answers: attribution() sets it.
     caller.covers = input.covers === undefined ? null : this.resolveCovers(input, row);
-    if (!this.isTimerReminder(row)) this.assertFresh(row, caller);
+    if (!this.isTimerReminder(row)) this.assertFresh(row, caller, input.chat_id);
     return row;
   }
 
@@ -1078,7 +1078,7 @@ export class ActionService {
   // Checks the event the decision first resolved to, by its own scope and seq.
   // Looking the alias up again could land on a newer event under the same id
   // and let a stale decision through.
-  assertFresh(decision, caller) {
+  assertFresh(decision, caller, destinationChat) {
     const newerSeq = this.store.newerAcceptedSeq(decision.scope_key, decision.seq);
     if (newerSeq !== null) {
       caller.trace.newerSeq = newerSeq;
@@ -1086,8 +1086,20 @@ export class ActionService {
       for (const row of new Map([decision, ...(caller.covers ?? [])].map((row) => [row.seq, row])).values()) {
         this.staleDecision(row);
       }
-      throw blocked('stale_decision', `Delivery blocked: a newer authenticated input arrived in the same chat/thread, or about the same subject; reconsider it and list this input in covers if the new decision settles it too. ${next.text}`, next.quote);
+      const replyTarget = this.staleReplyTarget(decision, caller.trace, destinationChat, newerSeq);
+      throw blocked('stale_decision', `Delivery blocked: a newer authenticated input arrived in the same chat/thread, or about the same subject; reconsider it and list this input in covers if the new decision settles it too. ${next.text}${replyTarget}`, next.quote);
     }
+  }
+
+  staleReplyTarget(decision, trace, destinationChat, newerSeq) {
+    if (trace.tool !== 'send_message' || trace.connector !== decision.connector_instance
+      || destinationChat !== decision.chat_id || decision.source !== 'lark' || !decision.thread_id) return '';
+    const latest = this.store.inboundBySeq(newerSeq);
+    if (latest?.chatType !== 'group' || !['message.created', 'message.edited'].includes(latest.kind)
+      || latest.replyRoute?.action !== 'message.reply' || latest.replyRoute.input.message_id !== latest.messageId) return '';
+    const args = { decision_id: latest.eventId, message_id: latest.messageId, source: latest.connectorInstance };
+    if (this.store.acceptedEvents(latest.eventId).length > 1) args.decision_instance = latest.connectorInstance;
+    return ` A send to that chat would open a separate conversation. If the newer input calls for an answer, use reply_message with ${JSON.stringify(args)} and your reply content. The daemon keeps it in the target message's thread.`;
   }
 
   // A delivery on this input was held by the freshness fence: the decision
@@ -1508,8 +1520,9 @@ export class ActionService {
     if (input.card_images !== undefined && !spec.card_images) {
       throw blocked('unsupported', `card_images is supported only by Lark card deliveries. ${NO_ACTION}`);
     }
-    const inThread = input.reply_in_thread === true;
-    if (inThread && !spec.thread) {
+    const inheritThread = input.reply_in_thread === undefined && spec.thread
+      && this.manifest(connector)?.name === 'lark' && Boolean(target?.thread_id || target?.sent_in_thread);
+    if (input.reply_in_thread === true && !spec.thread) {
       throw blocked('unsupported', `${connector} does not support thread replies. ${NO_ACTION}`);
     }
     const fence = this.fence(input, caller);
@@ -1523,11 +1536,14 @@ export class ActionService {
     const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
     const content = await this.content(input, connector, 'message.reply', { chatId, fence, caller });
     try {
+      const replyKey = (thread) => this.key(input.idempotency_key, 'reply', connector, deliveryRef(fence),
+        deliveryRef(responseTo), input.message_id, thread, content.canonical);
+      // An implicit reply retried across an upgrade must reuse its original reservation and payload.
+      const inThread = input.reply_in_thread === true || Boolean(inheritThread && !this.store.hasOutboxKey(connector, replyKey(false)));
       const result = await this.deliver({
         caller, connector, action: 'message.reply',
         input: { message_id: input.message_id, content: content.payload, reply_in_thread: inThread },
-        key: this.key(input.idempotency_key, 'reply', connector, deliveryRef(fence), deliveryRef(responseTo),
-          input.message_id, inThread, content.canonical),
+        key: replyKey(inThread),
         summary: content.summary,
         scope: { chatId, threadId: target?.thread_id ?? null, convKey: target ? target.conv_key : responseTo.conv_key },
         fence,

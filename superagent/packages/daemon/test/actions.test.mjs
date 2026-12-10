@@ -889,6 +889,55 @@ describe('agent tools', () => {
     assert.equal(result.text, JSON.stringify({ archive_id: 'archive_002', messages: [] }));
     assert.equal((await call('read_openviking_session_context', { epoch })).data.text, JSON.stringify({ messages: [] }));
   });
+  it('returns the actionable Lark reply target after a stale same-chat send, without delivering anything', async (t) => {
+    const { inbound, call, connectors } = setup(t);
+    const scope = { chatId: 'oc_group12345678', threadId: 'omt_topic1234567' };
+    const earlier = inbound({ ...scope, messageId: 'om_first12345678' });
+    const latest = inbound({ ...scope, messageId: 'om_latest1234567' });
+    inbound({ ...scope, threadId: 'omt_other1234567', messageId: 'om_elsewhere1234' });
+    const send = { chat_id: scope.chatId, decision_id: earlier.eventId, markdown: 'answer' };
+    let args;
+    await assert.rejects(call('send_message', send), (error) => {
+      assert.equal(error.code, 'stale_decision');
+      args = JSON.parse(error.message.match(/use reply_message with (\{[^}]+\})/)[1]);
+      assert.deepEqual(args, { decision_id: latest.eventId, message_id: latest.messageId, source: 'lark' });
+      return true;
+    });
+    await assert.rejects(call('send_message', { ...send, chat_id: 'oc_another123456' }),
+      (error) => error.code === 'stale_decision' && !error.message.includes('use reply_message with'));
+    assert.equal(connectors.calls.length, 0);
+    await call('reply_message', { ...args, markdown: 'answer' });
+    assert.equal(connectors.calls[0].input.reply_in_thread, true);
+    assert.equal(connectors.calls[0].input.message_id, latest.messageId);
+  });
+
+  it('follows the selected Lark message, including an earlier message, and preserves historical retry keys', async (t) => {
+    let delivered = 0;
+    const { call, connectors, inbound } = setup(t, {
+      run: async () => ({ message_id: `om_delivered12345${++delivered}` }),
+    });
+    const chatId = 'oc_group12345678';
+    const earlier = inbound({ chatId, messageId: 'om_first12345678', threadId: 'omt_thread123456' });
+    const current = inbound({ chatId, messageId: 'om_recent1234567', threadId: earlier.threadId });
+    const root = inbound({ chatId, messageId: 'om_toplevel12345' });
+    const reply = { decision_id: current.eventId, message_id: earlier.messageId, markdown: 'answer' };
+    const sent = await call('reply_message', reply);
+    await call('reply_message', { ...reply, reply_in_thread: true });
+    assert.deepEqual(connectors.calls.map(({ input }) => [input.message_id, input.reply_in_thread]), [[earlier.messageId, true]]);
+    await call('reply_message', { ...reply, message_id: root.messageId });
+    assert.equal(connectors.calls.at(-1).input.reply_in_thread, false);
+    await call('reply_message', { ...reply, message_id: root.messageId, reply_in_thread: true });
+    assert.equal(connectors.calls.at(-1).input.reply_in_thread, true);
+    // Before thread inheritance, an omitted flag used the exact same key and payload as false.
+    const old = { ...reply, markdown: 'before upgrade' };
+    await call('reply_message', { ...old, reply_in_thread: false });
+    const retried = await call('reply_message', old);
+    assert.equal(retried.data.duplicate, true);
+    assert.equal(connectors.calls.length, 4);
+    await call('reply_message', { ...reply, message_id: sent.data.message_id, markdown: 'follow-up' });
+    assert.equal(connectors.calls.at(-1).input.reply_in_thread, true);
+  });
+
   it('keeps a thread\'s answer in its thread: a send back to that chat is refused with the reply that fits', async (t) => {
     const { call, connectors, inbound, store } = setup(t, { ids: ['lark', 'slack'] });
     inbound({ messageId: 'om_inThread12345', chatId: 'oc_group12345678', threadId: 'omt_topic1234567' });
