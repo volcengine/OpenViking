@@ -11,6 +11,7 @@ import { createBridgeHandlers, bridgeErrorFrame } from '../dsh-bridge/handlers.m
 import { createMcpHandler } from '../actions/mcp.mjs';
 import { DSH_BRIDGE_DAEMON_METHODS } from '../dsh-runtime.mjs';
 import { rolePreset, ROUTER_TOOLS, WORKER_TOOLS } from './presets.mjs';
+import { mcpToolTimeoutMs } from './timeout.mjs';
 
 const requireDsh = createRequire(fs.realpathSync(process.argv[1]));
 const requireSdk = createRequire(requireDsh.resolve('@deepseek-ai/dsh-sdk-app/package.json'));
@@ -27,6 +28,10 @@ export function apply(ctx, config) {
   const channels = new Map();
   const owners = new Map();
   const handles = new Map();
+  // What every other runtime gives this MCP server: sendTimeoutMs plus a
+  // margin for the response to cross the wire, never under 10 s
+  // (runtime/drivers/app-server.mjs, pi.mjs, opencode.mjs; see timeout.mjs).
+  const TOOL_CALL_TIMEOUT_MS = mcpToolTimeoutMs(config.sendTimeoutMs);
   const handlers = createBridgeHandlers({ ctx, agents: ctx.agents, createUserMessage });
   fs.mkdirSync(config.bindingDir, { recursive: true, mode: 0o700 });
   const send = (channel, frame) => process.stdout.write(`${JSON.stringify({ channel, frame })}\n`);
@@ -50,16 +55,25 @@ export function apply(ctx, config) {
     const { result: { tools } } = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' },
       { signal: AbortSignal.any([rec.abort.signal, AbortSignal.timeout(30000)]) });
     assertLive(rec);
-    for (const tool of tools) agent.ctx.tools.register(createMcpToolDefinition(agent.ctx, {
-      name: `mcp__personal_agent__${tool.name}`, rawName: tool.name,
-      description: tool.description, inputSchema: tool.inputSchema,
-      call: async (args, execution) => {
-        assertLive(rec);
-        const response = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-          params: { name: tool.name, arguments: args } }, { signal: AbortSignal.any([execution.signal, rec.abort.signal]) });
-        return response.result;
-      },
-    }));
+    for (const tool of tools) agent.ctx.tools.register({
+      ...createMcpToolDefinition(agent.ctx, {
+        name: `mcp__personal_agent__${tool.name}`, rawName: tool.name,
+        description: tool.description, inputSchema: tool.inputSchema,
+        call: async (args, execution) => {
+          assertLive(rec);
+          const response = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+            params: { name: tool.name, arguments: args } }, { signal: AbortSignal.any([execution.signal, rec.abort.signal]) });
+          return response.result;
+        },
+      }),
+      // DSH enforces a deadline only for a tool that declares one:
+      // dsh-tool-call-timeout-policy reads ToolDefinition.timeoutMs and leaves
+      // every other call untouched, and createMcpToolDefinition leaves the
+      // deadline to its caller. Without this the tool calls were the one place
+      // in a turn with no bound at all. The budget is the one the daemon gives
+      // the same MCP server on every other runtime (Codex, Pi, OpenCode).
+      timeoutMs: TOOL_CALL_TIMEOUT_MS,
+    });
     const permissions = ctx.get('permissionPresets');
     permissions?.set(agent.session, 'danger-full-access');
   }

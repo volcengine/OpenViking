@@ -73,7 +73,12 @@ export class DshHost {
       ...['skill-filesystem', 'skill-office', 'creation-recommendations', 'plugin-recommendations'].map(id => ({ id, disabled: true })),
       { insert: [
         { id: 'ovsa-agent-presets', name: '@deepseek-ai/dsh-agent-preset-registry', config: { default: 'ovsa-router' } },
-        { id: 'ovsa-host', name: plugin, config: { bindingDir: path.join(dir, 'sessions') } },
+        // sendTimeoutMs travels with the host so it can give each of the agent's
+        // MCP tools the same per-call budget every other runtime gives the same
+        // server (dsh-host/plugin.mjs).
+        { id: 'ovsa-host', name: plugin, config: {
+          bindingDir: path.join(dir, 'sessions'), sendTimeoutMs: this.config.sendTimeoutMs ?? 30_000,
+        } },
       ] },
     ]), { mode: 0o600 });
     this.profileReady = false;
