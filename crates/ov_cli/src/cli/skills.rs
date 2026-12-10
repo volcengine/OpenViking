@@ -5,7 +5,7 @@ use clap::{Args, Subcommand};
 
 #[derive(Args)]
 pub(crate) struct SkillAddArgs {
-    /// Local skill file/directory, Git repository or GitHub tree URL, or raw content
+    /// Local skill file/directory, Git repository or GitHub/GitLab tree URL, or raw content
     #[arg(value_name = "source")]
     pub(crate) source: String,
     /// Install only the named skill(s); use '*' to install all skills in a source

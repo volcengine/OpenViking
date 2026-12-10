@@ -428,7 +428,7 @@ const activity = {
         skillSource: {
           name: '<Git URL>',
           description:
-            'Required. A Git repository or GitHub directory containing SKILL.md; upload local files on the Skills page.',
+            'Required. A Git repository or a GitHub/GitLab directory containing SKILL.md; upload local files on the Skills page.',
         },
         skillScope: {
           name: '--scope user|agent',

@@ -193,6 +193,7 @@ def public_resource_dns(monkeypatch):
             "example.com",
             "example.org",
             "github.com",
+            "gitlab.com",
             "example.feishu.cn",
             "example.larkoffice.com",
             "alidocs.dingtalk.com",

@@ -692,7 +692,7 @@ async def test_skills_api_add_accepts_source_metadata_override(client, monkeypat
     assert refreshed.json()["result"]["name"] == "remote-a"
     assert downloads[-1][2] == "feature/foo"
 
-    batch = await client.post("/api/v1/skills", json={"data": url, "skills": ["*"]})
+    batch = await client.post("/api/v1/skills", json={"data": url, "skills": ["*"], "wait": True})
     assert batch.status_code == 200, batch.text
     installed = batch.json()["result"]["installed"]
     assert {item["name"] for item in installed} == {"remote-a", "remote-b"}
@@ -709,6 +709,41 @@ async def test_skills_api_add_accepts_source_metadata_override(client, monkeypat
     assert traversal.status_code == 400, traversal.text
     local = await client.post("/api/v1/skills", json={"data": str(tmp_path)})
     assert local.status_code == 403, local.text
+    assert len(downloads) == count
+
+    # GitLab browse URLs: nested group, slashed ref, and the ?ref_type query GitLab appends.
+    gitlab_url = "https://gitlab.com/acme/team/skills/-/tree/feature/foo/skills?ref_type=heads"
+    gitlab_clone_url = "https://gitlab.com/acme/team/skills.git"
+    listing = await client.post("/api/v1/skills", json={"data": gitlab_url, "list_only": True})
+    assert listing.status_code == 200, listing.text
+    assert {item["name"] for item in listing.json()["result"]["skills"]} == {"remote-a", "remote-b"}
+    assert downloads[-1][1:] == (gitlab_clone_url, "feature/foo")
+
+    selected = await client.post(
+        "/api/v1/skills", json={"data": gitlab_url, "skills": ["remote-b"], "wait": True}
+    )
+    assert selected.status_code == 200, selected.text
+    source = (await client.get("/api/v1/skills/remote-b", params={"include_source": True})).json()[
+        "result"
+    ]["source"]
+    assert (source["clone_url"], source["ref_name"], source["subdir"]) == (
+        gitlab_clone_url,
+        "feature/foo",
+        "skills/remote-b",
+    )
+    refreshed = await client.put(
+        "/api/v1/skills/remote-b", json={"from_source": True, "wait": True}
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    assert downloads[-1][1:] == (gitlab_clone_url, "feature/foo")
+
+    count = len(downloads)
+    for rejected in (
+        "https://gitlab.com/acme/skills/-/tree/main/%2e%2e/outside",
+        "https://gitlab.com/acme/skills/-/blob/main/skills/remote-a/SKILL.md",
+    ):
+        response = await client.post("/api/v1/skills", json={"data": rejected})
+        assert response.status_code == 400, response.text
     assert len(downloads) == count
 
 

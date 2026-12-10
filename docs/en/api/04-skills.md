@@ -11,7 +11,7 @@ OpenViking supports multiple skill definition formats:
 1. **Structured skill data**: Dictionary with name, description, content, etc.
 2. **SKILL.md files**: Markdown files with YAML frontmatter
 3. **MCP Tool format**: Converted into Skill documentation; does not connect to an MCP server or register executable tools
-4. **Skill packages and collections**: Directories or ZIPs containing `SKILL.md` and auxiliary files, or Git repository / GitHub tree URLs
+4. **Skill packages and collections**: Directories or ZIPs containing `SKILL.md` and auxiliary files, or Git repository / GitHub or GitLab tree URLs
 
 ### Skill Storage Structure
 
@@ -205,7 +205,7 @@ Supply at least one of `data` or `temp_file_id`. The current server gives upload
   - Raw HTTP callers should either:
     - Send structured skill data directly in `data`
     - Send raw `SKILL.md` content in `data`
-    - Send a Git repository or GitHub tree URL for server-side source resolution
+    - Send a Git repository or GitHub or GitLab tree URL for server-side source resolution
     - First call `POST /api/v1/resources/temp_upload` to upload a local `SKILL.md` or directory ZIP, then call `POST /api/v1/skills` with `temp_file_id`
   - `temp_upload` defaults to local temporary storage; pass `upload_mode=shared` only when you explicitly need distributed shared temporary uploads. Python HTTP clients can set `upload.mode = "shared"` in `ovcli.conf`; the Rust `ov` CLI instead uses `OPENVIKING_UPLOAD_MODE=shared`.
   - `POST /api/v1/skills` does not accept direct host filesystem paths in `data`.
@@ -221,7 +221,7 @@ Supply at least one of `data` or `temp_file_id`. The current server gives upload
   2. **Dict (MCP Tool format)**: Includes `name`, `description`, `inputSchema`, auto-detected and converted
   3. **String (SKILL.md content)**: Complete SKILL.md content
   4. **Path (automatically uploaded by SDK/CLI)**: SKILL.md file, Skill directory/collection, or ZIP; a single Markdown file does not include sibling resources
-  5. **Git URL**: Repository or Skill subdirectory. Collection `skills` selectors use directory names, not frontmatter names. A discovered `SKILL.md` owns its subtree; nested `SKILL.md` files remain attachments rather than separate discovered Skills
+  5. **Git URL**: Repository or Skill subdirectory, for example `https://github.com/org/repo/tree/main/skills/my-skill` or `https://gitlab.com/group/subgroup/repo/-/tree/main/skills/my-skill`. Collection `skills` selectors use directory names, not frontmatter names. A discovered `SKILL.md` owns its subtree; nested `SKILL.md` files remain attachments rather than separate discovered Skills
 
 Local `.json` files are not automatically decoded into structured Skills. Parse JSON and send the object in `data`, or use a frontmatter-based `SKILL.md` instead.
 

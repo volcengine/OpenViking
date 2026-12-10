@@ -11,7 +11,7 @@ OpenViking 支持多种技能定义格式：
 1. **结构化技能数据**：包含 name、description、content 等字段的字典
 2. **SKILL.md 文件**：带有 YAML frontmatter 的 Markdown 文件
 3. **MCP Tool 格式**：自动检测并转换为技能文档，不会连接 MCP Server 或注册可执行工具
-4. **Skill 包与集合**：包含 `SKILL.md` 和辅助文件的目录、ZIP，或 Git 仓库 / GitHub tree URL
+4. **Skill 包与集合**：包含 `SKILL.md` 和辅助文件的目录、ZIP，或 Git 仓库 / GitHub 或 GitLab tree URL
 
 ### 技能存储结构
 
@@ -206,7 +206,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
   - 裸 HTTP 调用可以：
     1. 在 `data` 中直接传结构化 skill 数据
     2. 在 `data` 中直接传原始 `SKILL.md` 内容
-    3. 直接传 Git 仓库或 GitHub tree URL，让服务端解析来源
+    3. 直接传 Git 仓库或 GitHub、GitLab 的 tree URL，让服务端解析来源
     4. 先调用 `POST /api/v1/resources/temp_upload` 上传本地 `SKILL.md` 或目录 ZIP，再调用 `POST /api/v1/skills` 并传入 `temp_file_id`
   - `temp_upload` 默认使用本地临时存储；只有在明确需要分布式共享临时上传时，才传 `upload_mode=shared`。Python HTTP client 可以在 `ovcli.conf` 中设置 `upload.mode = "shared"`；Rust `ov` CLI 则使用 `OPENVIKING_UPLOAD_MODE=shared`。
   - `POST /api/v1/skills` 不接受在 `data` 中直接传宿主机本地路径。
@@ -222,7 +222,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
   2. **字典（MCP Tool 格式）**：包含 `name`、`description`、`inputSchema` 字段，会自动检测并转换
   3. **字符串（SKILL.md 内容）**：完整的 SKILL.md 内容
   4. **路径（SDK/CLI 自动上传）**：SKILL.md 文件、Skill 目录/集合或 ZIP；单个 Markdown 文件不包含同目录辅助文件
-  5. **Git URL**：仓库或 Skill 子目录；集合中的 `skills` 选择器使用目录名，非 frontmatter 名称。已发现 `SKILL.md` 的目录拥有整个子树，内部嵌套 `SKILL.md` 作为附件保留，不再单独发现
+  5. **Git URL**：仓库或 Skill 子目录，例如 `https://github.com/org/repo/tree/main/skills/my-skill` 或 `https://gitlab.com/group/subgroup/repo/-/tree/main/skills/my-skill`；集合中的 `skills` 选择器使用目录名，非 frontmatter 名称。已发现 `SKILL.md` 的目录拥有整个子树，内部嵌套 `SKILL.md` 作为附件保留，不再单独发现
 
 本地 `.json` 文件不会自动解码成结构化 Skill。应先解析 JSON 并把对象传入 `data`，或改用带 frontmatter 的 `SKILL.md`。
 

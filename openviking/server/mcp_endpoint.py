@@ -2441,7 +2441,8 @@ async def add_skill(
     New skill: pass the full SKILL.md text (YAML frontmatter with ``name`` and
     ``description``, then the Markdown body) as ``data``.
 
-    Git source: pass a repository URL or a GitHub ``.../tree/<ref>/<dir>`` URL as ``path``.
+    Git source: pass a repository URL or a GitHub ``.../tree/<ref>/<dir>`` or GitLab
+    ``.../-/tree/<ref>/<dir>`` URL as ``path``.
     Every skill in the source is installed unless ``skills`` names some; ``list_only=true``
     lists them without installing.
 

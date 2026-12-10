@@ -12,12 +12,26 @@ from urllib.parse import unquote, urlparse
 from openviking.core.skill_loader import SkillLoader
 from openviking.parse.accessors.git_accessor import GitAccessor
 from openviking.server.local_input_guard import deny_direct_local_skill_input
-from openviking.utils.code_hosting_utils import is_github_url, parse_git_repo_url
+from openviking.utils.code_hosting_utils import is_github_url, is_gitlab_url, parse_git_repo_url
 from openviking.utils.network_guard import ensure_public_remote_target
 from openviking.utils.skill_processor import SkillProcessor, validate_skill_name
 from openviking_cli.exceptions import InvalidArgumentError
 
 GIT_SKILL_SOURCE_PREFIXES = ("https://", "http://", "git@", "ssh://", "git://")
+
+
+def _tree_subdir_route(source: str, parts: list[str]) -> tuple[str, list[str]] | None:
+    """Split a browse URL that names a subdirectory into (repository path, ref + subdir parts)."""
+    if is_github_url(source) and len(parts) > 4 and parts[2] == "tree":
+        return "/" + "/".join(parts[:2]), parts[3:]
+    if is_gitlab_url(source) and "-" in parts:
+        # GitLab: <group>/.../<repo>/-/tree/<ref>/<subdir>; the repository path may be nested.
+        dash = parts.index("-")
+        if dash >= 2 and len(parts) > dash + 3 and parts[dash + 1] == "tree":
+            # Record the canonical clone URL. Updates re-validate it with parse_git_repo_url,
+            # which rejects a nested GitLab path (group/subgroup/repo) that lacks ".git".
+            return "/" + "/".join(parts[:dash]) + ".git", parts[dash + 2 :]
+    return None
 
 
 def parse_git_skill_source(source: str) -> dict:
@@ -27,12 +41,14 @@ def parse_git_skill_source(source: str) -> dict:
     subdir = None
     ref = None
     repo_url = source
-    if is_github_url(source) and len(parts) > 4 and parts[2] == "tree":
+    route = _tree_subdir_route(source, parts)
+    if route is not None:
+        repo_path, tree_parts = route
         # In tree/<ref>/skills/..., <ref> may contain slashes.
-        split = parts.index("skills", 4) if "skills" in parts[4:] else 4
-        ref = unquote("/".join(parts[3:split]))
-        subdir = unquote("/".join(parts[split:]))
-        repo_url = parsed._replace(path="/" + "/".join(parts[:2]), query="", fragment="").geturl()
+        split = tree_parts.index("skills", 1) if "skills" in tree_parts[1:] else 1
+        ref = unquote("/".join(tree_parts[:split]))
+        subdir = unquote("/".join(tree_parts[split:]))
+        repo_url = parsed._replace(path=repo_path, query="", fragment="").geturl()
     repo = parse_git_repo_url(repo_url)
     if repo is None:
         raise InvalidArgumentError("Unsupported Git skill source URL")

@@ -410,7 +410,7 @@ const activity = {
         skillSource: {
           name: '<Git URL>',
           description:
-            '必填。Git 仓库或含 SKILL.md 的 GitHub 子目录；本地文件请到技能页面上传。',
+            '必填。Git 仓库或含 SKILL.md 的 GitHub/GitLab 子目录；本地文件请到技能页面上传。',
         },
         skillScope: {
           name: '--scope user|agent',
