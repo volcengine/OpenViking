@@ -1475,7 +1475,7 @@ class FileStore(AccountStore):
             account = self._require_account(account_id)
             data = await self._read_json(path) or {"users": {}}
             users = data.setdefault("users", {})
-            refresh_groups = bool(creates) or (account.groups_loaded and users != account.users)
+            refresh_groups = account.groups_loaded and (bool(creates) or users != account.users)
             for record in creates or []:
                 if record.user_id in users:
                     raise AlreadyExistsError(record.user_id, "user")
@@ -1754,8 +1754,6 @@ class FileStore(AccountStore):
         self._require_writable()
         records = [UserRoleChange(user_id, role)]
         validate_write_batch(records, UserRoleChange)
-        if error := validate_account_id(account_id):
-            raise InvalidArgumentError(error)
         async with self._mutation_lock:
             await self._write_user_changes(
                 account_id,
