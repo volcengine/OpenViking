@@ -347,9 +347,9 @@ impl LocalFileSystem {
         Error::plugin(format!("failed to lock for {operation}: {error}"))
     }
 
-    /// Read directory-entry metadata, tolerating entries removed after readdir yielded them.
+    /// Read target metadata for an entry, returning None when its target no longer exists.
     fn read_entry_metadata(entry: &fs::DirEntry) -> Result<Option<fs::Metadata>> {
-        match entry.metadata() {
+        match fs::metadata(entry.path()) {
             Ok(metadata) => Ok(Some(metadata)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(Error::plugin(format!("failed to get metadata: {}", error))),
@@ -1507,6 +1507,22 @@ mod tests {
         assert!(LocalFileSystem::read_entry_metadata(&entry)
             .unwrap()
             .is_none());
+    }
+
+    /// Verify directory and file symlinks in a listing have the same types as stat.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_listing_symlink_types_match_stat() {
+        let (dir, fs) = localfs();
+        std::fs::create_dir(dir.path().join("target")).unwrap();
+        write_file(dir.path(), "file", "content");
+        std::os::unix::fs::symlink("target", dir.path().join("dir-link")).unwrap();
+        std::os::unix::fs::symlink("file", dir.path().join("file-link")).unwrap();
+        let entries = fs.read_dir("/", None, None, None, None).await.unwrap();
+        for (name, is_dir) in [("dir-link", true), ("file-link", false)] {
+            assert_eq!(fs.stat(&format!("/{name}")).await.unwrap().is_dir, is_dir);
+            assert_eq!(entries.iter().find(|entry| entry.name == name).unwrap().is_dir, is_dir);
+        }
     }
 
     #[tokio::test]

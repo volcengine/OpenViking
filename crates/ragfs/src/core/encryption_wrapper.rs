@@ -9,7 +9,7 @@
 //! to `self.inner` so plugin-native behavior/optimizations are preserved.
 
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -470,14 +470,17 @@ impl FileSystem for EncryptionWrappedFS {
         }
         let base = base.as_str();
         // Discover files lazily in the same DFS order as the trait default.
-        let files = stream::try_unfold(vec![base.to_string()], |mut stack| async move {
-            while let Some(path) = stack.pop() {
+        let files = stream::try_unfold(vec![(base.to_string(), None)], |mut stack| async move {
+            while let Some((path, is_dir)) = stack.pop() {
                 if options.exclude_path.is_some_and(|exclude| is_excluded_path(&path, exclude)) {
                     continue;
                 }
-                let stat = self.stat(&path).await?;
+                let is_dir = match is_dir {
+                    Some(is_dir) => is_dir,
+                    None => self.stat(&path).await?.is_dir,
+                };
                 let depth = relative_depth(&relative_match_file(base, &path));
-                if stat.is_dir {
+                if is_dir {
                     if (!options.recursive && path != base)
                         || options.level_limit.is_some_and(|limit| depth >= limit)
                     {
@@ -485,7 +488,7 @@ impl FileSystem for EncryptionWrappedFS {
                     }
                     let entries = self.read_dir(&path, None, None, None, None).await?;
                     stack.extend(entries.into_iter().rev().map(|entry| {
-                        format!("{}/{}", path.trim_end_matches('/'), entry.name)
+                        (format!("{}/{}", path.trim_end_matches('/'), entry.name), Some(entry.is_dir))
                     }));
                 } else if !options.level_limit.is_some_and(|limit| depth > limit) {
                     return Ok(Some((path, stack)));
@@ -495,8 +498,10 @@ impl FileSystem for EncryptionWrappedFS {
         }).boxed();
         let before = options.before_context;
         let after = options.after_context;
+        let account = OnceLock::new();
         let matches = files.map(|path| {
             let re = re.clone();
+            let account = &account;
             async move {
                 let path = path?;
                 // Poll I/O in the caller's task so backend tenant and cache context survive.
@@ -504,14 +509,22 @@ impl FileSystem for EncryptionWrappedFS {
                 let account = if Self::should_passthrough_content(&path) {
                     None
                 } else {
-                    let id = self.require_account_id()?;
-                    let key = self.get_account_key(&id);
-                    Some((id, key))
+                    let cached = match account.get() {
+                        Some(cached) => cached,
+                        None => {
+                            let id = self.require_account_id()?;
+                            account.get_or_init(|| {
+                                let key = self.get_account_key(&id);
+                                Arc::new((id, key))
+                            })
+                        }
+                    };
+                    Some(Arc::clone(cached))
                 };
                 let file = relative_match_file(base, &path);
                 tokio::task::spawn_blocking(move || {
                     let content = match account {
-                        Some((id, key)) => Self::decrypt_content(&path, &id, &key, data)?,
+                        Some(account) => Self::decrypt_content(&path, &account.0, &account.1, data)?,
                         None => data,
                     };
                     let text = String::from_utf8_lossy(&content);
@@ -816,6 +829,8 @@ mod tests {
     async fn grep_matches_encrypted_files() {
         let inner = memfs_stack().await;
         let manager = memfs_pathlock_manager(inner.clone()).await;
+        let inner = Arc::new(super::super::stats_wrapper::StatsWrappedFS::with_arc(inner));
+        let stats = inner.stats_collector();
         let enc = EncryptionWrappedFS::new(
             inner,
             [2u8; 32],
@@ -833,6 +848,7 @@ mod tests {
                 )
                 .await
                 .unwrap();
+                stats.reset().await;
                 let res = enc
                     .grep(
                         "/mem",
@@ -846,6 +862,7 @@ mod tests {
                     .unwrap();
                 assert_eq!(res.count, 1);
                 assert_eq!(res.matches[0].content, "NEEDLE here");
+                assert_eq!(stats.snapshot().await.get(super::super::stats::FsOperation::Stat).count, 1);
             })
             .await;
     }
