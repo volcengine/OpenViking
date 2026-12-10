@@ -262,9 +262,10 @@ ov restore ./backups/openviking.ovpack --vector-mode recompute --on-conflict ove
 
 Account operations require a configured account store and ROOT or ADMIN; they do not
 require content or vector storage. They support existing asynchronous tasks;
-artifact transport still uses the configured temporary storage. Supplying
-`include_vectors` for account backup or `on_conflict`/`vector_mode` for account
-restore returns HTTP 400, including explicit false/null values.
+artifact transport still uses the configured temporary storage. Account backup
+accepts omitted, false, or null `include_vectors`; true returns HTTP 400.
+Supplying `on_conflict`/`vector_mode` for account restore returns HTTP 400,
+including explicit null values.
 Account restore restores missing users, roles, group memberships and frozen settings
 in the current target account. The
 snapshot `account_id` must equal the authenticated target account_id, including for ROOT.

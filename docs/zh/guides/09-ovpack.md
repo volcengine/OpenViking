@@ -234,8 +234,8 @@ ov restore ./backups/openviking.ovpack --vector-mode recompute --on-conflict ove
 
 账号操作要求配置账号存储及 ROOT 或 ADMIN 权限，无需初始化内容和向量存储。
 账号操作支持现有异步任务，产物传输仍使用配置的临时存储。
-account 备份显式传入 `include_vectors`，或 account 恢复显式传入
-`on_conflict` / `vector_mode`，均返回 HTTP 400（包括 false/null）。
+account 备份接受省略、false 或 null 的 `include_vectors`，true 返回 HTTP 400。
+account 恢复显式传入 `on_conflict` / `vector_mode` 返回 HTTP 400（包括 null）。
 账号恢复在当前目标账号补建缺失用户并恢复角色、组成员关系和冻结设置。
 JSONL 的 `account_id` 必须与当前认证账号一致，ROOT 也不能绕过；
 可以恢复到另一实例中的同名账号，跨账号恢复在读取目标状态前拒绝。目标已有用户的 API Key 保留，角色修改会即时影响

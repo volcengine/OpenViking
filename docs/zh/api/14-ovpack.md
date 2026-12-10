@@ -343,7 +343,7 @@ ZIP 包含导出文件的内容，本身不提供备份加密。含 `agent` 的�
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | type | string | 否 | data | `data` 或 `account`；`full` 预留，返回 501 UNIMPLEMENTED |
-| include_vectors | boolean | 否 | false | data 可选 dense 快照；account 显式传入时返回 400 |
+| include_vectors | boolean | 否 | false | data 可选 dense 快照；account 接受 false 或 null，true 返回 400 |
 | max_part_size | integer | 否 | - | data 为 v3 每片未压缩载荷的目标字节数；account 为每片最终 ZIP 的最大字节数 |
 | wait | boolean | 否 | true | 传 false 提交异步备份 |
 
@@ -386,8 +386,8 @@ ov backup ./backups/account-sharded --type account --max-part-size 256MB
 `full` 仅预留：备份和恢复均在任务入队或写入前返回 HTTP 501 `UNIMPLEMENTED`，
 错误信息为 `OVPack type full is not implemented`（full 尚未实现）。
 两者复用现有 OVPack 字节流、v3 分片和异步任务接口。
-data 的 `include_vectors` 默认为 false；account 备份显式传入该参数
-（包括 false）返回 HTTP 400。
+data 的 `include_vectors` 默认为 false；account 备份接受省略、false 或 null，
+传入 true 返回 HTTP 400。
 
 **响应**
 

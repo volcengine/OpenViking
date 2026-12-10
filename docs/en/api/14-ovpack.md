@@ -350,7 +350,7 @@ Data backup works without a configured account store, including async and multi-
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | type | string | No | data | `data` or `account`; `full` is reserved and returns 501 UNIMPLEMENTED |
-| include_vectors | boolean | No | false | Optional dense snapshot for data; explicitly supplying it for account returns 400 |
+| include_vectors | boolean | No | false | Optional dense snapshot for data; account accepts false or null and rejects true with 400 |
 | max_part_size | integer | No | - | For data, the uncompressed payload target per v3 part; for account, the maximum finalized ZIP bytes per part |
 | wait | boolean | No | true | Set false to submit an asynchronous backup |
 
@@ -393,8 +393,8 @@ ov backup ./backups/account-sharded --type account --max-part-size 256MB
 `full` is reserved: backup and restore return HTTP 501 `UNIMPLEMENTED`
 with the message `OVPack type full is not implemented`, before task submission or writes.
 All use the existing OVPack stream, v3 multipart, and asynchronous task APIs.
-`include_vectors` defaults to false for data. Explicitly supplying
-it for account backup, including false, returns HTTP 400.
+`include_vectors` defaults to false for data. Account backup accepts omitted,
+false, or null values; true returns HTTP 400.
 
 **Response**
 
