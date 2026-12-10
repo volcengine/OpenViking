@@ -1,6 +1,6 @@
 {
   "name": "@ov-superagent/daemon",
-  "version": "0.5.8-final-preview",
+  "version": "0.5.8-final-preview.1",
   "license": "AGPL-3.0",
   "private": true,
   "description": "Personal Agent connectors, runtime execution, SQLite state, and private activity API.",

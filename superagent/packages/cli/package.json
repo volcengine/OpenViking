@@ -1,6 +1,6 @@
 {
   "name": "@ov-superagent/cli",
-  "version": "0.5.8-final-preview",
+  "version": "0.5.8-final-preview.1",
   "license": "AGPL-3.0",
   "private": true,
   "type": "module",
