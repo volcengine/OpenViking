@@ -232,7 +232,7 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["file", "sql"])
-async def test_typed_write_batches_validate_and_roll_back(authority, backend, monkeypatch):
+async def test_typed_write_batches_validate_and_roll_back(authority, backend):
     if backend == "file":
         store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
         await store.load()
@@ -274,6 +274,11 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend, mo
                     == f"{resource_type.capitalize()} already exists: {resource}"
                 )
                 assert caught.value.details == {"resource": resource, "type": resource_type}
+                if backend == "sql":
+                    diagnostic = authority.queries[-1]
+                    assert diagnostic._for_update_arg is None
+                    assert "JOIN" not in str(diagnostic)
+                    assert diagnostic.compile().params["account_pk_1"] == 1
             assert await store.export_account_state("acme") == before
         for write, records, resource, resource_type in (
             (store.create_users, [UserCreate("alice", "user")], "alice", "user"),
@@ -284,36 +289,15 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend, mo
             assert caught.value.code == "ALREADY_EXISTS"
             assert caught.value.details == {"resource": resource, "type": resource_type}
             assert await store.export_account_state("acme") == before
-        # If a conflicting row appears after precheck, the unique constraint still
-        # rolls back the batch and the fresh lookup reports the actual conflicting ID.
-        if backend == "sql":
-            find_conflict = store._find_create_conflict
-            for write, records, resource, resource_type in (
-                (
-                    store.create_users,
-                    [UserCreate("new", "user"), UserCreate("alice", "user")],
-                    "alice",
-                    "user",
-                ),
-                (store.create_groups, [GroupCreate("new"), GroupCreate("team")], "team", "group"),
-            ):
-                calls = 0
-
-                async def miss_precheck(*args):
-                    nonlocal calls
-                    calls += 1
-                    return None if calls == 1 else await find_conflict(*args)
-
-                with monkeypatch.context() as patch:
-                    patch.setattr(store, "_find_create_conflict", miss_precheck)
-                    with pytest.raises(AlreadyExistsError) as caught:
-                        await write("acme", records)
-                assert calls == 2
-                assert caught.value.details == {"resource": resource, "type": resource_type}
-                assert await store.export_account_state("acme") == before
         # Both providers report the first conflicting input ID when several exist.
+        authority.queries.clear()
         await store.create_users("acme", [UserCreate("z-existing", "user")])
+        if backend == "sql":
+            assert len(authority.queries) == 2  # Account lock + INSERT, no precheck.
+        authority.queries.clear()
         await store.create_groups("acme", [GroupCreate("z-existing")])
+        if backend == "sql":
+            assert len(authority.queries) == 2
         for write, records, resource_type in (
             (
                 store.create_users,
@@ -337,7 +321,10 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend, mo
             assert await store.export_account_state("acme") == before
         with pytest.raises(InvalidArgumentError, match="at most 100"):
             await store.create_users("acme", [UserCreate(f"u{i}", "user") for i in range(101)])
+        authority.queries.clear()
         await store.create_users("acme", [UserCreate(f"u{i}", "user") for i in range(100)])
+        if backend == "sql":
+            assert len(authority.queries) == 2
         assert (
             len((await store.export_account_state("acme"))["users"]) == len(before["users"]) + 100
         )

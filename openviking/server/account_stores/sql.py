@@ -805,27 +805,18 @@ class SQLAccountStore(AccountStore):
         }
 
     async def _find_create_conflict(
-        self, session: AsyncSession, account_id: str, model, identifiers: list[str]
+        self, session: AsyncSession, account_pk: int, model, identifiers: list[str]
     ) -> str | None:
-        """Return the first conflicting input ID from current, tenant-scoped rows."""
+        """Diagnose a rolled-back INSERT with a tenant-scoped, non-locking read."""
         identifier = model.user_id if model is User else model.group_id
         existing = set(
             (
                 await session.scalars(
-                    select(identifier)
-                    .join(
-                        Account,
-                        and_(
-                            Account.service_name == model.service_name,
-                            Account.account_pk == model.account_pk,
-                        ),
-                    )
-                    .where(
+                    select(identifier).where(
                         model.service_name == self._service_name,
-                        Account.account_id == account_id,
+                        model.account_pk == account_pk,
                         identifier.in_(identifiers),
                     )
-                    .with_for_update()
                 )
             ).all()
         )
@@ -836,22 +827,22 @@ class SQLAccountStore(AccountStore):
         if not users:
             return
         identifiers = [record.user_id for record in users]
+        account_pk = None
         try:
             async with self._transaction() as session:
                 account = await self._lock_account(session, account_id)
                 self._require_active(account)
-                if conflict := await self._find_create_conflict(
-                    session, account_id, User, identifiers
-                ):
-                    raise AlreadyExistsError(conflict, "user")
+                account_pk = account.account_pk
                 await session.execute(
                     insert(User.__table__), [self._user_values(account, record) for record in users]
                 )
         except IntegrityError as exc:
-            # A writer outside the account-lock protocol can still race the INSERT.
-            # Read after rollback; never report an invented ID or mislabel other constraints.
+            # Unique constraints reject conflicts atomically without a precheck.
+            # Save the PK before rollback expires ORM state; diagnose without taking locks.
+            if account_pk is None:
+                raise
             async with self._session_factory() as session:
-                conflict = await self._find_create_conflict(session, account_id, User, identifiers)
+                conflict = await self._find_create_conflict(session, account_pk, User, identifiers)
             if conflict is None:
                 raise
             raise AlreadyExistsError(conflict, "user") from exc
@@ -903,14 +894,12 @@ class SQLAccountStore(AccountStore):
         if not groups:
             return
         identifiers = [record.group_id for record in groups]
+        account_pk = None
         try:
             async with self._transaction() as session:
                 account = await self._lock_account(session, account_id)
                 self._require_active(account)
-                if conflict := await self._find_create_conflict(
-                    session, account_id, Group, identifiers
-                ):
-                    raise AlreadyExistsError(conflict, "group")
+                account_pk = account.account_pk
                 await session.execute(
                     insert(Group.__table__),
                     [
@@ -923,8 +912,10 @@ class SQLAccountStore(AccountStore):
                     ],
                 )
         except IntegrityError as exc:
+            if account_pk is None:
+                raise
             async with self._session_factory() as session:
-                conflict = await self._find_create_conflict(session, account_id, Group, identifiers)
+                conflict = await self._find_create_conflict(session, account_pk, Group, identifiers)
             if conflict is None:
                 raise
             raise AlreadyExistsError(conflict, "group") from exc
