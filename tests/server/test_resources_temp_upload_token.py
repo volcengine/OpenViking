@@ -99,6 +99,9 @@ async def test_token_upload_auto_ingests_and_returns_result(
         assert ctx.actor_peer_id == "bot-a"
         assert _kwargs["as_item"] is True
         assert _kwargs["item_attrs"] == {"asset_id": "business-hello"}
+        assert _kwargs["include"] == "docs/en/*.md"
+        assert _kwargs["exclude"] == "docs/zh/**"
+        assert _kwargs["ignore_dirs"] == "node_modules,dist"
         await fs.prepare_acl_update(to, acl, ctx)
         imported.append(Path(path).read_bytes())
         return {"root_uri": to}
@@ -119,6 +122,9 @@ async def test_token_upload_auto_ingests_and_returns_result(
             instruction = await mcp_endpoint.add_resource(
                 path="/tmp/hello.md",
                 to=target,
+                include="docs/en/*.md",
+                exclude="docs/zh/**",
+                ignore_dirs="node_modules,dist",
                 acl=acl,
                 as_item=True,
                 item_attrs={"asset_id": "business-hello"},
