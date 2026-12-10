@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { DEFAULT_CONSOLE_PORT, consoleAccess, createConsoleServer } from '../src/console/server.mjs';
+import { DEFAULT_CONSOLE_PORT, consoleAccess, consolePort, createConsoleServer } from '../src/console/server.mjs';
 import { createLarkReader } from '../src/console/lark.mjs';
 import { createService } from '../src/console/service.mjs';
 import { createSetupSessions } from '../src/console/setup.mjs';
@@ -529,13 +529,19 @@ test('with an API key the API needs it as a Bearer token, from any host, and the
   }, { apiKey, larkRunner: lark.runner, fetchImpl });
 });
 
-test('the key and the listen address come from the environment or secrets.env', async () => {
+test('the key, the listen address and the port come from the environment or secrets.env', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-access-'));
   try {
     assert.deepEqual(consoleAccess({ HOME: home }), { apiKey: null, host: '127.0.0.1' });
+    assert.equal(consolePort({ HOME: home }), 3737);
     fs.mkdirSync(path.join(home, '.ov-superagent'));
     fs.writeFileSync(path.join(home, '.ov-superagent', 'secrets.env'), `OV_SUPERAGENT_CONSOLE_API_KEY=${'s'.repeat(32)}\n`);
     assert.deepEqual(consoleAccess({ HOME: home }), { apiKey: 's'.repeat(32), host: '0.0.0.0' });
+    // Where `ovsa console auth --port` saves it; the environment still wins.
+    fs.appendFileSync(path.join(home, '.ov-superagent', 'secrets.env'), 'OV_SUPERAGENT_CONSOLE_PORT=8088\n');
+    assert.equal(consolePort({ HOME: home }), 8088);
+    assert.equal(consolePort({ HOME: home, OV_SUPERAGENT_CONSOLE_PORT: '9090' }), 9090);
+    assert.equal(consolePort({ HOME: home, OV_SUPERAGENT_CONSOLE_PORT: 'off' }), 'off');
     assert.deepEqual(consoleAccess({ HOME: home, OV_SUPERAGENT_CONSOLE_HOST: '127.0.0.1', OV_SUPERAGENT_CONSOLE_API_KEY: 'e'.repeat(32) }),
       { apiKey: 'e'.repeat(32), host: '127.0.0.1' });
     // Never beyond this machine without a key.

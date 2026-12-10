@@ -263,6 +263,21 @@ function loadSecretsFile(env = process.env, fields = DAEMON_SECRET_ENV_FIELDS) {
   return result;
 }
 
+// The console's default listen port, just below the instances, which count up
+// from 3738.
+const DEFAULT_CONSOLE_PORT = 3737;
+const CONSOLE_PORT_ENV = 'OV_SUPERAGENT_CONSOLE_PORT';
+
+// The console's port: the environment first, then secrets.env, where
+// `ovsa console auth --port` saves it, then the default. `off` is not a port:
+// the console's main.mjs starts no web server for it.
+function consolePort(env = process.env) {
+  const saved = loadSecretsFile(env, [CONSOLE_PORT_ENV]);
+  const value = String(env?.[CONSOLE_PORT_ENV] ?? saved[CONSOLE_PORT_ENV] ?? '').trim();
+  if (value === 'off') return 'off';
+  return Number(value || DEFAULT_CONSOLE_PORT);
+}
+
 // A field this release does not know is skipped and reported, never fatal: a
 // manifest written for another release (or naming a retired setting) still
 // loads. Known fields stay strictly validated.
@@ -890,6 +905,8 @@ module.exports = {
   ROLE_PRESETS,
   SCHEDULERS,
   CONTROL_ENV_MAX_BYTES,
+  CONSOLE_PORT_ENV,
+  DEFAULT_CONSOLE_PORT,
   DAEMON_ENV_FIELDS,
   DAEMON_SECRET_ENV_FIELDS,
   DAEMON_SHELL_ENV_FIELDS,
@@ -897,6 +914,7 @@ module.exports = {
   TOP_LEVEL_FIELDS,
   applyDeploymentAgentEnv,
   applyDeploymentDaemonEnv,
+  consolePort,
   deploymentDaemonEnvOverrides,
   loadDeploymentManifest,
   listenJudgeUrlProblem,

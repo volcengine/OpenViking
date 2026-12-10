@@ -65,8 +65,9 @@ test('instance ids follow the manifest rules and stay unique', () => {
 
 test('a new instance gets the lowest port that no instance, the Web, or another process holds', async () => {
   const manifest = { agents: [agent('primary', { port: 3738 })] };
-  assert.equal(await allocatePort(manifest, async (port) => port !== 3739), 3740);
-  assert.equal(await allocatePort(null, async () => true), 3738);
+  assert.equal(await allocatePort(manifest, {}, async (port) => port !== 3739), 3740);
+  assert.equal(await allocatePort(null, {}, async () => true), 3738);
+  assert.equal(await allocatePort(null, { OV_SUPERAGENT_CONSOLE_PORT: '3738' }, async () => true), 3739);
 });
 
 test('shared env only gains keys it does not have yet', () => {

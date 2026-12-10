@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureShortLauncher } from './publisher.mjs';
 import { cleanPm2ControlEnv, createUpgradeServer, scheduleConsoleRestart } from './server.mjs';
-import { createConsoleServer } from './console/server.mjs';
+import { createConsoleServer, consolePort } from './console/server.mjs';
 import { defaultReleaseLink } from './targets.mjs';
 
 // Hand-over (ecosystem.config.cjs): a release from before the rename started
@@ -43,7 +43,7 @@ async function startConsole(retry = false) {
     return null;
   });
 }
-if (process.env.OV_SUPERAGENT_CONSOLE_PORT !== 'off') await startConsole();
+if (consolePort() !== 'off') await startConsole();
 if (typeof process.send === 'function') process.send('ready');
 
 async function stop() {
