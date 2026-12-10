@@ -101,6 +101,8 @@ const workspace = {
       theme: '主题',
       light: '浅色',
       dark: '深色',
+      switchToLegacy: '返回旧版',
+      switchToLegacyTitle: '切换回旧版 Web Studio 界面',
     },
     modes: {
       botManagement: 'VikingBot 管理',

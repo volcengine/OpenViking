@@ -308,10 +308,12 @@ async def test_context_mode_reads_real_agfs_content_and_sidecars(
     assert by_uri[directory_uri]["text"] == "Entities directory: projects, people and software."
 
 
+@pytest.mark.parametrize("dedup_turns", [1, 5])
 async def test_context_mode_dedup_ledger_round_trips_through_agfs(
     client: httpx.AsyncClient,
     service,
     monkeypatch,
+    dedup_turns,
 ):
     file_uri = "viking://user/default/memories/events/repeat.md"
     ctx = RequestContext(user=UserIdentifier.the_default_user("default"), role=Role.ROOT)
@@ -328,7 +330,7 @@ async def test_context_mode_dedup_ledger_round_trips_through_agfs(
         "query": "repeat",
         "mode": "context",
         "session_id": session_id,
-        "dedup_turns": 3,
+        "dedup_turns": dedup_turns,
         "query_expansion": "off",
     }
 
@@ -339,9 +341,20 @@ async def test_context_mode_dedup_ledger_round_trips_through_agfs(
     ledger = json.loads(await service.viking_fs.read_file(ledger_uri, ctx=ctx))
     assert file_uri in ledger["entries"]
 
-    second = await client.post("/api/v1/search/search", json=payload)
-    assert second.json()["result"]["entries"] == []
-    assert second.json()["result"]["stats"]["dedup"]["cooled"] == 1
+    # The window counts recalls, not messages: a turn appending many messages
+    # keeps the URI cooled for the next N recalls, and recall N+1 serves it again.
+    for _ in range(dedup_turns):
+        for i in range(6):
+            await client.post(
+                f"/api/v1/sessions/{session_id}/messages",
+                json={"role": "user", "content": f"tool output {i}"},
+            )
+        cooled = await client.post("/api/v1/search/search", json=payload)
+        assert cooled.json()["result"]["entries"] == []
+        assert cooled.json()["result"]["stats"]["dedup"]["cooled"] == 1
+
+    again = await client.post("/api/v1/search/search", json=payload)
+    assert [entry["uri"] for entry in again.json()["result"]["entries"]] == [file_uri]
 
 
 async def test_context_mode_first_recall_materializes_session_and_records_ledger(

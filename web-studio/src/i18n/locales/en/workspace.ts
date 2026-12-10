@@ -103,6 +103,8 @@ const workspace = {
       theme: 'Theme',
       light: 'Light',
       dark: 'Dark',
+      switchToLegacy: 'Classic UI',
+      switchToLegacyTitle: 'Switch back to the classic Web Studio UI',
     },
     modes: {
       botManagement: 'VikingBot management',
