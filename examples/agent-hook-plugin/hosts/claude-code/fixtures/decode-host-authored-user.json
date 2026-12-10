@@ -1,0 +1,73 @@
+{
+  "what": "user-role records the user did not type are counted by the cursor but never sent as the user",
+  "decode": {
+    "transcript": "host-authored-user.jsonl"
+  },
+  "cursor": {
+    "capturedTurnCount": 11
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "I prefer tabs over spaces."
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Understood."
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "toolu_side",
+          "tool_name": "Bash",
+          "tool_status": "running",
+          "tool_input": {
+            "command": "git diff"
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "toolu_side",
+          "tool_name": "Bash",
+          "tool_status": "completed",
+          "tool_output": "diff --git a/src/app.js b/src/app.js"
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Legacy prompt from an older Claude Code."
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Done."
+        }
+      ]
+    }
+  ]
+}
