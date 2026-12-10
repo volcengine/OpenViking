@@ -852,7 +852,9 @@ class ProxyRequest:
     def url(self, upstream):
         key = upstream_key(upstream, self.request.headers)
         filled = {**upstream, "base_url": fill_key(upstream["base_url"], key)}
-        query = self.request.scope.get("query_string", b"").decode("latin-1")
+        # Forward the raw query byte for byte: non-ASCII bytes travel percent-encoded.
+        raw = self.request.scope.get("query_string", b"")
+        query = "".join(chr(b) if b < 0x80 else f"%{b:02X}" for b in raw)
         return upstream_url(filled, self.path, query)
 
     async def outgoing(self, body, upstream, prepared):
