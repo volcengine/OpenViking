@@ -119,7 +119,7 @@ async def test_new_failure_fences_old_wait_without_deleting_new_item(store):
     scheduler = IndexRepairScheduler(store, config, consumer)
     running = asyncio.create_task(scheduler.run_once())
     await admitted.wait()
-    await store.record_failure(requirement("new", source_identity="new-source"))
+    await store.record_failure(requirement("new", source_md5="new-source"))
     await running
     assert cancelled.is_set()
     item = await store.get(old.repair_id, account_id=old.account_id)

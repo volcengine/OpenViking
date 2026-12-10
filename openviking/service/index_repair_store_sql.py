@@ -519,30 +519,6 @@ class SQLRepairStore:
             )
             return await self._cas_result(session, result.rowcount, item)
 
-    async def source_references(self, *, account_id):
-        """Fault-only cleanup lookup; include shared directory member tokens."""
-        async with self._transaction() as session:
-            rows = (
-                await session.execute(
-                    select(self._items.c.uri, self._items.c.snapshot).where(
-                        self._items.c.account_id == account_id,
-                        self._items.c.status != RepairStatus.OBSOLETE.value,
-                    )
-                )
-            ).all()
-        references = set()
-        for uri, snapshot in rows:
-            if snapshot.get("source_identity"):
-                references.add((uri, snapshot["source_identity"]))
-            for child, value in (snapshot.get("source_manifest") or {}).items():
-                references.add((child, value["identity"]))
-            parent = snapshot.get("semantic_parent")
-            if parent:
-                references.add((parent["uri"], parent["snapshot"]["source_identity"]))
-                for child, value in (parent["snapshot"].get("source_manifest") or {}).items():
-                    references.add((child, value["identity"]))
-        return references
-
     async def finish_attempt(self, item, *, status, reason="", retry_seconds=0):
         if status is not None and status not in {
             RepairStatus.RETRY_WAIT,
@@ -581,33 +557,3 @@ class SQLRepairStore:
                     )
                 )
             return await self._cas_result(session, result.rowcount, item)
-
-    async def invalidate_source(self, *, account_id, uri, source_identity):
-        async with self._transaction() as session:
-            rows = (
-                (
-                    await session.execute(
-                        self._locked(
-                            select(self._items).where(
-                                self._scope(account_id),
-                                self._items.c.uri == uri,
-                            )
-                        )
-                    )
-                )
-                .mappings()
-                .all()
-            )
-            count = 0
-            for row in rows:
-                if row["snapshot"].get("source_identity") != source_identity:
-                    continue
-                await session.execute(
-                    update(self._items)
-                    .where(
-                        self._items.c.repair_id == row["repair_id"],
-                    )
-                    .values(status="obsolete", reason="source_superseded", lease_expires_at=0)
-                )
-                count += 1
-            return count

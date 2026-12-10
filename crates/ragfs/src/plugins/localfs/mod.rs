@@ -95,82 +95,6 @@ pub struct LocalFileSystem {
 }
 
 impl LocalFileSystem {
-    fn repair_source_marker(path: &Path) -> PathBuf {
-        let hash = xxhash_rust::xxh3::xxh3_128(path.to_string_lossy().as_bytes());
-        path.with_file_name(format!(
-            "{}{hash:032x}",
-            crate::core::internal_names::INDEX_REPAIR_SOURCE_PREFIX
-        ))
-    }
-
-    /// Invalidate before touching user bytes, including failed/partial writes.
-    /// There are no marker writes on the normal successful processing path.
-    fn invalidate_repair_source(path: &Path) -> Result<()> {
-        if path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(crate::core::internal_names::is_hidden_internal_name)
-        {
-            return Ok(());
-        }
-        Self::remove_repair_marker(path)?;
-        if !matches!(
-            path.file_name().and_then(|name| name.to_str()),
-            Some(".abstract.md" | ".overview.md")
-        ) {
-            if let Some(parent) = path.parent() {
-                Self::remove_repair_marker(parent)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn remove_repair_marker(path: &Path) -> Result<()> {
-        match fs::remove_file(Self::repair_source_marker(path)) {
-            Ok(()) => {
-                if let Some(parent) = path.parent() {
-                    fs::File::open(parent)
-                        .and_then(|directory| directory.sync_all())
-                        .map_err(|e| {
-                            Error::plugin(format!("repair invalidation sync failed: {e}"))
-                        })?;
-                }
-                Ok(())
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(Error::plugin(format!(
-                "repair source invalidation failed: {error}"
-            ))),
-        }
-    }
-
-    fn invalidate_repair_subtree(path: &Path) -> Result<()> {
-        Self::invalidate_repair_source(path)?;
-        if !path.is_dir() {
-            return Self::invalidate_repair_source(path);
-        }
-        for entry in fs::read_dir(path).map_err(|e| Error::plugin(e.to_string()))? {
-            let entry = entry.map_err(|e| Error::plugin(e.to_string()))?;
-            if entry
-                .file_type()
-                .map_err(|e| Error::plugin(e.to_string()))?
-                .is_dir()
-            {
-                Self::invalidate_repair_subtree(&entry.path())?;
-            } else if entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with(crate::core::internal_names::INDEX_REPAIR_SOURCE_PREFIX)
-            {
-                fs::remove_file(entry.path()).map_err(|e| Error::plugin(e.to_string()))?;
-                fs::File::open(path)
-                    .and_then(|directory| directory.sync_all())
-                    .map_err(|e| Error::plugin(e.to_string()))?;
-            }
-        }
-        Ok(())
-    }
-
     /// Create a new LocalFileSystem
     ///
     /// # Arguments
@@ -339,7 +263,6 @@ impl LocalFileSystem {
             return Ok(false);
         }
 
-        Self::invalidate_repair_source(&local_path)?;
         file.set_len(0).map_err(|e| {
             Error::plugin(format!("failed to truncate for compare_and_write: {}", e))
         })?;
@@ -394,7 +317,6 @@ impl LocalFileSystem {
             return Ok(false);
         }
 
-        Self::invalidate_repair_source(&local_path)?;
         fs::remove_file(&local_path).map_err(|e| {
             Error::plugin(format!("failed to remove for compare_and_remove: {}", e))
         })?;
@@ -824,80 +746,6 @@ impl LocalFileSystem {
 
 #[async_trait]
 impl FileSystem for LocalFileSystem {
-    async fn capture_index_repair_source(&self, path: &str) -> Result<String> {
-        use std::io::Write;
-
-        let local = self.resolve_path(path)?;
-        let metadata = fs::symlink_metadata(&local).map_err(|e| Self::map_error(path, e))?;
-        if !(metadata.is_file() || metadata.is_dir()) || metadata.file_type().is_symlink() {
-            return Err(Error::NotSupported(
-                "repair source requires a regular file or directory".into(),
-            ));
-        }
-        let marker = Self::repair_source_marker(&local);
-        match fs::read_to_string(&marker) {
-            Ok(identity) => return Ok(identity),
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err(Error::plugin(format!("repair source read failed: {error}"))),
-        }
-        let identity = format!(
-            "{}:{:032x}",
-            uuid::Uuid::new_v4(),
-            xxhash_rust::xxh3::xxh3_128(local.to_string_lossy().as_bytes())
-        );
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(marker)
-            .map_err(|e| Error::plugin(format!("repair source registration failed: {e}")))?;
-        file.write_all(identity.as_bytes())
-            .and_then(|_| file.sync_all())
-            .map_err(|e| Error::plugin(format!("repair source registration failed: {e}")))?;
-        if let Some(parent) = local.parent() {
-            fs::File::open(parent)
-                .and_then(|directory| directory.sync_all())
-                .map_err(|e| Error::plugin(format!("repair registration sync failed: {e}")))?;
-        }
-        Ok(identity)
-    }
-
-    async fn validate_index_repair_source(&self, path: &str, identity: &str) -> Result<bool> {
-        let local = self.resolve_path(path)?;
-        let metadata = match fs::symlink_metadata(&local) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
-            Err(error) => return Err(Self::map_error(path, error)),
-        };
-        if !(metadata.is_file() || metadata.is_dir()) || metadata.file_type().is_symlink() {
-            return Ok(false);
-        }
-        match fs::read_to_string(Self::repair_source_marker(&local)) {
-            Ok(current) => Ok(!identity.is_empty()
-                && current == identity
-                && current.ends_with(&format!(
-                    ":{:032x}",
-                    xxhash_rust::xxh3::xxh3_128(local.to_string_lossy().as_bytes())
-                ))),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(Error::plugin(format!("repair source read failed: {error}"))),
-        }
-    }
-
-    async fn release_index_repair_source(&self, path: &str, identity: &str) -> Result<bool> {
-        let local = self.resolve_path(path)?;
-        match fs::read_to_string(Self::repair_source_marker(&local)) {
-            Ok(current) if !identity.is_empty() && current == identity => {
-                Self::remove_repair_marker(&local)?;
-                Ok(true)
-            }
-            Ok(_) => Ok(false),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(Error::plugin(format!(
-                "repair cleanup read failed: {error}"
-            ))),
-        }
-    }
-
     async fn create(&self, path: &str) -> Result<()> {
         let local_path = self.resolve_path(path)?;
 
@@ -914,7 +762,6 @@ impl FileSystem for LocalFileSystem {
         }
 
         // Create empty file
-        Self::invalidate_repair_source(&local_path)?;
         fs::File::create(&local_path)
             .map_err(|e| Error::plugin(format!("failed to create file: {}", e)))?;
 
@@ -936,7 +783,6 @@ impl FileSystem for LocalFileSystem {
             }
         }
 
-        Self::invalidate_repair_source(&local_path)?;
         match fs::create_dir(&local_path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
@@ -965,7 +811,6 @@ impl FileSystem for LocalFileSystem {
         }
 
         // Remove file or empty directory
-        Self::invalidate_repair_source(&local_path)?;
         fs::remove_file(&local_path)
             .or_else(|_| fs::remove_dir(&local_path))
             .map_err(|e| Error::plugin(format!("failed to remove: {}", e)))?;
@@ -982,7 +827,6 @@ impl FileSystem for LocalFileSystem {
         }
 
         // Remove recursively
-        Self::invalidate_repair_source(&local_path)?;
         fs::remove_dir_all(&local_path)
             .map_err(|e| Error::plugin(format!("failed to remove: {}", e)))?;
 
@@ -1033,7 +877,6 @@ impl FileSystem for LocalFileSystem {
             }
         }
 
-        Self::invalidate_repair_source(&local_path)?;
         let mut options = fs::OpenOptions::new();
         match flags {
             WriteFlag::Create => {
@@ -1205,8 +1048,6 @@ impl FileSystem for LocalFileSystem {
         }
 
         // Rename/move
-        Self::invalidate_repair_subtree(&old_local)?;
-        Self::invalidate_repair_subtree(&new_local)?;
         fs::rename(&old_local, &new_local)
             .map_err(|e| Error::plugin(format!("failed to rename: {}", e)))?;
 
@@ -1239,8 +1080,6 @@ impl FileSystem for LocalFileSystem {
 
         // Keep replace semantics explicit instead of inheriting rename behavior:
         // encrypted publish needs an overwrite-on-destination move.
-        Self::invalidate_repair_source(&src_local)?;
-        Self::invalidate_repair_source(&dst_local)?;
         #[cfg(windows)]
         {
             use std::ffi::OsStr;
@@ -1484,102 +1323,6 @@ mod tests {
             &dir.path().join("missing.txt")
         )
         .unwrap());
-    }
-
-    #[tokio::test]
-    async fn repair_identity_invalidates_even_when_bytes_are_unchanged() {
-        let dir = TempDir::new().unwrap();
-        let local = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
-        local
-            .write("/a.txt", b"same", 0, WriteFlag::Create)
-            .await
-            .unwrap();
-        let identity = local.capture_index_repair_source("/a.txt").await.unwrap();
-        assert!(local
-            .validate_index_repair_source("/a.txt", &identity)
-            .await
-            .unwrap());
-        assert_eq!(
-            local.capture_index_repair_source("/a.txt").await.unwrap(),
-            identity
-        );
-        local
-            .write("/a.txt", b"same", 0, WriteFlag::Create)
-            .await
-            .unwrap();
-        assert!(!local
-            .validate_index_repair_source("/a.txt", &identity)
-            .await
-            .unwrap());
-        let next = local.capture_index_repair_source("/a.txt").await.unwrap();
-        assert_ne!(next, identity);
-        local.remove("/a.txt").await.unwrap();
-        local
-            .write("/a.txt", b"same", 0, WriteFlag::Create)
-            .await
-            .unwrap();
-        assert!(!local
-            .validate_index_repair_source("/a.txt", &next)
-            .await
-            .unwrap());
-    }
-
-    #[tokio::test]
-    async fn repair_identity_does_not_survive_move_out_and_back() {
-        let dir = TempDir::new().unwrap();
-        let local = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
-        local.mkdir("/tree", 0o755).await.unwrap();
-        local
-            .write("/tree/a.txt", b"same", 0, WriteFlag::Create)
-            .await
-            .unwrap();
-        let identity = local
-            .capture_index_repair_source("/tree/a.txt")
-            .await
-            .unwrap();
-        local.rename("/tree", "/moved").await.unwrap();
-        local.rename("/moved", "/tree").await.unwrap();
-        assert!(!local
-            .validate_index_repair_source("/tree/a.txt", &identity)
-            .await
-            .unwrap());
-    }
-
-    #[tokio::test]
-    async fn repair_identity_invalidates_atomic_replace_and_cas() {
-        let dir = TempDir::new().unwrap();
-        let local = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
-        local
-            .write("/a.txt", b"same", 0, WriteFlag::Create)
-            .await
-            .unwrap();
-        local
-            .write("/temp.txt", b"same", 0, WriteFlag::Create)
-            .await
-            .unwrap();
-        let identity = local.capture_index_repair_source("/a.txt").await.unwrap();
-        local.replace("/temp.txt", "/a.txt").await.unwrap();
-        assert!(!local
-            .validate_index_repair_source("/a.txt", &identity)
-            .await
-            .unwrap());
-        let identity = local.capture_index_repair_source("/a.txt").await.unwrap();
-        assert!(!local
-            .compare_and_write("/a.txt", b"wrong", b"same")
-            .await
-            .unwrap());
-        assert!(local
-            .validate_index_repair_source("/a.txt", &identity)
-            .await
-            .unwrap());
-        assert!(local
-            .compare_and_write("/a.txt", b"same", b"same")
-            .await
-            .unwrap());
-        assert!(!local
-            .validate_index_repair_source("/a.txt", &identity)
-            .await
-            .unwrap());
     }
 
     #[test]
