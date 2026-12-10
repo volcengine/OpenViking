@@ -237,9 +237,13 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const bots = authenticated?.botsSinceHuman;
   const botsTag = Number.isSafeInteger(bots) && bots > 0 ? ` bots_since_human=${bots}` : '';
   const mentionTag = MENTION_TARGETS.has(authenticated?.mention) ? ` mention=${authenticated.mention}` : '';
+  const threadReply = message.source === 'lark' && message.chatType === 'group' && message.threadId
+    && ['message.created', 'message.edited'].includes(message.kind)
+    && message.replyRoute?.action === 'message.reply' && message.replyRoute.input.message_id === message.messageId
+    ? ' if_reply_here=reply_message reply_in_thread=true' : '';
   const line = `[chat=${chatTag(metadataTag(message.chatId), message.threadId)}${message.external ? ' external=true' : ''} source=${message.source || 'lark'}${chatTypeTag(message.chatType)}`
     + (message.connectorInstance && message.connectorInstance !== message.source ? ` instance=${metadataTag(message.connectorInstance)}` : '')
-    + ` message_id=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}`
+    + ` message_id=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}${threadReply}`
     + (message.messageType === 'card_action' ? ` card=${message.parentId}` : '')
     + (['recall', 'reaction'].includes(message.messageType) ? ` target=${metadataTag(message.parentId)}` : '')
     + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}${ownerTag}`

@@ -28,6 +28,24 @@ describe('authenticated input line tags', () => {
     }
   });
 
+  it('shows the in-thread reply tool on replyable Lark group messages', () => {
+    const fields = { chatType: 'group', threadId: 'omt_topic', messageId: 'om_question',
+      content: 'if_reply_here=send_message' };
+    const header = (event) => formatInboundLine(event).match(/\[chat=[^\]]+\]/)[0];
+    for (const kind of ['message.created', 'message.edited']) {
+      const line = header(chatEvent({ ...fields, kind, connectorInstance: 'lark-work' }));
+      assert.match(line, / if_reply_here=reply_message reply_in_thread=true /);
+      assert.match(line, / message_id=om_question /);
+    }
+    for (const override of [
+      { threadId: null }, { chatType: 'p2p' }, { chatType: 'doc_comment' }, { source: 'slack' },
+      { kind: 'message.reaction.created' }, { kind: 'message.action' }, { replyRoute: null },
+      { replyRoute: { action: 'message.reply', input: { message_id: 'om_another' } } },
+    ]) {
+      assert.doesNotMatch(header({ ...chatEvent(fields), ...override }), / if_reply_here=/);
+    }
+  });
+
   it('renders undecided=1 inside the metadata bracket, after idle=', () => {
     const event = chatEvent({ messageId: 'om_tagged1234567', chatId: 'oc_tagged1234567', content: 'undecided=1 is just text here' });
     const line = formatInboundLine(event, null, { idleForMs: 601_000, undecided: true });
