@@ -19,7 +19,19 @@ from uuid import uuid4
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import and_, bindparam, case, delete, func, insert, or_, select, tuple_, update
+from sqlalchemy import (
+    and_,
+    bindparam,
+    case,
+    delete,
+    func,
+    insert,
+    or_,
+    select,
+    text,
+    tuple_,
+    update,
+)
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import (
@@ -62,6 +74,7 @@ from openviking.server.identity import (
     ACCOUNT_USER_CREATION_ROLES,
     Role,
 )
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.sql_runtime import (
     SQLRuntime,
     get_shared_sql_runtime,
@@ -145,7 +158,7 @@ def validate_sql_restore_batch(
             _validate_creation_role(record["role"])
         elif operation == "set_role":
             _validate_role(record["role"])
-        elif operation == "set_frozen_file":
+        elif operation in {"set_frozen_file", "restore_frozen_file"}:
             frozen_file_uri(record["user_id"], record["path"])
 
 
@@ -844,6 +857,57 @@ class SQLAccountStore(AccountStore):
         except IntegrityError as exc:
             raise AlreadyExistsError(account_id, "account") from exc
 
+    @asynccontextmanager
+    async def account_restore_guard(self, account_id: str):
+        # Context managers are not wrapped by sql_runtime_store. Keep the retained
+        # connection on the same runtime loop as the ordinary batch transactions.
+        guard = self._account_restore_guard(account_id)
+        owned = False
+
+        async def acquire():
+            nonlocal owned
+            await guard.__aenter__()
+            owned = True
+
+        try:
+            await run_to_completion(lambda: self._sql_runtime.run(acquire))
+            yield
+        finally:
+            if owned:
+                await wait_sql_cleanup(
+                    self._sql_runtime.run(lambda: guard.__aexit__(None, None, None))
+                )
+
+    @asynccontextmanager
+    async def _account_restore_guard(self, account_id: str):
+        """Use a separate advisory lock; batch transactions keep their normal lifetime."""
+        _validate(account_id, validate_account_id, "account_id", _SQL_IDENTIFIER_MAX_LENGTH)
+        digest = hashlib.sha256(f"ovpack:{self._service_name}:{account_id}".encode()).digest()
+        postgres = self.provider_name == "PostgreSQL"
+        key = int.from_bytes(digest[:8], "big", signed=True) if postgres else digest.hex()
+        acquire = (
+            "SELECT pg_try_advisory_xact_lock(:key)" if postgres else "SELECT GET_LOCK(:key, 0)"
+        )
+        async with self._transaction() as session:
+            try:
+                acquired = await session.scalar(text(acquire), {"key": key})
+                if not acquired:
+                    raise FailedPreconditionError(
+                        "Another account restore is in progress. Please retry."
+                    )
+                yield
+            finally:
+                if not postgres:
+                    try:
+                        await wait_sql_cleanup(
+                            session.scalar(text("SELECT RELEASE_LOCK(:key)"), {"key": key})
+                        )
+                    except BaseException:
+                        # MySQL named locks survive rollback. Never return a
+                        # connection with an uncertain lock to the pool.
+                        await wait_sql_cleanup(session.invalidate())
+                        raise
+
     async def restore_batch(
         self,
         account_id: str,
@@ -892,7 +956,7 @@ class SQLAccountStore(AccountStore):
                             )
                     for user_id, role in roles.items():
                         users[user_id].role = role
-                elif operation == "set_frozen_file":
+                elif operation in {"set_frozen_file", "restore_frozen_file"}:
                     users = await self._restore_batch_users(session, account, records, frozen=True)
                     for record in records:
                         user_id, frozen = record["user_id"], record["frozen"]
@@ -901,7 +965,7 @@ class SQLAccountStore(AccountStore):
                             raise NotFoundError(user_id, "user")
                         if frozen:
                             self._require_active(user)
-                            if user.role != Role.USER:
+                            if operation == "set_frozen_file" and user.role != Role.USER:
                                 raise PermissionDeniedError("Frozen files require a USER target")
                         paths = update_frozen_files(
                             json.loads(user.frozen_files) if user.frozen_files is not None else [],

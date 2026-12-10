@@ -799,11 +799,14 @@ class RedisMySQLAccountStore(AccountStore):
     async def list_accounts(self, **kwargs) -> list[AccountSummary]:
         return await self._read_mysql(lambda: self._mysql.list_accounts(**kwargs))
 
+    def account_restore_guard(self, account_id: str):
+        return self._mysql.account_restore_guard(account_id)
+
     async def restore_batch(self, account_id, operation, records) -> None:
         validate_sql_restore_batch(operation, records)
         if not records:
             return
-        if operation == "set_frozen_file":
+        if operation in {"set_frozen_file", "restore_frozen_file"}:
             # Frozen-file policy reads bypass Redis.
             await self._mysql.restore_batch(account_id, operation, records)
             return

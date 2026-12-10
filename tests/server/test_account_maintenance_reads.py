@@ -18,7 +18,11 @@ from openviking.server.account_stores.file import FileStore
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
-from openviking_cli.exceptions import FailedPreconditionError, InvalidArgumentError
+from openviking_cli.exceptions import (
+    FailedPreconditionError,
+    InvalidArgumentError,
+    PermissionDeniedError,
+)
 from tests.server.account_store_fakes import InMemoryAGFS
 
 
@@ -315,6 +319,152 @@ async def test_sql_restore_role_batch_checks_final_admin_state(authority):
         )
     with pytest.raises(IntegrityError, match="role update rejected"):
         await store.restore_batch("acme", "set_role", [{"user_id": "alice", "role": "admin"}])
+
+
+@pytest.mark.asyncio
+async def test_sql_restore_frozen_metadata_for_promoted_user_preserves_normal_guard(authority):
+    with authority.engine.begin() as connection:
+        for column in (
+            "created_at DATETIME",
+            "deletion_owner_account_id TEXT",
+            "deletion_owner_user_id TEXT",
+        ):
+            connection.exec_driver_sql(f"ALTER TABLE ov_accounts_users ADD COLUMN {column}")
+        connection.exec_driver_sql(
+            "UPDATE ov_accounts_users SET role='admin' WHERE user_id='alice'"
+        )
+    store = authority.store
+    record = {"user_id": "alice", "path": "settings/second.md", "frozen": True}
+    with pytest.raises(PermissionDeniedError, match="USER target"):
+        await store.restore_batch("acme", "set_frozen_file", [record])
+    await store.restore_batch("acme", "restore_frozen_file", [record])
+    user = (await store.export_account_state("acme"))["users"]["alice"]
+    assert user["role"] == "admin"
+    assert user["frozen_files"] == (
+        "viking://user/alice/settings/locked.md",
+        "viking://user/alice/settings/second.md",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("store_type", [MySQLAccountStore, PostgresAccountStore])
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_sql_restore_guard_excludes_peer_and_releases_after_interruption(store_type, cancel):
+    locks, queries = {}, []
+    postgres = store_type is PostgresAccountStore
+
+    class LockSession:
+        @asynccontextmanager
+        async def begin(self):
+            try:
+                yield
+            finally:
+                if postgres:
+                    for key, owner in list(locks.items()):
+                        if owner is self:
+                            del locks[key]
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def scalar(self, statement, parameters):
+            sql, key = str(statement), parameters["key"]
+            queries.append(sql)
+            if "RELEASE_LOCK" in sql:
+                if locks.get(key) is self:
+                    del locks[key]
+                    return 1
+                return 0
+            assert sql == (
+                "SELECT pg_try_advisory_xact_lock(:key)" if postgres else "SELECT GET_LOCK(:key, 0)"
+            )
+            if key in locks:
+                return False
+            locks[key] = self
+            return True
+
+    def store():
+        instance = object.__new__(store_type)
+        instance._service_name = "service-a"
+        instance._sql_runtime = SimpleNamespace(run=run_inline)
+        instance._sessions = LockSession
+        return instance
+
+    first, peer = store(), store()
+    entered = asyncio.Event()
+
+    async def interrupted_restore():
+        async with first.account_restore_guard("acme"):
+            entered.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(interrupted_restore())
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        with pytest.raises(FailedPreconditionError, match="Another account restore"):
+            async with peer.account_restore_guard("acme"):
+                pytest.fail("peer must not enter while the target is locked")
+        async with peer.account_restore_guard("other"):
+            pass
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert not locks
+    async with peer.account_restore_guard("acme"):
+        if cancel:
+            raise_error = asyncio.CancelledError
+        else:
+            raise_error = RuntimeError
+        with pytest.raises(raise_error):
+            async with first.account_restore_guard("other"):
+                raise raise_error()
+    assert not locks
+    assert bool(any("RELEASE_LOCK" in query for query in queries)) is not postgres
+
+
+@pytest.mark.asyncio
+async def test_mysql_failed_lock_release_discards_connection():
+    store = object.__new__(MySQLAccountStore)
+    store._service_name = "service-a"
+    store._sql_runtime = SimpleNamespace(run=run_inline)
+    session = SimpleNamespace(
+        scalar=AsyncMock(side_effect=[1, RuntimeError("lock release failed")]),
+        invalidate=AsyncMock(),
+    )
+
+    @asynccontextmanager
+    async def transaction():
+        yield session
+
+    store._transaction = transaction
+    with pytest.raises(RuntimeError, match="lock release failed"):
+        async with store.account_restore_guard("acme"):
+            pass
+    session.invalidate.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_redis_uses_mysql_restore_guard_and_bypasses_frozen_cache_invalidation():
+    writer = object.__new__(RedisMySQLAccountStore)
+    entered = []
+
+    @asynccontextmanager
+    async def guard(account):
+        entered.append(account)
+        yield
+
+    writer._mysql = SimpleNamespace(account_restore_guard=guard, restore_batch=AsyncMock())
+    writer._mutate_account = AsyncMock()
+    record = {"user_id": "alice", "path": "settings/locked.md", "frozen": True}
+    async with writer.account_restore_guard("acme"):
+        await writer.restore_batch("acme", "restore_frozen_file", [record])
+    assert entered == ["acme"]
+    writer._mysql.restore_batch.assert_awaited_once_with("acme", "restore_frozen_file", [record])
+    writer._mutate_account.assert_not_awaited()
 
 
 @pytest.mark.asyncio

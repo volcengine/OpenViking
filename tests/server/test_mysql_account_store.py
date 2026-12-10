@@ -79,6 +79,24 @@ async def mysql_accounts(mysql_params):
                     cursor.execute("DELETE FROM ov_accounts WHERE service_name=%s", (name,))
 
 
+async def test_mysql_restore_guard_excludes_peer_and_allows_batch_transactions(mysql_accounts):
+    first, peer = await mysql_accounts(), await mysql_accounts()
+    async with first.account_restore_guard("default"):
+        with pytest.raises(FailedPreconditionError, match="Another account restore"):
+            async with peer.account_restore_guard("default"):
+                pytest.fail("peer entered an active restore")
+        await first.restore_batch(
+            "default", "create_user", [{"user_id": "restored", "role": "user"}]
+        )
+        async with peer.account_restore_guard("other"):
+            pass
+    with pytest.raises(RuntimeError):
+        async with peer.account_restore_guard("default"):
+            raise RuntimeError("restore interrupted")
+    async with first.account_restore_guard("default"):
+        assert "restored" in (await first.export_account_state("default"))["users"]
+
+
 async def test_mysql_preprovisioned_low_privilege_startup_and_reload(mysql_accounts, mysql_params):
     manager = await mysql_accounts()
     accounts = await manager.list_accounts()

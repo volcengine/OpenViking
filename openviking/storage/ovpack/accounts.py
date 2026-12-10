@@ -219,6 +219,13 @@ class AccountRestore:
         self.snapshot = validate_account_snapshot(snapshot)
         self._before_write = before_write
 
+    async def restore(self) -> None:
+        """Hold the provider's account lock across preflight and every restore batch."""
+        self.manager.require_writable()
+        async with self.manager.account_restore_guard(self.ctx.account_id):
+            users = await self.restore_identities()
+            await self.restore_frozen_files(users)
+
     async def preflight(self):
         manager, ctx = self.manager, self.ctx
         if ctx.role not in {Role.ADMIN, Role.ROOT}:
@@ -247,8 +254,6 @@ class AccountRestore:
                     "GLOBAL identities cannot change roles; delete and recreate first"
                 )
             current_frozen = set(current["frozen_files"]) if current else set()
-            if role != Role.USER and set(user["frozen_files"]) - current_frozen:
-                raise FailedPreconditionError("New frozen file restrictions require a USER target")
             if (
                 ctx.role != Role.ROOT
                 and role == Role.GLOBAL
@@ -359,7 +364,7 @@ class AccountRestore:
                     for uri in sorted(paths):
                         path = uri[len(f"viking://user/{user_id}/") :]
                         yield (
-                            "set_frozen_file",
+                            "restore_frozen_file",
                             {"user_id": user_id, "path": path, "frozen": frozen},
                         )
 

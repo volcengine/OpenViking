@@ -44,6 +44,7 @@ from openviking.server.api_keys.models import (
 )
 from openviking.server.identity import Role
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import (
     AlreadyExistsError,
@@ -1497,6 +1498,26 @@ class FileStore(AccountStore):
         }
         return AccountStateExport(status="active", users=users, groups=groups)
 
+    @asynccontextmanager
+    async def account_restore_guard(self, account_id: str):
+        self._require_writable()
+        if error := validate_account_id(account_id):
+            raise InvalidArgumentError(error)
+        path = f"/local/{account_id}/_system/.ovpack-restore"
+        guard = PathLockGuard(self._async_agfs)
+        try:
+            try:
+                await guard.acquire(lambda: self._async_agfs.pathlock_acquire_exact(path))
+            except LockAcquisitionError as exc:
+                raise ResourceBusyError(
+                    "Another account restore is in progress. Please retry.",
+                    uri=path,
+                    conflict_type="account_restore_busy",
+                ) from exc
+            yield
+        finally:
+            await guard.close()
+
     async def restore_batch(
         self,
         account_id: str,
@@ -1600,7 +1621,7 @@ class FileStore(AccountStore):
                 if frozen:
                     if user.get("deletion"):
                         raise FailedPreconditionError("User deletion is in progress")
-                    if user.get("role", "user") != Role.USER:
+                    if operation == "set_frozen_file" and user.get("role", "user") != Role.USER:
                         raise PermissionDeniedError("Frozen files require a USER target")
                 user["frozen_files"] = list(
                     update_frozen_files(user.get("frozen_files", []), user_id, uri, frozen)

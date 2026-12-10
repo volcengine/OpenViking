@@ -178,6 +178,37 @@ async def pg_manager(pg_database):
         await manager.close()
 
 
+async def test_pg_restore_guard_excludes_peer_and_allows_batch_transactions(
+    pg_manager, pg_database
+):
+    params, _, _, _ = pg_database
+    peer = build_api_key_manager(
+        "root",
+        None,
+        service_name=pg_manager._store._service_name,
+        account_store_provider="postgres",
+        account_store_params=params,
+    )
+    await peer.load()
+    try:
+        async with pg_manager.account_restore_guard("default"):
+            with pytest.raises(FailedPreconditionError, match="Another account restore"):
+                async with peer.account_restore_guard("default"):
+                    pytest.fail("peer entered an active restore")
+            await pg_manager.restore_batch(
+                "default", "create_user", [{"user_id": "restored", "role": "user"}]
+            )
+            async with peer.account_restore_guard("other"):
+                pass
+        with pytest.raises(RuntimeError):
+            async with peer.account_restore_guard("default"):
+                raise RuntimeError("restore interrupted")
+        async with pg_manager.account_restore_guard("default"):
+            assert "restored" in (await pg_manager.export_account_state("default"))["users"]
+    finally:
+        await peer.close()
+
+
 async def test_pg_startup_on_simulated_windows_private_loop(pg_database, monkeypatch):
     params, _, _, _ = pg_database
     monkeypatch.setattr(sql_runtime, "sys", SimpleNamespace(platform="win32"))

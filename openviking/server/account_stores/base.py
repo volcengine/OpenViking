@@ -28,6 +28,12 @@ class AccountStore(ABC):
         """Whether management writes must be rejected before acquiring locks."""
         return False
 
+    def account_restore_guard(self, account_id: str):
+        """Exclude other restores of this target across provider instances/processes."""
+        from openviking_cli.exceptions import FailedPreconditionError
+
+        raise FailedPreconditionError("Account store does not support serialized restore")
+
     @abstractmethod
     async def restore_batch(
         self,

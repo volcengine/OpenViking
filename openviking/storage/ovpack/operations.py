@@ -11,7 +11,7 @@ import tempfile
 import time
 import uuid
 import zipfile
-from contextlib import AsyncExitStack, asynccontextmanager, nullcontext, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Optional
@@ -690,9 +690,14 @@ async def _write_single_archive(
     backup_type: str | None = None,
     account_path: str | None = None,
 ) -> str:
-    with tempfile.TemporaryDirectory(prefix="ovpack-idx-") as work_dir:
+    ensure_dir_exists(to)
+    with (
+        tempfile.TemporaryDirectory(prefix="ovpack-idx-") as work_dir,
+        tempfile.TemporaryDirectory(prefix=".ovpack-", dir=Path(to).parent) as archive_dir,
+    ):
+        temporary = os.path.join(archive_dir, Path(to).name)
         builder = _PartArchiveBuilder(
-            to,
+            temporary,
             work_dir,
             base_name,
             root_uri,
@@ -758,11 +763,10 @@ async def _write_single_archive(
                     del data
 
             await builder.finalize(vector_config_resolver, ctx)
+            os.replace(temporary, to)
             return to
         except BaseException:
             builder.close()
-            with suppress(FileNotFoundError):
-                os.unlink(to)
             raise
 
 
@@ -1524,8 +1528,7 @@ async def restore_ovpack(
                 snapshot,
                 before_write=(lambda: on_write(root_uri, False)) if on_write is not None else None,
             )
-            users = await account_restore.restore_identities()
-            await account_restore.restore_frozen_files(users)
+            await account_restore.restore()
             return root_uri
 
         existing_roots = []
@@ -1915,8 +1918,7 @@ async def restore_ovpack_bundle(
                 snapshot,
                 before_write=(lambda: on_write(root_uri, False)) if on_write is not None else None,
             )
-            users = await account_restore.restore_identities()
-            await account_restore.restore_frozen_files(users)
+            await account_restore.restore()
             return root_uri
         existing_roots = []
         for scope in backup_scopes:

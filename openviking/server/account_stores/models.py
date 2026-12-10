@@ -12,7 +12,13 @@ from openviking_cli.exceptions import InvalidArgumentError
 MAX_FROZEN_FILES = 10
 ACCOUNT_RESTORE_BATCH_SIZE = 100
 AccountRestoreOperation = Literal[
-    "create_user", "set_role", "create_group", "add_member", "remove_member", "set_frozen_file"
+    "create_user",
+    "set_role",
+    "create_group",
+    "add_member",
+    "remove_member",
+    "set_frozen_file",
+    "restore_frozen_file",
 ]
 
 
@@ -36,6 +42,7 @@ def validate_restore_batch(
         "add_member": {"group_id", "user_id"},
         "remove_member": {"group_id", "user_id"},
         "set_frozen_file": {"user_id", "path", "frozen"},
+        "restore_frozen_file": {"user_id", "path", "frozen"},
     }
     if operation not in fields:
         raise InvalidArgumentError("Unknown account restore operation")

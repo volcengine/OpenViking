@@ -248,6 +248,11 @@ class APIKeyManager:
         )
         return key
 
+    def account_restore_guard(self, account_id: str):
+        """Serialize complete restores through the authoritative provider."""
+        self.require_writable()
+        return self._store.account_restore_guard(account_id)
+
     async def restore_batch(
         self,
         account_id: str,
@@ -258,7 +263,9 @@ class APIKeyManager:
         self.require_writable()
         validate_restore_batch(operation, records)
         frozen_users = (
-            {record["user_id"] for record in records} if operation == "set_frozen_file" else set()
+            {record["user_id"] for record in records}
+            if operation in {"set_frozen_file", "restore_frozen_file"}
+            else set()
         )
         if self._data_policies is not None:
             for user_id in frozen_users:
