@@ -1,6 +1,5 @@
 import '@arco-design/web-react/es/_util/react-19-adapter'
 import { registerCredentialStorageNotifications } from '#/features/connection/components/credential-storage-notice'
-import { registerServiceWorker } from '#/app/lib/service-worker'
 import { queryClient } from '#/app/providers/query-client'
 import {
   initializeCredentialStorage,
@@ -10,26 +9,13 @@ import '#/i18n'
 import i18n from '#/i18n/core'
 import { routeTree } from '#/routeTree.gen'
 import { initializeSessionSecretStorage } from '#/shared/lib/session-secret-storage'
-import {
-  getDeployBasePath,
-  getNextRouterBasePath,
-} from '#/shared/lib/studio-ui-version'
+import { getNextRouterBasePath } from '#/shared/lib/studio-ui-version'
 import { TooltipProvider } from '#/shared/ui/tooltip'
 import { getI18n as getSharedUiI18n } from '@openviking/react/i18n'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { ThemeProvider } from 'next-themes'
 import ReactDOM from 'react-dom/client'
-
-// PWA: register the service worker at the deployment's base path so the scope
-// matches the manifest's start_url / scope. Production builds only — the
-// vite dev server's HMR doesn't play nicely with a SW intercepting requests.
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  const basePath = getDeployBasePath() || '/'
-  window.addEventListener('load', () => {
-    void registerServiceWorker(navigator.serviceWorker, basePath)
-  })
-}
 
 const router = createRouter({
   routeTree,

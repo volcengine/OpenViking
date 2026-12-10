@@ -767,7 +767,7 @@ export function AppConnectionProvider({
         userId,
       }) => {
         assertSourceConnection()
-        if (serverMode === 'dev' || serverMode === 'checking') {
+        if (serverMode === 'checking') {
           throw createConnectionError('identitySwitchUnsupported')
         }
 
@@ -782,23 +782,36 @@ export function AppConnectionProvider({
         const requested = normalizeConnectionDraft({
           ...connection,
           accountId,
-          apiKey: serverMode === 'trusted' ? '' : apiKey,
+          apiKey:
+            serverMode === 'trusted' || serverMode === 'dev' ? '' : apiKey,
           userId,
         })
-        const identity = await detectConnectionIdentity(
-          requested,
-          'data',
-          signal,
-          serverMode,
-        )
-        assertCurrentConnection()
-        const resolvedIdentity = resolveSwitchedIdentity(
-          requested,
-          identity,
-          allowLegacyIdentityFallback,
-        )
-        if (!resolvedIdentity) {
-          throw createConnectionError('credentialMismatch')
+        let resolvedIdentity: Pick<ConnectionDraft, 'accountId' | 'userId'>
+        if (serverMode === 'dev') {
+          if (!requested.accountId || !requested.userId) {
+            throw createConnectionError('credentialMismatch')
+          }
+          resolvedIdentity = {
+            accountId: requested.accountId,
+            userId: requested.userId,
+          }
+        } else {
+          const identity = await detectConnectionIdentity(
+            requested,
+            'data',
+            signal,
+            serverMode,
+          )
+          assertCurrentConnection()
+          const verifiedIdentity = resolveSwitchedIdentity(
+            requested,
+            identity,
+            allowLegacyIdentityFallback,
+          )
+          if (!verifiedIdentity) {
+            throw createConnectionError('credentialMismatch')
+          }
+          resolvedIdentity = verifiedIdentity
         }
 
         if (pathname === '/directory' || pathname === '/memories') {

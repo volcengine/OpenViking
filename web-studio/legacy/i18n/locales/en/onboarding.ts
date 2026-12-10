@@ -35,6 +35,10 @@ export default {
   invalidService:
     'This address did not return valid OpenViking service information.',
   keyRequired: 'This service requires an API Key. Enter it and retry.',
+  unsupportedLdapMode:
+    'This server uses LDAP authentication. Web Studio currently supports api_key, trusted, and dev modes only.',
+  unsupportedOidcMode:
+    'This server uses OIDC authentication. Web Studio currently supports api_key, trusted, and dev modes only.',
 
   steps: 'Choose a workspace',
   workspace: 'Choose a service',

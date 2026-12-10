@@ -32,6 +32,10 @@ export default {
   brand: 'OpenViking Studio',
   invalidService: '这个地址未返回有效的 OpenViking 服务信息。',
   keyRequired: '此服务需要 API Key，请填写后重试。',
+  unsupportedLdapMode:
+    '该服务启用了 LDAP 认证，当前 Web Studio 仅支持 api_key、trusted 和 dev 模式，暂不支持 LDAP 登录。',
+  unsupportedOidcMode:
+    '该服务启用了 OIDC 认证，当前 Web Studio 仅支持 api_key、trusted 和 dev 模式，暂不支持 OIDC 登录。',
 
   steps: '选择工作区',
   workspace: '选择服务',

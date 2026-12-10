@@ -381,14 +381,30 @@ export function StudioSetup({
         setVerified(result)
       }
     } catch (err) {
-      if (!controller.signal.aborted)
-        setError(
-          err instanceof StudioSetupError
-            ? t(err.code)
-            : err instanceof StudioSetupRequestError
-              ? err
-              : new StudioSetupRequestError('data', err, draft),
-        )
+      if (!controller.signal.aborted) {
+        let openingTrustedDirectory = false
+        if (
+          err instanceof StudioSetupRequestError &&
+          err.verifiedControlConnection &&
+          connectionRevision === connectionRevisionRef.current
+        ) {
+          openingTrustedDirectory =
+            err.verifiedControlConnection.authMode === 'trusted' &&
+            !(controlVerified && directoryOpen)
+          setDraft(err.verifiedControlConnection)
+          setControlVerified(true)
+          setDirectoryOpen(true)
+        }
+        if (!openingTrustedDirectory) {
+          setError(
+            err instanceof StudioSetupError
+              ? t(err.code)
+              : err instanceof StudioSetupRequestError
+                ? err
+                : new StudioSetupRequestError('data', err, draft),
+          )
+        }
+      }
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null

@@ -34,10 +34,11 @@ const SHARED_EXACT_ROUTES = new Set([
   '/admin/users/groups',
   '/admin/users/memory-templates',
   '/admin/users/permissions',
-  '/admin/permissions',
   '/admin/vikingbot',
   '/admin/gateway',
   '/admin/agent-evolution',
+  '/playground',
+  '/config',
 ])
 
 const SHARED_PREFIX_ROUTES = [
@@ -72,6 +73,15 @@ export function getDeployBasePath(
   const trimmed = baseUrl.trim()
   if (!trimmed || trimmed === '/' || trimmed === './') {
     return ''
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const pathname = new URL(trimmed).pathname.replace(/\/+$/, '')
+      return pathname === '/' ? '' : pathname
+    } catch {
+      return ''
+    }
   }
 
   const withLeadingSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
@@ -143,6 +153,9 @@ function stripLeadingBase(pathname: string, base: string): string | null {
 /**
  * Computes the destination pathname when switching between legacy and new UIs,
  * preserving shared routes and falling back safely to the target UI root.
+ *
+ * Intentionally drops `search` and `hash` because query parameter schemas
+ * differ between the classic and redesigned UIs on routes such as `/filesystem`.
  */
 export function resolveStudioSwitchTarget(
   targetVersion: StudioUiVersion,

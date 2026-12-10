@@ -1,4 +1,3 @@
-import { registerServiceWorker } from '#legacy/app/lib/service-worker'
 import { queryClient } from '#legacy/app/providers/query-client'
 import {
   initializeCredentialStorage,
@@ -13,20 +12,8 @@ import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { ThemeProvider } from 'next-themes'
 import ReactDOM from 'react-dom/client'
 import { toast } from 'sonner'
-import {
-  getDeployBasePath,
-  getLegacyRouterBasePath,
-} from '../src/shared/lib/studio-ui-version'
-
-// PWA: register the service worker at the SPA's base path so the scope
-// matches the manifest's start_url / scope. Production builds only — the
-// vite dev server's HMR doesn't play nicely with a SW intercepting requests.
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  const basePath = getDeployBasePath() || '/'
-  window.addEventListener('load', () => {
-    void registerServiceWorker(navigator.serviceWorker, basePath)
-  })
-}
+import { initializeSessionSecretStorage } from '../src/shared/lib/session-secret-storage'
+import { getLegacyRouterBasePath } from '../src/shared/lib/studio-ui-version'
 
 const router = createRouter({
   routeTree,
@@ -53,6 +40,7 @@ async function start() {
     rootElement.textContent = i18n.t('studio:credentialStorage.startError')
     return
   }
+  await initializeSessionSecretStorage()
   window.addEventListener('ov-credential-storage-error', () => {
     toast.error(i18n.t('studio:credentialStorage.saveError'), {
       id: 'credential-storage',

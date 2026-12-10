@@ -34,41 +34,58 @@ export class SseResponseError extends Error {
   }
 }
 
-function parseSseBlock(block: string): SseMessage | null {
-  let id = ''
-  let event = ''
-  const dataLines: string[] = []
-  let retry: number | undefined
+interface SseEventBuilder {
+  id: string
+  event: string
+  dataLines: string[]
+  retry?: number
+  hasFields: boolean
+}
 
-  for (const rawLine of block.split(/\r\n|\r|\n/)) {
-    if (!rawLine || rawLine.startsWith(':')) continue
-    const colon = rawLine.indexOf(':')
-    const field = colon === -1 ? rawLine : rawLine.slice(0, colon)
-    let value = colon === -1 ? '' : rawLine.slice(colon + 1)
-    if (value.startsWith(' ')) value = value.slice(1)
+function createEventBuilder(): SseEventBuilder {
+  return { id: '', event: '', dataLines: [], hasFields: false }
+}
 
-    if (field === 'event') {
-      event = value
-    } else if (field === 'data') {
-      dataLines.push(value)
-    } else if (field === 'id') {
-      id = value
-    } else if (field === 'retry') {
-      const parsed = Number.parseInt(value, 10)
-      if (!Number.isNaN(parsed)) retry = parsed
+function applyLine(builder: SseEventBuilder, line: string): void {
+  if (!line || line.startsWith(':')) return
+  const colon = line.indexOf(':')
+  const field = colon === -1 ? line : line.slice(0, colon)
+  let value = colon === -1 ? '' : line.slice(colon + 1)
+  if (value.startsWith(' ')) value = value.slice(1)
+
+  if (field === 'event') {
+    builder.event = value
+    builder.hasFields = true
+  } else if (field === 'data') {
+    builder.dataLines.push(value)
+    builder.hasFields = true
+  } else if (field === 'id') {
+    if (!value.includes('\0')) {
+      builder.id = value
+      builder.hasFields = true
+    }
+  } else if (field === 'retry') {
+    if (/^\d+$/.test(value)) {
+      builder.retry = Number.parseInt(value, 10)
+      builder.hasFields = true
     }
   }
+}
 
-  if (dataLines.length === 0 && !event && !id && retry === undefined) {
-    return null
+function flushEvent(builder: SseEventBuilder): SseMessage | null {
+  if (!builder.hasFields) return null
+  const message: SseMessage = {
+    id: builder.id,
+    event: builder.event,
+    data: builder.dataLines.join('\n'),
+    ...(builder.retry !== undefined ? { retry: builder.retry } : {}),
   }
-
-  return {
-    id,
-    event,
-    data: dataLines.join('\n'),
-    ...(retry !== undefined ? { retry } : {}),
-  }
+  builder.id = ''
+  builder.event = ''
+  builder.dataLines = []
+  builder.retry = undefined
+  builder.hasFields = false
+  return message
 }
 
 /**
@@ -98,7 +115,7 @@ export async function* fetchSse(
     signal,
   })
 
-  const contentType = response.headers.get('content-type') ?? ''
+  const contentType = (response.headers.get('content-type') ?? '').toLowerCase()
   if (!response.ok || !contentType.includes(EVENT_STREAM_CONTENT_TYPE)) {
     const responseBody = await response.text().catch(() => '')
     throw new SseResponseError(response, responseBody)
@@ -108,28 +125,63 @@ export async function* fetchSse(
 
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
-  let buffer = ''
+  let builder = createEventBuilder()
+  let lineBuffer = ''
+  let pendingCarriageReturn = false
+
+  const consumeChunk = (text: string): SseMessage[] => {
+    const emitted: SseMessage[] = []
+    let start = 0
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text[i]
+      if (pendingCarriageReturn) {
+        pendingCarriageReturn = false
+        if (ch === '\n') {
+          start = i + 1
+          continue
+        }
+      }
+      if (ch === '\r' || ch === '\n') {
+        const line = lineBuffer + text.slice(start, i)
+        lineBuffer = ''
+        if (line === '') {
+          const message = flushEvent(builder)
+          if (message) emitted.push(message)
+        } else {
+          applyLine(builder, line)
+        }
+        if (ch === '\r') {
+          pendingCarriageReturn = true
+        }
+        start = i + 1
+      }
+    }
+    if (start < text.length) {
+      lineBuffer += text.slice(start)
+    }
+    return emitted
+  }
 
   try {
     while (true) {
       const { value, done } = await reader.read()
       if (done) break
 
-      buffer += decoder.decode(value, { stream: true })
-      const blocks = buffer.split(/\r\n\r\n|\n\n|\r\r/)
-      buffer = blocks.pop() ?? ''
-
-      for (const block of blocks) {
-        const message = parseSseBlock(block)
-        if (message) yield message
+      const text = decoder.decode(value, { stream: true })
+      for (const message of consumeChunk(text)) {
+        yield message
       }
     }
 
-    buffer += decoder.decode()
-    if (buffer.trim()) {
-      const message = parseSseBlock(buffer)
-      if (message) yield message
+    const tail = decoder.decode()
+    if (tail) {
+      for (const message of consumeChunk(tail)) {
+        yield message
+      }
     }
+    // Per the EventSource specification, an event is only dispatched on an
+    // empty line; discard any incomplete trailing block on abrupt EOF.
+    builder = createEventBuilder()
   } finally {
     await reader.cancel().catch(() => undefined)
   }

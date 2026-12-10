@@ -321,9 +321,9 @@ export function StudioLayout({ children }: { children: React.ReactNode }) {
               </SidebarGroupContent>
             </SidebarGroup>
           </SidebarContent>
-          <SidebarFooter className="hidden items-end justify-between gap-2 border-t border-sidebar-border/70 px-2 py-1 group-data-[collapsible=icon]:items-center md:flex">
+          <SidebarFooter className="hidden flex-row items-center justify-between gap-2 border-t border-sidebar-border/70 px-2 py-1.5 group-data-[collapsible=icon]:justify-center md:flex">
             <StudioVersion />
-            <SidebarTrigger className="hidden shrink-0 md:inline-flex" />
+            <SidebarTrigger className="ml-auto hidden shrink-0 group-data-[collapsible=icon]:ml-0 md:inline-flex" />
           </SidebarFooter>
         </Sidebar>
 

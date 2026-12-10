@@ -18,6 +18,8 @@ describe('studio-ui-version dynamic base & prefix routing', () => {
     expect(getDeployBasePath('/studio/')).toBe('/studio')
     expect(getDeployBasePath('/studio')).toBe('/studio')
     expect(getDeployBasePath('custom/sub/')).toBe('/custom/sub')
+    expect(getDeployBasePath('https://cdn.example.com/studio/')).toBe('/studio')
+    expect(getDeployBasePath('https://cdn.example.com/')).toBe('')
   })
 
   it('normalizes configurable next UI prefix segments', () => {
@@ -71,6 +73,15 @@ describe('studio-ui-version dynamic base & prefix routing', () => {
     expect(resolveStudioSwitchTarget('next', '/admin/users/groups', '/')).toBe(
       '/next/admin/users/groups',
     )
+    expect(resolveStudioSwitchTarget('next', '/playground', '/')).toBe(
+      '/next/playground',
+    )
+    expect(resolveStudioSwitchTarget('next', '/config', '/')).toBe(
+      '/next/config',
+    )
+    expect(
+      resolveStudioSwitchTarget('legacy', '/next/admin/permissions', '/'),
+    ).toBe('/')
     expect(resolveStudioSwitchTarget('legacy', '/next/', '/')).toBe('/')
     expect(resolveStudioSwitchTarget('legacy', '/next', '/')).toBe('/')
     expect(resolveStudioSwitchTarget('legacy', '/next/filesystem', '/')).toBe(

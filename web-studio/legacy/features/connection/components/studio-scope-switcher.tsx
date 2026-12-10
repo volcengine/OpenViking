@@ -529,7 +529,7 @@ export function StudioScopeSwitcher({
                               identity.userId === connection.userId &&
                               'bg-accent/60',
                           )}
-                          disabled={pending || serverMode === 'dev'}
+                          disabled={pending}
                           onClick={() => {
                             void chooseSavedIdentity(identity)
                           }}
