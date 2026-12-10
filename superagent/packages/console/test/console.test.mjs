@@ -280,7 +280,7 @@ test('report handling, outbox receipts, and input rounds use their own records',
         UPDATE task_report_deliveries SET outbox_id = 1 WHERE report_id = 1`);
       const task = async () => (await get('/api/instances/alpha/tasks/t1')).body;
       const update = db.prepare('UPDATE outbox SET status = ?, updated_at_ms = ?, sent_at_ms = ? WHERE id = 1');
-      for (const [state, receipt] of [['PENDING', null], ['UNCERTAIN', 'task.report_uncertain'], ['FAILED', 'task.report_failed'], ['SENT', 'task.report_sent']]) {
+      for (const [state, receipt] of [['PENDING', null], ['UNCERTAIN', 'task.report_uncertain'], ['SENT', 'task.report_sent']]) {
         update.run(state, NOW, state === 'SENT' ? NOW : null);
         const result = await task();
         assert.equal(result.inputs[0].round, 4);
@@ -476,7 +476,7 @@ test('console says why an instance\'s health could not be read', async () => {
 
 test('the client reads every route, and the frontend directory can be replaced', async () => {
   const { createConsoleClient } = await import('../console/client.js');
-  await withConsole(async ({ server }) => {
+  await withConsole(async ({ server, dataDir }) => {
     const client = createConsoleClient({ baseUrl: server.url.replace(/\/$/, '') });
     const { instances } = await client.instances();
     const alpha = client.instance(instances[0].id);
@@ -489,6 +489,21 @@ test('the client reads every route, and the frontend directory can be replaced',
     const focused = await alpha.conversation({ seq: firstMessage.seq });
     assert.deepEqual(focused.rounds.map(({ seq }) => seq), [firstMessage.seq]);
     assert.equal(await alpha.conversation({ seq: 999_999 }), null);
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    try {
+      db.exec(`ALTER TABLE connector_events ADD COLUMN connector_instance TEXT DEFAULT 'lark';
+        ALTER TABLE activities ADD COLUMN turn_id TEXT;
+        ALTER TABLE outbox ADD COLUMN inbound_seq INTEGER;
+        ALTER TABLE task_inputs ADD COLUMN seq INTEGER;
+        ALTER TABLE task_inputs ADD COLUMN round INTEGER;
+        ALTER TABLE task_rounds ADD COLUMN origin_seq INTEGER;
+        ALTER TABLE tasks ADD COLUMN origin_seq INTEGER;
+        ALTER TABLE tasks ADD COLUMN round INTEGER;
+        ALTER TABLE tasks ADD COLUMN leads TEXT;`);
+      db.prepare("DELETE FROM activities WHERE kind = 'message.received' AND inbound_seq = ?").run(firstMessage.seq);
+      await assert.rejects(alpha.conversation({ seq: firstMessage.seq }), { code: 'conversation_trace_unavailable' });
+      assert.equal((await alpha.reviewCase({ seq: firstMessage.seq })).anchor.seq, firstMessage.seq);
+    } finally { db.close(); }
     assert.equal((await alpha.activity({ seq: 7 })).focus.seq, 7);
     assert.equal((await alpha.tasks()).tasks.length, 2);
     assert.equal((await alpha.task('t1')).id, 't1');

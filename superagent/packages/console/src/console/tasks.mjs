@@ -94,8 +94,9 @@ export function readTask(agent, taskId) {
     for (const report of reports) {
       if (!report.settled_at_ms || report.state === 'progress') continue;
       const kind = { stay_silent: 'task.report_silent', handed_back: 'task.report_handed_back', unrelayed: 'task.unrelayed' }[report.settled_by];
-      timeline.push({ kind: kind ?? (report.status ? 'task.report_queued' : 'task.report_settled'), detail: '', at: report.settled_at_ms });
-      const receipt = { SENT: 'task.report_sent', UNCERTAIN: 'task.report_uncertain', FAILED: 'task.report_failed' }[report.status];
+      const receipt = { SENT: 'task.report_sent', UNCERTAIN: 'task.report_uncertain' }[report.status];
+      const queued = report.status === 'PENDING' || receipt != null;
+      timeline.push({ kind: kind ?? (queued ? 'task.report_queued' : 'task.report_settled'), detail: '', at: report.settled_at_ms });
       const receiptAt = report.status === 'SENT' ? report.sent_at_ms : report.outbox_updated_at_ms;
       if (receipt && receiptAt != null) timeline.push({ kind: receipt, detail: '', at: receiptAt });
     }

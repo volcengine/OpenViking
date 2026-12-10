@@ -75,6 +75,10 @@ const EVENT_ORDER = (a, b) => a.at - b.at || a.id - b.id;
 
 function tasksAt(reader, seq) {
   if (!reader.has('tasks') || !reader.has('task_rounds') || !reader.has('task_inputs')) return [];
+  const columns = new Set(reader.all('PRAGMA table_info(task_inputs)').map(({ name }) => name));
+  // These timestamps can be absent from older archived databases.
+  const seenAt = columns.has('seen_at_ms') ? 'seen_at_ms' : 'NULL AS seen_at_ms';
+  const handedBackAt = columns.has('handed_back_at_ms') ? 'handed_back_at_ms' : 'NULL AS handed_back_at_ms';
   return reader.all(`
     WITH linked AS (
       SELECT task_id, round FROM task_inputs WHERE seq = ?
@@ -93,10 +97,10 @@ function tasksAt(reader, seq) {
     at: r.inputAt ?? r.opened_at_ms ?? r.created_at_ms, roundOriginSeq: r.roundOriginSeq,
     endedAt: r.ended_at_ms, outcome: r.outcome, status: r.status, hasNativeSession: Boolean(r.native_session),
     routingNote: field(r.note), memoryLeads: field(r.leads),
-    inputs: reader.all(`SELECT *
+    inputs: reader.all(`SELECT id, seq, role, text, created_at_ms, delivered_at_ms, ${seenAt}, ${handedBackAt}
       FROM task_inputs WHERE task_id=? AND round=? ORDER BY id LIMIT 101`, r.id, r.round).map((input) => ({
       source: 'task_inputs', id: input.id, seq: input.seq, role: input.role, content: field(input.text),
-      at: input.created_at_ms, seenAt: input.seen_at_ms ?? null,
+      at: input.created_at_ms, seenAt: input.seen_at_ms,
       deliveredAt: input.delivered_at_ms, handedBackAt: input.handed_back_at_ms,
     })),
     reports: reader.all(`SELECT r.id, r.state, r.summary, r.draft, r.question, r.created_at_ms, r.relayed_at_ms,

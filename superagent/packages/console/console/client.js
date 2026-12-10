@@ -150,7 +150,7 @@ export class ConsoleError extends Error {
  *   reports: { state: string, summary: string, at: number, settledAt: number | null }[],
  *   finalReport: { state: string, draft: string, at: number } | null,
  *   timeline: { kind: 'task.created' | 'task.turn_started' | 'task.turn_completed' | 'task.reported' | 'task.reopened' | 'task.ended'
- *     | 'task.runtime_switched' | 'task.delivered' | 'task.unrelayed' | 'task.report_settled' | 'task.report_silent' | 'task.report_handed_back' | 'task.report_queued' | 'task.report_sent' | 'task.report_uncertain' | 'task.report_failed', detail: string, at: number }[],
+ *     | 'task.runtime_switched' | 'task.delivered' | 'task.unrelayed' | 'task.report_settled' | 'task.report_silent' | 'task.report_handed_back' | 'task.report_queued' | 'task.report_sent' | 'task.report_uncertain', detail: string, at: number }[],
  *   hasSession: boolean }} Task
  *
  * @typedef {{ runtime: string | null, state: 'ok' | 'none' | 'missing' | 'unsupported',
@@ -309,9 +309,21 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
           // Resolve the message through the trace API so this also works on older remote consoles.
           const { activities } = await get(`${base}/activity`, { seq });
           const receipt = activities.findLast((row) => row.kind === 'message.received' && row.inboundSeq === seq);
-          if (!receipt || !Number.isSafeInteger(receipt.id + 1)) return null;
-          const page = await get(`${base}/conversation`, { before: receipt.id + 1 });
-          return page.rounds.some((round) => round.seq === seq) ? page : null;
+          if (receipt && Number.isSafeInteger(receipt.id + 1)) {
+            const page = await get(`${base}/conversation`, { before: receipt.id + 1 });
+            if (page.rounds.some((round) => round.seq === seq)) return page;
+          }
+          // IM messages are stored independently of their receipt in the activity journal.
+          const review = await get(`${base}/review-case`, { seq }).catch((error) => {
+            if (error.code === 'review_case_not_found') return null;
+            if (['remote_review_unavailable', 'not_found'].includes(error.code)) {
+              throw new ConsoleError(404, 'conversation_lookup_unavailable');
+            }
+            throw error;
+          });
+          if (!review) return null;
+          if (review.anchor?.seq !== seq) throw new ConsoleError(502, 'malformed');
+          throw new ConsoleError(404, 'conversation_trace_unavailable');
         },
         /**
          * The newest page, or one of: `before` an id (the older page), `after` an id (rows since, for polling),

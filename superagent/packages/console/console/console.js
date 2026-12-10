@@ -552,11 +552,22 @@ async function renderConversation(seq) {
   const focusSeq = messageSeqFromPath(rawFocus);
   const latestLink = () => h('a', { class: 'btn small', href: conversationHref() }, t("查看最新消息"));
   const apiInstance = api();
-  const data = rawFocus != null && focusSeq == null ? null : await apiInstance.conversation({ seq: focusSeq });
+  let missingText;
+  let detailsLink;
+  const data = rawFocus != null && focusSeq == null ? null : await apiInstance.conversation({ seq: focusSeq }).catch((error) => {
+    if (error.code === 'conversation_trace_unavailable') {
+      missingText = t("消息 #{0} 仍有留存。用于定位的活动轨迹已不可用。", focusSeq);
+      detailsLink = h('a', { class: 'btn small', href: reviewHref('seq', focusSeq) }, t("查看消息详情"));
+    } else if (error.code === 'conversation_lookup_unavailable') {
+      missingText = t("无法定位消息 #{0}。当前来源无法确认是否仍有留存。", focusSeq);
+    } else throw error;
+    return null;
+  });
   if (seq !== state.seq) return;
   if (!data) {
-    showActivity(title, [instanceName()], h('div', { class: 'head-actions' }, latestLink()),
-      h('section', { class: 'panel empty', role: 'status' }, focusSeq == null ? t("消息序号无效。") : t("会话中未找到消息 #{0}", focusSeq)));
+    showActivity(title, [instanceName()], h('div', { class: 'head-actions' }, latestLink(), detailsLink),
+      h('section', { class: 'panel empty', role: 'status' },
+        missingText ?? (focusSeq == null ? t("消息序号无效。") : t("会话中未找到消息 #{0}", focusSeq))));
     return;
   }
   const rounds = [...data.rounds];
@@ -732,7 +743,7 @@ const DECISION = localized(() => ({
   reaction: ['☺', t("用表情回应"), ''],
   processing: ['◌', t("等待处理结果"), 'info'],
   queued: ['◌', t("排队中"), 'info'],
-  recorded: ['↗', t("已决定发送"), 'info'],
+  recorded: ['✉︎', t("已决定发送"), 'info'],
   covered: ['↳', t("合并处理"), ''],
   missing: ['!', t("缺少决策记录"), 'warn'],
   unrecorded: ['?', t("缺少记录"), 'warn'],
@@ -1210,7 +1221,6 @@ const TIMELINE_TEXT = localized(() => ({
   'task.report_handed_back': t("本轮输入已全部退回"),
   'task.report_sent': t("报告已发送"),
   'task.report_uncertain': t("报告发送结果不确定"),
-  'task.report_failed': t("报告发送失败"),
   'task.report_queued': t("报告已加入发送队列"),
   'task.unrelayed': t("Router 未转发结果"),
 }));
