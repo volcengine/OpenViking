@@ -58,31 +58,19 @@ class VikingDBItemCollectionMixin:
         return self.meta_data
 
     def _prepare_data_request(self, path: str, data: Dict[str, Any]) -> Dict[str, Any]:
-        is_query = is_search_or_agg(path)
-        meta = self._item_metadata()
-        account_sharded = meta is not None and is_account_sharded(meta)
-        if is_query:
+        if is_search_or_agg(path):
+            meta = self._item_metadata()
+            account_sharded = meta is not None and is_account_sharded(meta)
             shard_field = self.meta_data.get("ShardBy", self.meta_data.get("PartitionBy"))
             if account_sharded or (meta is None and shard_field in (None, "account_id")):
                 data = with_account_partition(data, require_scope=account_sharded)
-        elif meta is None or account_sharded:
-            if (
-                meta is not None
-                and ("ids" in data or path.endswith("/update"))
-                and not data.get("partition_by")
-            ):
-                raise ValueError("VikingDB partitioned point operations require partition_by")
-            if path.endswith("/update") and data.get("partition_by"):
-                scope = data["partition_by"]
-                rows = data.get("data", [])
-                if any(row.get("account_id", scope) != scope for row in rows):
-                    raise ValueError("VikingDB updates cannot change the account_id partition")
-                # ShardBy selects the record's partition and cannot be updated,
-                # even when a full OV record repeats its current account_id.
-                data = {
-                    **data,
-                    "data": [{k: v for k, v in row.items() if k != "account_id"} for row in rows],
-                }
+        elif path.endswith("/update"):
+            rows = data.get("data", [])
+            # Updates never change account ownership, and VikingDB forbids updating ShardBy.
+            data = {
+                **data,
+                "data": [{k: v for k, v in row.items() if k != "account_id"} for row in rows],
+            }
         return data
 
     def search_item_groups(
@@ -164,7 +152,6 @@ class VikingDBItemCollectionMixin:
             request = {
                 "project": self.project_name,
                 "collection_name": self.collection_name,
-                "partition_by": scope,
                 "ids": ids[start : start + _BATCH_SIZE],
                 "output_fields": ["account_id", "uri", "level", "item_uuids", "item_attrs"],
             }

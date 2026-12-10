@@ -137,6 +137,8 @@ data: {"event":"response","data":{"content":"The knowledge base contains…","re
 
 `event` can be `reasoning`, `reasoning_delta`, `tool_call`, `tool_result`, `content_delta`, `iteration`, or `response`.
 
+`tool_call_id` is an optional top-level field on `tool_call` and `tool_result` events. When present, it carries VikingBot's existing tool call ID, shared by the call and its result. Use it to pair events within an `iteration`. IDs may repeat across iterations, for example when the provider omits an ID and VikingBot falls back to the tool's index in the model response. The `data` field remains a string. This also applies to `/bot/v1/chat/channel/stream`.
+
 ### feedback()
 
 Submit explicit feedback for an existing assistant response.

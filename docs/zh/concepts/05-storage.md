@@ -130,7 +130,9 @@ index_meta = {
 |------|------|
 | `local` | 本地持久化 |
 | `http` | HTTP 远程服务 |
-| `volcengine` | 火山引擎 VikingDB |
+| `volcengine` | 火山引擎 VikingDB（中国大陆服务） |
+
+`volcengine` 后端也可连接 BytePlus VikingDB（全球服务）。连接时需要将 `console_host` 和 `data_host` 设置为 BytePlus 主机名，详见 [BytePlus VikingDB 配置指南](../guides/28-byteplus-vikingdb.md)。
 
 ## 向量同步
 

@@ -403,7 +403,7 @@ async def read_target_file_snapshot(
     we cannot see must not be interpreted as absent (which would drive deletion).
     """
     if root_is_file:
-        stat = await viking_fs.stat(target_uri, ctx=ctx, skip_count=True)
+        stat = await viking_fs.stat_raw(target_uri, ctx=ctx)
         return {"": FormalEntry(is_dir=bool(stat.get("isDir")))}, True
 
     entries = await viking_fs.tree(

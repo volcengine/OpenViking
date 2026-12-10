@@ -4,6 +4,8 @@ import {
   card,
   click,
   customizeHitl,
+  directoryFetch,
+  initHitlI18n,
   mountHitl,
   submit,
 } from './helpers/console-hitl.mjs';
@@ -17,6 +19,7 @@ const outputType = card('compile_output_type', 'Output type', {
 const schedule = card('compile_schedule', 'Schedule');
 
 test('a supported report skill leaves an explicit output question for the user', async () => {
+  await initHitlI18n('zh');
   const skillUri = 'viking://system/skills/daily-report/SKILL.md';
   const view = await mountHitl([
     outputType,
@@ -34,7 +37,7 @@ test('a supported report skill leaves an explicit output question for the user',
     );
     assert.equal(
       view.container.querySelector('[aria-current=step]').textContent,
-      '1 / 3',
+      '1/3',
     );
     assert.equal(
       view.container.querySelector('button[type=submit]').textContent,
@@ -44,7 +47,7 @@ test('a supported report skill leaves an explicit output question for the user',
     await submit(view);
     assert.equal(
       view.container.querySelector('[aria-current=step]').textContent,
-      '2 / 3',
+      '2/3',
     );
     await click(view.container.querySelector(`input[value="${skillUri}"]`));
     await submit(view);
@@ -94,7 +97,7 @@ test('a sole recommended skill is preselected on the card', async () => {
         candidates: [{ uri: skill, label: 'Wiki' }],
       }),
     ],
-    { fetch: async () => Response.json({ status: 'ok', result: [] }) },
+    { fetch: directoryFetch([], (uri) => ({ uri, isDir: false })) },
   );
   try {
     await view.start();
@@ -102,7 +105,7 @@ test('a sole recommended skill is preselected on the card', async () => {
     const trigger = view.container.querySelector(
       '.ov-viking-bot__compile-skill button',
     );
-    assert.equal(trigger.textContent, skill);
+    assert.equal(trigger.textContent, 'viking://system/.../SKILL.md');
     assert.equal(document.querySelector('.ov-context-picker'), null);
     assert.equal(
       view.container.querySelector('button[type="submit"]').disabled,
@@ -132,7 +135,7 @@ test('the Skill picker keeps the suggested selection without shortcut buttons', 
         })),
       }),
     ],
-    { fetch: async () => Response.json({ status: 'ok', result: [] }) },
+    { fetch: directoryFetch([], (uri) => ({ uri, isDir: false })) },
   );
   try {
     await view.start();
@@ -153,7 +156,7 @@ test('the Skill picker keeps the suggested selection without shortcut buttons', 
     await click(
       picker.querySelector('.ov-context-picker__actions button:first-child'),
     );
-    assert.equal(trigger.textContent, skills[1]);
+    assert.equal(trigger.textContent, 'viking://system/.../SKILL.md');
     await submit(view);
     assert.equal(JSON.parse(view.requests[1].text).answers[0].value, skills[1]);
   } finally {

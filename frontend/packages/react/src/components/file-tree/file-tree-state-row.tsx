@@ -1,4 +1,6 @@
-import { Button } from '../../shared/primitives/button/button.js';
+import type { ReactNode } from 'react';
+
+import { Button } from '@arco-design/web-react';
 import type { FileTreeRowContext } from './file-tree-row-context.js';
 import { Guides, rowStyle } from './file-tree-row-shared.js';
 import type { FileTreeRow } from './types.js';
@@ -24,7 +26,7 @@ export function FileTreeStateRow({
     ...extraAttributes
   } = extra;
 
-  const shell = (children: React.ReactNode, busy = false) => (
+  const shell = (children: ReactNode, busy = false) => (
     <div
       role="treeitem"
       aria-level={row.depth + 1}
@@ -47,7 +49,6 @@ export function FileTreeStateRow({
       return shell(
         <>
           <span className="ov-file-tree__toggle-spacer" />
-          {spinner}
           <span className="ov-file-tree__muted">{text.loading}</span>
         </>,
         true,

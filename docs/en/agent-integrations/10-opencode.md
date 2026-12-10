@@ -6,7 +6,7 @@ Source: [examples/opencode-plugin](https://github.com/volcengine/OpenViking/tree
 
 ## Install
 
-Requirements: [OpenCode](https://opencode.ai/) 2.0.15+, Node.js 18+, and an OpenViking server (managed or self-hosted). For a local server, verify with `curl http://localhost:1933/health`. You also need an OpenViking API key when the server requires authentication.
+Requirements: [OpenCode](https://opencode.ai/) 2.0.15+, Node.js 18+ (22+ on Windows), and an OpenViking server (managed or self-hosted). For a local server, verify with `curl http://localhost:1933/health`. You also need an OpenViking API key when the server requires authentication.
 
 > **Upgrading from OpenCode 1.x:** the plugin supports OpenCode 2 only and does nothing on OpenCode 1.x. Upgrade OpenCode, or pin `@openviking/opencode-plugin@2026.11.26`, the last release that supports OpenCode 1.x.
 
@@ -17,10 +17,19 @@ For a managed connection, select **OpenViking Managed Service**, then:
 - **Volcengine:** enter your service API key. The installer supplies the URL.
 - **BytePlus:** enter your API key. See [BytePlus setup](../guides/27-byteplus-setup.md).
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 The installer copies the plugin into `~/.config/opencode/plugins/` as a local file plugin, writes the `openviking` MCP server entry into `~/.config/opencode/opencode.json`, and configures `~/.openviking/ovcli.conf`.
 
@@ -68,6 +77,8 @@ If something is wrong, run `node ~/.config/opencode/plugins/openviking/scripts/o
 
 - **OpenCode 2 only**; OpenCode 1.x users pin `@openviking/opencode-plugin@2026.11.26`.
 - **Profile at the first prompt:** the session-start block (profile and skill catalog) is delivered with the first prompt, not at session creation.
+- **One recall per prompt:** the result is stored in the user message's metadata, and later model steps reuse it without new requests, which keeps the prompt cache stable.
+- **`viking://` guard:** `read`, `glob`, and `grep` calls whose path is a `viking://` URI are denied before they run, with an example call to the matching `openviking_*` tool.
 - **Tool names:** OpenCode prefixes MCP tools with the server name, so the tools are `openviking_find`, `openviking_read`, `openviking_search`, and so on. The plugin sets the MCP server to `codemode: false`, so the tools stay directly callable instead of being folded into Code Mode.
 - **Subagents:** a subagent session is captured into its own OpenViking session `oc-<parent>__subagent-<child>`; `skipSubagentSessions` skips them.
 - **Events:** capture at `execution.ended`, commit before compaction and at `session.deleted`. There is no transcript file; the plugin reads the session's messages from OpenCode.

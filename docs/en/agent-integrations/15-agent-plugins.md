@@ -84,10 +84,19 @@ For a managed connection, select **OpenViking Managed Service**, then:
 
 Older installers use **Custom URL** for BytePlus.
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 | Harness | Dedicated integration |
 |---------|-----------------------|
@@ -98,7 +107,7 @@ curl -fsSL https://openviking.ai/install | bash
 | TRAE / TRAE CN | [TRAE Integration](./13-trae.md) |
 | pi | [pi Coding Agent Extension](./11-pi.md) — uses the official MCP client and registers the server's tools natively |
 | OpenClaw | [OpenClaw Plugin](./03-openclaw.md) — separate install flow |
-| ZCode | [Community Integrations](./08-community-plugins.md) |
+| ZCode | [ZCode Integration](./23-zcode.md) |
 
 Per the spec, client-specific integrations can later be embedded in this same package under reverse-domain namespaced directories (e.g. `com.example.client/`) or the manifest's `extensions` field, without breaking other clients.
 

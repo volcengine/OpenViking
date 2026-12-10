@@ -111,6 +111,29 @@ export function mimeTypeOf(name: string): string {
   );
 }
 
+/** Preview imported images whose stored extension differs from the image bytes. */
+export async function withPreviewMimeType(file: Blob, fallback: string) {
+  let type = fallback;
+  if (fallback.startsWith('image/')) {
+    const reported = file.type.split(';', 1)[0] ?? '';
+    if (reported.startsWith('image/')) {
+      type = reported;
+    } else if (fallback !== 'image/svg+xml') {
+      // Some imports retain SVG bytes under a generated .png name. Inspect a
+      // bounded prefix and leave rendering to the browser's image element.
+      const prefix = await file.slice(0, 1024).text();
+      if (
+        /^\s*(?:<\?xml[^?]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg(?=[\s/>])/.test(
+          prefix,
+        )
+      ) {
+        type = 'image/svg+xml';
+      }
+    }
+  }
+  return file.type === type ? file : file.slice(0, file.size, type);
+}
+
 /**
  * 一个二进制文件的预览页签。字节直接交给底座，按 `fileName` 的扩展名选 Adapter。
  * A preview tab for a binary file. The bytes go to the base, which picks an adapter

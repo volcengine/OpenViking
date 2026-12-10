@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+
 import type { RefObject } from 'react';
 import type { ResolvedCommandConsoleLabels } from './command-console-labels.js';
 import { getCommandConsoleCommandInputText } from './command-input.js';
@@ -143,7 +144,7 @@ export function CommandConsoleAssist({
           ))}
         </div>
       ) : !command ? (
-        <Empty
+        <IllustratedEmpty
           size="compact"
           illustration="search"
           title={labels.noSuggestions}

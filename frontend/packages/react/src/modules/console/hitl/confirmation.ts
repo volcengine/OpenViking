@@ -5,7 +5,6 @@ import type {
 } from '../../../components/viking-bot/index.js';
 import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
-import type { Locale } from '../../../shared/locale.js';
 import { isSystemUri } from '../../../shared/resource-uri.js';
 import type { HitlGroup } from './types.js';
 import {
@@ -15,6 +14,7 @@ import {
 import {
   compileTargetError,
   formatCompileUriLabel,
+  normalizeCompileName,
   overlapsSource,
   parseCompileUri,
   parseSourceUris,
@@ -25,13 +25,17 @@ import { object, parse } from './json.js';
 import { rowOrderedCards } from './row-order.js';
 
 type Answers = Record<string, VikingBotInteractionAnswer>;
+type WikiConfirmationScope = { userId?: string };
+type WikiConfirmationValidation = WikiConfirmationScope & {
+  requestOptions?: OvRequestOptions;
+  signal: AbortSignal;
+};
 
 /** Review a complete set of suggested answers without bypassing a question the tool still needs answered. */
 export function wikiConfirmation(
   group: HitlGroup,
   turn: VikingBotMessage | undefined,
-  locale: Locale,
-  userId?: string,
+  { userId }: WikiConfirmationScope = {},
 ) {
   const userInput = turn?.parts.find((part) => part.type === 'text');
   if (
@@ -43,7 +47,7 @@ export function wikiConfirmation(
   const seen = new Set<string>();
   const answers: Answers = {};
   const rows: VikingBotConfirmationRow[] = [];
-  const labels = hitlLabels(locale);
+  const labels = hitlLabels();
   let sources: string[] = [];
   let skill = '';
   let target = '';
@@ -55,7 +59,7 @@ export function wikiConfirmation(
     let display: string | undefined;
     if (cardType === 'compile_name' && request.kind === 'text') {
       const name = request.initialValue;
-      if (name && validCompileName(name))
+      if (name && validCompileName(normalizeCompileName(name)))
         answer = { kind: 'text', value: name };
     } else if (cardType === 'compile_source' && request.kind === 'text') {
       const candidates = payload.suggested_values;
@@ -68,7 +72,6 @@ export function wikiConfirmation(
       if (selected?.length) {
         sources = selected;
         answer = { kind: 'text', value: selected.join('\n') };
-        display = selected.map(formatCompileUriLabel).join('\n');
       }
     } else if (
       cardType === 'compile_output_type' &&
@@ -103,13 +106,12 @@ export function wikiConfirmation(
       if (uri && !compileTargetError(uri)) {
         target = uri;
         answer = { kind: 'text', value: uri };
-        display = formatCompileUriLabel(uri);
       }
     } else if (cardType === 'compile_instruction' && request.kind === 'text') {
       answer = { kind: 'text', value: request.initialValue ?? '' };
     } else if (cardType === 'compile_schedule' && request.kind === 'schedule') {
       const value = request.initialValue;
-      const interaction = resolveInteractionLabels(locale);
+      const interaction = resolveInteractionLabels();
       answer = { kind: 'schedule', value };
       display =
         value.mode === 'none'
@@ -117,7 +119,7 @@ export function wikiConfirmation(
           : value.mode === 'daily'
             ? labels.daily(value.time)
             : labels.weekly(
-                interaction.weekdays[value.weekday - 1]!,
+                interaction.weekdays[value.weekday - 1],
                 value.time,
               );
       if (value.mode !== 'none' && request.timezone)
@@ -126,7 +128,7 @@ export function wikiConfirmation(
     if (!answer) return;
     answers[card.id] = answer;
     rows.push({
-      label: labels.titles[cardType as CompileCardType],
+      label: labels.confirmationTitles[cardType as CompileCardType],
       value:
         (display ?? (typeof answer.value === 'string' ? answer.value : '')) ||
         labels.empty,
@@ -140,12 +142,9 @@ export function wikiConfirmation(
 export async function validateWikiConfirmation(
   defaults: NonNullable<ReturnType<typeof wikiConfirmation>>,
   client: OvClient,
-  options: OvRequestOptions | undefined,
-  signal: AbortSignal,
-  locale: Locale,
-  userId?: string,
+  { requestOptions, signal, userId }: WikiConfirmationValidation,
 ) {
-  const labels = hitlLabels(locale);
+  const labels = hitlLabels();
   if (defaults.sources.some((uri) => !parseSourceUris(uri)?.length))
     throw new Error(labels.sourceCheckFailed);
   if (
@@ -153,7 +152,7 @@ export async function validateWikiConfirmation(
     (!parseCompileUri(defaults.target) || compileTargetError(defaults.target))
   )
     throw new Error(labels.targetCheckFailed);
-  const request = { ...options, signal };
+  const request = { ...requestOptions, signal };
   // The skill and the destination are checked only when the tool asked for them;
   // an empty URI is not looked up.
   const [sources, skill, target] = await Promise.all([
@@ -168,7 +167,7 @@ export async function validateWikiConfirmation(
         )
       : undefined,
     defaults.target
-      ? checkDestination(client, defaults.target, options, signal)
+      ? checkDestination(client, defaults.target, requestOptions, signal)
       : undefined,
   ]);
   signal.throwIfAborted();

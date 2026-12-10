@@ -1,4 +1,5 @@
-import { Select, SelectOption } from '../../shared/primitives/select/index.js';
+import { Select } from '@arco-design/web-react';
+
 import type { ExperienceDashboardLabels } from './types.js';
 
 /** 可选区间：天数（`0` 表示不限时间）与对应的文案键。 Day count and its label key. */
@@ -29,29 +30,36 @@ export function ExperienceTimeRange({
 }: {
   days: number;
   labels: ExperienceDashboardLabels;
-  onChange: (days: number) => void;
+  onChange: (_days: number) => void;
 }) {
   const current = OPTIONS.find((option) => option.days === days) ?? OPTIONS[3];
   return (
-    <Select<number>
-      variant="simple"
-      value={[current.days]}
-      onChange={([selected]) => {
-        if (selected !== undefined) onChange(selected);
+    <Select
+      size="small"
+      bordered={false}
+      value={current.days}
+      onChange={(selected) => {
+        if (typeof selected === 'number') {
+          onChange(selected);
+        }
       }}
-      popupClassName="ov-experience-dashboard__range-popover"
-      listboxClassName="ov-experience-dashboard__range-menu"
+      triggerProps={{
+        className: 'ov-experience-dashboard__range-popover',
+        position: 'bottom',
+        autoAlignPopupWidth: false,
+      }}
+      dropdownMenuClassName="ov-experience-dashboard__range-menu"
       className="ov-experience-dashboard__range-trigger"
       aria-label={t.range}
     >
       {OPTIONS.map((option) => (
-        <SelectOption
+        <Select.Option
           key={option.days}
           value={option.days}
           className="ov-experience-dashboard__range-option"
         >
           {t[option.key]}
-        </SelectOption>
+        </Select.Option>
       ))}
     </Select>
   );

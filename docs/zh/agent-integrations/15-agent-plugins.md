@@ -84,10 +84,19 @@ Claude Code、Codex、Cursor、TRAE / TRAE CN、ZCode、OpenCode、pi 共用同�
 
 旧版安装器连接 BytePlus 时使用**自定义 URL**。
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
+
+:::
 
 | Harness | 专属集成 |
 |---------|----------|
@@ -98,7 +107,7 @@ curl -fsSL https://openviking.ai/install | bash
 | TRAE / TRAE CN | [TRAE 集成](./13-trae.md) |
 | pi | [pi Coding Agent 扩展](./11-pi.md) — 使用官方 MCP 客户端，把服务端工具注册为原生工具 |
 | OpenClaw | [OpenClaw 插件](./03-openclaw.md) — 独立安装流程 |
-| ZCode | [社区集成](./08-community-plugins.md) |
+| ZCode | [ZCode 集成](./23-zcode.md) |
 
 按规范，客户端专属的集成后续也可以放进同一个包里 —— 使用反向域名命名的目录（如 `com.example.client/`）或清单的 `extensions` 字段 —— 且不会影响其他客户端。
 

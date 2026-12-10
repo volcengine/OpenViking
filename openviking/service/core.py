@@ -815,7 +815,6 @@ class OpenVikingService:
         )
 
         # Wire up sub-services
-        await self._live_context_mount_store.initialize()
         self._fs_service.set_dependencies(
             viking_fs=self._viking_fs,
             vikingdb=self._vikingdb_manager,
@@ -1373,7 +1372,7 @@ class OpenVikingService:
             raise NotInitializedError("VikingFS")
 
         effective_ctx = ctx or RequestContext(user=self.user, role=Role.ROOT)
-        stat = await self._viking_fs.stat(uri, ctx=effective_ctx, skip_count=True)
+        stat = await self._viking_fs.stat(uri, ctx=effective_ctx)
         if not stat.get("isDir", False):
             raise InvalidArgumentError("Consistency check only supports directory URIs.")
         entries = await self._viking_fs.tree(

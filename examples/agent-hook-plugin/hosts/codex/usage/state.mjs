@@ -1,6 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat, utimes } from "node:fs/promises";
 import { dirname, join } from "node:path";
+
+import { writeFileAtomic } from "../../../lib/atomic-write.mjs";
 
 import { getStateDir } from "../state-dir.mjs";
 
@@ -25,9 +26,7 @@ export function turnDir(sessionId, turnId) {
 
 async function writeJsonAtomic(path, value) {
   await mkdir(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600 });
-  await rename(temporary, path);
+  await writeFileAtomic(path, `${JSON.stringify(value)}\n`, { mode: 0o600 });
   const now = new Date();
   await Promise.all([dirname(path), dirname(dirname(path))]
     .map((dir) => utimes(dir, now, now)));

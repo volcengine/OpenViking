@@ -1,8 +1,8 @@
-import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
+import type { MarkdownAdapterOptions } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
 import type {
   ViewerHandle,
   ViewerViewModeOption,
-} from '@ark-design/ui/file-viewer/core';
+} from '@openviking/agentic-ui/file-viewer/core';
 import type { HTMLAttributes } from 'react';
 import type { Locale } from '../../shared/locale.js';
 import type { FilePreviewPanelActions } from './file-preview-edit-context.js';

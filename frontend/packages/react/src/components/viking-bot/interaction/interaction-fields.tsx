@@ -1,4 +1,5 @@
-import { Input, TextArea } from '../../../shared/primitives/input/input.js';
+import { Input } from '@arco-design/web-react';
+
 import { InteractionField } from './interaction-field.js';
 import type { VikingBotInteractionFields } from './field-types.js';
 import type { FieldErrors } from './field-validation.js';
@@ -81,9 +82,7 @@ export function InteractionFields({
     value: answer?.kind === 'text' ? answer.value : '',
     disabled,
     required: request.required !== false,
-    onChange: (
-      event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-    ) => onChange({ kind: 'text', value: event.target.value }),
+    onChange: (value: string) => onChange({ kind: 'text', value: value }),
   };
   return (
     <InteractionField
@@ -98,7 +97,7 @@ export function InteractionFields({
     >
       {(field) =>
         request.multiline !== false ? (
-          <TextArea {...props} {...field} rows={3} />
+          <Input.TextArea {...props} {...field} rows={3} />
         ) : (
           <Input {...props} {...field} />
         )

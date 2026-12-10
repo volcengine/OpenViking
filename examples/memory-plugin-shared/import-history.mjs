@@ -387,6 +387,31 @@ function hasWorkspaceMarker(dir) {
 
 const NO_ROOT = Object.freeze({ root: "", rootKind: "", git: null, gitRoot: "" });
 
+// One spelling per directory on Windows (copy of lib/win-path.mjs): the native
+// realpath gives the stored case and the long form of an 8.3 name, so a cwd
+// the host wrote as `c:\work\app` or `C:\PROGRA~1\app` gets the plugin's peer.
+function upperDriveLetter(value) {
+  return String(value ?? "").replace(/^([a-z]):/u, (_, letter) => `${letter.toUpperCase()}:`);
+}
+
+function windowsRealpath(value) {
+  let resolved = realpathSync.native(value);
+  if (resolved.startsWith("\\\\?\\") && /^[A-Za-z]:/u.test(resolved.slice(4))) resolved = resolved.slice(4);
+  const drive = /^[A-Za-z]:/u.exec(value)?.[0];
+  if (drive && resolved.slice(0, 2).toUpperCase() !== drive.toUpperCase()) return value;
+  return resolved;
+}
+
+function canonicalCwd(value) {
+  const raw = String(value ?? "");
+  if (process.platform !== "win32" || !raw) return raw;
+  let resolved = raw;
+  try {
+    resolved = windowsRealpath(raw);
+  } catch { /* a directory that is gone keeps the spelling it was given */ }
+  return upperDriveLetter(resolved);
+}
+
 export function findWorkspaceRoot(cwd, env = process.env) {
   const start = String(cwd || "").trim();
   if (!start) return NO_ROOT;
@@ -396,12 +421,13 @@ export function findWorkspaceRoot(cwd, env = process.env) {
   } catch {
     return NO_ROOT;
   }
-  const home = String(env.HOME || "").trim() || homedir();
+  const home = String((process.platform === "win32" ? env.USERPROFILE : env.HOME) || "").trim() || homedir();
+  const real = process.platform === "win32" ? (p) => upperDriveLetter(windowsRealpath(p)) : realpathSync;
   let current;
   let stopAt;
   try {
-    current = realpathSync(absolute);
-    stopAt = realpathSync(home);
+    current = real(absolute);
+    stopAt = real(home);
   } catch {
     current = absolute;
     stopAt = home;
@@ -425,7 +451,7 @@ export function findWorkspaceRoot(cwd, env = process.env) {
 }
 
 export function workspaceVars(cwd, env = process.env) {
-  const key = String(cwd || "");
+  const key = canonicalCwd(String(cwd || ""));
   const { root, git, gitRoot } = findWorkspaceRoot(key, env);
   const remote = git ? normalizeGitRemote(readGitRemoteUrl(git.commonDir)) : "";
   return {

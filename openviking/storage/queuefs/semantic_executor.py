@@ -12,12 +12,15 @@ from weakref import WeakKeyDictionary
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import classify_uri
+from openviking.models.model_error import brief_for, model_error_kind
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
 from openviking.observability.reporting.token_sources import (
     bind_dashboard_token_source_type,
     get_dashboard_token_source_type,
 )
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
+from openviking.service.task_domain import make_work_error
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import (
     bind_task_context,
@@ -42,6 +45,7 @@ from openviking.telemetry import bind_ingestion_source_type, bind_telemetry, get
 from openviking.utils.content_hash import content_md5
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
+from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.utils import VikingURI
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.logger import get_logger
@@ -99,6 +103,7 @@ class SemanticTreeStats:
     in_progress_nodes: int = 0
     done_nodes: int = 0
     failures: List[str] = field(default_factory=list)
+    failure_errors: List[Dict[str, Any]] = field(default_factory=list)
     indexed_records: int = 0
 
 
@@ -383,7 +388,23 @@ class SemanticTreeExecutor:
         if self._write_embedding is not None:
             raise error
         if self._context_type == "skill":
-            self._stats.failures.append(f"{uri}: {error}")
+            message = f"{uri}: {error}"
+            self._stats.failures.append(message)
+            kind = model_error_kind(error)
+            mapped = map_upstream_model_error(error)
+            code = (
+                mapped.code
+                if mapped is not None
+                else (error.code if isinstance(error, OpenVikingError) else None)
+            )
+            self._stats.failure_errors.append(
+                make_work_error(
+                    message=message,
+                    uri=uri,
+                    err_brief=brief_for(kind.value) if kind is not None else None,
+                    code=code,
+                )
+            )
 
     async def run_file(self, parent: str, uri: str) -> None:
         """Run just this file in the caller, with no directory traversal or scheduler."""
@@ -1108,8 +1129,8 @@ class SemanticTreeExecutor:
         if not target_path:
             return True
         try:
-            current_stat = await self._viking_fs.stat(file_path, ctx=self._ctx, skip_count=True)
-            target_stat = await self._viking_fs.stat(target_path, ctx=self._ctx, skip_count=True)
+            current_stat = await self._viking_fs.stat_raw(file_path, ctx=self._ctx)
+            target_stat = await self._viking_fs.stat_raw(target_path, ctx=self._ctx)
             current_size = current_stat.get("size") if isinstance(current_stat, dict) else None
             target_size = target_stat.get("size") if isinstance(target_stat, dict) else None
             if current_size is not None and target_size is not None and current_size != target_size:
@@ -1474,6 +1495,14 @@ class SemanticTreeExecutor:
         source_root = self._semantic_resource_root or self._root_uri
         if dir_uri == source_root and self._source and "kind" in self._source:
             metadata["source"] = self._source
+        abstract_source = (
+            self._source
+            if self._source
+            and self._source.get("scope") == "document"
+            and source_root
+            and dir_uri.startswith(source_root + "/")
+            else None
+        )
         if preset_abstract:
             metadata["maintenance"] = "manual"
         if existing_raw is None and self._source_raw_contents is not None:
@@ -1495,6 +1524,7 @@ class SemanticTreeExecutor:
                 lock=self._lock,
                 log_prefix="[SemanticTree]",
                 existing_raw=existing_raw,
+                abstract_source=abstract_source,
             )
         )
         if not wrote.wrote:
@@ -1792,6 +1822,7 @@ class SemanticTreeExecutor:
             in_progress_nodes=self._stats.in_progress_nodes,
             done_nodes=self._stats.done_nodes,
             failures=list(self._stats.failures),
+            failure_errors=list(self._stats.failure_errors),
             indexed_records=self._stats.indexed_records,
         )
 

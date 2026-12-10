@@ -587,7 +587,7 @@ class WatchManager:
         try:
             if task.to_uri and not ConnectorDelegate.is_watch_auth_state(task.auth_state):
                 try:
-                    await self._viking_fs.stat(task.to_uri, ctx=self.context(task), skip_count=True)
+                    await self._viking_fs.stat_raw(task.to_uri, ctx=self.context(task))
                 except Exception as exc:
                     if not is_not_found_error(exc):
                         raise
@@ -809,7 +809,7 @@ class WatchManager:
         if status == "completed" and result.get("import_complete") is False:
             status = "partial"
         states = result.get("connector_states")
-        has_states = connector and status == "completed" and "connector_states" in result
+        has_states = connector and "connector_states" in result
         if has_states and not isinstance(states, dict):
             status, error, has_states = "failed", "connector_states must be an object", False
         if status in {"failed", "error"} and not error:

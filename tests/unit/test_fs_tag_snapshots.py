@@ -27,7 +27,7 @@ def snapshot_service():
         log=AsyncMock(return_value=[{"oid": "a" * 40}]),
         show=AsyncMock(return_value=b"restored content"),
         read_file_bytes=AsyncMock(return_value=b"restored content"),
-        stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         mkdir=AsyncMock(),
     )
     service = FSService(viking_fs=vfs)
@@ -150,9 +150,9 @@ async def test_ensure_compile_target_preserves_existing_directory(snapshot_servi
     service, vfs, ctx = snapshot_service
     uri = "viking://resources/output"
     if kind == "missing":
-        vfs.stat.side_effect = FileNotFoundError(uri)
+        vfs.stat_raw.side_effect = FileNotFoundError(uri)
     else:
-        vfs.stat.return_value = {"isDir": kind == "directory"}
+        vfs.stat_raw.return_value = {"isDir": kind == "directory"}
     service._enqueue_compile_target_tag = AsyncMock(return_value={"directory_count": 1})
     service.finalize_compile_directories = AsyncMock(side_effect=AssertionError("inline tagging"))
 

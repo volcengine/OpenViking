@@ -1,5 +1,6 @@
+import { Button } from '@arco-design/web-react';
 import { useState } from 'react';
-import { Button } from '#demo-controls';
+
 import {
   ArrowRightIcon,
   AudioIcon,

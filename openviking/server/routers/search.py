@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Search endpoints for OpenViking HTTP Server."""
 
-import asyncio
 import math
 from typing import Annotated, Any, Dict, List, Literal, Optional, Sequence, Union
 
@@ -328,16 +327,16 @@ async def _inline_read_content(
         for hit in result.get(category, [])
         if isinstance(hit, dict) and isinstance(hit.get("uri"), str)
     ]
-    semaphore = asyncio.Semaphore(10)
+    if not hits:
+        return result
 
-    async def _read(hit: Dict[str, Any]) -> None:
-        async with semaphore:
-            try:
-                hit["content"] = await service.fs.read_visible(hit["uri"], ctx=ctx)
-            except Exception:
-                pass
-
-    await asyncio.gather(*(_read(hit) for hit in hits))
+    contents = await service.fs.read_visible_many(
+        [hit["uri"] for hit in hits], ctx=ctx, acl_checked=True
+    )
+    for hit in hits:
+        content = contents.get(hit["uri"])
+        if content is not None:
+            hit["content"] = content
     return result
 
 
@@ -393,6 +392,10 @@ class GrepRequest(BaseModel):
     include_tags: bool = False
     before_context: int = Field(default=0, ge=0)
     after_context: int = Field(default=0, ge=0)
+    strict: bool = Field(
+        default=False,
+        description="Scan filesystem content without full-text candidate retrieval; limits still apply.",
+    )
 
 
 class GlobRequest(BaseModel):
@@ -647,6 +650,7 @@ async def grep(
         include_tags=request.include_tags,
         before_context=request.before_context,
         after_context=request.after_context,
+        strict=request.strict,
     )
     return Response(status="ok", result=result)
 

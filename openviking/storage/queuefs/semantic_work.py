@@ -172,9 +172,10 @@ class SkillSemanticMessageWork(SemanticMessageWork):
             return None
         # Report every file error, but settle this queue item only once.
         self.processor._merge_request_stats(self.msg.telemetry_id, error_count=len(stats.failures))
+        errors = tuple(stats.failure_errors) if stats.failure_errors else tuple(stats.failures)
         return ProcessResult.failed(
             "\n".join(stats.failures),
-            errors=tuple(stats.failures),
+            errors=errors,
         )
 
     async def reenqueue(self) -> None:
