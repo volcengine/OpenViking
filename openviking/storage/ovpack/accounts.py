@@ -17,10 +17,11 @@ from openviking.core.identifiers import (
     validate_identifier_part,
 )
 from openviking.server.account_stores.models import (
-    ACCOUNT_RESTORE_BATCH_SIZE,
-    AccountRestoreOperation,
-    AccountRestoreRecord,
+    ACCOUNT_WRITE_BATCH_SIZE,
     AccountUserState,
+    GroupCreate,
+    UserCreate,
+    UserRoleChange,
     validate_frozen_files,
 )
 from openviking.server.identity import ACCOUNT_USER_CREATION_ROLES, RequestContext, Role
@@ -220,16 +221,16 @@ class AccountRestore:
         self._before_write = before_write
 
     async def restore(self) -> None:
-        """Hold the provider's account lock across preflight and every restore batch."""
-        self.manager.require_writable()
-        async with self.manager.account_restore_guard(self.ctx.account_id):
-            users = await self.restore_identities()
-            await self.restore_frozen_files(users)
+        """Replay serially; retries recompute changes from authoritative state."""
+        users = await self.restore_identities()
+        await self.restore_frozen_files(users)
 
     async def preflight(self):
         manager, ctx = self.manager, self.ctx
         if ctx.role not in {Role.ADMIN, Role.ROOT}:
             raise PermissionDeniedError("Account restore requires ROOT or ADMIN")
+        if self.snapshot["account_id"] != ctx.account_id:
+            raise InvalidArgumentError("Account restore requires the same account_id")
         manager.require_writable()
         state = await manager.export_account_state(ctx.account_id)
         if state is None or state["status"] != "active":
@@ -293,79 +294,79 @@ class AccountRestore:
         # Read authoritative target state once, immediately before registry mutation.
         current_users, current_groups = await self.preflight()
 
-        def user_changes(phase):
-            for user in self.snapshot["users"]:
-                current = current_users.get(user["user_id"])
-                if current is None:
-                    operation, user_phase = "create_user", "create"
-                elif current["role"] != user["role"]:
-                    operation = "set_role"
-                    user_phase = "promote" if user["role"] == Role.ADMIN else "demote"
-                else:
-                    continue
-                if user_phase == phase:
-                    yield operation, {"user_id": user["user_id"], "role": user["role"]}
+        creations, promotions, demotions = [], [], []
+        for user in self.snapshot["users"]:
+            current = current_users.get(user["user_id"])
+            if current is None:
+                creations.append(UserCreate(user["user_id"], user["role"]))
+            elif current["role"] != user["role"]:
+                change = UserRoleChange(user["user_id"], user["role"])
+                (promotions if user["role"] == Role.ADMIN else demotions).append(change)
 
-        # Finish all creations and promotions before any demotion, even when the
-        # replacement admin sorts last or is in a later 100-record transaction.
-        for phase in ("create", "promote", "demote"):
-            await self._write_batches(user_changes(phase))
+        # Finish every creation and promotion before demoting any administrator.
+        account_id = self.ctx.account_id
         await self._write_batches(
-            ("create_group", {"group_id": group["group_id"]})
-            for group in self.snapshot["groups"]
-            if group["group_id"] not in current_groups
+            lambda batch: self.manager._create_user_identities(account_id, batch), creations
         )
-
-        def membership_changes(operation):
-            for group in self.snapshot["groups"]:
-                group_id = group["group_id"]
-                current = set(current_groups.get(group_id, []))
-                wanted = set(group["members"])
-                changes = current - wanted if operation == "remove_member" else wanted - current
-                for user_id in sorted(changes):
-                    yield operation, {"group_id": group_id, "user_id": user_id}
-
-        for operation in ("remove_member", "add_member"):
-            await self._write_batches(membership_changes(operation))
+        for changes in (promotions, demotions):
+            await self._write_batches(
+                lambda batch: self.manager.set_roles(account_id, batch), changes
+            )
+        await self._write_batches(
+            lambda batch: self.manager.create_groups(account_id, batch),
+            [
+                GroupCreate(group["group_id"])
+                for group in self.snapshot["groups"]
+                if group["group_id"] not in current_groups
+            ],
+        )
+        for group in self.snapshot["groups"]:
+            group_id = group["group_id"]
+            current = set(current_groups.get(group_id, []))
+            wanted = set(group["members"])
+            await self._write_batches(
+                lambda batch, group_id=group_id: self.manager.remove_group_members(
+                    account_id, group_id, batch
+                ),
+                sorted(current - wanted),
+            )
+            await self._write_batches(
+                lambda batch, group_id=group_id: self.manager.add_group_members(
+                    account_id, group_id, batch
+                ),
+                sorted(wanted - current),
+            )
         return current_users
 
-    async def _write_batches(self, changes) -> None:
-        """Write at most 100 changed rows, then pause outside the transaction."""
-        operation: AccountRestoreOperation | None = None
-        batch: list[AccountRestoreRecord] = []
-        for next_operation, record in changes:
-            if batch and (next_operation != operation or len(batch) == ACCOUNT_RESTORE_BATCH_SIZE):
-                await self._write_batch(operation, batch)
-                batch = []
-            operation = next_operation
-            batch.append(record)
-        if batch:
-            await self._write_batch(operation, batch)
-
-    async def _write_batch(
-        self, operation: AccountRestoreOperation, batch: list[AccountRestoreRecord]
-    ) -> None:
+    async def _before_mutation(self) -> None:
         if self._before_write is not None:
-            await self._before_write()
-            self._before_write = None
-        await self.manager.restore_batch(self.ctx.account_id, operation, batch)
-        await asyncio.sleep(0.1)
+            callback, self._before_write = self._before_write, None
+            await callback()
+
+    async def _write_batches(self, write, records) -> None:
+        """Commit at most 100 records, then yield outside the transaction."""
+        for offset in range(0, len(records), ACCOUNT_WRITE_BATCH_SIZE):
+            await self._before_mutation()
+            await write(records[offset : offset + ACCOUNT_WRITE_BATCH_SIZE])
+            await asyncio.sleep(0.1)
 
     async def restore_frozen_files(self, current_users: dict[str, AccountUserState]) -> None:
-        """Replay restrictions using preflight state; identity writes preserve it."""
+        """Use the existing atomic frozen-file core for historical restrictions."""
+        from openviking.server.account_stores.models import _FrozenFilePolicy
 
-        def changes():
-            for user in self.snapshot["users"]:
-                user_id = user["user_id"]
-                current_user = current_users.get(user_id)
-                current = set(current_user["frozen_files"]) if current_user else set()
-                wanted = set(user["frozen_files"])
-                for frozen, paths in ((False, current - wanted), (True, wanted - current)):
-                    for uri in sorted(paths):
-                        path = uri[len(f"viking://user/{user_id}/") :]
-                        yield (
-                            "restore_frozen_file",
-                            {"user_id": user_id, "path": path, "frozen": frozen},
-                        )
-
-        await self._write_batches(changes())
+        for user in self.snapshot["users"]:
+            user_id = user["user_id"]
+            current_user = current_users.get(user_id)
+            current = set(current_user["frozen_files"]) if current_user else set()
+            wanted = set(user["frozen_files"])
+            for frozen, paths in ((False, current - wanted), (True, wanted - current)):
+                for uri in sorted(paths):
+                    await self._before_mutation()
+                    await self.manager.set_frozen_file(
+                        self.ctx.account_id,
+                        user_id,
+                        uri[len(f"viking://user/{user_id}/") :],
+                        frozen,
+                        _policy=_FrozenFilePolicy.RESTORE,
+                    )
+                    await asyncio.sleep(0.1)

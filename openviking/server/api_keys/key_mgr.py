@@ -22,6 +22,7 @@ from openviking.server.account_stores.models import (
     UserCreate,
     UserRoleChange,
     UserSummary,
+    _FrozenFilePolicy,
 )
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking_cli.exceptions import (
@@ -376,13 +377,21 @@ class APIKeyManager:
         }
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
     ) -> tuple[str, ...]:
         self.require_writable()
         if self._data_policies is not None:
             self._data_policies.invalidate_frozen(account_id, user_id)
         try:
-            return await self._store.set_frozen_file(account_id, user_id, path, frozen)
+            return await self._store.set_frozen_file(
+                account_id, user_id, path, frozen, _policy=_policy
+            )
         finally:
             if self._data_policies is not None:
                 self._data_policies.invalidate_frozen(account_id, user_id)

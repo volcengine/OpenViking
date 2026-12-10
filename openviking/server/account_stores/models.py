@@ -3,6 +3,7 @@
 """Data structures returned by account storage operations."""
 
 from dataclasses import dataclass
+from enum import Enum
 from typing import Literal, TypedDict
 
 from openviking.core.global_policy import GlobalPolicyError, validate_global_policy_path
@@ -13,6 +14,14 @@ from openviking.core.identifiers import (
 )
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking_cli.exceptions import InvalidArgumentError
+
+
+class _FrozenFilePolicy(Enum):
+    """Internal policy; restore callers preflight account and authority."""
+
+    USER_ONLY = "user_only"
+    RESTORE = "restore"
+
 
 MAX_FROZEN_FILES = 10
 ACCOUNT_WRITE_BATCH_SIZE = 100

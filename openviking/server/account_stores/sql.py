@@ -45,6 +45,7 @@ from openviking.server.account_stores.models import (
     UserRoleChange,
     UsersPage,
     UserSummary,
+    _FrozenFilePolicy,
     frozen_file_uri,
     update_frozen_files,
     validate_frozen_files,
@@ -687,7 +688,13 @@ class SQLAccountStore(AccountStore):
         }
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
     ) -> tuple[str, ...]:
         uri = frozen_file_uri(user_id, path)
         async with self._transaction() as session:
@@ -702,7 +709,7 @@ class SQLAccountStore(AccountStore):
             user = await self._lock_user(session, account, user_id)
             if frozen:
                 self._require_active(user)
-                if user.role != Role.USER:
+                if _policy is not _FrozenFilePolicy.RESTORE and user.role != Role.USER:
                     raise PermissionDeniedError("Frozen files require a USER target")
             await session.refresh(user, ["frozen_files"])
             paths = update_frozen_files(

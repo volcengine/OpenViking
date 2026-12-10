@@ -7,13 +7,15 @@ import json
 import os
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+import pytest_asyncio
 
+from openviking.server.account_stores.models import UserCreate
 from openviking.server.identity import Role
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.storage.errors import ResourceBusyError
 from openviking.storage.ovpack import operations
 from openviking.storage.ovpack.accounts import (
     AccountRestore,
@@ -37,25 +39,42 @@ from tests.misc.test_ovpack_account_export import (
 from tests.misc.test_ovpack_account_export import (
     registry_fs as registry_fs,
 )
+from tests.server.account_store_fakes import InMemoryAGFS
+
+
+@pytest_asyncio.fixture
+async def target_manager():
+    targets = []
+
+    async def create():
+        target = build_api_key_manager(
+            root_key="root-secret", viking_fs=SimpleNamespace(agfs=InMemoryAGFS())
+        )
+        await target.load()
+        await target.register_user("default", "admin", Role.ADMIN)
+        targets.append(target)
+        return target
+
+    yield create
+    for target in targets:
+        await target.close()
 
 
 @pytest.mark.asyncio
 async def test_preflight_blocks_all_admin_demotions_before_any_batch(manager, monkeypatch):
-    await manager.restore_batch(
-        "default",
-        "create_user",
-        [{"user_id": f"admin{i:03}", "role": "admin"} for i in range(100)],
+    await manager._create_user_identities(
+        "default", [UserCreate(f"admin{i:03}", "admin") for i in range(100)]
     )
     before = (await manager.export_account_state("default"))["users"]
     snapshot = {
         "version": 1,
-        "account_id": "source",
+        "account_id": "default",
         "users": [{"user_id": user_id, "role": "user", "frozen_files": []} for user_id in before],
         "groups": [],
     }
-    write = AsyncMock(wraps=manager.restore_batch)
+    write = AsyncMock(wraps=manager._create_user_identities)
     before_write = AsyncMock()
-    monkeypatch.setattr(manager, "restore_batch", write)
+    monkeypatch.setattr(manager, "_create_user_identities", write)
     with pytest.raises(FailedPreconditionError, match="last active account admin"):
         await AccountRestore(
             manager, context(role=Role.ROOT), snapshot, before_write=before_write
@@ -78,7 +97,7 @@ async def test_preflight_does_not_count_an_admin_pending_deletion(manager):
     before = (await manager.export_account_state("default"))["users"]
     snapshot = {
         "version": 1,
-        "account_id": "source",
+        "account_id": "default",
         "groups": [],
         "users": [{"user_id": "operator", "role": "user", "frozen_files": []}],
     }
@@ -96,15 +115,15 @@ async def test_preflight_rejects_long_new_user_before_creating_prior_batches(man
     before = (await manager.export_account_state("default"))["users"]
     snapshot = {
         "version": 1,
-        "account_id": "source",
+        "account_id": "default",
         "users": [
             *[{"user_id": f"u{i:03}", "role": "user", "frozen_files": []} for i in range(101)],
             {"user_id": "z" * 65, "role": "user", "frozen_files": []},
         ],
         "groups": [],
     }
-    write, before_write = AsyncMock(wraps=manager.restore_batch), AsyncMock()
-    monkeypatch.setattr(manager, "restore_batch", write)
+    write, before_write = AsyncMock(wraps=manager._create_user_identities), AsyncMock()
+    monkeypatch.setattr(manager, "_create_user_identities", write)
     with pytest.raises(InvalidArgumentError, match="64 characters"):
         await AccountRestore(
             manager, context(), snapshot, before_write=before_write
@@ -119,7 +138,7 @@ async def test_preflight_rejects_long_new_user_before_creating_prior_batches(man
 
 @pytest.mark.asyncio
 async def test_bundle_rejects_overwrite_and_preserves_restorable_backup(
-    manager, tmp_path, monkeypatch
+    target_manager, manager, tmp_path, monkeypatch
 ):
     await seed_registry(manager)
     service = pack_service(None, manager)
@@ -136,9 +155,10 @@ async def test_bundle_rejects_overwrite_and_preserves_restorable_backup(
         open_part.assert_not_called()
     assert {path.name: path.read_bytes() for path in directory.iterdir()} == original
 
-    await manager.create_account("fresh", "admin")
-    await service.restore_ovpack_bundle(archive, context("fresh", role=Role.ROOT))
-    restored = await manager.export_account_state("fresh")
+    manager = await target_manager()
+    service = pack_service(None, manager)
+    await service.restore_ovpack_bundle(archive, context(role=Role.ROOT))
+    restored = await manager.export_account_state("default")
     assert restored["groups"]["team"] == ["reader", "userA"]
     assert restored["users"]["reader"]["frozen_files"] == (
         "viking://user/reader/settings/locked.md",
@@ -147,7 +167,9 @@ async def test_bundle_rejects_overwrite_and_preserves_restorable_backup(
 
 
 @pytest.mark.asyncio
-async def test_concurrent_bundle_backups_claim_output_directory_once(manager, tmp_path):
+async def test_concurrent_bundle_backups_claim_output_directory_once(
+    target_manager, manager, tmp_path
+):
     service = pack_service(None, manager)
     results = await asyncio.gather(
         account_archive(service, tmp_path, bundle=True),
@@ -157,13 +179,18 @@ async def test_concurrent_bundle_backups_claim_output_directory_once(manager, tm
     archives = [result for result in results if isinstance(result, str)]
     assert len(archives) == 1
     assert sum(isinstance(result, ConflictError) for result in results) == 1
-    await manager.create_account("fresh", "admin")
-    await service.restore_ovpack_bundle(archives[0], context("fresh", role=Role.ROOT))
-    assert (await manager.export_account_state("fresh"))["users"]["operator"]["role"] == Role.ADMIN
+    manager = await target_manager()
+    service = pack_service(None, manager)
+    await service.restore_ovpack_bundle(archives[0], context(role=Role.ROOT))
+    assert (await manager.export_account_state("default"))["users"]["operator"][
+        "role"
+    ] == Role.ADMIN
 
 
 @pytest.mark.asyncio
-async def test_backup_creates_parent_and_replaces_completed_archive(manager, tmp_path):
+async def test_backup_creates_parent_and_replaces_completed_archive(
+    target_manager, manager, tmp_path
+):
     service = pack_service(None, manager)
     directory = tmp_path / "new"
     path = await account_archive(service, directory)
@@ -171,35 +198,37 @@ async def test_backup_creates_parent_and_replaces_completed_archive(manager, tmp
     await seed_registry(manager)
     assert await service.backup_ovpack(path, context(), backup_type="account") == path
     assert Path(path).read_bytes() != original
-    await manager.create_account("fresh", "admin")
-    await service.restore_ovpack(path, context("fresh", role=Role.ROOT))
-    assert (await manager.export_account_state("fresh"))["groups"]["team"] == ["reader", "userA"]
+    manager = await target_manager()
+    service = pack_service(None, manager)
+    await service.restore_ovpack(path, context(role=Role.ROOT))
+    assert (await manager.export_account_state("default"))["groups"]["team"] == ["reader", "userA"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bundle", [False, True])
 @pytest.mark.parametrize("existing", [False, True])
-async def test_freeze_promote_backup_restore(manager, tmp_path, bundle, existing):
+async def test_freeze_promote_backup_restore(target_manager, manager, tmp_path, bundle, existing):
     await manager.register_user("default", "reader", Role.USER)
     await manager.set_frozen_file("default", "reader", "settings/locked.md", True)
     await manager.set_role("default", "reader", Role.ADMIN)
     service = pack_service(None, manager)
     archive = await account_archive(service, tmp_path, bundle)
-    await manager.create_account("fresh", "admin")
+    manager = await target_manager()
+    service = pack_service(None, manager)
     if existing:
-        await manager.register_user("fresh", "reader", Role.ADMIN)
+        await manager.register_user("default", "reader", Role.ADMIN)
     restore = service.restore_ovpack_bundle if bundle else service.restore_ovpack
-    await restore(archive, context("fresh", role=Role.ROOT))
-    user = (await manager.export_account_state("fresh"))["users"]["reader"]
+    await restore(archive, context(role=Role.ROOT))
+    user = (await manager.export_account_state("default"))["users"]["reader"]
     assert user["role"] == "admin"
     assert user["frozen_files"] == ("viking://user/reader/settings/locked.md",)
     with pytest.raises(PermissionDeniedError):
-        await manager.set_frozen_file("fresh", "reader", "settings/new.md", True)
+        await manager.set_frozen_file("default", "reader", "settings/new.md", True)
 
 
 @pytest.mark.asyncio
 async def test_single_restore_retains_validated_snapshot_after_path_replacement(
-    manager, tmp_path, monkeypatch
+    target_manager, manager, tmp_path, monkeypatch
 ):
     await seed_registry(manager)
     service = pack_service(None, manager)
@@ -207,7 +236,8 @@ async def test_single_restore_retains_validated_snapshot_after_path_replacement(
     await manager.register_user("default", "replacement-user", Role.USER)
     await manager.remove_group_members("default", "team", ["reader"])
     second = await account_archive(service, tmp_path / "second")
-    await manager.create_account("fresh", "admin")
+    manager = await target_manager()
+    service = pack_service(None, manager)
     validate = operations.validate_manifest_content
 
     def replace_after_validation(zf, manifest, *args):
@@ -218,8 +248,8 @@ async def test_single_restore_retains_validated_snapshot_after_path_replacement(
         return result
 
     monkeypatch.setattr(operations, "validate_manifest_content", replace_after_validation)
-    await service.restore_ovpack(first, context("fresh", role=Role.ROOT))
-    restored = await manager.export_account_state("fresh")
+    await service.restore_ovpack(first, context(role=Role.ROOT))
+    restored = await manager.export_account_state("default")
     assert "replacement-user" not in restored["users"]
     assert restored["groups"]["team"] == ["reader", "userA"]
     assert restored["users"]["reader"]["frozen_files"] == (
@@ -230,12 +260,13 @@ async def test_single_restore_retains_validated_snapshot_after_path_replacement(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("field", ["size", "sha256"])
 async def test_single_restore_rechecks_copied_snapshot_before_mutation(
-    manager, tmp_path, monkeypatch, field
+    target_manager, manager, tmp_path, monkeypatch, field
 ):
     service = pack_service(None, manager)
     archive = await account_archive(service, tmp_path)
-    await manager.create_account("fresh", "admin")
-    before = await manager.export_account_state("fresh")
+    manager = await target_manager()
+    service = pack_service(None, manager)
+    before = await manager.export_account_state("default")
     validate = operations.validate_manifest_content
 
     def change_expected_after_validation(zf, manifest, *args):
@@ -247,23 +278,24 @@ async def test_single_restore_rechecks_copied_snapshot_before_mutation(
             manifest["account"]["sha256"] = ("0" if digest[0] != "0" else "1") + digest[1:]
         return result
 
-    write = AsyncMock(wraps=manager.restore_batch)
+    write = AsyncMock(wraps=manager._create_user_identities)
     monkeypatch.setattr(operations, "validate_manifest_content", change_expected_after_validation)
-    monkeypatch.setattr(manager, "restore_batch", write)
+    monkeypatch.setattr(manager, "_create_user_identities", write)
     with pytest.raises(InvalidArgumentError, match="account checksum"):
-        await service.restore_ovpack(archive, context("fresh", role=Role.ROOT))
+        await service.restore_ovpack(archive, context(role=Role.ROOT))
     write.assert_not_awaited()
-    assert await manager.export_account_state("fresh") == before
+    assert await manager.export_account_state("default") == before
 
 
 @pytest.mark.asyncio
 async def test_cancelled_single_restore_keeps_reader_open_until_copy_finishes(
-    manager, tmp_path, monkeypatch
+    target_manager, manager, tmp_path, monkeypatch
 ):
     service = pack_service(None, manager)
     archive = await account_archive(service, tmp_path)
-    await manager.create_account("fresh", "admin")
-    before = await manager.export_account_state("fresh")
+    manager = await target_manager()
+    service = pack_service(None, manager)
+    before = await manager.export_account_state("default")
     entered, release = threading.Event(), threading.Event()
     read = operations.read_archive_account
     readers = []
@@ -276,7 +308,7 @@ async def test_cancelled_single_restore_keeps_reader_open_until_copy_finishes(
         return read(sources, **kwargs)
 
     monkeypatch.setattr(operations, "read_archive_account", hold_copy)
-    task = asyncio.create_task(service.restore_ovpack(archive, context("fresh", role=Role.ROOT)))
+    task = asyncio.create_task(service.restore_ovpack(archive, context(role=Role.ROOT)))
     try:
         assert await asyncio.to_thread(entered.wait, 5)
         task.cancel()
@@ -288,93 +320,74 @@ async def test_cancelled_single_restore_keeps_reader_open_until_copy_finishes(
         with pytest.raises(asyncio.CancelledError):
             await task
     assert readers[0].fp is None
-    assert await manager.export_account_state("fresh") == before
+    assert await manager.export_account_state("default") == before
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bundle", [False, True])
-async def test_account_restores_exclude_peers_until_all_batches_finish(
-    manager, registry_fs, tmp_path, bundle
+async def test_cancelled_restore_recomputes_remaining_changes(
+    manager, target_manager, tmp_path, bundle
 ):
     await seed_registry(manager)
+    archive = await account_archive(pack_service(None, manager), tmp_path, bundle)
+    manager = await target_manager()
+    service = pack_service(None, manager)
+    create = manager._create_user_identities
+    committed = asyncio.Event()
+
+    async def cancel_after_commit(*args):
+        await create(*args)
+        committed.set()
+        raise asyncio.CancelledError()
+
+    manager._create_user_identities = cancel_after_commit
+    restore = service.restore_ovpack_bundle if bundle else service.restore_ovpack
+    with pytest.raises(asyncio.CancelledError):
+        await restore(archive, context(role=Role.ROOT))
+    assert committed.is_set()
+    manager._create_user_identities = create
+    keys_before = await manager.list_users_page("default", limit=100)
+    await restore(archive, context(role=Role.ROOT))
+    assert (await manager.export_account_state("default"))["groups"]["team"] == ["reader", "userA"]
+    create = AsyncMock(wraps=create)
+    manager._create_user_identities = create
+    await restore(archive, context(role=Role.ROOT))
+    create.assert_not_awaited()
+    assert await manager.list_users_page("default", limit=100) == keys_before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", [Role.ADMIN, Role.ROOT])
+async def test_cross_account_restore_rejected_before_target_read(manager, monkeypatch, role):
+    snapshot = {"version": 1, "account_id": "other", "users": [], "groups": []}
+    read = AsyncMock()
+    monkeypatch.setattr(manager, "export_account_state", read)
+    with pytest.raises(InvalidArgumentError, match="same account_id"):
+        await AccountRestore(manager, context(role=role), snapshot).restore()
+    read.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bundle", [False, True])
+@pytest.mark.parametrize("on_conflict", ["fail", "overwrite", "skip"])
+async def test_account_restore_rejects_explicit_conflict_option(
+    manager, tmp_path, bundle, on_conflict
+):
     service = pack_service(None, manager)
     archive = await account_archive(service, tmp_path, bundle)
-    await manager.create_account("fresh", "admin")
-    peer = build_api_key_manager(root_key="root-secret", viking_fs=registry_fs)
-    await peer.load()
-    peer_service = pack_service(None, peer)
-    entered, release = asyncio.Event(), asyncio.Event()
-
-    async def hold_first_write(*args):
-        entered.set()
-        await release.wait()
-
+    before = await manager.export_account_state("default")
     restore = service.restore_ovpack_bundle if bundle else service.restore_ovpack
-    peer_restore = peer_service.restore_ovpack_bundle if bundle else peer_service.restore_ovpack
-    task = asyncio.create_task(
-        restore(archive, context("fresh", role=Role.ROOT), on_write=hold_first_write)
-    )
-    try:
-        await asyncio.wait_for(entered.wait(), 5)
-        with pytest.raises((ResourceBusyError, TimeoutError)):
-            await peer_restore(archive, context("fresh", role=Role.ROOT))
-        # Another account is independent, including through a different manager.
-        await peer_restore(archive, context(role=Role.ROOT))
-        release.set()
-        await task
-        await peer_restore(archive, context("fresh", role=Role.ROOT))
-        assert (await peer.export_account_state("fresh"))["groups"]["team"] == ["reader", "userA"]
-        assert not registry_fs.agfs._leases
-    finally:
-        release.set()
-        await task
-        await peer.close()
+    with pytest.raises(InvalidArgumentError, match="on_conflict"):
+        await restore(archive, context(), on_conflict=on_conflict)
+    assert await manager.export_account_state("default") == before
 
 
 @pytest.mark.asyncio
-async def test_overlapping_different_membership_snapshots_cannot_both_succeed(manager):
-    for user_id in ("alice", "bob"):
-        await manager.register_user("default", user_id, Role.USER)
-    await manager.create_group("default", "team")
-
-    def snapshot(member):
-        return {
-            "version": 1,
-            "account_id": "source",
-            "users": [
-                {"user_id": user_id, "role": "user", "frozen_files": []}
-                for user_id in ("alice", "bob")
-            ],
-            "groups": [{"group_id": "team", "members": [member]}],
-        }
-
-    entered, release = asyncio.Event(), asyncio.Event()
-
-    async def hold():
-        entered.set()
-        await release.wait()
-
-    task = asyncio.create_task(
-        AccountRestore(manager, context(), snapshot("alice"), before_write=hold).restore()
-    )
-    try:
-        await asyncio.wait_for(entered.wait(), 5)
-        with pytest.raises((ResourceBusyError, TimeoutError)):
-            await AccountRestore(manager, context(), snapshot("bob")).restore()
-    finally:
-        release.set()
-        await task
-    assert (await manager.export_account_state("default"))["groups"]["team"] == ["alice"]
-    await AccountRestore(manager, context(), snapshot("bob")).restore()
-    assert (await manager.export_account_state("default"))["groups"]["team"] == ["bob"]
-
-
-@pytest.mark.asyncio
-async def test_cancelled_restore_releases_account_lock(manager, registry_fs):
+async def test_cancelled_restore_before_mutation_can_retry(manager, registry_fs):
     entered = asyncio.Event()
     snapshot = {
         "version": 1,
-        "account_id": "source",
+        "account_id": "default",
         "users": [{"user_id": "reader", "role": "user", "frozen_files": []}],
         "groups": [],
     }
@@ -397,7 +410,7 @@ async def test_cancelled_restore_releases_account_lock(manager, registry_fs):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("corrupt", [False, True])
 async def test_bundle_account_checksum_accepts_uppercase_but_rejects_corruption(
-    manager, tmp_path, corrupt
+    target_manager, manager, tmp_path, corrupt
 ):
     service = pack_service(None, manager)
     archive = await account_archive(service, tmp_path, bundle=True)
@@ -408,11 +421,12 @@ async def test_bundle_account_checksum_accepts_uppercase_but_rejects_corruption(
         ("0" if digest[0] != "0" else "1") + digest[1:] if corrupt else digest
     )
     Path(archive).write_text(json.dumps(manifest))
-    await manager.create_account("fresh", "admin")
+    manager = await target_manager()
+    service = pack_service(None, manager)
     if corrupt:
         with pytest.raises(InvalidArgumentError, match="account checksum"):
-            await service.restore_ovpack_bundle(archive, context("fresh", role=Role.ROOT))
-        assert "operator" not in (await manager.export_account_state("fresh"))["users"]
+            await service.restore_ovpack_bundle(archive, context(role=Role.ROOT))
+        assert "operator" not in (await manager.export_account_state("default"))["users"]
     else:
-        await service.restore_ovpack_bundle(archive, context("fresh", role=Role.ROOT))
-        assert "operator" in (await manager.export_account_state("fresh"))["users"]
+        await service.restore_ovpack_bundle(archive, context(role=Role.ROOT))
+        assert "operator" in (await manager.export_account_state("default"))["users"]

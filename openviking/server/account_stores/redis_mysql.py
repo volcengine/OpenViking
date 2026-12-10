@@ -27,6 +27,7 @@ from openviking.server.account_stores.models import (
     UserRoleChange,
     UsersPage,
     UserSummary,
+    _FrozenFilePolicy,
 )
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.redis_runtime import (
@@ -753,11 +754,17 @@ class RedisMySQLAccountStore(AccountStore):
         return await self._read_mysql(lambda: self._mysql.list_frozen_files(account_id))
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
     ) -> tuple[str, ...]:
         return await self._mutate_account(
             account_id,
-            lambda: self._mysql.set_frozen_file(account_id, user_id, path, frozen),
+            lambda: self._mysql.set_frozen_file(account_id, user_id, path, frozen, _policy=_policy),
             user_id=user_id,
         )
 

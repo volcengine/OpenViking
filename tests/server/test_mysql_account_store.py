@@ -86,24 +86,6 @@ async def test_mysql_restore_with_small_business_pool(mysql_accounts, pool_size,
     await assert_small_pool_restore(manager, pool_size, concurrent)
 
 
-async def test_mysql_restore_guard_excludes_peer_and_allows_batch_transactions(mysql_accounts):
-    first, peer = await mysql_accounts(), await mysql_accounts()
-    async with first.account_restore_guard("default"):
-        with pytest.raises(FailedPreconditionError, match="Another account restore"):
-            async with peer.account_restore_guard("default"):
-                pytest.fail("peer entered an active restore")
-        await first.restore_batch(
-            "default", "create_user", [{"user_id": "restored", "role": "user"}]
-        )
-        async with peer.account_restore_guard("other"):
-            pass
-    with pytest.raises(RuntimeError):
-        async with peer.account_restore_guard("default"):
-            raise RuntimeError("restore interrupted")
-    async with first.account_restore_guard("default"):
-        assert "restored" in (await first.export_account_state("default"))["users"]
-
-
 @pytest.mark.parametrize("replacement", ["create", "promote", "mixed"])
 async def test_mysql_restore_replaces_sole_admin_across_batches(mysql_accounts, replacement):
     manager = await mysql_accounts()
@@ -111,14 +93,12 @@ async def test_mysql_restore_replaces_sole_admin_across_batches(mysql_accounts, 
     users = [{"user_id": f"z{i:03}", "role": "admin", "frozen_files": []} for i in range(101)]
     existing = users if replacement == "promote" else users[-1:] if replacement == "mixed" else []
     for offset in range(0, len(existing), 100):
-        await manager.restore_batch(
-            "acme",
-            "create_user",
-            [{"user_id": u["user_id"], "role": "user"} for u in existing[offset : offset + 100]],
+        await manager._create_user_identities(
+            "acme", [UserCreate(u["user_id"], "user") for u in existing[offset : offset + 100]]
         )
     snapshot = {
         "version": 1,
-        "account_id": "source",
+        "account_id": "acme",
         "groups": [],
         "users": [
             {"user_id": "a-admin", "role": "user", "frozen_files": []},
@@ -134,8 +114,8 @@ async def test_mysql_restore_replaces_sole_admin_across_batches(mysql_accounts, 
     for user in snapshot["users"]:
         user["role"] = "user"
     before_write = AsyncMock()
-    batches = AsyncMock(wraps=manager.restore_batch)
-    manager.restore_batch = batches
+    batches = AsyncMock(wraps=manager.set_roles)
+    manager.set_roles = batches
     with pytest.raises(FailedPreconditionError, match="last active account admin"):
         await AccountRestore(manager, ctx, snapshot, before_write=before_write).restore_identities()
     before_write.assert_not_awaited()

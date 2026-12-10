@@ -1526,6 +1526,8 @@ async def restore_ovpack(
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
         selected_type = restore_type(manifest, backup_type, data_options)
         if selected_type == "account":
+            if on_conflict is not None:
+                raise InvalidArgumentError("on_conflict is not supported for account restore")
             # Keep the validated reader alive until copying finishes, including
             # when cancellation arrives while its worker thread is still active.
             snapshot = await run_to_completion(
@@ -1920,6 +1922,8 @@ async def restore_ovpack_bundle(
         incoming,
     ):
         if selected_type == "account":
+            if on_conflict is not None:
+                raise InvalidArgumentError("on_conflict is not supported for account restore")
             snapshot = await asyncio.to_thread(
                 read_archive_account,
                 [(paths[index], base_name, manifest) for index, manifest, _, _ in archives],

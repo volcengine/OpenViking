@@ -32,6 +32,7 @@ from openviking.server.account_stores.models import (
     UserRoleChange,
     UsersPage,
     UserSummary,
+    _FrozenFilePolicy,
     frozen_file_uri,
     update_frozen_files,
     validate_frozen_files,
@@ -1281,6 +1282,7 @@ class FileStore(AccountStore):
         expected_api_keys: dict[str, str] | None = None,
         lease_ref: object | None = None,
         frozen_change: tuple[str, str, bool] | None = None,
+        frozen_policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
         credential_change: tuple[str, str, str, bool] | None = None,
     ) -> tuple[str, ...] | None:
         """Merge targeted user mutations, or initialize a newly created account."""
@@ -1361,7 +1363,10 @@ class FileStore(AccountStore):
                 if frozen:
                     if target_user.get("deletion"):
                         raise FailedPreconditionError("User deletion is in progress")
-                    if target_user.get("role", "user") != Role.USER:
+                    if (
+                        frozen_policy is not _FrozenFilePolicy.RESTORE
+                        and target_user.get("role", "user") != Role.USER
+                    ):
                         raise PermissionDeniedError("Frozen files require a USER target")
                 paths = update_frozen_files(
                     target_user.get("frozen_files", []), user_id, uri, frozen
@@ -1598,13 +1603,21 @@ class FileStore(AccountStore):
         }
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
     ) -> tuple[str, ...]:
         self._require_writable()
         uri = frozen_file_uri(user_id, path)
         if error := validate_account_id(account_id):
             raise InvalidArgumentError(error)
-        paths = await self._save_users_json(account_id, frozen_change=(user_id, uri, frozen))
+        paths = await self._save_users_json(
+            account_id, frozen_change=(user_id, uri, frozen), frozen_policy=_policy
+        )
         assert paths is not None
         return paths
 
