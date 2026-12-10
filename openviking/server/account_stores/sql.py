@@ -816,7 +816,8 @@ class SQLAccountStore(AccountStore):
                     insert(User.__table__), [self._user_values(account, record) for record in users]
                 )
         except IntegrityError as exc:
-            raise AlreadyExistsError(users[0].user_id, "user") from exc
+            resource = users[0].user_id if len(users) == 1 else "<batch>"
+            raise AlreadyExistsError(resource, "user") from exc
 
     async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
         validate_write_batch(changes, UserRoleChange, user_id_max_length=_SQL_IDENTIFIER_MAX_LENGTH)
@@ -876,7 +877,8 @@ class SQLAccountStore(AccountStore):
                     ],
                 )
         except IntegrityError as exc:
-            raise AlreadyExistsError(groups[0].group_id, "group") from exc
+            resource = groups[0].group_id if len(groups) == 1 else "<batch>"
+            raise AlreadyExistsError(resource, "group") from exc
 
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
         await self.create_users(account_id, [UserCreate(user_id, role)])
