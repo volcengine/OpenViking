@@ -589,6 +589,23 @@ class CompileStateStore:
         finally:
             await self._agfs.pathlock_release(lease)
 
+    @staticmethod
+    def nodes_path(account_id: str, task_id: str) -> str:
+        """The file holding one task's compile graph, next to the other compile state."""
+        return f"/local/{account_id}/_system/compile/nodes/{validate_task_id(task_id)}.json"
+
+    async def list_nodes(self, account_id: str, task_id: str) -> list[dict]:
+        return await self.read_json(self.nodes_path(account_id, task_id)) or []
+
+    async def replace_nodes(self, account_id: str, task_id: str, nodes: list[dict]) -> None:
+        path = self.nodes_path(account_id, task_id)
+        async with self.locked(path) as lease:
+            await self.write_json(path, nodes, lease)
+
+    async def delete_nodes(self, account_id: str, task_id: str) -> None:
+        async with self.locked(self.nodes_path(account_id, task_id)) as lease:
+            await self._delete_file(self.nodes_path(account_id, task_id), lease)
+
     async def create(
         self,
         account_id: str,

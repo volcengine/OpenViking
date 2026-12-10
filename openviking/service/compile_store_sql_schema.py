@@ -153,3 +153,63 @@ def make_compile_tables(
         **(options if is_mysql else {}),
     )
     return configs, runs
+
+
+def make_compile_nodes_table(prefix: object = "ov_compile", dialect: str = "mysql") -> Table:
+    """One row per node of a compile graph, keyed by the task that owns it."""
+    if dialect not in {"mysql", "postgresql", "sqlite"}:
+        raise ValueError(f"Unsupported Compile SQL dialect: {dialect}")
+    maximum = {"postgresql": 63, "mysql": 64, "sqlite": 64}[dialect] - len("_nodes")
+    if (
+        not isinstance(prefix, str)
+        or len(prefix) > maximum
+        or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", prefix)
+    ):
+        raise ValueError(
+            f"compile_store.table must be a 1–{maximum} character ASCII SQL identifier prefix"
+        )
+    metadata = MetaData()
+    is_mysql = dialect == "mysql"
+    json_type = postgresql.JSONB if dialect == "postgresql" else mysql.JSON if is_mysql else JSON
+    timestamp = mysql.DOUBLE(asdecimal=False) if is_mysql else Double()
+
+    def unicode_text(length: int) -> String:
+        return (
+            mysql.VARCHAR(length, charset="utf8mb4", collation="utf8mb4_bin")
+            if is_mysql
+            else String(length, collation="C" if dialect == "postgresql" else None)
+        )
+
+    def ascii_text(length: int) -> String:
+        return (
+            mysql.VARCHAR(length, charset="ascii", collation="ascii_bin")
+            if is_mysql
+            else String(length, collation="C" if dialect == "postgresql" else None)
+        )
+
+    options = {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4", "mysql_collate": "utf8mb4_bin", "mysql_row_format": "DYNAMIC"}
+    return Table(
+        f"{prefix}_nodes",
+        metadata,
+        Column("service_name", ascii_text(255), primary_key=True),
+        Column("task_id", ascii_text(68), primary_key=True),
+        Column("node_id", ascii_text(64), primary_key=True),
+        Column("kind", unicode_text(16), nullable=False),
+        Column("status", ascii_text(16), nullable=False),
+        Column("group_key", unicode_text(255)),
+        Column("depends_on", json_type, nullable=False),
+        Column("manifest_uri", Text, nullable=False),
+        Column("output_uri", Text, nullable=False),
+        Column("session_id", unicode_text(255)),
+        Column("attempt", Integer, nullable=False, default=0),
+        Column("payload", json_type(none_as_null=True)),
+        Column("created_at", timestamp, nullable=False),
+        Column("updated_at", timestamp, nullable=False),
+        Index(
+            "ix_compile_nodes_status" if is_mysql else f"ix_{prefix}_nodes_status",
+            "service_name",
+            "task_id",
+            "status",
+        ),
+        **(options if is_mysql else {}),
+    )

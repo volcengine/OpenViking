@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
@@ -19,7 +20,7 @@ from openviking.core.identifiers import (
     validate_identifier_length,
     validate_user_id,
 )
-from openviking.service.compile_store_sql_schema import make_compile_tables
+from openviking.service.compile_store_sql_schema import make_compile_nodes_table, make_compile_tables
 from openviking.service.compile_targets import (
     RUN_FIELDS,
     STATE_FIELDS,
@@ -35,9 +36,11 @@ from openviking.storage.sql_runtime import (
 )
 from openviking.storage.sql_session import SQLAsyncSession
 from openviking_cli.exceptions import ConflictError, InvalidArgumentError, NotFoundError
+from openviking_cli.utils import get_logger
 from openviking_cli.utils.config.config_utils import normalize_service_name
 
 _PAGE_SIZE = 128
+logger = get_logger(__name__)
 _RUN_STATUSES = TERMINAL | {"queued", "running", "committing"}
 _SCHEDULE = ("frequency", "hour", "minute", "weekday")
 _RUN_META = (
@@ -71,6 +74,34 @@ _RUN_COLUMNS = {
     )
 }
 _RUN_COLUMNS.update(actor=("actor_user_id",), meta=_RUN_META)
+_NODE_STATUSES = frozenset({"pending", "ready", "running", "done", "failed", "skipped"})
+_NODE_COLUMNS = {
+    key: (key,)
+    for key in (
+        "node_id", "kind", "status", "group_key", "depends_on", "manifest_uri", "output_uri",
+        "session_id", "attempt", "payload", "created_at", "updated_at",
+    )
+}
+_NODE_DEFAULTS = {"group_key": None, "session_id": None, "attempt": 0, "payload": None}
+
+
+def _node_values(node: Mapping[str, Any], dialect: str) -> dict:
+    if node.get("status") not in _NODE_STATUSES:
+        raise InvalidArgumentError("Invalid Compile node status")
+    unknown = node.keys() - _NODE_COLUMNS.keys()
+    if unknown:
+        raise InvalidArgumentError("Unexpected Compile node fields")
+    values = {key: node.get(key, default) for key, default in _NODE_DEFAULTS.items()}
+    for key in ("node_id", "kind", "status", "depends_on", "manifest_uri", "output_uri"):
+        if node.get(key) is None:
+            raise InvalidArgumentError(f"Compile node {key} is required")
+        values[key] = node[key]
+    if not isinstance(values["depends_on"], list):
+        raise InvalidArgumentError("Compile node depends_on must be a list")
+    if dialect == "postgresql" and isinstance(values["payload"], dict):
+        values["payload"] = json.loads(json.dumps(values["payload"]).replace("\x00", r"\u0000"))
+    return values
+
 
 
 def _require_fields(values: Mapping[str, Any], fields: Mapping[str, tuple[str, ...]]) -> None:
@@ -180,10 +211,13 @@ class SQLCompileStore:
 
     def __init__(self, params: dict[str, object], service_name: str) -> None:
         options = dict(params)
-        self._configs, self._runs = make_compile_tables(
-            options.pop("table", "ov_compile"), self.dialect
-        )
+        table = options.pop("table", "ov_compile")
+        self._configs, self._runs = make_compile_tables(table, self.dialect)
+        self._nodes = make_compile_nodes_table(table, self.dialect)
         self._service_name = normalize_service_name(service_name)
+        # A provisioned database that predates the nodes table keeps serving configurations
+        # and runs; only the compile graph needs the table, and it reports why it is off.
+        self.nodes_ready = False
         if len(self._service_name) > 255:
             raise ValueError("Compile SQL service_name must not exceed 255 characters")
         self._url, self._engine_options = self._connection_options(options)
@@ -226,6 +260,17 @@ class SQLCompileStore:
             async with sessions() as session:
                 for table in (self._configs, self._runs):
                     await session.execute(select(*table.c).limit(0))
+                try:
+                    await session.execute(select(*self._nodes.c).limit(0))
+                except DBAPIError as exc:
+                    if not self._is_schema_error(exc):
+                        raise
+                    logger.warning(
+                        "Compile nodes table is missing; the compile graph stays off until %s is applied",
+                        self.init_sql,
+                    )
+                else:
+                    self.nodes_ready = True
         except ImportError:
             await wait_sql_cleanup(cleanup())
             raise RuntimeError(
@@ -607,6 +652,40 @@ class SQLCompileStore:
             if where is None:
                 return False
             return (await session.execute(delete(table).where(*where))).rowcount > 0
+
+    async def list_nodes(self, task_id: str) -> list[dict]:
+        """Every node of one compile graph, in creation order."""
+        table = self._nodes
+        async with self._session() as session:
+            rows = (
+                (await session.execute(select(table).where(table.c.task_id == validate_task_id(task_id)).order_by(table.c.node_id))).mappings().all()
+            )
+        return [_decode(row, _NODE_COLUMNS, _NODE_COLUMNS) for row in rows]
+
+    async def replace_nodes(self, task_id: str, nodes: list[dict]) -> None:
+        """Store the whole graph of a task: the graph is small and always rewritten as one."""
+        table = self._nodes
+        task_id = validate_task_id(task_id)
+        now = time.time()
+        values = [
+            {
+                "service_name": self._service_name,
+                "task_id": task_id,
+                **_node_values(node, self.dialect),
+                "created_at": node.get("created_at", now),
+                "updated_at": now,
+            }
+            for node in nodes
+        ]
+        async with self._write() as session:
+            await session.execute(delete(table).where(table.c.task_id == task_id))
+            if values:
+                await session.execute(insert(table), values)
+
+    async def delete_nodes(self, task_id: str) -> None:
+        table = self._nodes
+        async with self._write() as session:
+            await session.execute(delete(table).where(table.c.task_id == validate_task_id(task_id)))
 
     async def _matching_run_key(self, session, key, task_id, expected):
         table = self._runs

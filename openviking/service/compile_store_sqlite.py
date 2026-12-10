@@ -66,3 +66,5 @@ class SQLiteCompileStore(SQLCompileStore):
             async with connection.begin():
                 await connection.execute(text("BEGIN IMMEDIATE"))
                 await connection.run_sync(self._configs.metadata.create_all)
+                # Added after the first release: created on first start, absent until then.
+                await connection.run_sync(self._nodes.metadata.create_all)

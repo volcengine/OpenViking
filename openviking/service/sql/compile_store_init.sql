@@ -50,3 +50,24 @@ CREATE TABLE `ov_compile_runs` (
     KEY ix_compile_runs_history (config_id, created_at, task_id),
     KEY ix_compile_runs_expiry (finished_at, config_id, task_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC;
+
+-- Added with the compile graph. Apply this statement to provisioned databases;
+-- a database without it keeps serving configurations and runs with the graph off.
+CREATE TABLE `ov_compile_nodes` (
+    service_name VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    task_id VARCHAR(68) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    node_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    kind VARCHAR(16) COLLATE utf8mb4_bin NOT NULL,
+    status VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    group_key VARCHAR(255) COLLATE utf8mb4_bin NULL,
+    depends_on JSON NOT NULL,
+    manifest_uri TEXT NOT NULL,
+    output_uri TEXT NOT NULL,
+    session_id VARCHAR(255) COLLATE utf8mb4_bin NULL,
+    attempt INT NOT NULL,
+    payload JSON NULL,
+    created_at DOUBLE NOT NULL,
+    updated_at DOUBLE NOT NULL,
+    PRIMARY KEY (service_name, task_id, node_id),
+    KEY ix_compile_nodes_status (service_name, task_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC;

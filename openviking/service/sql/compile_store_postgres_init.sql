@@ -51,3 +51,25 @@ CREATE INDEX ix_ov_compile_runs_history
     ON ov_compile_runs (config_id, created_at, task_id);
 CREATE INDEX ix_ov_compile_runs_expiry
     ON ov_compile_runs (finished_at, config_id, task_id);
+
+-- Added with the compile graph. Apply this statement to provisioned databases;
+-- a database without it keeps serving configurations and runs with the graph off.
+CREATE TABLE ov_compile_nodes (
+    service_name VARCHAR(255) COLLATE "C" NOT NULL,
+    task_id VARCHAR(68) COLLATE "C" NOT NULL,
+    node_id VARCHAR(64) COLLATE "C" NOT NULL,
+    kind VARCHAR(16) COLLATE "C" NOT NULL,
+    status VARCHAR(16) COLLATE "C" NOT NULL,
+    group_key VARCHAR(255) COLLATE "C" NULL,
+    depends_on JSONB NOT NULL,
+    manifest_uri TEXT NOT NULL,
+    output_uri TEXT NOT NULL,
+    session_id VARCHAR(255) COLLATE "C" NULL,
+    attempt INTEGER NOT NULL,
+    payload JSONB NULL,
+    created_at DOUBLE PRECISION NOT NULL,
+    updated_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (service_name, task_id, node_id)
+);
+CREATE INDEX ix_ov_compile_nodes_status
+    ON ov_compile_nodes (service_name, task_id, status);

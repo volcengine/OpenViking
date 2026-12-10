@@ -241,3 +241,125 @@ def test_thirty_thousand_documents_pack_without_pairwise_comparison():
     assert len(nodes) == 600  # 100 documents of 700 tokens fill 70,000: a full node and a 10,500-token tail per bucket
     assert sum(node["tokens"] for node in nodes) == 30_000 * 700
     assert elapsed < 5.0, elapsed
+
+
+def make_fake_ov(root: Path):
+    """An `ov` whose viking://temp/... tree is a local directory."""
+    root.mkdir(parents=True, exist_ok=True)
+    ov = root / "ov"
+    ov.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, shutil, sys\n"
+        f"root = pathlib.Path({str(root)!r})\n"
+        "args = sys.argv[1:]\n"
+        "def local(uri):\n"
+        "    return root / uri.removeprefix('viking://')\n"
+        "if args[:1] == ['batch-write']:\n"
+        "    sys.exit(2)\n"
+        "if args[:1] == ['read']:\n"
+        "    path = local(args[1])\n"
+        "    if not path.is_file():\n"
+        "        sys.stderr.write('not found'); sys.exit(1)\n"
+        "    sys.stdout.write(path.read_text()); sys.exit(0)\n"
+        "if args[:1] == ['write']:\n"
+        "    target = local(args[1]); source = pathlib.Path(args[args.index('--from-file') + 1])\n"
+        "    target.parent.mkdir(parents=True, exist_ok=True); shutil.copy(source, target)\n"
+        "    print('written'); sys.exit(0)\n"
+        "sys.exit(2)\n"
+    )
+    ov.chmod(0o755)
+    return ov
+
+
+def leaf_node(root: Path, inputs: dict, sources: list, baseline_pages=()):
+    """A staged leaf node: manifest, inputs, and the task sheet the kernel writes."""
+    base = "viking://temp/u1/compile/t1/nodes/n0001"
+    staging = root / "temp/u1/compile/t1/nodes/n0001"
+    for rel, text in inputs.items():
+        path = staging / "in" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    manifest = {
+        "task_id": "t1", "node_id": "n0001", "kind": "leaf", "bucket": "Refunds",
+        "to": "viking://resources/wiki", "from": ["viking://resources/src"], "instructions": "Keep it short.",
+        "input_dir": f"{base}/in", "output_dir": f"{base}/out",
+        "inputs": sorted(inputs),
+        "sources": sources,
+        "baseline_pages": [{"id": rel, "path": f"baseline_pages/{rel}"} for rel in baseline_pages],
+        "deleted_diffs": [],
+    }
+    (staging / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return staging, f"{base}/manifest.json"
+
+
+PAGE_A = "# Refund policy\n\nRefunds are issued within 30 days of purchase.\n"
+PAGE_B = "# Refund exceptions\n\nDigital products cannot be refunded.\n"
+
+
+def test_a_leaf_node_pulls_its_inputs_builds_its_task_sheet_and_pushes_its_pages(tmp_path):
+    ov = make_fake_ov(tmp_path / "ov")
+    staging, manifest_uri = leaf_node(
+        tmp_path / "ov",
+        {
+            "sources/a.md": PAGE_A,
+            "sources/b.md": PAGE_B,
+            "baseline_pages/concept/Refunds.md": "---\ntype: concept\ntitle: Refunds\ndescription: d\n---\n# Refunds\n\nOld text.\n",
+            "task.md": "# Leaf node\n",
+        },
+        [
+            {"id": "a.md", "cite": "viking://resources/src/a.md", "path": "sources/a.md"},
+            {"id": "b.md", "cite": "viking://resources/src/b.md", "path": "sources/b.md"},
+        ],
+        baseline_pages=["concept/Refunds.md"],
+    )
+    node = tmp_path / "node"
+    pulled = subprocess_run([sys.executable, str(SCRIPTS / "node_io.py"), "pull", "--manifest", manifest_uri, "--dir", str(node), "--ov", str(ov)])
+    assert pulled.returncode == 0, pulled.stderr
+    assert (node / "in" / "sources" / "a.md").read_text() == PAGE_A
+    assert json.loads((node / "in" / "manifest.json").read_text())["instructions"] == "Keep it short."
+
+    built = subprocess_run([sys.executable, str(SCRIPTS / "workspace_init.py"), "--node", str(node), "--skill-dir", str(SCRIPTS.parent)])
+    assert built.returncode == 0, built.stderr + built.stdout
+    sheet = (node / "ws" / "shards" / "worker_task_01.md").read_text(encoding="utf-8")
+    assert "Keep it short." in sheet
+    assert "Existing Wiki pages affected by this shard" in sheet
+    assert "`concept/Refunds.md`" in sheet
+    assert (node / "ws" / "extractions").is_symlink()
+
+    # The worker writes its pages where the task sheet says; they land under out/ through the link.
+    pages = node / "ws" / "extractions" / "shard_01" / "pages" / "concept"
+    pages.mkdir(parents=True)
+    cite_a, cite_b = "viking://resources/src/a.md#L3", "viking://resources/src/b.md#L3"
+    (pages / "Refunds.md").write_text(
+        "---\ntype: concept\ntitle: Refunds\ndescription: How refunds work.\n---\n# Refunds\n\n"
+        f"Refunds take 30 days ([A](<{cite_a}>)). Digital products are excluded ([B](<{cite_b}>)).\n",
+        encoding="utf-8",
+    )
+    (node / "ws" / "extractions" / "shard_01" / "result.json").write_text(
+        json.dumps({"coverage": {"a.md": "concept/Refunds.md", "b.md": "concept/Refunds.md"}, "skipped": [], "conflicts": []}),
+        encoding="utf-8",
+    )
+    checked = subprocess_run([sys.executable, str(SCRIPTS / "render_staging.py"), "--workspace", str(node / "ws"), "--shard", "shard_01", "--check-only"])
+    assert checked.returncode == 0, checked.stderr
+
+    pushed = subprocess_run([sys.executable, str(SCRIPTS / "node_io.py"), "push", "--manifest", manifest_uri, "--dir", str(node), "--ov", str(ov)])
+    assert pushed.returncode == 0, pushed.stderr
+    uploaded = sorted(path.relative_to(staging / "out").as_posix() for path in (staging / "out").rglob("*") if path.is_file())
+    assert uploaded == ["extractions/shard_01/pages/concept/Refunds.md", "extractions/shard_01/result.json"]
+    # Bundles and the ledger stay in the sandbox: only what the node produced is uploaded.
+    assert not (staging / "out" / "shards").exists()
+
+
+def test_node_io_reports_a_missing_input_and_an_empty_output(tmp_path):
+    ov = make_fake_ov(tmp_path / "ov")
+    staging, manifest_uri = leaf_node(tmp_path / "ov", {"task.md": "# Leaf\n"}, [], [])
+    manifest = json.loads((staging / "manifest.json").read_text())
+    manifest["inputs"] = ["task.md", "sources/missing.md"]
+    (staging / "manifest.json").write_text(json.dumps(manifest))
+    node = tmp_path / "node"
+    pulled = subprocess_run([sys.executable, str(SCRIPTS / "node_io.py"), "pull", "--manifest", manifest_uri, "--dir", str(node), "--ov", str(ov)])
+    assert pulled.returncode == 1
+    assert "sources/missing.md" in pulled.stderr
+    (node / "out").mkdir(parents=True)
+    pushed = subprocess_run([sys.executable, str(SCRIPTS / "node_io.py"), "push", "--manifest", manifest_uri, "--dir", str(node), "--ov", str(ov)])
+    assert pushed.returncode == 1

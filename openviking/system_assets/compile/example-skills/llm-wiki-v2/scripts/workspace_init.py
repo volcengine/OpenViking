@@ -28,6 +28,7 @@ import concurrent.futures
 import fnmatch
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -899,11 +900,54 @@ def render_survival_task_sheet(shard: dict, skill_dir: str, workspace: Path, ins
     return "\n".join(lines)
 
 
+def load_node_manifest(node_dir: Path) -> dict:
+    """The manifest of one compile-graph node, downloaded next to its inputs."""
+    path = node_dir / "in" / "manifest.json"
+    if not path.is_file():
+        raise SystemExit(f"node manifest not found: {path}; run node_io.py pull first")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_node_inputs(node_dir: Path, workspace: Path) -> tuple:
+    """The sources, baseline pages and deletions a compile-graph node was given.
+
+    The node's pages are uploaded from <node>/out, while the scripts read and write them
+    under the workspace; a link lets both be true at once.
+    """
+    manifest = load_node_manifest(node_dir)
+    workspace.mkdir(parents=True, exist_ok=True)
+    outputs = node_dir / "out" / "extractions"
+    outputs.mkdir(parents=True, exist_ok=True)
+    link = workspace / "extractions"
+    if not link.exists():
+        link.symlink_to(outputs, target_is_directory=True)
+
+    sources = []
+    for item in manifest.get("sources") or []:
+        path = node_dir / "in" / item["path"]
+        text = path.read_bytes().decode("utf-8")
+        sources.append(
+            {
+                "id": item["id"], "cite": item["cite"],
+                "cached_path": Path(os.path.relpath(path, workspace)).as_posix(),
+                "title": title_of(text), "bytes": len(text.encode("utf-8")),
+                "lines": max(1, len(text.splitlines())), "tokens": text_token_estimate(text),
+                "doc_id": item.get("doc_id"),
+            }
+        )
+    baseline = [
+        {"id": item["id"], "local_path": str(node_dir / "in" / item["path"]), "title": item.get("title", "")}
+        for item in manifest.get("baseline_pages") or []
+        if (node_dir / "in" / item["path"]).is_file()
+    ]
+    return sources, baseline, [], list(manifest.get("deleted_diffs") or [])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--from", dest="src", action="append", required=True, help="source directory/file or viking:// URI (repeatable)")
-    parser.add_argument("--to", dest="to", required=True, help="target directory or viking:// URI (existing Wiki baseline)")
-    parser.add_argument("--workspace", type=Path, required=True)
+    parser.add_argument("--from", dest="src", action="append", help="source directory/file or viking:// URI (repeatable)")
+    parser.add_argument("--to", dest="to", help="target directory or viking:// URI (existing Wiki baseline)")
+    parser.add_argument("--workspace", type=Path)
     parser.add_argument("--skill-dir", default="", help="skill directory for spec paths in task sheets (defaults to parent of scripts/)")
     parser.add_argument("--instructions", default="", help="task instructions from this compile run to inject into worker sheets")
     parser.add_argument("--instructions-file", type=Path, default=None, help="UTF-8 file containing task instructions")
@@ -919,18 +963,37 @@ def main() -> int:
     parser.add_argument("--ov", default="ov")
     parser.add_argument("--absolute-cites", action="store_true", help="cite local sources by absolute path instead of <from>/<relative path>")
     parser.add_argument("--limit", type=int, default=0, help="debug: only the first N sources")
+    parser.add_argument("--node", type=Path, default=None, help="compile-graph node directory (in/ holds the manifest and the downloaded inputs); writes the workspace to <node>/ws")
     args = parser.parse_args()
+    if not args.node and not (args.src and args.to and args.workspace):
+        parser.error("--from, --to and --workspace are required unless --node is given")
     args.include = args.include or ["*.md"]
     skill_dir = args.skill_dir or str(Path(__file__).resolve().parent.parent)
     instructions = args.instructions
     if args.instructions_file and args.instructions_file.is_file():
         instructions = args.instructions_file.read_text(encoding="utf-8")
 
+    node_manifest = None
+    if args.node:
+        # One node of a compile graph: OpenViking already grouped, planned and packed the
+        # documents, so this call only builds the bundles and the worker's task sheet.
+        node_manifest = load_node_manifest(args.node)
+        args.workspace = args.node / "ws"
+        args.to = node_manifest["to"]
+        args.src = list(node_manifest.get("from") or [""])
+        instructions = node_manifest.get("instructions") or ""
     args.workspace.mkdir(parents=True, exist_ok=True)
-    sources, baseline, skipped_stage_in, deleted_diffs = stage_in(args)
+    node_affected = []
+    if node_manifest:
+        sources, baseline, skipped_stage_in, deleted_diffs = load_node_inputs(args.node, args.workspace)
+        # OpenViking decided which existing pages this node rewrites; inject them whether or
+        # not their citations can be parsed here.
+        node_affected = [entry["id"] for entry in baseline]
+    else:
+        sources, baseline, skipped_stage_in, deleted_diffs = stage_in(args)
     # Only an incremental run needs the existing Wiki's citations: there a rewritten page may
     # still cite sources that this run's candidates do not cover.
-    baseline_index = baseline_cite_index(baseline, args.workspace) if args.changes_json else {}
+    baseline_index = baseline_cite_index(baseline, args.workspace) if (args.changes_json or node_manifest) else {}
     if not sources and not deleted_diffs:
         if args.changes_json:
             ledger = {
@@ -965,7 +1028,10 @@ def main() -> int:
     ]
 
     plan_dir = args.workspace / "plan"
-    if args.plan_only:
+    if node_manifest:
+        plan = {"buckets": [{"name": node_manifest.get("bucket") or "node", "documents": [doc["id"] for doc in docs]}], "related": []}
+        plan_source = "graph"
+    elif args.plan_only:
         written = planning.write_plan_inputs(
             entries, plan_dir, skill_dir=skill_dir, output_path=(plan_dir / planning.PLAN_FILE).as_posix(),
             heading="bucket the source documents",
@@ -990,12 +1056,20 @@ def main() -> int:
     def pages_of(doc: dict) -> list:
         return sorted({rel for chunk in doc["chunks"] for rel in baseline_index.get(chunk["cite"], {}).get("pages", [])})
 
-    # Two changes that touch one existing page are compiled together, or each rewrites
-    # the page without the other's changes.
-    units = planning.page_units(docs, pages_of) if baseline_index else {}
-    planning.bind_units(plan, units)
-    nodes = planning.pack_nodes(plan, doc_tokens, args.token_budget)
-    mode = "survival" if args.max_nodes and len(nodes) > args.max_nodes else "standard"
+    if node_manifest:
+        nodes = [
+            {
+                "bucket": plan["buckets"][0]["name"], "buckets": [plan["buckets"][0]["name"]],
+                "documents": [doc["id"] for doc in docs], "tokens": sum(doc_tokens.values()), "over_budget": False,
+            }
+        ]
+    else:
+        # Two changes that touch one existing page are compiled together, or each rewrites
+        # the page without the other's changes.
+        units = planning.page_units(docs, pages_of) if baseline_index else {}
+        planning.bind_units(plan, units)
+        nodes = planning.pack_nodes(plan, doc_tokens, args.token_budget)
+    mode = "survival" if (not node_manifest and args.max_nodes and len(nodes) > args.max_nodes) else "standard"
 
     if mode == "survival":
         packs, shards = build_survival_shards(docs, args.workspace, args.max_survival_shards)
@@ -1125,6 +1199,7 @@ def main() -> int:
             shard["bundle_paths"] = bundle_paths
             shard_json["bundle_paths"] = bundle_paths
             affected = affected_pages_for_shard(mine, baseline_index, deleted_diffs) if baseline_index else []
+            affected = sorted(set(affected) | set(node_affected))
             baseline_bundle = build_baseline_bundles(affected, {entry["id"]: entry for entry in baseline}, args.workspace, shards_dir, num_str) if affected else ""
             if affected:
                 shard["affected_pages"] = affected
