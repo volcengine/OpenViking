@@ -544,39 +544,13 @@ class FileStore(AccountStore):
     ) -> None:
         """Persist one credential in the legacy user record."""
         self._ensure_account_active(account_id)
-        account = self._accounts.get(account_id)
-        if account is None:
-            raise NotFoundError(account_id, "account")
-        user_info = account.users.get(user_id)
-        if user_info is None:
-            raise NotFoundError(user_id, "user")
-        if user_info.get("deletion"):
-            raise FailedPreconditionError("User deletion is in progress")
-        if user_info.get("key") and not rotate:
-            raise AlreadyExistsError(user_id, "API key")
-
         material = self._hash_api_key(api_key) if self._api_key_hashing_enabled else api_key
-        old_user_info = copy.deepcopy(user_info)
-        self._remove_key_index_entry(account_id, user_id, old_user_info)
-        user_info["key"] = material
-        if material.startswith("$argon2"):
-            user_info["key_prefix"] = self._get_key_prefix(api_key)
-        else:
-            user_info.pop("key_prefix", None)
-        try:
-            await self._save_users_json(
-                account_id,
-                {user_id: user_info},
-                expected_api_keys={user_id: expected_api_key}
-                if expected_api_key is not None
-                else None,
-            )
-        except Exception:
-            account.users[user_id] = old_user_info
-            self._account_key_indexes[account_id] = self._build_account_key_index(
-                account_id, account.users
-            )
-            raise
+        prefix = self._get_key_prefix(api_key) if material.startswith("$argon2") else ""
+        await self._save_users_json(
+            account_id,
+            credential_change=(user_id, material, prefix, rotate),
+            expected_api_keys={user_id: expected_api_key} if expected_api_key is not None else None,
+        )
 
     async def _revoke_user_keys(self, account_id: str, user_id: str | None = None) -> None:
         """Remove matching credentials from legacy user records."""
@@ -758,38 +732,42 @@ class FileStore(AccountStore):
                     raise
                 return dict(account.deletion), True
             self._ensure_account_active(account_id)
-            user_info = account.users.get(user_id)
-            if user_info is None:
-                raise NotFoundError(user_id, "user")
-
-            existing = user_info.get("deletion")
-            if isinstance(existing, dict) and existing.get("task_id"):
-                return dict(existing), False
-
-            if user_info.get("role") == Role.ADMIN:
-                active_admins = sum(
-                    info.get("role") == Role.ADMIN and not info.get("deletion")
-                    for info in account.users.values()
+            async with self._users_registry_lock(account_id) as (path, lease):
+                accounts = (await self._read_accounts_for_update()).get("accounts", {})
+                current_account = accounts.get(account_id)
+                if current_account is None:
+                    raise NotFoundError(account_id, "account")
+                if current_account.get("deletion"):
+                    raise FailedPreconditionError("Account deletion is in progress")
+                data = await self._read_json(path) or {"users": {}}
+                users = data.setdefault("users", {})
+                user_info = users.get(user_id)
+                if user_info is None:
+                    raise NotFoundError(user_id, "user")
+                existing = user_info.get("deletion")
+                if isinstance(existing, dict) and existing.get("task_id"):
+                    return dict(existing), False
+                if user_info.get("role") == Role.ADMIN:
+                    active_admins = sum(
+                        info.get("role") == Role.ADMIN and not info.get("deletion")
+                        for info in users.values()
+                    )
+                    if active_admins <= 1:
+                        raise FailedPreconditionError("Cannot delete the last active account admin")
+                deletion = {
+                    "task_id": task_id,
+                    "owner_account_id": owner_account_id,
+                    "owner_user_id": owner_user_id,
+                }
+                user_info["deletion"] = deletion
+                user_info["key"] = ""
+                user_info.pop("key_prefix", None)
+                await self._write_json(path, data, lease_ref=lease)
+                account.users = users
+                self._account_key_indexes[account_id] = self._build_account_key_index(
+                    account_id, users
                 )
-                if active_admins <= 1:
-                    raise FailedPreconditionError("Cannot delete the last active account admin")
-
-            original = dict(user_info)
-            deletion = {
-                "task_id": task_id,
-                "owner_account_id": owner_account_id,
-                "owner_user_id": owner_user_id,
-            }
-            user_info["deletion"] = deletion
-            user_info["key"] = ""
-            user_info.pop("key_prefix", None)
-            try:
-                await self._save_users_json(account_id, {user_id: user_info})
-            except Exception:
-                account.users[user_id] = original
-                raise
-            self._remove_key_index_entry(account_id, user_id, original)
-            return dict(deletion), True
+                return dict(deletion), True
 
     async def _replace_deletion_task(
         self,
@@ -1354,6 +1332,7 @@ class FileStore(AccountStore):
         expected_api_keys: dict[str, str] | None = None,
         lease_ref: object | None = None,
         frozen_change: tuple[str, str, bool] | None = None,
+        credential_change: tuple[str, str, str, bool] | None = None,
     ) -> tuple[str, ...] | None:
         """Merge targeted user mutations, or initialize a newly created account."""
         path = USERS_PATH_TEMPLATE.format(account_id=account_id)
@@ -1382,7 +1361,7 @@ class FileStore(AccountStore):
                     current_user.get("key", ""), expected_key
                 ):
                     raise UnauthenticatedError("API key is no longer active")
-            if updated_users is None and frozen_change is None:
+            if updated_users is None and frozen_change is None and credential_change is None:
                 account = self._accounts.get(account_id)
                 if account is None:
                     return None
@@ -1398,6 +1377,26 @@ class FileStore(AccountStore):
                     users[user_id] = replacement
             for user_id in deleted_user_ids or set():
                 users.pop(user_id, None)
+            if credential_change is not None:
+                user_id, material, prefix, rotate = credential_change
+                accounts = (await self._read_accounts_for_update()).get("accounts", {})
+                account_info = accounts.get(account_id)
+                if account_info is None:
+                    raise NotFoundError(account_id, "account")
+                if account_info.get("deletion"):
+                    raise FailedPreconditionError("Account deletion is in progress")
+                user_info = users.get(user_id)
+                if user_info is None:
+                    raise NotFoundError(user_id, "user")
+                if user_info.get("deletion"):
+                    raise FailedPreconditionError("User deletion is in progress")
+                if user_info.get("key") and not rotate:
+                    raise AlreadyExistsError(user_id, "API key")
+                user_info["key"] = material
+                if prefix:
+                    user_info["key_prefix"] = prefix
+                else:
+                    user_info.pop("key_prefix", None)
             paths = None
             if frozen_change is not None:
                 user_id, uri, frozen = frozen_change

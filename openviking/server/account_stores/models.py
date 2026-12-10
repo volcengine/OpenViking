@@ -5,7 +5,11 @@
 from typing import Literal, TypedDict
 
 from openviking.core.global_policy import GlobalPolicyError, validate_global_policy_path
-from openviking.core.identifiers import validate_user_id
+from openviking.core.identifiers import (
+    validate_identifier_length,
+    validate_identifier_part,
+    validate_user_id,
+)
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking_cli.exceptions import InvalidArgumentError
 
@@ -51,6 +55,13 @@ def validate_restore_batch(
         for record in records
     ):
         raise InvalidArgumentError("Invalid account restore batch record")
+    for record in records:
+        if "group_id" in record:
+            group_id = record["group_id"]
+            if error := validate_identifier_part(group_id, "group_id"):
+                raise InvalidArgumentError(error)
+            if error := validate_identifier_length(group_id, "group_id"):
+                raise InvalidArgumentError(error)
 
 
 def frozen_file_uri(user_id: str, path: str) -> str:
