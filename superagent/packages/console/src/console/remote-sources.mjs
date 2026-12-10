@@ -201,7 +201,7 @@ async function readThroughTunnel(socket, entry, source, pathname, url, token) {
   return result;
 }
 
-export function createRemoteSources({ file, env, spawnSsh = spawn, idleTimeoutMs = 5 * 60_000 }) {
+export function createRemoteSources({ file, env, spawnSsh = spawn, idleTimeoutMs = 5 * 60_000, canTunnel = supportsPosixSignals }) {
   const tunnels = new Map();
 
   function closeTunnel(id) {
@@ -235,6 +235,9 @@ export function createRemoteSources({ file, env, spawnSsh = spawn, idleTimeoutMs
       }
       if (method === 'POST') {
         if (url.pathname === '/api/sources') {
+          // A Console that cannot open a local forwarding socket would save a
+          // source that fails on every read: refuse it where it is added.
+          if (!canTunnel) return error(501, 'remote_ssh_platform');
           const source = addSource(entries, body);
           if (!source) return error(400, 'invalid_remote_source');
           entries.set(source.id, source);
@@ -254,7 +257,7 @@ export function createRemoteSources({ file, env, spawnSsh = spawn, idleTimeoutMs
       if (!pathname || !INSTANCE_ROUTE.test(pathname)) return error(404, 'not_found');
       const source = entries.get(id);
       if (!source) return error(404, 'remote_source_not_found');
-      if (!supportsPosixSignals) return error(501, 'remote_ssh_platform');
+      if (!canTunnel) return error(501, 'remote_ssh_platform');
       const token = source.apiKeyEnv ? env[source.apiKeyEnv] : null;
       if (source.apiKeyEnv && (!token || !/^[!-~]+$/.test(token))) return error(502, 'remote_console_auth');
       const entry = tunnelFor(source);
