@@ -1406,13 +1406,17 @@ async def test_grep_applies_node_limit_to_backend_results(monkeypatch, fs):
     ]
 
 
+def _thread_sort_key(value):
+    return (value is None, value if value is not None else 0)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("uris", "counts", "expected"),
     [
-        pytest.param("viking://resources", [7], 7, id="single-scope"),
-        pytest.param(["viking://a", "viking://b"], [3, 5], 8, id="sums-scopes"),
-        pytest.param("viking://resources", None, None, id="count-failure"),
+        pytest.param("viking://resources", [7], [7], id="single-scope"),
+        pytest.param(["viking://a", "viking://b"], [3, 5], [3, 5], id="per-scope"),
+        pytest.param("viking://resources", None, [None], id="count-failure"),
     ],
 )
 async def test_grep_passes_record_count_as_max_threads(monkeypatch, fs, uris, counts, expected):
@@ -1433,7 +1437,10 @@ async def test_grep_passes_record_count_as_max_threads(monkeypatch, fs, uris, co
     result = await fs.grep(uris, pattern="needle")
 
     assert result["count"] == 0
-    assert calls[0]["max_threads"] == expected
+    # Each scope gets its own record count as the thread bound, so a small
+    # scope next to a large one is not over-allocated.
+    actual = [call["max_threads"] for call in calls]
+    assert sorted(actual, key=_thread_sort_key) == sorted(expected, key=_thread_sort_key)
 
 
 class _RestrictedAclManager:

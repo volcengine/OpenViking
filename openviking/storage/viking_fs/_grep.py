@@ -750,7 +750,9 @@ class _GrepMixin:
                 await self._ensure_access(normalized_excluded_uri, ctx)
             excluded_path = self._uri_to_path(normalized_excluded_uri, ctx=ctx)
 
-        max_threads = await self._grep_max_threads(uris, self._ctx_or_default(ctx))
+        max_threads_by_scope = (
+            await self._grep_max_threads_by_scope(uris, self._ctx_or_default(ctx)) or {}
+        )
 
         async def _run_agfs(path: str, scope_uri: str) -> Dict[str, Any]:
             scope_level_limit = (
@@ -769,7 +771,7 @@ class _GrepMixin:
                 level_limit=scope_level_limit,
                 before_context=before_context,
                 after_context=after_context,
-                max_threads=max_threads,
+                max_threads=max_threads_by_scope.get(scope_uri),
             )
 
         try:
@@ -858,14 +860,15 @@ class _GrepMixin:
             "limit_reached": limit_reached,
         }
 
-    async def _grep_max_threads(
+    async def _grep_max_threads_by_scope(
         self, uris: List[str], ctx: Optional[RequestContext]
-    ) -> Optional[int]:
-        """Estimate the parallel directory walk thread bound for native grep.
+    ) -> Optional[Dict[str, int]]:
+        """Estimate the parallel directory walk thread bound for each scope.
 
         Reuses the cached record count under each scope, so small directories
-        do not pay for the full thread window. Returns None when no estimate
-        is available; the backend then keeps its default concurrency.
+        do not pay for the full thread window and a small scope next to a large
+        one is not over-allocated. Returns None when no estimate is available;
+        the backend then keeps its default concurrency.
         """
         if self._get_vector_store() is None:
             return None
@@ -877,7 +880,7 @@ class _GrepMixin:
                 type(_log_error).__name__,
             )
             return None
-        return sum(counts)
+        return dict(zip(uris, counts, strict=True))
 
     async def _grep_encrypted(
         self,
