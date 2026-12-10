@@ -1379,7 +1379,7 @@ async def test_cleanup_deletes_expired_snapshots_before_run(setup):
     await setup.store.create("acme", "bob", other, compile_name="wiki-other")
     list_runs = setup.store.list_runs = AsyncMock(wraps=setup.store.list_runs)
 
-    now = 30 * 24 * 3600 + 1000
+    now = 60 * 24 * 3600 + 1000
     assert await setup.lifecycle.delete_expired(now=now, limit=10) == 1
 
     setup.fs.delete_snapshots.assert_awaited_once()
@@ -1406,7 +1406,7 @@ async def test_cleanup_rereads_selected_run_before_deleting(setup, monkeypatch):
     run.update(status="completed", finished_at=100)
     await setup.store.put_run("acme", "alice", name, run)
 
-    now = 30 * 24 * 3600 + 1000
+    now = 60 * 24 * 3600 + 1000
     original_get_run = setup.lifecycle.get_run
 
     async def get_run_after_concurrent_update(*args):
@@ -1443,7 +1443,7 @@ async def test_cleanup_keeps_recent_successful_runs(setup):
         await setup.store.put_run("acme", "alice", name, run)
         task_ids[finished] = task.task_id
 
-    now = 30 * 24 * 3600 + 1000
+    now = 60 * 24 * 3600 + 1000
     assert await setup.lifecycle.delete_expired(now=now, limit=10) == 2
 
     remaining = await setup.store.list_runs("acme", "alice", name)
@@ -1636,7 +1636,7 @@ async def test_cleanup_keeps_progress_baseline(setup):
     )
     await setup.store.put_run("acme", "alice", name, run)
 
-    now = 30 * 24 * 3600 + 1000
+    now = 60 * 24 * 3600 + 1000
     assert await setup.lifecycle.delete_expired(now=now, limit=10) == 0
     setup.fs.delete_snapshots.assert_not_awaited()
     assert await setup.store.get_run("acme", "alice", name, task.task_id) is not None
@@ -1652,7 +1652,7 @@ async def test_cleanup_skips_skill_targets(setup):
     run["meta"].update(start_snapshot="e" * 40, finish_snapshot="f" * 40)
     await setup.store.put_run("acme", "alice", name, run)
 
-    now = 30 * 24 * 3600 + 1000
+    now = 60 * 24 * 3600 + 1000
     assert await setup.lifecycle.delete_expired(now=now, limit=10) == 0
     setup.fs.delete_snapshots.assert_not_awaited()
     assert await setup.store.get_run("acme", "alice", name, task.task_id) is not None
