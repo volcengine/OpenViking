@@ -90,7 +90,7 @@ from openviking.storage.queuefs.content_write_msg import ContentWriteMsg
 from openviking.storage.queuefs.semantic_msg import build_semantic_coalesce_key
 from openviking.storage.queuefs.semantic_ops.directory_refresh import enqueue_directory_refresh
 from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
-from openviking.storage.read_result import ReadMeta, ReadResult
+from openviking.storage.read_result import ReadField, ReadMeta, ReadResult, validate_read_field
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_fs._ops import extract_entry_tags
@@ -1273,13 +1273,16 @@ class FSService:
         max_bytes: int | None = None,
         authorized: bool = False,
         with_meta: bool = False,
+        field: ReadField = "content",
     ) -> tuple[str, str, ReadMeta | None]:
         """Resolve the URI and read stored content without Privacy restoration."""
         viking_fs = self._ensure_initialized()
         resolved_uri = uri if authorized else await self._resolve_uri(uri, ctx)
-        if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
+        if field == "content" and _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
         read_options = {}
+        if field != "content":
+            read_options["field"] = field
         if with_meta:
             read_options["with_meta"] = True
         if max_bytes is not None:
@@ -1289,6 +1292,8 @@ class FSService:
         try:
             content = await viking_fs.read_file(resolved_uri, ctx=ctx, **read_options)
         except Exception as exc:
+            if field == "abstract":
+                raise
             if not is_not_found_error(exc):
                 raise
             if "%20" not in resolved_uri:
@@ -1309,11 +1314,18 @@ class FSService:
         limit: int = -1,
         *,
         with_meta: bool = False,
+        field: ReadField = "content",
     ) -> str | ReadResult:
-        """Read content with opt-in stored metadata and optional Privacy restoration."""
+        """Read an index abstract or file content with metadata and Privacy restoration."""
+        validate_read_field(field, offset=offset, limit=limit, with_meta=with_meta)
         uri = await self._resolve_uri(uri, ctx)
         ctx = self._ensure_initialized().authorize_read(ctx, [uri])
-        resolved_uri, content, meta = await self._read_content(uri, ctx, with_meta=with_meta)
+        read_options = {"field": field} if field != "content" else {}
+        resolved_uri, content, meta = await self._read_content(
+            uri, ctx, with_meta=with_meta, **read_options
+        )
+        if field == "abstract":
+            return content
         scope = PrivacySanitizer.scope_from_uri(resolved_uri, ctx)
         if (
             self._privacy_config_service is not None
@@ -1361,10 +1373,14 @@ class FSService:
         with_meta: bool = False,
         user_settings: ResolvedPrivacyConfig | None = None,
         acl_checked: bool = False,
+        field: ReadField = "content",
     ) -> str | ReadResult:
-        """Read public content with opt-in metadata, hiding reserved memory metadata.
+        """Read a stored index abstract or public content with opt-in file metadata.
+
+        File content hides reserved memory metadata; index abstracts retain their stored value.
         Accepts a Viking URI or a 32-char hex vector record id.
         """
+        validate_read_field(field, offset=offset, limit=limit, with_meta=with_meta)
         # Resolve id to URI before classify_uri / visible_content which expect
         # a real viking:// URI.
         viking_fs = self._ensure_initialized()
@@ -1372,6 +1388,11 @@ class FSService:
         ctx = viking_fs.authorize_read(ctx, [resolved_uri])
         if acl_checked and not viking_fs._is_accessible(resolved_uri, ctx):
             raise PermissionDeniedError(f"Access denied for {resolved_uri}", resource=resolved_uri)
+        if field == "abstract":
+            _, content, _ = await self._read_content(
+                resolved_uri, ctx, authorized=acl_checked, field=field
+            )
+            return content
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
         settings = await self._visible_read_settings(resolved_uri, ctx, user_settings=user_settings)

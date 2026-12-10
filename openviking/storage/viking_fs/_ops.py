@@ -47,7 +47,7 @@ from openviking.storage.abstract_overview import (
 from openviking.storage.acl import AclAction, AclLevel, is_acl_uri
 from openviking.storage.expr import And, Eq, In, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
-from openviking.storage.read_result import ReadMeta, ReadResult
+from openviking.storage.read_result import ReadField, ReadMeta, ReadResult, validate_read_field
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs._base import (
     LS_ALL_NODES,
@@ -60,6 +60,8 @@ from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotFoundError,
+    NotInitializedError,
+    OpenVikingError,
     PermissionDeniedError,
     ResourceExhaustedError,
 )
@@ -2633,15 +2635,17 @@ class _OpsMixin:
         with_meta: bool = False,
         max_bytes: Optional[int] = None,
         acl_checked: bool = False,
+        field: ReadField = "content",
     ) -> str | ReadResult:
-        """Read text, optionally sliced by lines, with opt-in fresh metadata.
+        """Read file text or the abstract stored in its L2 vector record.
 
-        Metadata is read before the body without locking writers. Its precision
-        follows the backend's modification time.
+        File text supports line slicing and opt-in metadata read before the body
+        without locking writers. Index abstracts are read in full without metadata.
 
         ``acl_checked`` is for trusted internal callers that already checked the
         resolved URI's ACL. Namespace visibility is still enforced.
         """
+        validate_read_field(field, offset=offset, limit=limit, with_meta=with_meta)
         if max_bytes is not None and max_bytes < 0:
             raise InvalidArgumentError("max_bytes must be non-negative")
         ctx = self._ctx_or_default(ctx)
@@ -2652,6 +2656,43 @@ class _OpsMixin:
                 raise PermissionDeniedError(f"Access denied for {uri}", resource=uri)
         else:
             await self._ensure_access(uri, ctx)
+        if field == "abstract":
+            if uri_leaf_name(uri) in ABSTRACT_OVERVIEW_FILENAMES:
+                raise InvalidArgumentError("Index abstract reads require an L2 file URI")
+            try:
+                info = await self._async_agfs.stat(
+                    self._uri_to_path(uri, ctx=ctx), fs_ctx={"account_id": ctx.account_id}
+                )
+            except Exception as exc:
+                if not is_not_found_error(exc):
+                    raise
+                # The index is authoritative here; a missing body need not erase its abstract.
+            else:
+                if info.get("isDir", info.get("is_dir")):
+                    raise InvalidArgumentError("Index abstract reads require an L2 file URI")
+            vector_store = self._get_vector_store()
+            if vector_store is None:
+                raise NotInitializedError("Vector store")
+            records = await vector_store.get_strict(
+                [vector_record_id(ctx.account_id, uri, level=2)], ctx=ctx
+            )
+            if not records or records[0].get("uri") != uri or records[0].get("level") != 2:
+                raise NotFoundError(
+                    uri,
+                    "index",
+                    reason="The data may not have been indexed yet or may have been deleted",
+                )
+            abstract = records[0].get("abstract")
+            if abstract is None:
+                abstract = ""
+            if not isinstance(abstract, str):
+                raise OpenVikingError("Stored index abstract must be a string", code="INTERNAL")
+            if max_bytes is not None and len(abstract.encode("utf-8")) > max_bytes:
+                raise ResourceExhaustedError(
+                    "Index abstract exceeds the read byte limit",
+                    details={"reason": "read_limit_exceeded", "max_bytes": max_bytes},
+                )
+            return abstract
         stat = None
         meta = None
         if with_meta:
