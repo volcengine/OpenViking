@@ -90,6 +90,25 @@ def load_human_pages(ledger: dict, workspace: Path) -> set:
     return human_rels
 
 
+def normalize_aliases(raw) -> dict:
+    """Spelling -> subject, both normalised; anything that is not such a mapping is ignored."""
+    aliases = {}
+    if isinstance(raw, dict):
+        for spelling, subject in raw.items():
+            if isinstance(spelling, str) and isinstance(subject, str) and spelling.strip() and subject.strip():
+                aliases[planning.bucket_key(spelling)] = planning.bucket_key(subject)
+    return aliases
+
+
+def load_aliases(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    try:
+        return normalize_aliases(json.loads(path.read_text(encoding="utf-8")))
+    except json.JSONDecodeError:
+        return {}
+
+
 def load_fact_cards(workspace: Path) -> list:
     """Every hard claim the shard workers registered, with the shard that made it."""
     cards = []
@@ -108,21 +127,6 @@ def load_fact_cards(workspace: Path) -> list:
             if isinstance(card, dict) and card.get("subject") and card.get("claim"):
                 cards.append(dict(card, shard=shard_dir.name))
     return cards
-
-
-def load_aliases(path: Path) -> dict:
-    if not path.is_file():
-        return {}
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return {}
-    aliases = {}
-    if isinstance(raw, dict):
-        for spelling, subject in raw.items():
-            if isinstance(spelling, str) and isinstance(subject, str) and spelling.strip() and subject.strip():
-                aliases[planning.bucket_key(spelling)] = planning.bucket_key(subject)
-    return aliases
 
 
 def claims_elsewhere(table: dict, batch_members: set) -> list:
@@ -227,6 +231,47 @@ def render_merge_task(batch: dict, by_key: dict, skill_dir: str, workspace: Path
     return "\n".join(lines)
 
 
+def same_path_keys(pages: list) -> set:
+    """Keys of drafts that share a final path with another draft: they must be merged together."""
+    shared = defaultdict(list)
+    for page in pages:
+        shared[page["rel"]].append(page["key"])
+    return {key for keys in shared.values() if len(keys) > 1 for key in keys}
+
+
+def grouping_plan(pages: list, answer, forced: set, report=lambda problem: None, max_bytes=18 * 1024, max_sources=18, max_pages=10) -> tuple:
+    """Turn a grouping worker's answer into the groups a merge worker can handle.
+
+    Returns (groups, named keys). A draft the answer does not name stands alone. Drafts that
+    share a final path are merged whatever the answer says. A comparison page states
+    differences, so it is not merged into the subject it compares. ``answer`` is None when no
+    grouping worker ran.
+    """
+    by_key = {page["key"]: page for page in pages}
+    sizes = {page["key"]: page["bytes"] for page in pages}
+    sources_of = {page["key"]: page["cites"] for page in pages}
+    if answer is None:
+        plan, named = {"buckets": [], "related": []}, set()
+    else:
+        entries = [{"id": page["key"], "title": page["title"], "directory": ""} for page in pages]
+        plan, problems = planning.normalize_plan(entries, answer)
+        for problem in problems:
+            report(problem)
+        named = set(plan["assigned"]) - forced
+        plan["buckets"] = [
+            {"name": bucket["name"], "documents": [document for document in bucket["documents"] if document in named]}
+            for bucket in plan["buckets"]
+        ]
+    if forced:
+        plan["buckets"].insert(0, {"name": "same path", "documents": sorted(forced)})
+    cut = planning.merge_groups(plan, sizes, sources_of, max_bytes, max_sources, max_pages)
+    groups = [
+        {"bucket": group["bucket"], "members": [key for key in group["members"] if by_key[key]["type"] != "comparison" or group["bucket"] == "same path"]}
+        for group in cut
+    ]
+    return [group for group in groups if len(group["members"]) > 1], named
+
+
 def write_grouping_inputs(pages: list, workspace: Path, skill_dir: str, cards: list) -> None:
     """The catalog a grouping worker reads: every draft's path, title and description."""
     entries = [
@@ -323,45 +368,27 @@ def main() -> int:
     sources_of = {page["key"]: page["cites"] for page in pages}
     group_path = args.semantic_groups or (workspace / GROUP_FILE)
 
-    # Two shards that wrote the same final path must land in one group, whatever the grouping says.
-    shared = defaultdict(list)
-    for page in pages:
-        shared[page["rel"]].append(page["key"])
-    forced = {key for keys in shared.values() if len(keys) > 1 for key in keys}
-
+    forced = same_path_keys(pages)
+    group_path = args.semantic_groups or (workspace / GROUP_FILE)
+    answer = None
     if group_path.is_file():
-        entries = [{"id": page["key"], "title": page["title"], "directory": ""} for page in pages]
-        plan, problems = planning.normalize_plan(entries, json.loads(group_path.read_text(encoding="utf-8")))
-        for problem in problems:
-            print(f"merge_plan: grouping: {problem}", file=sys.stderr)
-        # A draft the answer did not place stands alone; only what it named is merged.
-        named = set(plan["assigned"]) - forced
-        plan["buckets"] = [
-            {"name": bucket["name"], "documents": [document for document in bucket["documents"] if document in named]}
-            for bucket in plan["buckets"]
-        ]
-        grouped = sorted(named)
-    elif args.no_grouping:
-        plan, grouped = {"buckets": [], "related": []}, []
-    else:
+        answer = json.loads(group_path.read_text(encoding="utf-8"))
+    elif not args.no_grouping:
         written = write_grouping_inputs(pages, workspace, args.skill_dir, load_fact_cards(workspace))
         print(
             f"merge_plan: {len(pages)} draft pages need grouping; wrote {written['task']} and {len(written['listings'])} listing(s). "
             "Run one grouping worker on the task sheet, then run this command again."
         )
         return NEEDS_GROUPING
-    if forced:
-        plan["buckets"].insert(0, {"name": "same path", "documents": sorted(forced)})
 
-    groups = planning.merge_groups(
-        plan, sizes, sources_of, int(args.max_group_kb * 1024), args.max_group_sources, args.max_group_pages
+    def report(problem: str) -> None:
+        print(f"merge_plan: grouping: {problem}", file=sys.stderr)
+
+    groups, grouped = grouping_plan(
+        pages, answer, forced, report=report,
+        max_bytes=int(args.max_group_kb * 1024), max_sources=args.max_group_sources, max_pages=args.max_group_pages,
     )
-    # A comparison page states differences; merging it into the subject it compares loses that.
-    groups = [
-        {"bucket": group["bucket"], "members": [key for key in group["members"] if not (by_key[key]["type"] == "comparison" and group["bucket"] != "same path")]}
-        for group in groups
-    ]
-    groups = [group for group in groups if len(group["members"]) > 1]
+    by_key = {page["key"]: page for page in pages}
     merged_keys = {key for group in groups for key in group["members"]}
 
     consolidated_pages = workspace / "consolidated" / "pages"

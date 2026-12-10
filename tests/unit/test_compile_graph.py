@@ -1,0 +1,343 @@
+"""The compile graph, driven end to end against an in-memory filesystem and a fake runtime.
+
+Each fake node session plays the agent for one node: it reads the node's manifest and
+writes what that node is expected to write. The deterministic stages are the real ones —
+the packaged Skill's render and gate scripts run on the workspace the graph assembles.
+"""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from openviking.server.identity import RequestContext, Role
+from openviking.service import compile_graph
+from openviking_cli.session.user_id import UserIdentifier
+
+TASK = "cmp_" + "b" * 32
+ROOT = f"viking://temp/u1/compile/{TASK}"
+TO = "viking://resources/wiki"
+SCRIPTS = Path(__file__).resolve().parents[2] / "openviking" / "system_assets" / "compile" / "example-skills" / "llm-wiki-v2" / "scripts"
+
+
+def filler(seed: str, sentences: int = 24) -> str:
+    return " ".join(f"{seed} note {number} explains one more detail of the feature for the reader." for number in range(sentences))
+
+
+SOURCES = {
+    "billing/refunds.md": f"# Refunds\n\nA customer can request a refund within 30 days of purchase.\n\n{filler('Refunds')}\n",
+    "billing/returns.md": f"# Returns\n\nA customer can return an item within 14 days of delivery.\n\n{filler('Returns')}\n",
+    "shop/cart.md": f"# Cart\n\nThe cart keeps up to 99 different products.\n\n{filler('Cart')}\n",
+    "shop/checkout.md": f"# Checkout\n\nGuest checkout is available for every store.\n\n{filler('Checkout')}\n",
+}
+
+
+class FakeFS:
+    def __init__(self, files=None):
+        self.files = dict(files or {})
+        self.batches: list[dict] = []
+        self.removed: list[str] = []
+
+    async def write_file_bytes(self, uri, content, ctx=None, **_):
+        self.files[uri] = content.encode("utf-8") if isinstance(content, str) else content
+
+    async def read_file_bytes(self, uri, ctx=None, max_bytes=None, **_):
+        if uri not in self.files:
+            raise FileNotFoundError(uri)
+        return self.files[uri][:max_bytes] if max_bytes else self.files[uri]
+
+    async def tree(self, uri, node_limit=None, level_limit=None, ctx=None, **_):
+        prefix = uri.rstrip("/") + "/"
+        if not any(name.startswith(prefix) for name in self.files):
+            raise FileNotFoundError(uri)
+        return [{"uri": name, "isDir": False} for name in sorted(self.files) if name.startswith(prefix)]
+
+    async def batch_write(self, *, root_uri, operations, ctx, **_):
+        self.batches.append({"root_uri": root_uri, "operations": operations})
+        for operation in operations:
+            self.files[operation["uri"]] = operation["content"].encode("utf-8")
+
+    async def rm(self, uri, recursive=False, ctx=None, **_):
+        self.removed.append(uri)
+        prefix = uri.rstrip("/") + "/"
+        for name in [name for name in self.files if name.startswith(prefix)]:
+            del self.files[name]
+
+
+class MemoryStore:
+    def __init__(self):
+        self.nodes = []
+        self.nodes_ready = True
+
+    async def list_nodes(self, task_id):
+        return [dict(node) for node in self.nodes]
+
+    async def replace_nodes(self, task_id, nodes):
+        self.nodes = [dict(node) for node in nodes]
+
+    async def delete_nodes(self, task_id):
+        self.nodes = []
+
+
+class FakeRuntime:
+    """Every session completes at once; ``act`` plays the agent of the node it was asked to run."""
+
+    def __init__(self, fs: FakeFS, act):
+        self.fs, self.act, self.sessions, self.requests = fs, act, {}, []
+
+    async def create_session(self, request, key):
+        session = f"s{len(self.sessions) + 1}"
+        self.sessions[session] = request
+        self.requests.append(request)
+        await self.act(request["payload"])
+        return session
+
+    async def get_session(self, session_id):
+        return {"status": "completed", "meta": {"session": session_id}}
+
+
+def context():
+    return RequestContext(user=UserIdentifier("acct", "u1"), role=Role.USER)
+
+
+def plan_output(fs: FakeFS, tmp_path: Path) -> None:
+    """What the plan node uploads: Stage 0 run by the real script on the four sources."""
+    source_dir, target_dir, workspace = tmp_path / "src", tmp_path / "to", tmp_path / "plan-ws"
+    for rel, text in SOURCES.items():
+        path = source_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    (target_dir / "concept").mkdir(parents=True)
+    (target_dir / "concept" / "Old.md").write_bytes(fs.files[f"{TO}/concept/Old.md"])
+    run = subprocess.run(
+        [sys.executable, str(SCRIPTS / "workspace_init.py"), "--from", str(source_dir), "--to", str(target_dir),
+         "--workspace", str(workspace), "--token-budget", "1500"],
+        capture_output=True, text=True, check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    ledger = json.loads((workspace / "ledger.json").read_text(encoding="utf-8"))
+    for source in ledger["sources"]:
+        # The kernel addresses a source by its URI, not by the plan node's sandbox path.
+        source["cite"] = f"viking://resources/src/{source['id']}"
+    out = f"{ROOT}/nodes/n0002/out/plan"
+    fs.files[f"{out}/ledger.json"] = json.dumps(ledger).encode("utf-8")
+    for path in (workspace / "shards").glob("shard_*.json"):
+        fs.files[f"{out}/shards/{path.name}"] = path.read_bytes()
+
+
+def node_of(fs: FakeFS, payload) -> dict:
+    uri = payload["args"]["manifest_uri"]
+    return json.loads(fs.files[uri])
+
+
+async def act(fs: FakeFS, payload) -> None:
+    node = node_of(fs, payload)
+    out = node["output_dir"]
+    kind = node["kind"]
+    if kind == "leaf":
+        shard = node["shard"]
+        pages = f"{out}/extractions/{shard}/pages"
+        coverage, conflicts = {}, []
+        for index, source in enumerate(node["sources"], 1):
+            text = fs.files[f"viking://resources/src/{source['id']}"].decode("utf-8")
+            title, claim = text.splitlines()[0].lstrip("# "), text.splitlines()[2]
+            cite = f"{source['cite']}#L3"
+            name = Path(source["id"]).stem
+            conflict_present = name == "returns"
+            anchored = ""
+            if conflict_present:  # refunds and returns share a bucket, so they share a leaf node
+                refunds = next(item for item in node["sources"] if item["id"].endswith("refunds.md"))
+                anchored = (
+                    f"[[S{index}-C1]]A refund can be requested within 30 days ([Refunds](<{refunds['cite']}#L3>)) "
+                    f"while a return is accepted within 14 days ([{title}](<{cite}>)).[[/S{index}-C1]]"
+                )
+            body = anchored if conflict_present else f"{claim} ([{title}](<{cite}>))."
+            fs.files[f"{pages}/concept/{name}.md"] = (
+                f"---\ntype: concept\ntitle: {title}\ndescription: How {title.lower()} works.\n---\n# {title}\n\n{body}\n"
+            ).encode("utf-8")
+            coverage[source["id"]] = f"concept/{name}.md"
+            if conflict_present:
+                conflicts.append(
+                    {
+                        "id": f"S{index}-C1", "conflict_type": "fact", "severity": "high", "state": "unfixed",
+                        "capability": title,
+                        "problem_description": "The two windows differ.", "reason": "Both sources state a window for the same kind of request.",
+                        "claims": [
+                            {"source": refunds["id"], "line": 3, "quote": fs.files[refunds["cite"]].decode("utf-8").splitlines()[2]},
+                            {"source": source["id"], "line": 3, "quote": claim},
+                        ],
+                    }
+                )
+        fs.files[f"{out}/extractions/{shard}/result.json"] = json.dumps({"coverage": coverage, "skipped": [], "conflicts": conflicts}).encode("utf-8")
+        fs.files[f"{out}/extractions/{shard}/fact_cards.json"] = json.dumps([{"subject": "Refunds", "attribute": "deadline", "claim": "30 days", "cite": "x", "page": "concept/refunds.md"}]).encode("utf-8")
+    elif kind == "group":
+        fs.files[f"{out}/semantic_groups.json"] = json.dumps({"buckets": [{"name": "Money back", "documents": ["#1", "#2"]}]}).encode("utf-8")
+    elif kind == "module":
+        drafts = [item for item in node["inputs"] if isinstance(item, dict)]
+        fs.files[f"{out}/consolidated/pages/concept/Money back.md"] = (
+            "---\ntype: concept\ntitle: Money back\ndescription: Refunds and returns.\n---\n# Money back\n\n"
+            "[[S2-C1]]A refund can be requested within 30 days ([Refunds](<viking://resources/src/billing/refunds.md#L3>)) "
+            "while a return is accepted within 14 days ([Returns](<viking://resources/src/billing/returns.md#L3>)).[[/S2-C1]]\n"
+        ).encode("utf-8")
+        assert drafts, "the merge node must receive its drafts"
+        fs.files[f"{out}/consolidation/merge_result.json"] = json.dumps({"output_pages": ["concept/Money back.md"], "redirect_map": {}, "dedup_conflicts": {}, "new_conflicts": []}).encode("utf-8")
+
+
+def make_graph(fs: FakeFS, store: MemoryStore, **request_extra):
+    return compile_graph.CompileGraph(
+        fs=fs, store=store, account_id="acct", task_id=TASK, user_id="u1", ctx=context(),
+        request={"skill": compile_graph.PACKAGED_SKILL, "from": ["viking://resources/src"], "to": TO, "instruction": "", "args": None, **request_extra},
+        scripts_dir=SCRIPTS, concurrency=3,
+    )
+
+
+async def drive(graph: compile_graph.CompileGraph, runtime: FakeRuntime) -> dict:
+    for _ in range(20):
+        snapshot = await graph.advance(get_session=runtime.get_session, create_session=runtime.create_session)
+        if snapshot["status"] != "running":
+            return snapshot
+    raise AssertionError("the graph did not finish")
+
+
+@pytest.fixture
+def staged(tmp_path):
+    fs = FakeFS({f"viking://resources/src/{rel}": text.encode("utf-8") for rel, text in SOURCES.items()})
+    fs.files[f"{TO}/concept/Old.md"] = b"---\ntype: concept\ntitle: Old\ndescription: Kept.\n---\n# Old\n\nUntouched.\n\n## Sources\n\n- [Refunds](<viking://resources/src/billing/refunds.md>)\n\n<!-- CONFLICTS_CONTENT\n-->\n"
+    plan_output(fs, tmp_path)
+    return fs
+
+
+@pytest.mark.asyncio
+async def test_graph_runs_every_stage_and_writes_the_wiki(staged):
+    fs, store = staged, MemoryStore()
+    runtime = FakeRuntime(fs, lambda payload: act(fs, payload))
+    graph = make_graph(fs, store)
+    await graph.start()
+
+    snapshot = await drive(graph, runtime)
+    assert snapshot["status"] == "completed", snapshot
+    kinds = [request["payload"]["args"]["compile_node"]["kind"] for request in runtime.requests]
+    # plan, two leaf nodes, a grouping node, one merge node and one global node.
+    assert kinds == ["plan", "leaf", "leaf", "group", "module", "global"]
+    assert [node["status"] for node in store.nodes if node["kind"] != "graph"] == ["done"] * 6
+
+    written = sorted(operation["uri"] for batch in fs.batches for operation in batch["operations"])
+    assert f"{TO}/concept/Money back.md" in written
+    assert f"{TO}/index.md" in written
+    # A page no node touched is carried over unchanged, so it is never rewritten.
+    assert f"{TO}/concept/Old.md" not in written
+    assert "Money back" in fs.files[f"{TO}/index.md"].decode("utf-8")
+    assert snapshot["result"]["pages"] == len(written)
+
+
+@pytest.mark.asyncio
+async def test_every_node_session_receives_its_own_manifest_and_output(staged):
+    fs, store = staged, MemoryStore()
+    runtime = FakeRuntime(fs, lambda payload: act(fs, payload))
+    graph = make_graph(fs, store)
+    await graph.start()
+    await drive(graph, runtime)
+
+    leaf = next(request for request in runtime.requests if request["payload"]["args"]["compile_node"]["kind"] == "leaf")
+    payload = leaf["payload"]
+    node = payload["args"]["compile_node"]
+    assert payload["to"] == f"{ROOT}/nodes/{node['node_id']}/out"
+    assert payload["from"] == ["viking://resources/src"]
+    assert payload["skill"] == compile_graph.PACKAGED_SKILL
+    manifest = json.loads(fs.files[payload["args"]["manifest_uri"]])
+    assert manifest["output_dir"] == payload["to"]
+    # The sources were staged under the node's input directory before it was dispatched.
+    assert all(f"{manifest['input_dir']}/{source['path']}" in fs.files for source in manifest["sources"])
+    assert "node_io.py pull" in payload["instruction"]
+    merge = next(request for request in runtime.requests if request["payload"]["args"]["compile_node"]["kind"] == "module")
+    inputs = json.loads(fs.files[merge["payload"]["args"]["manifest_uri"]])["inputs"]
+    # A merge node reads the drafts where their leaf nodes left them; nothing is copied.
+    assert all(item["uri"].startswith(f"{ROOT}/nodes/") for item in inputs if isinstance(item, dict))
+
+
+@pytest.mark.asyncio
+async def test_a_failed_node_is_retried_once_and_then_fails_the_graph(staged):
+    fs, store = staged, MemoryStore()
+
+    class CrashingRuntime(FakeRuntime):
+        """Every leaf session reports a crash the first time it is polled."""
+
+        async def get_session(self, session_id):
+            kind = self.sessions[session_id]["payload"]["args"]["compile_node"]["kind"]
+            if kind == "leaf":
+                return {"status": "failed", "error_message": "sandbox crashed"}
+            return {"status": "completed"}
+
+    runtime = CrashingRuntime(fs, lambda payload: act(fs, payload))
+    graph = make_graph(fs, store)
+    await graph.start()
+    with pytest.raises(compile_graph.GraphFailed, match="leaf"):
+        await drive(graph, runtime)
+    leaf = next(node for node in store.nodes if node["kind"] == "leaf")
+    assert leaf["attempt"] == 2 and leaf["status"] == "failed"
+    assert "sandbox crashed" in leaf["payload"]["error"]
+    # The finished nodes are kept: a resume starts after them, not from the plan again.
+    assert [node["status"] for node in store.nodes if node["kind"] == "plan"] == ["done"]
+
+
+@pytest.mark.asyncio
+async def test_nodes_are_numbered_and_resumed_from_the_store(staged):
+    fs, store = staged, MemoryStore()
+    runtime = FakeRuntime(fs, lambda payload: act(fs, payload))
+    graph = make_graph(fs, store)
+    await graph.start()
+    await graph.advance(get_session=runtime.get_session, create_session=runtime.create_session)
+    assert [node["kind"] for node in store.nodes[:2]] == ["graph", "plan"]
+    # A new graph object over the same store continues the same nodes instead of starting over.
+    again = make_graph(fs, store)
+    await drive(again, runtime)
+    assert [node["node_id"] for node in store.nodes][:2] == ["n0001", "n0002"]
+    assert len({node["node_id"] for node in store.nodes}) == len(store.nodes)
+
+
+def test_a_wide_token_budget_must_be_an_integer_in_range():
+    assert compile_graph.token_budget_of({"token_budget": 90_000}, 60_000) == 90_000
+    assert compile_graph.token_budget_of(None, 60_000) == 60_000
+    for value in (True, "90000", 500, 10**7):
+        with pytest.raises(Exception):
+            compile_graph.token_budget_of({"token_budget": value}, 60_000)
+
+
+def test_only_the_packaged_skill_runs_as_a_graph():
+    assert compile_graph.uses_packaged_skill(compile_graph.PACKAGED_SKILL)
+    assert not compile_graph.uses_packaged_skill("viking://system/compile/example-skills/llm-wiki")
+    assert not compile_graph.uses_packaged_skill("viking://user/u1/skills/custom")
+
+
+def test_a_waiting_node_becomes_ready_when_its_dependencies_finish():
+    nodes = [
+        {"node_id": "n0001", "kind": "plan", "status": "done", "depends_on": []},
+        {"node_id": "n0002", "kind": "leaf", "status": "pending", "depends_on": ["n0001"]},
+        {"node_id": "n0003", "kind": "module", "status": "pending", "depends_on": ["n0001", "n0002"]},
+    ]
+    compile_graph.promote(nodes)
+    assert [node["status"] for node in nodes] == ["done", "ready", "pending"]
+
+
+def test_every_way_of_naming_a_source_resolves_to_its_chunks():
+    ledger = {
+        "sources": [
+            {"id": "a.md", "cite": "viking://s/a.md", "doc_id": "a.md"},
+            {"id": "docs/b.md/c1.md", "cite": "viking://s/docs/b.md/c1.md", "doc_id": "docs/b.md"},
+            {"id": "docs/b.md/c2.md", "cite": "viking://s/docs/b.md/c2.md", "doc_id": "docs/b.md"},
+        ],
+        "logical_docs": [{"id": "docs/b.md"}, {"id": "a.md"}],
+    }
+    index = compile_graph.chunks_by_reference(ledger)
+    assert [chunk["id"] for chunk in index["viking://s/docs/b.md/c1.md"]] == ["docs/b.md/c1.md", "docs/b.md/c2.md"]
+    assert [chunk["id"] for chunk in index["1"]] == ["docs/b.md/c1.md", "docs/b.md/c2.md"]
+    assert [chunk["id"] for chunk in index["a"]] == ["a.md"]
+
+
+def test_a_patch_goes_before_the_sources_section():
+    page = b"---\ntype: concept\n---\n# T\n\nBody.\n\n## Sources\n\n- [A](<u>)\n"
+    patched = compile_graph.CompileGraph._append(page, "## Related pages\n\n- [B](<b>)").decode("utf-8")
+    assert patched.index("## Related pages") < patched.index("## Sources")
+    assert patched.endswith("- [A](<u>)\n")

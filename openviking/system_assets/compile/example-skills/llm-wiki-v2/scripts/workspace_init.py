@@ -1103,7 +1103,9 @@ def main() -> int:
         related_buckets[right].add(left)
 
     for number, shard in enumerate(shards, 1):
-        shard["id"] = f"shard_{number:02d}"
+        # A compile-graph node keeps the shard id OpenViking planned, so its output can be
+        # filed under that shard when the nodes are assembled again.
+        shard["id"] = (node_manifest.get("shard") if node_manifest else None) or f"shard_{number:02d}"
         shard["mode"] = mode
         shard["single_pass"] = single_pass
         shard["bytes"] = sum(block["bytes"] for block in shard["blocks"])

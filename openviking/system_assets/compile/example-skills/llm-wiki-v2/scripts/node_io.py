@@ -3,6 +3,7 @@
 
     python3 node_io.py pull --manifest <uri> --dir ./node [--ov ov]
     python3 node_io.py push --manifest <uri> --dir ./node [--ov ov]
+    python3 node_io.py collect --ws ./node/ws --dir ./node/out/plan
 
 `pull` reads the node's manifest and downloads every input under <dir>/in. `push` uploads
 what the node wrote under <dir>/out to the manifest's output URI. A node's output is
@@ -43,14 +44,20 @@ def read_manifest(ov: str, uri: str) -> dict:
 
 def pull(ov: str, uri: str, directory: Path) -> int:
     manifest = read_manifest(ov, uri)
-    entries = manifest.get("inputs") or []
+    # An input is a path under the node's input directory, or {uri, path} for a file that
+    # stays where an earlier node wrote it.
+    entries = [
+        (f"{manifest['input_dir'].rstrip('/')}/{item}", item) if isinstance(item, str) else (str(item["uri"]), str(item["path"]))
+        for item in manifest.get("inputs") or []
+    ]
     if not entries:
         raise SystemExit("node_io: the node manifest lists no inputs")
     target = directory / "in"
 
-    def fetch(rel: str) -> tuple:
+    def fetch(entry: tuple) -> tuple:
+        source, rel = entry
         path = target / rel
-        code, out, err = with_retries(lambda: run_ov(["read", f"{manifest['input_dir'].rstrip('/')}/{rel}"], ov))
+        code, out, err = with_retries(lambda: run_ov(["read", source], ov))
         if code != 0:
             return rel, (err or out).strip()[:300]
         atomic_write(path, out)
@@ -69,6 +76,25 @@ def pull(ov: str, uri: str, directory: Path) -> int:
     (directory / "out").mkdir(parents=True, exist_ok=True)
     print(f"node_io: pulled {len(entries)} input(s) to {target.as_posix()}")
     return 0
+
+
+def collect(workspace: Path, directory: Path) -> int:
+    """Copy what the planning produced under a workspace into the node's output.
+
+    A plan node runs Stage 0 in its sandbox; the ledger, the shard files and the plan are
+    what the compile graph needs back, and nothing else.
+    """
+    copied = 0
+    for pattern in ("ledger.json", "shards/*.json", "plan/*.json"):
+        for source in sorted(workspace.glob(pattern)):
+            if source.name == "manifest.json":
+                continue
+            target = directory / source.relative_to(workspace)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(target, source.read_text(encoding="utf-8"))
+            copied += 1
+    print(f"node_io: collected {copied} file(s) to {directory.as_posix()}")
+    return 0 if copied else 1
 
 
 def push(ov: str, uri: str, directory: Path) -> int:
@@ -104,9 +130,14 @@ def main() -> int:
         command.add_argument("--manifest", required=True, help="the node's manifest URI")
         command.add_argument("--dir", type=Path, required=True, help="local node directory")
         command.add_argument("--ov", default="ov")
+    gather = sub.add_parser("collect", help="copy a plan node's ledger, shards and plan into its output")
+    gather.add_argument("--ws", type=Path, required=True, help="workspace written by workspace_init.py --plan-only")
+    gather.add_argument("--dir", type=Path, required=True, help="destination under the node's out/")
     args = parser.parse_args()
     if args.command == "pull":
         return pull(args.ov, args.manifest, args.dir)
+    if args.command == "collect":
+        return collect(args.ws, args.dir)
     return push(args.ov, args.manifest, args.dir)
 
 

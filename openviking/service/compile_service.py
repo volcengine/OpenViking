@@ -21,6 +21,7 @@ from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.observability.log_safety import short_hash
 from openviking.pyagfs.exceptions import AGFSInternalError
 from openviking.server.identity import RequestContext, Role
+from openviking.service import compile_graph
 from openviking.service.compile_targets import (
     CompileLifecycle,
     CompileName,
@@ -46,6 +47,7 @@ from openviking.service.memory_compile import MemoryCompileRunner
 from openviking.service.task_domain import sanitize_task_result
 from openviking.service.task_tracker import TaskRecord
 from openviking.storage.acl import AclAction
+from openviking.system_assets import SYSTEM_ASSETS_DIR
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -135,6 +137,8 @@ class CompileInputs(BaseModel):
             raise ValueError(
                 f"Compile execution controls are server-owned: {', '.join(sorted(reserved))}"
             )
+        if "token_budget" in (self.args or {}):
+            compile_graph.token_budget_of(self.args, 0)
         if self.to is not None and not self.to:
             raise ValueError("to must not be empty")
         if not self.skill:
@@ -881,7 +885,9 @@ class CompileService:
     ) -> ExternalTaskSnapshot:
         """Finalize local output and skip archival after a Runtime session 404."""
         session_id = task.auth.get("external_task_id")
-        if (
+        if compile_graph.is_graph_handle(str(session_id or "")):
+            await self._finish_graph(str(session_id), task, snapshot)
+        elif (
             session_id
             and snapshot.status in _TERMINAL_STATUSES
             and task.meta.get("compile_runtime_http_status") != 404
@@ -908,6 +914,21 @@ class CompileService:
             return snapshot
         return await self._lifecycle.on_finish(task, snapshot)
 
+    async def _finish_graph(self, handle: str, task: TaskRecord, snapshot: ExternalTaskSnapshot) -> None:
+        """Drop what a finished graph no longer needs; a failed one is kept for diagnosis."""
+        graph = self._graph(
+            handle[len(compile_graph.GRAPH_HANDLE):],
+            task.meta.get("request"),
+            {**(task.auth.get("openviking_connection") or {}), "account_id": task.account_id},
+        )
+        if graph is None or snapshot.status not in _TERMINAL_STATUSES or snapshot.status == "failed":
+            return
+        try:
+            await graph.remove_staging()
+            await graph.clear()
+        except Exception as exc:
+            logger.warning("Compile graph cleanup failed error_type=%s", type(exc).__name__, extra={"degraded": True})
+
     @staticmethod
     def submission_meta(_external_task_id: str) -> dict[str, Any]:
         return {}
@@ -922,6 +943,7 @@ class CompileService:
         request_payload = dict(payload)
         request_payload.pop("compile", None)
         args = self._merge_args(payload, private_payload)
+        changes = None
         if self._lifecycle is not None:
             changes = await self._lifecycle.runtime_changes(
                 payload,
@@ -931,8 +953,11 @@ class CompileService:
                     connection.get("task_owner_user_id") or connection.get("user_id") or ""
                 ),
             )
-            if changes is not None:
-                args = {**(args or {}), "changes": changes}
+        graph = await self._start_graph(payload, connection, ov_task_id, changes)
+        if graph is not None:
+            return graph
+        if changes is not None:
+            args = {**(args or {}), "changes": changes}
         if args is not None:
             request_payload["args"] = args
         accepted = await self._client().create(
@@ -950,7 +975,13 @@ class CompileService:
         payload: Mapping[str, Any] | None = None,
         private_payload: Mapping[str, Any] | None = None,
     ) -> ExternalTaskSnapshot:
-        """Query Runtime using args from the task's persisted public and private payloads."""
+        """Query Runtime using args from the task's persisted public and private payloads.
+
+        A compile graph has no session of its own: polling it settles the node sessions
+        that ended, expands the next stage and dispatches the nodes that became ready.
+        """
+        if compile_graph.is_graph_handle(external_task_id):
+            return await self._advance_graph(external_task_id, connection, payload, private_payload)
         return self._snapshot(
             await self._client().get(
                 external_task_id,
@@ -968,6 +999,8 @@ class CompileService:
         private_payload: Mapping[str, Any] | None = None,
     ) -> ExternalTaskSnapshot:
         """Cancel Runtime work using the original task payloads, including restored secrets."""
+        if compile_graph.is_graph_handle(external_task_id):
+            return await self._cancel_graph(external_task_id, connection, payload, private_payload)
         return self._snapshot(
             await self._client().cancel(
                 external_task_id,
@@ -975,6 +1008,109 @@ class CompileService:
                 args=self._merge_args(payload, private_payload),
             )
         )
+
+    def _graph(
+        self,
+        task_id: str,
+        payload: Mapping[str, Any] | None,
+        connection: Mapping[str, Any],
+        changes: Mapping[str, Any] | None = None,
+    ) -> compile_graph.CompileGraph | None:
+        """The compile graph of a task, or None when this compile must not run as one.
+
+        Only the Skill packaged with this kernel runs as a graph: its scripts are what the
+        kernel runs between the nodes. A memory compile, a custom Skill, or a deployment
+        without node storage keeps the single-session path.
+        """
+        if self._lifecycle is None or not payload or not compile_graph.uses_packaged_skill(str(payload.get("skill", ""))):
+            return None
+        account_id = str(connection.get("account_id") or "")
+        user_id = str(connection.get("task_owner_user_id") or connection.get("user_id") or "")
+        request = dict(payload)
+        if changes is not None:
+            request["changes"] = changes
+        return compile_graph.CompileGraph(
+            fs=self._fs._viking_fs,
+            store=self._lifecycle.store,
+            account_id=account_id,
+            task_id=task_id,
+            user_id=user_id,
+            ctx=RequestContext(
+                user=UserIdentifier(account_id=account_id, user_id=user_id),
+                role=Role.parse(connection.get("role", Role.USER)),
+                group_ids=tuple(connection.get("group_ids") or ()),
+                bypass_acl=False,
+            ),
+            request=request,
+            scripts_dir=SYSTEM_ASSETS_DIR / "compile" / "example-skills" / "llm-wiki-v2" / "scripts",
+            concurrency=self._config.graph_concurrency,
+        )
+
+    async def _start_graph(
+        self,
+        payload: Mapping[str, Any],
+        connection: Mapping[str, Any],
+        task_id: str,
+        changes: Mapping[str, Any] | None,
+    ) -> str | None:
+        if not self._config.graph_enabled:
+            return None
+        graph = self._graph(task_id, payload, connection, changes)
+        if graph is None:
+            return None
+        try:
+            await graph.start()
+        except compile_graph.GraphUnavailable as exc:
+            logger.warning("Compile graph is off for this deployment: %s", exc)
+            return None
+        return compile_graph.graph_handle(task_id)
+
+    async def _advance_graph(
+        self,
+        handle: str,
+        connection: Mapping[str, Any],
+        payload: Mapping[str, Any] | None,
+        private_payload: Mapping[str, Any] | None,
+    ) -> ExternalTaskSnapshot:
+        graph = self._graph(handle[len(compile_graph.GRAPH_HANDLE):], payload, connection)
+        if graph is None:
+            return ExternalTaskSnapshot(status="failed", error_code="COMPILE_GRAPH_UNAVAILABLE", error_message="The compile graph cannot be resumed for this task")
+        client, args = self._client(), self._merge_args(payload, private_payload)
+
+        async def get_session(session_id: str) -> dict:
+            status = self._snapshot(await client.get(session_id, connection=connection, args=args))
+            return {"status": status.status, "meta": status.meta, "error_code": status.error_code, "error_message": status.error_message}
+
+        async def create_session(request: dict, key: str) -> str:
+            return (await client.create(request, connection=connection, idempotency_key=key)).session_id
+
+        async def archive_session(session_id: str) -> None:
+            await client.archive(session_id, connection=connection, args=args)
+
+        try:
+            return ExternalTaskSnapshot(**await graph.advance(
+                get_session=get_session, create_session=create_session, archive_session=archive_session
+            ))
+        except compile_graph.GraphFailed as exc:
+            return ExternalTaskSnapshot(status="failed", error_code="COMPILE_NODE_FAILED", error_message=str(exc))
+
+    async def _cancel_graph(
+        self,
+        handle: str,
+        connection: Mapping[str, Any],
+        payload: Mapping[str, Any] | None,
+        private_payload: Mapping[str, Any] | None,
+    ) -> ExternalTaskSnapshot:
+        graph = self._graph(handle[len(compile_graph.GRAPH_HANDLE):], payload, connection)
+        if graph is not None:
+            args = self._merge_args(payload, private_payload)
+            for session_id in await graph.running_sessions():
+                try:
+                    await self._client().cancel(session_id, connection=connection, args=args)
+                except ExternalTaskError as exc:
+                    logger.info("Compile node session cancel failed error_code=%s", exc.code, extra={"degraded": True})
+            await graph.cancel()
+        return ExternalTaskSnapshot(status="cancelled")
 
     async def on_cancel(
         self,

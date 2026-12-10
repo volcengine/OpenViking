@@ -203,6 +203,10 @@ class CompileApiConfig(BaseModel):
     # Run durable Compile scheduling on this instance.
     scheduler_enabled: bool = False
     scheduler_backend: Literal["redis", "sqlite"] = "redis"
+    # Run the packaged compile Skill as a graph of short-lived nodes.
+    graph_enabled: bool = True
+    graph_concurrency: int = 5
+    graph_token_budget: int = 60000
 
     @model_validator(mode="after")
     def _validate(self) -> "CompileApiConfig":
@@ -210,6 +214,10 @@ class CompileApiConfig(BaseModel):
             raise ValueError("compile_api.base_url must include scheme (e.g., https://...)")
         if self.http_timeout_seconds <= 0:
             raise ValueError("compile_api.http_timeout_seconds must be > 0")
+        if self.graph_concurrency < 1:
+            raise ValueError("compile_api.graph_concurrency must be >= 1")
+        if not 2000 <= self.graph_token_budget <= 400000:
+            raise ValueError("compile_api.graph_token_budget must be between 2000 and 400000")
         if self.poll_interval_ms <= 0:
             raise ValueError("compile_api.poll_interval_ms must be > 0")
         self.base_url = self.base_url.rstrip("/")
