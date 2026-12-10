@@ -750,6 +750,8 @@ class _GrepMixin:
                 await self._ensure_access(normalized_excluded_uri, ctx)
             excluded_path = self._uri_to_path(normalized_excluded_uri, ctx=ctx)
 
+        max_threads = await self._grep_max_threads(uris, self._ctx_or_default(ctx))
+
         async def _run_agfs(path: str, scope_uri: str) -> Dict[str, Any]:
             scope_level_limit = (
                 level_limit + 1
@@ -767,6 +769,7 @@ class _GrepMixin:
                 level_limit=scope_level_limit,
                 before_context=before_context,
                 after_context=after_context,
+                max_threads=max_threads,
             )
 
         try:
@@ -854,6 +857,27 @@ class _GrepMixin:
             "files_scanned": files_scanned,
             "limit_reached": limit_reached,
         }
+
+    async def _grep_max_threads(
+        self, uris: List[str], ctx: Optional[RequestContext]
+    ) -> Optional[int]:
+        """Estimate the parallel directory walk thread bound for native grep.
+
+        Reuses the cached record count under each scope, so small directories
+        do not pay for the full thread window. Returns None when no estimate
+        is available; the backend then keeps its default concurrency.
+        """
+        if self._get_vector_store() is None:
+            return None
+        try:
+            counts = await asyncio.gather(*(self._get_cached_count(u, ctx) for u in uris))
+        except Exception as _log_error:
+            logger.info(
+                "grep max_threads estimate unavailable error_type=%s",
+                type(_log_error).__name__,
+            )
+            return None
+        return sum(counts)
 
     async def _grep_encrypted(
         self,

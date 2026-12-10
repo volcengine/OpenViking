@@ -1289,6 +1289,7 @@ async def test_grep_delegates_to_agfs_with_expected_filters(monkeypatch, fs):
             "level_limit": 3,
             "before_context": 0,
             "after_context": 0,
+            "max_threads": None,
         }
     ]
 
@@ -1331,6 +1332,7 @@ async def test_grep_with_context_uses_agfs_and_maps_context(monkeypatch, fs):
         level_limit=10,
         before_context=1,
         after_context=2,
+        max_threads=None,
     )
     fallback.assert_not_awaited()
     assert result["matches"] == [
@@ -1402,6 +1404,36 @@ async def test_grep_applies_node_limit_to_backend_results(monkeypatch, fs):
         "viking://resources/a.md",
         "viking://resources/b.md",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("uris", "counts", "expected"),
+    [
+        pytest.param("viking://resources", [7], 7, id="single-scope"),
+        pytest.param(["viking://a", "viking://b"], [3, 5], 8, id="sums-scopes"),
+        pytest.param("viking://resources", None, None, id="count-failure"),
+    ],
+)
+async def test_grep_passes_record_count_as_max_threads(monkeypatch, fs, uris, counts, expected):
+    store = SimpleNamespace()
+    if counts is None:
+        store.count = AsyncMock(side_effect=RuntimeError("count failed"))
+    else:
+        store.count = AsyncMock(side_effect=counts)
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    calls = []
+
+    async def fake_grep(**kwargs):
+        calls.append(kwargs)
+        return {"matches": [], "files_scanned": 0}
+
+    monkeypatch.setattr(fs._async_agfs, "grep", fake_grep)
+
+    result = await fs.grep(uris, pattern="needle")
+
+    assert result["count"] == 0
+    assert calls[0]["max_threads"] == expected
 
 
 class _RestrictedAclManager:

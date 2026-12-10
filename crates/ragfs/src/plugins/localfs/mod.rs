@@ -592,6 +592,23 @@ impl LocalFileSystem {
         Ok(out)
     }
 
+    /// Thread count for the parallel directory walk.
+    ///
+    /// `max_threads` is the caller's estimate of the work under the query root
+    /// (the number of indexed records). It shrinks the walk for small
+    /// directories but never below `ignore`'s own default (`min(cores, 12)`),
+    /// so an under-estimate cannot make traversal slower than a plain
+    /// `WalkParallel`. Without an estimate the full grep concurrency window
+    /// is used.
+    fn grep_walk_threads(max_threads: Option<usize>) -> usize {
+        let ignore_default = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(12);
+        max_threads.map_or_else(default_grep_concurrency, |n| {
+            n.clamp(ignore_default, default_grep_concurrency())
+        })
+    }
+
     /// Parallel directory grep over the same WalkBuilder configuration as
     /// the sequential path, using the shared grep concurrency window.
     ///
@@ -606,7 +623,7 @@ impl LocalFileSystem {
         options: GrepOptions<'_>,
         limit: usize,
     ) -> GrepResult {
-        builder.threads(default_grep_concurrency());
+        builder.threads(Self::grep_walk_threads(options.max_threads));
         let shared = Arc::new(Mutex::new(GrepResult::new()));
         let matched_count = Arc::new(AtomicUsize::new(0));
 
@@ -1327,6 +1344,7 @@ impl FileSystem for LocalFileSystem {
         let level_limit = options.level_limit;
         let before_context = options.before_context;
         let after_context = options.after_context;
+        let max_threads = options.max_threads;
 
         // Directory walking and file reads are blocking I/O.
         let parallel_grep = self.parallel_grep;
@@ -1339,6 +1357,7 @@ impl FileSystem for LocalFileSystem {
                 level_limit,
                 before_context,
                 after_context,
+                max_threads,
             };
             LocalFileSystem::grep_via_libs(
                 base_path.as_path(),
@@ -1985,6 +2004,55 @@ mod tests {
 
         assert_eq!(out.count, 2);
         assert_eq!(out.matches.len(), 2);
+    }
+
+    #[test]
+    fn test_localfs_parallel_grep_threads_follow_size_estimate() {
+        let default = default_grep_concurrency();
+        let ignore_default = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(12);
+
+        // Without an estimate the full grep concurrency window is used.
+        assert_eq!(LocalFileSystem::grep_walk_threads(None), default);
+        // Small estimates, including under-estimates, stop at `ignore`'s default.
+        assert_eq!(LocalFileSystem::grep_walk_threads(Some(0)), ignore_default);
+        assert_eq!(LocalFileSystem::grep_walk_threads(Some(1)), ignore_default);
+        // Estimates inside the window are used as-is.
+        assert_eq!(LocalFileSystem::grep_walk_threads(Some(13)), 13);
+        // Larger estimates are capped by the window.
+        assert_eq!(
+            LocalFileSystem::grep_walk_threads(Some(default + 1)),
+            default
+        );
+        assert_eq!(
+            LocalFileSystem::grep_walk_threads(Some(usize::MAX)),
+            default
+        );
+    }
+
+    #[tokio::test]
+    async fn test_localfs_parallel_grep_with_max_threads_matches_sequential() {
+        let dir = TempDir::new().unwrap();
+        for i in 0..20 {
+            write_file(dir.path(), &format!("f{i:02}.txt"), "hit\n");
+        }
+
+        let options = GrepOptions {
+            recursive: true,
+            max_threads: Some(1),
+            ..Default::default()
+        };
+        let sequential = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
+        let parallel = LocalFileSystem::new(dir.path().to_str().unwrap())
+            .unwrap()
+            .with_parallel_grep(true);
+
+        let seq = sequential.grep("/", "hit", options).await.unwrap();
+        let par = parallel.grep("/", "hit", options).await.unwrap();
+
+        assert_eq!(par.count, 20);
+        assert_eq!(par.matches.len(), seq.matches.len());
     }
 
     #[tokio::test]
