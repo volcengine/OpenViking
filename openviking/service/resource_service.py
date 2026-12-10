@@ -553,20 +553,10 @@ class ResourceService:
         token = normalized.get(FEISHU_ACCESS_TOKEN_ARG)
         refresh_token = normalized.pop(FEISHU_REFRESH_TOKEN_ARG, None)
         app_id = normalized.pop(FEISHU_APP_ID_ARG, None)
-        app_secret = normalized.pop(FEISHU_APP_SECRET_ARG, None)
-        has_app_credentials = app_id is not None or app_secret is not None
-        if has_app_credentials and (
-            not isinstance(app_id, str)
-            or not app_id.strip()
-            or (
-                app_secret is not None
-                and (not isinstance(app_secret, str) or not app_secret.strip())
-            )
-        ):
-            raise InvalidArgumentError(
-                "args.feishu_app_id and args.feishu_app_secret must be non-empty strings; app_id is required."
-            )
-        if explicit_auth.get("tenant_access_token") and (has_app_credentials or watch_interval > 0):
+        has_app_id = app_id is not None
+        if has_app_id and (not isinstance(app_id, str) or not app_id.strip()):
+            raise InvalidArgumentError("args.feishu_app_id must be a non-empty string.")
+        if explicit_auth.get("tenant_access_token") and (has_app_id or watch_interval > 0):
             raise InvalidArgumentError(
                 "A tenant access token cannot be combined with app credentials or Watch; use an App ID for Watch."
             )
@@ -591,59 +581,44 @@ class ResourceService:
                     ctx.account_id,
                 )
                 app_credentials = self._load_feishu_credentials_for_watch(
-                    app_id, app_secret, feishu_config
+                    app_id, feishu_config
                 )
                 watch_auth_state = create_feishu_auth_state(
                     token,
                     refresh_token.strip(),
                     app_credentials,
-                    persist_app_secret=app_id is not None or app_secret is not None,
+                    persist_app_secret=False,
                 )
             elif refresh_token is not None:
                 raise InvalidArgumentError(
                     "args.feishu_refresh_token is only supported with "
                     "args.feishu_access_token and watch_interval > 0."
                 )
-            elif has_app_credentials:
+            elif has_app_id:
                 raise InvalidArgumentError(
-                    "args.feishu_app_id and args.feishu_app_secret are only supported with "
-                    "args.feishu_access_token and watch_interval > 0."
+                    "args.feishu_app_id is only supported with args.feishu_access_token "
+                    "and watch_interval > 0."
                 )
         elif refresh_token is not None:
             raise InvalidArgumentError(
                 "args.feishu_refresh_token requires args.feishu_access_token."
             )
-        elif has_app_credentials:
+        elif has_app_id:
             normalized[FEISHU_APP_ID_ARG] = app_id.strip()
-            if app_secret is not None:
-                normalized[FEISHU_APP_SECRET_ARG] = app_secret.strip()
 
         return _NormalizedAddResourceArgs(normalized, watch_auth_state, parse_mode)
 
     def _load_feishu_credentials_for_watch(
         self,
         app_id: Any,
-        app_secret: Any,
         config,
     ) -> FeishuAppCredentials:
-        supplied = app_id is not None or app_secret is not None
-        if supplied and (
-            not isinstance(app_id, str)
-            or not app_id.strip()
-            or (
-                app_secret is not None
-                and (not isinstance(app_secret, str) or not app_secret.strip())
-            )
-        ):
-            raise InvalidArgumentError(
-                "args.feishu_app_id and args.feishu_app_secret must be non-empty strings "
-                "and provided together."
-            )
+        if app_id is not None and (not isinstance(app_id, str) or not app_id.strip()):
+            raise InvalidArgumentError("args.feishu_app_id must be a non-empty string.")
         try:
             credentials = load_feishu_app_credentials(
                 config=config,
-                app_id=app_id.strip() if supplied else None,
-                app_secret=app_secret.strip() if app_secret is not None else None,
+                app_id=app_id.strip() if app_id is not None else None,
             )
         except Exception as exc:
             raise InvalidArgumentError(
