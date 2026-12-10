@@ -111,7 +111,7 @@ export class OVRecall {
         ? this.findSkills(query, event, { fresh: refreshSkills }) : null,
     ]);
     const entries = (found?.entries ?? []).filter((entry) => entry.uri);
-    const skillCandidates = this.validSkills(skills ?? []);
+    const skillCandidates = this.validSkills(skills ?? [], { limit: SKILL_LIMIT });
     report?.({
       ownerFiles: ownerPreferences?.files ?? 0,
       senderFiles: senderPreferences?.files ?? 0,
@@ -170,14 +170,14 @@ export class OVRecall {
     return Array.isArray(result?.entries) ? result.entries : [];
   }
 
-  async hasInstalledSkills() {
+  async hasInstalledSkills({ timeoutMs = this.skillTimeoutMs } = {}) {
     const hit = this.cache.get('skills-present');
     if (hit && this.clock() - hit.atMs < this.skillCacheTtlMs) return hit.value;
     try {
       const { result } = await this.connection.json(
         `/api/v1/skills?target_uri=${encodeURIComponent('viking://~/skills')}`,
         undefined,
-        { timeoutMs: this.skillTimeoutMs },
+        { timeoutMs },
       );
       if (!Array.isArray(result?.skills)) {
         this.cache.set('skills-present', { value: true, atMs: this.clock() });
@@ -186,8 +186,14 @@ export class OVRecall {
       const present = this.validSkills(result.skills).length > 0;
       this.cache.set('skills-present', { value: present, atMs: this.clock() });
       return present;
-    } catch {
-      return true;
+    } catch (error) {
+      // Older OV without GET /api/v1/skills: fail open and cache for TTL so we don't re-probe.
+      if (error?.httpStatus === 404 || error?.httpStatus === 405) {
+        this.cache.set('skills-present', { value: true, atMs: this.clock() });
+        return true;
+      }
+      // Timeout / network / 5xx: propagate so findSkills falls back to valid cache without double-waiting.
+      throw error;
     }
   }
 
@@ -196,12 +202,14 @@ export class OVRecall {
     const cached = key ? this.cache.get(key) : null;
     const validCached = cached && this.clock() - cached.atMs < this.skillCacheTtlMs ? cached.value : null;
     if (!fresh && validCached) return validCached;
-    if (!(await this.hasInstalledSkills())) return [];
+    const startedAt = this.clock();
     const boundedQuery = String(query ?? '').slice(0, SKILL_QUERY_MAX_CHARS);
     try {
+      if (!(await this.hasInstalledSkills({ timeoutMs: this.skillTimeoutMs }))) return [];
+      const remainingMs = Math.max(1, this.skillTimeoutMs - Math.max(0, this.clock() - startedAt));
       const { result } = await this.connection.json('/api/v1/skills/find', {
         query: boundedQuery, limit: SKILL_LIMIT, score_threshold: SCORE_THRESHOLD, target_uri: 'viking://~/skills',
-      }, { timeoutMs: this.skillTimeoutMs });
+      }, { timeoutMs: remainingMs });
       const skills = Array.isArray(result?.skills) ? result.skills : [];
       // Cache normal responses (including empty results); timeouts/errors throw before reaching here.
       if (key) this.cache.set(key, { value: skills, atMs: this.clock() });
@@ -345,18 +353,18 @@ export class OVRecall {
     return match[1];
   }
 
-  validSkills(skills) {
-    return (Array.isArray(skills) ? skills : [])
+  validSkills(skills, { limit = null } = {}) {
+    const filtered = (Array.isArray(skills) ? skills : [])
       .filter((skill) => {
         if (!skill?.name || !(skill.root_uri || skill.uri)) return false;
         const root = String(skill.root_uri || skill.uri).replace(/\/SKILL\.md$/, '').replace(/\/+$/, '');
         return !/\/skills$/.test(root);
-      })
-      .slice(0, SKILL_LIMIT);
+      });
+    return limit ? filtered.slice(0, limit) : filtered;
   }
 
   skillSummary(skills) {
-    const candidates = this.validSkills(skills);
+    const candidates = this.validSkills(skills, { limit: SKILL_LIMIT });
     if (!candidates.length) return null;
     const open = '<openviking_skills>';
     const close = '</openviking_skills>';

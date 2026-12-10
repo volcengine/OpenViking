@@ -148,7 +148,11 @@ test('/skills slash command is private-chat only and filters out /skills root di
         root_uri: 'viking://user/default/skills',
         skills: [
           { name: 'skills', root_uri: 'viking://user/default/skills', description: '' },
-          { name: 'mars-tax-calculator', root_uri: 'viking://user/default/skills/mars-tax-calculator', description: 'Calc' },
+          ...Array.from({ length: 10 }, (_, index) => ({
+            name: `skill-${String(index).padStart(2, '0')}`,
+            root_uri: `viking://user/default/skills/skill-${String(index).padStart(2, '0')}`,
+            description: `Skill ${index}`,
+          })),
         ],
       },
     })),
@@ -156,7 +160,9 @@ test('/skills slash command is private-chat only and filters out /skills root di
   });
   recall.connectionValue = new OVConnection({ url: 'http://ov.test' }, { fetch: recall.fetchImpl });
   const result = await recall.listSkills();
-  assert.deepEqual(result.skills.map((s) => s.name), ['mars-tax-calculator']);
+  assert.equal(result.skills.length, 10, '/skills list must not truncate at the 8-item recall limit');
+  assert.equal(result.skills[0].name, 'skill-00');
+  assert.equal(result.skills[9].name, 'skill-09');
   const summary = recall.skillSummary([
     { name: 'skills', root_uri: 'viking://user/default/skills', description: '' },
     { name: 'mars-tax-calculator', root_uri: 'viking://user/default/skills/mars-tax-calculator', description: 'Calc' },
