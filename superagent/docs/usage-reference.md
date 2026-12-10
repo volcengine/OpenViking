@@ -574,15 +574,18 @@ Omit it or set it to an empty string to retain the backup's saved/configured mod
 and effort; Codex then starts on its own default. For example, Pi's existing model
 and `OV_SUPERAGENT_PI_EFFORT` are not replaced by TraeX's settings. A model the
 backup's live catalogue no longer lists does not stop the switch: the backup starts
-on one it does list, and the owner notice names it.
+on its own default, or on another model the catalogue lists, instead. The owner
+notice names what started (the backup runtime, when it runs its own default) and
+the model that was unavailable, so a stale `FALLBACK_MODEL` can be removed.
 
 The owner hears about a switch away from the primary once. Later switches away
 from it, such as each timed return that finds the primary still out of quota, are
 recorded in Activity only, until a turn succeeds on the primary. When no switch
 is possible, a recoverable failure notifies the owner once per runtime; later
-failures there are recorded as `MUTED` until any turn succeeds or an explicit
-`/runtime` selection is made. Mutes live in memory, so a restart may report once
-more.
+failures there are recorded as `MUTED` until a turn succeeds on that runtime or an
+explicit `/runtime` selection is made. Turns the backup serves do not end the
+primary's mute. A backup that fails along with the primary is reported once per
+outage of the primary. Mutes live in memory, so a restart may report once more.
 
 Handoff uses Core's existing authority fence, shared outbox, and OpenViking recent
 context; it does not transfer native reasoning or guarantee exactly-once execution

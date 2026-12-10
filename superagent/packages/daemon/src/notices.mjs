@@ -77,7 +77,9 @@ export class FailurePolicy {
     // In-memory: runtime -> { summary, atMs } of the owner notice about a
     // recoverable failure there. A usage limit or a broken model fails every
     // input on that runtime, so the owner is told once, not once per input,
-    // until any turn succeeds. Not persisted, like the mutes above.
+    // until a turn succeeds there. A backup's mute also ends when a new outage
+    // of the primary starts (tryModelFallback): a backup serves no turns of its
+    // own in between. Not persisted, like the mutes above.
     this.runtimeFailureMutes = new Map();
     // In-memory: primary runtime -> atMs of the owner notice that the backup
     // took over. Each timed return that finds the primary still down switches
@@ -90,10 +92,14 @@ export class FailurePolicy {
 
   // Any successful turn means the runtime has recovered (a usage limit or a
   // broken model is runtime-wide), so every conversation may be told again.
+  // The owner's mutes end only for the runtime that served the turn: a backup
+  // answering says nothing about the primary it stands in for.
   onTurnSucceeded() {
     this.failureNoticeMutes.clear();
-    this.runtimeFailureMutes.clear();
-    if (this.fallbackNoticeMutes.size > 0) this.fallbackNoticeMutes.delete(this.activeRuntime());
+    if (this.runtimeFailureMutes.size === 0 && this.fallbackNoticeMutes.size === 0) return;
+    const runtime = this.activeRuntime();
+    this.runtimeFailureMutes.delete(runtime);
+    this.fallbackNoticeMutes.delete(runtime);
   }
 
   activeRuntime() {
@@ -241,7 +247,8 @@ export class FailurePolicy {
     if (rows.length === 0) return false; // nothing to retry on the fallback model
     // FALLBACK_MODEL is a preference. Without it the backup starts on its saved
     // or own default model; with it, a model the backup's live catalogue no
-    // longer lists gives way to one it does list (allowModelFallback).
+    // longer lists gives way to the backup's default or another model the
+    // catalogue lists (allowModelFallback).
     const model = this.config.fallbackModel || undefined;
     const primaryModel = this.runtime.model;
     this.stop();
@@ -249,13 +256,17 @@ export class FailurePolicy {
     this.fallbackInProgress = true;
     this.lastFallbackAtMs = now;
     let applied = model;
+    let modelFallback = null;
     try {
       const result = await this.runtime.transition({
         kind: 'select-runtime', runtime: backupRuntime, model, expectedRuntime: primaryRuntime,
         persistPreference: false, allowModelFallback: true,
       });
       if (result.ok === false) throw new Error(result.reason || 'runtime switch failed');
-      applied = result.model || model;
+      // What the switch committed: '' is the backup's own default, never a
+      // model its catalogue turned down (modelFallback.from).
+      applied = result.model ?? model;
+      modelFallback = result.modelFallback ?? null;
     } catch (switchError) {
       this.recordActivity('agent.fallback', {
         summary: safeError(switchError),
@@ -270,12 +281,19 @@ export class FailurePolicy {
       this.fallbackInProgress = false;
     }
     const noticeMuted = this.fallbackNoticeMutes.has(primaryRuntime);
+    // A new outage of the primary: the backup failing along with it is news
+    // again, however long ago its mute was set.
+    if (!noticeMuted) this.runtimeFailureMutes.delete(backupRuntime);
+    // Name a model the catalogue turned down (a stale FALLBACK_MODEL, or one the
+    // backup saved), so the setting gets fixed.
+    const unavailable = modelFallback?.from ? `（${modelFallback.from} 不可用）` : '';
     this.recordActivity('agent.fallback', {
-      summary: `${primaryRuntime} 失败，已自动切换到 ${applied || backupRuntime} 重试`,
+      summary: `${primaryRuntime} 失败，已自动切换到 ${applied || backupRuntime} 重试${unavailable}`,
       status: 'SWITCHED',
       conversationKey: rows.at(-1)?.conversationKey,
       inboundSeq: seqs.at(-1),
-      metadata: { model: applied, error: errorSummary, inboundSeqs: seqs, ...(noticeMuted ? { noticeMuted } : {}) },
+      metadata: { model: applied, error: errorSummary, inboundSeqs: seqs,
+        ...(modelFallback ? { modelFallback } : {}), ...(noticeMuted ? { noticeMuted } : {}) },
     });
     const last = rows.at(-1);
     const returnAfterMs = this.config.fallbackReturnAfterMs ?? 600_000;
@@ -283,7 +301,7 @@ export class FailurePolicy {
       revision: this.runtime.snapshot?.().revision, returning: false,
       deadline: this.clock() + returnAfterMs };
     this.backupWindow = window;
-    const notice = (`${primaryRuntime} 运行异常，已自动切换到 ${applied || backupRuntime} 重试。`
+    const notice = (`${primaryRuntime} 运行异常，已自动切换到 ${applied || backupRuntime} 重试${unavailable}。`
       + `${primaryRuntime} 恢复前，再次切换不另行通知。\n`
       + `异常：${errorSummary}\n受影响消息：${affectedInput(last)}`).slice(0, 1200);
     // Preserve input identities and the shared action ledger across runtimes.
