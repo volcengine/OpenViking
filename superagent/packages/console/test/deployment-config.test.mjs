@@ -147,19 +147,19 @@ test('passes timer storage selection from the manifest into the daemon environme
   });
 });
 
-test('DF_BASH_UNCONFINED reaches the daemon from the manifest and the shell that runs ovsa', () => {
+test('DF_BASH_SANDBOX reaches the daemon from the manifest and the shell that runs ovsa', () => {
   const manifest = validManifest();
   withManifest(manifest, (manifestPath) => {
     const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
-    assert.equal(resolvedDeploymentDaemonEnv(deployment, {}).DF_BASH_UNCONFINED, undefined);
-    const shell = cleanPm2ControlEnv({ HOME: os.homedir(), DF_BASH_UNCONFINED: '1' });
-    assert.equal(resolvedDeploymentDaemonEnv(deployment, shell).DF_BASH_UNCONFINED, '1');
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, {}).DF_BASH_SANDBOX, undefined);
+    const shell = cleanPm2ControlEnv({ HOME: os.homedir(), DF_BASH_SANDBOX: '1' });
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, shell).DF_BASH_SANDBOX, '1');
   });
-  manifest.env.DF_BASH_UNCONFINED = '1';
+  manifest.env.DF_BASH_SANDBOX = '1';
   withManifest(manifest, (manifestPath) => {
     const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
     assert.deepEqual(deployment.ignoredFields, []);
-    assert.equal(resolvedDeploymentDaemonEnv(deployment, {}).DF_BASH_UNCONFINED, '1');
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, {}).DF_BASH_SANDBOX, '1');
   });
 });
 

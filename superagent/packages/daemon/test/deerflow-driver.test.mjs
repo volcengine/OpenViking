@@ -443,7 +443,7 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
     ]);
   });
 
-  it('bridge runs bash with only the workspace and attachments of the host', { skip: !bwrap }, (t) => {
+  it('bridge runs sandboxed bash with only the workspace and attachments of the host', { skip: !bwrap }, (t) => {
     runBridge(t, [
       'assert run("echo hi > out.txt && cat /mnt/superagent-workspace/out.txt") == (0, "hi")',
       'assert Path(ws, "out.txt").read_text() == "hi\\n"',
@@ -460,7 +460,7 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
       'os.symlink(media, os.path.join(root, "media-link"))',
       'media = os.path.join(root, "media-link")',
       'assert run(f"cat {media}/a.png") == (0, "image bytes")',
-    ]);
+    ], { DF_BASH_SANDBOX: '1' });
   });
 
   it('bridge stages images only for a sandbox that sees the thread workspace', { skip: !python }, (t) => {
@@ -478,28 +478,31 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
     ]);
   });
 
-  it('bridge refuses bash without a working sandbox, unless the operator opts out', { skip: !python }, (t) => {
+  it('bridge runs bash directly by default, and never without a sandbox that was asked for', { skip: !python }, (t) => {
     const python3 = spawnSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
     const refused = (reason) => [
       'try:',
       '    run("true")',
       'except mod._BashSandboxUnavailable as error:',
-      `    assert ${JSON.stringify(reason)} in str(error) and "DF_BASH_UNCONFINED=1" in str(error), error`,
+      `    assert ${JSON.stringify(reason)} in str(error) and "DF_BASH_SANDBOX" in str(error), error`,
       'else:',
       '    raise AssertionError("bash ran without a sandbox")',
     ];
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'deerflow-bin-'));
     t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
     fs.symlinkSync(python3, path.join(bin, 'python3'));
-    runBridge(t, [`os.environ["PATH"] = ${JSON.stringify(bin)}`, ...refused('not installed')]);
+    const sandboxed = { DF_BASH_SANDBOX: '1' };
+    runBridge(t, [`os.environ["PATH"] = ${JSON.stringify(bin)}`, ...refused('not installed')], sandboxed);
     fs.writeFileSync(path.join(bin, 'bwrap'), '#!/bin/sh\necho "setting up uid map: Permission denied" >&2\nexit 1\n', { mode: 0o755 });
-    runBridge(t, [`os.environ["PATH"] = ${JSON.stringify(bin)}`, ...refused('Permission denied')]);
-    runBridge(t, [
-      `os.environ["PATH"] = ${JSON.stringify(bin)} + ":/usr/bin:/bin"`,
-      'assert run(f"cat {root}/secret.txt") == (0, "host secret")',
-    ], { DF_BASH_UNCONFINED: '1' });
-    // Anything but 1 keeps the sandbox.
-    runBridge(t, [`os.environ["PATH"] = ${JSON.stringify(bin)}`, ...refused('Permission denied')], { DF_BASH_UNCONFINED: '0' });
+    runBridge(t, [`os.environ["PATH"] = ${JSON.stringify(bin)}`, ...refused('Permission denied')], sandboxed);
+    runBridge(t, [`os.environ["PATH"] = ${JSON.stringify(bin)}`, ...refused('Permission denied')], { DF_BASH_SANDBOX: 'true' });
+    for (const env of [{}, { DF_BASH_SANDBOX: '' }, { DF_BASH_SANDBOX: '0' }]) {
+      runBridge(t, [
+        `os.environ["PATH"] = ${JSON.stringify(bin)} + ":/usr/bin:/bin"`,
+        'assert run(f"cat {root}/secret.txt") == (0, "host secret")',
+        'assert run("echo $DF_MODEL_API_KEY") == (0, "model-key")',
+      ], env);
+    }
   });
 });
 

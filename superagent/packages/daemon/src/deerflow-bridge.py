@@ -58,8 +58,9 @@ SUPERAGENT_WORKSPACE_MOUNT = "/mnt/superagent-workspace"
 SUPERAGENT_MEDIA_MOUNT = "/mnt/superagent-media"
 LOCAL_FILE_TOOLS = frozenset({"read_file", "ls", "glob", "grep", "write_file", "str_replace"})
 
-# The workspace bash tool runs in a bubblewrap sandbox unless this is set to 1.
-BASH_UNCONFINED_ENV = "DF_BASH_UNCONFINED"
+# Turns on the bubblewrap sandbox for the workspace bash tool. Off by default:
+# lark-cli and other CLIs need the owner's home, which the sandbox hides.
+BASH_SANDBOX_ENV = "DF_BASH_SANDBOX"
 BASH_SANDBOX_UNAVAILABLE_EXIT = 126
 BASH_SYSTEM_DIRS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32")
 # What name resolution, TLS and the dynamic loader need, not all of /etc.
@@ -474,15 +475,22 @@ def _bash_sandbox_env(workspace: str) -> dict[str, str]:
     return env
 
 
+def _bash_sandbox_enabled() -> bool:
+    return os.environ.get(BASH_SANDBOX_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _bash_launch(command: str, workspace: str, media_dir: str) -> tuple[list[str], dict[str, str] | None]:
-    """(argv, env) that runs a workspace bash command, sandboxed unless opted out."""
+    """(argv, env) that runs a workspace bash command, in the sandbox when it is on.
+
+    A sandbox that was asked for and cannot start is an error, never a reason to
+    run the command without it."""
     shell = ["/bin/sh", "-c", command]
-    if os.environ.get(BASH_UNCONFINED_ENV, "").strip() == "1":
+    if not _bash_sandbox_enabled():
         return shell, None
-    opt_out = f"Only the operator of this instance can allow unsandboxed commands, with {BASH_UNCONFINED_ENV}=1 under env in ~/.ov-superagent/config.json."
+    hint = f"The operator of this instance turned the sandbox on with {BASH_SANDBOX_ENV}."
     bwrap = shutil.which("bwrap")
     if not bwrap:
-        raise _BashSandboxUnavailable(f"bubblewrap (bwrap) is not installed on this host, so bash is disabled. {opt_out}")
+        raise _BashSandboxUnavailable(f"bubblewrap (bwrap) is not installed on this host, so bash is disabled. {hint}")
     prefix = _bash_sandbox_prefix(bwrap, workspace, media_dir)
     env = _bash_sandbox_env(workspace)
     # bwrap exits 1 when the host forbids user namespaces, like a command that
@@ -498,7 +506,7 @@ def _bash_launch(command: str, workspace: str, media_dir: str) -> tuple[list[str
         except (OSError, subprocess.SubprocessError) as exc:
             problem = str(exc)
         if problem:
-            raise _BashSandboxUnavailable(f"the bubblewrap sandbox cannot start on this host ({problem[:300]}), so bash is disabled. {opt_out}")
+            raise _BashSandboxUnavailable(f"the bubblewrap sandbox cannot start on this host ({problem[:300]}), so bash is disabled. {hint}")
         _WORKING_BASH_SANDBOXES.add(key)
     return [*prefix, *shell], env
 
@@ -654,12 +662,7 @@ def _build_workspace_bash_tool(bridge: "DeerFlowBridge"):
 
     @tool("bash", parse_docstring=True)
     def workspace_bash(command: str, description: str = "") -> str:
-        """Execute a shell command in the SuperAgent workspace directory.
-
-        Commands normally run in a sandbox that sees the workspace (read-write),
-        attachments under /mnt/superagent-media (read-only) and the system
-        directories. Other host files and credentials are not there, and
-        background processes end with the command.
+        """Execute a shell command directly in the SuperAgent workspace directory.
 
         Args:
             command: The shell command to run inside the workspace.
@@ -760,6 +763,12 @@ def _build_workspace_bash_tool(bridge: "DeerFlowBridge"):
             return f"Exit code {exit_code}{suffix}".strip()
         return output if output else "(no output)"
 
+    if _bash_sandbox_enabled():
+        workspace_bash.description += (
+            "\n\nCommands run in a sandbox that sees the workspace (read-write), attachments under "
+            f"{SUPERAGENT_MEDIA_MOUNT} (read-only) and the system directories. Other host files and "
+            "credentials are not there, and background processes end with the command."
+        )
     return workspace_bash
 
 
