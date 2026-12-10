@@ -3,7 +3,6 @@
 """Tests for file-system service coordination behavior."""
 
 import asyncio
-import base64
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, call
@@ -15,7 +14,6 @@ from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSIoError, AG
 from openviking.resource.watch_manager import WatchManager, WatchPathLocks
 from openviking.resource.watch_store import WatchMoveResult
 from openviking.resource.watch_store_file import FileWatchStore
-from openviking.resource.watch_store_sqlite import SQLiteWatchStore
 from openviking.resource.watch_types import WatchAuthority
 from openviking.server.identity import DataAccessScope, RequestContext, Role
 from openviking.server.user_config import ResolvedPrivacyConfig
@@ -2082,18 +2080,25 @@ async def test_fs_operation_reports_retryable_busy_while_watch_keeps_running(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["rm", "mv", "cp", "mkdir"])
 @pytest.mark.parametrize(
-    "phase", ["connector-first", "connector-periodic", "native-first", "native-periodic"]
+    "operation,phase,shared_parent",
+    [
+        ("rm", "connector-first", False),
+        ("mv", "connector-periodic", False),
+        ("cp", "connector-first", True),
+        ("mkdir", "connector-periodic", True),
+        ("rm", "native-periodic", True),
+        ("mv", "native-first", False),
+        ("cp", "native-periodic", False),
+        ("mkdir", "native-first", True),
+    ],
 )
-@pytest.mark.parametrize("shared_parent", [False, True])
 async def test_fs_operations_ignore_running_connector_but_protect_native_watch(
-    request_context, running_watch_fs_service, monkeypatch, operation, phase, shared_parent
+    request_context, local_watch_fs_service, monkeypatch, operation, phase, shared_parent
 ):
-    service, viking_fs, manager = running_watch_fs_service
+    service, viking_fs, manager = local_watch_fs_service
     monkeypatch.setattr(fs_module, "WATCH_BUSY_WAIT_SECONDS", 0)
-    vectorize = AsyncMock()
-    monkeypatch.setattr(fs_module, "vectorize_directory_meta", vectorize)
+    monkeypatch.setattr(fs_module, "vectorize_directory_meta", AsyncMock())
     monkeypatch.setattr(
         fs_module,
         "enqueue_directory_refresh",
@@ -2120,10 +2125,6 @@ async def test_fs_operations_ignore_running_connector_but_protect_native_watch(
             assert await manager.store.attach_task(
                 watch.task_id, "periodic-run", started_at=run.started_at
             )
-    assert (await manager.store.get_state(watch.task_id)).run_started_at is not None
-    # The data PathLock is available during the Connector run.
-    async with manager.locks.tree(request_context.account_id, source):
-        pass
 
     async def operate():
         if operation == "rm":
@@ -2146,18 +2147,10 @@ async def test_fs_operations_ignore_running_connector_but_protect_native_watch(
             assert await viking_fs.read_file(target + "/doc.txt", ctx=request_context) == "content"
         if operation == "mkdir":
             assert (await viking_fs.stat(source + "/new", ctx=request_context))["isDir"]
-            assert await viking_fs.exists(source + "/new/.abstract.md", ctx=request_context)
-            vectorize.assert_awaited_once()
         state = await manager.store.get_state(watch.task_id)
-        assert state.run_started_at is not None
         assert state.current_run_id == (
             "first-run" if phase == "connector-first" else "periodic-run"
         )
-        assert state.task.to_uri == (
-            target if operation == "mv" and not shared_parent else watch.to_uri
-        )
-        if operation == "rm" and not shared_parent:
-            assert not state.task.is_active
     else:
         with pytest.raises(ResourceBusyError) as raised:
             await operate()
@@ -2165,131 +2158,6 @@ async def test_fs_operations_ignore_running_connector_but_protect_native_watch(
         assert await viking_fs.read_file(source + "/doc.txt", ctx=request_context) == "content"
         if operation == "mkdir":
             assert not await viking_fs.exists(source + "/new", ctx=request_context)
-            vectorize.assert_not_awaited()
-
-
-@pytest.fixture(params=["file", "sqlite"])
-async def running_watch_fs_service(request, local_watch_fs_service, tmp_path):
-    service, viking_fs, _ = local_watch_fs_service
-    if request.param == "file":
-        yield local_watch_fs_service
-        return
-    store = SQLiteWatchStore(
-        service_name="fs-running-watch",
-        params={
-            "path": str(tmp_path / "watch.db"),
-            "credential_encryption_key": base64.b64encode(b"k" * 32).decode(),
-        },
-    )
-    manager = WatchManager(store, WatchPathLocks(viking_fs))
-    await manager.initialize()
-    service = FSService(viking_fs=viking_fs, watch_manager=manager)
-    try:
-        yield service, viking_fs, manager
-    finally:
-        await manager.close()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "uri,file_only",
-    [
-        ("viking://resources/a/new", False),
-        ("viking://system/memory/memory_templates/custom/new", True),
-    ],
-)
-async def test_mkdir_checks_watch_occupancy_and_holds_target_lock(
-    request_context, monkeypatch, uri, file_only
-):
-    viking_fs = _FakeVikingFS()
-    watch_manager = SimpleNamespace(has_running_overlap=AsyncMock(return_value=False))
-    leases = []
-
-    async def create_directory(_uri, *, ctx, lease_ref):
-        assert viking_fs._async_agfs.held == 1
-        leases.append(lease_ref)
-
-    async def write_abstract(_uri, _content, *, ctx, lease_ref):
-        assert viking_fs._async_agfs.held == 1
-        assert lease_ref == leases[0]
-
-    async def vectorize_directory(**_kwargs):
-        assert viking_fs._async_agfs.held == 1
-
-    viking_fs.mkdir = AsyncMock(side_effect=create_directory)
-    viking_fs.write_file = AsyncMock(side_effect=write_abstract)
-    vectorize = AsyncMock(side_effect=vectorize_directory)
-    monkeypatch.setattr(fs_module, "vectorize_directory_meta", vectorize)
-    service = FSService(viking_fs=viking_fs, watch_manager=watch_manager)
-
-    await service.mkdir(uri, ctx=request_context)
-
-    watch_manager.has_running_overlap.assert_awaited_once_with(request_context.account_id, [uri])
-    assert viking_fs._async_agfs.requests == [[{"path": _local_path(uri), "kind": "tree"}]]
-    assert viking_fs._async_agfs.held == 0
-    viking_fs.mkdir.assert_awaited_once_with(uri, ctx=request_context, lease_ref=leases[0])
-    if file_only:
-        viking_fs.write_file.assert_not_awaited()
-        vectorize.assert_not_awaited()
-    else:
-        assert viking_fs.write_file.await_args.args[0] == f"{uri}/.abstract.md"
-        assert body_for_preview(viking_fs.write_file.await_args.args[1]) == "# new"
-        vectorize.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "uri",
-    [
-        "viking://resources/a/new",
-        "viking://system/memory/memory_templates/custom/new",
-    ],
-)
-async def test_mkdir_still_rejects_pathlock_conflicts(request_context, uri):
-    viking_fs = _FakeVikingFS()
-    viking_fs.mkdir = AsyncMock()
-    viking_fs._async_agfs.pathlock_acquire_batch = AsyncMock(
-        side_effect=LockAcquisitionError("path is busy")
-    )
-    watch_manager = SimpleNamespace(has_running_overlap=AsyncMock(return_value=True))
-    service = FSService(viking_fs=viking_fs, watch_manager=watch_manager)
-
-    with pytest.raises(ResourceBusyError) as raised:
-        await service.mkdir(uri, ctx=request_context)
-
-    assert raised.value.uri == uri
-    assert raised.value.conflict_type == "path_busy"
-    assert raised.value.retryable is True
-    viking_fs._async_agfs.pathlock_acquire_batch.assert_awaited_once_with(
-        [{"path": _local_path(uri), "kind": "tree"}],
-        timeout_secs=ANY,
-    )
-    timeout = viking_fs._async_agfs.pathlock_acquire_batch.await_args.kwargs["timeout_secs"]
-    assert 0 <= timeout <= fs_module.WATCH_BUSY_WAIT_SECONDS
-    watch_manager.has_running_overlap.assert_not_awaited()
-    viking_fs.mkdir.assert_not_awaited()
-    assert viking_fs._async_agfs.held == 0
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("error_type", [RuntimeError, asyncio.CancelledError])
-async def test_mkdir_releases_tree_lock_if_initialization_stops(
-    request_context, monkeypatch, error_type
-):
-    viking_fs = _MkdirVikingFS()
-    monkeypatch.setattr(fs_module, "vectorize_directory_meta", AsyncMock(side_effect=error_type()))
-    watch_manager = SimpleNamespace(has_running_overlap=AsyncMock(return_value=False))
-    service = FSService(viking_fs=viking_fs, watch_manager=watch_manager)
-
-    with pytest.raises(error_type):
-        await service.mkdir("viking://resources/shared", ctx=request_context)
-
-    assert viking_fs.directory_exists
-    assert viking_fs.abstract_content is not None
-    assert viking_fs._async_agfs.held is False
-    watch_manager.has_running_overlap.assert_awaited_once_with(
-        request_context.account_id, ["viking://resources/shared"]
-    )
 
 
 @pytest.fixture

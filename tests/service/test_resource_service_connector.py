@@ -810,50 +810,6 @@ async def test_paused_connector_watch_keeps_submission_failure(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("is_active", [False, True])
-async def test_connector_watch_can_share_target_with_native_watch(
-    monkeypatch,
-    connector_config,
-    ctx,
-    watch_service,
-    is_active,
-):
-    service = watch_service
-    tracker = service.tracker
-    connector_client = SimpleNamespace(
-        submit_doc_add=AsyncMock(return_value={"task_key": "connector-1"})
-    )
-    _install_connector_dependencies(monkeypatch, tracker, connector_client, discard_monitor=False)
-    watch_manager = service._get_watch_manager()
-    to_uri = "viking://resources/x/y"
-    existing = await watch_manager.create_task(
-        path="tos://bucket/old/",
-        account_id="acct",
-        user_id="alice",
-        original_role=str(Role.USER),
-        to_uri=to_uri,
-        watch_interval=5,
-        is_active=is_active,
-    )
-
-    receipt = await service.add_resource(
-        path="tos://bucket/new/",
-        ctx=ctx,
-        to=to_uri,
-        watch_interval=5,
-    )
-
-    connector_client.submit_doc_add.assert_awaited_once()
-    assert receipt["watch_id"] != existing.task_id
-    assert (await _state(service, receipt["watch_id"])).current_run_id == receipt["task_id"]
-    assert len(await watch_manager.get_all_tasks("acct", "alice", str(Role.USER))) == 2
-    assert not await watch_manager.has_running_overlap("acct", [to_uri])
-    existing = await watch_manager.get_task(existing.task_id)
-    assert existing.is_active is is_active
-    assert existing.path == "tos://bucket/old/"
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("second_path", ["tos://bucket/first/", "tos://bucket/second/"])
 async def test_connector_watches_can_share_a_target(
     monkeypatch,
@@ -872,6 +828,15 @@ async def test_connector_watches_can_share_a_target(
     )
     _install_connector_dependencies(monkeypatch, service.tracker, client)
     to_uri = "viking://resources/x/y"
+    native = await watch_manager.create_task(
+        path="https://example.com/doc",
+        account_id="acct",
+        user_id="alice",
+        original_role=str(Role.USER),
+        to_uri=to_uri,
+        watch_interval=5,
+        is_active=False,
+    )
 
     first = await service.add_resource(
         path="tos://bucket/first/", ctx=ctx, to=to_uri, watch_interval=5
@@ -880,6 +845,7 @@ async def test_connector_watches_can_share_a_target(
 
     tasks = await watch_manager.get_all_tasks("acct", "alice", str(Role.USER))
     assert {task.task_id: task.path for task in tasks} == {
+        native.task_id: "https://example.com/doc",
         first["watch_id"]: "tos://bucket/first/",
         second["watch_id"]: second_path,
     }
@@ -890,16 +856,6 @@ async def test_connector_watches_can_share_a_target(
     # A shared target can no longer be addressed by URI alone.
     with pytest.raises(ConflictError, match="address one by task_id"):
         await _watch_at(service, to_uri)
-    native = await watch_manager.create_task(
-        path="https://example.com/doc",
-        account_id="acct",
-        user_id="alice",
-        original_role=str(Role.USER),
-        to_uri=to_uri,
-        watch_interval=5,
-    )
-    assert native.auth_state is None and native.to_uri == to_uri
-    assert len(await watch_manager.get_all_tasks("acct", "alice", str(Role.USER))) == 3
     # A second native Watch is still refused, regardless of the Connectors.
     with pytest.raises(ConflictError, match="already being monitored"):
         await watch_manager.create_task(

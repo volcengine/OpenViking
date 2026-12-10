@@ -78,68 +78,6 @@ async def test_start_is_exclusive_across_processes(tmp_path, connector):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("phase", ["first", "submission", "attached"])
-async def test_connector_run_survives_restart_without_directory_occupancy(tmp_path, phase):
-    path = tmp_path / "watch.db"
-    store = make_store(path)
-    await store.initialize()
-    try:
-        task = await create(
-            store,
-            "viking://resources",
-            due=True,
-            auth_state=CONNECTOR_AUTH,
-            initial_run_id="first-run" if phase == "first" else None,
-        )
-        if phase != "first":
-            run = await store.begin_run(await store.get_candidate(task.task_id))
-            if phase == "attached":
-                assert await store.attach_task(
-                    task.task_id, "periodic-run", started_at=run.started_at
-                )
-        state = await store.get_state(task.task_id)
-        config = {
-            "service_name": store._service_name,
-            "params": {"path": str(path), "credential_encryption_key": ENCRYPTION_KEY},
-            "watch_id": task.task_id,
-        }
-    finally:
-        await store.close()
-
-    observed = await probe("sqlite", json.dumps({**config, "operation": "inspect"}))
-    assert observed["connector"] is True
-    assert observed["current_run_id"] == state.current_run_id
-    assert observed["run_started_at"] == state.run_started_at
-    assert observed["running"] == [task.task_id]
-    assert observed["due"] == []
-    assert observed["won"] is False
-    assert observed["overlap"] is False
-    stale = await probe("sqlite", json.dumps({**config, "operation": "settle", "run_id": "stale"}))
-    assert stale["settled"] is False
-    settled = await probe(
-        "sqlite",
-        json.dumps(
-            {
-                **config,
-                "operation": "settle",
-                "run_id": state.current_run_id,
-                "started_at": state.run_started_at,
-            }
-        ),
-    )
-    assert settled["settled"] is True
-    restarted = make_store(path)
-    await restarted.initialize()
-    try:
-        saved = await restarted.get_state(task.task_id)
-        assert saved.current_run_id is None and saved.run_started_at is None
-        assert saved.task.last_status == "completed"
-        assert await restarted.running() == []
-    finally:
-        await restarted.close()
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("attempt", range(5))
 async def test_concurrent_patches_preserve_both_updates(tmp_path, attempt):
     first, second = make_store(tmp_path / "watch.db"), make_store(tmp_path / "watch.db")

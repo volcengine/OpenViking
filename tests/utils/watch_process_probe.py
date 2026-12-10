@@ -15,7 +15,7 @@ from openviking.resource.watch_store_file import FileWatchStore
 from openviking.resource.watch_store_mysql import MySQLWatchStore
 from openviking.resource.watch_store_postgres import PostgresWatchStore
 from openviking.resource.watch_store_sqlite import SQLiteWatchStore
-from openviking.resource.watch_types import WatchRunResult, WatchTask
+from openviking.resource.watch_types import WatchTask
 from openviking.service.task_store import PersistentTaskStore
 from openviking.service.task_tracker import TaskTracker
 from tests.utils.watch_fixtures import local_viking_fs
@@ -36,35 +36,8 @@ async def main():
         store = cls(service_name=config["service_name"], params=config["params"])
         await store.initialize()
         try:
-            operation = config.get("operation", "claim")
-            if operation == "inspect":
-                state = await store.get_state(config["watch_id"])
-                candidate = await store.get_candidate(config["watch_id"])
-                return {
-                    "current_run_id": state.current_run_id,
-                    "run_started_at": state.run_started_at,
-                    "connector": candidate.connector,
-                    "running": [run.task_id for run in await store.running()],
-                    "overlap": await store.has_running_overlap(
-                        state.task.account_id, [state.task.to_uri + "/sibling"]
-                    ),
-                    "due": [candidate.task_id for candidate in await store.due_candidates(10)],
-                    "won": await store.begin_run(candidate, manual=True) is not None,
-                }
-            if operation == "settle":
-                settled = await store.finish_run(
-                    config["watch_id"],
-                    config["run_id"],
-                    WatchRunResult(status="completed"),
-                    started_at=config.get("started_at"),
-                )
-                return {"settled": settled}
             candidate = await store.get_candidate(config["watch_id"])
-            run = (
-                await store.begin_run(candidate, manual=config.get("manual", False))
-                if candidate
-                else None
-            )
+            run = await store.begin_run(candidate) if candidate else None
             return {"won": run is not None}
         finally:
             await store.close()

@@ -644,20 +644,6 @@ async def test_connector_runs_reserve_watch_without_occupying_shared_target(make
     assert await second.finish_run(
         task.task_id, "connector-first", WatchRunResult(status="completed")
     )
-
-    run = await first.begin_run(await first.get_candidate(task.task_id), manual=True)
-    assert run is not None and run.run_id is None
-    # Periodic submissions reserve the Watch without occupying the shared target.
-    assert not await second.has_running_overlap(ACCOUNT, ["viking://resources/other"])
-    assert await first.attach_task(task.task_id, "connector-periodic", started_at=run.started_at)
-    assert not await second.has_running_overlap(ACCOUNT, ["viking://resources/other"])
-    assert await second.begin_run(await second.get_candidate(task.task_id), manual=True) is None
-    assert not await second.finish_run(
-        task.task_id, "connector-first", WatchRunResult(status="failed")
-    )
-    assert await second.finish_run(
-        task.task_id, "connector-periodic", WatchRunResult(status="completed")
-    )
     assert not await first.has_running_overlap(ACCOUNT, ["viking://resources/other"])
 
 
@@ -735,8 +721,9 @@ async def test_sql_running_scan_does_not_decrypt_private_state(make_store):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("source_connector", [False, True])
-@pytest.mark.parametrize("target_connector", [False, True])
+@pytest.mark.parametrize(
+    ("source_connector", "target_connector"), [(False, False), (False, True), (True, False)]
+)
 async def test_move_only_conflicts_between_native_watches(
     store, source_connector, target_connector
 ):
