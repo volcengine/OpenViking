@@ -5,7 +5,10 @@
 import asyncio
 import json
 import os
+import random
+import string
 import threading
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -13,7 +16,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 import pytest_asyncio
 
-from openviking.server.account_stores.models import UserCreate
+from openviking.server.account_stores.models import FrozenFileChange, UserCreate
 from openviking.server.identity import Role
 from openviking.server.store_assembly import build_api_key_manager
 from openviking.storage.ovpack import operations
@@ -181,7 +184,7 @@ async def test_bundle_rejects_overwrite_and_preserves_restorable_backup(
     archive = await account_archive(service, tmp_path, bundle=True)
     directory = Path(archive).parent
     original = {path.name: path.read_bytes() for path in directory.iterdir()}
-    assert len(original) > 2  # Manifest and multiple account fragments.
+    assert len(original) >= 2  # Manifest and account fragments.
     await manager.register_user("default", "new-user", Role.USER)
     with monkeypatch.context() as patch:
         open_part = Mock()
@@ -238,6 +241,42 @@ async def test_backup_creates_parent_and_replaces_completed_archive(
     service = pack_service(None, manager)
     await service.restore_ovpack(path, context(role=Role.ROOT))
     assert (await manager.export_account_state("default"))["groups"]["team"] == ["reader", "userA"]
+
+
+@pytest.mark.asyncio
+async def test_resplit_account_record_restores_all_frozen_files(target_manager, manager, tmp_path):
+    await seed_registry(manager)
+    rng = random.Random(42)
+    changes = [
+        FrozenFileChange(
+            "reader",
+            "settings/"
+            + "/".join("".join(rng.choices(string.ascii_letters, k=200)) for _ in range(10)),
+            True,
+        )
+        for _ in range(9)
+    ]
+    await manager.set_frozen_files("default", changes)
+    expected = await manager.export_account_state("default")
+    directory = tmp_path / "bundle"
+    manifest = await pack_service(None, manager).backup_ovpack_bundle(
+        context(), backup_type="account", max_part_size=4096, output_dir=str(directory)
+    )
+    fragments = []
+    for part in manifest["parts"]:
+        archive_path = directory / part["filename"]
+        assert archive_path.stat().st_size <= 4096
+        with zipfile.ZipFile(archive_path) as archive:
+            fragments.append(archive.read("openviking-backup/_ovpack/account.jsonl"))
+    assert len(fragments) > 1
+    assert any(not fragment.endswith(b"\n") for fragment in fragments)
+    target = await target_manager()
+    await pack_service(None, target).restore_ovpack_bundle(
+        str(directory / "manifest.json"), context(role=Role.ROOT)
+    )
+    restored = await target.export_account_state("default")
+    assert restored["users"]["reader"] == expected["users"]["reader"]
+    assert restored["groups"] == expected["groups"]
 
 
 @pytest.mark.asyncio
