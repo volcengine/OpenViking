@@ -217,6 +217,7 @@ it('keeps language and appearance controls together', () => {
   openMenu()
   fireEvent.click(screen.getByRole('button', { name: '中文' }))
   expect(state.changeLanguage).toHaveBeenCalledWith('zh-CN')
+  expect(localStorage.getItem('i18nextLng')).toBe('zh-CN')
   fireEvent.click(screen.getByRole('button', { name: 'studioSettings.dark' }))
   expect(state.setTheme).toHaveBeenCalledWith('dark')
 })

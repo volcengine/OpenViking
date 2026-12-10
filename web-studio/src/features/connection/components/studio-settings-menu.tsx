@@ -1,6 +1,7 @@
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { useStudioService } from '#/features/connection/hooks/use-studio-service'
 import { StudioVersion } from '#/features/connection/components/studio-version'
+import { setUserLanguage } from '#/i18n/core'
 import { validateFilesystemSearch } from '#/shared/lib/filesystem-search'
 import { cn } from '#/shared/lib/utils'
 import { Link } from '@tanstack/react-router'
@@ -223,7 +224,7 @@ export function StudioSettingsMenu({
                   aria-pressed={language === item.value}
                   className={segmentClass(language === item.value)}
                   onClick={() => {
-                    void i18n.changeLanguage(item.value)
+                    void setUserLanguage(item.value, i18n)
                   }}
                 >
                   {item.label}

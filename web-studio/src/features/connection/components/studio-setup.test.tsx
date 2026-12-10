@@ -347,6 +347,7 @@ it('switches language immediately without clearing connection fields', () => {
   render(<StudioSetup onComplete={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: '简体中文' }))
   expect(mocks.language).toHaveBeenCalledWith('zh-CN')
+  expect(localStorage.getItem('i18nextLng')).toBe('zh-CN')
   fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
     target: { value: 'http://service.test' },
   })

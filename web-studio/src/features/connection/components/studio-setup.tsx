@@ -22,6 +22,7 @@ import {
   connectionProfileFingerprint,
   isValidConnectionUrl,
 } from '#/features/connection/lib/profiles'
+import { setUserLanguage } from '#/i18n/core'
 import { PLAIN_INPUT_PROPS } from '#/shared/lib/form-input'
 import { Button } from '#/shared/ui/button'
 import { Input } from '#/shared/ui/input'
@@ -396,7 +397,7 @@ export function StudioSetup({
                 aria-pressed={language === value}
                 onClick={() => {
                   setError('')
-                  void i18n.changeLanguage(value)
+                  void setUserLanguage(value, i18n)
                   document.documentElement.lang = value
                 }}
               >
