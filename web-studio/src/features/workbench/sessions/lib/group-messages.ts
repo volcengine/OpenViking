@@ -3,13 +3,26 @@ import type {
   MessagePart,
 } from '#/features/workbench/sessions/lib/types/message'
 
+export type RawSessionMessage = Omit<Message, 'role' | 'parts'> & {
+  role: Message['role'] | 'system'
+  parts?: MessagePart[]
+  content?: string
+}
+
 /** Presentation only: retain server records and associate tool transports within a turn. */
-export function groupMessages(messages: Message[]): Message[] {
+export function groupMessages(messages: RawSessionMessage[]): Message[] {
   const groups: Message[] = []
   for (const message of messages) {
     if (message.role === 'system') continue
-    const parts = (Array.isArray(message.parts) ? message.parts : []).filter(
-      (part) => part.type !== 'text' || Boolean(part.text.trim()),
+    const rawParts: MessagePart[] = Array.isArray(message.parts)
+      ? message.parts
+      : typeof message.content === 'string' && message.content.trim()
+        ? [{ type: 'text', text: message.content }]
+        : []
+    const parts = rawParts.filter(
+      (part) =>
+        part.type !== 'text' ||
+        (typeof part.text === 'string' && Boolean(part.text.trim())),
     )
     if (!parts.length) continue
     const transport =
@@ -99,7 +112,7 @@ export async function normalizeSessionMessagesResponse(
       const rawMessages = payload.result
         .split('\n')
         .filter((line) => line.trim())
-        .map((line) => JSON.parse(line) as Message)
+        .map((line) => JSON.parse(line) as RawSessionMessage)
       const normalized = groupMessages(rawMessages)
         .map((message) => JSON.stringify(message))
         .join('\n')

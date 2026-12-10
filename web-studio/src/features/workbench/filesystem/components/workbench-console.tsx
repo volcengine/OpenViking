@@ -94,6 +94,7 @@ export function WorkbenchConsole({
   const { identityScopeKey } = useAppConnection()
   const queryClient = useQueryClient()
   const { invalidateAll } = useInvalidateVikingFs()
+  const hasConversation = Boolean(conversation)
   const pendingCompileRef = useRef<{
     scope: string
     submission: PendingCompileSubmission | null
@@ -174,8 +175,10 @@ export function WorkbenchConsole({
 
       if (
         response.ok &&
+        hasConversation &&
         (!init?.method || init.method === 'GET') &&
         url.pathname === OV_PATHS.contentRead &&
+        url.searchParams.get('raw') === 'true' &&
         url.searchParams.get('uri')?.endsWith('/messages.jsonl')
       ) {
         return normalizeSessionMessagesResponse(response)
@@ -201,7 +204,13 @@ export function WorkbenchConsole({
       }
       return response
     },
-    [invalidateAll, onFilesystemWrite, queryClient, identityScopeKey],
+    [
+      hasConversation,
+      invalidateAll,
+      onFilesystemWrite,
+      queryClient,
+      identityScopeKey,
+    ],
   )
 
   const commandOptions = { onOpenLocalResourceImport }

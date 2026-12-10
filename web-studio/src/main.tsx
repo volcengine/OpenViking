@@ -10,6 +10,7 @@ import '#/i18n'
 import i18n from '#/i18n/core'
 import { routeTree } from '#/routeTree.gen'
 import { getRouterBasePath } from '#/shared/lib/public-path'
+import { initializeSessionSecretStorage } from '#/shared/lib/session-secret-storage'
 import { TooltipProvider } from '#/shared/ui/tooltip'
 import { getI18n as getSharedUiI18n } from '@openviking/react/i18n'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -60,6 +61,7 @@ async function start() {
     rootElement.textContent = i18n.t('studio:credentialStorage.startError')
     return
   }
+  await initializeSessionSecretStorage()
   await syncSharedUiLanguage(i18n.resolvedLanguage ?? i18n.language)
   registerCredentialStorageNotifications((key) => i18n.t(`studio:${key}`))
   if (!rootElement.innerHTML) {

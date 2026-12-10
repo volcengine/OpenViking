@@ -15,7 +15,6 @@ import { useStudioService } from '#/features/connection/hooks/use-studio-service
 import { MemoryImpact } from '#/features/workbench/sessions/components/memory-impact'
 import { normalizeSessionMessagesResponse } from '#/features/workbench/sessions/lib/group-messages'
 import { sharedMessages } from '#/features/workbench/sessions/lib/shared-messages'
-import type { Message } from '#/features/workbench/sessions/lib/types/message'
 import { useDefaultConversationTitles } from '#/features/workbench/sessions/lib/use-default-conversation-titles'
 import { useSessionTitles } from '#/features/workbench/sessions/lib/use-session-titles'
 import {

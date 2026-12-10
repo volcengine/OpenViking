@@ -103,3 +103,41 @@ it('reuses the Idempotency-Key when retrying a compile command after a lost resp
   expect(firstHeaders['idempotency-key']).toBeTruthy()
   expect(secondHeaders['idempotency-key']).toBe(firstHeaders['idempotency-key'])
 })
+
+it('preserves raw /messages.jsonl content when read via CLI command mode', async () => {
+  const rawJsonl = [
+    JSON.stringify({
+      id: 'sys-1',
+      role: 'system',
+      parts: [{ type: 'text', text: 'system prompt' }],
+      created_at: '2026-09-13T00:00:00Z',
+    }),
+    JSON.stringify({
+      id: 'u-1',
+      role: 'user',
+      parts: [{ type: 'text', text: 'hello' }],
+      created_at: '2026-09-13T00:00:01Z',
+    }),
+  ].join('\n')
+  mocks.request.mockResolvedValue({
+    status: 200,
+    data: { status: 'ok', result: rawJsonl },
+  })
+
+  render(
+    <WorkbenchConsole
+      mode="command"
+      conversation={{}}
+      onOpenResource={vi.fn()}
+      toolbar={null}
+    />,
+  )
+  const input = await screen.findByRole('textbox')
+  fireEvent.change(input, {
+    target: { value: 'ov read viking://session/s1/messages.jsonl' },
+  })
+  fireEvent.keyDown(input, { key: 'Enter' })
+
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+  expect(await screen.findByText(/system prompt/)).toBeTruthy()
+})
