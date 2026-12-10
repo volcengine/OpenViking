@@ -632,7 +632,7 @@ pub enum BackendRole {
     Backup,
 }
 
-/// Custom serde module for SystemTime
+/// Serialize file modification times as Unix milliseconds.
 mod systemtime_serde {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -644,15 +644,16 @@ mod systemtime_serde {
         let duration = time
             .duration_since(UNIX_EPOCH)
             .map_err(serde::ser::Error::custom)?;
-        duration.as_secs().serialize(serializer)
+        let millis = u64::try_from(duration.as_millis()).map_err(serde::ser::Error::custom)?;
+        millis.serialize(serializer)
     }
 
     pub fn deserialize<'de, D>(deserializer: D) -> Result<SystemTime, D::Error>
     where
         D: Deserializer<'de>,
     {
-        let secs = u64::deserialize(deserializer)?;
-        Ok(UNIX_EPOCH + std::time::Duration::from_secs(secs))
+        let millis = u64::deserialize(deserializer)?;
+        Ok(UNIX_EPOCH + std::time::Duration::from_millis(millis))
     }
 }
 
