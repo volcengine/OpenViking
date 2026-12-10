@@ -8,6 +8,8 @@ export function adminConsoleHeaders(
   role: ConnectionRole,
   serverMode: ServerMode,
 ): Record<string, string> | null {
+  if (serverMode === 'dev') return {}
+
   const apiKey = connection.adminApiKey.trim()
   if (!apiKey || !connection.accountId || (role !== 'root' && role !== 'admin'))
     return null

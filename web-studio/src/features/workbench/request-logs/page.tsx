@@ -72,8 +72,13 @@ export function RequestLogsRoute({
   const audit = useQuery({
     meta: { adminSpaceScope: management ? scopeKey : undefined },
     enabled: canQueryAudit && !zeroResult,
-    queryFn: () =>
-      fetchAuditLogs(filters, page, pageSize, headers ?? undefined),
+    queryFn: () => {
+      if (!canQueryAudit) {
+        // eslint-disable-next-line studio-i18n/no-literal-message -- internal query guard; UI renders dedicated empty state
+        throw new Error('Request logs scope is unavailable')
+      }
+      return fetchAuditLogs(filters, page, pageSize, headers ?? undefined)
+    },
     queryKey: ['console-audit-logs', auditScopeKey, filters, page, pageSize],
     refetchInterval: 30_000,
   })
@@ -117,7 +122,7 @@ export function RequestLogsRoute({
   }
 
   const handleRefresh = () => {
-    if (zeroResult) return
+    if (!canQueryAudit || zeroResult) return
     void audit.refetch()
   }
 
@@ -184,6 +189,7 @@ export function RequestLogsRoute({
             isLoading={
               isConnectionRoleLoading || (!zeroResult && audit.isPending)
             }
+            refreshDisabled={!canQueryAudit || isConnectionRoleLoading}
             logs={logs}
             onDraftFiltersChange={setDraftFilters}
             onLogTypeChange={handleLogTypeChange}

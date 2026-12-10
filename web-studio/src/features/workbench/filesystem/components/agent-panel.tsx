@@ -18,6 +18,7 @@ import {
   getErrorMessage,
   readFilesystemAgentSessionIds,
   registerFilesystemAgentSessionId,
+  unregisterFilesystemAgentSessionId,
 } from '../lib/utils'
 
 // Only host metadata and navigation live here. Console owns chat and its editor.
@@ -32,7 +33,8 @@ export function AgentPanel({
 }) {
   const { t } = useTranslation(['filesystem', 'sessions'])
   const { identityScopeKey } = useAppConnection()
-  const [sessionId, setSessionId] = useState(initialSessionId)
+  const normalizedInitialSessionId = initialSessionId?.trim() || undefined
+  const [sessionId, setSessionId] = useState(normalizedInitialSessionId)
   const [deleteSessionId, setDeleteSessionId] = useState<string>()
   const [filesystemSessionIds, setFilesystemSessionIds] = useState(() =>
     readFilesystemAgentSessionIds(identityScopeKey),
@@ -41,8 +43,11 @@ export function AgentPanel({
   const sessions = useSessionListByRecency()
   const { getTitle, removeTitle } = useSessionTitles(identityScopeKey)
   useEffect(() => {
-    setSessionId(initialSessionId)
-  }, [initialSessionId])
+    setSessionId(normalizedInitialSessionId)
+  }, [normalizedInitialSessionId])
+  useEffect(() => {
+    setFilesystemSessionIds(readFilesystemAgentSessionIds(identityScopeKey))
+  }, [identityScopeKey])
   const history = sessions.data.filter((item) =>
     isVikingBotWebSession(item, filesystemSessionIds),
   )
@@ -125,8 +130,11 @@ export function AgentPanel({
           onDeleted={() => {
             setDeleteSessionId(undefined)
             removeTitle(deleteSessionId)
-            setFilesystemSessionIds((ids) =>
-              ids.filter((id) => id !== deleteSessionId),
+            setFilesystemSessionIds(
+              unregisterFilesystemAgentSessionId(
+                deleteSessionId,
+                identityScopeKey,
+              ),
             )
             if (deleteSessionId === sessionId) reset()
           }}

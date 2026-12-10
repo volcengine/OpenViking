@@ -131,7 +131,7 @@ it('keeps the verified Root shell and cache mounted when only the management Acc
     const initialMounts = mounts
     const initialProbes = rootProbes
     client.setQueryData(['unrelated-data'], 'keep')
-    fireEvent.click(screen.getByRole('button', { name: 'second', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: /^second$/ }))
     await waitFor(() =>
       expect(screen.getByTestId('scoped-content').textContent).toBe(
         'second:second-key',
@@ -140,9 +140,7 @@ it('keeps the verified Root shell and cache mounted when only the management Acc
     expect(mounts).toBe(initialMounts)
     expect(rootProbes).toBe(initialProbes)
     expect(client.getQueryData(['unrelated-data'])).toBe('keep')
-    fireEvent.click(
-      screen.getByRole('button', { name: 'default', exact: true }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: /^default$/ }))
     await waitFor(() =>
       expect(screen.getByTestId('scoped-content').textContent).toBe(
         'default:default-key',
@@ -150,9 +148,7 @@ it('keeps the verified Root shell and cache mounted when only the management Acc
     )
     expect(mounts).toBe(initialMounts)
     expect(rootProbes).toBe(initialProbes)
-    fireEvent.click(
-      screen.getByRole('button', { name: 'reconnect', exact: true }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: /^reconnect$/ }))
     await waitFor(() => expect(rootProbes).toBeGreaterThan(initialProbes))
     await waitFor(() =>
       expect(screen.getByTestId('scoped-content').textContent).toBe(

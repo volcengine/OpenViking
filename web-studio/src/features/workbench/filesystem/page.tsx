@@ -288,11 +288,18 @@ export function FilesystemRoute() {
     const normalized = search.file
       ? normalizeDirUri(parentUri(search.file))
       : normalizeDirUri(search.uri || ROOT_URI)
-    setCurrentUri(normalized)
-    setSelectedFile(
+    const nextEntry =
       search.file && !isDirectoryLevelFile(search.file)
         ? createEntryFromUri(search.file, false)
-        : createEntryFromUri(normalized, true),
+        : createEntryFromUri(normalized, true)
+    setCurrentUri(normalized)
+    setSelectedFile((previous) =>
+      previous &&
+      previous.uri === nextEntry.uri &&
+      previous.isDir === nextEntry.isDir &&
+      (previous.sizeBytes !== null || Boolean(previous.modTime))
+        ? previous
+        : nextEntry,
     )
   }, [search.file, search.uri])
 
@@ -749,6 +756,7 @@ export function FilesystemRoute() {
         ? nextUri
         : normalizeDirUri(parentUri(nextUri))
       const entry = createEntryFromUri(nextUri, isDirectory)
+      textEditorRef.current?.clearActive()
       handleDirtyChange(false)
       selectedFileRef.current = entry
       setSelectedFile(entry)
@@ -909,7 +917,7 @@ export function FilesystemRoute() {
               onFilesystemWrite={refreshBrowser}
               onPanelChange={handlePanelChange}
               onSessionChange={(sessionId) =>
-                syncSearch({ session: sessionId })
+                syncSearch({ session: sessionId.trim() || undefined })
               }
               sessionId={search.session}
               showAgentTab={canUseLocalTools}
@@ -926,7 +934,9 @@ export function FilesystemRoute() {
           onOpenLocalResourceImport={onOpenLocalResourceImport}
           onFilesystemWrite={refreshBrowser}
           onPanelChange={handlePanelChange}
-          onSessionChange={(sessionId) => syncSearch({ session: sessionId })}
+          onSessionChange={(sessionId) =>
+            syncSearch({ session: sessionId.trim() || undefined })
+          }
           open={actionPanelOpen}
           sessionId={search.session}
           showAgentTab={canUseLocalTools}
@@ -1047,6 +1057,7 @@ export function FilesystemRoute() {
           onDeleted={(uri) => {
             setDeleteTarget(null)
             if (selectedFileRef.current?.uri === uri) {
+              textEditorRef.current?.clearActive()
               handleDirtyChange(false)
               setSelectedFile(null)
               const directory = normalizeDirUri(parentUri(uri))

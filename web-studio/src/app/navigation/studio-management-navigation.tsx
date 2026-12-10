@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next'
 export function StudioManagementNavigation({
   pathname,
   isRoot,
+  isGatewayHost,
   showRootConfiguration = isRoot,
   showGateway = false,
   gatewayOnly = false,
@@ -33,6 +34,7 @@ export function StudioManagementNavigation({
 }: {
   pathname: string
   isRoot: boolean
+  isGatewayHost?: boolean
   showRootConfiguration?: boolean
   showGateway?: boolean
   gatewayOnly?: boolean
@@ -138,7 +140,9 @@ export function StudioManagementNavigation({
       label: 'adminNavigation.extensions',
       items: [
         ...(showGateway &&
-        (showRootConfiguration || gatewayOnly || developmentMode)
+        (showRootConfiguration ||
+          (isGatewayHost ?? gatewayOnly) ||
+          developmentMode)
           ? ([
               {
                 to: '/admin/gateway',

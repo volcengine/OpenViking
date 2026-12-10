@@ -25,7 +25,11 @@ export default {
     nextRun: 'Next run',
     notScheduled: 'Not scheduled',
     lastRun: 'Last run',
+    lastRunFailed: 'Last scheduled run failed',
     neverRun: 'Not run yet',
+    execution: 'Execution status',
+    running: 'Running',
+    idle: 'Idle',
     name: 'Plan name',
     nameHint:
       'Identifies this plan. Spaces become underscores. Use letters, digits, Chinese characters, underscores or hyphens (no leading hyphen); up to 64 characters, or 32 with Chinese characters.',

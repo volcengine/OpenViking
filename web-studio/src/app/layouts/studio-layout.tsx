@@ -117,6 +117,7 @@ export function StudioLayout({ children }: { children: React.ReactNode }) {
                 <StudioManagementNavigation
                   pathname={pathname}
                   isRoot={connectionRole === 'root' && !isGatewayHost}
+                  isGatewayHost={isGatewayHost}
                   showRootConfiguration={
                     connectionRole === 'root' &&
                     !isConnectionRoleLoading &&

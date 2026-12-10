@@ -37,6 +37,10 @@ export function StudioHeader({
     select: (state) => state.location.pathname,
   })
   const showAccountScope = hasStudioAccountScope(pathname)
+  const isGatewayPath =
+    pathname === '/admin/gateway' || pathname.startsWith('/admin/gateway/')
+  const showHeaderAccountScope =
+    showAccountScope && (!managementMode || isGatewayHost || isGatewayPath)
   const { connection, identityScopeKey } = useAppConnection()
   const showManagementEntry =
     !isGatewayHost &&
@@ -83,10 +87,10 @@ export function StudioHeader({
         </Link>
         <div className="studio-header-scope col-span-full row-start-2 flex min-w-0">
           <StudioScopeSwitcher
-            key={`${identityScopeKey}:${managementMode}:${showAccountScope}`}
+            key={`${identityScopeKey}:${managementMode}:${showHeaderAccountScope}`}
             settingsPath={settingsPath}
             managementMode={managementMode}
-            showAccountScope={showAccountScope && !managementMode}
+            showAccountScope={showHeaderAccountScope}
           />
         </div>
       </div>

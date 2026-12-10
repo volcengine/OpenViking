@@ -139,7 +139,7 @@ it('imports a single GitHub skill to the selected directory and tracks the task'
   confirm()
   await screen.findByText(copy('add.completed'))
   expect(listSkillSources).toHaveBeenCalledWith(url)
-  expect(addNewSkill).toHaveBeenCalledWith(url, 'agent', 'one')
+  expect(addNewSkill).toHaveBeenCalledWith(url, 'agent', undefined)
   expect(fetchSkillTask).toHaveBeenCalledWith('git-task')
   expect(validateNewSkill).not.toHaveBeenCalled()
 })

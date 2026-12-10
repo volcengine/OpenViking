@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { useInvalidateVikingFs } from '#/features/workbench/resources/hooks/viking-fm'
+import { normalizeSessionMessagesResponse } from '#/features/workbench/sessions/lib/group-messages'
 import { requestStudioModule } from '#/shared/api/module-request'
 import { createRandomUuid } from '#/shared/lib/browser-crypto'
 import type { ResourceOpenHandler } from '#/shared/lib/filesystem-search'
@@ -69,6 +70,8 @@ const filesystemWrites = new Set<string>([
   OV_PATHS.resources,
   OV_PATHS.skills,
   OV_PATHS.compile,
+  OV_PATHS.packImport,
+  OV_PATHS.packRestore,
 ])
 
 export function WorkbenchConsole({
@@ -167,6 +170,15 @@ export function WorkbenchConsole({
         }
       } else {
         response = await requestStudioModule(input, init)
+      }
+
+      if (
+        response.ok &&
+        (!init?.method || init.method === 'GET') &&
+        url.pathname === OV_PATHS.contentRead &&
+        url.searchParams.get('uri')?.endsWith('/messages.jsonl')
+      ) {
+        return normalizeSessionMessagesResponse(response)
       }
 
       if (

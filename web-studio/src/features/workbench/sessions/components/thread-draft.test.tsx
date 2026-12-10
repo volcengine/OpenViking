@@ -104,6 +104,11 @@ it('does not request server history or create a session when opening a draft', (
 it('merges open-source tool_transport records into assistant messages instead of user bubbles', async () => {
   const jsonl = [
     JSON.stringify({
+      id: 'm0',
+      role: 'system',
+      parts: [{ type: 'text', text: 'System prompt' }],
+    }),
+    JSON.stringify({
       id: 'm1',
       role: 'user',
       turn_id: 't1',

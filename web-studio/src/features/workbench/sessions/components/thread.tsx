@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { useStudioService } from '#/features/connection/hooks/use-studio-service'
 import { MemoryImpact } from '#/features/workbench/sessions/components/memory-impact'
-import { groupMessages } from '#/features/workbench/sessions/lib/group-messages'
+import { normalizeSessionMessagesResponse } from '#/features/workbench/sessions/lib/group-messages'
 import { sharedMessages } from '#/features/workbench/sessions/lib/shared-messages'
 import type { Message } from '#/features/workbench/sessions/lib/types/message'
 import { useDefaultConversationTitles } from '#/features/workbench/sessions/lib/use-default-conversation-titles'
@@ -46,36 +46,7 @@ export function Thread(props: ThreadProps) {
   )
 }
 
-export async function normalizeSessionMessagesResponse(
-  response: Response,
-): Promise<Response> {
-  const cloned = response.clone()
-  try {
-    const payload = (await cloned.json()) as {
-      result?: unknown
-      [key: string]: unknown
-    }
-    if (typeof payload.result === 'string' && payload.result.trim()) {
-      const rawMessages = payload.result
-        .split('\n')
-        .filter((line) => line.trim())
-        .map((line) => JSON.parse(line) as Message)
-      const normalized = groupMessages(rawMessages)
-        .map((message) => JSON.stringify(message))
-        .join('\n')
-      const headers = new Headers(response.headers)
-      headers.delete('content-length')
-      return new Response(JSON.stringify({ ...payload, result: normalized }), {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-      })
-    }
-  } catch {
-    // Return the original response if the payload is not a JSONL envelope.
-  }
-  return response
-}
+export { normalizeSessionMessagesResponse }
 
 function SessionThread({
   sessionId,

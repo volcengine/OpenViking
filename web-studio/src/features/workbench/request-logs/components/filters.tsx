@@ -21,6 +21,7 @@ type RequestLogFiltersProps = {
   onRefresh: () => void
   onReset: () => void
   onSearch: () => void
+  refreshDisabled?: boolean
   zeroResult: boolean
 }
 
@@ -33,6 +34,7 @@ export function RequestLogFilters({
   onRefresh,
   onReset,
   onSearch,
+  refreshDisabled = false,
   zeroResult,
 }: RequestLogFiltersProps) {
   const { t } = useTranslation('requestLogs')
@@ -119,7 +121,7 @@ export function RequestLogFilters({
         type="button"
         variant="outline"
         onClick={onRefresh}
-        disabled={isFetching || zeroResult}
+        disabled={isFetching || zeroResult || refreshDisabled}
       >
         <RefreshCwIcon className={cn(isFetching && 'animate-spin')} />
         {t('refresh')}

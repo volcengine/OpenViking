@@ -40,6 +40,7 @@ type RequestLogPanelProps = {
   page: number
   pageCount: number
   pageSize: number
+  refreshDisabled?: boolean
   total: number
   zeroResult: boolean
 }
@@ -63,6 +64,7 @@ export function RequestLogPanel({
   page,
   pageCount,
   pageSize,
+  refreshDisabled = false,
   total,
   zeroResult,
 }: RequestLogPanelProps) {
@@ -87,6 +89,7 @@ export function RequestLogPanel({
             onRefresh={onRefresh}
             onReset={onReset}
             onSearch={onSearch}
+            refreshDisabled={refreshDisabled}
             zeroResult={zeroResult}
           />
         </div>

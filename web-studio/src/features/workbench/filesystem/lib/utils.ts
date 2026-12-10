@@ -134,6 +134,26 @@ export function registerFilesystemAgentSessionId(
   return next
 }
 
+export function unregisterFilesystemAgentSessionId(
+  sessionId: string,
+  identityScopeKey: string,
+): string[] {
+  const trimmed = sessionId.trim()
+  const next = readFilesystemAgentSessionIds(identityScopeKey).filter(
+    (item) => item !== trimmed,
+  )
+
+  writeStoredJson(
+    createIdentityStorageKey(
+      FILESYSTEM_AGENT_SESSIONS_STORAGE_KEY,
+      identityScopeKey,
+    ),
+    next,
+  )
+
+  return next
+}
+
 export function createEntryFromUri(uri: string, isDir: boolean): VikingFsEntry {
   const normalized = isDir ? normalizeDirUri(uri) : normalizeFileUri(uri)
   return {

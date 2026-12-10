@@ -143,3 +143,24 @@ it('checks metadata before loading deep-linked JSON files with unknown size', as
   )
   expect(mocks.read).not.toHaveBeenCalled()
 })
+
+it('checks metadata before downloading non-JSON files with unknown size', async () => {
+  const largeBinary = {
+    ...file,
+    uri: 'viking://resources/archive.bin',
+    name: 'archive.bin',
+    sizeBytes: null,
+  }
+  mocks.stat.mockResolvedValue({
+    ...largeBinary,
+    sizeBytes: 5 * 1024 * 1024,
+  })
+  setup({ file: largeBinary })
+  await waitFor(() =>
+    expect(mocks.stat).toHaveBeenCalledWith(largeBinary.uri, {
+      throwOnError: true,
+    }),
+  )
+  expect(mocks.download).not.toHaveBeenCalled()
+  expect(mocks.read).not.toHaveBeenCalled()
+})

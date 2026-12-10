@@ -16,7 +16,10 @@ export const validateFilesystemSearch = (
     search.panel === 'agent' || search.panel === 'terminal'
       ? search.panel
       : undefined,
-  session: typeof search.session === 'string' ? search.session : undefined,
+  session:
+    typeof search.session === 'string' && search.session.trim()
+      ? search.session.trim()
+      : undefined,
   upload: search.upload === true || search.upload === 'true',
   uri: typeof search.uri === 'string' ? search.uri : undefined,
 })

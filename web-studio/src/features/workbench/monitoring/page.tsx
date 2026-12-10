@@ -244,12 +244,12 @@ export function MonitoringRoute({
             </Link>
           </AlertDescription>
         </Alert>
-      ) : monitoringQuery.isLoading ? (
+      ) : (management && scoped.isLoading) || monitoringQuery.isLoading ? (
         <Card className="min-h-64 items-center justify-center">
           <RefreshCwIcon className="size-5 animate-spin text-muted-foreground" />
           <p className="text-sm text-muted-foreground">{t('loading')}</p>
         </Card>
-      ) : monitoringQuery.isError ? (
+      ) : scopeUnavailable ? null : monitoringQuery.isError ? (
         <Alert variant="destructive">
           <CircleAlertIcon />
           <AlertTitle>{t('loadFailed')}</AlertTitle>

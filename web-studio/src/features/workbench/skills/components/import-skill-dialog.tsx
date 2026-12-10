@@ -186,7 +186,7 @@ export function ImportSkillDialog({
       generation === operationGeneration.current &&
       connection === currentConnectionIdentity()
     try {
-      let selectedPath = mode === 'github' ? sourcePath : ''
+      const selectedPath = mode === 'github' ? sourcePath : ''
       if (mode === 'github') {
         if (!GITHUB_LINK.test(data)) {
           setErrors([{ key: 'add.invalidGithub' }])
@@ -206,7 +206,6 @@ export function ImportSkillDialog({
             setPhase('idle')
             return
           }
-          selectedPath = matches[0].path
         }
       } else {
         const validation = await validateNewSkill(data)

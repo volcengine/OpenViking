@@ -36,4 +36,10 @@ describe('adminConsoleHeaders', () => {
       adminConsoleHeaders({ ...connection, userId: '' }, 'root', 'trusted'),
     ).toBeNull()
   })
+
+  it('returns empty headers in dev mode so management views do not require an API key', () => {
+    expect(
+      adminConsoleHeaders({ ...connection, adminApiKey: '' }, 'root', 'dev'),
+    ).toEqual({})
+  })
 })

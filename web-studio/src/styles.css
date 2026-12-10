@@ -1,6 +1,31 @@
 @import 'tailwindcss';
 /* Let Studio layout utilities override the global reset shipped with Arco. */
 @import '@arco-design/web-react/dist/css/arco.css' layer(components);
+
+@layer components {
+  /* Restore Studio base resets overridden by Arco's bundled normalize.css. */
+  html,
+  body {
+    font-family: var(--font-sans);
+  }
+  h1 {
+    font-size: inherit;
+    margin: 0;
+  }
+  button,
+  input,
+  optgroup,
+  select,
+  textarea {
+    line-height: inherit;
+  }
+  pre,
+  code,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
+  }
+}
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 @import '@fontsource-variable/noto-sans';
@@ -1195,9 +1220,9 @@ button.users-space-trigger:focus-visible {
 /* IDE workbench shares the console header, without a second navigation rail. */
 :is([data-workbench='true'], [data-workbench-overlay]) {
   --primary: #5252ff;
+  --primary-foreground: #fff;
 }
 [data-workbench-overlay] {
-  --primary-foreground: #fff;
   --ring: #5252ff;
 }
 [data-workbench='true'] {

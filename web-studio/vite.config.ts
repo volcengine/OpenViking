@@ -56,7 +56,7 @@ const config = defineConfig({
   test: {
     setupFiles: ['./src/test/setup.ts'],
     server: {
-      deps: { inline: [/@ark-design\/ui/, /@arco-design\/web-react/] },
+      deps: { inline: [/@arco-design\/web-react/] },
     },
     alias: [
       {

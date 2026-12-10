@@ -110,11 +110,10 @@ export function SharedFilePreview({
   const [allowedUri, setAllowedUri] = useState<string | null>(null)
   const kind = detectFileType(file.uri)
   const binary = kind === 'image' || kind === 'binary'
-  // Deep links create file entries without size metadata; check stat first for
-  // JSON files so large payloads do not bypass the explicit load guard.
-  const isJson = /\.json$/i.test(file.uri) || kind === 'jsonl'
+  // Deep links and debounced search selections create file entries without size
+  // metadata; check stat first so large payloads do not bypass the explicit load guard.
   const needsSizeCheck =
-    !file.isDir && file.sizeBytes === null && isJson && allowedUri !== file.uri
+    !file.isDir && file.sizeBytes === null && allowedUri !== file.uri
   const statQuery = useQuery({
     enabled: needsSizeCheck,
     queryKey: [

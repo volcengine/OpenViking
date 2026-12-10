@@ -152,7 +152,7 @@ export function CompileForm({
     null,
   )
   const scheduleSave = useRef<{
-    id: string
+    key: string
     controller: AbortController
   } | null>(null)
   const mounted = useRef(true),
@@ -426,16 +426,18 @@ export function CompileForm({
       if (autoUpdate && !submission.current && !restoredKey) {
         // Saving a plan creates no task submission to recover by idempotency key.
         const controller = new AbortController()
-        const id = scheduleSave.current?.id ?? createRandomUuid()
-        scheduleSave.current = { id, controller }
+        const key =
+          scheduleSave.current?.key ?? `${Date.now()}:${createRandomUuid()}`
+        scheduleSave.current = { key, controller }
         await finish(
           await saveCompileSchedule(
             request(),
             normalizeCompileName(planName),
-            `${Date.now()}:${id}`,
+            key,
             controller.signal,
           ),
         )
+        scheduleSave.current = null
         return
       }
       const body = submission.current?.request || request()
@@ -457,6 +459,7 @@ export function CompileForm({
         const definite = isRejectedCompileSubmission(cause)
         if (definite && !restoredKey) {
           submission.current = null
+          scheduleSave.current = null
           setRecoverKey(null)
           try {
             sessionStorage.removeItem(submissionKey)

@@ -24,7 +24,11 @@ export default {
     nextRun: '下次执行',
     notScheduled: '暂无计划',
     lastRun: '上次执行',
+    lastRunFailed: '上次定时执行失败',
     neverRun: '尚未执行',
+    execution: '执行状态',
+    running: '运行中',
+    idle: '空闲',
     name: '计划名称',
     nameHint:
       '用于标识此计划。空格会自动转换为下划线。可使用字母、数字、汉字、下划线或连字符（不能以连字符开头）；最长 64 个字符，含汉字时最长 32 个。',

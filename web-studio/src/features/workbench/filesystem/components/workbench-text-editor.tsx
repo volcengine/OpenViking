@@ -18,6 +18,7 @@ const MAX_EDIT_BYTES = 2 * 1024 * 1024
 export type WorkbenchTextEditorHandle = {
   active: boolean
   busy: boolean
+  clearActive: () => void
   confirmLeave: () => boolean
 }
 
@@ -40,14 +41,19 @@ export function WorkbenchTextEditor({
   const [saveError, setSaveError] = useState<string>()
   const baseline = useRef('')
   const abort = useRef<AbortController | null>(null)
+  const activeRef = useRef(false)
   const fileName = fileNameFromUri(uri)
 
   useEffect(
     () => () => {
       abort.current?.abort()
       onDirtyChange(false)
+      if (activeRef.current) {
+        activeRef.current = false
+        onSettled()
+      }
     },
-    [onDirtyChange],
+    [onDirtyChange, onSettled],
   )
 
   const read = async (signal: AbortSignal) => {
@@ -99,21 +105,30 @@ export function WorkbenchTextEditor({
     onDirtyChange,
   )
 
+  activeRef.current = editor.editing || editor.busy
+
+  const clearActive = () => {
+    activeRef.current = false
+    editor.cancelEditing()
+  }
   const confirmLeave = () => {
     if (editor.busy) return false
     if (editor.dirty && !window.confirm(t('filesystem:ide.discard')))
       return false
-    editor.cancelEditing()
+    clearActive()
     return true
   }
   const save = () => {
     if (editor.busy) return
     if (editor.dirty) void editor.saveEditing()
-    else editor.cancelEditing()
+    else clearActive()
   }
   useImperativeHandle(ref, () => ({
-    active: editor.editing || editor.busy,
+    get active() {
+      return activeRef.current
+    },
     busy: editor.busy,
+    clearActive,
     confirmLeave,
   }))
 
