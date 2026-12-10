@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import * as platform from '../../daemon/src/platform/index.mjs';
+import { capabilities } from '../../daemon/src/capabilities.mjs';
 import {
   assertUpgradeTarget,
   defaultReleaseLink,
@@ -669,6 +670,7 @@ export async function createUpgradeServer({
   restartGraceMs = RESTART_GRACE_MS,
   requestBodyTimeoutMs = 5000,
   tokenPath = consoleTokenPath(),
+  upgradeAvailable = capabilities.upgrade,
 } = {}) {
   const realSelfRelease = await realpath(selfRelease).catch(() => selfRelease);
   // One piece of work at a time: the blocking self-update or one job. Holding
@@ -788,11 +790,13 @@ export async function createUpgradeServer({
   // socket: the same jobs, under the same one-at-a-time rule. No caller sends
   // an environment here, so pm2 runs in the console's own (pagePm2Env).
   const pageJobs = {
+    upgradeAvailable,
     // { job }, or { refused: 'restarting' | 'busy' } when the console takes no work.
     start(action, target, { beforeStart } = {}) {
       if (restarting) return { refused: 'restarting' };
       if (active) return { refused: 'busy' };
       if (!Object.hasOwn(actions, action)) throw new Error('action must be start, stop, restart or upgrade');
+      if (action === 'upgrade' && !upgradeAvailable) return { refused: 'upgrade_unavailable' };
       if (action === 'upgrade') assertUpgradeTarget(target);
       else restartSpecs(target);
       const options = { pm2Env: pageEnv(), publish: action === 'upgrade' };
@@ -851,6 +855,11 @@ export async function createUpgradeServer({
       body = await readJsonBody(request);
       request.setTimeout(0);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('request body must be a JSON object');
+      if (!upgradeAvailable && (post === '/v1/upgrade' || body.action === 'upgrade' || body.upgrade === true)) {
+        active = null;
+        writeJson(response, 403, { error: 'upgrade_unavailable' });
+        return;
+      }
       if (post === '/v1/jobs') {
         if (body.action === 'restart') restartSpecs(body.target);
         else if (body.action === 'upgrade') assertUpgradeTarget(body.target);

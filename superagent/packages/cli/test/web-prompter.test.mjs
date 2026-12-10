@@ -205,7 +205,7 @@ test('a first instance through the web prompter: the CLI flow asks, the page ans
   assert.deepEqual([manifest.agents[0].id, manifest.agents[0].displayName, manifest.agents[0].connectors, manifest.agents[0].privacyConsent],
     ['primary', '小维', ['lark'], consent]);
   assert.deepEqual(calls.map((call) => call.slice(0, 2)),
-    [['lark', 'primary'], ['start', 'primary'], ...(capabilities.upgrade ? [['start', 'console']] : []), ['greet', 'ou_owner']]);
+    [['lark', 'primary'], ['start', 'primary'], ...(capabilities.console ? [['start', 'console']] : []), ['greet', 'ou_owner']]);
   assert.equal(calls[0][2], '第 1 次扫码');
   const record = prompter.view().entries;
   assert.deepEqual(record.filter((entry) => entry.kind === 'section').map((entry) => [entry.text, entry.step]),

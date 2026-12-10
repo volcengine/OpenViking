@@ -656,6 +656,29 @@ async function jobServer(t, options) {
   return upgradeServer;
 }
 
+test('a console without automatic upgrades rejects every upgrade entry point and still restarts', { skip: process.platform === 'win32' }, async t => {
+  let restarts = 0;
+  const server = await jobServer(t, {
+    upgradeAvailable: false,
+    upgrade: async () => assert.fail('must not upgrade'),
+    updateSelf: async () => assert.fail('must not publish'),
+    restart: async () => { restarts += 1; return {}; },
+  });
+  assert.equal(server.jobs.upgradeAvailable, false);
+  assert.deepEqual(server.jobs.start('upgrade', 'all'), { refused: 'upgrade_unavailable' });
+  for (const [url, body] of [
+    ['/v1/jobs', { action: 'upgrade', target: 'all' }],
+    ['/v1/upgrade', { target: 'all' }],
+    ['/v1/updater', { upgrade: true }],
+  ]) {
+    assert.deepEqual(await post(server.socketPath, body, {}, url), { status: 403, body: { error: 'upgrade_unavailable' } });
+    assert.equal(server.jobs.busy(), null);
+  }
+  assert.equal((await post(server.socketPath, { action: 'restart', target: 'alpha' })).status, 202);
+  await server.idle();
+  assert.equal(restarts, 1);
+});
+
 test('a job is accepted at once and polled until it ends', { skip: process.platform === 'win32' }, async (t) => {
   const calls = [];
   let finish;

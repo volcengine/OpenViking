@@ -36,6 +36,7 @@ const ACTIONS = localized(() => ({
 
 const REFUSED = localized(() => ({
   api_key_required: t("这个管理台没有设置 API key，只能查看。在这台机器上运行 ovsa console auth 设置后再操作。"),
+  upgrade_unavailable: t("当前平台不支持自动升级，请重新运行安装程序后重启。"),
   busy: t("管理台正在执行另一个启停或升级，等它结束再试。"),
   console_restarting: t("管理台正在重启，稍后再试。"),
   control_unavailable: t("这个管理台不能启停实例。"),
@@ -156,8 +157,9 @@ export function createServiceControl({ h, client, show, pageHead, refreshButton,
       const job = data.job;
       const working = job?.status === 'running';
       const state = data.process.state;
-      const names = state === 'unknown' ? [] : ['online', 'stopping', 'launching', 'one-launch-status', 'waiting restart'].includes(state)
-        ? ['restart', 'stop', 'upgrade'] : ['start', 'upgrade'];
+      const names = (state === 'unknown' ? [] : ['online', 'stopping', 'launching', 'one-launch-status', 'waiting restart'].includes(state)
+        ? ['restart', 'stop', 'upgrade'] : ['start', 'upgrade'])
+        .filter((name) => name !== 'upgrade' || data.upgradeAvailable !== false);
       const blocked = !data.writable || working || sending || Boolean(data.busy);
       if (confirming && (blocked || !names.includes(confirming))) confirming = null;
       const logs = h('a', { class: 'link service-logs', href: '#/logs' }, t("查看日志 ›"));

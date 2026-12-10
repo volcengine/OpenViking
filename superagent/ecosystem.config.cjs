@@ -122,7 +122,7 @@ function buildEcosystem(sourceEnv = process.env) {
   return {
     apps: [
       ...daemonApps,
-      ...(capabilities.upgrade ? [
+      ...(capabilities.console ? [
         consoleApp,
         // Hand-over from a release whose console was still the pm2 app
         // superagent-updater. That release's code is what moves an install onto
@@ -130,7 +130,7 @@ function buildEcosystem(sourceEnv = process.env) {
         // Under that name main.mjs only replaces itself with superagent-console.
         // Nothing else starts this entry. Delete it, with the two other places
         // marked "hand-over", once no install from before the rename is upgraded.
-        { ...consoleApp, name: 'superagent-updater' },
+        ...(capabilities.upgrade ? [{ ...consoleApp, name: 'superagent-updater' }] : []),
       ] : []),
     ],
   };

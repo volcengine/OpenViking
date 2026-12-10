@@ -58,7 +58,7 @@ function fixture(t, online = []) {
 test('a target names one instance, the console, or everything', () => {
   const targets = JSON.parse(TARGETS);
   assert.deepEqual(appsFor('beta', targets).map(({ app }) => app), ['superagent-beta']);
-  assert.deepEqual(appsFor(undefined, targets).map(({ app }) => app), ['superagent-alpha', 'superagent-beta', ...(capabilities.upgrade ? ['superagent-console'] : [])]);
+  assert.deepEqual(appsFor(undefined, targets).map(({ app }) => app), ['superagent-alpha', 'superagent-beta', ...(capabilities.console ? ['superagent-console'] : [])]);
   assert.throws(() => appsFor('web', targets), /unknown instance web/);
   assert.throws(() => appsFor('gamma', targets), /unknown instance gamma/);
 });
@@ -67,14 +67,14 @@ test('start registers every app, then reports readiness; online apps are left al
   const f = fixture(t, ['superagent-alpha']);
   const result = await startCommand(undefined, { ...f.options, socketPath: '/nonexistent.sock' }).catch((error) => error.message);
   // The console never answers on a nonexistent socket; every other app did.
-  assert.equal(result, capabilities.upgrade ? 1 : 0);
+  assert.equal(result, capabilities.console ? 1 : 0);
   assert.deepEqual(f.commands.filter((command) => command.startsWith('start')), [
     `start ${fs.realpathSync(path.join(path.dirname(f.options.releaseLink), 'releases', '0.4.0-test', 'ecosystem.config.cjs'))} --only superagent-beta --update-env`,
-    ...(capabilities.upgrade ? [`start ${fs.realpathSync(path.join(path.dirname(f.options.releaseLink), 'releases', '0.4.0-test', 'ecosystem.config.cjs'))} --only superagent-console --update-env`] : []),
+    ...(capabilities.console ? [`start ${fs.realpathSync(path.join(path.dirname(f.options.releaseLink), 'releases', '0.4.0-test', 'ecosystem.config.cjs'))} --only superagent-console --update-env`] : []),
   ]);
   assert.match(f.output(), /superagent-alpha 已就绪/);
   assert.deepEqual(f.ready, ['http://127.0.0.1:3738/ready', 'http://127.0.0.1:3739/ready']);
-  if (!capabilities.upgrade) assert.equal(f.stderr(), '');
+  if (!capabilities.console) assert.equal(f.stderr(), '');
   else assert.match(f.stderr(), /superagent-console: console did not become ready/);
 });
 
@@ -106,7 +106,7 @@ test('start verifies the identity of an already online app before reporting it',
 
 test('start checks an already online console socket instead of announcing success', async (t) => {
   const f = fixture(t, ['superagent-console']);
-  if (!capabilities.upgrade) {
+  if (!capabilities.console) {
     await assert.rejects(startCommand('console', f.options), /console is not available on this platform/);
   } else {
     // Readiness is a report now: the socket never answers, so start returns 1.
@@ -127,7 +127,7 @@ test('restart replaces a running app; stop leaves a stopped app; both save the p
   assert.equal(f.commands.at(-1), 'save');
 });
 
-test('starting the console retires the superagent-updater of a release from before the rename', { skip: !capabilities.upgrade }, async (t) => {
+test('starting the console retires the superagent-updater of a release from before the rename', { skip: !capabilities.console }, async (t) => {
   // install.sh moved `current` to this release; the old console still runs
   // under its old name and holds the socket.
   const restart = fixture(t, ['superagent-updater']);
@@ -255,7 +255,7 @@ test('status lists every app with its pm2 state and readiness', async (t) => {
   await statusCommand(f.options);
   assert.match(f.output(), /superagent-alpha\s+运行中\s+就绪/);
   assert.match(f.output(), /superagent-beta\s+未启动\s+-/);
-  if (!capabilities.upgrade) assert.doesNotMatch(f.output(), /superagent-console/);
+  if (!capabilities.console) assert.doesNotMatch(f.output(), /superagent-console/);
   else assert.match(f.output(), /superagent-console\s+未启动/);
 });
 
