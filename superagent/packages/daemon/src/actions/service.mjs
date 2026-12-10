@@ -1255,6 +1255,16 @@ export class ActionService {
       if (mentions.length > 0) {
         content.payload.mentions = mentions;
         content.canonical = [...content.canonical, mentions];
+        // Keep optional roster enrichment out of the delivery key: a retry can
+        // see a different member list after the first send.
+        if (connector === 'lark' && chatId && mentions.some((mention) => !mention.name)) {
+          const greeting = input.markdown.trim().match(/^@([\p{L}\p{M}\p{N}_ -]{1,40})(?=[,，:：、!！?？。\n]|$)/u);
+          if (greeting) {
+            const id = await this.roster?.uniqueGreetingId?.(chatId, greeting[1]);
+            content.payload.mentions = mentions.map((mention) => mention.id === id && !mention.name
+              ? { ...mention, leadingName: greeting[1] } : mention);
+          }
+        }
       }
       if (content.question) {
         content.question.answerer_id ||= answerer;

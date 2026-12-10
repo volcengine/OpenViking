@@ -90,7 +90,7 @@ const MENTIONS = {
   },
   mention_user_ids: {
     type: 'array', maxItems: 10, items: { type: 'string', pattern: '^(?:ou_[A-Za-z0-9_-]{8,}|[UW][A-Z0-9]{8,})$' },
-    description: 'Full user ids to @mention (Lark open_ids ou_..., Slack U...), from trusted metadata or tool results only.',
+    description: 'Full user ids to @mention (Lark open_ids ou_..., Slack U...), from trusted metadata or tool results only. On Lark the ID inserts the mention; omit a separate @Name from the body. Use mention_names for explicit inline placement.',
   },
 };
 const LIMIT = (max, fallback) => ({ type: 'integer', minimum: 1, maximum: max, default: fallback });

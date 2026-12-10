@@ -100,6 +100,15 @@ export class ChatRoster {
     return this.cache.get(chatId)?.byId.get(openId) ?? null;
   }
 
+  // An optional layout hint for an ID-addressed message. Partial or stale
+  // rosters cannot establish whether another member uses the same name.
+  async uniqueGreetingId(chatId, name) {
+    if (!await this.warm(chatId)) return null;
+    const entry = this._fresh(chatId);
+    const matches = entry?.byKey.get(nameKey(name));
+    return !entry?.truncated && matches?.length === 1 ? matches[0].id : null;
+  }
+
   // Bounded best-effort refresh for the ingest path. Resolves within
   // warmTimeoutMs even if lark-cli is slow; never rejects; a failed fetch keeps
   // any stale cache so formatting degrades to stubs instead of breaking a turn.
@@ -132,11 +141,12 @@ export class ChatRoster {
             .filter((member) => typeof member.id === 'string' && member.id && member.name)
           : collectRosterMembers(raw);
         const byId = new Map(members.map((member) => [member.id, member.name]));
-        this.cache.set(chatId, { atMs: this.now(), members, byId, byKey: byKeyOf(members) });
+        const truncated = Array.isArray(raw?.truncations) && raw.truncations.length > 0;
+        this.cache.set(chatId, { atMs: this.now(), members, byId, byKey: byKeyOf(members), truncated });
         // Lark lists at most 100 users of a chat to a bot, paged or not: the
         // rest are named by their messages (lark-sender-names.mjs) and
         // mentioned through seenMembers.
-        if (Array.isArray(raw?.truncations) && raw.truncations.length > 0 && !this.capped.has(chatId)) {
+        if (truncated && !this.capped.has(chatId)) {
           this.capped.add(chatId);
           this.logger?.info?.('roster_truncated', {
             chatRef: opaqueRef(chatId), listed: Array.isArray(raw.users) ? raw.users.length : null,

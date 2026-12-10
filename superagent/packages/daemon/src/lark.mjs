@@ -116,6 +116,11 @@ function messageList(data) {
 export function renderMentions(text, mentions = []) {
   let rendered = text.trim().replace(/<at\b[^>]*\buser_id=["']all["'][^>]*>.*?<\/at>/gis, '所有人');
   const inline = new Set();
+  const greeting = mentions.find(({ leadingName }) => leadingName && rendered.startsWith(`@${leadingName}`));
+  if (greeting) {
+    rendered = `<at user_id="${greeting.id}"></at>${rendered.slice(1 + greeting.leadingName.length)}`;
+    inline.add(greeting.id);
+  }
   for (const { id, name } of [...mentions].filter((item) => item.name).sort((a, b) => b.name.length - a.name.length)) {
     if (!rendered.includes(`@${name}`)) continue;
     rendered = rendered.split(`@${name}`).join(`<at user_id="${id}"></at>`);
