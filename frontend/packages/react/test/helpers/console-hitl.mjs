@@ -1,8 +1,10 @@
-import { act, createElement as h } from 'react';
+import { act, createElement as h, Fragment } from 'react';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount, settle } from './module-dom.mjs';
+import { mount, ok, recordingFetch, settle } from './module-dom.mjs';
+export { changeHitlLanguage, initHitlI18n } from './console-hitl-i18n.mjs';
+const { VikingBotInteraction } =
+  await import('@openviking/react/components/viking-bot/interaction');
 const { useConversation } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'console-conversation.js'))
 );
@@ -16,11 +18,11 @@ export const card = (card_type, title, payload = {}) => ({
   title,
   payload,
 });
-export const tool = (cards) => ({
+export const tool = (cards, id = 'call-1') => ({
   type: 'tool',
   part: {
     type: 'tool',
-    id: 'call-1',
+    id,
     name: 'request_user_input',
     server: 'openviking-mcp',
     status: 'completed',
@@ -59,11 +61,42 @@ export async function customizeHitl(view) {
 
 export async function openManualTarget(view) {
   await click(
-    view.container.querySelector('.ov-viking-bot__compile-target button'),
+    view.container.querySelector(
+      '.ov-viking-bot__compile-target .ov-viking-bot__interaction-custom-choice input',
+    ),
   );
 }
 
 export { settle };
+
+export function directoryFetch(uris, stat = (uri) => ({ uri, isDir: true })) {
+  return recordingFetch(({ path, uri }) =>
+    path.endsWith('/fs/stat')
+      ? ok(stat(uri))
+      : ok(
+          uris
+            .filter((item) => uri === 'viking://' || item.startsWith(`${uri}/`))
+            .map((uri) => ({ uri, isDir: true })),
+        ),
+  );
+}
+
+export async function chooseDirectory(view, uri, confirm = true) {
+  await click(view.container.querySelector('[aria-haspopup="dialog"]'));
+  await settle();
+  const picker = document.querySelector('.ov-context-picker');
+  const row = [...picker.querySelectorAll('[role="treeitem"]')].find(
+    (node) => node.getAttribute('data-file-tree-row-id') === uri,
+  );
+  if (!row) throw new Error(`Directory row not found: ${uri}`);
+  await click(row.querySelector('input') ?? row);
+  await settle();
+  if (confirm)
+    await click(
+      picker.querySelector('.ov-context-picker__actions button:last-child'),
+    );
+  return picker;
+}
 
 export async function mountHitl(
   cards,
@@ -125,9 +158,14 @@ export async function mountHitl(
       },
       () => {},
     );
-    return props.interaction
-      ? h(VikingBotInteraction, { ...props.interaction, locale: language })
-      : null;
+    return h(
+      Fragment,
+      null,
+      props.feedback,
+      props.interaction
+        ? h(VikingBotInteraction, { ...props.interaction, locale: language })
+        : null,
+    );
   }
   const render = (props) =>
     fetch

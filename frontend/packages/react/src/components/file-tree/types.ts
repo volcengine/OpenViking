@@ -544,7 +544,7 @@ export interface FileTreeProps extends RootProps {
    * Defaults to input order. `context` reorders root directory branches by Viking URI namespace.
    */
   rootOrder?: 'input' | 'context';
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /**
    * 操作的执行能力；省略对应方法时禁用该操作。
@@ -560,11 +560,13 @@ export interface FileTreeProps extends RootProps {
   selectedIds?: readonly string[];
   /**
    * 行尾插槽的位置，默认 `viewport-end` 吸附树的可视区域右侧；
-   * `row-end` 位于完整行末尾并随内容横向滚动。
+   * `row-end` 位于完整行末尾并随内容横向滚动；
+   * `viewport-end-scroll` 固定行尾插槽，同时保留名称横向滚动。
    * Positions the trailing slot. Defaults to `viewport-end`, pinned to the
-   * tree's visible right edge; `row-end` scrolls with the full row content.
+   * tree's visible right edge. `row-end` scrolls with the full row;
+   * `viewport-end-scroll` pins the slot while names scroll horizontally.
    */
-  rowTrailingPosition?: 'row-end' | 'viewport-end';
+  rowTrailingPosition?: 'row-end' | 'viewport-end' | 'viewport-end-scroll';
   /**
    * 显示内置搜索入口；默认显示，未提供 operations.search 时禁用。
    * Shows the built-in search trigger. Visible by default; disabled without operations.search.
@@ -613,7 +615,9 @@ export interface FileTreeProps extends RootProps {
    * the component's own classes and the remaining attributes are applied to
    * the row element, for one-off highlights, analytics or custom `data-*`.
    */
-  getRowAttributes?: (row: FileTreeRow) => HTMLAttributes<HTMLDivElement>;
+  getRowAttributes?: (
+    row: FileTreeRow,
+  ) => HTMLAttributes<HTMLDivElement> & RefAttributes<HTMLDivElement>;
   /** 展开箭头与文件图标之间的内容。Content between the toggle and icon. */
   renderRowLeading?: (row: FileTreeEntryRow) => ReactNode;
   /**
@@ -628,13 +632,22 @@ export interface FileTreeProps extends RootProps {
   renderRowTrailing?: (row: FileTreeEntryRow) => ReactNode;
   /**
    * 渲染文件行的行首图标，例如按扩展名区分的类型图标。返回 `null` 或省略时用
-   * 内置的通用文件图标；目录行始终用内置的文件夹图标。
+   * 内置的通用文件图标；目录行请使用 `renderDirectoryIcon`。
    *
    * Renders the leading icon of a file row, for example a type icon chosen by
    * extension. Returning `null` or omitting it uses the built-in generic file
-   * icon; directory rows always use the built-in folder icon.
+   * icon; use `renderDirectoryIcon` for directory rows.
    */
   renderRowIcon?: (row: FileTreeEntryRow) => ReactNode;
+  /**
+   * 渲染目录行的行首图标，例如 Wiki 根目录图标。返回 `null`、`undefined` 或省略时
+   * 回退到内置文件夹图标。
+   *
+   * Renders the leading icon of a directory row, such as a Wiki root icon.
+   * Returning `null`, `undefined`, or omitting it falls back to the built-in
+   * folder icon.
+   */
+  renderDirectoryIcon?: (row: FileTreeEntryRow, expanded: boolean) => ReactNode;
   /**
    * 渲染行的悬停浮层内容。返回 `null` 时不展示；延迟、定位与悬停抑制
    * 由组件处理。

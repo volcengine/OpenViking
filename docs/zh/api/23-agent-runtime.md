@@ -4,7 +4,7 @@ OpenViking 管理 Compile 配置、执行任务、快照和恢复。配置的 Ag
 
 ## Compile 配置与执行
 
-`compile_name` 由调用者提供，标识持久配置及其成功增量基线。名称由汉字、ASCII 字母、数字、下划线或连字符组成，纯 ASCII 名称最多 64 个字符，含汉字的名称总长最多 32 个字符，首字符不能是连字符，区分大小写，在同一 account 的同一用户内唯一；不同用户或不同 account 可以使用相同名称。空白字符直接拒绝，不会自动去除。`task_id` 标识一次已受理的执行，使用 `cmp_` 前缀。同一个配置可以多次执行；多个配置可以指向同一个 `to`，各自维护独立基线和历史。
+`compile_name` 由调用者提供，标识持久配置及其成功增量基线。名称由汉字、ASCII 字母、数字、下划线或连字符组成，纯 ASCII 名称最多 64 个字符，含汉字的名称总长最多 32 个字符，首字符不能是连字符，区分大小写，在同一 account 的同一用户内唯一；不同用户或不同 account 可以使用相同名称。普通空格和全角空格会转换为下划线；换行、制表符等其他空白字符直接拒绝。`task_id` 标识一次已受理的执行，使用 `cmp_` 前缀。同一个配置可以多次执行；多个配置可以指向同一个 `to`，各自维护独立基线和历史。
 
 普通 Compile 在创建或更新配置、手动或定时提交新执行时，统一校验规范化后的目录 URI：
 
@@ -22,12 +22,12 @@ POST /api/v1/compile/create
 
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| `compile_name` | string | 是 | 调用者指定的配置名称，原样返回 |
+| `compile_name` | string | 是 | 调用者指定的配置名称；空格会转换为下划线，返回规范化后的名称 |
 | `from` | string[] | 是 | 1 至 100 个来源目录，按 URI 解析后去重计数 |
 | `to` | string | 是 | 调用者可写、与来源不重叠的输出目录 |
 | `skill` | string | 是 | 可读的 Skill 目录或其 `SKILL.md` URI |
 | `instruction` | string | 否 | 补充指令；null 使用 Skill 默认行为 |
-| `args` | object | 否 | Runtime 参数，可附带 `owner_user_id` 和 `auto_update` / `update_schedule` 控制 |
+| `args` | object | 否 | Runtime 参数；`owner_user_id` 仅 GLOBAL 调用者可用，`auto_update` / `update_schedule` 为调度控制 |
 
 ```bash
 curl -X POST http://localhost:1933/api/v1/compile/create \
@@ -53,7 +53,7 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 
 缺少 `compile_name` 或名称非法时直接报错，服务端不会生成备用名称。同一 account 的同一用户重名创建（包括并发创建）返回冲突，不覆盖配置或增量基线；不同用户可以创建同名配置。配置名称不支持修改。
 
-`args.owner_user_id` 可选，用于选择当前 account 内的归属用户，省略时使用当前认证用户。创建、更新、按名称执行和一次性执行都使用该参数；一次性执行时它决定任务归属用户。它不改变文件访问权限，也不改变执行时使用的 Runtime 凭据，且不进入保存的 Runtime 参数。委托的一次性任务仅对归属用户可见并可取消，提交方看不到该任务。`args.owner_id` 不再用于选择配置归属用户。
+`args.owner_user_id` 用于选择当前 account 内的归属用户，省略时使用当前认证用户。仅 GLOBAL 调用者可用，普通用户必须省略，否则返回 403。创建、更新、按名称执行和一次性执行都使用该参数；一次性执行时它决定任务归属用户。它不改变文件访问权限，也不改变执行时使用的 Runtime 凭据，且不进入保存的 Runtime 参数。委托的一次性任务仅对归属用户可见并可取消，提交方看不到该任务。`args.owner_id` 不再用于选择配置归属用户。
 
 创建接口校验输入和权限，必要时创建 `to`，无需等待目标标签可查询。创建配置不会执行 Compile，也不会产生运行记录。
 
@@ -88,7 +88,7 @@ POST /api/v1/compile
 }
 ```
 
-执行 Compile 时传入 `compile_name`，会复用该配置中已保存的 `from`、`to`、`skill` 和 `instruction`。可通过 `args` 选择配置归属用户，或为本次执行设置 `session-id` 和 `loop_turn`。
+执行 Compile 时传入 `compile_name`，会复用该配置中已保存的 `from`、`to`、`skill` 和 `instruction`。可通过 `args` 为本次执行设置 `session-id` 和 `loop_turn`。`owner_user_id` 用于选择配置归属用户，但仅 GLOBAL 调用者可用。
 
 直接提交 `from`、`to` 和 Skill URI 的写法已弃用。受理时，`Deprecation` 和 `Link` 响应头提供弃用日期和迁移指南。请先将这些输入连同 `compile_name` 提交到 `POST /api/v1/compile/create`，之后通过 `POST /api/v1/compile` 按名称执行。
 
@@ -117,7 +117,7 @@ VikingBot 的 Simple 和 Complex 模式均以首次任务 ID 创建本地会话�
 }
 ```
 
-执行重试可使用 `Idempotency-Key`；查询和取消使用 `/api/v1/tasks/{task_id}`。手动执行使用当前调用者的权限和连接，不借用保存的调度凭据。一次性执行可通过 `args.owner_user_id` 指定其他用户作为任务归属；该任务仅对归属用户可见并可取消，文件访问和 Runtime 调用仍使用调用方凭据。
+执行重试可使用 `Idempotency-Key`；查询和取消使用 `/api/v1/tasks/{task_id}`。手动执行使用当前调用者的权限和连接，不借用保存的调度凭据。GLOBAL 调用者可在一次性执行中通过 `args.owner_user_id` 指定其他用户作为任务归属；该任务仅对归属用户可见并可取消，文件访问和 Runtime 调用仍使用调用方凭据。
 
 源目录被删除或移动后，新执行在创建任务前返回 HTTP `404` / `NOT_FOUND`。错误标明缺失的 Viking URI，`details.type="compile source directory"`，并提示修改配置中的源目录后重试；权限错误保持独立。使用相同 `Idempotency-Key` 恢复已有提交时，不重新校验源目录。
 

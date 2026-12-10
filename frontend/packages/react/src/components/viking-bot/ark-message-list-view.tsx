@@ -1,6 +1,6 @@
 import { useRenderErrors } from './labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
-import { ChatMessageList } from '@ark-design/ui/message-list';
+import { ChatMessageList } from '@openviking/agentic-ui/message-list';
 import type { Locale } from '../../shared/locale.js';
 
 import { toRenderItems, type VikingBotRenderItem } from './ark-adapter.js';
@@ -24,7 +24,9 @@ const estimateSize = (item: VikingBotRenderItem) => {
   if (!message) return 96;
   if (message.role === 'system') return 56;
   const textLength = message.parts.reduce(
-    (total, part) => total + (part.type === 'text' ? part.text.length : 0),
+    (total, part) =>
+      total +
+      (part.type === 'text' ? (part.displayText ?? part.text).length : 0),
     0,
   );
   const activityCount = message.parts.filter(
@@ -55,8 +57,8 @@ export function VikingBotMessageListView({
   locale,
   labels: overrides,
 }: VikingBotMessageListProps & { locale: Locale }) {
-  const labels = resolveVikingBotLabels(locale, overrides);
-  const errors = useRenderErrors(locale);
+  const labels = resolveVikingBotLabels(overrides);
+  const errors = useRenderErrors();
   // 同一轮的连续 assistant 消息先合并，列表才按轮次呈现而不是逐条堆叠。
   // 边界必须在原始消息序列上确定：先按 insertIndex 切分，两侧分别合并，
   // 否则先整体合并会让下标含义漂移，把边界两侧的助手消息并到一起。

@@ -14,9 +14,12 @@ import {
   sanitizePeerId,
 } from "../agent-hook-plugin/lib/workspace-identity.mjs";
 import { deriveWorkspacePeerId } from "../agent-hook-plugin/lib/workspace-peer.mjs";
+import { homeEnv } from "./test-home.mjs";
 
+// The native realpath: on Windows the temp dir may be an 8.3 name
+// (C:\Users\RUNNER~1), which the identity expands like any cwd.
 async function tempRoot(name) {
-  return realpathSync(await mkdtemp(join(tmpdir(), `ov-${name}-`)));
+  return realpathSync.native(await mkdtemp(join(tmpdir(), `ov-${name}-`)));
 }
 
 async function makeRepo(root, { remote = "", name = ".git" } = {}) {
@@ -87,7 +90,7 @@ test("the workspace root is the repo, from any depth below it", async () => {
   await mkdir(deep, { recursive: true });
 
   for (const cwd of [root, join(root, "examples"), deep]) {
-    const found = findWorkspaceRoot(cwd, { HOME: "/nonexistent-home" });
+    const found = findWorkspaceRoot(cwd, homeEnv("/nonexistent-home"));
     assert.equal(found.root, root, `wrong root from ${cwd}`);
     assert.equal(found.git.kind, "repo");
   }
@@ -103,7 +106,7 @@ test("a linked worktree resolves back to the repository it shares", async () => 
   const linked = await tempRoot("linked");
   await writeFile(join(linked, ".git"), `gitdir: ${worktreeGitDir}\n`);
 
-  const found = findWorkspaceRoot(linked, { HOME: "/nonexistent-home" });
+  const found = findWorkspaceRoot(linked, homeEnv("/nonexistent-home"));
   assert.equal(found.git.kind, "worktree");
   assert.equal(found.git.commonDir, mainGit);
   assert.equal(readGitRemoteUrl(found.git.commonDir), "git@github.com:volcengine/OpenViking.git");
@@ -120,7 +123,7 @@ test("a submodule keeps its own identity instead of the superproject's", async (
   await mkdir(sub, { recursive: true });
   await writeFile(join(sub, ".git"), `gitdir: ${moduleGitDir}\n`);
 
-  const found = findWorkspaceRoot(sub, { HOME: "/nonexistent-home" });
+  const found = findWorkspaceRoot(sub, homeEnv("/nonexistent-home"));
   assert.equal(found.git.kind, "submodule");
   assert.equal(normalizeGitRemote(readGitRemoteUrl(found.git.commonDir)), "github.com/other/vendor");
 });
@@ -134,16 +137,16 @@ test("$HOME and the filesystem root are never workspace roots", async () => {
   // $HOME itself is not a workspace, and a stray repository there must not
   // claim the directories beneath it — `notes` is not a checkout of the
   // dotfiles repo, and with nothing of its own it is no workspace at all.
-  assert.equal(findWorkspaceRoot(home, { HOME: home }).root, "");
-  const below = findWorkspaceRoot(inside, { HOME: home });
+  assert.equal(findWorkspaceRoot(home, homeEnv(home)).root, "");
+  const below = findWorkspaceRoot(inside, homeEnv(home));
   assert.equal(below.root, "");
   assert.equal(below.git, null, "it must not inherit the repository at $HOME");
-  assert.equal(findWorkspaceRoot("/", { HOME: home }).root, "");
+  assert.equal(findWorkspaceRoot("/", homeEnv(home)).root, "");
 });
 
 test("a directory outside any repository is not a workspace until it is marked", async () => {
   const plain = await tempRoot("plain-workspace");
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(plain, ".state") };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(plain, ".state") };
   const deep = join(plain, "src", "lib");
   await mkdir(deep, { recursive: true });
 
@@ -171,21 +174,21 @@ test("a directory outside any repository is not a workspace until it is marked",
   assert.equal(identity.rootKind, "config");
   assert.equal(identity.vars.git_root, "", "no repository means no repository root");
   assert.equal(identity.root, plain, "the marked directory is where the config layer is read");
-  assert.equal(identity.vars.dir, sanitizePeerId(plain.split("/").pop()));
+  assert.equal(identity.vars.dir, sanitizePeerId(plain.split(/[\\/]/u).pop()));
 });
 
 test("config.local.json marks a workspace too, and a marked subdirectory of a repo keeps the repo's git identity", async () => {
   const personal = await tempRoot("personal");
   await mkdir(join(personal, ".openviking"), { recursive: true });
   await writeFile(join(personal, ".openviking", "config.local.json"), "{}");
-  assert.equal(findWorkspaceRoot(personal, { HOME: "/nonexistent-home" }).rootKind, "config");
+  assert.equal(findWorkspaceRoot(personal, homeEnv("/nonexistent-home")).rootKind, "config");
 
   const repo = await tempRoot("mono");
   await makeRepo(repo, { remote: "git@github.com:volcengine/OpenViking.git" });
   const sub = join(repo, "packages", "api");
   await mkdir(join(sub, ".openviking"), { recursive: true });
   await writeFile(join(sub, ".openviking", "config.json"), '{"version":1}');
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(repo, ".state") };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(repo, ".state") };
 
   const found = findWorkspaceRoot(join(sub, "src"), env);
   assert.equal(found.root, sub, "the nearest marker is the workspace");
@@ -234,7 +237,7 @@ test("identity exposes every template variable, git and non-git alike", async ()
   await makeRepo(root, { remote: "git@github.com:volcengine/OpenViking.git" });
   const deep = join(root, "examples", "agent-hook-plugin");
   await mkdir(deep, { recursive: true });
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(root, ".state") };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(root, ".state") };
 
   const identity = resolveWorkspaceIdentity({ cwd: deep, env, cache: false });
   assert.equal(identity.rootKind, "git");
@@ -242,7 +245,7 @@ test("identity exposes every template variable, git and non-git alike", async ()
   assert.equal(identity.vars.git_remote, "github.com-volcengine-openviking");
   assert.equal(identity.vars.git_root, legacySanitize(root));
   assert.equal(identity.vars.cwd, legacySanitize(deep));
-  assert.equal(identity.vars.dir, sanitizePeerId(root.split("/").pop()));
+  assert.equal(identity.vars.dir, sanitizePeerId(root.split(/[\\/]/u).pop()));
   // `harness` belongs to the caller, not here: this result is cached on disk
   // under a cwd-only key, which two harnesses in one directory would share.
   assert.deepEqual(Object.keys(identity.vars).sort(), ["cwd", "dir", "git_remote", "git_root"]);
@@ -261,7 +264,7 @@ test("a repo with no origin leaves git_remote empty but still names the root", a
   await makeRepo(root);
   const identity = resolveWorkspaceIdentity({
     cwd: root,
-    env: { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(root, ".state") },
+    env: { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(root, ".state") },
     cache: false,
   });
   assert.equal(identity.isGit, true);
@@ -272,7 +275,7 @@ test("a repo with no origin leaves git_remote empty but still names the root", a
 test("the cache serves the hooks of one turn and expires on its own", async () => {
   const root = await tempRoot("cache");
   await makeRepo(root, { remote: "git@github.com:volcengine/OpenViking.git" });
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(root, ".state") };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(root, ".state") };
 
   const first = resolveWorkspaceIdentity({ cwd: root, env, now: 1_000_000 });
   assert.equal(first.vars.git_remote, "github.com-volcengine-openviking");
@@ -299,7 +302,7 @@ test("a repository under a directory named modules is not a submodule", async ()
   const linked = await tempRoot("modules-linked");
   await writeFile(join(linked, ".git"), `gitdir: ${worktreeGitDir}\n`);
 
-  const found = findWorkspaceRoot(linked, { HOME: "/nonexistent-home" });
+  const found = findWorkspaceRoot(linked, homeEnv("/nonexistent-home"));
   assert.equal(found.git.kind, "worktree");
   assert.equal(normalizeGitRemote(readGitRemoteUrl(found.git.commonDir)), "github.com/o/app");
 });
@@ -324,7 +327,7 @@ test("the cache never keeps a token, and never leaves the file readable", async 
   const root = await tempRoot("secret");
   await makeRepo(root, { remote: "https://x-access-token:ghp_SECRETVALUE@github.com/o/r.git" });
   const state = join(root, ".state");
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: state };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: state };
 
   const identity = resolveWorkspaceIdentity({ cwd: root, env });
   assert.equal(identity.remote, "github.com/o/r");
@@ -333,14 +336,15 @@ test("the cache never keeps a token, and never leaves the file readable", async 
   for (const name of await readdir(state)) {
     const file = join(state, name);
     assert.doesNotMatch(await readFile(file, "utf-8"), /ghp_SECRETVALUE|x-access-token/);
-    assert.equal((await stat(file)).mode & 0o777, 0o600, `${name} should be 0600`);
+    // Windows reports 666/444 whatever the ACL says; the mode is POSIX-only.
+    if (process.platform !== "win32") assert.equal((await stat(file)).mode & 0o777, 0o600, `${name} should be 0600`);
   }
 });
 
 test("a cache entry stamped in the future is not trusted", async () => {
   const root = await tempRoot("clock");
   await makeRepo(root, { remote: "git@github.com:o/first.git" });
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(root, ".state") };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(root, ".state") };
 
   resolveWorkspaceIdentity({ cwd: root, env, now: 5_000_000 });
   await writeFile(join(root, ".git", "config"), '[remote "origin"]\n\turl = git@github.com:o/second.git\n');
@@ -353,7 +357,7 @@ test("a cache holding the wrong shape is re-derived instead of returned", async 
   const root = await tempRoot("shape");
   await makeRepo(root, { remote: "git@github.com:o/r.git" });
   const state = join(root, ".state");
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: state };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: state };
 
   resolveWorkspaceIdentity({ cwd: root, env, now: 1000 });
   for (const name of await readdir(state)) {
@@ -367,8 +371,8 @@ test("a cache holding the wrong shape is re-derived instead of returned", async 
 test("findWorkspaceRoot returns nothing rather than throwing on a dead cwd", () => {
   const cwd = process.cwd();
   const gone = join(cwd, "definitely-not-here", "nested");
-  assert.deepEqual(findWorkspaceRoot("", { HOME: "/nonexistent-home" }), { root: "", rootKind: "", git: null, gitRoot: "" });
-  assert.equal(typeof findWorkspaceRoot(gone, { HOME: "/nonexistent-home" }).root, "string");
+  assert.deepEqual(findWorkspaceRoot("", homeEnv("/nonexistent-home")), { root: "", rootKind: "", git: null, gitRoot: "" });
+  assert.equal(typeof findWorkspaceRoot(gone, homeEnv("/nonexistent-home")).root, "string");
 });
 
 test("moving or renaming the repository no longer changes its identity", async () => {
@@ -376,7 +380,7 @@ test("moving or renaming the repository no longer changes its identity", async (
   const before = join(parent, "api");
   await mkdir(before, { recursive: true });
   await makeRepo(before, { remote: "git@github.com:o/api.git" });
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(parent, ".state") };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(parent, ".state") };
 
   const first = resolveWorkspaceIdentity({ cwd: before, env, cache: false });
   const after = join(parent, "api-renamed");
@@ -396,7 +400,7 @@ test("a shallow clone derives the same identity as a full one", async () => {
   const gitDir = await makeRepo(shallow, { remote: "git@github.com:o/r.git" });
   await writeFile(join(gitDir, "shallow"), "0000000000000000000000000000000000000000\n");
 
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(full, ".state") };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(full, ".state") };
   assert.equal(
     resolveWorkspaceIdentity({ cwd: shallow, env, cache: false }).vars.git_remote,
     resolveWorkspaceIdentity({ cwd: full, env, cache: false }).vars.git_remote,

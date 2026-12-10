@@ -33,24 +33,23 @@ export function diffLines(before: string, after: string): DiffLine[] {
         const index = i * stride + j;
         lcs[index] =
           a[i] === b[j]
-            ? lcs[index + stride + 1]! + 1
-            : Math.max(lcs[index + 1]!, lcs[index + stride]!);
+            ? lcs[index + stride + 1] + 1
+            : Math.max(lcs[index + 1], lcs[index + stride]);
       }
     }
     let i = 0;
     let j = 0;
     while (i < a.length || j < b.length) {
       if (i < a.length && j < b.length && a[i] === b[j]) {
-        lines.push({ kind: 'same', text: a[i++]! });
+        lines.push({ kind: 'same', text: a[i++] });
         j++;
       } else if (
         i < a.length &&
-        (j === b.length ||
-          lcs[(i + 1) * stride + j]! >= lcs[i * stride + j + 1]!)
+        (j === b.length || lcs[(i + 1) * stride + j] >= lcs[i * stride + j + 1])
       ) {
-        lines.push({ kind: 'removed', text: a[i++]! });
+        lines.push({ kind: 'removed', text: a[i++] });
       } else {
-        lines.push({ kind: 'added', text: b[j++]! });
+        lines.push({ kind: 'added', text: b[j++] });
       }
     }
   } else {
@@ -58,6 +57,6 @@ export function diffLines(before: string, after: string): DiffLine[] {
     for (const text of b) lines.push({ kind: 'added', text });
   }
   for (let i = old.length - end; i < old.length; i++)
-    lines.push({ kind: 'same', text: old[i]! });
+    lines.push({ kind: 'same', text: old[i] });
   return lines;
 }

@@ -1,7 +1,7 @@
-import enUS from './locales/en-US.js';
+import { getBuiltInLabels } from './built-in-labels.js';
 import type { FileTreeInfoKey, FileTreeInfoLabels } from './types.js';
 
-export const DEFAULT_INFO_LABELS: FileTreeInfoLabels = enUS.info;
+export const DEFAULT_INFO_LABELS: FileTreeInfoLabels = getBuiltInLabels().info;
 
 export function resolveInfoCopy(
   key: FileTreeInfoKey,

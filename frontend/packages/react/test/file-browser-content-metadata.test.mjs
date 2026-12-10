@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from 'react';
+import { markWikiBodyEnd } from '@openviking/react/modules/file-browser/wiki-metadata';
 import { metadataFixture } from './helpers/content-metadata-fixture.mjs';
 import { deferred, ok, settle } from './helpers/module-dom.mjs';
 
@@ -51,7 +52,7 @@ for (const kinds of [undefined, []]) {
         f.fetch.calls.find((call) => call.path.endsWith('/write')).body,
         {
           uri: 'viking://~/resources/handbook/policy.md',
-          content: `${body}Updated.\n`,
+          content: markWikiBodyEnd(`${body}Updated.\n`),
           mode: 'replace',
           resolve_conflicts: true,
           use_snapshot: true,
@@ -161,11 +162,13 @@ for (const uri of [
       assert.equal(await f.tab.editing.loadContent(), text);
       const editorDocument = await f.tab.editing.loadDocument(f.tab.source);
       assert.equal(editorDocument.readOnlySuffix, undefined);
-      await f.tab.editing.save(text);
-      assert.equal(
-        'resolve_conflicts' in f.fetch.calls.find((call) => call.body).body,
-        false,
-      );
+      const edited = uri.endsWith('.json')
+        ? `${text}\n`
+        : `${text}\nReviewed.\n`;
+      await f.tab.editing.save(edited);
+      const write = f.fetch.calls.find((call) => call.body).body;
+      assert.equal(write.content, edited);
+      assert.equal('resolve_conflicts' in write, false);
     } finally {
       await f.view.unmount();
     }

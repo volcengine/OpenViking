@@ -129,8 +129,8 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 
 #### 目标占用规则
 
-- 同一账户内，原生 Watch 独占解析后的目标，暂停后仍然占用。新建原生 Watch 要求目标未被占用，Connector Watch 也不能与原生 Watch 共享目标。
-- 多个 Connector Watch 可以共享目标。重复导入相同来源和目标会创建新的独立 Watch，不会更新或恢复已有任务；同一来源导入不同目标也会创建独立 Watch。
+- 同一账户内，同一个解析后的目标只允许一个原生 Watch，暂停后仍然占用。Connector Watch 不参与目标互斥。
+- Connector Watch 可以与任意 Watch 共享目标。重复导入相同来源和目标会创建新的独立 Watch，不会更新或恢复已有任务；同一来源导入不同目标也会创建独立 Watch。
 - Connector Watch 在首次导入前创建，调度器会等待首次导入记录结果后再执行定时任务。
 
 #### 任务调度执行

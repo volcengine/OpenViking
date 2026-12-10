@@ -1,11 +1,12 @@
-import { useId, type ReactNode } from 'react';
+import { getBuiltInLabels } from './built-in-labels.js';
+import { Button } from '@arco-design/web-react';
+import { useId } from 'react';
 import { useLocale } from '../../../shared/locale-context.js';
-import { resolveLocale, type Locale } from '../../../shared/locale.js';
-import { Button } from '../../../shared/primitives/button/button.js';
-import { MiddleEllipsisPath } from '../../../shared/middle-ellipsis-path.js';
+import { type Locale, mergeLabels } from '../../../shared/locale.js';
 import { VikingBotInteraction } from '../interaction/interaction-boundary.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
+import { InteractionHeader } from '../interaction/interaction-header.js';
+import { resolveInteractionLabels } from '../interaction/labels.js';
+import { ConfirmationValue } from './confirmation-value.js';
 import type {
   VikingBotInteractionProps,
   VikingBotInteractionRenderContext,
@@ -15,18 +16,9 @@ import type {
   VikingBotConfirmationProps,
 } from './types.js';
 
-/** A URI keeps its protocol, root and last level; a path that fits is shown whole. */
-function confirmationValue(value: ReactNode): ReactNode {
-  return typeof value === 'string' && /^viking:\/\//.test(value) ? (
-    <MiddleEllipsisPath value={value} />
-  ) : (
-    value
-  );
-}
-
 type ConfirmationFormProps = Pick<
   VikingBotConfirmationProps,
-  'title' | 'rows' | 'onEdit' | 'onConfirm'
+  'title' | 'rows' | 'onEdit' | 'onConfirm' | 'onCancel'
 >;
 
 function ConfirmationForm({
@@ -36,6 +28,7 @@ function ConfirmationForm({
   labels,
   onEdit,
   onConfirm,
+  onCancel,
 }: ConfirmationFormProps & {
   context: VikingBotInteractionRenderContext;
   labels: VikingBotConfirmationLabels;
@@ -51,14 +44,20 @@ function ConfirmationForm({
         void context.submit(undefined);
       }}
     >
-      <h3 id={titleId} className="ov-viking-bot__interaction-title">
-        {title ?? labels.title}
-      </h3>
+      <InteractionHeader
+        id={titleId}
+        title={title ?? labels.title}
+        labels={resolveInteractionLabels()}
+        disabled={Boolean(context.disabled)}
+        onCancel={onCancel ? context.cancel : undefined}
+      />
       <dl className="ov-viking-bot__confirmation-values">
         {rows.map((row, index) => (
           <div key={index}>
             <dt>{row.label}</dt>
-            <dd>{confirmationValue(row.value)}</dd>
+            <dd>
+              <ConfirmationValue value={row.value} />
+            </dd>
           </div>
         ))}
       </dl>
@@ -95,23 +94,21 @@ export function confirmationInteraction({
   labels: overrides,
   onEdit,
   onConfirm,
+  onCancel,
   ...props
 }: VikingBotConfirmationProps & { locale: Locale }): VikingBotInteractionProps {
-  const labels = resolveLocale(
-    { 'en-US': enUS, 'zh-CN': zhCN },
-    locale,
-    overrides,
-  );
+  const labels = mergeLabels(getBuiltInLabels(), overrides);
   return {
     ...props,
     locale,
     labels: { title: labels.title, submitFailed: labels.submitFailed },
     onSubmit: onConfirm,
+    onCancel,
     request: {
       kind: 'custom',
       render: (context) => (
         <ConfirmationForm
-          {...{ context, title, rows, labels, onEdit, onConfirm }}
+          {...{ context, title, rows, labels, onEdit, onConfirm, onCancel }}
         />
       ),
     },

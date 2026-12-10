@@ -1,11 +1,13 @@
-import { Switch } from '../../shared/primitives/switch/switch.js';
+import { Switch } from '@arco-design/web-react';
+
 import { Fragment, type ReactNode } from 'react';
 import {
   historyVersionBadge,
   historyVersionLabel,
 } from './preview-history-controls.js';
 import { useTrack } from '../../shared/analytics/use-track.js';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+
 import { PreviewQueryState } from './preview-query-state.js';
 import type {
   FileBrowserWorkflowLabels,
@@ -60,7 +62,11 @@ export function PreviewHistoryList({
       <div className="ov-file-history__commit-list">
         <PreviewQueryState query={query} text={statusText} />
         {entries?.length === 0 ? (
-          <Empty size="compact" illustration="tray" title={text.historyEmpty} />
+          <IllustratedEmpty
+            size="compact"
+            illustration="tray"
+            title={text.historyEmpty}
+          />
         ) : null}
         <>
           {entries?.map((entry, index) => {

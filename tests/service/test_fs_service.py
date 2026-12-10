@@ -168,13 +168,32 @@ async def test_stat_optionally_skips_count_and_reports_lock(request_context, loc
     viking_fs.vector_store = SimpleNamespace(count=count)
 
     default = await service.stat(uri, request_context)
-    selected = await service.stat(uri, request_context, skip_count=True, include_lock_status=True)
+    with_count = await service.stat(uri, request_context, extra_fields=("count",))
+    with_lock = await service.stat(uri, request_context, extra_fields=("locked",))
 
-    assert default["count"] == 2
+    assert "count" not in default
     assert "isLocked" not in default
-    assert "count" not in selected
-    assert selected["isLocked"] is False
+    assert with_count["count"] == 2
+    assert "isLocked" not in with_count
+    assert "count" not in with_lock
+    assert with_lock["isLocked"] is False
     count.assert_awaited_once()
+
+    # stat_raw skips resource ACL, count, and lock lookups while preserving user isolation.
+    resolve_many = AsyncMock(side_effect=AssertionError("stat_raw must not query resource ACL"))
+    viking_fs.acl_manager = SimpleNamespace(
+        is_enabled=AsyncMock(return_value=True),
+        resolve_many=resolve_many,
+    )
+    raw = await viking_fs.stat_raw(uri, ctx=request_context)
+    assert raw["uri"] == uri
+    assert raw["isDir"] is True
+    assert "access" not in raw
+    assert "count" not in raw
+    resolve_many.assert_not_awaited()
+
+    with pytest.raises(PermissionDeniedError):
+        await viking_fs.stat_raw("viking://user/other/memories/private.md", ctx=request_context)
 
 
 @pytest.mark.asyncio
@@ -195,7 +214,7 @@ async def test_stat_resolves_record_id_before_namespace_policy(
     lookup = AsyncMock(return_value=[{"uri": resolved_uri}])
     viking_fs.vector_store = SimpleNamespace(get=lookup)
 
-    result = await service.stat(record_id, ctx, include_lock_status=True)
+    result = await service.stat(record_id, ctx, extra_fields=("id", "locked"))
 
     assert result["uri"] == resolved_uri
     assert result["isDir"] is False
@@ -625,8 +644,12 @@ async def test_grep_projects_tags_for_each_match(request_context):
     ]
     viking_fs = SimpleNamespace(grep=AsyncMock(return_value={"matches": matches, "count": 2}))
 
+    filter_calls = 0
+
     class FakeVikingDB:
         async def filter(self, **_kwargs):
+            nonlocal filter_calls
+            filter_calls += 1
             return [
                 {
                     "uri": "viking://resources/a.md",
@@ -642,9 +665,18 @@ async def test_grep_projects_tags_for_each_match(request_context):
 
     service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
     result = await service.grep(
-        "viking://resources", "needle", ctx=request_context, include_tags=True
+        ["viking://resources/team-a", "viking://resources/team-b"],
+        "needle",
+        ctx=request_context,
+        include_tags=True,
     )
 
+    viking_fs.grep.assert_awaited_once()
+    assert viking_fs.grep.await_args.args[0] == [
+        "viking://resources/team-a",
+        "viking://resources/team-b",
+    ]
+    assert filter_calls == 1
     assert result["matches"] == [
         {
             "uri": "viking://resources/a.md",
@@ -764,22 +796,36 @@ async def test_listing_loads_file_abstracts_after_filtering_and_pagination(
         page = entries[offset : offset + node_limit if node_limit else None]
         return [dict(entry) for entry in page]
 
-    async def filter_tags(**_kwargs):
-        return [
-            {
-                **entry,
-                "level": 2,
-                "search_tags": ["env=dev" if index == 0 else "env=prod"],
-            }
-            for index, entry in enumerate(entries)
-        ]
+    async def scroll_tags(**kwargs):
+        output_fields = kwargs.get("output_fields") or []
+        include_abstract_field = "abstract" in output_fields
+        return (
+            [
+                {
+                    **entry,
+                    "level": 2,
+                    "search_tags": ["env=dev" if index == 0 else "env=prod"],
+                    **(
+                        {"abstract": "Indexed file summary"}
+                        if include_abstract_field and entry["uri"] == selected["uri"]
+                        else ({"abstract": ""} if include_abstract_field else {})
+                    ),
+                }
+                for index, entry in enumerate(entries)
+            ],
+            None,
+        )
+
+    def fake_stat(path, **_kwargs):
+        return {"name": path.rsplit("/", 1)[-1], "isDir": path == "/local/default/resources"}
 
     selected = entries[2 if tags else 1]
     lookup = AsyncMock(return_value={selected["uri"]: "Indexed file summary"})
     store = SimpleNamespace(
-        get_l2_abstracts_by_uris=lookup, filter=AsyncMock(side_effect=filter_tags)
+        get_l2_abstracts_by_uris=lookup,
+        scroll=AsyncMock(side_effect=scroll_tags),
     )
-    viking_fs = VikingFS(agfs=SimpleNamespace(), vector_store=store)
+    viking_fs = VikingFS(agfs=SimpleNamespace(stat=fake_stat), vector_store=store)
     monkeypatch.setattr(viking_fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(viking_fs, "_ls_original", fetch)
     monkeypatch.setattr(viking_fs, "_tree_original", fetch)
@@ -801,7 +847,10 @@ async def test_listing_loads_file_abstracts_after_filtering_and_pagination(
     assert page.entries[0]["uri"] == selected["uri"]
     assert page.entries[0]["abstract"] == "Indexed file summary"
     assert page.entries[0]["overview"] == ""
-    lookup.assert_awaited_once_with([selected["uri"]], ctx=request_context)
+    if tags:
+        lookup.assert_not_awaited()
+    else:
+        lookup.assert_awaited_once_with([selected["uri"]], ctx=request_context)
 
 
 @pytest.mark.asyncio
@@ -993,53 +1042,49 @@ async def test_tagged_grep_reuses_tags_returned_by_viking_fs(request_context):
 
 @pytest.mark.asyncio
 async def test_ls_filters_and_paginates_before_reading_summaries(request_context, monkeypatch):
-    entries = [
-        {
-            "uri": f"viking://resources/unmatched-{index:03d}.md",
-            "isDir": False,
-        }
-        for index in range(256)
-    ] + [
-        {"uri": "viking://resources/b.md", "isDir": False},
-        {"uri": "viking://resources/docs", "isDir": True},
-        {"uri": "viking://resources/d.md", "isDir": False},
-    ]
-
-    async def fake_ls(*_args, offset=0, node_limit=None, **_kwargs):
-        return entries[offset:] if node_limit is None else entries[offset : offset + node_limit]
-
-    viking_fs = VikingFS(agfs=SimpleNamespace())
+    ls_original = AsyncMock(side_effect=AssertionError("tagged ls should query vector index first"))
+    viking_fs = VikingFS(
+        agfs=SimpleNamespace(
+            stat=lambda path, **_kw: {
+                "name": path.rsplit("/", 1)[-1],
+                "isDir": not path.endswith(".md"),
+            }
+        )
+    )
     monkeypatch.setattr(viking_fs, "_ensure_access", AsyncMock())
-    monkeypatch.setattr(viking_fs, "_ls_original", AsyncMock(side_effect=fake_ls))
+    monkeypatch.setattr(viking_fs, "_ls_original", ls_original)
     summary = AsyncMock(
         side_effect=lambda uri, field, ctx: "L0 summary" if field == "abstract" else "L1 overview"
     )
     monkeypatch.setattr(viking_fs, "_read_directory_summary", summary)
 
     class FakeVikingDB:
-        async def filter(self, **_kwargs):
-            return [
-                {
-                    "uri": "viking://resources/b.md",
-                    "level": 2,
-                    "search_tags": ["team=search", "env=prod"],
-                },
-                {
-                    "uri": "viking://resources/docs",
-                    "level": 0,
-                    "search_tags": ["team=search"],
-                },
-                {
-                    "uri": "viking://resources/docs",
-                    "level": 1,
-                    "search_tags": ["env=prod", "team=search"],
-                },
-                {
-                    "uri": "viking://resources/d.md",
-                    "level": 2,
-                    "search_tags": ["team=search", "env=prod"],
-                },
-            ]
+        async def scroll(self, **_kwargs):
+            return (
+                [
+                    {
+                        "uri": "viking://resources/alpha",
+                        "level": 0,
+                        "search_tags": ["team=search", "env=prod"],
+                    },
+                    {
+                        "uri": "viking://resources/docs",
+                        "level": 0,
+                        "search_tags": ["team=search"],
+                    },
+                    {
+                        "uri": "viking://resources/docs",
+                        "level": 1,
+                        "search_tags": ["env=prod", "team=search"],
+                    },
+                    {
+                        "uri": "viking://resources/d.md",
+                        "level": 2,
+                        "search_tags": ["team=search", "env=prod"],
+                    },
+                ],
+                None,
+            )
 
     service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
     result = await service.ls(
@@ -1052,18 +1097,14 @@ async def test_ls_filters_and_paginates_before_reading_summaries(request_context
         include_overview=True,
     )
 
-    assert result == ListingPage(
-        entries=[
-            {
-                "uri": "viking://resources/docs",
-                "isDir": True,
-                "tags": ["team=search", "env=prod"],
-                "abstract": "L0 summary",
-                "overview": "L1 overview",
-            }
-        ],
-        has_more=True,
-    )
+    assert result.has_more is True
+    assert len(result.entries) == 1
+    assert result.entries[0]["uri"] == "viking://resources/docs"
+    assert result.entries[0]["isDir"] is True
+    assert result.entries[0]["tags"] == ["team=search", "env=prod"]
+    assert result.entries[0]["abstract"] == "L0 summary"
+    assert result.entries[0]["overview"] == "L1 overview"
+    ls_original.assert_not_awaited()
     summary.assert_has_awaits(
         [
             call("viking://resources/docs", "abstract", ctx=request_context),
@@ -1079,34 +1120,37 @@ async def test_tree_projects_directory_tags_before_pagination_and_summaries(
     request_context, monkeypatch
 ):
     directory = {"uri": "viking://resources/docs", "isDir": True}
-    entries = [
-        {"uri": "viking://resources/unmatched", "isDir": True},
-        {"uri": "viking://resources/skipped", "isDir": True},
-        directory,
-    ]
-    viking_fs = VikingFS(agfs=SimpleNamespace())
-    monkeypatch.setattr(viking_fs, "tree", AsyncMock(return_value=entries))
+    viking_fs = VikingFS(
+        agfs=SimpleNamespace(
+            stat=lambda path, **_kw: {"name": path.rsplit("/", 1)[-1], "isDir": True}
+        )
+    )
+    tree_mock = AsyncMock(side_effect=AssertionError("tagged tree should query vector index first"))
+    monkeypatch.setattr(viking_fs, "tree", tree_mock)
     summary = AsyncMock(
         side_effect=lambda uri, field, ctx: "L0 summary" if field == "abstract" else "L1 overview"
     )
     monkeypatch.setattr(viking_fs, "_read_directory_summary", summary)
 
     class FakeVikingDB:
-        async def filter(self, **_kwargs):
-            return [
-                {
-                    "uri": "viking://resources/skipped",
-                    "level": 0,
-                    "search_tags": ["team=search", "env=prod"],
-                },
-                {"uri": "viking://resources/docs", "level": 0, "search_tags": ["team=search"]},
-                {
-                    "uri": "viking://resources/docs",
-                    "level": 1,
-                    "search_tags": ["env=prod", "team=search"],
-                },
-                {"uri": "viking://resources/docs", "level": 2, "search_tags": ["ignored=true"]},
-            ]
+        async def scroll(self, **_kwargs):
+            return (
+                [
+                    {
+                        "uri": "viking://resources/alpha",
+                        "level": 0,
+                        "search_tags": ["team=search", "env=prod"],
+                    },
+                    {"uri": "viking://resources/docs", "level": 0, "search_tags": ["team=search"]},
+                    {
+                        "uri": "viking://resources/docs",
+                        "level": 1,
+                        "search_tags": ["env=prod", "team=search"],
+                    },
+                    {"uri": "viking://resources/docs", "level": 2, "search_tags": ["ignored=true"]},
+                ],
+                None,
+            )
 
     service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
     result = await service.tree(
@@ -1119,22 +1163,14 @@ async def test_tree_projects_directory_tags_before_pagination_and_summaries(
         include_overview=True,
     )
 
-    assert result == ListingPage(
-        entries=[
-            {
-                **directory,
-                "tags": ["team=search", "env=prod"],
-                "abstract": "L0 summary",
-                "overview": "L1 overview",
-            }
-        ],
-        has_more=False,
-    )
-    # Intermediate pages must not load summaries before tag filtering selects the final page.
-    fetch_options = viking_fs.tree.await_args.kwargs
-    assert fetch_options["output"] == "original"
-    assert fetch_options["include_abstract"] is None
-    assert fetch_options["include_overview"] is False
+    assert result.has_more is False
+    assert len(result.entries) == 1
+    assert result.entries[0]["uri"] == directory["uri"]
+    assert result.entries[0]["isDir"] is True
+    assert result.entries[0]["tags"] == ["team=search", "env=prod"]
+    assert result.entries[0]["abstract"] == "L0 summary"
+    assert result.entries[0]["overview"] == "L1 overview"
+    tree_mock.assert_not_awaited()
     summary.assert_has_awaits(
         [
             call(directory["uri"], "abstract", ctx=request_context),
@@ -1235,17 +1271,27 @@ async def test_resource_rm_deactivates_only_resource_watches(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("connector_registration", [False, True])
 async def test_resource_mv_rolls_back_exact_watch_move_when_filesystem_fails(
-    request_context, local_watch_fs_service, monkeypatch
+    request_context, local_watch_fs_service, monkeypatch, connector_registration
 ):
     service, viking_fs, manager = local_watch_fs_service
     source, target = "viking://resources/source", "viking://resources/target"
     await viking_fs.write_file(source + "/doc.txt", "original", ctx=request_context)
     watch = await manager.create_task("source", to_uri=source)
     file_error = OSError("filesystem move failed")
+    connector = None
 
     async def fail_after_watch_move(*args, **kwargs):
+        nonlocal connector
         assert (await manager.store.get_task(watch.task_id)).to_uri == target
+        if connector_registration:
+            connector = await manager.create_task(
+                "tos://bucket/new/",
+                to_uri=source,
+                auth_state={"provider": "connector_encrypted", "ciphertext": "unused"},
+                initial_run_id="connector-first",
+            )
         raise file_error
 
     monkeypatch.setattr(viking_fs, "mv", fail_after_watch_move)
@@ -1257,6 +1303,11 @@ async def test_resource_mv_rolls_back_exact_watch_move_when_filesystem_fails(
     assert (await manager.store.get_task(watch.task_id)).to_uri == source
     assert await viking_fs.read_file(source + "/doc.txt", ctx=request_context) == "original"
     assert not await viking_fs.exists(target, ctx=request_context)
+    if connector_registration:
+        state = await manager.store.get_state(connector.task_id)
+        assert state.task.to_uri == source
+        assert state.current_run_id == "connector-first"
+        assert not await manager.has_running_overlap(request_context.account_id, [source, target])
 
 
 @pytest.mark.asyncio
@@ -1763,7 +1814,7 @@ async def test_system_stat_suppresses_vector_fields(request_context, local_fs_se
     count = AsyncMock(return_value=3)
     viking_fs.vector_store = SimpleNamespace(count=count)
 
-    result = await service.stat(uri, ctx=ctx)
+    result = await service.stat(uri, ctx=ctx, extra_fields=("id", "count"))
 
     assert result["uri"] == uri
     assert result["isDir"] is True
@@ -2028,6 +2079,87 @@ async def test_fs_operation_reports_retryable_busy_while_watch_keeps_running(
     viking_fs.mkdir.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation,phase,shared_parent",
+    [
+        ("rm", "connector-first", False),
+        ("mv", "connector-periodic", False),
+        ("cp", "connector-first", True),
+        ("mkdir", "connector-periodic", True),
+        ("rm", "native-periodic", True),
+        ("mv", "native-first", False),
+        ("cp", "native-periodic", False),
+        ("mkdir", "native-first", True),
+    ],
+)
+async def test_fs_operations_ignore_running_connector_but_protect_native_watch(
+    request_context, local_watch_fs_service, monkeypatch, operation, phase, shared_parent
+):
+    service, viking_fs, manager = local_watch_fs_service
+    monkeypatch.setattr(fs_module, "WATCH_BUSY_WAIT_SECONDS", 0)
+    monkeypatch.setattr(fs_module, "vectorize_directory_meta", AsyncMock())
+    monkeypatch.setattr(
+        fs_module,
+        "enqueue_directory_refresh",
+        AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None)),
+    )
+    source, target = "viking://resources/sibling", "viking://resources/destination"
+    await viking_fs.write_file(source + "/doc.txt", "content", ctx=request_context)
+    watch = await manager.create_task(
+        "source",
+        to_uri="viking://resources" if shared_parent else source,
+        account_id=request_context.account_id,
+        auth_state=(
+            {"provider": "connector_encrypted", "ciphertext": "unused"}
+            if phase.startswith("connector")
+            else None
+        ),
+        initial_run_id=None if phase.endswith("periodic") else "first-run",
+    )
+    if phase.endswith("periodic"):
+        async with manager.locks.tree(request_context.account_id, watch.to_uri):
+            run = await manager.store.begin_run(
+                await manager.store.get_candidate(watch.task_id), manual=True
+            )
+            assert await manager.store.attach_task(
+                watch.task_id, "periodic-run", started_at=run.started_at
+            )
+
+    async def operate():
+        if operation == "rm":
+            return await service.rm(source, recursive=True, ctx=request_context)
+        if operation == "mkdir":
+            return await service.mkdir(source + "/new", ctx=request_context)
+        return await getattr(service, operation)(
+            source,
+            target,
+            ctx=request_context,
+            **({"recursive": True} if operation == "cp" else {}),
+        )
+
+    if phase.startswith("connector"):
+        await asyncio.wait_for(operate(), 5)
+        assert await viking_fs.exists(source + "/doc.txt", ctx=request_context) is (
+            operation in {"cp", "mkdir"}
+        )
+        if operation in {"mv", "cp"}:
+            assert await viking_fs.read_file(target + "/doc.txt", ctx=request_context) == "content"
+        if operation == "mkdir":
+            assert (await viking_fs.stat(source + "/new", ctx=request_context))["isDir"]
+        state = await manager.store.get_state(watch.task_id)
+        assert state.current_run_id == (
+            "first-run" if phase == "connector-first" else "periodic-run"
+        )
+    else:
+        with pytest.raises(ResourceBusyError) as raised:
+            await operate()
+        assert raised.value.conflict_type == "watch_running"
+        assert await viking_fs.read_file(source + "/doc.txt", ctx=request_context) == "content"
+        if operation == "mkdir":
+            assert not await viking_fs.exists(source + "/new", ctx=request_context)
+
+
 @pytest.fixture
 def local_fs_service(tmp_path):
     viking_fs = local_viking_fs(tmp_path / "agfs")
@@ -2092,7 +2224,7 @@ async def test_directory_index_visibility(monkeypatch, request_context, error, v
     uri = "viking://resources/output"
     fs = FSService()
     vfs = AsyncMock(_uri_to_path=lambda uri, **_: uri)
-    vfs.stat.return_value = {"isDir": True}
+    vfs.stat_raw.return_value = {"isDir": True}
     vfs.read_file.side_effect = FileNotFoundError()
     monkeypatch.setattr(fs, "_viking_fs", vfs)
     records = AsyncMock(return_value=[])

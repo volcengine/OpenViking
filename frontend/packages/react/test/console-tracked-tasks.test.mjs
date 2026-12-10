@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement as h } from 'react';
+import { act, createElement as h } from 'react';
 import { Console, TaskNoticeCenter } from '@openviking/react/modules/console';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { mount, ok, settle } from './helpers/module-dom.mjs';
@@ -74,6 +74,29 @@ test('consoles sharing a task keep its poll until the last owner leaves', async 
     await view.render(frame([task('replacement')], []));
     await settle();
     assert.equal(poll.signal.aborted, true);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('the default task stack displays and dismisses host errors', async () => {
+  const removed = [];
+  const view = await mount(
+    h(TaskNoticeCenter, {
+      locale: 'en-US',
+      extraNotices: [
+        { id: 'request', type: 'error', content: 'Upload failed', duration: 0 },
+      ],
+      onRemoveExtraNotice: (id) => removed.push(id),
+    }),
+  );
+  try {
+    const card = document.querySelector(
+      '.ov-task-notice-card.ov-notification--error',
+    );
+    assert.match(card.textContent, /Upload failed/);
+    await act(async () => card.querySelector('button').click());
+    assert.deepEqual(removed, ['request']);
   } finally {
     await view.unmount();
   }

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { pluginLess } from '@rsbuild/plugin-less';
 import { pluginReact } from '@rsbuild/plugin-react';
 import { pluginSvgr } from '@rsbuild/plugin-svgr';
 import { defineConfig } from '@rslib/core';
@@ -17,6 +18,8 @@ export default defineConfig({
       source: {
         entry: {
           index: './src/index.ts',
+          i18n: './src/i18n/index.ts',
+          theme: './src/theme/index.ts',
           'components/context-picker':
             './src/components/context-picker/index.ts',
           'components/directory-tour':
@@ -37,6 +40,9 @@ export default defineConfig({
             './src/components/auth/email-login-form/index.ts',
           'modules/scope-cascade': './src/modules/scope-cascade/index.ts',
           'components/file-tree': './src/components/file-tree/index.ts',
+          'components/middle-ellipsis-path':
+            './src/components/middle-ellipsis-path/index.ts',
+          'components/user-avatar': './src/components/user-avatar/index.ts',
           'components/file-preview': './src/components/file-preview/index.ts',
           'components/file-browser-action-bar':
             './src/components/file-browser-action-bar/index.ts',
@@ -49,20 +55,36 @@ export default defineConfig({
           'components/viking-bot/interaction':
             './src/components/viking-bot/interaction/index.ts',
           'modules/file-browser': './src/modules/file-browser/index.ts',
+          'modules/file-browser/wiki-metadata':
+            './src/modules/file-browser/wiki-metadata.ts',
           'components/wiki-dashboard':
             './src/components/wiki-dashboard/index.ts',
           'components/experience-dashboard':
             './src/components/experience-dashboard/index.ts',
           'modules/console': './src/modules/console/index.ts',
+          'modules/console/stacked-notification':
+            './src/modules/console/workbench-task-notice-stack.tsx',
         },
       },
       // Small shared bitmaps travel with each public entry; consumers need no extra asset setup.
       output: {
+        copy: [
+          {
+            from: '../agentic-ui/src/components/file-viewer/adapters/pdf/assets/licenses',
+            to: 'licenses/pdf',
+          },
+        ],
         emitCss: false,
         dataUriLimit: { image: 64 * 1024 },
         // Normalize the CommonJS default once for consistent consumer interop.
         // React and ReactDOM remain external peer dependencies.
-        autoExternal: { exclude: ['react-focus-lock'] },
+        autoExternal: {
+          exclude: [
+            'react-focus-lock',
+            'xlsx',
+            /^@openviking\/agentic-ui(\/.*)?$/,
+          ],
+        },
       },
       tools: {
         rspack: {
@@ -77,35 +99,20 @@ export default defineConfig({
       dts: { distPath: './dist/docs' },
       source: {
         entry: {
-          'shared/primitives/select/index':
-            './src/shared/primitives/select/index.ts',
-          'shared/primitives/button/button':
-            './src/shared/primitives/button/button.tsx',
-          'shared/primitives/toast/index':
-            './src/shared/primitives/toast/index.ts',
-          'shared/primitives/notification/index':
-            './src/shared/primitives/notification/index.ts',
-          'shared/primitives/input/input':
-            './src/shared/primitives/input/input.tsx',
-          'shared/primitives/checkbox/checkbox':
-            './src/shared/primitives/checkbox/checkbox.tsx',
           'client/analytics/events': './src/client/analytics/events.ts',
-          style: './src/shared/docs-controls.css',
         },
       },
       output: { distPath: { root: './dist/docs' }, emitCss: true },
     },
     // Build each stylesheet independently so every public CSS entry is complete.
     ...Object.entries({
-      style: './src/style.css',
+      style: [
+        './src/components/file-preview/agentic-styles.less',
+        './src/components/viking-bot/agentic-styles.less',
+        './src/style.css',
+      ],
       'components/context-picker/style':
         './src/components/context-picker/style.css',
-      'docs/toast/style': './src/shared/primitives/toast/style.css',
-      'docs/notification/style':
-        './src/shared/primitives/notification/style.css',
-      'docs/shared/primitives/select/style':
-        './src/shared/primitives/select/style.css',
-
       'components/directory-tour/style':
         './src/components/directory-tour/style.css',
 
@@ -122,10 +129,19 @@ export default defineConfig({
       'components/auth/email-login-form/style':
         './src/components/auth/email-login-form/style.css',
       'modules/scope-cascade/style': './src/modules/scope-cascade/style.css',
-      'components/style': './src/components/style.css',
+      'components/style': [
+        './src/components/file-preview/agentic-styles.less',
+        './src/components/viking-bot/agentic-styles.less',
+        './src/components/style.css',
+      ],
       'components/file-tree/style': './src/components/file-tree/style.css',
-      'components/file-preview/style':
+      'components/middle-ellipsis-path/style':
+        './src/components/middle-ellipsis-path/style.css',
+      'components/user-avatar/style': './src/components/user-avatar/style.css',
+      'components/file-preview/style': [
+        './src/components/file-preview/agentic-styles.less',
         './src/components/file-preview/style.css',
+      ],
       'components/file-browser-action-bar/style':
         './src/components/file-browser-action-bar/style.css',
       'components/command-console/style':
@@ -134,16 +150,32 @@ export default defineConfig({
         './src/components/scope-switcher/style.css',
       'components/agent-connect/style':
         './src/components/agent-connect/style.css',
-      'components/viking-bot/style': './src/components/viking-bot/style.css',
+      'components/viking-bot/style': [
+        './src/components/viking-bot/agentic-styles.less',
+        './src/components/viking-bot/style.css',
+      ],
       'components/viking-bot/interaction/style':
-        './src/components/viking-bot/viking-bot-interaction.css',
-      'modules/style': './src/modules/style.css',
-      'modules/file-browser/style': './src/modules/file-browser/style.css',
+        './src/components/viking-bot/interaction/style.css',
+      'modules/style': [
+        './src/components/file-preview/agentic-styles.less',
+        './src/components/viking-bot/agentic-styles.less',
+        './src/modules/style.css',
+      ],
+      'modules/file-browser/style': [
+        './src/components/file-preview/agentic-styles.less',
+        './src/modules/file-browser/style.css',
+      ],
       'components/wiki-dashboard/style':
         './src/components/wiki-dashboard/style.css',
       'components/experience-dashboard/style':
         './src/components/experience-dashboard/style.css',
-      'modules/console/style': './src/modules/console/style.css',
+      'modules/console/style': [
+        './src/components/file-preview/agentic-styles.less',
+        './src/components/viking-bot/agentic-styles.less',
+        './src/modules/console/style.css',
+      ],
+      'modules/console/stacked-notification/style':
+        './src/modules/console/stacked-notification/style.css',
     }).map(([name, entry]) => ({
       id: name.replaceAll('/', '-'),
       format: 'esm' as const,
@@ -166,5 +198,15 @@ export default defineConfig({
     // when a from-scratch build is needed.
     cleanDistPath: false,
   },
-  plugins: [pluginReact(), pluginSvgr()],
+  plugins: [
+    pluginReact(),
+    pluginSvgr({ mixedImport: true }),
+    pluginLess({
+      lessLoaderOptions: {
+        lessOptions: {
+          math: 'parens-division',
+        },
+      },
+    }),
+  ],
 });

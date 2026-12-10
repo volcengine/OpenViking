@@ -230,7 +230,8 @@ async def prepare(service, app, monkeypatch):
 
     async def indexed_stat(uri, *args, **kwargs):
         result = await stat(uri, *args, **kwargs)
-        if not kwargs.get("skip_count") and uri in {SOURCE, SOURCE + "-added"}:
+        extra_fields = kwargs.get("extra_fields") or ()
+        if "count" in extra_fields and uri in {SOURCE, SOURCE + "-added"}:
             result["count"] = result.get("count") or 1
         return result
 
@@ -322,6 +323,8 @@ async def test_creation_rejects_invalid_input_before_side_effects(
         {**INPUTS, "compile_name": ""},
         {**INPUTS, "compile_name": "a" * 32 + "汉"},
         {**INPUTS, "compile_name": "../state"},
+        {**INPUTS, "compile_name": "日报\n"},
+        {**INPUTS, "compile_name": "日报\t"},
     ):
         response = await client.post("/api/v1/compile/create", json=body)
         assert response.status_code == 400, response.text
@@ -363,9 +366,27 @@ def test_compile_name_openapi_contract(app):
     for schema in schemas:
         Draft202012Validator.check_schema(schema)
         validator = Draft202012Validator(schema)
-        for name in ("研发周报", "a" * 64, "𠀀" * 32, "a" * 31 + "〇"):
+        for name in (
+            "研发周报",
+            "a" * 64,
+            "𠀀" * 32,
+            "a" * 31 + "〇",
+            "research summary",
+            "研发 周报",
+            "  research summary  ",
+        ):
             assert validator.is_valid(name), (schema, name)
-        for name in ("", "a" * 65, "汉" * 33, "a" * 32 + "汉", "-日报", "日报。", "日报\n", "😀"):
+        for name in (
+            "",
+            "a" * 65,
+            "汉" * 33,
+            "a" * 32 + "汉",
+            "-日报",
+            "日报。",
+            "日报\n",
+            "日报\t",
+            "😀",
+        ):
             assert not validator.is_valid(name), (schema, name)
 
 
@@ -412,6 +433,28 @@ async def test_named_configuration_conflicts_and_lookup_permissions(
     )
     response = await client.post("/api/v1/compile", json={"compile_name": name})
     assert response.status_code == 403, response.text
+
+
+async def test_compile_name_spaces_are_normalized_across_api(service, app, client, monkeypatch):
+    await prepare(service, app, monkeypatch)
+    created = await client.post(
+        "/api/v1/compile/create", json={**INPUTS, "compile_name": "  research summary  "}
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["result"]["compile_name"] == "research_summary"
+    fetched = await client.get(
+        "/api/v1/compile/config", params={"compile_name": " research   summary "}
+    )
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["result"]["compile_name"] == "research_summary"
+    await client.post("/api/v1/compile/create", json={**INPUTS, "compile_name": "research zeta"})
+    page = await client.get(
+        "/api/v1/compile/configs", params={"cursor": "research summary", "limit": 10}
+    )
+    assert page.status_code == 200, page.text
+    assert [config["compile_name"] for config in page.json()["result"]["configs"]] == [
+        "research_zeta"
+    ]
 
 
 async def test_same_name_configuration_and_runs_are_user_scoped(service, app, client, monkeypatch):
@@ -516,10 +559,22 @@ async def test_update_config_rejects_non_owner_non_executor(service, app, client
     assert (await client.post("/api/v1/compile/create", json=SAVED_INPUTS)).status_code == 200
     body = {**SAVED_INPUTS, "auto_update": False, "args": {"owner_user_id": ctx.user.user_id}}
 
-    for user_id, role in (("intruder", Role.USER), ("admin-user", Role.ADMIN)):
-        actor = RequestContext(user=UserIdentifier(ctx.account_id, user_id), role=role)
+    for user_id in ("intruder", "admin-user"):
+        actor = RequestContext(user=UserIdentifier(ctx.account_id, user_id), role=Role.GLOBAL)
         with pytest.raises(PermissionDeniedError):
             await service.compile.update_config(CompileConfigUpdate.model_validate(body), actor)
+
+
+async def test_owner_delegation_requires_global_role(service, app, client, monkeypatch):
+    ctx, _ = await prepare(service, app, monkeypatch)
+    owner = {"args": {"owner_user_id": ctx.user.user_id}}
+    bodies = [
+        ("/api/v1/compile/create", {**SAVED_INPUTS, **owner}),
+        ("/api/v1/compile/config/update", {**SAVED_INPUTS, "auto_update": False, **owner}),
+        ("/api/v1/compile", {"compile_name": SAVED_INPUTS["compile_name"], **owner}),
+    ]
+    for path, body in bodies:
+        assert (await client.post(path, json=body)).status_code == 403
 
 
 @pytest.mark.parametrize("saved", [False, True])
@@ -1027,6 +1082,7 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     after = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
     plan = {**before["update_schedule"], "hour": 9}
     other_owner = "another-owner"
+    global_ctx = RequestContext(user=ctx.user, role=Role.GLOBAL)
     await service.compile.create_compile_task(
         CompileCreateRequest.model_validate(
             {
@@ -1034,7 +1090,7 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
                 "args": {"owner_user_id": other_owner, "update_schedule": plan},
             }
         ),
-        ctx=ctx,
+        ctx=global_ctx,
     )
     scheduled_identity = scheduler._expiry.report.await_args.args[0].identity
     assert scheduled_identity.user_id == other_owner
@@ -1046,6 +1102,12 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     other_runs = await store.list_runs(ctx.account_id, other_owner, compile_name)
     assert len(other_runs) == 1 and other_runs[0]["task_id"] != runs[0]["task_id"]
     assert other_runs[0]["actor"] == executor.user.user_id
+    tracker = get_task_tracker()
+    for task_id, user_id in (
+        (runs[0]["task_id"], ctx.user.user_id),
+        (other_runs[0]["task_id"], other_owner),
+    ):
+        assert await tracker.get(task_id, account_id=ctx.account_id, user_id=user_id) is not None
     with monkeypatch.context() as patch:
         patch.setattr(
             service.compile,
@@ -1060,7 +1122,7 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     update = CompileConfigUpdate.model_validate(
         {**SAVED_INPUTS, "auto_update": False, "args": {"owner_user_id": other_owner}}
     )
-    saved = await service.compile.update_config(update, ctx)
+    saved = await service.compile.update_config(update, global_ctx)
     assert saved["update_schedule"] == plan
     disabled = await store.get(ctx.account_id, other_owner, compile_name)
     assert disabled["execution_context"]["executor"]["user_id"] == ctx.user.user_id
@@ -1099,7 +1161,6 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
                 "instruction": "changed",
                 "auto_update": False,
                 "updated_by": "bob",
-                "args": {"owner_user_id": ctx.user.user_id},
             }
         ),
         ctx,

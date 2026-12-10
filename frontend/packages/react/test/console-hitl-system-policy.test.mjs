@@ -1,28 +1,29 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act, createElement as h, useState } from 'react';
-import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
-import { card } from './helpers/console-hitl.mjs';
 import {
-  blocked,
-  group,
-  source,
-  target,
-} from './helpers/compile-system-policy.mjs';
-
-const {
   SourceField,
   TargetField,
+  act,
+  assert,
+  blocked,
+  compileTargetError,
+  createOvClient,
   entries,
-  presentCard,
-  withEarlierAnswer,
-  sourceSuggestions,
+  group,
+  h,
+  isSystemUri,
+  mount,
+  ok,
   parseCompileUri,
   parseSourceUris,
-  compileTargetError,
-  isSystemUri,
-  createOvClient,
-} = await import(`${process.env.OV_UI_TEST_HOOKS}/console-overlays.js`);
+  presentCard,
+  recordingFetch,
+  settle,
+  source,
+  sourceSuggestions,
+  target,
+  test,
+  useState,
+  withEarlierAnswer,
+} from './console-hitl-system-policy-fixture.mjs';
 
 test('system identity decodes only the namespace and preserves valid URI spelling', () => {
   for (const uri of blocked) {

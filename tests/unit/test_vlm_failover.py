@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.models.vlm.base import (
     FailoverVLM,
     PrimaryBackupSwitcher,
@@ -460,10 +461,12 @@ class TestFailoverVLM:
         primary = Mock()
         primary.model = "primary-model"
         primary.provider = "volcengine"
-        primary.get_completion.side_effect = Exception(
+        primary.get_completion.side_effect = ModelError(
+            ModelErrorKind.QUOTA_EXHAUSTED,
             'API Error: 429 {"error":{"code":"AccountQuotaExceeded",'
             '"message":"You have exceeded the 5-hour usage quota. '
-            'It will reset at 2026-05-14 17:18:52 +0800 CST."}}'
+            'It will reset at 2026-05-14 17:18:52 +0800 CST."}}',
+            status_code=429,
         )
 
         backup = Mock()
@@ -523,8 +526,10 @@ class TestFailoverVLM:
         primary = Mock()
         primary.model = "primary-model"
         primary.provider = "volcengine"
-        primary.get_completion.side_effect = Exception(
-            'API Error: 429 {"error":{"code":"AccountQuotaExceeded"}}'
+        primary.get_completion.side_effect = ModelError(
+            ModelErrorKind.QUOTA_EXHAUSTED,
+            'API Error: 429 {"error":{"code":"AccountQuotaExceeded"}}',
+            status_code=429,
         )
 
         backup = Mock()
@@ -545,8 +550,10 @@ class TestFailoverVLM:
         primary = Mock()
         primary.model = "primary-model"
         primary.provider = "volcengine"
-        primary.get_completion.side_effect = Exception(
-            'API Error: 429 {"error":{"code":"AccountQuotaExceeded"}}'
+        primary.get_completion.side_effect = ModelError(
+            ModelErrorKind.QUOTA_EXHAUSTED,
+            'API Error: 429 {"error":{"code":"AccountQuotaExceeded"}}',
+            status_code=429,
         )
 
         backup = Mock()
@@ -572,8 +579,10 @@ class TestFailoverVLM:
         primary = Mock()
         primary.model = "primary-model"
         primary.provider = "volcengine"
-        primary.get_vision_completion.side_effect = Exception(
-            'API Error: 429 {"error":{"code":"AccountQuotaExceeded"}}'
+        primary.get_vision_completion.side_effect = ModelError(
+            ModelErrorKind.QUOTA_EXHAUSTED,
+            'API Error: 429 {"error":{"code":"AccountQuotaExceeded"}}',
+            status_code=429,
         )
 
         backup = Mock()
@@ -596,7 +605,11 @@ class TestFailoverVLM:
         primary.model = "primary-model"
         primary.provider = "volcengine"
         primary.get_completion_async = AsyncMock(
-            side_effect=Exception('API Error: 429 {"error":{"code":"AccountQuotaExceeded"}}')
+            side_effect=ModelError(
+                ModelErrorKind.QUOTA_EXHAUSTED,
+                'API Error: 429 {"error":{"code":"AccountQuotaExceeded"}}',
+                status_code=429,
+            )
         )
 
         backup = Mock()
@@ -619,7 +632,11 @@ class TestFailoverVLM:
         primary.model = "primary-model"
         primary.provider = "volcengine"
         primary.get_vision_completion_async = AsyncMock(
-            side_effect=Exception('API Error: 429 {"error":{"code":"AccountQuotaExceeded"}}')
+            side_effect=ModelError(
+                ModelErrorKind.QUOTA_EXHAUSTED,
+                'API Error: 429 {"error":{"code":"AccountQuotaExceeded"}}',
+                status_code=429,
+            )
         )
 
         backup = Mock()
@@ -762,7 +779,7 @@ class TestPrimaryBackupSwitcher:
     def test_switch_to_backup_on_permanent_error(self):
         """Test permanent error triggers switch to backup."""
         switcher = PrimaryBackupSwitcher()
-        error = Exception("403 forbidden")
+        error = ModelError(ModelErrorKind.PERMISSION_DENIED, "403 forbidden", status_code=403)
         switched = switcher.record_primary_failure(error)
         assert switched is True
         assert switcher.is_using_backup is True
@@ -770,7 +787,7 @@ class TestPrimaryBackupSwitcher:
     def test_switch_to_backup_on_quota_error(self):
         """Test quota error triggers switch to backup."""
         switcher = PrimaryBackupSwitcher()
-        error = Exception("quota exceeded")
+        error = ModelError(ModelErrorKind.QUOTA_EXHAUSTED, "quota exceeded", status_code=429)
         switched = switcher.record_primary_failure(error)
         assert switched is True
         assert switcher.is_using_backup is True
@@ -778,7 +795,7 @@ class TestPrimaryBackupSwitcher:
     def test_no_switch_on_other_errors(self):
         """Test other errors don't trigger switch."""
         switcher = PrimaryBackupSwitcher()
-        error = Exception("invalid prompt")
+        error = ModelError(ModelErrorKind.INVALID_REQUEST, "invalid prompt", status_code=400)
         switched = switcher.record_primary_failure(error)
         assert switched is False
         assert switcher.is_using_backup is False
@@ -788,7 +805,7 @@ class TestPrimaryBackupSwitcher:
         switcher = PrimaryBackupSwitcher(failback_request_count=3)
 
         # Switch to backup
-        error = Exception("quota exceeded")
+        error = ModelError(ModelErrorKind.QUOTA_EXHAUSTED, "quota exceeded", status_code=429)
         switcher.record_primary_failure(error)
         assert switcher.is_using_backup is True
 
@@ -806,7 +823,7 @@ class TestPrimaryBackupSwitcher:
         switcher = PrimaryBackupSwitcher(failback_timeout_seconds=0.1)
 
         # Switch to backup
-        error = Exception("quota exceeded")
+        error = ModelError(ModelErrorKind.QUOTA_EXHAUSTED, "quota exceeded", status_code=429)
         switcher.record_primary_failure(error)
         assert switcher.is_using_backup is True
 
@@ -822,7 +839,7 @@ class TestPrimaryBackupSwitcher:
         switcher = PrimaryBackupSwitcher(failback_request_count=1)
 
         # Switch to backup
-        error = Exception("quota exceeded")
+        error = ModelError(ModelErrorKind.QUOTA_EXHAUSTED, "quota exceeded", status_code=429)
         switcher.record_primary_failure(error)
         switcher.record_backup_request()
 
@@ -837,14 +854,16 @@ class TestPrimaryBackupSwitcher:
         switcher = PrimaryBackupSwitcher(failback_request_count=2)
 
         # Switch to backup
-        error = Exception("quota exceeded")
+        error = ModelError(ModelErrorKind.QUOTA_EXHAUSTED, "quota exceeded", status_code=429)
         switcher.record_primary_failure(error)
         switcher.record_backup_request()
         switcher.record_backup_request()
 
         # Now try primary and fail again
         assert switcher.should_try_primary() is True
-        switched = switcher.record_primary_failure(Exception("quota exceeded again"))
+        switched = switcher.record_primary_failure(
+            ModelError(ModelErrorKind.QUOTA_EXHAUSTED, "quota exceeded again", status_code=429)
+        )
 
         assert switched is True
         assert switcher.is_using_backup is True
@@ -864,7 +883,7 @@ class TestFailoverVLMAutomaticFailback:
         primary.provider = "volcengine"
         # First call fails, then succeeds
         primary.get_completion.side_effect = [
-            Exception("quota exceeded"),
+            ModelError(ModelErrorKind.QUOTA_EXHAUSTED, "quota exceeded", status_code=429),
             "primary is back!",
         ]
 
@@ -895,7 +914,9 @@ class TestFailoverVLMAutomaticFailback:
         primary.model = "primary-model"
         primary.provider = "volcengine"
         # Always fails
-        primary.get_completion.side_effect = Exception("quota exceeded")
+        primary.get_completion.side_effect = ModelError(
+            ModelErrorKind.QUOTA_EXHAUSTED, "quota exceeded", status_code=429
+        )
 
         backup = Mock()
         backup.model = "backup-model"
@@ -927,7 +948,7 @@ class TestFailoverVLMAutomaticFailback:
         primary.model = "primary-model"
         primary.provider = "volcengine"
         primary.get_completion.side_effect = [
-            Exception("quota exceeded"),
+            ModelError(ModelErrorKind.QUOTA_EXHAUSTED, "quota exceeded", status_code=429),
             "primary is back!",
         ]
 
@@ -959,7 +980,7 @@ class TestFailoverVLMAutomaticFailback:
         primary.provider = "volcengine"
         primary.get_completion_async = AsyncMock(
             side_effect=[
-                Exception("quota exceeded"),
+                ModelError(ModelErrorKind.QUOTA_EXHAUSTED, "quota exceeded", status_code=429),
                 "primary async is back!",
             ]
         )

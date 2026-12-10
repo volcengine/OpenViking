@@ -1,3 +1,5 @@
+@import '../primitives/popover/popover.css';
+
 .ov-path-copy-button {
   appearance: none;
   display: inline-flex;

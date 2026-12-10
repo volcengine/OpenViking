@@ -418,10 +418,9 @@ class FileWatchStore(WatchStore):
     async def create_task(self, task: WatchTask, *, initial_run_id: Optional[str] = None) -> None:
         self._require_initialized()
         async with self._lock:
-            others = self._on_target(task.account_id, task.to_uri)
-            if others and not (
-                is_connector(task.auth_state)
-                and all(is_connector(r.task.auth_state) for r in others)
+            if not is_connector(task.auth_state) and any(
+                not is_connector(row.task.auth_state)
+                for row in self._on_target(task.account_id, task.to_uri)
             ):
                 raise ConflictError(target_conflict_message(task.to_uri), resource=task.to_uri)
             if task.task_id in self._rows:
@@ -539,7 +538,12 @@ class FileWatchStore(WatchStore):
     def _candidate(row: _Row) -> WatchCandidate:
         task = row.task
         return WatchCandidate(
-            task.task_id, task.account_id, task.user_id, task.to_uri, row.run_started_at
+            task.task_id,
+            task.account_id,
+            task.user_id,
+            task.to_uri,
+            row.run_started_at,
+            connector=is_connector(task.auth_state),
         )
 
     async def get_candidate(self, task_id: str) -> Optional[WatchCandidate]:
@@ -615,6 +619,7 @@ class FileWatchStore(WatchStore):
                 or row.task.to_uri != candidate.to_uri
                 or row.task.account_id != candidate.account_id
                 or row.task.user_id != candidate.user_id
+                or is_connector(row.task.auth_state) != candidate.connector
                 or (not manual and not (row.task.is_active and _due(row.task, now)))
             ):
                 return None
@@ -734,6 +739,8 @@ class FileWatchStore(WatchStore):
                 task = self._rows[task_id].task
                 if task.account_id != account_id or not task.to_uri:
                     continue
+                if is_connector(task.auth_state):
+                    continue
                 if any(
                     uri_matches_prefix(task.to_uri, uri) or uri_matches_prefix(uri, task.to_uri)
                     for uri in uris
@@ -769,12 +776,15 @@ class FileWatchStore(WatchStore):
         moving = {row.task.task_id for row, _ in plan}
         landing: dict[str, list[_Row]] = {}
         for row, target in plan:
-            landing.setdefault(target, []).append(row)
+            if not is_connector(row.task.auth_state):
+                landing.setdefault(target, []).append(row)
         for target, occupants in landing.items():
             occupants.extend(
-                row for row in self._on_target(account_id, target) if row.task.task_id not in moving
+                row
+                for row in self._on_target(account_id, target)
+                if row.task.task_id not in moving and not is_connector(row.task.auth_state)
             )
-            if len(occupants) > 1 and not all(is_connector(r.task.auth_state) for r in occupants):
+            if len(occupants) > 1:
                 raise ConflictError(target_conflict_message(target), resource=target)
         return plan
 

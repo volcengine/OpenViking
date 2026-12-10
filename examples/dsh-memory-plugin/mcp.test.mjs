@@ -1,3 +1,5 @@
+// First: the modules below read the home as they load.
+import "../memory-plugin-shared/testing/temp-home.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";

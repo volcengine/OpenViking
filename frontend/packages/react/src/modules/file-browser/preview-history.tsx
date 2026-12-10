@@ -1,7 +1,10 @@
-import { Select, SelectOption } from '../../shared/primitives/select/index.js';
+import { Select } from '@arco-design/web-react';
+import { MiddleEllipsisPath } from '../../components/middle-ellipsis-path/index.js';
+
 import type { ReactNode } from 'react';
 import { useCallback, useState } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
 import { PreviewQueryState } from './preview-query-state.js';
 import { useDashboardQuery } from './use-dashboard-query.js';
 import { readHistoryFiles } from './preview-history-files.js';
@@ -40,10 +43,14 @@ export function PreviewHistory(props: PreviewHistoryProps) {
   return (
     <>
       {props.directory && !file ? (
-        <div className="ov-file-history__body ov-file-history__single-pane">
+        <div className="ov-file-history__body ov-file-history__directory-state">
           <PreviewQueryState query={files} text={text} />
           {files.data?.length === 0 ? (
-            <p className="ov-file-history__state">{text.historyEmpty}</p>
+            <IllustratedEmpty
+              size="compact"
+              illustration="tray"
+              title={text.historyEmpty}
+            />
           ) : null}
         </div>
       ) : null}
@@ -59,18 +66,29 @@ export function PreviewHistory(props: PreviewHistoryProps) {
           directoryFileSelector={
             props.directory ? (
               <div className="ov-file-history__file-navigation">
-                <Select<string>
-                  name="history-file"
+                <Select
                   aria-label={text.selectFile}
-                  value={file ? [file] : []}
-                  locale={props.locale}
+                  value={file ? file : undefined}
                   disabled={!files.data?.length}
-                  onChange={(values) => setSelectedFile(values[0])}
+                  onChange={(value: unknown) =>
+                    setSelectedFile(
+                      typeof value === 'string' ? value : undefined,
+                    )
+                  }
+                  renderFormat={(option) => {
+                    const currentUri =
+                      typeof option?.value === 'string' ? option.value : file;
+                    return currentUri ? (
+                      <MiddleEllipsisPath value={currentUri} focusable />
+                    ) : (
+                      option?.children
+                    );
+                  }}
                 >
                   {files.data?.map((uri) => (
-                    <SelectOption key={uri} value={uri}>
-                      {uri}
-                    </SelectOption>
+                    <Select.Option key={uri} value={uri}>
+                      <MiddleEllipsisPath value={uri} tooltipPosition="right" />
+                    </Select.Option>
                   ))}
                 </Select>
               </div>

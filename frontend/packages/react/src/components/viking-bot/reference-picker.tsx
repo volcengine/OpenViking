@@ -1,6 +1,7 @@
-import { Input } from '../../shared/primitives/input/input.js';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+import { Input, Button } from '@arco-design/web-react';
+
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+
 import { orderContextRoots } from '../../shared/context-tree-root-order.js';
 import type { Locale } from '../../shared/locale.js';
 import {
@@ -11,10 +12,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { SenderProps } from '@ark-design/ui/sender';
-import { usePortalTheme } from '../../shared/primitives/tooltip/use-portal-theme.js';
+import type { SenderProps } from '@openviking/agentic-ui/sender';
 import { FileTree } from '../file-tree/index.js';
 import type { FileTreeHandle } from '../file-tree/index.js';
+import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
 import type { VikingBotLabels } from './model.js';
 import type {
@@ -48,16 +49,11 @@ export function ReferencePicker({
   onSelect: (_reference: VikingBotReference) => void;
   labels?: VikingBotLabels;
 }) {
-  const labels = resolveVikingBotLabels(locale, overrides);
+  const labels = resolveVikingBotLabels(overrides);
   const [search, setSearch] = useState('');
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const tree = useRef<FileTreeHandle>(null);
-  const anchor = useMemo(
-    () => ({ current: editor?.view.dom ?? null }),
-    [editor],
-  );
-  usePortalTheme(!!editor, anchor, surface);
   const query = externalQuery ?? search;
   const position = useMentionPosition(editor, query, surface);
   const {
@@ -119,7 +115,9 @@ export function ReferencePicker({
     >
       {editor ? null : (
         <Input
-          ref={searchInput}
+          ref={(control) => {
+            searchInput.current = control?.dom ?? null;
+          }}
           className="ov-viking-bot__reference-search"
           type="search"
           prefix={<SearchIcon width={14} height={14} />}
@@ -127,7 +125,7 @@ export function ReferencePicker({
           placeholder={labels.searchReferences}
           aria-controls={id}
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(value) => setSearch(value)}
         />
       )}
       {error ? (
@@ -147,6 +145,7 @@ export function ReferencePicker({
           locale={locale}
           aria-label={labels.reference}
           rows={rows}
+          rowTrailingPosition="row-end"
           expandOnUnselectableClick
           operations={{
             loadMore: loadMore && ((row) => loadMore(row.parentId)),
@@ -158,8 +157,10 @@ export function ReferencePicker({
           selectedId={activeId}
           onSelect={onSelect}
           onToggleExpand={onExpand && ((row) => onExpand(row.uri))}
+          renderRowIcon={(row) => renderFileTypeIcon(row.name)}
           renderRowTooltip={() => null}
           getRowAttributes={(row) => ({
+            title: '',
             className:
               row.kind !== 'entry' && row.id === activeId
                 ? 'ov-viking-bot__reference-active'
@@ -167,7 +168,7 @@ export function ReferencePicker({
           })}
           loadingFallback={<p role="status">{labels.loading}</p>}
           emptyFallback={
-            <Empty
+            <IllustratedEmpty
               size="compact"
               illustration="search"
               title={labels.emptyReferences}

@@ -1,9 +1,9 @@
+import { mount, settle } from './helpers/module-dom.mjs';
 import { notificationContent } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount, settle } from './helpers/module-dom.mjs';
 
 const folder = (uri = 'viking://resources/wiki') => ({
   kind: 'entry',
@@ -20,7 +20,7 @@ const click = (node) =>
     node.focus();
     node.click();
   });
-const modal = () => document.querySelector('.ov-context-picker [role=dialog]');
+const modal = () => document.querySelector('.ov-context-picker[role=dialog]');
 const button = (root, name) =>
   [...root.querySelectorAll('button')].find(
     (node) => node.textContent === name,
@@ -89,7 +89,7 @@ test('late directory rows restore selection; search is host-controlled and cance
     await click(button(modal(), 'Cancel'));
     await settle();
     assert.match(trigger(view).textContent, /resources\/wiki/);
-    assert.equal(document.activeElement, trigger(view));
+    assert.equal(document.activeElement === trigger(view), true);
   } finally {
     await view.unmount();
   }
@@ -188,7 +188,7 @@ test('child creation validates names, preserves input after failure, and accepts
     fail = false;
     await create();
     await settle();
-    assert.equal(modal(), null);
+    assert.equal(modal() === null, true);
     assert.match(trigger(view).textContent, /wiki\/notes/);
     assert.equal(Boolean(notificationContent()), false);
   } finally {

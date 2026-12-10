@@ -36,6 +36,7 @@ class ExtractionOutputContext:
     available_tools: tuple[str, ...] = ()
     template_context: dict[str, Any] = field(default_factory=dict)
     consolidation: bool = False
+    directory_operations: tuple[str, ...] = ()
 
     def validate_creates(self, payload: dict[str, Any]) -> None:
         """Reject a candidate before tolerant parsing can drop its replacement."""
@@ -63,6 +64,10 @@ class ExtractionOutputContext:
     def inspection_tools(self) -> tuple[str, ...]:
         """Native inspection tools in canonical prompt order."""
         return tuple(name for name in ("search", "read") if name in self.available_tools)
+
+    @property
+    def supports_directory_merges(self) -> bool:
+        return bool(self.directory_operations)
 
     @property
     def add_only(self) -> bool:

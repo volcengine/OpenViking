@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resources } from './resources'
+import { normalizeLanguage, resources } from './resources'
 
 function flatten(value: unknown, prefix = ''): Record<string, string> {
   if (typeof value === 'string') return { [prefix]: value }
@@ -31,5 +31,28 @@ describe('all Studio translation resources', () => {
       expect(chinese[key].trim(), key).not.toBe('')
       expect(placeholders(chinese[key] ?? ''), key).toEqual(placeholders(text))
     }
+  })
+
+  it('normalizes Chinese and English language tags without clobbering other locales', () => {
+    for (const variant of [
+      'zh',
+      'zh-CN',
+      'zh_CN',
+      'zh-Hans',
+      'zh-Hans-CN',
+      'zh-SG',
+      'zh-TW',
+      'zh-HK',
+      'ZH-Hant-TW',
+    ]) {
+      expect(normalizeLanguage(variant), variant).toBe('zh-CN')
+    }
+
+    for (const variant of ['en', 'en-US', 'en_GB', 'EN-AU']) {
+      expect(normalizeLanguage(variant), variant).toBe('en')
+    }
+
+    expect(normalizeLanguage('ja-JP')).toBe('ja-JP')
+    expect(normalizeLanguage('fr')).toBe('fr')
   })
 })
