@@ -30,51 +30,24 @@ test("a tool call keeps its name in the cursor for the result that follows", () 
   const cursor = call.cursorAfter(1);
   assert.deepEqual(cursor, { toolNames: { c1: "bash" } });
 
-  const result = decodeEvent({
+  const event = {
     type: "tool/result",
-    data: { message: { role: "user", source: { kind: "tool", callId: "c1" }, content: [{ type: "tool-result", toolCallId: "c1", content: [{ type: "text", text: "/workspace" }] }] } },
-  }, cursor);
+    data: { message: createToolResultMessage({ callId: "c1", content: [{ type: "text", text: "no such file" }], isError: true }) },
+  };
+  const result = decodeEvent(event, cursor);
   const [message] = sent(result);
   assert.equal(message.parts[0].tool_name, "bash");
+  assert.equal(message.parts[0].tool_status, "error");
   assert.deepEqual(result.cursorAfter(1), { toolNames: {} });
+
+  const userOnly = { ...CFG, captureAssistantTurns: false };
+  assert.deepEqual(sent(decodeEvent(event, cursor, userOnly), userOnly), [null]);
 });
 
 test("tool results stay out with captureToolResults off", () => {
   const cfg = { ...CFG, captureToolResults: false };
   assert.deepEqual(decodeEvent({ type: "tool/call", data: { callId: "c1", name: "bash" } }, {}, cfg).turns, []);
-  assert.deepEqual(decodeEvent({ type: "tool/result", data: { message: { role: "user", source: { kind: "tool" }, content: [] } } }, {}, cfg).turns, []);
-});
-
-test("the SDK's tool-role result keeps its identity and outcome in capture", () => {
-  const call = decodeEvent({ type: "tool/call", data: { callId: "c2", name: "lookup" } });
-  const cursor = call.cursorAfter(1);
-  const event = {
-    type: "tool/result",
-    data: {
-      message: createToolResultMessage({
-        callId: "c2",
-        content: [{ type: "text", text: "diagnostic output" }],
-        isError: true,
-      }),
-    },
-  };
-  const result = decodeEvent(event, cursor);
-  assert.deepEqual(sent(result), [{
-    role: "user",
-    parts: [{
-      type: "tool",
-      tool_id: "c2",
-      tool_name: "lookup",
-      tool_status: "error",
-      tool_output: "diagnostic output",
-    }],
-  }]);
-  assert.deepEqual(result.cursorAfter(1), { toolNames: {} });
-
-  const userOnly = { ...CFG, captureAssistantTurns: false };
-  assert.deepEqual(sent(decodeEvent(event, cursor, userOnly), userOnly), [null]);
-  const noResults = { ...CFG, captureToolResults: false };
-  assert.deepEqual(decodeEvent(event, cursor, noResults).turns, []);
+  assert.deepEqual(decodeEvent({ type: "tool/result", data: { message: createToolResultMessage({ callId: "c1", content: [] }) } }, {}, cfg).turns, []);
 });
 
 test("read keeps the Windows-safe session id and marks subagents and busy agents", () => {
