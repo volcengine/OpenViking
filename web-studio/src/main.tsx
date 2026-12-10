@@ -1,3 +1,5 @@
+import '@arco-design/web-react/es/_util/react-19-adapter'
+import { registerCredentialStorageNotifications } from '#/features/connection/components/credential-storage-notice'
 import { registerServiceWorker } from '#/app/lib/service-worker'
 import { queryClient } from '#/app/providers/query-client'
 import {
@@ -8,12 +10,13 @@ import '#/i18n'
 import i18n from '#/i18n/core'
 import { routeTree } from '#/routeTree.gen'
 import { getRouterBasePath } from '#/shared/lib/public-path'
+import { initializeSessionSecretStorage } from '#/shared/lib/session-secret-storage'
 import { TooltipProvider } from '#/shared/ui/tooltip'
+import { getI18n as getSharedUiI18n } from '@openviking/react/i18n'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { ThemeProvider } from 'next-themes'
 import ReactDOM from 'react-dom/client'
-import { toast } from 'sonner'
 
 // PWA: register the service worker at the SPA's base path so the scope
 // matches the manifest's start_url / scope. Production builds only — the
@@ -40,6 +43,14 @@ declare module '@tanstack/react-router' {
 
 const rootElement = document.getElementById('app')!
 
+function syncSharedUiLanguage(language: string) {
+  return getSharedUiI18n().changeLanguage(
+    language.startsWith('zh') ? 'zh' : 'en',
+  )
+}
+
+i18n.on('languageChanged', syncSharedUiLanguage)
+
 async function start() {
   try {
     await initializeCredentialStorage()
@@ -50,12 +61,9 @@ async function start() {
     rootElement.textContent = i18n.t('studio:credentialStorage.startError')
     return
   }
-  window.addEventListener('ov-credential-storage-error', () => {
-    toast.error(i18n.t('studio:credentialStorage.saveError'), {
-      id: 'credential-storage',
-      duration: Infinity,
-    })
-  })
+  await initializeSessionSecretStorage()
+  await syncSharedUiLanguage(i18n.resolvedLanguage ?? i18n.language)
+  registerCredentialStorageNotifications((key) => i18n.t(`studio:${key}`))
   if (!rootElement.innerHTML) {
     const root = ReactDOM.createRoot(rootElement)
     root.render(

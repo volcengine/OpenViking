@@ -24,7 +24,7 @@ curl -fsSL https://openviking.ai/install | bash
 On Windows (Beta), in PowerShell:
 
 ```powershell
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 ```
 
 It needs Node.js 18 or later (22 or later on Windows). It finds Desktop and installs into it as the `dsh-desktop` harness. Open Desktop once beforehand so its profile exists, and quit it while the installer runs, with ⌘Q on macOS or from its tray icon on Windows: closing the window only hides it.
