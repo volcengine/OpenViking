@@ -37,6 +37,23 @@ def distribution(values):
     }
 
 
+def summarize_result(result):
+    """Preserve all metrics and metadata without per-call latency arrays."""
+    return {
+        **result,
+        "trials": [
+            {
+                **trial,
+                "measurements": {
+                    name: {key: value for key, value in metrics.items() if key != "latencies_ms"}
+                    for name, metrics in trial["measurements"].items()
+                },
+            }
+            for trial in result["trials"]
+        ],
+    }
+
+
 async def measure(operation, count, concurrency):
     """Fixed workers; latency includes provider queues, excludes worker backlog."""
     latencies = []
@@ -197,6 +214,9 @@ async def trial(provider, users, repeat, args):
 async def main(args):
     logging.disable(logging.CRITICAL)
     output = Path(args.output)
+    summary_output = output.with_name("summary.json")
+    if output == summary_output:
+        raise ValueError("--output must not be named summary.json")
     output.parent.mkdir(parents=True, exist_ok=True)
     metadata = {
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -223,12 +243,14 @@ async def main(args):
                 record = await trial(provider, users, repeat, args)
                 result["trials"].append(record)
                 output.write_text(json.dumps(result, indent=2) + "\n")
+                summary_output.write_text(json.dumps(summarize_result(result), indent=2) + "\n")
                 print(
                     f"DONE provider={provider} users={users} repeat={repeat} "
                     f"populate_s={record['populate_s']:.3f} reopen_ms={record['reopen_ms']:.3f}",
                     flush=True,
                 )
     print(f"RESULT {output.resolve()}", flush=True)
+    print(f"SUMMARY {summary_output.resolve()}", flush=True)
 
 
 if __name__ == "__main__":

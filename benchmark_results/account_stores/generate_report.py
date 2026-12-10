@@ -1,13 +1,13 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Generate the Chinese performance report from completed raw benchmark trials."""
+"""Generate the Chinese performance report from completed benchmark summaries."""
 
 import json
 import statistics
 from pathlib import Path
 
 root = Path(__file__).resolve().parent
-raw = json.loads((root / "raw.json").read_text())
+raw = json.loads((root / "summary.json").read_text())
 trials = raw["trials"]
 assert len(trials) == 12, "Require all 12 default-provider trials"
 assert all(len(trial["checks"]) == 4 for trial in trials)
@@ -49,7 +49,8 @@ lines = [
     "## 吞吐与延迟",
     "",
     "各单元格为三轮的中位数。延迟单位 ms；P95 是各轮 P95 的中位数，"
-    "不等于合并样本后的 P95。完整逐次延迟见 raw.json。",
+    "不等于合并样本后的 P95。各轮汇总指标见 summary.json；"
+    "完整逐次延迟由基准脚本写入本地 raw.json，不纳入版本控制。",
     "",
     "| 用户 | 并发 | 操作 | File QPS | SQLite QPS | File P50 / P95 | SQLite P50 / P95 |",
     "|---:|---:|---|---:|---:|---:|---:|",
