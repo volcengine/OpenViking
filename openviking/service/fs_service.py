@@ -1489,12 +1489,13 @@ class FSService:
         return content
 
     async def abstract(self, uri: str, ctx: RequestContext) -> str:
-        """Read a directory's L0 summary or a file's stored index abstract."""
+        """Read an abstract with the same visibility rules as public file content."""
         viking_fs = self._ensure_initialized()
         if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
             await viking_fs._ensure_access(uri, ctx)
             raise InvalidArgumentError(f"abstract is not supported for namespace: {uri}")
-        return await viking_fs.abstract(uri, ctx=ctx)
+        content = await viking_fs.abstract(uri, ctx=ctx)
+        return await self.make_visible(uri, content, ctx)
 
     async def overview(self, uri: str, ctx: RequestContext) -> str:
         """Read L1 overview (.overview.md)."""
