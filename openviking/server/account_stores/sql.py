@@ -121,6 +121,34 @@ def _validate_creation_role(role: str) -> Role:
     return Role(role)
 
 
+def validate_sql_restore_batch(
+    operation: AccountRestoreOperation, records: list[AccountRestoreRecord]
+) -> None:
+    """Validate SQL restore input before opening a transaction or invalidating Redis."""
+    validate_restore_batch(operation, records)
+    for record in records:
+        if "user_id" in record:
+            _validate(
+                record["user_id"],
+                validate_user_id,
+                "user_id",
+                64 if operation == "create_user" else _SQL_IDENTIFIER_MAX_LENGTH,
+            )
+        if "group_id" in record:
+            _validate(
+                record["group_id"],
+                lambda value: validate_identifier_part(value, "group_id"),
+                "group_id",
+                _SQL_IDENTIFIER_MAX_LENGTH,
+            )
+        if operation == "create_user":
+            _validate_creation_role(record["role"])
+        elif operation == "set_role":
+            _validate_role(record["role"])
+        elif operation == "set_frozen_file":
+            frozen_file_uri(record["user_id"], record["path"])
+
+
 def _like_pattern(pattern: str) -> str:
     escaped = []
     for character in pattern:
@@ -823,28 +851,7 @@ class SQLAccountStore(AccountStore):
         records: list[AccountRestoreRecord],
     ) -> None:
         """Commit at most 100 identity/membership rows under one account lock."""
-        validate_restore_batch(operation, records)
-        for record in records:
-            if "user_id" in record:
-                _validate(
-                    record["user_id"],
-                    validate_user_id,
-                    "user_id",
-                    64 if operation == "create_user" else _SQL_IDENTIFIER_MAX_LENGTH,
-                )
-            if "group_id" in record:
-                _validate(
-                    record["group_id"],
-                    lambda value: validate_identifier_part(value, "group_id"),
-                    "group_id",
-                    _SQL_IDENTIFIER_MAX_LENGTH,
-                )
-            if operation == "create_user":
-                _validate_creation_role(record["role"])
-            elif operation == "set_role":
-                _validate_role(record["role"])
-            elif operation == "set_frozen_file":
-                frozen_file_uri(record["user_id"], record["path"])
+        validate_sql_restore_batch(operation, records)
         if not records:
             return
         try:
@@ -906,6 +913,8 @@ class SQLAccountStore(AccountStore):
                 else:
                     await self._restore_batch_members(session, account, operation, records)
         except IntegrityError as exc:
+            if operation not in {"create_user", "create_group"}:
+                raise
             kind = "user" if operation == "create_user" else "group"
             raise AlreadyExistsError("account restore batch", kind) from exc
 
@@ -919,7 +928,7 @@ class SQLAccountStore(AccountStore):
                     .where(
                         User.service_name == self._service_name,
                         User.account_pk == account.account_pk,
-                        User.user_id.in_([record["user_id"] for record in records]),
+                        User.user_id.in_(sorted({record["user_id"] for record in records})),
                     )
                     .order_by(User.user_pk)
                     .with_for_update()
@@ -936,7 +945,7 @@ class SQLAccountStore(AccountStore):
                     .where(
                         Group.service_name == self._service_name,
                         Group.account_pk == account.account_pk,
-                        Group.group_id.in_([record["group_id"] for record in records]),
+                        Group.group_id.in_(sorted({record["group_id"] for record in records})),
                     )
                     .order_by(Group.group_pk)
                     .with_for_update()

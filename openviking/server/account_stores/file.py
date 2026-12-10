@@ -148,7 +148,7 @@ class FileStore(AccountStore):
         self._accounts: Dict[str, AccountInfo] = {}
         # account_id -> key_prefix -> credentials; replace one account at a time.
         self._account_key_indexes: Dict[str, Dict[str, list[UserKeyEntry]]] = {}
-        self._user_group_ids: Dict[tuple[str, str], tuple[str, ...]] = {}
+        self._user_group_ids: Dict[str, Dict[str, tuple[str, ...]]] = {}
         # Serializes internal refreshes so overlapping reloads can't interleave.
         self._reload_lock = AsyncSemaphore(1)
         # Serializes registry mutations made by the unified manager in this process.
@@ -353,12 +353,12 @@ class FileStore(AccountStore):
     ) -> tuple[
         Dict[str, AccountInfo],
         Dict[str, Dict[str, list[UserKeyEntry]]],
-        Dict[tuple[str, str], tuple[str, ...]],
+        Dict[str, Dict[str, tuple[str, ...]]],
     ]:
         """Build fresh account state; migrate plaintext only if allow_migration."""
         accounts: Dict[str, AccountInfo] = {}
         account_key_indexes: Dict[str, Dict[str, list[UserKeyEntry]]] = {}
-        user_group_ids: Dict[tuple[str, str], tuple[str, ...]] = {}
+        user_group_ids: Dict[str, Dict[str, tuple[str, ...]]] = {}
 
         for account_id, info in accounts_data.get("accounts", {}).items():
             users_path = USERS_PATH_TEMPLATE.format(account_id=account_id)
@@ -374,12 +374,7 @@ class FileStore(AccountStore):
                 groups=groups,
                 deletion=info.get("deletion"),
             )
-            user_group_ids.update(
-                {
-                    (account_id, user_id): group_ids
-                    for user_id, group_ids in self._group_memberships(users, groups).items()
-                }
-            )
+            user_group_ids[account_id] = self._group_memberships(users, groups)
 
             if self._api_key_hashing_enabled and allow_migration:
                 migrated_keys = 0
@@ -1027,7 +1022,7 @@ class FileStore(AccountStore):
 
     def _get_user_group_ids(self, account_id: str, user_id: str) -> tuple[str, ...]:
         """Return the account-scoped groups currently containing the user."""
-        return self._user_group_ids.get((account_id, user_id), ())
+        return self._user_group_ids.get(account_id, {}).get(user_id, ())
 
     async def _create_group(self, account_id: str, group_id: str) -> dict:
         error = validate_identifier_part(group_id, "group_id")
@@ -1133,22 +1128,15 @@ class FileStore(AccountStore):
         }
 
     def _discard_account_group_index(self, account_id: str) -> None:
-        for key in [key for key in self._user_group_ids if key[0] == account_id]:
-            del self._user_group_ids[key]
+        self._user_group_ids.pop(account_id, None)
 
     def _rebuild_account_group_index(self, account_id: str) -> None:
-        self._discard_account_group_index(account_id)
         account = self._accounts.get(account_id)
         if account is None:
+            self._discard_account_group_index(account_id)
             return
-        self._user_group_ids.update(
-            {
-                (account_id, user_id): group_ids
-                for user_id, group_ids in self._group_memberships(
-                    account.users, account.groups
-                ).items()
-            }
-        )
+        # Publish a complete account index so concurrent readers see no empty window.
+        self._user_group_ids[account_id] = self._group_memberships(account.users, account.groups)
 
     @staticmethod
     def _group_memberships(
@@ -1539,31 +1527,30 @@ class FileStore(AccountStore):
             data = await self._read_json(path) or {"users": {}}
             users = data.setdefault("users", {})
             if operation in {"create_group", "add_member", "remove_member"}:
-                await self._restore_group_batch_unlocked(account_id, operation, records, users)
+                groups = await self._restore_group_batch_unlocked(
+                    account_id, operation, records, users
+                )
             else:
+                # Local metadata-only edits leave memberships untouched. A fresh user
+                # snapshot from a peer can contain deleted or recreated identities.
+                refresh_groups = operation == "create_user" or (
+                    account.groups_loaded and users != account.users
+                )
                 self._apply_restore_user_batch(
                     operation, records, users, protect_last_admin=protect_last_admin
                 )
-                if operation == "create_user":
-                    # A recreated user must not inherit cached memberships.
+                groups = None
+                if refresh_groups:
                     groups_data = await self._read_json(
                         GROUPS_PATH_TEMPLATE.format(account_id=account_id)
                     )
+                    groups = (groups_data or {}).get("groups", {})
                 await self._write_json(path, data, lease_ref=lease)
-                if operation == "create_user":
-                    account.groups = (groups_data or {}).get("groups", {})
-                    account.groups_loaded = True
-                else:
-                    # Fresh users can include identities recreated by a peer.
-                    # Reload memberships only when a caller needs them.
-                    account.groups_loaded = False
             # Publish only successfully persisted state, including current key material.
             account.users = users
             self._account_key_indexes[account_id] = self._build_account_key_index(account_id, users)
-            if account.groups_loaded:
-                self._rebuild_account_group_index(account_id)
-            else:
-                self._discard_account_group_index(account_id)
+            if groups is not None:
+                self._cache_groups(account_id, account, groups)
 
     @staticmethod
     def _apply_restore_user_batch(
@@ -1627,8 +1614,9 @@ class FileStore(AccountStore):
         operation: AccountRestoreOperation,
         records: list[AccountRestoreRecord],
         users: dict[str, dict],
-    ) -> None:
+    ) -> dict[str, dict]:
         async with self._locked_groups(account_id) as (groups, lease):
+            changed = False
             for record in records:
                 group_id = record["group_id"]
                 if error := validate_identifier_part(group_id, "group_id"):
@@ -1637,6 +1625,7 @@ class FileStore(AccountStore):
                     if group_id in groups:
                         raise AlreadyExistsError(group_id, "group")
                     groups[group_id] = {"members": []}
+                    changed = True
                     continue
                 user_id = record["user_id"]
                 if error := validate_user_id(user_id):
@@ -1649,14 +1638,18 @@ class FileStore(AccountStore):
                         raise NotFoundError(user_id, "user")
                     if user.get("deletion"):
                         raise FailedPreconditionError("User deletion is in progress")
+                    if user_id in members:
+                        continue
                     members.add(user_id)
                 else:
-                    members.discard(user_id)
+                    if user_id not in members:
+                        continue
+                    members.remove(user_id)
                 group["members"] = sorted(members)
-            await self._write_groups_json(account_id, groups, lease_ref=lease)
-            account = self._accounts[account_id]
-            account.groups = groups
-            account.groups_loaded = True
+                changed = True
+            if changed:
+                await self._write_groups_json(account_id, groups, lease_ref=lease)
+            return groups
 
     @asynccontextmanager
     async def _group_update(self, account_id: str):

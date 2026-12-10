@@ -5,6 +5,7 @@
 import asyncio
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -257,19 +258,13 @@ async def test_file_restore_role_batch_accepts_noop_in_account_without_admin():
 
 
 @pytest.mark.asyncio
-async def test_set_role_rechecks_credentials_without_reading_groups(monkeypatch):
+async def test_set_role_preserves_credentials_rotated_by_peer(monkeypatch):
     fs = SimpleNamespace(agfs=InMemoryAGFS())
     store = FileStore(fs)
     await store.load()
     await store.create_account("acme", "admin")
     await store.create_user_with_api_key("acme", "alice", "user", "old-key")
     original = store._async_agfs.pathlock_acquire_exact
-    read = store._read_json
-    reads = []
-
-    async def record_read(path):
-        reads.append(path)
-        return await read(path)
 
     async def acquire(path, **kwargs):
         data = json.loads(fs.agfs.read(path))
@@ -278,10 +273,44 @@ async def test_set_role_rechecks_credentials_without_reading_groups(monkeypatch)
         return await original(path, **kwargs)
 
     monkeypatch.setattr(store._async_agfs, "pathlock_acquire_exact", acquire)
-    monkeypatch.setattr(store, "_read_json", record_read)
     await store.set_role("acme", "alice", "admin")
-    assert "/local/acme/_system/groups.json" not in reads
     assert (
         json.loads(fs.agfs.read("/local/acme/_system/users.json"))["users"]["alice"]["key"]
         == "rotated-key"
     )
+
+
+@pytest.mark.asyncio
+async def test_file_group_and_frozen_batches_preserve_warm_memberships(monkeypatch):
+    store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
+    await store.load()
+    await store.create_account("acme", "admin")
+    await store.create_user("acme", "alice", "user")
+    await store.restore_batch("acme", "create_group", [{"group_id": "team"}])
+    member = {"group_id": "team", "user_id": "alice"}
+    await store.restore_batch("acme", "add_member", [member])
+
+    write = AsyncMock(wraps=store._write_groups_json)
+    monkeypatch.setattr(store, "_write_groups_json", write)
+    await store.restore_batch("acme", "add_member", [member, member])
+    await store.restore_batch("acme", "remove_member", [{**member, "user_id": "missing"}])
+    write.assert_not_awaited()
+
+    read = AsyncMock(wraps=store._read_json)
+    monkeypatch.setattr(store, "_read_json", read)
+    await store.set_role("acme", "alice", "admin")
+    await store.set_role("acme", "alice", "user")
+    frozen = {"user_id": "alice", "path": "settings/locked.md", "frozen": True}
+    with pytest.raises(PermissionDeniedError):
+        await store.restore_batch(
+            "acme", "set_frozen_file", [frozen, {**frozen, "user_id": "admin"}]
+        )
+    assert await store.get_frozen_files("acme", "alice") == ()
+    await store.restore_batch("acme", "set_frozen_file", [frozen])
+    assert await store.get_frozen_files("acme", "alice") == (
+        "viking://user/alice/settings/locked.md",
+    )
+    assert await store.get_user_group_ids("acme", "alice") == ("team",)
+    assert all(call.args[0] != "/local/acme/_system/groups.json" for call in read.await_args_list)
+    await store.restore_batch("acme", "remove_member", [member])
+    assert await store.get_user_group_ids("acme", "alice") == ()

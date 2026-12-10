@@ -202,7 +202,7 @@ async def test_mysql_restore_batch_rechecks_deletion_and_tenant_scope(mysql_acco
     await writer.create_account("acme", "admin")
     await writer.create_account("other", "foreign")
     await writer.create_group("acme", "team")
-    peer = await mysql_accounts(service_name="foreign")
+    peer = await mysql_accounts(service_name=f"foreign-{uuid4().hex}")
     await peer.create_account("acme", "foreign")
     with pytest.raises(NotFoundError):
         await writer.restore_batch(

@@ -17,7 +17,6 @@ from openviking.server.account_stores.models import (
     TrustedAuthSnapshot,
     UsersPage,
     UserSummary,
-    validate_restore_batch,
 )
 
 
@@ -29,29 +28,15 @@ class AccountStore(ABC):
         """Whether management writes must be rejected before acquiring locks."""
         return False
 
+    @abstractmethod
     async def restore_batch(
         self,
         account_id: str,
         operation: AccountRestoreOperation,
         records: list[AccountRestoreRecord],
     ) -> None:
-        """Replay at most 100 mutations; relational stores commit one transaction."""
-        validate_restore_batch(operation, records)
-        for record in records:
-            if operation == "create_user":
-                await self.create_user(account_id, record["user_id"], record["role"])
-            elif operation == "set_role":
-                await self.set_role(account_id, record["user_id"], record["role"])
-            elif operation == "create_group":
-                await self.create_group(account_id, record["group_id"])
-            elif operation == "add_member":
-                await self.add_group_members(account_id, record["group_id"], [record["user_id"]])
-            elif operation == "set_frozen_file":
-                await self.set_frozen_file(
-                    account_id, record["user_id"], record["path"], record["frozen"]
-                )
-            else:
-                await self.remove_group_members(account_id, record["group_id"], [record["user_id"]])
+        """Apply at most 100 mutations atomically, checking roles against the final state."""
+        ...
 
     @abstractmethod
     async def load(self) -> None: ...

@@ -5,18 +5,20 @@
 import asyncio
 import copy
 import json
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from openviking.server.account_stores.file import FileStore
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.exceptions import FailedPreconditionError, InvalidArgumentError
 from tests.server.account_store_fakes import InMemoryAGFS
 
 
@@ -42,6 +44,15 @@ class ReadSession:
     async def scalar(self, statement):
         self.queries.append(statement)
         return self.session.scalar(statement)
+
+    async def scalars(self, statement):
+        self.queries.append(statement)
+        return self.session.scalars(statement)
+
+    @asynccontextmanager
+    async def begin(self):
+        with self.session.begin():
+            yield
 
 
 @pytest.fixture
@@ -257,6 +268,55 @@ async def test_redis_restore_batch_invalidates_account_after_commit_or_failure(f
 
 
 @pytest.mark.asyncio
+async def test_redis_restore_batch_skips_invalidation_for_empty_invalid_or_frozen():
+    writer = object.__new__(RedisMySQLAccountStore)
+    writer._mysql = SimpleNamespace(restore_batch=AsyncMock())
+    writer._bump_generation = AsyncMock()
+    await writer.restore_batch("acme", "create_user", [])
+    with pytest.raises(InvalidArgumentError):
+        await writer.restore_batch("acme", "create_user", [{"user_id": "../bad", "role": "user"}])
+    writer._mysql.restore_batch.assert_not_awaited()
+    records = [{"user_id": "alice", "path": "settings/locked.md", "frozen": True}]
+    await writer.restore_batch("acme", "set_frozen_file", records)
+    writer._mysql.restore_batch.assert_awaited_once_with("acme", "set_frozen_file", records)
+    writer._bump_generation.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_sql_restore_role_batch_checks_final_admin_state(authority):
+    with authority.engine.begin() as connection:
+        for column in (
+            "created_at DATETIME",
+            "deletion_owner_account_id TEXT",
+            "deletion_owner_user_id TEXT",
+        ):
+            connection.exec_driver_sql(f"ALTER TABLE ov_accounts_users ADD COLUMN {column}")
+        connection.exec_driver_sql(
+            "UPDATE ov_accounts_users SET role='admin' WHERE user_id='alice'"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO ov_accounts_users (user_pk, service_name, account_pk, user_id, role) "
+            "VALUES (5, 'service-a', 1, 'replacement', 'user')"
+        )
+    store = authority.store
+    demote = {"user_id": "alice", "role": "user"}
+    with pytest.raises(FailedPreconditionError, match="last active account admin"):
+        await store.restore_batch("acme", "set_role", [demote])
+    assert (await store.export_account_state("acme"))["users"]["alice"]["role"] == "admin"
+    await store.restore_batch(
+        "acme", "set_role", [demote, {"user_id": "replacement", "role": "admin"}]
+    )
+    users = (await store.export_account_state("acme"))["users"]
+    assert (users["alice"]["role"], users["replacement"]["role"]) == ("user", "admin")
+    with authority.engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TRIGGER reject_role_update BEFORE UPDATE OF role ON ov_accounts_users "
+            "BEGIN SELECT RAISE(ABORT, 'role update rejected'); END"
+        )
+    with pytest.raises(IntegrityError, match="role update rejected"):
+        await store.restore_batch("acme", "set_role", [{"user_id": "alice", "role": "admin"}])
+
+
 @pytest.mark.asyncio
 async def test_maintenance_concurrency_limit_release_and_nonblocking_regular_reads(
     authority, monkeypatch
