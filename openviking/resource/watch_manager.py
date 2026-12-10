@@ -2,10 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Watch management, resource submission and single-run settlement.
 
-Permission and runtime conditions are evaluated by the store. Target stability comes
-from PathLock: a Watch row is created, and a run starts occupying it, only
-while its target's Tree lock is held; transfers rewrite rows inside their own
-lock and check occupancy there.
+Permission and runtime conditions are evaluated by the store. Native registration
+and runs take the target's Tree lock. Connector registration and runs reserve
+only their Watch, since the target may be a shared import root.
 
 Initialize after FS and TaskTracker; close after callers, Runtime, resource
 monitors and queue callbacks stop. The Manager spawns no background coroutines.
@@ -13,7 +12,7 @@ monitors and queue callbacks stop. The Manager spawns no background coroutines.
 
 import asyncio
 import inspect
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence
@@ -32,7 +31,7 @@ from openviking.resource.git_watch_auth import (
     is_git_http_auth_state,
 )
 from openviking.resource.processing_mode import DEFAULT_PROCESSING_MODE, ProcessingMode
-from openviking.resource.watch_store import WatchListPage, WatchMoveResult, WatchStore
+from openviking.resource.watch_store import WatchListPage, WatchMoveResult, WatchStore, is_connector
 from openviking.resource.watch_types import (
     MUTABLE_FIELDS,
     PermissionDeniedError,
@@ -63,7 +62,7 @@ __all__ = ["PermissionDeniedError", "WatchManager", "WatchPathLocks", "WatchTask
 
 
 class WatchPathLocks:
-    """Tree PathLocks on Watch targets, mapped into each account's AGFS namespace."""
+    """Tree PathLocks on native Watch targets in each account's AGFS namespace."""
 
     def __init__(self, viking_fs: Any) -> None:
         self._fs = viking_fs
@@ -171,10 +170,12 @@ class WatchManager:
         initial_run_id: Optional[str] = None,
         lease_ref: Optional[Dict[str, Any]] = None,
     ) -> WatchTask:
-        """Create a Watch under its target's Tree lock.
+        """Create a Watch, taking the target's Tree lock only for native Watches.
 
         *initial_run_id* registers the caller's ingestion Task as the first
-        run. *lease_ref* is a lease the caller already holds on the target.
+        run. Connector Watches do not lock or occupy the shared data target.
+        Native registrations also take the target's Tree lock; *lease_ref* is
+        a lease the caller already holds on that target.
 
         Identity deletion records its fence before removing the identity's
         Watches; this checks the fence again after the insert, so a Watch
@@ -218,9 +219,12 @@ class WatchManager:
 
         try:
             try:
-                async with self._locks.tree(account_id, to_uri, owner_lease_ref=lease_ref):
-                    # Keep the target locked until the insert settles, including cancellation.
+                if is_connector(task.auth_state):
                     await run_to_completion(persist)
+                else:
+                    async with self._locks.tree(account_id, to_uri, owner_lease_ref=lease_ref):
+                        # Keep the target locked until the insert settles, including cancellation.
+                        await run_to_completion(persist)
             except LockAcquisitionError as exc:
                 raise ResourceBusyError("Watch target is being changed", uri=to_uri) from exc
             if await self._owner_deleting(account_id, user_id):
@@ -502,9 +506,12 @@ class WatchManager:
         run = None
         lock_error = None
         try:
-            async with self.locks.tree(
-                task.account_id, task.to_uri, timeout=5.0 if manual else 0.0
-            ):
+            scope = (
+                nullcontext()
+                if task.connector
+                else self.locks.tree(task.account_id, task.to_uri, timeout=5.0 if manual else 0.0)
+            )
+            async with scope:
                 if await self._owner_deleting(task.account_id, task.user_id):
                     raise FailedPreconditionError("Identity deletion is in progress")
                 run = await self.store.begin_run(task, manual=manual)
@@ -536,7 +543,12 @@ class WatchManager:
                 candidates = await self.store.due_candidates(size, offset=offset)
                 for task in candidates:
                     try:
-                        async with self.locks.tree(task.account_id, task.to_uri, timeout=0.0):
+                        scope = (
+                            nullcontext()
+                            if task.connector
+                            else self.locks.tree(task.account_id, task.to_uri, timeout=0.0)
+                        )
+                        async with scope:
                             if await self._owner_deleting(task.account_id, task.user_id):
                                 offset += 1
                                 continue
@@ -546,7 +558,7 @@ class WatchManager:
                                 if run is not None:
                                     runs.append(run)
 
-                            # Keep the target locked until a reservation commits.
+                            # Keep any native target lock until a reservation commits.
                             # Record its result before propagating cancellation.
                             await run_to_completion(claim)
                     except LockAcquisitionError:

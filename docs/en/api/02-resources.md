@@ -129,8 +129,8 @@ Resource incremental updates are implemented via the **Watch Task** mechanism:
 
 #### Target Ownership
 
-- Within an account, a native Watch exclusively owns its resolved target, even while paused. A new native Watch requires an unoccupied target; a Connector Watch cannot share with a native Watch.
-- Multiple Connector Watches may share a target. Repeating the same source and target creates another independent Watch; imports do not update or reactivate an existing Watch. The same source imported into different targets also gets separate Watches.
+- Within an account, only one native Watch may own a resolved target, even while paused. Connector Watches do not participate in this target exclusivity.
+- Connector Watches may share a target with any Watch. Repeating the same source and target creates another independent Watch; imports do not update or reactivate an existing Watch. The same source imported into different targets also gets separate Watches.
 - Connector Watches are created before the initial import and held by the scheduler until that import records its result.
 
 #### Task Scheduling & Execution
