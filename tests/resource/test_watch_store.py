@@ -354,7 +354,7 @@ async def test_start_without_id_and_attach_real_task_across_nodes(make_store):
     assert run.run_id is None
     assert run.task.path == "https://example.org/doc"
     assert run.task.auth_state == CONNECTOR_AUTH
-    assert await second.has_running_overlap(ACCOUNT, [task.to_uri])
+    assert not await second.has_running_overlap(ACCOUNT, [task.to_uri])
     assert await second.due_candidates(10) == []
     claims = await asyncio.gather(
         first.attach_task(task.task_id, "real-a", started_at=run.started_at),
@@ -542,11 +542,30 @@ async def test_permissions(store):
 
 
 @pytest.mark.asyncio
-async def test_native_targets_remain_exclusive_within_their_account(store):
-    await create(store)
+@pytest.mark.parametrize("is_active", [False, True])
+async def test_native_targets_remain_exclusive_within_their_account(store, is_active):
+    await create(store, is_active=is_active)
+    await create(store, auth_state=CONNECTOR_AUTH)
     with pytest.raises(ConflictError):
-        await create(store, auth_state=CONNECTOR_AUTH)
+        await create(store)
     await create(store, account_id="account-b")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first_connector", "second_connector"), [(False, True), (True, False), (True, True)]
+)
+async def test_connector_targets_can_share_with_any_watch(store, first_connector, second_connector):
+    first = await create(
+        store, auth_state=CONNECTOR_AUTH if first_connector else None, initial_run_id="first"
+    )
+    second = await create(
+        store, auth_state=CONNECTOR_AUTH if second_connector else None, initial_run_id="second"
+    )
+
+    assert len(await store.list_tasks(OWNER)) == 2
+    assert (await store.get_state(first.task_id)).current_run_id == "first"
+    assert (await store.get_state(second.task_id)).current_run_id == "second"
 
 
 @pytest.mark.asyncio
@@ -606,6 +625,52 @@ async def test_running_overlap_uses_path_boundaries(store, target, uris, expecte
 
 
 @pytest.mark.asyncio
+async def test_connector_runs_reserve_watch_without_occupying_shared_target(make_store):
+    first, second = await make_store(), await make_store()
+    task = await create(
+        first,
+        "viking://resources",
+        initial_run_id="connector-first",
+        due=True,
+        auth_state=CONNECTOR_AUTH,
+    )
+    state = await second.get_state(task.task_id)
+    assert state.current_run_id == "connector-first"
+    assert [run.task_id for run in await second.running()] == [task.task_id]
+    assert await second.due_candidates(10) == []
+    assert await second.begin_run(await second.get_candidate(task.task_id), manual=True) is None
+    assert not await second.has_running_overlap(ACCOUNT, ["viking://resources/other"])
+    assert not await second.finish_run(task.task_id, "stale", WatchRunResult(status="completed"))
+    assert await second.finish_run(
+        task.task_id, "connector-first", WatchRunResult(status="completed")
+    )
+    assert not await first.has_running_overlap(ACCOUNT, ["viking://resources/other"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("connector", [False, True])
+async def test_begin_run_rejects_candidate_with_changed_lock_requirement(store, connector):
+    task = await create(store, auth_state=CONNECTOR_AUTH if connector else None)
+    candidate = await store.get_candidate(task.task_id)
+    assert candidate.connector is connector
+    await store.patch_task(
+        task.task_id, WatchPatch({"auth_state": None if connector else CONNECTOR_AUTH})
+    )
+    assert await store.begin_run(candidate, manual=True) is None
+    current = await store.get_candidate(task.task_id)
+    assert current.connector is not connector
+    assert await store.begin_run(current, manual=True) is not None
+
+
+@pytest.mark.asyncio
+async def test_running_connector_does_not_hide_overlapping_native_watch(store):
+    await create(store, "viking://resources", auth_state=CONNECTOR_AUTH, initial_run_id="connector")
+    native = await create(store, "viking://resources/native", initial_run_id="native")
+    assert not await store.has_running_overlap(ACCOUNT, ["viking://resources/sibling"])
+    assert await store.has_running_overlap(ACCOUNT, [native.to_uri + "/child"])
+
+
+@pytest.mark.asyncio
 async def test_scan_pages_do_not_lose_due_or_running_watches(store):
     tasks = [await create(store, f"viking://resources/{i}", due=True) for i in range(3)]
     due = await store.due_candidates(2)
@@ -653,6 +718,32 @@ async def test_sql_running_scan_does_not_decrypt_private_state(make_store):
     assert state.connector and state.instruction == task.instruction
     with pytest.raises(RuntimeError, match="Cannot decrypt"):
         await second.get_state(task.task_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("source_connector", "target_connector"), [(False, False), (False, True), (True, False)]
+)
+async def test_move_only_conflicts_between_native_watches(
+    store, source_connector, target_connector
+):
+    source, target = "viking://resources/source", "viking://resources/target"
+    moving = await create(store, source, auth_state=CONNECTOR_AUTH if source_connector else None)
+    staying = await create(store, target, auth_state=CONNECTOR_AUTH if target_connector else None)
+    moving_connector = await create(store, source, auth_state=CONNECTOR_AUTH)
+    staying_connector = await create(store, target, auth_state=CONNECTOR_AUTH)
+    if not source_connector and not target_connector:
+        with pytest.raises(ConflictError):
+            await store.move(account_id=ACCOUNT, from_uri=source, to_uri=target)
+        assert (await store.get_task(moving.task_id)).to_uri == source
+        assert (await store.get_task(moving_connector.task_id)).to_uri == source
+    else:
+        moved = await store.move(account_id=ACCOUNT, from_uri=source, to_uri=target)
+        assert set(moved.task_ids) == {moving.task_id, moving_connector.task_id}
+        assert (await store.get_task(moving.task_id)).to_uri == target
+        assert (await store.get_task(moving_connector.task_id)).to_uri == target
+    assert (await store.get_task(staying.task_id)).to_uri == target
+    assert (await store.get_task(staying_connector.task_id)).to_uri == target
 
 
 @pytest.mark.asyncio

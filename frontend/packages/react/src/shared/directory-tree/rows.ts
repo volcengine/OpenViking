@@ -110,16 +110,12 @@ export function flattenTree(
     const loadingChildren = isOpen && dirs[entry.uri]?.loading === true;
     const row = toEntryRow(entry, depth, isOpen, undefined, loadingChildren);
     const childrenState = dirs[entry.uri];
-    if (entry.isDir && childrenState) {
-      if (childrenState.entries.length || childrenState.hasMore) {
-        row.hasChildren = true;
-      } else if (
-        childrenState.ready &&
-        !childrenState.loading &&
-        !childrenState.error
-      ) {
-        row.hasChildren = false;
-      }
+    // Keep the toggle for an empty directory so its empty row can be collapsed.
+    if (
+      entry.isDir &&
+      (childrenState?.entries.length || childrenState?.hasMore)
+    ) {
+      row.hasChildren = true;
     }
     rows.push(row);
     if (isOpen) {

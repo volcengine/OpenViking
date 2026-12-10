@@ -420,11 +420,6 @@ class _SingleAccountBackend:
             self._mode,
         )
 
-    def _partition_kwargs(self) -> Dict[str, Any]:
-        if getattr(self._adapter, "supports_partition_scope", False) is True:
-            return {"partition_by": self._bound_account_id}
-        return {}
-
     @asynccontextmanager
     async def operation(self):
         """Borrow across every I/O step, including nested backend operations."""
@@ -760,9 +755,7 @@ class _SingleAccountBackend:
 
         if options.partial_update:
             try:
-                existing_records = await self._async_adapter.call(
-                    "get", [payload["id"]], **self._partition_kwargs()
-                )
+                existing_records = await self._async_adapter.call("get", [payload["id"]])
                 if self._bound_account_id:
                     existing_records = [
                         record
@@ -862,7 +855,12 @@ class _SingleAccountBackend:
             seen_ids: set[str] = set()
             for item in data_list:
                 payload = dict(item)
-                if self._bound_account_id and not payload.get("account_id"):
+                if self._bound_account_id:
+                    account_id = payload.get("account_id")
+                    if account_id and account_id != self._bound_account_id:
+                        raise ValueError(
+                            "record account_id does not match the request context account_id"
+                        )
                     payload["account_id"] = self._bound_account_id
 
                 record_id = payload.get("id")
@@ -888,9 +886,7 @@ class _SingleAccountBackend:
                 lambda items: [self._prepare_update_payload(item) for item in items],
                 payloads,
             )
-            ids = await self._async_adapter.call(
-                "update_data", prepared, **self._partition_kwargs()
-            )
+            ids = await self._async_adapter.call("update_data", prepared)
             normalized_ids = [str(item) for item in (ids or []) if item is not None]
             ok = len(normalized_ids) == len(prepared)
             return UpdateResult(
@@ -933,7 +929,7 @@ class _SingleAccountBackend:
     @_backend_operation
     async def get(self, ids: List[str]) -> List[Dict[str, Any]]:
         try:
-            records = await self._async_adapter.call("get", ids, **self._partition_kwargs())
+            records = await self._async_adapter.call("get", ids)
             if self._bound_account_id:
                 records = [r for r in records if r.get("account_id") == self._bound_account_id]
             return records
@@ -958,7 +954,7 @@ class _SingleAccountBackend:
     @_backend_operation
     async def get_strict(self, ids: List[str]) -> List[Dict[str, Any]]:
         """Fetch records without converting backend errors to misses."""
-        records = await self._async_adapter.call("get", ids, **self._partition_kwargs())
+        records = await self._async_adapter.call("get", ids)
         if self._bound_account_id:
             records = [r for r in records if r.get("account_id") == self._bound_account_id]
         return records
@@ -987,9 +983,7 @@ class _SingleAccountBackend:
                 ]
         if not ids:
             return 0
-        return int(
-            await self._async_adapter.call("delete", ids=ids, **self._partition_kwargs()) or 0
-        )
+        return int(await self._async_adapter.call("delete", ids=ids) or 0)
 
     @_backend_operation
     async def strict_query(
@@ -1032,7 +1026,7 @@ class _SingleAccountBackend:
                     logger.warning("Attempted to delete records outside bound account")
                 ids = valid_ids
 
-            return await self._async_adapter.call("delete", ids=ids, **self._partition_kwargs())
+            return await self._async_adapter.call("delete", ids=ids)
         except Exception as e:
             logger.debug("Error deleting records: %s", type(e).__name__)
             raise
@@ -1043,7 +1037,7 @@ class _SingleAccountBackend:
     ) -> int:
         """Root-only: 直接通过 filter 删除"""
         try:
-            options = self._partition_kwargs()
+            options: Dict[str, Any] = {}
             if preserve_item_root_id is not None:
                 options["preserve_item_root_id"] = preserve_item_root_id
             return await self._async_adapter.call("delete", filter=filter, **options)

@@ -41,7 +41,7 @@ test('eligibility failure has one error notification and a retry without a dupli
   });
   try {
     await tick();
-    const notices = document.querySelectorAll('.arco-notification-error');
+    const notices = document.querySelectorAll('.ov-notification--error');
     assert.equal(notices.length, 1);
     assert.match(notices[0].textContent, /Library permission lookup failed/);
     const card = host.container.querySelector('.ov-console-activation');

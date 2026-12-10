@@ -167,15 +167,13 @@ def test_skill_cleanup_only_keeps_its_own_item_declaration(effective_ids, stored
     )
     adapter.get = Mock(return_value=[{"id": "abstract", "item_uuids": stored_ids}])
 
-    deleted = adapter.delete(
-        filter=Eq("uri", "/skills/a"), partition_by="account", preserve_item_root_id="abstract"
-    )
+    deleted = adapter.delete(filter=Eq("uri", "/skills/a"), preserve_item_root_id="abstract")
 
     expected_ids = ["overview"] if stored_ids else ["abstract", "overview"]
     assert adapter.query.call_args_list[0].kwargs["output_fields"] == ["id", "item_uuids"]
-    collection.delete_data.assert_called_once_with(expected_ids, partition_by="account")
+    collection.delete_data.assert_called_once_with(expected_ids)
     assert deleted == len(expected_ids)
     if effective_ids:
-        adapter.get.assert_called_once_with(["abstract"], partition_by="account")
+        adapter.get.assert_called_once_with(["abstract"])
     else:
         adapter.get.assert_not_called()

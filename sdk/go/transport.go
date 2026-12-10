@@ -64,6 +64,12 @@ func (c *Client) newRequest(ctx context.Context, method, path string, query url.
 	if c.requestID != "" {
 		req.Header.Set("X-Request-ID", c.requestID)
 	}
+	if c.requestUser != "" {
+		req.Header.Set("X-OpenViking-User", c.requestUser)
+	}
+	if c.requestActorPeerID != "" {
+		req.Header.Set("X-OpenViking-Actor-Peer", c.requestActorPeerID)
+	}
 	return req, nil
 }
 

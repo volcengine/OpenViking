@@ -1,6 +1,6 @@
 {
   "name": "@openviking/hermes-plugin",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "Node bridge that runs the shared OpenViking context flow for the Hermes Agent plugin",
   "author": "OpenViking",
   "homepage": "https://github.com/volcengine/OpenViking/tree/main/examples/hermes-plugin",

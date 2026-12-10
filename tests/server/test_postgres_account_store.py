@@ -39,6 +39,7 @@ from openviking_cli.exceptions import (
     NotFoundError,
     UnauthenticatedError,
 )
+from tests.server.account_restore_pool_helpers import assert_small_pool_restore
 
 
 def test_postgres_configuration_and_mysql_dialect_compatibility():
@@ -174,6 +175,23 @@ async def pg_manager(pg_database):
     await manager.load()
     try:
         yield manager
+    finally:
+        await manager.close()
+
+
+@pytest.mark.parametrize("pool_size,concurrent", [(1, 1), (1, 2), (2, 3)])
+async def test_pg_restore_with_small_business_pool(pg_database, pool_size, concurrent):
+    params, _, _, _ = pg_database
+    manager = build_api_key_manager(
+        "root",
+        None,
+        service_name="pool-" + uuid4().hex,
+        account_store_provider="postgres",
+        account_store_params={**params, "maxsize": pool_size},
+    )
+    await manager.load()
+    try:
+        await assert_small_pool_restore(manager, pool_size, concurrent)
     finally:
         await manager.close()
 

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 
-import { FloatingNotification } from '../../shared/feedback/floating-notification.js';
-import type { TaskNotice } from './use-task-notices.js';
+import { Notice } from '../../shared/primitives/notice/notice.js';
+import type { NoticeItem } from '../../shared/primitives/notice/types.js';
 import { ChevronRightIcon } from '../../icons/index.js';
 
 /** 折叠态最多露出几层，含最前面那张。 Collapsed shows at most this many layers. */
@@ -28,7 +28,7 @@ export function TaskNoticeStack({
   collapseLabel,
   closeLabel,
 }: {
-  notices: TaskNotice[];
+  notices: NoticeItem[];
   onRemove: (_id: string) => void;
   moreLabel: (_count: number) => string;
   collapseLabel: string;
@@ -167,17 +167,16 @@ export function TaskNoticeStack({
             }
           >
             <div className="ov-task-notice-stack__card">
-              <FloatingNotification
-                className={`ov-task-notice-card ${notice.className ?? ''}`.trim()}
-                type={notice.type}
-                title={notice.title}
-                content={notice.content}
-                btn={notice.btn}
-                closeLabel={closeLabel}
-                dismiss={() => {
-                  notice.onDismiss?.();
-                  onRemove(notice.id);
+              <Notice
+                active
+                kind="notification"
+                notice={{
+                  ...notice,
+                  className:
+                    `ov-task-notice-card ${notice.className ?? ''}`.trim(),
                 }}
+                closeLabel={closeLabel}
+                onRemove={onRemove}
               />
             </div>
             {stacking ? (

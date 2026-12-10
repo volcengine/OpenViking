@@ -3,7 +3,7 @@ import { TaskStatusList } from '../../shared/task-status/task-status.js';
 import type {
   ActivityItemRenderContext,
   McpToolCallActivityItem,
-} from '@ark-design/ui/activity-timeline';
+} from '@openviking/agentic-ui/activity-timeline';
 import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
 import { MessageCodeBlock } from './message-code-block.js';
 import { ToolResultLinks } from './tool-result-links.js';

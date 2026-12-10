@@ -140,6 +140,7 @@ interface CodeEditorProps {
   appearance?: 'editor' | 'plain'
   language?: string
   ariaLabel?: string
+  autoFocus?: boolean
   onChange?: (content: string) => void
 }
 
@@ -155,6 +156,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
       appearance = 'editor',
       language,
       ariaLabel,
+      autoFocus = false,
       onChange,
     },
     ref,
@@ -292,6 +294,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
         })
 
         viewRef.current = view
+        if (autoFocus) view.focus()
       }
 
       void setup()
@@ -304,6 +307,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
     }, [
       enableLanguageSupport,
       appearance,
+      autoFocus,
       filename,
       isDark,
       lineWrapping,

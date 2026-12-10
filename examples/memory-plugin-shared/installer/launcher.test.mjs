@@ -1,6 +1,8 @@
 /**
  * The Windows launcher (install.ps1), run whole against a local download site
- * and a stub engine. install.sh is covered by the upstream install tests.
+ * and a stub engine, and its bootstrap (bootstrap.ps1, served at
+ * /install.ps1), run through it. install.sh is covered by the upstream install
+ * tests.
  *
  * Runs where a PowerShell is found (`pwsh` on PATH, OPENVIKING_TEST_PWSH, and
  * on Windows also Windows PowerShell 5.1): argument hand-off as JSON, -File,
@@ -15,6 +17,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -29,6 +32,7 @@ import { zipBytes } from "../testing/zip.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHARED = path.resolve(HERE, "..");
 const LAUNCHER = path.join(SHARED, "install.ps1");
+const BOOTSTRAP = path.join(SHARED, "bootstrap.ps1");
 const BUILD_ZIP = path.join(SHARED, "..", "..", ".github", "scripts", "build-installer-zip.mjs");
 const IS_WINDOWS = process.platform === "win32";
 // A profile name with a space, an apostrophe and CJK.
@@ -188,12 +192,14 @@ const commandArgs = (command) => ["-NoProfile", "-NonInteractive", "-Command", c
 const readStub = (box) => JSON.parse(readFileSync(box.out, "utf8"));
 const psQuote = (text) => `'${String(text).replace(/'/gu, "''")}'`;
 
-test("install.ps1 is ASCII without a BOM", () => {
-  const offending = [];
-  readFileSync(LAUNCHER).toString("latin1").split("\n").forEach((line, i) => {
-    if (/[^\t\r\x20-\x7e]/u.test(line)) offending.push(i + 1);
-  });
-  assert.deepEqual(offending, [], "Windows PowerShell 5.1 misreads UTF-8 served without a charset");
+test("install.ps1 and bootstrap.ps1 are ASCII without a BOM", () => {
+  for (const file of [LAUNCHER, BOOTSTRAP]) {
+    const offending = [];
+    readFileSync(file).toString("latin1").split("\n").forEach((line, i) => {
+      if (/[^\t\r\x20-\x7e]/u.test(line)) offending.push(i + 1);
+    });
+    assert.deepEqual(offending, [], `${path.basename(file)}: Windows PowerShell 5.1 misreads UTF-8 served without a charset`);
+  }
 });
 
 for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
@@ -524,6 +530,125 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
           if (existsSync(cursorHooks)) assert.doesNotMatch(readFileSync(cursorHooks, "utf8"), /openviking|scripts\/hook\.mjs/iu);
           assert.ok(!existsSync(path.join(box.home, ".openviking", "agent-integrations", "cursor")), "cursor integration removed");
         }, { files: fileURLToPath(bundle.base) });
+      });
+    } finally {
+      box.cleanup();
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// bootstrap.ps1, served at /install.ps1: it fetches the real install.ps1 from
+// the download site and runs it, which runs the stub engine.
+
+/** A site serving the bootstrap at /install.ps1 and install.ps1 with the stub engine under /dl. */
+const BOOTSTRAP_ROUTES = () => ({
+  "/install.ps1": readFileSync(BOOTSTRAP),
+  "/dl/memory-plugin-shared/install.ps1": readFileSync(LAUNCHER),
+  ...STUB_ROUTES(),
+});
+
+for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
+  const skip = NO_SHELL;
+
+  test(`${shell.name}: bootstrap.ps1 in the scriptblock form hands its arguments to install.ps1`, { skip }, async () => {
+    const box = sandbox();
+    try {
+      await withServer(BOOTSTRAP_ROUTES(), async (site) => {
+        const env = envWith(box.env, { OPENVIKING_DOWNLOAD_BASE: `${site}/dl/` });
+        const command = `& ([scriptblock]::Create((irm ${site}/install.ps1))) `
+          + "--yes --harness claude,codex --api-key '' --url 'https://h.example/a b' -y; exit $LASTEXITCODE";
+        const result = await run(shell.file, commandArgs(command), { env });
+        assert.equal(result.code, 0, result.stdout + result.stderr);
+        const stub = readStub(box);
+        assert.deepEqual(JSON.parse(stub.json), ["--yes", "--harness", "claude,codex", "--api-key", "", "--url", "https://h.example/a b", "-y"]);
+        assert.equal(stub.env.OPENVIKING_DOWNLOAD_BASE, `${site}/dl`);
+      });
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  test(`${shell.name}: bootstrap.ps1 hands back the installer's exit code and leaves the irm | iex session as it was`, { skip }, async () => {
+    const box = sandbox();
+    try {
+      await withServer(BOOTSTRAP_ROUTES(), async (site) => {
+        const env = envWith(box.env, { OPENVIKING_DOWNLOAD_BASE: `${site}/dl`, STUB_EXIT: "3" });
+        const command = [
+          "$before = @(Get-Variable | ForEach-Object { $_.Name })",
+          "$prefs = \"$ErrorActionPreference $ProgressPreference\"",
+          `irm ${site}/install.ps1 | iex`,
+          "$code = $LASTEXITCODE",
+          "$new = @(Get-Variable | Where-Object { ($before + @('before', 'prefs', 'code', 'LASTEXITCODE')) -notcontains $_.Name } | ForEach-Object { $_.Name })",
+          "if (\"$ErrorActionPreference $ProgressPreference\" -ne $prefs) { $new += 'preferences' }",
+          "Write-Output \"new=[$($new -join ',')] code=$code\"",
+          "exit 0",
+        ].join("; ");
+        const session = await run(shell.file, commandArgs(command), { env });
+        assert.equal(session.code, 0, session.stdout + session.stderr);
+        assert.match(session.stdout, /new=\[\] code=3\b/u, session.stdout + session.stderr);
+        const file = await run(shell.file, fileArgs(["--yes"], BOOTSTRAP), { env });
+        assert.equal(file.code, 3, file.stdout + file.stderr);
+      });
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  test(`${shell.name}: bootstrap.ps1 passes over locations that fail or serve something else`, { skip }, async () => {
+    const box = sandbox();
+    try {
+      const routes = {
+        ...BOOTSTRAP_ROUTES(),
+        "/page/memory-plugin-shared/install.ps1": "<!doctype html>\n<html><body># OpenViking context plugin installer for Windows. </body></html>\n",
+      };
+      await withServer(routes, async (site) => {
+        const env = envWith(box.env, { OPENVIKING_DOWNLOAD_BASE: `http://127.0.0.1:1/dl ${site}/missing ${site}/page ${site}/dl` });
+        const result = await run(shell.file, fileArgs(["--yes"], BOOTSTRAP), { env });
+        assert.equal(result.code, 0, result.stdout + result.stderr);
+        assert.equal(readStub(box).env.OPENVIKING_DOWNLOAD_BASE, `${site}/dl`);
+      });
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  test(`${shell.name}: bootstrap.ps1 is not held up by a location that never answers`, { skip }, async () => {
+    const box = sandbox();
+    // Accepts the connection and never answers.
+    const sockets = [];
+    const silent = createTcpServer((socket) => {
+      // The losing download is cancelled, which on Windows resets the connection.
+      socket.on("error", () => {});
+      sockets.push(socket);
+    });
+    await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    try {
+      await withServer(BOOTSTRAP_ROUTES(), async (site) => {
+        const env = envWith(box.env, { OPENVIKING_DOWNLOAD_BASE: `http://127.0.0.1:${silent.address().port}/dl ${site}/dl` });
+        const started = Date.now();
+        const result = await run(shell.file, fileArgs(["--yes"], BOOTSTRAP), { env, timeoutMs: 60_000 });
+        assert.equal(result.code, 0, result.stdout + result.stderr);
+        assert.equal(readStub(box).env.OPENVIKING_DOWNLOAD_BASE, `${site}/dl`);
+        assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
+      });
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise((resolve) => silent.close(resolve));
+      box.cleanup();
+    }
+  });
+
+  test(`${shell.name}: bootstrap.ps1 with no location serving the installer names them and returns 1`, { skip }, async () => {
+    const box = sandbox();
+    try {
+      await withServer(BOOTSTRAP_ROUTES(), async (site) => {
+        const bases = `${site}/missing http://127.0.0.1:1/dl`;
+        const env = envWith(box.env, { OPENVIKING_DOWNLOAD_BASE: bases, OPENVIKING_LANG: "en" });
+        const result = await run(shell.file, commandArgs(`irm ${site}/install.ps1 | iex; exit $LASTEXITCODE`), { env });
+        assert.equal(result.code, 1, result.stdout + result.stderr);
+        assert.match(result.stderr, new RegExp(`Could not download the OpenViking installer from: ${bases}`, "u"));
+        assert.ok(!existsSync(box.out), "the engine never ran");
       });
     } finally {
       box.cleanup();

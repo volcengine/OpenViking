@@ -15,13 +15,14 @@ from openviking.observability.reporting.facts import (
 )
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
-    AccountRestoreOperation,
-    AccountRestoreRecord,
     AccountStateExport,
     DeletionRecord,
+    GroupCreate,
     TrustedAuthSnapshot,
+    UserCreate,
+    UserRoleChange,
     UserSummary,
-    validate_restore_batch,
+    _FrozenFilePolicy,
 )
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking_cli.exceptions import (
@@ -248,41 +249,31 @@ class APIKeyManager:
         )
         return key
 
-    async def restore_batch(
-        self,
-        account_id: str,
-        operation: AccountRestoreOperation,
-        records: list[AccountRestoreRecord],
-    ) -> None:
-        """Restore bounded batches without issuing credentials."""
+    async def _create_user_identities(self, account_id: str, users: list[UserCreate]) -> None:
+        """Internal backup replay entry: create identities without issuing API keys."""
         self.require_writable()
-        validate_restore_batch(operation, records)
-        frozen_users = (
-            {record["user_id"] for record in records} if operation == "set_frozen_file" else set()
-        )
-        if self._data_policies is not None:
-            for user_id in frozen_users:
-                self._data_policies.invalidate_frozen(account_id, user_id)
-        try:
-            await self._store.restore_batch(account_id, operation, records)
-        finally:
-            if self._data_policies is not None:
-                for user_id in frozen_users:
-                    self._data_policies.invalidate_frozen(account_id, user_id)
-        if operation in {"create_user", "set_role"}:
-            for record in records:
-                _report_registry_change(
-                    "membership_change",
-                    account_id,
-                    record["user_id"],
-                    "created" if operation == "create_user" else "updated",
-                    role=record["role"],
-                    **(
-                        {"registration_source": "backup_restore"}
-                        if operation == "create_user"
-                        else {}
-                    ),
-                )
+        await self._store.create_users(account_id, users)
+        for user in users:
+            _report_registry_change(
+                "membership_change",
+                account_id,
+                user.user_id,
+                "created",
+                role=str(user.role),
+                registration_source="backup_restore",
+            )
+
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        self.require_writable()
+        await self._store.set_roles(account_id, changes)
+        for change in changes:
+            _report_registry_change(
+                "membership_change", account_id, change.user_id, "updated", role=str(change.role)
+            )
+
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        self.require_writable()
+        await self._store.create_groups(account_id, groups)
 
     async def regenerate_key(self, account_id, user_id, seed=None, *, expected_api_key=None):
         if not self._issue_user_keys:
@@ -386,13 +377,21 @@ class APIKeyManager:
         }
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
     ) -> tuple[str, ...]:
         self.require_writable()
         if self._data_policies is not None:
             self._data_policies.invalidate_frozen(account_id, user_id)
         try:
-            return await self._store.set_frozen_file(account_id, user_id, path, frozen)
+            return await self._store.set_frozen_file(
+                account_id, user_id, path, frozen, _policy=_policy
+            )
         finally:
             if self._data_policies is not None:
                 self._data_policies.invalidate_frozen(account_id, user_id)
