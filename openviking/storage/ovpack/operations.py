@@ -826,6 +826,17 @@ async def export_ovpack(
     return to
 
 
+def _validate_backup_options(backup_type, account_snapshot, include_vectors) -> None:
+    normalize_backup_type(backup_type)
+    if backup_type == "account":
+        if account_snapshot is None:
+            raise InvalidArgumentError("Account backup requires an account snapshot")
+        if include_vectors:
+            raise InvalidArgumentError("Account backup cannot include vectors")
+    elif account_snapshot is not None:
+        raise InvalidArgumentError("Data backup cannot contain an account snapshot")
+
+
 async def backup_ovpack(
     viking_fs,
     to: str,
@@ -838,13 +849,13 @@ async def backup_ovpack(
     account_snapshot: dict | None = None,
 ) -> str:
     """Export account content as a single restore-only backup package."""
+    _validate_backup_options(backup_type, account_snapshot, include_vectors)
     base_name = OVPACK_BACKUP_NAME
     if os.path.isdir(to):
         to = os.path.join(to, f"{base_name}.ovpack")
     else:
         to = ensure_ovpack_extension(to)
 
-    normalize_backup_type(backup_type)
     entries = (
         []
         if backup_type == "account"
@@ -1320,7 +1331,7 @@ async def backup_ovpack_bundle(
     account_snapshot: dict | None = None,
 ) -> dict[str, Any]:
     """Back up the current account as a multi-part OVPack v3 bundle."""
-    normalize_backup_type(backup_type)
+    _validate_backup_options(backup_type, account_snapshot, include_vectors)
 
     async def empty_entries():
         if False:

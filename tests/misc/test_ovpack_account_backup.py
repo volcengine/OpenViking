@@ -31,19 +31,31 @@ from openviking_cli.exceptions import (
     InvalidArgumentError,
     PermissionDeniedError,
 )
-from tests.misc.test_ovpack_account_export import (
+from tests.server.account_store_fakes import InMemoryAGFS
+from tests.server.ovpack_test_helpers import (
     account_archive,
     context,
     pack_service,
     seed_registry,
 )
-from tests.misc.test_ovpack_account_export import (
+from tests.server.ovpack_test_helpers import (
     manager as manager,
 )
-from tests.misc.test_ovpack_account_export import (
+from tests.server.ovpack_test_helpers import (
     registry_fs as registry_fs,
 )
-from tests.server.account_store_fakes import InMemoryAGFS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bundle", [False, True])
+async def test_account_restore_accepts_exported_snapshot(manager, tmp_path, bundle):
+    service = pack_service(None, manager)
+    path = await account_archive(service, tmp_path, bundle)
+    operation = service.restore_ovpack_bundle if bundle else service.restore_ovpack
+    assert await operation(path, context()) == "viking://"
+    assert (await manager.export_account_state("default"))["users"]["operator"][
+        "role"
+    ] == Role.ADMIN
 
 
 @pytest_asyncio.fixture
