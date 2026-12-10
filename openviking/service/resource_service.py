@@ -305,6 +305,8 @@ class ResourceService:
             if key in {
                 "auth_config",
                 "lark_file",
+                FEISHU_APP_ID_ARG,
+                FEISHU_APP_SECRET_ARG,
                 FEISHU_ACCESS_TOKEN_ARG,
                 FEISHU_REFRESH_TOKEN_ARG,
                 OAUTH_REF_ARG,
@@ -534,6 +536,14 @@ class ResourceService:
 
         normalized = dict(args)
         validate_feishu_auth_args(normalized)
+        from openviking.parse.accessors.feishu_session import normalize_lark_file
+
+        try:
+            explicit_auth = normalize_lark_file(normalized) or {}
+        except ValueError as exc:
+            raise InvalidArgumentError(str(exc)) from exc
+        if explicit_auth.get("user_access_token"):
+            normalized[FEISHU_ACCESS_TOKEN_ARG] = explicit_auth["user_access_token"]
         raw_parse_mode = normalized.pop("parse_mode", ParseMode.DEFAULT)
         try:
             parse_mode = normalize_parse_mode(raw_parse_mode)
@@ -544,6 +554,21 @@ class ResourceService:
         app_id = normalized.pop(FEISHU_APP_ID_ARG, None)
         app_secret = normalized.pop(FEISHU_APP_SECRET_ARG, None)
         has_app_credentials = app_id is not None or app_secret is not None
+        if has_app_credentials and (
+            not isinstance(app_id, str)
+            or not app_id.strip()
+            or (
+                app_secret is not None
+                and (not isinstance(app_secret, str) or not app_secret.strip())
+            )
+        ):
+            raise InvalidArgumentError(
+                "args.feishu_app_id and args.feishu_app_secret must be non-empty strings; app_id is required."
+            )
+        if explicit_auth.get("tenant_access_token") and (has_app_credentials or watch_interval > 0):
+            raise InvalidArgumentError(
+                "A tenant access token cannot be combined with app credentials or Watch; use an App ID for Watch."
+            )
         watch_auth_state = None
         if token is not None:
             if not isinstance(token, str) or not token.strip():
@@ -588,10 +613,9 @@ class ResourceService:
                 "args.feishu_refresh_token requires args.feishu_access_token."
             )
         elif has_app_credentials:
-            raise InvalidArgumentError(
-                "args.feishu_app_id and args.feishu_app_secret require "
-                "args.feishu_access_token and watch_interval > 0."
-            )
+            normalized[FEISHU_APP_ID_ARG] = app_id.strip()
+            if app_secret is not None:
+                normalized[FEISHU_APP_SECRET_ARG] = app_secret.strip()
 
         return _NormalizedAddResourceArgs(normalized, watch_auth_state, parse_mode)
 
@@ -605,8 +629,10 @@ class ResourceService:
         if supplied and (
             not isinstance(app_id, str)
             or not app_id.strip()
-            or not isinstance(app_secret, str)
-            or not app_secret.strip()
+            or (
+                app_secret is not None
+                and (not isinstance(app_secret, str) or not app_secret.strip())
+            )
         ):
             raise InvalidArgumentError(
                 "args.feishu_app_id and args.feishu_app_secret must be non-empty strings "
@@ -616,12 +642,12 @@ class ResourceService:
             credentials = load_feishu_app_credentials(
                 config=config,
                 app_id=app_id.strip() if supplied else None,
-                app_secret=app_secret.strip() if supplied else None,
+                app_secret=app_secret.strip() if app_secret is not None else None,
             )
         except Exception as exc:
             raise InvalidArgumentError(
-                "Feishu user-token watch requires FEISHU_APP_ID and "
-                "FEISHU_APP_SECRET, or feishu.app_id and feishu.app_secret in ov.conf."
+                "Feishu application credentials must be non-empty strings and include an App ID; "
+                "provide App Secret or an available Client Assertion provider."
             ) from exc
         # A user refresh token is bound to the Feishu application that issued
         # it. Persist the effective app identity even when the caller used the
@@ -1065,6 +1091,19 @@ class ResourceService:
             auth_config = git_http_auth_config_from_state(task_auth, msg.path)
             watch_auth_state = dict(task_auth) if creating_watch else None
             return {"auth_config": auth_config}, watch_auth_state
+        if task_auth.get("provider") == "feishu_application":
+            from openviking.parse.accessors.feishu_auth import application_auth_args
+
+            try:
+                auth_kwargs = application_auth_args(task_auth)
+            except ValueError as exc:
+                raise InvalidArgumentError(str(exc)) from exc
+            return auth_kwargs, dict(task_auth) if creating_watch else None
+        if task_auth.get("provider") == "feishu_tenant_token":
+            token = task_auth.get("access_token")
+            if not isinstance(token, str) or not token.strip():
+                raise InvalidArgumentError("Stored Feishu tenant token is invalid")
+            return {"lark_file": {"tenant_access_token": token.strip()}}, None
         if is_feishu_auth_state(task_auth):
             token = task_auth.get("access_token")
             if not isinstance(token, str) or not token.strip():
@@ -1221,11 +1260,38 @@ class ResourceService:
             )
             feishu_kwargs = dict(processor_kwargs)
             feishu_kwargs["feishu_config"] = feishu_config
+            from openviking.parse.accessors.feishu_auth import application_auth_state
+            from openviking.parse.accessors.feishu_session import normalize_lark_file
+
+            explicit_auth = normalize_lark_file(processor_kwargs) or {}
+            if explicit_auth.get("tenant_access_token"):
+                task_auth = {
+                    "provider": "feishu_tenant_token",
+                    "access_token": explicit_auth["tenant_access_token"],
+                }
+            elif not explicit_auth and (
+                processor_kwargs.get(FEISHU_APP_ID_ARG) is not None
+                or processor_kwargs.get(FEISHU_APP_SECRET_ARG) is not None
+                or (feishu_config.app_id and not feishu_config.app_secret)
+            ):
+                credentials = load_feishu_app_credentials(
+                    config=feishu_config,
+                    app_id=processor_kwargs.get(FEISHU_APP_ID_ARG),
+                    app_secret=processor_kwargs.get(FEISHU_APP_SECRET_ARG),
+                )
+                task_auth = application_auth_state(credentials)
             preflight = await FeishuAccessor().preflight_source(
                 path,
                 feishu_access_token=token.strip() if isinstance(token, str) else None,
                 feishu_config=feishu_config,
                 **({"feishu_recursive": True} if recursive else {}),
+                **(
+                    {
+                        key: processor_kwargs[key]
+                        for key in (FEISHU_APP_ID_ARG, FEISHU_APP_SECRET_ARG)
+                        if key in processor_kwargs
+                    }
+                ),
                 **(
                     {"lark_file": processor_kwargs["lark_file"]}
                     if processor_kwargs.get("lark_file") is not None
@@ -1253,16 +1319,10 @@ class ResourceService:
                     ctx=ctx,
                     **feishu_kwargs,
                 )
-                if watch_auth_state is None:
+                if watch_auth_state is None and task_auth.get("provider") != "feishu_application":
                     task_auth = {}
             else:
                 if preflight.doc_type in {"folder", "file", "slides"} or recursive:
-                    if processor_kwargs.get("lark_file") is not None:
-                        raise InvalidArgumentError(
-                            "Feishu sources requiring preparation use args.feishu_access_token "
-                            "or configured Feishu application credentials; args.lark_file "
-                            "is only supported for direct single-document Understanding imports."
-                        )
                     # These sources choose a content backend after source preparation.
                     queued_args["parser_backend"] = processor_kwargs.get("parser_backend")
                     queued_args["_feishu_prepared_source"] = True

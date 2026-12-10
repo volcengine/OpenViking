@@ -128,8 +128,9 @@ async def test_folder_remote_doc_and_empty_directory(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("resume", [False, True])
+@pytest.mark.parametrize("auth_kind", ["user", "application"])
 async def test_directory_executes_url_with_auth_and_preserves_output_parent(
-    monkeypatch, tmp_path, resume
+    monkeypatch, tmp_path, resume, auth_kind
 ):
     config = _configure_understanding(monkeypatch, ["pdf"])
     parser_api_config = ParserApiConfig(**vars(config.parser_api)).model_copy(
@@ -169,14 +170,22 @@ async def test_directory_executes_url_with_auth_and_preserves_output_parent(
         source_name="Folder",
         parser_api_config=parser_api_config,
         _feishu_import_plan=plan,
-        feishu_access_token="secret",
+        **(
+            {"feishu_access_token": "secret"}
+            if auth_kind == "user"
+            else {"feishu_app_id": "request-app", "feishu_app_secret": "request-secret"}
+        ),
         _feishu_checkpoint=(
             {plan.entries[0].checkpoint_key(plan.root): "old"} if resume else {},
             save,
         ),
     )
     assert calls[0][0] == url
-    assert calls[0][1]["feishu_access_token"] == "secret"
+    if auth_kind == "user":
+        assert calls[0][1]["feishu_access_token"] == "secret"
+    else:
+        assert calls[0][1]["feishu_app_id"] == "request-app"
+        assert calls[0][1]["feishu_app_secret"] == "request-secret"
     assert calls[0][1]["resource_name"] == "Cloud.md"
     assert calls[0][1].get("understanding_response_id") == ("old" if resume else None)
     save.assert_awaited_once_with(plan.entries[0].checkpoint_key(plan.root), "response-1")
@@ -184,6 +193,32 @@ async def test_directory_executes_url_with_auth_and_preserves_output_parent(
     assert f"{result.temp_dir_path}/Folder/nested/Cloud/0.md" in fs.files
     assert f"{result.temp_dir_path}/Folder/empty" not in fs.dirs
     assert "secret" not in str(result.meta)
+
+
+@pytest.mark.asyncio
+async def test_unified_directory_preserves_application_credentials_for_virtual_leaves(
+    monkeypatch, tmp_path
+):
+    processor = UnifiedResourceProcessor(vlm_processor=object())
+    processor._parser_router = SimpleNamespace(
+        should_use_understanding_directly=lambda *a, **k: False
+    )
+    parse = AsyncMock(return_value=object())
+    monkeypatch.setattr(DirectoryParser, "parse", parse)
+    resource = LocalResource(
+        tmp_path,
+        SourceType.FEISHU,
+        "https://example.feishu.cn/drive/folder/root",
+        is_temporary=False,
+    )
+    await processor.process(
+        resource.original_source,
+        prepared_resource=resource,
+        feishu_app_id="request-app",
+        feishu_app_secret="request-secret",
+    )
+    assert parse.await_args.kwargs["feishu_app_id"] == "request-app"
+    assert parse.await_args.kwargs["feishu_app_secret"] == "request-secret"
 
 
 @pytest.mark.asyncio
@@ -670,12 +705,18 @@ async def test_drive_wiki_reference_resolves_backing_content(monkeypatch, tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_source_preparation_does_not_silently_ignore_explicit_lark_auth():
-    with pytest.raises(InvalidArgumentError, match="feishu_access_token"):
-        await FeishuAccessor().access(
-            "https://example.feishu.cn/drive/folder/root",
-            lark_file={"tenant_access_token": "secret"},
-        )
+async def test_source_preparation_does_not_silently_ignore_explicit_lark_auth(monkeypatch):
+    def folder_name(self, *args, **kwargs):
+        assert self._require_session().tenant_access_token == "secret"
+        return "Root"
+
+    monkeypatch.setattr(FeishuAccessor, "_drive_folder_display_name", folder_name)
+    monkeypatch.setattr(FeishuAccessor, "_materialize_drive_folder", AsyncMock())
+    resource = await FeishuAccessor().access(
+        "https://example.feishu.cn/drive/folder/root",
+        lark_file={"tenant_access_token": "secret"},
+    )
+    resource.cleanup()
     from openviking.service.resource_service import ResourceService
 
     assert "lark_file" not in ResourceService()._sanitize_watch_processor_kwargs(
@@ -1181,10 +1222,21 @@ async def test_recursive_leaf_wiki_keeps_routable_resource(monkeypatch, content_
 
 
 @pytest.mark.asyncio
-async def test_recursive_wiki_rejects_direct_only_lark_auth():
-    with pytest.raises(InvalidArgumentError, match="not lark_file"):
-        await FeishuAccessor().access(
-            "https://example.feishu.cn/wiki/root",
-            feishu_recursive=True,
-            lark_file={"user_access_token": "secret"},
-        )
+async def test_recursive_wiki_uses_explicit_user_lark_auth(monkeypatch):
+    accessor, _ = wiki_accessor(monkeypatch)
+
+    def resolve_root(*args, **kwargs):
+        assert kwargs["feishu_access_token"] == "secret"
+        return _FeishuWikiTreeNode("leaf", "space", "Leaf", "docx", "leafdoc")
+
+    monkeypatch.setattr(accessor, "_resolve_wiki_tree_root", resolve_root)
+    resource = await accessor.access(
+        "https://example.feishu.cn/wiki/root",
+        feishu_recursive=True,
+        _feishu_use_understanding=True,
+        lark_file={"user_access_token": "secret"},
+    )
+    try:
+        assert resource.feishu_plan.entries[0].kind == "url"
+    finally:
+        resource.cleanup()

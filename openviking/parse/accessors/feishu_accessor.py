@@ -455,11 +455,28 @@ class FeishuAccessor(DataAccessor):
         *,
         config: Any = None,
         tenant_access_token: Optional[str] = None,
+        auth_options: Optional[Dict[str, Any]] = None,
     ) -> "FeishuAccessor":
         context = FeishuAccessContext.from_request(
             str(source),
             config=config,
         )
+        options = auth_options or {}
+        if not (tenant_access_token or normalize_lark_file(options)) and (
+            options.get("feishu_app_id") is not None or options.get("feishu_app_secret") is not None
+        ):
+            from dataclasses import replace
+
+            from .feishu_auth import resolve_feishu_app_credentials
+
+            context = replace(
+                context,
+                credentials=resolve_feishu_app_credentials(
+                    config=context.config,
+                    app_id=options.get("feishu_app_id"),
+                    app_secret=options.get("feishu_app_secret"),
+                ),
+            )
         worker = copy.copy(self)
         worker._whiteboards = _WhiteboardImportState()
         worker._source_url = str(source)
@@ -495,9 +512,15 @@ class FeishuAccessor(DataAccessor):
 
     async def access(self, source: Union[str, Path], **kwargs) -> LocalResource:
         """Bind request-scoped state, then fetch the source."""
+        auth = normalize_lark_file(kwargs) or {}
+        kwargs = dict(kwargs)
+        if auth.get("user_access_token"):
+            kwargs["feishu_access_token"] = auth["user_access_token"]
         worker = self._new_operation(
             source,
             config=kwargs.get("feishu_config"),
+            tenant_access_token=auth.get("tenant_access_token"),
+            auth_options=kwargs,
         )
         from openviking.connector.auth import check_feishu_auth
 
@@ -526,14 +549,6 @@ class FeishuAccessor(DataAccessor):
                         self._resolve_wiki_node, token, feishu_access_token
                     )
                 doc_type, token, _ = resolved_wiki
-            if (
-                doc_type in {"folder", "file", "slides"}
-                or (doc_type == "wiki" and recursive_wiki(kwargs))
-            ) and kwargs.get("lark_file") is not None:
-                raise InvalidArgumentError(
-                    "Feishu source preparation requires feishu_access_token or configured "
-                    "Feishu application credentials, not lark_file."
-                )
             if doc_type in {"file", "slides"}:
                 max_bytes = self._positive_int_option(
                     kwargs.get("feishu_max_download_bytes"), default=_DEFAULT_MAX_DOWNLOAD_BYTES
@@ -745,6 +760,8 @@ class FeishuAccessor(DataAccessor):
         feishu_config: Any = None,
         feishu_recursive: bool = False,
         lark_file: Optional[Dict[str, str]] = None,
+        feishu_app_id: Optional[str] = None,
+        feishu_app_secret: Optional[str] = None,
     ) -> FeishuSourcePreflight:
         """Resolve lightweight source identity and root permission before enqueueing."""
         source_str = str(source)
@@ -758,6 +775,11 @@ class FeishuAccessor(DataAccessor):
             source_str,
             config=feishu_config,
             tenant_access_token=auth.get("tenant_access_token"),
+            auth_options={
+                "feishu_app_id": feishu_app_id,
+                "feishu_app_secret": feishu_app_secret,
+                "feishu_access_token": auth.get("user_access_token"),
+            },
         )
         return await asyncio.to_thread(
             worker._preflight_source_sync,

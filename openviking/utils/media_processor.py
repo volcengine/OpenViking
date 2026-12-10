@@ -511,6 +511,8 @@ class UnifiedResourceProcessor:
                 parse_kwargs["parser_backend"] = ParserBackend.INTERNAL
             parse_kwargs.pop("feishu_access_token", None)
             parse_kwargs.pop("lark_file", None)
+            parse_kwargs.pop("feishu_app_id", None)
+            parse_kwargs.pop("feishu_app_secret", None)
             checkpoint = parse_kwargs.pop("_feishu_checkpoint", None)
             if checkpoint is not None and local_resource.meta.get("feishu_content_kind") == "file":
                 saved, save = checkpoint
