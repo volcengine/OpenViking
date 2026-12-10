@@ -679,6 +679,31 @@ test('a console without automatic upgrades rejects every upgrade entry point and
   assert.equal(restarts, 1);
 });
 
+test('without automatic upgrades the console can explicitly restart or follow a manually installed release', { skip: process.platform === 'win32' }, async t => {
+  for (const moved of [false, true]) {
+    let release;
+    const restarts = [];
+    const server = await jobServer(t, {
+      upgradeAvailable: false,
+      updateSelf: async ({ upgrade }) => {
+        assert.equal(upgrade, false);
+        return { release };
+      },
+      restartSelf: ({ release }) => restarts.push(release),
+    });
+    release = path.dirname(server.socketPath);
+    const request = body => post(server.socketPath, body, {}, '/v1/updater');
+    assert.equal((await request({ upgrade: false })).body.restarting, false);
+    assert.deepEqual(restarts, []);
+
+    if (moved) release = path.join(release, 'manual-install');
+    const result = await request({ upgrade: false, restart: !moved });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.restarting, true);
+    assert.deepEqual(restarts, [release]);
+  }
+});
+
 test('a job is accepted at once and polled until it ends', { skip: process.platform === 'win32' }, async (t) => {
   const calls = [];
   let finish;

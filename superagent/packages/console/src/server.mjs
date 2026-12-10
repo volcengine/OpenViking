@@ -188,8 +188,8 @@ function describeFailure(error) {
   return String(error?.message || error);
 }
 
-// After an upgrade the console still runs the old release. It cannot
-// replace itself from inside its own pm2 process (pm2 kills the process tree
+// Explicit restarts (including auth changes) and release changes replace the
+// console. It cannot replace itself inside its own pm2 process (pm2 kills the process tree
 // on delete), so a detached shell outlives it: the inner subshell is orphaned
 // before the delete, then starts superagent-console from the new release.
 // Hand-over (ecosystem.config.cjs): the superagent-updater it also deletes is
