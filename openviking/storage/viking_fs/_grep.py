@@ -392,11 +392,19 @@ class _GrepMixin:
         is_dir_by_uri: Optional[Dict[str, bool]] = None,
     ):
         """Filesystem grep path: prefer native agfs grep and fall back if unavailable."""
-        native_safe = (
-            content_transform is None
-            and allowed_uris is None
-            and self._ctx_or_default(ctx).data_access is None
-        )
+        data_access = self._ctx_or_default(ctx).data_access
+        native_safe = content_transform is None and allowed_uris is None and data_access is None
+        if not native_safe:
+            # Record which correctness gate sent this grep to the Python
+            # fallback, so a missing "grep max_threads estimate" log is
+            # explainable without reproducing the request.
+            logger.info(
+                "native grep skipped; using VikingFS fallback "
+                "content_transform=%s allowed_uris=%s data_access=%s",
+                content_transform is not None,
+                len(allowed_uris) if allowed_uris is not None else None,
+                data_access is not None,
+            )
         if native_safe:
             try:
                 # Session grep historically used the Python fallback, where
@@ -750,6 +758,10 @@ class _GrepMixin:
                 await self._ensure_access(normalized_excluded_uri, ctx)
             excluded_path = self._uri_to_path(normalized_excluded_uri, ctx=ctx)
 
+        max_threads_by_scope = (
+            await self._grep_max_threads_by_scope(uris, self._ctx_or_default(ctx)) or {}
+        )
+
         async def _run_agfs(path: str, scope_uri: str) -> Dict[str, Any]:
             scope_level_limit = (
                 level_limit + 1
@@ -767,6 +779,7 @@ class _GrepMixin:
                 level_limit=scope_level_limit,
                 before_context=before_context,
                 after_context=after_context,
+                max_threads=max_threads_by_scope.get(scope_uri),
             )
 
         try:
@@ -854,6 +867,36 @@ class _GrepMixin:
             "files_scanned": files_scanned,
             "limit_reached": limit_reached,
         }
+
+    async def _grep_max_threads_by_scope(
+        self, uris: List[str], ctx: Optional[RequestContext]
+    ) -> Optional[Dict[str, int]]:
+        """Estimate the parallel directory walk thread bound for each scope.
+
+        Reuses the cached record count under each scope, so small directories
+        do not pay for the full thread window and a small scope next to a large
+        one is not over-allocated. Returns None when no estimate is available;
+        the backend then keeps its default concurrency.
+        """
+        if self._get_vector_store() is None:
+            return None
+        try:
+            counts = await asyncio.gather(*(self._get_cached_count(u, ctx) for u in uris))
+        except Exception as _log_error:
+            logger.info(
+                "grep max_threads estimate unavailable error_type=%s",
+                type(_log_error).__name__,
+            )
+            return None
+        for scope_uri, count in zip(uris, counts, strict=True):
+            # Log the estimate on every backend so the count query is observable
+            # even where max_threads is not yet applied.
+            logger.info(
+                "grep max_threads estimate scope=%s max_threads=%d",
+                safe_uri_for_log(str(scope_uri)),
+                count,
+            )
+        return dict(zip(uris, counts, strict=True))
 
     async def _grep_encrypted(
         self,

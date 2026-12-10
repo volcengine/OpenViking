@@ -116,6 +116,26 @@ def test_agfs_validation():
         print(f"   Fail: {e}")
 
 
+def test_agfs_local_to_nas_enables_parallel_grep_plugin_param(tmp_path):
+    config = AGFSConfig(backend="local_to_nas")
+
+    plugins = _generate_plugin_config(config, tmp_path)
+
+    localfs_config = plugins["localfs"]["config"]
+    assert localfs_config["local_dir"] == str(tmp_path / "viking")
+    assert localfs_config["parallel_grep"] is True
+
+
+def test_agfs_local_backend_keeps_parallel_grep_disabled_by_default(tmp_path):
+    config = AGFSConfig(backend="local")
+
+    plugins = _generate_plugin_config(config, tmp_path)
+
+    localfs_config = plugins["localfs"]["config"]
+    assert localfs_config["local_dir"] == str(tmp_path / "viking")
+    assert "parallel_grep" not in localfs_config
+
+
 def test_agfs_s3_normalize_encoding_chars_defaults_to_target_set():
     config = AGFSConfig(
         backend="s3",

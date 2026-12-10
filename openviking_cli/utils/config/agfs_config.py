@@ -460,7 +460,12 @@ class AGFSConfig(BaseModel):
     )
 
     backend: str = Field(
-        default="local", description="RAGFS storage backend: 'local' | 's3' | 'memory'"
+        default="local",
+        description=(
+            "RAGFS storage backend: 'local' | 'local_to_nas' | 's3' | 'memory'. "
+            "'local_to_nas' mounts the same local directory as 'local' but enables "
+            "parallel directory grep for NAS-backed volumes."
+        ),
     )
 
     timeout: int = Field(default=10, description="RAGFS request timeout (seconds)")
@@ -544,12 +549,13 @@ class AGFSConfig(BaseModel):
                     extra={"degraded": True},
                 )
 
-        if self.backend not in ["local", "s3", "memory"]:
+        if self.backend not in ["local", "local_to_nas", "s3", "memory"]:
             raise ValueError(
-                f"Invalid RAGFS backend: '{self.backend}'. Must be one of: 'local', 's3', 'memory'"
+                f"Invalid RAGFS backend: '{self.backend}'. Must be one of: 'local', "
+                "'local_to_nas', 's3', 'memory'"
             )
 
-        if self.backend == "local":
+        if self.backend in ("local", "local_to_nas"):
             pass
 
         elif self.backend == "s3":
