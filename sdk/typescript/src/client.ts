@@ -1401,7 +1401,7 @@ export class OpenVikingClient {
     );
     return result.uri;
   }
-  /** Restore a local OVPack backup file or multi-part bundle. */
+  /** Restore serially to the same account; omit data options for account packages. */
   async restoreOVPack(
     source: string,
     options: ImportPackOptions = {},

@@ -890,6 +890,12 @@ async def test_http_types_options_auth_and_cleanup(http_pack):
     assert response.status_code == 200
     http_pack.store.resolve_for_consume.assert_awaited_once()
     http_pack.resolved.cleanup.assert_awaited_once()
+    http_pack.app.dependency_overrides[pack.get_request_context] = lambda: context(
+        "other", role=Role.ROOT
+    )
+    cross_account = await client.post("/api/v1/pack/restore", json={"temp_file_id": "upload"})
+    assert cross_account.status_code == 400 and "same account_id" in cross_account.text
+    http_pack.app.dependency_overrides[pack.get_request_context] = context
     response = await client.post("/api/v1/pack/backup", json={"type": "account", "wait": False})
     assert (
         response.status_code == 200
