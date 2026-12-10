@@ -11,7 +11,7 @@
 
 English / [中文](docs/repository/README_CN.md) / [日本語](docs/repository/README_JA.md)
 
-<a href="https://www.openviking.ai">Website</a> · <a href="https://studio.openviking.ai">Live Demo</a> · <a href="https://github.com/volcengine/OpenViking">GitHub</a> · <a href="https://github.com/volcengine/OpenViking/issues">Issues</a> · <a href="https://docs.openviking.ai/">Docs</a> · <a href="https://blog.openviking.ai/">Blog</a>
+<a href="https://www.openviking.ai">Website</a> · <a href="https://studio.openviking.ai">Live Demo</a> · <a href="https://openviking.ai/superagent?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">SuperAgent</a> · <a href="https://github.com/volcengine/OpenViking">GitHub</a> · <a href="https://github.com/volcengine/OpenViking/issues">Issues</a> · <a href="https://docs.openviking.ai/">Docs</a> · <a href="https://blog.openviking.ai/">Blog</a>
 
 <p>
   <a href="https://github.com/volcengine/OpenViking/releases"><img src="https://img.shields.io/github/v/release/volcengine/OpenViking?color=369eff&labelColor=black&logo=github&style=flat-square" alt="release"></a>
@@ -324,11 +324,11 @@ Download:
 
 ## OpenViking SuperAgent
 
-**Bring Your Own Machine.** OpenViking SuperAgent connects the agent on your computer or cloud VM to **OpenViking and messaging apps**. Send a task in chat; your agent works with your local files and tools, then replies with the result. OpenViking supplies its knowledge and memory.
+**Never forgets. Reads the room.** OpenViking SuperAgent brings the agent on your own computer or cloud VM (Claude Code, Codex and others) into your team's chats. It keeps what every chat and channel discusses in one OpenViking memory, speaks up when it has something useful to add, and hands heavy work to your agent, which uses your local files and tools and replies with the result.
 
-<img src="docs/images/superagent-overview.png" alt="Chat and email connect to SuperAgent and your agent on your machine or cloud VM; the agent uses workspace tools, while OpenViking provides local or remote knowledge and memory." width="100%" />
+<a href="https://openviking.ai/superagent?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme"><img src="docs/images/superagent-overview.png" alt="Chat and email connect to SuperAgent and your agent on your machine or cloud VM; the agent uses workspace tools, while OpenViking provides local or remote knowledge and memory." width="100%" /></a>
 
-[Install on macOS, Linux or Windows →](superagent/install.md) · [Learn more →](superagent/README.md) · Requires a local or remote OpenViking service.
+**[See the use cases on openviking.ai →](https://openviking.ai/superagent?utm_source=github&utm_medium=referral&utm_campaign=readme)** · [Install on macOS, Linux or Windows](superagent/install.md) · [Docs](superagent/README.md) · Requires a local or remote OpenViking service.
 
 ## VikingBot
 
