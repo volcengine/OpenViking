@@ -55,7 +55,7 @@ async def test_delivery_respects_an_issued_keys_upstream_selection(host_gateway)
 
 @pytest.mark.parametrize("example", EXAMPLES, ids=lambda example: example["name"])
 async def test_shared_delivery_examples(host_gateway, gateway_backend, monkeypatch, example):
-    _, client, *_ = host_gateway
+    app, client, *_ = host_gateway
     selected = next(u for u in example["upstreams"] if u["id"] == example["expected_first"])
     path = proxy.PRIMARY_PATH[example["protocol"]]
     sent = []
@@ -77,6 +77,8 @@ async def test_shared_delivery_examples(host_gateway, gateway_backend, monkeypat
     assert response.status_code == 200, response.text
     assert response.headers["x-openviking-upstream-id"] == selected["id"]
     assert sent == [(proxy.upstream_url(selected, path), "Bearer " + selected["api_key"])]
+    [call] = (await app.state.management.logs(ACCOUNT))[0]["upstream_calls"]
+    assert (call["auth_mode"] == "coding_plan") == selected.get("coding_plan", False)
 
 
 async def test_affinity_uses_current_delivery_and_rotated_credentials(

@@ -235,6 +235,7 @@
         "failover": true,
         "accept_unlisted": true,
         "vendor": "ark",
+        "coding_plan": true,
         "allow_coding_plan": true
       }
     ],
