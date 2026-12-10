@@ -38,6 +38,7 @@ from openviking.server.account_stores.models import (
     AccountUserState,
     AuthSnapshot,
     DeletionRecord,
+    FrozenFileChange,
     GroupCreate,
     GroupSummary,
     TrustedAuthSnapshot,
@@ -48,6 +49,7 @@ from openviking.server.account_stores.models import (
     _FrozenFilePolicy,
     frozen_file_uri,
     update_frozen_files,
+    validate_frozen_file_changes,
     validate_frozen_files,
     validate_write_batch,
 )
@@ -696,7 +698,29 @@ class SQLAccountStore(AccountStore):
         *,
         _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
     ) -> tuple[str, ...]:
-        uri = frozen_file_uri(user_id, path)
+        changes = [FrozenFileChange(user_id, path, frozen)]
+        validate_frozen_file_changes(changes)
+        return (await self._set_frozen_files(account_id, changes, _policy=_policy))[user_id]
+
+    async def set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
+    ) -> None:
+        validate_frozen_file_changes(changes)
+        if changes:
+            await self._set_frozen_files(account_id, changes, _policy=_policy)
+
+    async def _set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy,
+    ) -> dict[str, tuple[str, ...]]:
+        results = {}
         async with self._transaction() as session:
             account = await session.scalar(
                 select(Account)
@@ -706,20 +730,31 @@ class SQLAccountStore(AccountStore):
             if account is None:
                 raise NotFoundError(account_id, "account")
             self._require_active(account)
-            user = await self._lock_user(session, account, user_id)
-            if frozen:
-                self._require_active(user)
-                if _policy is not _FrozenFilePolicy.RESTORE and user.role != Role.USER:
-                    raise PermissionDeniedError("Frozen files require a USER target")
-            await session.refresh(user, ["frozen_files"])
-            paths = update_frozen_files(
-                json.loads(user.frozen_files) if user.frozen_files is not None else [],
-                user_id,
-                uri,
-                frozen,
-            )
-            user.frozen_files = json.dumps(paths) if paths else None
-        return paths
+            users = {}
+            # All batches lock users in the same order before updating any row.
+            for user_id in sorted({change.user_id for change in changes}):
+                user = await self._lock_user(session, account, user_id)
+                await session.refresh(user, ["frozen_files"])
+                users[user_id] = user
+                results[user_id] = validate_frozen_files(
+                    json.loads(user.frozen_files) if user.frozen_files is not None else [], user_id
+                )
+            for change in changes:
+                user = users[change.user_id]
+                if change.frozen:
+                    self._require_active(user)
+                    if _policy is not _FrozenFilePolicy.RESTORE and user.role != Role.USER:
+                        raise PermissionDeniedError("Frozen files require a USER target")
+                results[change.user_id] = update_frozen_files(
+                    results[change.user_id],
+                    change.user_id,
+                    frozen_file_uri(change.user_id, change.path),
+                    change.frozen,
+                )
+            for user_id, user in users.items():
+                paths = results[user_id]
+                user.frozen_files = json.dumps(paths) if paths else None
+        return results
 
     async def get_user(self, account_id: str, user_id: str) -> UserSummary | None:
         async with self._session_factory() as session:
