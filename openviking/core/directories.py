@@ -19,7 +19,7 @@ from openviking.core.namespace import (
     user_space_fragment,
 )
 from openviking.observability.log_safety import safe_uri_for_log
-from openviking.privacy.global_policy import ensure_global_policy_file
+from openviking.privacy.data_policy import ensure_global_policy_file
 from openviking.server.config import UserConfigDefaults
 from openviking.server.identity import RequestContext
 from openviking.session.memory.agent_file import ensure_agent_file
@@ -250,7 +250,7 @@ class DirectoryInitializer:
 
         async def create_directory(uri: str) -> bool:
             try:
-                existing = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+                existing = await viking_fs.stat_raw(uri, ctx=ctx)
             except (FileNotFoundError, NotFoundError):
                 await viking_fs.mkdir(uri, exist_ok=True, ctx=ctx, lease_ref=lease_ref)
                 return True

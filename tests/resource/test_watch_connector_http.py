@@ -29,7 +29,13 @@ OWNER = {"account_id": "default", "user_id": "default"}
 
 
 @pytest.mark.asyncio
-async def test_first_import_and_trigger_allow_http_connector_data_callback(monkeypatch, watch_vfs):
+@pytest.mark.parametrize(
+    ("first_status", "second_status"),
+    [("succeeded", "succeeded"), ("failed", "succeeded"), ("succeeded", "failed")],
+)
+async def test_first_import_and_trigger_allow_http_connector_data_callback(
+    monkeypatch, watch_vfs, first_status, second_status
+):
     tracker = TaskTracker(PersistentTaskStore(watch_vfs._async_agfs))
     monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
     monkeypatch.setattr(connector_delegate_module, "get_task_tracker", lambda: tracker)
@@ -103,7 +109,12 @@ async def test_first_import_and_trigger_allow_http_connector_data_callback(monke
             await asyncio.wait_for(queue.dequeue(), 5)
             terminal = await tracker.get(task_id, **OWNER)
             assert terminal is not None and terminal.is_terminal(), terminal
-            assert terminal.error is None
+            expected_status = first_status if len(submitted) == 1 else second_status
+            assert terminal.status.value == (
+                "completed" if expected_status == "succeeded" else "failed"
+            )
+            assert (terminal.error is None) == (expected_status == "succeeded")
+            assert terminal.result["connector_states"] == {"cursor": len(submitted)}
             return receipt
         finally:
             if not submission.done():
@@ -142,7 +153,10 @@ async def test_first_import_and_trigger_allow_http_connector_data_callback(monke
                 stream_states.append(request.get("stream_states"))
                 data = {"task_key": f"external-{len(submitted)}"}
             else:
-                data = {"status": "succeeded", "stream_states": {"cursor": len(submitted)}}
+                status = first_status if len(submitted) == 1 else second_status
+                data = {"status": status, "stream_states": {"cursor": len(submitted)}}
+                if status == "failed":
+                    data["error_message"] = "one document failed"
             body = json.dumps({"code": 0, "data": data}).encode()
             writer.write(
                 b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
@@ -189,6 +203,9 @@ async def test_first_import_and_trigger_allow_http_connector_data_callback(monke
         )
         assert first["watch_id"] and first["task_id"] == submitted[0]
         await runtime.sweep()
+        state = await service.store.get_state(first["watch_id"])
+        assert state.task.connector_states == {"cursor": 1}
+        assert state.task.last_status == ("completed" if first_status == "succeeded" else "failed")
         receipt = await execute_round(service.trigger(first["watch_id"]))
         await runtime.sweep()
         state = await service.store.get_state(first["watch_id"])
@@ -197,7 +214,8 @@ async def test_first_import_and_trigger_allow_http_connector_data_callback(monke
         assert submitted[0] != submitted[1]
         assert stream_states == [None, {"cursor": 1}]
         assert state.task.connector_states == {"cursor": 2}
-        assert state.current_run_id is None and state.task.last_status == "completed"
+        assert state.current_run_id is None
+        assert state.task.last_status == ("completed" if second_status == "succeeded" else "failed")
         assert len(await tracker.list_tasks(**OWNER)) == 2
         assert await watch_vfs.read_file(TARGET + "/downloaded.txt", ctx=ctx) == "round 2"
     finally:

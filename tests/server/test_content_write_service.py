@@ -3,7 +3,6 @@
 
 """Service-level tests for content write coordination."""
 
-import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -39,15 +38,38 @@ async def test_global_write_indexes_shared_file_with_conflict_tags(service):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("overview_failure", [None, "enqueue", "write"])
+async def test_directory_acl_after_synchronous_file_write(service):
+    ctx = RequestContext(user=service.user, role=Role.ADMIN)
+    parent = "viking://resources/team"
+    await service.runtime_config_manager.patch_account(ctx.account_id, {"acl": {"enabled": True}})
+    await service.fs.mkdir(parent, ctx=ctx)
+    await service.resources.wait_processed()
+
+    await service.fs.write(f"{parent}/note.md", "Team note", ctx, mode="create", wait=True)
+    saved = await service.fs.set_acl(parent, [], ctx=ctx, acl_mode=AclMode.RESTRICTED)
+    assert saved["acl_mode"] == "restricted"
+    assert (await service.fs.get_acl(parent, ctx=ctx))["acl_mode"] == "restricted"
+
+    status = await service.resources.wait_processed()
+    assert status["Semantic"]["error_count"] == status["Embedding"]["error_count"] == 0
+    report = await service.fs.get_acl(parent, ctx=ctx)
+    assert report["acl_mode"] == "restricted"
+    assert report["direct_entries"] == []
+    ids = [vector_record_id(ctx.account_id, parent, level) for level in (0, 1)]
+    rows = await service.vikingdb_manager.get_strict(ids, ctx=ctx)
+    assert {row["id"]: row["acl_mode"] for row in rows} == dict.fromkeys(ids, "restricted")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("overview_failure", [False, True])
 async def test_write_updates_memory_file_and_parent_overview(
     service, monkeypatch, overview_failure
 ):
+    import asyncio
+    import threading
+
     from openviking.observability.events import get_event_bus
     from openviking.observability.reporting import runtime
-    from openviking.service.task_store import TaskStatus
-    from openviking.service.task_tracker import get_task_tracker
-    from openviking.storage.queuefs import get_queue_manager
 
     load_model = AsyncMock(side_effect=AssertionError("memory write must not call a text model"))
     monkeypatch.setattr(
@@ -73,31 +95,21 @@ async def test_write_updates_memory_file_and_parent_overview(
 
     overview_uri = f"{memory_dir}/.overview.md"
     memory_id = vector_record_id(ctx.account_id, memory_uri, level=2)
-    manager = get_queue_manager()
-    semantic_queue = manager.get_queue(manager.SEMANTIC)
-    queue_storage_write = semantic_queue._async_agfs.write
-    l2_visible_on_refresh_submit = []
+    write_file = service.viking_fs.write_file
+    release_overview = threading.Event()
+    indexed_before_overview = []
 
-    async def observe_overview_enqueue(path, payload, *args, **kwargs):
-        if path == f"{semantic_queue.path}/enqueue" and json.loads(payload)["uri"] == memory_dir:
-            l2_visible_on_refresh_submit.append(
+    async def observe_overview_write(uri, *args, **kwargs):
+        if uri == overview_uri:
+            assert await asyncio.to_thread(release_overview.wait, 5)
+            indexed_before_overview.append(
                 await service.vikingdb_manager.exists(memory_id, ctx=ctx)
             )
-            if overview_failure == "enqueue":
-                raise OSError("semantic queue storage unavailable")
-        return await queue_storage_write(path, payload, *args, **kwargs)
-
-    monkeypatch.setattr(semantic_queue._async_agfs, "write", observe_overview_enqueue)
-    if overview_failure == "write":
-        write_file = service.viking_fs.write_file
-
-        async def reject_overview(uri, *args, **kwargs):
-            if uri == overview_uri:
+            if overview_failure:
                 raise OSError("overview storage unavailable")
-            return await write_file(uri, *args, **kwargs)
+        return await write_file(uri, *args, **kwargs)
 
-        monkeypatch.setattr(service.viking_fs, "write_file", reject_overview)
-
+    monkeypatch.setattr(service.viking_fs, "write_file", observe_overview_write)
     monkeypatch.setattr(runtime, "_reporter", object())
     events = []
     bus = get_event_bus()
@@ -117,12 +129,7 @@ async def test_write_updates_memory_file_and_parent_overview(
         e for e in events if e.event_name == "file_mutation" and e.payload["uri"] == memory_uri
     ]
     assert len(writes) == 1
-    task = await get_task_tracker().get(
-        writes[0].payload["task_id"], ctx.account_id, ctx.user.user_id
-    )
-    assert task is not None
-    assert task.status == TaskStatus.COMPLETED
-    assert task.resource_id == memory_uri
+    assert not writes[0].payload.get("task_id")
     assert "task_id" not in result
     assert writes[0].payload["memory_type"] == "preferences"
     assert writes[0].payload["change_type"] == "modified"
@@ -130,9 +137,11 @@ async def test_write_updates_memory_file_and_parent_overview(
     assert result["context_type"] == "memory"
     assert result["semantic_status"] == "skipped"
     assert result["vector_status"] == "complete"
-    assert result["overview_status"] == ("failed" if overview_failure == "enqueue" else "queued")
-    assert l2_visible_on_refresh_submit == [True]
+    assert result["overview_status"] == "queued"
+    assert not indexed_before_overview
+    release_overview.set()
     await service.resources.wait_processed()
+    assert indexed_before_overview == [True]
     assert await service.vikingdb_manager.exists(memory_id, ctx=ctx)
     stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
     assert visible_content(stored, uri=memory_uri) == "Updated preference"
@@ -697,9 +706,8 @@ class _FakeVikingFS:
         self.tree_entries = []
         self._async_agfs = _FakePathLock()
 
-    async def stat(self, uri: str, ctx=None, skip_count=False):
+    async def stat_raw(self, uri: str, ctx=None):
         del ctx
-        assert skip_count is True
         if uri == self._file_uri or uri in self.content:
             return {"isDir": False}
         if uri == self._root_uri:
@@ -715,6 +723,10 @@ class _FakeVikingFS:
 
     async def _ensure_access_many(self, uris, ctx, *, action):
         del uris, ctx, action
+
+    async def _can_access_many(self, uris, ctx, *, action):
+        del ctx, action
+        return dict.fromkeys(uris, True)
 
     async def delete_temp(self, temp_uri: str, ctx=None):
         del ctx
@@ -845,9 +857,8 @@ class _AnyDirVikingFS:
     def __init__(self, file_uri: str):
         self._file_uri = file_uri
 
-    async def stat(self, uri: str, ctx=None, skip_count=False):
+    async def stat_raw(self, uri: str, ctx=None):
         del ctx
-        assert skip_count is True
         return {"isDir": uri != self._file_uri}
 
 
@@ -1185,20 +1196,28 @@ async def test_set_tags_recursive_directory_updates_descendants(monkeypatch):
 
     class _FakeVectorStore:
         def __init__(self):
-            self.update_calls = []
-            self.directory_update_calls = []
+            self.batch_calls = []
 
         async def fetch_by_uri(self, uri: str, ctx=None):
             del uri, ctx
-            raise AssertionError("recursive tag updates should use store update API")
+            raise AssertionError("recursive tag updates should use store batch update API")
 
-        async def update_search_tags(self, uri: str, tags, *, mode: str, levels=None, ctx=None):
-            del ctx
-            if levels is None:
-                self.update_calls.append((uri, list(tags), mode))
-                return [{"uri": uri}]
-            self.directory_update_calls.append((uri, list(tags), mode, list(levels)))
-            return [{"uri": uri}]
+        async def update_search_tags(
+            self, uri, tags, *, mode: str, levels=None, targets=None, ctx=None
+        ):
+            del levels, ctx
+            self.batch_calls.append(
+                (
+                    [
+                        (item_uri, list(lvls) if lvls is not None else None)
+                        for item_uri, lvls in (targets or [])
+                    ],
+                    list(tags),
+                    mode,
+                    uri,
+                )
+            )
+            return [{"uri": item_uri} for item_uri, _ in (targets or [])]
 
     fake_store = _FakeVectorStore()
     fake_vfs.vector_store = fake_store
@@ -1221,16 +1240,17 @@ async def test_set_tags_recursive_directory_updates_descendants(monkeypatch):
         nested_dir_uri,
         nested_file_uri,
     }
-    assert sorted(fake_store.update_calls) == sorted(
+    assert len(fake_store.batch_calls) == 1
+    targets, called_tags, called_mode, called_scope = fake_store.batch_calls[0]
+    assert called_tags == ["env=prod"]
+    assert called_mode == "append"
+    assert called_scope == root_uri
+    assert sorted(targets) == sorted(
         [
-            (file_uri, ["env=prod"], "append"),
-            (nested_file_uri, ["env=prod"], "append"),
-        ]
-    )
-    assert sorted(fake_store.directory_update_calls) == sorted(
-        [
-            (root_uri, ["env=prod"], "append", [0, 1]),
-            (nested_dir_uri, ["env=prod"], "append", [0, 1]),
+            (file_uri, None),
+            (nested_file_uri, None),
+            (root_uri, [0, 1]),
+            (nested_dir_uri, [0, 1]),
         ]
     )
     assert nested_dir_uri in result["updated_uris"]
@@ -1255,14 +1275,13 @@ async def test_set_tags_recursive_directory_all_missing_vector_records_returns_z
 
     class _FakeVectorStore:
         def __init__(self):
-            self.update_calls = []
+            self.batch_calls = []
 
-        async def update_search_tags(self, uri: str, tags, *, mode: str, levels=None, ctx=None):
-            del ctx
-            if levels is None:
-                self.update_calls.append((uri, list(tags), mode))
-                return []
-            self.update_calls.append((uri, list(tags), mode, list(levels)))
+        async def update_search_tags(
+            self, uri, tags, *, mode: str, levels=None, targets=None, ctx=None
+        ):
+            del levels, ctx
+            self.batch_calls.append((list(targets or []), list(tags), mode, uri))
             return []
 
     fake_store = _FakeVectorStore()
@@ -1280,6 +1299,7 @@ async def test_set_tags_recursive_directory_all_missing_vector_records_returns_z
     assert result["failed_count"] == 0
     assert result["updated_uris"] == []
     assert result["tags_updated"] is False
+    assert len(fake_store.batch_calls) == 1
 
 
 @pytest.mark.asyncio

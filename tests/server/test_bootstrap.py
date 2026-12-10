@@ -14,7 +14,6 @@ import openviking.server.bootstrap as bootstrap
 from openviking.scheduling.expiry.config import ExpiryConfig
 from openviking.server.config import ServerConfig
 from openviking.utils.agfs_utils import resolve_queuefs_mount_point
-from openviking_cli.utils.config.memory_config import SessionAutoCommitConfig
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
 from openviking_cli.utils.config.storage_config import StorageConfig
 
@@ -343,9 +342,8 @@ def test_main_restart_cleans_up_managed_children_and_preserves_launch_command(
         "initialize",
         classmethod(
             lambda cls, **kw: SimpleNamespace(
-                memory=SimpleNamespace(
-                    session_auto_commit=SessionAutoCommitConfig(enabled=False, idle_backend="redis")
-                ),
+                uses_redis_expiry=lambda: False,
+                uses_expiry=lambda: False,
                 expiry=ExpiryConfig(),
             )
         ),

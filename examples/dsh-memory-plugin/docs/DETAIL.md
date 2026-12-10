@@ -1,8 +1,8 @@
-# OpenViking Memory
+# OpenViking Context
 
-Long-term memory for DeepSeek Harness, backed by an [OpenViking](https://github.com/volcengine/OpenViking) server. Works in DeepSeek Harness Desktop and in `dsh web`.
+Persistent context for DeepSeek Harness, backed by an [OpenViking](https://github.com/volcengine/OpenViking) server. Works in DeepSeek Harness Desktop and in `dsh web`.
 
-- **Recall:** before each step that takes your input, relevant memories are added to the conversation.
+- **Recall:** before each step that takes your input, relevant memories and skills are added to the conversation.
 - **Capture:** your messages and the assistant's replies are sent to OpenViking and committed as memories.
 - **Tools and skills:** the model gets the OpenViking tools (`mcp__openviking__search`, `read`, `remember`, `add_skill`, …) and the `openviking-memory`, `openviking-skills` and `ov-experience-memory` skills.
 - **URI protection:** a file tool aimed at a `viking://` path is stopped and pointed at the right OpenViking tool. A `bash` or `pwsh` command that contains one still runs, with a note to the model.
@@ -15,13 +15,19 @@ Prefer `ovcli.conf` to environment variables in Desktop. On macOS, Desktop reads
 
 ## 2. Install
 
-**With the installer (macOS):**
+**With the installer (macOS and Windows):**
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
 ```
 
-It needs Node.js 18 or later. It finds Desktop and installs into it as the `dsh-desktop` harness. Open Desktop once beforehand so its profile exists, and quit it with ⌘Q while the installer runs: closing the window only hides it.
+On Windows (Beta), in PowerShell:
+
+```powershell
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
+It needs Node.js 18 or later (22 or later on Windows). It finds Desktop and installs into it as the `dsh-desktop` harness. Open Desktop once beforehand so its profile exists, and quit it while the installer runs, with ⌘Q on macOS or from its tray icon on Windows: closing the window only hides it.
 
 **From the Plugins page (manual; macOS, Windows and `dsh web`):** Plugins → Add plugin → enter `@openviking/dsh-memory-plugin` → Install, then turn it on if its switch is off. This only adds the plugin: it does not ask for your OpenViking credentials, so do step 1 first.
 
@@ -54,7 +60,7 @@ If something is off, ask the agent to run the `ov-memory-doctor` skill, or run `
 
 ## Uninstall
 
-Plugins → OpenViking Memory → Uninstall. Or, with Desktop quit:
+Plugins → OpenViking Context → Uninstall. Or, with Desktop quit:
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop rm @openviking/dsh-memory-plugin

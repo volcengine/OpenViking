@@ -16,12 +16,15 @@ from openviking.service.mcp_service import MCPToolMount
 router = APIRouter(prefix="/api/v1/mcps", tags=["mcps"])
 
 
-class AddMCPRequest(BaseModel):
+class ValidateMCPRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
     url: str
     headers: dict[str, str] = Field(default_factory=dict)
+
+
+class AddMCPRequest(ValidateMCPRequest):
     target_uri: str | None = None
     wait: bool = False
 
@@ -46,6 +49,7 @@ class InvokeMCPToolRequest(BaseModel):
 
     uri: str
     arguments: dict[str, Any] = Field(default_factory=dict)
+    timeout_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
 class MCPToolMountRequest(BaseModel):
@@ -167,12 +171,15 @@ async def batch_unmount_mcp_tools(
 
 @router.get("/mounts")
 async def list_mcp_mounts(
-    mcp: str = Query(),
+    mcp: str | None = Query(default=None),
     tool: str | None = Query(default=None),
     target_uri: str | None = Query(default=None),
+    status: str | None = Query(default=None, description="Comma-separated mount statuses"),
     ctx: RequestContext = Depends(get_request_context),
 ):
     kwargs = {"target_uri": target_uri} if target_uri is not None else {}
+    if status is not None:
+        kwargs["status"] = status
     result = await get_service().mcps.mounts(mcp, tool, ctx, **kwargs)
     return Response(status="ok", result=result)
 
@@ -220,7 +227,9 @@ async def invoke_mcp_tool(
     body: InvokeMCPToolRequest,
     ctx: RequestContext = Depends(get_request_context),
 ):
-    result = await get_service().mcps.invoke(body.uri, body.arguments, ctx)
+    result = await get_service().mcps.invoke(
+        body.uri, body.arguments, ctx, timeout_seconds=body.timeout_seconds
+    )
     return Response(status="ok", result=result)
 
 
@@ -248,7 +257,7 @@ async def show_mcp(
 
 @router.post("/validate")
 async def validate_mcp(
-    body: AddMCPRequest,
+    body: ValidateMCPRequest,
     _ctx: RequestContext = Depends(get_request_context),
 ):
     result = await get_service().mcps.validate(body.name, body.url, body.headers)

@@ -1,8 +1,3 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act, createElement as h } from 'react';
-import { OpenVikingProvider } from '@openviking/react/client';
-import { FileBrowser } from '@openviking/react/modules/file-browser';
 import {
   deferred,
   mount,
@@ -10,6 +5,11 @@ import {
   recordingFetch,
   settle,
 } from './helpers/module-dom.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { act, createElement as h } from 'react';
+import { OpenVikingProvider } from '@openviking/react/client';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
 
 const directory = 'viking://user/alice/memories/experiences';
 const uri = `${directory}/check.md`;
@@ -189,11 +189,11 @@ test('Source trace shows commit groups and retries only the selected trajectory 
     );
     assert.equal(sourceReads().length, 1);
 
-    await click(dialog().querySelector('button[aria-label="Close dialog"]'));
+    await click(dialog().querySelector('button[aria-label="Close"]'));
     await click(findByText(groups[0], 'button', 'Trajectory details'));
     const latestRequest = messageRequests.at(-1);
     assert.equal(latestRequest.uri, latest);
-    await click(dialog().querySelector('button[aria-label="Close dialog"]'));
+    await click(dialog().querySelector('button[aria-label="Close"]'));
     assert.equal(latestRequest.signal.aborted, true);
     await act(async () =>
       pending.resolve({ items: [{ role: 'user', content: 'Stale message' }] }),

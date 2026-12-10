@@ -7,6 +7,7 @@ import {
   fetchCompileConfigs,
   fetchCompileSkills,
   isCompileName,
+  normalizeCompileName,
   updateCompileConfig,
   fetchCompileTask,
   fetchCompileTasks,
@@ -78,6 +79,7 @@ describe('Compile scheduling APIs', () => {
     const body = {
       compile_name: 'team-wiki',
       from: ['viking://resources/source'],
+      to: 'viking://resources/wiki',
       skill: 'viking://agent/skills/wiki',
       args: { mode_hint: 'summary' },
       auto_update: false,
@@ -101,6 +103,14 @@ describe('Compile scheduling APIs', () => {
     ['汉'.repeat(33), false],
   ])('validates compile name %s', (name, valid) => {
     expect(isCompileName(name)).toBe(valid)
+  })
+
+  it.each([
+    ['  research summary  ', 'research_summary'],
+    ['研发  周报', '研发_周报'],
+    ['weekly-wiki', 'weekly-wiki'],
+  ])('normalizes compile name %s', (name, expected) => {
+    expect(normalizeCompileName(name)).toBe(expected)
   })
 })
 

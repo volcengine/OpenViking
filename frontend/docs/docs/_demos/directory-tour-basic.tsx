@@ -1,4 +1,5 @@
-import { Checkbox, Button } from '#demo-controls';
+import { Checkbox, Button } from '@arco-design/web-react';
+
 import { useCallback, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useLang } from '@rspress/core/runtime';
@@ -69,7 +70,7 @@ export default function DirectoryTourBasic() {
     },
     [missing],
   );
-  const steps = getOpenVikingDirectoryTourSteps(zh ? 'zh-CN' : 'en-US');
+  const steps = getOpenVikingDirectoryTourSteps();
   const rows: FileTreeRow[] = [entry('user', 'Alice', 0, expanded.has('user'))];
   if (expanded.has('user')) {
     rows.push(

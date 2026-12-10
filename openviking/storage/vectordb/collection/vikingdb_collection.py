@@ -19,10 +19,12 @@ from openviking.storage.vectordb.collection.vikingdb_clients import (
 )
 from openviking_cli.utils.logger import get_logger
 
+from .vikingdb_item_collection import VikingDBItemCollectionMixin
+
 logger = get_logger(__name__)
 
 
-class VikingDBCollection(ICollection):
+class VikingDBCollection(VikingDBItemCollectionMixin, ICollection):
     """
     VikingDB collection implementation for private deployment.
 
@@ -116,6 +118,7 @@ class VikingDBCollection(ICollection):
             return {}
 
     def _data_post(self, path: str, data: Dict[str, Any]):
+        data = self._prepare_data_request(path, data)
         response = self.client.do_req("POST", path, req_body=data)
         if response.status_code != 200:
             raise self._build_response_error(response, path)

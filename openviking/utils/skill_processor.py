@@ -50,13 +50,19 @@ from openviking.server.identity import RequestContext
 from openviking.server.local_input_guard import deny_direct_local_skill_input
 from openviking.server.user_config import ResolvedPrivacyConfig
 from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.storage.catalog import declare_item
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.vikingdb_manager import VikingDBManager
 from openviking.telemetry import get_current_telemetry, register_telemetry
+from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.path_safety import safe_join_viking_uri
 from openviking.utils.zip_safe import safe_extract_zip
-from openviking_cli.exceptions import ConflictError, InvalidArgumentError, ResourceExhaustedError
+from openviking_cli.exceptions import (
+    ConflictError,
+    InvalidArgumentError,
+    ResourceExhaustedError,
+)
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -159,6 +165,7 @@ class SkillProcessor:
         lease_ref: Any = None,
         request_id: Optional[str] = None,
         before_hash: Optional[str] = None,
+        as_item: bool = False,
     ) -> Dict[str, Any]:
         """
         Process and store a skill.
@@ -200,6 +207,7 @@ class SkillProcessor:
             lease_ref=lease_ref,
             request_id=request_id,
             before_hash=before_hash,
+            as_item=as_item,
         )
 
     async def process_prepared_skill(
@@ -216,6 +224,7 @@ class SkillProcessor:
         lease_ref: Any = None,
         request_id: Optional[str] = None,
         before_hash: Optional[str] = None,
+        as_item: bool = False,
     ) -> Dict[str, Any]:
         """Store a prepared package and apply privacy changes under its write lease."""
         cleanup_path = preparation.cleanup_path
@@ -253,6 +262,18 @@ class SkillProcessor:
                 before_hash = (previous_history or {}).get("current_revision")
                 if before_hash is None and skill_exists:
                     before_hash = await skill_package_hash(viking_fs, ctx, skill_dir_uri)
+            item_root = None
+            if as_item:
+                declaration = await run_to_completion(
+                    lambda: declare_item(
+                        viking_fs,
+                        skill_dir_uri,
+                        ctx,
+                        new_skill=not skill_exists,
+                        existing_only=skill_exists,
+                    )
+                )
+                item_root = declaration.get("_item_root")
             # Privacy changes finish under the package lease even if installation is cancelled.
             if apply_privacy:
                 skill_dict = await run_to_completion(
@@ -334,6 +355,7 @@ class SkillProcessor:
                     ctx,
                     lease,
                     source_path=skill_dict.get("source_path", ""),
+                    ingest_options=IngestOptions(item_root=item_root) if item_root else None,
                 )
                 lease = None  # The semantic worker owns the handed-off lease.
 
@@ -828,6 +850,7 @@ class SkillProcessor:
         lease: Dict[str, Any],
         *,
         source_path: str = "",
+        ingest_options: IngestOptions | None = None,
     ) -> None:
         from openviking.storage.queuefs import get_queue_manager
         from openviking.storage.queuefs.semantic_msg import SemanticMsg
@@ -848,6 +871,7 @@ class SkillProcessor:
             generation_trigger="skill_ingest",
             propagate_to_parent=False,
             source={"path": source_path},
+            ingest_options=ingest_options,
         )
         try:
             queue_manager = get_queue_manager()

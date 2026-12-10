@@ -37,11 +37,17 @@ for (const mode of ['find', 'grep']) {
       ),
     );
     try {
+      const input = document.querySelector('.ov-file-browser-search__input');
+      await act(() => {
+        Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          'value',
+        ).set.call(input, 'notes');
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
       if (mode === 'grep') {
         await act(() =>
-          document
-            .querySelector('.ov-file-browser-search__summary button')
-            .click(),
+          document.querySelector('.ov-file-browser-search__switch').click(),
         );
         await act(() =>
           [...document.querySelectorAll('[role="option"]')]
@@ -72,14 +78,6 @@ for (const mode of ['find', 'grep']) {
       );
       await act(() => control.click());
       assert.equal(control.checked, true);
-      const input = document.querySelector('.ov-file-browser-search__input');
-      await act(() => {
-        Object.getOwnPropertyDescriptor(
-          window.HTMLInputElement.prototype,
-          'value',
-        ).set.call(input, 'notes');
-        input.dispatchEvent(new window.Event('input', { bubbles: true }));
-      });
       await act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
       await settle();
       const search = fetch.calls.find(

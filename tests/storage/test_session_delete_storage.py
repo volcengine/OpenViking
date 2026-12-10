@@ -14,6 +14,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.service.fs_service import FSService
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
@@ -353,7 +354,10 @@ async def test_resource_rm_authorizes_the_whole_subtree_at_its_root(storage, all
     storage.fs.vector_store = backend
     storage.fs.acl_manager = backend.acl_manager
     service = FSService(viking_fs=storage.fs)
-    monkeypatch.setattr("openviking.service.fs_service.enqueue_directory_refresh", AsyncMock())
+    monkeypatch.setattr(
+        "openviking.service.fs_service.enqueue_directory_refresh",
+        AsyncMock(return_value=(FreshnessAction.NOOP, None)),
+    )
 
     if allowed:
         # Direct deletion still checks the child; FSService authorizes the subtree at its root.

@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
 from .api import CallbackRequest, CallbackStatus, ExpiryError
-from .cache_runtime_store import CacheRuntimeExpiryStore
 from .config import ExpiryConfig
 from .keys import decode_item_id
 from .metrics import ExpiryMetrics
@@ -25,6 +24,7 @@ from .models import (
 )
 from .registry import HandlerBinding
 from .shard_runner import ShardExecution, ShardRunner
+from .store import ExpiryStore
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ class _BucketScan:
 class ExpiryConsumer:
     def __init__(
         self,
-        store: CacheRuntimeExpiryStore,
+        store: ExpiryStore,
         runner: ShardRunner,
         item_type: str,
         binding: HandlerBinding,

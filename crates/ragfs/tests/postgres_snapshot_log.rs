@@ -3,7 +3,10 @@
 //!   --features postgres --test postgres_snapshot_log -- --ignored
 #![cfg(feature = "postgres")]
 
-use ragfs::git::{PostgresSnapshotLogStore, SnapshotLogError, SnapshotLogRow, SnapshotLogStore};
+use ragfs::git::snapshot_log::PathHistoryGeneration;
+use ragfs::git::{
+    CommitIndexStore, PostgresSnapshotLogStore, SnapshotLogError, SnapshotLogRow, SnapshotLogStore,
+};
 use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
 use tokio::sync::Barrier;
@@ -59,11 +62,17 @@ async fn cleanup(account: &str) {
         .connect(&dsn())
         .await
         .unwrap();
-    sqlx::query("DELETE FROM snapshot_log WHERE account = $1")
+    for table in ["snapshot_log", "snapshot_log_generation", "snapshot_commit"] {
+        sqlx::query(&format!(
+            "DELETE FROM {table} WHERE service_name IN ($1, $2) AND account = $3"
+        ))
+        .bind(TEST_SERVICE)
+        .bind("other-service")
         .bind(account)
         .execute(&pool)
         .await
         .unwrap();
+    }
     pool.close().await;
 }
 
@@ -323,18 +332,21 @@ async fn postgres_snapshot_log_bounds_startup_and_read_table_lock_waits() {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query(&format!(
-        "CREATE TABLE {schema}.snapshot_log (LIKE snapshot_log INCLUDING ALL)"
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
+    for table in ["snapshot_log", "snapshot_log_generation", "snapshot_commit"] {
+        sqlx::query(&format!(
+            "CREATE TABLE {schema}.{table} (LIKE {table} INCLUDING ALL)"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
     let mut url = url::Url::parse(&dsn()).unwrap();
     url.query_pairs_mut()
         .append_pair("options", &format!("-c search_path={schema}"));
-    let store = PostgresSnapshotLogStore::connect_with_timeout(TEST_SERVICE, url.as_str(), 1, 5_000, 200)
-        .await
-        .unwrap();
+    let store =
+        PostgresSnapshotLogStore::connect_with_timeout(TEST_SERVICE, url.as_str(), 1, 5_000, 200)
+            .await
+            .unwrap();
     let mut lock = pool.begin().await.unwrap();
     sqlx::query(&format!(
         "LOCK TABLE {schema}.snapshot_log IN ACCESS EXCLUSIVE MODE"
@@ -391,11 +403,10 @@ async fn postgres_snapshot_log_bounds_advisory_lock_and_reuses_pool() {
         .unwrap();
     expect_timeout(store.append_rows_if_latest(&account, "main", None, &rows(1, &["/"]))).await;
     // Another service must append without waiting for this service's lock.
-    let other = PostgresSnapshotLogStore::connect_with_timeout(
-        "other-service", &dsn(), 1, 5_000, 200,
-    )
-    .await
-    .unwrap();
+    let other =
+        PostgresSnapshotLogStore::connect_with_timeout("other-service", &dsn(), 1, 5_000, 200)
+            .await
+            .unwrap();
     other
         .append_rows_if_latest(&account, "main", None, &rows(1, &["/"]))
         .await
@@ -416,6 +427,54 @@ async fn postgres_snapshot_log_bounds_advisory_lock_and_reuses_pool() {
 
 #[tokio::test]
 #[ignore = "requires a real PostgreSQL database"]
+async fn postgres_commit_index_and_generations_are_service_scoped() {
+    let first = store().await;
+    let second = PostgresSnapshotLogStore::connect("other-service", &dsn(), 1, 5_000)
+        .await
+        .unwrap();
+    let account = uuid::Uuid::new_v4().simple().to_string();
+    for store in [&first, &second] {
+        store
+            .append_commit_if_latest(&account, "main", None, &oid(1), &oid(2), 1)
+            .await
+            .unwrap();
+        store
+            .append_rows_if_latest(&account, "main", None, &rows(1, &["/"]))
+            .await
+            .unwrap();
+    }
+    first
+        .prepare_generation(&account, "main", &oid(3))
+        .await
+        .unwrap();
+    first.mark_deleted(&account, &[oid(1)], 2).await.unwrap();
+    first.purge_commits(&account, &[oid(1)]).await.unwrap();
+
+    assert!(first.get_commit(&account, &oid(1)).await.unwrap().is_none());
+    assert_eq!(
+        second
+            .get_commit(&account, &oid(1))
+            .await
+            .unwrap()
+            .unwrap()
+            .deleted_at,
+        None
+    );
+    assert_eq!(second.generation(&account, "main").await.unwrap(), "");
+    assert_eq!(
+        second
+            .load_latest_indexed_commit(&account, "main")
+            .await
+            .unwrap()
+            .unwrap()
+            .1,
+        oid(1)
+    );
+    cleanup(&account).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a real PostgreSQL database"]
 async fn postgres_snapshot_log_deadline_covers_all_batches_and_rolls_back() {
     let pool = PgPoolOptions::new()
         .max_connections(1)
@@ -427,12 +486,14 @@ async fn postgres_snapshot_log_deadline_covers_all_batches_and_rolls_back() {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query(&format!(
-        "CREATE TABLE {schema}.snapshot_log (LIKE snapshot_log INCLUDING ALL)"
-    ))
-    .execute(&pool)
-    .await
-    .unwrap();
+    for table in ["snapshot_log", "snapshot_log_generation", "snapshot_commit"] {
+        sqlx::query(&format!(
+            "CREATE TABLE {schema}.{table} (LIKE {table} INCLUDING ALL)"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
     sqlx::query(&format!(
         "CREATE FUNCTION {schema}.slow_batch() RETURNS trigger LANGUAGE plpgsql AS \
          $$ BEGIN PERFORM pg_sleep(0.3); RETURN NULL; END $$"
@@ -450,9 +511,10 @@ async fn postgres_snapshot_log_deadline_covers_all_batches_and_rolls_back() {
     let mut url = url::Url::parse(&dsn()).unwrap();
     url.query_pairs_mut()
         .append_pair("options", &format!("-c search_path={schema}"));
-    let store = PostgresSnapshotLogStore::connect_with_timeout(TEST_SERVICE, url.as_str(), 1, 5_000, 500)
-        .await
-        .unwrap();
+    let store =
+        PostgresSnapshotLogStore::connect_with_timeout(TEST_SERVICE, url.as_str(), 1, 5_000, 500)
+            .await
+            .unwrap();
     let account = uuid::Uuid::new_v4().simple().to_string();
     let batch: Vec<_> = (0..1001)
         .map(|i| SnapshotLogRow {

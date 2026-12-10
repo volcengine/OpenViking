@@ -1,8 +1,8 @@
-# OpenViking 记忆
+# OpenViking 上下文
 
-基于 [OpenViking](https://github.com/volcengine/OpenViking) 服务端，为 DeepSeek Harness 提供长期记忆。DeepSeek Harness Desktop 和 `dsh web` 均可使用。
+基于 [OpenViking](https://github.com/volcengine/OpenViking) 服务端，为 DeepSeek Harness 提供持久上下文。DeepSeek Harness Desktop 和 `dsh web` 均可使用。
 
-- **召回**：每个带有你输入的步骤开始前，把相关记忆加入对话。
+- **召回**：每个带有你输入的步骤开始前，把相关的记忆和技能加入对话。
 - **捕获**：把你的消息和助手的回复发送到 OpenViking，并提交为记忆。
 - **工具与技能**：模型可以使用 OpenViking 工具（`mcp__openviking__search`、`read`、`remember`、`add_skill` 等），以及 `openviking-memory`、`openviking-skills`、`ov-experience-memory` 三个技能。
 - **URI 保护**：文件工具指向 `viking://` 路径时会被拦下，并提示改用对应的 OpenViking 工具；`bash` 或 `pwsh` 命令里带 `viking://` URI 时照常执行，只给模型附一条提示。
@@ -15,13 +15,19 @@
 
 ## 2. 安装
 
-**通过安装器（macOS）**：
+**通过安装器（macOS 和 Windows）**：
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
 ```
 
-安装器需要 Node.js 18 或更高版本。它会找到 Desktop，作为 `dsh-desktop` harness 安装进去。运行前先打开一次 Desktop 让它创建 profile，安装期间用 ⌘Q 退出 Desktop：关闭窗口只是把它隐藏起来。
+Windows 上（Beta）在 PowerShell 中运行：
+
+```powershell
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
+安装器需要 Node.js 18 或更高版本（Windows 上为 22 或更高）。它会找到 Desktop，作为 `dsh-desktop` harness 安装进去。运行前先打开一次 Desktop 让它创建 profile，安装期间退出 Desktop：macOS 上用 ⌘Q，Windows 上从托盘图标退出。关闭窗口只是把它隐藏起来。
 
 **通过插件页面（手动；macOS、Windows 和 `dsh web`）**：插件 → 添加插件 → 输入 `@openviking/dsh-memory-plugin` → 安装，开关未打开时再打开。这一步只添加插件，不会询问 OpenViking 凭据，所以要先完成第 1 步。
 
@@ -54,7 +60,7 @@ curl -fsSL https://openviking.ai/install | bash
 
 ## 卸载
 
-插件 → OpenViking 记忆 → 卸载。或者在退出 Desktop 后运行：
+插件 → OpenViking 上下文 → 卸载。或者在退出 Desktop 后运行：
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop rm @openviking/dsh-memory-plugin

@@ -1029,6 +1029,36 @@ async def test_vectorize_file_bounds_content_before_enqueue(monkeypatch, content
 
 
 @pytest.mark.asyncio
+async def test_fulltext_content_is_bounded_before_enqueue(monkeypatch):
+    from openviking.storage.viking_vector_index_backend import VIKINGDB_CONTENT_MAX_SIZE
+
+    bounded_content = "中文" * (VIKINGDB_CONTENT_MAX_SIZE // 2)
+    original = bounded_content + "尾部不应入队"
+    queue, fs = DummyQueue(), DummyFS(original)
+    monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
+    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="summary_first", max_input_tokens=1000)
+        ),
+    )
+    ctx = DummyReq()
+    assert await embedding_utils.vectorize_file(
+        file_path="viking://user/default/resources/test.md",
+        summary_dict={"name": "test.md", "summary": "short embedding summary"},
+        parent_uri="viking://user/default/resources",
+        ctx=ctx,
+        file_content=original.encode("utf-8"),
+        materialize_content=True,
+    )
+    msg = queue.items[0]
+    assert msg.message == "short embedding summary"
+    assert msg.context_data["_materialized_content"] == bounded_content
+
+
+@pytest.mark.asyncio
 async def test_index_resource_skips_session_namespace(monkeypatch):
     queue = DummyQueue()
     monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))

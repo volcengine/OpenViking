@@ -1,6 +1,14 @@
+import dayjs from 'dayjs';
+
 import { isRecord } from '../../client/response.js';
 import type { CommandConsoleRecordContent } from '../../components/command-console/index.js';
 import type { ConsoleResultNotice } from './command-messages.js';
+
+function taskUpdatedTime(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value) return undefined;
+  const date = dayjs(value);
+  return date.isValid() ? date.format('YYYY-MM-DD HH:mm:ss') : value;
+}
 
 function grepExcerpt(match: Record<string, unknown>): string | undefined {
   const before: unknown[] = Array.isArray(match.before_context)
@@ -46,9 +54,10 @@ export function formatListResult(
             title: typeof task.task_id === 'string' ? task.task_id : '',
             typeLabel:
               typeof task.status === 'string' ? task.status : undefined,
-            content: [task.task_type, task.updated_at_iso, task.error]
+            metaLabel: [task.task_type, taskUpdatedTime(task.updated_at_iso)]
               .filter((value) => typeof value === 'string' && value.length > 0)
-              .join('\n'),
+              .join(' · '),
+            content: typeof task.error === 'string' ? task.error : undefined,
           };
         }),
       },

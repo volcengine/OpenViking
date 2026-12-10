@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Search endpoints for OpenViking HTTP Server."""
 
-import asyncio
 import math
 from typing import Annotated, Any, Dict, List, Literal, Optional, Sequence, Union
 
@@ -10,6 +9,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi import Response as FastAPIResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from openviking.core.item_search import validate_item_search_request
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
@@ -147,6 +147,8 @@ class FindRequest(BaseModel):
     read_content: bool = False
     telemetry: TelemetryRequest = False
     events_time_decay_protection: Optional[str] = None
+    args: Optional[Dict[str, Any]] = None
+    search_as_item: bool = False
 
     @model_validator(mode="after")
     def _validate_time_decay(self) -> "FindRequest":
@@ -154,6 +156,18 @@ class FindRequest(BaseModel):
         if self.events_time_decay_protection is not None:
             if not self.query.strip() and not self.image_url:
                 raise ValueError("events_time_decay_protection requires a semantic query or image")
+        validate_item_search_request(
+            self.search_as_item,
+            read_content=self.read_content,
+            include_provenance=self.include_provenance,
+            events_time_decay_protection=self.events_time_decay_protection,
+        )
+        self.args = validate_search_args(
+            self.args,
+            search_type="semantic",
+            limit=self.limit or 10,
+            search_as_item=self.search_as_item,
+        )
         return self
 
 
@@ -224,6 +238,7 @@ class SearchRequest(BaseModel):
 
     query: str = ""
     search_type: SearchType = "semantic"
+    search_as_item: bool = False
     image_url: str | list[str] | None = None
     target_uri: Union[str, List[str]] = ""
     context_type: Optional[Union[str, List[str]]] = None
@@ -261,6 +276,13 @@ class SearchRequest(BaseModel):
     @model_validator(mode="after")
     def _validate_mode(self) -> "SearchRequest":
         validate_event_time_decay_request(self.events_time_decay_protection)
+        validate_item_search_request(
+            self.search_as_item,
+            mode=self.mode,
+            read_content=self.read_content,
+            include_provenance=self.include_provenance,
+            events_time_decay_protection=self.events_time_decay_protection,
+        )
         if self.search_type == "keywords":
             if not self.query.strip():
                 raise ValueError("query must not be empty when search_type='keywords'")
@@ -272,6 +294,7 @@ class SearchRequest(BaseModel):
             self.args = validate_search_args(
                 self.args,
                 search_type=self.search_type,
+                search_as_item=self.search_as_item,
                 limit=_resolve_search_limit(self.limit, self.node_limit),
             )
         if self.mode == "list":
@@ -304,16 +327,16 @@ async def _inline_read_content(
         for hit in result.get(category, [])
         if isinstance(hit, dict) and isinstance(hit.get("uri"), str)
     ]
-    semaphore = asyncio.Semaphore(10)
+    if not hits:
+        return result
 
-    async def _read(hit: Dict[str, Any]) -> None:
-        async with semaphore:
-            try:
-                hit["content"] = await service.fs.read_visible(hit["uri"], ctx=ctx)
-            except Exception:
-                pass
-
-    await asyncio.gather(*(_read(hit) for hit in hits))
+    contents = await service.fs.read_visible_many(
+        [hit["uri"] for hit in hits], ctx=ctx, acl_checked=True
+    )
+    for hit in hits:
+        content = contents.get(hit["uri"])
+        if content is not None:
+            hit["content"] = content
     return result
 
 
@@ -369,6 +392,10 @@ class GrepRequest(BaseModel):
     include_tags: bool = False
     before_context: int = Field(default=0, ge=0)
     after_context: int = Field(default=0, ge=0)
+    strict: bool = Field(
+        default=False,
+        description="Scan filesystem content without full-text candidate retrieval; limits still apply.",
+    )
 
 
 class GlobRequest(BaseModel):
@@ -397,7 +424,7 @@ async def find(
         request.since,
         request.until,
         request.time_field,
-        request.tags,
+        None if request.search_as_item else request.tags,
     )
     resolved_target_uri = _resolve_uri_or_uris(request.target_uri, _ctx)
     resolved_image_url = _resolve_image_url(request.image_url, _ctx)
@@ -414,6 +441,11 @@ async def find(
             level=_resolve_levels(request.level) or None,
             image_url=resolved_image_url,
             events_time_decay_protection=request.events_time_decay_protection,
+            **(
+                {"search_as_item": True, "args": request.args, "item_tags": request.tags}
+                if request.search_as_item
+                else {}
+            ),
         ),
     )
     result = execution.result
@@ -505,7 +537,7 @@ async def search(
         request.since,
         request.until,
         request.time_field,
-        request.tags,
+        None if request.search_as_item else request.tags,
     )
     if request.mode == "context":
         return await _search_context(
@@ -521,8 +553,7 @@ async def search(
 
     async def _search():
         session = None
-        # Intent off: skip session.load — SearchService will not scan session either.
-        if request.session_id and service.search.is_intent_enabled():
+        if not request.search_as_item and request.session_id and service.search.is_intent_enabled():
             session = service.sessions.session(_ctx, request.session_id)
             await session.load()
         return await service.search.search(
@@ -541,6 +572,11 @@ async def search(
             image_url=resolved_image_url,
             events_time_decay_protection=request.events_time_decay_protection,
             args=request.args,
+            **(
+                {"search_as_item": True, "item_tags": request.tags}
+                if request.search_as_item
+                else {}
+            ),
         )
 
     execution = await run_operation(
@@ -614,6 +650,7 @@ async def grep(
         include_tags=request.include_tags,
         before_context=request.before_context,
         after_context=request.after_context,
+        strict=request.strict,
     )
     return Response(status="ok", result=result)
 

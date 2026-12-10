@@ -31,14 +31,25 @@ async def test_write_rejects_directory_uri(client_with_resource):
     assert body["error"]["code"] == "INVALID_ARGUMENT"
 
 
-async def test_write_allows_existing_semantic_sidecar_but_rejects_relations(client_with_resource):
+async def test_write_allows_existing_semantic_sidecar_but_rejects_relations(
+    client_with_resource, service
+):
+    from openviking.server.identity import RequestContext, Role
+    from openviking.storage.vector_ids import vector_record_id
+
     client, uri = client_with_resource
 
     overview_resp = await client.post(
         "/api/v1/content/write",
-        json={"uri": f"{uri}/.overview.md", "content": "new content"},
+        json={"uri": f"{uri}/.overview.md", "content": "new content", "wait": True},
     )
     assert overview_resp.status_code == 200
+    assert overview_resp.json()["result"]["vector_status"] == "complete"
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    records = await service.vikingdb_manager.get_strict(
+        [vector_record_id(ctx.account_id, uri, level=1)], ctx=ctx
+    )
+    assert "new content" in records[0]["abstract"]
 
     malformed_resp = await client.post(
         "/api/v1/content/write",
@@ -133,6 +144,153 @@ async def test_write_replaces_resource_and_preserves_manual_conflict_resolution(
         "resolution_basis",
         "resolved_by",
     }
+
+
+@pytest.mark.parametrize(("wait", "defer_processing"), [(True, False), (False, True), (True, True)])
+async def test_single_write_bypasses_tasks_and_queues(
+    client, service, monkeypatch, wait, defer_processing
+):
+    from unittest.mock import AsyncMock, Mock
+
+    from openviking.server.identity import RequestContext, Role
+    from openviking.service.task_tracker import TaskTracker
+    from openviking.storage.queuefs.queue_manager import QueueManager
+
+    create_task = AsyncMock(side_effect=AssertionError("unexpected task registration"))
+    get_queue = Mock(side_effect=AssertionError("unexpected queue access"))
+    monkeypatch.setattr(TaskTracker, "create", create_task)
+    monkeypatch.setattr(QueueManager, "get_queue", get_queue)
+    parent_refresh = AsyncMock()
+    monkeypatch.setattr(
+        "openviking.storage.content_write.enqueue_directory_refresh", parent_refresh
+    )
+    uri = "viking://resources/inline/example.md"
+    content = "An inline write about a blue telescope."
+    response = await client.post(
+        "/api/v1/content/write",
+        json={
+            "uri": uri,
+            "content": content,
+            "wait": wait,
+            "defer_processing": defer_processing,
+        },
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert "task_id" not in result
+    assert result.get("queue_status") is None
+    assert (
+        result["semantic_status"]
+        == result["vector_status"]
+        == ("deferred" if defer_processing else "complete")
+    )
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == content
+    record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
+    if defer_processing:
+        assert not record
+        parent_refresh.assert_not_awaited()
+    else:
+        assert record["abstract"]
+        parent = uri.rsplit("/", 1)[0]
+        parent_refresh.assert_awaited_once()
+        assert parent_refresh.await_args.args == (parent, 1)
+    create_task.assert_not_awaited()
+    get_queue.assert_not_called()
+
+
+async def test_inline_write_observes_worker_breaker(client, service, monkeypatch):
+    from openviking.models.model_error import ModelError, ModelErrorKind
+    from openviking.utils.circuit_breaker import CircuitBreakerOpen
+
+    manager = service._queue_manager
+    worker = manager.get_queue(manager.SEMANTIC)._dequeue_handler
+    embedding = manager.get_queue(manager.EMBEDDING)._dequeue_handler
+    assert worker.inline_embedding_writer == embedding.write_embedding
+
+    checked = []
+
+    def unavailable():
+        checked.append(True)
+        raise CircuitBreakerOpen("provider unavailable")
+
+    breaker = worker._account_breaker(service.user.account_id)
+    monkeypatch.setattr(breaker, "check", unavailable)
+    response = await client.post(
+        "/api/v1/content/write",
+        json={
+            "uri": "viking://resources/inline/shared.md",
+            "content": "shared state",
+            "wait": True,
+        },
+    )
+    assert response.status_code == 503, response.text
+    assert response.json()["error"]["code"] == "UNAVAILABLE"
+    assert checked == [True]
+
+    def quota_exhausted():
+        checked.append("quota")
+        raise CircuitBreakerOpen("quota open") from ModelError(
+            ModelErrorKind.QUOTA_EXHAUSTED,
+            "AccountQuotaExceeded",
+            provider="volcengine",
+            status_code=429,
+        )
+
+    monkeypatch.setattr(breaker, "check", quota_exhausted)
+    quota_response = await client.post(
+        "/api/v1/content/write",
+        json={
+            "uri": "viking://resources/inline/shared.md",
+            "content": "shared state",
+            "wait": True,
+        },
+    )
+    assert quota_response.status_code == 429, quota_response.text
+    assert quota_response.json()["error"]["code"] == "RESOURCE_EXHAUSTED"
+    assert checked == [True, "quota"]
+
+
+async def test_inline_index_failure_preserves_content_and_allows_retry(
+    client, service, monkeypatch
+):
+    from openviking.models.model_error import ModelError, ModelErrorKind
+    from openviking.server.identity import RequestContext, Role
+    from openviking.storage import collection_schemas
+    from openviking.storage.queuefs.semantic_processor import SemanticProcessor
+
+    async def fail_index(*args, **kwargs):
+        raise OSError("index unavailable")
+
+    async def fail_embed_auth(*args, **kwargs):
+        raise ModelError(
+            ModelErrorKind.AUTHENTICATION_ERROR,
+            "Volcengine embedding failed: Error code: 401 - {'error': {'code': 'AuthenticationError', "
+            "'message': \"The API key doesn't exist.\"}}",
+            provider="volcengine",
+            status_code=401,
+            code="AuthenticationError",
+        )
+
+    uri = "viking://resources/inline/retry.md"
+    request = {"uri": uri, "content": "An entry about telescopes.", "wait": True}
+    with monkeypatch.context() as patch:
+        patch.setattr(SemanticProcessor, "_vectorize_single_file", fail_index)
+        response = await client.post("/api/v1/content/write", json=request)
+    assert response.status_code == 500
+    with monkeypatch.context() as patch:
+        patch.setattr(collection_schemas, "embed_compat", fail_embed_auth)
+        auth_response = await client.post("/api/v1/content/write", json=request)
+    assert auth_response.status_code == 401, auth_response.text
+    auth_error = auth_response.json()["error"]
+    assert auth_error["code"] == "UNAUTHENTICATED"
+    assert auth_error["details"]["errors"][0]["code"] == "UNAUTHENTICATED"
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == request["content"]
+    response = await client.post("/api/v1/content/write", json=request)
+    assert response.status_code == 200, response.text
+    record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
+    assert record and record["abstract"]
 
 
 async def test_write_without_wait_is_immediately_readable(client_with_resource):

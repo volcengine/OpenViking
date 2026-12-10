@@ -33,13 +33,21 @@ npm test             # Build the library, then run the Node tests, including the
 npm run build        # Build the library and the static docs
 npm run preview      # Serve the built docs at /ui/
 npm run changeset    # Add a release note for @openviking/react
+npm run pack:react   # Build and pack @openviking/react from an isolated staging directory (dist-only manifest)
+npm run publish:react # Build and publish @openviking/react from an isolated staging directory (dist-only manifest)
 ```
+
+Workspace consumers in this monorepo (such as Console and Workbench with EdenX `experiments.sourceBuild: true` and TypeScript `customConditions: ["source"]`) resolve `@openviking/react` directly to `packages/react/src/` via the `source` export condition and `**/*.less` side-effect declaration. Published npm tarballs and registry metadata strictly follow the `dist/` contract without `src/`, `source` conditions, or `**/*.less` — always pack or publish via `pack:release` / `publish:release` (or `pack:react` / `publish:react`), which stage a clean manifest in a temporary directory without mutating the working tree. Do not run bare `npm publish` directly from `packages/react`.
 
 `dev`, `lint`, `lint:fix`, `typecheck`, `test` and `build` run `npm run build:lib` first, so the docs and the tests consume the library's built output. `npm run check` is an alias for `lint`, and `npm run` lists every script. The library is built into `packages/react/dist/` and the docs into `docs/doc_build/`.
 
 The Node test runner limits each test process to 512 MiB of V8 old space and 16 MiB per semi-space, with at most four test files running concurrently. A separate parent timer stops the test process tree after five minutes (exit code 124), including synchronously blocked workers. On macOS/Linux it kills the isolated process group; on Windows it uses `taskkill /T /F`. Interrupts also stop the test tree. These are test execution guards, not a total RSS limit.
 
 After `npm run build:lib`, run selected tests with `node scripts/test.mjs packages/react/test/viking-bot-directory-errors.test.mjs`. Keep DOM identity and absence assertions boolean, for example `assert.equal(document.activeElement === trigger, true)`: Node's assertion diff can deeply inspect jsdom and React references when DOM objects are passed directly. Simulated user clicks that test focus restoration must call `focus()` before `click()`.
+
+For translation tests, initialize i18next through `@openviking/react/i18n` for public SDK entries or through [the private test helper](packages/react/test/helpers/internal-i18n.mjs) for hooks built by the test runner. Use `changeLanguage` inside React `act` for mounted views. The `locale` prop still controls formatting and layout.
+
+The collapsed notification count uses explicit English `_one` and `_other` forms. A host that overrides only the base key leaves both forms in effect; to customize the English count label, override the two plural forms and keep the `{count}` placeholder.
 
 Pass files, directories or quoted globs after `--` to limit formatting and lint rules; type checking always covers the whole configured projects:
 
@@ -63,7 +71,7 @@ Run commands from `frontend/` and format only the files you changed: the reposit
 - The [UI workflow](../.github/workflows/ui.yml) lints, type-checks, tests and builds the workspace for pull requests and pushes that touch `frontend/**`, through the shared [build action](../.github/actions/build-ui/action.yml).
 - The product documentation workflows ([GitHub Pages](../.github/workflows/docs.yml) and [TOS](../.github/workflows/docs-tos.yml)) also watch `frontend/**`. They build both sites and copy this site's output into the product documentation's `ui/` directory before publishing. On GitHub Pages, `/ui/` is part of the existing complete site artifact; on TOS, it is uploaded to the existing documentation bucket with the existing repository secrets.
 - A branch push does not publish the production website; production publication follows the `main` workflows. The domain, the Pages environment rules and the TOS secrets are repository administration settings.
-- The [release workflow](../.github/workflows/react-release.yml) publishes source changes on `main` as npm betas. A stable release needs a manual workflow run or a matching `react@<version>` tag. Local builds and tests never publish.
+- The [release workflow](../.github/workflows/react-release.yml) publishes source changes on `main` as npm betas. Merging a prepared stable release request into official `main` triggers the stable release after its checks. See the Changesets README for the release workflow. Local builds and tests never publish.
 
 Do not deploy this site as a second independent GitHub Pages site in this repository: a new artifact would replace the product documentation. The deployment rules are in [Static deployment](./AGENTS.md#静态部署).
 

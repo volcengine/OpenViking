@@ -31,7 +31,7 @@ The command returns a `cmp_...` task ID immediately. Use `ov task status <id>` t
 
 ## Reuse a saved compilation
 
-Creation requires a caller-selected `compile_name` and returns it unchanged, prepares and tags the output directory, and does not execute Compile. Each execution returns a new `cmp_...` task ID. The first run is full; later successful runs advance a shared manual/scheduled baseline. Use `/api/v1/compile/create` with scheduling controls in `args` for recurring execution. Saved configurations are independent even when they share an output directory. Ordinary file moves and deletes never update saved configuration.
+Creation requires a caller-selected `compile_name`, converts spaces to underscores, returns the normalized name, prepares and tags the output directory, and does not execute Compile. Each execution returns a new `cmp_...` task ID. The first run is full; later successful runs advance a shared manual/scheduled baseline. Use `/api/v1/compile/create` with scheduling controls in `args` for recurring execution. Saved configurations are independent even when they share an output directory. Ordinary file moves and deletes never update saved configuration.
 
 ## Use Web Studio
 
@@ -64,6 +64,34 @@ Besides compiling source material into new knowledge artifacts with a Skill, `ov
 - The `ov` CLI configured with a connection (`~/.openviking/ovcli.conf`, or a file selected by `OPENVIKING_CLI_CONFIG_FILE`).
 - Paths beginning with `examples/...` are relative to the repository. Download the [OpenViking repository](https://github.com/volcengine/OpenViking) and run the commands from its root.
 - Python 3 for the visualization scripts. The [LLM Wiki script](https://github.com/volcengine/OpenViking/blob/main/examples/compile/graph-show/llm-wiki/wiki_graph.py) also requires the `openviking` Python package.
+
+## Using VikingBot to compile with a Skill that includes scripts
+
+If the Skill needs to run a script during compilation. Choose where the script will run, merge the corresponding settings below into your existing `ov.conf`, and restart VikingBot.
+
+**Run on the host (Direct).** Direct is the default backend. Scripts run with the permissions of the VikingBot process. For a trusted Skill, enable `allow_compile_exec`. If you have explicitly disabled `allow_exec` under the same node, set it back to its default value of `true`.
+
+```json
+{
+  "bot": {
+    "sandbox": {
+      "backends": {
+        "direct": { "allow_compile_exec": true }
+      }
+    }
+  }
+}
+```
+
+**Run in a container (OpenSandbox).** For a locally managed OpenSandbox, start Docker and select the `opensandbox` backend. Make sure the interpreter and commands the script uses are available inside the container.
+
+```json
+{
+  "bot": {
+    "sandbox": { "backend": "opensandbox" }
+  }
+}
+```
 
 ## Related docs
 

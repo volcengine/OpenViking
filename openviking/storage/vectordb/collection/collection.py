@@ -22,6 +22,16 @@ class ICollection(ABC):
     def __init__(self):
         pass
 
+    def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        """Execute Catalog operations; declarations are scoped to an account.
+
+        Inheritance mode configuration applies to the field in the collection.
+        """
+        raise NotImplementedError("Catalog is not supported by this collection")
+
+    def search_item_groups(self, index_name: str, **options: Any) -> Dict[str, Any]:
+        raise NotImplementedError("This collection does not support Item search")
+
     @abstractmethod
     def update(self, fields: Optional[Dict[str, Any]] = None, description: Optional[str] = None):
         raise NotImplementedError
@@ -165,6 +175,14 @@ class ICollection(ABC):
     def upsert_data(self, data_list: List[Dict[str, Any]], ttl=0):
         raise NotImplementedError
 
+    def prepare_upsert_data(self, data_list: List[Dict[str, Any]]) -> Any:
+        """Optional preparation hook for collections with deferred SQL writes."""
+        raise NotImplementedError("Collection does not support prepared upserts")
+
+    def upsert_prepared_data(self, prepared: Any, fields: Optional[Dict[str, Any]] = None) -> Any:
+        """Optional commit hook paired with prepare_upsert_data."""
+        raise NotImplementedError("Collection does not support prepared upserts")
+
     @abstractmethod
     def update_data(self, data_list: List[Dict[str, Any]]):
         raise NotImplementedError
@@ -226,6 +244,16 @@ class Collection:
             "collection must be an instance of CollectionInterface"
         )
         self.__collection: Optional[ICollection] = collection
+
+    def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        if self.__collection is None:
+            raise RuntimeError("Collection is closed")
+        return self.__collection.catalog_execute(request)
+
+    def search_item_groups(self, index_name: str, **kwargs: Any) -> Dict[str, Any]:
+        if self.__collection is None:
+            raise RuntimeError("Collection is closed")
+        return self.__collection.search_item_groups(index_name, **kwargs)
 
     def update(self, fields: Optional[Dict[str, Any]] = None, description: Optional[str] = None):
         """
@@ -629,6 +657,18 @@ class Collection:
         if self.__collection is None:
             raise RuntimeError("Collection is closed")
         return self.__collection.drop_index(index_name)
+
+    def prepare_upsert_data(self, data_list: List[Dict[str, Any]]) -> Any:
+        """Prepare a write on collections supporting deferred SQL commits."""
+        if self.__collection is None:
+            raise RuntimeError("Collection is closed")
+        return self.__collection.prepare_upsert_data(data_list)
+
+    def upsert_prepared_data(self, prepared: Any, fields: Dict[str, Any]) -> Any:
+        """Commit a prepared SQL write with freshly resolved ACL fields."""
+        if self.__collection is None:
+            raise RuntimeError("Collection is closed")
+        return self.__collection.upsert_prepared_data(prepared, fields)
 
     def upsert_data(self, data_list: List[Dict[str, Any]], ttl: Optional[int] = 0) -> Any:
         """

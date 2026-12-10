@@ -39,6 +39,7 @@ from openviking_cli.exceptions import (
     ConflictError,
     FailedPreconditionError,
     InvalidArgumentError,
+    PermissionDeniedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.encryption_config import EncryptionConfig
@@ -92,6 +93,9 @@ def connector_config(monkeypatch):
         lambda: SimpleNamespace(
             connector=config, encryption=EncryptionConfig(local={"root_key": "42" * 32})
         ),
+    )
+    monkeypatch.setattr(
+        connector_delegate_module, "get_openviking_config", config_module.get_openviking_config
     )
     monkeypatch.setattr(
         "openviking.connector.routing.is_git_repo_url",
@@ -537,6 +541,35 @@ async def test_feishu_document_connector_separates_private_auth(
             None,
             id="multiple-prefixes-to-user-root",
         ),
+        *[
+            (path, "viking://resources/x/y", {}, tos_path)
+            for path, tos_path in [
+                ("tos://bucket/a/b/c", "bucket/a/b/c"),
+                ("tos://bucket/", "bucket/"),
+                ("tos://bucket/docs/a?b#c.txt", "bucket/docs/a?b#c.txt"),
+                ("tos://bucket/docs/a%20b.txt", "bucket/docs/a%20b.txt"),
+                ("tos://bucket/docs/a%invalid.txt", "bucket/docs/a%invalid.txt"),
+                ("tos://bucket/docs/a?#", "bucket/docs/a?#"),
+                ("tos://bucket/docs/name@host:443.txt", "bucket/docs/name@host:443.txt"),
+                ("tos://bucket/ a.txt ", "bucket/ a.txt"),
+                ("tos://bucket/中文目录/a b.txt ", "bucket/中文目录/a b.txt"),
+            ]
+        ],
+        pytest.param(
+            "tos://bucket-a/docs/a?b#c%20.txt ",
+            "viking://user/alice/resources",
+            {
+                "args": {
+                    "tos_prefix": [
+                        "tos://bucket-a/docs/a?b#c%20.txt ",
+                        "tos://bucket-b/ manual.pdf ",
+                    ],
+                    "exclude": ["tos://bucket-a/docs/private%?#.txt "],
+                }
+            },
+            None,
+            id="literal-keys-in-multiple-prefixes",
+        ),
     ],
 )
 async def test_add_resource_routes_tos_to_connector(
@@ -572,6 +605,20 @@ async def test_add_resource_routes_tos_to_connector(
     assert queued["meta"]["request"]["submit"]["tos_path"] == tos_path
     assert queued["auth"]["external_request_private"]["api_key"] == "secret"
     assert "secret" not in json.dumps(queued["meta"])
+
+
+@pytest.mark.asyncio
+async def test_connector_import_checks_target_write_before_submit(
+    monkeypatch, connector_config, ctx, service
+):
+    connector_client = SimpleNamespace(submit_doc_add=AsyncMock())
+    _install_connector_dependencies(monkeypatch, _task_tracker(), connector_client)
+    service._viking_fs._ensure_access = AsyncMock(side_effect=PermissionDeniedError("read-only"))
+    with pytest.raises(PermissionDeniedError):
+        await service.add_resource(
+            path="tos://bucket/docs/a.txt", ctx=ctx, to="viking://resources/x/y"
+        )
+    connector_client.submit_doc_add.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -960,12 +1007,14 @@ async def _connector_watch(service, *, auth_state, connector_states=None):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["succeeded", "failed"])
+@pytest.mark.parametrize("has_checkpoint", [True, False])
 async def test_connector_watch_runtime_restores_request_credentials(
     monkeypatch,
     connector_config,
     ctx,
     admission_watch_service,
     status,
+    has_checkpoint,
 ):
     service = admission_watch_service.service
     await service._viking_fs.mkdir("viking://resources/x", ctx=ctx, exist_ok=True)
@@ -985,7 +1034,12 @@ async def test_connector_watch_runtime_restores_request_credentials(
     old_states, new_states = {"cursor": 1}, {"cursor": 2}
     client = SimpleNamespace(
         submit_doc_add=AsyncMock(side_effect=remote_submit),
-        get_task_info=AsyncMock(return_value={"Status": status, "StreamStates": new_states}),
+        get_task_info=AsyncMock(
+            return_value={
+                "Status": status,
+                **({"StreamStates": new_states} if has_checkpoint else {}),
+            }
+        ),
     )
     _install_connector_dependencies(
         monkeypatch, admission_watch_service.tracker, client, discard_monitor=False
@@ -1008,7 +1062,7 @@ async def test_connector_watch_runtime_restores_request_credentials(
     assert submitted["stream_states"] == old_states
     updated = await service._get_watch_manager().get_task(task.task_id)
     assert updated.last_status == ("completed" if status == "succeeded" else "failed")
-    assert updated.connector_states == (new_states if status == "succeeded" else old_states)
+    assert updated.connector_states == (new_states if has_checkpoint else old_states)
     record = await admission_watch_service.tracker.get(
         updated.last_task_id, account_id="acct", user_id="alice"
     )
@@ -1113,14 +1167,20 @@ async def test_add_resource_rejects_invalid_multiple_tos_sources(
 @pytest.mark.parametrize(
     ("path", "args", "message"),
     [
-        ("tos://bucket-a/docs?version=1", {}, "path"),
         ("tos://Bucket-a/docs", {}, "path"),
+        ("tos://bucket_a/docs", {}, "path"),
+        ("tos://ab/docs", {}, "path"),
+        (f"tos://{'a' * 64}/docs", {}, "path"),
         ("tos://bucket-a:443/docs", {}, "path"),
         ("tos://user@bucket-a/docs", {}, "path"),
-        ("tos://bucket-a/docs%2Fv1", {}, "path"),
+        ("tos://user:password@bucket-a/docs", {}, "path"),
+        ("tos://bucket-a /docs", {}, "path"),
         ("tos://bucket-a//docs", {}, "path"),
         ("tos://bucket-a/a\x00b", {}, "path"),
         ("tos://bucket-a/a\x7fb", {}, "path"),
+        ("tos://bucket-a/a\nb", {}, "path"),
+        ("tos://bucket-a/a\rb", {}, "path"),
+        ("tos://bucket-a/a\tb", {}, "path"),
         (
             "tos://bucket-a",
             {"tos_prefix": ["tos://bucket-a"]},
@@ -1131,7 +1191,7 @@ async def test_add_resource_rejects_invalid_multiple_tos_sources(
             {
                 "tos_prefix": [
                     "tos://bucket-a/docs/",
-                    "tos://bucket-b/manual?version=1",
+                    "tos://bucket-b//manual",
                 ]
             },
             r"args\.tos_prefix\[1\]",
@@ -1140,7 +1200,7 @@ async def test_add_resource_rejects_invalid_multiple_tos_sources(
             "tos://bucket-a/docs/",
             {
                 "tos_prefix": ["tos://bucket-a/docs/"],
-                "exclude": ["tos://bucket-a/private#latest"],
+                "exclude": ["tos://bucket-a//private"],
             },
             r"args\.exclude\[0\]",
         ),
@@ -2206,6 +2266,7 @@ async def test_connector_finalization_links_reason_memory_on_success(monkeypatch
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("checkpoint_field", ["StreamStates", "stream_states"])
 @pytest.mark.parametrize(
     ("task_info", "expected_stage", "expected_status", "expected_error"),
     [
@@ -2233,10 +2294,11 @@ async def test_connector_provider_maps_terminal_status(
     expected_status,
     expected_error,
     caplog,
+    checkpoint_field,
 ):
     states = {"documents": {"cursor": {"sync_checkpoint": "2026-09-02T00:00:00+00:00"}}}
-    if expected_status == "completed":
-        task_info = {**task_info, "StreamStates": states}
+    if expected_status in {"completed", "failed"}:
+        task_info = {**task_info, checkpoint_field: states}
     client = SimpleNamespace(get_task_info=AsyncMock(return_value=task_info))
     monkeypatch.setattr(connector_delegate_module, "ConnectorClient", lambda **_kwargs: client)
 
@@ -2251,7 +2313,7 @@ async def test_connector_provider_maps_terminal_status(
     assert outcome.stage == expected_stage
     assert outcome.status == expected_status
     assert outcome.error_message == expected_error
-    if expected_status == "completed":
+    if expected_status in {"completed", "failed"}:
         assert outcome.result["connector_states"] == states
     assert "secret-value" not in caplog.text
 

@@ -7,8 +7,8 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{PgPool, Postgres, QueryBuilder};
 
 use super::store::{
-    ensure_latest_matches, validate_append, validate_service_name, SnapshotLogError, SnapshotLogHit,
-    SnapshotLogLimits, SnapshotLogRow, SnapshotLogStore,
+    ensure_latest_matches, validate_append, validate_service_name, SnapshotLogError,
+    SnapshotLogHit, SnapshotLogLimits, SnapshotLogRow, SnapshotLogStore,
 };
 
 const POSTGRES_INSERT_BATCH_ROWS: usize = 1_000;
@@ -101,6 +101,12 @@ impl PostgresSnapshotLogStore {
             )
             .execute(&pool)
             .await?;
+            sqlx::query("SELECT service_name, account, branch, root FROM snapshot_log_generation LIMIT 0")
+                .execute(&pool)
+                .await?;
+            sqlx::query("SELECT service_name, seq, integrity FROM snapshot_commit LIMIT 0")
+                .execute(&pool)
+                .await?;
             Ok(Self {
                 pool,
                 limits: SnapshotLogLimits::default(),
@@ -137,12 +143,13 @@ impl SnapshotLogStore for PostgresSnapshotLogStore {
         .await
     }
 
-    async fn append_rows_if_latest(
+    async fn append_rows_at_generation(
         &self,
         account: &str,
         branch: &str,
         parent_commit_oid: Option<&str>,
         rows: &[SnapshotLogRow],
+        generation: Option<&str>,
     ) -> Result<(), SnapshotLogError> {
         validate_append(self.limits, account, branch, rows)?;
         with_timeout(self.operation_timeout, async {
@@ -158,12 +165,20 @@ impl SnapshotLogStore for PostgresSnapshotLogStore {
             // checked against the original service/account/branch columns.
             let lock_key = format!(
                 "{}:{}|{}:{}{}",
-                self.service_name.len(), self.service_name, account.len(), account, branch
+                self.service_name.len(),
+                self.service_name,
+                account.len(),
+                account,
+                branch
             );
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
                 .bind(lock_key)
                 .execute(&mut *tx)
                 .await?;
+            let actual = self.lock_generation(&mut tx, account, branch).await?;
+            if let Some(expected) = generation {
+                ensure_latest_matches(Some(expected), Some(&actual))?;
+            }
             let latest = sqlx::query_as::<_, (i64, String)>(
                 "SELECT id, commit_oid FROM snapshot_log \
              WHERE service_name = $1 AND account = $2 AND branch = $3 ORDER BY id DESC LIMIT 1",
@@ -214,7 +229,6 @@ impl SnapshotLogStore for PostgresSnapshotLogStore {
             let rows = sqlx::query_as::<_, (String, i64)>(
                 "SELECT commit_oid, MAX(id) AS last_id FROM snapshot_log \
              WHERE service_name = $1 AND account = $2 AND branch = $3 \
-               AND md5(path) IN (SELECT md5(p) FROM unnest($4::text[]) AS p) \
                AND path = ANY($4::text[]) AND id <= $5 \
              GROUP BY commit_oid ORDER BY last_id DESC LIMIT $6 OFFSET $7",
             )
@@ -238,6 +252,19 @@ impl SnapshotLogStore for PostgresSnapshotLogStore {
         .await
     }
 }
+
+super::commit_index::impl_commit_index!(
+    PostgresSnapshotLogStore,
+    "SELECT branch, seq, commit_oid, parent_oid, tree_oid, committed_at, deleted_at, integrity FROM snapshot_commit",
+    "BEGIN ISOLATION LEVEL READ COMMITTED",
+    " FOR UPDATE", "$1", "$2", "$3", "$4", "($1,$2,$3,$4,$5,$6,$7,$8,$9)"
+);
+
+super::repair::impl_path_history_repair!(
+    PostgresSnapshotLogStore, Postgres, "BEGIN ISOLATION LEVEL READ COMMITTED",
+    "INSERT INTO snapshot_log_generation(service_name,account,branch,root) VALUES($1,$2,$3,'') ON CONFLICT (service_name,account,branch) DO NOTHING",
+    " FOR UPDATE", "convert_to(path, 'UTF8')", "$1", "$2", "$3", "$4"
+);
 
 #[cfg(test)]
 mod tests {

@@ -25,6 +25,7 @@ import {
   createCompileConfig,
   fetchCompileConfig,
   isCompileName,
+  normalizeCompileName,
   fetchCompileTask,
   lookupSubmission,
   updateCompileConfig,
@@ -252,7 +253,7 @@ export function CompileForm({
         ? ''
         : !planName.trim()
           ? t('schedule.nameRequired')
-          : !isCompileName(planName.trim())
+          : !isCompileName(normalizeCompileName(planName))
             ? t('schedule.nameInvalid')
             : '',
     args: (() => {
@@ -393,6 +394,7 @@ export function CompileForm({
           await updateCompileConfig({
             compile_name: compileName,
             from: body.from,
+            to: body.to,
             skill: body.skill,
             instruction: draft.instruction.trim() || null,
             // Args are not editable here; updates replace them, so keep the saved ones.
@@ -429,7 +431,7 @@ export function CompileForm({
         // Saving a plan creates a named configuration and starts no execution.
         await finish(
           await createCompileConfig({
-            compile_name: planName.trim(),
+            compile_name: normalizeCompileName(planName),
             ...request(),
           }),
         )

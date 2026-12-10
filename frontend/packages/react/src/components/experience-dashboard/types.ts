@@ -113,6 +113,8 @@ export interface ExperienceDashboardLabels {
   trajectoryDetails: string;
   copy: string;
   copied: string;
+  copyTrajectoryUri?: string;
+  trajectoryUriCopied?: string;
   copyFailed: string;
 
   empty: string;

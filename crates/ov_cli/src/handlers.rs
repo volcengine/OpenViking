@@ -1,4 +1,4 @@
-use crate::cli::PrivacyCommands;
+use crate::cli::{ItemSearchArgs, PrivacyCommands};
 use crate::client;
 use crate::commands;
 use crate::config::merge_csv_options;
@@ -33,6 +33,8 @@ pub async fn handle_add_resource(
     resource_args: Option<String>,
     tags: Vec<String>,
     tag_mode: String,
+    as_item: bool,
+    item_attrs: Option<Value>,
     acl: Option<Value>,
     ctx: CliContext,
 ) -> Result<()> {
@@ -118,6 +120,8 @@ pub async fn handle_add_resource(
         add_resource_args,
         tags,
         tag_mode,
+        as_item,
+        item_attrs,
         acl,
         ctx.output_format,
         ctx.compact,
@@ -343,28 +347,46 @@ pub async fn handle_add_skill(
 
 pub async fn handle_export(
     uri: String,
-    to: String,
+    to: Option<String>,
     include_vectors: bool,
+    max_part_size: Option<u64>,
+    max_download_mbps: f64,
+    wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
-    let client = ctx.get_client();
+    let client = ctx
+        .get_client()
+        .with_pack_download_mbps(max_download_mbps)?;
     commands::pack::export(
         &client,
         &uri,
-        &to,
+        to.as_deref(),
         include_vectors,
+        max_part_size,
+        wait,
         ctx.output_format,
         ctx.compact,
     )
     .await
 }
 
-pub async fn handle_backup(to: String, include_vectors: bool, ctx: CliContext) -> Result<()> {
-    let client = ctx.get_client();
+pub async fn handle_backup(
+    to: Option<String>,
+    include_vectors: bool,
+    max_part_size: Option<u64>,
+    max_download_mbps: f64,
+    wait: bool,
+    ctx: CliContext,
+) -> Result<()> {
+    let client = ctx
+        .get_client()
+        .with_pack_download_mbps(max_download_mbps)?;
     commands::pack::backup(
         &client,
-        &to,
+        to.as_deref(),
         include_vectors,
+        max_part_size,
+        wait,
         ctx.output_format,
         ctx.compact,
     )
@@ -376,6 +398,7 @@ pub async fn handle_import(
     target_uri: String,
     on_conflict: Option<String>,
     vector_mode: Option<String>,
+    wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -385,6 +408,7 @@ pub async fn handle_import(
         &target_uri,
         on_conflict.as_deref(),
         vector_mode.as_deref(),
+        wait,
         ctx.output_format,
         ctx.compact,
     )
@@ -395,6 +419,7 @@ pub async fn handle_restore(
     file_path: String,
     on_conflict: Option<String>,
     vector_mode: Option<String>,
+    wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -403,6 +428,7 @@ pub async fn handle_restore(
         &file_path,
         on_conflict.as_deref(),
         vector_mode.as_deref(),
+        wait,
         ctx.output_format,
         ctx.compact,
     )
@@ -1636,10 +1662,15 @@ pub async fn handle_find(
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
+    args: Option<String>,
     ctx: CliContext,
 ) -> Result<()> {
     let query = query.unwrap_or_default();
-    if query.trim().is_empty() && image.is_none() {
+    if query.trim().is_empty()
+        && image.is_none()
+        && !item.accepts_empty_query(context_type.as_deref(), tags.as_deref())
+    {
         return Err(Error::Client(
             "Search query or --image must not be empty.".to_string(),
         ));
@@ -1664,6 +1695,9 @@ pub async fn handle_find(
     if let Some(ref context_types) = context_type {
         params.push(format!("--context-type {}", context_types.join(",")));
     }
+    if let Some(ref value) = item.filter {
+        params.push(format!("--filter {}", value));
+    }
     if let Some(ref t) = tags {
         params.push(format!("--tags {}", t.join(",")));
     }
@@ -1672,6 +1706,12 @@ pub async fn handle_find(
     }
     if let Some(ref protection) = events_time_decay_protection {
         params.push(format!("--events-time-decay-protection {}", protection));
+    }
+    if item.search_as_item {
+        params.push("--search-as-item".to_string());
+    }
+    if let Some(ref value) = item.aggregation {
+        params.push(format!("--aggregation {}", value));
     }
     params.push(format!("\"{}\"", query));
     print_command_echo("ov find", &params.join(" "), ctx.config.echo_command);
@@ -1691,6 +1731,8 @@ pub async fn handle_find(
         tags,
         read_content,
         events_time_decay_protection,
+        item,
+        commands::compile::parse_args(args.as_deref())?,
         ctx.output_format,
         ctx.compact,
     )
@@ -1713,11 +1755,15 @@ pub async fn handle_search(
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
     args: Option<String>,
     ctx: CliContext,
 ) -> Result<()> {
     let query = query.unwrap_or_default();
-    if query.trim().is_empty() && image.is_none() {
+    if query.trim().is_empty()
+        && image.is_none()
+        && !item.accepts_empty_query(context_type.as_deref(), tags.as_deref())
+    {
         return Err(Error::Client(
             "Search query or --image must not be empty.".to_string(),
         ));
@@ -1729,6 +1775,11 @@ pub async fn handle_search(
     }
     let args = commands::compile::parse_args(args.as_deref())?;
     validate_search_mode_options(&mode, &uri, read_content)?;
+    if item.search_as_item && mode != "list" {
+        return Err(Error::Client(
+            "--search-as-item requires --mode list.".to_string(),
+        ));
+    }
     let mut params = vec![format!("--uri={}", uri), format!("-n {}", node_limit)];
     if search_type != "semantic" {
         params.push(format!("--search-type {}", search_type));
@@ -1758,6 +1809,9 @@ pub async fn handle_search(
     if let Some(ref context_types) = context_type {
         params.push(format!("--context-type {}", context_types.join(",")));
     }
+    if let Some(ref value) = item.filter {
+        params.push(format!("--filter {}", value));
+    }
     if let Some(ref t) = tags {
         params.push(format!("--tags {}", t.join(",")));
     }
@@ -1772,6 +1826,12 @@ pub async fn handle_search(
             "--args '{}'",
             serde_json::Value::Object(args.clone())
         ));
+    }
+    if item.search_as_item {
+        params.push("--search-as-item".to_string());
+    }
+    if let Some(ref value) = item.aggregation {
+        params.push(format!("--aggregation {}", value));
     }
     params.push(format!("\"{}\"", query));
     print_command_echo("ov search", &params.join(" "), ctx.config.echo_command);
@@ -1794,6 +1854,7 @@ pub async fn handle_search(
         tags,
         read_content,
         events_time_decay_protection,
+        item,
         args,
         ctx.output_format,
         ctx.compact,
@@ -2041,6 +2102,8 @@ pub async fn handle_tree(
 pub async fn handle_mkdir(
     uri: String,
     description: Option<String>,
+    as_item: bool,
+    item_attrs: Option<Value>,
     acl: Option<Value>,
     ctx: CliContext,
 ) -> Result<()> {
@@ -2049,6 +2112,8 @@ pub async fn handle_mkdir(
         &client,
         &uri,
         description.as_deref(),
+        as_item,
+        item_attrs,
         acl,
         ctx.output_format,
         ctx.compact,
@@ -2170,6 +2235,7 @@ pub async fn handle_grep(
     level_limit: i32,
     tags: Vec<String>,
     fields: Option<Vec<String>>,
+    strict: bool,
     ctx: CliContext,
 ) -> Result<()> {
     // Prevent grep from root directory to avoid excessive server load and timeouts
@@ -2189,6 +2255,9 @@ pub async fn handle_grep(
     }
     if ignore_case {
         params.push("-i".to_string());
+    }
+    if strict {
+        params.push("--strict".to_string());
     }
     if after_context > 0 {
         params.push(format!("-a {}", after_context));
@@ -2217,6 +2286,7 @@ pub async fn handle_grep(
         level_limit,
         &tags,
         fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags")),
+        strict,
         ctx.output_format,
         ctx.compact,
     )

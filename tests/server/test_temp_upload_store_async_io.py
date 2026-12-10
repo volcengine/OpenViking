@@ -5,6 +5,7 @@
 import json
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -14,8 +15,26 @@ import pytest
 from openviking.server import temp_upload_store
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, Role
+from openviking.service.task_store import PersistentTaskStore
+from openviking.service.task_tracker import TaskTracker
 from openviking_cli.session.user_id import UserIdentifier
 from tests.utils.watch_fixtures import local_viking_fs
+
+
+@pytest.fixture(autouse=True)
+def no_active_pack_uploads():
+    @asynccontextmanager
+    async def lock_upload_dir(uri, ctx):
+        yield None
+
+    async def task_uses_shared_dir(vfs, uri, ctx):
+        return False
+
+    store = temp_upload_store.TempUploadStore
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(store, "_lock_shared_upload_dir", staticmethod(lock_upload_dir))
+        patches.setattr(store, "_task_uses_shared_dir", staticmethod(task_uses_shared_dir))
+        yield patches
 
 
 class _UploadFile:
@@ -199,7 +218,9 @@ async def test_cleanup_stops_at_first_live_upload(monkeypatch: pytest.MonkeyPatc
             list_calls.append((sort_by, sort_order))
             return [expired_a, expired_b, live]
 
-        async def remove_files(self, uri, recursive=False, ctx=None, auto_pathlock=True):
+        async def remove_files(
+            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
+        ):
             assert auto_pathlock is False
             removed.append(uri)
 
@@ -245,7 +266,9 @@ async def test_cleanup_full_page_expired_clears_due_at(monkeypatch: pytest.Monke
         ):
             return entries
 
-        async def remove_files(self, uri, recursive=False, ctx=None, auto_pathlock=True):
+        async def remove_files(
+            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
+        ):
             removed.append(uri)
 
     monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
@@ -284,7 +307,9 @@ async def test_cleanup_remove_failure_clears_due_at_and_stops(monkeypatch: pytes
         ):
             return [first, second]
 
-        async def remove_files(self, uri, recursive=False, ctx=None, auto_pathlock=True):
+        async def remove_files(
+            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
+        ):
             raise RuntimeError("boom")
 
     monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
@@ -322,7 +347,9 @@ async def test_cleanup_skips_invalid_dirs_by_default(monkeypatch: pytest.MonkeyP
         ):
             return [invalid, expired]
 
-        async def remove_files(self, uri, recursive=False, ctx=None, auto_pathlock=True):
+        async def remove_files(
+            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
+        ):
             removed.append(uri)
 
     monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
@@ -364,7 +391,9 @@ async def test_cleanup_removes_invalid_dirs_when_enabled(monkeypatch: pytest.Mon
         ):
             return [invalid, expired, live]
 
-        async def remove_files(self, uri, recursive=False, ctx=None, auto_pathlock=True):
+        async def remove_files(
+            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
+        ):
             assert auto_pathlock is False
             removed.append(uri)
 
@@ -410,7 +439,9 @@ async def test_cleanup_invalid_dir_remove_failure_does_not_stop_scan(
         ):
             return [invalid, expired]
 
-        async def remove_files(self, uri, recursive=False, ctx=None, auto_pathlock=True):
+        async def remove_files(
+            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
+        ):
             if uri == invalid["uri"]:
                 raise RuntimeError("boom")
             removed.append(uri)
@@ -430,50 +461,71 @@ async def test_cleanup_invalid_dir_remove_failure_does_not_stop_scan(
 
 
 @pytest.mark.asyncio
-async def test_cleanup_removes_expired_buckets_and_stops_at_live(monkeypatch: pytest.MonkeyPatch):
-    store = temp_upload_store.TempUploadStore(
-        SimpleNamespace(temp_upload=SimpleNamespace(ttl_seconds=3600))
-    )
+async def test_cleanup_reads_only_tasks_referenced_by_expired_buckets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, no_active_pack_uploads
+):
+    no_active_pack_uploads.undo()
     _reset_state()
+    vfs = local_viking_fs(tmp_path / "agfs")
+    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: vfs)
+    writer = TaskTracker(PersistentTaskStore(vfs._async_agfs))
+    reader_store = PersistentTaskStore(vfs._async_agfs)
+    reader = TaskTracker(reader_store)
+    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: reader)
+    task_reads = AsyncMock(wraps=reader_store._read)
+    monkeypatch.setattr(reader_store, "_read", task_reads)
+
+    owner = RequestContext(user=UserIdentifier("account-a", "alice"), role=Role.ROOT)
+    cleaner = RequestContext(user=UserIdentifier("account-a", "bob"), role=Role.ROOT)
+    for ctx in (owner, cleaner):
+        await writer.create(
+            "add_resource",
+            "viking://resources/example",
+            account_id=ctx.account_id,
+            user_id=ctx.user.user_id,
+        )
+
     now = time.time()
-    # Two fully-expired hour buckets and one still-live bucket, oldest-first.
-    old_bucket = _bucket_for(now - 3 * 3600)
-    older_bucket = _bucket_for(now - 5 * 3600)
-    live_bucket = _bucket_for(now)  # current hour: not yet past start+3600+ttl
-    entries = [_bucket_entry(older_bucket), _bucket_entry(old_bucket), _bucket_entry(live_bucket)]
-
-    removed: list[str] = []
-
-    class _FakeVfs:
-        async def ls(
-            self,
-            uri,
-            show_all_hidden=False,
-            node_limit=None,
-            sort_by=None,
-            sort_order="asc",
-            ctx=None,
-        ):
-            return entries
-
-        async def remove_files(self, uri, recursive=False, ctx=None, auto_pathlock=True):
-            assert auto_pathlock is False
-            assert recursive is True
-            removed.append(uri)
-
-    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
-
-    listed, scanned, removed_count, next_due = await store._cleanup_shared_uploads(
-        SimpleNamespace(account_id="account-a", user=SimpleNamespace())
+    expired = [_bucket_entry(_bucket_for(now - hours * 3600))["uri"] for hours in (5, 4)]
+    live = _bucket_entry(_bucket_for(now))["uri"]
+    for uri in [*expired, live]:
+        await vfs.write_file_bytes(f"{uri}/fixture/content", b"upload", ctx=owner)
+    store = temp_upload_store.TempUploadStore(
+        ServerConfig(temp_upload=TempUploadConfig(ttl_seconds=3600))
     )
+    listed, scanned, removed, next_due = await store._cleanup_shared_uploads(cleaner)
+    assert (listed, scanned, removed) == (3, 3, 2)
+    assert next_due == temp_upload_store._shared_bucket_start(_bucket_for(now)) + 7200
+    task_reads.assert_not_awaited()
+    for uri in expired:
+        assert not await vfs.exists(uri, ctx=owner)
+    assert await vfs.exists(live, ctx=owner)
 
-    # Both expired buckets removed whole; stops at the live bucket.
-    assert removed == [_bucket_entry(older_bucket)["uri"], _bucket_entry(old_bucket)["uri"]]
-    assert removed_count == 2
-    assert listed == 3
-    # due_at is the live bucket's expiry (bucket_start + 3600 + ttl).
-    live_start = temp_upload_store._shared_bucket_start(live_bucket)
-    assert next_due == pytest.approx(live_start + 3600 + 3600)
+    upload_store = temp_upload_store.TempUploadStore(
+        ServerConfig(temp_upload=TempUploadConfig(ttl_seconds=0))
+    )
+    upload_id = f"{_bucket_for(now - 3 * 3600)}-{uuid.uuid4().hex}"
+    monkeypatch.setattr(temp_upload_store, "_new_shared_upload_id", lambda: upload_id)
+    temp_file_id = await upload_store.save_upload(_UploadFile([b"pack"]), "shared", owner)
+    async with store.hold_pack_upload(temp_file_id, owner) as (directory, lease):
+        task = await writer.create(
+            "pack_import", directory, account_id=owner.account_id, user_id=owner.user.user_id
+        )
+        await store.record_pack_task(directory, task.task_id, owner, lease_ref=lease)
+
+    _, _, removed, _ = await store._cleanup_shared_uploads(cleaner)
+    assert removed == 0
+    assert await vfs.exists(directory, ctx=owner)
+    assert task_reads.await_count == 1
+    assert task_reads.await_args.args[0].endswith(f"/alice/{task.task_id}.json")
+
+    await writer.complete(task.task_id, {}, account_id=owner.account_id, user_id=owner.user.user_id)
+    task_reads.reset_mock()
+    _, _, removed, _ = await store._cleanup_shared_uploads(cleaner)
+    assert removed == 1
+    assert not await vfs.exists(directory, ctx=owner)
+    assert await vfs.exists(live, ctx=owner)
+    assert task_reads.await_count == 1
 
 
 @pytest.mark.asyncio
@@ -505,7 +557,9 @@ async def test_cleanup_buckets_not_starved_by_live_legacy(monkeypatch: pytest.Mo
             # Emulate name-ascending: legacy (1...) before bucket (2...).
             return [live_legacy, expired_bucket]
 
-        async def remove_files(self, uri, recursive=False, ctx=None, auto_pathlock=True):
+        async def remove_files(
+            self, uri, recursive=False, ctx=None, lease_ref=None, auto_pathlock=True
+        ):
             removed.append(uri)
 
     monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
@@ -546,6 +600,34 @@ async def test_read_shared_meta_uses_bucket_path_for_new_id(monkeypatch, tmp_pat
     assert resolved.original_filename == "upload.md"
     assert resolved.content_uri == f"{directory}/content"
     reader.assert_awaited_once_with(f"{directory}/meta", ctx=ctx)
+
+    # Uploads exceeding _SHARED_STORAGE_CHUNK_SIZE stream in bounded chunks and round-trip cleanly.
+    monkeypatch.setattr(temp_upload_store, "_SHARED_STORAGE_CHUNK_SIZE", 8)
+    large_content = b"0123456789abcdefXYZ"
+    chunked_id = await temp_upload_store.TempUploadStore(config).save_upload(
+        _UploadFile([large_content[:10], large_content[10:]]), "shared", ctx
+    )
+    c_bucket, c_leaf = chunked_id.removeprefix("shared_").split("-", 1)
+    c_dir = f"viking://upload/{c_bucket}/{c_leaf}"
+    assert await viking_fs.read_file_bytes(f"{c_dir}/content/0", ctx=ctx) == large_content[:8]
+    assert await viking_fs.read_file_bytes(f"{c_dir}/content/1", ctx=ctx) == large_content[8:16]
+    assert await viking_fs.read_file_bytes(f"{c_dir}/content/2", ctx=ctx) == large_content[16:]
+    chunked_ref = await temp_upload_store.TempUploadStore(config).resolve_shared_reference(
+        chunked_id, ctx
+    )
+    assert chunked_ref.meta["chunk_count"] == 3
+    resolved_chunked = await temp_upload_store.TempUploadStore(config).resolve_for_consume(
+        chunked_id, ctx
+    )
+    try:
+        assert Path(resolved_chunked.local_path).read_bytes() == large_content
+    finally:
+        await resolved_chunked.cleanup()
+
+    async with temp_upload_store.TempUploadStore(config).hold_pack_uploads(
+        [upload_id, chunked_id], ctx
+    ) as leases:
+        assert leases == [(f"viking://upload/{bucket}", None)]
 
 
 @pytest.mark.asyncio

@@ -13,7 +13,7 @@ import time
 from collections import defaultdict
 from collections.abc import AsyncIterator, Callable, Collection
 from copy import deepcopy
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from enum import Enum
 from typing import Any, Dict, List, Optional, Protocol
 
@@ -85,6 +85,8 @@ class StoreOperationResult:
     outcome: StoreOperationOutcome
     code: StoreOperationCode = StoreOperationCode.OK
     message: Optional[str] = None
+    # Set only when this mutation persisted a transition to Task terminal state.
+    task_terminal_status: Optional[TaskStatus] = None
 
     @property
     def accepted(self) -> bool:
@@ -95,8 +97,13 @@ class StoreOperationResult:
         return self.outcome is StoreOperationOutcome.APPLIED
 
     @classmethod
-    def applied(cls, code: StoreOperationCode = StoreOperationCode.OK) -> "StoreOperationResult":
-        return cls(StoreOperationOutcome.APPLIED, code)
+    def applied(
+        cls,
+        code: StoreOperationCode = StoreOperationCode.OK,
+        *,
+        task_terminal_status: Optional[TaskStatus] = None,
+    ) -> "StoreOperationResult":
+        return cls(StoreOperationOutcome.APPLIED, code, task_terminal_status=task_terminal_status)
 
     @classmethod
     def noop(
@@ -1468,7 +1475,7 @@ class PersistentTaskStore(TaskWorkStore):
                     except BaseException:
                         self._cleanup_scan = None
                         raise
-                    deleted.append(DeletedTask(task_id, account_id, user_id))
+                    deleted.append(DeletedTask(task_id, account_id, user_id, task.task_type))
         return DeleteExpiredResult(tuple(deleted), scanned, scan_complete)
 
     def snapshot_task_stats(self) -> TaskStatsSnapshot:
@@ -1528,6 +1535,11 @@ class PersistentTaskStore(TaskWorkStore):
                 append_task_events(candidate, previous)
                 snapshot = deepcopy(candidate)
             await self._write_task_and_publish(snapshot, owner, candidate, work_set)
+            if (
+                previous.status not in TERMINAL_TASK_STATUSES
+                and candidate.status in TERMINAL_TASK_STATUSES
+            ):
+                mutation = replace(mutation, task_terminal_status=candidate.status)
             return mutation
 
     async def _mutate_work(
@@ -1608,7 +1620,14 @@ class PersistentTaskStore(TaskWorkStore):
             assert candidate_task is not None
             assert candidate_work_set is not None
             await self._write_task_and_publish(snapshot, owner, candidate_task, candidate_work_set)
-            return StoreOperationResult.applied()
+            return StoreOperationResult.applied(
+                task_terminal_status=(
+                    candidate_task.status
+                    if previous.status not in TERMINAL_TASK_STATUSES
+                    and candidate_task.status in TERMINAL_TASK_STATUSES
+                    else None
+                )
+            )
 
     async def _write_task_and_publish(
         self,

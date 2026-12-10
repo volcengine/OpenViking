@@ -6,7 +6,7 @@ from typing import Any, Dict, Literal, Optional
 from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_content_target_uri, validate_request_viking_uri
@@ -116,6 +116,7 @@ class AddSkillRequest(BaseModel):
     data: Any = None
     temp_file_id: Optional[str] = None
     skills: list[str] = Field(default_factory=list)
+    as_item: StrictBool = False
     list_only: bool = False
     wait: bool = False
     timeout: float | None = Field(
@@ -184,6 +185,8 @@ async def temp_upload(
             tag_mode=signed.tag_mode,
             parse_mode=signed.parse_mode,
             acl=signed.acl,
+            as_item=signed.as_item,
+            **({"item_attrs": signed.item_attrs} if signed.item_attrs is not None else {}),
         )
 
     try:
@@ -290,6 +293,7 @@ async def add_skill(
                 _ctx,
                 names=request.skills,
                 list_only=request.list_only,
+                as_item=request.as_item,
                 wait=request.wait,
                 target_uri=target_uri,
                 source_metadata=source_metadata,

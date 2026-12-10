@@ -14,7 +14,7 @@ import uuid
 
 import pytest
 
-from openviking.privacy.global_policy import UserGlobalPolicyService
+from openviking.privacy.data_policy import UserDataPolicyService
 from openviking.pyagfs import get_binding_client
 from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
@@ -199,7 +199,7 @@ async def test_global_snapshot_shows_only_shared_changes(snapshot_env):
         "---\ntype: global-access-policy\nschema_version: 1\ndefault: deny\nrules:\n"
         "  - effect: allow\n    path: resources/shared.md\n    recursive: false\n---\n"
     )
-    vfs.set_global_policy_service(UserGlobalPolicyService(vfs))
+    vfs.set_data_policy_service(UserDataPolicyService(vfs))
     assert (await vfs.commit(message="snapshot", paths=[uri], ctx=ctx))["changed"] == 2
     page = await FSService(viking_fs=vfs).diff_paths([uri], from_ref=None, to_ref="main", ctx=ctx)
     assert page["changes"] == [{"uri": f"{uri}/shared.md", "change_type": "added"}]

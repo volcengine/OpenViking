@@ -8,7 +8,7 @@ export default function FileBrowserActionBarBasic() {
     <div style={{ width: '100%', maxWidth: 352, display: 'grid', gap: 12 }}>
       <FileBrowserActionBar
         locale={componentLocale}
-        agentConnect={{ apiKey: 'demo-api-key', locale: componentLocale }}
+        agentConnect={{ apiKey: 'demo-api-key' }}
         onImportResources={() => {}}
       />
       <FileBrowserActionBar
@@ -17,7 +17,7 @@ export default function FileBrowserActionBarBasic() {
       />
       <FileBrowserActionBar
         locale={componentLocale}
-        agentConnect={{ apiKey: 'demo-api-key', locale: componentLocale }}
+        agentConnect={{ apiKey: 'demo-api-key' }}
       />
     </div>
   );

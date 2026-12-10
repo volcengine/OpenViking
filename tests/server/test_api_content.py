@@ -18,7 +18,7 @@ from openviking.server.routers.content import (
     batch_write,
 )
 from openviking.service.task_tracker import get_task_tracker
-from openviking_cli.exceptions import ConflictError, PermissionDeniedError
+from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_api_resources import _wait_task_terminal
 
@@ -102,7 +102,8 @@ async def test_write_processing_mode_and_deferred_snapshot(client, service, requ
     assert result["vector_status"] == "complete"
 
 
-async def test_read_content(client, service, monkeypatch):
+@pytest.mark.parametrize("raw", [False, True])
+async def test_read_content(client, service, monkeypatch, raw):
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     legacy_uri = "viking://resources/业务 域/章节 一.md"
     encoded_uri = "viking://resources/业务%20域/章节%20一.md"
@@ -136,9 +137,47 @@ async def test_read_content(client, service, monkeypatch):
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "NOT_FOUND"
 
-    reader = AsyncMock(side_effect=[PermissionDeniedError("denied"), "legacy content"])
+    # Known binary extensions are rejected without storage I/O (raw=False/True);
+    # directory URIs keep directory errors and text (.ts) stays readable.
+    pdf_uri = "viking://resources/binary-check/report.pdf"
+    ts_uri = "viking://resources/binary-check/app.ts"
+    dir_uri = "viking://resources/binary-check/subdir"
+    await service.viking_fs.write_file_bytes(ts_uri, "中文\n".encode("gbk"), ctx=ctx)
+    await service.viking_fs.mkdir(dir_uri, ctx=ctx, exist_ok=True)
+
+    with monkeypatch.context() as mp:
+        agfs_stat = AsyncMock(side_effect=AssertionError("must not stat known binary"))
+        agfs_read = AsyncMock(side_effect=AssertionError("must not read known binary"))
+        mp.setattr(service.viking_fs._async_agfs, "stat", agfs_stat)
+        mp.setattr(service.viking_fs._async_agfs, "read", agfs_read)
+        resp = await client.get("/api/v1/content/read", params={"uri": pdf_uri, "raw": raw})
+        assert resp.status_code == 400
+        err = resp.json()["error"]
+        assert err["code"] == "INVALID_ARGUMENT"
+        assert err["details"] == {"resource": pdf_uri, "expected": "text", "actual": "binary"}
+        assert "GET /api/v1/content/download" in err["message"]
+        assert f'ov get "{pdf_uri}" "./report.pdf"' in err["message"]
+        assert await service.fs.read_visible_many([pdf_uri], ctx=ctx) == {}
+        agfs_stat.assert_not_awaited()
+        agfs_read.assert_not_awaited()
+
+    dir_resp = await client.get("/api/v1/content/read", params={"uri": dir_uri, "raw": raw})
+    assert dir_resp.status_code == 400
+    dir_err = dir_resp.json()["error"]
+    assert dir_err["code"] == "INVALID_ARGUMENT"
+    assert "Directory URI is not readable as a file" in dir_err["message"]
+    assert "List it first, then read a file URI." in dir_err["message"]
+    assert dir_err["details"] == {"resource": dir_uri, "expected": "file", "actual": "directory"}
+
+    ts_resp = await client.get("/api/v1/content/read", params={"uri": ts_uri, "raw": raw})
+    assert ts_resp.status_code == 200 and ts_resp.json()["result"] == "中文\n"
+    assert await service.fs.read_visible_many([ts_uri, pdf_uri], ctx=ctx) == {ts_uri: "中文\n"}
+
+    reader = AsyncMock(side_effect=[PermissionDeniedError("denied"), b"legacy content"])
+    # Deny both the text and bounded binary read paths without allowing a legacy fallback.
     monkeypatch.setattr(service.viking_fs, "read_file", reader)
-    resp = await client.get("/api/v1/content/read", params={"uri": encoded_uri})
+    monkeypatch.setattr(service.viking_fs, "read_file_bytes", reader)
+    resp = await client.get("/api/v1/content/read", params={"uri": encoded_uri, "raw": raw})
     assert resp.status_code == 403
     assert resp.json()["error"]["code"] == "PERMISSION_DENIED"
     reader.assert_awaited_once()
@@ -174,24 +213,6 @@ async def test_read_memory_uses_visible_projection_and_raw_bypasses_it(
     assert live.status_code == 200
     assert live.json()["result"] == "live context"
     live_read.assert_awaited_once()
-
-
-async def test_read_directory_uri_returns_invalid_argument(client_with_resource):
-    client, uri = client_with_resource
-
-    resp = await client.get("/api/v1/content/read", params={"uri": uri})
-
-    assert resp.status_code == 400
-    body = resp.json()
-    assert body["status"] == "error"
-    assert body["error"]["code"] == "INVALID_ARGUMENT"
-    assert "Directory URI is not readable as a file" in body["error"]["message"]
-    assert "List it first, then read a file URI." in body["error"]["message"]
-    assert body["error"]["details"] == {
-        "resource": uri,
-        "expected": "file",
-        "actual": "directory",
-    }
 
 
 @pytest.mark.parametrize("uri", ["viking://temp/generated", "viking://queue/tasks"])
@@ -310,7 +331,7 @@ async def test_directory_index_preserves_summaries_and_tags(client, service):
     )
 
 
-async def test_tagged_output_snapshots_writes_and_blocks_resource_replacement(client, service):
+async def test_tagged_output_snapshots_writes(client, service):
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     parent = "viking://resources/tagged-output-parent"
     output = f"{parent}/output"
@@ -335,11 +356,6 @@ async def test_tagged_output_snapshots_writes_and_blocks_resource_replacement(cl
     assert await service.viking_fs.show(history["versions"][0]["oid"], path=uri, ctx=ctx) == (
         b"tagged output"
     )
-    for destination in (output, uri, parent):
-        with pytest.raises(ConflictError, match="tagged Compile output"):
-            await service.resources._ensure_resource_target_available(destination, ctx)
-    await service.resources._ensure_resource_target_available(parent, ctx, is_parent=True)
-    await service.resources._ensure_resource_target_available(f"{output}-sibling", ctx)
 
 
 async def test_reindex_request_validation(client_with_resource):
