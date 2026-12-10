@@ -19,7 +19,7 @@ from uuid import uuid4
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import and_, bindparam, case, delete, func, insert, or_, select, tuple_, update
+from sqlalchemy import and_, bindparam, case, delete, func, insert, or_, select, update
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import (
@@ -28,27 +28,27 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.orm import undefer
 
 from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH
 from openviking.observability.reporting.facts import report_registry_change
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
-    AccountRestoreOperation,
-    AccountRestoreRecord,
     AccountStateExport,
     AccountSummary,
     AccountUserState,
     AuthSnapshot,
     DeletionRecord,
+    GroupCreate,
     GroupSummary,
     TrustedAuthSnapshot,
+    UserCreate,
+    UserRoleChange,
     UsersPage,
     UserSummary,
     frozen_file_uri,
     update_frozen_files,
     validate_frozen_files,
-    validate_restore_batch,
+    validate_write_batch,
 )
 from openviking.server.account_stores.sql_schema import (
     Account,
@@ -58,8 +58,6 @@ from openviking.server.account_stores.sql_schema import (
     User,
 )
 from openviking.server.identity import (
-    ACCOUNT_USER_ASSIGNABLE_ROLES,
-    ACCOUNT_USER_CREATION_ROLES,
     Role,
 )
 from openviking.storage.sql_runtime import (
@@ -79,7 +77,6 @@ from openviking_cli.exceptions import (
 )
 from openviking_cli.session.user_id import (
     validate_account_id,
-    validate_identifier_part,
     validate_user_id,
 )
 from openviking_cli.utils.config.config_utils import normalize_service_name
@@ -102,51 +99,6 @@ def _validate(value: str, validator, name: str, max_length: int = 64) -> None:
         raise InvalidArgumentError(error)
     if len(value) > max_length:
         raise InvalidArgumentError(f"{name} must not exceed {max_length} characters.")
-
-
-def _validate_role(role: str) -> Role:
-    if role == Role.ROOT:
-        raise PermissionDeniedError("Account users cannot be assigned ROOT")
-    if role not in ACCOUNT_USER_ASSIGNABLE_ROLES:
-        raise InvalidArgumentError("Account user role must be user or admin.")
-    return Role(role)
-
-
-def _validate_creation_role(role: str) -> Role:
-    """Role accepted when creating an account user; GLOBAL is creation-only."""
-    if role == Role.ROOT:
-        raise PermissionDeniedError("Account users cannot be assigned ROOT")
-    if role not in ACCOUNT_USER_CREATION_ROLES:
-        raise InvalidArgumentError("Account user role must be user, admin, or global.")
-    return Role(role)
-
-
-def validate_sql_restore_batch(
-    operation: AccountRestoreOperation, records: list[AccountRestoreRecord]
-) -> None:
-    """Validate SQL restore input before opening a transaction or invalidating Redis."""
-    validate_restore_batch(operation, records)
-    for record in records:
-        if "user_id" in record:
-            _validate(
-                record["user_id"],
-                validate_user_id,
-                "user_id",
-                64 if operation == "create_user" else _SQL_IDENTIFIER_MAX_LENGTH,
-            )
-        if "group_id" in record:
-            _validate(
-                record["group_id"],
-                lambda value: validate_identifier_part(value, "group_id"),
-                "group_id",
-                _SQL_IDENTIFIER_MAX_LENGTH,
-            )
-        if operation == "create_user":
-            _validate_creation_role(record["role"])
-        elif operation == "set_role":
-            _validate_role(record["role"])
-        elif operation == "set_frozen_file":
-            frozen_file_uri(record["user_id"], record["path"])
 
 
 def _like_pattern(pattern: str) -> str:
@@ -844,176 +796,132 @@ class SQLAccountStore(AccountStore):
         except IntegrityError as exc:
             raise AlreadyExistsError(account_id, "account") from exc
 
-    async def restore_batch(
-        self,
-        account_id: str,
-        operation: AccountRestoreOperation,
-        records: list[AccountRestoreRecord],
-    ) -> None:
-        """Commit at most 100 identity/membership rows under one account lock."""
-        validate_sql_restore_batch(operation, records)
-        if not records:
+    def _user_values(self, account, record: UserCreate) -> dict:
+        return {
+            "service_name": self._service_name,
+            "account_pk": account.account_pk,
+            "user_id": record.user_id,
+            "role": record.role,
+        }
+
+    async def _find_create_conflict(
+        self, session: AsyncSession, account_pk: int, model, identifiers: list[str]
+    ) -> str | None:
+        """Diagnose a rolled-back INSERT with a tenant-scoped, non-locking read."""
+        identifier = model.user_id if model is User else model.group_id
+        existing = set(
+            (
+                await session.scalars(
+                    select(identifier).where(
+                        model.service_name == self._service_name,
+                        model.account_pk == account_pk,
+                        identifier.in_(identifiers),
+                    )
+                )
+            ).all()
+        )
+        return next((identifier for identifier in identifiers if identifier in existing), None)
+
+    async def create_users(self, account_id: str, users: list[UserCreate]) -> None:
+        validate_write_batch(users, UserCreate)
+        if not users:
             return
+        identifiers = [record.user_id for record in users]
+        account_pk = None
         try:
             async with self._transaction() as session:
                 account = await self._lock_account(session, account_id)
                 self._require_active(account)
-                scope = {"service_name": self._service_name, "account_pk": account.account_pk}
-                if operation in {"create_user", "create_group"}:
-                    model = User if operation == "create_user" else Group
-                    # Core executemany avoids one INSERT/returned auto-increment key
-                    # per ORM object; later membership batches read the real keys.
-                    await session.execute(
-                        insert(model.__table__), [{**scope, **record} for record in records]
-                    )
-                elif operation == "set_role":
-                    users = await self._restore_batch_users(session, account, records)
-                    roles = {}
-                    for record in records:
-                        user_id, role = record["user_id"], record["role"]
-                        user = users.get(user_id)
-                        if user is None:
-                            raise NotFoundError(user_id, "user")
-                        self._require_active(user)
-                        if user.role == Role.GLOBAL:
-                            raise InvalidArgumentError(
-                                "GLOBAL identities cannot change roles; delete and recreate instead."
-                            )
-                        roles[user_id] = role
-                    admin_delta = sum(
-                        int(role == Role.ADMIN) - int(users[user_id].role == Role.ADMIN)
-                        for user_id, role in roles.items()
-                    )
-                    if admin_delta < 0:
-                        count = await self._count_active_admins(session, account)
-                        if count + admin_delta <= 0:
-                            raise FailedPreconditionError(
-                                "Cannot demote the last active account admin"
-                            )
-                    for user_id, role in roles.items():
-                        users[user_id].role = role
-                elif operation == "set_frozen_file":
-                    users = await self._restore_batch_users(session, account, records, frozen=True)
-                    for record in records:
-                        user_id, frozen = record["user_id"], record["frozen"]
-                        user = users.get(user_id)
-                        if user is None:
-                            raise NotFoundError(user_id, "user")
-                        if frozen:
-                            self._require_active(user)
-                            if user.role != Role.USER:
-                                raise PermissionDeniedError("Frozen files require a USER target")
-                        paths = update_frozen_files(
-                            json.loads(user.frozen_files) if user.frozen_files is not None else [],
-                            user_id,
-                            frozen_file_uri(user_id, record["path"]),
-                            frozen,
-                        )
-                        user.frozen_files = json.dumps(paths) if paths else None
-                else:
-                    await self._restore_batch_members(session, account, operation, records)
+                account_pk = account.account_pk
+                await session.execute(
+                    insert(User.__table__), [self._user_values(account, record) for record in users]
+                )
         except IntegrityError as exc:
-            if operation not in {"create_user", "create_group"}:
+            # Unique constraints reject conflicts atomically without a precheck.
+            # Save the PK before rollback expires ORM state; diagnose without taking locks.
+            if account_pk is None:
                 raise
-            kind = "user" if operation == "create_user" else "group"
-            raise AlreadyExistsError("account restore batch", kind) from exc
+            async with self._session_factory() as session:
+                conflict = await self._find_create_conflict(session, account_pk, User, identifiers)
+            if conflict is None:
+                raise
+            raise AlreadyExistsError(conflict, "user") from exc
 
-    async def _restore_batch_users(self, session, account, records, *, frozen=False):
-        return {
-            user.user_id: user
-            for user in (
-                await session.scalars(
-                    select(User)
-                    .options(*([undefer(User.frozen_files)] if frozen else []))
-                    .where(
-                        User.service_name == self._service_name,
-                        User.account_pk == account.account_pk,
-                        User.user_id.in_(sorted({record["user_id"] for record in records})),
-                    )
-                    .order_by(User.user_pk)
-                    .with_for_update()
-                )
-            ).all()
-        }
-
-    async def _restore_batch_members(self, session, account, operation, records):
-        groups = {
-            group.group_id: group
-            for group in (
-                await session.scalars(
-                    select(Group)
-                    .where(
-                        Group.service_name == self._service_name,
-                        Group.account_pk == account.account_pk,
-                        Group.group_id.in_(sorted({record["group_id"] for record in records})),
-                    )
-                    .order_by(Group.group_pk)
-                    .with_for_update()
-                )
-            ).all()
-        }
-        users = await self._restore_batch_users(session, account, records)
-        pairs = set()
-        for record in records:
-            group = groups.get(record["group_id"])
-            if group is None:
-                raise NotFoundError(record["group_id"], "group")
-            user = users.get(record["user_id"])
-            if operation == "add_member":
-                if user is None:
-                    raise NotFoundError(record["user_id"], "user")
-                self._require_active(user)
-            if user is not None:
-                pairs.add((group.group_pk, user.user_pk))
-        if not pairs:
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        validate_write_batch(changes, UserRoleChange, user_id_max_length=_SQL_IDENTIFIER_MAX_LENGTH)
+        if not changes:
             return
-        predicate = (
-            GroupMember.service_name == self._service_name,
-            GroupMember.account_pk == account.account_pk,
-            tuple_(GroupMember.group_pk, GroupMember.user_pk).in_(sorted(pairs)),
-        )
-        if operation == "remove_member":
-            await session.execute(delete(GroupMember).where(*predicate))
-        else:
-            existing = set(
-                (
-                    await session.execute(
-                        select(GroupMember.group_pk, GroupMember.user_pk).where(*predicate)
+        async with self._transaction() as session:
+            # In MySQL RR, acquire this lock before any non-locking read establishes
+            # the transaction snapshot, so the admin count sees the previous writer's commit.
+            account = await self._lock_account(session, account_id)
+            self._require_active(account)
+            users = {
+                user.user_id: user
+                for user in (
+                    await session.scalars(
+                        select(User)
+                        .where(
+                            User.service_name == self._service_name,
+                            User.account_pk == account.account_pk,
+                            User.user_id.in_([record.user_id for record in changes]),
+                        )
+                        .order_by(User.user_pk)
+                        .with_for_update()
                     )
                 ).all()
-            )
-            if added := pairs - existing:
+            }
+            delta = 0
+            for record in changes:
+                user = users.get(record.user_id)
+                if user is None:
+                    raise NotFoundError(record.user_id, "user")
+                self._require_active(user)
+                if user.role == Role.GLOBAL:
+                    raise InvalidArgumentError(
+                        "GLOBAL identities cannot change roles; delete and recreate instead."
+                    )
+                delta += int(record.role == Role.ADMIN) - int(user.role == Role.ADMIN)
+            # Keep COUNT after the account lock and locking user reads above; moving
+            # a consistent read before the lock can invalidate last-admin protection.
+            if delta < 0 and await self._count_active_admins(session, account) + delta <= 0:
+                raise FailedPreconditionError("Cannot demote the last active account admin")
+            for record in changes:
+                users[record.user_id].role = record.role
+
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        validate_write_batch(groups, GroupCreate)
+        if not groups:
+            return
+        identifiers = [record.group_id for record in groups]
+        account_pk = None
+        try:
+            async with self._transaction() as session:
+                account = await self._lock_account(session, account_id)
+                self._require_active(account)
+                account_pk = account.account_pk
                 await session.execute(
-                    insert(GroupMember.__table__),
+                    insert(Group.__table__),
                     [
                         {
                             "service_name": self._service_name,
                             "account_pk": account.account_pk,
-                            "group_pk": group_pk,
-                            "user_pk": user_pk,
+                            "group_id": record.group_id,
                         }
-                        for group_pk, user_pk in sorted(added)
+                        for record in groups
                     ],
                 )
+        except IntegrityError as exc:
+            if account_pk is None:
+                raise
+            async with self._session_factory() as session:
+                conflict = await self._find_create_conflict(session, account_pk, Group, identifiers)
+            if conflict is None:
+                raise
+            raise AlreadyExistsError(conflict, "group") from exc
 
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
-        _validate(user_id, validate_user_id, "user_id")
-        role = _validate_creation_role(role)
-        try:
-            async with self._transaction() as session:
-                account = await self._lock_account(session, account_id)
-                self._require_active(account)
-                session.add(
-                    User(
-                        service_name=self._service_name,
-                        account_pk=account.account_pk,
-                        user_id=user_id,
-                        role=role,
-                    )
-                )
-                await session.flush()
-        except IntegrityError as exc:
-            raise AlreadyExistsError(user_id, "user") from exc
+        await self.create_users(account_id, [UserCreate(user_id, role)])
 
     async def create_user_with_api_key(
         self,
@@ -1022,18 +930,13 @@ class SQLAccountStore(AccountStore):
         role: str,
         api_key: str,
     ) -> None:
-        _validate(user_id, validate_user_id, "user_id")
-        role = _validate_creation_role(role)
+        record = UserCreate(user_id, role)
+        validate_write_batch([record], UserCreate)
         try:
             async with self._transaction() as session:
                 account = await self._lock_account(session, account_id)
                 self._require_active(account)
-                user = User(
-                    service_name=self._service_name,
-                    account_pk=account.account_pk,
-                    user_id=user_id,
-                    role=role,
-                )
+                user = User(**self._user_values(account, record))
                 session.add(user)
                 await session.flush()
                 session.add(
@@ -1178,19 +1081,7 @@ class SQLAccountStore(AccountStore):
         }
 
     async def set_role(self, account_id: str, user_id: str, role: str) -> None:
-        role = _validate_role(role)
-        async with self._transaction() as session:
-            account = await self._lock_account(session, account_id)
-            self._require_active(account)
-            user = await self._lock_user(session, account, user_id)
-            self._require_active(user)
-            if user.role == Role.GLOBAL:
-                raise InvalidArgumentError(
-                    "GLOBAL identities cannot change roles; delete and recreate instead."
-                )
-            if role != Role.ADMIN:
-                await self._protect_last_admin(session, account, user)
-            user.role = role
+        await self.set_roles(account_id, [UserRoleChange(user_id, role)])
 
     async def ensure_trusted_identities(self, identities: dict[str, set[str]]) -> dict[str, int]:
         for account_id, user_ids in identities.items():
@@ -1417,26 +1308,7 @@ class SQLAccountStore(AccountStore):
         ]
 
     async def create_group(self, account_id: str, group_id: str) -> GroupSummary:
-        _validate(
-            group_id,
-            lambda value: validate_identifier_part(value, "group_id"),
-            "group_id",
-            _SQL_IDENTIFIER_MAX_LENGTH,
-        )
-        try:
-            async with self._transaction() as session:
-                account = await self._lock_account(session, account_id)
-                self._require_active(account)
-                session.add(
-                    Group(
-                        service_name=self._service_name,
-                        account_pk=account.account_pk,
-                        group_id=group_id,
-                    )
-                )
-                await session.flush()
-        except IntegrityError as exc:
-            raise AlreadyExistsError(group_id, "group") from exc
+        await self.create_groups(account_id, [GroupCreate(group_id)])
         return GroupSummary(group_id=group_id, member_count=0)
 
     async def _account_for_read(self, session: AsyncSession, account_id: str):
