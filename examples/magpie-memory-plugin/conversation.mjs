@@ -4,24 +4,29 @@ import { buildRecallCompressionPrompt } from "./shared/recall-compress-core.mjs"
 
 const object = (value) => value && typeof value === "object" && !Array.isArray(value);
 
-const CODEX_STARTUP_BLOCKS = [
-  /^<recommended_plugins>\r?\nHere is a list of plugins that are available but not installed\.[\s\S]*?\r?\n<\/recommended_plugins>$/,
-  /^# AGENTS\.md instructions(?: for [^\r\n]+)?\r?\n\r?\n<INSTRUCTIONS>\r?\n[\s\S]*?\r?\n<\/INSTRUCTIONS>$/,
-  /^<environment_context\b[^>]*>[\s\S]*?<\/environment_context>$/,
+// Codex sends its own context as user-role Responses messages. Match them like
+// Codex does (contextual_user_message.rs): the whole trimmed part sits inside a
+// marker pair. A message whose every part matches is context, not a user turn.
+const CODEX_CONTEXT_MARKERS = [
+  ["<environment_context>", "</environment_context>"],
+  ["# AGENTS.md instructions", "</INSTRUCTIONS>"],
+  ["<turn_aborted>", "</turn_aborted>"],
+  ["<user_shell_command>", "</user_shell_command>"],
+  ["<subagent_notification>", "</subagent_notification>"],
+  ["<skill>", "</skill>"],
 ];
 
-export function isCodexRuntimeItem(message, protocol) {
-  if (protocol !== "responses" || !object(message)) return false;
-  if (message.type === "configuration_update") return true;
-  if (message.type !== "message" || message.role !== "user" || !Array.isArray(message.content)) return false;
-  // Match a complete startup item; ordinary prompts may include these blocks alongside other content.
-  return message.content.length > 0 && message.content.every((part) =>
-    part?.type === "input_text" && typeof part.text === "string"
-      && CODEX_STARTUP_BLOCKS.some((block) => block.test(part.text.trim())));
-}
+const codexFragment = (text) => {
+  text = text.trim();
+  return CODEX_CONTEXT_MARKERS.some(([start, end]) => text.startsWith(start) && text.endsWith(end));
+};
+
+export const codexContext = (message, protocol) => protocol === "responses" && message?.role === "user"
+  && Array.isArray(message.content) && message.content.length > 0
+  && message.content.every((part) => part?.type === "input_text" && typeof part.text === "string" && codexFragment(part.text));
 
 export const ordinaryUser = (message, protocol) => {
-  if (!object(message) || message.role !== "user" || isCodexRuntimeItem(message, protocol)) return false;
+  if (!object(message) || message.role !== "user" || codexContext(message, protocol)) return false;
   const content = protocol === "gemini" ? message.parts : message.content;
   if (typeof content === "string") return Boolean(content.trim());
   if (!Array.isArray(content)) return false;
@@ -185,7 +190,10 @@ export function describeConversation(body, protocol, { allowNativeContext = fals
   const users = exchanges.filter((exchange) => !exchange.auxiliary).map((exchange) => exchange.start);
   if (!users.length) return null;
   const latest = users.at(-1);
-  const fresh = messages.slice(latest + 1).every((m) => isCodexRuntimeItem(m, protocol) || ["system", "developer"].includes(m.role));
+  // A Responses settings item, or Codex context recorded after the accepted
+  // prompt (selected skills, changed environment), leaves the turn fresh.
+  const fresh = messages.slice(latest + 1).every((m) => ["system", "developer"].includes(m.role)
+    || m.type === "configuration_update" || codexContext(m, protocol));
   const prefix = { system: body.system, instructions: body.instructions, systemInstruction: body.systemInstruction };
   return { field, messages, users, latest, fresh, anchors: conversationAnchors(messages, prefix, protocol, exchanges) };
 }

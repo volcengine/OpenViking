@@ -440,15 +440,23 @@ for (const protocol of ["chat", "responses", "anthropic", "gemini"]) {
   test(`${protocol}: replay keeps old injections, system fields and tool continuations stable`, async (t) => {
     let version = 0;
     const f = await fixture(t, () => ({ rendered: `memory-${++version}` }));
-    const first = conversationWire(protocol, [userMessage(protocol, "question one")]);
+    // Codex sends user-role context fragments and settings items; they are not turns.
+    const codex = protocol === "responses", at = codex ? 1 : 0;
+    const fragment = (text) => ({ type: "message", role: "user", content: [{ type: "input_text", text }] });
+    const first = conversationWire(protocol, codex
+      ? [fragment("<environment_context>\n  <cwd>/example</cwd>\n</environment_context>"), userMessage(protocol, "question one"),
+        { type: "configuration_update", reasoning: { effort: "high" } }]
+      : [userMessage(protocol, "question one")]);
     const firstOut = await recallRequest(first, context({ protocol, query: "question one" }), f.env);
-    const firstInjected = messagesOf(firstOut, protocol)[0];
-    const secondMessages = [...messagesOf(first, protocol), assistantMessage(protocol), userMessage(protocol, "question two")];
+    const firstInjected = messagesOf(firstOut, protocol)[at];
+    const secondMessages = [...messagesOf(first, protocol), assistantMessage(protocol),
+      ...(codex ? [fragment("<turn_aborted>\nThe user interrupted the previous turn on purpose.\n</turn_aborted>")] : []),
+      userMessage(protocol, "question two")];
     const second = conversationWire(protocol, secondMessages);
     const before = structuredClone(second);
     const secondOut = await recallRequest(second, context({ protocol, query: "question two" }), f.env);
-    assert.deepEqual(messagesOf(secondOut, protocol)[0], firstInjected);
-    assert.deepEqual(messagesOf(secondOut, protocol)[1], secondMessages[1]);
+    assert.deepEqual(messagesOf(secondOut, protocol)[at], firstInjected);
+    assert.deepEqual(messagesOf(secondOut, protocol).toSpliced(at, 1).slice(0, -1), secondMessages.toSpliced(at, 1).slice(0, -1));
     assert.deepEqual(second, before);
     for (const key of ["system", "instructions", "systemInstruction", "model", "stream", "tools"]) assert.deepEqual(secondOut[key], second[key]);
     const retry = await recallRequest(second, context({ protocol, query: "question two" }), f.env);
@@ -470,7 +478,7 @@ for (const protocol of ["chat", "responses", "anthropic", "gemini"]) {
     const continued = await recallRequest(continuation, context({ protocol, query: "question two" }), f.env);
     assert.equal(version, 2, "a tool continuation must not retrieve again");
     assert.deepEqual(messagesOf(continued, protocol).slice(-2), tail);
-    assert.deepEqual(messagesOf(continued, protocol)[0], firstInjected);
+    assert.deepEqual(messagesOf(continued, protocol)[at], firstInjected);
   });
 }
 
@@ -528,39 +536,6 @@ test("unknown histories, explicit auxiliary requests and stored Responses skip r
   ];
   for (const [wire, ctx] of cases) assert.equal(await recallRequest(wire, ctx, f.env), undefined);
   assert.equal(f.calls.length, 1, "flow starts recall before the ledger rejects unknown history");
-});
-
-test("Codex runtime Responses items are not user turns and stay in the model request", async (t) => {
-  const f = await fixture(t);
-  const runtime = { type: "message", role: "user", content: [
-    { type: "input_text", text: "# AGENTS.md instructions\n\n<INSTRUCTIONS>\nExample workspace guidance.\n</INSTRUCTIONS>" },
-    { type: "input_text", text: "<environment_context>\n<cwd>/example</cwd>\n</environment_context>" },
-  ] };
-  const prompt = { type: "message", role: "user", content: [
-    { type: "input_text", text: "Remember that the demo report is named sample-report.md." },
-  ] };
-  const configuration = { type: "configuration_update", configuration: { model: "test-model" } };
-  for (const [session, input] of Object.entries({
-    clean: [prompt],
-    startup: [runtime, prompt],
-    trailing: [prompt, configuration],
-    both: [runtime, prompt, configuration],
-    mixed: [{ ...prompt, content: [...runtime.content, ...prompt.content] }],
-    image: [{ ...prompt, content: [...runtime.content, { type: "input_image", image_url: "https://example.invalid/sample.png" }] }],
-  })) {
-    const wire = { model: "test-model", store: false, instructions: "stable instructions", input };
-    const before = structuredClone(wire);
-    const out = await recallRequest(wire, context({ protocol: "responses", session }), f.env);
-    assert.ok(out, `${session}: the first real prompt must be eligible for recall`);
-    const target = input.includes(runtime) ? 1 : 0;
-    for (const [index, item] of input.entries()) {
-      if (index !== target) assert.deepEqual(out.input[index], item, "runtime items stay in the model request");
-    }
-    assert.deepEqual(out.input[target].content.slice(0, -1), input[target].content);
-    assert.match(out.input[target].content.at(-1).text, /Use TypeScript/);
-    assert.deepEqual(wire, before);
-  }
-  assert.equal(f.calls.length, 6);
 });
 
 test("connection rotation, agents and conversations isolate decisions; unrecognized cuts never match by text", async (t) => {
