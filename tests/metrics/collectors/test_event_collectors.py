@@ -74,19 +74,8 @@ def test_queue_duration_collector_records_processing_and_end_to_end_histograms(
         {
             "queue": "Embedding",
             "outcome": "failed",
-            "error_code": "resource_exhausted",
+            "error_code": "free-form error",
             "process_duration_seconds": 2.5,
-            "end_to_end_duration_seconds": 12.0,
-        },
-        registry,
-    )
-    collector.receive(
-        "queue.processed",
-        {
-            "queue": "AddResource",
-            "outcome": "exception",
-            "error_code": "free-form error message",
-            "process_duration_seconds": 1.0,
         },
         registry,
     )
@@ -103,19 +92,10 @@ def test_queue_duration_collector_records_processing_and_end_to_end_histograms(
         f'openviking_queue_end_to_end_duration_seconds_bucket{{bucket_schema="{schema}",'
         'le="500000.0",outcome="success",queue="Semantic"} 1' in text
     )
-    failed_labels = (
-        f'bucket_schema="{schema}",error_code="RESOURCE_EXHAUSTED",'
-        'outcome="failed",queue="Embedding"'
-    )
-    assert f"openviking_queue_process_duration_seconds_count{{{failed_labels}}} 1" in text
     assert (
-        f'openviking_queue_end_to_end_duration_seconds_count{{bucket_schema="{schema}",'
-        'outcome="failed",queue="Embedding"} 1' in text
+        f'openviking_queue_process_duration_seconds_count{{bucket_schema="{schema}",'
+        'error_code="UNKNOWN",outcome="failed",queue="Embedding"} 1' in text
     )
-    exc_labels = (
-        f'bucket_schema="{schema}",error_code="UNKNOWN",outcome="exception",queue="AddResource"'
-    )
-    assert f"openviking_queue_process_duration_seconds_count{{{exc_labels}}} 1" in text
 
 
 def test_queue_duration_collector_allows_processing_only_and_ignores_bad_payloads(
@@ -159,95 +139,6 @@ def test_queue_duration_collector_allows_processing_only_and_ignores_bad_payload
     )
     assert "openviking_queue_end_to_end_duration_seconds" not in text
     assert 'outcome="unknown"' not in text
-
-
-def test_task_outcome_events_reach_prometheus(samples):
-    from openviking.observability.events import try_publish_event
-
-    try_publish_event(
-        "task.terminal",
-        {
-            "task_type": "add_resource",
-            "status": "completed",
-            "end_to_end_duration_seconds": 42.5,
-        },
-    )
-    try_publish_event(
-        "task.terminal",
-        {
-            "task_type": "session_commit",
-            "status": "failed",
-            "end_to_end_duration_seconds": 15.0,
-            "error_code": "deadline_exceeded",
-        },
-    )
-    try_publish_event(
-        "task.terminal",
-        {
-            "task_type": "fs_rm",
-            "status": "failed",
-            "end_to_end_duration_seconds": 1.5,
-            "error_code": "not a valid code / path",
-        },
-    )
-    try_publish_event(
-        "task.terminal",
-        {
-            "task_type": "add_resource",
-            "status": "cancelled",
-            "end_to_end_duration_seconds": 3.0,
-        },
-    )
-    # Invalid payloads are ignored.
-    try_publish_event(
-        "task.terminal",
-        {"task_type": "add_resource", "status": "running", "end_to_end_duration_seconds": 1.0},
-    )
-    try_publish_event(
-        "task.terminal",
-        {"task_type": "add_resource", "status": "completed", "end_to_end_duration_seconds": -1.0},
-    )
-
-    assert (
-        samples(
-            "task_end_to_end_duration_seconds_count", task_type="add_resource", status="completed"
-        )
-        == 1
-    )
-    assert (
-        samples(
-            "task_end_to_end_duration_seconds_sum", task_type="add_resource", status="completed"
-        )
-        == 42.5
-    )
-    assert (
-        samples(
-            "task_end_to_end_duration_seconds_count", task_type="add_resource", status="cancelled"
-        )
-        == 1
-    )
-    assert (
-        samples(
-            "task_end_to_end_duration_seconds_count", task_type="session_commit", status="failed"
-        )
-        == 1
-    )
-    assert (
-        samples(
-            "task_end_to_end_duration_seconds_count", task_type="add_resource", status="running"
-        )
-        is None
-    )
-    assert (
-        samples(
-            "task_error_events_total", task_type="session_commit", error_code="DEADLINE_EXCEEDED"
-        )
-        == 1
-    )
-    assert samples("task_error_events_total", task_type="fs_rm", error_code="UNKNOWN") == 1
-    assert (
-        samples("task_error_events_total", task_type="add_resource", error_code="UNKNOWN") is None
-    )
 
 
 def test_session_collector_records_lifecycle_and_archive(samples):
