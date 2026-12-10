@@ -729,6 +729,15 @@ export class SessionRuntime {
 
   // ---- losing the process ----------------------------------------------------
 
+  // Whether the runtime's own session outlives a turn this process left open.
+  // A runtime that declares `midTurnExit: 'resume'` repairs such a turn when
+  // the session is loaded again, so the session is worth keeping; for every
+  // other runtime whether the transcript took the input cannot be known, and
+  // the session is dropped in favour of a fresh one that reads the journal.
+  _sessionSurvives() {
+    return this.capabilities?.midTurnExit === 'resume';
+  }
+
   // Fallback 6. A process the engine had not let go is gone.
   _processExited({ code, signal, error }) {
     this.process = null;
@@ -736,10 +745,10 @@ export class SessionRuntime {
     this.logger.warn(`${this.runtime}_disconnected`, { code, signal, error: error ? safe(error) : undefined });
     const turn = this.turn;
     this.turn = null;
-    // Mid-turn, whether the transcript took the input cannot be known: that
-    // session is never resumed, and a fresh one reads the journal again. An
-    // idle session is resumed as it is.
-    if (turn && this.ledger.published) this.ledger.loseSession();
+    // Mid-turn, a session that cannot repair its open turn is never resumed,
+    // and a fresh one reads the journal again; one that can is resumed as it
+    // is. An idle session is resumed as it is either way.
+    if (turn && this.ledger.published && !this._sessionSurvives()) this.ledger.loseSession();
     this._connectionLost();
     if (turn) {
       this._reportTurn(itemsOf(promptsOf(turn)),
@@ -809,9 +818,11 @@ export class SessionRuntime {
     }
     if (turn) {
       this._reportTurn(itemsOf(promptsOf(turn)), new Error(`${this.runtime} stopped during an active turn`));
-      // Whether the transcript took the turn's input cannot be known: the
-      // next start opens a fresh session behind a catch-up.
-      this.ledger.markUnresumable();
+      // Whether the transcript took the turn's input cannot be known, unless
+      // the runtime repairs the open turn on resume. What this stop empties
+      // from the queue comes back only through the catch-up of a fresh start,
+      // so a queue it emptied takes the session with it.
+      if (queued.length > 0 || !this._sessionSurvives()) this.ledger.markUnresumable();
     }
     return this._dropProcess();
   }

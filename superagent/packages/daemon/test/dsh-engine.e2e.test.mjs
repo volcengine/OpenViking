@@ -87,3 +87,97 @@ test('DSH factory uses Engine: real router prompt, clear effort, reload, and per
   assert.equal(requests.length, 4);
   assert.match(JSON.stringify(requests.at(-1).body), /first router prompt/);
 });
+
+test('a turn lost with its process keeps the session, and the conversation goes on in it', {
+  skip: available.ok ? false : available.reason, timeout: 180_000,
+}, async t => {
+  const root = prepareLiveDshRoot({ prefix: 'dsh-engine-lost-' });
+  let holding = true;
+  const provider = await startFakeProvider({ reply: 'router answer',
+    hold: body => holding && JSON.stringify(body.messages).includes('held router turn') });
+  const store = new Store(path.join(root.dataDir, 'state.sqlite3'), logger);
+  const cognition = store.initializeCognition('dsh', 'router-token');
+  const config = { ...root, scheduler: 'workers', connectors: [], dshBin: available.bin,
+    dshSkillRoots: [], actionSocketPath: localSocketPath(root.dataDir),
+    actionMcpPath: fileURLToPath(new URL('../src/actions/mcp.mjs', import.meta.url)) };
+  const server = await startActionApi({ socketPath: config.actionSocketPath, logger,
+    service: { tools: () => [{ name: 'task_create', description: 'Delegate work', inputSchema: { type: 'object', properties: {} } }] } });
+  let runtime, child, settled;
+  const children = [];
+  dshHost(config, {
+    spawnHost(bin, args, options) {
+      const env = hermeticDshEnv({ root, env: options.env, apiKey: 'test-only', baseURL: provider.baseURL });
+      for (const key of ['DSH_HOME', 'DSH_AGENTS_HOME', 'DSH_PERMISSION_MODE', 'DSH_TELEMETRY_DISABLED']) env[key] = options.env[key];
+      return spawn(bin, args, { ...options, env });
+    },
+  });
+  t.after(async () => { await runtime?.stop(); await closeDshHost(config); await stopActionApi(server); await provider.close(); store.close(); cleanupLiveDshRoot(root.root); });
+  const factory = createRuntimeFactories(config, store, logger).dsh;
+  const options = {
+    cognitionEpoch: cognition.epoch, authorityToken: cognition.authorityToken,
+    model: 'deepseek-official/deepseek-flash', effort: '',
+    onTurnSucceeded: () => settled?.(null), onTurnFailed: value => settled?.(new Error(value.error)),
+    onTurnAbandoned() {}, onAvailable() {},
+    // The CLI channel process of this runtime, so a test can kill it mid-turn.
+    spawn(command, args, spawnOptions) {
+      const spawned = spawn(command, args, spawnOptions);
+      children.push(spawned); child = spawned;
+      return spawned;
+    },
+    reconnectBaseMs: 20,
+  };
+  const waitFor = async predicate => {
+    const deadline = Date.now() + 60_000;
+    while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(predicate());
+  };
+  const turn = text => {
+    const completed = new Promise((resolve, reject) => { settled = error => error ? reject(error) : resolve(); });
+    runtime.submit([{ text, receiptId: text }]);
+    return completed;
+  };
+  runtime = factory(options);
+  await runtime.start();
+  const id = runtime.threadId;
+  await turn('first router prompt');
+  assert.equal(store.getGlobalSession().sessionId, id);
+
+  holding = true;
+  settled = null;
+  const lost = turn('held router turn').then(() => null, error => error);
+  await waitFor(() => provider.requests.some(request => request.method === 'POST'
+    && JSON.stringify(request.body?.messages).includes('held router turn')));
+  child.kill('SIGKILL');
+  assert.match((await lost).message, /connection lost/);
+  // A session that can repair the turn it lost is kept, not replaced: the
+  // transcript is the conversation, and a fresh session would read only the journal.
+  assert.equal(runtime.threadId, id, 'the session that was lost mid-turn is kept');
+  assert.equal(store.getGlobalSession().sessionId, id);
+  assert.equal(store.getGlobalSession().sessionReady, true);
+  await waitFor(() => runtime.state.connected);
+
+  holding = false;
+  await turn('after the lost turn');
+  const resumed = provider.requests.filter(request => request.method === 'POST').at(-1);
+  const text = JSON.stringify(resumed.body.messages);
+  assert.match(text, /first router prompt/);
+  assert.match(text, /held router turn/);
+  assert.equal(runtime.threadId, id);
+
+  // The same for a stop inside a turn, with nothing queued behind it.
+  holding = true;
+  settled = null;
+  const stopped = turn('held router turn two').then(() => null, error => error);
+  await waitFor(() => provider.requests.some(request => request.method === 'POST'
+    && JSON.stringify(request.body?.messages).includes('held router turn two')));
+  await runtime.stop();
+  assert.match((await stopped).message, /stopped during an active turn/);
+  assert.equal(store.getGlobalSession().sessionReady, true, 'a stop inside a turn keeps a session that repairs it');
+  holding = false;
+  runtime = factory(options);
+  await runtime.start();
+  assert.equal(runtime.threadId, id, 'the restart resumes the session the stop kept');
+  await turn('after the stop');
+  assert.match(JSON.stringify(provider.requests.filter(request => request.method === 'POST').at(-1).body.messages),
+    /held router turn two/);
+});

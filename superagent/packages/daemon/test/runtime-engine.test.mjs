@@ -1238,6 +1238,51 @@ describe('SessionRuntime: losing the process, and stop', () => {
     await idle.runtime.stop();
     assert.deepEqual(idle.failed, []);
   });
+
+  it('keeps the session of a runtime that repairs an open turn, and resumes it after an exit', async () => {
+    const env = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
+    await start(env);
+    const fetches = env.store.contextFetches;
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    await env.script.next('prompt');
+    env.children[0].exit(1, null);
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1], error: 'dsh connection lost (code 1, signal null)' }]);
+    assert.equal(env.store.published.sessionReady, true, 'the session that repairs the turn is kept');
+    assert.equal(env.store.published.sessionId, 'ses-1');
+
+    // The reconnect resumes it instead of opening a fresh one, so the turn the
+    // log left open is repaired in place and nothing is read back from the journal.
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    const resume = await env.script.next('resume');
+    assert.equal(resume.args[0], 'ses-1');
+    resume.resolve(session('ses-1'));
+    await until(() => env.runtime.state.connected);
+    assert.equal(env.store.contextFetches, fetches, 'no catch-up for a session that still holds the conversation');
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    assert.equal((await env.script.next('prompt')).body, 'two');
+    await env.runtime.stop();
+  });
+
+  it('keeps a repaired session at stop only when the queue it empties was empty', async () => {
+    const env = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
+    await env.script.next('prompt');
+    await env.runtime.stop();
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1], receiptIds: ['r-1'], error: 'dsh stopped during an active turn' }]);
+    assert.equal(env.store.published.sessionReady, true, 'a stop inside a turn keeps a session that repairs it');
+
+    // A queue this stop empties only comes back through the catch-up of a fresh
+    // start, so that session goes with it.
+    const queued = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
+    await start(queued);
+    queued.runtime.submit([{ text: 'one', seq: 1 }]);
+    await queued.script.next('prompt');
+    queued.script.steerable = false;
+    queued.runtime.submit([{ text: 'two', seq: 2 }]);
+    await queued.runtime.stop();
+    assert.equal(queued.store.published.sessionReady, false);
+  });
 });
 
 describe('SessionRuntime: frame trace', () => {
