@@ -446,6 +446,27 @@ def test_volcengine_collection_update_data_sanitizes_uri_fields(monkeypatch):
     }
 
 
+def test_volcengine_update_data_treats_null_result_as_success():
+    """VikingDB data-plane update succeeds with ``result: null`` and echoes no ids."""
+
+    class _Collection:
+        @staticmethod
+        def update_data(data_list, **kwargs):
+            return None
+
+    adapter = VolcengineCollectionAdapter.from_config(
+        VectorDBBackendConfig(
+            backend="volcengine",
+            name="context",
+            volcengine=VolcengineConfig(ak="test-ak", sk="test-sk", region="cn-beijing"),
+        )
+    )
+    adapter._collection = _Collection()
+
+    assert adapter.update_data([{"id": "doc-1"}, {"id": "doc-2"}]) == ["doc-1", "doc-2"]
+    assert adapter.update_data([{"uri": "/resources/no-primary-key"}]) == []
+
+
 def test_volcengine_query_preserves_time_filters_and_applies_decay(monkeypatch):
     captured = {}
 

@@ -469,6 +469,10 @@ class CollectionAdapter(ABC):
 
     def _extract_update_ids(self, result: Any, batch: list[Dict[str, Any]]) -> list[str]:
         """Extract updated primary keys from a backend update_data response."""
+        if result is None:
+            # VikingDB data-plane update succeeds with ``result: null`` and never
+            # echoes primary keys; failures already raise on the non-200 status.
+            return [str(item["id"]) for item in batch if item.get("id") is not None]
         if not isinstance(result, dict) and hasattr(result, "ids"):
             values = result.ids
             if isinstance(values, list):
