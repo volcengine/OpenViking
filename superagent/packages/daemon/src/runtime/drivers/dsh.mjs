@@ -189,7 +189,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       link.requested = { model: model || DSH_DEFAULT_MODEL, effort };
       link.profileHash = dshProfilePatchHash(home);
       return dshHost(config).issue({
-        role: config.scheduler === 'legacy' ? 'worker' : 'router', owner: 'router',
+        role: config.scheduler === 'legacy' ? 'worker' : 'router', owner: 'router', kind: 'conversation',
         policy: systemPrompt, cwd: config.workspace,
         socketPath: config.actionSocketPath, authority: authorityToken,
       }, dir, false, timeouts.startTimeoutMs);
@@ -239,10 +239,13 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     },
     async resume(sessionId, params) {
       const attached = link;
-      await request(attached, 'session/resume', { sessionId }, timeouts.startTimeoutMs);
+      const resumed = await request(attached, 'session/resume', { sessionId }, timeouts.startTimeoutMs);
       attached.sessionId = sessionId;
       const selected = await select(attached, params.model || attached.model, attached.effort, timeouts.startTimeoutMs);
-      return { sessionId, ...selected, models: attached.models, empty: false };
+      // The host closed a turn this session's log had left open, and continued a
+      // task's work itself: nothing here re-sends what it already has.
+      return { sessionId, ...selected, models: attached.models, empty: false,
+        interrupted: resumed?.interrupted === true };
     },
     async applySettings({ model, effort }) {
       if (dirty()) return null; // Engine relaunches at an idle boundary.

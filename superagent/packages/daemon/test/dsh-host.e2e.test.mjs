@@ -13,6 +13,7 @@ import { Store } from '../src/store.mjs';
 import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
 import { localSocketPath, spawn, supportsPosixSignals } from '../src/platform/index.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
+import { CONTINUATION_TEXT } from '../src/dsh-host/resume.mjs';
 import { cleanupLiveDshRoot, hermeticDshEnv, prepareLiveDshRoot, realDshAvailability } from './real-dsh.mjs';
 const available = await realDshAvailability();
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
@@ -231,4 +232,73 @@ test('releasing a worker kills its native background shell job', {
   const stoppedBy = Date.now() + 5000;
   while (alive() && Date.now() < stoppedBy) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(alive(), false, 'disposing the native agent must reap its background process');
+});
+
+test('a worker resumed into a turn its host died in continues it instead of repeating the prompt', {
+  skip: available.ok ? false : available.reason, timeout: 180000,
+}, async t => {
+  const root = prepareLiveDshRoot({ prefix: 'dsh-host-resume-' });
+  const hasContinuation = body => JSON.stringify(body.messages).includes(CONTINUATION_TEXT);
+  const provider = await startFakeProvider({ reply: 'resumed work done',
+    // The first turn never answers: the host dies inside it. What comes after
+    // the continuation answers, and reports the task once.
+    hold: body => !hasContinuation(body),
+    toolCall: body => hasContinuation(body) && !JSON.stringify(body.messages).includes('tool_result')
+      ? { name: 'mcp__personal_agent__task_report' } : null });
+  const config = { ...root, connectors: [], dshBin: liveDshBin(), dshSkillRoots: [], actionSocketPath: localSocketPath(root.dataDir) };
+  let diagnostic = '';
+  const api = await startActionApi({ socketPath: config.actionSocketPath, logger, service: {
+    tools: () => [{ name: 'task_report', description: 'test tool', inputSchema: { type: 'object', properties: {} } }],
+    call: () => ({ text: 'accepted' }),
+  } });
+  const spawnHost = (bin, args, options) => {
+    const env = hermeticDshEnv({ root, env: options.env, apiKey: 'test-only', baseURL: provider.baseURL });
+    for (const key of ['DSH_HOME', 'DSH_AGENTS_HOME', 'DSH_PERMISSION_MODE', 'DSH_TELEMETRY_DISABLED']) env[key] = options.env[key];
+    const child = spawn(bin, args, { ...options, env });
+    child.stderr.on('data', chunk => { diagnostic = (diagnostic + chunk).slice(-12000); });
+    return child;
+  };
+  let host = dshHost(config, { spawnHost });
+  const handles = [];
+  const workdir = path.join(root.workspace, 'resume');
+  const run = nativeSession => {
+    const handle = new WorkerExecutor({ config, logger }).start({
+      task: { id: 'resume', runtime: 'dsh', workdir, native_session: nativeSession,
+        model: 'deepseek-official/deepseek-flash', effort: '' },
+      prompt: 'held worker resume', authority: 'worker-resume',
+    });
+    handles.push(handle);
+    return handle.done;
+  };
+  t.after(async () => {
+    handles.forEach(handle => handle.stop()); await closeDshHost(config);
+    await stopActionApi(api); await provider.close(); cleanupLiveDshRoot(root.root);
+  });
+  const waitFor = async predicate => {
+    const deadline = Date.now() + 60000;
+    while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(predicate(), diagnostic);
+  };
+
+  const crashed = run(null);
+  await waitFor(() => provider.requests.some(request => request.method === 'POST'));
+  host.child.kill('SIGKILL');
+  const lost = await crashed;
+  assert.ok(lost.error, 'a lost host fails the run');
+  assert.ok(lost.nativeSession, 'the session was reported before its turn began');
+
+  // The same session on a new host: loading it repairs the turn the kill left
+  // open, so the worker is asked to finish it instead of being handed its own
+  // prompt a second time.
+  await closeDshHost(config);
+  host = dshHost(config, { spawnHost });
+  const resumed = await run(lost.nativeSession);
+  assert.equal(resumed.error, null, `${diagnostic}\n${resumed.error}`);
+  assert.equal(resumed.nativeSession, lost.nativeSession);
+  const continued = provider.requests.filter(request => request.method === 'POST' && hasContinuation(request.body));
+  assert.ok(continued.length > 0, 'the resumed turn carries the continuation');
+  const userText = continued[0].body.messages.filter(message => message.role === 'user')
+    .map(message => JSON.stringify(message.content)).join('\n');
+  assert.equal(userText.split('held worker resume').length - 1, 1,
+    'the prompt appears once, as transcript, never as a second delivery');
 });

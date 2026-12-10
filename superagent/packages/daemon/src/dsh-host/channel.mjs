@@ -47,10 +47,15 @@ async function run() {
   try {
     const selection = parseDshModel(worker.model || DSH_DEFAULT_MODEL);
     await peer.request('initialize', { ...selection, ...(worker.effort ? { reasoningEffort: worker.effort } : {}) }, remainingStartup());
-    await peer.request(worker.sessionId ? 'session/resume' : 'session/working-directory/get', { sessionId }, remainingStartup());
+    const resumed = await peer.request(worker.sessionId ? 'session/resume' : 'session/working-directory/get', { sessionId }, remainingStartup());
     opened = true; clearTimeout(startup);
     output({ type: 'session', sessionId });
-    await peer.request('session/steer', { sessionId, contentBlocks: [{ type: 'text', text: worker.prompt }] });
+    // The host continued a turn that loading the session had to close: sending
+    // this run's prompt as well would hand the model the same instruction twice
+    // and repeat whatever it already did.
+    if (!resumed?.interrupted) {
+      await peer.request('session/steer', { sessionId, contentBlocks: [{ type: 'text', text: worker.prompt }] });
+    }
     await peer.request('session/wait', { sessionId }, Infinity);
     await peer.request('channel/close', {});
     output({ type: 'final', text: tail, reason: reason || { kind: 'error', error: { message: 'Missing terminal event' } }, sessionId });

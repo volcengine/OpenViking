@@ -10,6 +10,7 @@ import { DshBridgeFramer } from '../dsh-bridge/framer.mjs';
 import { createBridgeHandlers, bridgeErrorFrame } from '../dsh-bridge/handlers.mjs';
 import { createMcpHandler } from '../actions/mcp.mjs';
 import { DSH_BRIDGE_DAEMON_METHODS } from '../dsh-runtime.mjs';
+import { CONTINUATION_TEXT, repairedOpenTurn } from './resume.mjs';
 import { rolePreset, ROUTER_TOOLS, WORKER_TOOLS } from './presets.mjs';
 
 const requireDsh = createRequire(fs.realpathSync(process.argv[1]));
@@ -85,6 +86,31 @@ export function apply(ctx, config) {
     return rec.releasing;
   }
 
+  // A resumed session that was left inside a turn goes on by itself, because
+  // nobody else will: the run that owned that turn is gone. What the session
+  // still had queued for it is dropped first, so nothing that was waiting days
+  // ago runs now, without the message it was answering.
+  async function continueRepairedTurn(rec) {
+    let repaired = false;
+    try {
+      repaired = await repairedOpenTurn(ctx.get('sessionQuery'), rec.sessionId);
+    } catch {
+      // Reading history must never cost the session: without the marker the
+      // channel sends its own prompt, which is what it did before this existed.
+      return false;
+    }
+    if (!repaired) return false;
+    const agent = rec.handle.agent;
+    agent.inbox.clear();
+    // A task channel continues its own work. A conversation channel says
+    // nothing: its turn was reported to the daemon as failed, and the person it
+    // was answering has not asked anything since.
+    if (rec.spec.kind === 'task') {
+      agent.followup(createUserMessage({ content: [{ type: 'text', text: CONTINUATION_TEXT }], source: { kind: 'user' } }));
+    }
+    return true;
+  }
+
   async function open(rec, id, resume = false) {
     assertLive(rec);
     if (rec.handle) { if (rec.sessionId !== id) throw new Error('A channel owns exactly one session'); return rec.handle.agent; }
@@ -110,6 +136,7 @@ export function apply(ctx, config) {
       rec.handle = await (resume ? ctx.agents.resume({ resumeSessionId: id, agentOptions: rec.selection, setup })
         : ctx.agents.create({ sessionId: id, meta: { cwd: rec.spec.cwd, agentPreset: `ovsa-${rec.spec.role}` }, agentOptions: rec.selection, setup }));
       if (!resume) fs.writeFileSync(file, JSON.stringify(expected), { flag: 'wx', mode: 0o600 });
+      else rec.resumedInterrupted = await continueRepairedTurn(rec);
       assertLive(rec);
       return rec.handle.agent;
     })();
@@ -141,7 +168,7 @@ export function apply(ctx, config) {
     if (method === 'superagent/hello') return { ...await handlers[method](params), methods: [...DSH_BRIDGE_DAEMON_METHODS] };
     if (method === 'initialize') { rec.selection = { provider: params.provider, model: params.model, ...(params.reasoningEffort ? { reasoningEffort: params.reasoningEffort } : {}) }; return {}; }
     if (method === 'session/working-directory/get') { await open(rec, params.sessionId); return { cwd: rec.spec.cwd }; }
-    if (method === 'session/resume') { await open(rec, params.sessionId, true); return {}; }
+    if (method === 'session/resume') { await open(rec, params.sessionId, true); return { interrupted: rec.resumedInterrupted === true }; }
     if (method === 'session/wait') { if (params.sessionId !== rec.sessionId) throw new Error('Session ownership mismatch'); return wait(rec); }
     if (params.sessionId !== undefined && params.sessionId !== rec.sessionId) throw new Error('Session ownership mismatch');
     // A logical connection cannot shut down the shared host or write shared
