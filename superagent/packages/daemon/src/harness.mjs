@@ -325,8 +325,13 @@ export class Harness {
     // Bounded roster warm-up so formatInboundLine can resolve from= to a
     // display name. warm() never rejects and races an internal timeout, so a
     // slow or failing lark-cli only degrades the label back to the id stub.
-    // A document has no members to list: its Connector names the commenter.
-    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
+    // A line whose Connector named its sender does not wait for it: the
+    // ingress queue is shared by every chat. A document has no members to
+    // list: its Connector names the commenter.
+    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') {
+      const warming = this.roster?.warm(event.chatId);
+      if (!event.senderName) await warming;
+    }
     // Bounded like the warm-up above, and never rejects.
     const recall = this.recall ? await this.recall.forEvent(event, {
       owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),

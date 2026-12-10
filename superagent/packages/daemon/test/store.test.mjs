@@ -691,6 +691,14 @@ describe('listen gate rows', () => {
     assert.equal(store.latestSenderName('lark', 'wx_else'), null);
   });
 
+  it('knows the people a chat has shown by name: who wrote there and whom they mentioned', () => {
+    say('a', { senderId: 'ou_wang', senderName: '王一', mentions: [{ key: '@_user_1', id: 'ou_zoe', name: 'Zoe' }] });
+    say('b', { senderId: 'ou_wang', senderName: '老王', mentions: [{ key: '@_user_1', id: null, name: '所有人' }] });
+    say('c', { senderId: 'ou_anon' });
+    say('d', { senderId: 'ou_far', senderName: 'Far', chatId: 'oc_else' });
+    assert.deepEqual(store.chatPeople('oc_room'), [{ id: 'ou_wang', name: '老王' }, { id: 'ou_zoe', name: 'Zoe' }]);
+  });
+
   it('serves stickiness, catch-up, held counts and sender names from indexes', () => {
     const plans = [];
     const prepare = store.db.prepare.bind(store.db);
@@ -704,7 +712,9 @@ describe('listen gate rows', () => {
     store.catchUp({ scopeKey: 'scope', chatId: 'oc_room', inboundSeq: 1, limit: 10, min: 10 });
     store.heldCount(0);
     store.latestSenderName('lark', 'ou-qin');
+    store.chatPeople('oc_room');
     assert.ok(plans.some((plan) => /USING INDEX connector_events_sender/.test(plan)));
+    assert.ok(plans.some((plan) => /USING INDEX connector_events_chat\b/.test(plan)));
     assert.equal(plans.filter((plan) => /USING INDEX outbox_chat_updated/.test(plan)).length, 2);
     assert.equal(plans.filter((plan) => /USING INDEX cognition_journal_inbound/.test(plan)).length, 2);
     assert.ok(plans.some((plan) => /USING INDEX connector_events_received_at/.test(plan)));

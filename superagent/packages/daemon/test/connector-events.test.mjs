@@ -203,6 +203,25 @@ it('does not run slash commands, liveness or name lookup for chats without a rep
   assert.match(formatInboundLine(event, () => assert.fail('no Lark member lookup')), /\/new$/);
 });
 
+it('does not hold a Lark line that names its sender for the roster, which still refreshes', { timeout: 5_000 }, async (t) => {
+  const store = new Store(':memory:', logger);
+  const delivered = [];
+  const warmed = [];
+  const harness = new Harness({
+    config, store, logger, recordActivity() {},
+    runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }),
+      submit: (items) => { delivered.push(...items); return { accepted: true }; } },
+    onSlashCommand: () => assert.fail('no command here'),
+    roster: { warm: (chatId) => { warmed.push(chatId); return new Promise(() => {}); } },
+  });
+  t.after(() => { harness.stop(); store.close(); });
+  harness.handleConnectorEvent(chatEvent({ chatId: 'oc_named', senderId: 'ou_wangwu1234567', senderName: '王五' }).envelope);
+  await harness.ingressBarrier;
+  assert.equal(delivered.length, 1);
+  assert.match(delivered[0].text, / from=王五\]/);
+  assert.deepEqual(warmed, ['oc_named']);
+});
+
 it('retries a non-chat event after model fallback and records failures without inventing reply routes', async (t) => {
   const { store } = setup(t);
   store.initializeCognition('claude', 'test-runtime');

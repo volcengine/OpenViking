@@ -165,6 +165,37 @@ describe('ChatRoster', () => {
       /roster is unavailable/,
     );
   });
+
+  it('logs once that Lark capped a member list, and finds people past the cap among those the chat has shown', async () => {
+    const logged = [];
+    let fetches = 0;
+    const roster = new ChatRoster({
+      fetchMembers: async () => {
+        fetches += 1;
+        return { users: [{ name: 'Alice', member_id: 'ou_alice12345678' }], bots: [],
+          truncations: [{ limit: 100, member_type: 'user' }], user_total: 180 };
+      },
+      seenMembers: () => [
+        { id: 'ou_zoe123456789', name: 'Zoe Far' },
+        { id: 'ou_samone123456', name: 'Sam' },
+        { id: 'ou_samtwo123456', name: 'sam' },
+        { id: 'ou_alicefake1234', name: 'Alice' },
+        { id: 'all', name: '所有人' },
+      ],
+      logger: { ...quietLogger, info: (message, fields) => logged.push([message, fields]) },
+    });
+    // The member list's own entry wins; a name it lacks is found without
+    // fetching the capped list again.
+    assert.deepEqual(await roster.resolveNames('oc_big123456', ['alice', 'zoe_far']),
+      [{ name: 'alice', id: 'ou_alice12345678' }, { name: 'zoe_far', id: 'ou_zoe123456789' }]);
+    assert.equal(fetches, 1);
+    await assert.rejects(() => roster.resolveNames('oc_big123456', ['Sam']), /ambiguous.*ou_samone123456.*ou_samtwo123456/);
+    // Only open_ids are people: never @all.
+    await assert.rejects(() => roster.resolveNames('oc_big123456', ['所有人']), /unknown member name/);
+    await roster.warm('oc_big123456', { force: true });
+    assert.deepEqual(logged.filter(([message]) => message === 'roster_truncated')
+      .map(([, fields]) => [fields.listed, fields.total]), [[1, 180]]);
+  });
 });
 
 describe('process-wide name resolver', () => {

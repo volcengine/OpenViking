@@ -110,6 +110,8 @@ function fakeLarkSource(dir) {
     const REPLIES = ${JSON.stringify(path.join(dir, 'replies.ndjson'))};
     const SUBSCRIBER = ${JSON.stringify(path.join(dir, 'subscriber.pid'))};
     const CALLS = ${JSON.stringify(path.join(dir, 'lark-calls.ndjson'))};
+    // Sender names by message id, for messages read back with with_sender_name.
+    const SENDERS = ${JSON.stringify(path.join(dir, 'senders.json'))};
     const args = process.argv.slice(2);
     fs.appendFileSync(CALLS, JSON.stringify(args) + '\\n');
     if (args.includes('--version')) { console.log('lark-cli 1.0.56'); process.exit(0); }
@@ -151,6 +153,16 @@ function fakeLarkSource(dir) {
     if (args.includes('+add-reply')) {
       fs.appendFileSync(REPLIES, JSON.stringify(args) + '\\n');
       console.log(JSON.stringify({ ok: true, data: { comment_id: 'c-e2e', reply_id: 'r-e2e-out' } }));
+      process.exit(0);
+    }
+    if (args.includes('/open-apis/im/v1/messages/mget')) {
+      const params = JSON.parse(args[args.indexOf('--params') + 1]);
+      let senders = {};
+      try { senders = JSON.parse(fs.readFileSync(SENDERS, 'utf8')); } catch {}
+      const items = params.with_sender_name ? params.message_ids.filter((id) => senders[id]).map((id) => ({
+        message_id: id, sender: { id: 'ou-e2e', id_type: 'open_id', sender_type: 'user', sender_name: senders[id] },
+      })) : [];
+      console.log(JSON.stringify({ ok: true, data: { items } }));
       process.exit(0);
     }
     if (args.includes('+chat-members-list')) {

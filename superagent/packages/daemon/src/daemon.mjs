@@ -37,7 +37,7 @@ import { pruneLarkMedia } from './lark-media.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
 import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
-import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
+import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent, withLastKnownName } from './lark-message-events.mjs';
 import { LarkMessageEdits } from './lark-message-edits.mjs';
 import { ListenFile, seedDefaultLevel } from './listen-config.mjs';
 import { migrateDingTalkPolicy, migrateOneBotPolicy } from './policy-migration.mjs';
@@ -244,8 +244,11 @@ export class PersonalAgentDaemon {
       await this.meeting.prepare();
       // Best-effort member roster so inbound lines carry display names instead
       // of id stubs. The formatters read it through the process-wide resolver.
+      // Past the member list's cap, a mention finds the people the chat has
+      // shown by name.
       this.roster = new ChatRoster({
         fetchMembers: (chatId) => this.connectors.listChatMembers(chatId),
+        seenMembers: (chatId) => this.store.chatPeople(chatId),
         logger: this.logger.child({ component: 'roster' }),
       });
       registerNameResolver((chatId, userId) => this.roster.nameForId(chatId, userId));
@@ -445,9 +448,9 @@ export class PersonalAgentDaemon {
         roster: this.roster,
         liveness: this.liveness,
         recall: this.recall,
-        prepareEvent: (event) => event.source !== 'lark' ? event
-          : event.kind === 'message.action' ? resolveCardAction(this.store.db, event, this.config.profile)
-            : LARK_MESSAGE_EVENT_KINDS.has(event.kind) ? resolveLarkMessageEvent(this.store.db, event) : event,
+        prepareEvent: (event) => event.source !== 'lark' ? event : withLastKnownName(this.store,
+          event.kind === 'message.action' ? resolveCardAction(this.store.db, event, this.config.profile)
+            : LARK_MESSAGE_EVENT_KINDS.has(event.kind) ? resolveLarkMessageEvent(this.store.db, event) : event),
         eventHandler: (event) => {
           // A choice on the Runtime and model card: the Core redraws or
           // applies it (handleSettingsCard); it never reaches the model.
@@ -761,10 +764,14 @@ export class PersonalAgentDaemon {
   // Who the agent is, for the judge asked about a line's chat: names, owner,
   // the soul's opening, open tasks, the chat and its focus. The judge
   // sanitizes and clips every string. A Lark chat's roster is warmed first,
-  // as before a delivery, so the profile, the batch and its context name
-  // their senders; elsewhere the owner is named as their own lines name them.
+  // as before a delivery (waited for only when the line does not name its
+  // sender), so the profile, the batch and its context name their senders;
+  // elsewhere the owner is named as their own lines name them.
   async judgeProfile(event) {
-    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
+    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') {
+      const warming = this.roster?.warm(event.chatId);
+      if (!event.senderName) await warming;
+    }
     const instance = event.connectorInstance ?? event.source;
     const owner = this.connectors.owner(instance);
     return {
