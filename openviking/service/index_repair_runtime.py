@@ -52,15 +52,23 @@ class IndexRepairRuntime:
             actor_peer_id=actor.get("actor_peer_id"),
         )
         mode = "vectors_only" if item.stage == "embedding" else "semantic_and_vectors"
-        await ReindexExecutor().execute(
-            uri=item.uri,
-            mode=mode,
-            wait=False,
-            recursive=False,
-            ctx=ctx,
-            task_id=item.task_id,
-            repair_context=repair_context(item),
-        )
+        from openviking_cli.exceptions import NotFoundError
+
+        try:
+            await ReindexExecutor().execute(
+                uri=item.uri,
+                mode=mode,
+                wait=False,
+                recursive=False,
+                ctx=ctx,
+                task_id=item.task_id,
+                repair_context=repair_context(item),
+            )
+        except NotFoundError:
+            await self.store.finish_attempt(
+                item, status=RepairStatus.OBSOLETE, reason="source_deleted"
+            )
+            return
         tracker = get_task_tracker()
         while True:
             current = await self.store.get(item.repair_id, account_id=item.account_id)

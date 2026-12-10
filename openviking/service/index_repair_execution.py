@@ -70,7 +70,7 @@ async def execute_repair(*, service, item, ctx, lease, root_is_dir):
         if await store.validate_attempt(item) is not RepairUpdate.APPLIED:
             raise RepairLeaseLost("Repair attempt no longer owns its requirement")
         if not await fs.validate_index_repair_source(item, ctx=ctx, lease_ref=lease):
-            raise RepairObsolete("Repair source incarnation changed")
+            raise RepairObsolete("Repair source content changed or was deleted")
         if (
             expected_generation
             and await generation_contract(
@@ -98,7 +98,7 @@ async def execute_repair(*, service, item, ctx, lease, root_is_dir):
         yield
 
     await validate()
-    if root_is_dir and "source_manifest" not in item.snapshot:
+    if root_is_dir and item.stage != "embedding" and "source_manifest" not in item.snapshot:
         raise RepairBlocked("directory_source_protocol_unavailable")
     if context_type_for_uri(item.uri) == "memory":
         raise RepairBlocked("memory_chunk_contract_unavailable")
@@ -180,6 +180,12 @@ async def execute_repair(*, service, item, ctx, lease, root_is_dir):
 
     async def write_embedding(message):
         await validate()
+        if item.stage == "embedding":
+            expected_input = item.snapshot.get("embedding_input_md5")
+            if not expected_input:
+                raise RepairBlocked("embedding_input_unverifiable")
+            if artifact_digest(message.message) != expected_input:
+                raise RepairObsolete("Embedding input changed")
         if message.action.value not in {"merge", "upsert"}:
             raise RepairBlocked("unexpected_repair_index_action")
         if message.context_data.get("uri") not in {item.uri, run_uri}:
@@ -436,15 +442,4 @@ async def execute_repair(*, service, item, ctx, lease, root_is_dir):
             import logging
 
             logging.getLogger(__name__).info("Index repair artifact cleanup deferred")
-    cleanup = getattr(fs, "release_index_repair_source", None)
-    if callable(cleanup):
-        try:
-            references = await store.source_references(account_id=item.account_id)
-            await cleanup(item, ctx=ctx, lease_ref=lease, references=references)
-        except Exception:
-            # Source writes also invalidate markers. A cleanup failure must
-            # never turn a verified, deleted requirement into a fresh retry.
-            import logging
-
-            logging.getLogger(__name__).info("Index repair marker cleanup deferred")
     return len(committed)

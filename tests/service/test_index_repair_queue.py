@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.models.embedder.base import EmbedResult
+from openviking.service.index_repair_checkpoint import artifact_digest
 from openviking.service.index_repair_runtime import IndexRepairRuntime
 from openviking.service.index_repair_scheduler import IndexRepairScheduler
 from openviking.service.index_repair_store import RepairRequirement, RepairStatus
@@ -30,7 +31,16 @@ from tests.service.test_index_repair_native import native_source  # noqa: F401
 @pytest.mark.parametrize("stage", ["embedding", "semantic_file", "semantic_directory"])
 @pytest.mark.parametrize(
     "scenario",
-    ["success", "outage", "source_rebuild", "contract_changed", "superseded", "producer_cancelled"],
+    [
+        "success",
+        "outage",
+        "source_rebuild",
+        "source_changed",
+        "source_deleted",
+        "contract_changed",
+        "superseded",
+        "producer_cancelled",
+    ],
 )
 async def test_durable_queue_recovers_with_real_vector_backend(
     native_source,  # noqa: F811
@@ -120,6 +130,7 @@ async def test_durable_queue_recovers_with_real_vector_backend(
         await fs._async_agfs.pathlock_release(lease)
     snapshot.update(
         source_md5=None if uri == parent else content_md5(b"original"),
+        embedding_input_md5=artifact_digest("original"),
         intent={"vectorize": True},
         vector_contract=contract,
         actor={"user_id": ctx.user.user_id, "role": str(ctx.role), "group_ids": []},
@@ -132,6 +143,14 @@ async def test_durable_queue_recovers_with_real_vector_backend(
     if scenario == "source_rebuild":
         await fs.rm(file_uri, ctx=ctx)
         await fs.write_file_bytes(file_uri, b"original", ctx=ctx)
+        if stage == "semantic_directory":
+            await backend.upsert(
+                {**execution.backend.records["existing"], "vector": [0.1, 0.2, 0.3, 0.4]}, ctx=ctx
+            )
+    elif scenario == "source_changed":
+        await fs.write_file_bytes(file_uri, b"changed", ctx=ctx)
+    elif scenario == "source_deleted":
+        await fs.rm(file_uri, ctx=ctx)
     elif scenario == "contract_changed":
         fs.index_repair_vector_contract.return_value = {
             **contract,
@@ -200,14 +219,16 @@ async def test_durable_queue_recovers_with_real_vector_backend(
             assert await asyncio.wait_for(scheduler.run_once(), timeout=30)
         current = await store.get(requirement.repair_id, account_id="tenant")
         tasks = await tracker.list_tasks(account_id="tenant", user_id=ctx.user.user_id)
-        if scenario in {"source_rebuild", "contract_changed", "superseded"}:
+        if scenario in {"source_changed", "source_deleted", "contract_changed", "superseded"}:
             assert current is not None
             if scenario == "superseded":
                 assert current.generation == 2
                 assert current.status is RepairStatus.PENDING
             else:
                 assert current.status is (
-                    RepairStatus.OBSOLETE if scenario == "source_rebuild" else RepairStatus.BLOCKED
+                    RepairStatus.OBSOLETE
+                    if scenario.startswith("source_")
+                    else RepairStatus.BLOCKED
                 )
                 execution.embedder.embed_async.assert_not_awaited()
             records = await backend.get_incremental_inventory_under_uri(
@@ -218,7 +239,7 @@ async def test_durable_queue_recovers_with_real_vector_backend(
             )
             assert set(records) == (
                 {"existing"}
-                if stage == "semantic_directory" and scenario != "source_rebuild"
+                if stage == "semantic_directory" and scenario != "source_deleted"
                 else set()
             )
             assert all(task.status is TaskStatus.FAILED for task in tasks)

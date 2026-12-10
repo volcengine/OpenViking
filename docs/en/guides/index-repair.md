@@ -2,7 +2,7 @@
 
 Background repair records failures and explicit degraded results from the existing
 semantic and embedding pipeline, then retries supported work against the same
-source incarnation. It does not scan historical content for missing indexes.
+content fingerprints. It does not scan historical content for missing indexes.
 
 ## Configure recording and dispatch
 
@@ -42,8 +42,7 @@ retain the existing provider retry settings.
 
 For multiple hosts, use `storage.repair_store.provider=postgres` or `mysql` with
 the corresponding SQL connection parameters. Instances sharing file storage must
-share the repair database, service name and path-lock coordination. Source
-references cover all service names in that database, not independent databases.
+share the repair database, service name and path-lock coordination.
 Do not share SQLite files between hosts.
 
 ## Inspect the backlog
@@ -62,15 +61,18 @@ or finding a vector record alone is not sufficient.
 
 Resource file embeddings, directory L0/L1 embeddings, file semantics with their
 necessary parent aggregation, and directory aggregation can be repaired when the
-original source lease, source identity and dependency evidence are available.
+original input hashes and necessary dependency evidence are available.
 Semantic work with `vectorize=false` repairs and verifies sidecars without
 embedding calls.
 
-The source protocol currently requires native localfs and coordinated writes
-through RAGFS/VikingFS. Rebuild the native binding when installing this change.
-Unsupported source backends or old messages without the original capability are
-recorded as blocked. Source replacement, including rebuilding the same URI with
-the same bytes, makes the old repair obsolete.
+Repairs use existing RAGFS/VikingFS path locks and require no native binding change.
+File repair compares original content hashes; embedding repair also compares the
+actual embedding input and model/vector configuration. Deleting and rebuilding
+the same URI with equal content remains repairable. Changed or deleted inputs
+make the old repair obsolete. Directory semantic repair captures complete source
+membership and descendant summary hashes under the original tree lease. Missing
+original fingerprints or dependency evidence are recorded as blocked.
+Vector writes preserve current metadata, including tags and access controls.
 
 Manual abstracts and preset summaries are preserved. FILE_ONLY system content,
 privacy and internal sources are excluded. Memory repair and skill semantic
@@ -84,8 +86,7 @@ protected `_system/index_repair` directory; SQL holds references and hashes.
 Retries reuse verified outputs and already-written vectors. A crash before
 output persistence can require another model call.
 
-Successful cleanup preserves shared source markers and uses token checks.
-Crashes around registration, checkpoint publication or final cleanup can leave
-orphan markers or artifact directories. There is no automatic orphan scanner or
-TTL deletion of shared markers. External writes bypassing the source protocol,
-remote vector backends and production latency require separate validation.
+Crashes around checkpoint publication or final cleanup can leave orphan artifact
+directories; there is no automatic orphan scanner. External writes bypassing
+path-lock coordination, remote vector backends and production latency require
+separate validation.

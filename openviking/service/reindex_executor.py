@@ -974,7 +974,18 @@ class ReindexExecutor:
             counters = _ReindexCounters()
             telemetry_id = get_current_telemetry().telemetry_id
             acquire_lock = service.viking_fs._async_agfs.pathlock_acquire_tree
-            stat = await service.viking_fs.stat_raw(uri, ctx=ctx)
+            try:
+                stat = await service.viking_fs.stat_raw(uri, ctx=ctx)
+            except Exception as exc:
+                from openviking.pyagfs.exceptions import AGFSNotFoundError
+                from openviking.service.index_repair_store import RepairObsolete
+                from openviking_cli.exceptions import NotFoundError
+
+                if repair_item is not None and isinstance(
+                    exc, (FileNotFoundError, NotFoundError, AGFSNotFoundError)
+                ):
+                    raise RepairObsolete("Repair source was deleted") from exc
+                raise
             root_is_dir = bool(stat.get("isDir", stat.get("is_dir")))
             if not root_is_dir:
                 acquire_lock = service.viking_fs._async_agfs.pathlock_acquire_exact
@@ -990,10 +1001,13 @@ class ReindexExecutor:
                 from openviking.service.index_repair_store import RepairBlocked, RepairObsolete
 
                 validate = getattr(service.viking_fs, "validate_index_repair_source", None)
-                if not callable(validate) or not repair_item.snapshot.get("source_identity"):
+                if (
+                    not callable(validate)
+                    or repair_item.snapshot.get("source_protocol") != "content_fingerprint_v1"
+                ):
                     raise RepairBlocked("source_unverifiable")
                 if not await validate(repair_item, ctx=ctx, lease_ref=lease):
-                    raise RepairObsolete("Source incarnation has changed")
+                    raise RepairObsolete("Source content changed or was deleted")
                 from openviking.service.index_repair_execution import execute_repair
 
                 rebuilt = await execute_repair(

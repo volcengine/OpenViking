@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.pyagfs import get_binding_client
-from openviking.pyagfs.exceptions import AGFSClientError
 from openviking.server.identity import RequestContext, Role
+from openviking.service.index_repair_checkpoint import artifact_digest
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.agfs_utils import RagfsBindingConfig, mount_agfs_backend
 from openviking.utils.content_hash import content_md5
@@ -35,7 +35,7 @@ def native_source(tmp_path, monkeypatch):
     client.close()
 
 
-async def test_file_incarnation_does_not_survive_same_byte_rebuild(native_source):
+async def test_equal_file_content_survives_delete_and_rebuild(native_source):
     fs, ctx = native_source
     uri = "viking://resources/a.txt"
     await fs.write_file_bytes(uri, b"same", ctx=ctx)
@@ -54,7 +54,7 @@ async def test_file_incarnation_does_not_survive_same_byte_rebuild(native_source
     await fs.write_file_bytes(uri, b"same", ctx=ctx)
     lease = await fs._async_agfs.pathlock_acquire_exact(path)
     try:
-        assert not await fs.validate_index_repair_source(item, ctx=ctx, lease_ref=lease)
+        assert await fs.validate_index_repair_source(item, ctx=ctx, lease_ref=lease)
     finally:
         await fs._async_agfs.pathlock_release(lease)
 
@@ -71,6 +71,8 @@ async def test_directory_membership_and_nested_overwrite_are_fenced(native_sourc
         await fs.write_file_bytes(uri + "/.abstract.md", b"generated", ctx=ctx, lease_ref=lease)
         assert await fs.validate_index_repair_source(item, ctx=ctx, lease_ref=lease)
         await fs.write_file_bytes(uri + "/nested/a.txt", b"same", ctx=ctx, lease_ref=lease)
+        assert await fs.validate_index_repair_source(item, ctx=ctx, lease_ref=lease)
+        await fs.write_file_bytes(uri + "/nested/a.txt", b"changed", ctx=ctx, lease_ref=lease)
         assert not await fs.validate_index_repair_source(item, ctx=ctx, lease_ref=lease)
     finally:
         await fs._async_agfs.pathlock_release(lease)
@@ -78,40 +80,45 @@ async def test_directory_membership_and_nested_overwrite_are_fenced(native_sourc
 
 async def test_capture_cannot_use_expired_original_capability(native_source):
     fs, ctx = native_source
-    uri = "viking://resources/a.txt"
-    await fs.write_file_bytes(uri, b"same", ctx=ctx)
-    lease = await fs._async_agfs.pathlock_acquire_exact(fs._uri_to_path(uri, ctx=ctx))
+    uri = "viking://resources/tree"
+    await fs.write_file_bytes(uri + "/a.txt", b"same", ctx=ctx)
+    lease = await fs._async_agfs.pathlock_acquire_tree(fs._uri_to_path(uri, ctx=ctx))
     await fs._async_agfs.pathlock_release(lease)
-    with pytest.raises(AGFSClientError):
+    with pytest.raises(RuntimeError, match="lease not found"):
         await fs.capture_index_repair_source(
             uri,
-            source_md5=content_md5(b"same"),
+            source_md5=None,
             ctx=ctx,
             lease_ref=lease,
         )
 
 
-async def test_cleanup_preserves_shared_source_reference(native_source):
+@pytest.mark.parametrize("change", ["addition", "removal", "child_summary"])
+async def test_directory_manifest_detects_membership_and_child_summary_changes(
+    native_source, change
+):
     fs, ctx = native_source
-    uri = "viking://resources/a.txt"
-    await fs.write_file_bytes(uri, b"same", ctx=ctx)
-    lease = await fs._async_agfs.pathlock_acquire_exact(fs._uri_to_path(uri, ctx=ctx))
+    uri = "viking://resources/tree"
+    await fs.write_file_bytes(uri + "/child/a.txt", b"same", ctx=ctx)
+    await fs.write_file_bytes(uri + "/child/.abstract.md", b"summary", ctx=ctx)
+    lease = await fs._async_agfs.pathlock_acquire_tree(fs._uri_to_path(uri, ctx=ctx))
     snapshot = await fs.capture_index_repair_source(
         uri,
-        source_md5=content_md5(b"same"),
+        source_md5=None,
         ctx=ctx,
         lease_ref=lease,
     )
-    item = SimpleNamespace(uri=uri, snapshot={**snapshot, "source_md5": content_md5(b"same")})
+    item = SimpleNamespace(uri=uri, snapshot=snapshot)
     try:
-        await fs.release_index_repair_source(
-            item,
-            ctx=ctx,
-            lease_ref=lease,
-            references={(uri, snapshot["source_identity"])},
-        )
         assert await fs.validate_index_repair_source(item, ctx=ctx, lease_ref=lease)
-        await fs.release_index_repair_source(item, ctx=ctx, lease_ref=lease, references=set())
+        if change == "addition":
+            await fs.write_file_bytes(uri + "/new.txt", b"new", ctx=ctx, lease_ref=lease)
+        elif change == "removal":
+            await fs.rm(uri + "/child/a.txt", ctx=ctx, lease_ref=lease)
+        else:
+            await fs.write_file_bytes(
+                uri + "/child/.abstract.md", b"changed summary", ctx=ctx, lease_ref=lease
+            )
         assert not await fs.validate_index_repair_source(item, ctx=ctx, lease_ref=lease)
     finally:
         await fs._async_agfs.pathlock_release(lease)
@@ -182,6 +189,7 @@ async def test_native_source_to_production_repair_converges(
         }
     snapshot.update(
         source_md5=None if target == parent else content_md5(b"original"),
+        embedding_input_md5=artifact_digest("original"),
         intent={"vectorize": vectorize},
         vector_contract=CONTRACT,
     )

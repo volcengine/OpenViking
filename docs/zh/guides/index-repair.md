@@ -1,7 +1,7 @@
 # 后台索引修复
 
 后台修复在现有语义和 embedding 链路发生失败或显式降级时保存修复单，
-随后对仍属于同一源实例的受支持阶段退避回补。本功能不扫描历史内容中的缺失索引。
+随后对内容指纹仍匹配的受支持阶段退避回补。本功能不扫描历史内容中的缺失索引。
 
 ## 配置落账和派发
 
@@ -38,7 +38,7 @@ RepairStore 独立于 TaskStore。若要同时关闭落账和派发，
 
 多主机部署使用 `storage.repair_store.provider=postgres` 或 `mysql`，
 并提供对应 SQL 连接参数。共享文件存储的实例必须共享修复数据库、service name
-和路径锁协调配置。源引用覆盖同一数据库内的全部 service name，不覆盖独立数据库。
+和路径锁协调配置。
 不要跨主机共享 SQLite 文件。
 
 ## 查看积压
@@ -54,13 +54,15 @@ Task 完成或向量记录存在不能单独证明修复成功。
 ## 支持范围和恢复边界
 
 资源文件 embedding、目录 L0/L1 embedding、资源文件语义及其必要父目录聚合、
-目录聚合，在具备原始源租约、源身份和依赖证据时可以回补。
+目录聚合，在具备原始输入哈希和必要依赖证据时可以回补。
 语义请求的 `vectorize=false` 会修复并验证 sidecar，不调用 embedding。
 
-源协议目前要求 native localfs，且所有写入经过 RAGFS/VikingFS 协调。
-安装本次改动需要重新构建 native binding。不支持的源后端，
-或缺少原始 capability 的旧消息会落账为 blocked。
-源替换，包括同 URI、同字节删除重建，会使旧修复单 obsolete。
+修复复用现有 RAGFS/VikingFS 路径锁，无需改动或重建 native binding。
+文件修复核对原始内容哈希；embedding 修复还核对实际输入及模型、向量配置。
+同 URI、同内容删除重建仍可修复；输入内容变化或删除会使旧修复单 obsolete。
+目录语义修复在原始树租约下捕获完整成员和子目录摘要哈希，
+缺少原始指纹或依赖证据时落账为 blocked。
+向量写入沿用当前元数据，包括标签和访问控制。
 
 手工摘要和 preset 摘要受到保护。FILE_ONLY system 内容、privacy 和内部源不参与修复。
 memory 修复和 skill 语义修复暂时 blocked；skill embedding 尚未完成端到端验收。
@@ -72,7 +74,5 @@ memory 修复和 skill 语义修复暂时 blocked；skill embedding 尚未完成
 SQL 仅保存引用和哈希。重试可复用已经验证的语义输出和已写向量；
 若在模型输出持久化之前崩溃，可能需要重新调用模型。
 
-成功清理会保留共享源 marker，并按 token 校验释放。
-登记、checkpoint 发布或最终清理附近的崩溃可能留下孤儿 marker 或产物目录。
-当前没有自动孤儿扫描，也不会按 TTL 删除共享 marker。
-绕过源协议的外部写入、远端向量后端和线上延迟需要单独验收。
+checkpoint 发布或最终清理附近的崩溃可能留下孤儿产物目录，当前没有自动孤儿扫描。
+绕过路径锁协调的外部写入、远端向量后端和线上延迟需要单独验收。

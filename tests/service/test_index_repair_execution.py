@@ -3,6 +3,7 @@
 """Production RFV/vectorize/embedding path with an injected model and strict store."""
 
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -13,6 +14,7 @@ import pytest_asyncio
 from openviking.core.context import ResourceContentType
 from openviking.models.embedder.base import EmbedResult
 from openviking.server.identity import RequestContext, Role
+from openviking.service.index_repair_checkpoint import artifact_digest
 from openviking.service.index_repair_execution import execute_repair
 from openviking.service.index_repair_store import (
     RepairBlocked,
@@ -101,8 +103,9 @@ async def execution(tmp_path, monkeypatch):
             "original-failure",
             {
                 "source_md5": content_md5(b"original"),
-                "source_identity": "source-incarnation",
-                "source_protocol": "native_fault_marker_v1",
+                "source_kind": "file",
+                "source_protocol": "content_fingerprint_v1",
+                "embedding_input_md5": artifact_digest("original"),
                 "intent": {"vectorize": True},
                 "vector_contract": CONTRACT,
             },
@@ -184,6 +187,25 @@ async def test_model_failure_does_not_close_requirement(execution):
     assert current.generation == execution.item.generation
 
 
+@pytest.mark.parametrize("original_input", [None, "different original summary"])
+async def test_original_embedding_input_is_required_before_model_call(execution, original_input):
+    snapshot = {
+        **execution.item.snapshot,
+        "embedding_input_md5": artifact_digest(original_input) if original_input else None,
+    }
+    execution.item = replace(execution.item, snapshot=snapshot)
+    with pytest.raises(RepairBlocked if original_input is None else RepairObsolete):
+        await run(execution)
+    execution.embedder.embed_async.assert_not_awaited()
+    assert execution.backend.writes == 0
+
+
+async def test_repair_preserves_latest_search_tags(execution):
+    execution.backend.records["existing"]["search_tags"] = ["updated-after-failure"]
+    assert await run(execution) == 1
+    assert execution.backend.records["existing"]["search_tags"] == ["updated-after-failure"]
+
+
 async def test_source_replaced_during_model_call_prevents_old_vector_write(execution):
     async def replace_source(*args, **kwargs):
         execution.service.viking_fs.validate_index_repair_source.return_value = False
@@ -243,7 +265,6 @@ async def test_new_failure_generation_during_model_call_fences_old_write(executi
 
 @pytest.mark.parametrize("sparse", [{}, {"1": 0.5}, {"invalid": 0.5}, {"1": float("inf")}])
 async def test_sparse_readback_uses_model_contract(execution, sparse):
-    from dataclasses import replace
 
     contract = {**CONTRACT, "dense": False, "sparse": True}
     execution.item = replace(
@@ -278,7 +299,6 @@ async def test_sparse_readback_uses_model_contract(execution, sparse):
 async def test_unverified_special_type_blocks_before_model_or_vector_write(
     execution, uri, stage, reason
 ):
-    from dataclasses import replace
 
     from openviking_cli.utils.config.vlm_config import VLMConfig
 
