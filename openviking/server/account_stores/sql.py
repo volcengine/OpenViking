@@ -846,26 +846,65 @@ class SQLAccountStore(AccountStore):
             "role": record.role,
         }
 
+    async def _find_create_conflict(
+        self, session: AsyncSession, account_id: str, model, identifiers: list[str]
+    ) -> str | None:
+        """Return the first conflicting input ID from current, tenant-scoped rows."""
+        identifier = model.user_id if model is User else model.group_id
+        existing = set(
+            (
+                await session.scalars(
+                    select(identifier)
+                    .join(
+                        Account,
+                        and_(
+                            Account.service_name == model.service_name,
+                            Account.account_pk == model.account_pk,
+                        ),
+                    )
+                    .where(
+                        model.service_name == self._service_name,
+                        Account.account_id == account_id,
+                        identifier.in_(identifiers),
+                    )
+                    .with_for_update()
+                )
+            ).all()
+        )
+        return next((identifier for identifier in identifiers if identifier in existing), None)
+
     async def create_users(self, account_id: str, users: list[UserCreate]) -> None:
         validate_write_batch(users, UserCreate)
         if not users:
             return
+        identifiers = [record.user_id for record in users]
         try:
             async with self._transaction() as session:
                 account = await self._lock_account(session, account_id)
                 self._require_active(account)
+                if conflict := await self._find_create_conflict(
+                    session, account_id, User, identifiers
+                ):
+                    raise AlreadyExistsError(conflict, "user")
                 await session.execute(
                     insert(User.__table__), [self._user_values(account, record) for record in users]
                 )
         except IntegrityError as exc:
-            resource = users[0].user_id if len(users) == 1 else "<batch>"
-            raise AlreadyExistsError(resource, "user") from exc
+            # A writer outside the account-lock protocol can still race the INSERT.
+            # Read after rollback; never report an invented ID or mislabel other constraints.
+            async with self._session_factory() as session:
+                conflict = await self._find_create_conflict(session, account_id, User, identifiers)
+            if conflict is None:
+                raise
+            raise AlreadyExistsError(conflict, "user") from exc
 
     async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
         validate_write_batch(changes, UserRoleChange, user_id_max_length=_SQL_IDENTIFIER_MAX_LENGTH)
         if not changes:
             return
         async with self._transaction() as session:
+            # In MySQL RR, acquire this lock before any non-locking read establishes
+            # the transaction snapshot, so the admin count sees the previous writer's commit.
             account = await self._lock_account(session, account_id)
             self._require_active(account)
             users = {
@@ -894,6 +933,8 @@ class SQLAccountStore(AccountStore):
                         "GLOBAL identities cannot change roles; delete and recreate instead."
                     )
                 delta += int(record.role == Role.ADMIN) - int(user.role == Role.ADMIN)
+            # Keep COUNT after the account lock and locking user reads above; moving
+            # a consistent read before the lock can invalidate last-admin protection.
             if delta < 0 and await self._count_active_admins(session, account) + delta <= 0:
                 raise FailedPreconditionError("Cannot demote the last active account admin")
             for record in changes:
@@ -903,10 +944,15 @@ class SQLAccountStore(AccountStore):
         validate_write_batch(groups, GroupCreate)
         if not groups:
             return
+        identifiers = [record.group_id for record in groups]
         try:
             async with self._transaction() as session:
                 account = await self._lock_account(session, account_id)
                 self._require_active(account)
+                if conflict := await self._find_create_conflict(
+                    session, account_id, Group, identifiers
+                ):
+                    raise AlreadyExistsError(conflict, "group")
                 await session.execute(
                     insert(Group.__table__),
                     [
@@ -919,8 +965,11 @@ class SQLAccountStore(AccountStore):
                     ],
                 )
         except IntegrityError as exc:
-            resource = groups[0].group_id if len(groups) == 1 else "<batch>"
-            raise AlreadyExistsError(resource, "group") from exc
+            async with self._session_factory() as session:
+                conflict = await self._find_create_conflict(session, account_id, Group, identifiers)
+            if conflict is None:
+                raise
+            raise AlreadyExistsError(conflict, "group") from exc
 
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
         await self.create_users(account_id, [UserCreate(user_id, role)])
