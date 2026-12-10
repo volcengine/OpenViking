@@ -271,6 +271,25 @@ Failures return an empty `models` list. A valid response with `has_more: true` r
 
 Coding Plan approval does not block fetching model IDs, just as it does not block a connection test. Fetching does not approve plan use or verify that a listed model can generate a response. Model-list availability depends on the provider endpoint, including Ark, ModelArk and Coding Plan endpoints. Unlike the connection test, this route returns `ok: false` for `models_unavailable` and `rate_limited` because it could not retrieve a model list.
 
+### Host upstream checks {#host-upstream-checks}
+
+With [`host_routing: true`](../guides/22-gateway-operations.md#host-routing), the gateway serves two routes that check an upstream the host has not saved. They take no credential, so only the host may reach them; see [Upstreams and profile from a host](../gateway/11-security-and-data.md#host-routing).
+
+| Route | Does |
+| --- | --- |
+| `POST /gateway/host/upstreams/test` | The [connection test](#upstream-tests), or the model test when `model` is given, with the same result. The model test sends no OpenViking tools. |
+| `POST /gateway/host/upstreams/models` | [Fetch upstream models](#fetch-upstream-models), with the same result. `model` is ignored. |
+
+The body is `{"upstream": {...}, "model": "<model-name>"}`, where `model` is optional and `upstream` has the fields of an `X-OpenViking-Upstreams` entry, with `id` optional. A Claude subscription token is reported in the result as `reason: "oauth_credential_unsupported"` rather than as an HTTP 403. An invalid body returns 422 `invalid_configuration`, whose `detail` names at most the field. The checks write nothing: no upstream, no request record, and the key is not logged. For example, this body runs a model test, and the second block is a passing result:
+
+```json
+{"upstream": {"protocol": "chat", "base_url": "https://models.example.com/v1", "api_key": "<provider-key>"}, "model": "example-model"}
+```
+
+```json
+{"ok": true, "status": 200, "url": "https://models.example.com/v1/chat/completions", "kind": "model", "reason": "passed"}
+```
+
 ### Import VLM settings {#import-vlm-settings}
 
 `POST /gateway/admin/upstreams/import-vlm` turns OpenViking Server's VLM credentials into upstreams in the selected account. It is available only in embedded deployments; a standalone gateway returns 404 `vlm_import_unavailable`.
@@ -412,6 +431,7 @@ An error the gateway produces on a model route (`/gateway/v1/*`, `/gateway/api/v
 | 400, 403 | `context_override_invalid`, `context_override_not_allowed` | gateway | `X-OpenViking-Context` is invalid, or the key's profile does not accept it. |
 | 400 | `peer_invalid` | gateway | `X-OpenViking-Actor-Peer` is not a valid peer ID. |
 | 403 | `policy_unavailable` | gateway | The key's context profile no longer exists. |
+| 400 | `host_upstreams_invalid`, `host_profile_invalid` | gateway | With `host_routing`, `X-OpenViking-Upstreams` or `X-OpenViking-Profile` is invalid; see [Upstreams and profile from the host](../guides/22-gateway-operations.md#host-routing). |
 | 403 | `upstream_url_not_allowed` | gateway | `X-OpenViking-Upstream-URL` names no upstream bound to the key. |
 | 403 | `upstream_address_blocked` | gateway | With `upstream_egress: public`, the upstream is not `https`, or its address is blocked by the [upstream address policy](../gateway/11-security-and-data.md#upstream-egress); nothing is sent. |
 | 404 | `no_matching_upstream` | gateway | No enabled upstream bound to the key serves this protocol and model. |

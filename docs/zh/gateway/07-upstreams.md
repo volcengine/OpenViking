@@ -255,6 +255,10 @@ OpenViking 工具循环内的后续调用、`/v1/responses/{id}` 操作，以及
 - 对话改用另一个 Base URL 时转到那个上游，与停用原上游一样标为**上游已切换**。
 - 不带这个请求头时，路由不变。与所有 `X-OpenViking-*` 请求头一样，它不会转发给服务商。
 
+### 宿主下发的上游 {#host-delivered-upstreams}
+
+`host_routing: true` 时，网关前面的服务可以在 `X-OpenViking-Upstreams` 请求头里随每个请求发送上游，不必保存在这里。它们在本次请求中取代已保存的上游和默认上游，本页的路由规则同样适用，`X-OpenViking-Upstream-URL` 则被忽略。见[宿主下发的上游和配置](../guides/22-gateway-operations.md#host-routing)。
+
 ### 补全推理内容回传 {#restore-reasoning}
 
 客户端回传历史时，常常丢掉模型之前回复里的推理内容。**补全推理内容回传**在 DeepSeek、火山方舟和 BytePlus 方舟上默认开启，其他服务商默认关闭。

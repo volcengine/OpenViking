@@ -69,6 +69,16 @@ The full rules, including the management API, are in the [access matrix](../api/
 
 With `trusted_host_headers: true`, request records take `resource_id` and `request_source` from the `X-OpenViking-Resource-Id` and `X-OpenViking-Request-Source` request headers, and `X-OpenViking-Probe: true` makes the request a plain model call: the gateway adds no context or tools to it and saves nothing of it, whichever conversation it names. The resource ID also keys the OpenViking circuit, the cached tool list and the sealed-secret cache, so OpenViking servers behind one gateway whose account and user names repeat share none of them. The gateway cannot tell who set these headers, so a client that reaches the gateway directly could write any value into its own records, or use another resource's circuit and cached tool list. Turn the setting on only when a network policy admits nothing but the host in front of the gateway, and have the host replace these headers rather than pass the client's through. `X-OpenViking-Request-Id` is adopted from any caller; it only names the request and grants nothing.
 
+### Upstreams and profile from a host {#host-routing}
+
+With [`host_routing: true`](../guides/22-gateway-operations.md#host-routing), the gateway takes each request's upstreams, provider keys and profile fields from the `X-OpenViking-Upstreams` and `X-OpenViking-Profile` headers, and serves `/gateway/host/upstreams/test` and `/gateway/host/upstreams/models` without a credential. It believes these headers and routes as sent, so the deployment must ensure that:
+
+- a network policy lets only the host reach the gateway;
+- the host removes any copy of these two headers the client sent before it forwards a request, and does not forward `/gateway/host/` paths;
+- `upstream_egress` is `public`, because the host passes on addresses that users enter; see [Upstream addresses](#upstream-egress).
+
+A delivered provider key serves only its own request: the gateway never stores, logs or returns it, and it is gone when the request ends. Request records and conversation state keep only an upstream's `id` and host, and provider cookies are not kept between requests.
+
 ### Upstream addresses {#upstream-egress}
 
 An upstream's Base URL is chosen by whoever configures upstreams. By default (`upstream_egress: any`) the gateway connects to any address, including ones inside its own network. A shared deployment that should reach only public providers sets `upstream_egress: public`:

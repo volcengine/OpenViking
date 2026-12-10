@@ -51,6 +51,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 | `request_log_limit` | 两者 | `10000` | 1 及以上 | 概览读取的记录上限，也是 Redis 每个账号保留的请求日志条数；SQLite 写入不按此条数裁剪。每次读取概览都会扫描已加载记录。容量规划可先按 Redis 每 10,000 条约 10 MB 估计，实际大小取决于逐次调用元数据。不负责 stdout/file 日志的保留 |
 | `snapshot_interval_seconds` | 两者 | `0` | 0 及以上 | 写一行本进程计数的[状态行](../guides/22-gateway-operations.md#status-line)的间隔秒数。`0` 表示不写 |
 | `trusted_host_headers` | 两者 | `false` | `true`, `false` | 把网关前置服务发来的 `X-OpenViking-Resource-Id` 和 `X-OpenViking-Request-Source` 记为 `resource_id` 和 `request_source`，并采纳 `X-OpenViking-Probe`；资源 ID 还用来区分 OpenViking 熔断、工具列表和封存密钥的缓存；见[宿主集成约定](../guides/22-gateway-operations.md#host-integration-contract)。只有客户端无法直接访问网关时才打开，见[来自宿主的请求头](11-security-and-data.md#headers-from-a-host) |
+| `host_routing` | 两者 | `false` | `true`, `false` | 从网关前置服务发来的 `X-OpenViking-Upstreams` 和 `X-OpenViking-Profile` 请求头取得每个请求的上游和上下文配置字段，并提供 `/gateway/host/upstreams/test` 和 `/gateway/host/upstreams/models`。要求 `trusted_host_headers: true` 和 `management_api: false`。见[宿主下发的上游和配置](../guides/22-gateway-operations.md#host-routing)和[对应的安全要求](11-security-and-data.md#host-routing) |
 | `log_retention_days` | 两者 | `30` | 1 及以上 | 存储中的请求日志保留天数；stdout 和文件的保留期限由日志采集系统管理 |
 | `max_body_bytes` | 两者 | `268435456`（256 MiB） | 1,024 及以上 | 请求和上传的大小上限，单位为字节 |
 | `upstream_timeout_seconds` | 两者 | `600` | 大于 0 | 网关等待服务商的秒数：等回复开始（建立连接、发送请求、收到响应头），以及之后等回复的每一部分。持续有数据的回复不会被切断，无论持续多久。等待超时时，客户端收到 504 `upstream_timeout`；已经开始的流以一条错误事件结束 |
@@ -148,6 +149,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | 上游的 `base_url` | 规则不同，见[接口](07-upstreams.md#endpoint) |
 | `management_key` | 解析 `$VAR` 引用后至少 32 个字符；`$VAR` 没能解析时校验失败 |
 | `tenancy` | `key` 要求 `management_api: false`；`openviking_keys` 关闭时此字段不生效 |
+| `host_routing` | 要求 `trusted_host_headers: true` 和 `management_api: false` |
 | `client_rules` | 新增的模式必须是合法的 Python 正则表达式；新增的标签名以英文字母开头，只能包含英文字母、数字、`_`、`.`、`:` 和 `-` |
 | 未知字段 | 校验失败 |
 | 已删除的字段 | 忽略，启动时打印警告：`encryption_key_env`、`session_ttl_days`（已由 `session_ttl_seconds` 取代）、`capture_concurrency`、`capture_delivery_records`、`request_log_max_bytes`（`file` 输出改为按时间轮转），以及 `ov.conf` 中[迁移](../guides/22-gateway-operations.md#migration)列出的 v0.5 字段 |

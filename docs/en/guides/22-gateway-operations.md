@@ -196,6 +196,7 @@ Every gateway URL is under `/gateway`, in both forms. An embedded server hands t
 | `/gateway/uploads` | Tool uploads |
 | `/gateway/downloads` | Tool downloads |
 | `/gateway/admin/` | Management API (authenticated) |
+| `/gateway/host/` | Upstream checks for the host, only with [`host_routing`](#host-routing) (no credential) |
 
 Clients therefore use these base URLs, with `http://127.0.0.1:1933` replaced by your server's address. Per-client settings are in [Connect clients](../gateway/03-connect-clients.md#connect-clients).
 
@@ -401,6 +402,26 @@ Every response on a model route carries these headers back to the host:
 | `Retry-After` | `store_unavailable` and `gateway_overloaded` responses | `1` |
 
 A non-2xx response without `X-OpenViking-Error-Reason` is the provider's own error, relayed unchanged. A host may retry a request elsewhere only when it carries `X-OpenViking-Upstream-Attempted: 0`; with `1`, the provider may already have received it. OpenViking calls the gateway makes while serving a request carry the same ID in `X-Request-ID`.
+
+### Upstreams and profile from the host {#host-routing}
+
+With `host_routing: true`, the host can send the upstreams and context profile fields for each request instead of saving them in the gateway. The setting requires `trusted_host_headers: true` and `management_api: false`; with either missing, the gateway does not start. Without the setting, the gateway ignores both headers below.
+
+| Header | Value |
+| --- | --- |
+| `X-OpenViking-Upstreams` | A JSON array of up to 16 upstreams, at most 8,192 bytes. Each entry takes the [upstream fields](../gateway/13-configuration.md#upstream-settings), plus an `id` (`[A-Za-z0-9._:-]{1,128}`, unique in the array) and an `api_key` (1 to 1,024 visible ASCII characters), both required. `name` is optional, `auth_mode` can only be `managed`, and `base_url` must be ASCII. The entries replace the key's saved upstreams and the deployment default upstreams for this request, including in the model list, and `X-OpenViking-Upstream-URL` is ignored |
+| `X-OpenViking-Profile` | A JSON object of at most 2,048 bytes with [context profile fields](../gateway/13-configuration.md#context-profile-settings). They replace those fields of the profile the request would use, and the result must be a valid profile. A client's `X-OpenViking-Context` still applies on top when the result allows it |
+
+Each header must be ASCII JSON, sent once, with no unknown fields. Otherwise the request fails with 400 `host_upstreams_invalid` or `host_profile_invalid` before anything is sent to a provider; the `detail` names at most the field, such as `Invalid field at upstreams[0].base_url`, never a value.
+
+Delivered upstreams route like saved ones: model matching, priority, [failover](../gateway/07-upstreams.md#failover) and `X-OpenViking-Upstream-Id` all use the entries and their `id`. A conversation keeps to its upstream by `id`, and a call on a stored Responses response goes to the entry with the `id` that created it, so give an upstream the same `id` on every request. Mark a plan key with `coding_plan` and `allow_coding_plan`, as on a saved upstream, so that its calls are recorded with `auth_mode: "coding_plan"`. For example:
+
+```text
+X-OpenViking-Upstreams: [{"id":"svc-a.chat","protocol":"chat","base_url":"https://models.example.com/v1","api_key":"<provider-key>","models":["example-model"],"priority":1,"failover":true}]
+X-OpenViking-Profile: {"max_tokens":3000,"client_overrides":false}
+```
+
+To check an upstream before using it, the host calls `POST /gateway/host/upstreams/test` and `POST /gateway/host/upstreams/models`; see [Host upstream checks](../api/25-gateway.md#host-upstream-checks). What the network, the host and the egress setting must ensure is in [Upstreams and profile from a host](../gateway/11-security-and-data.md#host-routing).
 
 ## Redis memory policy {#redis-memory-policy}
 

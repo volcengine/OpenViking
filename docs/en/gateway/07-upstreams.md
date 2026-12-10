@@ -255,6 +255,10 @@ A service in front of the gateway can choose the upstream for each request with 
 - A conversation that names a different Base URL moves to that upstream, flagged **Upstream switched** as when its upstream is turned off.
 - Without the header, routing is unchanged. Like every `X-OpenViking-*` header, it is not forwarded to the provider.
 
+### Upstreams from the host {#host-delivered-upstreams}
+
+With `host_routing: true`, a service in front of the gateway can send the upstreams for each request in the `X-OpenViking-Upstreams` header instead of saving them here. They replace the saved and default upstreams for that request, the routing rules on this page apply to them, and `X-OpenViking-Upstream-URL` is ignored. See [Upstreams and profile from the host](../guides/22-gateway-operations.md#host-routing).
+
 ### Restore reasoning the client drops {#restore-reasoning}
 
 When clients send the history back, they often leave out the reasoning of the model's earlier replies. **Restore reasoning the client drops** is on by default for DeepSeek, Volcano Engine Ark and BytePlus ModelArk, and off for other providers.

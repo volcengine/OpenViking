@@ -271,6 +271,25 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 
 与连接测试一样，拉取模型 ID 不受 Coding Plan 授权开关限制，但不会授权套餐使用，也不验证列表中的模型能否生成回复。模型列表是否可用取决于服务商接口，方舟、BytePlus 方舟和 Coding Plan 上游也一样。这个路由无法取回模型列表时，`models_unavailable` 和 `rate_limited` 都返回 `ok: false`，与连接测试的判断不同。
 
+### 宿主的上游检查 {#host-upstream-checks}
+
+[`host_routing: true`](../guides/22-gateway-operations.md#host-routing) 时，网关提供两个路由，用来检查宿主尚未保存的上游。它们不需要凭证，所以只能让宿主访问，见[宿主下发的上游和配置](../gateway/11-security-and-data.md#host-routing)。
+
+| 路由 | 作用 |
+| --- | --- |
+| `POST /gateway/host/upstreams/test` | [连接测试](#upstream-tests)；给出 `model` 时做模型测试。结果与之相同。模型测试不带 OpenViking 工具。 |
+| `POST /gateway/host/upstreams/models` | [拉取上游模型](#fetch-upstream-models)，结果与之相同。忽略 `model`。 |
+
+请求体为 `{"upstream": {...}, "model": "<model-name>"}`，其中 `model` 可选，`upstream` 的字段与 `X-OpenViking-Upstreams` 的条目相同，只是 `id` 可选。Claude 订阅令牌在结果中报告为 `reason: "oauth_credential_unsupported"`，而不是返回 HTTP 403。请求体无效时返回 422 `invalid_configuration`，`detail` 最多指出字段。检查不写入任何内容：不保存上游，不写请求记录，也不在日志中记录 API Key。例如，下面第一段请求体做一次模型测试，第二段是通过时的结果：
+
+```json
+{"upstream": {"protocol": "chat", "base_url": "https://models.example.com/v1", "api_key": "<provider-key>"}, "model": "example-model"}
+```
+
+```json
+{"ok": true, "status": 200, "url": "https://models.example.com/v1/chat/completions", "kind": "model", "reason": "passed"}
+```
+
 ### 导入 VLM 配置 {#import-vlm-settings}
 
 `POST /gateway/admin/upstreams/import-vlm` 把 OpenViking Server 的 VLM 凭证导入为所选账号的上游，只在嵌入部署中可用；独立网关返回 404 `vlm_import_unavailable`。
@@ -412,6 +431,7 @@ OpenViking 返回的其他 HTTP 错误记为 `openviking_http_<status>`；网关
 | 400、403 | `context_override_invalid`、`context_override_not_allowed` | gateway | `X-OpenViking-Context` 无效，或密钥的上下文配置不接受它。 |
 | 400 | `peer_invalid` | gateway | `X-OpenViking-Actor-Peer` 不是合法的 Peer ID。 |
 | 403 | `policy_unavailable` | gateway | 密钥绑定的上下文配置已不存在。 |
+| 400 | `host_upstreams_invalid`、`host_profile_invalid` | gateway | 打开 `host_routing` 时，`X-OpenViking-Upstreams` 或 `X-OpenViking-Profile` 无效，见[宿主下发的上游和配置](../guides/22-gateway-operations.md#host-routing)。 |
 | 403 | `upstream_url_not_allowed` | gateway | `X-OpenViking-Upstream-URL` 不是密钥绑定的任何上游。 |
 | 403 | `upstream_address_blocked` | gateway | `upstream_egress: public` 下上游不是 `https`，或地址被[上游地址策略](../gateway/11-security-and-data.md#upstream-egress)拦截，没有发出任何请求。 |
 | 404 | `no_matching_upstream` | gateway | 密钥绑定的已启用上游中，没有一个提供这个协议和模型。 |
