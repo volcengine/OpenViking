@@ -30,6 +30,8 @@ from openviking.server.store_assembly import build_api_key_manager
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
 from openviking_cli.exceptions import (
+    AlreadyExistsError,
+    FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
     PermissionDeniedError,
@@ -655,6 +657,38 @@ async def test_group_deletion_preserves_users_and_persists_membership_removal():
 
         with pytest.raises(NotFoundError, match="Group not found"):
             await manager.delete_group("acme", "engineering")
+
+        carol = {"user_id": "carol", "role": "user"}
+        with pytest.raises(AlreadyExistsError):
+            await manager.restore_batch(
+                "acme", "create_user", [carol, {**carol, "user_id": "alice"}]
+            )
+        assert await manager.get_user("acme", "carol") is None
+        await manager.restore_batch("acme", "create_user", [carol])
+        assert await manager.get_user_key_fingerprint("acme", "carol") is None
+        rotated_bob = await reloaded.regenerate_key("acme", "bob")
+        await manager.restore_batch("acme", "set_role", [{"user_id": "bob", "role": "admin"}])
+        assert (await manager.resolve_identity(rotated_bob)).role == Role.ADMIN
+        with pytest.raises(UnauthenticatedError):
+            await manager.resolve_identity(bob_key)
+        demote = [{**carol, "user_id": "alice"}, {**carol, "user_id": "bob"}]
+        with pytest.raises(FailedPreconditionError, match="last active account admin"):
+            await manager.restore_batch("acme", "set_role", demote)
+        member = [{"group_id": "restored", "user_id": "carol"}]
+        await manager.restore_batch("acme", "create_group", [{"group_id": "restored"}])
+        await manager.restore_batch("acme", "add_member", member)
+        assert await manager.get_user_group_ids("acme", "carol") == ("restored",)
+        await manager.restore_batch("acme", "remove_member", member)
+        assert await manager.get_user_group_ids("acme", "carol") == ()
+        frozen = {"user_id": "carol", "path": "settings/locked.md", "frozen": True}
+        with pytest.raises(PermissionDeniedError):
+            await manager.restore_batch(
+                "acme", "set_frozen_file", [frozen, {**frozen, "user_id": "alice"}]
+            )
+        await manager.restore_batch("acme", "set_frozen_file", [frozen])
+        assert await manager.get_frozen_files("acme", "carol") == (
+            "viking://user/carol/settings/locked.md",
+        )
     finally:
         await reloaded.close()
         await manager.close()
