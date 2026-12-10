@@ -13,7 +13,8 @@ export function capabilitiesFor(implementation) {
   const upgrade = artifact?.upgrade === 'installer'
     || (artifact?.upgrade === 'release' && implementation.supportsShellScripts === true);
   return Object.freeze({
-    console: Boolean(artifact),
+    // Allow incidental Termux compatibility without declaring platform support.
+    console: Boolean(artifact) || implementation.hostPlatformId === 'termux-arm64',
     upgrade,
     autostart: implementation.loginService !== null,
     connectors: Object.freeze({ email: true }),

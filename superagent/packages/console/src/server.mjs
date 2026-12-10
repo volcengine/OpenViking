@@ -241,7 +241,11 @@ export function scheduleConsoleRestart({
     + '"$PM2" delete superagent-console >/dev/null 2>&1; '
     + '"$PM2" start "$CONFIG" --only superagent-console --update-env >/dev/null 2>&1; '
     + '"$PM2" save >/dev/null 2>&1) </dev/null >/dev/null 2>&1 &';
-  const child = spawnImpl('/bin/sh', ['-c', shell], {
+  const shellBin = fs.existsSync('/bin/sh')
+    ? '/bin/sh'
+    : implementation.findExecutable('sh', pm2Env) || implementation.findExecutable('sh');
+  if (!shellBin) throw new Error('A POSIX shell is required to restart the console');
+  const child = spawnImpl(shellBin, ['-c', shell], {
     detached: true,
     stdio: 'ignore',
     env: {

@@ -564,9 +564,12 @@ test('the console replaces itself after an upgrade that moved it to another rele
   assert.equal(restarts.length, 1);
 });
 
-test('the replacement shell outlives the console and starts it from the new release', { skip: process.platform === 'win32' }, () => {
+test('the replacement shell outlives the console and starts it from the new release', { skip: process.platform === 'win32' }, (t) => {
+  const existsSync = fs.existsSync;
+  t.mock.method(fs, 'existsSync', file => file === '/bin/sh' || existsSync(file));
   const calls = [];
   scheduleConsoleRestart({
+    implementation: { supportsShellScripts: true, findExecutable: () => assert.fail('/bin/sh should take precedence over PATH') },
     release: '/superagent/releases/0.5.0',
     pm2Bin: '/superagent/releases/0.4.0/bin/pm2',
     pm2Env: { HOME: '/home/u', PM2_HOME: '/home/u/.ov-superagent/pm2' },
@@ -582,6 +585,28 @@ test('the replacement shell outlives the console and starts it from the new rele
   assert.equal(options.env.CONFIG, '/superagent/releases/0.5.0/ecosystem.config.cjs');
   assert.equal(options.env.PM2, '/superagent/releases/0.4.0/bin/pm2', 'falls back to the running pm2 when the release has none');
   assert.equal(options.env.PM2_HOME, '/home/u/.ov-superagent/pm2');
+});
+
+test('the replacement shell uses PATH when /bin/sh is absent', { skip: process.platform === 'win32' }, (t) => {
+  const existsSync = fs.existsSync;
+  t.mock.method(fs, 'existsSync', file => file !== '/bin/sh' && existsSync(file));
+  const pm2Env = { PATH: '/native' };
+  const calls = [];
+  scheduleConsoleRestart({
+    release: '/superagent/releases/0.5.0',
+    pm2Bin: 'pm2',
+    pm2Env,
+    implementation: {
+      supportsShellScripts: true,
+      findExecutable(name, env) {
+        assert.equal(name, 'sh');
+        assert.equal(env, pm2Env);
+        return '/native/sh';
+      },
+    },
+    spawnImpl: (command) => { calls.push(command); return { unref() {} }; },
+  });
+  assert.deepEqual(calls, ['/native/sh']);
 });
 
 test('the Windows replacement is a detached batch file that outlives the console', async (t) => {
