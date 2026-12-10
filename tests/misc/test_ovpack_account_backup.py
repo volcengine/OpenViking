@@ -22,6 +22,7 @@ from openviking.server.store_assembly import build_api_key_manager
 from openviking.storage.ovpack import operations
 from openviking.storage.ovpack.accounts import (
     AccountRestore,
+    read_account_snapshot,
 )
 from openviking.storage.ovpack.operations import _PartArchiveBuilder
 from openviking_cli.exceptions import (
@@ -61,6 +62,23 @@ async def target_manager():
     yield create
     for target in targets:
         await target.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b'{"kind":"wrong"}\n',
+        b"\xff",
+        b'{"kind":"openviking.account","version":1,"account_id":"acme"}\n{"type":"user"',
+    ],
+)
+async def test_restore_rejects_invalid_account_jsonl(content, tmp_path):
+    path = tmp_path / "bad.jsonl"
+    path.write_bytes(content)
+    with pytest.raises(InvalidArgumentError):
+        read_account_snapshot(str(path))
 
 
 @pytest.mark.asyncio
