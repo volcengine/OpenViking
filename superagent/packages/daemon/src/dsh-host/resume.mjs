@@ -48,15 +48,19 @@ export function pendingInputText(messages) {
 /**
  * What a repaired session is asked next, or null when it is asked nothing.
  *
- * A task channel carries on with its own work; a conversation channel says
- * nothing at all, because its turn was already reported to the daemon as failed
- * and the person it was answering has not asked anything since.
- * @param {{kind?: string, pending?: string}} options - the channel's kind and the text that was
- *   still waiting in the inbox.
+ * A task channel carries on with its own work, unless the daemon says this run
+ * brings input the lost turn never had: that input is the prompt the channel
+ * sends, and a continuation as well would hand the model two instructions. A
+ * conversation channel says nothing at all, because its turn was already
+ * reported to the daemon as failed and the person it was answering has not
+ * asked anything since.
+ * @param {{kind?: string, pending?: string, continues?: boolean}} options - the channel's kind,
+ *   the text that was still waiting in the inbox, and whether this run is the lost turn's
+ *   continuation rather than a new one.
  * @returns {string|null} the message to send, or null for none.
  */
-export function continuationText({ kind, pending = '' }) {
-  if (kind !== 'task') return null;
+export function continuationText({ kind, pending = '', continues = true }) {
+  if (kind !== 'task' || !continues) return null;
   if (!pending) return CONTINUATION_TEXT;
   return `${CONTINUATION_TEXT}\n\nWhat was waiting in this session and never read:\n\n${pending}`;
 }

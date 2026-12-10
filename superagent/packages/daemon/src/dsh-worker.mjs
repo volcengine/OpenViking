@@ -8,7 +8,10 @@ import { turnFailure } from './runtime-input.mjs';
 export async function dshWorkerCommand({ config, task, prompt, authority, model, effort, policy, scratch }) {
   const host = await dshHost(config).prepare();
   return host.issue({ role: 'worker', owner: `task:${task.id}`, kind: 'task', policy, cwd: task.workdir,
-    socketPath: config.actionSocketPath, authority }, scratch,
+    socketPath: config.actionSocketPath, authority,
+    // The daemon knows what this run carries: the turn the session lost, or new
+    // input of its own.
+    resumeContinuation: task.continuesTurn !== false }, scratch,
   { prompt, model, effort, sessionId: task.native_session || null });
 }
 

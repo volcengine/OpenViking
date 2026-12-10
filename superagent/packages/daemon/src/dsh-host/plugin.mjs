@@ -103,13 +103,17 @@ export function apply(ctx, config) {
     const agent = rec.handle.agent;
     // Input still waiting in the durable inbox was written before the session
     // was lost and never read by the transcript: what the turn was killed
-    // between taking it and answering. It is carried, not dropped, into what
-    // follows; a conversation channel drops it with the turn the daemon already
-    // reported failed, and waits for the next message.
+    // between taking it and answering. It belongs to the turn the daemon has
+    // already reported failed, so it is dropped: a conversation's next prompt
+    // reads the journal again, and a task's own input is in its record.
     const pending = pendingInputText([...agent.inbox.nextStep, ...agent.inbox.nextTurn]);
     agent.inbox.clear();
-    const text = continuationText({ kind: rec.spec.kind, pending });
-    if (text) agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }));
+    // What is left is whether this run still says anything: a task run that
+    // carries input the lost turn never had says it in its prompt, which the
+    // channel sends; one that carries nothing continues the repaired turn.
+    const text = continuationText({ kind: rec.spec.kind, pending, continues: rec.spec.resumeContinuation !== false });
+    if (!text) return false;
+    agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }));
     return true;
   }
 

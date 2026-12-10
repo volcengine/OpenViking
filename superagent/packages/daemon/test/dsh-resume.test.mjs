@@ -82,3 +82,13 @@ test('only a task channel is asked to go on, and it keeps what was waiting', () 
   assert.ok(carried.startsWith(CONTINUATION_TEXT));
   assert.match(carried, /never read[^]*also fix the second one$/);
 });
+
+test('a run that brings input of its own sends that input instead', () => {
+  // The daemon routed something new to the task while the session was lost: its
+  // prompt holds it, and a continuation as well would be a second instruction.
+  assert.equal(continuationText({ kind: 'task', pending: 'left over', continues: false }), null);
+  assert.equal(continuationText({ kind: 'conversation', continues: false }), null);
+  // Nothing says otherwise: the run is the lost turn's continuation.
+  assert.equal(continuationText({ kind: 'task', continues: undefined }), CONTINUATION_TEXT);
+  assert.equal(continuationText({ kind: 'task', continues: true }), CONTINUATION_TEXT);
+});
