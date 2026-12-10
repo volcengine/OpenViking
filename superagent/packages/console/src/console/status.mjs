@@ -65,7 +65,7 @@ export function currentEpochOf(reader, router) {
   return Number(reader.get('SELECT MAX(epoch) AS epoch FROM cognition_journal')?.epoch) || null;
 }
 
-function workerSettings(reader, router) {
+function workerSettings(reader, router, defaults = {}) {
   const configured = reader.setting('worker_runtime');
   const runtime = configured || router.runtime;
   const ownModel = runtime ? reader.setting(`worker_model:${runtime}`) : null;
@@ -92,8 +92,8 @@ function workerSettings(reader, router) {
     effort,
     defaultEffort: sameModel && effortSource !== 'set' ? (router.defaultEffort || null) : null,
     effortSource,
-    slots: int(reader.setting('worker_slots'), WORKER_SLOTS),
-    reservedSlots: int(reader.setting('worker_reserved_slots'), RESERVED_SLOTS),
+    slots: int(reader.setting('worker_slots'), defaults.slots ?? WORKER_SLOTS),
+    reservedSlots: int(reader.setting('worker_reserved_slots'), defaults.reservedSlots ?? RESERVED_SLOTS),
     unavailable: unavailable && Number(unavailable.until) > Date.now()
       ? { until: Number(unavailable.until), reason: clip(unavailable.reason, 200) }
       : null,
@@ -143,7 +143,9 @@ export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
   const data = withDatabase(agent, (reader) => {
     const router = routerSettings(reader, liveRouter);
     const counts = taskCounts(reader);
-    const worker = agent.scheduler === 'workers' ? workerSettings(reader, router) : null;
+    const worker = agent.scheduler === 'workers' ? workerSettings(reader, router, {
+      slots: agent.workerSlots, reservedSlots: agent.workerReservedSlots,
+    }) : null;
     const running = counts.running ?? 0;
     const currentEpoch = currentEpochOf(reader, router);
     const rawContext = contextEstimate(reader);
@@ -190,7 +192,9 @@ export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
 export function readRuntime(agent, { env = process.env, availability = runtimeAvailability({}, { env }) } = {}) {
   return withDatabase(agent, (reader) => {
     const router = routerSettings(reader);
-    const worker = agent.scheduler === 'workers' ? workerSettings(reader, router) : null;
+    const worker = agent.scheduler === 'workers' ? workerSettings(reader, router, {
+      slots: agent.workerSlots, reservedSlots: agent.workerReservedSlots,
+    }) : null;
     const runtimes = RUNTIME_IDS.map((id) => ({
       id,
       current: id === router.runtime,

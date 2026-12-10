@@ -47,6 +47,7 @@ export class ConsoleError extends Error {
  * @typedef {{ runtime: string | null, model: string | null, effort: string | null, epoch: number | null }} RouterSettings
  * @typedef {{ runtime: string | null, followsRouter: boolean, model: string | null, effort: string | null, slots: number, reservedSlots: number,
  *   unavailable: { until: number, reason: string } | null }} WorkerSettings
+ * @typedef {{ slots: number, reservedSlots: number, defaults: { slots: number, reservedSlots: number }, custom: boolean, writable: boolean }} WorkerSlotControl
  * @typedef {{ id: string, primary: boolean, state: 'connected' | 'offline' | 'unknown' | 'stopped' | string, retryAt: number | null, error: string | null }} Connector
  *
  * @typedef {object} Status
@@ -353,6 +354,11 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         routerControls: () => get(`${base}/router`),
         updateRouter: (change) => get(`${base}/router`, undefined, change),
         updateScheduler: (change) => get(`${base}/router/scheduler`, undefined, change),
+        /** Worker slot counts in force, the instance's defaults, and whether an override is set.
+         * @returns {Promise<WorkerSlotControl>} */
+        workerSlots: () => get(`${base}/workers/slots`),
+        /** Sets both counts at once, or `{ default: true }` to drop the instance's override. */
+        updateWorkerSlots: (change) => get(`${base}/workers/slots`, undefined, change),
         /** @returns {Promise<Timers>} */
         timers: () => get(`${base}/timers`),
         /**

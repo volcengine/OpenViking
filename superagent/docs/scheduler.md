@@ -464,7 +464,11 @@ makes every slot equal. Both are daemon env, read at start: `env` in
 
 Configure slot counts through the daemon environment. Existing per-instance
 slot overrides in SQLite still take precedence over the environment and survive
-restart. `/tasks` shows the counts in force. The `/workers` command, including
+restart. The console's instance settings change both counts (1–64 regular,
+0–64 reserved) in one step, and can restore the instance's configured defaults;
+the change needs no restart, raising the counts releases queued tasks at once,
+and lowering them does not interrupt turns already running. `/tasks` shows the
+counts in force. The `/workers` command, including
 its settings subcommands, is no longer available. Existing fallback overrides
 also remain effective; without one, workers use the router's `fallbackRuntime`.
 
