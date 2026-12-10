@@ -4,6 +4,8 @@
 
 import asyncio
 import json
+import random
+import string
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,7 +20,8 @@ from openviking.service.pack_service import PackService
 from openviking.storage.ovpack.accounts import (
     read_account_snapshot,
 )
-from openviking.storage.ovpack.operations import _PartArchiveBuilder
+from openviking.storage.ovpack.format import sha256_hex
+from openviking.storage.ovpack.operations import _PartArchiveBuilder, _write_bundle_archive
 from openviking_cli.exceptions import (
     ConflictError,
     FailedPreconditionError,
@@ -71,7 +74,7 @@ async def account_archive(service, directory, bundle=False):
     if bundle:
         directory = directory / "bundle"
         await service.backup_ovpack_bundle(
-            context(), backup_type="account", max_part_size=101, output_dir=str(directory)
+            context(), backup_type="account", max_part_size=1600, output_dir=str(directory)
         )
         return str(directory / "manifest.json")
     return await service.backup_ovpack(
@@ -121,7 +124,7 @@ async def test_bundle_rejects_overwrite_and_preserves_backup(manager, tmp_path, 
     archive = await account_archive(service, tmp_path, bundle=True)
     directory = Path(archive).parent
     original = {path.name: path.read_bytes() for path in directory.iterdir()}
-    assert len(original) > 2  # Manifest and multiple account fragments.
+    assert len(original) >= 2  # Manifest and account fragments.
     await manager.register_user("default", "new-user", Role.USER)
     with monkeypatch.context() as patch:
         open_part = Mock()
@@ -177,6 +180,97 @@ async def test_backup_creates_parent_and_replaces_completed_archive(manager, tmp
     await seed_registry(manager)
     assert await service.backup_ovpack(path, context(), backup_type="account") == path
     assert Path(path).read_bytes() != original
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("large_record", [False, True])
+@pytest.mark.parametrize("local_output", [False, True])
+async def test_account_bundle_resplits_actual_zip_and_preserves_bytes(
+    tmp_path, monkeypatch, large_record, local_output
+):
+    rng = random.Random(42)
+    records = [
+        json.dumps(
+            {"name": "账号", "value": "".join(rng.choices(string.ascii_letters, k=length))},
+            ensure_ascii=False,
+        ).encode()
+        + b"\n"
+        for length in ([20000] if large_record else [200] * 100)
+    ]
+    payload = b"".join(records)
+    source = tmp_path / "account.jsonl"
+    source.write_bytes(payload)
+    directory = tmp_path / "bundle"
+    published = []
+    candidates = []
+    original_add_account = _PartArchiveBuilder.add_account
+
+    def add_account(builder, chunk):
+        candidates.append(chunk)
+        original_add_account(builder, chunk)
+
+    monkeypatch.setattr(_PartArchiveBuilder, "add_account", add_account)
+
+    async def ready(record, path):
+        published.append((record, Path(path).read_bytes()))
+
+    async def entries():
+        if False:
+            yield
+
+    manifest = await _write_bundle_archive(
+        None,
+        "viking://",
+        "openviking-backup",
+        entries(),
+        context(),
+        None,
+        None,
+        account_path=str(source),
+        backup_type="account",
+        package_type="backup",
+        max_part_size=4096,
+        output_dir=str(directory) if local_output else None,
+        on_part_ready=ready,
+    )
+    fragments = []
+    for part, archive_bytes in published:
+        path = tmp_path / part["filename"]
+        path.write_bytes(archive_bytes)
+        assert path.stat().st_size == part["size"] <= 4096
+        assert sha256_hex(path.read_bytes()) == part["sha256"]
+        with zipfile.ZipFile(path) as archive:
+            fragment = archive.read("openviking-backup/_ovpack/account.jsonl")
+            part_manifest = json.loads(archive.read(MANIFEST))
+            assert part_manifest["account"] == {
+                "size": len(fragment),
+                "sha256": sha256_hex(fragment),
+            }
+            fragments.append(fragment)
+    assert len(fragments) > 1
+    assert b"".join(fragments) == payload
+    if large_record:
+        assert len(candidates) > len(published)  # Oversized candidates were rebuilt.
+    else:
+        assert 4096 * 0.8 <= len(candidates[0]) < 4096 * 0.8 + len(records[0])
+        assert all(fragment.endswith(b"\n") for fragment in fragments)
+        assert all(fragment.decode("utf-8") for fragment in fragments)
+    assert manifest["account"] == {"size": len(payload), "sha256": sha256_hex(payload)}
+    assert manifest["max_part_size"] == 4096
+    assert [record for record, _ in published] == manifest["parts"]
+    assert all(len(archive_bytes) <= 4096 for _, archive_bytes in published)
+    if local_output:
+        assert len(list(directory.glob("*.ovpack"))) == manifest["total_parts"]
+
+
+@pytest.mark.asyncio
+async def test_account_bundle_rejects_limit_below_zip_overhead(manager, tmp_path):
+    directory = tmp_path / "bundle"
+    with pytest.raises(InvalidArgumentError, match="too small"):
+        await pack_service(None, manager).backup_ovpack_bundle(
+            context(), backup_type="account", max_part_size=128, output_dir=str(directory)
+        )
+    assert list(directory.iterdir()) == []
 
 
 @pytest.mark.asyncio
