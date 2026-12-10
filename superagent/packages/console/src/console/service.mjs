@@ -187,8 +187,9 @@ export function createService({
       const busy = jobs?.busy() ?? null;
       return {
         writable,
-        // Whether this console can start, stop, restart and upgrade at all.
+        // Process control is available on Termux even without automatic upgrades.
         controllable: Boolean(jobs),
+        upgradeAvailable: Boolean(jobs) && jobs.upgradeAvailable !== false,
         process: {
           state: !asked ? 'unknown' : !info ? 'absent' : STATES.has(status) ? status : 'unknown',
           since: status === 'online' ? Number(info.pm2_env.pm_uptime) || null : null,
@@ -207,6 +208,7 @@ export function createService({
     // Starts the job; 409 `busy` while another runs.
     act(agent, action, { all = false } = {}) {
       if (!jobs) throw new ServiceError(503, 'control_unavailable');
+      if (action === 'upgrade' && jobs.upgradeAvailable === false) throw new ServiceError(403, 'upgrade_unavailable');
       const started = jobs.start(action, all && action === 'upgrade' ? 'all' : agent.id);
       if (started.refused) throw new ServiceError(started.refused === 'busy' ? 409 : 503, started.refused === 'busy' ? 'busy' : 'console_restarting');
       return { job: jobView(started.job, appOf(agent)) };

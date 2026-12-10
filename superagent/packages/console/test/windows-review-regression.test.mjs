@@ -21,6 +21,7 @@ test('ecosystem runs the console everywhere and preserves mixed-case Path', (t) 
   for (const platform of ['linux', 'darwin', 'win32']) {
     const output = execFileSync(process.execPath, ['-e', `
       Object.defineProperty(process, 'platform', {value: ${JSON.stringify(platform)}});
+      if (process.platform === 'win32') Object.defineProperty(process, 'arch', {value: 'x64'});
       const {buildEcosystem} = require(${JSON.stringify(ecosystem)});
       console.log(JSON.stringify(buildEcosystem({HOME: process.env.HOME, OV_SUPERAGENT_CONFIG: process.env.OV_SUPERAGENT_CONFIG, Path: 'inherited-path'})));
     `], { env: { ...process.env, HOME: home, OV_SUPERAGENT_CONFIG: config }, encoding: 'utf8' });

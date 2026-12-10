@@ -4,6 +4,11 @@ import { createRequire } from 'node:module';
 import * as platform from './platform/index.mjs';
 const artifactPlatforms = createRequire(import.meta.url)('../../console/artifact-platforms.json');
 
+// Console availability is independent of published artifacts and upgrades.
+const CONSOLE_PLATFORMS = Object.freeze([
+  'linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64',
+]);
+
 // Product support policy lives here, rather than in the OS implementations.
 export function capabilitiesFor(implementation) {
   const artifact = artifactPlatforms[implementation.hostPlatformId];
@@ -13,6 +18,7 @@ export function capabilitiesFor(implementation) {
   const upgrade = artifact?.upgrade === 'installer'
     || (artifact?.upgrade === 'release' && implementation.supportsShellScripts === true);
   return Object.freeze({
+    console: CONSOLE_PLATFORMS.includes(implementation.hostPlatformId),
     upgrade,
     autostart: implementation.loginService !== null,
     connectors: Object.freeze({ email: true }),

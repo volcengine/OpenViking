@@ -209,6 +209,7 @@ export class ConsoleError extends Error {
  * @typedef {object} Service
  * @property {boolean} writable  This console has an API key, so it may change things.
  * @property {boolean} controllable  This console can run jobs at all.
+ * @property {boolean} upgradeAvailable  Automatic upgrades are supported on this platform.
  * @property {{ state: 'online' | 'stopped' | 'stopping' | 'launching' | 'errored' | 'one-launch-status' | 'waiting restart' | 'absent' | 'unknown',
  *   since: number | null, restarts: number, version: string | null }} process  What pm2 says. `absent`: not in its
  *   list; `unknown`: pm2 could not be asked.
