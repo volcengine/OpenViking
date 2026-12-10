@@ -392,11 +392,19 @@ class _GrepMixin:
         is_dir_by_uri: Optional[Dict[str, bool]] = None,
     ):
         """Filesystem grep path: prefer native agfs grep and fall back if unavailable."""
-        native_safe = (
-            content_transform is None
-            and allowed_uris is None
-            and self._ctx_or_default(ctx).data_access is None
-        )
+        data_access = self._ctx_or_default(ctx).data_access
+        native_safe = content_transform is None and allowed_uris is None and data_access is None
+        if not native_safe:
+            # Record which correctness gate sent this grep to the Python
+            # fallback, so a missing "grep max_threads estimate" log is
+            # explainable without reproducing the request.
+            logger.info(
+                "native grep skipped; using VikingFS fallback "
+                "content_transform=%s allowed_uris=%s data_access=%s",
+                content_transform is not None,
+                len(allowed_uris) if allowed_uris is not None else None,
+                data_access is not None,
+            )
         if native_safe:
             try:
                 # Session grep historically used the Python fallback, where
