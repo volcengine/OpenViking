@@ -1,6 +1,7 @@
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { useStudioService } from '#/features/connection/hooks/use-studio-service'
 import { StudioVersion } from '#/features/connection/components/studio-version'
+import { StudioUiVersionSwitch } from '#/features/connection/components/studio-ui-version-switch'
 import type { ConnectionDraft } from '#/features/connection/lib/types'
 import { setUserLanguage } from '#/i18n/core'
 import { validateFilesystemSearch } from '#/shared/lib/filesystem-search'
@@ -377,6 +378,10 @@ export function StudioSettingsMenu({
             <CableIcon className="size-4 text-muted-foreground" />
             {t('studioSettings.manageConnections')}
           </Link>
+          <StudioUiVersionSwitch
+            variant="menu"
+            onBeforeSwitch={() => setOpen(false)}
+          />
         </div>
         {!managementMode && version ? (
           <div className="border-t border-border/70 px-3 py-2">
