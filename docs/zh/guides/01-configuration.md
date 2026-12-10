@@ -1188,8 +1188,12 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 上传、提交、轮询、目录导入（包括嵌套 ZIP）和任务恢复都使用任务所属 Account。队列消息仅保存 owner
 和远端 file/response ID，不保存解析 Key。执行中的一次解析调用使用已取得的 Key，
 下一次调用或恢复读取最新 Key。轮换必须保持同一远端身份，并确保新 Key 能访问已有
-远端 ID；权限错误直接失败，不重新提交或尝试其他凭证。结果 ZIP URL 的下载不附带
-解析服务的 Authorization 头。
+远端 ID；权限错误直接失败，不重新提交或尝试其他凭证。
+
+上传、提交和轮询使用 `Authorization: Bearer <解析服务 key>` 鉴权。部署设置了
+`OV_RESOURCE_ID` 时，这些请求还会通过 `X-OpenViking-Resource-Id` 发送知识库 ID。
+环境变量为空时取 `server.ttl_adapter.config.resource_id`，两者都为空时省略该头。
+重定向后的请求也会携带资源 ID。结果 ZIP 下载不携带这两个头。
 
 内置文件配置源通过 AGFS 持久化 Account 配置，开启 `encryption.enabled=true`
 时沿用现有文件加密；该开关默认关闭。本次改动不会加密宿主机上的 `ov.conf`，
@@ -1303,8 +1307,18 @@ Grep 引擎配置，用于内容模式搜索。这些设置为服务端配置，
 
 | 参数 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
-| `engine` | str | 搜索引擎模式：`"auto"` 在可用时使用 VikingDB BM25 召回，不可用时回退到本地文件系统搜索；`"fs"` 强制仅使用本地文件系统搜索。 | `"auto"` |
-| `switch_to_remote_threshold` | int | 切换到 VikingDB BM25 召回的 L2 记录数阈值。当搜索范围内的 L2 文件数达到此阈值时，使用 VikingDB BM25 进行第一阶段召回；否则使用本地文件系统搜索。设为 `0` 表示始终使用 VikingDB BM25。必须 ≥ 0。 | `10000` |
+| `engine` | str | `"fs"` 使用文件系统搜索；`"auto"` 在范围内记录数达到阈值且全文检索可用时使用全文候选；`"fulltext"` 跳过数量判断，优先尝试可用的全文检索。`"auto"` 和 `"fulltext"` 在全文能力不可用或召回失败时回退文件系统搜索。 | `"auto"` |
+| `switch_to_remote_threshold` | int | `"auto"` 模式的记录数阈值，统计当前账户、搜索 URI 及其子树范围内的记录，不限定 L2。计数大于等于阈值时选择可用的全文检索。设为 `0` 跳过计数，必须 ≥ 0；在 `"fs"` 和 `"fulltext"` 模式下不生效。 | `10000` |
+
+希望小范围搜索也尝试全文检索时，可以配置：
+
+```json
+{"grep": {"engine": "fulltext"}}
+```
+
+Session 搜索、需要内容投影或受委托数据访问范围约束的请求仍走文件系统。全文检索只提供候选文件，grep 最终仍对文件原文执行正则匹配。
+
+自定义 `CollectionAdapter` 可以通过 `supports_fulltext_grep = True` 启用此路径。需要在写入时存储 `content` 的 Adapter 可以设置 `USE_CONTENT_FIELD = True`；内容存储与全文读取能力相互独立。可选的 `fulltext_available()` 钩子返回 `True` 或 `False` 表示实际服务是否就绪；默认返回 `None`，沿用现有集合元数据检查和缓存。`fulltext_candidate_limit` 限制当前账户 Adapter 的候选召回数量，默认值为 `100000`；候选数达到实际预算时，grep 结果会包含 `candidate_limit_reached`。已有的 `prepare_content_for_write()` 钩子在写入向量库边界准备内容，grep 仍对文件原文匹配。
 
 对于 VikingDB / Volcengine FullText grep，OpenViking 会写入 `content` text 字段用于 BM25 召回。源上下文中保留完整内容，仅在最终写入向量库 adapter payload 时将该字段截断到 **1 MB**，以满足后端 payload 限制。SQL 后端（`opengauss`、`pgvector`）也存储 `content`，其中 pgvector 的 grep 使用文件系统回退；`local`、`cuvs`、`http` 不写入该字段。
 
@@ -1646,7 +1660,7 @@ Connector 导入没有本地 Work，其 Task 会成为 failed，再结算 Watch 
 
 | 参数 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
-| `backend` | str | `"local"`、`"s3"` 或 `"memory"` | `"local"` |
+| `backend` | str | `"local"`、`"local_to_nas"`、`"s3"` 或 `"memory"`。`"local_to_nas"` 挂载与 `"local"` 相同的本地目录，并为 grep 额外启用并行目录遍历——适用于单文件 I/O 延迟占主导的本地挂载 NAS 卷 | `"local"` |
 | `timeout` | float | 请求超时时间（秒） | `10.0` |
 | `backups` | object | 多写存储配置。配置后顶层 `backend` 作为 primary，`backups.items[]` 作为 backup | `null` |
 | `coordination` | object | Watch 选主和语义任务 revision | `{"provider":"memory"}` |
@@ -1859,7 +1873,7 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 
 说明：
 
-- 即使主 AGFS 存储后端是 `local`、`s3` 或 `memory`，QueueFS 默认仍使用 `sqlite`。
+- 即使主 AGFS 存储后端是 `local`、`local_to_nas`、`s3` 或 `memory`，QueueFS 默认仍使用 `sqlite`。
 - `mode=shared` 会继续使用历史上的全局队列命名空间 `/queue`；`mode=worker` 会为每个 worker 隔离到 `/queue/worker-<index|pid>`。
 - `db_path` 仅在 QueueFS backend 为 `sqlite` 或 `sqlite3` 时生效。
 - `recover_stale_sec` 和 `busy_timeout_ms` 仅在 QueueFS backend 为 `sqlite` 或 `sqlite3` 时生效。
@@ -2065,10 +2079,12 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 
 <details>
 <summary><b>volcengine vikingDB</b></summary>
-支持火山引擎云上部署的 VikingDB
+`volcengine` 后端可连接两种托管 VikingDB 服务，两者使用相同的后端类型和配置字段。
 
-连接 BytePlus 时，使用 `console_host` 和 `data_host` 分别指定 AK/SK 管理面与数据面端点。
-完整配置见 [BytePlus VikingDB 配置指南](28-byteplus-vikingdb.md)。
+- **火山引擎 VikingDB**（中国大陆服务）
+- **BytePlus VikingDB**（全球服务）。请将 `console_host` 和 `data_host` 设置为 BytePlus 主机名，配置示例见 [BytePlus VikingDB 配置指南](28-byteplus-vikingdb.md)。
+
+**火山引擎 VikingDB（中国大陆服务）**
 
 ```json
 {
@@ -2875,7 +2891,7 @@ Task 记录文件位于所属账号的系统目录：
   "storage": {
     "workspace": "string",
     "agfs": {
-      "backend": "local|s3|memory",
+      "backend": "local|local_to_nas|s3|memory",
       "timeout": 10,
       "pathlock": {
         "provider": "filesystem",

@@ -75,6 +75,6 @@ export function CompileTextField({
       rows={3}
     />
   ) : (
-    <Input {...props} required />
+    <Input {...props} style={{ height: 36 }} required />
   );
 }

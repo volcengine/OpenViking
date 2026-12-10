@@ -1,0 +1,228 @@
+name: Plugin Tests (Windows)
+
+# The agent plugins and the native Windows installer on a real Windows runner,
+# with Git Bash out of the way: a Windows user without Git for Windows must get
+# the same result, so nothing here may reach for bash. The Linux side of the
+# same tests run in pr.yml.
+
+on:
+  pull_request:
+    branches: [main, develop]
+    # The plugin paths .github/scripts/ci_plan.py counts for pr.yml's plugin-tests.
+    paths:
+      - 'examples/*plugin*/**'
+      - 'examples/*extension*/**'
+      - 'examples/memory-plugin-shared/**'
+      - 'examples/.claude-plugin/**'
+      - 'examples/.agents/**'
+      - 'examples/skills/**'
+      - 'agent-plugins/**'
+      - '.github/scripts/*plugin*'
+      - '.github/scripts/*marketplace*'
+      - '.github/scripts/*installer*'
+      - '.github/workflows/plugin-tests-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-tests-windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Tests that only mean something on Windows, run in a step of their own
+  # below, one file at a time, so the unit run leaves them out.
+  WINDOWS_SUITES: >-
+    examples/memory-plugin-shared/installer/launcher.test.mjs
+    examples/memory-plugin-shared/installer/registrations-replay.test.mjs
+    examples/memory-plugin-shared/installer/windows-e2e.test.mjs
+    examples/memory-plugin-shared/detached-writer-survival.test.mjs
+  # Tests that run install.sh or the stage script through bash, named as files
+  # because they do not skip themselves; pr.yml runs them on Linux, where
+  # install.sh runs the same engine.
+  BASH_SUITES: >-
+    examples/memory-plugin-shared/bootstrap.test.mjs
+    examples/memory-plugin-shared/install-agent-hooks.test.mjs
+    examples/memory-plugin-shared/install-opencode-jsonc.test.mjs
+    examples/memory-plugin-shared/install-sources.test.mjs
+    examples/memory-plugin-shared/install-tui.test.mjs
+    examples/memory-plugin-shared/release-marketplace.test.mjs
+  # Suites of plugins install.ps1 does not install, which need what this job
+  # does not have: magpie's plugin.test.mjs checks a 0600 file mode, which
+  # Windows does not keep, and its capture.test.mjs runs git, which the job
+  # hides. pr.yml runs both on Linux.
+  NOT_ON_WINDOWS: >-
+    examples/magpie-memory-plugin/tests/plugin.test.mjs
+    examples/magpie-memory-plugin/tests/capture.test.mjs
+  # Every bash or sh the job starts by name through cmd.exe or PowerShell lands
+  # here, and the last step fails the job if anything did. With Git renamed
+  # away, a direct spawn finds no Git Bash either, as on a machine without it.
+  TRIPWIRE_DIR: C:\ov-tripwire
+
+jobs:
+  windows:
+    name: windows-2025 / Node ${{ matrix.node }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # 22 is the floor install.ps1 installs ($NodeFloor); pi needs 22.19+.
+        node: ['22', '24']
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # The runner's system git converts to CRLF on checkout, which would change
+      # the bytes of every script the tests compare.
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+
+      - run: npm ci --prefix examples/dsh-memory-plugin
+      - run: npm ci --prefix examples/pi-coding-agent-extension --ignore-scripts
+
+      - name: Generate the shared runtime copies
+        run: node examples/memory-plugin-shared/sync.mjs
+
+      # The launcher's real install test needs the plugin bundle, which the
+      # stage script builds with bash and tar. So it is staged here, in Git
+      # Bash, before Git Bash is hidden, and the test finds it ready through
+      # OPENVIKING_TEST_BUNDLE_DIR. Git's usr/bin comes first on PATH in this
+      # shell, so the script's bash is Git's and not the WSL launcher.
+      - name: Stage the plugin bundle
+        shell: bash
+        run: |
+          export OPENVIKING_TEST_BUNDLE_DIR="${RUNNER_TEMP}\\ov-test-bundle"
+          echo "OPENVIKING_TEST_BUNDLE_DIR=${OPENVIKING_TEST_BUNDLE_DIR}" >> "$GITHUB_ENV"
+          node examples/memory-plugin-shared/testing/staged-bundle.mjs
+
+      - name: Hide Git Bash
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Test-Path 'C:\Program Files\Git') {
+            Rename-Item 'C:\Program Files\Git' 'Git.hidden'
+          }
+          New-Item -ItemType Directory -Force -Path $env:TRIPWIRE_DIR | Out-Null
+          # cmd shims catch PATHEXT lookups (cmd.exe, PowerShell).
+          foreach ($name in @('bash', 'sh')) {
+            $cmd = "@echo off`r`n>>""%~dp0hits.log"" echo %~n0 %*`r`necho Git Bash is hidden in this job: %~n0 must not run. 1>&2`r`nexit /b 97`r`n"
+            [IO.File]::WriteAllText((Join-Path $env:TRIPWIRE_DIR "$name.cmd"), $cmd, (New-Object Text.ASCIIEncoding))
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $env:TRIPWIRE_DIR
+
+      # The last setup step: the test steps below run when it passed, each
+      # whatever an earlier test step did, so one run reports every suite.
+      - name: Git Bash is out of reach
+        id: ready
+        run: |
+          $found = Get-Command bash, sh -All -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          $found
+          if ($found | Where-Object { $_ -notlike "$env:TRIPWIRE_DIR\*" -and $_ -notlike "$env:SystemRoot\System32\bash.exe" }) {
+            throw 'a bash or sh outside the tripwire is still on PATH'
+          }
+          if ((Get-Command bash).Source -notlike "$env:TRIPWIRE_DIR\*") { throw 'the tripwire is not first on PATH' }
+
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          $patterns = @(
+            'examples/*/scripts/*.test.mjs',
+            'examples/*/scripts/lib/*.test.mjs',
+            'examples/*/servers/*.test.mjs',
+            'examples/*/tests/*.test.mjs',
+            'examples/*-plugin/*.test.mjs',
+            'examples/*/hosts/*/*.test.mjs',
+            'examples/memory-plugin-shared/*.test.mjs',
+            'examples/memory-plugin-shared/lib/install/*.test.mjs',
+            'examples/memory-plugin-shared/installer/*.test.mjs',
+            'examples/memory-plugin-shared/installer/hosts/*.test.mjs',
+            'agent-plugins/*.test.mjs'
+          )
+          $skip = "$env:WINDOWS_SUITES $env:BASH_SUITES $env:NOT_ON_WINDOWS" -split '\s+' | Where-Object { $_ }
+          $files = $patterns |
+            ForEach-Object { Get-ChildItem -Path $_ -File -ErrorAction SilentlyContinue } |
+            ForEach-Object { (Resolve-Path -Relative $_.FullName) -replace '\\', '/' -replace '^\./', '' } |
+            Sort-Object -Unique |
+            Where-Object { $skip -notcontains $_ }
+          # With no files, node --test would run everything it finds instead.
+          if (-not $files) { throw 'no test files matched' }
+          # The bash-driven installer tests are left out above (BASH_SUITES).
+          node --test @files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The launcher under Windows PowerShell 5.1 and PowerShell 7, the hook
+      # registrations replayed the way each host runs them, every agent
+      # installed and removed by the engine, and the detached writer surviving
+      # a job object. The launcher's real install and the engine's installs
+      # use the bundle staged above.
+      - name: Windows suites
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          node --test --test-concurrency=1 @($env:WINDOWS_SUITES -split '\s+' | Where-Object { $_ })
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Nothing called bash
+        if: always()
+        run: |
+          $log = Join-Path $env:TRIPWIRE_DIR 'hits.log'
+          if (Test-Path $log) {
+            Get-Content $log
+            throw 'bash or sh was called while Git Bash was hidden (calls above)'
+          }
+
+      # The checkout action's post step runs git.
+      - name: Restore Git
+        if: always()
+        shell: powershell
+        run: |
+          if (Test-Path 'C:\Program Files\Git.hidden') { Rename-Item 'C:\Program Files\Git.hidden' 'Git' }
+
+  # CodeBuddy runs hooks through Git Bash (`bash.exe -c`) when it finds one and
+  # through PowerShell otherwise (getShellConfiguration in
+  # @tencent-ai/codebuddy-code 2.188.1, dist/codebuddy.js), and Claude Code
+  # runs its hooks and status line the same way, so their registrations have
+  # to work both ways. The job above proves the PowerShell way; this one keeps
+  # Git for Windows in place and replays the registrations through it.
+  codebuddy-git-bash:
+    name: windows-2025 / CodeBuddy with Git Bash
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Generate the shared runtime copies
+        run: node examples/memory-plugin-shared/sync.mjs
+
+      - name: Git Bash is present
+        run: |
+          if (-not (Test-Path 'C:\Program Files\Git\bin\bash.exe')) { throw 'Git Bash is missing from this runner image' }
+
+      # The whole file, not a name filter: the CodeBuddy and Claude Code cases
+      # are subtests of per-shell parents a name filter would never start. The
+      # replay fails here if one of their hooks is not run through this bash.
+      - name: Registrations replayed with Git Bash available
+        env:
+          OPENVIKING_TEST_GIT_BASH: 'C:\Program Files\Git\bin\bash.exe'
+        run: node --test examples/memory-plugin-shared/installer/registrations-replay.test.mjs

@@ -7,6 +7,9 @@ from abc import ABC, abstractmethod
 from typing_extensions import deprecated
 
 from openviking.server.account_stores.models import (
+    AccountRestoreOperation,
+    AccountRestoreRecord,
+    AccountStateExport,
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
@@ -26,6 +29,15 @@ class AccountStore(ABC):
         return False
 
     @abstractmethod
+    async def restore_batch(
+        self,
+        account_id: str,
+        operation: AccountRestoreOperation,
+        records: list[AccountRestoreRecord],
+    ) -> None:
+        """Apply at most 100 mutations atomically, checking roles against the final state."""
+
+    @abstractmethod
     async def load(self) -> None: ...
 
     @abstractmethod
@@ -34,6 +46,11 @@ class AccountStore(ABC):
     # Account
     @abstractmethod
     async def get_account(self, account_id: str) -> AccountSummary | None: ...
+
+    @abstractmethod
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        """Read credential-free state; missing returns None, deleting skips scans."""
+        ...
 
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         """Read one user's write restrictions."""

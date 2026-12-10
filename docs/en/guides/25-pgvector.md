@@ -70,10 +70,36 @@ accept only `http`, `volcengine` and `vikingdb`.
 | `index_type` | `flat` | Exact dense search or native `hnsw` ANN |
 | `connection_pool_min_size` | `1` | Minimum connections per adapter |
 | `connection_pool_max_size` | `10` | Maximum connections per adapter; must be at least the minimum |
+| `connection_pool_write_size` | `0` | Write connections reserved from the total maximum; `0` keeps a shared pool |
 | `m` | `16` | HNSW connections per layer, from 2 to 100 |
 | `ef_construction` | `64` | HNSW build candidate list, from 4 to 1000, at least twice `m` |
 | `ef_search` | `100` | HNSW search candidate list, from 1 to 1000 |
 | `candidate_limit` | `1000` | Candidate budget per modality for sparse/hybrid or time-decay ranking, from 1 to 10000 |
+
+To reserve write capacity when concurrent searches exhaust the pool, set:
+
+```json
+{
+  "connection_pool_min_size": 2,
+  "connection_pool_max_size": 10,
+  "connection_pool_write_size": 2
+}
+```
+
+This creates an eight-connection read pool and a two-connection write pool per
+adapter, using the same DSN. Search, fetch and aggregation use the read pool;
+CRUD writes, schema and catalog initialization use the write pool. Nested calls
+keep the current transaction's connection, including commit and rollback.
+Both pools retain the existing ten-second capacity wait timeout.
+
+The write reservation must be smaller than the total maximum. The minimum is
+an aggregate budget, divided proportionally with at least one connection in each
+pool; a configured minimum of one therefore becomes two when splitting. Idle
+capacity cannot be borrowed across pools. Multiple adapters/processes each have
+their own budget. Splitting isolates connection waits; PostgreSQL CPU, I/O, locks
+and collection locks remain shared, so it does not eliminate all read/write
+contention or directly accelerate filter SQL. Existing configurations keep one
+shared pool without migration. Restart adapters to apply pool settings.
 
 Dense values use full-precision `vector`, with 1–16000 dimensions. Native
 HNSW supports at most **2000 dimensions** for this type. For a 4096-dimensional
@@ -161,6 +187,30 @@ Recreate the adapter and its Collections after upgrading the database extension 
 changing the implementation, typically by restarting or rolling restarting the service.
 Creating or replacing physical pooled connections and reloading a Collection do not
 refresh the selected implementation or rediscover capabilities.
+
+The enhanced cosine HNSW stored-marker optimization uses a generated
+`_ov_vector_nonzero` column and a bd-pgvector binary that validates its expression
+(MR !8). Loading, checking, querying or dropping an existing collection never
+creates this column. Upgrade
+the extension first, then migrate during a maintenance window by explicitly
+recreating the configured index metadata:
+
+```python
+collection = adapter.get_collection()
+collection.create_index("default", collection.get_index_meta_data("default"))
+```
+
+Use the configured index name if it differs from `"default"`. This reuses a
+compatible physical HNSW index. Creating a new collection also creates the marker.
+Before business-table or index DDL, a temporary empty cosine HNSW index verifies
+that the extension rejects an invalid stored expression; envelope version 1 alone
+cannot distinguish older binaries. The probe requires database `TEMP` permission
+and is rolled back completely. The migration requires table ownership, schema
+`USAGE` and extension-function `EXECUTE` privileges. Adding the stored column
+rewrites existing rows and blocks writes; concurrent marker migrations serialize
+under the collection lock. Repeating the operation validates the marker without
+rewriting it. Without the marker, the ordinary extension retains its existing
+per-query norm computation; migration enables reuse of the stored value.
 
 The current capability supports PostgreSQL 17 and full-precision HNSW vectors
 up to 2000 dimensions. Dense, hybrid and time-decay share its candidate hook;

@@ -69,3 +69,10 @@ def test_source_distribution_contains_only_active_ragfs_crates():
     assert "graft crates/ragfs-cache-yuanrong" not in manifest
     assert "graft crates/ragfs-cache-yuanrong-sys" not in manifest
     assert "graft crates/ragfs-python-native" not in manifest
+
+
+def test_source_distribution_contains_ov_svr_crates():
+    manifest = _read(ROOT / "MANIFEST.in")
+
+    assert "graft crates/ov_svr\n" in manifest
+    assert "graft crates/ov_svr-python\n" in manifest

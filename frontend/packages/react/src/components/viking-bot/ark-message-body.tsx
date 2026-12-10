@@ -38,12 +38,12 @@ export function MessageBody({
             value.format === 'plain' ||
             (message.role === 'user' && value.format !== 'markdown') ? (
               <div key={`${index}:${offset}`} className="ov-viking-bot__text">
-                {value.text}
+                {value.displayText ?? value.text}
               </div>
             ) : (
               <MessageMarkdown
                 key={`${index}:${offset}`}
-                text={value.text}
+                text={value.displayText ?? value.text}
                 streaming={message.streaming}
                 user={message.role === 'user'}
                 labels={labels}

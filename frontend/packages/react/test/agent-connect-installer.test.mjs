@@ -76,7 +76,7 @@ test('new plugin installers use edition-specific catalog instructions and copy t
       for (const [id, name, restart] of hosts) {
         await click(items.find((item) => item.textContent === name));
         const detail = container.querySelector('.ov-agent-connect__detail');
-        assert.equal(detail.querySelector('h3').textContent, `${name} access`);
+        assert.equal(detail.querySelector('h3').textContent, `Set Up ${name}`);
         assert.equal(
           detail.querySelector('.ov-agent-connect__tag').textContent,
           'Plugin',

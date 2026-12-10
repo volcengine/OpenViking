@@ -208,7 +208,7 @@ async def compile_embeddings(
             "Compile embeddings require a resource or Skill namespace target"
         )
     fs = get_service().viking_fs
-    await fs.stat(target, ctx=_ctx, skip_count=True)
+    await fs.stat(target, ctx=_ctx)
     embedder = fs._get_embedder(_ctx)
     # The account's effective embedding settings identify task-local cached vectors.
     model = (await get_service().embedding_provider.get_status(_ctx.account_id)).fingerprint

@@ -6,7 +6,13 @@ This directory is the one OpenViking context plugin for every host that runs hoo
 curl -fsSL https://openviking.ai/install | bash
 ```
 
-The installer asks which harnesses to install and for your OpenViking credentials. To install from a repository checkout instead, run `bash examples/memory-plugin-shared/install.sh --harness <cursor|trae|trae-cn|zcode|kimicode|codebuddy|qoder|copilot|antigravity>` from its root.
+On Windows (Beta), in PowerShell:
+
+```powershell
+irm https://openviking.ai/install.ps1 | iex
+```
+
+The installer asks which harnesses to install and for your OpenViking credentials. To install from a repository checkout instead, run `bash examples/memory-plugin-shared/install.sh --harness <cursor|trae|trae-cn|zcode|kimicode|codebuddy|qoder|copilot|antigravity>` from its root; on Windows, run `node examples\memory-plugin-shared\installer\install.mjs` with the same options.
 
 ## Layout
 

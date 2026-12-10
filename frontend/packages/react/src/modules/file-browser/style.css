@@ -6,6 +6,7 @@
 @import '../../shared/feedback/style.css';
 @import '../../shared/error-boundary/error-boundary.css';
 @import '../../theme.css';
+@import '../../shared/file-type-icon.css';
 @import '../../shared/empty-state/style.css';
 @import '../../components/file-browser-action-bar/style.css';
 @import '../../components/file-tree/style.css';
@@ -20,6 +21,7 @@
 
 @import './file-browser-delete-dialog.css';
 @import './preview-workflow.css';
+@import '../../components/middle-ellipsis-path/style.css';
 @import './preview-history.css';
 @import './preview-history-restore.css';
 @import '../../components/context-picker/style.css';
