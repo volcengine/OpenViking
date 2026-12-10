@@ -18,8 +18,8 @@ import { RESET, bgCode, colorDepth, fgCode, mix, scale, styler } from './ui.mjs'
 const ESC = '\x1b[';
 const PRODUCT_NAME = 'OpenViking SuperAgent';
 const HEADER_LEFT = 'OPENVIKING';
-const CHANNELS_FULL = 'Lark · WeChat · Slack · Telegram · QQ · Email';
-const CHANNELS_SHORT = 'Lark · WeChat · Slack · TG · QQ · Mail';
+const CHANNELS_FULL = 'Lark · WeChat · Slack · Telegram · QQ · DingTalk · Email';
+const CHANNELS_SHORT = 'Lark · WeChat · Slack · TG · QQ · DingTalk · Mail';
 
 // Vika's sail: pink -> orchid -> violet -> periwinkle -> sky.
 const SAIL_STOPS = Object.freeze([[255, 106, 213], [199, 116, 232], [173, 140, 255], [135, 149, 232], [148, 208, 255]]);
