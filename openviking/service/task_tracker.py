@@ -46,6 +46,7 @@ from openviking.service.task_domain import (
     WorkState,
     WorkSummary,
     project_work_error,
+    resolve_task_error_code,
     sanitize_error,
     sanitize_task_result,
     task_failure_to_error,
@@ -782,6 +783,11 @@ class TaskTracker:
         if mutation.task_terminal_status not in TERMINAL_TASK_STATUSES:
             return
         self._notify_waiters(task_id, account_id, user_id)
+        task = mutation.terminal_task
+        if task is None:
+            task = await self.get(task_id, account_id=account_id, user_id=user_id)
+        if task is not None and task.is_terminal():
+            self._publish_terminal_metrics(task)
         from openviking.observability.reporting.runtime import is_reporting_enabled
 
         if not is_reporting_enabled():
@@ -789,9 +795,22 @@ class TaskTracker:
         try:
             from openviking.observability.reporting.facts import emit_terminal
 
-            emit_terminal(await self.get(task_id, account_id=account_id, user_id=user_id))
+            emit_terminal(task)
         except Exception:
             logger.warning("Task terminal telemetry could not be projected")
+
+    @staticmethod
+    def _publish_terminal_metrics(task: TaskRecord) -> None:
+        from openviking.observability.events import try_publish_event
+
+        payload: Dict[str, Any] = {
+            "task_type": task.task_type,
+            "status": task.status.value,
+            "end_to_end_duration_seconds": max(0.0, task.updated_at - task.created_at),
+        }
+        if task.status == TaskStatus.FAILED:
+            payload["error_code"] = resolve_task_error_code(task, default="UNKNOWN")
+        try_publish_event("task.terminal", payload)
 
     async def cancel(
         self,

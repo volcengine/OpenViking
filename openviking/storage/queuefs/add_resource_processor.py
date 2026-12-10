@@ -311,7 +311,10 @@ class AddResourceProcessor(DequeueHandlerBase):
                         )
                         await self._record_watch_execution(msg, "failed", error)
                         terminal = True
-                        return ProcessResult.failed("resource processing failed")
+                        return ProcessResult.failed(
+                            "resource processing failed",
+                            error_code=failure_result.get("code") or "PROCESSING_ERROR",
+                        )
                     if not msg.watch_task_id:
                         await tracker.complete(
                             msg.task_id,
@@ -433,7 +436,10 @@ class AddResourceProcessor(DequeueHandlerBase):
                     str(exc) or type(exc).__name__,
                 )
                 terminal = True
-                return ProcessResult.failed(str(exc))
+                return ProcessResult.failed(
+                    str(exc),
+                    error_code=failure_result.get("code") if failure_result else None,
+                )
             finally:
                 unregister_telemetry(telemetry_id)
                 await lock_guard.close()
@@ -456,7 +462,7 @@ class AddResourceProcessor(DequeueHandlerBase):
                 payload = json.loads(payload)
             msg = AddResourceMsg.from_dict(payload)
         except (json.JSONDecodeError, TypeError, ValueError) as exc:
-            return ProcessResult.failed(str(exc))
+            return ProcessResult.failed(str(exc), error_code="INVALID_ARGUMENT")
         await self._handle_cancelled(
             msg,
             RequestContext(
@@ -481,6 +487,6 @@ class AddResourceProcessor(DequeueHandlerBase):
                 payload = json.loads(payload)
             msg = AddResourceMsg.from_dict(payload)
         except (json.JSONDecodeError, TypeError, ValueError) as exc:
-            return ProcessResult.failed(str(exc))
+            return ProcessResult.failed(str(exc), error_code="INVALID_ARGUMENT")
 
         return await self._process(msg, data)

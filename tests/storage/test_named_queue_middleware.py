@@ -238,13 +238,39 @@ async def test_process_dequeued_old_message_only_publishes_processing_duration(
     ]
 
 
-async def test_process_dequeued_exception_publishes_exception_outcome(transport, monkeypatch):
+@pytest.mark.parametrize(
+    ("action", "expected_outcome", "expected_code"),
+    [
+        (RuntimeError("failed"), "exception", "UNKNOWN"),
+        (ValueError("bad input"), "exception", "INVALID_ARGUMENT"),
+        (asyncio.CancelledError(), "exception", "CANCELLED"),
+        (
+            ProcessResult.failed("rate limited", error_code="RESOURCE_EXHAUSTED"),
+            "failed",
+            "RESOURCE_EXHAUSTED",
+        ),
+        (
+            ProcessResult.failed(
+                "embedding failed",
+                errors=({"message": "timeout", "code": "DEADLINE_EXCEEDED"},),
+            ),
+            "failed",
+            "DEADLINE_EXCEEDED",
+        ),
+    ],
+    ids=["unmapped-exc", "mapped-exc", "cancelled", "explicit-code", "work-error-code"],
+)
+async def test_process_dequeued_failure_publishes_error_code(
+    transport, monkeypatch, action, expected_outcome, expected_code
+):
     events = []
     perf_times = iter((30.0, 31.0))
 
     class FailingHandler(DequeueHandlerBase):
         async def on_dequeue(self, data):
-            raise RuntimeError("failed")
+            if isinstance(action, BaseException):
+                raise action
+            return action
 
     monkeypatch.setattr(
         "openviking.storage.queuefs.named_queue.time.perf_counter",
@@ -256,13 +282,18 @@ async def test_process_dequeued_exception_publishes_exception_outcome(transport,
     )
     queue = NamedQueue(object(), "/queue", "AddResource", dequeue_handler=FailingHandler())
 
-    with pytest.raises(RuntimeError, match="failed"):
-        await queue.process_dequeued({"id": "m", "data": "{}"})
+    if isinstance(action, BaseException):
+        with pytest.raises(type(action)):
+            await queue.process_dequeued({"id": "m", "data": "{}"})
+    else:
+        result = await queue.process_dequeued({"id": "m", "data": "{}"})
+        assert result.outcome is ProcessOutcome.FAILED
 
     assert events[0][0] == "queue.processed"
     assert events[0][1] == {
         "queue": "AddResource",
-        "outcome": "exception",
+        "outcome": expected_outcome,
+        "error_code": expected_code,
         "process_duration_seconds": 1.0,
     }
 

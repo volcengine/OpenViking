@@ -28,6 +28,7 @@ class ProcessResult:
     value: Any = None
     error: Optional[str] = None
     errors: Optional[Tuple[Union[str, dict], ...]] = None
+    error_code: Optional[str] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.outcome, ProcessOutcome):
@@ -41,7 +42,9 @@ class ProcessResult:
                 raise ValueError(
                     "failed result errors must be a non-empty tuple of strings or dicts"
                 )
-        elif self.error is not None or self.errors is not None:
+            if self.error_code is not None and not isinstance(self.error_code, str):
+                raise ValueError("failed result error_code must be a string")
+        elif self.error is not None or self.errors is not None or self.error_code is not None:
             raise ValueError("only failed results may contain errors")
 
     @classmethod
@@ -53,9 +56,10 @@ class ProcessResult:
         cls,
         error: str,
         *,
-        errors: Optional[Tuple[str, ...]] = None,
+        errors: Optional[Tuple[Union[str, dict], ...]] = None,
+        error_code: Optional[str] = None,
     ) -> "ProcessResult":
-        return cls(ProcessOutcome.FAILED, error=error, errors=errors)
+        return cls(ProcessOutcome.FAILED, error=error, errors=errors, error_code=error_code)
 
     @classmethod
     def requeued(cls) -> "ProcessResult":

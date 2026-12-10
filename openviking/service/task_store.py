@@ -87,6 +87,7 @@ class StoreOperationResult:
     message: Optional[str] = None
     # Set only when this mutation persisted a transition to Task terminal state.
     task_terminal_status: Optional[TaskStatus] = None
+    terminal_task: Optional[TaskRecord] = None
 
     @property
     def accepted(self) -> bool:
@@ -102,8 +103,14 @@ class StoreOperationResult:
         code: StoreOperationCode = StoreOperationCode.OK,
         *,
         task_terminal_status: Optional[TaskStatus] = None,
+        terminal_task: Optional[TaskRecord] = None,
     ) -> "StoreOperationResult":
-        return cls(StoreOperationOutcome.APPLIED, code, task_terminal_status=task_terminal_status)
+        return cls(
+            StoreOperationOutcome.APPLIED,
+            code,
+            task_terminal_status=task_terminal_status,
+            terminal_task=terminal_task,
+        )
 
     @classmethod
     def noop(
@@ -1539,7 +1546,11 @@ class PersistentTaskStore(TaskWorkStore):
                 previous.status not in TERMINAL_TASK_STATUSES
                 and candidate.status in TERMINAL_TASK_STATUSES
             ):
-                mutation = replace(mutation, task_terminal_status=candidate.status)
+                mutation = replace(
+                    mutation,
+                    task_terminal_status=candidate.status,
+                    terminal_task=snapshot,
+                )
             return mutation
 
     async def _mutate_work(
@@ -1620,13 +1631,13 @@ class PersistentTaskStore(TaskWorkStore):
             assert candidate_task is not None
             assert candidate_work_set is not None
             await self._write_task_and_publish(snapshot, owner, candidate_task, candidate_work_set)
+            reached_terminal = (
+                previous.status not in TERMINAL_TASK_STATUSES
+                and candidate_task.status in TERMINAL_TASK_STATUSES
+            )
             return StoreOperationResult.applied(
-                task_terminal_status=(
-                    candidate_task.status
-                    if previous.status not in TERMINAL_TASK_STATUSES
-                    and candidate_task.status in TERMINAL_TASK_STATUSES
-                    else None
-                )
+                task_terminal_status=candidate_task.status if reached_terminal else None,
+                terminal_task=snapshot if reached_terminal else None,
             )
 
     async def _write_task_and_publish(
