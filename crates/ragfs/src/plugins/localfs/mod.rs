@@ -534,7 +534,6 @@ impl LocalFileSystem {
         // NAS-backed mounts walk the directory in parallel: per-file I/O
         // latency dominates there, so the shared grep concurrency window
         // replaces the sequential iterator.
-        let started = std::time::Instant::now();
         if parallel {
             // Reserve against the process-wide thread budget so concurrent
             // greps share the walk window instead of each fanning out fully.
@@ -550,7 +549,6 @@ impl LocalFileSystem {
                 limit,
                 threads,
             );
-            Self::log_grep(true, options.max_threads, threads, started.elapsed());
             return Ok(out);
         }
 
@@ -598,26 +596,7 @@ impl LocalFileSystem {
             );
         }
 
-        Self::log_grep(false, options.max_threads, 1, started.elapsed());
         Ok(out)
-    }
-
-    /// Log one INFO line for a directory grep: whether the parallel walk ran,
-    /// the caller's thread bound (the record count under the query root), the
-    /// thread count used for the walk, and the traversal time.
-    fn log_grep(
-        parallel: bool,
-        max_threads: Option<usize>,
-        threads: usize,
-        elapsed: std::time::Duration,
-    ) {
-        tracing::info!(
-            "grep parallel={} max_threads={} threads={} elapsed_ms={}",
-            parallel,
-            max_threads.map_or_else(|| "none".to_string(), |n| n.to_string()),
-            threads,
-            elapsed.as_millis()
-        );
     }
 
     /// Requested thread window for the parallel directory walk.

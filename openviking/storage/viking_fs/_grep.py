@@ -880,6 +880,14 @@ class _GrepMixin:
                 type(_log_error).__name__,
             )
             return None
+        for scope_uri, count in zip(uris, counts, strict=True):
+            # Log the estimate on every backend so the count query is observable
+            # even where max_threads is not yet applied.
+            logger.info(
+                "grep max_threads estimate scope=%s max_threads=%d",
+                safe_uri_for_log(str(scope_uri)),
+                count,
+            )
         return dict(zip(uris, counts, strict=True))
 
     async def _grep_encrypted(
