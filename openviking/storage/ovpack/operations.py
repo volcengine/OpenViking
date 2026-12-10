@@ -955,7 +955,7 @@ async def _write_bundle_archive(
         temp_dir: tempfile.TemporaryDirectory[str],
         builder: _PartArchiveBuilder,
         part_path: str,
-    ) -> None:
+    ) -> bool:
         nonlocal total_files, total_bytes, total_dense_count, bundle_embedding
         try:
             if include_vectors:
@@ -978,6 +978,10 @@ async def _write_bundle_archive(
                 set_part_scopes=(package_type == OVPACK_BACKUP_TYPE),
             )
             archive_size, archive_sha256 = await asyncio.to_thread(sha256_file, part_path)
+            if account_path is not None and archive_size > part_limit:
+                # Do not publish an oversized candidate or include it in totals.
+                os.unlink(part_path)
+                return False
             dense_info = manifest_dense_info(manifest)
             has_dense = dense_info is not None
             dense_count = dense_info["count"] if dense_info is not None else 0
@@ -1007,106 +1011,136 @@ async def _write_bundle_archive(
             total_files += builder.file_count
             total_bytes += builder.content_bytes
             total_dense_count += dense_count
+            return True
         finally:
             builder.close()
             temp_dir.cleanup()
 
-    current_temp_dir, current_builder, current_part_path = open_part(part_index)
+    async def write_account_part(chunk: bytes) -> None:
+        nonlocal part_index
+        temp_dir, builder, part_path = open_part(part_index)
+        try:
+            builder.add_account(chunk)
+            accepted = await seal_part(part_index, temp_dir, builder, part_path)
+        finally:
+            builder.close()
+            temp_dir.cleanup()
+        if accepted:
+            part_index += 1
+            return
+        if len(chunk) <= 1:
+            raise InvalidArgumentError(
+                "max_part_size is too small for an account OVPack archive",
+                details={"max_part_size": part_limit},
+            )
+        midpoint = len(chunk) // 2
+        # Prefer a record boundary; a single oversized record can be split as
+        # bytes because restore concatenates all fragments before decoding.
+        boundary = chunk.rfind(b"\n", 0, midpoint)
+        if boundary < 0:
+            boundary = chunk.find(b"\n", midpoint, len(chunk) - 1)
+        split_at = boundary + 1 if boundary >= 0 else midpoint
+        await write_account_part(chunk[:split_at])
+        await write_account_part(chunk[split_at:])
+
+    if account_path is None:
+        current_temp_dir, current_builder, current_part_path = open_part(part_index)
     try:
         if account_path is not None:
+            target_size = max(1, part_limit * 4 // 5)
             with open(account_path, "rb") as account_stream:
-                while chunk := account_stream.read(part_limit):
-                    current_builder.add_account(chunk)
-                    if account_stream.tell() < os.path.getsize(account_path):
+                while chunk := account_stream.read(target_size):
+                    if not chunk.endswith(b"\n"):
+                        chunk += account_stream.readline()
+                    await write_account_part(chunk)
+        else:
+            if root_uri != "viking://" and not is_session_uri(root_uri):
+                root_records = await index_records_for_uri(
+                    viking_fs,
+                    vector_store,
+                    root_uri,
+                    is_dir=True,
+                    ctx=ctx,
+                    include_vectors=include_vectors,
+                )
+                current_builder.append_root_index(root_records)
+
+            async for entry in entry_stream:
+                rel_path = entry["rel_path"]
+                if not rel_path:
+                    continue
+                is_dir = bool(entry.get("isDir"))
+                entry_uri = entry.get("uri") or join_uri(root_uri, rel_path)
+
+                if not is_dir:
+                    hint_size = entry.get("size")
+                    if (
+                        isinstance(hint_size, int)
+                        and not isinstance(hint_size, bool)
+                        and hint_size > 0
+                        and (
+                            current_builder.file_count > 0 or "account" in current_builder.manifest
+                        )
+                        and current_builder.payload_bytes + hint_size > part_limit
+                    ):
                         await seal_part(
                             part_index, current_temp_dir, current_builder, current_part_path
                         )
                         part_index += 1
                         current_temp_dir, current_builder, current_part_path = open_part(part_index)
-        if root_uri != "viking://" and not is_session_uri(root_uri):
-            root_records = await index_records_for_uri(
-                viking_fs,
-                vector_store,
-                root_uri,
-                is_dir=True,
-                ctx=ctx,
-                include_vectors=include_vectors,
-            )
-            current_builder.append_root_index(root_records)
 
-        async for entry in entry_stream:
-            rel_path = entry["rel_path"]
-            if not rel_path:
-                continue
-            is_dir = bool(entry.get("isDir"))
-            entry_uri = entry.get("uri") or join_uri(root_uri, rel_path)
+                    try:
+                        data = await viking_fs.read_file_bytes(entry_uri, ctx=ctx)
+                    except Exception as exc:
+                        logger.debug(
+                            "Failed to export file %s: %s",
+                            safe_uri_for_log(str(entry_uri)),
+                            type(exc).__name__,
+                        )
+                        raise
+                    if (
+                        current_builder.file_count > 0 or "account" in current_builder.manifest
+                    ) and current_builder.payload_bytes + len(data) > part_limit:
+                        await seal_part(
+                            part_index, current_temp_dir, current_builder, current_part_path
+                        )
+                        part_index += 1
+                        current_temp_dir, current_builder, current_part_path = open_part(part_index)
 
-            if not is_dir:
-                hint_size = entry.get("size")
-                if (
-                    isinstance(hint_size, int)
-                    and not isinstance(hint_size, bool)
-                    and hint_size > 0
-                    and (current_builder.file_count > 0 or "account" in current_builder.manifest)
-                    and current_builder.payload_bytes + hint_size > part_limit
-                ):
-                    await seal_part(
-                        part_index, current_temp_dir, current_builder, current_part_path
+                    records = (
+                        []
+                        if is_session_uri(entry_uri)
+                        else await index_records_for_uri(
+                            viking_fs,
+                            vector_store,
+                            entry_uri,
+                            is_dir=False,
+                            ctx=ctx,
+                            include_vectors=include_vectors,
+                        )
                     )
-                    part_index += 1
-                    current_temp_dir, current_builder, current_part_path = open_part(part_index)
+                    current_builder.add_file(entry, data, records)
+                    del data
+                else:
+                    records = (
+                        []
+                        if is_session_uri(entry_uri)
+                        else await index_records_for_uri(
+                            viking_fs,
+                            vector_store,
+                            entry_uri,
+                            is_dir=True,
+                            ctx=ctx,
+                            include_vectors=include_vectors,
+                        )
+                    )
+                    current_builder.add_directory(entry, records)
 
-                try:
-                    data = await viking_fs.read_file_bytes(entry_uri, ctx=ctx)
-                except Exception as exc:
-                    logger.debug(
-                        "Failed to export file %s: %s",
-                        safe_uri_for_log(str(entry_uri)),
-                        type(exc).__name__,
-                    )
-                    raise
-                if (
-                    current_builder.file_count > 0 or "account" in current_builder.manifest
-                ) and current_builder.payload_bytes + len(data) > part_limit:
-                    await seal_part(
-                        part_index, current_temp_dir, current_builder, current_part_path
-                    )
-                    part_index += 1
-                    current_temp_dir, current_builder, current_part_path = open_part(part_index)
-
-                records = (
-                    []
-                    if is_session_uri(entry_uri)
-                    else await index_records_for_uri(
-                        viking_fs,
-                        vector_store,
-                        entry_uri,
-                        is_dir=False,
-                        ctx=ctx,
-                        include_vectors=include_vectors,
-                    )
-                )
-                current_builder.add_file(entry, data, records)
-                del data
-            else:
-                records = (
-                    []
-                    if is_session_uri(entry_uri)
-                    else await index_records_for_uri(
-                        viking_fs,
-                        vector_store,
-                        entry_uri,
-                        is_dir=True,
-                        ctx=ctx,
-                        include_vectors=include_vectors,
-                    )
-                )
-                current_builder.add_directory(entry, records)
-
-        await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
+            await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
     except BaseException:
-        current_builder.close()
-        current_temp_dir.cleanup()
+        if account_path is None:
+            current_builder.close()
+            current_temp_dir.cleanup()
         raise
 
     root_manifest, _ = build_base_manifest(
