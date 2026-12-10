@@ -6,7 +6,7 @@ Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tr
 
 ## Install
 
-Prerequisites: macOS or Linux, Node.js 18+, and preferably the latest stable Cursor release.
+Prerequisites: Node.js 18+ (22+ on Windows), and preferably the latest stable Cursor release.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
@@ -17,10 +17,19 @@ Older installers use **Custom URL** for BytePlus.
 
 Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 Quit Cursor completely and restart it after installation. The installer adds the hooks, the `openviking` MCP server, an always-on Rule, and the skills `openviking-memory`, `openviking-skills`, `ov-experience-memory`, `openviking-rule-search` and `ov-memory-doctor`.
 
@@ -47,9 +56,17 @@ Everything else is in the [Capability Reference](./16-capability-reference.md).
 
 Re-run the install command to upgrade. To uninstall, run:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness cursor
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness cursor
+```
+
+:::
 
 Uninstall removes only OpenViking-managed Cursor hooks, MCP, Rule, skills, and runtime files. Other configuration is preserved.
 
@@ -61,6 +78,7 @@ Uninstall removes only OpenViking-managed Cursor hooks, MCP, Rule, skills, and r
 | Recall appears in hook output but not in the answer | Upgrade to the latest stable Cursor; older releases may not support `beforeSubmitPrompt.additional_context`. |
 | The same event runs multiple OpenViking hooks | Cursor may be importing an older Claude Code plugin. Remove the legacy OpenViking plugin ids reported by the installer, then restart Cursor. |
 | MCP does not connect | Check the URL/API key in `~/.openviking/ovcli.conf`, then restart Cursor. |
+| Every hook is denied on Windows | Cursor ran the hooks through Git Bash, where they fail. In the editor, set the default terminal profile to PowerShell; start `cursor-agent` from PowerShell, not from Git Bash. |
 
 ## See also
 

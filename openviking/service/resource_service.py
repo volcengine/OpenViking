@@ -27,6 +27,7 @@ from openviking.connector.auth import (
     is_external_feishu_auth,
     validate_feishu_auth_args,
 )
+from openviking.core.item_search import ITEM_ATTRS_OMITTED, validate_item_declaration
 from openviking.core.namespace import is_content_root_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.parse.backend import ParserBackend, normalize_parser_backend
@@ -73,7 +74,6 @@ from openviking.service.task_domain import (
     resolve_queue_status_error_code,
 )
 from openviking.storage.acl import AclAction, AclSpec
-from openviking.storage.catalog import ITEM_ATTRS_OMITTED, validate_item_declaration
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs import QueueManager, get_queue_manager
 from openviking.storage.queuefs.add_resource_msg import AddResourcePhase
@@ -709,7 +709,7 @@ class ResourceService:
         try:
             if not await self._viking_fs.exists(root_uri, ctx=ctx):
                 return True
-            stat = await self._viking_fs.stat(root_uri, ctx=ctx, skip_count=True)
+            stat = await self._viking_fs.stat_raw(root_uri, ctx=ctx)
             if not isinstance(stat, dict) or not stat.get("isDir"):
                 return False
             entries = await self._viking_fs.ls(
@@ -1636,7 +1636,7 @@ class ResourceService:
         # that the target is empty before deleting it.
         target_preexisting = await self._viking_fs.exists(root_uri, ctx=ctx)
         if to_is_directory and target_preexisting:
-            target_stat = await self._viking_fs.stat(root_uri, ctx=ctx, skip_count=True)
+            target_stat = await self._viking_fs.stat_raw(root_uri, ctx=ctx)
             if not target_stat.get("isDir"):
                 raise FailedPreconditionError(
                     "Target URI already exists as a file and cannot be used as a "
@@ -1914,9 +1914,9 @@ class ResourceService:
         """Validate and route one resource ingestion request.
 
         Watch ownership:
-            Native Watches require an unoccupied resolved target and keep it while
-            paused. Connector Watches may share targets only with other Connector
-            Watches; repeating a source and target creates another independent task.
+            Native Watches exclusively own their resolved target among native
+            Watches, even while paused. Connector Watches may share targets with
+            any Watch; repeating a source and target creates another independent task.
             Re-importing never updates or resumes an existing Watch: use
             PATCH /api/v1/watches/{task_id}, or delete it before creating a replacement.
             URI lookup is ambiguous when multiple accessible Watches share a target;
@@ -2662,14 +2662,14 @@ class ResourceService:
     ) -> Optional["WatchTask"]:
         """Create the watch task for the resolved target URI.
 
-        Native Watches require an unoccupied target; Connector Watches may share
-        only with other Connector Watches. Paused Watches retain ownership.
+        Native Watches cannot share a target with another native Watch, even
+        while paused. Connector Watches do not participate in target exclusivity.
         Callers using ``parent`` pass the root URI resolved after ingestion.
         *initial_run_id* creates the Watch occupied by the caller's ingestion
         Task; *lease_ref* is a PathLock lease the caller holds on the target.
 
         Raises:
-            ConflictError: If the target URI has an incompatible Watch
+            ConflictError: If another native Watch already owns the target URI
         """
         watch_manager = self._get_watch_manager()
         if not watch_manager:
@@ -2757,6 +2757,7 @@ class ResourceService:
         owner_lease_ref: Optional[Dict[str, Any]] = None,
         request_id: Optional[str] = None,
         before_hash: Optional[str] = None,
+        as_item: bool = False,
     ) -> Dict[str, Any]:
         """Add skill to OpenViking.
 
@@ -2769,6 +2770,9 @@ class ResourceService:
             Processing result
         """
         self._ensure_initialized()
+        validate_item_declaration(as_item)
+        if as_item:
+            await self.require_item_support(ctx)
         if not target_uri:
             from openviking.server.dependencies import get_server_config
 
@@ -2832,6 +2836,7 @@ class ResourceService:
                             owner_lease_ref=owner_lease_ref,
                             request_id=request_id,
                             before_hash=before_hash,
+                            as_item=as_item,
                         )
                     else:
                         result = await self._skill_processor.process_skill(
@@ -2847,6 +2852,7 @@ class ResourceService:
                             owner_lease_ref=owner_lease_ref,
                             request_id=request_id,
                             before_hash=before_hash,
+                            as_item=as_item,
                         )
                 if isinstance(result, dict) and "root_uri" not in result and result.get("uri"):
                     result["root_uri"] = result["uri"]

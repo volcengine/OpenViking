@@ -2006,6 +2006,7 @@ class AsyncHTTPClient:
         tags: Optional[List[str]] = None,
         include_tags: bool = False,
         level_limit: Optional[int] = None,
+        strict: bool = False,
     ) -> Dict[str, Any]:
         request_json = {
             "uri": self._normalize_target_uri(uri),
@@ -2013,6 +2014,8 @@ class AsyncHTTPClient:
             "case_insensitive": case_insensitive,
             "node_limit": node_limit,
         }
+        if strict:
+            request_json["strict"] = True
         if level_limit is not None:
             request_json["level_limit"] = level_limit
         if exclude_uri is not None:
@@ -2135,7 +2138,8 @@ class AsyncHTTPClient:
     ) -> Dict[str, Any]:
         """Save a persistent Compile configuration without starting an execution.
 
-        compile_name is unique for the caller within the account and is returned unchanged.
+        compile_name is unique for the caller within the account; spaces become underscores,
+        and the normalized name is returned.
         Scheduling controls belong in options.args; no execution is started.
         """
         if not compile_name:
@@ -3860,6 +3864,7 @@ class SyncHTTPClient:
         tags: Optional[List[str]] = None,
         include_tags: bool = False,
         level_limit: Optional[int] = None,
+        strict: bool = False,
     ) -> Dict[str, Any]:
         return run_async(
             self._async_client.grep(
@@ -3871,6 +3876,7 @@ class SyncHTTPClient:
                 tags=tags,
                 include_tags=include_tags,
                 level_limit=level_limit,
+                strict=strict,
             )
         )
 
@@ -3935,7 +3941,7 @@ class SyncHTTPClient:
         *,
         compile_name: str,
     ) -> Dict[str, Any]:
-        """Save a Compile configuration and return its compile_name without executing it."""
+        """Save a Compile configuration and return its normalized compile_name without executing it."""
         return run_async(
             self._async_client.create_compile_task(
                 from_uris, to, skill, options, compile_name=compile_name

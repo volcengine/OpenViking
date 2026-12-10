@@ -17,6 +17,7 @@ from typing import Any, TypeVar
 from openviking.pyagfs.protocols import CacheRuntimeHandleProtocol
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
+    AccountStateExport,
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
@@ -29,6 +30,7 @@ from openviking.server.account_stores.redis_runtime import (
     get_shared_redis_runtime,
     wait_redis_cleanup,
 )
+from openviking.server.account_stores.sql import validate_sql_restore_batch
 from openviking.server.identity import Role
 from openviking_cli.exceptions import InvalidArgumentError, UnavailableError
 from openviking_cli.utils import get_logger
@@ -738,6 +740,10 @@ class RedisMySQLAccountStore(AccountStore):
     async def get_account(self, account_id: str) -> AccountSummary | None:
         return await self._read_mysql(lambda: self._mysql.get_account(account_id))
 
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        """Maintenance exports always read MySQL directly, bypassing Redis."""
+        return await self._read_mysql(lambda: self._mysql.export_account_state(account_id))
+
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         return await self._read_mysql(lambda: self._mysql.get_frozen_files(account_id, user_id))
 
@@ -792,6 +798,20 @@ class RedisMySQLAccountStore(AccountStore):
 
     async def list_accounts(self, **kwargs) -> list[AccountSummary]:
         return await self._read_mysql(lambda: self._mysql.list_accounts(**kwargs))
+
+    async def restore_batch(self, account_id, operation, records) -> None:
+        validate_sql_restore_batch(operation, records)
+        if not records:
+            return
+        if operation == "set_frozen_file":
+            # Frozen-file policy reads bypass Redis.
+            await self._mysql.restore_batch(account_id, operation, records)
+            return
+        # One generation bump invalidates every identity affected by this transaction,
+        # including attempts cancelled after the MySQL commit.
+        await self._mutate_account(
+            account_id, lambda: self._mysql.restore_batch(account_id, operation, records)
+        )
 
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
         await self._mutate_account(

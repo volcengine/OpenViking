@@ -6,7 +6,7 @@ export function AdminIndex() {
   return (
     <Navigate
       replace
-      to={serverMode === 'dev' ? '/admin/gateway' : '/admin/users'}
+      to={serverMode === 'dev' ? '/admin/gateway' : '/admin/dashboard'}
     />
   )
 }

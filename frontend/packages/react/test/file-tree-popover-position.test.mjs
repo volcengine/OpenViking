@@ -59,6 +59,17 @@ test('only rows without a popover use native titles', async () => {
     );
     await hover(label, button);
     assert.equal(row.classList.contains('arco-popover-open'), false);
+    await hover(button, document.body);
+    assert.equal(
+      row.classList.contains('arco-popover-open'),
+      false,
+      'leaving the row directly from its trailing action must keep the popover closed',
+    );
+    await hover(null, label);
+    assert.equal(
+      document.querySelector('.arco-popover')?.textContent,
+      'Information: directory name',
+    );
   } finally {
     await tree.unmount();
   }

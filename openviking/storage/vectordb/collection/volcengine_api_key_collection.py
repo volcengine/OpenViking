@@ -352,47 +352,39 @@ class VolcengineApiKeyCollection(VikingDBItemCollectionMixin, ICollection):
             **self._base_data_payload(),
             "data": data_list,
             "ttl": ttl,
-            # Explicit declarations require Item fields. Automatic Skill declarations
-            # are optional for older API-key collections without schema metadata.
-            "ignore_unknown_fields": not any(
-                row.get("item_uuids") and row.get("context_type") != "skill" for row in data_list
-            ),
+            "ignore_unknown_fields": not any(row.get("item_uuids") for row in data_list),
         }
         return self._data_post(path, data)
 
-    def update_data(self, data_list: List[Dict[str, Any]], *, partition_by: str | None = None):
+    def update_data(self, data_list: List[Dict[str, Any]]):
         path = "/api/vikingdb/data/update"
         data = {
             **self._base_data_payload(),
             "data": data_list,
-            "ignore_unknown_fields": True,
+            "ignore_unknown_fields": not any(row.get("item_uuids") for row in data_list),
         }
-        if partition_by is not None:
-            data["partition_by"] = partition_by
         return self._data_post(path, data)
 
     def fetch_data(
-        self, primary_keys: List[Any], *, partition_by: str | None = None
+        self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
     ) -> FetchDataInCollectionResult:
         path = "/api/vikingdb/data/fetch_in_collection"
-        data = {
+        data: Dict[str, Any] = {
             **self._base_data_payload(),
             "ids": primary_keys,
             "ignore_unknown_fields": True,
         }
-        if partition_by is not None:
-            data["partition_by"] = partition_by
+        if output_fields is not None:
+            data["output_fields"] = output_fields
         resp_data = self._data_post(path, data)
         return self._parse_fetch_result(resp_data)
 
-    def delete_data(self, primary_keys: List[Any], *, partition_by: str | None = None):
+    def delete_data(self, primary_keys: List[Any]):
         path = "/api/vikingdb/data/delete"
         data = {
             **self._base_data_payload(),
             "ids": primary_keys,
         }
-        if partition_by is not None:
-            data["partition_by"] = partition_by
         return self._data_post(path, data)
 
     def delete_all_data(self):

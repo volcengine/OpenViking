@@ -5,6 +5,8 @@ sides of renames). Changes to native code, build configuration, dependencies or
 CI helpers retain all five wheel platforms. CLI-only and Studio-only changes
 build a Linux x86 wheel; Python runtime changes run API tests without building
 release wheels. Independent plugin and SDK changes run their own checks.
+Native code, build configuration, dependency and CI helper changes also run the
+`ov-svr-volcengine` Rust unit tests.
 Manual distribution builds and releases retain the full default matrix.
 
 PR checks, API tests and Rust CLI checks cancel older runs for the same PR.

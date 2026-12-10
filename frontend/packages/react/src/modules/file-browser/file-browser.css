@@ -577,6 +577,22 @@ html.dark .ov-file-browser__empty-art {
   line-height: 20px;
 }
 
+.ov-file-browser__preview-extra-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ov-file-browser__preview-extra-meta:empty,
+.ov-file-browser__preview-extra-meta:first-child:empty
+  + .ov-file-browser__preview-ai-separator {
+  display: none;
+}
+
+.ov-file-browser__preview-extra-meta:not(:first-child, :empty)::before {
+  content: '·' / '';
+}
+
 .ov-file-browser__preview-model {
   margin-inline-start: auto;
   text-align: end;

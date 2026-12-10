@@ -193,6 +193,7 @@ fn cli_parses_grep_context_lines() {
         "2",
         "-b",
         "3",
+        "--strict",
         "needle",
     ])
     .expect("grep context should parse");
@@ -202,11 +203,13 @@ fn cli_parses_grep_context_lines() {
             uri,
             after_context,
             before_context,
+            strict,
             ..
         } => {
             assert_eq!(uri, ["viking://resources", "viking://~/resources"]);
             assert_eq!(after_context, 2);
             assert_eq!(before_context, 3);
+            assert!(strict);
         }
         _ => panic!("expected grep command"),
     }
@@ -694,15 +697,26 @@ fn cli_import_rejects_removed_force_flag() {
         "removed import force flag should not parse"
     );
 
-    let default_part = Cli::try_parse_from(["ov", "backup", "./out", "--max-part-size"])
-        .expect("--max-part-size without value should default to 256MB");
-    assert!(matches!(
-        default_part.command,
+    let default_part = Cli::try_parse_from([
+        "ov",
+        "backup",
+        "./out",
+        "--max-download-mbps",
+        "0",
+        "--max-part-size",
+    ])
+    .expect("--max-part-size without value should default to 256MB");
+    match default_part.command {
         Commands::Backup {
-            max_part_size: Some(268_435_456),
+            max_part_size,
+            max_download_mbps,
             ..
+        } => {
+            assert_eq!(max_part_size, Some(268_435_456));
+            assert_eq!(max_download_mbps, 0.0);
         }
-    ));
+        _ => panic!("expected backup command"),
+    }
 
     let custom_part = Cli::try_parse_from([
         "ov",
@@ -711,20 +725,46 @@ fn cli_import_rejects_removed_force_flag() {
         "./out",
         "--max-part-size",
         "128MB",
+        "--max-download-mbps",
+        "1.5",
     ])
     .expect("--max-part-size 128MB should parse");
-    assert!(matches!(
-        custom_part.command,
+    match custom_part.command {
         Commands::Export {
-            max_part_size: Some(134_217_728),
+            max_part_size,
+            max_download_mbps,
             ..
+        } => {
+            assert_eq!(max_part_size, Some(134_217_728));
+            assert_eq!(max_download_mbps, 1.5);
         }
-    ));
+        _ => panic!("expected export command"),
+    }
 
     assert!(
         Cli::try_parse_from(["ov", "backup", "./out", "--max-part-size", "0"]).is_err(),
         "zero max-part-size must be rejected"
     );
+    for command in [
+        vec!["ov", "backup", "./out"],
+        vec!["ov", "export", "viking://resources/demo", "./out"],
+    ] {
+        match Cli::try_parse_from(command.iter().copied()).unwrap().command {
+            Commands::Backup {
+                max_download_mbps, ..
+            }
+            | Commands::Export {
+                max_download_mbps, ..
+            } => assert_eq!(max_download_mbps, 20.0),
+            _ => panic!("expected pack command"),
+        }
+        for invalid in ["-1", "NaN", "inf", "1e-300", "1e308"] {
+            let mut args = command.clone();
+            let flag = format!("--max-download-mbps={invalid}");
+            args.push(&flag);
+            assert!(Cli::try_parse_from(args).is_err(), "{invalid}");
+        }
+    }
 }
 
 #[test]
@@ -871,6 +911,38 @@ fn compile_creation_and_named_execution_are_distinct() {
                 ..
             } if compile_name == name
         ));
+    }
+}
+
+#[test]
+fn compile_name_normalizes_spaces() {
+    let parsed = Cli::try_parse_from([
+        "ov",
+        "compile",
+        "create",
+        "--compile-name",
+        "  research summary  ",
+        "--from",
+        "viking://resources/a",
+        "--to",
+        "viking://resources/b",
+        "--skill",
+        "viking://agent/skills/wiki",
+    ])
+    .unwrap();
+    assert!(matches!(
+        parsed.command,
+        Commands::Compile {
+            command: Some(CompileCommands::Create { compile_name, .. }),
+            ..
+        } if compile_name == "research_summary"
+    ));
+    let parsed = Cli::try_parse_from(["ov", "compile", "--compile-name", "研发 周报"]).unwrap();
+    assert!(
+        matches!(parsed.command, Commands::Compile { compile_name: Some(value), .. } if value == "研发_周报")
+    );
+    for name in ["日报\n", "日报\t"] {
+        assert!(Cli::try_parse_from(["ov", "compile", "--compile-name", name]).is_err());
     }
 }
 

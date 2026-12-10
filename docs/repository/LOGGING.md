@@ -25,7 +25,7 @@ Log configuration is documented in the [configuration guide](../en/guides/01-con
 - Log the final outcome once at the boundary that decides it. Intermediate layers propagate errors or use `DEBUG` detail.
 - Use stable English templates with a lowercase start and no trailing period. The header identifies the module; avoid handwritten module prefixes and empty “started/done” messages.
 - Python uses `get_logger(__name__)` and lazy arguments: `logger.info("retry attempt=%d", attempt)`. Do not use f-strings, string concatenation, `%` interpolation, or `.format()` to build log messages. Other runtimes use their native structured/lazy interfaces.
-- Put searchable dimensions in `extra`, using canonical names such as `operation`, `http_route`, `http_status_code`, `duration_ms`, `error_code`, `error_type`, `total`, `failed`, and `skipped`.
+- Put searchable dimensions in `extra`, using canonical names such as `operation`, `http_route`, `http_status_code`, `duration_ms`, `error_code`, `error_type`, `error_cause`, `error_stack`, `total`, `failed`, and `skipped`.
 - In loops and batches, emit one `INFO` degradation summary with counts and `DEBUG` details. High-frequency process detail belongs at `DEBUG`. Check `isEnabledFor()` before expensive log-only work; simple counts and hashes can remain inline.
 - Keep messages within 2 KB and field values within 1 KB. Truncation must preserve valid UTF-8 and set `truncated=true` and `original_length`.
 
@@ -43,7 +43,7 @@ The same rules apply to messages, `extra`, trace attributes, audit records, and 
 | Whole objects and task `meta` | Do not dump objects with `%s`, `%r`, `asdict()`, or `model_dump()`. Select safe fields; arbitrary metadata values stay out. `repr=False` does not protect serialization. |
 
 - Keys, tokens, cookies, signature headers, pre-signed URLs, connection-string credentials, and reconstructable key fragments are forbidden. An explicitly enabled diagnostic key display may use `mask_api_key()` to show only the last four characters.
-- Stack traces are limited to explicit local troubleshooting at `ERROR`, after cleaning exception messages, source lines, and paths. `exc_info=True` cannot bypass this requirement.
+- Raw stack traces must not be emitted directly, and `exc_info=True` cannot bypass this requirement. At `ERROR` and `CRITICAL`, the shared log filter automatically extracts a bounded safe skeleton (`error_cause` and up to 5 `error_stack` frames of package/stdlib relative `file:line:func` or hashed unknown paths), stripping exception messages, source lines, and host paths.
 - Allowed metadata does not authorize embedding raw content in a message. Prefer safe summaries even at `DEBUG` and with `log_payloads` enabled.
 
 ```python

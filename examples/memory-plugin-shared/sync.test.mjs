@@ -32,6 +32,9 @@ async function filesUnder(dir) {
     .sort();
 }
 
+// The Windows job hides Git for Windows; Linux CI covers the git index.
+const GIT_INDEX = { skip: process.platform === "win32" && "reads the git index, and the Windows job hides Git for Windows" };
+
 test("vendored shared modules are synchronized", async () => {
   const files = (await filesUnder(SHARED_DIR))
     .filter((file) => file.endsWith(".mjs") || file.endsWith(DATA_EXTENSION));
@@ -97,7 +100,7 @@ test("a data file a module reads beside itself is part of its closure", () => {
 // plugins; a stale package copy would let the two disagree about one server.
 // The copy is committed (the gateway is installed from its Python package,
 // which cannot run this generator), so the bytes in git are what must match.
-test("copies of lib/ data files outside the plugins are committed and byte-identical", async () => {
+test("copies of lib/ data files outside the plugins are committed and byte-identical", GIT_INDEX, async () => {
   assert.ok(DATA_TARGETS.length > 0, "expected the gateway's copy of the feature table");
   for (const { file, dir } of DATA_TARGETS) {
     const path = relative(ROOT, join(dir, file));
@@ -115,7 +118,7 @@ test("copies of lib/ data files outside the plugins are committed and byte-ident
 // in a way nobody sees until an install breaks: a committed plugin whose copies
 // were ignored ships nothing, and a packaged plugin whose copies were committed
 // taxes every review diff with 12,000 generated lines.
-test("git holds the copies the directory-installed plugins need, and no others", async () => {
+test("git holds the copies the directory-installed plugins need, and no others", GIT_INDEX, async () => {
   const targets = [
     ...(await resolveTargets()),
     ...SKILL_TARGETS.map((target) => ({ ...target, dir: join(target.dir, target.skill) })),
@@ -137,7 +140,8 @@ test("git holds the copies the directory-installed plugins need, and no others",
 // carried by hosts that install it as a plain directory, so every module it
 // reaches is committed code a reviewer reads. It has no hooks and no knobs; the
 // connection half of the shared loader (`buildProxyConnection`) is what keeps
-// it at five modules instead of the whole schema-and-workspace closure.
+// it at six modules instead of the whole schema-and-workspace closure (the
+// sixth, home.mjs, resolves `~` and the home the same way on every OS).
 test("the portable agent-plugins bundle stays connection-only", async () => {
   const target = (await resolveTargets())
     .find((entry) => relative(ROOT, entry.dir) === join("agent-plugins", "servers", "shared"));
@@ -145,10 +149,26 @@ test("the portable agent-plugins bundle stays connection-only", async () => {
   assert.deepEqual(target.files, [
     "credentials.mjs",
     "debug-log.mjs",
+    "home.mjs",
     "mcp-proxy-config.mjs",
     "mcp-proxy-core.mjs",
     "ov-http.mjs",
   ]);
+});
+
+test("only subprocess hosts ship the process entrypoint", async () => {
+  const targets = await resolveTargets();
+  for (const plugin of ["openclaw-plugin", "magpie-memory-plugin"]) {
+    const target = targets.find((entry) => entry.root === join(ROOT, "examples", plugin));
+    assert.ok(target);
+    assert.ok(!target.files.includes("flow/entry.mjs"), `${plugin} runs flow in process`);
+    for (const file of target.files.filter((name) => name.endsWith(".mjs"))) {
+      const imports = importSpecifiers(await readFile(join(SHARED_DIR, file), "utf8"));
+      assert.ok(!imports.some((name) => /^(node:)?child_process$/.test(name)), `${plugin}: ${file} imports child_process`);
+    }
+  }
+  const hermes = targets.find((entry) => entry.root === join(ROOT, "examples", "hermes-plugin", "node"));
+  assert.ok(hermes.files.includes("flow/entry.mjs"), "Hermes installs the subprocess entrypoint");
 });
 
 // A module lib/ carries that no plugin reaches is a capability with no consumer:

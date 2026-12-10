@@ -736,6 +736,9 @@ impl FileSystem for CachedFileSystem {
     }
 
     async fn stat(&self, path: &str) -> Result<FileInfo> {
+        if crate::core::context::FsContextView::current().bypass_cache() {
+            return self.backend.stat(path).await;
+        }
         let normalized = normalize_path(path);
         if is_internal_cache_path(&normalized) {
             return self.backend.stat(path).await;
