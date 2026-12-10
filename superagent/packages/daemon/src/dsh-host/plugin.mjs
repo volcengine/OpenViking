@@ -50,16 +50,25 @@ export function apply(ctx, config) {
     const { result: { tools } } = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' },
       { signal: AbortSignal.any([rec.abort.signal, AbortSignal.timeout(30000)]) });
     assertLive(rec);
-    for (const tool of tools) agent.ctx.tools.register(createMcpToolDefinition(agent.ctx, {
-      name: `mcp__personal_agent__${tool.name}`, rawName: tool.name,
-      description: tool.description, inputSchema: tool.inputSchema,
-      call: async (args, execution) => {
-        assertLive(rec);
-        const response = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-          params: { name: tool.name, arguments: args } }, { signal: AbortSignal.any([execution.signal, rec.abort.signal]) });
-        return response.result;
-      },
-    }));
+    // DSH enforces a deadline only for a tool that declares one:
+    // dsh-tool-call-timeout-policy reads ToolDefinition.timeoutMs and leaves
+    // every other call untouched, and createMcpToolDefinition leaves the field to
+    // its caller. The budget is the tool's own, published with the tool surface,
+    // so this host keeps no number of its own and a tool that declares a longer
+    // one needs nothing here.
+    for (const tool of tools) agent.ctx.tools.register({
+      ...createMcpToolDefinition(agent.ctx, {
+        name: `mcp__personal_agent__${tool.name}`, rawName: tool.name,
+        description: tool.description, inputSchema: tool.inputSchema,
+        call: async (args, execution) => {
+          assertLive(rec);
+          const response = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+            params: { name: tool.name, arguments: args } }, { signal: AbortSignal.any([execution.signal, rec.abort.signal]) });
+          return response.result;
+        },
+      }),
+      ...(tool.timeoutMs === undefined ? {} : { timeoutMs: tool.timeoutMs }),
+    });
     const permissions = ctx.get('permissionPresets');
     permissions?.set(agent.session, 'danger-full-access');
   }

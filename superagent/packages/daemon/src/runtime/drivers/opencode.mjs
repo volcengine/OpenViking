@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { agentToolServer } from '../../actions/api.mjs';
+import { agentToolServer, toolCallTimeoutMs } from '../../actions/api.mjs';
 import { parseOpencodeVersion } from '../../opencode-runtime.mjs';
 import { prepareOpencodeConfigHome } from '../../ov-isolation.mjs';
 import { runtimeChildEnv } from '../child-env.mjs';
@@ -50,7 +50,7 @@ export const opencodeDialect = Object.freeze({
           type: 'local',
           command: [tools.command, ...tools.args],
           enabled: true,
-          timeout: Math.max(10_000, config.sendTimeoutMs + 5_000),
+          timeout: toolCallTimeoutMs(config.sendTimeoutMs),
         },
       },
       // OpenCode 1.19.6 allows every tool by default but asks before one

@@ -12,7 +12,7 @@ import { EDITABLE_CHARS, approvalCard, approvalNote, approvedText } from '../src
 import { TOOLS, isWorkerTool } from '../src/actions/tools.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { DecisionPolicy } from '../src/decisions.mjs';
-import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
+import { startActionApi, stopActionApi, toolCallTimeoutMs } from '../src/actions/api.mjs';
 import { createMcpHandler } from '../src/actions/mcp.mjs';
 import { resolveCardAction } from '../src/card-messages.mjs';
 import { formatCognitionJournalLine } from '../src/cognition.mjs';
@@ -89,6 +89,20 @@ describe('agent tools', () => {
     ]);
     assert.ok(names(lark.service).includes('read_openviking_session_context'));
     assert.ok(names(lark.service).includes('stay_silent'));
+  });
+
+  it('publishes the one call budget with every tool it offers', (t) => {
+    // The tool surface owns the number: a host that can enforce a per-tool
+    // deadline (DSH) relays this field, and a runtime whose CLI takes one number
+    // for the whole server converts it, so neither keeps a copy of the formula.
+    assert.equal(toolCallTimeoutMs(undefined), 35_000, 'the daemon default');
+    assert.equal(toolCallTimeoutMs(1_000), 10_000, 'never under 10 s');
+    assert.equal(toolCallTimeoutMs(12_000), 17_000, 'connector budget plus the margin');
+    const state = setup(t);
+    const budgets = new Set(state.service.tools().map((tool) => tool.timeoutMs));
+    assert.deepEqual(budgets, new Set([35_000]));
+    state.service.config.sendTimeoutMs = 12_000;
+    assert.deepEqual(new Set(state.service.tools().map((tool) => tool.timeoutMs)), new Set([17_000]));
   });
 
   it('keeps a bot-only Lark instance inside the chats the bot has joined: no owner identity, and search as the bot', async (t) => {
@@ -1113,6 +1127,7 @@ describe('OpenViking tools', () => {
     assert.deepEqual(found.inputSchema.required, ['query']);
     assert.equal(found.annotations.readOnlyHint, true);
     assert.equal(listed.result.tools.find((tool) => tool.name === 'openviking_remember').annotations.readOnlyHint, false);
+    assert.equal(found.timeoutMs, 35_000, 'the adapter relays the budget the tool surface publishes');
     const called = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'openviking_find', arguments: { query: 'anything' } } });
     assert.match(called.result.content[0].text, /No matching context found/);
   });
