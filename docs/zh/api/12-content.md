@@ -237,10 +237,11 @@ Python/TypeScript 的 `read()` 默认仍返回字符串；`with_meta=True` / `wi
 
 **说明**
 
-- `expected_timestamp_version` 在写锁内通过绕过缓存的后端 stat 校验。版本变化或目标缺失时返回 `CONFLICT`（HTTP 409），不会写正文、快照或索引任务。不传、`null` 或 `""` 时保持原有逻辑；`0` 是有效版本。
+- `expected_timestamp_version` 在写锁内通过绕过缓存的后端 stat 校验。版本变化或文件目标缺失时返回 `CONFLICT`（HTTP 409），不会写正文、快照或索引任务。不传或 `null` 时保持原有逻辑；`0` 是有效版本。空字符串、数字字符串、布尔值、浮点数和负数均会被拒绝。
 - 时间戳 CAS 失败的 `details` 包含 `conflict_type="timestamp_version_mismatch"`、`expected_timestamp_version` 和 `actual_timestamp_version`（目标缺失或版本不可用时为 null）。批量返回的 `conflicts` 也保留这些信息。
+- CacheFS 查询元信息在 `v2` 缓存命名空间中保留毫秒精度。滚动升级期间，旧写入节点只会使 `v1` 缓存失效，因此应绕过查询缓存，直到所有写入节点均使用 `v2`。配置了 TTL 的旧缓存会过期；无过期时间的旧缓存及旧索引需要在升级完成后单独清理。
 - 已安装 Skill 的文件通过 Skill 专用接口修改，包括包内 `resources/` 和 `memories/` 目录下的文件。此规则适用于 `wait` 和 `defer_processing` 的全部组合。
-- `replace`、`append` 和作为兼容别名的 `create` 都会在目标缺失时创建文件；`append` 会以传入内容作为新文件的初始内容，其他情况下 `create` 与 `replace` 完全相同。目录始终会被拒绝。
+- `replace`、`append` 和作为兼容别名的 `create` 都会在目标缺失时创建文件；`append` 会以传入内容作为新文件的初始内容，其他情况下 `create` 与 `replace` 完全相同。目录目标在比较时间戳版本之前返回 `INVALID_ARGUMENT`（HTTP 400）。
 - 使用任意模式创建缺失文件时，都只允许以下文本类扩展名：`.md`、`.txt`、`.json`、`.yaml`、`.yml`、`.toml`、`.py`、`.js`、`.ts`。所有写入模式都会自动创建父目录。
 - 已存在的 `.abstract.md` / `.overview.md` 可以修改正文，但不能通过公共 API 创建；只提交正文时会保留现有 OKF metadata，提交完整 OKF 时 metadata 必须与存量值一致。未知 metadata 字段会静默丢弃。sidecar 正文写入只重建该目录实际存在的 L0/L1 向量，不触发语义重新生成。
 - 只有 `wait=false` 且 `defer_processing=false` 时，单文件写入才会登记文件写入任务。接口保存正文后返回任务编号 `task_id`。
@@ -370,7 +371,7 @@ ov write viking://resources/docs/api.md \
 | `content_base64` | string | 条件必填 | Base64 编码的字节；Memory 目标不支持 |
 | `mode` | string | 否 | `replace`（默认）、`append`、`create` 或 `upsert` |
 | `expected_sha256` | string | 否 | 要求已有文件字节匹配指定的小写 SHA-256 digest |
-| `expected_timestamp_version` | integer | 否 | 在批量锁内、任何写入之前校验文件时间戳版本；不传、`null` 或 `""` 时不校验 |
+| `expected_timestamp_version` | integer | 否 | 在批量锁内、任何写入之前校验文件时间戳版本；不传或 `null` 时不校验，否则必须为非负整数 |
 | `if_absent` | boolean | 否 | 仅在目标不存在时创建；不能与 `expected_sha256`、`expected_timestamp_version` 或 `append` 同时使用 |
 | `resolve_conflicts` | boolean | 否 | 将这次替换标记为对已有 Resource Markdown 的人工冲突解决 |
 | `tags` | string[] | 否 | - | 该文件的显式检索标签 |
@@ -387,6 +388,7 @@ ov write viking://resources/docs/api.md \
 - `tags`、`tag_mode` 与 `acl` 按 operation 生效；tags 会随该文件首次向量 upsert 写入，`clear` 不要求传 `tags` 并会忽略同时传入的标签值。
 - `expected_sha256` 和 `if_absent` 会在整批目标锁持有期间校验。设置 `skip_conflicts=true` 后，校验失败的目标会进入 `conflicts` 且不会被覆盖；权限、传输和实际写入失败仍然报错。
 - `expected_timestamp_version` 使用相同的冲突处理方式，整批校验完成后才开始写入；可与 `expected_sha256` 合用，要求两项校验都通过。
+- 目录目标在比较时间戳版本之前识别：默认返回 `INVALID_ARGUMENT`；设置 `skip_conflicts=true` 后记录目录冲突并跳过该 operation。
 - `resolve_conflicts=true` 会比较新旧 Markdown、保留冲突历史，并更新 `has_conflict` 与 `conflict_num` 标签。它对 `replace` 及其兼容别名 `create` 生效，只接受文本正文，且不能与 `defer_processing` 同时使用；目标不存在、不是 Resource Markdown，或 mode 为 `append` / `upsert` 时仍按普通写入处理。
 - 整批先获取所有目标文件的精确锁，再校验并写入。同一目录下不同文件的写入可以并行，同一文件的写入以及父目录删除、移动仍会冲突。文件锁保护批量写入及其关联的处理，目录刷新另行执行。
 - 批量写入按直接父目录安排独立刷新。同一批对同一父目录的变更合计一次提交。父目录刷新沿用 `write()` 的规则。

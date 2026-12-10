@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import Response as FastAPIResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
@@ -63,11 +63,6 @@ class WriteContentRequest(BaseModel):
     defer_processing: bool = False
     expected_timestamp_version: int | None = Field(default=None, strict=True, ge=0)
 
-    @field_validator("expected_timestamp_version", mode="before")
-    @classmethod
-    def empty_timestamp_version(cls, value):
-        return None if value == "" else value
-
 
 class BatchWriteOperation(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -85,11 +80,6 @@ class BatchWriteOperation(BaseModel):
     tags: list[str] | None = None
     tag_mode: Literal["replace", "append", "clear"] = "replace"
     acl: AclSpec | None = None
-
-    @field_validator("expected_timestamp_version", mode="before")
-    @classmethod
-    def empty_timestamp_version(cls, value):
-        return None if value == "" else value
 
     @model_validator(mode="after")
     def validate_content_shape(self) -> "BatchWriteOperation":

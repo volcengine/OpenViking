@@ -837,6 +837,8 @@ class ContentWriteCoordinator:
                 write_mode = "append" if requested_mode == "append" and exists else "replace"
 
                 try:
+                    if exists and stat.get("isDir"):
+                        raise ConflictError(f"Target is a directory: {uri}")
                     self._check_timestamp_version(
                         uri, operation["expected_timestamp_version"], stat
                     )
@@ -844,8 +846,6 @@ class ContentWriteCoordinator:
                         raise InvalidArgumentError(
                             f"cannot create generated abstract overview directly: {uri}"
                         )
-                    if exists and stat.get("isDir"):
-                        raise ConflictError(f"Target is a directory: {uri}")
                     if operation["if_absent"] and exists:
                         raise ConflictError(f"Target already exists: {uri}")
                     expected = operation.get("expected_sha256")
@@ -2657,7 +2657,7 @@ class ContentWriteCoordinator:
 
     @staticmethod
     def _normalize_timestamp_version(value: Any) -> int | None:
-        if value is None or value == "":
+        if value is None:
             return None
         if type(value) is not int or value < 0:
             raise InvalidArgumentError("expected_timestamp_version must be a nonnegative integer")
@@ -2694,13 +2694,11 @@ class ContentWriteCoordinator:
             allow_not_found=True,
             refresh=expected_timestamp_version is not None,
         )
-        self._check_timestamp_version(uri, expected_timestamp_version, stat)
         preexisting = not stat.get("not_found")
+        if preexisting and stat.get("isDir"):
+            raise InvalidArgumentError(f"write only supports existing files, got directory: {uri}")
+        self._check_timestamp_version(uri, expected_timestamp_version, stat)
         if preexisting:
-            if stat.get("isDir"):
-                raise InvalidArgumentError(
-                    f"write only supports existing files, got directory: {uri}"
-                )
             return _LockedWriteTarget(True, ({"": FormalEntry(is_dir=False)}, True))
         if is_abstract_overview_uri(uri):
             raise InvalidArgumentError(f"cannot create generated abstract overview directly: {uri}")

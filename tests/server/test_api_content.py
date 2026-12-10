@@ -235,10 +235,6 @@ async def test_read_memory_uses_visible_projection_and_raw_bypasses_it(
     live_read.assert_awaited_once()
 
 
-
-
-
-
 @pytest.mark.parametrize("uri", ["viking://temp/generated", "viking://queue/tasks"])
 async def test_read_internal_scope_uri_returns_invalid_uri(client, uri: str):
     resp = await client.get("/api/v1/content/read", params={"uri": uri})
