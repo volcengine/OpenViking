@@ -213,13 +213,19 @@ async def test_file_restore_role_batch_accepts_noop_in_account_without_admin():
 
 
 @pytest.mark.asyncio
-async def test_restore_rechecks_credentials_after_waiting_for_user_lease(monkeypatch):
+async def test_set_role_rechecks_credentials_without_reading_groups(monkeypatch):
     fs = SimpleNamespace(agfs=InMemoryAGFS())
     store = FileStore(fs)
     await store.load()
     await store.create_account("acme", "admin")
     await store.create_user_with_api_key("acme", "alice", "user", "old-key")
     original = store._async_agfs.pathlock_acquire_exact
+    read = store._read_json
+    reads = []
+
+    async def record_read(path):
+        reads.append(path)
+        return await read(path)
 
     async def acquire(path, **kwargs):
         data = json.loads(fs.agfs.read(path))
@@ -228,7 +234,9 @@ async def test_restore_rechecks_credentials_after_waiting_for_user_lease(monkeyp
         return await original(path, **kwargs)
 
     monkeypatch.setattr(store._async_agfs, "pathlock_acquire_exact", acquire)
-    await store.restore_batch("acme", "set_role", [{"user_id": "alice", "role": "admin"}])
+    monkeypatch.setattr(store, "_read_json", record_read)
+    await store.set_role("acme", "alice", "admin")
+    assert "/local/acme/_system/groups.json" not in reads
     assert (
         json.loads(fs.agfs.read("/local/acme/_system/users.json"))["users"]["alice"]["key"]
         == "rotated-key"

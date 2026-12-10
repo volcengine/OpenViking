@@ -866,18 +866,15 @@ class FileStore(AccountStore):
                 deletion = users.get(user_id, {}).get("deletion")
                 if not isinstance(deletion, dict) or deletion.get("task_id") != task_id:
                     return False
-                groups_data = await self._read_json(
-                    GROUPS_PATH_TEMPLATE.format(account_id=account_id)
-                )
-                groups = (groups_data or {}).get("groups", {})
-                changed = False
-                for group in groups.values():
-                    members = group.get("members", [])
-                    if user_id in members:
-                        group["members"] = [member for member in members if member != user_id]
-                        changed = True
-                if changed:
-                    await self._write_groups_json(account_id, groups)
+                async with self._locked_groups(account_id) as (groups, group_lease):
+                    changed = False
+                    for group in groups.values():
+                        members = group.get("members", [])
+                        if user_id in members:
+                            group["members"] = [member for member in members if member != user_id]
+                            changed = True
+                    if changed:
+                        await self._write_groups_json(account_id, groups, lease_ref=group_lease)
                 users.pop(user_id)
                 await self._write_json(path, data, lease_ref=lease)
                 account.users = users
@@ -1036,14 +1033,11 @@ class FileStore(AccountStore):
         error = validate_identifier_part(group_id, "group_id")
         if error:
             raise InvalidArgumentError(error)
-        async with self._reload_lock:
-            account = self._require_account(account_id)
-            await self._load_account_groups_if_needed(account_id, account)
-            if group_id in account.groups:
+        async with self._group_update(account_id) as (account, groups, lease):
+            if group_id in groups:
                 raise AlreadyExistsError(group_id, "group")
-            groups = copy.deepcopy(account.groups)
             groups[group_id] = {"members": []}
-            await self._replace_groups(account_id, account, groups)
+            await self._replace_groups(account_id, account, groups, lease)
             return self._group_result(group_id, groups[group_id])
 
     def _get_groups(self, account_id: str) -> list[dict]:
@@ -1054,14 +1048,13 @@ class FileStore(AccountStore):
         ]
 
     def _get_group_members(self, account_id: str, group_id: str) -> list[str]:
-        group = self._require_group(account_id, group_id)
+        group = self._require_group(self._require_account(account_id).groups, group_id)
         return sorted(set(group.get("members", [])))
 
     async def _add_group_members(self, account_id: str, group_id: str, user_ids: list[str]) -> bool:
-        async with self._reload_lock:
-            account = self._require_account(account_id)
-            await self._load_account_groups_if_needed(account_id, account)
-            group = self._require_group(account_id, group_id)
+        async with self._group_update(account_id) as (account, groups, lease):
+            group = self._require_group(groups, group_id)
+            await self._refresh_account_users_from_store_unlocked(account_id)
             user_ids = list(dict.fromkeys(user_ids))
             for user_id in user_ids:
                 if user_id not in account.users:
@@ -1071,34 +1064,27 @@ class FileStore(AccountStore):
             members = set(group.get("members", []))
             if members.issuperset(user_ids):
                 return True
-            groups = copy.deepcopy(account.groups)
-            groups[group_id]["members"] = sorted(members.union(user_ids))
-            await self._replace_groups(account_id, account, groups)
+            group["members"] = sorted(members.union(user_ids))
+            await self._replace_groups(account_id, account, groups, lease)
             return True
 
     async def _remove_group_members(
         self, account_id: str, group_id: str, user_ids: list[str]
     ) -> bool:
-        async with self._reload_lock:
-            account = self._require_account(account_id)
-            await self._load_account_groups_if_needed(account_id, account)
-            group = self._require_group(account_id, group_id)
+        async with self._group_update(account_id) as (account, groups, lease):
+            group = self._require_group(groups, group_id)
             members = set(group.get("members", []))
             if members.isdisjoint(user_ids):
                 return False
-            groups = copy.deepcopy(account.groups)
-            groups[group_id]["members"] = sorted(members.difference(user_ids))
-            await self._replace_groups(account_id, account, groups)
+            group["members"] = sorted(members.difference(user_ids))
+            await self._replace_groups(account_id, account, groups, lease)
             return True
 
     async def _delete_group(self, account_id: str, group_id: str) -> None:
-        async with self._reload_lock:
-            account = self._require_account(account_id)
-            await self._load_account_groups_if_needed(account_id, account)
-            self._require_group(account_id, group_id)
-            groups = copy.deepcopy(account.groups)
+        async with self._group_update(account_id) as (account, groups, lease):
+            self._require_group(groups, group_id)
             del groups[group_id]
-            await self._replace_groups(account_id, account, groups)
+            await self._replace_groups(account_id, account, groups, lease)
 
     # ---- internal helpers ----
 
@@ -1117,9 +1103,9 @@ class FileStore(AccountStore):
             raise NotFoundError(account_id, "account")
         return account
 
-    def _require_group(self, account_id: str, group_id: str) -> dict:
-        account = self._require_account(account_id)
-        group = account.groups.get(group_id)
+    @staticmethod
+    def _require_group(groups: dict, group_id: str) -> dict:
+        group = groups.get(group_id)
         if group is None:
             raise NotFoundError(group_id, "group")
         return group
@@ -1179,9 +1165,9 @@ class FileStore(AccountStore):
         }
 
     async def _replace_groups(
-        self, account_id: str, account: AccountInfo, groups: Dict[str, dict]
+        self, account_id: str, account: AccountInfo, groups: Dict[str, dict], lease: object
     ) -> None:
-        await self._write_groups_json(account_id, groups)
+        await self._write_groups_json(account_id, groups, lease_ref=lease)
         account.groups = groups
         account.groups_loaded = True
         self._rebuild_account_group_index(account_id)
@@ -1555,16 +1541,26 @@ class FileStore(AccountStore):
                 self._apply_restore_user_batch(
                     operation, records, users, protect_last_admin=protect_last_admin
                 )
-                groups_data = await self._read_json(
-                    GROUPS_PATH_TEMPLATE.format(account_id=account_id)
-                )
+                if operation == "create_user":
+                    # A recreated user must not inherit cached memberships.
+                    groups_data = await self._read_json(
+                        GROUPS_PATH_TEMPLATE.format(account_id=account_id)
+                    )
                 await self._write_json(path, data, lease_ref=lease)
-                account.groups = (groups_data or {}).get("groups", {})
-                account.groups_loaded = True
+                if operation == "create_user":
+                    account.groups = (groups_data or {}).get("groups", {})
+                    account.groups_loaded = True
+                else:
+                    # Fresh users can include identities recreated by a peer.
+                    # Reload memberships only when a caller needs them.
+                    account.groups_loaded = False
             # Publish only successfully persisted state, including current key material.
             account.users = users
             self._account_key_indexes[account_id] = self._build_account_key_index(account_id, users)
-            self._rebuild_account_group_index(account_id)
+            if account.groups_loaded:
+                self._rebuild_account_group_index(account_id)
+            else:
+                self._discard_account_group_index(account_id)
 
     @staticmethod
     def _apply_restore_user_batch(
@@ -1627,18 +1623,7 @@ class FileStore(AccountStore):
         records: list[AccountRestoreRecord],
         users: dict[str, dict],
     ) -> None:
-        path = GROUPS_PATH_TEMPLATE.format(account_id=account_id)
-        try:
-            lease = await self._async_agfs.pathlock_acquire_exact(path, timeout_secs=10.0)
-        except LockAcquisitionError as exc:
-            raise ResourceBusyError(
-                "Another group operation is in progress for this account. Please retry.",
-                uri=path,
-                conflict_type="group_registry_busy",
-            ) from exc
-        try:
-            data = await self._read_json(path) or {"groups": {}}
-            groups = data.setdefault("groups", {})
+        async with self._locked_groups(account_id) as (groups, lease):
             for record in records:
                 group_id = record["group_id"]
                 if error := validate_identifier_part(group_id, "group_id"):
@@ -1648,9 +1633,7 @@ class FileStore(AccountStore):
                         raise AlreadyExistsError(group_id, "group")
                     groups[group_id] = {"members": []}
                     continue
-                group = groups.get(group_id)
-                if group is None:
-                    raise NotFoundError(group_id, "group")
+                group = self._require_group(groups, group_id)
                 user_id = record["user_id"]
                 members = set(group.get("members", []))
                 if operation == "add_member":
@@ -1663,10 +1646,36 @@ class FileStore(AccountStore):
                 else:
                     members.discard(user_id)
                 group["members"] = sorted(members)
-            await self._write_json(path, data, lease_ref=lease)
+            await self._write_groups_json(account_id, groups, lease_ref=lease)
             account = self._accounts[account_id]
             account.groups = groups
             account.groups_loaded = True
+
+    @asynccontextmanager
+    async def _group_update(self, account_id: str):
+        if error := validate_account_id(account_id):
+            raise InvalidArgumentError(error)
+        # Match deletion and restore: users.json before groups.json.
+        async with self._mutation_lock, self._reload_lock, self._users_registry_lock(account_id):
+            await self._refresh_accounts_from_store_unlocked()
+            account = self._require_account(account_id)
+            async with self._locked_groups(account_id) as (groups, lease):
+                yield account, groups, lease
+
+    @asynccontextmanager
+    async def _locked_groups(self, account_id: str):
+        path = GROUPS_PATH_TEMPLATE.format(account_id=account_id)
+        try:
+            lease = await self._async_agfs.pathlock_acquire_exact(path, timeout_secs=10.0)
+        except LockAcquisitionError as exc:
+            raise ResourceBusyError(
+                "Another group operation is in progress for this account. Please retry.",
+                uri=path,
+                conflict_type="group_registry_busy",
+            ) from exc
+        try:
+            data = await self._read_json(path)
+            yield (data or {}).get("groups", {}), lease
         finally:
             await self._async_agfs.pathlock_release(lease)
 
@@ -1929,7 +1938,6 @@ class FileStore(AccountStore):
 
     async def create_group(self, account_id: str, group_id: str) -> GroupSummary:
         self._require_writable()
-        await self._refresh_accounts_for_management_read()
         return await self._create_group(account_id, group_id)
 
     async def get_groups(self, account_id: str) -> list[GroupSummary]:
@@ -1951,21 +1959,16 @@ class FileStore(AccountStore):
 
     async def add_group_members(self, account_id: str, group_id: str, user_ids: list[str]) -> bool:
         self._require_writable()
-        async with self._mutation_lock:
-            await self._refresh_users_for_management_read_unlocked(account_id)
-            return await self._add_group_members(account_id, group_id, user_ids)
+        return await self._add_group_members(account_id, group_id, user_ids)
 
     async def remove_group_members(
         self, account_id: str, group_id: str, user_ids: list[str]
     ) -> bool:
         self._require_writable()
-        async with self._mutation_lock:
-            await self._refresh_accounts_for_management_read_unlocked()
-            return await self._remove_group_members(account_id, group_id, user_ids)
+        return await self._remove_group_members(account_id, group_id, user_ids)
 
     async def delete_group(self, account_id: str, group_id: str) -> None:
         self._require_writable()
-        await self._refresh_accounts_for_management_read()
         await self._delete_group(account_id, group_id)
 
     async def replace_active_user_api_key(

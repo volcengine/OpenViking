@@ -480,7 +480,11 @@ class SQLAccountStore(AccountStore):
     async def _protect_last_admin(self, session: AsyncSession, account, user) -> None:
         if user.role != Role.ADMIN or user.deletion_task_id:
             return
-        count = await session.scalar(
+        if await self._count_active_admins(session, account) <= 1:
+            raise FailedPreconditionError("Cannot remove the last active account admin")
+
+    async def _count_active_admins(self, session: AsyncSession, account) -> int:
+        return await session.scalar(
             select(func.count())
             .select_from(User)
             .where(
@@ -490,8 +494,6 @@ class SQLAccountStore(AccountStore):
                 User.deletion_task_id.is_(None),
             )
         )
-        if count <= 1:
-            raise FailedPreconditionError("Cannot remove the last active account admin")
 
     @staticmethod
     def _account_summary(account, user_count: int) -> AccountSummary:
@@ -859,6 +861,7 @@ class SQLAccountStore(AccountStore):
                     )
                 elif operation == "set_role":
                     users = await self._restore_batch_users(session, account, records)
+                    roles = {}
                     for record in records:
                         user_id, role = record["user_id"], record["role"]
                         user = users.get(user_id)
@@ -869,12 +872,19 @@ class SQLAccountStore(AccountStore):
                             raise InvalidArgumentError(
                                 "GLOBAL identities cannot change roles; delete and recreate instead."
                             )
-                        if role != Role.ADMIN:
-                            await self._protect_last_admin(session, account, user)
-                        user.role = role
-                        # Keep last-admin checks authoritative for the next row,
-                        # including several demotions in the same transaction.
-                        await session.flush()
+                        roles[user_id] = role
+                    admin_delta = sum(
+                        int(role == Role.ADMIN) - int(users[user_id].role == Role.ADMIN)
+                        for user_id, role in roles.items()
+                    )
+                    if admin_delta < 0:
+                        count = await self._count_active_admins(session, account)
+                        if count + admin_delta <= 0:
+                            raise FailedPreconditionError(
+                                "Cannot demote the last active account admin"
+                            )
+                    for user_id, role in roles.items():
+                        users[user_id].role = role
                 elif operation == "set_frozen_file":
                     users = await self._restore_batch_users(session, account, records, frozen=True)
                     for record in records:

@@ -133,6 +133,17 @@ async def test_mysql_restore_batches_atomic_bounds_keys_and_last_admin(mysql_acc
         )
     assert (await writer.get_user("acme", "admin"))["role"] == "admin"
     assert (await writer.get_user("acme", "u000"))["role"] == "admin"
+    await writer.restore_batch(
+        "acme",
+        "set_role",
+        [
+            {"user_id": "admin", "role": "user"},
+            {"user_id": "u000", "role": "user"},
+            {"user_id": "u001", "role": "admin"},
+        ],
+    )
+    assert (await writer.get_user("acme", "admin"))["role"] == "user"
+    assert (await writer.get_user("acme", "u001"))["role"] == "admin"
 
     await writer.restore_batch(
         "acme", "create_group", [{"group_id": "large"}, {"group_id": "empty"}]
