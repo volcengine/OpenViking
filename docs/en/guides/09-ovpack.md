@@ -98,7 +98,7 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 | Value | Behavior |
 | --- | --- |
-| `auto` | Default. Restore a dense snapshot when present and embedding metadata is compatible; otherwise recompute vectors. |
+| `auto` | Default. Restore a complete dense snapshot with compatible embedding metadata; otherwise recompute vectors for the whole package. |
 | `recompute` | Ignore package dense snapshots and always recompute vectors. |
 | `require` | Require a compatible dense snapshot. Missing, incomplete, model-mismatched, or dimension-mismatched snapshots fail import. |
 
@@ -109,10 +109,20 @@ vector snapshots currently support pure dense indexes only. If the underlying
 importing into a hybrid-index environment, `auto` recomputes vectors and
 `require` fails.
 
-Before exporting a dense vector snapshot, OpenViking runs a data consistency
-check. It verifies that content expected to be in the vector index already has
-matching index records. Missing records fail the export so the package does not
+When exporting a dense vector snapshot, OpenViking validates the same records it
+packages, querying each URI once and retaining only that URI's vectors. It verifies that content expected to be in the vector index already has
+matching index records with nonempty, valid dense vectors. Missing records or dense vectors fail the export so the package does not
 carry an incomplete index snapshot.
+Vector query failures also fail the export.
+
+Import and restore check that every packaged index record has a dense vector
+reference. A partial snapshot fails `require` before target changes; `auto`
+recomputes the whole package, including healthy parts of a multipart bundle.
+Coverage is also checked against nonempty text files and directory summary sidecars
+in the package, using the source namespace's indexing rules. This detects historical
+packages that omitted entire index records. Directory coverage is aggregated across
+all parts. Sessions, hidden files, empty files, file-only namespaces, and unindexed
+memory directory summaries do not require invented index records.
 
 You can call the consistency check directly when debugging data state:
 
@@ -121,8 +131,15 @@ ov system consistency viking://resources/my-project
 ```
 
 The API returns only a summary and at most 20 missing records. It does not return
-the full expected-record list. When `--include-vectors` export fails, error
-details include only one missing key to keep logs small.
+the full expected-record list. When `--include-vectors` export detects missing
+records or dense values, it finishes checking the current subtree or part before
+rejecting that archive. Error details report `expected_count` and
+`missing_record_count` for the whole checked scope, up to 20 missing keys and
+full records, and `missing_records_truncated` when the total exceeds the sample.
+Multipart errors identify the failed part; their counts do not describe other
+parts. Each URI is queried once, and only the bounded diagnostic sample is retained.
+Vector backend exceptions abort export immediately and retain their original
+error classification rather than being converted to invalid-argument errors.
 
 Python SDK:
 

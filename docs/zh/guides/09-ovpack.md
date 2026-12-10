@@ -88,16 +88,23 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 | 值 | 行为 |
 | --- | --- |
-| `auto` | 默认值。若包内有 dense 快照且 embedding 元数据兼容，则直接恢复；否则重新向量化。 |
+| `auto` | 默认值。若包内 dense 快照完整且 embedding 元数据兼容，则直接恢复；否则对整个包重新向量化。 |
 | `recompute` | 忽略包内 dense 快照，始终重新向量化。 |
 | `require` | 必须恢复兼容 dense 快照；没有快照、快照不完整、模型或维度不兼容都会报错。 |
 
 兼容性校验会比较包内记录的 embedding provider、model、input、query/document 参数和维度。
 当前 OVPack 向量快照只支持纯 dense 索引；如果底层向量索引的 `VectorIndex.IndexType` 是 hybrid，`--include-vectors` 会直接拒绝导出。导入到 hybrid index 环境时，`auto` 会重新向量化，`require` 会报错。
 
-导出 dense 向量快照前，OpenViking 会先做数据一致性检查。也就是检查导出范围内按系统规则
-应该进入向量索引的内容，是否已经有对应索引记录。缺失时会拒绝导出，避免生成不完整的
-迁移包。
+导出 dense 向量快照时，OpenViking 校验并打包同一批索引记录，每个 URI 只查询一次，
+仅保留当前 URI 的向量。也就是检查导出范围内按系统规则
+应该进入向量索引的内容，是否已经有对应索引记录及非空、有效的 dense 向量。记录或向量缺失时会拒绝导出，避免生成不完整的
+迁移包。向量查询失败也会终止导出。
+
+导入和恢复会逐条检查包内索引记录是否带有 dense 向量引用。部分缺失时，`require`
+在修改目标前报错；`auto` 对整个包重算，包括多分片包中向量完整的其他分片。
+同时按源命名空间的索引规则，从包内非空文本文件和目录摘要侧边文件推导应有记录，
+拦截历史包整条遗漏索引的情况。目录覆盖情况在所有分片间汇总检查。
+会话、隐藏文件、空文件、仅文件处理的命名空间和不参与索引的记忆目录摘要，不要求补造索引记录。
 
 可以单独调用一致性检查来调试当前数据状态：
 
@@ -106,7 +113,12 @@ ov system consistency viking://resources/my-project
 ```
 
 接口只返回摘要和最多 20 条缺失记录，不返回完整 expected 列表。`--include-vectors`
-导出失败时，错误 details 只携带 1 条缺失 key，避免错误日志过大。
+导出发现缺失记录或 dense 向量时，会检查完当前子树或分片，再拒绝该归档。
+错误 details 中的 `expected_count` 和 `missing_record_count` 是整个已检查范围内的
+期望数与缺失数；最多返回 20 条缺失 key 及完整记录，超出时
+`missing_records_truncated` 为 true。多分片错误标注失败分片，计数不代表其他分片。
+每个 URI 只查询一次，仅保留有上限的诊断样本。
+向量后端异常会立即终止导出并保留原错误分类，不会统一转换成参数错误。
 
 Python SDK：
 

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from itertools import chain
 from typing import Any
@@ -27,6 +28,24 @@ NON_INDEX_SCOPES = frozenset({"session"})
 NON_INDEX_USER_DIRECTORIES = frozenset({"settings", "privacy"})
 PUBLIC_MISSING_RECORD_LIMIT = 20
 ERROR_DETAILS_MISSING_RECORD_LIMIT = 1
+
+
+def coerce_dense_vector(value: Any) -> list[float]:
+    """Return finite dense values, or an empty list for a missing/invalid vector."""
+    if not isinstance(value, list) or not value:
+        return []
+    dense: list[float] = []
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            return []
+        try:
+            number = float(item)
+        except OverflowError:
+            return []
+        if not math.isfinite(number):
+            return []
+        dense.append(number)
+    return dense
 
 
 @dataclass(frozen=True)
