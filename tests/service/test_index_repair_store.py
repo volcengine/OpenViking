@@ -52,7 +52,7 @@ def requirement(event_id="delivery-1", **kwargs):
         stage="embedding",
         artifact_unit="2",
         event_id=event_id,
-        snapshot={"source_identity": kwargs.pop("source_identity", "source-1")},
+        snapshot={"source_md5": kwargs.pop("source_md5", "source-1")},
         **kwargs,
     )
 
@@ -85,11 +85,11 @@ async def test_old_attempt_cannot_delete_new_generation(stores):
     a, b = stores
     await a.record_failure(requirement())
     old = await a.claim_due("worker-a", lease_seconds=30)
-    await b.record_failure(requirement("delivery-new", source_identity="source-2"))
+    await b.record_failure(requirement("delivery-new", source_md5="source-2"))
     assert await a.finish_attempt(old, status=None) == RepairUpdate.CONFLICT
     current = await b.get(old.repair_id, account_id="tenant-a")
     assert current.generation == 2
-    assert current.snapshot["source_identity"] == "source-2"
+    assert current.snapshot["source_md5"] == "source-2"
 
 
 async def test_expiry_reclaims_but_rejects_old_writes(stores):
@@ -108,7 +108,7 @@ async def test_expiry_reclaims_but_rejects_old_writes(stores):
     assert await a.get(new.repair_id, account_id="tenant-a") is None
 
 
-async def test_scope_and_source_invalidation(stores):
+async def test_scope_and_obsolete_completion(stores):
     a, b = stores
     first = await a.record_failure(requirement())
     other = await b.record_failure(requirement(account_id="tenant-b"))
@@ -117,22 +117,7 @@ async def test_scope_and_source_invalidation(stores):
     item = await a.claim_due("worker-a", lease_seconds=30)
     forged = replace(item, account_id="other")
     assert await a.finish_attempt(forged, status=None) == RepairUpdate.NOT_FOUND
-    assert (
-        await a.invalidate_source(
-            account_id="tenant-a",
-            uri=first.uri,
-            source_identity="old",
-        )
-        == 0
-    )
-    assert (
-        await a.invalidate_source(
-            account_id="tenant-a",
-            uri=first.uri,
-            source_identity="source-1",
-        )
-        == 1
-    )
+    assert await a.finish_attempt(item, status=RepairStatus.OBSOLETE) == RepairUpdate.APPLIED
     assert (await a.get(first.repair_id, account_id="tenant-a")).status == RepairStatus.OBSOLETE
     assert (await b.get(other.repair_id, account_id="tenant-b")).status == RepairStatus.PENDING
 
@@ -198,10 +183,11 @@ async def test_deleted_requirement_does_not_reuse_artifact_incarnation(stores):
     assert original.snapshot["repair_incarnation"] != rebuilt.snapshot["repair_incarnation"]
 
 
-async def test_marker_references_include_other_service_names(stores):
+async def test_service_name_isolation(stores):
     a, b = stores
     first = await a.record_failure(requirement())
     b.service_name += "-other"
-    second = await b.record_failure(requirement(source_identity="other-source"))
+    second = await b.record_failure(requirement())
     assert second.repair_id != first.repair_id
-    assert (first.uri, "other-source") in await a.source_references(account_id="tenant-a")
+    assert await a.get(second.repair_id, account_id="tenant-a") is None
+    assert await b.get(first.repair_id, account_id="tenant-a") is None

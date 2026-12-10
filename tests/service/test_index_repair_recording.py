@@ -32,7 +32,7 @@ async def recorder(tmp_path, monkeypatch):
     fs = SimpleNamespace(
         capture_index_repair_dependencies=AsyncMock(return_value={}),
         capture_index_repair_source=AsyncMock(
-            return_value={"source_identity": "fault-local-source-token"}
+            return_value={"source_protocol": "content_fingerprint_v1", "source_kind": "file"}
         ),
     )
     monkeypatch.setattr("openviking.storage.viking_fs._base._instance", fs)
@@ -72,7 +72,9 @@ async def test_embedding_terminal_failure_is_durable_before_return(recorder):
     item = (await recorder.store.list_items(account_id="tenant"))[0]
     assert item.stage == "embedding"
     assert item.status is RepairStatus.PENDING
-    assert item.snapshot["source_identity"] == "fault-local-source-token"
+    from openviking.service.index_repair_checkpoint import artifact_digest
+
+    assert item.snapshot["embedding_input_md5"] == artifact_digest(msg.message)
     assert "source body" not in str(item.snapshot)
     await TextEmbeddingHandler._embedding_failed(msg, "replayed model failure")
     assert (await recorder.store.list_items())[0].generation == 1

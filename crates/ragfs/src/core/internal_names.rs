@@ -8,8 +8,6 @@ pub const PATH_LOCK_FILE: &str = ".path.ovlock";
 
 /// Prefix for exact (sidecar) lock files: `.exact.ovlock.<safe_name>.<sha1-prefix>`.
 pub const EXACT_LOCK_FILE_PREFIX: &str = ".exact.ovlock.";
-/// Fault-only source-incarnation markers; never copied as user content.
-pub const INDEX_REPAIR_SOURCE_PREFIX: &str = ".index-repair.ovlock.";
 
 /// Returns `true` when `name` is a runtime path-lock file (`.path.ovlock` or `.exact.ovlock.*`).
 pub fn is_hidden_runtime_lock_name(name: &str) -> bool {
@@ -20,9 +18,7 @@ pub fn is_hidden_runtime_lock_name(name: &str) -> bool {
 /// Returns `true` for runtime locks and metadata left by V1 multi-write storage.
 pub fn is_hidden_internal_name(name: &str) -> bool {
     // V1 metadata can remain during and after migration; never expose it as user data.
-    is_hidden_runtime_lock_name(name)
-        || name.starts_with(INDEX_REPAIR_SOURCE_PREFIX)
-        || matches!(name, ".redirect.json" | ".sync_log.json")
+    is_hidden_runtime_lock_name(name) || matches!(name, ".redirect.json" | ".sync_log.json")
 }
 
 /// Returns `true` when a logical path belongs to V2 multi-write internals.

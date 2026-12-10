@@ -107,7 +107,6 @@ class RepairStore(Protocol):
     async def validate_attempt(self, item: RepairItem) -> RepairUpdate: ...
     async def renew_lease(self, item: RepairItem, *, lease_seconds: float) -> RepairUpdate: ...
     async def checkpoint(self, item: RepairItem, values: dict[str, Any]) -> RepairUpdate: ...
-    async def source_references(self, *, account_id: str) -> set[tuple[str, str]]: ...
     async def finish_attempt(
         self,
         item: RepairItem,
@@ -118,14 +117,6 @@ class RepairStore(Protocol):
     ) -> RepairUpdate:
         """status=None deletes a verified successful item under full attempt CAS."""
         ...
-
-    async def invalidate_source(
-        self,
-        *,
-        account_id: str,
-        uri: str,
-        source_identity: str,
-    ) -> int: ...
 
 
 class RepairRecordingError(RuntimeError):
@@ -141,4 +132,4 @@ class RepairBlocked(RuntimeError):
 
 
 class RepairObsolete(RuntimeError):
-    """The failed source incarnation has been deleted or replaced."""
+    """The failed input has changed or its source no longer exists."""

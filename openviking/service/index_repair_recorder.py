@@ -102,12 +102,12 @@ async def record_stage_failure(
     artifact_md5: str | None = None,
     generation_contract: str | None = None,
     failure_kind: str | None = None,
+    embedding_input_md5: str | None = None,
 ):
     """Capture only fault metadata, preserving the original stage intent.
 
-    The filesystem capture protocol must bind the *original* fingerprint to
-    a source-instance token under the shared path lock. A backend without that
-    capability records a blocked requirement instead of guessing from mtime.
+    File and embedding inputs retain original hashes. Directory semantic inputs
+    are captured under the existing tree lock.
     """
     recorder = get_index_repair_recorder()
     if recorder is None or not recorder.enabled or _automatic_attempt.get():
@@ -119,6 +119,7 @@ async def record_stage_failure(
     snapshot = {
         "source_md5": source_md5,
         "artifact_md5": artifact_md5,
+        "embedding_input_md5": embedding_input_md5,
         "intent": {
             "semantic": stage != "embedding",
             "vectorize": vectorize,
@@ -175,9 +176,14 @@ async def record_stage_failure(
     capture = getattr(get_viking_fs(), "capture_index_repair_source", None)
     if callable(capture):
         try:
-            source = await capture(uri, source_md5=source_md5, ctx=ctx, lease_ref=source_lease)
+            if stage == "embedding" and artifact_unit in {"0", "1"}:
+                source = {"source_protocol": "content_fingerprint_v1", "source_kind": "directory"}
+            else:
+                source = await capture(uri, source_md5=source_md5, ctx=ctx, lease_ref=source_lease)
             snapshot.update(source)
-            unverified = not bool(source.get("source_identity"))
+            unverified = source.get("source_protocol") != "content_fingerprint_v1"
+            if stage == "embedding" and not embedding_input_md5:
+                blocked, reason = True, "embedding_input_unverifiable"
             blocked = blocked or unverified
             if unverified:
                 reason = str(source.get("reason") or "source_unverifiable")
@@ -194,7 +200,7 @@ async def record_stage_failure(
                     ctx=ctx,
                     lease_ref=source_lease,
                 )
-                if not parent_source.get("source_identity"):
+                if parent_source.get("source_protocol") != "content_fingerprint_v1":
                     blocked, reason = True, "semantic_parent_source_unverifiable"
                 else:
                     snapshot["semantic_parent"] = {"uri": parent, "snapshot": parent_source}
@@ -213,7 +219,7 @@ async def record_stage_failure(
                     ctx=ctx,
                 )
         except Exception:
-            # Source availability cannot be silently converted to a new incarnation.
+            # Do not infer original directory inputs after losing their lock.
             blocked, reason = True, "source_unverifiable"
     else:
         blocked, reason = True, "source_unverifiable"

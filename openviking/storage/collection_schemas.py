@@ -637,6 +637,8 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     group_ids=tuple(actor.get("group_ids", ())),
                     actor_peer_id=actor.get("actor_peer_id"),
                 )
+                from openviking.service.index_repair_checkpoint import artifact_digest
+
                 await record_stage_failure(
                     uri=uri,
                     stage="embedding",
@@ -647,6 +649,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     reason=kind.value if kind is not None else "unavailable",
                     source_lease=data.get("_repair_source_lease"),
                     artifact_md5=data.get("md5"),
+                    embedding_input_md5=artifact_digest(embedding_msg.message),
                 )
         detail = make_work_error(
             message=message,
