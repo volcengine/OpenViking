@@ -4,7 +4,7 @@ OpenViking owns Compile configuration, task submission, snapshots and recovery. 
 
 ## Compile configuration and execution
 
-A caller-provided `compile_name` identifies saved configuration and its successful incremental baseline. Names contain Han characters, ASCII letters, digits, underscores, or hyphens, are case-sensitive, and are unique for each user within an account. Whitespace is rejected rather than trimmed. ASCII-only names allow up to 64 characters. A name containing any Han character allows up to 32 characters in total. The first character cannot be a hyphen. Different users or accounts can use the same name. A `task_id` identifies one accepted execution and uses the `cmp_` prefix. Multiple configurations can share the same `to`; each configuration keeps its own history and baseline.
+A caller-provided `compile_name` identifies saved configuration and its successful incremental baseline. Names contain Han characters, ASCII letters, digits, underscores, or hyphens, are case-sensitive, and are unique for each user within an account. Spaces and full-width spaces are converted to underscores; other whitespace such as newlines and tabs is rejected. ASCII-only names allow up to 64 characters. A name containing any Han character allows up to 32 characters in total. The first character cannot be a hyphen. Different users or accounts can use the same name. A `task_id` identifies one accepted execution and uses the `cmp_` prefix. Multiple configurations can share the same `to`; each configuration keeps its own history and baseline.
 
 Ordinary Compile validates normalized directory URIs when creating or updating configuration and when submitting a new manual or scheduled execution:
 
@@ -22,7 +22,7 @@ POST /api/v1/compile/create
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `compile_name` | string | Yes | Caller-selected configuration name; returned unchanged |
+| `compile_name` | string | Yes | Caller-selected configuration name; spaces become underscores and the normalized name is returned |
 | `from` | string[] | Yes | 1 to 100 distinct source directories, counted after URI resolution |
 | `to` | string | Yes | Output directory, writable by the caller and disjoint from the sources |
 | `skill` | string | Yes | Readable Skill directory or its `SKILL.md` URI |
@@ -186,6 +186,13 @@ Run history is scoped to the current account and user and is queried by `compile
 
 List endpoints accept `limit` (1–100, default 20) and an optional `cursor`. Pass `next_cursor` unchanged; null ends pagination. Output items contain `uri`, `snapshot_id`, `latest_snapshot_id` and `change_type`. `snapshot_id` is the run's output snapshot; `latest_snapshot_id` is the file's latest change version at query time (null if no history). It may identify a later deletion, in which case reading that version returns `404`.
 
+#### Run and snapshot retention
+
+Compile keeps runs from the last 30 days or the latest 50 full-success runs for a compile-name; the latest incremental baseline and runs still in progress are always kept. Cleanup runs at most once per hour and only reclaims Compile-created snapshots that are no longer referenced by a retained run or the current baseline. One-off Compile task cleanup follows a stricter rule: it only reclaims snapshots created by the expired task itself. Snapshots created by other runs, including ones the task reused, are reclaimed automatically by the cleanup of the run that created them. Snapshots saved manually by users are never removed.
+
+Cleanup is scoped per compile-name and does not scan other compile-name histories. When a run has no file changes, Compile does not create a new snapshot and instead uses the account's current snapshot. If that snapshot was created by an expired run under another compile-name and is reclaimed, reading the reused run's historical outputs or version fails. Compile execution is unaffected.
+
+After a run record is removed, reading it from the detail and output endpoints fails. When a user is deleted, Compile records the snapshots to reclaim before removing configurations and runs. Skill snapshots are never removed. Runs whose `to` or `from` is in the skills namespace are kept as-is: generic snapshot deletion rejects Skill paths, so the run record and its snapshots are retained.
 Configuration updates require `compile_name`, `from`, `skill`, and top-level `auto_update`. Optional `instruction` and `args` replace their saved values. Omit `to` or pass null to keep the saved output directory; providing a different directory switches the configuration to it. The old directory keeps its generated outputs and `compile_target=true` tag, and the new directory must not be an ancestor or descendant of the old one.
 
 Only the configuration owner or the executor saved on the configuration can update it. When `from`, `to`, and `skill` match their saved values, directory permissions are not revalidated, so a revoked target permission does not prevent disabling a scheduled task; changed values are still validated.

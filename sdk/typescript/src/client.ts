@@ -1435,7 +1435,7 @@ export class OpenVikingClient {
     );
     return result.uri;
   }
-  /** Save named inputs without execution; compile_name is required and returned unchanged. */
+  /** Save named inputs without execution; compile_name is required, spaces become underscores, and the normalized name is returned. */
   createCompileTask(
     input: CompileInput & { compile_name: string },
   ): Promise<{ compile_name: string }> {

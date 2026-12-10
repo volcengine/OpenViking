@@ -980,3 +980,45 @@ async def test_full_restore_preserves_frozen_files_for_reserved_name_user(servic
             assert await service.viking_fs.read_file(uri, ctx=ctx) == "v1"
     finally:
         await manager.close()
+
+
+async def test_snapshot_delete_is_internal(snapshot_router_client):
+    response = await snapshot_router_client.post(
+        "/api/v1/snapshot/delete", json={"commit_ids": ["a" * 40]}
+    )
+    assert response.status_code == 404
+
+
+async def test_delete_snapshots_checks_write_permission_on_committed_file(
+    client_with_resource_and_blob, service, monkeypatch
+):
+    from openviking.storage.acl import DirectAcl, EffectiveAcl
+
+    _, _, uri, _ = client_with_resource_and_blob
+    admin = RequestContext(user=service.user, role=Role.ADMIN)
+    account = admin.account_id
+    await service.runtime_config_manager.patch_account(account, {"acl": {"enabled": True}})
+    writer = RequestContext(user=UserIdentifier(account, "writer"), role=Role.USER)
+    reader = RequestContext(user=UserIdentifier(account, "reader"), role=Role.USER)
+    permissions = DirectAcl.from_entries(
+        [
+            {"principal": "user:writer", "level": "write"},
+            {"principal": "user:reader", "level": "read"},
+        ]
+    )
+    acl = EffectiveAcl(AclMode.RESTRICTED, permissions, DirectAcl())
+    monkeypatch.setattr(
+        service.viking_fs.acl_manager, "resolve_many", AsyncMock(return_value={uri: acl})
+    )
+    snapshots = []
+    for version in ("middle", "tip"):
+        await service.viking_fs.write_file(uri, version.encode(), ctx=admin)
+        snapshot = await service.fs.commit(message=version, paths=[uri], ctx=admin)
+        snapshots.append(snapshot["commit_oid"])
+    ids = snapshots[:1]
+    with pytest.raises(PermissionDeniedError):
+        await service.fs.delete_snapshots(commit_ids=ids, ctx=reader)
+    preview = await service.fs.delete_snapshots(commit_ids=ids, dry_run=True, ctx=writer)
+    assert preview["changed_paths"] == {ids[0]: 1}
+    assert "plan" not in preview
+    assert (await service.fs.delete_snapshots(commit_ids=ids, ctx=writer))["deleted"] == ids

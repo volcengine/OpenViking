@@ -14,7 +14,6 @@ import base64
 import hashlib
 import heapq
 import json
-import math
 import random
 import re
 import time
@@ -35,7 +34,15 @@ from typing import (
 )
 from urllib.parse import quote
 
-from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, WithJsonSchema, with_config
+from pydantic import (
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    WithJsonSchema,
+    with_config,
+)
 from typing_extensions import NotRequired, TypedDict
 
 from openviking.core.identifiers import validate_user_id
@@ -53,8 +60,18 @@ from openviking.pyagfs.exceptions import (
     GitRestoreWritebackPartialError,
 )
 from openviking.server.identity import RequestContext, Role
+from openviking.service.compile_snapshot_cleanup import (
+    KEEP_SUCCESS_RUNS,
+    CompileSnapshotCleanup,
+)
 from openviking.service.external_task_service import SUBMIT_EXHAUSTED, ExternalTaskSnapshot
-from openviking.service.task_domain import TaskPatch, TaskRecord, TaskStatus, sanitize_error
+from openviking.service.task_domain import (
+    DeletedTask,
+    TaskPatch,
+    TaskRecord,
+    TaskStatus,
+    sanitize_error,
+)
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.pathlock_recovery import (
@@ -99,23 +116,39 @@ _NAME_PATTERN = (
     r"^(?:[A-Za-z0-9_][A-Za-z0-9_-]{0,63}|"
     rf"[A-Za-z0-9_{_HAN}][A-Za-z0-9_{_HAN}-]{{0,31}})$"
 )
+# Schema clients see the raw input, before normalization, so allow horizontal spaces.
+_SCHEMA_NAME_PATTERN = (
+    r"^[ \u3000]*(?:[A-Za-z0-9_][A-Za-z0-9_\- \u3000]{0,63}|"
+    rf"[A-Za-z0-9_{_HAN}][A-Za-z0-9_{_HAN}\- \u3000]{{0,31}})$"
+)
+
+
+def _normalize_compile_name(value: Any) -> Any:
+    """Trim horizontal spaces and join internal horizontal space runs with underscores."""
+    if isinstance(value, str):
+        return re.sub(r"[ \u3000]+", "_", value.strip(" \u3000"))
+    return value
+
+
 # Swagger UI applies top-level query patterns without Unicode mode. Some schema validators
 # also let $ match before a final newline, which is invalid in a configuration name.
 CompileName = Annotated[
     str,
+    BeforeValidator(_normalize_compile_name),
     Field(strict=True, pattern=_NAME_PATTERN),
     WithJsonSchema(
         {
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "allOf": [{"pattern": _NAME_PATTERN}],
+            "allOf": [{"pattern": _SCHEMA_NAME_PATTERN}],
             "not": {"pattern": r"\n"},
         }
     ),
 ]
 _COMPILE_NAME = TypeAdapter(CompileName)
-HISTORY_RETENTION_SECONDS = 7 * 24 * 3600
+HISTORY_RETENTION_SECONDS = 30 * 60
+COMPILE_CLEANUP_INTERVAL_SECONDS = 300
 GIT_RETRIES = 3
 SNAPSHOT_BUSY_SECONDS = 30.0
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
@@ -139,7 +172,7 @@ STATE_FIELDS = frozenset(
 
 
 def validate_compile_name(compile_name: str) -> str:
-    """Return the name unchanged or raise InvalidArgumentError."""
+    """Return the normalized name or raise InvalidArgumentError."""
     try:
         return _COMPILE_NAME.validate_python(compile_name)
     except ValidationError as exc:
@@ -346,6 +379,8 @@ class CompileStore(Protocol):
 class CompileStateStore:
     """Persist creator-scoped names and run records under AGFS path locks."""
 
+    snapshot_gc_table = False
+
     def __init__(self, agfs: Any) -> None:
         self._agfs = agfs if isinstance(agfs, AsyncAGFSClient) else AsyncAGFSClient(agfs)
 
@@ -391,6 +426,8 @@ class CompileStateStore:
     ) -> AsyncIterator[tuple[str, str, dict]]:
         if limit is not None and limit <= 0:
             return
+        if compile_name is not None:
+            compile_name = validate_compile_name(compile_name)
         if account_id is not None and user_id is not None and compile_name and cursor is None:
             if fresh:
                 try:
@@ -501,7 +538,7 @@ class CompileStateStore:
     @staticmethod
     def _name_segment(compile_name: str) -> str:
         """Encode case-sensitive names as lowercase filesystem path segments."""
-        validate_compile_name(compile_name)
+        compile_name = validate_compile_name(compile_name)
         if compile_name.isascii():
             return compile_name.encode("ascii").hex()
         encoded = base64.b32encode(compile_name.encode("utf-8")).decode("ascii")
@@ -631,11 +668,11 @@ class CompileStateStore:
     ) -> AsyncIterator[tuple[str, dict]]:
         """Yield matching configs in (name, owner) order; cursors are name or name:owner."""
         if compile_name is not None:
-            validate_compile_name(compile_name)
+            compile_name = validate_compile_name(compile_name)
         cursor_name, cursor_owner = None, None
         if cursor is not None:
             cursor_name, separator, owner = cursor.partition(":")
-            validate_compile_name(cursor_name)
+            cursor_name = validate_compile_name(cursor_name)
             if separator:
                 if validate_user_id(owner):
                     raise InvalidArgumentError("Invalid Compile cursor owner")
@@ -829,8 +866,19 @@ class CompileLifecycle:
         self._fs = viking_fs
         self.resolve_groups = None
         self.creation_guard: Callable[[str, str], Awaitable[bool]] | None = None
+        self._snapshot_cleanup = CompileSnapshotCleanup(store, viking_fs)
+        self.keep_success_runs = KEEP_SUCCESS_RUNS
         self._cleanup_scan: Optional[AsyncIterator[tuple[str, str, str, str]]] = None
         self._cleanup_lock = asyncio.Lock()
+        self._last_cleanup_at = 0.0
+
+    @property
+    def keep_success_runs(self) -> int:
+        return self._snapshot_cleanup.keep_success_runs
+
+    @keep_success_runs.setter
+    def keep_success_runs(self, value: int) -> None:
+        self._snapshot_cleanup.keep_success_runs = value
 
     @asynccontextmanager
     async def _lock_operation(self, path: str) -> AsyncIterator[None]:
@@ -843,7 +891,7 @@ class CompileLifecycle:
             await agfs.pathlock_release(lease)
 
     def _lock_config(self, account_id: str, owner_user_id: str, compile_name: str) -> Any:
-        validate_compile_name(compile_name)
+        compile_name = validate_compile_name(compile_name)
         if error := validate_user_id(owner_user_id):
             raise InvalidArgumentError(error)
         return self._lock_operation(
@@ -854,6 +902,7 @@ class CompileLifecycle:
     def _lock_run(
         self, account_id: str, owner_user_id: str, compile_name: str, task_id: str
     ) -> Any:
+        compile_name = validate_compile_name(compile_name)
         if isinstance(self._store, CompileStateStore):
             return self._store.lock_run(account_id, owner_user_id, compile_name, task_id)
         return self._lock_operation(
@@ -983,8 +1032,55 @@ class CompileLifecycle:
             last = rows[-1]
             after_key = (last["finished_at"], last["config_id"], last["task_id"])
 
+    async def record_user_snapshot_gc(self, account_id: str, user_id: str) -> None:
+        await self._snapshot_cleanup.record_user_snapshot_gc(account_id, user_id)
+
+    async def delete_oneoff_snapshots(self, tasks: tuple[DeletedTask, ...]) -> None:
+        """Reclaim snapshots left by terminal one-off Compile tasks."""
+        by_account: dict[str, list[DeletedTask]] = {}
+        for task in tasks:
+            if task.task_type == "compile" and (
+                task.start_snapshot or task.finish_snapshot
+            ):
+                by_account.setdefault(task.account_id, []).append(task)
+        for account_id, items in by_account.items():
+            keep_oids = await self._snapshot_cleanup.account_keep(
+                account_id, fresh=True
+            )
+            for task in items:
+                run = {
+                    "task_id": task.task_id,
+                    "meta": {
+                        "start_snapshot": task.start_snapshot,
+                        "finish_snapshot": task.finish_snapshot,
+                    },
+                }
+                if not await self._snapshot_cleanup.delete_run_snapshots(
+                    account_id,
+                    task.user_id,
+                    run,
+                    keep_oids,
+                    own_task_id=task.task_id,
+                ):
+                    logger.warning(
+                        "Compile one-off snapshot cleanup deferred account=%s task=%s",
+                        account_id,
+                        task.task_id,
+                    )
+
+    async def delete_expired_if_due(self, now: float, limit: int) -> int:
+        """Run Compile cleanup at most once per interval."""
+        if limit <= 0:
+            return 0
+        elapsed = now - self._last_cleanup_at
+        if self._last_cleanup_at and 0 <= elapsed < COMPILE_CLEANUP_INTERVAL_SECONDS:
+            return 0
+        removed = await self.delete_expired(now, limit)
+        self._last_cleanup_at = now
+        return removed
+
     async def delete_expired(self, now: float, limit: int) -> int:
-        """Check at most limit runs and retain those still needed by a durable Task."""
+        """Delete expired runs and their snapshots, retaining recent successful baselines."""
         from openviking.service.task_tracker import get_task_tracker
 
         if limit <= 0:
@@ -992,6 +1088,8 @@ class CompileLifecycle:
         removed = 0
         cutoff = now - HISTORY_RETENTION_SECONDS
         async with self._cleanup_lock:
+            self._snapshot_cleanup.reset_caches()
+            await self._snapshot_cleanup.cleanup_tombstones(limit=min(limit, 10))
             if self._cleanup_scan is None:
                 self._cleanup_scan = self._history_candidates(cutoff=cutoff, page_size=limit)
             for _ in range(limit):
@@ -1000,6 +1098,7 @@ class CompileLifecycle:
                 except StopAsyncIteration:
                     self._cleanup_scan = None
                     break
+                account_id, owner_user_id, compile_name, task_id = scope
                 async with self._lock_run(*scope):
                     run = await self.get_run(*scope)
                     if run is None:
@@ -1007,22 +1106,38 @@ class CompileLifecycle:
                     finished = run.get("finished_at")
                     if (
                         run["status"] not in TERMINAL
-                        or isinstance(finished, bool)
-                        or not isinstance(finished, (int, float))
-                        or not math.isfinite(finished)
-                        or finished < 0
+                        or not self._snapshot_cleanup.valid_finished_at(finished)
                         or finished >= cutoff
                     ):
                         continue
+                    keep_ids, config_keep_oids = (
+                        await self._snapshot_cleanup.config_keep_for(
+                            account_id, owner_user_id, compile_name, cutoff
+                        )
+                    )
+                    if task_id in keep_ids:
+                        continue
+                    if self._snapshot_cleanup.touches_skill(run.get("params") or {}):
+                        continue
                     tracker = get_task_tracker()
                     task = await tracker.get_durable_task(
-                        scope[3], account_id=scope[0], user_id=scope[1]
+                        task_id, account_id=account_id, user_id=owner_user_id
                     )
-                    if task is None and run["actor"] != scope[1]:
+                    if task is None and run["actor"] != owner_user_id:
                         task = await tracker.get_durable_task(
-                            scope[3], account_id=scope[0], user_id=run["actor"]
+                            task_id, account_id=account_id, user_id=run["actor"]
                         )
                     if task is not None and task.task_type == "compile" and not task.is_terminal():
+                        continue
+                    account_oids = await self._snapshot_cleanup.account_keep(
+                        account_id
+                    )
+                    if not await self._snapshot_cleanup.delete_run_snapshots(
+                        account_id,
+                        owner_user_id,
+                        run,
+                        account_oids | config_keep_oids,
+                    ):
                         continue
                     if await self._store.delete_run(
                         *scope,

@@ -331,8 +331,8 @@ async def run_tracked_operation(
 class TaskTracker:
     """Thin coordinator over the semantic :class:`TaskWorkStore` contract."""
 
-    TTL_COMPLETED = 86_400
-    TTL_FAILED = 604_800
+    TTL_COMPLETED = 300
+    TTL_FAILED = 600
     CLEANUP_INTERVAL = 300
     CLEANUP_BATCH = 256
 
@@ -341,6 +341,9 @@ class TaskTracker:
         self._cleanup_task: Optional[asyncio.Task[Any]] = None
         # Bound after Compile storage initialization; shares the cleanup clock and batch size.
         self.compile_history_cleanup: Optional[Callable[..., Awaitable[int]]] = None
+        self.compile_oneoff_cleanup: Optional[
+            Callable[[tuple[DeletedTask, ...]], Awaitable[None]]
+        ] = None
         self.pack_artifact_cleanup: Optional[Callable[[DeletedTask], Awaitable[None]]] = None
         self._cancel_poll_task: Optional[asyncio.Task[Any]] = None
         self._work_index = TaskWorkIndex()
@@ -556,6 +559,11 @@ class TaskTracker:
                 deleted.account_id,
                 deleted.user_id,
             )
+        if self.compile_oneoff_cleanup is not None and result.deleted:
+            try:
+                await self.compile_oneoff_cleanup(result.deleted)
+            except Exception:
+                logger.exception("[TaskTracker] Compile one-off snapshot cleanup error")
         return result
 
     async def create(

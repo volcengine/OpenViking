@@ -2138,7 +2138,8 @@ class AsyncHTTPClient:
     ) -> Dict[str, Any]:
         """Save a persistent Compile configuration without starting an execution.
 
-        compile_name is unique for the caller within the account and is returned unchanged.
+        compile_name is unique for the caller within the account; spaces become underscores,
+        and the normalized name is returned.
         Scheduling controls belong in options.args; no execution is started.
         """
         if not compile_name:
@@ -3940,7 +3941,7 @@ class SyncHTTPClient:
         *,
         compile_name: str,
     ) -> Dict[str, Any]:
-        """Save a Compile configuration and return its compile_name without executing it."""
+        """Save a Compile configuration and return its normalized compile_name without executing it."""
         return run_async(
             self._async_client.create_compile_task(
                 from_uris, to, skill, options, compile_name=compile_name

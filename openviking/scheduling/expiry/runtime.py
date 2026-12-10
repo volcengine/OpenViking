@@ -32,6 +32,9 @@ from .store import ExpiryStore
 if TYPE_CHECKING:
     from openviking.pyagfs.async_client import AsyncAGFSClient
 
+if TYPE_CHECKING:
+    from openviking.pyagfs.async_client import AsyncAGFSClient
+
 T = TypeVar("T")
 logger = logging.getLogger(__name__)
 

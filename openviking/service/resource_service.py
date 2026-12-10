@@ -1914,9 +1914,9 @@ class ResourceService:
         """Validate and route one resource ingestion request.
 
         Watch ownership:
-            Native Watches require an unoccupied resolved target and keep it while
-            paused. Connector Watches may share targets only with other Connector
-            Watches; repeating a source and target creates another independent task.
+            Native Watches exclusively own their resolved target among native
+            Watches, even while paused. Connector Watches may share targets with
+            any Watch; repeating a source and target creates another independent task.
             Re-importing never updates or resumes an existing Watch: use
             PATCH /api/v1/watches/{task_id}, or delete it before creating a replacement.
             URI lookup is ambiguous when multiple accessible Watches share a target;
@@ -2662,14 +2662,14 @@ class ResourceService:
     ) -> Optional["WatchTask"]:
         """Create the watch task for the resolved target URI.
 
-        Native Watches require an unoccupied target; Connector Watches may share
-        only with other Connector Watches. Paused Watches retain ownership.
+        Native Watches cannot share a target with another native Watch, even
+        while paused. Connector Watches do not participate in target exclusivity.
         Callers using ``parent`` pass the root URI resolved after ingestion.
         *initial_run_id* creates the Watch occupied by the caller's ingestion
         Task; *lease_ref* is a PathLock lease the caller holds on the target.
 
         Raises:
-            ConflictError: If the target URI has an incompatible Watch
+            ConflictError: If another native Watch already owns the target URI
         """
         watch_manager = self._get_watch_manager()
         if not watch_manager:

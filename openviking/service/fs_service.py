@@ -255,8 +255,9 @@ class FSService:
     ):
         """Hold *requests* while no Watch run occupies *uris*, waiting a bounded time.
 
-        Watch runs start occupying their target only under its Tree lock, so a
+        Native Watch runs occupy their target only under its Tree lock, so a
         clear occupancy check under this lease stays valid until it is released.
+        Connector runs do not occupy their shared import destination.
         """
         viking_fs = self._ensure_initialized()
         agfs = viking_fs._async_agfs
