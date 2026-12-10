@@ -14,8 +14,9 @@ Driver: any psycopg2-compatible driver.
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
+from openviking.observability.log_safety import short_hash
 from openviking.storage.expr import FilterExpr, Or
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb_adapters.base import (
@@ -107,6 +108,21 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
     """
 
     mode = "opengauss"
+    supports_fulltext_grep = True
+
+    def prepare_upsert(self, data: Dict[str, Any]):
+        """Prepare one full record before taking its filesystem ACL lease."""
+        record = self._normalize_record_for_write(data)
+        return self.get_collection().prepare_upsert_data([record])
+
+    def upsert_prepared(self, prepared, acl_fields: Dict[str, Any]) -> list[str]:
+        from openviking.storage.acl import ACL_CONTEXT_FIELDS
+
+        if set(acl_fields) - ACL_CONTEXT_FIELDS:
+            raise ValueError("Prepared upsert can only overlay ACL fields")
+        collection = self.get_collection()
+        collection.upsert_prepared_data(prepared, self._normalize_record_for_write(acl_fields))
+        return [record[0] for record in prepared.records]
 
     def __init__(
         self,
@@ -170,13 +186,7 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
             self._conn = None
             self._pool = None
             raise
-        logger.info(
-            "opengauss_adapter: connected to %s:%s db=%s (distributed=%s)",
-            self._host,
-            self._port,
-            self._db_name,
-            self._distributed,
-        )
+        logger.info("openGauss connection established distributed=%s", self._distributed)
 
     # ------------------------------------------------------------------
     # CollectionAdapter: required overrides
@@ -203,6 +213,10 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
     USE_CONTENT_FIELD = True
     _STRING_FIELD_BYTE_LIMIT = VIKINGDB_STRING_FIELD_BYTE_LIMIT
     _TEXT_FIELD_BYTE_LIMIT = VIKINGDB_TEXT_FIELD_BYTE_LIMIT
+
+    @property
+    def supports_event_time_decay(self) -> bool:
+        return not self._distributed
 
     def query(self, *, advance: Optional[Dict[str, Any]] = None, **kwargs):
         from .opengauss.retrieval import _parse_time_decay, _validate_search_parameters
@@ -304,10 +318,9 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
         self._collection = Collection(og_coll)
 
         if "content" not in og_coll._get_all_columns():
-            logger.warning(
-                "openGauss collection %s has no content column; keyword search is unavailable. "
-                "Existing schema is unchanged; grep engine=auto keeps the filesystem fallback.",
-                self._collection_name,
+            logger.info(
+                "openGauss collection %s has no content column; keyword search is unavailable. Existing schema is unchanged; grep engine=auto keeps the filesystem fallback.",
+                short_hash(str(self._collection_name)),
             )
 
     def create_collection(
@@ -349,10 +362,11 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
             if partial_collection is not None:
                 try:
                     partial_collection.drop()
-                except Exception:
-                    logger.exception(
-                        "opengauss_adapter: failed to clean up partially created collection %s",
-                        name,
+                except Exception as _log_error:
+                    logger.info(
+                        "opengauss_adapter: failed to clean up partially created collection %s error_type=%s",
+                        short_hash(str(name)),
+                        type(_log_error).__name__,
                     )
             raise
         finally:
@@ -441,11 +455,6 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
         finally:
             cursor.close()
 
-    def update_data(self, data_list: List[Dict[str, Any]]) -> list[str]:
-        normalized_records = [self._normalize_record_for_write(record) for record in data_list]
-        result = self.get_collection().update_data(normalized_records)
-        return list(result or [])
-
     def _existing_scalar_index_fields(self, og_coll: "OpenGaussCollection") -> list[str]:
         for source in (
             getattr(og_coll, "_indexes", {}).get(self._index_name),
@@ -494,7 +503,7 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
             og_coll._pending_indexes.pop(self._index_name, None)
             logger.info(
                 "opengauss_adapter: recovered configured vector index %s",
-                normalized_meta["_pg_index_name"],
+                type(normalized_meta["_pg_index_name"]).__name__,
             )
             return
         og_coll.create_index(self._index_name, requested_meta)
@@ -601,11 +610,12 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
                         (self._collection_name,),
                     )
                     self._conn.commit()
-                except Exception:
+                except Exception as _log_error:
                     self._conn.rollback()
-                    logger.exception(
-                        "opengauss_adapter: failed to clean up orphan collection %s",
-                        self._collection_name,
+                    logger.info(
+                        "opengauss_adapter: failed to clean up orphan collection %s error_type=%s",
+                        short_hash(str(self._collection_name)),
+                        type(_log_error).__name__,
                     )
                 finally:
                     cursor.close()

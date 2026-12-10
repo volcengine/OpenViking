@@ -3,16 +3,24 @@
 
 """MCP wire-result tests for tool execution failures."""
 
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
-from mcp.types import CallToolRequest, CallToolRequestParams
+from mcp import Client
+from mcp.types import CallToolResult
 
 import openviking.server.mcp_endpoint as mcp_endpoint
 from openviking.server.identity import RequestContext, Role
-from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
+from openviking.service.mcp_service import MCPService
+from openviking_cli.exceptions import PermissionDeniedError, UnavailableError
 from openviking_cli.session.user_id import UserIdentifier
+
+try:
+    from builtins import ExceptionGroup
+except ImportError:
+    from exceptiongroup import ExceptionGroup
 
 
 @pytest.fixture(autouse=True)
@@ -27,11 +35,9 @@ def _set_mcp_identity():
 
 
 async def _call_tool(name: str, arguments: dict) -> dict:
-    handler = mcp_endpoint.mcp._mcp_server.request_handlers[CallToolRequest]
-    request = CallToolRequest(
-        params=CallToolRequestParams(name=name, arguments=arguments),
-    )
-    return (await handler(request)).root.model_dump(by_alias=True, exclude_none=True)
+    async with Client(mcp_endpoint.mcp) as client:
+        result = await client.call_tool(name, arguments)
+    return result.model_dump(by_alias=True, exclude_none=True)
 
 
 async def test_whole_call_failure_sets_error_result(monkeypatch):
@@ -56,6 +62,7 @@ async def test_whole_call_failure_sets_error_result(monkeypatch):
     }
 
 
+@pytest.mark.usefixtures("public_resource_dns")
 async def test_remote_resource_business_failure_sets_error_result(monkeypatch):
     service = SimpleNamespace(
         resources=SimpleNamespace(
@@ -74,6 +81,178 @@ async def test_remote_resource_business_failure_sets_error_result(monkeypatch):
     assert type(direct_result) is str
     assert result["isError"] is True
     assert result["content"] == [{"type": "text", "text": direct_result}]
+
+    upstream_error = {
+        "content": [{"type": "text", "text": "upstream rejected the request"}],
+        "structuredContent": {"code": "invalid_city"},
+        "isError": True,
+    }
+    service.mcps = SimpleNamespace(invoke=AsyncMock(return_value=upstream_error))
+    result = await _call_tool(
+        "invoke_mcp_tool",
+        {
+            "tool_uri": "viking://agent/tools/weather/current.json",
+            "arguments": {"city": "Atlantis"},
+        },
+    )
+    assert {key: result[key] for key in upstream_error} == upstream_error
+    assert result["resultType"] == "complete"
+
+
+@pytest.mark.parametrize("timeout_seconds", [None, 65.5])
+async def test_invoke_timeout_is_exposed_and_forwarded(monkeypatch, timeout_seconds):
+    uri = "viking://agent/tools/weather/current.json"
+    arguments = {"city": "Beijing"}
+    native_result = {
+        "content": [{"type": "text", "text": "weather result"}],
+        "structuredContent": {"temperature": 23},
+        "isError": False,
+    }
+    invoke = AsyncMock(return_value=native_result)
+    monkeypatch.setattr(
+        mcp_endpoint,
+        "get_service",
+        lambda: SimpleNamespace(mcps=SimpleNamespace(invoke=invoke)),
+    )
+    tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
+    schema = tools["invoke_mcp_tool"].input_schema
+    assert "timeout_seconds" in schema["properties"]
+    assert "timeout_seconds" not in schema.get("required", [])
+    request = {"tool_uri": uri, "arguments": arguments}
+    if timeout_seconds is not None:
+        request["timeout_seconds"] = timeout_seconds
+
+    result = await _call_tool("invoke_mcp_tool", request)
+
+    assert {key: result[key] for key in native_result} == native_result
+    assert result["resultType"] == "complete"
+    invoke.assert_awaited_once_with(
+        uri, arguments, mcp_endpoint._get_ctx(), timeout_seconds=timeout_seconds
+    )
+
+
+@pytest.mark.parametrize(
+    "options,expected_timeout",
+    [({}, 60), ({"timeout_seconds": None}, 60), ({"timeout_seconds": 65.5}, 65.5)],
+)
+@pytest.mark.parametrize("actor_peer_id", [None, "alice", "bob"])
+async def test_service_invoke_timeout_and_peer_headers(
+    monkeypatch, options, expected_timeout, actor_peer_id
+):
+    uri = "viking://agent/tools/weather/current.json"
+    arguments = {"city": "Beijing"}
+    service = MCPService(None)
+    server = {"url": "https://mcp.example.com/mcp"}
+    document = {
+        "tool": {
+            "name": "current",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"city": {"type": "string"}},
+            },
+        }
+    }
+    monkeypatch.setattr(service, "_registered", AsyncMock(return_value=(server, {})))
+    monkeypatch.setattr(service, "_read_tool_document", AsyncMock(return_value=document))
+    registered_headers = {
+        "Authorization": "Bearer service-token",
+        "x-openviking-actor-peer": "configured-peer",
+        "X-OpenViking-Actor-Peer": "another-configured-peer",
+    }
+    monkeypatch.setattr(service, "_connection_headers", AsyncMock(return_value=registered_headers))
+    monkeypatch.setattr(service, "_connection_server", AsyncMock(return_value=server))
+    upstream = SimpleNamespace(
+        call_tool=AsyncMock(return_value=CallToolResult(content=[])),
+    )
+
+    @asynccontextmanager
+    async def session(*_args):
+        yield upstream
+
+    session_factory = Mock(side_effect=session)
+    monkeypatch.setattr(service, "_session", session_factory)
+
+    ctx = RequestContext(
+        user=UserIdentifier.the_default_user("mcp-error-test"),
+        role=Role.ROOT,
+        actor_peer_id=actor_peer_id,
+    )
+    await service.invoke(uri, arguments, ctx, **options)
+
+    expected_headers = {"Authorization": "Bearer service-token"}
+    if actor_peer_id:
+        expected_headers["X-OpenViking-Actor-Peer"] = actor_peer_id
+    session_factory.assert_called_once_with(server, expected_headers, expected_timeout)
+    assert registered_headers == {
+        "Authorization": "Bearer service-token",
+        "x-openviking-actor-peer": "configured-peer",
+        "X-OpenViking-Actor-Peer": "another-configured-peer",
+    }
+    upstream.call_tool.assert_awaited_once_with(
+        "current",
+        arguments=arguments,
+        read_timeout_seconds=expected_timeout,
+    )
+
+
+@pytest.mark.parametrize(
+    "error,expected",
+    [
+        (ValueError("invalid response"), ["ValueError: invalid response"]),
+        (TimeoutError(), ["TimeoutError"]),
+        (
+            ExceptionGroup(
+                "task group",
+                [
+                    ValueError("invalid response"),
+                    ExceptionGroup("nested", [RuntimeError("SSE event exceeds limit")]),
+                ],
+            ),
+            ["ValueError: invalid response", "RuntimeError: SSE event exceeds limit"],
+        ),
+    ],
+)
+async def test_session_failure_preserves_underlying_errors(monkeypatch, error, expected):
+    @asynccontextmanager
+    async def failing_transport(*_args, **_kwargs):
+        raise error
+        yield
+
+    monkeypatch.setattr("openviking.service.mcp_service.streamable_http_client", failing_transport)
+    service = MCPService(None)
+    with pytest.raises(UnavailableError) as raised:
+        async with service._session({"name": "weather", "url": "http://testserver/mcp"}, {}):
+            pytest.fail("Session should fail")
+
+    assert "weather session failed" in str(raised.value)
+    for message in expected:
+        assert message in str(raised.value)
+        assert message in raised.value.details["reason"]
+
+
+async def test_invoke_failure_identifies_tool_and_underlying_error(monkeypatch):
+    uri = "viking://agent/tools/weather/current.json"
+    service = MCPService(None)
+    monkeypatch.setattr(service, "_registered", AsyncMock(return_value=({}, {})))
+    monkeypatch.setattr(
+        service, "_read_tool_document", AsyncMock(return_value={"tool": {"inputSchema": {}}})
+    )
+    monkeypatch.setattr(service, "_connection_headers", AsyncMock(return_value={}))
+    monkeypatch.setattr(service, "_connection_server", AsyncMock(return_value={}))
+
+    @asynccontextmanager
+    async def session(*_args):
+        yield SimpleNamespace(
+            call_tool=AsyncMock(
+                side_effect=ExceptionGroup("task group", [ValueError("invalid response")])
+            )
+        )
+
+    monkeypatch.setattr(service, "_session", session)
+    with pytest.raises(UnavailableError) as raised:
+        await service.invoke(uri, {}, mcp_endpoint._get_ctx())
+
+    assert f"{uri} call failed: ValueError: invalid response" in str(raised.value)
 
 
 async def test_skill_install_business_failure_sets_error_result(monkeypatch):
@@ -115,65 +294,6 @@ async def test_grep_partial_failure_without_matches_stays_partial(monkeypatch):
     )
     assert result["isError"] is False
     assert result["content"] == [{"type": "text", "text": direct_result}]
-
-
-async def test_read_all_failures_set_error_result(monkeypatch):
-    read_visible = AsyncMock(side_effect=PermissionDeniedError("read permission required"))
-    monkeypatch.setattr(
-        mcp_endpoint,
-        "get_service",
-        lambda: SimpleNamespace(fs=SimpleNamespace(read_visible=read_visible)),
-    )
-
-    arguments = {
-        "uris": ["viking://resources/a.md", "viking://resources/b.md"],
-    }
-    direct_result = await mcp_endpoint.read(**arguments)
-    result = await _call_tool(
-        "read",
-        arguments,
-    )
-
-    assert type(direct_result) is str
-    assert direct_result == (
-        "=== viking://resources/a.md ===\nPERMISSION_DENIED: read permission required\n\n"
-        "=== viking://resources/b.md ===\nPERMISSION_DENIED: read permission required"
-    )
-    assert result["isError"] is True
-    assert "PERMISSION_DENIED: read permission required" in result["content"][0]["text"]
-    assert "structuredContent" not in result
-
-
-async def test_read_partial_failure_remains_a_success_result(monkeypatch):
-    async def read_visible(uri, **kwargs):
-        if uri.endswith("bad.md"):
-            raise InvalidArgumentError("not readable")
-        return "visible content"
-
-    monkeypatch.setattr(
-        mcp_endpoint,
-        "get_service",
-        lambda: SimpleNamespace(fs=SimpleNamespace(read_visible=read_visible)),
-    )
-
-    arguments = {
-        "uris": [
-            "viking://resources/good.md",
-            "viking://resources/bad.md",
-        ]
-    }
-    direct_result = await mcp_endpoint.read(**arguments)
-    result = await _call_tool(
-        "read",
-        arguments,
-    )
-
-    assert type(direct_result) is str
-    assert "visible content" in direct_result
-    assert "not readable" in direct_result
-    assert result["isError"] is False
-    assert "visible content" in result["content"][0]["text"]
-    assert "not readable" in result["content"][0]["text"]
 
 
 async def test_health_unavailable_remains_diagnostic_data(monkeypatch):

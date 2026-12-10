@@ -13,11 +13,12 @@ from typing import TYPE_CHECKING, Any
 
 from openviking.utils.media_limits import MAX_MEDIA_FILE_BYTES
 from openviking.utils.model_retry import retry_async
+from openviking_cli.utils import get_logger
 
 if TYPE_CHECKING:
     from .volcengine_vlm import VolcEngineVLM
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 MEDIA_EXTENSIONS = {
     "audio": frozenset({".mp3", ".wav", ".aac", ".m4a"}),
@@ -166,17 +167,6 @@ def _is_retryable_media_error(error: Exception) -> bool:
         return False
 
 
-def _first_structured_value(error: BaseException, name: str) -> str:
-    for item in _exception_chain(error):
-        value = _safe_attribute(item, name)
-        if value is not None and not isinstance(value, (dict, list, tuple, set)):
-            try:
-                return str(value)[:128]
-            except BaseException:
-                continue
-    return "-"
-
-
 def _log_sanitized_exception(stage: str, error: BaseException, level: int) -> None:
     status = next(
         (
@@ -188,12 +178,11 @@ def _log_sanitized_exception(stage: str, error: BaseException, level: int) -> No
     )
     logger.log(
         level,
-        "Ark media operation exception: stage=%s error_type=%s status=%s code=%s request_id=%s",
+        "media side channel unavailable; continuing operation=%s error_type=%s http_status_code=%s degraded=true",
         stage,
         type(error).__name__,
         status if status is not None else "-",
-        _first_structured_value(error, "code"),
-        _first_structured_value(error, "request_id"),
+        extra={"operation": stage, "error_type": type(error).__name__, "degraded": True},
     )
 
 
@@ -220,23 +209,20 @@ async def understand_media(
     ):
         raise ValueError(f"Unsupported or oversized {media_type} input: {filename}")
 
-    async def attempt_with_sanitized_logging() -> str:
-        try:
-            return await _attempt(
-                vlm,
-                prompt=prompt,
-                media_path=media_path,
-                media_type=media_type,
-            )
-        except Exception as error:
-            _log_sanitized_exception("request", error, logging.WARNING)
-            raise
+    async def attempt() -> str:
+        return await _attempt(
+            vlm,
+            prompt=prompt,
+            media_path=media_path,
+            media_type=media_type,
+        )
 
     return await retry_async(
-        attempt_with_sanitized_logging,
+        attempt,
         max_retries=vlm.max_retries,
         is_retryable=_is_retryable_media_error,
-        logger=None,
+        logger=logger,
+        operation_name="media",
     )
 
 
@@ -299,14 +285,25 @@ async def _attempt(
             request["extra_body"] = dict(vlm.extra_request_body)
 
         started = time.monotonic()
-        response = await client.responses.create(**request)
-        if getattr(response, "status", None) != "completed":
-            raise RuntimeError("Ark media response did not complete")
-        text = _extract_response_text(response)
-        if not text:
-            raise RuntimeError("Ark media response contained no output text")
-        _record_usage(vlm, response, time.monotonic() - started)
-        return text
+        response = None
+        call_error = None
+        try:
+            response = await client.responses.create(**request)
+            if getattr(response, "status", None) != "completed":
+                raise RuntimeError("Ark media response did not complete")
+            text = _extract_response_text(response)
+            if not text:
+                raise RuntimeError("Ark media response contained no output text")
+            return text
+        except BaseException as error:
+            call_error = error
+            raise
+        finally:
+            duration_seconds = time.monotonic() - started
+            if response is None:
+                vlm.record_failed_call(duration_seconds=duration_seconds, error=call_error)
+            else:
+                _record_usage(vlm, response, duration_seconds, error=call_error)
     finally:
         if file_id:
             await _delete_remote_file(vlm, file_id)
@@ -334,13 +331,13 @@ async def _delete_remote_file(vlm: VolcEngineVLM, file_id: str) -> None:
                 _log_sanitized_exception(
                     "remote_cleanup",
                     cleanup_error,
-                    logging.WARNING,
+                    logging.INFO,
                 )
             raise
     except asyncio.CancelledError:
         raise
     except Exception as cleanup_error:
-        _log_sanitized_exception("remote_cleanup", cleanup_error, logging.WARNING)
+        _log_sanitized_exception("remote_cleanup", cleanup_error, logging.INFO)
 
 
 def _extract_response_text(response: Any) -> str:
@@ -360,19 +357,26 @@ def _record_usage(
     vlm: VolcEngineVLM,
     response: Any,
     duration_seconds: float,
+    *,
+    error: BaseException | None = None,
 ) -> None:
     try:
+        from openviking.models.vlm.base import bind_vlm_usage_error
+
         usage = getattr(response, "usage", None)
         input_details = getattr(usage, "input_tokens_details", None)
         output_details = getattr(usage, "output_tokens_details", None)
-        vlm.update_token_usage(
-            model_name=vlm.model,
-            provider=vlm.provider,
-            prompt_tokens=int(getattr(usage, "input_tokens", 0) or 0),
-            completion_tokens=int(getattr(usage, "output_tokens", 0) or 0),
-            duration_seconds=duration_seconds,
-            prompt_cached_tokens=int(getattr(input_details, "cached_tokens", 0) or 0),
-            completion_reasoning_tokens=int(getattr(output_details, "reasoning_tokens", 0) or 0),
-        )
+        with bind_vlm_usage_error(error):
+            vlm.update_token_usage(
+                model_name=vlm.model,
+                provider=vlm.provider,
+                prompt_tokens=getattr(usage, "input_tokens", None),
+                completion_tokens=getattr(usage, "output_tokens", None),
+                duration_seconds=duration_seconds,
+                prompt_cached_tokens=int(getattr(input_details, "cached_tokens", 0) or 0),
+                completion_reasoning_tokens=int(
+                    getattr(output_details, "reasoning_tokens", 0) or 0
+                ),
+            )
     except Exception as error:
-        _log_sanitized_exception("usage", error, logging.DEBUG)
+        _log_sanitized_exception("usage", error, logging.INFO)

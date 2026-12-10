@@ -36,6 +36,9 @@ class MockLocalAGFS:
     def mkdir(self, path, ctx=None, parents=True, exist_ok=True):
         self._resolve(path).mkdir(parents=parents, exist_ok=exist_ok)
 
+    def ensure_parent_dirs(self, path, ctx=None):
+        self._resolve(path).parent.mkdir(parents=True, exist_ok=True)
+
     def ls(self, path, ctx=None, **kwargs):
         """List test entries with the same sorting and pagination contract as RagFS."""
         p = self._resolve(path)
@@ -166,6 +169,7 @@ class MockLocalAGFS:
         return {
             "size": s.st_size,
             "mtime": s.st_mtime,
+            "timestamp_version": s.st_mtime_ns // 1_000_000,
             "isDir": p.is_dir(),
             "is_dir": p.is_dir(),
         }

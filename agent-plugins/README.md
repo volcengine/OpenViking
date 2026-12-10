@@ -1,6 +1,6 @@
 # OpenViking Agent Plugins (Agent Plugins 1.0)
 
-Portable [Agent Plugins 1.0](https://agent-plugins.org/specification) package for [OpenViking](https://github.com/volcengine/OpenViking): long-term semantic memory and context for coding agents.
+Portable [Agent Plugins 1.0](https://agent-plugins.org/specification) package for [OpenViking](https://github.com/volcengine/OpenViking): persistent context for coding agents.
 
 Agent Plugins 1.0 is a vendor-neutral packaging format for extending AI coding agents, backed by Amazon, Cursor, Microsoft, OpenAI, and Vercel among others. A plugin is a plain directory with a `plugin.json` manifest, auto-discovered Agent Skills under `skills/`, and optional MCP server declarations in `mcp.json` — one package that any conforming client (Cursor, VS Code, Amazon- and OpenAI-side clients, ...) can load the same way. This directory is that package for OpenViking.
 
@@ -10,11 +10,12 @@ Agent Plugins 1.0 is a vendor-neutral packaging format for extending AI coding a
 plugin.json                          # Agent Plugins 1.0 manifest
 mcp.json                             # stdio MCP server: "openviking"
 servers/mcp-proxy.mjs                # stdio -> streamable-HTTP proxy to the OV server's /mcp
-servers/shared/                      # generated from examples/memory-plugin-shared/lib (do not edit)
+servers/shared/                      # generated from examples/agent-hook-plugin/lib (do not edit)
 skills/openviking-memory/SKILL.md    # teaches the model the recall + persist loop
 skills/ov-memory-troubleshoot/       # read-only extraction troubleshooting
 skills/ov-experience-memory/         # retrieve and apply prior task Experience
 skills/openviking-skills/            # find, use, create, and share OpenViking skills
+skills/openviking-rule-search/       # check applicable constraints before a planned action
 skills/ov-kanban/                    # kanban board: pick, execute, hand off tasks stored as OV markdown files
 skills/ov-resources/                 # search and read documents stored under viking://resources/
 plugin.test.mjs                      # node --test conformance checks
@@ -35,7 +36,7 @@ Zero npm dependencies; the proxy and tests run on the Node.js standard library (
 1. Have an OpenViking server reachable (see the [quickstart](../docs/en/getting-started/02-quickstart.md)); default local endpoint is `http://127.0.0.1:1933`.
 2. Point your Agent-Plugins-conforming client at this directory (each client has its own install command or plugin directory; consult its docs). The client will:
    - register the `openviking` MCP server from `mcp.json` — it runs `node <plugin>/servers/mcp-proxy.mjs` over stdio;
-   - discover the `openviking-memory`, `ov-memory-troubleshoot`, `ov-experience-memory`, `openviking-skills`, `ov-kanban`, and `ov-resources` skills from `skills/`.
+   - discover the `openviking-memory`, `ov-memory-troubleshoot`, `ov-experience-memory`, `openviking-skills`, `openviking-rule-search`, `ov-kanban`, and `ov-resources` skills from `skills/`.
 3. Configure credentials (next section) and start a session. The model gains `find` / `search` / `read` / `remember` / `write` / `add_skill` and the other OpenViking MCP tools. Use `search` with `mode="context"` for server-assembled context.
 
 ## Why a stdio proxy instead of a `streamable-http` entry
@@ -64,8 +65,7 @@ curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
-- [claude-code-memory-plugin](../examples/claude-code-memory-plugin/) (Claude Code)
-- [codex-memory-plugin](../examples/codex-memory-plugin/) (Codex)
+- [agent-hook-plugin](../examples/agent-hook-plugin/) (Claude Code, Codex and the other hook hosts)
 - [opencode-plugin](../examples/opencode-plugin/) (OpenCode)
 - [agent-hook-plugin](../examples/agent-hook-plugin/) (Cursor, TRAE, TRAE CN, ZCode), ...
 
@@ -79,7 +79,7 @@ Per the spec, client-specific integrations may later be embedded in this package
 node --test agent-plugins/plugin.test.mjs
 ```
 
-`servers/shared/*.mjs` are generated, verbatim copies from `examples/memory-plugin-shared/lib` — do not edit them here. This directory is a target of the shared-lib sync script, so refresh them with:
+`servers/shared/*.mjs` are generated, verbatim copies from `examples/agent-hook-plugin/lib` — do not edit them here. This directory is a target of the shared-lib sync script, so refresh them with:
 
 ```bash
 node examples/memory-plugin-shared/sync.mjs

@@ -142,25 +142,108 @@ The **Models** section sets which model names an [upstream](#upstreams) serves a
 
 Long conversations are compacted at a share of the context window, so list every model whose window is smaller than the default; see [Set the model's context window](05-long-conversations.md#context-window).
 
+### Fetch model names {#fetch-models}
+
+In a saved upstream's editor, choose **Fetch models** under **Models**, select the model IDs to add, then confirm. The selected names are merged into the form's model list without removing names you entered yourself. Choose **Save** to apply them. An empty result leaves the list unchanged.
+
+Fetching needs write access and uses the saved URL, credentials and headers. If the form has unsaved changes, Studio reminds you that it uses the saved settings. The button is unavailable for a new, unsaved upstream, **Each client sends its own key**, a missing stored API key, or an exact endpoint with **Append protocol endpoint path** off.
+
+The gateway requests the provider's model list once; it does not follow pagination. If the provider reports more pages, Studio marks the result as incomplete. A response larger than 1 MiB cannot be imported. If the provider returns 404 or 405, enter model names manually. Providers, including Ark, ModelArk and Coding Plan endpoints, may not expose this API. Coding Plan upstreams can fetch names even before model requests are allowed; this does not approve plan use. See the [API contract](../api/25-gateway.md#fetch-upstream-models).
+
+## Prices {#prices}
+
+In **Prices**, optionally enter one row per model, with prices **per million tokens**. Input and output prices are required; cache-read and cache-write prices are optional and each falls back to the input price. Prices must be finite, nonnegative numbers; zero is allowed. **Currency** is a free label of up to 16 characters, such as `USD` or `CNY`. Amounts with different labels stay separate, including within one request; the gateway does not convert currencies.
+
+Use the model name reported by the upstream response, available as `upstream_calls[].model` in the [request log API](../api/25-gateway.md#log-records). A provider may report a dated snapshot name. The gateway looks for a price in this order: the recorded response model, the client's model after the upstream's current alias mapping, then the original client model. For Ark or BytePlus endpoint IDs (`ep-…`), check the name actually reported by your endpoint; do not assume it always reports the endpoint ID or the underlying model name. Pricing the alias target provides a fallback when a returned snapshot name has no price.
+
+Prices produce **estimates** on the [Overview and Requests tabs](10-overview-and-requests.md#estimated-cost), using the current settings every time records are read. Editing prices or aliases changes estimates for old requests too; amounts are never stored in the request log. With no configured prices, cost displays stay hidden. Deployment [`default_upstreams`](13-configuration.md#upstream-prices) accepts the same `prices` and `currency` fields; the gateway uses these defaults only when the account has no stored upstreams.
+
+Only calls whose recorded authentication mode is `api_key` are estimated. Calls recorded as `coding_plan` or `unknown` show tokens without a cost; a `ChatGPT-Account-ID` header makes the authentication classification unknown. The gateway cannot discover subscription authentication hidden by a relay such as CPA; leave per-token prices unset on such subscription upstreams.
+
+### How estimates are calculated {#cost-calculation}
+
+Each request adds up its main model calls, OpenViking tool continuation calls and compaction summary calls. Each call uses its own upstream's prices, falling back to the request's upstream ID for older call records. The estimate is:
+
+```text
+uncached input = total input - cache read - cache write
+cost = (uncached input × input price + cache read × cache-read price
+        + cache write × cache-write price + output × output price) / 1,000,000
+```
+
+The gateway normalizes provider usage before applying this formula: Anthropic input excludes cached tokens, while OpenAI input includes them. An Anthropic-compatible relay that reports only OpenAI-style `prompt_tokens` is treated as cache-inclusive.
+
+Missing prices, a deleted upstream or a successful call without usage leave a gap. If any call can be priced, the request shows the known amount as **Partial**. If no call can be priced, it shows a dash. Failed calls with usage contribute their reported usage; failed calls without usage contribute zero and do not make another call's estimate partial. A cut-off stream is estimated from whatever usage was reported.
+
+Requests recorded before per-call usage evidence existed show no estimate.
+
+Estimates have these limits:
+
+- Chat streaming calls without `stream_options.include_usage` often have no usage. The gateway does not add this option; the [usage coverage](10-overview-and-requests.md#estimated-cost) shows the gap.
+- Anthropic one-hour cache writes use the ordinary cache-write price. Long-context tiers, off-peak discounts, service tiers, server-side tool charges and account discounts are not included.
+- Relays that report different cache/input semantics can produce an overestimate or underestimate.
+- Overview totals cover only the available request log, up to `request_log_limit`, and never form a complete provider bill.
+
+### Upgrade before entering prices {#price-upgrade}
+
+Upgrade every gateway replica before saving `prices` or `currency`. Older replicas reject these unknown upstream fields and can mark the upstream invalid during a VLM re-import. The same ordering applies before enabling failover on versions that support it.
+
 ## Routing {#routing}
 
-The **Routing** section sets how the gateway chooses between upstreams. For each request, the gateway looks at the enabled [upstreams](#upstreams) bound to the key that use the request's API and serve the requested model, and picks the one with the highest **Priority**. Once a conversation starts, it stays on its upstream as long as that upstream can still serve it.
+The upstream list shows the gateway's routing order. For a new conversation, the gateway picks the first enabled [upstream](#upstreams) bound to the key that uses the request's API and serves the requested model. Order therefore matters between upstreams with the same protocol. Once a conversation starts, it stays on its upstream as long as that upstream can still serve it; reordering affects only new conversations.
+
+With write access, drag a row by its handle, focus the handle and press the up or down arrow key, or choose **Move up** or **Move down** in the row menu. The order updates immediately and is saved automatically. If saving fails, Studio reports the error and reloads the list; any rows already saved keep their new positions. Read-only users see the order without these controls. Disabled upstreams keep their position and can also be moved.
+
+An enabled upstream with an empty model list accepts any model name. If another enabled upstream with the same protocol appears below it, Studio warns that it may take requests intended for upstreams below. This warning considers the whole account, so an individual key's selected upstreams may differ.
+
+Other endpoints, such as embeddings, pass through without memory to the first enabled upstream bound to the key that appends endpoint paths and serves the requested model, across all protocols. The model list itself is handled by the gateway.
+
+The API still represents order with `priority`: higher values come first, with ties broken by upstream ID in ascending Unicode code point order. Studio sets these values when you move rows; there is no numeric priority field in the editor. New upstreams default to `0`, below upstreams already reordered in Studio. See [When changes take effect](06-manage-in-studio.md#when-changes-take-effect).
+
+The editor's **Routing** section contains these settings:
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| **Priority** | 0 | Higher wins. A change affects only new conversations; see [When changes take effect](06-manage-in-studio.md#when-changes-take-effect). |
+| **Use the next upstream on failure** | Off | Allows this upstream to be left when a request fails before the client receives a response; see [Failover](#failover). |
 | **Enabled** | On | A turned-off upstream receives no requests and disappears from the model list. |
 | **Allow OpenViking tools** | On | Whether [OpenViking tools](04-openviking-tools.md#choose-tools) can be offered through this upstream. Turning it off takes effect at once, also in conversations that already have the tools. |
 | **Restore reasoning the client drops** | Depends on the provider | Puts dropped reasoning back into later requests (below). |
 | **Minimum cacheable prompt** | 1,024 tokens | Ark and ModelArk only: the shortest prompt the model can cache. It only affects how the request log reports cache eligibility. |
 
-Turning an upstream off moves the conversations that were using it to the next candidate. That costs one provider cache miss and drops earlier Claude thinking blocks, and those requests are flagged **Upstream switched** (see [Issues on degraded requests](12-troubleshooting.md#issues-on-degraded-requests)). Turn an upstream off instead of deleting it if you may want it back.
+Turning an upstream off moves the conversations that were using it to the next candidate. That costs one provider cache miss and drops earlier Claude thinking blocks, and those requests are flagged **Upstream switched** (see [Issues on degraded requests](12-troubleshooting.md#issues-on-degraded-requests)). Turn an upstream off instead of deleting it if you may want it back. To handle provider failures automatically, see [Failover](#failover).
 
-The gateway does not fail over: when the chosen upstream returns an error, the client receives it, and an unreachable provider returns 502 "Model upstream is unavailable".
+### Failover {#failover}
+
+**Use the next upstream on failure** (`failover`) is off by default. Turn it on for the upstream the gateway should leave when it fails. With every switch off, routing, responses and logs keep their usual behavior: the client receives the chosen upstream's error, a connection failure returns 502 `upstream_unreachable`, and a timeout returns 504 `upstream_timeout`.
+
+With the switch on, the gateway can send the original client request to another matching upstream before sending any response bytes to the client:
+
+| Failure | Triggers failover |
+| --- | --- |
+| Cannot connect, or the connection drops before the response arrives | Yes: `upstream_unreachable` or `upstream_disconnected` |
+| HTTP 402, 429 or 5xx | Yes: includes insufficient balance, exhausted quota, rate limits and provider errors |
+| HTTP 403 | Only with error code `AccountOverdueError`, `OperationDenied.ServiceOverdue` or `InvalidSubscription` |
+| Timeout (`upstream_timeout`) | Never: the upstream may still be generating |
+| Other errors, including other 4xx responses | No |
+
+The gateway decides before relaying any response, from the HTTP status (plus the error code in a 403 body) or a connection failure. Once it relays a response, it never switches upstreams. A dropped connection may already have reached the original upstream, so both attempts can consume provider quota.
+
+Targets must be enabled, match the API and model, be available to the client's key, and hold their own stored API key. **Each client sends its own key** upstreams and blocked Coding Plan upstreams cannot be targets. The gateway never sends the client's passthrough key to another upstream. Any `X-OpenViking-Upstream-URL` restriction still applies. Only Messages, Chat Completions and Responses requests fail over. Other endpoints, such as embeddings or file uploads, are forwarded once.
+
+The gateway chooses among remaining candidates in routing order: highest `priority` first, then upstream ID for ties. Each target uses its own aliases, provider fields, context window and OpenViking tool settings. Each switch depends on the upstream being left: A → B requires A's switch; B → C also requires B's switch. An upstream is not tried twice within the same chain. With no eligible target, an upstream's HTTP error response is passed to the client unchanged; a connection failure returns the usual gateway error.
+
+The conversation stays pinned to its original upstream. A later turn tries that upstream first again, so a continuing outage adds a failed call on each turn. A switched turn is flagged **Upstream switched** (`upstream_changed`), costs a provider cache miss and drops earlier Claude thinking. Completed recall and compaction results are reused, so failover does not repeat a successful memory search. A first request without a session header is the exception: it starts a new session pinned to the target and searches again.
+
+Compaction summary calls follow the same conditions and per-upstream switches. The summary and the main request fail over separately: after a summary moves from A to B, the main request still tries A first. The existing retry after a summary is rejected with 400 starts again from the original upstream; signed thinking from another provider can cause this rejection.
+
+Later calls inside an OpenViking tool loop, `/v1/responses/{id}` operations and errors the gateway returns before calling an upstream do not fail over. A response created after failover is mapped to the upstream that created it for later `/v1/responses/{id}` operations. A `previous_response_id` from another provider may be rejected by the target; the gateway returns that rejection.
+
+The [request log](10-overview-and-requests.md#request-details) shows **Failed over**, the upstreams left behind and the status or connection error for each switch. Failed and successful attempts have separate entries in the API's `upstream_calls` list.
+
+**Rolling upgrades:** upgrade every gateway instance before saving upstreams with the new `failover` field or enabling the switch. Older instances reject this field, even when it is `false`; a VLM re-import through an older instance can also report an upstream containing it as invalid.
 
 ### Pick the upstream per request {#upstream-url-header}
 
-A service in front of the gateway can choose the upstream for each request with the `X-OpenViking-Upstream-URL` header; clients may send it too. Its value must equal the **Base URL** of an upstream bound to the key (for an OpenViking key without stored upstreams, a [deployment default upstream](#deployment-default-upstreams)); only a trailing `/` is ignored. The header narrows routing to those upstreams, and the usual API, model and **Priority** rules choose among them, so a Chat Completions and a Responses upstream can share one Base URL.
+A service in front of the gateway can choose the upstream for each request with the `X-OpenViking-Upstream-URL` header; clients may send it too. Its value must equal the **Base URL** of an upstream bound to the key (for an OpenViking key without stored upstreams, a [deployment default upstream](#deployment-default-upstreams)); only a trailing `/` is ignored. The header narrows routing to those upstreams, and the usual API, model and list order rules choose among them, so a Chat Completions and a Responses upstream can share one Base URL.
 
 - No bound upstream has that Base URL: the request fails with 403 "Upstream URL is not allowed". The gateway never sends a request to an address that is not configured.
 - The gateway uses the selected upstream's credentials as usual. For **Each client sends its own key**, the key comes in `X-OpenViking-Upstream-Key`; a Coding Plan upstream is still rejected unless it is allowed.
@@ -190,7 +273,7 @@ The upstream list flags two states in which every request to an upstream fails:
 | **Key missing** | The gateway holds the key but has none stored, for example after the Base URL changed. | 401 "Upstream API key is missing" |
 | **Requests blocked** | A [Coding Plan upstream](#coding-plan-keys) not allowed through the gateway. | 403 |
 
-Such an upstream still takes part in routing. If it has the highest priority among the matching upstreams, requests fail instead of moving to a lower-priority one. Fix it, or turn it off.
+Such an upstream still takes part in routing. If it appears first among the matching upstreams, requests fail instead of moving to one below it. Failover does not bypass this check: the gateway rejects the request before contacting an upstream. Such upstreams are also excluded as failover targets. Fix it, or turn it off.
 
 ## Test and delete {#test-and-delete}
 
@@ -225,7 +308,7 @@ Importing again does not create duplicates:
 
 | Refreshed from the server | Kept as you changed it in the gateway |
 | --- | --- |
-| Address, API key, headers, protocol, provider, the Coding Plan mark, **Append protocol endpoint path**, **Send the key as** | Name, enabled state, priority, models, aliases, context windows, **Allow this plan through the gateway** |
+| Address, API key, headers, protocol, provider, the Coding Plan mark, **Append protocol endpoint path**, **Send the key as** | Name, enabled state, list position, models, aliases, context windows, **Allow this plan through the gateway**, **Use the next upstream on failure** |
 
 If you uncheck the Coding Plan mark on an imported upstream, the next import marks it again, and the upstream is blocked until you check **Allow this plan through the gateway**.
 

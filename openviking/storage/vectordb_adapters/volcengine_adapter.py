@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from copy import deepcopy
+from typing import Any, Dict
 
 from openviking.storage.vectordb.collection.collection import Collection
+from openviking.storage.vectordb.collection.vikingdb_item_collection import supports_item_catalog
 from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
     VolcengineApiKeyCollection,
 )
@@ -29,6 +31,8 @@ class VolcengineCollectionAdapter(CollectionAdapter):
     _STRING_FIELD_BYTE_LIMIT = VIKINGDB_STRING_FIELD_BYTE_LIMIT
     _TEXT_FIELD_BYTE_LIMIT = VIKINGDB_TEXT_FIELD_BYTE_LIMIT
     USE_CONTENT_FIELD = True
+    supports_fulltext_grep = True
+    enable_path_glob = True
 
     def __init__(
         self,
@@ -42,6 +46,9 @@ class VolcengineCollectionAdapter(CollectionAdapter):
         project_name: str,
         collection_name: str,
         index_name: str,
+        console_host: str | None = None,
+        data_host: str | None = None,
+        collection_meta: Dict[str, Any] | None = None,
     ):
         super().__init__(collection_name=collection_name, index_name=index_name)
         self._collection: Collection | None = None
@@ -52,7 +59,14 @@ class VolcengineCollectionAdapter(CollectionAdapter):
         self._session_token = session_token
         self._api_key = api_key
         self._host = host
+        self._console_host = console_host
+        self._data_host = data_host
         self._project_name = project_name
+        self._collection_meta = deepcopy(collection_meta) if collection_meta is not None else {}
+        for field, expected in (("ProjectName", project_name), ("CollectionName", collection_name)):
+            if self._collection_meta.get(field, expected) != expected:
+                raise ValueError(f"Volcengine collection_meta {field} does not match configuration")
+        self.supports_item_search = self._uses_api_key_auth()
 
     @classmethod
     def from_config(cls, config: Any):
@@ -76,6 +90,9 @@ class VolcengineCollectionAdapter(CollectionAdapter):
             project_name=config.project_name or "default",
             collection_name=config.name or "context",
             index_name=config.index_name or "default",
+            console_host=cfg.console_host,
+            data_host=cfg.data_host,
+            collection_meta=cfg.collection_meta,
         )
 
     def _meta(self) -> Dict[str, Any]:
@@ -85,7 +102,7 @@ class VolcengineCollectionAdapter(CollectionAdapter):
         }
 
     def _data_plane_meta(self) -> Dict[str, Any]:
-        meta = self._meta()
+        meta = {**deepcopy(self._collection_meta), **self._meta()}
         meta["IndexName"] = self._index_name
         return meta
 
@@ -97,10 +114,17 @@ class VolcengineCollectionAdapter(CollectionAdapter):
             "SessionToken": self._session_token,
             "ApiKey": self._api_key,
             "Host": self._host,
+            "ConsoleHost": self._console_host,
+            "DataHost": self._data_host,
         }
 
     def _uses_api_key_auth(self) -> bool:
         return bool(self._api_key)
+
+    def validate_item_support(self) -> None:
+        super().validate_item_support()
+        if "Fields" in self._collection_meta and not supports_item_catalog(self._collection_meta):
+            raise NotImplementedError("VikingDB collection does not have the Item schema")
 
     def _new_collection_handle(self) -> Collection:
         if self._uses_api_key_auth():
@@ -121,6 +145,8 @@ class VolcengineCollectionAdapter(CollectionAdapter):
                 region=self._region,
                 session_token=self._session_token,
                 meta_data=self._meta(),
+                console_host=self._console_host,
+                data_host=self._data_host,
             )
         )
 
@@ -184,26 +210,3 @@ class VolcengineCollectionAdapter(CollectionAdapter):
 
     def _normalize_record_for_read(self, record: Dict[str, Any]) -> Dict[str, Any]:
         return super()._normalize_record_for_read(record)
-
-    def update_data(self, data_list: List[Dict[str, Any]]):
-        data_list = [self._normalize_record_for_write(item) for item in data_list]
-        collection = self.get_collection()
-        result = collection.update_data(data_list)
-        if isinstance(result, dict):
-            updated = result.get("updated")
-            primary_keys = result.get("primary_keys")
-            if isinstance(primary_keys, list):
-                return list(primary_keys)
-            ids = result.get("ids")
-            if isinstance(ids, list):
-                return list(ids)
-            if updated == 0:
-                return []
-            if isinstance(updated, int) and updated > 0:
-                fallback_ids = [item.get("id") for item in data_list if item.get("id") is not None]
-                return [str(item) for item in fallback_ids]
-            return []
-        if isinstance(result, list):
-            return [str(item) for item in result if item is not None]
-        fallback_ids = [item.get("id") for item in data_list if item.get("id") is not None]
-        return [str(item) for item in fallback_ids]

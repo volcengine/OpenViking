@@ -1,5 +1,5 @@
 use crate::client::HttpClient;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::output::OutputFormat;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -12,11 +12,17 @@ pub async fn read(
     uri: &str,
     offset: i64,
     limit: i64,
+    with_meta: bool,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    let content = client.read_profiled(uri, offset, limit).await?;
-    output_content_result(content, output_format, compact)
+    let content = client.read_profiled(uri, offset, limit, with_meta).await?;
+    if with_meta {
+        crate::output::output_success(content, output_format, compact);
+        Ok(())
+    } else {
+        output_content_result(content, output_format, compact)
+    }
 }
 
 pub async fn abstract_content(
@@ -45,11 +51,13 @@ pub async fn write(
     content: &str,
     mode: &str,
     wait: bool,
+    use_snapshot: bool,
     processing_mode: &str,
+    defer_processing: bool,
     tags: Vec<String>,
     tag_mode: &str,
     acl: Option<serde_json::Value>,
-    edit_source: &str,
+    expected_timestamp_version: Option<u64>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -59,11 +67,13 @@ pub async fn write(
             content,
             mode,
             wait,
+            use_snapshot,
             processing_mode,
+            defer_processing,
             tags,
             tag_mode,
             acl,
-            edit_source,
+            expected_timestamp_version,
         )
         .await?;
     crate::output::output_success(result, output_format, compact);
@@ -79,9 +89,22 @@ pub async fn set_tags(
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    // Tags are explicit k=v metadata labels; append mode replaces any existing value for the same key.
     let result = client.set_tags(uri, tags, mode, recursive).await?;
     output_set_tags_result(result, output_format, compact);
+    Ok(())
+}
+
+pub async fn batch_set_tags(
+    client: &HttpClient,
+    uris: &[String],
+    tags: Vec<String>,
+    mode: &str,
+    recursive: bool,
+    output_format: OutputFormat,
+    compact: bool,
+) -> Result<()> {
+    let result = client.batch_set_tags(uris, tags, mode, recursive).await?;
+    crate::output::output_success(result, output_format, compact);
     Ok(())
 }
 
@@ -146,6 +169,14 @@ fn create_download_target(path: &Path, local_path: &str) -> Result<std::fs::File
 }
 
 fn output_content_result(result: Value, output_format: OutputFormat, compact: bool) -> Result<()> {
+    if let Some(is_error) = crate::output::output_tool_result(&result, output_format, compact) {
+        return if is_error {
+            Err(Error::AlreadyReported)
+        } else {
+            Ok(())
+        };
+    }
+
     match output_format {
         OutputFormat::Json => crate::output::output_success(result, output_format, compact),
         OutputFormat::Table => {

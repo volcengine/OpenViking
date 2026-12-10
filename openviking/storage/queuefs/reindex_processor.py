@@ -8,6 +8,9 @@ import asyncio
 import json
 from typing import Any, Dict, Optional
 
+from openviking.observability.log_safety import short_hash
+from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
+from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_tracker import TaskStatus, get_task_tracker
 from openviking.service.task_work_index import bind_task_context_from_message, extract_task_metadata
@@ -23,7 +26,6 @@ from openviking.telemetry import (
     resolve_telemetry,
     unregister_telemetry,
 )
-from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import get_logger
 
@@ -49,14 +51,14 @@ class ReindexProcessor(DequeueHandlerBase):
         if msg.lock_handoff is not None:
 
             async def requests():
-                stat = await self._viking_fs.stat(msg.uri, ctx=ctx, skip_count=True)
+                stat = await self._viking_fs.stat_raw(msg.uri, ctx=ctx)
                 kind = "tree" if stat.get("isDir", stat.get("is_dir")) else "exact"
                 return [{"path": self._viking_fs._uri_to_path(msg.uri, ctx=ctx), "kind": kind}]
 
             return await adopt_or_reacquire(
                 agfs, msg.lock_handoff, ctx=ctx, fallback_requests=requests
             )
-        stat = await self._viking_fs.stat(msg.uri, ctx=ctx, skip_count=True)
+        stat = await self._viking_fs.stat_raw(msg.uri, ctx=ctx)
         acquire = (
             agfs.pathlock_acquire_tree
             if stat.get("isDir", stat.get("is_dir"))
@@ -73,10 +75,10 @@ class ReindexProcessor(DequeueHandlerBase):
 
         queue_manager = get_queue_manager()
         await queue_manager.enqueue(queue_manager.REINDEX, payload)
-        logger.warning(
-            "[Reindex] Requeued task %s after lock handoff failure: %s",
-            msg.task_id,
-            exc,
+        logger.info(
+            "Requeued task %s after lock handoff failure: %s",
+            short_hash(str(msg.task_id)),
+            type(exc).__name__,
         )
         return True
 
@@ -139,7 +141,7 @@ class ReindexProcessor(DequeueHandlerBase):
             from openviking.service.reindex_executor import ReindexExecutor
 
             executor = ReindexExecutor()
-            with bind_telemetry(telemetry):
+            with bind_telemetry(telemetry), bind_dashboard_token_source_type("reindex"):
                 # Share ownership state so even argument/initialization failures
                 # release the lease once, while handoff clears both references.
                 result = await executor._run(
@@ -169,9 +171,7 @@ class ReindexProcessor(DequeueHandlerBase):
                 str(exc),
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
-                result={"code": exc.code, "details": exc.details}
-                if isinstance(exc, OpenVikingError)
-                else None,
+                result=mapped_error_result(exc),
             )
             return ProcessResult.failed(str(exc))
         finally:
@@ -193,7 +193,7 @@ class ReindexProcessor(DequeueHandlerBase):
             try:
                 await lock_guard.adopt(msg.lock_handoff)
             except Exception as exc:
-                logger.warning("[Reindex] Failed to release cancelled lock handoff: %s", exc)
+                logger.info("Failed to release cancelled lock handoff: %s", type(exc).__name__)
             finally:
                 await lock_guard.close()
         return ProcessResult.cancelled()

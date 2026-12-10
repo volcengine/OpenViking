@@ -18,6 +18,7 @@ import { UPSTREAM_DEFAULTS } from '#/features/admin/gateway/lib/upstream-schema'
 function upstream(overrides: Partial<Upstream> = {}): Upstream {
   return {
     ...UPSTREAM_DEFAULTS,
+    priority: 0,
     id: 'vlm-ark',
     revision: 1,
     name: 'vlm-ark',

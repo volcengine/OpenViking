@@ -11,6 +11,11 @@ import {
   MemoryCell,
 } from '#/features/admin/gateway/components/memory-cell'
 import type { ResyncRequest } from '#/features/admin/gateway/components/request-details'
+import { RequestCost } from '#/features/admin/gateway/components/request-cost'
+import {
+  SealBadge,
+  showsSealBadge,
+} from '#/features/admin/gateway/components/request-sealing'
 import {
   RequestDetails,
   tokenLine,
@@ -21,6 +26,7 @@ import {
   IssueBadge,
   KindBadge,
   RequestStatus,
+  ToneBadge,
 } from '#/features/admin/gateway/components/status-badges'
 import type {
   GatewayKey,
@@ -33,6 +39,7 @@ import {
   formatPercent,
   formatRelativeTime,
 } from '#/features/admin/gateway/lib/format'
+import { shownDegradation } from '#/features/admin/gateway/lib/sealing'
 
 function TokensCell({ record }: { record: LogRecord }) {
   const { t, i18n } = useTranslation('gateway')
@@ -131,6 +138,10 @@ export function RequestRow({
   const [expanded, setExpanded] = React.useState(false)
   const detailsId = React.useId()
   const toggle = () => setExpanded((value) => !value)
+  const degradation = shownDegradation(record)
+  const failoverBadge = record.failover?.length ? (
+    <ToneBadge tone="info">{t('requests.failover.badge')}</ToneBadge>
+  ) : null
 
   return (
     <>
@@ -162,13 +173,19 @@ export function RequestRow({
           {record.model || <EmptyValue />}
         </TableCell>
         <TableCell>
-          <RequestStatus
-            status={record.status}
-            degradation={record.degradation}
-          />
+          <RequestStatus status={record.status} degradation={degradation} />
+          {failoverBadge ? (
+            <span className="mt-1 block md:hidden">{failoverBadge}</span>
+          ) : null}
+          {showsSealBadge(record) ? (
+            <span className="mt-1 block md:hidden">
+              <SealBadge record={record} />
+            </span>
+          ) : null}
         </TableCell>
         <TableCell className={DESKTOP_ONLY}>
           <TokensCell record={record} />
+          <RequestCost record={record} />
         </TableCell>
         <TableCell className={DESKTOP_ONLY}>
           <MemoryCell record={record} />
@@ -180,9 +197,11 @@ export function RequestRow({
           />
         </TableCell>
         <TableCell className={DESKTOP_ONLY}>
-          {record.degradation ? (
-            <IssueBadge degradation={record.degradation} />
-          ) : null}
+          <span className="flex flex-wrap items-center gap-1.5">
+            {degradation ? <IssueBadge degradation={degradation} /> : null}
+            {failoverBadge}
+            <SealBadge record={record} />
+          </span>
         </TableCell>
         <TableCell className="text-right max-md:pl-0">
           <Button
