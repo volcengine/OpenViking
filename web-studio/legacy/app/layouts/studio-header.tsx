@@ -38,8 +38,8 @@ export function StudioHeader({
         connection.serviceSelection,
       ) === 'opensource')
   return (
-    <header className="z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background px-3 sm:gap-4 sm:px-4">
-      <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+    <header className="z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background px-3 sm:gap-4 sm:px-4 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+      <div className="flex min-w-0 items-center gap-2 sm:gap-4 lg:justify-self-start">
         <SidebarTrigger className="shrink-0 md:hidden" />
         <Link
           to={managementMode ? '/admin' : '/'}
@@ -68,7 +68,10 @@ export function StudioHeader({
           showAccountScope={showAccountScope}
         />
       </div>
-      <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+      <div className="flex shrink-0 items-center justify-center lg:justify-self-center">
+        <StudioUiVersionSwitch />
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 lg:justify-self-end">
         {managementMode ? (
           <span className="hidden rounded-md bg-muted/60 px-2 py-1 text-xs text-muted-foreground xl:inline">
             {t('modes.management')}
@@ -85,7 +88,6 @@ export function StudioHeader({
           managementMode={managementMode}
           isGatewayHost={isGatewayHost}
         />
-        <StudioUiVersionSwitch />
         <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border/70" />
         <StudioSettingsMenu
           key={`${connection.baseUrl}:${connection.accountId}`}
