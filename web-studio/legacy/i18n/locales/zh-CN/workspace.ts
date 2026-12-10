@@ -35,6 +35,8 @@ const workspace = {
       dark: '深色',
       tryNewUi: '体验新版',
       tryNewUiTitle: '体验新版 Web Studio 界面',
+      tryNewUiBadge: 'NEW',
+      tryNewUiAnnouncement: '全新工作台已上线',
     },
     modes: {
       botManagement: 'VikingBot 管理',

@@ -35,6 +35,8 @@ const workspace = {
       dark: 'Dark',
       tryNewUi: 'Try New UI',
       tryNewUiTitle: 'Try the redesigned Web Studio UI',
+      tryNewUiBadge: 'NEW',
+      tryNewUiAnnouncement: 'Redesigned workspace is live',
     },
     modes: {
       botManagement: 'VikingBot management',
