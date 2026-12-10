@@ -103,3 +103,15 @@ impl<'a> GrepLineCollector<'a> {
         self.result.count >= self.limit && self.pending_after.is_empty()
     }
 }
+
+/// Default concurrency window for parallel grep implementations.
+///
+/// Shared by the s3fs sliding-window file streams and the localfs parallel
+/// directory walk (enabled for NAS-backed mounts). Derived from available
+/// parallelism (cores * 2) and clamped to a range that behaves well on both
+/// small and large hosts.
+pub(crate) fn default_grep_concurrency() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| (n.get() * 2).clamp(16, 100))
+        .unwrap_or(16)
+}
