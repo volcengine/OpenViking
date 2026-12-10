@@ -30,7 +30,10 @@
  * @property {() => void} onAvailable  connected, no turn, empty queue
  *
  * @typedef {{text: string, seq: number|null, receiptId?: string}} DeliveryItem
- * @typedef {{inboundSeqs: number[], receiptIds?: string[]}} TurnInfo  the inputs of one turn
+ * @typedef {{inboundSeqs: number[], receiptIds?: string[], delivered?: number[]}} TurnInfo  the inputs of
+ *   one turn. `delivered` names the ones the CLI was seen to take before the turn ended without an
+ *   answer (a process that was lost, or stopped, in the middle of it): the session holds them, so a
+ *   consumer that retries knows what it would send twice. Absent when nothing is known to be delivered.
  * @typedef {TurnInfo & {unstarted: true, items: DeliveryItem[]}} UnstartedInfo  inputs no turn had
  *   started, as they were submitted
  * @typedef {{status?: number, code?: string}} TurnFailure  what the CLI reported of the model request

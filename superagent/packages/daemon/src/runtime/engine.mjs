@@ -470,9 +470,15 @@ export class SessionRuntime {
   }
 
   // The end of a live turn, in the activity log and to the coordinator.
-  _reportTurn(items, error) {
+  // `delivered` names the inputs the CLI was seen to take: the session holds
+  // them, so a consumer that retries knows what it would be sending twice and
+  // the journal watermark can move with the transcript.
+  _reportTurn(items, error, { delivered = [] } = {}) {
     this.telemetry.turnCompleted(inboundSeqsOf(items), error);
-    this._notify(error ? 'onTurnFailed' : 'onTurnSucceeded', outcomeOf(items, error));
+    this._notify(error ? 'onTurnFailed' : 'onTurnSucceeded', {
+      ...outcomeOf(items, error),
+      ...(delivered.length > 0 ? { delivered: inboundSeqsOf(delivered) } : {}),
+    });
   }
 
   // Inputs that never reached a turn.
@@ -738,6 +744,20 @@ export class SessionRuntime {
     return this.capabilities?.midTurnExit === 'resume';
   }
 
+  // The inputs of a turn the CLI was seen to take, in the order it was given
+  // them: the prompt once it is in the transcript, then each steer it took. A
+  // steer after one it never took is not counted even if it was acknowledged:
+  // the transcript then has a gap, and nothing may be read as later than it.
+  _deliveredPrompts(turn) {
+    if (!turn.acknowledged) return [];
+    const prompts = [turn.prompt];
+    for (const steer of turn.steers) {
+      if (!steer.taken) break;
+      prompts.push(steer.prompt);
+    }
+    return prompts;
+  }
+
   // Fallback 6. A process the engine had not let go is gone.
   _processExited({ code, signal, error }) {
     this.process = null;
@@ -748,11 +768,18 @@ export class SessionRuntime {
     // Mid-turn, a session that cannot repair its open turn is never resumed,
     // and a fresh one reads the journal again; one that can is resumed as it
     // is. An idle session is resumed as it is either way.
-    if (turn && this.ledger.published && !this._sessionSurvives()) this.ledger.loseSession();
+    const survives = turn !== null && this._sessionSurvives();
+    if (turn && this.ledger.published && !survives) this.ledger.loseSession();
     this._connectionLost();
     if (turn) {
+      const delivered = survives && this.ledger.published ? this._deliveredPrompts(turn) : [];
+      // The session that survives holds what the CLI took, so the watermark
+      // moves with it: the store would otherwise claim less than the transcript
+      // has, and the next catch-up would read input the session already read.
+      if (delivered.length > 0) this.ledger.accept(throughSeqOf(delivered));
       this._reportTurn(itemsOf(promptsOf(turn)),
-        error ?? new Error(`${this.runtime} connection lost (code ${code}, signal ${signal})`));
+        error ?? new Error(`${this.runtime} connection lost (code ${code}, signal ${signal})`),
+        { delivered: itemsOf(delivered) });
     }
   }
 
@@ -817,7 +844,11 @@ export class SessionRuntime {
       this._failInputs(queued, new Error(`${this.runtime} stopped before queued work started`));
     }
     if (turn) {
-      this._reportTurn(itemsOf(promptsOf(turn)), new Error(`${this.runtime} stopped during an active turn`));
+      const delivered = this.ledger.published && this._sessionSurvives() && queued.length === 0
+        ? this._deliveredPrompts(turn) : [];
+      if (delivered.length > 0) this.ledger.accept(throughSeqOf(delivered));
+      this._reportTurn(itemsOf(promptsOf(turn)), new Error(`${this.runtime} stopped during an active turn`),
+        { delivered: itemsOf(delivered) });
       // Whether the transcript took the turn's input cannot be known, unless
       // the runtime repairs the open turn on resume. What this stop empties
       // from the queue comes back only through the catch-up of a fresh start,

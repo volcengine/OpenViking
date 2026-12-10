@@ -1244,9 +1244,17 @@ describe('SessionRuntime: losing the process, and stop', () => {
     await start(env);
     const fetches = env.store.contextFetches;
     env.runtime.submit([{ text: 'one', seq: 1 }]);
-    await env.script.next('prompt');
+    (await env.script.next('prompt')).turn.acknowledged();
+    env.runtime.submit([{ text: 'a steer it took', seq: 2 }]);
+    (await env.script.next('steer')).steer.taken();
+    env.runtime.submit([{ text: 'a steer it never took', seq: 3 }]);
+    await env.script.next('steer');
     env.children[0].exit(1, null);
-    assert.deepEqual(env.failed, [{ inboundSeqs: [1], error: 'dsh connection lost (code 1, signal null)' }]);
+    // The whole turn is one failure, but the transcript holds the prompt and the
+    // steer it took: they are named, and the watermark moved with them.
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1, 2, 3], delivered: [1, 2],
+      error: 'dsh connection lost (code 1, signal null)' }]);
+    assert.equal(env.store.published.syncedThroughSeq, 2, 'the journal is not behind the transcript');
     assert.equal(env.store.published.sessionReady, true, 'the session that repairs the turn is kept');
     assert.equal(env.store.published.sessionId, 'ses-1');
 
@@ -1258,8 +1266,21 @@ describe('SessionRuntime: losing the process, and stop', () => {
     resume.resolve(session('ses-1'));
     await until(() => env.runtime.state.connected);
     assert.equal(env.store.contextFetches, fetches, 'no catch-up for a session that still holds the conversation');
-    env.runtime.submit([{ text: 'two', seq: 2 }]);
-    assert.equal((await env.script.next('prompt')).body, 'two');
+    env.runtime.submit([{ text: 'four', seq: 4 }]);
+    assert.equal((await env.script.next('prompt')).body, 'four');
+    await env.runtime.stop();
+  });
+
+  it('names no delivered input for a runtime whose session is dropped', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    (await env.script.next('prompt')).turn.acknowledged();
+    env.children[0].exit(1, null);
+    // Nothing is known about what that transcript took: the fresh session reads
+    // the journal instead, so no input may be read as delivered.
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1], error: 'agy connection lost (code 1, signal null)' }]);
+    assert.equal(env.store.published.syncedThroughSeq, 0);
     await env.runtime.stop();
   });
 
@@ -1267,9 +1288,11 @@ describe('SessionRuntime: losing the process, and stop', () => {
     const env = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
     await start(env);
     env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
-    await env.script.next('prompt');
+    (await env.script.next('prompt')).turn.acknowledged();
     await env.runtime.stop();
-    assert.deepEqual(env.failed, [{ inboundSeqs: [1], receiptIds: ['r-1'], error: 'dsh stopped during an active turn' }]);
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1], receiptIds: ['r-1'], delivered: [1],
+      error: 'dsh stopped during an active turn' }]);
+    assert.equal(env.store.published.syncedThroughSeq, 1);
     assert.equal(env.store.published.sessionReady, true, 'a stop inside a turn keeps a session that repairs it');
 
     // A queue this stop empties only comes back through the catch-up of a fresh
