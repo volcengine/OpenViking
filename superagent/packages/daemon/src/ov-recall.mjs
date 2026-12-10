@@ -169,17 +169,24 @@ export class OVRecall {
 
   async findSkills(query, event = null, { fresh = true } = {}) {
     const key = skillCacheKey(event);
-    if (!fresh && key) {
-      const hit = this.cache.get(key);
-      if (hit && this.clock() - hit.atMs < this.skillCacheTtlMs) return hit.value;
+    const cached = key ? this.cache.get(key) : null;
+    const validCached = cached && this.clock() - cached.atMs < this.skillCacheTtlMs ? cached.value : null;
+    if (!fresh && validCached) return validCached;
+    try {
+      const { result } = await this.connection.json('/api/v1/skills/find', {
+        query, limit: SKILL_LIMIT, target_uri: 'viking://~/skills',
+      }, { timeoutMs: this.skillTimeoutMs });
+      const skills = Array.isArray(result?.skills) ? result.skills : [];
+      // Cache normal responses (including empty results); timeouts/errors throw before reaching here.
+      if (key) this.cache.set(key, { value: skills, atMs: this.clock() });
+      return skills;
+    } catch (error) {
+      if (validCached) {
+        this.logger.debug('ov_skill_recall_fallback_cache', { status: error.httpStatus ?? null });
+        return validCached;
+      }
+      throw error;
     }
-    const { result } = await this.connection.json('/api/v1/skills/find', {
-      query, limit: SKILL_LIMIT, target_uri: 'viking://~/skills',
-    }, { timeoutMs: this.skillTimeoutMs });
-    const skills = Array.isArray(result?.skills) ? result.skills : [];
-    // Cache normal responses (including empty results); timeouts/errors throw before reaching here.
-    if (key) this.cache.set(key, { value: skills, atMs: this.clock() });
-    return skills;
   }
 
   async listSkills() {

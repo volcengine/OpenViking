@@ -519,3 +519,51 @@ test('Skill recall uses its own short timeout and never caches timeouts or error
   assert.match((await recall.forEventResult(groupMsg, { freshSkills: false })).skills, /fast-skill/);
   assert.equal(findCalls, 3);
 });
+
+test('forced Skill refresh falls back to unexpired cache on timeout or error without extending TTL', async (t) => {
+  let now = 10_000;
+  let mode = 'ok';
+  let findCalls = 0;
+  const fetchImpl = async (url, init) => {
+    if (url.includes('/api/v1/skills/find')) {
+      findCalls += 1;
+      if (mode === 'slow') {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 250);
+          init.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(init.signal.reason); });
+        });
+      }
+      if (mode === 'error') return Response.json({ status: 'error' }, { status: 500 });
+      return Response.json({
+        status: 'ok',
+        result: { skills: [{ name: 'cached-skill', description: 'Cached', root_uri: 'viking://user/owner.asd/skills/cached-skill' }], total: 1 },
+      });
+    }
+    return Response.json({ status: 'error' }, { status: 404 });
+  };
+  const recall = new OVRecall({
+    configPath: configFile(t), fetchImpl, logger, clock: () => now, timeoutMs: 2_000, skillTimeoutMs: 40, skillCacheTtlMs: 180_000,
+  });
+  const groupMsg = chatEvent({ chatType: 'group', chatId: 'oc-fallback', messageId: 'om-f1', content: '先缓存一下' });
+  const mentionMsg = chatEvent({ chatType: 'group', chatId: 'oc-fallback', messageId: 'om-f2', content: '@bot 帮我查下' });
+
+  // Populate cache with a normal group message.
+  assert.match((await recall.forEventResult(groupMsg, { freshSkills: false })).skills, /cached-skill/);
+  assert.equal(findCalls, 1);
+
+  // @mention forces a live lookup; on timeout it falls back to the unexpired cache.
+  now += 60_000;
+  mode = 'slow';
+  assert.match((await recall.forEventResult(mentionMsg, { freshSkills: true })).skills, /cached-skill/);
+  assert.equal(findCalls, 2);
+
+  // On HTTP 500 it also falls back to the unexpired cache.
+  mode = 'error';
+  assert.match((await recall.forEventResult(mentionMsg, { freshSkills: true })).skills, /cached-skill/);
+  assert.equal(findCalls, 3);
+
+  // Fallback did not extend TTL: once original TTL expires, error degrades to empty.
+  now += 120_001;
+  assert.equal((await recall.forEventResult(mentionMsg, { freshSkills: true })).skills, '');
+  assert.equal(findCalls, 4);
+});
