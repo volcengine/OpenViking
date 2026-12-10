@@ -18,7 +18,7 @@ export function createTraceDebug({ h, clock, duration, locate }) {
         track.append(h('span', { class: 'trace-debug-gap', title: t("空档 ") + gap }, '···'));
       }
       const sent = turn.steps.some((step) => step.type === 'delivery' && step.state === 'sent');
-      const status = issue(turn) ? t("异常") : turn.end ? t("已结束") : turn.start ? t("进行中") : t("记录不全");
+      const status = issue(turn) ? t("异常") : turn.end ? t("已结束") : turn.start ? t("尚未结束") : t("记录不全");
       track.append(h('button', { class: 'trace-debug-span', type: 'button',
         title: [stamp(turn.at), '#' + turn.firstId, status, turn.meta.runtime, turn.meta.model].filter(Boolean).join(' · '),
         'aria-label': t("跳到回合 #") + turn.firstId + ' ' + status, onclick: () => locate(turn.key) },

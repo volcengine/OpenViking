@@ -13,7 +13,7 @@ const topicName = (scope) => scope.threadPreview || scope.thread || t("主会话
 const DECISION_TYPES = {
   worker: () => t("关联 Worker"),
   silent: () => t("不回复"),
-  delivered: () => t("已登记发送决定"),
+  delivered: () => t("已决定发送"),
   covered: () => t("与另一条消息一起处理"),
   held: () => t("监听暂留"),
   missing: () => t("缺少决策"),

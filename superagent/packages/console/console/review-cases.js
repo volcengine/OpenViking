@@ -7,12 +7,12 @@ import { timelineScroll } from './timeline-scroll.js';
 
 const decisions = localized(() => ({
   create: t("新建 Worker"), route: t("交给已有任务"), reopen: t("给已有任务开启新一轮"),
-  silent: t("不回复"), delivered: t("已登记发送决定"), missing: t("缺少决策"),
+  silent: t("不回复"), delivered: t("已决定发送"), missing: t("缺少决策"),
   unsettled: t("未找到处理结果"),
 }));
 const roundEndLabels = localized(() => ({
   done: t("Worker 本轮完成"), blocked: t("Worker 本轮受阻"), failed: t("Worker 本轮失败"),
-  dropped: t("Worker 本轮放弃"), stopped: t("本轮已停止"),
+  dropped: t("Worker 判定无需处理"), stopped: t("本轮已停止"),
 }));
 function routingLabel(target, seq) {
   if (target.relation !== 'route') return decisions[target.relation] || t("关联 Worker");
@@ -22,11 +22,11 @@ function routingLabel(target, seq) {
   return t("关联已有任务");
 }
 const reportStates = localized(() => ({
-  progress: t("进展报告"), done: t("完成报告"), needs_user: t("需要用户补充"), blocked: t("受阻"), dropped: t("Worker 本轮放弃"), failed: t("失败"),
+  progress: t("进展报告"), done: t("完成报告"), needs_user: t("需要用户补充"), blocked: t("受阻"), dropped: t("Worker 判定无需处理"), failed: t("失败"),
 }));
 const reportActions = localized(() => ({
   stay_silent: t("Router 决定不转发报告"), unrelayed: t("Router 未转发结果"), handed_back: t("本轮输入已全部退回"),
-  reply_message: t("已登记回复"), send_message: t("已登记发送决定"), notify_owner: t("已登记通知负责人"),
+  reply_message: t("已登记回复"), send_message: t("已决定发送"), notify_owner: t("已登记通知负责人"),
 }));
 const sentMessageLabels = localized(() => ({
   'message.reply': t("回复已发送"), 'message.send': t("消息已发送"),
@@ -365,7 +365,10 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
             handbackReason(handback));
         }
         const roundEnd = roundEndLabels[target.outcome];
-        if (target.endedAt && roundEnd) add(target.endedAt, roundEnd, task, target.outcome === 'done' ? undefined : 'warn');
+        if (target.endedAt && roundEnd) {
+          const tone = ['done', 'dropped'].includes(target.outcome) ? undefined : 'warn';
+          add(target.endedAt, roundEnd, task, tone);
+        }
         for (const report of target.reports) {
           if (report.outboxId == null) continue;
           if (!reportTasks.has(report.outboxId)) reportTasks.set(report.outboxId, new Set());

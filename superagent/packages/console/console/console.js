@@ -732,7 +732,7 @@ const DECISION = localized(() => ({
   reaction: ['☺', t("用表情回应"), ''],
   processing: ['◌', t("等待处理结果"), 'info'],
   queued: ['◌', t("排队中"), 'info'],
-  recorded: ['↗', t("已登记发送决定"), 'info'],
+  recorded: ['↗', t("已决定发送"), 'info'],
   covered: ['↳', t("合并处理"), ''],
   missing: ['!', t("缺少决策记录"), 'warn'],
   unrecorded: ['?', t("缺少记录"), 'warn'],
@@ -2415,7 +2415,7 @@ const ACTIVITY_POLL_MS = 2_000;
 const ACTIVITY_MAX_ROWS = 4_000;
 const ACTIVITY_FILTERS = localized(() => ([['all', t("全部")], ['turns', t("只看回合")], ['issues', t("只看异常")]]));
 const DELIVERY_MODE = localized(() => ({ 'message.send': t("发送"), 'message.reply': t("回复"), 'message.react': t("表情"), 'message.retract': t("撤回"), 'message.reaction.delete': t("移除表情") }));
-const EVENT_TITLE = localized(() => ({ 'task.created': t("创建后台任务"), 'task.reopened': t("任务进入新一轮"), 'task.handed_back': t("任务交回 Router"), 'task.ended': t("任务结束"), 'task.runtime_switched': t("任务切换 runtime") }));
+const EVENT_TITLE = localized(() => ({ 'task.created': t("新建 Worker"), 'task.reopened': t("给已有任务开启新一轮"), 'task.handed_back': t("Worker 退回消息"), 'task.ended': t("任务结束"), 'task.runtime_switched': t("任务切换 runtime") }));
 const LOOSE_TAG = localized(() => ({ message: [t("收到"), 'info'], task: [t("任务"), ''], timer: [t("定时"), ''], system: [t("系统"), ''], delivery: [t("投递"), ''], inbox: [t("收件"), ''], command: [t("命令"), ''], connector: [t("渠道"), ''] }));
 
 const shortTool = (name) => String(name || t("工具")).replace(/^mcp__.+?__/, '');
@@ -2438,6 +2438,13 @@ function toolPreview(input) {
 }
 
 function buildTrace(rows) {
+  // A later receipt replaces the queued row for that outbox item, even across turn boundaries.
+  const deliveryResults = new Map();
+  for (const row of rows) {
+    if (row.outboxId != null && /^delivery\.(sent|uncertain|blocked|failed)$/.test(row.kind)) {
+      deliveryResults.set(row.outboxId, row.id);
+    }
+  }
   const items = [];
   let open = null;
   let tools = new Map();
@@ -2453,6 +2460,7 @@ function buildTrace(rows) {
   const pendingMessages = new Map();
   for (const row of rows) {
     const { kind } = row;
+    if (kind === 'delivery.queued' && deliveryResults.get(row.outboxId) > row.id) continue;
     if (kind === 'message.received') {
       const item = { type: 'loose', key: `r${row.id}`, row, firstId: row.id, lastId: row.id };
       pendingMessages.set(row.inboundSeq, item);
@@ -2623,7 +2631,7 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
     usage ? h('span', { class: 'muted num' }, usage) : null,
     meta.contextWindow != null ? h('span', { class: 'muted num' }, t("窗口 ") + tokens(meta.contextWindow)) : null,
     Number.isFinite(meta.costUsd) ? h('span', { class: 'muted num' }, '$' + meta.costUsd.toFixed(4)) : null,
-    awaitingEnd ? h('span', { class: 'chip' }, t("未记录回合结束"))
+    awaitingEnd ? h('span', { class: 'chip' }, t("尚未结束"))
       : !turn.end ? h('span', { class: 'chip' }, t("记录不全"))
       : h('span', { class: `chip ${failed ? 'bad' : issue ? 'warn' : 'ok'}` }, failed ? t("失败") : `${issue ? t("有异常 · ") : ''}${duration(meta.durationMs ?? (turn.endAt - turn.at))}`),
     !focus && !sourceState.activityOnly && seq != null ? h('a', { class: 'trace-focus', href: `#/activity/${seq}`, title: t("单独查看这一轮"), onclick: (e) => e.stopPropagation() }, '↗') : null);
@@ -2653,7 +2661,7 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
         : h('p', { class: 'muted' }, t("没有记录输入"))) : null,
       process.length ? group(t("过程"), 'process', process.map((step) => stepView(step, openKeys))) : null,
       group(t("输出与投递"), 'out', output.length ? output.map((step) => stepView(step, openKeys))
-        : h('p', { class: 'muted' }, t("没有记录投递结果"))),
+        : h('p', { class: 'muted' }, awaitingEnd ? t("等待结果…") : t("没有记录投递结果"))),
       metadata));
   el.open = isOpen;
   el.addEventListener('toggle', () => {
