@@ -1223,16 +1223,11 @@ export class ActionService {
     throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is configured for ${delivery.source ?? 'unknown'} chat ${delivery.chat_id ?? 'unknown'}. ${NO_ACTION}`);
   }
 
-  // A message inside a thread is answered inside that thread. send_message to
-  // the decision's own chat would post outside it: into the main conversation,
-  // or as a new topic in a Lark topic group. Models fall back to that send when
-  // reading the thread fails, so refuse it here and name the reply that fits;
-  // with that hint they answer in the thread. Only the decision's own chat is
-  // checked: a send the task needs elsewhere (a person's direct chat, another
-  // group) goes through. There is deliberately no opt-out for a new top-level
-  // message in the same chat asked for from a thread; add one if it is needed.
+  // Lark group threads can request a separate post in their parent group.
+  // Other threaded conversations still require a reply to the original thread.
   assertStaysInThread(fence, connector, chatId) {
     if (!fence.thread_id || connector !== fence.connector_instance || chatId !== fence.chat_id) return;
+    if (fence.source === 'lark' && fence.chat_type === 'group') return;
     // A card action's message_id= is internal (ca_...); replies go to its card= id.
     const target = ['card_action', 'reaction'].includes(fence.message_type) ? fence.parent_id : fence.message_id;
     throw blocked('thread_target_mismatch',
@@ -1460,10 +1455,11 @@ export class ActionService {
     this.authorize(fence);
     this.authorizeTimerDelivery(fence, { connector, action: 'message.send', chatId: input.chat_id });
     // A plain send lands in the chat's main conversation.
-    const interim = this.interim(input, caller, fence, connector,
-      conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: input.chat_id }), spec);
+    const chatKey = conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: input.chat_id });
+    const interim = this.interim(input, caller, fence, connector, chatKey, spec);
     this.assertStaysInThread(fence, connector, input.chat_id);
     const responseTo = this.attribution(caller, input.response_to_id, fence);
+    const sameChat = connector === fence.connector_instance && input.chat_id === fence.chat_id;
     const content = await this.content(input, connector, 'message.send', { chatId: input.chat_id, fence, caller });
     try {
       const result = await this.deliver({
@@ -1471,7 +1467,7 @@ export class ActionService {
         input: { chat_id: input.chat_id, content: content.payload },
         key: this.key(input.idempotency_key, 'send', connector, deliveryRef(fence), deliveryRef(responseTo), input.chat_id, content.canonical),
         summary: content.summary,
-        scope: { chatId: input.chat_id, convKey: responseTo.conv_key },
+        scope: { chatId: input.chat_id, convKey: sameChat ? chatKey : responseTo.conv_key },
         fence,
         inboundSeq: responseTo.seq,
         metadata: interim ? { interim: true } : {},

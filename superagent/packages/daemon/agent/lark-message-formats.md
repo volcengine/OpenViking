@@ -11,7 +11,7 @@
 - 已上传的 IM 文件可以使用可信工具返回的 `file_key`。它不是云文档 token。
 - 表情包使用 `sticker`，值是已有表情包的 file_key（`v2_`/`v3_...`，即收到的 `[sticker file_key=...]` 占位里的那个），以 `msg_type=sticker` 发出。只能发已有的表情包，不能上传；表情包消息不带文字。
 - 文件消息没有文字说明区，不能同时带 markdown 或 mentions。一次决策只发送所需附件。
-- 话题内使用 `reply_message` 并指定要回复的消息 ID。daemon 会沿用该消息的已知话题；要在顶层消息下开启话题或无法确认目标的位置时，可显式设置 `reply_in_thread: true`。`send_message` 创建群内独立消息。
+- 话题内使用 `reply_message` 并指定要回复的消息 ID。daemon 会沿用该消息的已知话题；要在顶层消息下开启话题或无法确认目标的位置时，可显式设置 `reply_in_thread: true`。用户要求在本群另发一条时，使用 `send_message` 和本群的 `chat_id`；普通群发到主会话，话题群开启新话题。
 
 ```json
 {

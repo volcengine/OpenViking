@@ -938,35 +938,40 @@ describe('agent tools', () => {
     assert.equal(connectors.calls.at(-1).input.reply_in_thread, true);
   });
 
-  it('keeps a thread\'s answer in its thread: a send back to that chat is refused with the reply that fits', async (t) => {
-    const { call, connectors, inbound, store } = setup(t, { ids: ['lark', 'slack'] });
-    inbound({ messageId: 'om_inThread12345', chatId: 'oc_group12345678', threadId: 'omt_topic1234567' });
-    inbound({ messageId: 'om_mainChat12345', chatId: 'oc_group12345678' });
-    // A card action's message_id= is internal; the reply goes to its card.
-    inbound({ messageId: 'ca_cardAction123', chatId: 'oc_group12345678', threadId: 'omt_topic7654321',
-      messageType: 'card_action', parentId: 'om_card123456789' });
-    inbound({ source: 'slack', messageId: 'sl:T1:C1:1700000001.000200', chatId: 'C1', threadId: '1700000000.000100',
-      eventId: 'T1:C1:1700000001.000200' });
-    const refused = (pattern) => (error) => error.code === 'thread_target_mismatch' && pattern.test(error.message);
-    await assert.rejects(call('send_message', { chat_id: 'oc_group12345678', markdown: 'answer', decision_id: 'message:om_inThread12345' }),
-      refused(/reply_message, message_id=om_inThread12345, reply_in_thread=true/));
-    await assert.rejects(call('send_message', { chat_id: 'oc_group12345678', markdown: 'clicked', decision_id: 'message:ca_cardAction123' }),
-      refused(/message_id=om_card123456789,/));
-    await assert.rejects(call('send_message', { source: 'slack', chat_id: 'C1', markdown: 'answer', decision_id: 'T1:C1:1700000001.000200' }),
-      refused(/message_id=sl:T1:C1:1700000001\.000200,/));
-    assert.equal(connectors.calls.length, 0, 'a refused send reaches no connector');
-    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM activities WHERE kind = 'delivery.blocked' AND detail_json LIKE '%thread_target_mismatch%'").get().n, 3);
-
-    // The answer inside the thread, a main-chat message's own send, and a send the
-    // task needs elsewhere (someone's direct chat) all go through.
+  it('posts separately in the same Lark group when requested and keeps threaded interim updates scoped', async (t) => {
+    const { call, connectors, inbound, store } = setup(t);
+    const chatId = 'oc_group12345678';
+    const request = inbound({ chatId, messageId: 'om_inThread12345', threadId: 'omt_topic1234567' });
+    const group = inbound({ messageId: 'om_mainChat12345', chatId });
+    const post = { chat_id: chatId, decision_id: request.eventId, markdown: 'separate post' };
+    await assert.rejects(call('send_message', { ...post, interim: true }), /interim message goes only where decision_id is/);
+    await call('send_message', post);
+    await call('send_message', post);
+    assert.equal(connectors.calls.length, 1);
+    const { idempotency_key, ...payload } = connectors.calls[0].input;
+    assert.ok(idempotency_key);
+    assert.deepEqual(payload, { chat_id: chatId, content: { type: 'markdown', text: 'separate post' } });
+    const sent = store.db.prepare('SELECT conv_key, inbound_seq FROM outbox').get();
+    assert.equal(sent.conv_key, group.conversationKey);
+    assert.equal(sent.inbound_seq, request.seq);
     await call('reply_message', { message_id: 'om_inThread12345', markdown: 'answer', reply_in_thread: true, decision_id: 'message:om_inThread12345' });
     await call('send_message', { chat_id: 'oc_group12345678', markdown: 'answer', decision_id: 'message:om_mainChat12345' });
     await call('send_message', { source: 'lark', chat_id: 'oc_p2pSomeone1234', markdown: 'the file', decision_id: 'message:om_inThread12345' });
     assert.deepEqual(connectors.calls.map((item) => [item.action, item.input.message_id ?? item.input.chat_id]), [
+      ['message.send', 'oc_group12345678'],
       ['message.reply', 'om_inThread12345'],
       ['message.send', 'oc_group12345678'],
       ['message.send', 'oc_p2pSomeone1234'],
     ]);
+  });
+
+  it('still refuses a main-channel send from a Slack thread', async (t) => {
+    const { call, connectors, inbound } = setup(t, { ids: ['slack'] });
+    const request = inbound({ source: 'slack', messageId: 'sl:T1:C1:1700000001.000200', chatId: 'C1',
+      threadId: '1700000000.000100', eventId: 'T1:C1:1700000001.000200' });
+    await assert.rejects(call('send_message', { source: 'slack', chat_id: 'C1', markdown: 'answer', decision_id: request.eventId }),
+      (error) => error.code === 'thread_target_mismatch' && error.message.includes(request.messageId));
+    assert.equal(connectors.calls.length, 0);
   });
 
 });

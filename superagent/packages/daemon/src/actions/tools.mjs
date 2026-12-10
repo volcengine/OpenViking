@@ -122,7 +122,7 @@ export const TOOLS = [
     name: 'send_message',
     action: 'message.send',
     title: 'Send a message to a chat',
-    description: 'Start one new bot message in a chat, outside any thread: exactly one of markdown, file_path, file_key, sticker, card, or choices. Use a full chat id from daemon-authenticated metadata or list_chats. To answer someone in an existing thread, use reply_message with their message_id=. choices returns immediately; the answer arrives later as authenticated card input. The decision must be a chat message; a non-chat event (email, calendar, issue, ...) can only notify_owner. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
+    description: 'Start one new bot message in a chat, outside any thread: exactly one of markdown, file_path, file_key, sticker, card, or choices. Use a full chat id from daemon-authenticated metadata or list_chats. To answer someone in an existing thread, use reply_message with their message_id=. If a user in a Lark group thread requests a separate post in the same group, use send_message with that chat_id. choices returns immediately; the answer arrives later as authenticated card input. The decision must be a chat message; a non-chat event (email, calendar, issue, ...) can only notify_owner. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
     inputSchema: schema({
       source: SOURCE,
       chat_id: { type: 'string', pattern: ID, description: 'Full chat id (the chat= value). Never guess or shorten.' },
