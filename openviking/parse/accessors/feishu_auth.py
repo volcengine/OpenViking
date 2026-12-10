@@ -149,7 +149,11 @@ def get_feishu_tenant_token(credentials: FeishuAppCredentials, cache) -> str:
         ),
         cache.token_refresh_scope(),
     ):
-        token = TokenManager.get_self_tenant_token(feishu_sdk_config(credentials))
+        try:
+            token = TokenManager.get_self_tenant_token(feishu_sdk_config(credentials))
+        except Exception:
+            # SDK/provider errors may include upstream credential material.
+            raise ValueError("Failed to obtain Feishu tenant token") from None
     if not isinstance(token, str) or not token.strip():
         raise ValueError("Feishu tenant token response is empty")
     return token.strip()

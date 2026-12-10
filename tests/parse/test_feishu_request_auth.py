@@ -251,3 +251,20 @@ def test_accessor_explicit_token_does_not_initialize_application_provider():
         auth_options={"feishu_app_id": "app"},
     )
     assert worker._get_client(use_user_token=False)._config.enable_set_token
+
+
+def test_sdk_token_failure_does_not_expose_assertion(monkeypatch):
+    from lark_oapi.core.token import TokenManager
+
+    from openviking.parse.accessors.feishu_token import resolve_feishu_tenant_token_cache
+
+    feishu_auth.set_feishu_client_assertion_provider_factory(lambda _: binding())
+    credentials = load_feishu_app_credentials(config=FeishuConfig(), app_id="app")
+
+    def fail(_):
+        raise RuntimeError("upstream echoed private-assertion")
+
+    monkeypatch.setattr(TokenManager, "get_self_tenant_token", fail)
+    with pytest.raises(ValueError, match="Failed to obtain Feishu tenant token") as error:
+        feishu_auth.get_feishu_tenant_token(credentials, resolve_feishu_tenant_token_cache(None))
+    assert "private-assertion" not in str(error.value)
