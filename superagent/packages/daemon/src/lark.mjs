@@ -116,10 +116,15 @@ function messageList(data) {
 export function renderMentions(text, mentions = []) {
   let rendered = text.trim().replace(/<at\b[^>]*\buser_id=["']all["'][^>]*>.*?<\/at>/gis, '所有人');
   const inline = new Set();
-  const greeting = mentions.find(({ leadingName }) => leadingName && rendered.startsWith(`@${leadingName}`));
-  if (greeting) {
-    rendered = `<at user_id="${greeting.id}"></at>${rendered.slice(1 + greeting.leadingName.length)}`;
-    inline.add(greeting.id);
+  // Work right to left so replacing a name with a tag preserves earlier offsets.
+  const greetings = mentions.filter((mention) => mention.leadingName)
+    .sort((a, b) => (b.leadingOffset ?? 0) - (a.leadingOffset ?? 0));
+  for (const { id, leadingName, leadingOffset = 0 } of greetings) {
+    const address = `@${leadingName}`;
+    if (!rendered.startsWith(address, leadingOffset)) continue;
+    rendered = rendered.slice(0, leadingOffset) + `<at user_id="${id}"></at>`
+      + rendered.slice(leadingOffset + address.length);
+    inline.add(id);
   }
   for (const { id, name } of [...mentions].filter((item) => item.name).sort((a, b) => b.name.length - a.name.length)) {
     if (!rendered.includes(`@${name}`)) continue;

@@ -1257,13 +1257,10 @@ export class ActionService {
         content.canonical = [...content.canonical, mentions];
         // Keep optional roster enrichment out of the delivery key: a retry can
         // see a different member list after the first send.
-        if (connector === 'lark' && chatId && mentions.some((mention) => !mention.name)) {
-          const greeting = input.markdown.trim().match(/^@([\p{L}\p{M}\p{N}_ -]{1,40})(?=[,，:：、!！?？。\n]|$)/u);
-          if (greeting) {
-            const id = await this.roster?.uniqueGreetingId?.(chatId, greeting[1]);
-            content.payload.mentions = mentions.map((mention) => mention.id === id && !mention.name
-              ? { ...mention, leadingName: greeting[1] } : mention);
-          }
+        const text = input.markdown?.trim();
+        if (connector === 'lark' && chatId && text?.startsWith('@')
+          && this.roster?.placeGreetingMentions && mentions.some((mention) => !mention.name)) {
+          content.payload.mentions = await this.roster.placeGreetingMentions(chatId, text, mentions);
         }
       }
       if (content.question) {

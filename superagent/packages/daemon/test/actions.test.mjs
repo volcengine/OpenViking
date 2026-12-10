@@ -526,10 +526,10 @@ describe('agent tools', () => {
     }) });
     const { call, inbound } = setup(t, { roster, connectors });
     let seq = 0;
-    const send = async (text) => {
+    const send = async (text, ids = [alex]) => {
       const messageId = 'om_request123456' + seq++;
       inbound({ messageId, chatId: 'oc_owner12345678' });
-      const input = { chat_id: chat, decision_id: 'message:' + messageId, markdown: text, mention_user_ids: [alex] };
+      const input = { chat_id: chat, decision_id: 'message:' + messageId, markdown: text, mention_user_ids: ids };
       await call('send_message', input);
       const { args } = connectors.calls.at(-1);
       return { input, body: args[args.indexOf('--text') + 1] };
@@ -549,6 +549,28 @@ describe('agent tools', () => {
     assert.match((await call('send_message', greeting.input)).text, /Already delivered/);
     assert.equal(connectors.calls.length, calls);
     assert.equal((await send('@Alex Ye，重名')).body, tag + ' @Alex Ye，重名');
+    members.users[1].name = 'Alice';
+    const bob = 'ou_bob123456789';
+    const zhang = 'ou_zhang12345678';
+    const li = 'ou_li1234567890';
+    const junior = 'ou_junior1234567';
+    const at = (id) => `<at user_id="${id}"></at>`;
+    members.users.push(
+      { open_id: bob, name: 'Bob' }, { open_id: zhang, name: '张三' },
+      { open_id: li, name: '李四（Leo）' }, { open_id: junior, name: 'Alex Ye Jr' },
+    );
+    await roster.warm(chat, { force: true });
+    const cases = [
+      ['@张三 评测跑完了。', [zhang], at(zhang) + ' 评测跑完了。'],
+      ['@李四（Leo），完成', [li], at(li) + '，完成'],
+      ['@Alex Ye @Bob，完成', [bob, alex], tag + ' ' + at(bob) + '，完成'],
+      ['@Alex Ye Jr，完成', [alex], tag + ' @Alex Ye Jr，完成'],
+      ['@Alex Ye Jr，完成', [junior], at(junior) + '，完成'],
+    ];
+    for (const [text, ids, expected] of cases) {
+      assert.equal((await send(text, ids)).body, expected, text);
+    }
+
     members = { users: [{ open_id: alex, name: 'Alex Ye' }], truncations: ['users'] };
     await roster.warm(chat, { force: true });
     assert.equal((await send('@Alex Ye，名单不全')).body, tag + ' @Alex Ye，名单不全');
