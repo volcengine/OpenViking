@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use futures::{stream, StreamExt};
+use futures::{stream, FutureExt, StreamExt};
 use sha2::{Digest, Sha256};
 use tracing::{debug, warn};
 
@@ -22,7 +22,7 @@ use crate::crypto;
 use crate::lock::{AutoPathLockAction, PathLockKind, PathLockManager, PathLockRequest};
 use crate::shape::SHAPE_MANIFEST_PATH;
 
-use super::context::FsContextView;
+use super::context::{FsContextView, FS_CTX};
 use super::errors::{Error, Result};
 use super::filesystem::{
     apply_read_dir_options, compile_grep_regex, is_excluded_path, normalize_prefix_path,
@@ -46,7 +46,7 @@ pub struct EncryptionWrappedFS {
     /// Provider marker written into the envelope header (immutable).
     provider_type: u8,
     /// Lazily-derived Account Key cache, keyed by account_id.
-    account_keys: RwLock<HashMap<String, [u8; 32]>>,
+    account_keys: Arc<RwLock<HashMap<String, [u8; 32]>>>,
     /// Lazily-warmed temp root cache, keyed by temp_root path.
     temp_root_ready: RwLock<HashMap<String, Instant>>,
     /// PathLock manager for dual-path exact lock on encrypted writes.
@@ -73,7 +73,7 @@ impl EncryptionWrappedFS {
             inner,
             root_key,
             provider_type,
-            account_keys: RwLock::new(HashMap::new()),
+            account_keys: Arc::new(RwLock::new(HashMap::new())),
             temp_root_ready: RwLock::new(HashMap::new()),
             pathlock_manager,
             backend_prefix,
@@ -92,13 +92,15 @@ impl EncryptionWrappedFS {
         )
     }
 
-    /// Derive (and cache) the Account Key for `account_id` via HKDF (L2).
-    fn get_account_key(&self, account_id: &str) -> [u8; 32] {
-        if let Some(k) = self.account_keys.read().unwrap().get(account_id) {
+    /// Return the cached or derived key for `account_id` using `root_key` and `account_keys`.
+    fn get_account_key(
+        account_id: &str, root_key: &[u8; 32], account_keys: &RwLock<HashMap<String, [u8; 32]>>,
+    ) -> [u8; 32] {
+        if let Some(k) = account_keys.read().unwrap().get(account_id) {
             return *k;
         }
-        let k = crypto::hkdf_sha256(&self.root_key, account_id.as_bytes());
-        self.account_keys
+        let k = crypto::hkdf_sha256(root_key, account_id.as_bytes());
+        account_keys
             .write()
             .unwrap()
             .insert(account_id.to_string(), k);
@@ -339,7 +341,7 @@ impl FileSystem for EncryptionWrappedFS {
         let data = self.inner.read(path, 0, 0).await?;
         let account_id = self.require_account_id()?;
         let plaintext = Self::decrypt_content(
-            path, &account_id, &self.get_account_key(&account_id), data,
+            path, &account_id, &Self::get_account_key(&account_id, &self.root_key, &self.account_keys), data,
         )?;
         Ok(slice_bytes(plaintext, offset, size))
     }
@@ -362,7 +364,7 @@ impl FileSystem for EncryptionWrappedFS {
             ));
         }
         let account_id = self.require_account_id()?;
-        let account_key = self.get_account_key(&account_id);
+        let account_key = Self::get_account_key(&account_id, &self.root_key, &self.account_keys);
 
         let file_key: [u8; 32] = rand::random();
         let data_iv: [u8; 12] = rand::random();
@@ -498,35 +500,51 @@ impl FileSystem for EncryptionWrappedFS {
         }).boxed();
         let before = options.before_context;
         let after = options.after_context;
-        let account = OnceLock::new();
+        let account = Arc::new(OnceLock::new());
+        let ctx = FS_CTX.try_with(Arc::clone).ok();
+        let root_key = self.root_key;
+        let account_keys = Arc::clone(&self.account_keys);
         let reservation = Arc::new(GrepThreadReservation::acquire(default_grep_concurrency()));
         let parallelism = reservation.threads();
         let matches = files.map(|path| {
             let re = re.clone();
-            let account = &account;
+            let account = Arc::clone(&account);
+            let inner = Arc::clone(&self.inner);
+            let ctx = ctx.clone();
+            let account_keys = Arc::clone(&account_keys);
             let reservation = Arc::clone(&reservation);
             async move {
                 let path = path?;
-                // Poll I/O in the caller's task so backend tenant and cache context survive.
-                let data = self.inner.read(&path, 0, 0).await?;
-                let account = if Self::should_passthrough_content(&path) {
-                    None
-                } else {
-                    let cached = match account.get() {
-                        Some(cached) => cached,
-                        None => {
-                            let id = self.require_account_id()?;
-                            account.get_or_init(|| {
-                                let key = self.get_account_key(&id);
-                                Arc::new((id, key))
-                            })
-                        }
-                    };
-                    Some(Arc::clone(cached))
-                };
                 let file = relative_match_file(base, &path);
-                tokio::task::spawn_blocking(move || {
+                let read_path = path.clone();
+                let read_ctx = ctx.clone();
+                let mut read = Box::pin(async move {
+                    let read = inner.read(&read_path, 0, 0);
+                    match read_ctx {
+                        Some(ctx) => FS_CTX.scope(ctx, read).await,
+                        None => read.await,
+                    }
+                });
+                let work = move |data: Result<Vec<u8>>| {
                     let _reservation = reservation;
+                    let data = data?;
+                    let account = if Self::should_passthrough_content(&path) {
+                        None
+                    } else {
+                        let cached = match account.get() {
+                            Some(cached) => cached,
+                            None => {
+                                let id = ctx.as_ref().map(|ctx| ctx.account_id())
+                                    .filter(|id| !id.is_empty())
+                                    .ok_or_else(|| Error::internal("account_id missing in FsContext"))?;
+                                account.get_or_init(|| {
+                                    let key = Self::get_account_key(id, &root_key, &account_keys);
+                                    Arc::new((id.to_string(), key))
+                                })
+                            }
+                        };
+                        Some(Arc::clone(cached))
+                    };
                     let content = match account {
                         Some(account) => Self::decrypt_content(&path, &account.0, &account.1, data)?,
                         None => data,
@@ -546,7 +564,21 @@ impl FileSystem for EncryptionWrappedFS {
                         }
                     }
                     Ok::<_, Error>(result)
-                }).await.map_err(|err| Error::internal(format!("encrypted grep worker failed: {err}")))?
+                };
+                let worker_error = |err| Error::internal(format!("encrypted grep worker failed: {err}"));
+                match tokio::task::spawn_blocking(move || {
+                    // LocalFS reads finish on this worker; async backends must yield the pool.
+                    match read.as_mut().now_or_never() {
+                        Some(data) => Ok(work(data)),
+                        None => Err((read, work)),
+                    }
+                }).await.map_err(worker_error)? {
+                    Ok(result) => result,
+                    Err((read, work)) => {
+                        let data = read.await;
+                        tokio::task::spawn_blocking(move || work(data)).await.map_err(worker_error)?
+                    }
+                }
             }
         }).buffered(parallelism);
         futures::pin_mut!(matches);
