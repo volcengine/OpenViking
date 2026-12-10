@@ -21,12 +21,16 @@ const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 const logger = { info() {}, warn() {}, debug() {}, error() {} };
 
-// All messages and identifiers are synthetic. Both cases share the same stale
-// sends. Only the requested destination in the final input changes.
+// All messages and identifiers are synthetic. Message IDs are independent of
+// event IDs, as on Lark: the receiver cannot derive one from the other.
+const messageIds = ['om_syn_c8a31a0f', 'om_syn_f6eb2354', 'om_syn_3d0f99ab'];
 const cases = [
-  { name: 'answer the latest message in its thread', tool: 'reply_message',
-    request: '刚才的群公告取消。请直接回复我这条消息确认视频联调时间，只告诉这个话题里的人。' },
+  { name: 'recover the latest reply target from a stale send receipt', tool: 'reply_message',
+    first: '我在核对视频联调的日期，旧日历上写的是周四。',
+    request: '刚核实周五可用。你确认一下我这条最新排期，我好锁定时间。',
+    receiptOnly: true },
   { name: 'publish a separate post in the same group', tool: 'send_message',
+    first: '请帮我通知群里，视频联调暂定周四。',
     request: '时间确定了，请在本群另发一条独立公告，让没进这个话题的人也能看到。' },
 ];
 
@@ -39,12 +43,12 @@ async function replay(t, scenario, runtime, model) {
   const history = [];
   function receive(index, text) {
     const message = store.ingest(chatEvent({
-      eventId: `placement-event-${index}`, messageId: `om_placement_msg_${index}`, chatId, threadId,
+      eventId: `placement-event-${index}`, messageId: messageIds[index - 1], chatId, threadId,
       chatType: 'group', senderId: 'ou_release_owner', content: text, createTimeMs: 1700000000000 + index * 1000,
     })).inbound;
     return { message, line: { role: 'user', content: formatInboundLine(message, null, { owner: true }), timestamp: message.createTimeMs } };
   }
-  let current = receive(1, '请帮我通知群里，视频联调暂定周四。');
+  let current = receive(1, scenario.first);
   history.push(current.line);
   for (const [index, text] of ['时间改成周五，请用新时间。', scenario.request].entries()) {
     const next = receive(index + 2, text);
@@ -57,8 +61,16 @@ async function replay(t, scenario, runtime, model) {
           model: model?.id, usage, timestamp: current.message.createTimeMs },
         { role: 'toolResult', toolCallId: call.id, toolName: call.name, isError: true,
           content: [{ type: 'text', text: [err.message, err.detail].filter(Boolean).join('\n') }], timestamp: next.message.createTimeMs },
-        next.line,
       );
+      // With no waiting inbox entry the daemon quotes the newer input in the
+      // refusal. At this checkpoint there is no second delivery of its header.
+      const receiptOnly = scenario.receiptOnly && text === scenario.request;
+      if (receiptOnly) {
+        assert.ok(err.detail.includes(next.message.content), 'the stale receipt quotes the latest request');
+        if (!runtime) assert.ok(err.message.includes(next.message.messageId), 'the receipt supplies the reply target');
+      } else {
+        history.push(next.line);
+      }
       return true;
     });
     current = next;
@@ -79,6 +91,7 @@ async function replay(t, scenario, runtime, model) {
     args = calls[0].arguments;
   }
   assert.equal(args.decision_id, eventId);
+  if (isReply) assert.equal(args.message_id, messageId, 'reply must target the latest message');
   await actions.call(scenario.tool, args, { authority });
   assert.equal(connectors.calls.length, 1);
   const [{ connector, action, input }] = connectors.calls;

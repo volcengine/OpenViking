@@ -75,10 +75,19 @@ RUN_TOPIC_BOUNDARIES=1 node --test benchmark/message-decision-e2e/topic-boundari
 
 ## Lark thread placement after interrupted sends
 
-Two synthetic conversations share a group, a thread, and two attempted group
-posts rejected because newer messages arrived. In one case the final message
-cancels the announcement and requests a reply in the thread. In the other it
-requests a separate post visible to the whole group.
+Both fixtures have two group sends interrupted by newer messages in a Lark
+thread. They exercise different recovery paths:
+
+- **Recover a reply target.** The final request is visible through the daemon’s
+  stale-send receipt. The inbox has no waiting input to deliver again. The replay
+  stops at the receipt, before appending any further input. Its quote contains
+  the latest text and event ID. To answer in one call, the Router also needs
+  the latest message ID, which this PR supplies in the receipt.
+- **Post separately.** The Router sees the full latest input asking for a new
+  announcement in the same group. It should post to the group’s main conversation.
+
+These are synthetic checkpoints. The historical conversation replay includes
+the full final input and measures a different decision point.
 
 The daemon test suite runs both delivery contracts offline. To evaluate a
 model’s first decision on the same inputs, set the Pi provider/model configured
