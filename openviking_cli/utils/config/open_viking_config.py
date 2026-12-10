@@ -207,6 +207,9 @@ class CompileApiConfig(BaseModel):
     graph_enabled: bool = True
     graph_concurrency: int = 5
     graph_token_budget: int = 60000
+    # Keep the staged files of a failed compile graph for diagnosis. They are removed when
+    # the run record expires; a compile without a name has no run record and would keep them.
+    graph_keep_failed_staging: bool = False
 
     @model_validator(mode="after")
     def _validate(self) -> "CompileApiConfig":

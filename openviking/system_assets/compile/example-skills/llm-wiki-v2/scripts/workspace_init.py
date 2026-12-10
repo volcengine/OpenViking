@@ -32,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+import zlib
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,6 +44,8 @@ from _common import (
     TRAILER_RE,
     atomic_write,
     link_references,
+    normalise_title,
+    parse_frontmatter,
     read_entry,
     text_token_estimate,
     tokenize,
@@ -53,7 +56,8 @@ BUNDLE_MAX_BYTES = 36 * 1024   # split pre-bundled source files around this size
 BASELINE_BUNDLE_MAX_BYTES = 24 * 1024  # one existing page injected into a task sheet
 MAX_DELETED_DIFFS = 50         # per-file deleted diffs are fetched concurrently up to this many
 DELETED_DIFF_CHARS = 2000      # a deleted diff is context, not a whole file
-LS_PAGE_SIZE = 2000            # `ov ls` page size; see list_viking for why it is large
+LS_PAGE_SIZE = 2000            # `ov ls` page size: the server re-walks a directory for every page
+LS_WORKERS = 8                 # directories of one level listed at the same time
 HUMAN_MATCH_OVERLAP = 0.35     # share of a human-protected sentence's tokens a source must contain to be flagged
 CHUNK_FILE_RE = re.compile(r"^.+_[0-9a-f]{6,12}_\d{2,4}\.md$", re.I)
 DOC_CONTAINER_EXTS = {".md", ".pdf", ".docx", ".doc", ".txt", ".html", ".htm", ".pptx", ".xlsx", ".csv", ".json"}
@@ -135,6 +139,11 @@ def group_logical_docs(sources: list) -> list:
     return docs
 
 
+def doc_by_chunk_chunks(docs: list, doc_id: str) -> list:
+    """The physical sources of one logical document."""
+    return next((doc["chunks"] for doc in docs if doc["id"] == doc_id), [])
+
+
 def title_of(text: str) -> str:
     for line in text.splitlines():
         stripped = line.strip().lstrip("#").strip()
@@ -170,13 +179,6 @@ def parse_ov_json(stdout: str) -> dict:
     raise ValueError(f"no JSON object found in ov output: {text[:200]!r}")
 
 
-def is_not_found_error(payload: dict, stderr: str) -> bool:
-    err = payload.get("error") if isinstance(payload, dict) else None
-    code = str(err.get("code", "")).upper() if isinstance(err, dict) else ""
-    msg = (str(err.get("message", "")) if isinstance(err, dict) else "") + " " + stderr
-    return code == "NOT_FOUND" or "not found" in msg.lower() or "no such" in msg.lower()
-
-
 def is_permission_error(payload: dict, stderr: str) -> bool:
     err = payload.get("error") if isinstance(payload, dict) else None
     code = str(err.get("code", "")).upper() if isinstance(err, dict) else ""
@@ -194,20 +196,15 @@ def matches_patterns(rel_path: str, patterns: list) -> bool:
     return any(p.match(pat) or fnmatch.fnmatch(p.name, pat) or fnmatch.fnmatch(rel_path, pat) for pat in patterns)
 
 
-def list_viking(ov: str, uri: str, patterns: list, allow_not_found: bool = False) -> list:
-    """List every matching non-hidden file URI under a viking:// directory via paginated `ov ls --recursive`."""
-    matches = []
-    offset = 0
-    limit = LS_PAGE_SIZE
-    seen_offsets = set()
+def list_directory(ov: str, uri: str) -> tuple:
+    """One directory's own entries through paginated `ov ls`: (files, subdirectories, ok)."""
+    files, directories, offset, seen_offsets = [], [], 0, set()
     while True:
         if offset in seen_offsets:
             break
         seen_offsets.add(offset)
-        # `ov ls` re-walks the tree for every page, so a large page size is what keeps
-        # enumeration near O(n); the offset loop below is the correctness net.
         rc, stdout, stderr = with_retries(
-            lambda: run_ov_raw(["--output", "json", "ls", uri, "--recursive", "--limit", str(limit), "--offset", str(offset)], ov)
+            lambda: run_ov_raw(["--output", "json", "ls", uri, "--limit", str(LS_PAGE_SIZE), "--offset", str(offset)], ov)
         )
         payload = {}
         try:
@@ -215,36 +212,61 @@ def list_viking(ov: str, uri: str, patterns: list, allow_not_found: bool = False
         except ValueError:
             pass
         if rc != 0 or payload.get("ok") is False:
-            if allow_not_found and is_not_found_error(payload, stderr):
-                return []
-            # If uri itself is a single file rather than a directory, fall back to returning [uri].
-            if offset == 0 and not uri.endswith("/") and matches_patterns(uri.rsplit("/", 1)[-1], patterns):
-                rc_r, _, _ = run_ov_raw(["read", uri], ov)
-                if rc_r == 0:
-                    return [uri]
             detail = (payload.get("error") or {}).get("message") if isinstance(payload, dict) else ""
-            raise SystemExit(f"{ov} ls {uri} failed ({rc}): {(detail or stderr or stdout)[:400]}")
+            return files, directories, f"{ov} ls {uri} failed ({rc}): {(detail or stderr or stdout)[:400]}"
         items = payload.get("result")
         if not isinstance(items, list):
             items = []
-        base = uri.rstrip("/") + "/"
         for item in items:
             if isinstance(item, str):
-                item_uri = item
+                files.append(item)
+                continue
+            if not isinstance(item, dict):
+                continue
+            item_uri = item.get("uri") or ""
+            if not item_uri:
+                continue
+            (directories if item.get("isDir") else files).append(item_uri)
+        if not payload.get("has_more") or not items:
+            break
+        offset += len(items)
+    return files, directories, ""
+
+
+def list_viking(ov: str, uri: str, patterns: list, allow_not_found: bool = False) -> list:
+    """Every matching non-hidden file URI under a viking:// directory, one directory at a time.
+
+    `ov ls --recursive` stops three levels down on the server and no CLI option lifts that,
+    so each directory is listed on its own and its subdirectories are visited in turn.
+    Directories of one level are listed concurrently.
+    """
+    root = uri.rstrip("/")
+    matches, listed, pending = [], set(), [root]
+    while pending:
+        level, pending = pending, []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(LS_WORKERS, len(level))) as pool:
+            results = list(pool.map(lambda current: list_directory(ov, current), level))
+        for current, (files, directories, error) in zip(level, results):
+            if error:
+                missing = "not found" in error.lower() or "not_found" in error.lower()
+                if missing and current == root:
+                    if allow_not_found:
+                        return []
+                    # uri itself may be a single file rather than a directory.
+                    if not uri.endswith("/") and matches_patterns(uri.rsplit("/", 1)[-1], patterns):
+                        rc, _, _ = run_ov_raw(["read", uri], ov)
+                        if rc == 0:
+                            return [uri]
+                raise SystemExit(error)
+            base = current + "/"
+            for item_uri in files:
                 rel = item_uri[len(base):] if item_uri.startswith(base) else item_uri.rsplit("/", 1)[-1]
                 if matches_patterns(rel, patterns):
                     matches.append(item_uri)
-                continue
-            if not isinstance(item, dict) or item.get("isDir"):
-                continue
-            item_uri = item.get("uri") or ""
-            rel = item.get("rel_path") or (item_uri[len(base):] if item_uri.startswith(base) else item_uri.rsplit("/", 1)[-1])
-            if item_uri and matches_patterns(rel, patterns):
-                matches.append(item_uri)
-        has_more = bool(payload.get("has_more"))
-        if not has_more or not items:
-            break
-        offset += len(items)
+            for item_uri in directories:
+                if item_uri not in listed and not item_uri.rsplit("/", 1)[-1].startswith("."):
+                    listed.add(item_uri)
+                    pending.append(item_uri.rstrip("/"))
     return sorted(set(matches))
 
 
@@ -559,17 +581,102 @@ def baseline_cite_index(baseline: list, workspace: Path) -> dict:
     return index
 
 
-def affected_pages_for_shard(docs: list, baseline_index: dict, deleted: list) -> list:
-    """Existing pages that any source of this shard — changed or deleted — contributes to."""
-    pages: dict = {}
-    for doc in docs:
-        for entry in doc.get("chunks") or [doc]:
-            for rel in baseline_index.get(entry["cite"], {}).get("pages", []):
-                pages.setdefault(rel, set()).add(entry["cite"])
+ADDED_RECALL_SHARE = 0.6     # share of a new source's title tokens an existing page must contain
+ADDED_RECALL_LIMIT = 2      # existing pages a new source is linked to, at most
+
+
+def baseline_titles(baseline: list, workspace: Path) -> dict:
+    """`<type>|<normalised title>` -> existing page path.
+
+    A page's path follows from its type and title. A page written by another Skill may spell
+    that path differently, so a page is found again by what it says it is instead of by its path.
+    """
+    titles = {}
+    for page in baseline:
+        try:
+            front, _, _ = parse_frontmatter(read_entry(page, workspace))
+        except (OSError, UnicodeError):
+            continue
+        page_type = str((front or {}).get("type", "")).strip()
+        title = (front or {}).get("title")
+        if page_type and isinstance(title, str) and title.strip():
+            titles.setdefault(f"{page_type}|{normalise_title(title)}", page["id"])
+    return titles
+
+
+def assign_affected_pages(shards: list, docs: list, baseline_index: dict, deleted: list) -> None:
+    """Give every existing page a change touches to exactly one shard.
+
+    A page that cites a changed source belongs to the shard of that source; sources that
+    cite one page are bound into one shard, so the page is never split between workers.
+    A page touched only by a deletion still has to lose what the deleted source said, so
+    it is given to one shard chosen by its path. Each shard is told only the deletions
+    that touch its own pages.
+    """
+    owners: dict = {}
+    for number, shard in enumerate(shards):
+        for doc in docs:
+            if doc.get("shard") != shard["id"]:
+                continue
+            for chunk in doc.get("chunks") or [doc]:
+                for rel in baseline_index.get(chunk["cite"], {}).get("pages", []):
+                    owners.setdefault(rel, number)
+    by_page: dict = defaultdict(list)
     for item in deleted:
-        for rel in baseline_index.get(item["uri"], {}).get("pages", []):
-            pages.setdefault(rel, set())
-    return sorted(pages)
+        for rel in baseline_index.get(item.get("uri"), {}).get("pages", []):
+            if item not in by_page[rel]:
+                by_page[rel].append(item)
+    for rel in by_page:
+        if rel not in owners:
+            owners[rel] = zlib.crc32(rel.encode("utf-8")) % max(1, len(shards))
+    for rel, number in owners.items():
+        shard = shards[number]
+        shard["affected_pages"] = sorted(shard.get("affected_pages", []) + [rel])
+        shard["deleted_diffs"] = sorted({json.dumps(item, sort_keys=True): item for item in shard.get("deleted_diffs", []) + by_page.get(rel, [])}.values(), key=lambda item: str(item.get("uri")))
+    for shard in shards:
+        shard.setdefault("affected_pages", [])
+        shard.setdefault("deleted_diffs", [])
+
+
+def recall_related_pages(shards: list, docs: list, baseline_index: dict, baseline: list, workspace: Path) -> None:
+    """Point a shard at the existing pages that appear to cover the same subject as a new source.
+
+    A source no existing page cites yet would otherwise produce a second page on a subject
+    the Wiki already has. A page counts as related when it contains most of the source's
+    title tokens; the worker decides whether it really is the same subject.
+    """
+    if not baseline:
+        return
+    pages: dict = {}
+    inverted: dict = defaultdict(set)
+    for page in baseline:
+        try:
+            front, body, _ = parse_frontmatter(read_entry(page, workspace))
+        except (OSError, UnicodeError):
+            continue
+        heading = " ".join(re.findall(r"(?m)^#{1,3}\s+(.+?)\s*$", body))
+        tokens = set(tokenize(" ".join([str((front or {}).get("title", "")), str((front or {}).get("description", "")), heading])))
+        pages[page["id"]] = tokens
+        for token in tokens:
+            inverted[token].add(page["id"])
+    for shard in shards:
+        related = []
+        for doc in docs:
+            if doc.get("shard") != shard["id"]:
+                continue
+            if any(baseline_index.get(chunk["cite"], {}).get("pages") for chunk in doc.get("chunks") or [doc]):
+                continue  # an existing page already cites this source
+            title_tokens = set(tokenize(doc["title"]))
+            if len(title_tokens) < 2:
+                continue
+            candidates: dict = defaultdict(int)
+            for token in title_tokens:
+                for rel in inverted.get(token, ()):
+                    candidates[rel] += 1
+            scored = sorted(((count / len(title_tokens), rel) for rel, count in candidates.items()), key=lambda item: (-item[0], item[1]))
+            related += [rel for share, rel in scored[:ADDED_RECALL_LIMIT] if share >= ADDED_RECALL_SHARE and rel not in shard["affected_pages"]]
+        shard["related_pages"] = sorted(set(related))
+        shard["affected_pages"] = sorted(set(shard["affected_pages"]) | set(shard["related_pages"]))
 
 
 def build_baseline_bundles(affected: list, baseline_by_rel: dict, workspace: Path, shards_dir: Path, num_str: str) -> str:
@@ -723,8 +830,9 @@ def render_task_sheet(
     affected: list = None,
     baseline_bundle: str = "",
     deleted: list = None,
+    related: list = None,
 ) -> str:
-    """Stage 1 task sheet for standard mode: sources, packs, neighbours, human conclusions, affected pages."""
+    """Stage 1 task sheet for standard mode: sources, bucket, related nodes, human conclusions, existing pages."""
     mine = [entry for entry in sources if entry["shard"] == shard["id"]]
     lines = [
         f"# Worker task sheet — {shard['id']}",
@@ -757,6 +865,18 @@ def render_task_sheet(
         ]
         for rel in affected:
             lines.append(f"- `{rel}`")
+        lines.append("")
+    if related:
+        lines += [
+            "## Existing pages that may cover the same subject as a new source",
+            "",
+            "No existing page cites one of your sources, but the pages below look like they are about the same subject. "
+            "Open each one: when it does cover your source's subject, update it in place at its existing path instead of "
+            "writing a second page on that subject. When it is about something else, leave it alone.",
+            "",
+        ]
+        for rel in related:
+            lines.append(f"- `{rel}` (text in the baseline bundle above)")
         lines.append("")
     if deleted:
         lines += [
@@ -983,12 +1103,13 @@ def main() -> int:
         args.src = list(node_manifest.get("from") or [""])
         instructions = node_manifest.get("instructions") or ""
     args.workspace.mkdir(parents=True, exist_ok=True)
-    node_affected = []
+    node_affected, node_related = [], []
     if node_manifest:
         sources, baseline, skipped_stage_in, deleted_diffs = load_node_inputs(args.node, args.workspace)
         # OpenViking decided which existing pages this node rewrites; inject them whether or
         # not their citations can be parsed here.
         node_affected = [entry["id"] for entry in baseline]
+        node_related = [rel for rel in node_manifest.get("related_pages") or [] if rel not in node_affected]
     else:
         sources, baseline, skipped_stage_in, deleted_diffs = stage_in(args)
     # Only an incremental run needs the existing Wiki's citations: there a rewritten page may
@@ -1018,6 +1139,13 @@ def main() -> int:
             return 0
         raise SystemExit(f"no candidate sources under {args.src}")
     docs = group_logical_docs(sources)
+    # A document that repeats another one, or says nothing, is recorded and not compiled.
+    duplicates = planning.fold_duplicates({doc["id"]: read_doc_text(doc, args.workspace) for doc in docs})
+    for doc_id, (kept, reason) in duplicates.items():
+        skipped_stage_in.append({"source": doc_id, "reason": f"duplicate of {kept}" if kept else reason})
+        for chunk in doc_by_chunk_chunks(docs, doc_id):
+            chunk["duplicate_of"] = kept
+    docs = [doc for doc in docs if doc["id"] not in duplicates]
     doc_sizes = {doc["id"]: doc["bytes"] for doc in docs}
     doc_tokens = {doc["id"]: doc["tokens"] for doc in docs}
     total_bytes = sum(doc_sizes.values())
@@ -1118,6 +1246,18 @@ def main() -> int:
                 for chunk in member.get("chunks") or [member]:
                     chunk["pack"], chunk["shard"] = block["pack"], shard["id"]
 
+    if not shards and deleted_diffs and not node_manifest:
+        # A run that only deletes sources still has to rewrite or drop the pages that cited them.
+        shards = [{
+            "bucket": "deletions", "buckets": ["deletions"], "tokens": 0, "over_budget": False,
+            "blocks": [{"pack": "deletions", "domain": "deletions", "name": "deletions", "members": [], "bytes": 0}],
+        }]
+        for number, shard in enumerate(shards, 1):
+            shard.update(id=f"shard_{number:02d}", mode=mode, single_pass=False, bytes=0, budget_bytes=0)
+    if baseline_index and not node_manifest:
+        assign_affected_pages(shards, docs, baseline_index, deleted_diffs)
+        recall_related_pages(shards, docs, baseline_index, baseline, args.workspace)
+
     # Where to look for a contradicting claim: the rest of this bucket, then related buckets.
     for shard in shards:
         bucket = shard.get("bucket", "")
@@ -1160,6 +1300,8 @@ def main() -> int:
         ],
         "baseline": baseline,
         "baseline_cites": baseline_index,
+        "baseline_titles": baseline_titles(baseline, args.workspace) if baseline_index else {},
+        "duplicates": {dropped: {"kept": kept, "reason": reason} for dropped, (kept, reason) in duplicates.items()},
         "skipped_stage_in": skipped_stage_in,
         "deleted_diffs": deleted_diffs,
         "packs": [
@@ -1200,17 +1342,19 @@ def main() -> int:
             bundle_paths = build_source_bundles(shard, mine, number_of, args.workspace, shards_dir)
             shard["bundle_paths"] = bundle_paths
             shard_json["bundle_paths"] = bundle_paths
-            affected = affected_pages_for_shard(mine, baseline_index, deleted_diffs) if baseline_index else []
-            affected = sorted(set(affected) | set(node_affected))
-            baseline_bundle = build_baseline_bundles(affected, {entry["id"]: entry for entry in baseline}, args.workspace, shards_dir, num_str) if affected else ""
-            if affected:
-                shard["affected_pages"] = affected
-                shard_json["affected_pages"] = affected
+            # A recalled page is offered to the worker as a lead; a page a change touches must be rewritten.
+            related = sorted(set(shard.get("related_pages") or []) | set(node_related))
+            affected = sorted((set(shard.get("affected_pages") or []) | set(node_affected)) - set(related))
+            bundled = sorted(set(affected) | set(related))
+            shard.update(affected_pages=affected, related_pages=related, deleted_diffs=shard.get("deleted_diffs") or [])
+            shard_json.update(affected_pages=affected, related_pages=related, deleted_diffs=shard["deleted_diffs"])
+            baseline_bundle = build_baseline_bundles(bundled, {entry["id"]: entry for entry in baseline}, args.workspace, shards_dir, num_str) if bundled else ""
             (shards_dir / f"{shard['id']}.json").write_text(json.dumps(shard_json, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             human_hits = human_hints_for_shard(shard, protected, doc_token_sets)
             sheet = render_task_sheet(
                 shard, docs, number_of, skill_dir, args.workspace, human_hits, bundle_paths,
-                instructions=instructions, affected=affected, baseline_bundle=baseline_bundle, deleted=deleted_diffs,
+                instructions=instructions, affected=affected, baseline_bundle=baseline_bundle,
+                deleted=shard["deleted_diffs"], related=shard["related_pages"],
             )
         (shards_dir / f"worker_task_{num_str}.md").write_text(sheet + "\n", encoding="utf-8")
 

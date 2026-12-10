@@ -32,6 +32,7 @@ from _common import (
     ANCHOR_RE,
     HUMAN_FIX_PLAN,
     is_anchor_text,
+    normalise_title,
     parse_frontmatter as _parse_fm,
     prose_bytes,
     read_entry,
@@ -74,7 +75,7 @@ def parse_frontmatter(text: str) -> tuple:
     return fm, body
 
 
-def load_extractions(workspace: Path, shards: list, problems: Problems) -> "OrderedDict[str, dict]":
+def load_extractions(workspace: Path, shards: list, ledger: dict, problems: Problems) -> "OrderedDict[str, dict]":
     extractions: "OrderedDict[str, dict]" = OrderedDict()
     for shard in shards:
         root = workspace / "extractions" / shard["id"]
@@ -93,7 +94,8 @@ def load_extractions(workspace: Path, shards: list, problems: Problems) -> "Orde
                 pages.append({"file": path, "text": path.read_bytes().decode("utf-8")})
             except UnicodeError as error:
                 problems.add("PAGE_FORMAT", path.as_posix(), f"not UTF-8: {error}")
-        if not pages:
+        # A shard that only handles deletions has no source to write a page about.
+        if not pages and any(entry.get("shard") == shard["id"] for entry in ledger.get("sources") or []):
             problems.add("EXTRACTION_MISSING", shard["id"], "no page files under pages/")
         extractions[shard["id"]] = {"pages": pages, "result": result}
     return extractions
@@ -419,7 +421,13 @@ def compile_pages(extractions: dict, registry: dict, ledger: dict, sources: Sour
     # On an incremental run a rewritten page may still cite a source that no candidate of
     # this run covers; the baseline index is what makes that citation legal.
     baseline_cites = ledger.get("baseline_cites") or {}
-    cite_set = set(sources.by_cite) | set(baseline_cites)
+    # A source deleted in this run may not be cited any more. An untouched page that still
+    # cites one is carried over as it is and never passes through here.
+    deleted_cites = {entry.get("uri") for entry in ledger.get("deleted_diffs") or []}
+    cite_set = set(sources.by_cite) | (set(baseline_cites) - deleted_cites)
+    # The same page may already exist under a path another Skill derived from its title.
+    baseline_titles = ledger.get("baseline_titles") or {}
+    baseline_rels = {entry["id"] for entry in ledger.get("baseline", [])}
     link_map: dict = {}
     if consolidation is not None:
         # Map every pre-consolidation draft path and rel to its consolidated target.
@@ -458,6 +466,8 @@ def compile_pages(extractions: dict, registry: dict, ledger: dict, sources: Sour
             problems.add("PAGE_FORMAT", path, f"expected exactly one H1 equal to the title {title!r}, found {h1}")
             continue
         rel = f"{page_type}/{safe_name(title)}.md"
+        if rel not in baseline_rels:
+            rel = baseline_titles.get(f"{page_type}|{normalise_title(title)}", rel)
         # A worker links the pages it wrote by their page-file path; the compiler maps that to the final path.
         link_map[page["file"].relative_to(base_dir).as_posix()] = rel
         anchors = check_anchors(body, path, registry, problems)
@@ -483,6 +493,9 @@ def compile_pages(extractions: dict, registry: dict, ledger: dict, sources: Sour
         for cite in cited:
             if cite in cite_set or cite.startswith(("http://", "https://")) or cite in staged or cite == "index.md":
                 continue  # a citation, an external link, or a link to a page of this Wiki
+            if cite in deleted_cites:
+                problems.add("SOURCE_DELETED", rel, f"cited source was deleted in this run; remove what it supported: {cite}")
+                continue
             if cite.startswith(tuple(f"{page_type}/" for page_type in ALLOWED_TYPES)):
                 problems.add("LINK_BROKEN", rel, f"link to a page nobody wrote: {cite}")
             else:
@@ -608,7 +621,7 @@ def main() -> int:
     shards = [shard for shard in shards if not args.shard or shard["id"] in args.shard]
     problems = Problems()
     sources = Sources(ledger, workspace)
-    extractions = load_extractions(workspace, shards, problems)
+    extractions = load_extractions(workspace, shards, ledger, problems)
     consolidation = load_consolidation(workspace, problems) if not args.shard else None
     registry = build_registry(extractions, sources, problems, extra_conflicts=consolidation["new_conflicts"] if consolidation else None)
     dedup_conflicts = consolidation["dedup_conflicts"] if consolidation else {}
@@ -640,9 +653,14 @@ def main() -> int:
                 )
 
     pages, staged = compile_pages(extractions, registry, ledger, sources, workspace, problems, now, consolidation=consolidation)
-    # Pages whose every source was deleted: only a worker may ask, only a page that exists
-    # and carries no human resolution may go.
+    # Pages whose every source was deleted. Only a worker may ask, only a page that exists
+    # and carries no human resolution may go, and only when nothing it cites still exists.
     baseline_by_rel = {entry["id"]: entry for entry in ledger.get("baseline", [])}
+    deleted_uris = {entry.get("uri") for entry in ledger.get("deleted_diffs") or []}
+    sources_of_page: dict = defaultdict(set)
+    for cite, info in (ledger.get("baseline_cites") or {}).items():
+        for rel in (info or {}).get("pages") or []:
+            sources_of_page[rel].add(cite)
     deleted_pages = []
     for data in extractions.values():
         for rel in data["result"].get("deleted_pages") or []:
@@ -655,7 +673,27 @@ def main() -> int:
             if human_records(read_entry(entry, workspace)):
                 problems.add("HUMAN_RECORD_CHANGED", rel, "a page with a human resolution cannot be deleted")
                 continue
+            cited = sources_of_page.get(rel, set())
+            alive = cited - deleted_uris
+            if not cited or alive:
+                problems.add("DELETE_BLOCKED", rel, "a source of this page still exists" if alive else "the page cites no source, so it cannot be shown that every source was deleted")
+                continue
             deleted_pages.append(rel)
+    # A page whose every source was deleted is left over unless a worker rewrites it or
+    # declares it; carrying it over would keep what the deleted sources said.
+    for entry in ledger.get("baseline", []):
+        rel = entry["id"]
+        if rel in deleted_pages or rel in pages or rel == "index.md" or Path(rel).name in FORBIDDEN_BASENAMES:
+            continue
+        cited = sources_of_page.get(rel, set())
+        if not cited or cited - deleted_uris:
+            continue
+        try:
+            settled = human_records(read_entry(entry, workspace))
+        except (OSError, UnicodeError):
+            settled = []
+        if not settled:
+            problems.add("DELETE_UNDECLARED", rel, "every source of this page was deleted and no worker rewrote it; list it in deleted_pages")
     for rel in deleted_pages:
         pages.pop(rel, None)
 
@@ -683,12 +721,24 @@ def main() -> int:
 
     # Pages whose every source was deleted: only a worker may ask, only a page that exists
     # and carries no human resolution may go.
-    # Pages of the baseline that no worker touched stay exactly as they are.
+    # Pages of the baseline that no worker touched stay exactly as they are, except a page
+    # a merge folded into another one: its links now point at the page that was kept.
+    redirected_away = set(consolidation["redirect_map"]) if consolidation else set()
+    merged_away = []
+    # A merged-away page a node wrote this run goes the same way as an existing one, unless
+    # a human resolution on it must be kept.
+    for rel in sorted(redirected_away):
+        if rel in pages and not pages[rel].get("human"):
+            pages.pop(rel)
+            merged_away.append(rel)
     for entry in ledger.get("baseline", []):
         rel = entry["id"]
         if rel in pages or rel in deleted_pages or rel == "index.md" or Path(rel).name in FORBIDDEN_BASENAMES:
             continue
         text = read_entry(entry, workspace)
+        if rel in redirected_away and not human_records(text):
+            merged_away.append(rel)
+            continue
         frontmatter, _ = parse_frontmatter(text)
         pages[rel] = {
             "text": text, "unchanged": True, "records": 0, "human": len(human_records(text)), "shards": [], "merged": False,
@@ -715,13 +765,13 @@ def main() -> int:
                 "records": pages[rel]["records"], "human": pages[rel]["human"], "shards": pages[rel]["shards"],
             }
         )
-    for rel in deleted_pages:
+    for rel in deleted_pages + merged_away:
         manifest.append({"path": rel, "file": "", "mode": "delete", "records": 0, "human": 0, "shards": []})
     (workspace / "write_manifest.json").write_text(json.dumps({"to": ledger["to"], "pages": manifest}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     report = {
         "generated_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
         "pages": len(pages), "written": sum(1 for item in manifest if item["mode"] not in ("skip", "delete")),
-        "unchanged": sum(1 for item in manifest if item["mode"] == "skip"), "deleted": len(deleted_pages),
+        "unchanged": sum(1 for item in manifest if item["mode"] == "skip"), "deleted": len(deleted_pages) + len(merged_away),
         "merged_pages": [item["path"] for item in manifest if pages.get(item["path"], {}).get("merged")],
         "conflicts": len(registry), "records": sum(item["records"] for item in manifest), "human_records": sum(item["human"] for item in manifest),
         "anchored_conflicts": len(anchored), "bytes": sum(len(page["text"].encode("utf-8")) for page in pages.values()),

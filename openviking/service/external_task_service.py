@@ -657,8 +657,11 @@ class ExternalTaskService:
                 self._owners.setdefault(key, set()).add(task_id)
             self._executing.add(task_id)
             claimed = True
-            # A deferred poll has been picked up; the next wait schedules a fresh one.
-            self._poll_timers.pop(task_id, None)
+            # A deferred poll has been picked up. Cancelling its timer keeps a delivery that
+            # was re-queued twice from starting a second chain of polls.
+            pending = self._poll_timers.pop(task_id, None)
+            if pending is not None:
+                pending.cancel()
             auth = await self._task_auth(task_id, account_id, user_id)
             task.auth = auth
             terminal = auth.get("external_terminal_snapshot")

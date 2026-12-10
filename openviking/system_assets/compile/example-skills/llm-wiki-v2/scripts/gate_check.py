@@ -57,7 +57,9 @@ class Gate:
         # A page may cite a source of this run, or on an incremental run a source that only
         # an existing baseline page cites.
         self.baseline_cites = self.ledger.get("baseline_cites") or {}
-        self.cites = {entry["cite"] for entry in self.ledger["sources"]} | set(self.baseline_cites)
+        # A source deleted in this run may not be cited by a page this run rewrote.
+        self.deleted_cites = {entry.get("uri") for entry in self.ledger.get("deleted_diffs") or []}
+        self.cites = {entry["cite"] for entry in self.ledger["sources"]} | (set(self.baseline_cites) - self.deleted_cites)
         self.results = self._load_results()
         self.pages: dict = {}
         for path in sorted(self.staging.rglob("*.md")) if self.staging.is_dir() else []:
@@ -65,6 +67,14 @@ class Gate:
                 self.pages[path.relative_to(self.staging).as_posix()] = path.read_bytes().decode("utf-8")
             except UnicodeError as error:
                 self.fail((path.relative_to(self.staging).as_posix(), f"not UTF-8: {error}"), "PAGE_FORMAT")
+        # A page carried over unchanged may keep citing a source this run deleted.
+        self.unchanged: set = set()
+        for entry in self.ledger.get("baseline", []):
+            try:
+                if entry["id"] in self.pages and self.pages[entry["id"]] == read_entry(entry, workspace):
+                    self.unchanged.add(entry["id"])
+            except (OSError, UnicodeError):
+                continue
 
     def fail(self, where: tuple, code: str) -> None:
         path, detail = where
@@ -206,6 +216,8 @@ class Gate:
             if not any(target in self.cites for target in targets):
                 self.fail((rel, "the page cites no source"), "SOURCES_SECTION")
             for target in targets:
+                if target in self.deleted_cites and rel not in self.unchanged:
+                    self.fail((rel, f"cites a source deleted in this run: {target}"), "SOURCE_DELETED")
                 if target in self.cites or target.startswith(("http://", "https://")):
                     continue
                 if target not in self.pages and target != "index.md":

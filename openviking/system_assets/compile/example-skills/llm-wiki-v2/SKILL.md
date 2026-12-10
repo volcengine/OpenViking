@@ -114,8 +114,12 @@ The second call turns the plan into worker nodes and writes `<ws>/ledger.json`,
 
 **Node size is a token budget, not a file count.** A node holds at most `--token-budget` tokens of
 source text (60,000 by default; about 1,000 short notes or 40 long articles), so many small
-documents share one worker and one long document is never cut. OpenViking chunked document folders
+documents share one worker and one long document is never cut. When the task parameters carry
+`token_budget`, pass `--token-budget <that value>` on both calls. OpenViking chunked document folders
 are grouped into logical documents first, keeping every chunk's exact cite path and line numbers.
+A document that is empty, or repeats another one exactly or in all but a few words, is recorded
+under `duplicates` in the ledger and is not compiled; two documents that state different values
+are never treated as the same.
 Two changes that rewrite the same existing page are placed in one node. Each task sheet lists the
 related nodes, the existing pages the node must rewrite, the deleted sources it must account for,
 the human-protected conclusions that overlap it, and a size budget for its pages (a fifth of its
@@ -186,7 +190,8 @@ before launching the next batch or proceeding to Stage 3):
 
 Each consolidation worker merges its group(s) into well-structured pages, preserves every `[[Cx]]`
 anchor and every cited source, checks the claims other shards made about its subjects, and writes
-`merge_result_NN.json`. Skip Stage 2 when `merge_plan.py` reports that it is skipped (`single_pass`
+`merge_result_NN.json`. When Stage 2 is planned again after a worker failed, batches whose drafts
+did not change are carried over (`done` in `merge_plan.json`); launch a worker only for the rest. Skip Stage 2 when `merge_plan.py` reports that it is skipped (`single_pass`
 or summary mode). When no grouping worker is available, `merge_plan.py --no-grouping` merges only
 drafts that share a final path and passes every other draft through.
 
@@ -236,7 +241,14 @@ Three behaviours make an incremental run safe, and Stage 0 sets all of them up f
   `result.json`. `render_staging.py` turns that into a delete in `write_manifest.json`, refuses
   any page carrying a human resolution, and `write_wiki.py` removes the page.
 - **Skip the superseded sentence, not the file.** For a partial deletion, remove only the
-  statements the deleted source supported and keep what the remaining sources state.
+  statements the deleted source supported and keep what the remaining sources state. A page that
+  no source cites any more may not be left as it is: rewrite it without the deleted source, or
+  declare it deleted.
+- **A new source may belong on an existing page.** When no existing page cites one of your
+  sources, the task sheet lists the existing pages that appear to cover the same subject. Update
+  such a page in place when it does cover the subject, instead of writing a second page.
+- **Existing pages keep their path.** A page is updated at the path it already has, even when
+  another Skill derived that path from the title differently.
 
 ## Finish
 

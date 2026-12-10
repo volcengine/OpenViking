@@ -2175,6 +2175,34 @@ async def retry_git(action: Any) -> Any:
             await asyncio.sleep(min(2.0, 0.1 * 2**attempt) * random.uniform(0.5, 1.5))
 
 
+@asynccontextmanager
+async def one_committer_per_account(agfs: Any, ctx: RequestContext, wait_busy: bool) -> AsyncIterator[None]:
+    """Let the tasks of one account commit one after another.
+
+    Tasks that finish together used to race on the same Git ref and rely on retries alone.
+    Every caller takes this lock last, after its own run or output lock, and releases it
+    first, so tasks queue here instead.
+    """
+    acquire = getattr(agfs, "pathlock_acquire_exact", None)
+    if acquire is None or not getattr(ctx, "account_id", ""):
+        yield
+        return
+    path = f"/local/{ctx.account_id}/_system/task_locks/compile_commit"
+    deadline = time.monotonic() + SNAPSHOT_BUSY_SECONDS
+    while True:
+        try:
+            lease = await acquire(path, timeout_secs=SNAPSHOT_BUSY_SECONDS)
+            break
+        except LockAcquisitionError as exc:
+            if not wait_busy or time.monotonic() >= deadline:
+                raise ResourceBusyError("another Compile of this account is committing") from exc
+            await asyncio.sleep(0.2)
+    try:
+        yield
+    finally:
+        await agfs.pathlock_release(lease)
+
+
 async def commit_snapshot(
     viking_fs: Any,
     paths: List[str],
@@ -2191,18 +2219,19 @@ async def commit_snapshot(
     """
     deadline = time.monotonic() + SNAPSHOT_BUSY_SECONDS
     kwargs = {"lease_ref": lease_ref} if lease_ref is not None else {}
-    while True:
-        try:
-            result = await retry_git(
-                lambda: viking_fs.commit(message=message, paths=paths, ctx=ctx, **kwargs)
-            )
-            break
-        except AGFSNotSupportedError:
-            return None
-        except ResourceBusyError:
-            if not wait_busy or time.monotonic() >= deadline:
-                raise
-            await asyncio.sleep(0.2)
+    async with one_committer_per_account(viking_fs._async_agfs, ctx, wait_busy):
+        while True:
+            try:
+                result = await retry_git(
+                    lambda: viking_fs.commit(message=message, paths=paths, ctx=ctx, **kwargs)
+                )
+                break
+            except AGFSNotSupportedError:
+                return None
+            except ResourceBusyError:
+                if not wait_busy or time.monotonic() >= deadline:
+                    raise
+                await asyncio.sleep(0.2)
     oid = result.get("commit_oid")
     return None if not oid or oid == _NULL_OID else oid
 

@@ -30,6 +30,7 @@ Outputs in <workspace>:
 """
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -305,6 +306,57 @@ def write_grouping_inputs(pages: list, workspace: Path, skill_dir: str, cards: l
     return written
 
 
+def merge_signature(members: list, drafts: dict) -> str:
+    """What a merge batch depends on: its drafts' paths and exact text."""
+    digest = hashlib.sha256()
+    for key in sorted(members):
+        digest.update(key.encode("utf-8"))
+        try:
+            digest.update(hashlib.sha256(Path(drafts[key]["file"]).read_bytes()).digest())
+        except OSError:
+            digest.update(b"missing")
+    return digest.hexdigest()
+
+
+def finished_merges(workspace: Path) -> dict:
+    """Merge batches an earlier run of this stage completed: {signature: {result, pages}}.
+
+    Re-planning after one merge worker failed used to throw away every finished batch.
+    A batch whose drafts did not change is carried over from the plan and results on disk.
+    """
+    plan_path = workspace / "merge_plan.json"
+    if not plan_path.is_file():
+        return {}
+    try:
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+    finished = {}
+    pages_dir = workspace / "consolidated" / "pages"
+    for group in plan.get("merge_groups") or []:
+        result_path = Path(group.get("result_file") or "")
+        if not result_path.is_file() or not group.get("members"):
+            continue
+        try:
+            result = json.loads(result_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            continue
+        pages = {}
+        for rel in result.get("output_pages") or []:
+            path = pages_dir / rel
+            if path.is_file():
+                pages[rel] = path.read_bytes()
+        if not pages:
+            continue
+        # The signature stored when the batch was planned was taken from the drafts it was
+        # planned with; recomputing it now would call a batch finished after its drafts changed.
+        signature = group.get("signature")
+        if not signature:
+            continue  # planned before batches recorded what they depend on
+        finished[signature] = {"result": result, "pages": pages}
+    return finished
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--workspace", type=Path, required=True)
@@ -365,7 +417,6 @@ def main() -> int:
 
     by_key = {page["key"]: page for page in pages}
     sizes = {page["key"]: page["bytes"] for page in pages}
-    sources_of = {page["key"]: page["cites"] for page in pages}
     group_path = args.semantic_groups or (workspace / GROUP_FILE)
 
     forced = same_path_keys(pages)
@@ -390,6 +441,8 @@ def main() -> int:
     )
     by_key = {page["key"]: page for page in pages}
     merged_keys = {key for group in groups for key in group["members"]}
+    # Read what an earlier run of this stage finished before it is cleared below.
+    finished = finished_merges(workspace)
 
     consolidated_pages = workspace / "consolidated" / "pages"
     consolidation_dir = workspace / "consolidation"
@@ -426,6 +479,7 @@ def main() -> int:
             card["_page"] = next((key for key in by_key if key.endswith("/" + page_path) or key.split("/", 1)[1] == page_path), "")
 
     merge_groups = []
+    restored = 0
     for batch_idx, batch in enumerate(batches, 1):
         gid = f"merge_{batch_idx:02d}"
         all_members = sorted(key for group in batch["subgroups"] for key in group["members"])
@@ -440,7 +494,22 @@ def main() -> int:
             "anchors": sorted({anchor for key in all_members for anchor in by_key[key]["anchors"]}),
             "task_sheet": (consolidation_dir / f"merge_task_{batch_idx:02d}.md").as_posix(),
             "result_file": (consolidation_dir / f"merge_result_{batch_idx:02d}.json").as_posix(),
+            # What the batch depends on, so a later run can tell that it did not change.
+            "signature": merge_signature(all_members, by_key),
         }
+        done = finished.get(entry["signature"])
+        if done:
+            (consolidation_dir / f"merge_result_{batch_idx:02d}.json").write_text(
+                json.dumps(done["result"], ensure_ascii=False), encoding="utf-8"
+            )
+            for rel, content in done["pages"].items():
+                target = consolidated_pages / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+            entry["done"] = True
+            restored += 1
+            merge_groups.append(entry)
+            continue
         (consolidation_dir / f"merge_task_{batch_idx:02d}.md").write_text(
             render_merge_task(
                 entry, by_key, args.skill_dir, workspace, ledger.get("instructions", ""),
@@ -470,6 +539,7 @@ def main() -> int:
         f"merge_plan: {len(pages)} draft pages -> {len(passthrough)} passthrough + {len(groups)} merge group(s) "
         f"packed into {len(merge_groups)} worker batch(es) (~{plan_out['estimated_final_pages']} target pages); "
         f"largest batch {max((group['bytes'] for group in merge_groups), default=0) / 1024:.1f} KB"
+        + (f"; {restored} finished batch(es) carried over" if restored else "")
     )
     return 0
 

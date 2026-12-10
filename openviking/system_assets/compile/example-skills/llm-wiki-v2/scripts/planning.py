@@ -21,9 +21,11 @@ Usage:
 """
 
 import argparse
+import hashlib
 import json
+import re
 import sys
-from collections import OrderedDict, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from pathlib import Path
 
 DEFAULT_TOKEN_BUDGET = 60000
@@ -41,6 +43,124 @@ def directory_of(path: str, depth: int = 2) -> str:
     """The directory group of a path: at most two levels, so a deep tree stays readable."""
     parts = path.split("/")
     return "/".join(parts[:-1][:depth]) if len(parts) > 1 else ""
+
+
+# Two documents are the same text when this share of their tokens is shared ...
+NEAR_DUPLICATE_SHARE = 0.97
+# ... and their fingerprints differ in at most this many bits.
+NEAR_DUPLICATE_BITS = 3
+# A band of templates that differ only in a value can hold thousands of documents. Each one
+# is compared with its that many nearest neighbours in the band and no more, so folding stays
+# close to linear; a duplicate farther away is simply compiled twice.
+BAND_COMPARISONS = 200
+_LANES, _LANE_BITS = 64, 16
+# One counter per fingerprint bit, packed into a single integer so a text is folded in a
+# few operations per shingle instead of sixty-four.
+_NEUTRAL = sum(1 << (_LANE_BITS * lane) for lane in range(_LANES)) * 0x8000
+_HALF = sum(1 << (_LANE_BITS * lane) for lane in range(_LANES))
+_SPREAD = tuple(
+    sum(((byte >> bit) & 1) << (_LANE_BITS * bit) for bit in range(8)) for byte in range(256)
+)
+
+
+def simhash(text: str, width: int = 4) -> int:
+    """A 64-bit fingerprint of a text's token sequence.
+
+    Each run of ``width`` tokens votes for the bits of its hash, so two texts that differ
+    in a few words end up with fingerprints that differ in a few bits.
+    """
+    tokens = re.findall(r"[a-z0-9]+|[\u3400-\u9fff]", text.casefold())[:2000] or [""]
+    counts = _NEUTRAL
+    for start in range(max(1, len(tokens) - width + 1)):
+        digest = hashlib.blake2b(" ".join(tokens[start : start + width]).encode("utf-8"), digest_size=8).digest()
+        value = int.from_bytes(digest, "big")
+        spread = 0
+        for index in range(8):
+            spread |= _SPREAD[(value >> (8 * index)) & 0xFF] << (_LANE_BITS * 8 * index)
+        counts += 2 * spread - _HALF
+    fingerprint = 0
+    for lane in range(_LANES):
+        if (counts >> (_LANE_BITS * lane)) & 0xFFFF >= 0x8000:
+            fingerprint |= 1 << lane
+    return fingerprint
+
+
+def _hamming(left: int, right: int) -> int:
+    return bin(left ^ right).count("1")
+
+
+def _words(text: str) -> list:
+    return re.findall(r"[a-z0-9]+|[\u3400-\u9fff]", text.casefold())
+
+
+def _profile(text: str) -> tuple:
+    """(tokens, token counts, sorted numbers) of a text, for comparing it with another."""
+    tokens = _words(text)
+    return tokens, Counter(tokens), sorted(re.findall(r"\d+", text))
+
+
+def _same_text(left: tuple, right: tuple) -> bool:
+    """Whether two documents say the same thing, numbers included.
+
+    A document that differs in a value states something different, whatever its
+    fingerprint says, so the numbers have to agree exactly.
+    """
+    left_tokens, left_counts, left_numbers = left
+    right_tokens, right_counts, right_numbers = right
+    if left_numbers != right_numbers:
+        return False
+    shared = sum(min(count, right_counts[token]) for token, count in left_counts.items())
+    return 2 * shared >= NEAR_DUPLICATE_SHARE * (len(left_tokens) + len(right_tokens))
+
+
+def fold_duplicates(texts: dict) -> dict:
+    """Documents that carry nothing new: {document id: (kept document id, reason)}.
+
+    An empty document is noise. Two documents are duplicates when their text is identical,
+    or when their fingerprints are close and they say the same thing. Of a group the first
+    document in path order is kept and the others point to it.
+    """
+    dropped, seen, fingerprints, profiles, bands = {}, {}, {}, {}, defaultdict(list)
+    for document in sorted(texts):
+        if not texts[document].strip():
+            dropped[document] = (None, "empty document")
+            continue
+        digest = hashlib.sha256(" ".join(texts[document].split()).encode("utf-8")).hexdigest()
+        if digest in seen:
+            dropped[document] = (seen[digest], "identical text")
+            continue
+        seen[digest] = document
+        fingerprints[document] = simhash(texts[document])
+        profiles[document] = _profile(texts[document])
+        # Four bands of sixteen bits: candidates must share at least one band.
+        for band in range(4):
+            bands[(band, (fingerprints[document] >> (16 * band)) & 0xFFFF)].append(document)
+    for (band, _), members in bands.items():
+        # Within a band those bits are equal, so ordering by the remaining bits puts the
+        # closest fingerprints next to each other.
+        members = sorted(members, key=lambda document: fingerprints[document] & ~(0xFFFF << (16 * band)))
+        for position, kept in enumerate(members):
+            if kept in dropped:
+                continue
+            misses = 0
+            for distance in range(1, len(members)):
+                for index in (position - distance, position + distance):
+                    if not 0 <= index < len(members) or members[index] in dropped:
+                        continue
+                    other = members[index]
+                    if _hamming(fingerprints[kept], fingerprints[other]) <= NEAR_DUPLICATE_BITS and _same_text(profiles[kept], profiles[other]):
+                        dropped[other] = (kept, "near-duplicate text")
+                    else:
+                        misses += 1
+                if misses > BAND_COMPARISONS:
+                    break
+    # A kept document may itself have been folded into an earlier one; point at the original.
+    for document in sorted(dropped):
+        kept = dropped[document][0]
+        while kept in dropped:
+            kept = dropped[kept][0]
+        dropped[document] = (kept, dropped[document][1])
+    return dropped
 
 
 def listing_batches(entries: list) -> list:

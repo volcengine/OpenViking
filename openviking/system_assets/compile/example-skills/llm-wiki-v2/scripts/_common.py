@@ -55,6 +55,11 @@ def read_entry(entry: dict, workspace: Path) -> str:
     return (workspace / entry["cached_path"]).read_bytes().decode("utf-8")
 
 
+def normalise_title(title: str) -> str:
+    """A title reduced to its letters and digits, so two spellings of one title compare equal."""
+    return re.sub(r"[\W_]+", "", title).casefold()
+
+
 def safe_name(title: str) -> str:
     return re.sub(r'[\\/:*?"<>|]+', "-", title).strip() or "Untitled"
 

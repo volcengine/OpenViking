@@ -11,6 +11,9 @@ Run `gate_check.py --workspace <dir>` after every `render_staging.py`. It writes
 | | `LINK_BROKEN` | an internal link leads to no page | point it at an existing page path |
 | | `CONFLICT_CITATION_MISSING` | an anchored conflict sentence does not cite one of its claim sources | cite every side inside the anchored sentence, with its cite path and line |
 | | `DELETE_UNKNOWN` | `deleted_pages` names a page that is not in the existing Wiki | use the exact path of an existing page, or drop the entry |
+| | `DELETE_BLOCKED` | a page was declared deleted while a source it cites still exists | restore the entry, and rewrite the page without what the deleted source said |
+| | `DELETE_UNDECLARED` | every source of an existing page was deleted, but no worker rewrote it or declared it deleted | list its path in `deleted_pages` |
+| | `SOURCE_DELETED` | a page this run rewrote still cites a source that was deleted in this run | remove what that source supported and its citation |
 | | `HUMAN_RECORD_CHANGED` | the run would delete or alter a page carrying a human resolution | keep the page and its protected sentence |
 | 4 Conflicts | `CONFLICT_SCHEMA` | a record lacks a field or holds an invalid value | fill or correct the field in `result.json` or `merge_result_NN.json` |
 | | `ANCHOR_*` | an anchor holds more than two sentences, or none, sits in a table or heading, names an unknown id, or a marker is left over | rewrite the sentence or correct the id in the page file |
