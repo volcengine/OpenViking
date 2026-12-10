@@ -58,6 +58,29 @@ SUPERAGENT_WORKSPACE_MOUNT = "/mnt/superagent-workspace"
 SUPERAGENT_MEDIA_MOUNT = "/mnt/superagent-media"
 LOCAL_FILE_TOOLS = frozenset({"read_file", "ls", "glob", "grep", "write_file", "str_replace"})
 
+# The workspace bash tool runs in a bubblewrap sandbox unless this is set to 1.
+BASH_UNCONFINED_ENV = "DF_BASH_UNCONFINED"
+BASH_SANDBOX_UNAVAILABLE_EXIT = 126
+BASH_SYSTEM_DIRS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32")
+# What name resolution, TLS and the dynamic loader need, not all of /etc.
+BASH_ETC_PATHS = (
+    "/etc/alternatives",
+    "/etc/ca-certificates",
+    "/etc/group",
+    "/etc/hosts",
+    "/etc/ld.so.cache",
+    "/etc/ld.so.conf",
+    "/etc/ld.so.conf.d",
+    "/etc/localtime",
+    "/etc/nsswitch.conf",
+    "/etc/passwd",
+    "/etc/pki",
+    "/etc/resolv.conf",
+    "/etc/ssl",
+)
+BASH_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+BASH_ENV_PASSTHROUGH = ("LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ")
+
 
 class _TurnCancelled(Exception):
     """Sentinel raised inside middleware or stream loop when a turn is cancelled."""
@@ -333,6 +356,35 @@ def _rewrite_media_payload_text(text: str, media_dir: str) -> str:
     return updated
 
 
+def _stage_image_for_view(image_path: str, media_dir: str, thread_data: Any) -> str | None:
+    """Copy a SuperAgent attachment into the thread workspace for DeerFlow's view_image.
+
+    view_image only accepts /mnt/user-data paths, whatever sandbox.mounts says.
+    Returns the path to pass instead, or None to leave the call unchanged.
+    """
+    if not image_path or not media_dir or not isinstance(thread_data, dict):
+        return None
+    workspace_path = thread_data.get("workspace_path")
+    if not workspace_path:
+        return None
+    media_root = os.path.realpath(media_dir)
+    prefix = SUPERAGENT_MEDIA_MOUNT + "/"
+    source = os.path.join(media_root, image_path[len(prefix) :]) if image_path.startswith(prefix) else image_path
+    source = os.path.realpath(source)
+    # Only files that really live in the media directory: no "..", no symlink out.
+    if not source.startswith(media_root + os.sep) or not os.path.isfile(source):
+        return None
+    rel_dir = ".superagent-media"
+    name = os.path.relpath(source, media_root).replace(os.sep, "_")
+    try:
+        target_dir = Path(workspace_path) / rel_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target_dir / name)
+    except OSError:
+        return None
+    return f"/mnt/user-data/workspace/{rel_dir}/{name}"
+
+
 def _translate_virtual_mounts_in_command(command: str, workspace: str, media_dir: str) -> str:
     """Translate SuperAgent virtual mount prefixes inside workspace_bash commands
     to their host paths so bash and LocalSandbox file tools share the same view."""
@@ -352,6 +404,74 @@ def _translate_virtual_mounts_in_command(command: str, workspace: str, media_dir
         )
         translated = pattern.sub(lambda _m, dst=host_root: dst, translated)
     return translated
+
+
+class _BashSandboxUnavailable(Exception):
+    """The sandbox for the workspace bash tool cannot be started on this host."""
+
+
+def _bash_sandbox_prefix(bwrap: str, workspace: str, media_dir: str) -> list[str]:
+    """bwrap arguments: the workspace read-write, attachments and system directories
+    read-only, nothing else of the host. The network is shared."""
+    args = [bwrap, "--unshare-all", "--share-net", "--die-with-parent", "--new-session"]
+    for directory in BASH_SYSTEM_DIRS:
+        if os.path.islink(directory):
+            args += ["--symlink", os.readlink(directory), directory]
+        elif os.path.isdir(directory):
+            args += ["--ro-bind", directory, directory]
+    for entry in BASH_ETC_PATHS:
+        if os.path.exists(entry):
+            args += ["--ro-bind", os.path.realpath(entry), entry]
+    args += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+    # After /tmp: a workspace may live there. Attachments come last, so they
+    # stay read-only even when the media directory is inside the workspace.
+    real_workspace = os.path.realpath(workspace)
+    for target in dict.fromkeys((real_workspace, os.path.abspath(workspace), SUPERAGENT_WORKSPACE_MOUNT)):
+        args += ["--bind", real_workspace, target]
+    if media_dir and os.path.isdir(media_dir):
+        real_media = os.path.realpath(media_dir)
+        for target in (real_media, SUPERAGENT_MEDIA_MOUNT):
+            args += ["--ro-bind", real_media, target]
+    return args + ["--chdir", real_workspace]
+
+
+def _bash_sandbox_env(workspace: str) -> dict[str, str]:
+    """The bridge's own environment holds model API keys: pass none of it but the locale."""
+    env = {name: os.environ[name] for name in BASH_ENV_PASSTHROUGH if os.environ.get(name)}
+    env.update(PATH=BASH_PATH, HOME=os.path.realpath(workspace), TMPDIR="/tmp")
+    return env
+
+
+def _bash_launch(command: str, workspace: str, media_dir: str) -> tuple[list[str], dict[str, str] | None]:
+    """(argv, env) that runs a workspace bash command, sandboxed unless opted out."""
+    shell = ["/bin/sh", "-c", command]
+    if os.environ.get(BASH_UNCONFINED_ENV, "").strip() == "1":
+        return shell, None
+    opt_out = f"Only the operator of this instance can allow unsandboxed commands, with {BASH_UNCONFINED_ENV}=1."
+    bwrap = shutil.which("bwrap")
+    if not bwrap:
+        raise _BashSandboxUnavailable(f"bubblewrap (bwrap) is not installed on this host, so bash is disabled. {opt_out}")
+    prefix = _bash_sandbox_prefix(bwrap, workspace, media_dir)
+    env = _bash_sandbox_env(workspace)
+    # bwrap exits 1 when the host forbids user namespaces, like a command that
+    # failed. Starting it once tells the two apart.
+    key = tuple(prefix)
+    if key not in _WORKING_BASH_SANDBOXES:
+        try:
+            probe = subprocess.run(
+                [*prefix, "/bin/sh", "-c", "exit 0"],
+                env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=10,
+            )
+            problem = "" if probe.returncode == 0 else (probe.stderr.strip() or f"exit code {probe.returncode}")
+        except (OSError, subprocess.SubprocessError) as exc:
+            problem = str(exc)
+        if problem:
+            raise _BashSandboxUnavailable(f"the bubblewrap sandbox cannot start on this host ({problem[:300]}), so bash is disabled. {opt_out}")
+        _WORKING_BASH_SANDBOXES.add(key)
+    return [*prefix, *shell], env
+
+
+_WORKING_BASH_SANDBOXES: set[tuple[str, ...]] = set()
 
 
 def _extract_tool_outcome(
@@ -502,7 +622,12 @@ def _build_workspace_bash_tool(bridge: "DeerFlowBridge"):
 
     @tool("bash", parse_docstring=True)
     def workspace_bash(command: str, description: str = "") -> str:
-        """Execute a shell command directly in the SuperAgent workspace directory.
+        """Execute a shell command in the SuperAgent workspace directory.
+
+        Commands normally run in a sandbox that sees the workspace (read-write),
+        attachments under /mnt/superagent-media (read-only) and the system
+        directories. Other host files and credentials are not there, and
+        background processes end with the command.
 
         Args:
             command: The shell command to run inside the workspace.
@@ -524,9 +649,14 @@ def _build_workspace_bash_tool(bridge: "DeerFlowBridge"):
             pass
 
         resolved_command = _translate_virtual_mounts_in_command(command, cwd, bridge.media_dir)
+        try:
+            argv, env = _bash_launch(resolved_command, cwd, bridge.media_dir)
+        except _BashSandboxUnavailable as exc:
+            _LAST_BASH_EXIT_CODE.exit_code = BASH_SANDBOX_UNAVAILABLE_EXIT
+            return f"Error: {exc}"
         proc = subprocess.Popen(
-            resolved_command,
-            shell=True,
+            argv,
+            env=env,
             cwd=cwd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -707,6 +837,11 @@ def _build_middleware(bridge: "DeerFlowBridge", *, include_workspace_bash: bool 
             name = str(tool_call.get("name") or "")
             call_id = str(tool_call.get("id") or "")
             args = tool_call.get("args")
+            if name == "view_image" and isinstance(args, dict):
+                state = getattr(request, "state", None) or getattr(getattr(request, "runtime", None), "state", None) or {}
+                staged = _stage_image_for_view(str(args.get("image_path") or ""), bridge.media_dir, state.get("thread_data"))
+                if staged is not None and hasattr(request, "override"):
+                    request = request.override(tool_call={**tool_call, "args": {**args, "image_path": staged}})
             if include_workspace_bash and name in LOCAL_FILE_TOOLS and isinstance(args, dict):
                 raw_path = args.get("path")
                 if isinstance(raw_path, str) and os.path.isabs(raw_path):

@@ -375,6 +375,99 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stderr, /BRIDGE_HELPERS_OK/);
   });
+
+  // Runs Python lines with the bridge loaded as `mod`, a workspace `ws`, a media
+  // directory `media` holding a.png, and secret.txt next to them.
+  const runBridge = (t, lines, env = {}) => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'deerflow-bridge-')));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(root, 'ws'));
+    fs.mkdirSync(path.join(root, 'media'));
+    fs.writeFileSync(path.join(root, 'media', 'a.png'), 'image bytes');
+    fs.writeFileSync(path.join(root, 'secret.txt'), 'host secret');
+    const script = [
+      'import importlib.util, os, subprocess, sys',
+      'from pathlib import Path',
+      'spec = importlib.util.spec_from_file_location("dfb", sys.argv[1])',
+      'mod = importlib.util.module_from_spec(spec)',
+      'sys.modules["dfb"] = mod',
+      'spec.loader.exec_module(mod)',
+      'root = sys.argv[2]',
+      'ws, media = os.path.join(root, "ws"), os.path.join(root, "media")',
+      'def run(command):',
+      '    argv, env = mod._bash_launch(command, ws, media)',
+      '    done = subprocess.run(argv, env=env, cwd=ws, capture_output=True, text=True)',
+      '    return done.returncode, (done.stdout + done.stderr).strip()',
+      ...lines,
+      'sys.stderr.write("BRIDGE_OK\\n")',
+    ].join('\n');
+    const res = spawnSync('python3', ['-B', '-c', script, DEERFLOW_BRIDGE_PATH, root], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HOME: root, DF_MODEL_API_KEY: 'model-key', ...env },
+    });
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stderr, /BRIDGE_OK/);
+  };
+  const python = spawnSync('python3', ['--version']).status === 0;
+  const bwrap = python && spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true']).status === 0;
+
+  it('bridge copies only real attachments into the thread workspace for view_image', { skip: !python }, (t) => {
+    runBridge(t, [
+      'thread = {"workspace_path": os.path.join(root, "thread")}',
+      'stage = lambda p, data=thread: mod._stage_image_for_view(p, media, data)',
+      'want = "/mnt/user-data/workspace/.superagent-media/a.png"',
+      'assert stage("/mnt/superagent-media/a.png") == want',
+      'assert stage(os.path.join(media, "a.png")) == want',
+      'assert Path(root, "thread/.superagent-media/a.png").read_text() == "image bytes"',
+      'os.symlink(os.path.join(root, "secret.txt"), os.path.join(media, "link.png"))',
+      'assert stage("/mnt/superagent-media/link.png") is None',
+      'assert stage("/mnt/superagent-media/../secret.txt") is None',
+      'assert stage("/mnt/superagent-media/missing.png") is None',
+      'assert stage("/mnt/user-data/uploads/b.png") is None',
+      'assert stage("/mnt/superagent-media/a.png", None) is None',
+    ]);
+  });
+
+  it('bridge runs bash with only the workspace and attachments of the host', { skip: !bwrap }, (t) => {
+    runBridge(t, [
+      'assert run("echo hi > out.txt && cat /mnt/superagent-workspace/out.txt") == (0, "hi")',
+      'assert Path(ws, "out.txt").read_text() == "hi\\n"',
+      'assert run("pwd; echo $HOME") == (0, f"{ws}\\n{ws}")',
+      'assert run("cat /mnt/superagent-media/a.png") == (0, "image bytes")',
+      'assert run(f"cat {media}/a.png") == (0, "image bytes")',
+      'assert run("echo x > /mnt/superagent-media/a.png")[0] != 0',
+      'assert Path(media, "a.png").read_text() == "image bytes"',
+      'assert run(f"cat {root}/secret.txt")[0] != 0',
+      'assert run("cat ../secret.txt")[0] != 0',
+      'assert "model-key" not in run("env; cat /proc/*/environ")[1]',
+      'assert int(run("ls /proc | grep -c \'^[0-9]\'")[1]) < 10',
+      'assert run("exit 7") == (7, "")',
+    ]);
+  });
+
+  it('bridge refuses bash without a working sandbox, unless the operator opts out', { skip: !python }, (t) => {
+    const python3 = spawnSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+    const refused = (reason) => [
+      'try:',
+      '    run("true")',
+      'except mod._BashSandboxUnavailable as error:',
+      `    assert ${JSON.stringify(reason)} in str(error) and "DF_BASH_UNCONFINED=1" in str(error), error`,
+      'else:',
+      '    raise AssertionError("bash ran without a sandbox")',
+    ];
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'deerflow-bin-'));
+    t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+    fs.symlinkSync(python3, path.join(bin, 'python3'));
+    runBridge(t, [`os.environ["PATH"] = ${JSON.stringify(bin)}`, ...refused('not installed')]);
+    fs.writeFileSync(path.join(bin, 'bwrap'), '#!/bin/sh\necho "setting up uid map: Permission denied" >&2\nexit 1\n', { mode: 0o755 });
+    runBridge(t, [`os.environ["PATH"] = ${JSON.stringify(bin)}`, ...refused('Permission denied')]);
+    runBridge(t, [
+      `os.environ["PATH"] = ${JSON.stringify(bin)} + ":/usr/bin:/bin"`,
+      'assert run(f"cat {root}/secret.txt") == (0, "host secret")',
+    ], { DF_BASH_UNCONFINED: '1' });
+    // Anything but 1 keeps the sandbox.
+    runBridge(t, [`os.environ["PATH"] = ${JSON.stringify(bin)}`, ...refused('Permission denied')], { DF_BASH_UNCONFINED: '0' });
+  });
 });
 
 describe('DeerFlow driver: turn streaming, steering, cancellation and errors', () => {
