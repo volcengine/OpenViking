@@ -3,6 +3,9 @@
 OVPack 是 OpenViking 的可恢复内容包格式，用来迁移或备份 `viking://` 下受支持的内容树。
 它保存文件内容、语义侧边文件、可迁移的索引标量，以及可选的 dense 向量快照。
 
+维护窗口停写、异步归档完成判定、下载及隔离恢复演练步骤见
+[备份与恢复运维手册](./ovpack-backup-runbook.md)。
+
 OVPack 不是裸 ZIP 拷贝，也不是可信发布格式。导入会校验 manifest、文件列表、目录列表和
 checksum，保证包内容没有偏离 manifest；如果攻击者能同时篡改文件和 manifest，仍需要依赖
 外部签名、传输安全和访问控制。
@@ -15,11 +18,13 @@ checksum，保证包内容没有偏离 manifest；如果攻击者能同时篡改
 
 - `viking://resources/...`
 - `viking://user/...`
+- `viking://agent/...`
 
 全量迁移使用单独的 `backup/restore`，它会把支持的 scope root 一起打进备份包。这里指命名空间根，不表示内容对所有人公开：
 
 - `viking://resources`
 - 当前账号下所有 `viking://user/{user_id}` 内容
+- `viking://agent`
 
 `backup/restore` 仅允许 ROOT 或 ADMIN 调用，并以账号为边界访问所有用户内容。备份包不包含
 用户账号和服务端 API Key 注册表。用户文件仍属于内容树，包括可能存放外部凭证的 privacy 配置，因此需要保护归档。
@@ -137,7 +142,34 @@ curl -X POST http://localhost:1933/api/v1/system/consistency \
 ov backup ./backups/openviking.ovpack
 ```
 
+当导出或备份数据超过单文件上限（默认 `256MB`，可通过服务端 `pack.max_single_file_bytes` 配置）时，服务端会拒绝单文件打包并提示使用多文件分片模式。`export` 和 `backup` 均支持传入 `--max-part-size` 输出 OVPack v3 多文件分片目录（`manifest.json` + `part-0001.ovpack`…），单个大于阈值的业务文件会独占一个分片：
+
+```bash
+# 多文件分片导出与备份（默认每片 256MB，也可指定如 128MB）
+ov export viking://resources/my-project ./exports/my-project --max-part-size 256MB
+ov backup ./backups/openviking --max-part-size 256MB
+
+# 导入与恢复自动识别单个 .ovpack 文件或多文件目录 / manifest.json
+ov import ./exports/my-project viking://resources/imported/
+ov restore ./backups/openviking --on-conflict overwrite
+```
+
 备份包只能通过 `restore` 恢复，不能通过普通 `import` 导入到任意父目录。
+
+客户端可限制导出和备份的下载速度：
+
+```bash
+ov backup ./backups/openviking --max-part-size 256MB --max-download-mbps 20
+ov export viking://resources/my-project ./exports/my-project.ovpack --max-download-mbps 10
+```
+
+导出和备份下载默认限速 **20 MB/s**；用 `--max-download-mbps` 覆盖速度，
+或用 `--max-download-mbps 0` 取消限速。此选项仅通过 CLI 设置，不支持 `ovcli.conf` 配置。
+单位为 MB/s（1 MB = 1,000,000 字节），支持小数。每次操作的所有分片、重试和 manifest 共用限速预算，
+按下载包的响应内容字节计量；多个客户端或并发操作分别限速。
+客户端通过分块读取和等待施加背压，网络缓冲仍可能出现短时突发。
+此选项不限制服务端打包时的文件读取、压缩或向量导出开销，也不影响仅提交任务而不下载的操作。
+限速时 `timeout` 仍约束连接、等待响应头及每次网络读取等待，主动限速等待不计入读取超时。
 
 备份是在线逐文件读取，不是同一时刻的原子快照。备份期间仍在变化的内容可能来自不同时间点；
 需要严格一致性时，应由使用方在备份窗口暂停写入。
@@ -167,7 +199,7 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
   ov restore ./backups/openviking.ovpack --on-conflict overwrite
 ```
 
-如果目标 account 已存在，使用它的 admin key，不要重复创建。如果其中已有业务数据，不要直接照抄这条恢复命令：先暂停写入、备份目标，并比对包内路径和目标内容，明确允许覆盖的内容，或使用独立的干净目标。`overwrite` 会替换同路径内容；文件与目录的类型冲突可能删除已有子树。`fail` 检查 scope 根是否存在，不是逐文件冲突预检；`skip` 在 scope 已存在时跳过整次恢复。每次备份/恢复均以 account 为边界；其他 account 需要使用对应身份分别处理。
+如果目标 account 已存在，使用它的 admin key，不要重复创建。如果其中已有业务数据，不要直接照抄这条恢复命令：先暂停写入、备份目标，并比对包内路径和目标内容，明确允许覆盖或删除的内容，或使用独立的干净目标。`overwrite` 会替换同路径内容，并删除备份声明 scope 内包中没有的旧路径；文件与目录的类型冲突可能删除已有子树。`fail` 检查 scope 根是否存在，不是逐文件冲突预检；`skip` 在 scope 已存在时跳过整次恢复。每次备份/恢复均以 account 为边界；其他 account 需要使用对应身份分别处理。
 
 恢复内容后，再按备份中的相同 `user_id` 注册其余用户。用户目录已存在不代表用户账号已创建。目标会生成新 API Key，不会恢复源 key；切换客户端前，应使用各目标用户的 key 验证读取。
 
@@ -323,17 +355,31 @@ curl -f -X POST http://localhost:1933/api/v1/pack/backup \
 | 值 | 行为 |
 | --- | --- |
 | `fail` | 默认值。目标 root 已存在时返回 `409 CONFLICT`。 |
-| `overwrite` | 删除已有 root，再写入包内容和重建索引。 |
+| `overwrite` | 用包内容替换已有 root 并重建索引；中断后用 overwrite 重跑补齐。 |
 | `skip` | 目标 root 已存在时直接返回该 URI，不写入任何包内容。 |
 
-`skip` 是 root 级跳过，不是文件级补齐导入。
+单文件和多分卷 import/restore 都在修改目标前校验包完整性及向量兼容性。
+多分卷还会检查全部分片、跨分片路径一致性及总计数。已验证的本地分片一直保留到应用
+结束，需要足以容纳整个上传 bundle 的临时磁盘；每次只打开一个 ZIP 读取句柄。
 
-文件和目录类型冲突是合并覆盖的例外：如果包内文件替换目标目录（或反向替换），恢复会先删除冲突目标；该目录已有的后代也会被删除。
+覆盖只准备文件元数据和向量 ID，不复制旧文件或导出旧向量。未加密时先检查同路径文件
+大小，大小相同才读取明文计算校验和；加密时直接比较明文，避免使用密文长度。
+相同文件跳过写入，没有校验和的文件直接写入。
+元数据与向量 ID 仍占用与目标规模成正比的内存。替换前清理旧向量，全部文件和同步向量
+应用后删除旧独有路径；文件与目录类型冲突会先删除冲突路径及其后代。准备失败不改变目标内容。
+替换语义向量时保留目标显式 ACL 规则的索引元数据，其占位向量随索引恢复或重算更新。
 
-上表描述普通 `import`。全量 `restore` 的 `overwrite` 使用合并覆盖：包内不存在的目标路径会
-创建，同路径内容会覆盖，目标环境中仅有而备份中没有的路径会保留。恢复不会删除整个
-`viking://resources` 或 `viking://user`，也不会创建或写入 `viking://user` 聚合目录本身。
-向量只恢复或重建包内新增、覆盖的内容，目标环境独有内容的向量保持不变。
+不提供自动回滚，也没有回滚选项。覆盖重要数据前，请自行执行 `ov backup`，或恢复到干净目标。
+开始写入后的失败、取消或进程崩溃可能留下部分内容或索引；使用相同包重新发起
+`ov import` 或 `ov restore --on-conflict overwrite` 补齐替换。
+任务保留 `target_may_be_partial: true`，直到包括后台索引在内的终态成功；
+`files_written: true` 本身不代表索引已完成。初始写入状态记录失败会在修改内容前退出。
+
+全量恢复只替换备份声明的 scope，并删除这些 scope 内包中没有的旧路径；
+其他 scope 和被排除的运行态、控制文件保留。不创建或写入 `viking://user` 聚合目录本身。
+`skip` 跳过整棵已有 root 或整次恢复，不是逐文件合并。多分卷在全部文件应用后才提交索引重算。
+Pack 任务锁用于互斥 import/restore 任务，不提供禁止普通业务读写或禁止取消的维护态。
+恢复窗口应由调用方暂停业务写入，结束后确认任务成功和索引一致性。
 
 无论使用哪种冲突策略，都会先完整校验 manifest、文件、checksum 和向量元数据。损坏的包
 即使使用 `skip` 也会报错，不会返回成功。
@@ -484,7 +530,7 @@ ov import ./exports/a.ovpack viking://resources/imported/
 viking://resources/imported/a
 ```
 
-顶级 scope 包只能导入到 `viking://`：
+顶级目录包只能导入到 `viking://`。覆盖已存在的 `resources` 或 `agent` 根需要 ROOT 权限。
 
 ```bash
 ov export viking://resources ./exports/resources.ovpack

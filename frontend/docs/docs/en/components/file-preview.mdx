@@ -10,11 +10,7 @@ A tabbed file preview that renders each file by its format, with a path breadcru
 
 ## Import
 
-FilePreview renders the body with FileViewer from the optional peer `@ark-design/ui`. Install a version that satisfies `>=0.0.0-beta.7`, using the `beta` tag or an exact version. It declares `@arco-design/web-react`, `three` and `@types/three` as required peers, so install them too:
-
-```bash
-npm install @ark-design/ui@beta @arco-design/web-react three@^0.180.0 @types/three@^0.180.0
-```
+FilePreview bundles the built-in FileViewer component and requires no optional `@ark-design/ui` peer dependency:
 
 ```tsx
 import { FilePreview } from '@openviking/react/components/file-preview';
@@ -22,6 +18,15 @@ import '@openviking/react/components/file-preview/style.css';
 ```
 
 `style.css` already includes the FileViewer styles, so you need no separate import. The body's colors come from Arco theme variables, so load a color theme at your app entry; see "Theme variables" below.
+
+Use `FilePreviewLoading` with the same stylesheet to display the file preview’s loading state in a host content area. Give its container the available height so the indicator and label are centered.
+
+```tsx
+import { FilePreviewLoading } from '@openviking/react/components/file-preview';
+import '@openviking/react/components/file-preview/style.css';
+
+<FilePreviewLoading label="Loading content…" />;
+```
 
 ## Examples
 
@@ -91,18 +96,18 @@ Supply host content and styles through the component-level `slots.errorFallback`
 
 ### FilePreview
 
-| Property          | Description                                                                                                | Type                                                                  | Default                        |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------ |
-| tabs              | Tab list, at least one; `kind` tells file, directory and content tabs apart                                | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                      | Required                       |
-| activeKey         | Controlled active tab; the first tab is shown when none matches                                            | `string`                                                              | -                              |
-| defaultActiveKey  | Initial tab when uncontrolled                                                                              | `string`                                                              | First tab                      |
-| toolbar           | Shows or hides the built-in controls of every tab; a tab cannot turn on a control switched off here        | `FilePreviewToolbarOptions`                                           | -                              |
-| onActiveKeyChange | Called when the tab changes, with the new tab's `key`; when controlled, update `activeKey` yourself        | `(key: string) => void`                                               | -                              |
-| slots             | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ReactNode \| ((reset: () => void) => ReactNode) }` | -                              |
-| labels            | Overrides interface text; a tab's own `labels` take precedence                                             | `FilePreviewLabels`                                                   | -                              |
-| locale            | Interface language, see [Internationalization](../guide/i18n)                                              | `'zh-CN' \| 'en-US'`                                                  | Inherited, otherwise `'en-US'` |
-| ref               | Gets the imperative handle to switch tabs and reach FileViewer                                             | `Ref<FilePreviewHandle>`                                              | -                              |
-| className, style  | Appearance and layout; other HTML attributes are passed to the root element                                | HTML attributes                                                       | -                              |
+| Property          | Description                                                                                                | Type                                                                  | Default                              |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------ |
+| tabs              | Tab list, at least one; `kind` tells file, directory and content tabs apart                                | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                      | Required                             |
+| activeKey         | Controlled active tab; the first tab is shown when none matches                                            | `string`                                                              | -                                    |
+| defaultActiveKey  | Initial tab when uncontrolled                                                                              | `string`                                                              | First tab                            |
+| toolbar           | Shows or hides the built-in controls of every tab; a tab cannot turn on a control switched off here        | `FilePreviewToolbarOptions`                                           | -                                    |
+| onActiveKeyChange | Called when the tab changes, with the new tab's `key`; when controlled, update `activeKey` yourself        | `(key: string) => void`                                               | -                                    |
+| slots             | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ReactNode \| ((reset: () => void) => ReactNode) }` | -                                    |
+| labels            | Overrides interface text; a tab's own `labels` take precedence                                             | `FilePreviewLabels`                                                   | -                                    |
+| locale            | Formatting and layout only; copy follows [i18next](../guide/i18n)                                          | `'zh-CN' \| 'en-US'`                                                  | Inherited, otherwise follows i18next |
+| ref               | Gets the imperative handle to switch tabs and reach FileViewer                                             | `Ref<FilePreviewHandle>`                                              | -                                    |
+| className, style  | Appearance and layout; other HTML attributes are passed to the root element                                | HTML attributes                                                       | -                                    |
 
 ### FilePreviewTabBase
 
@@ -262,7 +267,7 @@ The component calls these methods to carry out an operation, and fires the match
 | onSave               | Called after saving succeeds, with the saved text                                                                                                                                | `(value: string) => void`                                                                      | -        |
 | onCancel             | Called after editing is cancelled, or a tab or level switch discards the draft, with the discarded text; not called after a successful save                                      | `(value: string) => void`                                                                      | -        |
 
-`FilePreviewEditorDocument` contains `content` and optional `annotations` and `readOnlySuffix`. The editor displays the suffix after the draft as read-only text. The save callback receives `content` with the user's edits. Each annotation has `matchText`, `description`, and an optional `reason`. The Markdown editor highlights lines with a unique body match and displays the explanation on hover.
+`FilePreviewEditorDocument` contains `content` and optional `annotations` and `readOnlySuffix`. The editor displays the suffix after the draft as read-only text. The save callback receives `content` with the user's edits. Each annotation has `matchText`, `description`, and an optional `reason`. The Markdown editor highlights lines with a unique body match and shows the line's `reason` on hover, falling back to `description` when no reason is set. The tooltip shows at most five lines and scrolls longer content.
 
 ### FilePreviewAction
 
@@ -316,6 +321,7 @@ The context the component passes to an `actions` function and a `slots.actions` 
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ------- |
 | source        | Source of the current body; points to the current level when levels are used                                                 | `FilePreviewSource`                   | -       |
 | path          | Current path; points to the current level when levels are used                                                               | `string`                              | -       |
+| levelKey      | Key of the active preview level, when levels are used                                                                        | `string`                              | -       |
 | viewMode      | Current view mode, `'preview'` or `'source'`                                                                                 | `FilePreviewViewMode`                 | -       |
 | setViewMode   | Switches the view mode                                                                                                       | `(mode: FilePreviewViewMode) => void` | -       |
 | canSwitchView | Whether the format supports both preview and source; render no switch when `false`                                           | `boolean`                             | -       |
@@ -356,6 +362,10 @@ Every field is an optional `string`; omitted fields use the default text of the 
 | retry                  | Text of the Retry button                                                                                             | `string` | `'Retry'`                                                  |
 | loadFailed             | Message when reading the file fails; also used when reading for edit fails                                           | `string` | `'Failed to load the file'`                                |
 | saveFailed             | Message when saving fails                                                                                            | `string` | `'Failed to save'`                                         |
+| discardTitle           | Discard confirmation title                                                                                           | `string` | `'Discard unsaved changes?'`                               |
+| discardDescription     | Explains what leaving discards                                                                                       | `string` | `'Changes to this file will be lost if you leave.'`        |
+| keepEditing            | Keeps the draft open                                                                                                 | `string` | `'Keep editing'`                                           |
+| discardDraft           | Discards the draft and continues                                                                                     | `string` | `'Discard and leave'`                                      |
 | versionNoteTitle       | Version note dialog title                                                                                            | `string` | `'Add a version note'`                                     |
 | versionNoteLabel       | Version note field label                                                                                             | `string` | `'Description'`                                            |
 | versionNotePlaceholder | Version note placeholder                                                                                             | `string` | `'Describe this version'`                                  |
@@ -383,11 +393,14 @@ Every field is an optional `string`; omitted fields use the default text of the 
 
 Obtained through `ref`, to switch tabs and reach FileViewer imperatively.
 
-| Property        | Description                                                                                                                                                                      | Type                         | Default |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------- |
-| setActiveTab    | Switches to the given tab; returns `false` when the tab does not exist, is disabled, is already active, or a save is running                                                     | `(key: string) => boolean`   | -       |
-| getActiveTab    | Returns the `key` of the active tab                                                                                                                                              | `() => string`               | -       |
-| getViewerHandle | Returns the FileViewer handle of the active file tab for paging, search and zoom; `null` when the active tab is not a file tab, is an image or video, or FileViewer is not ready | `() => ViewerHandle \| null` | -       |
+| Property        | Description                                                                                                                                                                      | Type                                | Default |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------- |
+| setActiveTab    | Switches to the given tab. Returns `false` if the tab is missing, disabled or already active, if a save is running, or while a discard decision is pending                       | `(key: string) => boolean`          | -       |
+| confirmLeave    | Asks whether to discard a modified draft. Returns `true` when there are no unsaved changes and `false` during a save or confirmation already in progress                         | `() => boolean \| Promise<boolean>` | -       |
+| getActiveTab    | Returns the `key` of the active tab                                                                                                                                              | `() => string`                      | -       |
+| getViewerHandle | Returns the FileViewer handle of the active file tab for paging, search and zoom; `null` when the active tab is not a file tab, is an image or video, or FileViewer is not ready | `() => ViewerHandle \| null`        | -       |
+
+If the user confirms discarding a draft, `setActiveTab` resumes the switch. Before changing a controlled tab or leaving the page, a host can call `await previewRef.current?.confirmLeave()` and proceed on `true`.
 
 ### Other types
 
@@ -407,12 +420,12 @@ Obtained through `ref`, to switch tabs and reach FileViewer imperatively.
 - Directory tabs: summaries are read-only and have no `editing`; with only one level, the level switch is hidden.
 - Two kinds of `levels`: a file tab's `levels` appear as a button group below the path row, each level may supply its own `editing`, and the callback is `onLevelChange`; a directory tab's `levels` appear as underlined tabs below the header row, and the callback is `onActiveLevelChange`.
 - Keyboard: the tab row and a directory tab's level switch respond to the arrow keys, Home and End; every tab is disabled while a save runs.
-- Exports: the component and its types come from `@openviking/react/components/file-preview`, and the package root does not export `FilePreview`; `FileViewerResource`, `ViewerHandle`, `ConfirmSlotProps` and `DownloadSlotProps` come from `@ark-design/ui/file-viewer/core`.
+- Exports: the component and its types (`FileViewerResource`, `ViewerHandle`, `ConfirmSlotProps`, `DownloadSlotProps`, etc.) come from `@openviking/react/components/file-preview`, and the package root does not export `FilePreview`.
 
 ### Content and formats
 
 - Binary content: pass PDF, Office documents and images through `source.file` or `source.url`, and do not decode them into a string for `content`.
-- Supported formats: Markdown, code, JSON and JSONL, plain text, HTML, diff and patch, CSV, TSV, XLSX, PDF, DOCX, PPTX, images, video, and MP3 and WAV audio; CAD and 3D models are not included. The exact extensions follow the FileViewer renderers in `@ark-design/ui`.
+- Supported formats: Markdown, code, JSON and JSONL, plain text, HTML, diff and patch, CSV, TSV, XLSX, PDF, DOCX, PPTX, images, video, and MP3 and WAV audio; CAD and 3D models are not included. The exact extensions follow the built-in FileViewer renderers.
 - Images and video: they render with native browser elements, recognized by extension (png, jpg, jpeg, gif, webp, avif, bmp, ico, svg; mp4, webm, mov), `fileType` or MIME type, so what displays depends on the browser.
 - Limits of images and video: they have no source view and cannot be edited; audio (mp3, wav) is played by FileViewer.
 - Image display: images are centered and scaled to fit, show their original pixel size at the bottom right and open enlarged in a dialog on click; video uses the native controls and does not autoplay.
@@ -528,7 +541,7 @@ To adjust only this component, override `--ov-ui-file-preview-*` on its root:
 | `--ov-ui-radius`                    | Corner radius of breadcrumb menu items             | `6px`                         |
 | `--ov-ui-font-mono`                 | Font of the path and the editor                    | `ui-monospace, monospace`     |
 
-The body is rendered by `@ark-design/ui`, and its colors mostly come from Arco's `--color-*` and `--primary-*` variables. Load an Arco color theme at your app entry, such as `@ark-design/ui/styles/aml-theme.css` or `@arco-design/web-react/dist/css/arco.css`; without one the variables have no value and the body's color styles do not apply. In dark mode also set `arco-theme="dark"` on `<body>`, together with `.dark` on `<html>`.
+The body is rendered by the built-in FileViewer, and its colors mostly come from Arco's `--color-*` and `--primary-*` variables. Load an Arco color theme at your app entry, such as `@ark-design/ui/styles/aml-theme.css` or `@arco-design/web-react/dist/css/arco.css`; without one the variables have no value and the body's color styles do not apply. In dark mode also set `arco-theme="dark"` on `<body>`, together with `.dark` on `<html>`.
 
 ## Analytics
 

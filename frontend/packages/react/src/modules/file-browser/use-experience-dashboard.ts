@@ -100,13 +100,14 @@ export function useExperienceDashboard({
       options: OvRequestOptions & { signal: AbortSignal },
     ) => {
       const { startDate, endDate } = experienceDateQuery(days);
-      if (outcomesSource)
+      if (outcomesSource) {
         return outcomesSource({
           uri,
           startDate,
           endDate,
           signal: options.signal,
         });
+      }
       const result = await client.request<ExperienceOutcomeResult>({
         method: 'GET',
         path: OV_PATHS.experienceOutcomes,
@@ -131,8 +132,9 @@ export function useExperienceDashboard({
             !Number.isSafeInteger(entry.count) ||
             entry.count < 0,
         )
-      )
+      ) {
         throw new TypeError('Invalid Experience outcomes');
+      }
       return result.outcome_distribution;
     },
     [uri, days, outcomesSource],
@@ -171,12 +173,15 @@ export function useExperienceDashboard({
     refreshGeneration,
   });
   // A refresh can remove the final page; reset before committing the empty view.
-  if (tests.data) {
+  const pageTotal = directory ? list.data?.total : tests.data?.total;
+  if (pageTotal !== undefined) {
     const lastPage = Math.max(
       0,
-      Math.ceil(tests.data.total / EXPERIENCE_PAGE_SIZE) - 1,
+      Math.ceil(pageTotal / EXPERIENCE_PAGE_SIZE) - 1,
     );
-    if (page > lastPage) setPage(lastPage);
+    if (page > lastPage) {
+      setPage(lastPage);
+    }
   }
   return {
     list,

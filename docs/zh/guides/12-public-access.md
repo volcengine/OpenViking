@@ -68,8 +68,11 @@ OV_ACME_EMAIL=admin@your-domain.com   # 可选；推荐用于 Let's Encrypt
 ```caddyfile
 {$OPENVIKING_PUBLIC_BASE_URL} {
     reverse_proxy openviking:{$OPENVIKING_SERVER_PORT:1933}
-    # 绑定 ACME 注册邮箱（可选）：
-    # tls {$OV_ACME_EMAIL}
+    # 站点证书使用 ECDSA P-384 密钥，避开正被 Web PKI 淘汰的 P-256；
+    # 需要绑定 ACME 注册邮箱时写成单行：tls {$OV_ACME_EMAIL} { key_type p384 }
+    tls {
+        key_type p384
+    }
 }
 ```
 
@@ -164,6 +167,38 @@ ov.your-domain.com {
 ### Cloudflare / CDN
 
 配置验证证书的 HTTPS 源站或私有源站隧道，限制源站只接受代理访问。设置 `OPENVIKING_PUBLIC_BASE_URL=https://ov.your-domain.com`，转发公网 host/protocol 请求头，并核对代理能否保留流式响应、允许所需请求时长和上传大小。
+
+## TLS 算法与后量子（PQC）就绪检查
+
+OpenViking 服务端本身不终结 TLS，公网 HTTPS 的算法选择完全取决于入口处的反代 / CDN。2026 年 12 月起生态正在加速后量子迁移，两个时间点需要注意：
+
+- **2026-12**：Chrome 124+ 已默认使用 X25519MLKEM768 混合密钥交换（TLS 1.3 + QUIC），企业退避策略将在 Chrome 146 移除；NSA 建议根信任密钥最低 RSA-3072 或 P-384。
+- **2027-03-15**：Chrome 与 Edge 将**停止信任证书链中含有 ECDSA P-256 CA 密钥的站点**（链上任意一层命中即受影响，与站点证书本身是否有效无关），受影响站点会看到整页警告。约 27.5% 新签发证书的链中含 P-256 CA 密钥，不能默认自己不受影响。
+
+两项检查：
+
+```bash
+# 1. 检查完整证书链：任何一层出现 "id-ecPublicKey" + "prime256v1" 都需要在
+#    2027-03-15 前更换证书（换到不含 P-256 CA 密钥的链）。
+openssl s_client -connect ov.your-domain.com:443 -showcerts </dev/null 2>/dev/null \
+  | awk '/BEGIN CERT/{i++} /BEGIN CERT/,/END CERT/{print > ("/tmp/ov-cert" i ".pem")}'
+for c in /tmp/ov-cert*.pem; do
+  echo "== $c $(openssl x509 -in "$c" -noout -subject)"
+  openssl x509 -in "$c" -noout -text | grep -A1 "Public Key Algorithm"
+done
+
+# 2. 确认入口启用 ML-KEM 混合密钥交换（防先存储后解密）。
+#    Compose 自带 Caddy 时：镜像固定为 caddy:2.10 及以上即默认开启。
+docker exec openviking-caddy caddy version
+#    浏览器侧可直接访问 https://pq.cloudflareresearch.com/ 查看协商结果。
+```
+
+要点：
+
+- 站点证书（leaf）建议使用 P-384 或 RSA-3072 密钥，即上方 Caddyfile 示例中 `tls` 块内的 `key_type p384`（注意 `key_type` 必须写在 `tls` 块或全局选项块内，不能作为站点块一级指令）；自动续期不要回退到 P-256 证书链。
+- X25519MLKEM768 只解决传输层机密性，**不能**修复证书链信任问题，两者都要检查。
+- P-384 是过渡方案而非后量子保护；Merkle Tree Certificates 等后量子证书方案预计 2027 年初起可用。
+- OpenViking 存储的 Agent 记忆与上下文属于长生命周期敏感数据，正是"先存储、后解密"攻击的目标，公网入口开启 ML-KEM 混合密钥交换可以显著降低该风险。
 
 ## 告诉服务端公网 URL
 

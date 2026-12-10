@@ -1,18 +1,15 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { buildProxyConnection, resolveConnection } from "./lib/credentials.mjs";
-import { buildPluginConfig } from "./lib/plugin-config.mjs";
-import { credentialSources } from "./lib/doctor-core.mjs";
-import { createPendingQueue, enqueue, listPending } from "./lib/pending-queue.mjs";
-import {
-  expectExit, runHookScript, scrubOpenVikingEnv, withMockOpenViking,
-  withPendingDir, writeCredentialFiles, writeJson,
-} from "./testing/support.mjs";
+import { buildProxyConnection, resolveConnection } from "../agent-hook-plugin/lib/credentials.mjs";
+import { buildPluginConfig } from "../agent-hook-plugin/lib/plugin-config.mjs";
+import { credentialSources } from "../agent-hook-plugin/lib/doctor-core.mjs";
+import { historySessionFor } from "../agent-hook-plugin/servers/mcp-proxy.mjs";
+import { writeCredentialFiles } from "./testing/support.mjs";
 import { rm } from "node:fs/promises";
 
 async function fixture(run) {
@@ -25,6 +22,7 @@ async function fixture(run) {
     url: "https://personal.invalid", api_key: "personal-key", account: "personal", user: "me",
     connections: [{ path: work, url: "https://work.invalid", api_key: "work-key", account: "work" }],
   };
+  files.env.OPENVIKING_PENDING_DIR = join(files.dir, "pending");
   const write = () => writeFileSync(files.cliPath, JSON.stringify(config));
   write();
   try { await run({ ...files, work, personal, config, write }); }
@@ -160,80 +158,41 @@ test("doctor identifies the selected entry without exposing its key", async () =
   });
 });
 
-test("offline queues are isolated between connections and from unscoped legacy writes", async () => {
-  await fixture(async ({ env, work, personal }) => {
-    await withPendingDir(async () => {
-      const queue = (cwd) => createPendingQueue(buildPluginConfig("codex", { env, cwd }).connectionScope);
-      const workQueue = queue(work);
-      const personalQueue = queue(personal);
-      await Promise.all([
-        workQueue.enqueue("addMessage", "same-session", { content: "work" }),
-        personalQueue.enqueue("addMessage", "same-session", { content: "personal" }),
-        enqueue("addMessage", "legacy-session", { content: "legacy" }),
-      ]);
-      const sent = [];
-      const result = await workQueue.replayPending(async (_path, init) => {
-        sent.push(JSON.parse(init.body).content);
-        return { ok: true };
-      }, () => {});
-      assert.equal(result.replayed, 1);
-      assert.deepEqual(sent, ["work"]);
-      assert.equal((await personalQueue.listPending()).length, 1);
-      assert.equal((await listPending()).length, 1);
-    });
+test("implicit MCP history uses a bound session only on the outgoing connection", async () => {
+  await fixture(({ env, work, personal }) => {
+    const host = { id: "codex", sessionPrefix: "codex-", mcpSession: (meta) => meta.sessionId };
+    const fill = historySessionFor(host, env);
+    const workScope = resolveConnection("codex", { env, cwd: work, sessionId: "work" }).connectionScope;
+    const personalScope = resolveConnection("codex", { env, cwd: personal, sessionId: "personal" }).connectionScope;
+    assert.equal(fill({ _meta: { sessionId: "work" } }, { connectionScope: workScope }), "codex-work");
+    assert.equal(fill({ _meta: { sessionId: "work" } }, { connectionScope: personalScope }), "");
+    assert.equal(fill({ _meta: { sessionId: "unbound" } }, { connectionScope: personalScope }), "");
   });
 });
 
-test("real hook processes use the input cwd and retain that connection on later hooks", async (t) => {
-  const restore = scrubOpenVikingEnv();
-  try {
-    await fixture(async ({ env, dir, work, personal, config, write }) => {
-      await withMockOpenViking((_req, res) => writeJson(res, { status: "ok", result: {} }), async (baseUrl, requests) => {
-        config.url = baseUrl;
-        config.connections[0].url = baseUrl;
-        config.plugin = { workspacePeer: false, profileTokenBudget: 0, skillCatalog: false, recallCompress: "off" };
-        write();
-        const childEnv = {
-          ...env, HOME: dir, USERPROFILE: dir, OPENVIKING_WRITE_PATH_ASYNC: "0",
-          TMPDIR: dir, TMP: dir, TEMP: dir,
-          OPENVIKING_PENDING_DIR: join(dir, "pending"), OPENVIKING_STATE_DIR: join(dir, "state"),
-          OPENVIKING_HOOK_STATE_DIR: join(dir, "hook-state"),
-        };
-        const transcript = join(dir, "claude.jsonl");
-        writeFileSync(transcript, JSON.stringify({ type: "user", message: { role: "user", content: "Remember the project settings." } }) + "\n");
-        const cases = [
-          ["claude-code", "../claude-code-memory-plugin/scripts/pre-compact.mjs", []],
-          ["codex", "../codex-memory-plugin/scripts/pre-compact-capture.mjs", []],
-          ["cursor", "../agent-hook-plugin/scripts/hook.mjs", ["sessionStart", "cursor"]],
-        ];
-        for (const [harness, path, argv] of cases) {
-          await t.test(harness, async () => {
-            const script = fileURLToPath(new URL(path, import.meta.url));
-            for (const cwd of [work, personal]) {
-              requests.length = 0;
-              const result = expectExit(await runHookScript(script, {
-                cwd: personal,
-                argv: harness === "cursor" && cwd === personal ? ["beforeSubmitPrompt", "cursor"] : argv,
-                env: childEnv,
-                input: {
-                  cwd, prompt: "Recall the project conventions", session_id: `${harness}-pinned`,
-                  conversation_id: `${harness}-pinned`, source: "startup",
-                  ...(harness === "claude-code" ? { transcript_path: transcript } : {}),
-                },
-              }));
-              assert.ok(requests.length > 0, result.stderr);
-              assert.ok(requests.every((req) => req.headers.authorization === "Bearer work-key"));
-              assert.ok(requests.every((req) => req.headers["x-openviking-account"] === "work"));
-              if (harness === "claude-code") {
-                const writes = requests.filter((r) => r.method === "POST" && /\/(messages\/batch|commit)$/.test(r.path));
-                const session = "/api/v1/sessions/cc-claude-code-pinned";
-                assert.deepEqual(writes.map((r) => r.path), cwd === work
-                  ? [`${session}/messages/batch`, `${session}/commit`] : [`${session}/commit`]);
-              }
-            }
-          });
-        }
-      });
-    });
-  } finally { restore(); }
+test("changing a key that supplies the tenant requires a new session", async () => {
+  await fixture(({ env, work, config, write }) => {
+    const options = { env: { ...env, OPENVIKING_AUTH_MODE: "api_key" }, cwd: work, sessionId: "key-tenant" };
+    resolveConnection("codex", options);
+    config.connections[0].api_key = "another-tenant-key";
+    write();
+    assert.throws(() => resolveConnection("codex", options), /identity changed/);
+  });
+});
+
+test("a trusted binding written on the original branch resumes on its recorded tenant", async () => {
+  await fixture(({ env, work, personal, cliPath }) => {
+    const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+    const dir = join(env.OPENVIKING_HOME, "connection-state");
+    mkdirSync(dir, { recursive: true });
+    const sessionId = "existing";
+    writeFileSync(join(dir, `${digest(["codex", cliPath, sessionId])}.json`), JSON.stringify({
+      version: 1,
+      path: process.platform === "win32" ? work.toLowerCase() : work,
+      route: digest(["https://work.invalid", "work", "me"]),
+    }));
+    assert.equal(resolveConnection("codex", { env, cwd: personal, sessionId }).account, "work");
+    assert.equal(resolveConnection("codex", { env, cwd: personal, sessionId }).connectionCwd,
+      process.platform === "win32" ? work.toLowerCase() : work);
+  });
 });

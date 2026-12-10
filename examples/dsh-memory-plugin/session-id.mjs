@@ -23,12 +23,14 @@ export function deriveDshSessionId(sessionId) {
 // A seeded session (a fork, or a subagent that inherits its parent's turns)
 // never captures its inherited prefix, so its record continues in the parent
 // chain. Newest first, as session_history takes them.
-export function historySessionIds(session, sessions) {
+export function historySessionIds(session, sessions, sameConnection = () => true) {
   const ids = [deriveDshSessionId(session.id)];
   let header = session.header;
   while (header?.isSeeded && header.parentSession != null && ids.length < 10) {
-    ids.push(deriveDshSessionId(header.parentSession));
-    header = sessions?.get?.(header.parentSession)?.header;
+    const parentId = header.parentSession;
+    header = sessions?.get?.(parentId)?.header;
+    if (!sameConnection(parentId, header)) break;
+    ids.push(deriveDshSessionId(parentId));
   }
   return ids.join(",");
 }

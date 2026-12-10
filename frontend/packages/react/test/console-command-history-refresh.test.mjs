@@ -91,3 +91,32 @@ test('Console restores command recall for the same library and user after a relo
     await cleared.dispose();
   }
 });
+
+test('Console can start a clean terminal session while preserving scoped history', async (t) => {
+  const storage = new JSDOM('', { url: 'https://workbench.test' }).window;
+  t.after(() => storage.close());
+  t.mock.getter(window, 'localStorage', () => storage.localStorage);
+  const options = {
+    ...props(member),
+    commandOptions: { preserveHistoryOnNewSession: true },
+  };
+  const transport = async () => ok({});
+  const view = await mount(transport, options);
+  try {
+    await view.execute('ov help');
+    assert.equal(view.records.length, 1);
+    await view.press('New session');
+    assert.equal(view.records.length, 0);
+    await view.press('Command history');
+    assert.deepEqual(listedCommands(), ['ov help']);
+  } finally {
+    await view.dispose();
+  }
+  const reopened = await mount(transport, options);
+  try {
+    await reopened.press('Command history');
+    assert.deepEqual(listedCommands(), ['ov help']);
+  } finally {
+    await reopened.dispose();
+  }
+});

@@ -23,6 +23,7 @@ from openviking.config.vlm import VLMResolver
 from openviking.core.peer_id import safe_peer_id
 from openviking.message import Message
 from openviking.observability.log_safety import short_hash
+from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.session.memory.dataclass import (
@@ -55,6 +56,10 @@ from openviking.session.memory.patch_merge_context_provider import (
     PatchMergePatch,
 )
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
+from openviking.session.memory.tools import (
+    discardable_memory_directory_file,
+    memory_directory_entries,
+)
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils, next_memory_version
 from openviking.session.memory.utils.streaming_batcher import (
     StreamingBatcher,
@@ -127,6 +132,7 @@ class StreamingMemoryUpdateResult:
     apply_result: MemoryUpdateResult
     request_count: int
     metadata: dict[str, Any] = field(default_factory=dict)
+    directory_merge_results: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -208,6 +214,10 @@ class StreamingMemoryUpdater:
         )
         self._last_result = result
         scoped_result = scope_memory_update_result_to_submitter(result, request)
+        if request.operations.directory_merges:
+            scoped_result.directory_merge_results = await run_to_completion(
+                lambda: self._finish_directory_changes(request, scoped_result.apply_result)
+            )
         tracer.info(
             "StreamingMemoryUpdater submit finished "
             f"batch_id={result.metadata.get('batch_id')} "
@@ -223,6 +233,111 @@ class StreamingMemoryUpdater:
             console=self.config.trace_console,
         )
         return scoped_result
+
+    async def _finish_directory_changes(
+        self, request: MemoryUpdateRequest, result: MemoryUpdateResult
+    ) -> list[dict[str, Any]]:
+        from openviking.storage.queuefs.semantic_ops.directory_refresh import (
+            enqueue_directory_refresh,
+        )
+
+        fs, ctx = safe_get_viking_fs(), request.ctx
+        registry = request.memory_registry or self.registry or get_default_registry()
+        reports = []
+        deleted = set(result.deleted_uris)
+        written_directories = {uri.rsplit("/", 1)[0] for uri in result.written_uris}
+        unverified_sources = {
+            skip.uri.rpartition("/")[0]
+            for skip in result.skipped_operations
+            if skip.uri
+            and skip.reason_code == MemoryOperationSkipCode.DIRECTORY_REPLACEMENT_UNVERIFIED
+        }
+        plans = request.operations.directory_merges
+        directory_groups: dict[str, str] = {}
+        for plan in plans:
+            if plan._status == "pending":
+                # A merge into B and a subsequent rename of B share the same group.
+                group = plan.source_uri if plan.operation == "rename" else plan.target_uri
+                directory_groups[plan.source_uri] = group
+                directory_groups[plan.target_uri] = group
+        group_errors: Counter[str] = Counter()
+        for uri, _ in result.errors:
+            group = directory_groups.get(uri) or directory_groups.get(uri.rpartition("/")[0])
+            if group:
+                group_errors[group] += 1
+        for plan in plans:
+            source, target = plan.source_uri, plan.target_uri
+            moved = len(plan._moved_sources & deleted)
+            rename = plan.operation == "rename"
+            errors = group_errors[source if rename else target]
+            status, pruned, remaining = plan._status, False, []
+            if status == "pending":
+                root = source.rsplit("/", 1)[0]
+                try:
+                    async with self._apply_lock:
+                        # The parent exists, so the lock cannot recreate the source.
+                        lease = await fs._async_agfs.pathlock_acquire_tree(
+                            fs._uri_to_path(root, ctx=ctx),
+                            timeout_secs=_MEMORY_APPLY_LOCK_TIMEOUT_SECONDS,
+                        )
+                        try:
+                            if plan.is_case_only_merge:
+                                names = await memory_directory_entries(fs, root, ctx)
+                                if not names.get(source.rsplit("/", 1)[-1]) or not names.get(
+                                    target.rsplit("/", 1)[-1]
+                                ):
+                                    raise FileNotFoundError(source)
+                            stat = await fs.stat_raw(source, ctx=ctx)
+                            schema = registry.get(plan.memory_type)
+                            entries = (
+                                await memory_directory_entries(fs, source, ctx)
+                                if stat.get("isDir")
+                                else {}
+                            )
+                            for name, is_dir in sorted(entries.items()):
+                                uri = f"{source}/{name}"
+                                if is_dir or not await discardable_memory_directory_file(
+                                    fs, uri, name, schema, ctx
+                                ):
+                                    remaining.append(uri)
+                            if not stat.get("isDir"):
+                                remaining.append(source)
+                            if (
+                                not remaining
+                                and not errors
+                                and source not in unverified_sources
+                                and moved == len(plan._moved_sources)
+                            ):
+                                if rename and target not in written_directories:
+                                    await fs.mkdir(target, ctx=ctx, lease_ref=lease)
+                                await fs.rm(source, recursive=True, ctx=ctx, lease_ref=lease)
+                                pruned = True
+                        finally:
+                            await fs._async_agfs.pathlock_release(lease)
+                except Exception as exc:
+                    if not is_not_found_error(exc):
+                        logger.info(
+                            "Failed to finish memory directory operation: %s", type(exc).__name__
+                        )
+                        errors += 1
+                if pruned:
+                    await enqueue_directory_refresh(root, 1, ctx=ctx)
+                status = ("renamed" if rename else "merged") if pruned else "partial"
+            reports.append(
+                {
+                    "memory_type": plan.memory_type,
+                    "operation": plan.operation,
+                    "source_uri": source,
+                    "target_uri": target,
+                    "status": status,
+                    "moved": moved,
+                    "remaining": remaining,
+                    "conflicts": plan._conflicts,
+                    "pruned": pruned,
+                    "errors": errors,
+                }
+            )
+        return reports
 
     async def _submit_grouped_merge_request(
         self,
@@ -387,6 +502,7 @@ class StreamingMemoryUpdater:
                     errors=list(operations.errors or []),
                     resolved_links=merge_links,
                     delete_replacements=dict(getattr(operations, "delete_replacements", {}) or {}),
+                    directory_merges=operations.directory_merges,
                 ),
             )
         return append_request, merge_request
@@ -458,7 +574,7 @@ class StreamingMemoryUpdater:
     ) -> StreamingMemoryUpdateResult:
         # Compare only this group's schema, not unrelated types in the registry.
         # Plain value equality is sufficient for these small, transient batches.
-        by_template: list[tuple[dict | None, list[MemoryUpdateRequest]]] = []
+        by_template = []
         for request in requests:
             registry = request.memory_registry or self.registry
             schema = registry.get(group_key.memory_type) if registry is not None else None
@@ -466,12 +582,21 @@ class StreamingMemoryUpdater:
             if template is not None:
                 # Private rendering provenance is deliberately absent from model_dump.
                 template["_account_content_template"] = schema._account_content_template
+            # These destinations have already been chosen by the directory expansion.
+            # Keep the request separate from the model's cross-session patch merge.
+            key = (
+                template,
+                id(request)
+                if request.operations.directory_merges
+                or any(op.directory_migration for op in request.operations.upsert_operations)
+                else None,
+            )
             for existing, batch in by_template:
-                if existing == template:
+                if existing == key:
                     batch.append(request)
                     break
             else:
-                by_template.append((template, [request]))
+                by_template.append((key, [request]))
         batches = [batch for _, batch in by_template]
         _check_template_batch_conflicts(batches)
 
@@ -731,6 +856,9 @@ def split_request_by_merge_group(
     and applied.
     """
     operations = request.operations
+    case_merge_targets = {
+        plan.target_uri for plan in operations.directory_merges if plan.is_case_only_merge
+    }
     upsert_groups: dict[MemoryMergeGroupKey, list[ResolvedOperation]] = {}
     delete_groups: dict[MemoryMergeGroupKey, list[MemoryFile]] = {}
     passthrough_upserts: list[ResolvedOperation] = []
@@ -777,6 +905,19 @@ def split_request_by_merge_group(
                                 ).get(file.uri)
                             )
                         },
+                        directory_merges=[
+                            plan
+                            for plan in operations.directory_merges
+                            if (
+                                plan.is_case_only_merge
+                                or (
+                                    plan.operation == "rename"
+                                    and plan.source_uri in case_merge_targets
+                                )
+                            )
+                            and group_key.memory_type == plan.memory_type
+                            and group_key.peer_id == _peer_id_from_uri(plan.source_uri)
+                        ],
                     ),
                 ),
             )
@@ -2059,6 +2200,11 @@ def _operation_uri_set(operations: ResolvedOperations | None) -> set[str]:
         for file in list(getattr(operations, "delete_file_contents", []) or [])
         if getattr(file, "uri", None)
     )
+    uris.update(
+        old.uri
+        for op in operations.upsert_operations
+        if op.directory_migration and (old := op.old_memory_file_content) and old.uri
+    )
     return uris
 
 
@@ -2188,6 +2334,7 @@ def _combine_resolved_operations(
         combined.upsert_operations.extend(list(operations.upsert_operations or []))
         combined.delete_file_contents.extend(list(operations.delete_file_contents or []))
         combined.errors.extend(list(operations.errors or []))
+        combined.directory_merges.extend(operations.directory_merges)
         combined.resolved_links = merge_link_lists(
             combined.resolved_links,
             list(getattr(operations, "resolved_links", []) or []),
@@ -2243,13 +2390,7 @@ def _operation_lock_paths(
     viking_fs: Any | None,
     ctx: RequestContext,
 ) -> list[str]:
-    operation_uris = _operation_uri_set(operations)
-    uris = set(operation_uris)
-    for uri in operation_uris:
-        normalized_uri = str(uri).rstrip("/")
-        directory, separator, _ = normalized_uri.rpartition("/")
-        if separator and directory:
-            uris.add(f"{directory}/.overview.md")
+    uris = _operation_uri_set(operations)
     uris.update(_link_endpoint_uri_set(list(operations.resolved_links or [])))
     for deleted_uri, replacement_uri in dict(operations.delete_replacements or {}).items():
         if deleted_uri:
@@ -2269,49 +2410,6 @@ def _operation_lock_paths(
             if to_uri:
                 uris.add(str(to_uri))
     return _uri_lock_paths(uris, viking_fs, ctx)
-
-
-def _operation_tree_lock_paths(
-    operations: ResolvedOperations,
-    viking_fs: Any | None,
-    ctx: RequestContext,
-) -> list[str]:
-    """Tree-lock parent directories that may be emptied by this batch.
-
-    `generate_overview` follows any batch whose last file in a directory is removed with
-    a recursive rm of that directory, so the lease has to cover the parent. A same-dir
-    rename does not empty the parent (the target replaces the source in place), so those
-    can stay on exact locks.
-    """
-    replacements = dict(operations.delete_replacements or {})
-    directories: set[str] = set()
-    for source_uri, target_uri in replacements.items():
-        source_directory = str(source_uri).rstrip("/").rpartition("/")[0]
-        target_directory = str(target_uri).rstrip("/").rpartition("/")[0]
-        if source_directory and source_directory != target_directory:
-            directories.add(source_directory)
-    for memory_file in operations.delete_file_contents or []:
-        uri = getattr(memory_file, "uri", None)
-        if not uri:
-            continue
-        source_directory = str(uri).rstrip("/").rpartition("/")[0]
-        if not source_directory:
-            continue
-        replacement = replacements.get(str(uri))
-        if replacement:
-            replacement_directory = str(replacement).rstrip("/").rpartition("/")[0]
-            if replacement_directory == source_directory:
-                continue
-        directories.add(source_directory)
-    return _uri_lock_paths(directories, viking_fs, ctx)
-
-
-def _exclude_tree_covered_paths(exact_paths: set[str], tree_paths: set[str]) -> set[str]:
-    return {
-        path
-        for path in exact_paths
-        if not any(path == tree or path.startswith(f"{tree.rstrip('/')}/") for tree in tree_paths)
-    }
 
 
 async def _persisted_delete_relation_uris(
@@ -2353,25 +2451,15 @@ async def acquire_memory_operation_lease(
     # this before second-stage patch merging would present the same rename as
     # both an update patch and a delete patch.
     MemoryUpdater._materialize_uri_migrations(operations)
-    exact_paths = set(_operation_lock_paths(operations, viking_fs, ctx))
-    tree_paths = set(_operation_tree_lock_paths(operations, viking_fs, ctx))
-    exact_paths = _exclude_tree_covered_paths(exact_paths, tree_paths)
-    if not exact_paths and not tree_paths:
+    required_exact_paths = set(_operation_lock_paths(operations, viking_fs, ctx))
+    if not required_exact_paths:
         return None
 
-    required_exact_paths = set(exact_paths)
     for acquisition in range(1, _MEMORY_APPLY_LOCK_MAX_ACQUISITIONS + 1):
-        if tree_paths:
-            lease = await viking_fs._async_agfs.pathlock_acquire_exact_tree_batch(
-                sorted(required_exact_paths),
-                sorted(tree_paths),
-                timeout_secs=_MEMORY_APPLY_LOCK_TIMEOUT_SECONDS,
-            )
-        else:
-            lease = await viking_fs._async_agfs.pathlock_acquire_exact_batch(
-                sorted(required_exact_paths),
-                timeout_secs=_MEMORY_APPLY_LOCK_TIMEOUT_SECONDS,
-            )
+        lease = await viking_fs._async_agfs.pathlock_acquire_exact_batch(
+            sorted(required_exact_paths),
+            timeout_secs=_MEMORY_APPLY_LOCK_TIMEOUT_SECONDS,
+        )
         try:
             relation_uris = await _persisted_delete_relation_uris(
                 operations,
@@ -2381,7 +2469,6 @@ async def acquire_memory_operation_lease(
             expanded_exact_paths = required_exact_paths | set(
                 _uri_lock_paths(relation_uris, viking_fs, ctx)
             )
-            expanded_exact_paths = _exclude_tree_covered_paths(expanded_exact_paths, tree_paths)
         except BaseException:
             await viking_fs._async_agfs.pathlock_release(lease)
             raise

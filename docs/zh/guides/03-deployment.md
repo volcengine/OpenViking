@@ -6,7 +6,7 @@ OpenViking 以 HTTP 服务运行。安装服务端之前，先选择由谁运行
 
 | 服务方式 | 你需要准备什么 |
 | --- | --- |
-| [BytePlus 托管 OpenViking](27-byteplus-setup.md) | 使用 BytePlus OpenViking 服务地址和 API Key 连接，无需安装本地服务端。 |
+| [BytePlus 托管 OpenViking](27-byteplus-setup.md) | 使用实例的 API Key 连接。配置向导会自动设置服务地址，无需安装本地服务端。 |
 | [火山引擎托管 OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment) | 在[控制台](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment)获取 API Key，用独立 CLI 连接，无需本地服务端或模型配置。 |
 | 团队已有服务或他人部署 | 向管理员获取服务地址和 user/admin key。 |
 | 自建 OpenViking | 按下文安装、配置和运行服务端。 |
@@ -430,7 +430,7 @@ curl http://localhost:1933/health
 
 # 就绪探针
 curl http://localhost:1933/ready
-# {"status":"ready","checks":{"agfs":{"status":"ok","checks":{"filesystem":"ok","multiwrite_sync":"not_supported"}},"vectordb":"ok","api_key_manager":"ok","embedding":"ok","ollama":"not_configured"}}
+# {"status":"ready","checks":{"agfs":{"status":"ok","checks":{"filesystem":"ok"}},"vectordb":"ok","api_key_manager":"ok","embedding":"ok","ollama":"not_configured"}}
 ```
 
 在 Kubernetes 中，使用 `/health` 作为存活探针，`/ready` 作为就绪探针。各项检查的含义见[系统 API](../api/07-system.md)。

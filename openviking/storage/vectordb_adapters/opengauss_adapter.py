@@ -14,7 +14,7 @@ Driver: any psycopg2-compatible driver.
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from openviking.observability.log_safety import short_hash
 from openviking.storage.expr import FilterExpr, Or
@@ -108,6 +108,21 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
     """
 
     mode = "opengauss"
+    supports_fulltext_grep = True
+
+    def prepare_upsert(self, data: Dict[str, Any]):
+        """Prepare one full record before taking its filesystem ACL lease."""
+        record = self._normalize_record_for_write(data)
+        return self.get_collection().prepare_upsert_data([record])
+
+    def upsert_prepared(self, prepared, acl_fields: Dict[str, Any]) -> list[str]:
+        from openviking.storage.acl import ACL_CONTEXT_FIELDS
+
+        if set(acl_fields) - ACL_CONTEXT_FIELDS:
+            raise ValueError("Prepared upsert can only overlay ACL fields")
+        collection = self.get_collection()
+        collection.upsert_prepared_data(prepared, self._normalize_record_for_write(acl_fields))
+        return [record[0] for record in prepared.records]
 
     def __init__(
         self,
@@ -439,11 +454,6 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
             raise
         finally:
             cursor.close()
-
-    def update_data(self, data_list: List[Dict[str, Any]]) -> list[str]:
-        normalized_records = [self._normalize_record_for_write(record) for record in data_list]
-        result = self.get_collection().update_data(normalized_records)
-        return list(result or [])
 
     def _existing_scalar_index_fields(self, og_coll: "OpenGaussCollection") -> list[str]:
         for source in (

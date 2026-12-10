@@ -287,15 +287,24 @@ class TestVikingFSURITraversalGuard:
         fs.agfs.mv.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_read_file_keeps_valid_uri_behavior(self) -> None:
+    @pytest.mark.parametrize("with_meta", [False, True])
+    async def test_read_file_keeps_valid_uri_behavior(self, with_meta: bool) -> None:
         fs = _make_viking_fs()
-        fs.agfs.stat = AsyncMock(return_value=MagicMock())
+        fs.agfs.stat = AsyncMock(return_value={"timestamp_version": 123})
         fs.agfs.read = AsyncMock(return_value=b"hello")
 
-        content = await fs.read_file("viking://resources/docs/guide.md")
-        assert content == "hello"
-        fs.agfs.stat.assert_called_once_with("/local/default/resources/docs/guide.md")
-        fs.agfs.read.assert_called_once_with("/local/default/resources/docs/guide.md")
+        result = await fs.read_file("viking://resources/docs/guide.md", with_meta=with_meta)
+        assert (result.content if with_meta else result) == "hello"
+        if with_meta:
+            assert result.meta == {"timestamp_version": 123}
+            fs.agfs.stat.assert_awaited_once_with(
+                "/local/default/resources/docs/guide.md",
+                fs_ctx={"account_id": "default"},
+                refresh=True,
+            )
+        else:
+            fs.agfs.stat.assert_not_awaited()
+        fs.agfs.read.assert_awaited_once_with("/local/default/resources/docs/guide.md")
 
     @pytest.mark.asyncio
     async def test_grep_propagates_agfs_errors_instead_of_falling_back(self) -> None:

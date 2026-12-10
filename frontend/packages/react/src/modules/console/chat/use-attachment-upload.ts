@@ -73,13 +73,27 @@ function createUploadOwner(
             if (!uploadId) throw new Error();
             finish({ status: 'ready', uploadId });
           })
-          .catch((error: unknown) =>
+          .catch((error: unknown) => {
+            const raw =
+              error instanceof Error
+                ? error.message.trim() || undefined
+                : undefined;
+            const requestId =
+              error &&
+              typeof error === 'object' &&
+              'requestId' in error &&
+              typeof (error as { requestId?: unknown }).requestId === 'string'
+                ? (error as { requestId: string }).requestId.trim()
+                : undefined;
+            const message =
+              raw && requestId && !raw.includes(requestId)
+                ? `${raw} (Request ID: ${requestId})`
+                : raw || (requestId ? `Request ID: ${requestId}` : undefined);
             finish({
               status: 'error',
-              errorMessage:
-                error instanceof Error ? error.message || undefined : undefined,
-            }),
-          );
+              errorMessage: message,
+            });
+          });
       }
     },
   };

@@ -1,3 +1,4 @@
+import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import { CopyAction } from './copy-action.js';
 import { useCodeTokens } from './code-tokens.js';
 import { resourceText } from './markdown-links.js';
@@ -12,7 +13,7 @@ export function MessageCodeBlock({
   code: string;
   language?: string;
   labels: VikingBotLabels;
-  onOpenUri?: (uri: string) => void;
+  onOpenUri?: (_uri: string) => void;
 }) {
   const matches =
     onOpenUri && /^(bash|shell|sh|text|txt)$/i.test(language)
@@ -25,16 +26,9 @@ export function MessageCodeBlock({
     cursor = match.end;
     return [
       before,
-      <a
-        key={match.start}
-        href={match.uri}
-        onClick={(event) => {
-          event.preventDefault();
-          onOpenUri?.(match.uri);
-        }}
-      >
+      <ResourceLink key={match.start} uri={match.uri} onOpenUri={onOpenUri}>
         {match.uri}
-      </a>,
+      </ResourceLink>,
     ];
   });
   return (

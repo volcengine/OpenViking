@@ -6,15 +6,17 @@ Tests for MemoryUpdater.
 
 import errno
 from copy import deepcopy
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from openviking.message import Message
-from openviking.message.part import TextPart, ToolPart
+from openviking.message.part import ImagePart, TextPart, ToolPart
 from openviking.pyagfs.exceptions import AGFSIoError
 from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.dataclass import (
+    DirectoryOperation,
     MemoryField,
     MemoryFile,
     MemoryOperationSkip,
@@ -39,14 +41,22 @@ from openviking.session.memory.merge_op import (
     SearchReplaceBlock,
     StrPatch,
 )
+from openviking.session.memory.streaming_memory_updater import (
+    MemoryUpdateRequest,
+    split_request_by_merge_group,
+)
 from openviking.session.memory.utils import (
     MemoryFileUtils,
     parse_memory_file_with_fields,
 )
 from openviking.storage.abstract_overview import parse_abstract_overview
+from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor
+from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 from openviking.system_assets import builtin_memory_templates_dir
 from openviking_cli.exceptions import ConflictError, NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
+from openviking_cli.utils.config.parser_config import SemanticConfig
+from tests.storage.test_abstract_overview_freshness import _FakeFS
 
 
 class TestMemoryUpdateResult:
@@ -164,6 +174,74 @@ class TestMemoryUpdater:
         assert len(unsplit_context.messages) == 1
         assert unsplit_context.messages[0] is messages[0]
         assert unsplit_context.chunk_meta == {}
+
+    def test_extract_context_splits_text_around_images_in_source_order(self):
+        image_before = ImagePart(url="https://example.invalid/before.png")
+        image_between = ImagePart(url="https://example.invalid/between.png", detail="high")
+        image_after = ImagePart(url="https://example.invalid/after.png")
+        first, second, third, fourth = (f"{letter * 110}\n" for letter in "abcd")
+        message = Message(
+            id="mixed",
+            role="assistant",
+            peer_id="browser",
+            created_at="2026-01-02T03:04:05Z",
+            parts=[
+                image_before,
+                TextPart(first + second),
+                image_between,
+                TextPart(third + fourth),
+                image_after,
+            ],
+        )
+        original_parts = list(message.parts)
+
+        context = ExtractContext([message])
+
+        assert [chunk.parts for chunk in context.messages] == [
+            [image_before, TextPart(first)],
+            [TextPart(second), image_between, TextPart(third)],
+            [TextPart(fourth), image_after],
+        ]
+        assert message.parts == original_parts
+        assert all(
+            (chunk.role, chunk.peer_id, chunk.created_at)
+            == (message.role, message.peer_id, message.created_at)
+            for chunk in context.messages
+        )
+        assert [context.chunk_meta[id(chunk)] for chunk in context.messages] == [
+            ChunkMeta(source_message_id="mixed", chunk_index=i, chunk_count=3) for i in range(3)
+        ]
+        assert context.read_message_ranges("1").elements == [context.messages[1:2]]
+        assert context.get_event_content("0-2", "summary", 0) == (
+            f"**assistant [peer=browser]**: {first}{second}{third}{fourth}"
+        )
+
+    @pytest.mark.parametrize(
+        "parts",
+        [
+            pytest.param([ImagePart(url="https://example.invalid/only.png")], id="image-only"),
+            pytest.param(
+                [TextPart("short"), ImagePart(url="https://example.invalid/short.png")],
+                id="short-mixed",
+            ),
+            pytest.param(
+                [
+                    TextPart("a" * 110 + "\n" + "b" * 110),
+                    ImagePart(url="https://example.invalid/tool.png"),
+                    ToolPart(tool_name="read"),
+                ],
+                id="mixed-with-tool",
+            ),
+        ],
+    )
+    def test_extract_context_keeps_unsplittable_mixed_messages(self, parts):
+        message = Message(id="mixed", role="user", parts=parts)
+
+        context = ExtractContext([message])
+
+        assert context.messages == [message]
+        assert context.messages[0] is message
+        assert context.chunk_meta == {}
 
     def test_extract_context_resource_event_content_hides_add_resource_fields(self):
         resource_uri = "viking://resources/images/2026/06/12/yueqian_jpeg"
@@ -342,250 +420,165 @@ class TestMemoryUpdater:
         assert updater._registry == registry
 
     @pytest.mark.asyncio
-    async def test_generate_overview_deletes_empty_overview_via_rm(self):
-        schema = MemoryTypeSchema(
-            memory_type="entities",
-            description="entity memory",
-            directory="viking://user/{{ user_space }}/memories/entities",
-            filename_template="{{ name }}.md",
-            fields=[],
-            overview_template="overview",
-        )
-        registry = MagicMock()
-        registry.get.return_value = schema
-
-        class FakeVikingFS:
-            def __init__(self):
-                self.rm_calls = []
-
-            async def ls(self, uri, show_all_hidden=False, ctx=None):
-                return [{"name": ".overview.md", "isDir": False}]
-
-            async def rm(self, uri, recursive=False, ctx=None, **kwargs):
-                self.rm_calls.append((uri, recursive))
-
-        viking_fs = FakeVikingFS()
-        updater = MemoryUpdater(registry=registry)
-        updater._get_viking_fs = MagicMock(return_value=viking_fs)
+    async def test_memory_changes_submit_one_refresh_per_directory(self):
+        updater = MemoryUpdater()
         ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.USER)
-
-        await updater.generate_overview(
-            "entities",
-            "viking://user/alice/memories/entities/动漫角色",
-            ctx,
-        )
-
-        assert viking_fs.rm_calls == [
-            (
-                "viking://user/alice/memories/entities/动漫角色/.overview.md",
-                False,
-            ),
-            ("viking://user/alice/memories/entities/动漫角色", True),
-        ]
-
-    @pytest.mark.asyncio
-    async def test_generate_overview_skips_deleted_directory(self):
-        schema = MemoryTypeSchema(
-            memory_type="entities",
-            description="entity memory",
-            directory="viking://user/{{ user_space }}/memories/entities",
-            filename_template="{{ name }}.md",
-            fields=[],
-            overview_template="overview",
-        )
-        registry = MagicMock()
-        registry.get.return_value = schema
-
-        class FakeVikingFS:
-            def __init__(self):
-                self.rm_calls = []
-
-            async def ls(self, uri, show_all_hidden=False, ctx=None):
-                raise NotFoundError(uri, "directory")
-
-            async def rm(self, uri, recursive=False, ctx=None):
-                self.rm_calls.append((uri, recursive))
-
-        viking_fs = FakeVikingFS()
-        updater = MemoryUpdater(registry=registry)
-        updater._get_viking_fs = MagicMock(return_value=viking_fs)
-        ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.USER)
-
-        await updater.generate_overview(
-            "entities",
-            "viking://user/alice/memories/entities/动漫角色",
-            ctx,
-        )
-
-        assert viking_fs.rm_calls == []
+        directory = "viking://user/alice/memories/events"
+        with patch(
+            "openviking.storage.queuefs.semantic_ops.directory_refresh.enqueue_directory_refresh",
+            new_callable=AsyncMock,
+        ) as submit:
+            await updater._submit_directory_changes({f"{directory}/a.md", f"{directory}/b.md"}, ctx)
+        submit.assert_awaited_once_with(directory, 2, ctx=ctx)
 
     @pytest.mark.asyncio
     async def test_generate_events_overview_without_extract_context_uses_summary_or_filename(self):
-        schema = MemoryTypeSchema(
-            memory_type="events",
-            description="event memory",
-            directory="viking://user/{{ user_space }}/memories/events",
-            filename_template="{{ event_name }}.md",
-            fields=[],
-            overview_template=(
-                "# Events Overview\n"
-                "{% for item in items %}\n"
-                "- [{{ item.file_content.summary|default(item.file_name, true) }}](./{{ item.file_name }})\n"
-                "{% endfor %}"
-            ),
-        )
-        registry = MagicMock()
-        registry.get.return_value = schema
-
         directory = "viking://user/alice/memories/events/2026/06/16"
-        event_uri = f"{directory}/kept_event.md"
-        plain_event_uri = f"{directory}/plain_event.md"
-        overview_uri = f"{directory}/.overview.md"
-
-        class FakeVikingFS:
-            def __init__(self):
-                self.store = {
-                    event_uri: MemoryFileUtils.write(
-                        MemoryFile(
-                            uri=event_uri,
-                            content="Summary: kept event",
-                            memory_type="events",
-                            extra_fields={
-                                "event_name": "kept_event",
-                                "summary": "kept event",
-                                "ranges": "0",
-                            },
-                        )
-                    ),
-                    plain_event_uri: "Plain event first sentence. More detail on the same line.",
-                    overview_uri: (
-                        "# Events Overview\n"
-                        "**Date:** 2026/06/16\n"
-                        "- [deleted event](./deleted_event.md)\n"
-                    ),
-                }
-
-            async def ls(self, uri, show_all_hidden=False, ctx=None):
-                return [
-                    {"name": "kept_event.md", "isDir": False},
-                    {"name": "plain_event.md", "isDir": False},
-                    {"name": ".overview.md", "isDir": False},
-                ]
-
-            async def read_file(self, uri, ctx=None):
-                return self.store[uri]
-
-            async def write_file(self, uri, content, ctx=None, **kwargs):
-                self.store[uri] = content
-
-        viking_fs = FakeVikingFS()
-        updater = MemoryUpdater(registry=registry)
-        updater._get_viking_fs = MagicMock(return_value=viking_fs)
-        ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.USER)
-
-        with patch(
-            "openviking.utils.embedding_utils.vectorize_directory_meta",
-            new_callable=AsyncMock,
-        ) as vectorize_directory_meta:
-            generated = await updater.generate_overview(
-                "events", directory, ctx, extract_context=None
-            )
-
-        assert generated is True
-        vectorize_directory_meta.assert_awaited_once_with(
-            uri=directory,
-            abstract="",
-            overview=(
-                "# Events Overview\n\n"
-                "- [kept event](./kept_event.md)\n\n"
-                "- [plain_event.md](./plain_event.md)"
+        event_uri = f"{directory}/kept.md"
+        files = {
+            event_uri: MemoryFileUtils.write(
+                MemoryFile(
+                    uri=event_uri,
+                    content="Kept event.",
+                    memory_type="events",
+                    extra_fields={"summary": "kept event"},
+                )
             ),
-            context_type="memory",
-            ctx=ctx,
-            include_abstract=False,
-        )
+            f"{directory}/plain.md": "Plain event.",
+        }
 
-        document = parse_abstract_overview(viking_fs.store[overview_uri])
-        assert document.metadata["generated_by"] == {
-            "component": "MemoryUpdater",
-            "trigger": "memory_update",
-        }
-        assert document.metadata["freshness"] == {
-            "total_entries": 2,
-            "sampled_entries": 2,
-            "unsampled_entries": 0,
-            "pending_child_changes": 0,
-        }
-        assert "**Date:**" not in document.body
-        assert "- [kept event](./kept_event.md)" in document.body
-        assert "- [plain_event.md](./plain_event.md)" in document.body
-        assert "deleted_event.md" not in document.body
+        async def read_file(uri, **kwargs):
+            if uri not in files:
+                raise FileNotFoundError(uri)
+            return files[uri]
+
+        template = "# Events Overview\n{% for item in items %}\n- [{{ item.file_content.summary|default(item.file_name, true) }}](./{{ item.file_name }})\n{% endfor %}"
+        registry = MemoryTypeRegistry(load_schemas=False)
+        registry.load_from_yaml(str(builtin_memory_templates_dir() / "events.yaml"))
+        schema = registry.get("events")
+        schema.overview_template = template
+        schema.abstract_template = "Event memories."
+        model = AsyncMock(side_effect=AssertionError("directory refresh must use stored fields"))
+        processor = SemanticProcessor(vlm_resolver=SimpleNamespace(get_vlm=model))
+        ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.USER)
+        with (
+            patch(
+                "openviking.storage.queuefs.semantic_processor.get_viking_fs",
+                return_value=SimpleNamespace(read_file=read_file),
+            ),
+            patch(
+                "openviking.session.memory.memory_type_registry.get_default_registry",
+                return_value=registry,
+            ),
+            patch(
+                "openviking.storage.queuefs.semantic_processor.get_openviking_config",
+                return_value=SimpleNamespace(
+                    semantic=SemanticConfig(), output_language_override="en"
+                ),
+            ),
+        ):
+            result = await processor._generate_directory_semantics(
+                directory,
+                [
+                    {"name": "kept.md", "summary": "Kept event."},
+                    {"name": "plain.md", "summary": "Plain event."},
+                ],
+                [],
+                ctx=ctx,
+                total_entries=2,
+            )
+        assert result.abstract == "Event memories."
+        assert "- [kept event](./kept.md)" in result.overview
+        assert "- [plain.md](./plain.md)" in result.overview
+        assert "Directory navigation" in result.overview
+        assert "Access guide" in result.overview
+        assert "# Events Overview" not in result.overview
+        model.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_generate_overview_template_fallbacks_for_builtin_memories(self):
+    async def test_memory_refresh_uses_builtin_directory_templates_without_model(self):
         registry = MemoryTypeRegistry(load_schemas=False)
         memory_dir = builtin_memory_templates_dir()
-        registry.load_from_yaml(str(memory_dir / "cases.yaml"))
-        registry.load_from_yaml(str(memory_dir / "entities.yaml"))
-        registry.load_from_yaml(str(memory_dir / "preferences.yaml"))
-
-        case_dir = "viking://user/alice/memories/cases"
-        case_uri = f"{case_dir}/merged_case.md"
-        case_overview_uri = f"{case_dir}/.overview.md"
-        entity_dir = "viking://user/alice/memories/entities/动漫角色"
-        entity_uri = f"{entity_dir}/越前龙马.md"
-        entity_overview_uri = f"{entity_dir}/.overview.md"
-        preference_dir = "viking://user/alice/memories/preferences/alice"
-        preference_uri = f"{preference_dir}/workflow.md"
-        preference_overview_uri = f"{preference_dir}/.overview.md"
-
-        class FakeVikingFS:
-            def __init__(self):
-                self.store = {
-                    case_uri: "Merged into another case.",
-                    entity_uri: "A tennis character.",
-                    preference_uri: "Prefers concise updates.",
-                }
-
-            async def ls(self, uri, show_all_hidden=False, ctx=None):
-                if uri == case_dir:
-                    return [{"name": "merged_case.md", "isDir": False}]
-                if uri == entity_dir:
-                    return [{"name": "越前龙马.md", "isDir": False}]
-                if uri == preference_dir:
-                    return [{"name": "workflow.md", "isDir": False}]
-                return []
-
-            async def read_file(self, uri, ctx=None):
-                return self.store[uri]
-
-            async def write_file(self, uri, content, ctx=None, **kwargs):
-                self.store[uri] = content
-
-        viking_fs = FakeVikingFS()
-        updater = MemoryUpdater(registry=registry)
-        updater._get_viking_fs = MagicMock(return_value=viking_fs)
         ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.USER)
+        model = AsyncMock(side_effect=AssertionError("directory refresh must use stored fields"))
+        processor = SemanticProcessor(vlm_resolver=SimpleNamespace(get_vlm=model))
+        processor._vectorize_directory = AsyncMock(return_value={0, 1})
+        processor._vectorize_single_file = AsyncMock(
+            side_effect=AssertionError("directory refresh must not index the memory file again")
+        )
+        cases = [
+            ("cases", "cases", "merged_case.md", "Merged into another case.", "Past problems"),
+            ("entities", "entities/动漫角色", "越前龙马.md", "A tennis character.", "动漫角色"),
+            (
+                "preferences",
+                "preferences/alice",
+                "workflow.md",
+                "Prefers concise updates.",
+                "Long-term preferences for alice",
+            ),
+        ]
+        for memory_type, relative_dir, filename, content, abstract in cases:
+            registry.load_from_yaml(str(memory_dir / f"{memory_type}.yaml"))
+            directory = f"viking://user/alice/memories/{relative_dir}"
+            file_uri = f"{directory}/{filename}"
 
-        with patch(
-            "openviking.utils.embedding_utils.vectorize_directory_meta",
-            new_callable=AsyncMock,
-        ) as vectorize_directory_meta:
-            await updater.generate_overview("cases", case_dir, ctx, extract_context=None)
-            await updater.generate_overview("entities", entity_dir, ctx, extract_context=None)
-            await updater.generate_overview(
-                "preferences", preference_dir, ctx, extract_context=None
-            )
+            class MemoryFS(_FakeFS):
+                async def read_file(self, uri, ctx=None):
+                    if uri not in self.files:
+                        raise FileNotFoundError(uri)
+                    return self.files[uri]
 
-        assert vectorize_directory_meta.await_count == 3
-
-        assert "- [merged_case.md](./merged_case.md)" in viking_fs.store[case_overview_uri]
-        assert "no such element" not in viking_fs.store[case_overview_uri]
-        assert "**Category:** 动漫角色" in viking_fs.store[entity_overview_uri]
-        assert "- [越前龙马.md](./越前龙马.md)" in viking_fs.store[entity_overview_uri]
-        assert "**User:** alice" in viking_fs.store[preference_overview_uri]
-        assert "**Topic:** workflow.md" in viking_fs.store[preference_overview_uri]
-        assert "- [workflow.md](./workflow.md)" in viking_fs.store[preference_overview_uri]
+            fs = MemoryFS({file_uri: content})
+            fs.exists = AsyncMock(return_value=True)
+            fs.ls = AsyncMock(return_value=[{"name": filename, "isDir": False}])
+            config = SimpleNamespace(semantic=SemanticConfig(), output_language_override="en")
+            # A delete refresh does not carry a changed-file list. It still
+            # needs the sampled files that remain in the directory.
+            changes = None if memory_type == "entities" else {"modified": [file_uri]}
+            with (
+                patch(
+                    "openviking.storage.queuefs.semantic_processor.get_viking_fs",
+                    return_value=fs,
+                ),
+                patch(
+                    "openviking.storage.queuefs.semantic_executor.get_viking_fs",
+                    return_value=fs,
+                ),
+                patch(
+                    "openviking.storage.queuefs.semantic_processor.get_openviking_config",
+                    return_value=config,
+                ),
+                patch(
+                    "openviking.session.memory.memory_type_registry.get_default_registry",
+                    return_value=registry,
+                ),
+                patch(
+                    "openviking.storage.queuefs.semantic_executor.get_openviking_config",
+                    return_value=config,
+                ),
+            ):
+                executor = SemanticTreeExecutor(
+                    processor,
+                    "memory",
+                    1,
+                    ctx,
+                    target_uri=directory,
+                    recursive=False,
+                    incremental_update=changes is not None,
+                    changes=changes,
+                    generation_trigger="directory_refresh",
+                )
+                await executor.run(directory)
+            overview = parse_abstract_overview(fs.files[f"{directory}/.overview.md"]).body
+            l0 = parse_abstract_overview(fs.files[f"{directory}/.abstract.md"])
+            assert filename in overview
+            assert "no such element" not in overview
+            assert abstract in l0.body
+            assert abstract in overview
+            assert l0.metadata["maintenance"] == "manual"
+            assert "Access guide" in overview
+        model.assert_not_awaited()
+        processor._vectorize_single_file.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_apply_operations_preserves_pre_resolved_multi_uris_for_new_page_ids(self):
@@ -602,7 +595,7 @@ class TestMemoryUpdater:
         updater._get_viking_fs = MagicMock(return_value=MagicMock())
         updater._apply_upsert = AsyncMock(return_value=None)
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
 
         alice_uri = "viking://user/alice/memories/entities/SharedFact.md"
         bob_uri = "viking://user/bob/memories/entities/SharedFact.md"
@@ -656,7 +649,7 @@ class TestMemoryUpdater:
         updater._apply_upsert = AsyncMock(return_value=None)
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
 
         resolved_uri = "viking://user/alice/memories/events/resolved.md"
         operations = ResolvedOperations(
@@ -694,7 +687,7 @@ class TestMemoryUpdater:
         updater._apply_upsert = AsyncMock(return_value=None)
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
         operation = ResolvedOperation(
             memory_fields={"peer_id": "web-visitor-alice"},
             memory_type="preferences",
@@ -747,7 +740,7 @@ class TestMemoryUpdater:
         updater._apply_delete = AsyncMock()
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
 
         resolved_uri = "viking://user/alice/memories/events/resolved.md"
         old_uri = "viking://user/alice/memories/events/old.md"
@@ -792,7 +785,7 @@ class TestMemoryUpdater:
         updater._apply_delete = AsyncMock()
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
         old_uri = "viking://user/alice/memories/preferences/old.md"
         operations = ResolvedOperations(
             upsert_operations=[
@@ -830,7 +823,6 @@ class TestMemoryUpdater:
         memory_type = "preferences"
         schema_directory = "viking://user/{{ user_space }}/memories/preferences"
         resolved_uri = "viking://user/alice/memories/preferences/theme.md"
-        expected_directory = "viking://user/alice/memories/preferences"
         schema = MemoryTypeSchema(
             memory_type=memory_type,
             description=f"{memory_type} memory",
@@ -846,7 +838,7 @@ class TestMemoryUpdater:
         updater._get_viking_fs = MagicMock(return_value=MagicMock())
         updater._apply_upsert = AsyncMock(return_value=False)
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
 
         resolved = ResolvedOperations(
             upsert_operations=[
@@ -868,12 +860,9 @@ class TestMemoryUpdater:
         result = await updater.apply_operations(operations=resolved, ctx=ctx)
 
         assert result.written_uris == [resolved_uri]
-        updater.generate_overview.assert_awaited_once_with(
-            memory_type,
-            expected_directory,
+        updater._submit_directory_changes.assert_awaited_once_with(
+            {resolved_uri},
             ctx,
-            None,
-            lease_ref=None,
         )
 
     @pytest.mark.asyncio
@@ -894,7 +883,7 @@ class TestMemoryUpdater:
 
         updater = MemoryUpdater(registry=registry)
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
 
         mock_viking_fs = MagicMock()
 
@@ -970,7 +959,7 @@ class TestMemoryUpdater:
         updater._apply_upsert = AsyncMock(return_value=None)
         updater._apply_delete = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
 
         resolved = ResolvedOperations(
             upsert_operations=[
@@ -1070,7 +1059,7 @@ class TestMemoryUpdater:
         updater._apply_upsert = AsyncMock(return_value=None)
         updater._apply_delete = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
 
         resolved = ResolvedOperations(
             upsert_operations=[
@@ -1193,7 +1182,7 @@ class TestMemoryUpdater:
         updater._get_viking_fs = MagicMock(return_value=mock_viking_fs)
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
         operations = ResolvedOperations(
             upsert_operations=[
                 ResolvedOperation(
@@ -1279,7 +1268,7 @@ class TestMemoryUpdater:
         updater._get_viking_fs = MagicMock(return_value=mock_viking_fs)
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
         operations = ResolvedOperations(
             upsert_operations=[
                 ResolvedOperation(
@@ -1334,8 +1323,84 @@ class TestMemoryUpdater:
         updater._apply_upsert.assert_not_awaited()
         updater._apply_delete.assert_not_awaited()
 
+    @staticmethod
+    def _case_only_cards(kind: str = "entities"):
+        if kind == "entities":
+            src_dir, dst_dir, identity, dir_field, fname = (
+                "Tools",
+                "tools",
+                {"name": "probe"},
+                "category",
+                "probe.md",
+            )
+        else:
+            src_dir, dst_dir, identity, dir_field, fname = (
+                "Alice",
+                "alice",
+                {"topic": "coffee"},
+                "user",
+                "coffee.md",
+            )
+        root = f"viking://user/u/memories/{kind}"
+        source = MemoryFile(
+            uri=f"{root}/{src_dir}/{fname}",
+            memory_type=kind,
+            content="Shared fact.",
+            extra_fields={**identity, dir_field: src_dir, "version": 1},
+        )
+        target = MemoryFile(
+            uri=f"{root}/{dst_dir}/{fname}",
+            memory_type=kind,
+            content="Shared fact.",
+            extra_fields={**identity, dir_field: dst_dir, "version": 1},
+        )
+        return source, target
+
+    @staticmethod
+    def _case_only_writer(source: MemoryFile, target: MemoryFile, *, aliases=False, lease=True):
+        source_dir, target_dir = source.uri.rsplit("/", 1)[0], target.uri.rsplit("/", 1)[0]
+        registry = MemoryTypeRegistry(load_schemas=False)
+        registry.load_from_yaml(str(builtin_memory_templates_dir() / f"{source.memory_type}.yaml"))
+        ctx = RequestContext(user=UserIdentifier("acc", "u"), role=Role.USER)
+        files = {target.uri: MemoryFileUtils.write(target)}
+        if not aliases:
+            files[source.uri] = MemoryFileUtils.write(source)
+        key = (lambda u: u.casefold()) if aliases else (lambda u: u)
+
+        def read_file(uri: str, **_):
+            if key(uri) not in files:
+                raise FileNotFoundError(uri)
+            return files[key(uri)]
+
+        fs = MagicMock()
+        fs._uri_to_path.side_effect = lambda uri, **_: uri
+        fs._normalize_ls_entry.side_effect = lambda entry: entry
+        fs._ls_entries = AsyncMock(
+            return_value=[
+                {"name": u.rsplit("/", 1)[-1], "isDir": True}
+                for u in ([target_dir] if aliases else [source_dir, target_dir])
+            ]
+        )
+        fs.read_file = AsyncMock(side_effect=read_file)
+        fs.write_file = AsyncMock(side_effect=lambda u, c, **_: files.__setitem__(key(u), c))
+        fs.rm = AsyncMock(side_effect=lambda u, **_: files.pop(key(u)))
+        updater = MemoryUpdater(registry=registry, transaction_handle=object() if lease else None)
+        updater._viking_fs = fs
+        updater._submit_directory_changes = AsyncMock()
+        plan = DirectoryOperation(source_uri=source_dir, target_uri=target_dir)
+        plan._replacement_targets[source.uri] = target.model_copy(deep=True)
+        ops = ResolvedOperations(
+            upsert_operations=[],
+            delete_file_contents=[source],
+            delete_replacements={source.uri: target.uri},
+            directory_merges=[plan],
+            errors=[],
+        )
+        return updater, ops, ctx, fs, files
+
     @pytest.mark.asyncio
     async def test_apply_operations_rejects_case_only_uri_rename(self):
+        # 1. Ordinary case-only rename without a directory merge plan is rejected.
         source_uri = "viking://user/u/memories/entities/person/Alice.md"
         target_uri = "viking://user/u/memories/entities/person/alice.md"
         old_file = MemoryFile(uri=source_uri, memory_type="entities", content="source")
@@ -1367,6 +1432,72 @@ class TestMemoryUpdater:
         updater._apply_upsert.assert_not_awaited()
         updater._apply_delete.assert_not_awaited()
 
+        # 2. Case-only directory migration moves a card when destination does not exist.
+        source, target = self._case_only_cards("entities")
+        updater, ops, ctx, _, files = self._case_only_writer(source, target)
+        del files[target.uri]
+        ops.directory_merges[0]._replacement_targets.clear()
+        ops.delete_file_contents, ops.delete_replacements = [], {}
+        ops.upsert_operations = [
+            ResolvedOperation(
+                old_memory_file_content=source,
+                memory_type="entities",
+                uris=[target.uri],
+                memory_fields={"category": "tools"},
+                directory_migration=True,
+            )
+        ]
+        move_res = await updater.apply_operations(ops, ctx)
+        assert move_res.errors == []
+        assert move_res.written_uris == [target.uri]
+        assert move_res.deleted_uris == [source.uri]
+        assert MemoryFileUtils.read(files[target.uri], uri=target.uri).content == source.content
+
+        # 3. Chained case-only merge + rename checks original target through split_request_by_merge_group.
+        renamed_dir = "viking://user/u/memories/entities/archive_tools"
+        renamed_uri = f"{renamed_dir}/probe.md"
+        for target_changed in (True, False):
+            source, target = self._case_only_cards("entities")
+            target = target.model_copy(update={"content": f"{source.content}\nAdditional fact."})
+            updater, ops, ctx, _, files = self._case_only_writer(source, target)
+            ops.directory_merges.append(
+                DirectoryOperation(
+                    source_uri=target.uri.rsplit("/", 1)[0],
+                    target_uri=renamed_dir,
+                    operation="rename",
+                )
+            )
+            ops.delete_replacements[source.uri] = renamed_uri
+            ops.upsert_operations = [
+                ResolvedOperation(
+                    old_memory_file_content=target,
+                    memory_type="entities",
+                    uris=[renamed_uri],
+                    memory_fields={"category": "archive_tools"},
+                    directory_migration=True,
+                )
+            ]
+            if target_changed:
+                files[target.uri] = MemoryFileUtils.write(
+                    target.model_copy(update={"content": "Newer target content."})
+                )
+            before = files.copy()
+            [(_, request)] = split_request_by_merge_group(
+                MemoryUpdateRequest(operations=ops, messages=[], ctx=ctx)
+            )
+            chained = await updater.apply_operations(request.operations, ctx)
+            assert chained.errors == []
+            if target_changed:
+                assert chained.deleted_uris == [] and chained.written_uris == []
+                assert files == before
+            else:
+                assert set(chained.deleted_uris) == {source.uri, target.uri}
+                assert chained.written_uris == [renamed_uri] and set(files) == {renamed_uri}
+                assert (
+                    MemoryFileUtils.read(files[renamed_uri], uri=renamed_uri).content
+                    == target.content
+                )
+
     @pytest.mark.asyncio
     async def test_apply_operations_keeps_source_when_rename_write_fails(self):
         source_uri = "viking://user/u/memories/entities/person/阿珍.md"
@@ -1380,7 +1511,7 @@ class TestMemoryUpdater:
         updater._apply_delete = AsyncMock()
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
         operations = ResolvedOperations(
             upsert_operations=[
                 ResolvedOperation(
@@ -1435,7 +1566,7 @@ class TestMemoryUpdater:
         updater._apply_delete = AsyncMock()
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
         operations = ResolvedOperations(
             upsert_operations=[
                 ResolvedOperation(
@@ -1525,7 +1656,7 @@ class TestMemoryUpdater:
         updater._apply_delete = AsyncMock()
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
         operations = ResolvedOperations(
             upsert_operations=[
                 ResolvedOperation(
@@ -1602,7 +1733,7 @@ class TestMemoryUpdater:
         updater._apply_delete = AsyncMock()
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
         operations = ResolvedOperations(
             upsert_operations=[
                 ResolvedOperation(
@@ -1710,7 +1841,7 @@ class TestMemoryUpdater:
         updater._validate_uri_migrations = AsyncMock(return_value=[])
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
 
         operations = ResolvedOperations(
             upsert_operations=[
@@ -1755,7 +1886,7 @@ class TestMemoryUpdater:
         updater._apply_delete = AsyncMock()
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
         operations = ResolvedOperations(
             upsert_operations=[],
             delete_file_contents=[source_file],
@@ -1782,7 +1913,7 @@ class TestMemoryUpdater:
         updater._apply_delete = AsyncMock()
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
         operations = ResolvedOperations(
             upsert_operations=[],
             delete_file_contents=[first, second],
@@ -1800,6 +1931,7 @@ class TestMemoryUpdater:
 
     @pytest.mark.asyncio
     async def test_apply_operations_rejects_case_only_explicit_replacement(self):
+        # 1. Ordinary case-only explicit replacement without directory merge is rejected.
         source_uri = "viking://user/u/memories/entities/person/Alice.md"
         target_uri = "viking://user/u/memories/entities/person/alice.md"
         source = MemoryFile(uri=source_uri, memory_type="entities", content="source")
@@ -1810,7 +1942,7 @@ class TestMemoryUpdater:
         updater._apply_delete = AsyncMock()
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
         operations = ResolvedOperations(
             upsert_operations=[
                 ResolvedOperation(
@@ -1831,6 +1963,132 @@ class TestMemoryUpdater:
         assert any("Case-only" in str(error) for _uri, error in result.errors)
         updater._apply_delete.assert_not_awaited()
 
+        # 2. Case-only directory merge retains a verified superset target without rewriting.
+        src, dst = self._case_only_cards("entities")
+        dst = dst.model_copy(update={"content": f"{dst.content}\nAdditional fact."})
+        updater, ops, ctx, fs, files = self._case_only_writer(src, dst)
+        target_before = files[dst.uri]
+        keep_res = await updater.apply_operations(ops, ctx)
+        assert keep_res.errors == [] and keep_res.deleted_uris == [src.uri]
+        assert files == {dst.uri: target_before}
+        fs.write_file.assert_not_awaited()
+
+        # 3. Failed destination StrPatch keeps source; matching patch edits target then deletes source.
+        for patch_matches in (False, True):
+            src, dst = self._case_only_cards("entities")
+            src = src.model_copy(update={"content": "A distinct fact."})
+            updater, ops, ctx, fs, files = self._case_only_writer(src, dst)
+            before = files.copy()
+            merged_content = f"{dst.content}\n{src.content}"
+            ops.upsert_operations = [
+                ResolvedOperation(
+                    old_memory_file_content=dst,
+                    memory_type="entities",
+                    uris=[dst.uri],
+                    memory_fields={
+                        "content": StrPatch(
+                            blocks=[
+                                SearchReplaceBlock(
+                                    search=dst.content if patch_matches else "Missing text.",
+                                    replace=merged_content,
+                                )
+                            ]
+                        )
+                    },
+                )
+            ]
+            patch_res = await updater.apply_operations(ops, ctx)
+            if patch_matches:
+                assert patch_res.errors == [] and patch_res.edited_uris == [dst.uri]
+                assert patch_res.deleted_uris == [src.uri] and set(files) == {dst.uri}
+                assert MemoryFileUtils.read(files[dst.uri], uri=dst.uri).content == merged_content
+            else:
+                assert patch_res.edited_uris == [] and patch_res.deleted_uris == []
+                assert {uri for uri, _ in patch_res.errors} == {src.uri, dst.uri}
+                assert files == before and fs.rm.await_count == 0 and fs.write_file.await_count == 0
+
+        # 4. Unverified guards (aliasing, missing lease/snapshot, schema field drift) skip
+        # deletion cleanly without error, and stale target still lets ordinary writes commit.
+        expected_skip = [(src.uri, MemoryOperationSkipCode.DIRECTORY_REPLACEMENT_UNVERIFIED)]
+        for aliases, lease, drop_snapshot in (
+            (True, True, False),
+            (False, False, False),
+            (False, True, True),
+        ):
+            src, dst = self._case_only_cards("entities")
+            updater, ops, ctx, fs, files = self._case_only_writer(
+                src, dst, aliases=aliases, lease=lease
+            )
+            if drop_snapshot:
+                ops.directory_merges[0]._replacement_targets.clear()
+            before = files.copy()
+            guard_res = await updater.apply_operations(ops, ctx)
+            assert guard_res.deleted_uris == [] and guard_res.errors == []
+            assert [(s.uri, s.reason_code) for s in guard_res.skipped_operations] == expected_skip
+            assert files == before and fs.rm.await_count == 0
+
+        src, dst = self._case_only_cards("entities")
+        src.extra_fields["source_reference"] = "original"
+        updater, ops, ctx, fs, files = self._case_only_writer(src, dst)
+        updater._registry.get("entities").fields.append(
+            MemoryField(name="source_reference", field_type=FieldType.STRING)
+        )
+        files[src.uri] = MemoryFileUtils.write(
+            src.model_copy(update={"extra_fields": {**src.extra_fields, "source_reference": "new"}})
+        )
+        ops.upsert_operations = [
+            ResolvedOperation(
+                old_memory_file_content=dst,
+                memory_type="entities",
+                uris=[dst.uri],
+                memory_fields={"content": "Combined facts."},
+            )
+        ]
+        drift_before = files.copy()
+        drift_res = await updater.apply_operations(ops, ctx)
+        assert drift_res.deleted_uris == [] and drift_res.errors == []
+        assert [(s.uri, s.reason_code) for s in drift_res.skipped_operations] == expected_skip
+        assert files == drift_before and fs.rm.await_count == 0
+
+        src, dst = self._case_only_cards("preferences")
+        dst = dst.model_copy(update={"content": f"{src.content}\nAdditional fact."})
+        updater, ops, ctx, _, files = self._case_only_writer(src, dst)
+        files[dst.uri] = MemoryFileUtils.write(dst.model_copy(update={"content": "Newer target."}))
+        dir_snapshot = files.copy()
+        root = "viking://user/u/memories/preferences/bob"
+        new_uri, existing_uri = f"{root}/planning.md", f"{root}/review.md"
+        existing = MemoryFile(
+            uri=existing_uri,
+            memory_type="preferences",
+            content="Existing.",
+            extra_fields={"user": "bob", "topic": "review"},
+        )
+        files[existing_uri] = MemoryFileUtils.write(existing)
+        ops.upsert_operations = [
+            ResolvedOperation(
+                memory_type="preferences",
+                uris=[new_uri],
+                memory_fields={"user": "bob", "topic": "planning", "content": "New fact."},
+            ),
+            ResolvedOperation(
+                old_memory_file_content=existing,
+                memory_type="preferences",
+                uris=[existing_uri],
+                memory_fields={"content": "Updated fact."},
+            ),
+        ]
+        batch_res = await updater.apply_operations(ops, ctx)
+        assert batch_res.errors == [] and batch_res.deleted_uris == []
+        assert [(s.uri, s.reason_code) for s in batch_res.skipped_operations] == [
+            (src.uri, MemoryOperationSkipCode.DIRECTORY_REPLACEMENT_UNVERIFIED)
+        ]
+        assert {u: files[u] for u in dir_snapshot} == dir_snapshot
+        assert new_uri in batch_res.written_uris and existing_uri in batch_res.edited_uris
+        assert MemoryFileUtils.read(files[new_uri], uri=new_uri).content == "New fact."
+        assert (
+            MemoryFileUtils.read(files[existing_uri], uri=existing_uri).content == "Updated fact."
+        )
+
     @pytest.mark.asyncio
     async def test_apply_operations_keeps_source_when_link_migration_fails(self):
         source_uri = "viking://user/u/memories/entities/person/阿珍.md"
@@ -1845,7 +2103,7 @@ class TestMemoryUpdater:
         updater._apply_delete = AsyncMock()
         updater._sync_resource_refs_for_result = AsyncMock()
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
         operations = ResolvedOperations(
             upsert_operations=[
                 ResolvedOperation(
@@ -1905,7 +2163,7 @@ class TestMemoryUpdater:
         updater = MemoryUpdater(registry=registry)
         updater._get_viking_fs = MagicMock(return_value=mock_viking_fs)
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
 
         operations = ResolvedOperations(
             upsert_operations=[
@@ -1980,7 +2238,7 @@ class TestMemoryUpdater:
         updater = MemoryUpdater(registry=registry)
         updater._get_viking_fs = MagicMock(return_value=mock_viking_fs)
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
 
         operations = ResolvedOperations(
             upsert_operations=[
@@ -2051,7 +2309,7 @@ class TestMemoryUpdater:
         updater._vectorize_memories = AsyncMock(
             side_effect=assert_vectorized_after_resource_ref_sync
         )
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
 
         operations = ResolvedOperations(
             upsert_operations=[
@@ -2115,7 +2373,7 @@ class TestMemoryUpdater:
         updater = MemoryUpdater(registry=registry)
         updater._get_viking_fs = MagicMock(return_value=mock_viking_fs)
         updater._vectorize_memories = AsyncMock()
-        updater.generate_overview = AsyncMock()
+        updater._submit_directory_changes = AsyncMock()
 
         operations = ResolvedOperations(
             upsert_operations=[

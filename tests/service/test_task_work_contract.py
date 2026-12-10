@@ -8,8 +8,9 @@ import os
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock, create_autospec
+from unittest.mock import AsyncMock, Mock, create_autospec
 from uuid import uuid4
 
 import pytest
@@ -19,9 +20,101 @@ from openviking.service.task_store import PersistentTaskStore, WorkRegistration
 from openviking.service.task_tracker import TaskTracker
 from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.utils.config.storage_config import StorageConfig
+from tests.storage.test_transfer_merge_binding import binding_fs as binding_fs
 from tests.test_task_tracker import _FakeAgfs
 
 OWNER: dict[str, Any] = {"account_id": "account", "user_id": "user"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation,outcome",
+    [
+        ("import", "initial_state_failure"),
+        ("restore", "cancel"),
+        ("import", "index_failure"),
+        ("restore", "success"),
+    ],
+)
+async def test_pack_partial_target_state_survives_persistence(
+    binding_fs, monkeypatch, operation, outcome
+):
+    from openviking.server.identity import Role
+    from openviking.service.pack_tasks import PackTasks
+    from openviking.service.task_work_index import bind_task_context, prepare_task_payload
+
+    agfs = _FakeAgfs()
+    tracker = TaskTracker(PersistentTaskStore(agfs))
+    await tracker.create(f"pack_{operation}", task_id="pack", **OWNER)
+    await tracker.start("pack", **OWNER)
+    monkeypatch.setattr("openviking.service.pack_tasks.get_task_tracker", lambda: tracker)
+    uri = "viking://resources/demo"
+
+    async def apply(path, *, ctx, on_write, **kwargs):
+        await on_write(uri, False)
+        await binding_fs.write_file_bytes(f"{uri}/partial.txt", b"partial", ctx=ctx)
+        if outcome == "cancel":
+            raise asyncio.CancelledError()
+        if outcome == "index_failure":
+            await tracker.register_work("pack", "embedding", "Embedding", **OWNER)
+        await on_write(uri, True)
+        return uri
+
+    if outcome == "initial_state_failure":
+        patch = tracker.patch_task
+
+        async def fail_initial(task_id, change, **kwargs):
+            if change.stage == "writing":
+                raise OSError("state write failed")
+            return await patch(task_id, change, **kwargs)
+
+        monkeypatch.setattr(tracker, "patch_task", fail_initial)
+
+    pack = SimpleNamespace(
+        _ensure_initialized=lambda: binding_fs, import_ovpack=apply, restore_ovpack=apply
+    )
+    handler = PackTasks(pack)
+    handler.upload_store = SimpleNamespace(
+        resolve_for_consume=AsyncMock(
+            return_value=SimpleNamespace(local_path="package.ovpack", cleanup=AsyncMock())
+        )
+    )
+    with bind_task_context("pack", task_type=f"pack_{operation}", **OWNER):
+        payload, _ = prepare_task_payload(
+            {
+                "operation": operation,
+                "args": {"temp_file_id": "upload"},
+                "role": str(Role.ROOT),
+                "group_ids": [],
+                "actor_peer_id": None,
+                "from_oauth": False,
+            }
+        )
+    if outcome == "cancel":
+        with pytest.raises(asyncio.CancelledError):
+            await handler.on_dequeue(payload)
+        interrupted = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
+        assert interrupted.stage == "writing"
+        assert interrupted.result["target_may_be_partial"] is True
+        await tracker.fail("pack", "Delivery cancelled", result=interrupted.result, **OWNER)
+    else:
+        await handler.on_dequeue(payload)
+    if outcome == "index_failure":
+        pending = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
+        assert pending.result["files_written"] is True
+        assert pending.result["target_may_be_partial"] is True
+        await tracker.mark_work_failed("pack", "embedding", "indexing interrupted", **OWNER)
+
+    restored = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
+    if outcome == "success":
+        assert restored.status is TaskStatus.COMPLETED
+        assert "target_may_be_partial" not in restored.result
+    elif outcome == "initial_state_failure":
+        assert restored.status is TaskStatus.FAILED
+        assert "target_may_be_partial" not in restored.result
+    else:
+        assert restored.status is TaskStatus.FAILED
+        assert restored.result["target_may_be_partial"] is True
 
 
 @pytest.mark.parametrize(
@@ -68,6 +161,25 @@ def _relational_backend(provider, tmp_path=None):
         pytest.skip(f"Set OV_TEST_{provider.upper()} to exercise the shared Task/Work contract")
     params = {**json.loads(raw), "table": f"ov_contract_{uuid4().hex[:12]}"}
     return sqlalchemy, store_class, params, schema_names
+
+
+@pytest.mark.parametrize("provider", ["mysql", "postgres"])
+def test_relational_provisioning_references_existing_scripts(monkeypatch, provider):
+    """Provisioning paths remain valid without requiring a live database."""
+    importorskip = pytest.importorskip
+
+    def require_module(name):
+        if name not in {"aiomysql", "psycopg"}:
+            return importorskip(name)
+        return None
+
+    monkeypatch.setattr(pytest, "importorskip", require_module)
+    monkeypatch.setenv(f"OV_TEST_{provider.upper()}", '{"user":"test","database":"test"}')
+    _, _, _, schema_names = _relational_backend(provider)
+    assert schema_names
+    sql_dir = Path(__file__).resolve().parents[2] / "openviking/service/sql"
+    for name in schema_names:
+        assert (sql_dir / name).is_file(), name
 
 
 async def _provision_task_schema(admin, params, schema_names):
@@ -467,7 +579,7 @@ async def test_work_error_waits_for_task_lock_before_touching_work(task_stores, 
 
 
 @pytest.mark.asyncio
-async def test_concurrent_events_preserve_history_and_lifecycle(task_stores):
+async def test_concurrent_events_preserve_history_and_lifecycle(task_stores, monkeypatch):
     first, second = task_stores
     writer, observer = TaskTracker(first), TaskTracker(second)
     await writer.create("content_write", task_id="task", **OWNER)
@@ -505,6 +617,87 @@ async def test_concurrent_events_preserve_history_and_lifecycle(task_stores):
     assert history["dropped_count"] == 0
     assert history["started_mid_task"] is False
     assert task.updated_at > task.created_at
+
+    # Multi-work tasks only notify local waiters once the final work commits
+    # a terminal transition, without extra status reads on intermediate work.
+    await writer.create("add_resource", task_id="notify", **OWNER)
+    await writer.start("notify", **OWNER)
+    for index in range(5):
+        await writer.register_work("notify", str(index), "Semantic", **OWNER)
+    await writer.complete("notify", {}, **OWNER)
+    entered: asyncio.Queue[None] = asyncio.Queue()
+    status_reads = 0
+    notifications = []
+    original_status = first.get_task_status
+    original_notify = writer._notify_waiters
+
+    async def read_status(*args, **kwargs):
+        nonlocal status_reads
+        status_reads += 1
+        return await original_status(*args, **kwargs)
+
+    async def wait_for_change(changed, delay):
+        entered.put_nowait(None)
+        await changed
+
+    def notify(*args):
+        notifications.append(args)
+        original_notify(*args)
+
+    monkeypatch.setattr(first, "get_task_status", read_status)
+    monkeypatch.setattr(writer, "_wait_for_change", wait_for_change)
+    monkeypatch.setattr(writer, "_notify_waiters", notify)
+    waiters = [asyncio.create_task(writer.wait("notify", **OWNER)) for _ in range(2)]
+    try:
+        for _ in waiters:
+            await asyncio.wait_for(entered.get(), 2)
+        for index in range(3):
+            await writer.mark_work_done("notify", str(index), **OWNER)
+        await writer.discard_work("notify", "3", **OWNER)
+        await asyncio.sleep(0)
+        assert status_reads == 2
+        assert not notifications
+        assert not any(waiter.done() for waiter in waiters)
+        await writer.mark_work_done("notify", "4", **OWNER)
+        results = await asyncio.wait_for(asyncio.gather(*waiters), 2)
+        assert all(item.status is TaskStatus.COMPLETED for item in results)
+        assert status_reads == 4
+        assert len(notifications) == 1
+        assert (await observer.get("notify", **OWNER)).status is TaskStatus.COMPLETED
+        await writer.mark_work_done("notify", "4", **OWNER)
+        await writer.settle_work("notify", "4", **OWNER)
+        assert len(notifications) == 1
+        assert not writer._waiters
+    finally:
+        for waiter in waiters:
+            waiter.cancel()
+        await asyncio.gather(*waiters, return_exceptions=True)
+
+    if hasattr(first, "_transaction"):
+        from sqlalchemy import event
+
+        await writer.create("add_resource", task_id="rollback", **OWNER)
+        await writer.register_work("rollback", "work", "Semantic", **OWNER)
+        await writer.complete("rollback", {}, **OWNER)
+        original_tx = first._transaction
+
+        @asynccontextmanager
+        async def fail_before_commit():
+            async with original_tx() as session:
+
+                def reject_commit(sync_session):
+                    raise OSError("commit failed")
+
+                event.listen(session.sync_session, "before_commit", reject_commit)
+                yield session
+
+        monkeypatch.setattr(first, "_transaction", fail_before_commit)
+        with writer._wait_notification("rollback", OWNER["account_id"], OWNER["user_id"]) as hint:
+            with pytest.raises(OSError, match="commit failed"):
+                await writer.mark_work_done("rollback", "work", **OWNER)
+            await asyncio.sleep(0)
+            assert not hint.done()
+        assert (await observer.get("rollback", **OWNER)).status is TaskStatus.PENDING
 
 
 @pytest.mark.asyncio
@@ -736,7 +929,7 @@ async def test_remote_inline_execution_observes_terminal_cancellation(
         assert await tracker.get_work_state("task", work_ids[0], **OWNER) is WorkState.CANCELLED
         assert not worker.done()
         monkeypatch.setattr("openviking.service.task_tracker._CANCEL_POLL_INTERVAL", 0)
-        remote.start_cleanup_loop()
+        remote.start_cleanup_loop(cleanup_history=False)
         # Cancellation delivery precedes durable cleanup. MySQL commits during
         # unregister_running_task must settle before the worker propagates it;
         # a one-second timeout on the worker can cancel that cleanup itself.
@@ -1070,8 +1263,11 @@ async def test_finalization_write_failure_keeps_work_retryable(monkeypatch):
     write = agfs.write
     monkeypatch.setattr(agfs, "write", Mock(side_effect=OSError("write failed")))
 
-    with pytest.raises(OSError, match="write failed"):
-        await tracker.mark_work_done("task", "work", vector_written=True, **OWNER)
+    with tracker._wait_notification("task", OWNER["account_id"], OWNER["user_id"]) as changed:
+        with pytest.raises(OSError, match="write failed"):
+            await tracker.mark_work_done("task", "work", vector_written=True, **OWNER)
+        await asyncio.sleep(0)
+        assert not changed.done()
 
     assert (await tracker.get("task", **OWNER)).status is TaskStatus.RUNNING
     assert await tracker.get_work_state("task", "work", **OWNER) is WorkState.PENDING

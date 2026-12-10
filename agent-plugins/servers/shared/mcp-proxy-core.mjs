@@ -1,4 +1,4 @@
-// GENERATED FROM examples/memory-plugin-shared/lib. DO NOT EDIT.
+// GENERATED FROM examples/agent-hook-plugin/lib. DO NOT EDIT.
 /**
  * Shared stdio -> streamable-HTTP MCP proxy core for OpenViking memory plugins.
  *
@@ -359,7 +359,6 @@ export function createOpenVikingMcpProxy({
       const res = await fetchImpl(proxyConfig.mcpUrl, {
         method: "POST",
         headers: headersForRequest(includeSession),
-        // A retry may have reloaded credentials for a different tenant.
         body: JSON.stringify(withDefaultHistorySession(message)),
         signal: controller.signal,
       });

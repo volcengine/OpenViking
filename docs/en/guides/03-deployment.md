@@ -6,7 +6,7 @@ OpenViking runs as an HTTP service. Choose who operates it before installing a s
 
 | Service | What you need |
 | --- | --- |
-| [BytePlus managed OpenViking](27-byteplus-setup.md) | Connect with your BytePlus OpenViking service URL and API key. No local OpenViking server is needed. |
+| [BytePlus managed OpenViking](27-byteplus-setup.md) | Connect with your instance's API key. The setup wizard sets the service URL. No local server is needed. |
 | [Volcano Engine managed OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment) | Obtain an API key in the [console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment), then connect with the independent CLI. No local server or model configuration is needed. |
 | An existing team or remote deployment | Obtain the service URL and a user/admin key from its administrator. |
 | Self-hosted OpenViking | Install and configure the server using the instructions below. |
@@ -435,7 +435,7 @@ curl http://localhost:1933/health
 
 # Readiness
 curl http://localhost:1933/ready
-# {"status":"ready","checks":{"agfs":{"status":"ok","checks":{"filesystem":"ok","multiwrite_sync":"not_supported"}},"vectordb":"ok","api_key_manager":"ok","embedding":"ok","ollama":"not_configured"}}
+# {"status":"ready","checks":{"agfs":{"status":"ok","checks":{"filesystem":"ok"}},"vectordb":"ok","api_key_manager":"ok","embedding":"ok","ollama":"not_configured"}}
 ```
 
 Use `/health` for Kubernetes liveness probes and `/ready` for readiness probes. See the [System API](../api/07-system.md) for the individual checks.

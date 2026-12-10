@@ -1,11 +1,12 @@
-// GENERATED FROM examples/memory-plugin-shared/lib. DO NOT EDIT.
-import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
+// GENERATED FROM examples/agent-hook-plugin/lib. DO NOT EDIT.
+import { createHash, randomUUID } from "node:crypto";
+import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 
-const DEFAULT_OVCLI_CONF_PATH = join(homedir(), ".openviking", "ovcli.conf");
-const DEFAULT_OV_CONF_PATH = join(homedir(), ".openviking", "ov.conf");
+import { expandHome, ovHome, userOvDir } from "./home.mjs";
+
+const DEFAULT_OVCLI_CONF_PATH = join(userOvDir(), "ovcli.conf");
+const DEFAULT_OV_CONF_PATH = join(userOvDir(), "ov.conf");
 const DEFAULT_TIMEOUT_MS = 15000;
 const MIN_TIMEOUT_MS = 1000;
 
@@ -17,9 +18,8 @@ function str(val, fallback = "") {
 function normalizePath(value) {
   const raw = str(value, "");
   if (!raw) return "";
-  if (raw === "~") return homedir();
-  if (raw.startsWith("~/")) return resolvePath(join(homedir(), raw.slice(2)));
-  return resolvePath(raw);
+  // `~`, `~/x`, and on Windows `~\x` too.
+  return resolvePath(expandHome(raw));
 }
 
 function tryLoadJson(path) {
@@ -63,7 +63,7 @@ function looksLikeOvcli(obj) {
     typeof obj.user === "string" ||
     typeof obj.user_id === "string" ||
     typeof obj.actor_peer_id === "string" ||
-    Array.isArray(obj.connections),
+    Object.hasOwn(obj, "connections"),
   );
 }
 
@@ -208,26 +208,28 @@ function trimSlash(value) {
   return value.replace(/\/+$/, "");
 }
 
-function connectionPath(value) {
-  const raw = str(value);
-  const expanded = raw === "~" ? homedir()
-    : /^~[/\\]/.test(raw) ? join(homedir(), raw.slice(2)) : raw;
-  if (!expanded || !isAbsolute(expanded)) {
-    throw new Error("ovcli.conf connections[].path must be an absolute or ~-prefixed directory");
-  }
-  const path = resolvePath(expanded);
-  return process.platform === "win32" ? path.toLowerCase() : path;
+function digest(value) {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-function pathConnectionEntries(cliFile) {
-  if (cliFile.connections === undefined) return [];
-  if (!Array.isArray(cliFile.connections)) throw new Error("ovcli.conf connections must be an array");
-  const paths = new Set();
-  return cliFile.connections.map((entry) => {
+function directoryKey(path) {
+  const normalized = resolvePath(path);
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+function pathConnections(value, env) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("ovcli.conf connections must be an array");
+  const seen = new Set();
+  return value.map((entry) => {
     if (!isSection(entry)) throw new Error("ovcli.conf connections[] must be an object");
-    const path = connectionPath(entry.path);
-    if (paths.has(path)) throw new Error("ovcli.conf connections[].path must be unique");
-    paths.add(path);
+    const directory = expandHome(str(entry.path), env);
+    if (!isAbsolute(directory)) {
+      throw new Error("ovcli.conf connections[].path must be an absolute or ~-prefixed directory");
+    }
+    const path = directoryKey(directory);
+    if (seen.has(path)) throw new Error("ovcli.conf connections[].path must be unique");
+    seen.add(path);
     const fields = {};
     for (const key of ["url", "api_key", "account", "user"]) {
       if (entry[key] === undefined) continue;
@@ -240,62 +242,48 @@ function pathConnectionEntries(cliFile) {
   });
 }
 
-function matchingConnection(entries, cwd) {
-  const directory = connectionPath(resolvePath(str(cwd) || process.cwd()));
+function matchConnection(entries, cwd) {
+  if (!cwd) return null;
+  const directory = directoryKey(cwd);
   let match = null;
   for (const entry of entries) {
     const suffix = relative(entry.path, directory);
-    if (suffix === "" || (!isAbsolute(suffix) && suffix !== ".." && !suffix.startsWith(`..${sep}`))) {
-      if (!match || entry.path.length > match.path.length) match = entry;
-    }
+    if (suffix === ".." || suffix.startsWith(`..${sep}`) || isAbsolute(suffix)) continue;
+    if (!match || entry.path.length > match.path.length) match = entry;
   }
   return match;
 }
 
-/** Persist directory selection, never credentials, across short-lived hooks. */
-function sessionConnectionSelection(harness, { env, cliPath, cliFile, sessionId, cwd, entries }) {
-  if (!sessionId || !cliPath) return entries.length ? matchingConnection(entries, cwd) : null;
-  const root = normalizePath(env.OPENVIKING_HOME) || join(homedir(), ".openviking");
-  const key = createHash("sha256").update(JSON.stringify([harness, cliPath, sessionId])).digest("hex");
-  const dir = join(root, "connection-state");
-  const file = join(dir, `${key}.json`);
-  const route = (entry) => {
-    const fields = { ...cliFile, ...entry?.fields };
-    return createHash("sha256").update(JSON.stringify([
-      trimSlash(str(fields.url)), str(fields.account, str(fields.account_id)), str(fields.user, str(fields.user_id)),
-    ])).digest("hex");
-  };
-  const readSelection = () => {
-    let stored;
-    try { stored = JSON.parse(readFileSync(file, "utf8")); }
-    catch (error) {
-      if (error?.code === "ENOENT") return undefined;
-      throw new Error("Cannot read the session's saved OpenViking connection selection");
-    }
-    if (stored?.version !== 1 || typeof stored.path !== "string") {
-      throw new Error("Invalid saved OpenViking connection selection");
-    }
-    const entry = stored.path ? entries.find((candidate) => candidate.path === stored.path) : null;
-    if (stored.path && !entry) throw new Error("The session's OpenViking connection was removed; start a new session");
-    if (stored.route !== route(entry)) {
-      throw new Error("The session's OpenViking server or identity changed; start a new session");
-    }
-    return entry;
-  };
-  const saved = readSelection();
-  if (saved !== undefined) return saved;
-  if (!entries.length) return null;
-  const selected = matchingConnection(entries, cwd);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+function readSessionConnection(file, { legacy = false } = {}) {
+  if (!file) return null;
+  let saved;
   try {
-    writeFileSync(file, JSON.stringify({ version: 1, path: selected?.path || "", route: route(selected) }), {
-      encoding: "utf8", flag: "wx", mode: 0o600,
-    });
+    saved = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw new Error("Cannot read the session's saved OpenViking connection");
+  }
+  if (saved?.version !== 1 || typeof saved.path !== "string" || typeof saved.route !== "string"
+      || (!legacy && (typeof saved.cwd !== "string" || typeof saved.cliPath !== "string"))) {
+    throw new Error("Invalid saved OpenViking connection");
+  }
+  return saved;
+}
+
+function saveSessionConnection(file, value) {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temp, JSON.stringify(value), { mode: 0o600, flag: "wx" });
+    // Publish a complete record without replacing a concurrent event's choice.
+    linkSync(temp, file);
+    return true;
   } catch (error) {
     if (error?.code !== "EEXIST") throw error;
-    return readSelection();
+    return false;
+  } finally {
+    rmSync(temp, { force: true });
   }
-  return selected;
 }
 
 /** The first layer that holds a value, with the source label and file it names. */
@@ -312,10 +300,9 @@ function firstLayer(layers) {
  * `buildPluginConfig`, every MCP proxy through the same loader or through
  * `buildProxyConnection`, so the two sides of one harness cannot disagree.
  *
- * Only three kinds of input count: what an embedding host named (`hostInput`),
- * the environment, and the two files under `~/.openviking`. An optional
- * connections[] entry in ovcli.conf selects file-owned overrides by directory.
- * Hooks pin the selected entry by session; a proxy uses its launch directory.
+ * Only three sources supply credentials: an embedding host, the environment,
+ * and the machine-local files. The working directory selects an optional
+ * ovcli.conf connection. A native session keeps its original selection.
  *
  * ovcli.conf pins the chain when it names a url, key, identity or peer and the
  * environment names none of those; pinned, the environment's credentials no
@@ -331,8 +318,9 @@ function firstLayer(layers) {
  * them, an identity from any layer means the deployment expects one.
  */
 export function resolveConnection(harness, {
-  cwd = process.cwd(),
+  cwd = null,
   sessionId = "",
+  bindSession = true,
   env = process.env,
   files = null,
   hostInput = {},
@@ -343,10 +331,21 @@ export function resolveConnection(harness, {
   const { cliFile: originalCliFile, ovFile, cliPath, ovPath } = loaded;
   const host = hostInput || {};
   const mode = sourceMode(env);
-  const entries = mode === "env" ? [] : pathConnectionEntries(originalCliFile);
-  const selected = mode !== "env" ? sessionConnectionSelection(name, {
-    env, cliPath, cliFile: originalCliFile, sessionId, cwd, entries,
-  }) : null;
+  const entries = mode === "env" ? [] : pathConnections(originalCliFile.connections, env);
+  const pathScoped = entries.length > 0 || (mode === "env" && Array.isArray(originalCliFile.connections)
+    && originalCliFile.connections.length > 0);
+  const stateDir = join(ovHome(env), "connection-state");
+  const stateFile = sessionId ? join(stateDir, `${digest([sectionKey(name), sessionId])}.json`) : "";
+  const saved = readSessionConnection(stateFile);
+  const prior = !saved && sessionId && cliPath ? readSessionConnection(
+    join(stateDir, `${digest([sectionKey(name), cliPath, sessionId])}.json`), { legacy: true },
+  ) : null;
+  const binding = saved || prior;
+  const matching = matchConnection(entries, cwd);
+  const selected = binding ? entries.find((entry) => entry.path === binding.path) : matching;
+  if ((saved && saved.cliPath !== cliPath) || (binding?.path && !selected)) {
+    throw new Error("The session's OpenViking connection was removed; start a new session");
+  }
   const cliFile = selected ? { ...originalCliFile, ...selected.fields } : originalCliFile;
   const envHasCredentials = hasEnvCredentialFields(env);
   const pinned = mode === "cli" ||
@@ -395,10 +394,28 @@ export function resolveConnection(harness, {
   const baseUrl = hostBaseUrl || trimSlash(envUrl || fileUrl) || serverAddress(fromFiles ? server : {});
   const envMcpUrl = pinned ? "" : str(env.OPENVIKING_MCP_URL, "");
   const mcpUrl = (!hostBaseUrl && envMcpUrl) ? envMcpUrl : `${baseUrl}/mcp`;
-  // Include the key because API-key auth may imply a tenant without explicit
-  // account/user headers. Only its digest is used for local queue isolation.
-  const connectionScope = entries.length ? createHash("sha256")
-    .update(JSON.stringify([baseUrl, mcpUrl, account, user, authMode, key.value])).digest("hex") : "";
+  const route = [baseUrl, mcpUrl, account, user, authMode];
+  // Without identity headers, the key itself can select the tenant.
+  const routeId = digest(authMode === "api_key" ? [...route, key.value] : route);
+  const priorRoute = prior && digest([
+    trimSlash(str(cliFile.url)), str(cliFile.account, str(cliFile.account_id)),
+    str(cliFile.user, str(cliFile.user_id)),
+  ]);
+  const verifiedPrior = prior && prior.route === priorRoute && authMode === "trusted"
+    && baseUrl === trimSlash(str(cliFile.url)) && mcpUrl === `${baseUrl}/mcp`
+    && account === str(cliFile.account, str(cliFile.account_id)) && user === str(cliFile.user, str(cliFile.user_id));
+  if ((saved && saved.route !== routeId) || (prior && !verifiedPrior)) {
+    throw new Error("The session's OpenViking server or identity changed; start a new session");
+  }
+  const scoped = pathScoped || Boolean(binding);
+  const connectionCwd = saved ? saved.cwd : (
+    prior && matching?.path !== selected?.path ? selected?.path || "" : (scoped && cwd ? resolvePath(cwd) : "")
+  );
+  if (bindSession && stateFile && !saved && scoped && !saveSessionConnection(stateFile, {
+    version: 1, cliPath, path: selected?.path || "", cwd: connectionCwd, route: routeId,
+  })) {
+    return resolveConnection(harness, { cwd, sessionId, env, files: loaded, hostInput, rootKeyFallback });
+  }
 
   return {
     ...loaded,
@@ -420,7 +437,10 @@ export function resolveConnection(harness, {
     credentialPath: key.path,
     connectionPath: selected?.path || "",
     connectionFields: selected ? Object.keys(selected.fields) : [],
-    connectionScope,
+    connectionCwd,
+    connectionScope: scoped ? digest([...route, key.value]) : "",
+    connectionStateScope: scoped ? routeId : "",
+    sessionBound: Boolean(binding),
   };
 }
 
@@ -471,8 +491,6 @@ export function buildProxyConnection(harness, { cwd = process.cwd(), env = proce
     credentialSource: connection.credentialSource,
     apiKeySource: connection.apiKeySource,
     credentialPath: connection.credentialPath,
-    connectionPath: connection.connectionPath,
-    connectionFields: connection.connectionFields,
     connectionScope: connection.connectionScope,
     hasApiKey: connection.hasApiKey,
     cliPath: connection.cliPath,
@@ -480,6 +498,6 @@ export function buildProxyConnection(harness, { cwd = process.cwd(), env = proce
     timeoutMs: clampTimeout(env.OPENVIKING_TIMEOUT_MS),
     debug: envFlag(env, "OPENVIKING_DEBUG"),
     debugLogPath: str(env.OPENVIKING_DEBUG_LOG)
-      || join(homedir(), ".openviking", "logs", `${name}.log`),
+      || join(userOvDir(), "logs", `${name}.log`),
   };
 }

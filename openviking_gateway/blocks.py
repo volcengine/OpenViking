@@ -56,12 +56,30 @@ RECALL_PROVENANCE_NOTE = (
 )
 
 
-def gateway_note(policy, tools, soul=False):
+def database_line(server, account, user, tools):
+    """Which OpenViking database this session reads, for checking a local ``ov`` CLI against.
+
+    The CLI has its own configuration, so it may reach another server or user.
+    """
+    prefer = " Use the openviking_ tools for this content." if tools else ""
+    return (
+        f"- This OpenViking content is from the server at {server} (the address the gateway "
+        f"uses for it, which can be a loopback or internal one), account {account}, user {user}. "
+        "A local `ov` CLI has its own configuration and may reach a different server or user."
+        f"{prefer} Before using `ov` for this content, run `ov status` for the server it uses "
+        "and `ov health` for its account and user. If they are not this server, account and "
+        "user, `ov` reaches a different database: do not use it for this content."
+    )
+
+
+def gateway_note(policy, tools, soul=False, sealed="", database=""):
     """Opening lines that tell the model what the gateway adds to this history.
 
-    ``soul`` says the block carries the user's soul.md.
+    ``soul`` says the block carries the user's soul.md; ``sealed`` is the line on
+    secret references, when the current profile seals them; ``database`` is the
+    ``database_line`` of the session's first note.
     """
-    if not (policy.recall or tools or soul):
+    if not (policy.recall or tools or soul or sealed):
         return ""
     lines = [
         "The OpenViking Gateway, a proxy between the client and the model, added this "
@@ -105,8 +123,12 @@ def gateway_note(policy, tools, soul=False):
             "shows how full the current window is, and a [context-reminder] line follows it or "
             "a tool result when the window is filling up."
         )
+    if database:
+        lines.append(database)
     if policy.capture:
         lines.append("- The gateway saves this conversation to the user's OpenViking memory.")
+    if sealed:
+        lines.append(sealed)
     return "\n".join(lines)
 
 

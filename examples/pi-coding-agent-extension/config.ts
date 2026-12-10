@@ -6,7 +6,6 @@ import { buildPluginConfig } from "./shared/plugin-config.mjs";
 export const EXTENSION_VERSION = readManifestVersion(new URL("./package.json", import.meta.url));
 
 export interface OVConfig {
-  connectionScope?: string;
   enabled: boolean;
   endpoint: string;
   apiKey: string;
@@ -42,7 +41,6 @@ export interface OVConfig {
   resumeArchiveInject: boolean;
   sessionHistoryPointer: boolean;
   commitTokenThreshold: number;
-  commitKeepRecentCount: number;
   takeoverEnabled: boolean;
   takeoverTokenThreshold: number;
   takeoverKeepRecentTurns: number;
@@ -60,6 +58,8 @@ export interface OVConfig {
   bypassSessionPatterns: string[];
   logLevel: "silent" | "error" | "info";
   debugLogPath: string;
+  connectionScope?: string;
+  pendingDir?: string;
 }
 
 /**
@@ -72,8 +72,8 @@ export interface OVConfig {
  * other harness: env → the workspace file → `ovcli.conf`'s `plugin.pi` →
  * `ovcli.conf`'s `plugin` → defaults.
  */
-export function loadConfig(cwd: string = process.cwd()): OVConfig {
-  const config = buildPluginConfig("pi", { cwd, version: EXTENSION_VERSION, deriveEffectivePeer: true });
+export function loadConfig(cwd: string = process.cwd(), sessionId = ""): OVConfig {
+  const config = buildPluginConfig("pi", { cwd, sessionId, version: EXTENSION_VERSION, deriveEffectivePeer: true });
 
   return {
     ...config,

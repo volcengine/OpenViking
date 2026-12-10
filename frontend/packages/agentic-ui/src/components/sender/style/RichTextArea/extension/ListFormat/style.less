@@ -1,0 +1,50 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../../token.less';
+
+.@{agentic-prefix}-sender-richTextArea
+  .tiptap.ProseMirror
+  .@{agentic-prefix}-sender-richTextArea-bullet-list,
+.@{agentic-prefix}-sender-richTextArea
+  .tiptap.ProseMirror
+  .@{agentic-prefix}-sender-richTextArea-ordered-list {
+  margin: 0;
+  padding-inline-start: @agentic-sender-richTextArea-padding-inline-start;
+}
+.@{agentic-prefix}-sender-richTextArea
+  .tiptap.ProseMirror
+  .@{agentic-prefix}-sender-richTextArea-bullet-list {
+  list-style: disc;
+}
+.@{agentic-prefix}-sender-richTextArea
+  .tiptap.ProseMirror
+  .@{agentic-prefix}-sender-richTextArea-bullet-list
+  .@{agentic-prefix}-sender-richTextArea-bullet-list {
+  list-style-type: circle;
+}
+.@{agentic-prefix}-sender-richTextArea
+  .tiptap.ProseMirror
+  .@{agentic-prefix}-sender-richTextArea-bullet-list
+  .@{agentic-prefix}-sender-richTextArea-bullet-list
+  .@{agentic-prefix}-sender-richTextArea-bullet-list {
+  list-style-type: square;
+}
+.@{agentic-prefix}-sender-richTextArea
+  .tiptap.ProseMirror
+  .@{agentic-prefix}-sender-richTextArea-ordered-list {
+  list-style: decimal;
+}
+.@{agentic-prefix}-sender-richTextArea
+  .tiptap.ProseMirror
+  .@{agentic-prefix}-sender-richTextArea-list-item {
+  font-size: @agentic-sender-richTextArea-font-size;
+  line-height: @agentic-line-height;
+}
+.@{agentic-prefix}-sender-richTextArea
+  .tiptap.ProseMirror
+  .@{agentic-prefix}-sender-richTextArea-list-item
+  > .@{agentic-prefix}-sender-richTextArea-paragraph {
+  margin: 0;
+}

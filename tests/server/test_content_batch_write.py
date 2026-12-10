@@ -22,7 +22,6 @@ from openviking.storage.context_update_plan import (
     FileRefreshIntent,
 )
 from openviking.storage.queuefs.queue_middleware import EnqueueReceipt
-from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
 from openviking.storage.viking_fs import VikingFS
 from openviking.telemetry.context import bind_telemetry
 from openviking.telemetry.operation import OperationTelemetry
@@ -89,13 +88,18 @@ class _VFS:
     async def _ensure_access(self, uri, ctx, *, action):
         del uri, ctx, action
 
+    async def _ensure_access_many(self, uris, ctx, *, action):
+        for uri in uris:
+            await self._ensure_access(uri, ctx, action=action)
+
     def _uri_to_path(self, uri, ctx=None):
         del ctx
         return "/virtual/" + uri.removeprefix("viking://")
 
-    async def stat(self, uri, ctx=None, skip_count=False):
+    async def stat_raw(self, uri, ctx=None, *, refresh=False):
+        if refresh:
+            return await self._async_agfs.stat(self._uri_to_path(uri, ctx=ctx), refresh=True)
         del ctx
-        assert skip_count is True
         if uri == self.root:
             return {"uri": uri, "isDir": True}
         if uri in self.files:
@@ -132,9 +136,141 @@ class _VFS:
         self.writes.append(uri)
 
 
+@pytest.fixture
+def timestamp_write():
+    def setup(
+        uri="viking://system/memory/memory_templates/custom/demo/a.md",
+        *,
+        missing=False,
+        version=123,
+    ):
+        vfs = _VFS(uri.rsplit("/", 1)[0], {} if missing else {uri: "old"})
+        ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ADMIN)
+
+        async def stat(path, *, refresh):
+            assert vfs._async_agfs.held and refresh is True
+            if not any(vfs._uri_to_path(uri) == path for uri in vfs.files):
+                raise NotFoundError(path, "file")
+            return {"isDir": False, "timestamp_version": version + len(vfs.writes)}
+
+        vfs._async_agfs.stat = AsyncMock(side_effect=stat)
+        vfs.commit = AsyncMock()
+        return vfs, FSService(viking_fs=vfs), ctx
+
+    return setup
+
+
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "viking://system/memory/memory_templates/custom/demo/a.md",
+        "viking://resources/wiki/a.md",
+        "viking://resources/wiki/.overview.md",
+        "viking://user/default/memories/preferences/a.md",
+    ],
+)
+@pytest.mark.parametrize("missing", [False, True])
+async def test_single_timestamp_conflict_releases_lock_without_side_effects(
+    timestamp_write, uri, missing, _coordinator_queue_for_unit_tests
+):
+    vfs, service, ctx = timestamp_write(uri, missing=missing)
+    with pytest.raises(ConflictError, match="Timestamp version changed") as raised:
+        await service.write(uri, "new", ctx, use_snapshot=True, expected_timestamp_version=122)
+    assert raised.value.code == "CONFLICT"
+    assert raised.value.details == {
+        "resource": uri,
+        "conflict_type": "timestamp_version_mismatch",
+        "expected_timestamp_version": 122,
+        "actual_timestamp_version": None if missing else 123,
+    }
+    assert vfs.writes == []
+    assert vfs.files == ({} if missing else {uri: "old"})
+    assert vfs._async_agfs.releases == 1
+    assert not vfs._async_agfs.held
+    vfs.commit.assert_not_awaited()
+    _coordinator_queue_for_unit_tests.content_write.enqueue.assert_not_awaited()
+    _coordinator_queue_for_unit_tests.semantic.enqueue.assert_not_awaited()
+    assert not await get_task_tracker().list_tasks(
+        account_id=ctx.account_id, user_id=ctx.user.user_id
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("skip_conflicts", [False, True])
+async def test_batch_timestamp_preflight_and_skip_conflicts(timestamp_write, skip_conflicts):
+    root = "viking://resources/wiki"
+    first, stale, missing = (f"{root}/{name}.md" for name in ("a", "b", "c"))
+    vfs, service, ctx = timestamp_write(first, version=0)
+    vfs.files[stale] = "newer"
+    write = service.batch_write(
+        root_uri=root,
+        operations=[
+            {
+                "uri": first,
+                "content": "new",
+                "expected_timestamp_version": 0,
+                "expected_sha256": hashlib.sha256(b"old").hexdigest(),
+            },
+            {"uri": stale, "content": "new", "expected_timestamp_version": 1},
+            {"uri": missing, "content": "new", "expected_timestamp_version": 0},
+        ],
+        ctx=ctx,
+        skip_conflicts=skip_conflicts,
+        defer_processing=True,
+        use_snapshot=True,
+    )
+    if skip_conflicts:
+        result = await write
+        assert vfs.writes == [first]
+        assert [item["uri"] for item in result["conflicts"]] == [stale, missing]
+        for conflict, expected, actual in zip(result["conflicts"], [1, 0], [0, None], strict=True):
+            assert conflict["code"] == "CONFLICT"
+            assert conflict["details"] == {
+                "resource": conflict["uri"],
+                "conflict_type": "timestamp_version_mismatch",
+                "expected_timestamp_version": expected,
+                "actual_timestamp_version": actual,
+            }
+        vfs.commit.assert_awaited_once()
+        assert vfs.commit.await_args.kwargs["paths"] == [first]
+    else:
+        with pytest.raises(ConflictError):
+            await write
+        assert vfs.writes == []
+        vfs.commit.assert_not_awaited()
+    assert vfs.files[stale] == "newer"
+    assert missing not in vfs.files
+    assert not vfs._async_agfs.held
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("batch", [False, True])
+async def test_timestamp_stat_transport_failure_is_not_a_conflict(timestamp_write, batch):
+    vfs, service, ctx = timestamp_write("viking://resources/wiki/a.md")
+    uri = next(iter(vfs.files))
+    vfs._async_agfs.stat.side_effect = OSError("backend unavailable")
+    operation = {"uri": uri, "content": "new", "expected_timestamp_version": 123}
+    with pytest.raises(OSError, match="backend unavailable"):
+        if batch:
+            await service.batch_write(
+                root_uri=vfs.root,
+                operations=[operation],
+                skip_conflicts=True,
+                ctx=ctx,
+            )
+        else:
+            await service.write(**operation, ctx=ctx)
+    assert not vfs._async_agfs.held
+    assert vfs.writes == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("wait", "defer_processing"), [(True, False), (False, True), (True, True)])
 async def test_system_write_is_file_only_without_queue_work(
     _coordinator_queue_for_unit_tests,
+    wait,
+    defer_processing,
 ):
     root = "viking://system/memory/memory_templates/custom/demo"
     uri = f"{root}/template.md"
@@ -146,8 +282,8 @@ async def test_system_write_is_file_only_without_queue_work(
         uri=uri,
         content="template",
         ctx=ctx,
-        wait=False,
-        defer_processing=True,
+        wait=wait,
+        defer_processing=defer_processing,
     )
 
     assert vfs.files[uri] == "template"
@@ -157,8 +293,8 @@ async def test_system_write_is_file_only_without_queue_work(
     assert result["semantic_status"] == "skipped"
     assert result["vector_status"] == "skipped"
     assert result["queue_status"] is None
-    assert _last_content_write_refresh(_coordinator_queue_for_unit_tests) == {"kind": "none"}
-    _coordinator_queue_for_unit_tests.content_write.enqueue.assert_awaited_once()
+    assert "task_id" not in result
+    _coordinator_queue_for_unit_tests.content_write.enqueue.assert_not_awaited()
     _coordinator_queue_for_unit_tests.semantic.enqueue.assert_not_awaited()
 
 
@@ -234,6 +370,32 @@ async def test_root_can_write_builtin_binary_assets_without_indexing(
     assert vfs.files == {uri: content}
     assert _last_content_write_refresh(_coordinator_queue_for_unit_tests) == {"kind": "none"}
     _coordinator_queue_for_unit_tests.semantic.enqueue.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("wait", "defer"), [(False, False), (True, False), (False, True), (True, True)]
+)
+@pytest.mark.parametrize(
+    "path",
+    [
+        "user/default/skills/demo/resources/note.md",
+        "user/default/skills/demo/memories/note.md",
+        "agent/skills/demo/SKILL.md",
+    ],
+)
+async def test_single_write_rejects_skill_before_lock_or_dispatch(
+    path, wait, defer, _coordinator_queue_for_unit_tests
+):
+    uri = f"viking://{path}"
+    vfs = _VFS(uri.rsplit("/", 1)[0])
+    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
+    with pytest.raises(InvalidArgumentError, match="use the Skill API"):
+        await ContentWriteCoordinator(vfs).write(
+            uri=uri, content="edit", ctx=ctx, wait=wait, defer_processing=defer
+        )
+    assert not vfs._async_agfs.paths
+    assert not vfs.writes
+    _coordinator_queue_for_unit_tests.content_write.enqueue.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -373,10 +535,7 @@ async def test_deferred_writes_commit_snapshots_and_complete_tasks_without_queue
         use_snapshot=True,
     )
 
-    task = await get_task_tracker().get(
-        result["task_id"], account_id=ctx.account_id, user_id=ctx.user.user_id
-    )
-    assert task is not None and task.status is TaskStatus.COMPLETED
+    assert "task_id" not in result
     assert result["semantic_status"] == result["vector_status"] == "deferred"
     vfs.commit.assert_awaited_once_with(
         message="content write", paths=[uri], ctx=ctx, lease_ref={"lease_ref": "lock-1"}
@@ -410,11 +569,6 @@ async def test_batch_accepts_more_than_256_operations(monkeypatch):
     vfs = _VFS(root)
     coordinator = ContentWriteCoordinator(vfs)
 
-    async def refresh(**kwargs):
-        del kwargs
-        return None
-
-    monkeypatch.setattr(coordinator, "_refresh_batch", refresh)
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
 
     def operations(prefix, count):
@@ -456,7 +610,6 @@ async def test_batch_create_replace_and_upsert_overwrite_or_create(monkeypatch):
     async def refresh(**kwargs):
         del kwargs
 
-    monkeypatch.setattr(coordinator, "_refresh_batch", refresh)
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
     result = await coordinator.batch_write(
         root_uri=root,
@@ -572,7 +725,6 @@ async def test_batch_missing_append_creates_its_initial_body(monkeypatch):
     async def refresh(**kwargs):
         del kwargs
 
-    monkeypatch.setattr(coordinator, "_refresh_batch", refresh)
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
 
     result = await coordinator.batch_write(
@@ -662,7 +814,6 @@ async def test_batch_resource_files_compile_independent_rnfv_plans(
         return {
             "status": "success",
             "enqueued_count": 1,
-            "parent_actions": {f"{root}/docs": "refresh_now"},
         }
 
     monkeypatch.setattr(content_write_module, "build_rnfv_snapshot", build_snapshot)
@@ -747,9 +898,7 @@ async def test_batch_existing_files_defer_full_vector_reads_to_embedding_worker(
     monkeypatch.setattr(
         content_write_module.Summarizer,
         "refresh_file_parents",
-        AsyncMock(
-            return_value={"enqueued_count": 1, "parent_actions": {f"{root}/docs": "refresh_now"}}
-        ),
+        AsyncMock(return_value={"enqueued_count": 1}),
     )
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
 
@@ -792,9 +941,7 @@ async def test_batch_same_content_with_missing_abstract_enqueues_file_refresh(
                 for item in uris
             }
 
-    refresh_file_parents = AsyncMock(
-        return_value={"enqueued_count": 1, "parent_actions": {f"{root}/docs": "refresh_now"}}
-    )
+    refresh_file_parents = AsyncMock(return_value={"enqueued_count": 1})
     monkeypatch.setattr(
         content_write_module.Summarizer,
         "refresh_file_parents",
@@ -977,7 +1124,6 @@ async def test_batch_resource_plan_allows_clear_tags_without_tags(monkeypatch):
 
     monkeypatch.setattr(content_write_module, "build_rnfv_snapshot", build_snapshot)
     monkeypatch.setattr(coordinator, "_build_deferred_batch_file_plan", build_plan)
-    monkeypatch.setattr(coordinator, "_refresh_batch", AsyncMock(return_value=None))
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
 
     await coordinator.batch_write(
@@ -1229,11 +1375,6 @@ async def test_batch_replace_memory_preserves_metadata(monkeypatch):
     vfs = _VFS(root, {memory_uri: original})
     coordinator = ContentWriteCoordinator(vfs)
 
-    async def refresh(**kwargs):
-        del kwargs
-        return None
-
-    monkeypatch.setattr(coordinator, "_refresh_batch", refresh)
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
 
     result = await coordinator.batch_write(
@@ -1253,37 +1394,6 @@ async def test_batch_replace_memory_preserves_metadata(monkeypatch):
     assert result["updated"] == [memory_uri]
     assert stored.content == "Updated preference"
     assert stored.extra_fields == expected.extra_fields
-
-
-@pytest.mark.asyncio
-async def test_batch_reports_skipped_directory_and_queued_file_vectors(monkeypatch):
-    root = "viking://resources/wide"
-    page = f"{root}/page.md"
-    coordinator = ContentWriteCoordinator(_VFS(root))
-
-    async def enqueue(**kwargs):
-        del kwargs
-        return FreshnessAction.NOOP
-
-    monkeypatch.setattr(coordinator, "_enqueue_semantic_refresh_changes", enqueue)
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-
-    result = await coordinator.batch_write(
-        root_uri=root,
-        operations=[
-            {
-                "uri": page,
-                "content": "content",
-                "mode": "create",
-            }
-        ],
-        ctx=ctx,
-        wait=False,
-    )
-
-    assert result["semantic_status"] == "queued"
-    assert result["vector_status"] == "queued"
-    assert result["queue_status"] is None
 
 
 @pytest.mark.asyncio
@@ -1381,53 +1491,33 @@ async def test_batch_partial_failure_refreshes_successful_files_and_retry_is_saf
 
 
 @pytest.mark.asyncio
-async def test_batch_refresh_groups_resource_and_memory_work(monkeypatch):
-    coordinator = ContentWriteCoordinator(_VFS("viking://resources/wiki"), vikingdb=object())
-    semantic_calls = []
-    overview_calls = []
-    embedding_calls = []
-
-    async def resolve_root(uri, **kwargs):
-        del uri, kwargs
-        return "viking://resources/wiki"
-
-    async def enqueue(**kwargs):
-        semantic_calls.append(kwargs)
-        return FreshnessAction.MARK_PENDING
-
-    async def overview(**kwargs):
-        overview_calls.append(kwargs)
-
-    async def embedding(**kwargs):
-        embedding_calls.append(kwargs)
-        return False
-
-    monkeypatch.setattr(coordinator, "_resolve_root_uri", resolve_root)
-    monkeypatch.setattr(coordinator, "_enqueue_semantic_refresh_changes", enqueue)
-    monkeypatch.setattr(content_write_module.MemoryUpdater, "refresh_schema_overview", overview)
-    monkeypatch.setattr(content_write_module.MemoryUpdater, "refresh_file_embedding", embedding)
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    outcome = await coordinator._refresh_batch(
-        refresh_kinds={
-            "viking://resources/wiki/a.md": "added",
-            "viking://resources/wiki/b.md": "modified",
-            "viking://user/default/memories/preferences/wiki/a.md": "added",
-            "viking://user/default/memories/preferences/wiki/b.md": "modified",
-        },
-        ctx=ctx,
-        wait=False,
-        telemetry_id="",
+@pytest.mark.parametrize("namespace", ["resources", "memories/preferences"])
+async def test_batch_refreshes_directory_after_editing_its_abstract(service, namespace):
+    ctx = RequestContext(user=service.user, role=Role.USER)
+    root = f"viking://user/{ctx.user.user_space_name()}/{namespace}/mixed-batch"
+    abstract = f"{root}/.abstract.md"
+    overview = f"{root}/.overview.md"
+    added = f"{root}/theme.md"
+    await service.fs.mkdir(root, ctx=ctx)
+    await service.resources.wait_processed()
+    result = await asyncio.wait_for(
+        service.fs.batch_write(
+            root_uri=root,
+            operations=[
+                {"uri": abstract, "content": "Directory purpose.", "mode": "replace"},
+                {"uri": added, "content": "Prefers a dark theme.", "mode": "create"},
+            ],
+            ctx=ctx,
+            wait=True,
+        ),
+        timeout=10,
     )
-    assert len(semantic_calls) == 1
-    assert semantic_calls[0]["changes"] == {
-        "added": ["viking://resources/wiki/a.md"],
-        "modified": ["viking://resources/wiki/b.md"],
-    }
-    assert len(overview_calls) == 1
-    assert overview_calls[0]["strict"] is True
-    assert len(embedding_calls) == 2
-    assert outcome.statuses(wait=False) == ("deferred", "queued")
-    assert all(call["strict"] is True for call in embedding_calls)
+
+    assert result["created"] == [added]
+    assert result["updated"] == [abstract]
+    await asyncio.wait_for(service.resources.wait_processed(), timeout=10)
+    assert "Directory purpose." in await service.viking_fs.read_file(abstract, ctx=ctx)
+    assert "theme.md" in await service.viking_fs.read_file(overview, ctx=ctx)
 
 
 @pytest.mark.asyncio

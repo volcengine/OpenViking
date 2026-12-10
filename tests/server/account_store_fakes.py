@@ -48,6 +48,19 @@ class InMemoryAGFS:
     def ensure_parent_dirs(self, path: str, ctx=None) -> None:
         del path, ctx
 
+    def rm(self, path: str, recursive=False, force=True, ctx=None) -> dict:
+        del force, ctx
+        with self._guard:
+            targets = [
+                name
+                for name in self._files
+                if name == path or (recursive and name.startswith(path.rstrip("/") + "/"))
+            ]
+            for name in targets:
+                del self._files[name]
+                self._modified_at.pop(name, None)
+        return {}
+
     async def pathlock_acquire_batch_async(
         self,
         ctx,

@@ -3,7 +3,6 @@
 """Semantic DAG executor with event-driven lazy dispatch."""
 
 import asyncio
-import re
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
@@ -11,14 +10,17 @@ from time import perf_counter
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Set
 from weakref import WeakKeyDictionary
 
+from openviking.core.context import ContextLevel
 from openviking.core.namespace import classify_uri
+from openviking.models.model_error import brief_for, model_error_kind
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
 from openviking.observability.reporting.token_sources import (
     bind_dashboard_token_source_type,
     get_dashboard_token_source_type,
 )
-from openviking.parse.parsers.media import get_media_type
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
+from openviking.service.task_domain import make_work_error
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import (
     bind_task_context,
@@ -37,11 +39,13 @@ from openviking.storage.abstract_overview import (
 from openviking.storage.context_update_plan import FileVectorSource, SemanticAction
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.index_action import FieldPatch
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_fs import LS_ALL_NODES, get_viking_fs
 from openviking.telemetry import bind_ingestion_source_type, bind_telemetry, get_current_telemetry
 from openviking.utils.content_hash import content_md5
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
+from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.utils import VikingURI
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.logger import get_logger
@@ -50,11 +54,13 @@ logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from openviking.storage.context_update_plan import SemanticPlan, SemanticTreeEntry
+    from openviking.utils.embedding_utils import EmbeddingWriter
 
 # Session-internal files that should never be summarized by the semantic pipeline.
 # These are canonical archives (e.g. session transcripts) whose content provides
 # no additional retrieval value and would only waste tokens and add latency.
 _SKIP_FILENAMES = frozenset({"messages.jsonl"})
+_DIRECTORY_REFRESH_TRIGGERS = {"parent_refresh", "directory_refresh"}
 
 
 @dataclass
@@ -97,6 +103,7 @@ class SemanticTreeStats:
     in_progress_nodes: int = 0
     done_nodes: int = 0
     failures: List[str] = field(default_factory=list)
+    failure_errors: List[Dict[str, Any]] = field(default_factory=list)
     indexed_records: int = 0
 
 
@@ -219,6 +226,7 @@ class SemanticTreeExecutor:
         source_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
         source_raw_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
         materialize_content: bool = False,
+        write_embedding: Optional["EmbeddingWriter"] = None,
     ):
         self._processor = processor
         self._context_type = context_type
@@ -265,7 +273,8 @@ class SemanticTreeExecutor:
         )
         self._aggregate_directory = aggregate_directory
         self._copy_source_uri = copy_source_uri
-        self._task_context = get_task_context()
+        self._write_embedding = write_embedding
+        self._task_context = None if write_embedding is not None else get_task_context()
         self._telemetry = get_current_telemetry()
         self._telemetry_id = telemetry_id
         self._stale = False
@@ -307,10 +316,6 @@ class SemanticTreeExecutor:
         self._stats = SemanticTreeStats()
         self._file_change_status: Dict[str, bool] = {}
         self._dir_change_status: Dict[str, bool] = {}
-        self._overview_cache: Dict[str, Dict[str, str]] = {}
-        self._overview_bodies: Dict[str, str] = {}
-        self._overview_cache_lock = asyncio.Lock()
-        self._pending_abstract_dirs: Set[str] = set()
         self._parent_aggregation_stats: Dict[str, _ParentAggregationStats] = {}
         self._root_write_result = AbstractOverviewWriteResult(wrote=False)
         self._scheduled_vector_record_ids: set[str] = set()
@@ -379,20 +384,45 @@ class SemanticTreeExecutor:
             if entry.kind == "file" and (abstract := self._entry_record_abstract(entry, 2))
         }
 
-    def _record_skill_failure(self, uri: str, error: Exception) -> None:
+    def _handle_node_failure(self, uri: str, error: Exception) -> None:
+        if self._write_embedding is not None:
+            raise error
         if self._context_type == "skill":
-            self._stats.failures.append(f"{uri}: {error}")
+            message = f"{uri}: {error}"
+            self._stats.failures.append(message)
+            kind = model_error_kind(error)
+            mapped = map_upstream_model_error(error)
+            code = (
+                mapped.code
+                if mapped is not None
+                else (error.code if isinstance(error, OpenVikingError) else None)
+            )
+            self._stats.failure_errors.append(
+                make_work_error(
+                    message=message,
+                    uri=uri,
+                    err_brief=brief_for(kind.value) if kind is not None else None,
+                    code=code,
+                )
+            )
+
+    async def run_file(self, parent: str, uri: str) -> None:
+        """Run just this file in the caller, with no directory traversal or scheduler."""
+        self._root_uri = parent
+        with (
+            bind_ingestion_source_type(self._source_type),
+            bind_dashboard_token_source_type(self._dashboard_source_type),
+        ):
+            await self._file_summary_task(parent, uri)
 
     async def run(self, root_uri: str) -> None:
         """Run DAG execution starting from root_uri."""
         self._root_uri = root_uri
-        self._root_done = asyncio.Event()
         if self._is_parent_aggregation():
             # Include waiting for the shared DAG scheduler's initial directory work.
             self._parent_aggregation_stats[root_uri] = _ParentAggregationStats(
                 started_at=perf_counter()
             )
-        self._scheduler = get_semantic_tree_scheduler(self._node_concurrency)
         if self._semantic_plan is not None:
             from openviking.storage.context_update_plan import (
                 SemanticAction,
@@ -428,6 +458,7 @@ class SemanticTreeExecutor:
                 )
                 return
 
+        self._root_done = asyncio.Event()
         try:
             self._register_active()
             self._schedule_dir(root_uri, parent_uri=None)
@@ -466,7 +497,12 @@ class SemanticTreeExecutor:
             and not self._recursive
             and self._aggregate_directory
             and self._generation_trigger
-            in {"content_write", "content_write_parent_refresh", "parent_refresh"}
+            in {
+                "content_write",
+                "content_write_parent_refresh",
+                "parent_refresh",
+                "directory_refresh",
+            }
         )
 
     def _record_summary_source(self, dir_uri: str, file_path: str, source: str) -> None:
@@ -624,11 +660,6 @@ class SemanticTreeExecutor:
         ):
             await self._run_work_bound(work)
 
-    async def _await_write(self, operation):
-        if self._context_type == "skill":
-            return await run_to_completion(lambda: operation)
-        return await operation
-
     async def _run_work_bound(self, work: SemanticTreeWork) -> None:
         self._mark_node_started()
 
@@ -673,8 +704,13 @@ class SemanticTreeExecutor:
             if aggregation is not None:
                 aggregation.files = len(file_paths)
                 aggregation.dirs = len(children_dirs)
-            if self._generation_trigger == "content_copy":
-                node = await self._prepare_transfer_node(dir_uri, children_dirs, file_paths)
+            directory_refresh = self._generation_trigger in _DIRECTORY_REFRESH_TRIGGERS
+            if self._generation_trigger == "content_copy" or (
+                directory_refresh and self._context_type != "memory"
+            ):
+                node = await self._prepare_directory_from_summaries(
+                    dir_uri, children_dirs, file_paths
+                )
                 self._nodes[dir_uri] = node
                 self._schedule_overview(dir_uri)
                 return False
@@ -707,12 +743,10 @@ class SemanticTreeExecutor:
                             if self._source_raw_contents is not None
                             else None
                         ),
-                        **({"overview_body_out": self._overview_bodies} if aggregation else {}),
                     )
                 except LockAcquisitionError as _log_error:
                     if self._generation_trigger != "content_write":
                         raise
-                    # Content writes run one directory; retain their file work.
                     self._aggregate_directory = False
                     logger.info(
                         "Skipping busy parent semantic refresh: %s error_type=%s",
@@ -787,53 +821,57 @@ class SemanticTreeExecutor:
                     else (
                         sampled_file_paths | (set(file_paths) & self._changed_paths)
                         if self._incremental_update
-                        else sampled_file_paths
+                        else set(sampled_file_paths)
                     )
                 )
             )
-            reuse_pending = (
-                aggregation is not None
-                and self._aggregate_directory
+            if directory_refresh:
+                # The directory renderer reads the saved memory fields. The
+                # write already handles indexing individual memory files.
+                required_file_paths = set()
+            if (
+                self._aggregate_directory
                 and self._incremental_update
-                and pending_snapshot > 0
-            )
-            if reuse_pending:
-                self._pending_abstract_dirs.add(dir_uri)
-            directory_only = self._generation_trigger == "parent_refresh"
-            if (reuse_pending or directory_only) and not self._skip_vectorization:
-                # Directory-only work also reuses the changed files' committed abstracts.
-                missing_abstracts = required_file_paths - {
-                    uri for uri, abstract in self._file_abstracts.items() if abstract.strip()
-                }
-                if not directory_only:
-                    missing_abstracts -= self._changed_paths
+                and not self._skip_vectorization
+            ):
+                missing_abstracts = (
+                    required_file_paths
+                    - self._changed_paths
+                    - {uri for uri, abstract in self._file_abstracts.items() if abstract.strip()}
+                )
                 if missing_abstracts:
                     try:
-                        abstracts = await self._processor._load_transfer_file_summaries(
+                        abstracts = await self._processor._load_indexed_file_summaries(
                             sorted(missing_abstracts), ctx=self._ctx
                         )
                         self._file_abstracts.update(abstracts)
                     except LockAcquisitionError:
                         raise
                     except Exception as exc:
-                        logger.info(
-                            "Failed to load L2 abstracts for %s; falling back to old overview: %s",
-                            safe_uri_for_log(str(dir_uri)),
-                            type(exc).__name__,
-                        )
-            if self._recursive:
-                pending = len(children_dirs) + len(required_file_paths)
-            else:
-                pending = len(required_file_paths)
-
+                        raise RuntimeError(f"Failed to load L2 abstracts for {dir_uri}") from exc
+            cached_files: List[Optional[Dict[str, str]]] = [None] * len(file_paths)
+            cached_children: List[Optional[Dict[str, str]]] = [None] * len(children_dirs)
+            for path in file_paths:
+                if path in self._changed_paths or path not in self._file_abstracts:
+                    continue
+                summary = self._file_abstracts[path]
+                if not summary.strip():
+                    continue
+                cached_files[file_index[path]] = {
+                    "name": path.rsplit("/", 1)[-1],
+                    "summary": summary,
+                }
+                self._file_change_status[path] = False
+                required_file_paths.discard(path)
+            pending = len(required_file_paths) + (len(children_dirs) if self._recursive else 0)
             node = DirNode(
                 uri=dir_uri,
                 children_dirs=children_dirs,
                 file_paths=file_paths,
                 file_index=file_index,
                 child_index=child_index,
-                file_summaries=[None] * len(file_paths),
-                children_abstracts=[None] * len(children_dirs),
+                file_summaries=cached_files,
+                children_abstracts=cached_children,
                 pending=pending,
                 pending_snapshot=pending_snapshot,
                 sampled_children_dirs=sampled_children_dirs,
@@ -871,34 +909,28 @@ class SemanticTreeExecutor:
                 safe_uri_for_log(str(dir_uri)),
                 type(e).__name__,
             )
-            self._record_skill_failure(dir_uri, e)
-            if self._semantic_plan is not None or self._generation_trigger == "content_copy":
-                raise
-            if parent_uri:
-                await self._on_child_done(parent_uri, dir_uri, "")
-            elif self._root_done:
-                self._root_done.set()
-            return True
+            self._handle_node_failure(dir_uri, e)
+            raise
 
     @staticmethod
-    def _transfer_summary_ready(value: str) -> bool:
+    def _summary_is_ready(value: str) -> bool:
         summary = value.strip()
         return bool(summary) and not summary.endswith(
             ("[Directory abstract is not ready]", "[Directory overview is not ready]")
         )
 
-    async def _load_transfer_candidates(
+    async def _load_existing_summaries(
         self,
         candidates: List[tuple[str, str]],
     ) -> Dict[tuple[str, str], Dict[str, str]]:
         file_paths = [uri for kind, uri in candidates if kind == "file"]
-        file_summaries = await self._processor._load_transfer_file_summaries(
+        file_summaries = await self._processor._load_indexed_file_summaries(
             file_paths, ctx=self._ctx
         )
         loaded: Dict[tuple[str, str], Dict[str, str]] = {}
         for file_path in file_paths:
             summary = str(file_summaries.get(file_path) or "").strip()
-            if self._transfer_summary_ready(summary):
+            if self._summary_is_ready(summary):
                 loaded[("file", file_path)] = {
                     "name": file_path.rsplit("/", 1)[-1],
                     "summary": summary,
@@ -914,14 +946,14 @@ class SemanticTreeExecutor:
                 if isinstance(result, BaseException):
                     continue
                 abstract = str(result or "").strip()
-                if self._transfer_summary_ready(abstract):
+                if self._summary_is_ready(abstract):
                     loaded[("directory", child_uri)] = {
                         "name": child_uri.rsplit("/", 1)[-1],
                         "abstract": abstract,
                     }
         return loaded
 
-    async def _prepare_transfer_node(
+    async def _prepare_directory_from_summaries(
         self,
         dir_uri: str,
         children_dirs: List[str],
@@ -935,13 +967,15 @@ class SemanticTreeExecutor:
         primary = deterministic_sample(
             candidates, get_openviking_config().semantic.overview_sample_limit
         )
-        loaded = await self._load_transfer_candidates(primary)
+        loaded = await self._load_existing_summaries(primary)
         selected = [candidate for candidate in primary if candidate in loaded]
 
         inspected = set(primary)
         selected.sort(key=lambda item: (item[1].rsplit("/", 1)[-1], item[0], item[1]))
         selected_files = [uri for kind, uri in selected if kind == "file"]
         selected_dirs = [uri for kind, uri in selected if kind == "directory"]
+        for file_path in selected_files:
+            self._record_summary_source(dir_uri, file_path, "abstract")
         missing_count = (
             sum(1 for candidate in inspected if candidate not in loaded)
             if len(inspected) == len(candidates)
@@ -1095,8 +1129,8 @@ class SemanticTreeExecutor:
         if not target_path:
             return True
         try:
-            current_stat = await self._viking_fs.stat(file_path, ctx=self._ctx, skip_count=True)
-            target_stat = await self._viking_fs.stat(target_path, ctx=self._ctx, skip_count=True)
+            current_stat = await self._viking_fs.stat_raw(file_path, ctx=self._ctx)
+            target_stat = await self._viking_fs.stat_raw(target_path, ctx=self._ctx)
             current_size = current_stat.get("size") if isinstance(current_stat, dict) else None
             target_size = target_stat.get("size") if isinstance(target_stat, dict) else None
             if current_size is not None and target_size is not None and current_size != target_size:
@@ -1110,7 +1144,7 @@ class SemanticTreeExecutor:
     async def _read_existing_summary(
         self, file_path: str, *, require_nonempty: bool = False
     ) -> Optional[Dict[str, str]]:
-        """Read a supplied L2 abstract or a cached old parent overview entry.
+        """Read a supplied L2 abstract.
 
         Args:
             file_path: Current file path
@@ -1128,56 +1162,6 @@ class SemanticTreeExecutor:
                 "summary": vector_abstract,
             }
 
-        try:
-            parent_uri = "/".join(target_path.rsplit("/", 1)[:-1])
-            if not parent_uri:
-                return None
-
-            if parent_uri not in self._overview_cache:
-                try:
-                    from openviking.metrics.datasources.cache import CacheEventDataSource
-
-                    CacheEventDataSource.record_miss("L1")
-                except Exception:
-                    pass
-                async with self._overview_cache_lock:
-                    if parent_uri not in self._overview_cache:
-                        if parent_uri in self._overview_bodies:
-                            overview_content = self._overview_bodies[parent_uri]
-                        else:
-                            overview_path = f"{parent_uri}/.overview.md"
-                            overview_content = await self._viking_fs.read_file(
-                                overview_path, ctx=self._ctx
-                            )
-                        if overview_content:
-                            self._overview_cache[parent_uri] = self._processor._parse_overview_md(
-                                body_for_preview(overview_content)
-                            )
-                        else:
-                            self._overview_cache[parent_uri] = {}
-            else:
-                try:
-                    from openviking.metrics.datasources.cache import CacheEventDataSource
-
-                    CacheEventDataSource.record_hit("L1")
-                except Exception:
-                    pass
-
-            existing_summaries = self._overview_cache.get(parent_uri, {})
-            file_name = file_path.split("/")[-1]
-
-            if file_name in existing_summaries and (
-                not require_nonempty or existing_summaries[file_name].strip()
-            ):
-                return {"name": file_name, "summary": existing_summaries[file_name]}
-
-        except Exception as e:
-            logger.info(
-                "Failed to read existing summary from overview.md for %s: %s",
-                safe_path_for_log(str(file_path)),
-                type(e).__name__,
-            )
-
         return None
 
     async def _check_dir_children_changed(
@@ -1186,6 +1170,8 @@ class SemanticTreeExecutor:
         if self._is_direct_incremental_update():
             node = self._nodes.get(dir_uri)
             if node is not None and node.pending_snapshot > 0:
+                return True
+            if any(uri.rsplit("/", 1)[0] == dir_uri for uri in self._changed_paths):
                 return True
             if self._directory_entries_changed(dir_uri):
                 return True
@@ -1265,8 +1251,7 @@ class SemanticTreeExecutor:
         """Generate file summary and notify parent completion."""
 
         file_name = file_path.split("/")[-1]
-        directory_only = self._generation_trigger == "parent_refresh"
-        need_vectorize = not directory_only
+        need_vectorize = True
         semantic_succeeded = True
         file_content = None
         try:
@@ -1274,46 +1259,15 @@ class SemanticTreeExecutor:
             if self._incremental_update:
                 content_changed = await self._check_file_content_changed(file_path)
                 self._file_change_status[file_path] = content_changed
-                node = self._nodes.get(parent_uri)
-                regenerate_sampled_summary = bool(
-                    self._aggregate_directory
-                    and node is not None
-                    and node.pending_snapshot > 0
-                    and node.sampled_file_paths is not None
-                    and file_path in node.sampled_file_paths
-                )
-
-                reuse_existing = directory_only or parent_uri in self._pending_abstract_dirs
-                if (not content_changed or directory_only) and (
-                    not regenerate_sampled_summary or reuse_existing
-                ):
-                    if reuse_existing:
-                        summary_dict = await self._read_existing_summary(
-                            file_path, require_nonempty=True
-                        )
-                    else:
-                        summary_dict = await self._read_existing_summary(file_path)
+                if not content_changed:
+                    summary_dict = await self._read_existing_summary(
+                        file_path, require_nonempty=True
+                    )
                     if summary_dict is not None:
                         need_vectorize = False
-                        vector_abstract = self._file_abstracts.get(file_path, "")
-                        self._record_summary_source(
-                            parent_uri,
-                            file_path,
-                            "abstract"
-                            if (vector_abstract.strip() if reuse_existing else vector_abstract)
-                            else "overview",
-                        )
-                    elif regenerate_sampled_summary:
-                        need_vectorize = False
+                        self._record_summary_source(parent_uri, file_path, "abstract")
                     else:
                         self._file_change_status[file_path] = True
-                elif not content_changed:
-                    # Pending freshness only records a count, not the changed
-                    # child URIs. Once that debt triggers aggregation, rebuild
-                    # every sampled input instead of trusting the old L1 body.
-                    # Deferred messages already maintained file vectors, so
-                    # this forced summary rebuild does not imply vector work.
-                    need_vectorize = False
             else:
                 self._file_change_status[file_path] = True
             if summary_dict is None:
@@ -1345,7 +1299,7 @@ class SemanticTreeExecutor:
                 safe_path_for_log(str(file_path)),
                 type(e).__name__,
             )
-            self._record_skill_failure(file_path, e)
+            self._handle_node_failure(file_path, e)
             summary_dict = {"name": file_name, "summary": ""}
             semantic_succeeded = False
         finally:
@@ -1371,6 +1325,8 @@ class SemanticTreeExecutor:
             use_summary = self._is_code_repo and bool(summary_dict.get("summary"))
             try:
                 vectorize_kwargs: Dict[str, Any] = {}
+                if self._write_embedding is not None:
+                    vectorize_kwargs["write_embedding"] = self._write_embedding
                 if file_content is not None:
                     vectorize_kwargs["file_content"] = file_content
                 if self._telemetry_id is not None:
@@ -1414,7 +1370,7 @@ class SemanticTreeExecutor:
                 )
                 if self._context_type != "skill":
                     raise
-                self._record_skill_failure(file_path, e)
+                self._handle_node_failure(file_path, e)
         await self._on_file_done(
             parent_uri,
             file_path,
@@ -1476,39 +1432,6 @@ class SemanticTreeExecutor:
                 summaries.append(item)
         return summaries
 
-    def _select_direct_media_overview(
-        self,
-        node: DirNode,
-        file_summaries: List[Dict[str, str]],
-    ) -> Optional[str]:
-        if len(node.file_paths) != 1 or node.children_dirs or len(file_summaries) != 1:
-            return None
-
-        file_path = node.file_paths[0]
-        filename = file_path.rsplit("/", 1)[-1]
-        if get_media_type(file_path, None) not in {"audio", "video"}:
-            return None
-
-        summary = str(file_summaries[0].get("summary") or "").strip()
-        if not summary.startswith("# "):
-            return None
-
-        lines = summary.splitlines()
-        brief_start = next((idx for idx in range(1, len(lines)) if lines[idx].strip()), None)
-        if brief_start is None or lines[brief_start].lstrip().startswith("#"):
-            return None
-
-        brief_end = brief_start
-        while brief_end < len(lines) and lines[brief_end].strip():
-            if lines[brief_end].lstrip().startswith("#"):
-                return None
-            brief_end += 1
-
-        filename_heading = re.compile(rf"^###\s+{re.escape(filename)}\s*$", re.MULTILINE)
-        if not any(filename_heading.fullmatch(line) for line in lines[brief_end:]):
-            return None
-        return summary
-
     @property
     def stale(self) -> bool:
         return self._stale
@@ -1544,14 +1467,20 @@ class SemanticTreeExecutor:
     async def _write_directory_semantics(
         self,
         dir_uri: str,
-        overview: str,
-        abstract: str,
+        overview: str | None,
+        abstract: str | None,
         *,
         total_entries: int,
         sampled_entries: int,
-        consume_pending: int,
         missing_summary_entries: Optional[int] = None,
+        preset_abstract: bool = False,
+        existing_raw: Mapping[int, str | bytes] | None = None,
     ) -> AbstractOverviewWriteResult:
+        if self._generation_trigger == "directory_refresh" and not await self._viking_fs.exists(
+            dir_uri, ctx=self._ctx
+        ):
+            self._stale = True
+            return AbstractOverviewWriteResult(wrote=False)
         metadata: Dict[str, Any] = {
             "generated_by": {
                 "component": "SemanticProcessor",
@@ -1564,10 +1493,26 @@ class SemanticTreeExecutor:
             ),
         }
         source_root = self._semantic_resource_root or self._root_uri
-        if dir_uri == source_root and self._source:
+        if dir_uri == source_root and self._source and "kind" in self._source:
             metadata["source"] = self._source
-        wrote = await self._await_write(
-            write_abstract_overview(
+        abstract_source = (
+            self._source
+            if self._source
+            and self._source.get("scope") == "document"
+            and source_root
+            and dir_uri.startswith(source_root + "/")
+            else None
+        )
+        if preset_abstract:
+            metadata["maintenance"] = "manual"
+        if existing_raw is None and self._source_raw_contents is not None:
+            existing_raw = {
+                level: raw
+                for level in (0, 1)
+                if (raw := self._source_raw_contents.get((dir_uri, level))) is not None
+            }
+        wrote = await run_to_completion(
+            lambda: write_abstract_overview(
                 viking_fs=self._viking_fs,
                 dir_uri=dir_uri,
                 overview=overview,
@@ -1575,18 +1520,11 @@ class SemanticTreeExecutor:
                 ctx=self._ctx,
                 is_stale=self._is_stale,
                 metadata=metadata,
-                consume_pending=consume_pending,
+                consume_pending=self._nodes[dir_uri].pending_snapshot,
                 lock=self._lock,
                 log_prefix="[SemanticTree]",
-                existing_raw=(
-                    {
-                        level: raw
-                        for level in (0, 1)
-                        if (raw := self._source_raw_contents.get((dir_uri, level))) is not None
-                    }
-                    if self._source_raw_contents is not None
-                    else None
-                ),
+                existing_raw=existing_raw,
+                abstract_source=abstract_source,
             )
         )
         if not wrote.wrote:
@@ -1622,31 +1560,24 @@ class SemanticTreeExecutor:
             if node.total_entries is not None
             else len(node.file_paths) + len(node.children_dirs)
         )
-        sampled_inputs: List[tuple[str, Dict[str, str]]] = []
         sampled_entries = 0
+        preset_abstract = False
+        directory_refresh = self._generation_trigger == "directory_refresh"
         try:
             if self._context_type == "skill" and classify_uri(dir_uri).is_skill_root:
-                # The package root describes the skill definition, independently
-                # of the summaries produced for its attachments.
-                definition_changed = f"{dir_uri}/SKILL.md" in self._changed_paths
-                plan_entry = self._plan_entries_by_uri.get(dir_uri.rstrip("/"))
-                repair = bool(plan_entry is not None and plan_entry.repair)
                 overview, abstract = await self._processor._skill_root_semantics(
                     dir_uri,
                     ctx=self._ctx,
-                    regenerate=self._generation_trigger == "reindex"
-                    or definition_changed
-                    or repair,
-                    lock=self._lock,
                     skill_content=self._source_contents.get((f"{dir_uri}/SKILL.md", 2)),
                 )
-                should_write = False
-                need_vectorize = not self._incremental_update or definition_changed or repair
-                children_changed = definition_changed or repair
             elif self._generation_trigger == "content_copy" and not node.transfer_inputs_ready:
                 need_vectorize = False
                 should_write = False
-            elif self._incremental_update and self._generation_trigger != "content_copy":
+            elif (
+                self._incremental_update
+                and self._generation_trigger not in _DIRECTORY_REFRESH_TRIGGERS
+                and self._generation_trigger not in {"content_copy", "reindex"}
+            ):
                 children_changed = await self._check_dir_children_changed(
                     dir_uri, node.file_paths, node.children_dirs
                 )
@@ -1672,38 +1603,23 @@ class SemanticTreeExecutor:
                 async with node.lock:
                     file_summaries = self._finalize_file_summaries(node)
                     children_abstracts = await self._finalize_children_abstracts(node)
-                # Freshness describes the directory itself, including direct
-                # entries whose summaries failed. Those entries remain visible
-                # as unsampled coverage instead of disappearing from the count.
-                # Sampling happened in _dispatch_dir, before summary work was
-                # scheduled. Transfer refreshes similarly prepare only target
-                # entries whose existing L2 summaries are ready.
-                sampled_inputs = sorted(
-                    [("file", item) for item in file_summaries]
-                    + [("directory", item) for item in children_abstracts],
-                    key=lambda tagged: str(tagged[1].get("name") or ""),
-                )
-                sampled_entries = len(sampled_inputs)
-                if self._generation_trigger != "content_copy":
-                    overview = self._select_direct_media_overview(node, file_summaries)
-                if overview is None:
-                    async with self._llm_sem:
-                        overview = await self._processor._generate_overview(
-                            dir_uri,
-                            file_summaries,
-                            children_abstracts,
-                            total_files=len(node.file_paths),
-                            total_children=len(node.children_dirs),
-                            ctx=self._ctx,
-                        )
-                overview, abstract = self._processor._normalize_overview_generation(overview)
+                async with self._llm_sem:
+                    generated = await self._processor._generate_directory_semantics(
+                        dir_uri,
+                        file_summaries,
+                        children_abstracts,
+                        ctx=self._ctx,
+                        total_entries=total_entries,
+                    )
+                overview, abstract = generated.overview, generated.abstract
+                preset_abstract = generated.preset_abstract
+                sampled_entries = len(file_summaries) + len(children_abstracts)
 
             if self._closed:
                 return
 
             # Persist sidecars before publishing their directory vectors.
             if should_write:
-                assert overview is not None and abstract is not None
                 try:
                     write_result = await self._write_directory_semantics(
                         dir_uri,
@@ -1711,9 +1627,11 @@ class SemanticTreeExecutor:
                         abstract,
                         total_entries=total_entries,
                         sampled_entries=sampled_entries,
-                        consume_pending=node.pending_snapshot,
                         missing_summary_entries=node.missing_summary_entries,
+                        preset_abstract=preset_abstract,
                     )
+                    if write_result.abstract is not None:
+                        abstract = write_result.abstract
                     if dir_uri == self._root_uri:
                         self._root_write_result = write_result
                     if not write_result.wrote:
@@ -1721,7 +1639,7 @@ class SemanticTreeExecutor:
                 except AbstractOverviewFormatError:
                     raise
                 except Exception as exc:
-                    self._record_skill_failure(dir_uri, exc)
+                    self._handle_node_failure(dir_uri, exc)
                     if self._semantic_plan is not None:
                         self.fail(exc)
                         return
@@ -1730,6 +1648,8 @@ class SemanticTreeExecutor:
         except AbstractOverviewFormatError:
             raise
         except Exception as e:
+            if directory_refresh:
+                raise
             logger.debug(
                 "Failed to generate overview for %s: %s",
                 safe_uri_for_log(str(dir_uri)),
@@ -1737,7 +1657,7 @@ class SemanticTreeExecutor:
             )
             if aggregation := self._parent_aggregation_stats.get(dir_uri):
                 aggregation.status = "failed"
-            self._record_skill_failure(dir_uri, e)
+            self._handle_node_failure(dir_uri, e)
         else:
             slots = {}
             if self._semantic_plan is not None:
@@ -1746,11 +1666,22 @@ class SemanticTreeExecutor:
 
             enqueued_levels: set[int] = set()
             if need_vectorize and not self._skip_vectorization:
-                assert overview is not None and abstract is not None
                 try:
                     directory_vector_kwargs: Dict[str, Any] = {}
-                    include_abstract = True
-                    include_overview = True
+                    if self._write_embedding is not None:
+                        directory_vector_kwargs["write_embedding"] = self._write_embedding
+                    include_abstract = abstract is not None
+                    include_overview = overview is not None
+                    if not include_overview:
+                        vector_store = self._viking_fs._get_vector_store()
+                        if vector_store is not None:
+                            record_id = vector_record_id(
+                                self._ctx.account_id, dir_uri, ContextLevel.OVERVIEW
+                            )
+                            await vector_store.strict_delete([record_id], ctx=self._ctx)
+                        directory_vector_kwargs["include_overview"] = False
+                    if not include_abstract:
+                        directory_vector_kwargs["include_abstract"] = False
                     if self._semantic_plan is not None:
                         from openviking.storage.context_update_plan import (
                             IndexAction,
@@ -1767,8 +1698,8 @@ class SemanticTreeExecutor:
                             new_body = abstract if level == 0 else overview
                             return entry.repair or not old_body or old_body != new_body
 
-                        include_abstract = should_emit(0)
-                        include_overview = should_emit(1)
+                        include_abstract = include_abstract and should_emit(0)
+                        include_overview = include_overview and should_emit(1)
                         directory_vector_kwargs = {
                             "scalar_overrides": {
                                 level: values
@@ -1788,8 +1719,8 @@ class SemanticTreeExecutor:
                             "include_abstract": include_abstract,
                             "include_overview": include_overview,
                             "md5s": {
-                                0: content_md5(abstract.encode("utf-8")),
-                                1: content_md5(overview.encode("utf-8")),
+                                0: content_md5((abstract or "").encode("utf-8")),
+                                1: content_md5((overview or "").encode("utf-8")),
                             },
                         }
                     if self._telemetry_id is not None:
@@ -1798,11 +1729,14 @@ class SemanticTreeExecutor:
                         enqueued_levels = await self._processor._vectorize_directory(
                             dir_uri,
                             context_type=self._context_type,
-                            abstract=abstract,
-                            overview=overview,
+                            abstract=abstract or "",
+                            overview=overview or "",
                             ctx=self._ctx,
                             ingest_options=(
-                                IngestOptions(acl_update=self._ingest_options.acl_update)
+                                IngestOptions(
+                                    acl_update=self._ingest_options.acl_update,
+                                    item_root=self._ingest_options.item_root,
+                                )
                                 if self._semantic_plan is not None
                                 else self._ingest_options_for_directory()
                             ),
@@ -1824,7 +1758,7 @@ class SemanticTreeExecutor:
                     )
                     if self._context_type != "skill":
                         raise
-                    self._record_skill_failure(dir_uri, e)
+                    self._handle_node_failure(dir_uri, e)
 
             for level, slot in sorted(slots.items()):
                 if (
@@ -1844,6 +1778,11 @@ class SemanticTreeExecutor:
                             "level": level,
                             "account_id": self._ctx.account_id,
                         }
+                    ),
+                    **(
+                        {"write_embedding": self._write_embedding}
+                        if self._write_embedding is not None
+                        else {}
                     ),
                     ctx=self._ctx,
                     **(
@@ -1883,6 +1822,7 @@ class SemanticTreeExecutor:
             in_progress_nodes=self._stats.in_progress_nodes,
             done_nodes=self._stats.done_nodes,
             failures=list(self._stats.failures),
+            failure_errors=list(self._stats.failure_errors),
             indexed_records=self._stats.indexed_records,
         )
 

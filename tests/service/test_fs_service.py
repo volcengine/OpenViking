@@ -23,6 +23,7 @@ from openviking.service.task_work_index import bind_task_context
 from openviking.storage.abstract_overview import body_for_preview
 from openviking.storage.acl import AclAction
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import (
     ConflictError,
@@ -159,7 +160,10 @@ class _FakeVikingFS:
 
 
 @pytest.mark.asyncio
-async def test_stat_optionally_skips_count_and_reports_lock(request_context, local_fs_service):
+@pytest.mark.parametrize("refresh", [False, True])
+async def test_stat_optionally_skips_count_and_reports_lock(
+    request_context, local_fs_service, refresh, monkeypatch
+):
     service, viking_fs = local_fs_service
     uri = "viking://resources/docs"
     await viking_fs.mkdir(uri, ctx=request_context)
@@ -167,13 +171,40 @@ async def test_stat_optionally_skips_count_and_reports_lock(request_context, loc
     viking_fs.vector_store = SimpleNamespace(count=count)
 
     default = await service.stat(uri, request_context)
-    selected = await service.stat(uri, request_context, skip_count=True, include_lock_status=True)
+    with_count = await service.stat(uri, request_context, extra_fields=("count",))
+    with_lock = await service.stat(uri, request_context, extra_fields=("locked",))
 
-    assert default["count"] == 2
+    assert "count" not in default
     assert "isLocked" not in default
-    assert "count" not in selected
-    assert selected["isLocked"] is False
+    assert with_count["count"] == 2
+    assert "isLocked" not in with_count
+    assert "count" not in with_lock
+    assert with_lock["isLocked"] is False
     count.assert_awaited_once()
+
+    # stat_raw skips resource ACL, count, and lock lookups while preserving user isolation.
+    resolve_many = AsyncMock(side_effect=AssertionError("stat_raw must not query resource ACL"))
+    viking_fs.acl_manager = SimpleNamespace(
+        is_enabled=AsyncMock(return_value=True),
+        resolve_many=resolve_many,
+    )
+    backend_stat = AsyncMock(wraps=viking_fs._async_agfs.stat)
+    monkeypatch.setattr(viking_fs._async_agfs, "stat", backend_stat)
+    raw = await viking_fs.stat_raw(uri, ctx=request_context, refresh=refresh)
+    backend_stat.assert_awaited_once_with(
+        viking_fs._uri_to_path(uri, ctx=request_context), refresh=refresh
+    )
+    assert raw["uri"] == uri
+    assert raw["isDir"] is True
+    assert "access" not in raw
+    assert "count" not in raw
+    resolve_many.assert_not_awaited()
+
+    with pytest.raises(PermissionDeniedError):
+        await viking_fs.stat_raw(
+            "viking://user/other/memories/private.md", ctx=request_context, refresh=refresh
+        )
+    assert backend_stat.await_count == 1
 
 
 @pytest.mark.asyncio
@@ -194,7 +225,7 @@ async def test_stat_resolves_record_id_before_namespace_policy(
     lookup = AsyncMock(return_value=[{"uri": resolved_uri}])
     viking_fs.vector_store = SimpleNamespace(get=lookup)
 
-    result = await service.stat(record_id, ctx, include_lock_status=True)
+    result = await service.stat(record_id, ctx, extra_fields=("id", "locked"))
 
     assert result["uri"] == resolved_uri
     assert result["isDir"] is False
@@ -549,11 +580,19 @@ async def test_read_visible_strips_supported_memory_metadata_trailers(
 
 
 @pytest.mark.asyncio
-async def test_read_visible_preserves_non_memory_content(request_context):
+@pytest.mark.parametrize("with_meta", [False, True])
+@pytest.mark.parametrize("bypass_acl", [False, True])
+async def test_read_visible_preserves_non_memory_content(request_context, with_meta, bypass_acl):
     raw = 'visible\n<!-- MEMORY_FIELDS {"example":true} -->'
     viking_fs = VikingFS(agfs=SimpleNamespace())
     viking_fs._async_agfs = SimpleNamespace(
-        stat=AsyncMock(return_value={"isDir": False, "size": len(raw.encode())}),
+        stat=AsyncMock(
+            return_value={
+                "isDir": False,
+                "size": len(raw.encode()),
+                "timestamp_version": 1700000000123,
+            }
+        ),
         read=AsyncMock(return_value=raw.encode()),
     )
     service = FSService(
@@ -565,20 +604,27 @@ async def test_read_visible_preserves_non_memory_content(request_context):
         ),
     )
 
-    assert (
-        await service.read_visible(
-            "viking://resources/example.md",
-            ctx=request_context,
-            offset=1,
-            limit=1,
-        )
-        == '<!-- MEMORY_FIELDS {"example":true} -->'
+    result = await service.read_visible(
+        "viking://resources/example.md",
+        ctx=request_context,
+        offset=1,
+        limit=1,
+        with_meta=with_meta,
+        bypass_acl=bypass_acl,
     )
+    assert (result.content if with_meta else result) == '<!-- MEMORY_FIELDS {"example":true} -->'
+    viking_fs._async_agfs.stat.assert_awaited_once()
+    assert viking_fs._async_agfs.stat.await_args.kwargs.get("refresh", False) is with_meta
 
     # A file that grows after stat must still be rejected by the bounded read.
     viking_fs._async_agfs.read.return_value = raw.encode() + b"extra"
     with pytest.raises(ResourceExhaustedError) as exc:
-        await service.read_visible("viking://resources/example.md", ctx=request_context)
+        await service.read_visible(
+            "viking://resources/example.md",
+            ctx=request_context,
+            with_meta=with_meta,
+            bypass_acl=bypass_acl,
+        )
     assert exc.value.details["reason"] == "privacy_visible_read_limit_exceeded"
     service._privacy_sanitizer.sanitize.assert_awaited_once()
 
@@ -624,8 +670,12 @@ async def test_grep_projects_tags_for_each_match(request_context):
     ]
     viking_fs = SimpleNamespace(grep=AsyncMock(return_value={"matches": matches, "count": 2}))
 
+    filter_calls = 0
+
     class FakeVikingDB:
         async def filter(self, **_kwargs):
+            nonlocal filter_calls
+            filter_calls += 1
             return [
                 {
                     "uri": "viking://resources/a.md",
@@ -641,9 +691,18 @@ async def test_grep_projects_tags_for_each_match(request_context):
 
     service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
     result = await service.grep(
-        "viking://resources", "needle", ctx=request_context, include_tags=True
+        ["viking://resources/team-a", "viking://resources/team-b"],
+        "needle",
+        ctx=request_context,
+        include_tags=True,
     )
 
+    viking_fs.grep.assert_awaited_once()
+    assert viking_fs.grep.await_args.args[0] == [
+        "viking://resources/team-a",
+        "viking://resources/team-b",
+    ]
+    assert filter_calls == 1
     assert result["matches"] == [
         {
             "uri": "viking://resources/a.md",
@@ -747,6 +806,108 @@ async def test_plain_listing_preserves_visibility_and_limits_storage_reads(
     metadata.return_value = {"isDir": False}
     with pytest.raises(PermissionDeniedError, match="only directories are traversable"):
         await service.tree(container_uri, ctx=ctx, directories_only=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recursive", [False, True])
+@pytest.mark.parametrize("tags", [None, ["env=prod"]])
+async def test_listing_loads_file_abstracts_after_filtering_and_pagination(
+    request_context, monkeypatch, recursive, tags
+):
+    entries = [
+        {"uri": f"viking://resources/{name}.md", "isDir": False} for name in ("a", "b", "c", "d")
+    ]
+
+    async def fetch(_uri, show_all_hidden=False, node_limit=None, *, offset=0, **_kwargs):
+        page = entries[offset : offset + node_limit if node_limit else None]
+        return [dict(entry) for entry in page]
+
+    async def scroll_tags(**kwargs):
+        output_fields = kwargs.get("output_fields") or []
+        include_abstract_field = "abstract" in output_fields
+        return (
+            [
+                {
+                    **entry,
+                    "level": 2,
+                    "search_tags": ["env=dev" if index == 0 else "env=prod"],
+                    **(
+                        {"abstract": "Indexed file summary"}
+                        if include_abstract_field and entry["uri"] == selected["uri"]
+                        else ({"abstract": ""} if include_abstract_field else {})
+                    ),
+                }
+                for index, entry in enumerate(entries)
+            ],
+            None,
+        )
+
+    def fake_stat(path, **_kwargs):
+        return {"name": path.rsplit("/", 1)[-1], "isDir": path == "/local/default/resources"}
+
+    selected = entries[2 if tags else 1]
+    lookup = AsyncMock(return_value={selected["uri"]: "Indexed file summary"})
+    store = SimpleNamespace(
+        get_l2_abstracts_by_uris=lookup,
+        scroll=AsyncMock(side_effect=scroll_tags),
+    )
+    viking_fs = VikingFS(agfs=SimpleNamespace(stat=fake_stat), vector_store=store)
+    monkeypatch.setattr(viking_fs, "_ensure_access", AsyncMock())
+    monkeypatch.setattr(viking_fs, "_ls_original", fetch)
+    monkeypatch.setattr(viking_fs, "_tree_original", fetch)
+    service = FSService(viking_fs=viking_fs, vikingdb=store)
+
+    page = await service.ls(
+        "viking://resources",
+        ctx=request_context,
+        offset=1,
+        node_limit=1,
+        include_abstract=True,
+        include_overview=True,
+        tags=tags,
+        recursive=recursive,
+    )
+
+    assert page.has_more is True
+    assert len(page.entries) == 1
+    assert page.entries[0]["uri"] == selected["uri"]
+    assert page.entries[0]["abstract"] == "Indexed file summary"
+    assert page.entries[0]["overview"] == ""
+    if tags:
+        lookup.assert_not_awaited()
+    else:
+        lookup.assert_awaited_once_with([selected["uri"]], ctx=request_context)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"output": "original"},
+        {"output": "agent", "include_abstract": False},
+        {"output": "agent", "include_abstract": False, "include_overview": True},
+        {"simple": True, "include_abstract": True},
+    ],
+)
+async def test_listing_without_abstracts_does_not_query_vector_store(
+    request_context, monkeypatch, options
+):
+    entry = {"uri": "viking://resources/a.md", "isDir": False, "access": "read"}
+    lookup = AsyncMock()
+    viking_fs = VikingFS(
+        agfs=SimpleNamespace(), vector_store=SimpleNamespace(get_l2_abstracts_by_uris=lookup)
+    )
+    monkeypatch.setattr(viking_fs, "_ensure_access", AsyncMock())
+    monkeypatch.setattr(viking_fs, "_ls_original", AsyncMock(return_value=[entry]))
+
+    page = await FSService(viking_fs=viking_fs).ls(
+        "viking://resources", ctx=request_context, **options
+    )
+
+    assert len(page.entries) == 1
+    if not options.get("simple"):
+        assert "abstract" not in page.entries[0]
+    lookup.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -907,53 +1068,49 @@ async def test_tagged_grep_reuses_tags_returned_by_viking_fs(request_context):
 
 @pytest.mark.asyncio
 async def test_ls_filters_and_paginates_before_reading_summaries(request_context, monkeypatch):
-    entries = [
-        {
-            "uri": f"viking://resources/unmatched-{index:03d}.md",
-            "isDir": False,
-        }
-        for index in range(256)
-    ] + [
-        {"uri": "viking://resources/b.md", "isDir": False},
-        {"uri": "viking://resources/docs", "isDir": True},
-        {"uri": "viking://resources/d.md", "isDir": False},
-    ]
-
-    async def fake_ls(*_args, offset=0, node_limit=None, **_kwargs):
-        return entries[offset:] if node_limit is None else entries[offset : offset + node_limit]
-
-    viking_fs = VikingFS(agfs=SimpleNamespace())
+    ls_original = AsyncMock(side_effect=AssertionError("tagged ls should query vector index first"))
+    viking_fs = VikingFS(
+        agfs=SimpleNamespace(
+            stat=lambda path, **_kw: {
+                "name": path.rsplit("/", 1)[-1],
+                "isDir": not path.endswith(".md"),
+            }
+        )
+    )
     monkeypatch.setattr(viking_fs, "_ensure_access", AsyncMock())
-    monkeypatch.setattr(viking_fs, "_ls_original", AsyncMock(side_effect=fake_ls))
+    monkeypatch.setattr(viking_fs, "_ls_original", ls_original)
     summary = AsyncMock(
         side_effect=lambda uri, field, ctx: "L0 summary" if field == "abstract" else "L1 overview"
     )
     monkeypatch.setattr(viking_fs, "_read_directory_summary", summary)
 
     class FakeVikingDB:
-        async def filter(self, **_kwargs):
-            return [
-                {
-                    "uri": "viking://resources/b.md",
-                    "level": 2,
-                    "search_tags": ["team=search", "env=prod"],
-                },
-                {
-                    "uri": "viking://resources/docs",
-                    "level": 0,
-                    "search_tags": ["team=search"],
-                },
-                {
-                    "uri": "viking://resources/docs",
-                    "level": 1,
-                    "search_tags": ["env=prod", "team=search"],
-                },
-                {
-                    "uri": "viking://resources/d.md",
-                    "level": 2,
-                    "search_tags": ["team=search", "env=prod"],
-                },
-            ]
+        async def scroll(self, **_kwargs):
+            return (
+                [
+                    {
+                        "uri": "viking://resources/alpha",
+                        "level": 0,
+                        "search_tags": ["team=search", "env=prod"],
+                    },
+                    {
+                        "uri": "viking://resources/docs",
+                        "level": 0,
+                        "search_tags": ["team=search"],
+                    },
+                    {
+                        "uri": "viking://resources/docs",
+                        "level": 1,
+                        "search_tags": ["env=prod", "team=search"],
+                    },
+                    {
+                        "uri": "viking://resources/d.md",
+                        "level": 2,
+                        "search_tags": ["team=search", "env=prod"],
+                    },
+                ],
+                None,
+            )
 
     service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
     result = await service.ls(
@@ -966,18 +1123,14 @@ async def test_ls_filters_and_paginates_before_reading_summaries(request_context
         include_overview=True,
     )
 
-    assert result == ListingPage(
-        entries=[
-            {
-                "uri": "viking://resources/docs",
-                "isDir": True,
-                "tags": ["team=search", "env=prod"],
-                "abstract": "L0 summary",
-                "overview": "L1 overview",
-            }
-        ],
-        has_more=True,
-    )
+    assert result.has_more is True
+    assert len(result.entries) == 1
+    assert result.entries[0]["uri"] == "viking://resources/docs"
+    assert result.entries[0]["isDir"] is True
+    assert result.entries[0]["tags"] == ["team=search", "env=prod"]
+    assert result.entries[0]["abstract"] == "L0 summary"
+    assert result.entries[0]["overview"] == "L1 overview"
+    ls_original.assert_not_awaited()
     summary.assert_has_awaits(
         [
             call("viking://resources/docs", "abstract", ctx=request_context),
@@ -993,34 +1146,37 @@ async def test_tree_projects_directory_tags_before_pagination_and_summaries(
     request_context, monkeypatch
 ):
     directory = {"uri": "viking://resources/docs", "isDir": True}
-    entries = [
-        {"uri": "viking://resources/unmatched", "isDir": True},
-        {"uri": "viking://resources/skipped", "isDir": True},
-        directory,
-    ]
-    viking_fs = VikingFS(agfs=SimpleNamespace())
-    monkeypatch.setattr(viking_fs, "tree", AsyncMock(return_value=entries))
+    viking_fs = VikingFS(
+        agfs=SimpleNamespace(
+            stat=lambda path, **_kw: {"name": path.rsplit("/", 1)[-1], "isDir": True}
+        )
+    )
+    tree_mock = AsyncMock(side_effect=AssertionError("tagged tree should query vector index first"))
+    monkeypatch.setattr(viking_fs, "tree", tree_mock)
     summary = AsyncMock(
         side_effect=lambda uri, field, ctx: "L0 summary" if field == "abstract" else "L1 overview"
     )
     monkeypatch.setattr(viking_fs, "_read_directory_summary", summary)
 
     class FakeVikingDB:
-        async def filter(self, **_kwargs):
-            return [
-                {
-                    "uri": "viking://resources/skipped",
-                    "level": 0,
-                    "search_tags": ["team=search", "env=prod"],
-                },
-                {"uri": "viking://resources/docs", "level": 0, "search_tags": ["team=search"]},
-                {
-                    "uri": "viking://resources/docs",
-                    "level": 1,
-                    "search_tags": ["env=prod", "team=search"],
-                },
-                {"uri": "viking://resources/docs", "level": 2, "search_tags": ["ignored=true"]},
-            ]
+        async def scroll(self, **_kwargs):
+            return (
+                [
+                    {
+                        "uri": "viking://resources/alpha",
+                        "level": 0,
+                        "search_tags": ["team=search", "env=prod"],
+                    },
+                    {"uri": "viking://resources/docs", "level": 0, "search_tags": ["team=search"]},
+                    {
+                        "uri": "viking://resources/docs",
+                        "level": 1,
+                        "search_tags": ["env=prod", "team=search"],
+                    },
+                    {"uri": "viking://resources/docs", "level": 2, "search_tags": ["ignored=true"]},
+                ],
+                None,
+            )
 
     service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
     result = await service.tree(
@@ -1033,22 +1189,14 @@ async def test_tree_projects_directory_tags_before_pagination_and_summaries(
         include_overview=True,
     )
 
-    assert result == ListingPage(
-        entries=[
-            {
-                **directory,
-                "tags": ["team=search", "env=prod"],
-                "abstract": "L0 summary",
-                "overview": "L1 overview",
-            }
-        ],
-        has_more=False,
-    )
-    # Intermediate pages must not load summaries before tag filtering selects the final page.
-    fetch_options = viking_fs.tree.await_args.kwargs
-    assert fetch_options["output"] == "original"
-    assert fetch_options["include_abstract"] is None
-    assert fetch_options["include_overview"] is False
+    assert result.has_more is False
+    assert len(result.entries) == 1
+    assert result.entries[0]["uri"] == directory["uri"]
+    assert result.entries[0]["isDir"] is True
+    assert result.entries[0]["tags"] == ["team=search", "env=prod"]
+    assert result.entries[0]["abstract"] == "L0 summary"
+    assert result.entries[0]["overview"] == "L1 overview"
+    tree_mock.assert_not_awaited()
     summary.assert_has_awaits(
         [
             call(directory["uri"], "abstract", ctx=request_context),
@@ -1060,12 +1208,13 @@ async def test_tree_projects_directory_tags_before_pagination_and_summaries(
 
 
 @pytest.mark.asyncio
-async def test_resource_rm_enqueues_parent_delete_refresh_and_waits(request_context, monkeypatch):
+async def test_resource_rm_enqueues_parent_delete_refresh_after_delete(
+    request_context, monkeypatch
+):
     viking_fs = _FakeVikingFS()
     service = FSService(viking_fs=viking_fs)
-    queue_manager = _FakeQueueManager()
-    monkeypatch.setattr("openviking.service.fs_service.get_queue_manager", lambda: queue_manager)
-    service._wait_for_refresh = AsyncMock(return_value={"Semantic": {"pending_count": 0}})
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     uri = "viking://resources/images/2026/06/10/不二周助_jpeg"
     result = await service.rm(
@@ -1079,50 +1228,19 @@ async def test_resource_rm_enqueues_parent_delete_refresh_and_waits(request_cont
     assert viking_fs.rm_calls == [
         {"uri": uri, "recursive": True, "ctx": replace(request_context, bypass_acl=True)}
     ]
-    assert len(queue_manager.messages) == 1
-    msg = queue_manager.messages[0]
-    assert msg.uri == "viking://resources/images/2026/06/10"
-    assert msg.context_type == "resource"
-    assert msg.recursive is False
-    assert msg.changes == {"deleted": [uri]}
-    assert result["semantic_root_uri"] == "viking://resources/images/2026/06/10"
-    assert result["semantic_status"] == "complete"
-    assert result["queue_status"] == {"Semantic": {"pending_count": 0}}
+    enqueue_refresh.assert_awaited_once_with(
+        "viking://resources/images/2026/06/10", 1, ctx=request_context
+    )
+    assert result["semantic_status"] == "queued"
 
 
 @pytest.mark.asyncio
-async def test_resource_rm_reports_failed_semantic_status_when_wait_queue_has_errors(
-    request_context, monkeypatch
-):
-    viking_fs = _FakeVikingFS()
-    service = FSService(viking_fs=viking_fs)
-    service._enqueue_delete_refresh = AsyncMock()
-    service._wait_for_refresh = AsyncMock(
-        return_value={
-            "Semantic": {
-                "processed": 1,
-                "error_count": 1,
-                "errors": [{"message": "refresh failed"}],
-            }
-        }
-    )
-
-    result = await service.rm(
-        "viking://resources/images/2026/06/10/不二周助_jpeg",
-        ctx=request_context,
-        recursive=True,
-        wait=True,
-    )
-
-    assert result["semantic_status"] == "failed"
-
-
-@pytest.mark.asyncio
-async def test_resource_rm_skips_parent_refresh_when_parent_is_gone(request_context):
+async def test_resource_rm_skips_parent_refresh_when_parent_is_gone(request_context, monkeypatch):
     """Refreshing a deleted parent would lock its sidecars and recreate it."""
     viking_fs = _FakeVikingFS(parent_exists=False)
     service = FSService(viking_fs=viking_fs)
-    service._enqueue_delete_refresh = AsyncMock()
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     uri = "viking://resources/deleted/sub/a.md"
     result = await service.rm(uri, ctx=request_context, wait=True)
@@ -1130,48 +1248,15 @@ async def test_resource_rm_skips_parent_refresh_when_parent_is_gone(request_cont
     assert viking_fs.rm_calls == [
         {"uri": uri, "recursive": False, "ctx": replace(request_context, bypass_acl=True)}
     ]
-    service._enqueue_delete_refresh.assert_not_awaited()
+    enqueue_refresh.assert_not_awaited()
     assert "semantic_root_uri" not in result
 
 
 @pytest.mark.asyncio
-async def test_resource_rm_without_wait_only_queues_refresh(request_context):
-    viking_fs = _FakeVikingFS()
-    service = FSService(viking_fs=viking_fs)
-    service._enqueue_delete_refresh = AsyncMock()
-
-    uri = "viking://resources/images/2026/06/10/不二周助_jpeg"
-    result = await service.rm(uri, ctx=request_context, recursive=True)
-
-    service._enqueue_delete_refresh.assert_awaited_once()
-    assert result["semantic_status"] == "queued"
-
-
-@pytest.mark.asyncio
-async def test_resource_rm_skips_refresh_when_freshness_lock_is_busy(request_context, monkeypatch):
-    viking_fs = _FakeVikingFS()
-    service = FSService(viking_fs=viking_fs)
-    queue_manager = _FakeQueueManager()
-    monkeypatch.setattr(fs_module, "get_queue_manager", lambda: queue_manager)
-    monkeypatch.setattr(
-        fs_module,
-        "plan_abstract_overview_refresh",
-        AsyncMock(side_effect=LockAcquisitionError("parent sidecars are busy")),
-    )
-    service._wait_for_refresh = AsyncMock()
-
-    result = await service.rm("viking://resources/docs/a.md", ctx=request_context, wait=True)
-
-    assert len(viking_fs.rm_calls) == 1
-    assert result["semantic_status"] == "skipped"
-    assert queue_manager.messages == []
-    service._wait_for_refresh.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_resource_scope_rm_does_not_refresh_global_root(request_context):
+async def test_resource_scope_rm_does_not_refresh_global_root(request_context, monkeypatch):
     service = FSService(viking_fs=_FakeVikingFS())
-    service._enqueue_delete_refresh = AsyncMock()
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     result = await service.rm(
         "viking://resources",
@@ -1180,7 +1265,7 @@ async def test_resource_scope_rm_does_not_refresh_global_root(request_context):
         wait=True,
     )
 
-    service._enqueue_delete_refresh.assert_not_awaited()
+    enqueue_refresh.assert_not_awaited()
     assert "semantic_root_uri" not in result
 
 
@@ -1192,14 +1277,17 @@ async def test_resource_scope_rm_does_not_refresh_global_root(request_context):
         ("viking://resources/.watch_tasks.json", False),
     ],
 )
-async def test_resource_rm_deactivates_only_resource_watches(request_context, uri, deactivates):
+async def test_resource_rm_deactivates_only_resource_watches(
+    request_context, uri, deactivates, monkeypatch
+):
     viking_fs = _FakeVikingFS()
     watch_manager = _FakeWatchManager()
     service = FSService(
         viking_fs=viking_fs,
         watch_manager=watch_manager,
     )
-    service._enqueue_delete_refresh = AsyncMock()
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     await service.rm(uri, ctx=request_context, recursive=deactivates)
 
@@ -1209,17 +1297,27 @@ async def test_resource_rm_deactivates_only_resource_watches(request_context, ur
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("connector_registration", [False, True])
 async def test_resource_mv_rolls_back_exact_watch_move_when_filesystem_fails(
-    request_context, local_watch_fs_service, monkeypatch
+    request_context, local_watch_fs_service, monkeypatch, connector_registration
 ):
     service, viking_fs, manager = local_watch_fs_service
     source, target = "viking://resources/source", "viking://resources/target"
     await viking_fs.write_file(source + "/doc.txt", "original", ctx=request_context)
     watch = await manager.create_task("source", to_uri=source)
     file_error = OSError("filesystem move failed")
+    connector = None
 
     async def fail_after_watch_move(*args, **kwargs):
+        nonlocal connector
         assert (await manager.store.get_task(watch.task_id)).to_uri == target
+        if connector_registration:
+            connector = await manager.create_task(
+                "tos://bucket/new/",
+                to_uri=source,
+                auth_state={"provider": "connector_encrypted", "ciphertext": "unused"},
+                initial_run_id="connector-first",
+            )
         raise file_error
 
     monkeypatch.setattr(viking_fs, "mv", fail_after_watch_move)
@@ -1231,6 +1329,11 @@ async def test_resource_mv_rolls_back_exact_watch_move_when_filesystem_fails(
     assert (await manager.store.get_task(watch.task_id)).to_uri == source
     assert await viking_fs.read_file(source + "/doc.txt", ctx=request_context) == "original"
     assert not await viking_fs.exists(target, ctx=request_context)
+    if connector_registration:
+        state = await manager.store.get_state(connector.task_id)
+        assert state.task.to_uri == source
+        assert state.current_run_id == "connector-first"
+        assert not await manager.has_running_overlap(request_context.account_id, [source, target])
 
 
 @pytest.mark.asyncio
@@ -1374,18 +1477,19 @@ async def test_mkdir_cp_mv_reject_storage_internal_names(request_context, name, 
     viking_fs.mkdir.assert_not_called()
 
 
-async def test_resource_mv_without_watch_manager_moves_resource_directly(request_context):
+async def test_resource_mv_without_watch_manager_moves_resource_directly(
+    request_context, monkeypatch
+):
     events = []
     viking_fs = _FakeVikingFS(events=events)
     service = FSService(viking_fs=viking_fs)
     refresh_calls = []
 
-    async def enqueue_refresh(**kwargs):
-        events.append(("refresh", kwargs["root_uri"]))
-        refresh_calls.append(kwargs)
-        return "queued"
+    async def enqueue_refresh(uri, count, *, ctx):
+        events.append(("refresh", uri))
+        refresh_calls.append((uri, count, ctx))
 
-    service._enqueue_copy_refresh = enqueue_refresh
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     await service.mv(
         "viking://resources/codeask/wiki",
@@ -1401,34 +1505,21 @@ async def test_resource_mv_without_watch_manager_moves_resource_directly(request
         }
     ]
     assert refresh_calls == [
-        {
-            "root_uri": "viking://resources/codeask",
-            "source_uri": "viking://resources/codeask/wiki",
-            "copied_uri": "viking://resources/codeask/wiki",
-            "change_kind": "deleted",
-            "context_type": "resource",
-            "ctx": request_context,
-        },
-        {
-            "root_uri": "viking://resources/archive",
-            "source_uri": "viking://resources/codeask/wiki",
-            "copied_uri": "viking://resources/archive/wiki",
-            "change_kind": "added",
-            "context_type": "resource",
-            "ctx": request_context,
-        },
+        ("viking://resources/archive", 1, request_context),
+        ("viking://resources/codeask", 1, request_context),
     ]
     assert [event[0] for event in events] == ["lock", "mv", "unlock", "refresh", "refresh"]
 
 
 @pytest.mark.asyncio
-async def test_resource_mv_watch_control_file_skips_parent_refresh(request_context):
+async def test_resource_mv_watch_control_file_skips_parent_refresh(request_context, monkeypatch):
     viking_fs = _FakeVikingFS(is_dir=False)
     service = FSService(
         viking_fs=viking_fs,
         watch_manager=_FakeWatchManager(),
     )
-    service._enqueue_copy_refresh = AsyncMock()
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     await service.mv(
         "viking://resources/.watch_tasks.json",
@@ -1436,20 +1527,21 @@ async def test_resource_mv_watch_control_file_skips_parent_refresh(request_conte
         ctx=request_context,
     )
 
-    service._enqueue_copy_refresh.assert_not_awaited()
+    enqueue_refresh.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["mv", "cp"])
 async def test_resource_transfer_moves_or_preserves_its_watch(
-    request_context, local_watch_fs_service, operation
+    request_context, local_watch_fs_service, operation, monkeypatch
 ):
     service, viking_fs, manager = local_watch_fs_service
     source, target = "viking://resources/source/wiki", "viking://resources/archive/wiki"
     await viking_fs.write_file(source + "/doc.txt", "content", ctx=request_context)
     await viking_fs.mkdir("viking://resources/archive", ctx=request_context, exist_ok=True)
     watch = await manager.create_task("source", to_uri=source)
-    service._enqueue_copy_refresh = AsyncMock(return_value="queued")
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
     result = await getattr(service, operation)(
         source.replace("resources/", "resources//"),
         target.replace("resources/", "resources//"),
@@ -1472,14 +1564,15 @@ async def test_resource_transfer_moves_or_preserves_its_watch(
 
 @pytest.mark.asyncio
 async def test_resource_cp_refresh_failure_does_not_roll_back_copy(
-    request_context, local_fs_service
+    request_context, local_fs_service, monkeypatch
 ):
     service, viking_fs = local_fs_service
     source = "viking://resources/source.md"
     target = "viking://resources/archive/copied.md"
     await viking_fs.write_file(source, "original content", ctx=request_context)
     await viking_fs.mkdir("viking://resources/archive", ctx=request_context)
-    service._enqueue_copy_refresh = AsyncMock(side_effect=RuntimeError("queue unavailable"))
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, "queue unavailable"))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     result = await service.cp(source, target, recursive=False, ctx=request_context)
 
@@ -1490,7 +1583,9 @@ async def test_resource_cp_refresh_failure_does_not_roll_back_copy(
 
 
 @pytest.mark.asyncio
-async def test_resource_cp_finishes_transfer_and_refresh_after_caller_cancel(request_context):
+async def test_resource_cp_finishes_transfer_and_refresh_after_caller_cancel(
+    request_context, monkeypatch
+):
     source = "viking://resources/source.md"
     target = "viking://resources/archive/copied.md"
     started = asyncio.Event()
@@ -1507,7 +1602,8 @@ async def test_resource_cp_finishes_transfer_and_refresh_after_caller_cancel(req
 
     viking_fs.cp = blocked_cp
     service = FSService(viking_fs=viking_fs)
-    service._enqueue_copy_refresh = AsyncMock(return_value="queued")
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     task = asyncio.create_task(service.cp(source, target, recursive=False, ctx=request_context))
     try:
@@ -1524,11 +1620,13 @@ async def test_resource_cp_finishes_transfer_and_refresh_after_caller_cancel(req
         await asyncio.gather(task, return_exceptions=True)
 
     assert completed.is_set()
-    service._enqueue_copy_refresh.assert_awaited_once()
+    enqueue_refresh.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_resource_cp_finishes_inflight_refresh_after_caller_cancel(request_context):
+async def test_resource_cp_finishes_inflight_refresh_after_caller_cancel(
+    request_context, monkeypatch
+):
     source = "viking://resources/source.md"
     target = "viking://resources/archive/copied.md"
     refresh_started = asyncio.Event()
@@ -1536,14 +1634,14 @@ async def test_resource_cp_finishes_inflight_refresh_after_caller_cancel(request
     refresh_completed = asyncio.Event()
     service = FSService(viking_fs=_FakeVikingFS(is_dir=False))
 
-    async def blocked_refresh(**kwargs):
-        del kwargs
+    async def blocked_refresh(uri, count, *, ctx):
+        del uri, count, ctx
         refresh_started.set()
         await release_refresh.wait()
         refresh_completed.set()
-        return "queued"
+        return FreshnessAction.REFRESH_NOW, None
 
-    service._enqueue_copy_refresh = blocked_refresh
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", blocked_refresh)
     task = asyncio.create_task(service.cp(source, target, recursive=False, ctx=request_context))
     try:
         await asyncio.wait_for(refresh_started.wait(), timeout=5)
@@ -1562,7 +1660,9 @@ async def test_resource_cp_finishes_inflight_refresh_after_caller_cancel(request
 
 
 @pytest.mark.asyncio
-async def test_resource_mv_finishes_transfer_and_refresh_after_caller_cancel(request_context):
+async def test_resource_mv_finishes_transfer_and_refresh_after_caller_cancel(
+    request_context, monkeypatch
+):
     source = "viking://resources/source.md"
     target = "viking://resources/archive/moved.md"
     started = asyncio.Event()
@@ -1578,7 +1678,8 @@ async def test_resource_mv_finishes_transfer_and_refresh_after_caller_cancel(req
 
     viking_fs.mv = blocked_mv
     service = FSService(viking_fs=viking_fs)
-    service._enqueue_copy_refresh = AsyncMock(return_value="queued")
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     task = asyncio.create_task(service.mv(source, target, ctx=request_context))
     try:
@@ -1595,14 +1696,17 @@ async def test_resource_mv_finishes_transfer_and_refresh_after_caller_cancel(req
         await asyncio.gather(task, return_exceptions=True)
 
     assert completed.is_set()
-    assert service._enqueue_copy_refresh.await_count == 2
+    assert enqueue_refresh.await_count == 2
 
 
 @pytest.mark.asyncio
-async def test_non_resource_cp_skips_parent_semantic_refresh(request_context):
+async def test_copy_under_memory_namespace_root_skips_category_refresh(
+    request_context, monkeypatch
+):
     viking_fs = _FakeVikingFS(is_dir=False)
     service = FSService(viking_fs=viking_fs)
-    service._enqueue_copy_refresh = AsyncMock()
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     result = await service.cp(
         "viking://user/ryoma/memories/source.md",
@@ -1611,73 +1715,8 @@ async def test_non_resource_cp_skips_parent_semantic_refresh(request_context):
         ctx=request_context,
     )
 
-    service._enqueue_copy_refresh.assert_not_awaited()
+    enqueue_refresh.assert_not_awaited()
     assert "semantic_root_uri" not in result
-
-
-@pytest.mark.asyncio
-async def test_copy_refresh_message_only_rebuilds_parent_semantics(
-    request_context,
-    monkeypatch,
-):
-    service = FSService(viking_fs=_FakeVikingFS())
-    queue_manager = _FakeQueueManager()
-    mark_pending = AsyncMock()
-    monkeypatch.setattr(
-        "openviking.service.fs_service.get_queue_manager",
-        lambda: queue_manager,
-    )
-    monkeypatch.setattr(
-        "openviking.service.fs_service.mark_abstract_overview_pending",
-        mark_pending,
-    )
-
-    status = await service._enqueue_copy_refresh(
-        root_uri="viking://resources/archive",
-        source_uri="viking://resources/source.md",
-        copied_uri="viking://resources/archive/copied.md",
-        context_type="resource",
-        ctx=request_context,
-    )
-
-    assert status == "queued"
-    assert len(queue_manager.messages) == 1
-    msg = queue_manager.messages[0]
-    assert msg.uri == "viking://resources/archive"
-    assert msg.recursive is False
-    assert msg.skip_vectorization is False
-    assert msg.changes == {"added": ["viking://resources/archive/copied.md"]}
-    assert msg.generation_trigger == "content_copy"
-    assert msg.copy_source_uri == "viking://resources/source.md"
-
-
-@pytest.mark.asyncio
-async def test_transfer_refresh_message_records_deleted_source_entry(
-    request_context,
-    monkeypatch,
-):
-    service = FSService(viking_fs=_FakeVikingFS())
-    queue_manager = _FakeQueueManager()
-    monkeypatch.setattr(
-        "openviking.service.fs_service.get_queue_manager",
-        lambda: queue_manager,
-    )
-    monkeypatch.setattr(
-        "openviking.service.fs_service.mark_abstract_overview_pending",
-        AsyncMock(),
-    )
-
-    status = await service._enqueue_copy_refresh(
-        root_uri="viking://resources/source",
-        source_uri="viking://resources/source/moved.md",
-        copied_uri="viking://resources/source/moved.md",
-        change_kind="deleted",
-        context_type="resource",
-        ctx=request_context,
-    )
-
-    assert status == "queued"
-    assert queue_manager.messages[0].changes == {"deleted": ["viking://resources/source/moved.md"]}
 
 
 @pytest.mark.asyncio
@@ -1689,14 +1728,9 @@ async def test_file_only_transfer_rebuild_uses_fresh_semantic_processing(
 ):
     service = FSService(viking_fs=_FakeVikingFS())
     queue_manager = _FakeQueueManager()
-    mark_pending = AsyncMock()
     monkeypatch.setattr(
         "openviking.service.fs_service.get_queue_manager",
         lambda: queue_manager,
-    )
-    monkeypatch.setattr(
-        "openviking.service.fs_service.mark_abstract_overview_pending",
-        mark_pending,
     )
     target = (
         "viking://resources/archive/copied" if recursive else "viking://resources/archive/copied.md"
@@ -1717,18 +1751,17 @@ async def test_file_only_transfer_rebuild_uses_fresh_semantic_processing(
     assert msg.recursive is recursive
     assert msg.changes is None if recursive else msg.changes == {"added": [target]}
     assert msg.generation_trigger == "content_transfer_rebuild"
-    if recursive:
-        mark_pending.assert_not_awaited()
-    else:
-        mark_pending.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_resource_rm_does_not_refresh_parent_if_resource_delete_fails(request_context):
+async def test_resource_rm_does_not_refresh_parent_if_resource_delete_fails(
+    request_context, monkeypatch
+):
     delete_error = RuntimeError("delete failed")
     viking_fs = _FakeVikingFS(rm_error=delete_error)
     service = FSService(viking_fs=viking_fs)
-    service._enqueue_delete_refresh = AsyncMock()
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     with pytest.raises(RuntimeError, match="delete failed"):
         await service.rm(
@@ -1737,7 +1770,7 @@ async def test_resource_rm_does_not_refresh_parent_if_resource_delete_fails(requ
             recursive=True,
         )
 
-    service._enqueue_delete_refresh.assert_not_awaited()
+    enqueue_refresh.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -1751,29 +1784,17 @@ async def test_resource_rm_skips_memory_reference_cleanup(
 ):
     viking_fs = _FakeVikingFS(is_dir=recursive)
     service = FSService(viking_fs=viking_fs)
-    service._enqueue_delete_refresh = AsyncMock(return_value=fs_module.FreshnessAction.REFRESH_NOW)
-    service._wait_for_refresh = AsyncMock(return_value={})
-
-    refreshed = []
-
-    async def fake_refresh_schema_overview(*, viking_fs, directory_uri, ctx):
-        refreshed.append({"viking_fs": viking_fs, "directory_uri": directory_uri, "ctx": ctx})
-
-    monkeypatch.setattr(
-        "openviking.service.fs_service.MemoryUpdater.refresh_schema_overview",
-        fake_refresh_schema_overview,
-    )
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.MARK_PENDING, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     uri = "viking://resources/images/2026/06/11/不二周助_jpeg"
     result = await service.rm(uri, ctx=request_context, recursive=recursive, wait=wait)
 
-    assert refreshed == []
     assert "memory_cleanup" not in result
     assert viking_fs.rm_calls[0]["uri"] == uri
     assert viking_fs.rm_calls[0]["recursive"] is recursive
-    service._enqueue_delete_refresh.assert_awaited_once()
-    assert service._enqueue_delete_refresh.await_args.kwargs["force_refresh"] is wait
-    assert service._wait_for_refresh.await_count == int(wait)
+    enqueue_refresh.assert_awaited_once()
+    assert result["semantic_status"] == "deferred"
 
 
 @pytest.mark.asyncio
@@ -1819,7 +1840,7 @@ async def test_system_stat_suppresses_vector_fields(request_context, local_fs_se
     count = AsyncMock(return_value=3)
     viking_fs.vector_store = SimpleNamespace(count=count)
 
-    result = await service.stat(uri, ctx=ctx)
+    result = await service.stat(uri, ctx=ctx, extra_fields=("id", "count"))
 
     assert result["uri"] == uri
     assert result["isDir"] is True
@@ -2042,7 +2063,8 @@ async def test_transfer_waits_for_running_watch_then_proceeds(request_context, m
     watch_manager = _FakeWatchManager()
     watch_manager.running = [True, True]
     service = FSService(viking_fs=viking_fs, watch_manager=watch_manager)
-    service._enqueue_copy_refresh = AsyncMock(return_value="queued")
+    enqueue_refresh = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
+    monkeypatch.setattr(fs_module, "enqueue_directory_refresh", enqueue_refresh)
 
     await service.mv(
         "viking://resources/codeask/wiki", "viking://resources/archive/wiki", ctx=request_context
@@ -2081,6 +2103,87 @@ async def test_fs_operation_reports_retryable_busy_while_watch_keeps_running(
     assert viking_fs._async_agfs.held == 0
     assert viking_fs.mv_calls == viking_fs.cp_calls == viking_fs.rm_calls == []
     viking_fs.mkdir.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation,phase,shared_parent",
+    [
+        ("rm", "connector-first", False),
+        ("mv", "connector-periodic", False),
+        ("cp", "connector-first", True),
+        ("mkdir", "connector-periodic", True),
+        ("rm", "native-periodic", True),
+        ("mv", "native-first", False),
+        ("cp", "native-periodic", False),
+        ("mkdir", "native-first", True),
+    ],
+)
+async def test_fs_operations_ignore_running_connector_but_protect_native_watch(
+    request_context, local_watch_fs_service, monkeypatch, operation, phase, shared_parent
+):
+    service, viking_fs, manager = local_watch_fs_service
+    monkeypatch.setattr(fs_module, "WATCH_BUSY_WAIT_SECONDS", 0)
+    monkeypatch.setattr(fs_module, "vectorize_directory_meta", AsyncMock())
+    monkeypatch.setattr(
+        fs_module,
+        "enqueue_directory_refresh",
+        AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None)),
+    )
+    source, target = "viking://resources/sibling", "viking://resources/destination"
+    await viking_fs.write_file(source + "/doc.txt", "content", ctx=request_context)
+    watch = await manager.create_task(
+        "source",
+        to_uri="viking://resources" if shared_parent else source,
+        account_id=request_context.account_id,
+        auth_state=(
+            {"provider": "connector_encrypted", "ciphertext": "unused"}
+            if phase.startswith("connector")
+            else None
+        ),
+        initial_run_id=None if phase.endswith("periodic") else "first-run",
+    )
+    if phase.endswith("periodic"):
+        async with manager.locks.tree(request_context.account_id, watch.to_uri):
+            run = await manager.store.begin_run(
+                await manager.store.get_candidate(watch.task_id), manual=True
+            )
+            assert await manager.store.attach_task(
+                watch.task_id, "periodic-run", started_at=run.started_at
+            )
+
+    async def operate():
+        if operation == "rm":
+            return await service.rm(source, recursive=True, ctx=request_context)
+        if operation == "mkdir":
+            return await service.mkdir(source + "/new", ctx=request_context)
+        return await getattr(service, operation)(
+            source,
+            target,
+            ctx=request_context,
+            **({"recursive": True} if operation == "cp" else {}),
+        )
+
+    if phase.startswith("connector"):
+        await asyncio.wait_for(operate(), 5)
+        assert await viking_fs.exists(source + "/doc.txt", ctx=request_context) is (
+            operation in {"cp", "mkdir"}
+        )
+        if operation in {"mv", "cp"}:
+            assert await viking_fs.read_file(target + "/doc.txt", ctx=request_context) == "content"
+        if operation == "mkdir":
+            assert (await viking_fs.stat(source + "/new", ctx=request_context))["isDir"]
+        state = await manager.store.get_state(watch.task_id)
+        assert state.current_run_id == (
+            "first-run" if phase == "connector-first" else "periodic-run"
+        )
+    else:
+        with pytest.raises(ResourceBusyError) as raised:
+            await operate()
+        assert raised.value.conflict_type == "watch_running"
+        assert await viking_fs.read_file(source + "/doc.txt", ctx=request_context) == "content"
+        if operation == "mkdir":
+            assert not await viking_fs.exists(source + "/new", ctx=request_context)
 
 
 @pytest.fixture
@@ -2147,7 +2250,7 @@ async def test_directory_index_visibility(monkeypatch, request_context, error, v
     uri = "viking://resources/output"
     fs = FSService()
     vfs = AsyncMock(_uri_to_path=lambda uri, **_: uri)
-    vfs.stat.return_value = {"isDir": True}
+    vfs.stat_raw.return_value = {"isDir": True}
     vfs.read_file.side_effect = FileNotFoundError()
     monkeypatch.setattr(fs, "_viking_fs", vfs)
     records = AsyncMock(return_value=[])

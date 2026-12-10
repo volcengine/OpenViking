@@ -74,6 +74,7 @@ const rows = await client.request<FsEntry[]>({
 - **当前资源由 FileBrowser 协调**：它在目录、搜索和预览之间同步当前 URI。宿主传入 `uri` 与 `onUriChange` 即可受控地决定 URI，例如打开 `Console` 通过 `onOpenUri` 上报的链接。区块只上报变化，不直接操作其他区块的状态或路由。
 - **身份由宿主提供**：切换库、空间或用户，与切换登录账号是不同的操作。`ScopeCascade` 提供库、空间与用户的选择；登录、账号保存、API Key 管理与失效处理仍归宿主。
 - **看板是组件**：`wiki-dashboard` 与 `experience-dashboard` 是 `components/` 下的纯视图。FileBrowser 的私有 Hook 加载原生数据、适配成看板的展示模型并渲染。`dashboardKinds` 限制 FileBrowser 识别哪些看板，`renderDashboard` 用宿主自己的视图替换内置视图，返回空值则保留内置视图。
+- **预览底部元信息**：`previewSlots.renderFooterMeta` 将宿主内容与已有字符数和更新时间并排展示，仅对已加载的文件或目录预览调用。回调收到预览 URI、类型和可选的服务端到期时间 `expiresAt`；`null` 表示服务端明确没有到期时间，`undefined` 表示未提供。
 - **布局**：每个区块负责自己内部区域的布局，宿主通过 props 和插槽定制。外部布局以及区块在页面中的位置由宿主决定。
 
 ## 新增或修改区块

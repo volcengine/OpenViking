@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 import { OpenVikingError } from "./errors.js";
 import type {
   ClientConfig,
+  ClientOptions,
   JsonObject,
   ResponseEnvelope,
   UploadMode,
@@ -31,8 +32,22 @@ export class OpenVikingTransport {
   private readonly headers: Headers;
   private readonly timeout: number;
   private readonly profile: boolean;
+  private readonly requestId: string | undefined;
 
-  constructor(config: ClientConfig) {
+  constructor(
+    config: ClientConfig,
+    scoped?: { source: OpenVikingTransport; options: ClientOptions },
+  ) {
+    if (scoped) {
+      this.baseUrl = scoped.source.baseUrl;
+      this.uploadMode = scoped.source.uploadMode;
+      this.fetcher = scoped.source.fetcher;
+      this.headers = scoped.source.headers;
+      this.timeout = scoped.source.timeout;
+      this.profile = scoped.source.profile;
+      this.requestId = scoped.options.requestId?.trim() || undefined;
+      return;
+    }
     if (!config.baseUrl?.trim())
       throw new TypeError("OpenViking: baseUrl is required");
     const url = new URL(config.baseUrl);
@@ -52,6 +67,15 @@ export class OpenVikingTransport {
     if (config.user) this.headers.set("X-OpenViking-User", config.user);
     if (config.actorPeerId)
       this.headers.set("X-OpenViking-Actor-Peer", config.actorPeerId);
+    this.requestId = undefined;
+  }
+
+  /** Return an immutable request-scoped view sharing the same fetch transport. */
+  withOptions(options: ClientOptions): OpenVikingTransport {
+    return new OpenVikingTransport(
+      { baseUrl: this.baseUrl },
+      { source: this, options },
+    );
   }
 
   request<T>(
@@ -95,6 +119,7 @@ export class OpenVikingTransport {
     }
     if (this.profile) url.searchParams.set("profile", "1");
     const headers = new Headers(this.headers);
+    if (this.requestId) headers.set("X-Request-ID", this.requestId);
     let body: string | FormData | undefined;
     if (options.form) body = options.form;
     else if (options.body !== undefined) {

@@ -7,11 +7,30 @@ import { buildUserAgent, readManifestVersion, resolveConnection } from "./shared
 import { resolvePluginPeerId } from "./shared/workspace-peer.mjs";
 
 const DEFAULT_OVCLI_CONF_PATH = join(homedir(), ".openviking", "ovcli.conf");
+const RESERVED_HEADERS = new Set(["content-type", "authorization", "x-api-key", "host", "content-length", "connection", "transfer-encoding", "accept", "mcp-protocol-version", "mcp-session-id"]);
 const str = (value, fallback = "") => typeof value === "string" && value.trim() ? value.trim() : fallback;
 const isSection = (value) => value && typeof value === "object" && !Array.isArray(value);
+
+export class PluginError extends Error {
+  constructor(code, status = 0, traceId) {
+    super(`OpenViking: ${code}${status ? ` (HTTP ${status})` : ""}`);
+    this.code = code;
+    this.status = status;
+    this.traceId = traceId;
+  }
+}
 function normalizePath(value) {
   const path = str(value);
   return !path ? "" : path === "~" ? homedir() : resolvePath(path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
+}
+
+function validClientUrl(value) {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
 }
 
 /** Strict client-file input for integrations that must not discover ov.conf. */
@@ -24,11 +43,7 @@ function loadClientCredentialFiles(env = process.env) {
     if (error.code === "ENOENT") throw Object.assign(new Error("OpenViking: unconfigured"), { code: "unconfigured" });
     throw invalid();
   }
-  if (!isSection(file) || !str(file.url)) throw invalid();
-  try {
-    const url = new URL(file.url);
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw invalid();
-  } catch { throw invalid(); }
+  if (!isSection(file) || !str(file.url) || !validClientUrl(file.url)) throw invalid();
   for (const key of ["api_key", "account", "user", "account_id", "user_id", "actor_peer_id", "peer_id", "agent_id", "ldap_username", "ldap_password", "oidc_token"]) {
     if (file[key] != null && (typeof file[key] !== "string" || /[\r\n]/.test(file[key]))) throw invalid();
   }
@@ -65,7 +80,7 @@ function clientAuthorization(file) {
 }
 
 /** Magpie pins one client snapshot; host defaults do not alter other plugins. */
-export async function loadConfig(env = process.env, options = {}) {
+export function loadConfig(env = process.env, options = {}) {
   if (options.memoryEnabled !== undefined && typeof options.memoryEnabled !== "boolean") throw Object.assign(new Error("OpenViking: invalid"), { code: "invalid" });
   const files = loadClientCredentialFiles(env);
   const file = files.cliFile;
@@ -88,12 +103,24 @@ export async function loadConfig(env = process.env, options = {}) {
   if (captureWithoutSession != null) overrides.captureWithoutSession = captureWithoutSession;
   const settingsFile = { ...file, plugin: { ...file.plugin, magpie: { ...scoped, ...overrides } } };
   const { settings, configured, sources } = resolveSettings("magpie", { env: {}, cliFile: settingsFile });
-  if (!configured.has("mcpEnabled")) settings.mcpEnabled = false;
+  if (!configured.has("mcpEnabled")) settings.mcpEnabled = true;
   if (!configured.has("autoCapture")) settings.autoCapture = true;
   if (!configured.has("recallContextTimeoutMs")) settings.recallContextTimeoutMs = 2000;
-  const connection = resolveConnection("magpie", { env: { OPENVIKING_CREDENTIAL_SOURCE: "cli" }, files });
-  const peerId = resolvePluginPeerId({ settings, configured, sources, credentials: connection, env: {} });
   const authorization = clientAuthorization(file);
+  const connection = resolveConnection("magpie", {
+    cwd: authorization ? null : process.cwd(),
+    env: { OPENVIKING_CREDENTIAL_SOURCE: "cli" },
+    files,
+  });
+  if (!validClientUrl(connection.baseUrl) || [connection.apiKey, connection.account, connection.user].some((value) => /[\r\n]/.test(value))) {
+    throw new PluginError("invalid");
+  }
+  const peerId = resolvePluginPeerId({ settings, configured, sources, credentials: connection, env: {} });
+  const extraHeaders = Object.fromEntries(Object.entries(file.extra_headers || {}).filter(([name]) => {
+    const key = name.toLowerCase();
+    return !RESERVED_HEADERS.has(key) && !key.startsWith("x-openviking-");
+  }));
+  if (authorization) extraHeaders.Authorization = authorization;
   const version = readManifestVersion(new URL("./package.json", import.meta.url));
   const config = {
     ...settings,
@@ -105,8 +132,8 @@ export async function loadConfig(env = process.env, options = {}) {
     sendIdentityHeaders: !authorization && connection.sendIdentityHeaders,
     userAgent: buildUserAgent("magpie", version),
     recallRewrite: normalizeRewriteMode(settings.recallCompress),
-    extraHeaders: file.extra_headers || {}, path: files.cliPath,
-    explicitMcpOptIn: options.mcpEnabled === true || (options.mcpEnabled === undefined && scoped?.mcpEnabled === true),
+    extraHeaders, path: files.cliPath, cliPath: files.cliPath,
+    credentialSource: "cli", credentialPath: files.cliPath,
     // Requests from the model adapter already belong to OV / VikingBot.
     // Never recall or capture their own processing through the memory gateway.
     nativeAgents: [...new Set([...nativeAgents, "openviking-models"])],

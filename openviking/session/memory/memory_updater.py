@@ -15,15 +15,15 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
-from openviking.observability.log_safety import safe_uri_for_log, short_hash
+from openviking.observability.log_safety import safe_uri_for_log
 
 if TYPE_CHECKING:
     from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
+    from openviking.utils.embedding_utils import EmbeddingWriter
 
-from openviking.core.context import ContextLevel
 from openviking.core.namespace import context_type_for_uri
 from openviking.message import Message
-from openviking.message.part import TextPart
+from openviking.message.part import ImagePart, Part, TextPart
 from openviking.pyagfs.exceptions import AGFSConnectionError, AGFSIoError, AGFSTimeoutError
 from openviking.server.identity import RequestContext
 from openviking.session.memory.agent_file import is_static_agent_memory
@@ -38,6 +38,7 @@ from openviking.session.memory.dataclass import (
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry, get_default_registry
 from openviking.session.memory.merge_op import MergeOpFactory
 from openviking.session.memory.page_id_map import PageIdMap
+from openviking.session.memory.tools import memory_directory_entries
 from openviking.session.memory.utils.memory_file_utils import (
     MemoryFileUtils,
     bump_memory_version,
@@ -48,8 +49,11 @@ from openviking.session.memory.utils.resource_refs import (
     sync_memory_resource_refs,
 )
 from openviking.session.memory.utils.template_utils import TemplateUtils
-from openviking.session.memory.utils.uri import render_template
-from openviking.storage.abstract_overview import freshness_metadata, render_abstract_overview
+from openviking.session.memory.utils.uri import (
+    generate_uri,
+    memory_matches_uri_ignoring_case,
+    render_template,
+)
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.telemetry import tracer
 from openviking.telemetry.tracer import get_trace_id
@@ -339,9 +343,9 @@ class ExtractContext:
     ) -> Tuple[List[Message], Dict[int, ChunkMeta]]:
         """Build messages used by memory extraction.
 
-        Long text-only messages are split into derived chunks so event `ranges`
-        can point to a narrower source span without relying on brittle text
-        matching. The original session messages are not modified.
+        Long text parts in text and image messages are split into derived chunks
+        so event `ranges` can point to smaller source spans. Image parts retain
+        their order, and original session messages are not modified.
         """
         extraction_messages: List[Message] = []
         chunk_meta: Dict[int, ChunkMeta] = {}
@@ -357,11 +361,22 @@ class ExtractContext:
         cls, message: Message
     ) -> List[Tuple[Message, Optional[ChunkMeta]]]:
         parts = getattr(message, "parts", [])
-        if not parts or not all(isinstance(part, TextPart) for part in parts):
+        if not parts or not all(isinstance(part, (TextPart, ImagePart)) for part in parts):
             return [(message, None)]
 
-        text = "".join(part.text for part in parts)
-        chunks = cls._split_text_for_extraction(text)
+        if all(isinstance(part, TextPart) for part in parts):
+            parts = [TextPart("".join(part.text for part in parts))]
+
+        chunks: List[List[Part]] = [[]]
+        for part in parts:
+            if isinstance(part, TextPart):
+                text_chunks = cls._split_text_for_extraction(part.text)
+                chunks[-1].append(TextPart(text_chunks[0]))
+                chunks.extend([TextPart(text)] for text in text_chunks[1:])
+            else:
+                # Keep images at their original part boundaries inside the numbered chunks.
+                chunks[-1].append(part)
+
         if len(chunks) <= 1:
             return [(message, None)]
 
@@ -371,7 +386,7 @@ class ExtractContext:
                 id=f"{message.id}#chunk_{idx}",
                 role=message.role,
                 peer_id=getattr(message, "peer_id", None),
-                parts=[TextPart(chunk)],
+                parts=chunk,
                 created_at=message.created_at,
             )
             chunk_messages.append(
@@ -930,34 +945,6 @@ class MemoryUpdater:
         return self._viking_fs
 
     @classmethod
-    async def refresh_schema_overview(
-        cls,
-        *,
-        viking_fs: Any,
-        directory_uri: str,
-        ctx: RequestContext,
-        strict: bool = False,
-    ) -> bool:
-        memory_type = cls.memory_type_from_uri(directory_uri)
-        if not memory_type:
-            return False
-        try:
-            from openviking.session.memory.memory_type_registry import get_default_registry
-
-            updater = cls(registry=get_default_registry())
-            updater._viking_fs = viking_fs
-            return await updater.generate_overview(memory_type, directory_uri, ctx)
-        except Exception:
-            logger.info(
-                "memory overview refresh failed; retaining existing overview uri=%s",
-                safe_uri_for_log(directory_uri),
-                extra={"degraded": True},
-            )
-            if strict:
-                raise
-            return False
-
-    @classmethod
     async def refresh_file_embedding(
         cls,
         *,
@@ -968,8 +955,11 @@ class MemoryUpdater:
         ctx: RequestContext,
         strict: bool = False,
         ingest_options=None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
-        if not vikingdb or not bool(getattr(vikingdb, "has_queue_manager", False)):
+        if not vikingdb or (
+            write_embedding is None and not getattr(vikingdb, "has_queue_manager", False)
+        ):
             return False
         try:
             from openviking.session.memory.memory_type_registry import get_default_registry
@@ -984,6 +974,7 @@ class MemoryUpdater:
                 uri_memory_type_map={uri: memory_type} if memory_type else {},
                 ingest_options=ingest_options,
                 raise_on_enqueue_failure=True,
+                write_embedding=write_embedding,
             )
             return attempted > 0
         except Exception:
@@ -1050,7 +1041,14 @@ class MemoryUpdater:
                 result.add_error(uri, ValueError(f"Automatic updates cannot modify {uri}"))
         if result.errors:
             return result
-        migration_errors = await self._validate_uri_migrations(operations, ctx)
+        directory_replacements = await self._validate_directory_replacements(
+            operations, ctx, extract_context
+        )
+        self._skip_unverified_directory_replacements(operations, directory_replacements, result)
+        directory_targets = {target for _, target in directory_replacements}
+        migration_errors = await self._validate_uri_migrations(
+            operations, ctx, directory_replacements
+        )
         if migration_errors:
             for source_uri, error in migration_errors:
                 result.add_error(source_uri, error)
@@ -1185,6 +1183,7 @@ class MemoryUpdater:
                             extract_context=extract_context,
                             lease_ref=self._transaction_handle,
                             uri_remap=uri_remap,
+                            directory_replacement=uri in directory_targets,
                         )
                     add_result(uri)
                     uri_memory_type_map[uri] = resolved_op.memory_type
@@ -1205,6 +1204,8 @@ class MemoryUpdater:
         }
         invalid_replacement_sources = await self._invalid_replacement_sources(
             active_uri_remap,
+            directory_replacements=directory_replacements,
+            planned_upsert_uris=planned_upsert_uris,
             successful_upsert_uris=set(result.written_uris + result.edited_uris),
             scheduled_delete_uris={
                 file.uri for file in operations.delete_file_contents if file.uri
@@ -1231,7 +1232,9 @@ class MemoryUpdater:
         # its source: without any live replacement, deleting it would dangle.
         failed_split_sources = set(split_replacements) - set(active_split_replacements)
         upserted_uris = set(result.written_uris + result.edited_uris)
-        upserted_uri_keys = {_same_batch_delete_conflict_key(uri) for uri in upserted_uris}
+        upserts_by_case_key: dict[str, set[str]] = {}
+        for uri in upserted_uris:
+            upserts_by_case_key.setdefault(_same_batch_delete_conflict_key(uri), set()).add(uri)
         operations.resolved_links = fan_out_stored_links(
             remap_stored_links(original_links, active_uri_remap),
             active_split_replacements,
@@ -1296,7 +1299,11 @@ class MemoryUpdater:
                     "URI was upserted in the same batch (Replace-with-same-name treated as Update)"
                 )
                 continue
-            if _same_batch_delete_conflict_key(delete_uri) in upserted_uri_keys:
+            case_conflicts = upserts_by_case_key.get(_same_batch_delete_conflict_key(delete_uri))
+            if case_conflicts and (
+                (delete_uri, replacement_uri) not in directory_replacements
+                or case_conflicts != {replacement_uri}
+            ):
                 tracer.info(
                     f"[apply_operations] skipping delete for {delete_uri}: "
                     "URI case-conflicts with an upserted URI in the same batch"
@@ -1395,36 +1402,29 @@ class MemoryUpdater:
             },
         )
 
-        # Collect directories that need overview generation
-        # uri is now a string, so extract directory using os.path
-        dirs = {}
-        for operation in operations.upsert_operations:
-            for uri_str in operation.uris:
-                dir_path = "/".join(uri_str.split("/")[:-1])
-                dirs[dir_path] = operation.memory_type
-        for file_content in operations.delete_file_contents:
-            dir_path = "/".join(file_content.uri.split("/")[:-1])
-            dirs[dir_path] = (
-                file_content.extra_fields.get("memory_type")
-                or file_content.memory_type
-                or "unknown"
-            )
-
-        for dir, memory_type in dirs.items():
-            await self.generate_overview(
-                memory_type,
-                dir,
-                ctx,
-                extract_context,
-                lease_ref=self._transaction_handle,
-            )
-
+        changed_uris = uri_memory_type_map.keys() | deleted_uris
+        if changed_uris:
+            await self._submit_directory_changes(changed_uris, ctx)
         return result
+
+    async def _submit_directory_changes(self, changed_uris: set[str], ctx: RequestContext) -> None:
+        from openviking.storage.queuefs.semantic_ops.directory_refresh import (
+            enqueue_directory_refresh,
+        )
+
+        directories = {}
+        for uri in changed_uris:
+            directory = uri.rsplit("/", 1)[0]
+            directories[directory] = directories.get(directory, 0) + 1
+        for directory, count in directories.items():
+            await enqueue_directory_refresh(directory, count, ctx=ctx)
 
     async def _invalid_replacement_sources(
         self,
         uri_remap: Dict[str, str],
         *,
+        directory_replacements: set[tuple[str, str]],
+        planned_upsert_uris: set[str],
         successful_upsert_uris: set[str],
         scheduled_delete_uris: set[str],
         result: MemoryUpdateResult,
@@ -1444,9 +1444,21 @@ class MemoryUpdater:
                 result.add_error(source_uri, error)
                 invalid_sources.add(source_uri)
                 continue
-            if _same_batch_delete_conflict_key(source_uri) == _same_batch_delete_conflict_key(
-                target_uri
+            directory_replacement = (source_uri, target_uri) in directory_replacements
+            if (
+                directory_replacement
+                and target_uri in planned_upsert_uris
+                and target_uri not in successful_upsert_uris
             ):
+                result.add_error(
+                    source_uri,
+                    ConflictError("Directory replacement was not written", resource=target_uri),
+                )
+                invalid_sources.add(source_uri)
+                continue
+            if not directory_replacement and _same_batch_delete_conflict_key(
+                source_uri
+            ) == _same_batch_delete_conflict_key(target_uri):
                 error = ConflictError(
                     "Case-only memory replacement URIs are not portable; choose a distinct "
                     f"target name: {source_uri} -> {target_uri}",
@@ -1489,6 +1501,215 @@ class MemoryUpdater:
             and operation.uris
             and any(uri != old_file.uri for uri in operation.uris)
         )
+
+    async def _validate_directory_replacements(
+        self,
+        operations: ResolvedOperations,
+        ctx: RequestContext,
+        extract_context: ExtractContext | None,
+    ) -> set[tuple[str, str]]:
+        """Verify replacements for case-only directory merges."""
+        if self._transaction_handle is None:
+            return set()
+        plans = {
+            plan.source_uri: plan
+            for plan in operations.directory_merges
+            if plan.is_case_only_merge and plan._status == "pending"
+        }
+        if not plans or not operations.delete_replacements:
+            return set()
+        renames = {
+            plan.source_uri: plan.target_uri
+            for plan in operations.directory_merges
+            if plan.operation == "rename" and plan._status == "pending"
+        }
+        upserts: dict[str, list[ResolvedOperation]] = {}
+        for op in operations.upsert_operations:
+            for uri in op.uris:
+                upserts.setdefault(uri, []).append(op)
+        deletes = {card.uri: card for card in operations.delete_file_contents}
+        fs = self._get_viking_fs()
+        listed_roots: dict[str, dict[str, bool]] = {}
+        verified: set[tuple[str, str]] = set()
+        for source, target in operations.delete_replacements.items():
+            source_dir, _, filename = source.rpartition("/")
+            target_dir, _, target_filename = target.rpartition("/")
+            plan = plans.get(source_dir)
+            target_upserts = upserts.get(target, ())
+            if (
+                plan is None
+                or source not in deletes
+                or source in upserts
+                or target in deletes
+                or len(target_upserts) > 1
+                or filename.casefold() != target_filename.casefold()
+            ):
+                continue
+            chained = target_dir != plan.target_uri
+            if chained and renames.get(plan.target_uri) != target_dir:
+                continue
+            schema = self._registry.get(plan.memory_type)
+            if schema is None:
+                continue
+            op = target_upserts[0] if target_upserts else None
+            observed_target = plan._replacement_targets.get(source)
+            source_moves = False
+            if op is not None:
+                old = op.old_memory_file_content
+                if op.memory_type != plan.memory_type or old is None:
+                    continue
+                source_moves = op.directory_migration and old.uri == source
+                if not source_moves:
+                    if chained and not op.directory_migration:
+                        continue
+                    if observed_target is None:
+                        if chained:
+                            continue
+                        observed_target = old
+                    elif (
+                        old.uri != observed_target.uri
+                        or old.to_metadata() != observed_target.to_metadata()
+                    ):
+                        continue
+            elif chained:
+                continue
+            if not source_moves:
+                observed_uri = observed_target.uri if observed_target else None
+                if not observed_uri:
+                    continue
+                observed_parent, _, observed_name = observed_uri.rpartition("/")
+                if (
+                    observed_parent != plan.target_uri
+                    or observed_name.casefold() != filename.casefold()
+                    or (not chained and observed_uri != target)
+                ):
+                    continue
+            root, _, source_name = source_dir.rpartition("/")
+            target_name = plan.target_uri.rsplit("/", 1)[-1]
+            user_space = root.partition("/memories/")[0].removeprefix("viking://user/")
+            try:
+                if root not in listed_roots:
+                    # stat() on both spellings is insufficient on case-insensitive storage.
+                    listed_roots[root] = await memory_directory_entries(fs, root, ctx)
+                if not (
+                    listed_roots[root].get(source_name) and listed_roots[root].get(target_name)
+                ):
+                    continue
+                source_card = MemoryFileUtils.read(await fs.read_file(source, ctx=ctx), uri=source)
+                if (
+                    not memory_matches_uri_ignoring_case(
+                        source_card, schema, user_space, extract_context
+                    )
+                    or source_card.to_metadata() != deletes[source].to_metadata()
+                ):
+                    continue
+                if source_moves:
+                    if source_card.to_metadata() != op.old_memory_file_content.to_metadata():
+                        continue
+                    updates = schema.directory_identity_updates(target_dir.rsplit("/", 1)[-1])
+                    fields = source_card.extra_fields | {
+                        name: op.memory_fields[name] for name in updates if name in op.memory_fields
+                    }
+                    if generate_uri(schema, fields, user_space, extract_context) != target:
+                        continue
+                    try:
+                        if await fs.read_file(target, ctx=ctx) is not None:
+                            continue
+                    except (NotFoundError, FileNotFoundError):
+                        # A missing destination card is expected when moving the source.
+                        pass
+                else:
+                    target_card = MemoryFileUtils.read(
+                        await fs.read_file(observed_uri, ctx=ctx), uri=observed_uri
+                    )
+                    if (
+                        not memory_matches_uri_ignoring_case(
+                            target_card, schema, user_space, extract_context
+                        )
+                        or target_card.to_metadata() != observed_target.to_metadata()
+                    ):
+                        continue
+            except Exception as exc:
+                logger.debug("Could not verify directory merge paths: %s", type(exc).__name__)
+                continue
+            verified.add((source, target))
+        return verified
+
+    def _skip_unverified_directory_replacements(
+        self,
+        operations: ResolvedOperations,
+        verified: set[tuple[str, str]],
+        result: MemoryUpdateResult,
+    ) -> None:
+        """Keep unsafe source cards without rejecting unrelated writes in this batch."""
+        plans = {
+            plan.source_uri: plan for plan in operations.directory_merges if plan.is_case_only_merge
+        }
+        if not plans:
+            return
+        renames = {
+            plan.source_uri: plan.target_uri
+            for plan in operations.directory_merges
+            if plan.operation == "rename"
+        }
+        rejected_sources: set[str] = set()
+        rejected_targets: set[str] = set()
+        for file in operations.delete_file_contents:
+            source = file.uri
+            plan = plans.get((source or "").rpartition("/")[0])
+            if plan is None:
+                continue
+            target = operations.delete_replacements.get(source)
+            if (source, target) in verified:
+                continue
+            rejected_sources.add(source)
+            if target and target.rpartition("/")[0] in {
+                plan.target_uri,
+                renames.get(plan.target_uri),
+            }:
+                rejected_targets.add(target)
+        if not rejected_sources:
+            return
+
+        kept_upserts = []
+        skipped_write_uris: set[str] = set()
+        for op in operations.upsert_operations:
+            old_uri = op.old_memory_file_content.uri if op.old_memory_file_content else None
+            if old_uri and (
+                (old_uri in rejected_sources and self._is_uri_migration(op))
+                or (
+                    len(op.uris) == 1
+                    and op.uris[0] in rejected_targets
+                    and (op.directory_migration or op.uris[0] == old_uri)
+                )
+            ):
+                skipped_write_uris.update(op.uris)
+                if self._is_uri_migration(op):
+                    rejected_sources.add(old_uri)
+            else:
+                kept_upserts.append(op)
+        operations.upsert_operations = kept_upserts
+
+        # A skipped target edit may have been shared by several replacement sources.
+        rejected_sources.update(
+            source for source, target in verified if target in skipped_write_uris
+        )
+        verified.difference_update({pair for pair in verified if pair[0] in rejected_sources})
+        kept_deletes = []
+        for file in operations.delete_file_contents:
+            if file.uri not in rejected_sources:
+                kept_deletes.append(file)
+                continue
+            operations.delete_replacements.pop(file.uri, None)
+            result.add_skipped(
+                SkippedMemoryOperation(
+                    memory_type=file.memory_type or "unknown",
+                    uri=file.uri,
+                    reason_code=MemoryOperationSkipCode.DIRECTORY_REPLACEMENT_UNVERIFIED,
+                    reason="Directory merge replacement could not be verified",
+                )
+            )
+        operations.delete_file_contents = kept_deletes
 
     @classmethod
     def _materialize_uri_migrations(
@@ -1544,6 +1765,7 @@ class MemoryUpdater:
         self,
         operations: ResolvedOperations,
         ctx: RequestContext,
+        directory_replacements: set[tuple[str, str]],
     ) -> List[Tuple[str, Exception]]:
         """Reject implicit renames whose destination is already occupied."""
         migrations: List[Tuple[str, str]] = []
@@ -1567,8 +1789,10 @@ class MemoryUpdater:
         seen_targets: Dict[str, str] = {}
         viking_fs = self._get_viking_fs()
         for source_uri, target_uri in migrations:
-            if _same_batch_delete_conflict_key(source_uri) == _same_batch_delete_conflict_key(
-                target_uri
+            if (
+                _same_batch_delete_conflict_key(source_uri)
+                == _same_batch_delete_conflict_key(target_uri)
+                and (source_uri, target_uri) not in directory_replacements
             ):
                 errors.append(
                     (
@@ -1603,6 +1827,9 @@ class MemoryUpdater:
                         ),
                     )
                 )
+                continue
+            if (source_uri, target_uri) in directory_replacements:
+                # The locked directory preflight already checked the destination.
                 continue
             try:
                 content = await viking_fs.read_file(target_uri, ctx=ctx)
@@ -1670,6 +1897,7 @@ class MemoryUpdater:
         extract_context: Any = None,
         lease_ref: Any = None,
         uri_remap: Optional[Dict[str, str]] = None,
+        directory_replacement: bool = False,
     ):
         """Apply upsert operation from a flat model."""
         viking_fs = self._get_viking_fs()
@@ -1740,6 +1968,12 @@ class MemoryUpdater:
                     old_content.links,
                 )
             metadata.update(resolved_op.memory_fields)
+            directory_migration = is_uri_migration and resolved_op.directory_migration
+            directory_identity = (
+                schema.directory_identity_updates(uri.rsplit("/", 2)[1])
+                if directory_migration
+                else {}
+            )
             source = getattr(resolved_op, "source", None)
             source_extraction_id = getattr(source, "extraction_id", None) if source else None
             if source_extraction_id:
@@ -1751,6 +1985,12 @@ class MemoryUpdater:
             for field in schema.fields:
                 if field.name in resolved_op.memory_fields:
                     patch_value = resolved_op.memory_fields[field.name]
+                    if (
+                        field.name in directory_identity
+                        and patch_value == directory_identity[field.name]
+                    ):
+                        # Directory migration sets the identity field to the verified folder name.
+                        continue
                     # Get current value for this URI
                     if old_content is None:
                         current_value = None
@@ -1764,6 +2004,8 @@ class MemoryUpdater:
                     try:
                         new_value = await merge_op.apply(current_value, patch_value)
                     except Exception as e:
+                        if directory_replacement and field.name == "content":
+                            raise
                         tracer.info(
                             f"[memory_updater] Skipping field update after merge_op failure: uri={uri}, field={field.name}, error={e}"
                         )
@@ -1802,12 +2044,14 @@ class MemoryUpdater:
             ):
                 from openviking.session.memory.merge_op.link_merge import merge_links
 
+                # Other cards in a directory may still fail to move. Rewrite their
+                # endpoints only when this batch has determined the successful moves.
+                link_remap = {source_content.uri: uri} if directory_migration else uri_remap or {}
+
                 # Merge links
                 existing_links = old_content.links if has_existing_links else []
                 if is_uri_migration:
-                    existing_links = [
-                        _remap_link_dict(link, uri_remap or {}) for link in existing_links
-                    ]
+                    existing_links = [_remap_link_dict(link, link_remap) for link in existing_links]
                 if incoming_links:
                     merged_links = merge_links(
                         existing_links,
@@ -1821,7 +2065,7 @@ class MemoryUpdater:
                 existing_backlinks = old_content.backlinks if has_existing_links else []
                 if is_uri_migration:
                     existing_backlinks = [
-                        _remap_link_dict(link, uri_remap or {}) for link in existing_backlinks
+                        _remap_link_dict(link, link_remap) for link in existing_backlinks
                     ]
                 if incoming_backlinks:
                     merged_backlinks = merge_links(
@@ -1835,7 +2079,11 @@ class MemoryUpdater:
             mf = MemoryFile.from_parsed(uri=uri, parsed=metadata)
             new_full_content = MemoryFileUtils.write(
                 mf,
-                content_template=schema.content_template,
+                content_template=(
+                    None
+                    if directory_migration and "content" not in resolved_op.memory_fields
+                    else schema.content_template
+                ),
                 account_content_template_type=(
                     schema.memory_type if schema._account_content_template else None
                 ),
@@ -2049,6 +2297,7 @@ class MemoryUpdater:
             operation.uris[0]: operation.old_memory_file_content.uri
             for operation in operations.upsert_operations
             if self._is_uri_migration(operation)
+            and not operation.directory_migration
             and len(operation.uris) == 1
             and operation.old_memory_file_content
             and operation.old_memory_file_content.uri
@@ -2157,6 +2406,7 @@ class MemoryUpdater:
         search_tags_by_uri: Dict[str, List[str]] = None,
         ingest_options: Any = None,
         raise_on_enqueue_failure: bool = False,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> int:
         """Vectorize written and edited memory files.
 
@@ -2277,7 +2527,8 @@ class MemoryUpdater:
                                 embedding_msg.context_data["_upsert_options"][
                                     "extracted_memory_type"
                                 ] = memory_type
-                    enqueued = await self._vikingdb.enqueue_embedding_msg(embedding_msg)
+                    submit = write_embedding or self._vikingdb.enqueue_embedding_msg
+                    enqueued = await submit(embedding_msg)
                     if not enqueued:
                         message = f"Failed to enqueue memory for vectorization: {uri}"
                         if raise_on_enqueue_failure:
@@ -2316,208 +2567,3 @@ class MemoryUpdater:
         if len(encoded) <= _MEMORY_ABSTRACT_MAX_BYTES:
             return abstract or ""
         return encoded[:_MEMORY_ABSTRACT_MAX_BYTES].decode("utf-8", errors="ignore")
-
-    async def generate_overview(
-        self,
-        memory_type: str,
-        directory: str,
-        ctx: RequestContext,
-        extract_context: Any = None,
-        lease_ref: Any = None,
-    ) -> bool:
-        """
-        Generate .overview.md file for a directory based on overview_template.
-
-        Args:
-            memory_type: Memory type name (e.g., 'events')
-            directory: Directory path containing memory files
-            ctx: Request context
-        """
-        from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
-
-        # Get the schema for this memory type
-        registry = self._registry
-        schema = registry.get(memory_type)
-
-        if not schema or not schema.overview_template:
-            logger.debug(
-                "memory overview template missing type_hash=%s", short_hash(str(memory_type))
-            )
-            return False
-
-        viking_fs = self._get_viking_fs()
-
-        # List direct .md files in the directory (excluding .overview.md and .abstract.md)
-        try:
-            # Use ls to list direct children
-            entries = await viking_fs.ls(directory, show_all_hidden=True, ctx=ctx)
-
-            # Extract file paths from ls entries
-            md_files = []
-            base_uri = directory.rstrip("/")
-            for entry in entries:
-                name = entry.get("name", "")
-                if (
-                    name.endswith(".md")
-                    and not name.endswith(".overview.md")
-                    and not name.endswith(".abstract.md")
-                ):
-                    md_files.append(f"{base_uri}/{name}")
-
-        except (NotFoundError, FileNotFoundError):
-            logger.debug(
-                "memory overview generation skipped; directory deleted uri=%s",
-                safe_uri_for_log(directory),
-            )
-            return False
-        except Exception as e:
-            logger.info(
-                "memory overview update failed; retaining current overview stage=%s error_type=%s",
-                "generate_overview",
-                type(e).__name__,
-                extra={"degraded": True, "error_type": type(e).__name__},
-            )
-            return False
-
-        # If no memory files, delete the .overview.md and the directory if empty
-        if not md_files:
-            overview_path = f"{directory.rstrip('/')}/.overview.md"
-            can_delete_directory = all(
-                entry.get("name", "") in {"", ".overview.md"} for entry in entries
-            )
-            try:
-                await viking_fs.rm(
-                    overview_path,
-                    recursive=False,
-                    ctx=ctx,
-                    lease_ref=lease_ref,
-                )
-            except (NotFoundError, FileNotFoundError):
-                pass
-            except Exception:
-                logger.info(
-                    "empty memory overview cleanup failed uri=%s",
-                    safe_uri_for_log(overview_path),
-                    extra={"degraded": True},
-                )
-            # Try to delete empty directory
-            if can_delete_directory:
-                try:
-                    await viking_fs.rm(
-                        directory,
-                        recursive=True,
-                        ctx=ctx,
-                        lease_ref=lease_ref,
-                    )
-                except (NotFoundError, FileNotFoundError):
-                    pass
-                except Exception:
-                    logger.info(
-                        "empty memory directory cleanup failed uri=%s",
-                        safe_uri_for_log(directory),
-                        extra={"degraded": True},
-                    )
-            return True
-
-        # Parse each file and collect items
-        items = []
-        for file_path in md_files:
-            try:
-                content = await viking_fs.read_file(file_path, ctx=ctx)
-                mf = MemoryFileUtils.read(content, uri=file_path)
-
-                # Extract filename from path
-                filename = file_path.split("/")[-1]
-                metadata = mf.to_metadata()
-
-                items.append(
-                    {
-                        "file_name": filename,
-                        "file_content": metadata,
-                    }
-                )
-            except Exception as e:
-                logger.debug(
-                    "memory operation failed stage=%s error_type=%s",
-                    "generate_overview",
-                    type(e).__name__,
-                    extra={"degraded": True, "error_type": type(e).__name__},
-                )
-                continue
-
-        if len(items) < len(md_files):
-            logger.info(
-                "memory overview input partial; skipping invalid files total=%d skipped=%d",
-                len(md_files),
-                len(md_files) - len(items),
-                extra={
-                    "degraded": True,
-                    "total": len(md_files),
-                    "skipped": len(md_files) - len(items),
-                },
-            )
-        if not items:
-            logger.debug("memory overview has no valid files uri=%s", safe_uri_for_log(directory))
-            return False
-
-        overview_context = {
-            "memory_type": memory_type,
-            "directory_name": directory.rstrip("/").split("/")[-1],
-            "items": items,
-        }
-
-        # Render the template
-        try:
-            rendered = render_template(
-                schema.overview_template,
-                overview_context,
-                extract_context=extract_context,
-            )
-        except Exception as e:
-            logger.info(
-                "memory overview update failed; retaining current overview stage=%s error_type=%s",
-                "generate_overview",
-                type(e).__name__,
-                extra={"degraded": True, "error_type": type(e).__name__},
-            )
-            return False
-
-        # Write .overview.md to the directory
-        overview_path = f"{directory.rstrip('/')}/.overview.md"
-        try:
-            await viking_fs.write_file(
-                overview_path,
-                render_abstract_overview(
-                    ContextLevel.OVERVIEW,
-                    directory,
-                    rendered,
-                    {
-                        "generated_by": {
-                            "component": "MemoryUpdater",
-                            "trigger": "memory_update",
-                        },
-                        "freshness": freshness_metadata(len(md_files), len(items)),
-                    },
-                ),
-                ctx=ctx,
-                lease_ref=lease_ref,
-            )
-            from openviking.utils.embedding_utils import vectorize_directory_meta
-
-            await vectorize_directory_meta(
-                uri=directory,
-                abstract="",
-                overview=rendered,
-                context_type="memory",
-                ctx=ctx,
-                include_abstract=False,
-            )
-            return True
-        except Exception as e:
-            logger.info(
-                "memory overview update failed; retaining current overview stage=%s error_type=%s",
-                "generate_overview",
-                type(e).__name__,
-                extra={"degraded": True, "error_type": type(e).__name__},
-            )
-            return False

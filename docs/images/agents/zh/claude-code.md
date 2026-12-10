@@ -13,7 +13,7 @@
 3. 连接配置中，选择 **OpenViking 托管服务**，再选择 **Volcengine** 或 **BytePlus**。
 
    - **Volcengine**：输入服务 API Key，安装器会提供服务地址。
-   - **BytePlus**：先输入实例的完整 HTTPS 服务地址，再输入 API Key。详见 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup)。
+   - **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup)。
 
    旧版安装器连接 BytePlus 时使用**自定义 URL**。请使用所选实例的 API Key：
 
@@ -21,7 +21,7 @@
    {{OPENVIKING_API_KEY}}
    ```
 
-4. OpenViking StatusLine 是输入框下方的一行状态提示栏，用于实时展示 OpenViking 记忆插件的运行状态。可根据个人需要选择「开启」或「跳过」。状态提示栏示例如下：
+4. OpenViking StatusLine 是输入框下方的一行状态提示栏，用于实时展示 OpenViking 上下文插件的运行状态。可根据个人需要选择「开启」或「跳过」。状态提示栏示例如下：
 
    ```text
    OV ✓ │ Fable 5 · ctx 42% │ ↪ 6 mem (0.92) · 50ms │ ✎ 573/20k · 2 arch
@@ -48,8 +48,7 @@
 4. 执行 `/openviking-memory:ov` 命令，确认服务状态正常：
 
    ```text
-   OpenViking Memory Status
-     ✅ Status: OpenViking server is healthy and running
+   OpenViking — https://api.vikingdb.cn-beijing.volces.com/openviking  (✓ /health 85ms)
    ```
 
 ## 步骤3：开始使用
@@ -75,4 +74,4 @@ Agent 会检查连接，并带你完成首次使用。
 
 - 手动配置文档：[Claude Code](https://docs.openviking.net/zh/agent-integrations/02-claude-code)
 - 原理博客：[OpenViking for coding agents](https://blog.openviking.ai/post/openviking-coding-agent/)
-- 源码：[examples/claude-code-memory-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/claude-code-memory-plugin)
+- 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

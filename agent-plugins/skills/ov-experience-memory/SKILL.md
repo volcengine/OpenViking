@@ -18,7 +18,7 @@ user memory, events, preferences, session archives, resources, or Agent Skills.
 - If either capability is unavailable, continue without Experience. Do not
   invent a tool call, fabricate a ToolPart, or replace the Agent tool call with
   direct HTTP or CLI access.
-- Do not substitute broad memory `recall` for a search scoped to the Experience
+- Do not substitute a broad `recall` or general search for a search scoped to the Experience
   root. Continue using the runtime's normal recall and retrieval flows when the
   task also needs user facts, events, decisions, prior conversation, or domain
   resources.
@@ -31,7 +31,8 @@ Choose the registered names that match the current runtime:
 | --- | --- | --- |
 | OpenViking MCP, Codex, Claude Code | `find` or `search` | `read` |
 | OpenCode, pi | `openviking_find` or `openviking_search` | `openviking_read` |
-| OpenClaw | `ov_search` | `ov_read` or `ov_multi_read` |
+| OpenClaw | `openviking__find` or `openviking__search` | `openviking__read` |
+| Hermes | `mcp__openviking__find` or `mcp__openviking__search` | `mcp__openviking__read` |
 
 The host may display MCP names with a namespace such as
 `mcp__openviking__find`. Use the exact registered name and schema shown by the
@@ -53,8 +54,8 @@ context or deeper intent analysis is useful.
    viking://~/memories/experiences
    ```
 
-   For tools using MCP-style parameters, set `target_uri` to this root. For
-   OpenClaw `ov_search`, set `uri` to this root. Never hardcode `default`,
+   For tools using MCP-style parameters, set `target_uri` to this root.
+   Never hardcode `default`,
    `test`, or another user ID. If the server rejects the URI, resolve the root
    as described in *Servers Without the Home Alias* and retry once.
 4. Start with `limit=5` and the tool's normal score threshold. Judge results by
@@ -82,7 +83,7 @@ request with `INVALID_URI` (HTTP 400) instead of searching. Retry once against
 the caller's explicit root, resolved from evidence rather than guessed:
 
 - If a canonical `viking://user/<user_id>/...` URI is already visible in this
-  session — injected memory context, or an earlier OpenViking tool result —
+  session — injected OpenViking context, or an earlier OpenViking tool result —
   reuse that `<user_id>` and search
   `viking://user/<user_id>/memories/experiences`.
 - Otherwise repeat the same query with no target scope, narrowed to memories

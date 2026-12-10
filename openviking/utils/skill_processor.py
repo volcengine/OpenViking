@@ -23,7 +23,8 @@ from urllib.parse import unquote
 
 import yaml
 
-from openviking.config.vlm import VLMHandle, VLMResolver
+from openviking.config.vlm import VLMResolver
+from openviking.core.item_search import declare_item
 from openviking.core.mcp_converter import is_mcp_format, mcp_to_skill
 from openviking.core.namespace import canonical_user_root
 from openviking.core.skill_loader import SkillLoader
@@ -54,9 +55,14 @@ from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.vikingdb_manager import VikingDBManager
 from openviking.telemetry import get_current_telemetry, register_telemetry
+from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.path_safety import safe_join_viking_uri
 from openviking.utils.zip_safe import safe_extract_zip
-from openviking_cli.exceptions import ConflictError, InvalidArgumentError, ResourceExhaustedError
+from openviking_cli.exceptions import (
+    ConflictError,
+    InvalidArgumentError,
+    ResourceExhaustedError,
+)
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -159,6 +165,7 @@ class SkillProcessor:
         lease_ref: Any = None,
         request_id: Optional[str] = None,
         before_hash: Optional[str] = None,
+        as_item: bool = False,
     ) -> Dict[str, Any]:
         """
         Process and store a skill.
@@ -200,6 +207,7 @@ class SkillProcessor:
             lease_ref=lease_ref,
             request_id=request_id,
             before_hash=before_hash,
+            as_item=as_item,
         )
 
     async def process_prepared_skill(
@@ -216,6 +224,7 @@ class SkillProcessor:
         lease_ref: Any = None,
         request_id: Optional[str] = None,
         before_hash: Optional[str] = None,
+        as_item: bool = False,
     ) -> Dict[str, Any]:
         """Store a prepared package and apply privacy changes under its write lease."""
         cleanup_path = preparation.cleanup_path
@@ -253,6 +262,16 @@ class SkillProcessor:
                 before_hash = (previous_history or {}).get("current_revision")
                 if before_hash is None and skill_exists:
                     before_hash = await skill_package_hash(viking_fs, ctx, skill_dir_uri)
+            item_root = None
+            if as_item:
+                _, item_root = await run_to_completion(
+                    lambda: declare_item(
+                        viking_fs,
+                        skill_dir_uri,
+                        ctx,
+                        existing_only=skill_exists,
+                    )
+                )
             # Privacy changes finish under the package lease even if installation is cancelled.
             if apply_privacy:
                 skill_dict = await run_to_completion(
@@ -263,16 +282,12 @@ class SkillProcessor:
                         change_reason=privacy_change_reason,
                     )
                 )
-            skill_abstract = self._build_skill_abstract(skill_dict)
-
             write_start = time.perf_counter()
             await run_to_completion(
                 lambda: self._write_skill_content(
                     viking_fs=viking_fs,
                     skill_dict=skill_dict,
                     skill_dir_uri=skill_dir_uri,
-                    abstract=skill_abstract,
-                    overview=skill_dict.get("content", ""),
                     ctx=ctx,
                     lease_ref=lease,
                 )
@@ -338,6 +353,7 @@ class SkillProcessor:
                     ctx,
                     lease,
                     source_path=skill_dict.get("source_path", ""),
+                    ingest_options=IngestOptions(item_root=item_root) if item_root else None,
                 )
                 lease = None  # The semantic worker owns the handed-off lease.
 
@@ -769,49 +785,19 @@ class SkillProcessor:
             change_reason="auto-extracted from add_skill",
         )
 
-    async def _generate_overview(self, skill_dict: Dict[str, Any], vlm: VLMHandle) -> str:
-        """Generate L1 overview using VLM."""
-        from openviking.prompts import render_prompt
-
-        prompt = render_prompt(
-            "skill.overview_generation",
-            {
-                "skill_name": skill_dict["name"],
-                "skill_description": skill_dict.get("description", ""),
-                "skill_content": skill_dict.get("content", ""),
-            },
-        )
-        return await vlm.get_completion_async(prompt)
-
     async def _write_skill_content(
         self,
         viking_fs: VikingFS,
         skill_dict: Dict[str, Any],
         skill_dir_uri: str,
-        abstract: str,
-        overview: str,
         ctx: RequestContext,
         lease_ref: Dict[str, Any],
-    ):
-        """Write main skill content to VikingFS."""
-        from openviking.storage.abstract_overview import write_abstract_overview
-
-        skill_md_uri = f"{skill_dir_uri}/SKILL.md"
-        serialized = SkillLoader.to_skill_md(skill_dict)
+    ) -> None:
         await viking_fs.write_file(
-            skill_md_uri,
-            serialized,
+            f"{skill_dir_uri}/SKILL.md",
+            SkillLoader.to_skill_md(skill_dict),
             ctx=ctx,
             lease_ref=lease_ref,
-        )
-        await write_abstract_overview(
-            viking_fs=viking_fs,
-            dir_uri=skill_dir_uri,
-            abstract=abstract,
-            overview=overview,
-            ctx=ctx,
-            lock=lease_ref,
-            metadata={"generated_by": {"component": "SkillProcessor", "trigger": "skill_ingest"}},
         )
 
     async def _write_auxiliary_files(
@@ -862,6 +848,7 @@ class SkillProcessor:
         lease: Dict[str, Any],
         *,
         source_path: str = "",
+        ingest_options: IngestOptions | None = None,
     ) -> None:
         from openviking.storage.queuefs import get_queue_manager
         from openviking.storage.queuefs.semantic_msg import SemanticMsg
@@ -882,6 +869,7 @@ class SkillProcessor:
             generation_trigger="skill_ingest",
             propagate_to_parent=False,
             source={"path": source_path},
+            ingest_options=ingest_options,
         )
         try:
             queue_manager = get_queue_manager()

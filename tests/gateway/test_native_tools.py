@@ -9,7 +9,7 @@ from aiohttp import web
 from test_app import enable_tools
 
 from openviking_gateway.protocols import SSEDecoder, heartbeat
-from openviking_gateway.tool_loop import HiddenToolLoop
+from openviking_gateway.tool_loop import RETURNED, HiddenToolLoop
 from openviking_gateway.tool_protocols import ResponseCapture
 from openviking_gateway.tool_protocols.common import ToolLoopError, ToolRound, sse
 from openviking_gateway.tool_protocols.responses import ResponsesProtocol, response_error_code
@@ -850,6 +850,102 @@ async def test_responses_custom_tool_mixed_handoff(running_gateway, streaming):
     }
 
 
+def code_call(number, code, custom=True):
+    """A client call whose input is code, as a Codex exec call is."""
+    return {
+        "type": "custom_tool_call" if custom else "function_call",
+        "id": f"call_item_{number}",
+        "call_id": f"client-{number}",
+        "name": "shell",
+        "input" if custom else "arguments": code
+        if custom
+        else orjson.dumps({"code": code}).decode(),
+        "status": "completed",
+    }
+
+
+def code_backend(app, replies, streaming):
+    """Answer each model request with the next of ``replies``; the requests are returned."""
+    requests = []
+
+    async def backend(request):
+        if request.path != "/v1/responses":
+            return None
+        requests.append(await request.json())
+        value = native_response("responses", len(requests))
+        value["output"] += replies[len(requests) - 1]
+        return await wire_response(request, "responses", value, streaming)
+
+    app.state.test_backend["handler"] = backend
+    return requests
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize(
+    "code",
+    [
+        'text(await tools.openviking_search({query:"blue"}))',
+        "text(await tools.mcp__openviking_search({}))",
+        "text(await tools['openviking_search']({}))",
+    ],
+)
+async def test_gateway_tool_called_from_client_code_is_returned_once(
+    running_gateway, streaming, code
+):
+    app, client, admin, key, _, _ = running_gateway
+    await enable_tools(client, admin)
+    first, again = code_call(1, code), code_call(2, code)
+    requests = code_backend(app, [[first], [again], []], streaming)
+    body = request_body("responses", streaming)
+    headers = {"Authorization": "Bearer " + key["key"]}
+    response = await client.post("/v1/responses", headers=headers, json=body)
+    assert response.status_code == 200
+    value = visible_response("responses", response, streaming)
+
+    # The gateway answers the first call; the next one in this request is the client's.
+    assert len(requests) == 2
+    answer = {
+        "type": "custom_tool_call_output",
+        "call_id": "client-1",
+        "output": RETURNED.format("openviking_search"),
+    }
+    assert requests[1]["input"][-2:] == [first, answer]
+    assert [i for i in value["output"] if "call_id" in i] == [again]
+    assert "client-1" not in response.text and "Gateway tool" not in response.text
+
+    # The next request replays the call the client never saw, with its answer.
+    output = {"type": "custom_tool_call_output", "call_id": "client-2", "output": "TypeError"}
+    body["input"].extend([*value["output"], output])
+    response = await client.post("/v1/responses", headers=headers, json=body)
+    assert response.status_code == 200
+    assert [i for i in requests[2]["input"] if "call_id" in i] == [first, answer, again, output]
+
+
+@pytest.mark.parametrize(
+    ("codes", "custom"),
+    [
+        (["rg tools.openviking_search"], True),
+        (['text(await tools.exec_command({cmd:"rg tools.openviking_search"}))'], True),
+        (["text(await tools.openviking_missing({}))"], True),
+        (["text(await tools.openviking_search({}))", "pwd"], True),
+        (["text(await tools.openviking_search({}))"], False),
+    ],
+)
+async def test_client_code_goes_to_the_client_unless_every_call_needs_the_gateway(
+    running_gateway, codes, custom
+):
+    app, client, admin, key, _, _ = running_gateway
+    await enable_tools(client, admin)
+    calls = [code_call(number, code, custom) for number, code in enumerate(codes)]
+    requests = code_backend(app, [calls], False)
+    headers = {"Authorization": "Bearer " + key["key"]}
+    body = request_body("responses", False)
+    response = await client.post("/v1/responses", headers=headers, json=body)
+    assert response.status_code == 200
+    assert len(requests) == 1
+    assert [i for i in response.json()["output"] if "call_id" in i] == calls
+
+
 @pytest.mark.parametrize("streaming", [False, True])
 async def test_responses_relays_null_tools(running_gateway, streaming):
     app, client, admin, key, _, _ = running_gateway
@@ -937,6 +1033,53 @@ async def test_anthropic_count_tokens_uses_same_prompt_without_a_tool_loop(runni
         assert (await client.post(path, headers=child, json=body)).status_code == 200
     assert orjson.loads(seen[-1][1]) == orjson.loads(seen[-2][1])
     assert orjson.loads(seen[-1][1])["tools"] == body["tools"]
+
+
+async def test_anthropic_count_tokens_ignores_session_tool_state_without_client_tools(
+    setup_kernel, credential, policy
+):
+    kernel, _, _, _ = setup_kernel
+    policy.update(gateway_tools=True, recall=False, capture=False)
+    upstream = {"id": "u"}
+    minimal = {
+        "model": "model",
+        "max_tokens": 2048,
+        "messages": [{"role": "user", "content": "hi"}],
+        "tools": [],
+    }
+    # Claude Code's /context counts many tool-less context sections separately; adding
+    # the gateway catalogue to each of them multiplies its overhead across the probe.
+    header = {"x-openviking-session": "count-minimal"}
+    before = await kernel.prepare(
+        minimal, "anthropic", header, credential, upstream, policy, counting=True
+    )
+    assert before.kind == "count"
+    assert not before.tools_active and before.body["tools"] == []
+
+    # A tool-bearing count still measures the catalogue, but counting must not register
+    # client tools and turn later tool-less counts into side requests.
+    tools = request_body("anthropic", False)
+    tool_header = {"x-openviking-session": "count-tools-first"}
+    counted = await kernel.prepare(
+        tools, "anthropic", tool_header, credential, upstream, policy, counting=True
+    )
+    assert counted.tools_active
+    after = await kernel.prepare(
+        minimal, "anthropic", tool_header, credential, upstream, policy, counting=True
+    )
+    assert not after.tools_active and after.body["tools"] == []
+    assert after.body == before.body
+    # The same session's first real turn is still the conversation's own, not auxiliary.
+    real = await kernel.prepare(minimal, "anthropic", tool_header, credential, upstream, policy)
+    assert real.kind == "user" and real.tools_active
+
+    # A real tool-bearing turn still registers client tools as before.
+    real_header = {"x-openviking-session": "count-after-real"}
+    await kernel.prepare(tools, "anthropic", real_header, credential, upstream, policy)
+    after_real = await kernel.prepare(
+        minimal, "anthropic", real_header, credential, upstream, policy, counting=True
+    )
+    assert not after_real.tools_active and after_real.body["tools"] == []
 
 
 @pytest.mark.parametrize(
@@ -1417,8 +1560,12 @@ async def test_client_openviking_tools_turn_gateway_tools_off(setup_kernel, cred
     ).tools_active
 
 
-@pytest.mark.parametrize("arguments", [None, "", "{}", "{broken"])
-async def test_anthropic_stream_no_argument_tool(running_gateway, arguments):
+@pytest.mark.parametrize(
+    ("arguments", "owned"),
+    [(None, True), ("", True), ("{}", True), ("{broken", True), ("{broken", False)],
+    ids=["no-delta", "empty-delta", "empty-object", "malformed-gateway", "malformed-client"],
+)
+async def test_anthropic_stream_no_argument_tool(running_gateway, arguments, owned):
     app, client, admin, key, _, _ = running_gateway
     await enable_tools(client, admin)
     requests, calls = [], []
@@ -1430,10 +1577,17 @@ async def test_anthropic_stream_no_argument_tool(running_gateway, arguments):
         if request.path != "/v1/messages":
             return None
         requests.append(await request.json())
-        value = native_response("anthropic", len(requests), owned=len(requests) == 1)
+        value = native_response(
+            "anthropic",
+            len(requests),
+            owned=len(requests) == 1 and owned,
+            mixed=len(requests) == 1 and not owned,
+        )
         if len(requests) > 1:
             return await wire_response(request, "anthropic", value, True)
-        value["content"][-1].update(name="openviking_health", input={})
+        value["content"][-1].update(input={})
+        if owned:
+            value["content"][-1]["name"] = "openviking_health"
         events = native_events("anthropic", value)
         events = [e for e in events if e.get("delta", {}).get("type") != "input_json_delta"]
         if arguments is not None:
@@ -1459,12 +1613,74 @@ async def test_anthropic_stream_no_argument_tool(running_gateway, arguments):
         headers={"Authorization": "Bearer " + key["key"]},
         json=request_body("anthropic", True),
     )
-    if arguments == "{broken":
+    if not owned:
         assert "gateway_tool_error" in response.text and not calls
+        assert len(requests) == 1
+        return
+    assert "gateway_tool_error" not in response.text
+    visible = visible_response("anthropic", response, True)
+    assert visible["stop_reason"] == "end_turn"
+    assert len(requests) == 2
+    assistant, result = requests[1]["messages"][-2:]
+    assert assistant["content"][-1]["input"] == {}
+    if arguments == "{broken":
+        assert not calls
+        assert result["role"] == "user"
+        [block] = result["content"]
+        assert block["type"] == "tool_result"
+        assert block["tool_use_id"] == "gateway-1"
+        assert block["is_error"] is True
+        assert "Invalid tool arguments" in block["content"]
     else:
-        visible_response("anthropic", response, True)
-        assert len(requests) == 2 and len(calls) == 1
-        assert requests[1]["messages"][-2]["content"][-1]["input"] == {}
+        assert len(calls) == 1
+        assert not result["content"][0].get("is_error")
+
+
+@pytest.mark.parametrize("strict", [True, False], ids=["strict", "regex-escapes"])
+async def test_anthropic_stream_grep_arguments(running_gateway, strict):
+    app, client, admin, key, _, _ = running_gateway
+    await enable_tools(client, admin)
+    requests, calls = [], []
+    expected = {"uri": "viking://user/memories", "pattern": r'"aliases"\s*:\s*\{\d+\\a'}
+    arguments = (
+        r'{"uri":"viking://user/memories","pattern":"\"aliases\"\\s*:\\s*\\{\\d+\\\\\u0061"}'
+    )
+    if not strict:
+        for escape in ("s", "{", "d"):
+            arguments = arguments.replace("\\\\" + escape, "\\" + escape)
+
+    async def backend(request):
+        if request.path == "/mcp":
+            calls.append(await request.json())
+            return web.json_response({"id": 1, "result": {"content": []}})
+        if request.path != "/v1/messages":
+            return None
+        requests.append(await request.json())
+        value = native_response("anthropic", len(requests), owned=len(requests) == 1)
+        if len(requests) > 1:
+            return await wire_response(request, "anthropic", value, True)
+        value["content"][-1].update(name="openviking_grep", input=expected)
+        events = native_events("anthropic", value)
+        split = arguments.index(r"\s") + 1
+        deltas = [
+            e["delta"] for e in events if e.get("delta", {}).get("type") == "input_json_delta"
+        ]
+        for delta, fragment in zip(deltas, (arguments[:split], arguments[split:]), strict=True):
+            delta["partial_json"] = fragment
+        return web.Response(body=b"".join(sse(e) for e in events), content_type="text/event-stream")
+
+    app.state.test_backend["handler"] = backend
+    response = await client.post(
+        "/v1/messages",
+        headers={"Authorization": "Bearer " + key["key"]},
+        json=request_body("anthropic", True),
+    )
+    assert "gateway_tool_error" not in response.text
+    assert visible_response("anthropic", response, True)["stop_reason"] == "end_turn"
+    [call] = calls
+    assert call["params"] == {"name": "grep", "arguments": expected}
+    assert requests[1]["messages"][-2]["content"][-1]["input"] == expected
+    assert not requests[1]["messages"][-1]["content"][0].get("is_error")
 
 
 @pytest.mark.parametrize("used_gateway_tool", [False, True])

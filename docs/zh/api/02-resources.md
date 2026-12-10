@@ -129,8 +129,8 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 
 #### 目标占用规则
 
-- 同一账户内，原生 Watch 独占解析后的目标，暂停后仍然占用。新建原生 Watch 要求目标未被占用，Connector Watch 也不能与原生 Watch 共享目标。
-- 多个 Connector Watch 可以共享目标。重复导入相同来源和目标会创建新的独立 Watch，不会更新或恢复已有任务；同一来源导入不同目标也会创建独立 Watch。
+- 同一账户内，同一个解析后的目标只允许一个原生 Watch，暂停后仍然占用。Connector Watch 不参与目标互斥。
+- Connector Watch 可以与任意 Watch 共享目标。重复导入相同来源和目标会创建新的独立 Watch，不会更新或恢复已有任务；同一来源导入不同目标也会创建独立 Watch。
 - Connector Watch 在首次导入前创建，调度器会等待首次导入记录结果后再执行定时任务。
 
 #### 任务调度执行
@@ -181,6 +181,8 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 | temp_file_id | string | 否 | - | 临时上传文件 ID。与 `path` 二选一 |
 | to | string | 否 | - | 本次导入的最终保存位置。目标已存在时会覆盖该目标；与 `parent` 互斥 |
 | parent | string | 否 | - | 父级 Viking URI（资源放入此目录下）。与 `to` 互斥 |
+| as_item | bool | 否 | False | 将新导入目录声明为 [Item](06-retrieval.md#item-search-preview)，或复用已有 Item 根。仅商业版 VikingDB 支持，目标须为目录 |
+| item_attrs | object | 否 | 省略 | Item 根的字符串键值对。要求 `as_item=true` |
 | create_parent | bool | 否 | False | 如果父目录不存在，自动创建父目录（服务端标志） |
 | add_type | string | 否 | None | 显式指定 Connector 类型；要求同时传 `path` 和精确的 `to`，不能与 `parent` 或 `temp_file_id` 组合 |
 | source_name | string | 否 | None | 来源显示名；上传文件省略时使用原始文件名 |
@@ -871,7 +873,7 @@ DELETE /api/v1/resources?uri={uri}
 |----------|------|------|--------|------|
 | `uri` | string | 是 | - | 要删除的共享资源 URI；不允许删除共享资源根 |
 | `recursive` | boolean | 否 | `false` | 递归删除目录 |
-| `wait` | boolean | 否 | `true` | 等待父目录语义刷新完成 |
+| `wait` | boolean | 否 | `true` | 确认本次删除任务完成 |
 
 ```bash
 curl -X DELETE "http://localhost:1933/api/v1/resources" \
@@ -882,8 +884,7 @@ curl -X DELETE "http://localhost:1933/api/v1/resources" \
   --data-urlencode "wait=true"
 ```
 
-成功响应的 `result` 包含被删除的 `uri`。设置 `wait=false` 时，
-语义处理异步执行；响应中若包含 `task_id`，可通过
+成功响应的 `result` 包含被删除的 `uri`。设置 `wait=false` 时，响应中若包含 `task_id`，可通过
 [Task API](17-tasks.md) 跟踪完成状态。
 
 ---

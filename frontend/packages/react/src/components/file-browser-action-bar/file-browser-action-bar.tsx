@@ -1,22 +1,20 @@
+import { Button, Divider } from '@arco-design/web-react';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useTrack } from '../../shared/analytics/use-track.js';
 import {
   useExposure,
   useOpenExposure,
 } from '../../shared/analytics/use-exposure.js';
-import { Button } from '../../shared/primitives/button/button.js';
-import { useLocale } from '../../shared/locale-context.js';
+
+import { getI18nLocale } from '../../i18n/instance.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+import { Drawer } from '../../shared/primitives/drawer/index.js';
 import { useId, useRef, useState } from 'react';
+import { ConnectAgentIcon, ImportIcon } from '../../icons/index.js';
 import { ImportResourcesButton } from './import-resources-button.js';
 import { resolveFileBrowserActionBarLabels } from './labels.js';
 
-import { Divider } from '../../shared/primitives/divider/index.js';
-import { Drawer } from '../../shared/primitives/drawer/index.js';
 import { AgentConnect } from '../agent-connect/index.js';
-import {
-  ConnectAgentIcon,
-  ImportResourcesIcon,
-} from './file-browser-action-bar-icons.js';
 import type { FileBrowserActionBarProps } from './types.js';
 
 export type {
@@ -36,11 +34,12 @@ export type {
  * Nothing renders without visible actions; hosts can wrap the default import button.
  */
 function FileBrowserActionBarView({
-  locale: localeProp,
+  locale: _locale,
   agentConnect,
   agentConnectOpen,
   onAgentConnectOpenChange,
   onConnectAgent,
+  onConnectAgentIntent,
   onImportResources,
   renderImportResources,
   labels,
@@ -48,7 +47,7 @@ function FileBrowserActionBarView({
   ...rest
 }: FileBrowserActionBarProps) {
   const track = useTrack();
-  const locale = useLocale(localeProp);
+  useI18nRevision();
   const connectExposure = useExposure('file_browser_connect_agent_show');
   const triggerRef = useRef<HTMLButtonElement>(null);
   const drawerId = useId();
@@ -59,23 +58,28 @@ function FileBrowserActionBarView({
     drawerOpen,
   );
   const requestDrawerOpen = (open: boolean) => {
-    if (open === drawerOpen) return;
-    if (agentConnectOpen === undefined) setInternalDrawerOpen(open);
+    if (open === drawerOpen) {
+      return;
+    }
+    if (agentConnectOpen === undefined) {
+      setInternalDrawerOpen(open);
+    }
     onAgentConnectOpenChange?.(open);
   };
-  const text = resolveFileBrowserActionBarLabels(locale, labels);
+  const text = resolveFileBrowserActionBarLabels(labels);
   const showConnect = Boolean(agentConnect || onConnectAgent);
   const importButton = (
     <ImportResourcesButton
       htmlType="button"
-      className="ov-file-browser-action-bar__action"
+      type="text"
+      className="ov-file-browser-action-bar__action ov-inline-button"
       onClick={() => {
         track('file_browser_import_resources_click');
         onImportResources?.();
       }}
     >
       <span className="ov-file-browser-action-bar__icon" aria-hidden="true">
-        <ImportResourcesIcon />
+        <ImportIcon width={16} height={16} />
       </span>
       <span className="ov-file-browser-action-bar__label">
         {text.importResources}
@@ -87,8 +91,13 @@ function FileBrowserActionBarView({
     : onImportResources
       ? importButton
       : null;
-  const showImport = importEntry != null && typeof importEntry !== 'boolean';
-  if (!showConnect && !showImport) return null;
+  const showImport =
+    importEntry !== null &&
+    importEntry !== undefined &&
+    typeof importEntry !== 'boolean';
+  if (!showConnect && !showImport) {
+    return null;
+  }
 
   return (
     <div
@@ -100,17 +109,23 @@ function FileBrowserActionBarView({
       {showConnect ? (
         <Button
           ref={(node) => {
-            triggerRef.current = node;
-            connectExposure?.(node);
+            triggerRef.current =
+              node instanceof HTMLButtonElement ? node : null;
+            connectExposure?.(triggerRef.current);
           }}
           htmlType="button"
-          className="ov-file-browser-action-bar__action"
+          type="text"
+          className="ov-file-browser-action-bar__action ov-inline-button"
           aria-haspopup={agentConnect ? 'dialog' : undefined}
           aria-controls={agentConnect ? drawerId : undefined}
           aria-expanded={agentConnect ? drawerOpen : undefined}
+          onMouseEnter={onConnectAgentIntent}
+          onFocus={onConnectAgentIntent}
           onClick={() => {
             track('file_browser_connect_agent_click');
-            if (agentConnect) requestDrawerOpen(true);
+            if (agentConnect) {
+              requestDrawerOpen(true);
+            }
             onConnectAgent?.();
           }}
         >
@@ -128,16 +143,7 @@ function FileBrowserActionBarView({
       {showConnect && showImport ? (
         <Divider
           className="ov-file-browser-action-bar__divider"
-          length={12}
-          // 操作栏是主色浅底，分隔线取主色并压到半透明，才不像一道灰线；
-          // 颜色走 prop 而不是 CSS 覆盖——组件把颜色写在行内，类选择器盖不过。
-          //
-          // The row sits on a primary tint, so the divider takes the primary colour
-          // at half opacity instead of reading as a grey line. The colour goes
-          // through the prop rather than a CSS override: the component writes it
-          // inline, which a class selector cannot beat.
-          color="var(--ov-ui-color-primary, var(--ov-ui-primary-default))"
-          style={{ opacity: 0.5 }}
+          type="vertical"
         />
       ) : null}
       {agentConnect ? (
@@ -147,15 +153,12 @@ function FileBrowserActionBarView({
           title={text.connectAgent}
           closeLabel={text.close}
           triggerRef={triggerRef}
+          lang={getI18nLocale()}
           className="ov-file-browser-action-bar__drawer"
-          lang={agentConnect.locale ?? locale}
           onClose={() => requestDrawerOpen(false)}
         >
           <div ref={drawerExposure}>
-            <AgentConnect
-              {...agentConnect}
-              locale={agentConnect.locale ?? locale}
-            />
+            <AgentConnect {...agentConnect} />
           </div>
         </Drawer>
       ) : null}

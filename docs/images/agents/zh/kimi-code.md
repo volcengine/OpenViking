@@ -10,7 +10,7 @@
 2. 安装器会依次询问以下信息：要安装的 harness（勾选 **Kimi Code**）、OpenViking 凭据。连接配置中，选择 **OpenViking 托管服务**，再选择 **Volcengine** 或 **BytePlus**。
 
    - **Volcengine**：输入服务 API Key，安装器会提供服务地址。
-   - **BytePlus**：先输入实例的完整 HTTPS 服务地址，再输入 API Key。详见 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup)。
+   - **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup)。
 
    旧版安装器连接 BytePlus 时使用**自定义 URL**。请使用所选实例的 API Key：
 
@@ -45,5 +45,5 @@ Agent 会检查连接，并带你完成首次使用。
 
 ## 参考
 
-- 手动配置文档：[Kimi Code](https://docs.openviking.net/zh/agent-integrations/08-community-plugins)
+- 手动配置文档：[Kimi Code](https://docs.openviking.net/zh/agent-integrations/24-kimicode)
 - 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

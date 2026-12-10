@@ -6,7 +6,7 @@ from typing import Any, Dict, Literal, Optional
 from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_content_target_uri, validate_request_viking_uri
@@ -85,7 +85,7 @@ async def move_resource(
 async def delete_resource(
     uri: str = Query(..., description="URI below viking://resources/"),
     recursive: bool = Query(False, description="Remove a directory recursively"),
-    wait: bool = Query(True, description="Wait for semantic index cleanup"),
+    wait: bool = Query(True, description="Confirm that the deletion task has completed"),
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """Delete one shared resource without exposing general filesystem deletion."""
@@ -116,6 +116,7 @@ class AddSkillRequest(BaseModel):
     data: Any = None
     temp_file_id: Optional[str] = None
     skills: list[str] = Field(default_factory=list)
+    as_item: StrictBool = False
     list_only: bool = False
     wait: bool = False
     timeout: float | None = Field(
@@ -184,6 +185,8 @@ async def temp_upload(
             tag_mode=signed.tag_mode,
             parse_mode=signed.parse_mode,
             acl=signed.acl,
+            as_item=signed.as_item,
+            **({"item_attrs": signed.item_attrs} if signed.item_attrs is not None else {}),
         )
 
     try:
@@ -212,8 +215,8 @@ async def add_resource(
 ):
     """Add resource to OpenViking.
 
-    Native Watches require an unoccupied resolved target and keep it while paused.
-    Connector Watches may share targets only with other Connector Watches; repeating
+    Native Watches exclusively own their resolved target among native Watches, even
+    while paused. Connector Watches may share targets with any Watch; repeating
     a source and target creates another independent task. Re-importing never updates
     or resumes a Watch: use PATCH /api/v1/watches/{task_id}, or delete it first.
     URI lookups return 409 for multiple accessible Watches; address them by task_id.
@@ -290,6 +293,7 @@ async def add_skill(
                 _ctx,
                 names=request.skills,
                 list_only=request.list_only,
+                as_item=request.as_item,
                 wait=request.wait,
                 target_uri=target_uri,
                 source_metadata=source_metadata,
