@@ -25,7 +25,7 @@ from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
 
-KEEP_SUCCESS_RUNS = 50
+KEEP_SUCCESS_RUNS = 10
 SNAPSHOT_GC_BATCH = 100
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
 

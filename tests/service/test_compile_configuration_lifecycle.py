@@ -14,6 +14,8 @@ from openviking.server.identity import Role
 from openviking.service.compile_service import CompileService
 from openviking.service.compile_store_sqlite import SQLiteCompileStore
 from openviking.service.compile_targets import (
+    COMPILE_CLEANUP_INTERVAL_SECONDS,
+    HISTORY_RETENTION_SECONDS,
     CompileLifecycle,
     CompileStateStore,
     execution_signature,
@@ -1306,7 +1308,7 @@ async def test_cleanup_checks_owner_then_executor_task(setup, registered):
 
     reads = tasks._agfs.read = AsyncMock(wraps=tasks._agfs.read)
     listings = tasks._agfs.ls = AsyncMock(wraps=tasks._agfs.ls)
-    assert await setup.lifecycle.delete_expired(now=60 * 24 * 3600 + 1000, limit=10) == 0
+    assert await setup.lifecycle.delete_expired(now=HISTORY_RETENTION_SECONDS + 1000, limit=10) == 0
     assert await setup.store.get_run("acme", "alice", name, task.task_id) == run
     # Owner-scoped lookup first, then the executor fallback for scheduled runs.
     reads.assert_has_awaits(
@@ -1333,7 +1335,7 @@ async def test_cleanup_resumes_past_new_runs_and_retains_pending_recovery(setup)
         tasks.append(task)
     # The oldest run still owns unsettled Work and must remain available for recovery.
     setup.tracker.tasks[tasks[0].task_id].status = TaskStatus.RUNNING
-    now = 60 * 24 * 3600 + 250
+    now = HISTORY_RETENTION_SECONDS + 250
     removed = 0
     for _ in range(1, len(tasks) + 1):
         removed += await setup.lifecycle.delete_expired(now=now, limit=1)
@@ -1353,11 +1355,17 @@ async def test_cleanup_runs_at_most_once_per_interval(setup):
     setup.lifecycle.delete_expired = AsyncMock(return_value=1)
     setup.lifecycle._last_cleanup_at = 1000.0
 
-    assert await setup.lifecycle.delete_expired_if_due(now=4599.0, limit=10) == 0
+    assert (
+        await setup.lifecycle.delete_expired_if_due(
+            now=1000.0 + COMPILE_CLEANUP_INTERVAL_SECONDS - 1, limit=10
+        )
+        == 0
+    )
     setup.lifecycle.delete_expired.assert_not_awaited()
 
-    assert await setup.lifecycle.delete_expired_if_due(now=4600.0, limit=10) == 1
-    setup.lifecycle.delete_expired.assert_awaited_once_with(4600.0, 10)
+    due = 1000.0 + COMPILE_CLEANUP_INTERVAL_SECONDS
+    assert await setup.lifecycle.delete_expired_if_due(now=due, limit=10) == 1
+    setup.lifecycle.delete_expired.assert_awaited_once_with(due, 10)
 
 
 async def test_cleanup_deletes_expired_snapshots_before_run(setup):
@@ -1379,7 +1387,7 @@ async def test_cleanup_deletes_expired_snapshots_before_run(setup):
     await setup.store.create("acme", "bob", other, compile_name="wiki-other")
     list_runs = setup.store.list_runs = AsyncMock(wraps=setup.store.list_runs)
 
-    now = 60 * 24 * 3600 + 1000
+    now = HISTORY_RETENTION_SECONDS + 1000
     assert await setup.lifecycle.delete_expired(now=now, limit=10) == 1
 
     setup.fs.delete_snapshots.assert_awaited_once()
@@ -1406,7 +1414,7 @@ async def test_cleanup_rereads_selected_run_before_deleting(setup, monkeypatch):
     run.update(status="completed", finished_at=100)
     await setup.store.put_run("acme", "alice", name, run)
 
-    now = 60 * 24 * 3600 + 1000
+    now = HISTORY_RETENTION_SECONDS + 1000
     original_get_run = setup.lifecycle.get_run
 
     async def get_run_after_concurrent_update(*args):
@@ -1443,7 +1451,7 @@ async def test_cleanup_keeps_recent_successful_runs(setup):
         await setup.store.put_run("acme", "alice", name, run)
         task_ids[finished] = task.task_id
 
-    now = 60 * 24 * 3600 + 1000
+    now = HISTORY_RETENTION_SECONDS + 1000
     assert await setup.lifecycle.delete_expired(now=now, limit=10) == 2
 
     remaining = await setup.store.list_runs("acme", "alice", name)
@@ -1636,7 +1644,7 @@ async def test_cleanup_keeps_progress_baseline(setup):
     )
     await setup.store.put_run("acme", "alice", name, run)
 
-    now = 60 * 24 * 3600 + 1000
+    now = HISTORY_RETENTION_SECONDS + 1000
     assert await setup.lifecycle.delete_expired(now=now, limit=10) == 0
     setup.fs.delete_snapshots.assert_not_awaited()
     assert await setup.store.get_run("acme", "alice", name, task.task_id) is not None
@@ -1652,7 +1660,7 @@ async def test_cleanup_skips_skill_targets(setup):
     run["meta"].update(start_snapshot="e" * 40, finish_snapshot="f" * 40)
     await setup.store.put_run("acme", "alice", name, run)
 
-    now = 60 * 24 * 3600 + 1000
+    now = HISTORY_RETENTION_SECONDS + 1000
     assert await setup.lifecycle.delete_expired(now=now, limit=10) == 0
     setup.fs.delete_snapshots.assert_not_awaited()
     assert await setup.store.get_run("acme", "alice", name, task.task_id) is not None
