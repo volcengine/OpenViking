@@ -19,6 +19,7 @@ from openviking.core.identifiers import (
 from openviking.server.account_stores.models import (
     ACCOUNT_WRITE_BATCH_SIZE,
     AccountUserState,
+    FrozenFileChange,
     GroupCreate,
     UserCreate,
     UserRoleChange,
@@ -351,9 +352,10 @@ class AccountRestore:
             await asyncio.sleep(0.1)
 
     async def restore_frozen_files(self, current_users: dict[str, AccountUserState]) -> None:
-        """Use the existing atomic frozen-file core for historical restrictions."""
+        """Remove obsolete restrictions before restoring missing paths in atomic batches."""
         from openviking.server.account_stores.models import _FrozenFilePolicy
 
+        removals, additions = [], []
         for user in self.snapshot["users"]:
             user_id = user["user_id"]
             current_user = current_users.get(user_id)
@@ -361,12 +363,17 @@ class AccountRestore:
             wanted = set(user["frozen_files"])
             for frozen, paths in ((False, current - wanted), (True, wanted - current)):
                 for uri in sorted(paths):
-                    await self._before_mutation()
-                    await self.manager.set_frozen_file(
-                        self.ctx.account_id,
-                        user_id,
-                        uri[len(f"viking://user/{user_id}/") :],
-                        frozen,
-                        _policy=_FrozenFilePolicy.RESTORE,
+                    (additions if frozen else removals).append(
+                        FrozenFileChange(
+                            user_id,
+                            uri[len(f"viking://user/{user_id}/") :],
+                            frozen,
+                        )
                     )
-                    await asyncio.sleep(0.1)
+        for changes in (removals, additions):
+            await self._write_batches(
+                lambda batch: self.manager.set_frozen_files(
+                    self.ctx.account_id, batch, _policy=_FrozenFilePolicy.RESTORE
+                ),
+                changes,
+            )

@@ -28,6 +28,29 @@ ACCOUNT_WRITE_BATCH_SIZE = 100
 
 
 @dataclass(frozen=True)
+class FrozenFileChange:
+    user_id: str
+    path: str
+    frozen: bool
+
+
+def validate_frozen_file_changes(changes: list[FrozenFileChange]) -> None:
+    """Reject invalid batches before acquiring storage guards or invalidating caches."""
+    if not isinstance(changes, list) or len(changes) > ACCOUNT_WRITE_BATCH_SIZE:
+        raise InvalidArgumentError("Account write batches must contain at most 100 records")
+    seen = set()
+    for change in changes:
+        if type(change) is not FrozenFileChange or type(change.frozen) is not bool:
+            raise InvalidArgumentError("Invalid frozen file change")
+        if not isinstance(change.user_id, str) or not isinstance(change.path, str):
+            raise InvalidArgumentError("Frozen file user IDs and paths must be strings")
+        uri = frozen_file_uri(change.user_id, change.path)
+        if uri in seen:
+            raise InvalidArgumentError("Duplicate path in frozen file batch")
+        seen.add(uri)
+
+
+@dataclass(frozen=True)
 class UserCreate:
     """A new credential-free account identity."""
 
