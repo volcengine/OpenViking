@@ -28,6 +28,7 @@ use super::filesystem::{
     apply_read_dir_options, compile_grep_regex, is_excluded_path, normalize_prefix_path,
     paginate_entries, relative_depth, relative_match_file, FileSystem,
 };
+use super::grep::{default_grep_concurrency, GrepThreadReservation};
 use super::types::{
     FileInfo, GlobPage, GrepMatch, GrepOptions, GrepResult, ListSortBy, SortOrder, TreeEntry, WriteFlag,
 };
@@ -35,7 +36,6 @@ use super::types::{
 const SYSTEM_ACCOUNT_ID: &str = "_system";
 const TEMP_ROOT_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 const TEMP_ROOT_CACHE_CAP: usize = 1024;
-const GREP_PARALLELISM: usize = 32;
 
 /// A `FileSystem` wrapper that applies envelope encryption to file content.
 pub struct EncryptionWrappedFS {
@@ -499,9 +499,12 @@ impl FileSystem for EncryptionWrappedFS {
         let before = options.before_context;
         let after = options.after_context;
         let account = OnceLock::new();
+        let reservation = Arc::new(GrepThreadReservation::acquire(default_grep_concurrency()));
+        let parallelism = reservation.threads();
         let matches = files.map(|path| {
             let re = re.clone();
             let account = &account;
+            let reservation = Arc::clone(&reservation);
             async move {
                 let path = path?;
                 // Poll I/O in the caller's task so backend tenant and cache context survive.
@@ -523,6 +526,7 @@ impl FileSystem for EncryptionWrappedFS {
                 };
                 let file = relative_match_file(base, &path);
                 tokio::task::spawn_blocking(move || {
+                    let _reservation = reservation;
                     let content = match account {
                         Some(account) => Self::decrypt_content(&path, &account.0, &account.1, data)?,
                         None => data,
@@ -544,7 +548,7 @@ impl FileSystem for EncryptionWrappedFS {
                     Ok::<_, Error>(result)
                 }).await.map_err(|err| Error::internal(format!("encrypted grep worker failed: {err}")))?
             }
-        }).buffered(GREP_PARALLELISM);
+        }).buffered(parallelism);
         futures::pin_mut!(matches);
         while let Some(file_result) = matches.next().await {
             result.matches.extend(file_result?.matches.into_iter().take(limit - result.count));
