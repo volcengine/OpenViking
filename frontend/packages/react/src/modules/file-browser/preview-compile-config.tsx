@@ -60,7 +60,7 @@ export function PreviewCompileConfig(
           id={tabsId}
           label={props.text.configuration}
           className="ov-compile-config__tabs"
-          activeKey={choice!.compile_name!}
+          activeKey={choice.compile_name!}
           items={choices.map((item) => ({
             key: item.compile_name!,
             label: item.compile_name,

@@ -31,7 +31,7 @@ The command returns a `cmp_...` task ID immediately. Use `ov task status <id>` t
 
 ## Reuse a saved compilation
 
-Creation requires a caller-selected `compile_name` and returns it unchanged, prepares and tags the output directory, and does not execute Compile. Each execution returns a new `cmp_...` task ID. The first run is full; later successful runs advance a shared manual/scheduled baseline. Use `/api/v1/compile/create` with scheduling controls in `args` for recurring execution. Saved configurations are independent even when they share an output directory. Ordinary file moves and deletes never update saved configuration.
+Creation requires a caller-selected `compile_name`, converts spaces to underscores, returns the normalized name, prepares and tags the output directory, and does not execute Compile. Each execution returns a new `cmp_...` task ID. The first run is full; later successful runs advance a shared manual/scheduled baseline. Use `/api/v1/compile/create` with scheduling controls in `args` for recurring execution. Saved configurations are independent even when they share an output directory. Ordinary file moves and deletes never update saved configuration.
 
 ## Use Web Studio
 

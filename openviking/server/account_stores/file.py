@@ -22,7 +22,9 @@ from openviking.pyagfs import AGFSAlreadyExistsError, AGFSNotFoundError, AsyncAG
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
+    AccountStateExport,
     AccountSummary,
+    AccountUserState,
     DeletionRecord,
     GroupSummary,
     UsersPage,
@@ -1532,6 +1534,32 @@ class FileStore(AccountStore):
         if info is None:
             return None
         return self._account_summary(account_id, info)
+
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        """Read the registry files without acquiring write locks or changing caches."""
+        if error := validate_account_id(account_id):
+            raise InvalidArgumentError(error)
+        data = await self._read_json(ACCOUNTS_PATH)
+        account = (data or {}).get("accounts", {}).get(account_id)
+        if account is None:
+            return None
+        if account.get("deletion") is not None:
+            return AccountStateExport(status="deleting", users={}, groups={})
+        data = await self._read_json(USERS_PATH_TEMPLATE.format(account_id=account_id))
+        users = {
+            user_id: AccountUserState(
+                role=user.get("role", "user"),
+                frozen_files=validate_frozen_files(user.get("frozen_files", []), user_id),
+                deleting=user.get("deletion") is not None,
+            )
+            for user_id, user in sorted((data or {}).get("users", {}).items())
+        }
+        data = await self._read_json(GROUPS_PATH_TEMPLATE.format(account_id=account_id))
+        groups = {
+            group_id: sorted(group.get("members", []))
+            for group_id, group in sorted((data or {}).get("groups", {}).items())
+        }
+        return AccountStateExport(status="active", users=users, groups=groups)
 
     @asynccontextmanager
     async def _users_registry_lock(self, account_id: str):

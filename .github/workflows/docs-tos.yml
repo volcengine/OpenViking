@@ -275,11 +275,12 @@ jobs:
           upload memory-plugin-shared/import-history.mjs "text/javascript; charset=utf-8"
           upload releases/latest/memory-plugin-marketplace.zip application/zip
           # Each goes up after what it fetches: installer.zip installs the bundle,
-          # both launchers fetch installer.zip and bootstrap.sh fetches install.sh.
+          # both launchers fetch installer.zip and each bootstrap fetches its launcher.
           upload memory-plugin-shared/installer.zip application/zip
           upload memory-plugin-shared/install.sh "text/plain; charset=utf-8"
           upload memory-plugin-shared/install.ps1 "text/plain; charset=utf-8"
           upload memory-plugin-shared/bootstrap.sh "text/plain; charset=utf-8"
+          upload memory-plugin-shared/bootstrap.ps1 "text/plain; charset=utf-8"
           # The manifest and the refs go up after the files they point to.
           for zip in "${DL_DIR}"/plugins/claude/*.zip; do
             upload "plugins/claude/$(basename "${zip}")" application/zip

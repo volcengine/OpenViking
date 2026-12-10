@@ -706,9 +706,8 @@ class _FakeVikingFS:
         self.tree_entries = []
         self._async_agfs = _FakePathLock()
 
-    async def stat(self, uri: str, ctx=None, skip_count=False):
+    async def stat_raw(self, uri: str, ctx=None):
         del ctx
-        assert skip_count is True
         if uri == self._file_uri or uri in self.content:
             return {"isDir": False}
         if uri == self._root_uri:
@@ -858,9 +857,8 @@ class _AnyDirVikingFS:
     def __init__(self, file_uri: str):
         self._file_uri = file_uri
 
-    async def stat(self, uri: str, ctx=None, skip_count=False):
+    async def stat_raw(self, uri: str, ctx=None):
         del ctx
-        assert skip_count is True
         return {"isDir": uri != self._file_uri}
 
 

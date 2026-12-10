@@ -47,6 +47,8 @@ export interface FileBrowserApi {
   previewFooter?: string;
   /** 当前资源的更新时间（ISO 8601）。Update time of the current resource (ISO 8601). */
   previewUpdatedAt?: string;
+  /** Server-reported expiry of the current resource; null means no scheduled expiry. */
+  previewExpiresAt?: string | null;
   /** 首次加载是否已完成。Whether the first load has finished. */
   isReady: boolean;
   /** 整体加载失败的原因。Reason the whole tree failed to load. */

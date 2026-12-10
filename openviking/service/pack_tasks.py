@@ -110,7 +110,7 @@ class PackTasks(DequeueHandlerBase):
                 validate_public_scope(args["parent"], operation="import", allow_root=True)
         elif operation == "export":
             validate_export_source_uri(args["uri"])
-            await self._pack._ensure_initialized().stat(args["uri"], ctx=ctx, skip_count=True)
+            await self._pack._ensure_initialized().stat(args["uri"], ctx=ctx)
             normalize_max_part_size(args.get("max_part_size"))
         elif operation == "backup":
             normalize_max_part_size(args.get("max_part_size"))
@@ -168,7 +168,7 @@ class PackTasks(DequeueHandlerBase):
         """Run an archive job synchronously while storing downloadable artifacts under a durable task."""
         if operation == "export":
             validate_export_source_uri(args["uri"])
-            await self._pack._ensure_initialized().stat(args["uri"], ctx=ctx, skip_count=True)
+            await self._pack._ensure_initialized().stat(args["uri"], ctx=ctx)
         normalize_max_part_size(args.get("max_part_size"))
 
         tracker = get_task_tracker()

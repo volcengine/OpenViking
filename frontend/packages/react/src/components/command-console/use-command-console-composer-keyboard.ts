@@ -166,7 +166,7 @@ export function useCommandConsoleComposerKeyboard({
         ),
       );
       const draft = browsing ? previous.draft : value;
-      const next = offset < 0 ? draft : history[history.length - 1 - offset]!;
+      const next = offset < 0 ? draft : history[history.length - 1 - offset];
       historyRef.current = { historyKey, offset, draft, value: next };
       onValueChange?.(next);
       onDismiss(next);

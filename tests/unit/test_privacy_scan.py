@@ -22,8 +22,8 @@ class _VikingFS:
     def __init__(self):
         self.read_limits: list[int | None] = []
 
-    async def stat(self, uri, *, ctx, skip_count):  # noqa: ANN001
-        del ctx, skip_count
+    async def stat(self, uri, *, ctx):  # noqa: ANN001
+        del ctx
         if uri == "viking://resources/demo":
             return {"isDir": True, "size": 0}
         raise AssertionError(f"unexpected stat: {uri}")

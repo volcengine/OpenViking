@@ -1344,7 +1344,7 @@ async def read(
                 return resolved_uri, None, None
 
             async with semaphore:
-                stat = await service.fs.stat(resolved_uri, ctx=ctx, skip_count=True)
+                stat = await service.fs.stat(resolved_uri, ctx=ctx)
             if stat.get("isDir"):
                 return (
                     resolved_uri,
@@ -1513,7 +1513,7 @@ async def download(uri: str) -> str:
         # Outside API-key mode the token fetch runs as USER, so check with that authority.
         stat_ctx = dataclasses.replace(ctx, role=Role.USER)
     try:
-        stat = await service.fs.stat(resolved_uri, ctx=stat_ctx, skip_count=True)
+        stat = await service.fs.stat(resolved_uri, ctx=stat_ctx)
     except AGFSNotFoundError as exc:
         raise NotFoundError(resolved_uri, "file") from exc
     except AGFSClientError as exc:

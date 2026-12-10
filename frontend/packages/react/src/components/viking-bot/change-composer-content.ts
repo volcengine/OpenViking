@@ -1,5 +1,8 @@
 import type { RefObject } from 'react';
-import type { RichTextValue, SenderInstance } from '@ark-design/ui/sender';
+import type {
+  RichTextValue,
+  SenderInstance,
+} from '@openviking/agentic-ui/sender';
 import type { useQuickInput } from './use-quick-input.js';
 import { composerCaret, toPlainText } from './composer-text.js';
 

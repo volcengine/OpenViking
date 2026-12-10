@@ -15,6 +15,15 @@ v0.1.2208 或更新版本。插件运行在 Magpie 的 Bun 宿主中，旧宿主
 magpie plugin add @openviking/magpie-plugin
 ```
 
+更新或移除：
+
+```sh
+magpie plugin update
+magpie plugin rm @openviking/magpie-plugin
+```
+
+`magpie plugin update` 会更新所有通过 npm 安装的插件，从本地路径添加的插件会跳过。
+
 从源码目录安装时先生成共享模块：
 
 ```sh

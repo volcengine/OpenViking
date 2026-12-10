@@ -23,13 +23,13 @@ curl -fsSL https://openviking.ai/install | bash
 ```
 
 ```powershell [Windows PowerShell (Beta)]
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
 :::
 
-The installer puts the plugin into the `web` profile. To use another profile, add `--dsh-profile <name>` to the install command, for example `curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`, or on Windows `& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --dsh-profile <name>`. Using the Desktop app? See [DeepSeek Harness Desktop](#deepseek-harness-desktop).
+The installer puts the plugin into the `web` profile. To use another profile, add `--dsh-profile <name>` to the install command, for example `curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`, or on Windows `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --dsh-profile <name>`. Using the Desktop app? See [DeepSeek Harness Desktop](#deepseek-harness-desktop).
 
 <details>
 <summary><b>Manual setup</b></summary>

@@ -192,7 +192,8 @@ class SnapshotFS:
 
     _uri_to_tree_path = _uri_to_path
 
-    async def stat(self, uri, *, ctx=None, skip_count=False, **kwargs):
+    async def stat(self, uri, *, ctx=None, extra_fields=None, **kwargs):
+        del ctx, extra_fields, kwargs
         return {"isDir": self.source_is_dir, "count": self.source_counts.get(uri, 1)}
 
     async def commit(self, *, paths, **kwargs):
