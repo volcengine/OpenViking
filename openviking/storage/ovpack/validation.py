@@ -401,6 +401,8 @@ def _validate_internal_members(
     if manifest_dense_info(manifest) is not None:
         expected_files.add(internal_zip_path(base_name, OVPACK_DENSE_PATH))
     package_type = normalize_backup_type(manifest.get("type", "data"))
+    if package_type == "account" and "account" not in manifest:
+        raise InvalidArgumentError("Account packages require account metadata")
     if "account" in manifest:
         if package_type == "data":
             raise InvalidArgumentError("Data packages cannot contain account metadata")
@@ -462,8 +464,10 @@ def validate_manifest_content(
         metadata = manifest["account"]
         if not isinstance(metadata, dict) or set(metadata) != {"size", "sha256"}:
             raise InvalidArgumentError("Invalid ovpack account metadata")
+        if type(metadata["size"]) is not int or metadata["size"] <= 0:
+            raise InvalidArgumentError("Invalid ovpack account size: must be a positive integer")
         size, digest = _hash_zip_member(zf, internal_zip_path(base_name, ACCOUNT_PATH))
-        if type(metadata["size"]) is not int or metadata["size"] != size:
+        if metadata["size"] != size:
             raise InvalidArgumentError("ovpack account size does not match")
         if (
             normalize_sha256(metadata["sha256"], field="account.sha256", path=ACCOUNT_PATH)
