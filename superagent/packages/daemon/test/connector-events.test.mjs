@@ -228,7 +228,7 @@ it('retries a non-chat event after model fallback and records failures without i
   const { inbound } = store.ingest(normalizeEvent(issue()));
   const delivered = [];
   const activities = [];
-  const policy = new FailurePolicy({ config: {}, store, logger,
+  const policy = new FailurePolicy({ config: { fallbackRuntime: 'codex' }, store, logger,
     actions: new ActionService({ config: {}, store, logger,
       connectors: { manifests: () => [], invoke: () => assert.fail('there is no reply target') } }),
     runtime: {

@@ -71,7 +71,7 @@ describe('automatic claude fallback', () => {
     };
     let noticesToFail = ownerNoticeFails;
     const policy = new FailurePolicy({
-      config: fallbackModel === undefined ? { fallbackModel: 'gpt-5.6-sol' } : { fallbackModel },
+      config: { fallbackRuntime: 'codex', fallbackModel: fallbackModel === undefined ? 'gpt-5.6-sol' : fallbackModel },
       store: {
         getCognitionState: () => ({ runtime: agentRuntime.runtime }),
         inboundBySeq: (seq) => inboundRows[seq] ? chatEvent(inboundRows[seq]) : null,
@@ -621,6 +621,87 @@ describe('configurable runtime fallback', () => {
     assert.equal(f.replies.length, 0);
     assert.equal(f.ownerNotices.length, 1);
     assert.match(f.ownerNotices[0], /quota exceeded/);
+  });
+});
+
+describe('owner choice without a backup', () => {
+  function makePolicy({ config = { initialModel: 'claude:' }, options = ['claude', 'codex', 'pi'], switchCard = null } = {}) {
+    const transitions = [];
+    const ownerNotices = [];
+    const replies = [];
+    const agentRuntime = {
+      runtime: 'claude',
+      async transition(request) {
+        transitions.push(request);
+        this.runtime = request.runtime;
+        return { ok: true, runtimeChanged: true, runtime: request.runtime, model: '' };
+      },
+      submit() { return { accepted: true }; },
+    };
+    const policy = new FailurePolicy({
+      config,
+      store: {
+        getCognitionState: () => ({ runtime: agentRuntime.runtime }),
+        inboundBySeq: (seq) => chatEvent({ seq, messageId: `om_failed_${seq}23456`, chatId: 'oc_chat123456',
+          conversationKey: 'profile:tenant:oc_chat123456:main', mentions: [] }),
+      },
+      actions: {
+        async replyToEvent(event, text) { replies.push(text); return { ok: true }; },
+        async notifyOwnerForEvent(event, text, purpose, options) { ownerNotices.push({ text, purpose, options }); return { ok: true }; },
+      },
+      logger: createLogger('error', { test: 'owner-choice' }),
+      runtime: agentRuntime,
+      recordActivity() { return true; },
+      switchOptions: () => options,
+      switchCard,
+    });
+    return { policy, agentRuntime, transitions, ownerNotices, replies };
+  }
+  const LIMIT = "You've hit your usage limit. Upgrade to Pro or try again at 3:05 PM.";
+
+  it('switches nowhere unless a backup is configured, and tells the owner how to switch, once', async () => {
+    const switchCard = async () => ({ header: { title: { tag: 'plain_text', content: 'Runtime 与模型' } } });
+    const { policy, transitions, ownerNotices, replies } = makePolicy({ switchCard });
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: LIMIT }), false);
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [2], error: LIMIT }), false);
+    assert.deepEqual(transitions, [], 'no automatic switch, to codex or anywhere');
+    assert.deepEqual(replies, [], 'the sender is not told');
+    assert.equal(ownerNotices.length, 1);
+    assert.match(ownerNotices[0].text, /^Runtime 处理失败，未向原用户暴露异常。claude 恢复前，后续失败不再逐条通知。\n/);
+    assert.match(ownerNotices[0].text, /\n要换用其他 Runtime，发 \/runtime <名称>（可选：codex、pi）；只换模型发 \/model <名称>。$/);
+    assert.equal(ownerNotices[0].options.card, switchCard, 'the Runtime and model card follows where it can');
+  });
+
+  it('leaves an unconfigured claude, which used to go to codex on any failure, where it is', async () => {
+    const { policy, transitions, replies, ownerNotices } = makePolicy({ config: {} });
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: 'Claude API exploded' }), false);
+    assert.deepEqual(transitions, []);
+    assert.equal(replies.length, 1, 'the failure notice any runtime sends');
+    assert.deepEqual(ownerNotices, []);
+  });
+
+  it('names as choices only the runtimes not known to be down', async () => {
+    // The configured backup failing too: neither it nor the primary it
+    // stands in for is a choice.
+    const backed = makePolicy({ config: { initialModel: 'claude:', fallbackRuntime: 'codex', fallbackReturnAfterMs: 0 } });
+    assert.equal(await backed.policy.onTurnFailed({ inboundSeqs: [1], error: LIMIT }), true);
+    assert.equal(backed.agentRuntime.runtime, 'codex');
+    assert.equal(await backed.policy.onTurnFailed({ inboundSeqs: [2], error: 'quota exceeded' }), false);
+    assert.match(backed.ownerNotices.at(-1).text, /^Runtime 处理失败，未向原用户暴露异常。codex 恢复前/);
+    assert.match(backed.ownerNotices.at(-1).text, /（可选：pi）/);
+    assert.equal(backed.ownerNotices.at(-1).options, undefined, 'no card without a builder');
+    // One the owner was told about.
+    const told = makePolicy();
+    told.policy.runtimeFailureMutes.set('pi', { summary: 'quota exceeded', atMs: 0 });
+    await told.policy.onTurnFailed({ inboundSeqs: [1], error: LIMIT });
+    assert.match(told.ownerNotices[0].text, /（可选：codex）/);
+    // Nothing else installed, or no list: only the model can change.
+    for (const options of [['claude'], () => { throw new Error('probe failed'); }]) {
+      const alone = makePolicy({ options });
+      alone.policy.switchOptions = typeof options === 'function' ? options : () => options;
+      await alone.policy.onTurnFailed({ inboundSeqs: [1], error: LIMIT });
+      assert.match(alone.ownerNotices[0].text, /\n要换模型，发 \/model <名称>。$/);
+    }
   });
 });
 

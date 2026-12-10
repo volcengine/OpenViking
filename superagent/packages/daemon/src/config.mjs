@@ -251,7 +251,11 @@ export function getConfig() {
   const dataDir = manifestDirEnv('OV_SUPERAGENT_DATA_DIR', configuredDataDir);
   const primaryRuntime = process.env.OV_SUPERAGENT_PRIMARY_RUNTIME
     ? enumEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', '', RUNTIME_IDS) : '';
-  const fallbackRuntime = enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', 'codex', RUNTIME_IDS);
+  // No backup unless one is configured: switching spends another runtime's
+  // quota, often another account's, so by default the owner chooses
+  // (FailurePolicy tells them how).
+  const fallbackRuntime = process.env.OV_SUPERAGENT_FALLBACK_RUNTIME
+    ? enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', '', RUNTIME_IDS) : '';
   const configuredTempDir = (process.env.OV_SUPERAGENT_TEMP_DIR ?? '').trim();
   if (configuredTempDir && !path.isAbsolute(configuredTempDir)) {
     throw new Error('OV_SUPERAGENT_TEMP_DIR must be an absolute path');

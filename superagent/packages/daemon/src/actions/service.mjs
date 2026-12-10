@@ -231,6 +231,8 @@ export class ActionService {
     this.temporaryReactions = new Map();
     // Removals of them still under way, which close() waits for.
     this.reactionRemovals = new Set();
+    // Cards on their way after an owner notice (ownerCard), waited for at close.
+    this.ownerCards = new Set();
     // Query context may identify a reply target, but never an input/decision.
     this.queryTargets = new Map();
     // The inbox scheduler's waiting inputs (inbox.mjs), attached once the
@@ -747,15 +749,19 @@ export class ActionService {
   // Daemon-authored operational notice to the owner's primary IM. Unlike the
   // notify_owner tool this does not settle the affected input: a fallback
   // runtime still owns the user's decision after the notice is sent.
-  async notifyOwnerForEvent(event, text, purpose) {
+  // `card()` builds a card to follow the notice (ownerCard), which is not
+  // waited for: drawing one may read model catalogues, and the caller acts on
+  // the notice (a failure policy arms its mute).
+  async notifyOwnerForEvent(event, text, purpose, { card = null } = {}) {
     const connector = this.config.channel;
     const owner = this.connectors.owner?.(connector) ?? null;
     if (!owner?.target || !this.supporting('message.send', 'actions').includes(connector)) {
       return { ok: false, stage: 'no-target' };
     }
     const trace = { purpose, connector, action: 'message.send', inboundSeq: event?.seq };
+    let result;
     try {
-      const result = await this.deliver({
+      result = await this.deliver({
         caller: { trace }, connector, action: 'message.send',
         input: { ...owner.target, content: { type: 'markdown', text } },
         key: actionKey('daemon', purpose, eventIdentity(event), connector, owner.id),
@@ -765,10 +771,45 @@ export class ActionService {
         metadata: { notify: 'owner' },
       });
       this.logger.info('daemon_owner_notice', { ...trace, outcome: result.duplicate ? 'duplicate' : result.dry_run ? 'dry_run' : 'ok' });
-      return { ok: true };
     } catch (error) {
       this.logger.warn('daemon_owner_notice', { ...trace, outcome: 'failed', error: safeError(error) });
       return { ok: false, stage: 'send', error };
+    }
+    if (card) {
+      const pending = this.ownerCard(event, result, card, { connector, owner, purpose });
+      this.ownerCards.add(pending);
+      void pending.finally(() => this.ownerCards.delete(pending));
+    }
+    return { ok: true };
+  }
+
+  // A card after an owner notice, in the direct chat the notice landed in, where
+  // the owner's IM takes cards there. It is registered as a command's card is,
+  // so a choice made on it comes back to this daemon, which acts on choices in
+  // a direct chat only: a chat the Core has no record of gets no card. Best
+  // effort; the notice says what to do without it.
+  async ownerCard(event, sent, build, { connector, owner, purpose }) {
+    const trace = { purpose: `${purpose}:card`, connector, action: 'message.send', inboundSeq: event?.seq, contentType: 'card' };
+    try {
+      const chatId = sent.chat_id;
+      if (sent.duplicate || sent.dry_run || !chatId || this.store.chatContext(connector, chatId)?.chat_type !== 'p2p'
+        || !this.actionSpec(connector, 'message.send', chatId)?.content?.includes('card')) return;
+      const card = await build();
+      if (!card) return;
+      const content = { type: 'card', card };
+      const result = await this.deliver({
+        caller: { trace }, connector, action: 'message.send',
+        input: { ...owner.target, content },
+        key: actionKey('daemon', trace.purpose, eventIdentity(event), connector, owner.id),
+        summary: `[card] ${card.header?.title?.content ?? ''}`.trim(),
+        scope: {},
+        inboundSeq: event?.seq ?? null,
+        metadata: { notify: 'owner' },
+      });
+      this.logger.info('daemon_owner_notice', { ...trace, outcome: result.duplicate ? 'duplicate' : result.dry_run ? 'dry_run' : 'ok' });
+      if (this.rememberCard(content, result, { connector, chatId, seen: [] })) this.logger.warn('daemon_owner_card_unregistered', trace);
+    } catch (error) {
+      this.logger.warn('daemon_owner_notice', { ...trace, outcome: 'failed', error: safeError(error) });
     }
   }
 
@@ -784,7 +825,7 @@ export class ActionService {
   // so it is waited for here: the Connectors stop right after.
   async close() {
     await this.clearTemporaryReactions('shutdown');
-    await Promise.allSettled([...this.reactionRemovals]);
+    await Promise.allSettled([...this.reactionRemovals, ...this.ownerCards]);
   }
 
   // A turn that ended is no longer working on anything, whatever it delivered:

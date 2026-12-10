@@ -34,9 +34,12 @@ function affectedInput(event) {
   ].filter(Boolean).join(' ');
 }
 
-// What happens when a model turn fails: one bounded backup window, then one
-// failure notice per conversation (and one owner notice per runtime) until the
-// runtime recovers, so a failure is reported once and never repeated.
+// What happens when a model turn fails: one bounded backup window where a
+// backup runtime is configured, then one failure notice per conversation (and
+// one owner notice per runtime) until the runtime recovers, so a failure is
+// reported once and never repeated. Without a backup the owner chooses where
+// to go: the notice says how (switchHint), and offers the Runtime and model
+// card where the owner's IM takes one (switchCard).
 export class FailurePolicy {
   constructor({
     config,
@@ -48,6 +51,8 @@ export class FailurePolicy {
     isOwner = () => false,
     mentionTarget = () => null,
     isStopping = () => false,
+    switchOptions = () => [],
+    switchCard = null,
     clock = () => Date.now(),
     setTimer = setTimeout,
     clearTimer = clearTimeout,
@@ -61,6 +66,10 @@ export class FailurePolicy {
     this.isOwner = isOwner;
     this.mentionTarget = mentionTarget;
     this.isStopping = isStopping;
+    // The runtimes this machine can start, and a builder of the card to switch
+    // on (null: none), offered by the owner notice about a failure.
+    this.switchOptions = switchOptions;
+    this.switchCard = switchCard;
     this.clock = clock;
     this.setTimer = setTimer;
     this.clearTimer = clearTimer;
@@ -222,10 +231,12 @@ export class FailurePolicy {
 
   // Retry the failed turn once on the backup, retaining the primary preference.
   // Backup failures cannot recurse, and a cooldown bounds repeated windows.
+  // Only a configured backup (fallbackRuntime) is tried: there is none by
+  // default, as switching spends another runtime's quota.
   async tryModelFallback({ inboundSeqs, error, modelError }) {
     const primaryRuntime = this.primaryRuntime;
-    const backupRuntime = this.config.fallbackRuntime || 'codex';
-    if (this.isStopping() || primaryRuntime === backupRuntime
+    const backupRuntime = this.config.fallbackRuntime;
+    if (!backupRuntime || this.isStopping() || primaryRuntime === backupRuntime
       || this.store.getCognitionState().runtime !== primaryRuntime) return false;
     // Transports also report sanitized strings. Only recognizable model/network
     // outages may activate a configurable route; tools, cancellation and denied
@@ -355,8 +366,9 @@ export class FailurePolicy {
     });
     if (!inbound) return;
     const notice = (`Runtime 处理失败，未向原用户暴露异常。${runtime ? `${runtime} ` : ''}恢复前，后续失败不再逐条通知。\n`
-      + `异常：${errorSummary}\n受影响消息：${affectedInput(inbound)}`).slice(0, 1200);
-    const sent = await this.actions.notifyOwnerForEvent(inbound, notice, 'runtime-failure-notice');
+      + `异常：${errorSummary}\n受影响消息：${affectedInput(inbound)}`).slice(0, 1200) + this.switchHint(runtime);
+    const sent = await this.actions.notifyOwnerForEvent(inbound, notice, 'runtime-failure-notice',
+      this.switchCard ? { card: this.switchCard } : undefined);
     if (sent.ok) {
       // Only a delivered notice arms the mute; a failed send stays eligible to retry.
       this.runtimeFailureMutes.set(runtime, { summary: errorSummary, atMs: this.clock() });
@@ -369,6 +381,19 @@ export class FailurePolicy {
         metadata: { notify: 'owner' },
       });
     }
+  }
+
+  // How the owner moves the agent off a failing runtime: by a command, which
+  // the Core answers itself where the model on that runtime cannot answer
+  // anything. Names the other runtimes this machine can start, leaving out
+  // those known to be down (told about, or the primary a backup stands in for).
+  switchHint(runtime) {
+    const down = new Set([runtime, ...this.runtimeFailureMutes.keys(), this.backupWindow?.primaryRuntime]);
+    let others = [];
+    try { others = (this.switchOptions() ?? []).filter((id) => !down.has(id)); } catch { /* named none */ }
+    return others.length
+      ? `\n要换用其他 Runtime，发 /runtime <名称>（可选：${others.join('、')}）；只换模型发 /model <名称>。`
+      : '\n要换模型，发 /model <名称>。';
   }
 
   // A failed turn consumes its messages without replying; tell the sender

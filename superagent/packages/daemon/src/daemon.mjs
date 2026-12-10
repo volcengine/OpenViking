@@ -363,6 +363,12 @@ export class PersonalAgentDaemon {
         isOwner: (event) => this.connectors.isOwner(event),
         mentionTarget: (event) => this.connectors.mentionTarget(event),
         isStopping: () => this.shuttingDown,
+        // Without a backup the owner chooses where the agent goes: the notice
+        // names the runtimes this machine can start, and the Runtime and model
+        // card follows it where the owner's direct chat takes cards.
+        switchOptions: () => Object.entries(this.runtimesAvailableHere())
+          .filter(([, state]) => state?.available === true).map(([id]) => id),
+        switchCard: () => this.ownerSettingsCard(),
       });
       // The inbox scheduler (agents[].scheduler): inputs that arrive while
       // the model works wait here, and the model reads them at a checkpoint.
@@ -828,6 +834,14 @@ export class PersonalAgentDaemon {
       this._runtimesHere = { at: now, value: runtimeAvailability(this.config) };
     }
     return this._runtimesHere.value;
+  }
+
+  // The Runtime and model card as /runtime draws it for the owner: what an
+  // owner notice about a failing runtime offers to switch on (FailurePolicy).
+  async ownerSettingsCard() {
+    const snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
+    return settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config),
+      settings: this.workerSettings ?? null, saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
   }
 
   // A choice on the Runtime and model card, made in the direct chat it was

@@ -33,13 +33,14 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS', undefined);
     setEnv('FALLBACK_MODEL', undefined);
     assert.equal(getConfig().primaryRuntime, '');
-    assert.equal(getConfig().fallbackRuntime, 'codex');
+    assert.equal(getConfig().fallbackRuntime, '', 'no backup unless one is configured');
     assert.equal(getConfig().fallbackReturnAfterMs, 600_000);
-    assert.equal(getConfig().fallbackModel, '', 'Codex as the backup names no model of its own either');
+    assert.equal(getConfig().fallbackModel, '', 'a backup names no model of its own either');
     setEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', 'traex');
     setEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', 'pi');
     setEnv('OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS', '2000');
     assert.equal(getConfig().primaryRuntime, 'traex');
+    assert.equal(getConfig().fallbackRuntime, 'pi');
     assert.equal(getConfig().fallbackModel, '');
     assert.equal(getConfig().fallbackReturnAfterMs, 2000);
     setEnv('OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS', '-1');

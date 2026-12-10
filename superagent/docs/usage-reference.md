@@ -526,11 +526,14 @@ Older activity-only releases expose their live activity feed. Single-input links
 
 ### Automatic runtime fallback
 
-The instance's `model` selector remains its primary runtime and model. Recognized
-model-service failures (network errors, timeouts, rate limits, upstream failures,
-or an empty stream) can retry the failed turn once on a backup. Backup failures
-do not recursively switch again. Cancellation, denied credentials, tool failures
-and business errors do not activate the configurable route.
+The instance's `model` selector remains its primary runtime and model. With a
+backup runtime configured (`fallbackRuntime`), recognized model-service failures
+(network errors, timeouts, rate limits, upstream failures, or an empty stream) can
+retry the failed turn once on the backup. There is no backup by default: a switch
+spends another runtime's quota, often another account's, so without one the owner
+decides where to go (see below). Backup failures do not recursively switch again.
+Cancellation, denied credentials, tool failures and business errors do not
+activate the configurable route.
 
 Configure `agents[]` in `config.json`, then restart the instance:
 
@@ -545,8 +548,10 @@ Configure `agents[]` in `config.json`, then restart the instance:
 
 These are fields of an existing agent entry, not a complete deployment manifest.
 `primaryRuntime` is optional: it defaults to the runtime named by `model` (Claude
-for the legacy unconfigured failure policy). `fallbackRuntime` defaults to Codex.
-Both accept `codex`, `claude`, `traex`, `pi`, `opencode`, `agy`, `dsh`,
+for the legacy unconfigured failure policy). `fallbackRuntime` has no default:
+without it nothing switches automatically. Earlier releases defaulted to Codex;
+set `"fallbackRuntime": "codex"` to keep that. Both accept `codex`, `claude`,
+`traex`, `pi`, `opencode`, `agy`, `dsh`,
 `copilot`, or `droid`, subject to the same backend/connector compatibility checks as manual
 runtime selection. A primary equal to the backup disables switching.
 
@@ -581,11 +586,21 @@ the model that was unavailable, so a stale `FALLBACK_MODEL` can be removed.
 The owner hears about a switch away from the primary once. Later switches away
 from it, such as each timed return that finds the primary still out of quota, are
 recorded in Activity only, until a turn succeeds on the primary. When no switch
-is possible, a recoverable failure notifies the owner once per runtime; later
-failures there are recorded as `MUTED` until a turn succeeds on that runtime or an
-explicit `/runtime` selection is made. Turns the backup serves do not end the
-primary's mute. A backup that fails along with the primary is reported once per
-outage of the primary. Mutes live in memory, so a restart may report once more.
+is possible (no backup, or the backup failing too), a recoverable failure notifies
+the owner once per runtime, and the sender is not told; later failures there are
+recorded as `MUTED` until a turn succeeds on that runtime or an explicit
+`/runtime` selection is made. Turns the backup serves do not end the primary's
+mute. A backup that fails along with the primary is reported once per outage of
+the primary. Mutes live in memory, so a restart may report once more.
+
+The notice about a failing runtime says how to move on: `/runtime <name>`, naming
+the runtimes this machine can start that are not known to be down, or
+`/model <name>`. The Core answers these commands itself, so they work while the
+model is out of quota; a request in plain words would go to that model. Where the
+owner's direct chat takes cards (Lark), the Runtime and model card follows the
+notice. A switch made this way is saved like any `/runtime` selection and has no
+timed return. Messages whose turns already failed are not answered again after
+the switch.
 
 Handoff uses Core's existing authority fence, shared outbox, and OpenViking recent
 context; it does not transfer native reasoning or guarantee exactly-once execution

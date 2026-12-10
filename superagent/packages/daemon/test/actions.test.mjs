@@ -690,6 +690,62 @@ describe('agent tools', () => {
     assert.equal(store.decisionFor(event.connectorInstance, event.eventId), null);
   });
 
+  it('follows an owner notice with a card in the owner\'s direct chat, where a choice on it comes back', async (t) => {
+    const delivered = { markdown: 'om_ownerNotice12345', card: 'om_ownerCard123456' };
+    const run = (_connector, _action, input) => ({ message_id: delivered[input.content.type], chat_id: 'oc_ownerDm123456' });
+    const card = { schema: '2.0', header: { title: { tag: 'plain_text', content: 'Runtime 与模型' } }, body: { elements: [] } };
+    const { store, service, connectors, inbound } = setup(t, { profile: 'test-profile', run });
+    store.ingest(chatEvent({ messageId: 'om_ownerDmLine123', chatType: 'p2p', chatId: 'oc_ownerDm123456', senderId: OWNER.id }));
+    const event = inbound({ messageId: 'om_runtimeDown123', chatId: 'oc_group12345678' });
+    let built = 0;
+    let draw;
+    const drawn = new Promise((resolve) => { draw = resolve; });
+    const build = async () => { await drawn; built += 1; return card; };
+    assert.deepEqual(await service.notifyOwnerForEvent(event, 'claude 处理失败', 'runtime-failure-notice', { card: build }), { ok: true });
+    // The notice is answered before its card is drawn; close waits for the card.
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content.type), ['markdown']);
+    draw();
+    await service.close();
+    // Once per event, like the notice.
+    assert.deepEqual(await service.notifyOwnerForEvent(event, 'claude 处理失败', 'runtime-failure-notice', { card: build }), { ok: true });
+    await service.close();
+    assert.deepEqual(connectors.calls.map(({ input }) => [input.user_id, input.content.type]), [[OWNER.id, 'markdown'], [OWNER.id, 'card']]);
+    assert.deepEqual(connectors.calls[1].input.content, { type: 'card', card });
+    assert.equal(built, 1);
+    // A choice on the card resolves as one made in the owner's direct chat,
+    // where the daemon acts on the Runtime and model card (handleSettingsCard).
+    const click = resolveCardAction(store.db, normalizeEvent(eventMessage('lark', {
+      id: 'card-click-runtime', kind: 'message.action', occurred_at: Date.now(),
+      subject: { type: 'message', id: delivered.card }, actor: { type: 'user', id: OWNER.id },
+      message: { id: 'ca_card-click-runtime', type: 'card_action' }, content: { text: '[card action]' },
+      data: { interaction: { message_id: delivered.card, conversation_id: 'oc_ownerDm123456', tag: 'select_static',
+        value: { superagent_settings: 'runtime', side: 'router' }, option: 'codex' } },
+    })), 'test-profile');
+    assert.deepEqual([click.chatType, click.chatId, click.messageType, click.parentId],
+      ['p2p', 'oc_ownerDm123456', 'card_action', delivered.card]);
+  });
+
+  it('sends an owner notice alone where its card could not be chosen on', async (t) => {
+    const card = { schema: '2.0', body: { elements: [] } };
+    const run = () => ({ message_id: 'om_ownerNotice12345', chat_id: 'oc_ownerDm123456' });
+    // The Core never saw the owner's direct chat: a choice there would not be
+    // known as one made in a direct chat.
+    const unknown = setup(t, { run });
+    const first = unknown.inbound({ messageId: 'om_runtimeDown123', chatId: 'oc_group12345678' });
+    assert.deepEqual(await unknown.service.notifyOwnerForEvent(first, 'x', 'runtime-failure-notice', { card: async () => card }), { ok: true });
+    await unknown.service.close();
+    assert.deepEqual(unknown.connectors.calls.map(({ input }) => input.content.type), ['markdown']);
+    // A card that cannot be drawn leaves the notice as it was.
+    const known = setup(t, { run });
+    known.store.ingest(chatEvent({ messageId: 'om_ownerDmLine123', chatType: 'p2p', chatId: 'oc_ownerDm123456', senderId: OWNER.id }));
+    const second = known.inbound({ messageId: 'om_runtimeDown456', chatId: 'oc_group12345678' });
+    const failing = async () => { throw new Error('catalogue unreadable'); };
+    assert.deepEqual(await known.service.notifyOwnerForEvent(second, 'x', 'runtime-failure-notice', { card: failing }), { ok: true });
+    await known.service.close();
+    assert.deepEqual(known.connectors.calls.map(({ input }) => input.content.type), ['markdown']);
+    assert.ok(known.logs.some((entry) => entry.message === 'daemon_owner_notice' && entry.outcome === 'failed'));
+  });
+
   it('sends a notice the console left to the owner once per notice id', async (t) => {
     const { service, connectors } = setup(t);
     assert.deepEqual(await service.notifyOwnerOf('upgrade-a-00000001', '✅ 已升级到 0.6.0', 'owner-notice:upgrade'), { ok: true });
