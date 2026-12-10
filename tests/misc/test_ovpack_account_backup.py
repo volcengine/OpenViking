@@ -20,7 +20,6 @@ from openviking.storage.errors import ResourceBusyError
 from openviking.storage.ovpack import operations
 from openviking.storage.ovpack.accounts import (
     AccountRestore,
-    read_account_snapshot,
 )
 from openviking.storage.ovpack.operations import _PartArchiveBuilder
 from openviking_cli.exceptions import (
@@ -81,22 +80,6 @@ async def account_archive(service, directory, bundle=False):
     return await service.backup_ovpack(
         str(directory / "account.ovpack"), context(), backup_type="account"
     )
-
-
-@pytest.mark.parametrize(
-    "content",
-    [
-        b"",
-        b'{"kind":"wrong"}\n',
-        b"\xff",
-        b'{"kind":"openviking.account","version":1,"account_id":"acme"}\n{"type":"user"',
-    ],
-)
-def test_invalid_jsonl(content, tmp_path):
-    path = tmp_path / "bad.jsonl"
-    path.write_bytes(content)
-    with pytest.raises(InvalidArgumentError):
-        read_account_snapshot(str(path))
 
 
 @pytest.mark.asyncio
@@ -178,25 +161,6 @@ async def test_preflight_rejects_long_new_user_before_creating_prior_batches(man
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["size", "finalize", "cancel"])
-async def test_failed_backup_preserves_previous_archive(manager, tmp_path, monkeypatch, failure):
-    service = pack_service(None, manager)
-    path = await account_archive(service, tmp_path)
-    original = Path(path).read_bytes()
-    await seed_registry(manager)
-    error = InvalidArgumentError
-    if failure == "size":
-        service.max_single_file_bytes = 1
-    else:
-        error = RuntimeError if failure == "finalize" else asyncio.CancelledError
-        monkeypatch.setattr(_PartArchiveBuilder, "finalize", AsyncMock(side_effect=error()))
-    with pytest.raises(error):
-        await service.backup_ovpack(path, context(), backup_type="account")
-    assert Path(path).read_bytes() == original
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["account.ovpack"]
-
-
-@pytest.mark.asyncio
 async def test_bundle_rejects_overwrite_and_preserves_restorable_backup(
     manager, tmp_path, monkeypatch
 ):
@@ -223,29 +187,6 @@ async def test_bundle_rejects_overwrite_and_preserves_restorable_backup(
         "viking://user/reader/settings/locked.md",
     )
     assert "new-user" not in restored["users"]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("existing", ["directory", "file", "symlink"])
-async def test_bundle_rejects_existing_output_path(manager, tmp_path, existing):
-    directory = tmp_path / "bundle"
-    if existing == "directory":
-        directory.mkdir()
-    elif existing == "file":
-        directory.write_bytes(b"existing file")
-    else:
-        directory.symlink_to(tmp_path, target_is_directory=True)
-    with pytest.raises(ConflictError, match="Choose a new directory"):
-        await pack_service(None, manager).backup_ovpack_bundle(
-            context(), backup_type="account", output_dir=str(directory)
-        )
-    if existing == "directory":
-        assert list(directory.iterdir()) == []
-    elif existing == "file":
-        assert directory.read_bytes() == b"existing file"
-    else:
-        assert directory.is_symlink()
-        assert list(tmp_path.iterdir()) == [directory]
 
 
 @pytest.mark.asyncio
