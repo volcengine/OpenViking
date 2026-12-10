@@ -288,6 +288,12 @@ incompatible/missing vectors instead of silently re-embedding. The restore does
 not provide an atomic replacement guarantee for an existing business account.
 Keep target writers paused; a failed restore may leave partial data.
 
+Account restore requires the same account ID on the target, including for ROOT.
+Use a separate instance with the same account ID for an isolated rehearsal.
+Serialize account restores across all operators, synchronous calls and tasks;
+there is no provider-wide restore mutex. Keep identity writers paused.
+After a failure, submit a fresh request with the same package and omit on_conflict;
+the new attempt rereads state and recomputes the remaining differences.
 Account restore restores missing users, roles, memberships, and frozen settings;
 verify these records. Newly restored users have no API key: generate target keys
 before checking their subtrees. Existing keys survive; source keys are not

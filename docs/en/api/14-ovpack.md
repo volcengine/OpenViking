@@ -467,12 +467,17 @@ the existing size limit; use `max_part_size` for larger snapshots.
 Credentials and extra record fields are rejected. Empty groups are preserved.
 Existing user keys and target-only users/groups survive; saved users regain their
 roles and saved groups regain exact membership. Newly created users have no API key.
-The header's source account records provenance; the authenticated target account
-determines the destination. Target state is read once directly from the account
+The snapshot account_id must equal the authenticated target account_id, even for ROOT.
+A different instance may restore the same account ID; cross-account restore is rejected
+before target-state reads. Target state is read once directly from the account
 provider before mutation, bypassing Redis caches. Registry writes use batches of
 at most 100 rows, with an asynchronous 100ms pause after each successful commit.
 Reads and writes are not an atomic
-transaction; interrupted restores may leave partial registry changes and can be retried.
+transaction. Operators must serialize account restores and pause identity writes
+across all callers and instances. No provider-wide restore mutex is supplied.
+After fixing a failure, submit a fresh restore with the same package and no
+on_conflict option; each attempt rereads state and recomputes remaining changes.
+The fail/overwrite/skip policies apply only to data packages.
 See the [guide](../guides/09-ovpack.md) for GLOBAL and frozen-setting restrictions.
 
 ```bash

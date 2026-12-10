@@ -220,7 +220,7 @@ manifest 声明 `data` 或 `account` 与校验；账号保存到
 ```bash
 ov backup ./backups/account.ovpack --type account
 ov backup ./backups/openviking.ovpack
-# 切换到已初始化目标账号的管理员配置后：
+# 切换到另一实例中同名账号的管理员配置后：
 ov restore ./backups/account.ovpack
 ov restore ./backups/openviking.ovpack --on-conflict overwrite
 # 更换 Embedding 模型：重算向量。
@@ -232,8 +232,8 @@ ov restore ./backups/openviking.ovpack --vector-mode recompute --on-conflict ove
 account 备份显式传入 `include_vectors`，或 account 恢复显式传入
 `on_conflict` / `vector_mode`，均返回 HTTP 400（包括 false/null）。
 账号恢复在当前目标账号补建缺失用户并恢复角色、组成员关系和冻结设置。
-JSONL 头部的源 `account_id` 用于记录来源，不切换目标账号；
-可以恢复到另一个已初始化账号。目标已有用户的 API Key 保留，角色修改会即时影响
+JSONL 的 `account_id` 必须与当前认证账号一致，ROOT 也不能绕过；
+可以恢复到另一实例中的同名账号，跨账号恢复在读取目标状态前拒绝。目标已有用户的 API Key 保留，角色修改会即时影响
 其授权。补建的用户没有 API Key；通过管理员的 regenerate-key API 生成目标密钥后再切换客户端。
 显式 data 恢复不会回放账号元数据。恢复时显式指定的类型必须与包内类型一致。
 
@@ -246,8 +246,9 @@ JSONL 头部的源 `account_id` 用于记录来源，不切换目标账号；
 执行一次账号状态、删除状态和权限预检，并复用读取结果恢复身份。ADMIN 不得通过恢复
 创建 GLOBAL 用户、改变其冻结设置或增删其组成员关系；GLOBAL 不能原地转换为其他角色，
 ROOT 也不能绕过该限制。恢复不会降级正在执行的 ADMIN 操作人。
-新冻结设置仍要求 USER 目标，已恢复的冻结文件仍会阻止后续内容修改；
-账号恢复在身份之后应用冻结设置。
+普通冻结设置仍要求 USER 目标。恢复在身份之后复用原子冻结写入核心，
+回放 ADMIN 历史冻结记录；GLOBAL 历史记录仅允许 ROOT 回放。
+路径校验、每人最多十条及活跃用户检查仍生效，冻结设置继续约束适用的内容写入。
 单包沿用现有大小上限，较大快照使用分片。
 成员关系逐条保存，空组也保留。维护读取包含完整账号，不会按用户数量截断。
 备份批量读取用户角色、冻结设置和待删除状态，存在待删除用户时拒绝备份。
@@ -259,8 +260,12 @@ RedisMySQL 将这两个选项放在 `server.account_store.params.mysql` 内，�
 等待并发名额不占用数据库连接，在线鉴权不使用这个限流器；多个 worker/实例各自计数。
 完整结果仍在内存中组装，批大小不是账号总量或进程内存上限。多次读取不构成原子快照。
 备份和恢复期间也应暂停身份管理写入。注册表和内容没有跨存储事务或自动回滚，
-账号写入每批最多 100 条，每批提交成功后异步等待 100ms，等待期间不持有该批事务和锁。
-失败可能留下部分身份修改；排除失败原因后使用同一 OVPack 重试。
+建用户、改角色、建组使用强类型批量方法，每批最多 100 条且整批原子；
+组成员差集复用按组接口，每次最多 100 人；冻结记录复用逐文件原子方法。
+每批提交成功后异步等待 100ms，等待期间不持有该批事务和锁。
+运维必须跨同步调用、任务和实例串行执行账号恢复；不提供后端级恢复互斥或整次事务。
+失败可能留下部分身份修改；排除原因后使用同一 OVPack 提交新的请求，省略 on_conflict。
+每次重新读取最新状态并计算剩余差集。fail/overwrite/skip 仍只适用于数据恢复。
 
 ## Python SDK
 

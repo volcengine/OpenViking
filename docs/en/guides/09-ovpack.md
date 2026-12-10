@@ -246,7 +246,7 @@ Back up and restore the account and data separately:
 ```bash
 ov backup ./backups/account.ovpack --type account
 ov backup ./backups/openviking.ovpack
-# Use the initialized target account's administrator configuration:
+# Use the same account ID on the initialized target instance:
 ov restore ./backups/account.ovpack
 ov restore ./backups/openviking.ovpack --on-conflict overwrite
 # Changed embedding model: recompute vectors.
@@ -260,8 +260,9 @@ artifact transport still uses the configured temporary storage. Supplying
 restore returns HTTP 400, including explicit false/null values.
 Account restore restores missing users, roles, group memberships and frozen settings
 in the current target account. The
-source `account_id` records provenance; it does not switch the target account.
-Restoring into another initialized account is supported. Existing users retain
+snapshot `account_id` must equal the authenticated target account_id, including for ROOT.
+Another instance may restore the same account ID; cross-account restore is rejected
+before any target-state read. Existing users retain
 their API keys, and restored roles immediately affect authorization. Newly
 restored users have no API key; generate target keys through the admin
 regenerate-key API before switching clients. Explicit data restore never replays
@@ -280,9 +281,11 @@ are checked once, immediately before the first identity change, and the
 read state is reused for identity restoration. ADMIN cannot create GLOBAL users,
 change their freezes, or add/remove their group memberships through restore. GLOBAL
 roles cannot be changed in place, including by ROOT. Restore cannot demote the
-executing ADMIN. Adding frozen restrictions still requires a USER target;
-restored frozen files still block subsequent content changes. Account restore
-applies saved freezes after identities.
+executing ADMIN. Ordinary frozen-setting writes still require a USER target.
+Restore replays historical ADMIN restrictions, and GLOBAL restrictions for ROOT,
+through the existing atomic frozen-file core after identities. It cannot bypass
+path validation, the ten-file limit or active-user checks. Saved restrictions
+continue to block applicable content writes.
 Single archives use the existing size limit; use multipart for larger snapshots.
 Each membership is a separate record; empty groups
 are preserved. Maintenance reads include the complete account without truncating users.
@@ -302,10 +305,15 @@ size is not a total account-size or memory limit. These reads
 do not form an atomic snapshot. Pause identity management as well as content
 writes during backup/restore. Registry and content writes have no shared
 transaction or automatic rollback; failures can leave partial identity changes.
-Registry writes use transactions of at most 100 changed rows. After each successful
+User creation, role changes and group creation use typed atomic batches of at most
+100 records. Membership differences use the existing per-group methods in chunks
+of at most 100 users; frozen settings use the existing atomic per-file method. After each successful
 commit, restore waits asynchronously for 100ms outside the transaction and its locks.
-Resolve a failure
-and retry the same OVPack package with the appropriate overwrite policy.
+Operators must serialize account restores across synchronous calls, tasks and
+instances; there is no provider-wide restore mutex or whole-restore transaction.
+After fixing a failure, submit a fresh restore using the same OVPack package,
+without on_conflict. Each attempt rereads authoritative state and recomputes
+remaining changes. Data restore retains its fail/overwrite/skip policies.
 
 ## Python SDK
 
