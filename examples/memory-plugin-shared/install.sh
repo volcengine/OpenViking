@@ -78,6 +78,7 @@
 #   antigravity ~/.gemini/config/plugins/openviking-memory (the Antigravity app and agy)
 #   copilot    $COPILOT_HOME (default ~/.copilot): hooks/openviking-copilot.json,
 #              mcp-config.json, skills
+#   mcode      $MINIMAX_DATA_DIR (default ~/.minimax): hooks.json, mcp.json, skills
 #   opencode   ~/.config/opencode/plugins/openviking, openviking.js, opencode.json(c)
 #   pi         ~/.pi/agent/extensions/openviking
 #   dsh        dsh plugin add into the chosen profile
