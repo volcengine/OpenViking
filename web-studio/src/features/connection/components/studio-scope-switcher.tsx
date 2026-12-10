@@ -73,7 +73,6 @@ export function StudioScopeSwitcher({
   const { provider } = useStudioService()
   const trusted = serverMode === 'trusted' && Boolean(connection.adminApiKey)
   const isDev = serverMode === 'dev'
-  const externalIdentity = serverMode === 'ldap' || serverMode === 'oidc'
   const [open, setOpen] = React.useState<Scope | null>(null)
   const [search, setSearch] = React.useState('')
   const [pending, setPending] = React.useState(false)
@@ -410,7 +409,7 @@ export function StudioScopeSwitcher({
         />
         {showAccountScope ? (
           <>
-            {(managementMode && !canListAccounts) || externalIdentity ? (
+            {managementMode && !canListAccounts ? (
               <ScopeSelector
                 kind="fixed"
                 identity={{
@@ -544,18 +543,7 @@ export function StudioScopeSwitcher({
               />
             )}
             {!managementMode ? (
-              externalIdentity ? (
-                <ScopeSelector
-                  kind="fixed"
-                  identity={{ key: 'user', ariaLabel: t('scope.switchUser') }}
-                  trigger={{
-                    label: connection.userId || t('unset'),
-                    icon: (
-                      <UserRoundIcon className="size-3.5 text-muted-foreground" />
-                    ),
-                  }}
-                />
-              ) : (
+              <>
                 <ScopeSelector
                   kind="selectable"
                   identity={{ key: 'user', ariaLabel: t('scope.switchUser') }}
@@ -684,7 +672,7 @@ export function StudioScopeSwitcher({
                     ),
                   }}
                 />
-              )
+              </>
             ) : null}
           </>
         ) : null}

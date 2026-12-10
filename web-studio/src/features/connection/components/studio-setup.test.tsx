@@ -560,9 +560,7 @@ it('opens the identity directory automatically when a trusted root key fails def
   fireEvent.click(screen.getByRole('button', { name: 'connectAndEnter' }))
 
   const pickUser = await screen.findByText('choose-directory-user')
-  expect(screen.getByRole('alert').textContent).toContain(
-    'Account default not found',
-  )
+  expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.getByText('trustedControlVerified')).toBeTruthy()
   expect(screen.queryByLabelText('keyLabel')).toBeNull()
 
@@ -664,7 +662,7 @@ it('keeps the service address as a plain URL field without a password visibility
   expect(screen.queryByRole('button', { name: 'showAddress' })).toBeNull()
 })
 
-it('adapts the onboarding form dynamically when /health detects dev, ldap, or oidc mode', async () => {
+it('adapts the onboarding form for dev and shows an unsupported notice when /health detects ldap or oidc', async () => {
   mocks.health.mockResolvedValueOnce({ version: 'test', auth_mode: 'dev' })
   render(<StudioSetup onComplete={vi.fn()} />)
   fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
@@ -677,22 +675,13 @@ it('adapts the onboarding form dynamically when /health detects dev, ldap, or oi
   fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
     target: { value: 'http://ldap.test:1933' },
   })
-  const userInput = await screen.findByLabelText('ldapUsernameLabel')
-  const passInput = screen.getByLabelText('ldapPasswordLabel')
+  expect(await screen.findByText('unsupportedLdapMode')).toBeTruthy()
+  expect(screen.queryByLabelText('keyLabel')).toBeNull()
   expect(screen.queryByRole('button', { name: 'advanced' })).toBeNull()
-  fireEvent.change(userInput, { target: { value: 'alice' } })
-  fireEvent.change(passInput, { target: { value: 'secret' } })
-  mocks.verify.mockImplementationOnce(async (draft) => draft)
-  fireEvent.click(screen.getByRole('button', { name: 'connectAndEnter' }))
-  await waitFor(() =>
-    expect(mocks.verify).toHaveBeenCalledWith(
-      expect.objectContaining({
-        authMode: 'ldap',
-        apiKey: btoa('alice:secret'),
-      }),
-      expect.any(AbortSignal),
-    ),
-  )
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'connectAndEnter' })
+      .disabled,
+  ).toBe(true)
 
   cleanup()
   mocks.health.mockResolvedValueOnce({ version: 'test', auth_mode: 'oidc' })
@@ -700,18 +689,41 @@ it('adapts the onboarding form dynamically when /health detects dev, ldap, or oi
   fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
     target: { value: 'http://oidc.test:1933' },
   })
-  const tokenInput = await screen.findByLabelText('oidcTokenLabel')
+  expect(await screen.findByText('unsupportedOidcMode')).toBeTruthy()
+  expect(screen.queryByLabelText('keyLabel')).toBeNull()
   expect(screen.queryByRole('button', { name: 'advanced' })).toBeNull()
-  const expiredPayload = btoa(
-    JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 30 }),
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: 'connectAndEnter' })
+      .disabled,
+  ).toBe(true)
+})
+
+it('prefers live detectedMode over stale saved draft.authMode when a server switches modes', async () => {
+  localStorage.setItem(
+    'ov_console_connection_profiles',
+    JSON.stringify({
+      activeId: 'saved-oss',
+      profiles: [
+        {
+          id: 'saved-oss',
+          name: 'Open source',
+          connection: {
+            serviceSelection: 'opensource',
+            authMode: 'api_key',
+            baseUrl: 'http://switched.test:1933',
+            apiKey: 'old-key',
+            adminApiKey: '',
+            accountId: 'default',
+            userId: 'default',
+          },
+        },
+      ],
+    }),
   )
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '')
-  fireEvent.change(tokenInput, {
-    target: { value: `Bearer eyJhbGciOiJSUzI1NiJ9.${expiredPayload}.sig` },
-  })
-  expect(screen.getByRole('alert').textContent).toContain('oidcTokenExpired')
+  mocks.health.mockResolvedValueOnce({ version: 'test', auth_mode: 'dev' })
+  render(<StudioSetup onComplete={vi.fn()} canReturnToWorkspace />)
+  expect(await screen.findByText('devNoKeyHint')).toBeTruthy()
+  expect(screen.queryByLabelText('keyLabel')).toBeNull()
 })
 
 it('moves focus to the API key when selecting the hosted service', () => {

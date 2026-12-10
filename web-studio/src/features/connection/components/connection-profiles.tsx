@@ -2,11 +2,6 @@ import { ErrorMessage } from '#/shared/components/error-message'
 import { SetupIdentityDirectory } from '#/features/connection/components/setup-identity-directory'
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { flushCredentialStorage } from '#/features/connection/lib/credential-storage'
-import {
-  fetchConnectionHealth,
-  isUsableServerHealth,
-  resolveServerAuthMode,
-} from '#/features/connection/lib/health'
 import { formatHostedIdentity } from '#/features/connection/lib/identity-label'
 import {
   CLOUD_SETUP_URL,
@@ -21,15 +16,8 @@ import {
   normalizeProfileConnection,
 } from '#/features/connection/lib/profiles'
 import { newConnectionPath } from '#/features/connection/lib/studio-mode'
-import {
-  decodeBasicAuthUsername,
-  encodeBasicAuthToken,
-  inspectJwtExpiry,
-  normalizeOidcToken,
-} from '#/shared/lib/auth-credentials'
 import { createRandomUuid } from '#/shared/lib/browser-crypto'
 import { PLAIN_INPUT_PROPS } from '#/shared/lib/form-input'
-import type { ServerAuthMode } from '#/shared/types/auth'
 import { Badge } from '#/shared/ui/badge'
 import { Button, buttonVariants } from '#/shared/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '#/shared/ui/card'
@@ -122,20 +110,6 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
   const [directoryIdentitySelected, setDirectoryIdentitySelected] =
     React.useState(false)
   const [saving, setSaving] = React.useState(false)
-  const [detectedMode, setDetectedMode] = React.useState<ServerAuthMode | null>(
-    () =>
-      draft?.connection.serviceSelection === 'opensource'
-        ? (draft.connection.authMode ?? null)
-        : null,
-  )
-  const [ldapUsername, setLdapUsername] = React.useState(() =>
-    draft?.connection.authMode === 'ldap'
-      ? decodeBasicAuthUsername(draft.connection.apiKey) ||
-        draft.connection.userId ||
-        ''
-      : '',
-  )
-  const [ldapPassword, setLdapPassword] = React.useState('')
   const saveController = React.useRef<AbortController | null>(null)
   const currentDraft = React.useRef(draft)
   currentDraft.current = draft
@@ -144,51 +118,6 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
     setSaving(false)
     return () => saveController.current?.abort()
   }, [draft])
-  const draftServiceSelection = draft?.connection.serviceSelection
-  const draftBaseUrl = draft?.connection.baseUrl ?? ''
-  React.useEffect(() => {
-    if (
-      !editorId ||
-      draftServiceSelection !== 'opensource' ||
-      !isValidConnectionUrl(draftBaseUrl)
-    ) {
-      setDetectedMode(null)
-      return
-    }
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => {
-      void fetchConnectionHealth(
-        {
-          serviceSelection: 'opensource',
-          baseUrl: draftBaseUrl,
-          apiKey: '',
-          adminApiKey: '',
-          accountId: '',
-          userId: '',
-        },
-        controller.signal,
-        'data',
-      )
-        .then((health) => {
-          if (!controller.signal.aborted && isUsableServerHealth(health)) {
-            setDetectedMode(resolveServerAuthMode(health))
-          }
-        })
-        .catch(() => {})
-    }, 300)
-    return () => {
-      window.clearTimeout(timer)
-      controller.abort()
-    }
-  }, [editorId, draftServiceSelection, draftBaseUrl])
-  const effectiveMode: ServerAuthMode | null =
-    draft?.connection.serviceSelection === 'opensource'
-      ? (detectedMode ?? draft.connection.authMode ?? null)
-      : null
-  const oidcExpiry =
-    effectiveMode === 'oidc' && draft?.connection.apiKey.trim()
-      ? inspectJwtExpiry(draft.connection.apiKey)
-      : null
   const [directoryScope, setDirectoryScope] = React.useState<string | null>(
     null,
   )
@@ -221,37 +150,6 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
       return
     }
     let connection = normalizeProfileConnection(draft.connection)
-    if (effectiveMode === 'ldap') {
-      if (ldapUsername.trim() && ldapPassword) {
-        connection = {
-          ...connection,
-          authMode: 'ldap',
-          apiKey: encodeBasicAuthToken(ldapUsername.trim(), ldapPassword),
-          adminApiKey: '',
-        }
-      } else if (!connection.apiKey.trim()) {
-        setError(t('onboarding:ldapCredentialsRequired'))
-        return
-      } else {
-        connection = { ...connection, authMode: 'ldap', adminApiKey: '' }
-      }
-    } else if (effectiveMode === 'oidc') {
-      const token = normalizeOidcToken(connection.apiKey)
-      if (!token) {
-        setError(t('onboarding:keyRequired'))
-        return
-      }
-      if (inspectJwtExpiry(token).expired) {
-        setError(t('onboarding:oidcTokenExpired'))
-        return
-      }
-      connection = {
-        ...connection,
-        authMode: 'oidc',
-        apiKey: token,
-        adminApiKey: '',
-      }
-    }
     const changed =
       !original ||
       connectionProfileFingerprint(original.connection) !==
@@ -279,12 +177,6 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
         connection = verified
       } catch (cause) {
         if (!controller.signal.aborted && currentDraft.current === draft) {
-          if (
-            cause instanceof StudioSetupError &&
-            cause.code === 'ldapCredentialsRequired'
-          ) {
-            setDetectedMode('ldap')
-          }
           setError(
             cause instanceof StudioSetupError
               ? t(`onboarding:${cause.code}`)
@@ -563,13 +455,6 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
                         field === 'baseUrl' ||
                         field === 'apiKey') &&
                       !(
-                        (effectiveMode === 'ldap' ||
-                          effectiveMode === 'oidc') &&
-                        field !== 'baseUrl' &&
-                        field !== 'apiKey'
-                      ) &&
-                      !(effectiveMode === 'ldap' && field === 'apiKey') &&
-                      !(
                         hasControlKey &&
                         (field === 'accountId' || field === 'userId')
                       ),
@@ -577,9 +462,7 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
                     return (
                       <Field key={key} className="gap-2">
                         <FieldLabel htmlFor={`profile-${key}`}>
-                          {key === 'apiKey' && effectiveMode === 'oidc'
-                            ? t('onboarding:oidcTokenLabel')
-                            : t(`profiles.fields.${key}`)}
+                          {t(`profiles.fields.${key}`)}
                         </FieldLabel>
                         <Input
                           id={`profile-${key}`}
@@ -589,60 +472,23 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
                             key === 'baseUrl' &&
                             draft.connection.serviceSelection === 'volcengine'
                           }
-                          placeholder={
-                            key === 'apiKey' && effectiveMode === 'oidc'
-                              ? t('onboarding:oidcTokenPlaceholder')
-                              : undefined
-                          }
                           type={
                             key === 'apiKey' || key === 'adminApiKey'
                               ? 'password'
                               : 'text'
                           }
                           value={draft.connection[key]}
-                          onChange={(e) => {
-                            if (key === 'baseUrl') setDetectedMode(null)
+                          onChange={(e) =>
                             setDraft({
                               ...draft,
                               connection: {
                                 ...draft.connection,
-                                ...(key === 'baseUrl'
-                                  ? { authMode: undefined }
-                                  : {}),
                                 [key]: e.target.value,
                               },
                             })
-                          }}
+                          }
                           {...PLAIN_INPUT_PROPS}
                         />
-                        {key === 'apiKey' && oidcExpiry?.hasExp ? (
-                          <p
-                            role={oidcExpiry.expired ? 'alert' : 'status'}
-                            className={`text-xs ${
-                              oidcExpiry.expired
-                                ? 'text-destructive'
-                                : oidcExpiry.expiringSoon
-                                  ? 'text-amber-600 dark:text-amber-400'
-                                  : 'text-muted-foreground'
-                            }`}
-                          >
-                            {oidcExpiry.expired
-                              ? t('onboarding:oidcTokenExpired')
-                              : t(
-                                  oidcExpiry.expiringSoon
-                                    ? 'onboarding:oidcTokenExpiringSoon'
-                                    : 'onboarding:oidcTokenValidFor',
-                                  {
-                                    minutes: Math.max(
-                                      1,
-                                      Math.ceil(
-                                        (oidcExpiry.remainingMs ?? 0) / 60_000,
-                                      ),
-                                    ),
-                                  },
-                                )}
-                          </p>
-                        ) : null}
                         {key === 'adminApiKey' ? (
                           <p className="text-xs text-muted-foreground">
                             {t('profiles.managementHint')}
@@ -651,43 +497,6 @@ export function ConnectionProfilesList({ editorId }: { editorId?: string }) {
                       </Field>
                     )
                   })}
-                  {effectiveMode === 'ldap' ? (
-                    <>
-                      <Field className="gap-2">
-                        <FieldLabel htmlFor="profile-ldap-username">
-                          {t('onboarding:ldapUsernameLabel')}
-                        </FieldLabel>
-                        <Input
-                          id="profile-ldap-username"
-                          className="h-10"
-                          type="text"
-                          value={ldapUsername}
-                          placeholder={t('onboarding:ldapUsernamePlaceholder')}
-                          onChange={(e) => setLdapUsername(e.target.value)}
-                          {...PLAIN_INPUT_PROPS}
-                          autoComplete="username"
-                        />
-                      </Field>
-                      <Field className="gap-2">
-                        <FieldLabel htmlFor="profile-ldap-password">
-                          {t('onboarding:ldapPasswordLabel')}
-                        </FieldLabel>
-                        <Input
-                          id="profile-ldap-password"
-                          className="h-10"
-                          type="password"
-                          value={ldapPassword}
-                          placeholder={t('onboarding:ldapPasswordPlaceholder')}
-                          onChange={(e) => setLdapPassword(e.target.value)}
-                          {...PLAIN_INPUT_PROPS}
-                          autoComplete="current-password"
-                        />
-                        <p className="text-xs text-muted-foreground">
-                          {t('onboarding:ldapSessionHint')}
-                        </p>
-                      </Field>
-                    </>
-                  ) : null}
                   {hasControlKey && (
                     <>
                       <Button

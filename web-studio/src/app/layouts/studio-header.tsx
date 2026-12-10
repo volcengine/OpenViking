@@ -41,11 +41,9 @@ export function StudioHeader({
     pathname === '/admin/gateway' || pathname.startsWith('/admin/gateway/')
   const showHeaderAccountScope =
     showAccountScope && (!managementMode || isGatewayHost || isGatewayPath)
-  const { connection, identityScopeKey, serverMode } = useAppConnection()
+  const { connection, identityScopeKey } = useAppConnection()
   const showManagementEntry =
     !isGatewayHost &&
-    serverMode !== 'ldap' &&
-    serverMode !== 'oidc' &&
     (canManage ||
       resolveConfiguredServiceProvider(
         connection.baseUrl,

@@ -89,10 +89,6 @@ const workspace = {
     studioSettings: {
       switchAccount: 'Switch account',
       apiKeySignIn: 'Signed in with API Key',
-      oidcSignIn: 'Signed in with OIDC token',
-      oidcExpiresIn: 'Expires in about {{minutes}} min',
-      oidcExpired: 'Token expired — update in connections',
-      ldapSignIn: 'Signed in with LDAP',
       connections: 'Saved connections',
       addConnection: 'Add connection',
       manageConnections: 'Manage connections',

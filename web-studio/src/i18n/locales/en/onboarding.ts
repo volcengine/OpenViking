@@ -10,31 +10,16 @@ export default {
     'Development mode connects directly to your local server without an API key.',
   connectDescriptionTrusted:
     'Trusted mode authenticates with the server Root key and accesses data as the selected identity.',
-  connectDescriptionLdap: 'Sign in with your LDAP username and password.',
-  connectDescriptionOidc:
-    'Paste an OIDC access token (JWT) to authenticate and open your workspace.',
   devNoKeyHint:
     'Development mode detected — no API key is required. Expand Advanced options below if you need a custom Account or User.',
   trustedKeyLabel: 'Root API Key',
   trustedKeyPlaceholder: 'Enter the server Root API Key',
   trustedControlVerified:
     'Trusted mode detected — Root API Key is verified. Select an Account and User below to continue.',
-  ldapUsernameLabel: 'LDAP Username',
-  ldapUsernamePlaceholder: 'Enter your LDAP username',
-  ldapPasswordLabel: 'Password',
-  ldapPasswordPlaceholder: 'Enter your LDAP password',
-  showLdapPassword: 'Show password',
-  hideLdapPassword: 'Hide password',
-  ldapSessionHint:
-    'Credentials are encrypted in this tab’s session storage only and cleared when the tab closes.',
-  ldapCredentialsRequired: 'Enter your LDAP username and password to continue.',
-  oidcTokenLabel: 'Access Token (JWT)',
-  oidcTokenPlaceholder:
-    'Paste your JWT access token (with or without Bearer prefix)',
-  oidcTokenValidFor: 'Token valid for about {{minutes}} min.',
-  oidcTokenExpiringSoon: 'Token expires in about {{minutes}} min.',
-  oidcTokenExpired:
-    'This OIDC token has expired. Paste a fresh access token to continue.',
+  unsupportedLdapMode:
+    'This server uses LDAP authentication. Web Studio currently supports api_key, trusted, and dev modes only.',
+  unsupportedOidcMode:
+    'This server uses OIDC authentication. Web Studio currently supports api_key, trusted, and dev modes only.',
   privateDeployment: 'Self-hosted',
   hostedService: 'Volcengine',
   addressPlaceholder: 'e.g. http://your-server:1933',

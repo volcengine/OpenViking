@@ -131,17 +131,14 @@ it('does not expose short keys through masking or raw clipboard errors', async (
   expect(document.body.innerHTML).not.toContain('short-key')
 })
 
-it.each(['dev', 'ldap', 'oidc'] as const)(
-  'hides the API Key menu in %s mode',
-  (mode) => {
-    state.serverMode = mode
-    state.connection.apiKey = ''
-    state.connection.adminApiKey = ''
-    const { container } = render(<StudioApiKeyMenu managementMode={false} />)
-    expect(container.innerHTML).toBe('')
-    expect(screen.queryByRole('button', { name: 'apiKey.title' })).toBeNull()
-  },
-)
+it('hides the API Key menu in dev mode', () => {
+  state.serverMode = 'dev'
+  state.connection.apiKey = ''
+  state.connection.adminApiKey = ''
+  const { container } = render(<StudioApiKeyMenu managementMode={false} />)
+  expect(container.innerHTML).toBe('')
+  expect(screen.queryByRole('button', { name: 'apiKey.title' })).toBeNull()
+})
 
 it('shows the trusted Root key title and label in trusted mode', () => {
   state.serverMode = 'trusted'

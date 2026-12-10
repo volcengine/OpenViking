@@ -33,7 +33,7 @@ export function StudioApiKeyMenu({
 }) {
   const { t } = useTranslation('appShell')
   const { connection, connectionRole, serverMode } = useAppConnection()
-  if (serverMode === 'dev' || serverMode === 'ldap' || serverMode === 'oidc') {
+  if (serverMode === 'dev') {
     return null
   }
   const titleKey =

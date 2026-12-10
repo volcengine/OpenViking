@@ -10,11 +10,6 @@ import {
   readServerIdentity,
   resolveServerAuthMode,
 } from '#/features/connection/lib/health'
-import {
-  hydrateLdapSecretFromSession,
-  stripLdapSecretForDisk,
-  writeLdapSessionCredential,
-} from '#/features/connection/lib/ldap-session'
 import { resolveConnectionDataRoot } from '#/features/connection/lib/probe'
 import {
   isValidConnectionUrl,
@@ -33,10 +28,6 @@ import {
   getOvResult,
   normalizeOvClientError,
 } from '#/shared/api/ov-client/index'
-import {
-  inspectJwtExpiry,
-  normalizeOidcToken,
-} from '#/shared/lib/auth-credentials'
 import { createRandomUuid } from '#/shared/lib/browser-crypto'
 
 export const SETUP_STORAGE_KEY = 'ov_studio_setup'
@@ -46,8 +37,8 @@ export class StudioSetupError extends Error {
     public readonly code:
       | 'invalidService'
       | 'keyRequired'
-      | 'ldapCredentialsRequired'
-      | 'oidcTokenExpired',
+      | 'unsupportedLdapMode'
+      | 'unsupportedOidcMode',
   ) {
     super(code)
   }
@@ -104,15 +95,9 @@ export function needsStudioSetup(): boolean {
   try {
     // A new tab must reuse an existing connection, including pre-onboarding
     // installations. The session marker alone only survives a tab reload.
-    const saved = savedSetupConnections()
-    const hasUsableSaved = saved.some(
-      (profile) =>
-        profile.connection.authMode !== 'ldap' ||
-        Boolean(profile.connection.apiKey.trim()),
-    )
     return (
       sessionStorage.getItem(WORKSPACE_SESSION_KEY) !== 'selected' &&
-      !hasUsableSaved
+      savedSetupConnections().length === 0
     )
   } catch {
     return true
@@ -134,24 +119,19 @@ export function savedSetupConnections(): Array<{
       'profiles' in saved &&
       Array.isArray(saved.profiles)
     )
-      return saved.profiles
-        .filter(
-          (
-            profile,
-          ): profile is {
-            id: string
-            name: string
-            connection: ConnectionDraft
-          } =>
-            profile &&
-            typeof profile.id === 'string' &&
-            typeof profile.name === 'string' &&
-            hasConnection(profile.connection, true),
-        )
-        .map((profile) => ({
-          ...profile,
-          connection: hydrateLdapSecretFromSession(profile.connection),
-        }))
+      return saved.profiles.filter(
+        (
+          profile,
+        ): profile is {
+          id: string
+          name: string
+          connection: ConnectionDraft
+        } =>
+          profile &&
+          typeof profile.id === 'string' &&
+          typeof profile.name === 'string' &&
+          hasConnection(profile.connection, true),
+      )
     const legacy: unknown = JSON.parse(
       readCredentialStorage('ov_console_connection') || 'null',
     )
@@ -165,9 +145,7 @@ export function savedSetupConnections(): Array<{
         {
           id: 'default',
           name: 'OpenViking',
-          connection: hydrateLdapSecretFromSession(
-            normalizeProfileConnection(legacy as ConnectionDraft),
-          ),
+          connection: normalizeProfileConnection(legacy as ConnectionDraft),
         },
       ]
   } catch {
@@ -191,22 +169,12 @@ export async function verifyStudioSetup(
   const connection = normalizeProfileConnection({
     ...draft,
     baseUrl: draft.baseUrl.trim().replace(/\/+$/, ''),
-    apiKey:
-      draft.authMode === 'oidc'
-        ? normalizeOidcToken(draft.apiKey)
-        : draft.apiKey.trim(),
+    apiKey: draft.apiKey.trim(),
     adminApiKey: draft.adminApiKey.trim(),
   })
   if (!isValidConnectionUrl(connection.baseUrl))
     throw new Error(i18n.t('studio:errors.invalidServerUrl'))
   if (connection.serviceSelection === 'volcengine') connection.adminApiKey = ''
-  if (
-    connection.authMode === 'oidc' &&
-    connection.apiKey &&
-    inspectJwtExpiry(connection.apiKey).expired
-  ) {
-    throw new StudioSetupError('oidcTokenExpired')
-  }
   let verifiedKey = connection.apiKey || connection.adminApiKey
   let health = await fetchConnectionHealth(
     connection,
@@ -214,19 +182,27 @@ export async function verifyStudioSetup(
     connection.apiKey ? 'data' : 'control',
     connection.authMode,
   ).catch(async (error: unknown) => {
-    if (connection.serviceSelection === 'opensource' && connection.apiKey) {
-      if (connection.adminApiKey) {
-        try {
-          const discovery = await fetchConnectionHealth(
-            { ...connection, apiKey: '', adminApiKey: '' },
-            signal,
-            'data',
-          )
+    if (
+      connection.serviceSelection === 'opensource' &&
+      connection.apiKey &&
+      connection.adminApiKey
+    ) {
+      try {
+        const discovery = await fetchConnectionHealth(
+          { ...connection, apiKey: '', adminApiKey: '' },
+          signal,
+          'data',
+        )
+        if (isUsableServerHealth(discovery)) {
+          const discoveredMode = resolveServerAuthMode(discovery)
+          if (discoveredMode === 'ldap') {
+            throw new StudioSetupError('unsupportedLdapMode')
+          }
+          if (discoveredMode === 'oidc') {
+            throw new StudioSetupError('unsupportedOidcMode')
+          }
           // Only server-confirmed trusted mode may replace a data key with Root.
-          if (
-            isUsableServerHealth(discovery) &&
-            resolveServerAuthMode(discovery) === 'trusted'
-          ) {
+          if (discoveredMode === 'trusted') {
             const trusted = await fetchConnectionHealth(
               connection,
               signal,
@@ -236,37 +212,28 @@ export async function verifyStudioSetup(
             verifiedKey = connection.adminApiKey
             return trusted
           }
-        } catch (cause) {
-          throw new StudioSetupRequestError('health', cause, connection)
         }
-      } else if (!connection.authMode) {
-        const discovery = await fetchConnectionHealth(
-          { ...connection, apiKey: '', adminApiKey: '' },
-          signal,
-          'data',
-        ).catch(() => null)
-        if (isUsableServerHealth(discovery)) {
-          const discoveredMode = resolveServerAuthMode(discovery)
-          if (discoveredMode === 'oidc') {
-            connection.authMode = 'oidc'
-            connection.apiKey = normalizeOidcToken(connection.apiKey)
-            if (inspectJwtExpiry(connection.apiKey).expired) {
-              throw new StudioSetupError('oidcTokenExpired')
-            }
-            try {
-              return await fetchConnectionHealth(
-                connection,
-                signal,
-                'data',
-                'oidc',
-              )
-            } catch (cause) {
-              throw new StudioSetupRequestError('health', cause, connection)
-            }
-          }
-          if (discoveredMode === 'ldap') {
-            throw new StudioSetupError('ldapCredentialsRequired')
-          }
+      } catch (cause) {
+        if (cause instanceof StudioSetupError) throw cause
+        throw new StudioSetupRequestError('health', cause, connection)
+      }
+    } else if (
+      connection.serviceSelection === 'opensource' &&
+      (connection.apiKey || connection.adminApiKey) &&
+      normalizeOvClientError(error).statusCode === 401
+    ) {
+      const discovery = await fetchConnectionHealth(
+        { ...connection, apiKey: '', adminApiKey: '' },
+        signal,
+        'data',
+      ).catch(() => null)
+      if (isUsableServerHealth(discovery)) {
+        const discoveredMode = resolveServerAuthMode(discovery)
+        if (discoveredMode === 'ldap') {
+          throw new StudioSetupError('unsupportedLdapMode')
+        }
+        if (discoveredMode === 'oidc') {
+          throw new StudioSetupError('unsupportedOidcMode')
         }
       }
     }
@@ -276,21 +243,16 @@ export async function verifyStudioSetup(
     throw new StudioSetupError('invalidService')
   const mode = resolveServerAuthMode(health)
   connection.authMode = mode
+  if (mode === 'ldap') {
+    throw new StudioSetupError('unsupportedLdapMode')
+  }
+  if (mode === 'oidc') {
+    throw new StudioSetupError('unsupportedOidcMode')
+  }
   if (mode === 'trusted') {
     connection.adminApiKey = verifiedKey
     connection.apiKey = ''
     if (!connection.adminApiKey) throw new StudioSetupError('keyRequired')
-  } else if (mode === 'ldap') {
-    connection.adminApiKey = ''
-    if (!connection.apiKey)
-      throw new StudioSetupError('ldapCredentialsRequired')
-  } else if (mode === 'oidc') {
-    connection.adminApiKey = ''
-    connection.apiKey = normalizeOidcToken(connection.apiKey)
-    if (!connection.apiKey) throw new StudioSetupError('keyRequired')
-    if (inspectJwtExpiry(connection.apiKey).expired) {
-      throw new StudioSetupError('oidcTokenExpired')
-    }
   } else if (
     mode !== 'dev' &&
     !connection.apiKey &&
@@ -418,14 +380,7 @@ export async function completeStudioSetup(
   selectedProfileId?: string,
 ) {
   // Do not enter the workspace if the browser cannot retain this connection.
-  if (connection.authMode === 'ldap' && connection.apiKey.trim()) {
-    writeLdapSessionCredential(connection.baseUrl, connection.apiKey)
-  }
-  const diskConnection = stripLdapSecretForDisk(connection)
-  const saved = savedSetupConnections().map((profile) => ({
-    ...profile,
-    connection: stripLdapSecretForDisk(profile.connection),
-  }))
+  const saved = savedSetupConnections()
   const existing = selectedProfileId
     ? saved.find((profile) => profile.id === selectedProfileId)
     : undefined
@@ -436,20 +391,15 @@ export async function completeStudioSetup(
       activeId: id,
       profiles: existing
         ? saved.map((profile) =>
-            profile.id === id
-              ? { ...profile, connection: diskConnection }
-              : profile,
+            profile.id === id ? { ...profile, connection } : profile,
           )
-        : [...saved, { id, name, connection: diskConnection }],
+        : [...saved, { id, name, connection }],
     }),
     // Only the selected profile changes here; the rest of `saved` is what this
     // page just read, so another window's newer records must win for them.
     (stored, incoming) => mergeConnectionProfiles(stored, incoming, [id]),
   )
-  writeCredentialStorage(
-    'ov_console_connection',
-    JSON.stringify(diskConnection),
-  )
+  writeCredentialStorage('ov_console_connection', JSON.stringify(connection))
   await flushCredentialStorage()
   localStorage.setItem(SETUP_STORAGE_KEY, 'complete')
   sessionStorage.setItem(WORKSPACE_SESSION_KEY, 'selected')

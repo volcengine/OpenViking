@@ -285,27 +285,3 @@ it.each(['dev', 'trusted', 'oidc', 'ldap'] as const)(
     expect(bobButton.querySelector('.bg-\\[\\#129d86\\]')).toBeTruthy()
   },
 )
-
-it('shows LDAP and OIDC sign-in labels and JWT expiry status in the avatar menu', () => {
-  state.serverMode = 'ldap'
-  state.connection.authMode = 'ldap'
-  state.connection.apiKey = btoa('alice:secret')
-  render(<StudioSettingsMenu managementMode={false} />)
-  fireEvent.click(screen.getByRole('button', { name: 'studioSettings.open' }))
-  expect(screen.getByText('studioSettings.ldapSignIn')).toBeTruthy()
-  cleanup()
-
-  const futurePayload = btoa(
-    JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 1800 }),
-  )
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '')
-  state.serverMode = 'oidc'
-  state.connection.authMode = 'oidc'
-  state.connection.apiKey = `eyJhbGciOiJSUzI1NiJ9.${futurePayload}.sig`
-  render(<StudioSettingsMenu managementMode={false} />)
-  fireEvent.click(screen.getByRole('button', { name: 'studioSettings.open' }))
-  expect(screen.getByText('studioSettings.oidcSignIn')).toBeTruthy()
-  expect(screen.getByText('studioSettings.oidcExpiresIn')).toBeTruthy()
-})

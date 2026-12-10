@@ -588,20 +588,3 @@ it('allows switching custom Account and User IDs directly in dev mode', async ()
     ),
   )
 })
-
-it.each(['ldap', 'oidc'] as const)(
-  'renders fixed read-only Account and User badges in %s mode',
-  (mode) => {
-    state.serverMode = mode
-    state.role = 'user'
-    mount()
-    expect(
-      screen.queryByRole('button', { name: 'scope.switchAccount' }),
-    ).toBeNull()
-    expect(
-      screen.queryByRole('button', { name: 'scope.switchUser' }),
-    ).toBeNull()
-    expect(screen.getByText('team-a')).toBeTruthy()
-    expect(screen.getByText('alice')).toBeTruthy()
-  },
-)

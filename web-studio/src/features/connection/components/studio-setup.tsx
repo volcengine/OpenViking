@@ -28,12 +28,6 @@ import {
   isValidConnectionUrl,
 } from '#/features/connection/lib/profiles'
 import { setUserLanguage } from '#/i18n/core'
-import {
-  decodeBasicAuthUsername,
-  encodeBasicAuthToken,
-  inspectJwtExpiry,
-  normalizeOidcToken,
-} from '#/shared/lib/auth-credentials'
 import { PLAIN_INPUT_PROPS } from '#/shared/lib/form-input'
 import type { ServerAuthMode } from '#/shared/types/auth'
 import { Button } from '#/shared/ui/button'
@@ -100,10 +94,6 @@ function newConnectionDraft(
     accountId: 'default',
     userId: 'default',
   }
-}
-
-function formatRemainingMinutes(ms: number): number {
-  return Math.max(1, Math.ceil(ms / 60_000))
 }
 
 export function StudioSetup({
@@ -176,19 +166,7 @@ export function StudioSetup({
     }
     return newConnectionDraft('opensource')
   })
-  const [detectedMode, setDetectedMode] = useState<ServerAuthMode | null>(() =>
-    initialProfile?.connection.serviceSelection === 'opensource'
-      ? (initialProfile.connection.authMode ?? null)
-      : null,
-  )
-  const [ldapUsername, setLdapUsername] = useState(() =>
-    initialProfile?.connection.authMode === 'ldap'
-      ? decodeBasicAuthUsername(initialProfile.connection.apiKey) ||
-        initialProfile.connection.userId ||
-        ''
-      : '',
-  )
-  const [ldapPassword, setLdapPassword] = useState('')
+  const [detectedMode, setDetectedMode] = useState<ServerAuthMode | null>(null)
   const newDraftsRef = useRef<
     Partial<Record<(typeof PROVIDERS)[number][0], ConnectionDraft>>
   >({})
@@ -268,24 +246,23 @@ export function StudioSetup({
   }, [draft.serviceSelection, draft.baseUrl])
   const effectiveMode: ServerAuthMode | null =
     draft.serviceSelection === 'opensource'
-      ? (draft.authMode ?? detectedMode)
+      ? (detectedMode ?? draft.authMode ?? null)
       : null
+  const unsupportedModeKey =
+    effectiveMode === 'ldap'
+      ? 'unsupportedLdapMode'
+      : effectiveMode === 'oidc'
+        ? 'unsupportedOidcMode'
+        : null
+  const isUnsupportedMode = Boolean(unsupportedModeKey)
   const isTrustedControlActive =
     controlVerified && effectiveMode === 'trusted' && Boolean(draft.adminApiKey)
-  const oidcExpiry =
-    effectiveMode === 'oidc' && draft.apiKey.trim()
-      ? inspectJwtExpiry(draft.apiKey)
-      : null
   const connectDescriptionKey =
     effectiveMode === 'dev'
       ? 'connectDescriptionDev'
       : effectiveMode === 'trusted'
         ? 'connectDescriptionTrusted'
-        : effectiveMode === 'ldap'
-          ? 'connectDescriptionLdap'
-          : effectiveMode === 'oidc'
-            ? 'connectDescriptionOidc'
-            : 'connectDescription'
+        : 'connectDescription'
   const language = (i18n.resolvedLanguage ?? i18n.language).startsWith('zh')
     ? 'zh-CN'
     : 'en'
@@ -332,13 +309,7 @@ export function StudioSetup({
               .connection,
           )
     setDraft(nextConnection)
-    setDetectedMode(
-      provider === 'opensource' ? (nextConnection.authMode ?? null) : null,
-    )
-    setLdapUsername(
-      nextConnection.authMode === 'ldap' ? nextConnection.userId || '' : '',
-    )
-    setLdapPassword('')
+    setDetectedMode(null)
     setVerified(null)
     setError('')
   }
@@ -379,11 +350,7 @@ export function StudioSetup({
               .connection,
           )
     setDraft(nextDraft)
-    setDetectedMode(
-      provider === 'opensource' ? (nextDraft.authMode ?? null) : null,
-    )
-    setLdapUsername(nextDraft.authMode === 'ldap' ? nextDraft.userId || '' : '')
-    setLdapPassword('')
+    setDetectedMode(null)
     setVerified(null)
     setError('')
   }
@@ -429,42 +396,15 @@ export function StudioSetup({
       keyInputRef.current?.focus()
       return
     }
-    let submissionDraft: ConnectionDraft = draft
-    if (effectiveMode === 'ldap') {
-      if (!ldapUsername.trim() || !ldapPassword) {
-        setError(t('ldapCredentialsRequired'))
-        return
-      }
-      submissionDraft = {
-        ...draft,
-        authMode: 'ldap',
-        apiKey: encodeBasicAuthToken(ldapUsername.trim(), ldapPassword),
-        adminApiKey: '',
-      }
-    } else if (effectiveMode === 'oidc') {
-      const normalizedToken = normalizeOidcToken(draft.apiKey)
-      if (!normalizedToken) {
-        setError(t('keyRequired'))
-        keyInputRef.current?.focus()
-        return
-      }
-      if (inspectJwtExpiry(normalizedToken).expired) {
-        setError(t('oidcTokenExpired'))
-        keyInputRef.current?.focus()
-        return
-      }
-      submissionDraft = {
-        ...draft,
-        authMode: 'oidc',
-        apiKey: normalizedToken,
-        adminApiKey: '',
-      }
-    } else if (effectiveMode) {
-      submissionDraft = {
-        ...draft,
-        authMode: effectiveMode,
-      }
+    if (unsupportedModeKey) {
+      return
     }
+    const submissionDraft: ConnectionDraft = effectiveMode
+      ? {
+          ...draft,
+          authMode: effectiveMode,
+        }
+      : draft
     const controller = new AbortController()
     const connectionRevision = connectionRevisionRef.current
     abortRef.current = controller
@@ -504,27 +444,36 @@ export function StudioSetup({
       if (!controller.signal.aborted) {
         if (
           err instanceof StudioSetupError &&
-          err.code === 'ldapCredentialsRequired'
+          (err.code === 'unsupportedLdapMode' ||
+            err.code === 'unsupportedOidcMode')
         ) {
-          setDetectedMode('ldap')
+          setDetectedMode(err.code === 'unsupportedLdapMode' ? 'ldap' : 'oidc')
+          setError('')
+          return
         }
+        let openingTrustedDirectory = false
         if (
           err instanceof StudioSetupRequestError &&
           err.verifiedControlConnection &&
           connectionRevision === connectionRevisionRef.current
         ) {
+          openingTrustedDirectory =
+            err.verifiedControlConnection.authMode === 'trusted' &&
+            !(controlVerified && directoryOpen)
           setDetectedMode(err.verifiedControlConnection.authMode ?? 'trusted')
           setDraft(err.verifiedControlConnection)
           setControlVerified(true)
           setDirectoryOpen(true)
         }
-        setError(
-          err instanceof StudioSetupError
-            ? t(err.code)
-            : err instanceof StudioSetupRequestError
-              ? err
-              : new StudioSetupRequestError('data', err, submissionDraft),
-        )
+        if (!openingTrustedDirectory) {
+          setError(
+            err instanceof StudioSetupError
+              ? t(err.code)
+              : err instanceof StudioSetupRequestError
+                ? err
+                : new StudioSetupRequestError('data', err, submissionDraft),
+          )
+        }
       }
     } finally {
       if (abortRef.current === controller) {
@@ -720,76 +669,20 @@ export function StudioSetup({
                 >
                   {t('trustedControlVerified')}
                 </p>
-              ) : effectiveMode === 'ldap' ? (
-                <>
-                  <div className="setup-field">
-                    <label htmlFor="setup-ldap-username">
-                      {t('ldapUsernameLabel')}
-                    </label>
-                    <Input
-                      id="setup-ldap-username"
-                      name="ldapUsername"
-                      type="text"
-                      placeholder={t('ldapUsernamePlaceholder')}
-                      value={ldapUsername}
-                      onChange={(event) => {
-                        setLdapUsername(event.target.value)
-                        setVerified(null)
-                        setError('')
-                      }}
-                      {...PLAIN_INPUT_PROPS}
-                      autoComplete="username"
-                    />
-                  </div>
-                  <div className="setup-field">
-                    <label htmlFor="setup-ldap-password">
-                      {t('ldapPasswordLabel')}
-                    </label>
-                    <div className="setup-key-input">
-                      <Input
-                        ref={keyInputRef}
-                        id="setup-ldap-password"
-                        name="ldapPassword"
-                        type={showKey ? 'text' : 'password'}
-                        placeholder={t('ldapPasswordPlaceholder')}
-                        value={ldapPassword}
-                        onChange={(event) => {
-                          setLdapPassword(event.target.value)
-                          setVerified(null)
-                          setError('')
-                        }}
-                        {...PLAIN_INPUT_PROPS}
-                        autoComplete="current-password"
-                      />
-                      <button
-                        type="button"
-                        aria-label={t(
-                          showKey ? 'hideLdapPassword' : 'showLdapPassword',
-                        )}
-                        aria-pressed={showKey}
-                        onClick={() => setShowKey((show) => !show)}
-                      >
-                        {showKey ? (
-                          <EyeOffIcon aria-hidden="true" />
-                        ) : (
-                          <img src={eyeIcon} alt="" />
-                        )}
-                      </button>
-                    </div>
-                    <p className="mt-1.5 text-xs text-muted-foreground">
-                      {t('ldapSessionHint')}
-                    </p>
-                  </div>
-                </>
+              ) : unsupportedModeKey ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-5 text-amber-800 dark:text-amber-300"
+                >
+                  {t(unsupportedModeKey)}
+                </p>
               ) : (
                 <div className="setup-field">
                   <label htmlFor="setup-key">
                     {t(
                       effectiveMode === 'trusted'
                         ? 'trustedKeyLabel'
-                        : effectiveMode === 'oidc'
-                          ? 'oidcTokenLabel'
-                          : 'keyLabel',
+                        : 'keyLabel',
                     )}
                   </label>
                   <div className="setup-key-input">
@@ -801,15 +694,10 @@ export function StudioSetup({
                       placeholder={t(
                         effectiveMode === 'trusted'
                           ? 'trustedKeyPlaceholder'
-                          : effectiveMode === 'oidc'
-                            ? 'oidcTokenPlaceholder'
-                            : 'keyPlaceholder',
+                          : 'keyPlaceholder',
                       )}
                       value={draft.apiKey}
-                      aria-invalid={
-                        error === t('keyRequired') ||
-                        Boolean(oidcExpiry?.expired)
-                      }
+                      aria-invalid={error === t('keyRequired')}
                       aria-describedby={
                         error === t('keyRequired')
                           ? 'setup-key-error'
@@ -834,31 +722,6 @@ export function StudioSetup({
                       )}
                     </button>
                   </div>
-                  {oidcExpiry?.hasExp ? (
-                    <p
-                      role={oidcExpiry.expired ? 'alert' : 'status'}
-                      className={`mt-1.5 text-xs ${
-                        oidcExpiry.expired
-                          ? 'text-destructive'
-                          : oidcExpiry.expiringSoon
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-muted-foreground'
-                      }`}
-                    >
-                      {oidcExpiry.expired
-                        ? t('oidcTokenExpired')
-                        : t(
-                            oidcExpiry.expiringSoon
-                              ? 'oidcTokenExpiringSoon'
-                              : 'oidcTokenValidFor',
-                            {
-                              minutes: formatRemainingMinutes(
-                                oidcExpiry.remainingMs ?? 0,
-                              ),
-                            },
-                          )}
-                    </p>
-                  ) : null}
                   {error === t('keyRequired') ? (
                     <p
                       id="setup-key-error"
@@ -872,8 +735,7 @@ export function StudioSetup({
               )}
               {draft.serviceSelection === 'opensource' &&
               !controlVerified &&
-              effectiveMode !== 'ldap' &&
-              effectiveMode !== 'oidc' ? (
+              !isUnsupportedMode ? (
                 <div>
                   <button
                     type="button"
@@ -997,7 +859,11 @@ export function StudioSetup({
               </p>
             ) : null}
 
-            <Button type="submit" className="setup-submit" disabled={busy}>
+            <Button
+              type="submit"
+              className="setup-submit"
+              disabled={busy || isUnsupportedMode}
+            >
               {busy ? (
                 <Loader2Icon
                   aria-hidden="true"

@@ -9,28 +9,16 @@ export default {
   connectDescriptionDev: '开发模式无需 API Key，可直接连接本地服务进入工作台。',
   connectDescriptionTrusted:
     '可信模式使用服务端 Root API Key 连接，并按所选空间与用户身份访问数据。',
-  connectDescriptionLdap: '使用企业 LDAP 账号和密码登录 OpenViking。',
-  connectDescriptionOidc: '粘贴 OIDC 访问令牌（JWT）以完成认证并进入工作台。',
   devNoKeyHint:
     '已识别开发（dev）模式，无需填写 API Key，可直接连接；如需指定非默认空间或用户，可展开下方高级选项。',
   trustedKeyLabel: 'Root API Key',
   trustedKeyPlaceholder: '请输入服务端的 Root API Key',
   trustedControlVerified:
     '已识别可信（trusted）模式，Root API Key 已生效，在下方选择空间和用户即可进入。',
-  ldapUsernameLabel: 'LDAP 用户名',
-  ldapUsernamePlaceholder: '请输入 LDAP 用户名',
-  ldapPasswordLabel: '密码',
-  ldapPasswordPlaceholder: '请输入 LDAP 密码',
-  showLdapPassword: '显示密码',
-  hideLdapPassword: '隐藏密码',
-  ldapSessionHint:
-    '凭据仅加密保存在当前标签页会话中，不会写入 localStorage，关闭标签页自动清除。',
-  ldapCredentialsRequired: '请输入 LDAP 用户名和密码后重试。',
-  oidcTokenLabel: '访问令牌（JWT）',
-  oidcTokenPlaceholder: '粘贴 JWT 访问令牌（支持带或不带 Bearer 前缀）',
-  oidcTokenValidFor: '令牌有效期剩余约 {{minutes}} 分钟。',
-  oidcTokenExpiringSoon: '令牌即将过期（剩余约 {{minutes}} 分钟）。',
-  oidcTokenExpired: '该 OIDC 令牌已过期，请重新粘贴有效的访问令牌。',
+  unsupportedLdapMode:
+    '该服务启用了 LDAP 认证，当前 Web Studio 仅支持 api_key、trusted 和 dev 模式，暂不支持 LDAP 登录。',
+  unsupportedOidcMode:
+    '该服务启用了 OIDC 认证，当前 Web Studio 仅支持 api_key、trusted 和 dev 模式，暂不支持 OIDC 登录。',
   privateDeployment: '私有化部署',
   hostedService: '火山服务',
   addressPlaceholder: '如：http://your-server:1933',

@@ -15,10 +15,9 @@ export function createConnectionHealthHeaders(
   const auth = resolveApiKeyAuth(
     connection.baseUrl,
     connection.serviceSelection,
-    effectiveMode,
   )
   const apiKey =
-    auth === 'bearer' || auth === 'basic'
+    auth === 'bearer'
       ? connection.apiKey
       : effectiveMode === 'trusted'
         ? connection.adminApiKey || connection.apiKey
@@ -27,14 +26,14 @@ export function createConnectionHealthHeaders(
           : connection.adminApiKey || connection.apiKey
   if (!apiKey && effectiveMode !== 'dev') return headers
   if (apiKey) Object.assign(headers, createApiKeyHeaders(apiKey, auth))
-  const skipIdentityHeaders = auth === 'bearer' || auth === 'basic'
+  const isHosted = auth === 'bearer'
   const assertedIdentity = !(
     effectiveMode === 'trusted' && credential === 'control'
   )
-  if (!skipIdentityHeaders && assertedIdentity && connection.accountId) {
+  if (!isHosted && assertedIdentity && connection.accountId) {
     headers['X-OpenViking-Account'] = connection.accountId
   }
-  if (!skipIdentityHeaders && assertedIdentity && connection.userId) {
+  if (!isHosted && assertedIdentity && connection.userId) {
     headers['X-OpenViking-User'] = connection.userId
   }
   return headers

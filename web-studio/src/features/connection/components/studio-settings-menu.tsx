@@ -4,7 +4,6 @@ import { StudioVersion } from '#/features/connection/components/studio-version'
 import type { ConnectionDraft } from '#/features/connection/lib/types'
 import { setUserLanguage } from '#/i18n/core'
 import { validateFilesystemSearch } from '#/shared/lib/filesystem-search'
-import { inspectJwtExpiry } from '#/shared/lib/auth-credentials'
 import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
 import { cn } from '#/shared/lib/utils'
 import type { ServerMode } from '#/shared/types/auth'
@@ -130,10 +129,6 @@ export function StudioSettingsMenu({
   const usesApiKey =
     (provider === 'volcengine' || serverMode === 'api_key') &&
     Boolean(showUser ? connection.apiKey : connection.adminApiKey)
-  const oidcExpiry =
-    serverMode === 'oidc' && connection.apiKey
-      ? inspectJwtExpiry(connection.apiKey)
-      : null
   const [open, setOpen] = React.useState(false)
   const language = (i18n.resolvedLanguage ?? i18n.language).startsWith('zh')
     ? 'zh-CN'
@@ -197,37 +192,6 @@ export function StudioSettingsMenu({
             {usesApiKey ? (
               <p className="text-[13px] text-muted-foreground">
                 {t('studioSettings.apiKeySignIn')}
-              </p>
-            ) : serverMode === 'oidc' ? (
-              <>
-                <p className="text-[13px] text-muted-foreground">
-                  {t('studioSettings.oidcSignIn')}
-                </p>
-                {oidcExpiry?.hasExp ? (
-                  <p
-                    className={cn(
-                      'text-xs',
-                      oidcExpiry.expired
-                        ? 'text-destructive'
-                        : oidcExpiry.expiringSoon
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-muted-foreground',
-                    )}
-                  >
-                    {oidcExpiry.expired
-                      ? t('studioSettings.oidcExpired')
-                      : t('studioSettings.oidcExpiresIn', {
-                          minutes: Math.max(
-                            1,
-                            Math.ceil((oidcExpiry.remainingMs ?? 0) / 60_000),
-                          ),
-                        })}
-                  </p>
-                ) : null}
-              </>
-            ) : serverMode === 'ldap' ? (
-              <p className="text-[13px] text-muted-foreground">
-                {t('studioSettings.ldapSignIn')}
               </p>
             ) : activeProfile && activeProfile.name !== identityName ? (
               <p className="truncate text-xs text-muted-foreground">

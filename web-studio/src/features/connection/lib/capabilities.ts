@@ -27,7 +27,6 @@ export async function fetchStudioCapability(
   const auth = resolveApiKeyAuth(
     connection.baseUrl,
     connection.serviceSelection,
-    connection.authMode,
   )
   try {
     // Capture credentials with the query's scope. A mutable global client

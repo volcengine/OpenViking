@@ -87,10 +87,6 @@ const workspace = {
     studioSettings: {
       switchAccount: '切换账号',
       apiKeySignIn: '通过 API Key 登录',
-      oidcSignIn: '通过 OIDC 令牌登录',
-      oidcExpiresIn: '令牌剩余约 {{minutes}} 分钟',
-      oidcExpired: '令牌已过期，请重新粘贴',
-      ldapSignIn: '通过 LDAP 账号登录',
       connections: '已保存的连接',
       addConnection: '添加连接',
       manageConnections: '管理连接',
