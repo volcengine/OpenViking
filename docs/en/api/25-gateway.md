@@ -413,7 +413,7 @@ An error the gateway produces on a model route (`/gateway/v1/*`, `/gateway/api/v
 | 400 | `peer_invalid` | gateway | `X-OpenViking-Actor-Peer` is not a valid peer ID. |
 | 403 | `policy_unavailable` | gateway | The key's context profile no longer exists. |
 | 403 | `upstream_url_not_allowed` | gateway | `X-OpenViking-Upstream-URL` names no upstream bound to the key. |
-| 403 | `upstream_address_blocked` | gateway | With `upstream_egress: public`, the upstream is not `https`, or its address is blocked by the [upstream address policy](../gateway/11-security-and-data.md#upstream-egress) |
+| 403 | `upstream_address_blocked` | gateway | With `upstream_egress: public`, the upstream is not `https`, or its address is blocked by the [upstream address policy](../gateway/11-security-and-data.md#upstream-egress); nothing is sent. |
 | 404 | `no_matching_upstream` | gateway | No enabled upstream bound to the key serves this protocol and model. |
 | 404 | `upstream_endpoint_mismatch` | gateway | The upstream is an exact endpoint for another path. |
 | 404, 403 | `response_unknown`, `response_upstream_disallowed` | gateway | The stored Responses response is not this key's, or its upstream is no longer allowed. |
