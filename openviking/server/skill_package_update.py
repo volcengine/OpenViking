@@ -44,6 +44,6 @@ async def clear_skill_package_contents(
             ctx=ctx,
             lease_ref=lease_ref,
         )
-    await viking_fs._delete_from_vector_store(
-        [root_uri, f"{root_uri}/SKILL.md"], ctx=ctx, preserve_item_root=root_uri
-    )
+    # Keep root_uri L0/L1 in place so add_skill overwrites them via MERGE without
+    # dropping root-level metadata (Item declaration, ACL, tags).
+    await viking_fs._delete_from_vector_store([f"{root_uri}/SKILL.md"], ctx=ctx)

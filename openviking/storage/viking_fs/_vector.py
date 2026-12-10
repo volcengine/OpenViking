@@ -25,7 +25,6 @@ class _VectorMixin:
         ctx: Optional[RequestContext] = None,
         *,
         recursive: bool = False,
-        preserve_item_root: str | None = None,
     ) -> None:
         """Delete records with specified URIs from vector store.
 
@@ -37,12 +36,10 @@ class _VectorMixin:
         real_ctx = self._ctx_or_default(ctx)
 
         try:
-            options: dict[str, Any] = {}
             if recursive:
-                options["recursive"] = True
-            if preserve_item_root:
-                options["preserve_item_root"] = preserve_item_root
-            await vector_store.delete_uris(real_ctx, uris, **options)
+                await vector_store.delete_uris(real_ctx, uris, recursive=True)
+            else:
+                await vector_store.delete_uris(real_ctx, uris)
             for uri in uris:
                 logger.debug("Deleted from vector store: %s", safe_uri_for_log(str(uri)))
         except Exception as e:

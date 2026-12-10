@@ -27,33 +27,35 @@ def validate_search_args(
     limit: int,
     search_as_item: bool = False,
 ) -> Optional[Dict[str, Any]]:
-    """Validate and normalize one request's ``args`` map.
-
-    ``limit`` is the effective recall limit of the request (``node_limit`` when
-    supplied, otherwise ``limit``); ``post_process_input_limit`` may not be
-    smaller, because the engine feeds at least the recall top-k into
-    post-processing.
-    """
+    """Validate and normalize one request's ``args`` map."""
     if args is None:
         return None
     if not isinstance(args, Mapping):
         raise ValueError("args must be an object")
-    if search_as_item:
-        if "aggregation" in args and args["aggregation"] not in ("max", "sum"):
-            raise ValueError("args.aggregation must be max or sum")
-        if search_type != "keywords" and not (args.keys() - {"aggregation"}):
-            return dict(args)
-    if search_type != "keywords":
+
+    if search_type == "keywords":
+        allowed = (
+            (*KEYWORDS_SEARCH_ARG_KEYS, "aggregation")
+            if search_as_item
+            else KEYWORDS_SEARCH_ARG_KEYS
+        )
+    elif search_as_item:
+        allowed = ("aggregation",)
+    else:
         raise ValueError("args are only supported when search_type='keywords'")
 
-    allowed = (
-        (*KEYWORDS_SEARCH_ARG_KEYS, "aggregation") if search_as_item else KEYWORDS_SEARCH_ARG_KEYS
-    )
     unknown = sorted(set(args) - set(allowed))
     if unknown:
+        if search_type != "keywords":
+            raise ValueError("args are only supported when search_type='keywords'")
         raise ValueError(f"unknown args keys: {', '.join(unknown)}; allowed: {', '.join(allowed)}")
 
     normalized = dict(args)
+    if "aggregation" in normalized and normalized["aggregation"] not in ("max", "sum"):
+        raise ValueError("args.aggregation must be max or sum")
+    if search_type != "keywords":
+        return normalized
+
     if "bm25_k1" in normalized:
         bm25_k1 = _finite_number(normalized["bm25_k1"], "args.bm25_k1")
         if bm25_k1 <= 0:
