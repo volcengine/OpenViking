@@ -5,7 +5,7 @@
 ## Quick Start
 
 ```bash
-python examples/openclaw-plugin/ov-healthcheck.py
+python examples/openclaw-plugin/health_check_tools/ov-healthcheck.py
 ```
 
 No extra dependencies — standard library only. Addresses and tokens are auto-discovered from `openclaw.json`.

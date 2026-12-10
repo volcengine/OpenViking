@@ -5,7 +5,7 @@
 ## 快速开始
 
 ```bash
-python examples/openclaw-plugin/ov-healthcheck.py
+python examples/openclaw-plugin/health_check_tools/ov-healthcheck.py
 ```
 
 只依赖 Python 标准库。地址和 token 会从 `openclaw.json` 自动读取。
