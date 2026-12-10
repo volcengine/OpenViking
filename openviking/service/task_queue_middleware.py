@@ -209,13 +209,14 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                 raise TaskWorkRejected(started.message or started.code.value)
             if started.delivery_generation is not None:
                 bind_execution()
-                # 覆盖在 SQL 领取前后暂停的旧进程，启动业务前复查原回执。
-                await ctx.ensure_current()
             enqueued_work: list[tuple[str, str]] = []
             registering = True
             await self._tracker.register_running_task(
                 metadata.task_id, work_id=metadata.work_id, **owner
             )
+            if started.delivery_generation is not None:
+                # 登记也可能等待；完成后复查原回执，避免旧进程启动业务。
+                await ctx.ensure_current()
             with bind_task_context(
                 metadata.task_id,
                 metadata.account_id,

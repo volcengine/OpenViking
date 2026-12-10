@@ -230,15 +230,33 @@ def process_context(token, check=None):
 
 
 @pytest.mark.asyncio
-async def test_paused_claim_is_checked_before_handler_and_new_owner_progresses(store, monkeypatch):
+@pytest.mark.parametrize("takeover_at", ["claim", "registration"])
+async def test_paused_claim_is_checked_before_handler_and_new_owner_progresses(
+    store, monkeypatch, takeover_at
+):
     tracker = TaskTracker(store)
     monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
     middleware = TaskWorkQueueMiddleware()
     handler = AsyncMock(return_value=ProcessResult.success())
-    stale_check = AsyncMock(side_effect=StaleTaskExecution("Redis owner replaced"))
+    replaced = takeover_at == "claim"
+    register = tracker.register_running_task
+
+    async def register_with_takeover(*args, **kwargs):
+        nonlocal replaced
+        await register(*args, **kwargs)
+        replaced = True
+
+    async def check_delivery():
+        if replaced:
+            raise StaleTaskExecution("Redis owner replaced")
+
+    if takeover_at == "registration":
+        monkeypatch.setattr(tracker, "register_running_task", register_with_takeover)
+    stale_check = AsyncMock(side_effect=check_delivery)
     with pytest.raises(StaleTaskExecution):
         await middleware.process(process_context("old", stale_check), handler)
     handler.assert_not_awaited()
+    monkeypatch.setattr(tracker, "register_running_task", register)
     await middleware.process(process_context("new", AsyncMock()), handler)
     handler.assert_awaited_once()
     assert (await store.get_work("task", "work", **OWNER)).delivery_generation == 2
