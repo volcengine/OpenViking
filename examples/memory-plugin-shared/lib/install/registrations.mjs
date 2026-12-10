@@ -377,6 +377,7 @@ const STRING_FORMS = {
   codebuddy: { posix: "sh", win32: "powershell" },
   qoder: { posix: "sh", win32: "sh" },
   copilot: { posix: "sh", win32: "sh" },
+  mcode: { posix: "sh", win32: "sh" },
   // ZCode's command runner goes through %ComSpec%; on win32 every hook uses the process form.
   zcode: { posix: "sh", win32: "cmd" },
 };
@@ -449,7 +450,7 @@ function defaults(host, { os, home, ovHome, clientId }) {
   };
 }
 
-const CONFIG_KIND = { cursor: "cursor", trae: "trae", "trae-cn": "trae", zcode: "zcode", copilot: "copilot" };
+const CONFIG_KIND = { cursor: "cursor", trae: "trae", "trae-cn": "trae", zcode: "zcode", copilot: "copilot", mcode: "mcode" };
 const MARKETPLACE_LABEL = { codebuddy: "CodeBuddy Code", qoder: "Qoder CLI" };
 
 /**
