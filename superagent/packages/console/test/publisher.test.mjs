@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import nodeTest from 'node:test';
+import { findExecutable } from '../../daemon/src/platform/index.mjs';
 // The Windows preview does not ship the console (docs/windows.md), so its
 // suite has no Windows behavior to measure. Keep the same cases for POSIX.
 const test = (name, ...rest) => {
@@ -18,6 +19,7 @@ const test = (name, ...rest) => {
 };
 import { activateRelease, ensureShortLauncher, publishLatestRelease } from '../src/publisher.mjs';
 import { tryDeployLock } from '../src/deploy-lock.mjs';
+import { hostPlatform, upgradeMode } from '../src/artifacts.mjs';
 
 const BASE = 'https://releases.example/superagent';
 const GITHUB = 'https://github.example/releases/download';
@@ -31,12 +33,13 @@ function bucket(t) {
   const requests = [];
   // Published to TOS and, unless `on` says otherwise, to GitHub Releases too;
   // `corrupt` names the hosts whose manifest lists a wrong checksum (true: all).
-  const publish = (version, { platform = 'linux-x64', corrupt = false, inner = {}, on = ['tos', 'github'] } = {}) => {
+  const publish = (version, { platform = 'linux-x64', corrupt = false, inner = {}, on = ['tos', 'github'], stage } = {}) => {
     const work = path.join(root, 'build', version);
     const directory = path.join(work, `superagent-${version}-${platform}`);
     fs.mkdirSync(path.join(directory, 'node', 'bin'), { recursive: true });
     fs.writeFileSync(path.join(directory, 'ecosystem.config.cjs'), 'module.exports = {};\n');
     fs.writeFileSync(path.join(directory, 'release.json'), JSON.stringify({ version, platform, commit: `c-${version}`, ...inner }));
+    stage?.(directory);
     const archive = path.join(work, 'archive.tar.gz');
     execFileSync('tar', ['-czf', archive, '-C', work, path.basename(directory)]);
     const bytes = fs.readFileSync(archive);
@@ -44,9 +47,9 @@ function bucket(t) {
       const bad = corrupt === true || (Array.isArray(corrupt) && corrupt.includes(host));
       const sha256 = createHash('sha256').update(bad ? 'other' : bytes).digest('hex');
       const directory = host === 'tos' ? `${BASE}/releases/${version}` : `${GITHUB}/openviking-superagent@${version}`;
-      objects.set(`${directory}/superagent-${version}-linux-x64.tar.gz`, bytes);
+      objects.set(`${directory}/superagent-${version}-${platform}.tar.gz`, bytes);
       objects.set(`${directory}/release.json`, Buffer.from(JSON.stringify({
-        version, commit: `c-${version}`, files: { 'linux-x64': { name: `superagent-${version}-linux-x64.tar.gz`, sha256, size: bytes.length } },
+        version, commit: `c-${version}`, files: { [platform]: { name: `superagent-${version}-${platform}.tar.gz`, sha256, size: bytes.length } },
       })));
       objects.set(host === 'tos' ? `${BASE}/latest` : `${GITHUB}/openviking-superagent-latest/latest`, Buffer.from(`${version}\n`));
     }
@@ -62,7 +65,7 @@ function bucket(t) {
   fs.mkdirSync(baseDir, { recursive: true });
   const smoked = [];
   const options = {
-    baseDir, env: { OV_SUPERAGENT_DOWNLOAD_BASE: BASE }, platformId: 'linux-x64', fetchImpl,
+    baseDir, env: { OV_SUPERAGENT_DOWNLOAD_BASE: BASE }, hostId: 'linux-x64', fetchImpl,
     smokeTestImpl: async (release) => { smoked.push(release); },
   };
   const current = () => fs.realpathSync(path.join(baseDir, 'current'));
@@ -77,7 +80,8 @@ test('installs the latest release, then reuses it until a newer one is published
   assert.equal(first.version, '0.5.0');
   assert.equal(first.commit, 'c-0.5.0');
   assert.equal(b.current(), path.join(b.baseDir, 'releases', '0.5.0'));
-  assert.deepEqual(b.smoked, [first.release]);
+  assert.equal(b.smoked.length, 1);
+  assert.match(path.basename(b.smoked[0]), /^superagent-0\.5\.0-linux-x64$/);
   assert.deepEqual(fs.readdirSync(path.join(b.baseDir, 'releases')), ['0.5.0'], 'no download or pending directory is left');
 
   const again = await publishLatestRelease(b.options);
@@ -89,6 +93,62 @@ test('installs the latest release, then reuses it until a newer one is published
   assert.equal(next.published, true);
   assert.equal(b.current(), path.join(b.baseDir, 'releases', '0.6.0'));
   assert.equal(fs.realpathSync(path.join(b.baseDir, 'rollback')), first.release);
+});
+
+test('Termux upgrades from the verified Linux arm64 archive and runs checks with native launchers', async t => {
+  const b = bucket(t);
+  assert.throws(() => hostPlatform('termux-arm64'), /no OpenViking SuperAgent build/);
+  assert.equal(upgradeMode('termux-arm64'), 'release');
+  assert.throws(() => upgradeMode('termux-x64'), /no automatic upgrade path/);
+  const tools = path.join(b.root, 'tools');
+  const nativeShell = path.join(tools, 'sh');
+  const pm2Body = 'printf "PM2 fixture\\n"\n';
+  fs.mkdirSync(tools);
+  const shell = findExecutable('sh');
+  assert.ok(shell);
+  fs.symlinkSync(shell, nativeShell);
+  fs.writeFileSync(path.join(tools, 'lark-cli'), `#!${nativeShell}\nprintf "lark-cli version 1.0.99\\n"\n`, { mode: 0o755 });
+  const stage = (directory) => {
+    fs.mkdirSync(path.join(directory, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(directory, 'bin', 'pm2'), `#!/bin/sh\n${pm2Body}`, { mode: 0o755 });
+    fs.writeFileSync(path.join(directory, 'node', 'bin', 'node'), 'bundled Linux binary fixture');
+  };
+  b.publish('0.5.0', { platform: 'linux-arm64', stage });
+  const options = {
+    ...b.options,
+    hostId: 'termux-arm64',
+    env: { ...b.options.env, PATH: `${tools}:${process.env.PATH}` },
+    smokeTestImpl: async (release, { env }) => {
+      b.smoked.push(release);
+      const node = path.join(release, 'node', 'bin', 'node');
+      const pm2 = path.join(release, 'bin', 'pm2');
+      assert.equal(fs.readlinkSync(node), process.execPath);
+      assert.equal(fs.readFileSync(pm2, 'utf8'), `#!${nativeShell}\n${pm2Body}`);
+      assert.equal(execFileSync(pm2, { env, encoding: 'utf8' }), 'PM2 fixture\n');
+    },
+  };
+  const first = await publishLatestRelease(options);
+  assert.equal(first.published, true);
+  assert.equal(b.current(), first.release);
+  assert.equal((await publishLatestRelease(options)).published, false);
+  assert.deepEqual(b.requests.filter(({ url }) => url.endsWith('.tar.gz')).map(({ url }) => url), [
+    `${BASE}/releases/0.5.0/superagent-0.5.0-linux-arm64.tar.gz`,
+  ]);
+
+  b.publish('0.6.0', { platform: 'linux-arm64', stage });
+  const next = await publishLatestRelease(options);
+  const rollback = path.join(b.baseDir, 'rollback');
+  assert.equal(fs.realpathSync(rollback), first.release);
+
+  // A bad staged copy of a version already kept for rollback cannot replace it.
+  b.publish('0.5.0', { platform: 'linux-arm64', stage });
+  await assert.rejects(publishLatestRelease({
+    ...options, smokeTestImpl: async () => { throw new Error('native Pi check failed'); },
+  }), /native Pi check failed/);
+  assert.equal(b.current(), next.release);
+  assert.equal(fs.realpathSync(rollback), first.release);
+  assert.equal(fs.readlinkSync(path.join(first.release, 'node', 'bin', 'node')), process.execPath);
+  assert.deepEqual(fs.readdirSync(path.join(b.baseDir, 'releases')).sort(), ['0.5.0', '0.6.0']);
 });
 
 test('a release that fails its checksum or smoke test never becomes current', async (t) => {
