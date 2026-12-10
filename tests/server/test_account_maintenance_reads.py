@@ -40,9 +40,9 @@ class ReadSession:
     async def __aexit__(self, *args):
         self.session.close()
 
-    async def execute(self, statement):
+    async def execute(self, statement, parameters=None):
         self.queries.append(statement)
-        return self.session.execute(statement)
+        return self.session.execute(statement, parameters)
 
     async def scalar(self, statement):
         self.queries.append(statement)
@@ -121,6 +121,47 @@ def authority():
         yield SimpleNamespace(store=store, engine=engine, queries=queries)
     finally:
         engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["file", "sql"])
+@pytest.mark.parametrize("operation", ["create_group", "add_member", "remove_member"])
+@pytest.mark.parametrize("length", [255, 256])
+async def test_restore_group_identifier_length_matches_backends(
+    authority, backend, operation, length
+):
+    if backend == "file":
+        store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
+        await store.load()
+        await store.create_account_with_api_key("acme", "alice", "alice-key")
+    else:
+        store = authority.store
+        with authority.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "ALTER TABLE ov_accounts_groups ADD COLUMN created_at DATETIME"
+            )
+    record = {"group_id": "g" * length}
+    if operation != "create_group":
+        record["user_id"] = "alice"
+    try:
+        if length == 256:
+            before = await store.export_account_state("acme")
+            with pytest.raises(InvalidArgumentError, match="group_id must not exceed 255"):
+                await store.restore_batch("acme", operation, [record])
+            assert await store.export_account_state("acme") == before
+        else:
+            if operation != "create_group":
+                await store.restore_batch(
+                    "acme", "create_group", [{"group_id": record["group_id"]}]
+                )
+            if operation == "remove_member":
+                await store.restore_batch("acme", "add_member", [record])
+            await store.restore_batch("acme", operation, [record])
+            groups = (await store.export_account_state("acme"))["groups"]
+            assert groups[record["group_id"]] == (["alice"] if operation == "add_member" else [])
+    finally:
+        if backend == "file":
+            await store.close()
 
 
 @pytest.mark.asyncio
