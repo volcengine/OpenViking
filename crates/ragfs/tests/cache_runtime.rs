@@ -1,8 +1,10 @@
 use bytes::Bytes;
 use ragfs::cache_runtime::{
     CacheError, CacheRuntime, Expiration, ListDirection, ListInsertPosition, ListInsertRequest,
-    ListMoveRequest, MemoryMockProvider, ScriptRequest, SetCondition, SetOptions, SetResult,
+    ListMoveRequest, MemoryMockProvider, RedisProviderConfig, ScoredMember, SetCondition,
+    SetOptions, SetResult, ScriptRequest, ZAddCondition, ZAddOptions,
 };
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -58,6 +60,69 @@ async fn async_runtime_supports_the_primitive_contract() {
             .unwrap(),
         vec![None, None, None]
     );
+}
+
+#[tokio::test]
+async fn async_runtime_unlink_removes_every_memory_type() {
+    let provider = Arc::new(MemoryMockProvider::new());
+    let runtime = CacheRuntime::memory_with_provider(Arc::clone(&provider));
+
+    runtime
+        .set(
+            "string",
+            Bytes::from_static(b"value"),
+            SetOptions::default(),
+        )
+        .await
+        .unwrap();
+    runtime
+        .hset(
+            "hash",
+            HashMap::from([("field".to_string(), Bytes::from_static(b"value"))]),
+        )
+        .await
+        .unwrap();
+    provider
+        .insert_set_members("set", vec![Bytes::from_static(b"member")])
+        .await;
+    runtime
+        .zadd(
+            "zset",
+            vec![ScoredMember {
+                member: "member".to_string(),
+                score: 1.0,
+            }],
+        )
+        .await
+        .unwrap();
+    runtime
+        .lpush("list", vec![Bytes::from_static(b"item")])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        runtime
+            .unlink(&[
+                "string".to_string(),
+                "hash".to_string(),
+                "set".to_string(),
+                "zset".to_string(),
+                "list".to_string(),
+                "missing".to_string(),
+            ])
+            .await
+            .unwrap(),
+        5
+    );
+    assert_eq!(provider.unlink_count(), 1);
+    assert_eq!(runtime.get("string").await.unwrap(), None);
+    assert_eq!(runtime.hget("hash", "field").await.unwrap(), None);
+    assert!(!runtime.sismember("set", b"member").await.unwrap());
+    assert_eq!(
+        runtime.zscan_match("zset", "*", 100).await.unwrap(),
+        Vec::<String>::new()
+    );
+    assert_eq!(runtime.llen("list").await.unwrap(), 0);
 }
 
 #[tokio::test]
@@ -178,6 +243,206 @@ async fn set_queries_return_membership_members_and_cardinality() {
         members,
         vec![Bytes::from_static(b"alpha"), Bytes::from_static(b"beta")]
     );
+}
+
+#[tokio::test]
+async fn hash_and_sorted_set_commands_follow_query_cache_contract() {
+    let runtime = CacheRuntime::memory();
+
+    assert_eq!(runtime.hget("bucket", "page").await.unwrap(), None);
+    assert_eq!(
+        runtime
+            .hset(
+                "bucket",
+                HashMap::from([("page".to_string(), Bytes::from_static(b"one"))]),
+            )
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        runtime
+            .hset(
+                "bucket",
+                HashMap::from([("page".to_string(), Bytes::from_static(b"two"))]),
+            )
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        runtime.hget("bucket", "page").await.unwrap(),
+        Some(Bytes::from_static(b"two"))
+    );
+
+    assert_eq!(
+        runtime
+            .zadd(
+                "idx",
+                vec![ScoredMember {
+                    member: "bucket".to_string(),
+                    score: 10.0,
+                }],
+            )
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        runtime
+            .zadd(
+                "idx",
+                vec![ScoredMember {
+                    member: "bucket".to_string(),
+                    score: 20.0,
+                }],
+            )
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        runtime
+            .zadd(
+                "idx",
+                vec![ScoredMember {
+                    member: "other".to_string(),
+                    score: 30.0,
+                }],
+            )
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        runtime.zscan_match("idx", "buck*", 100).await.unwrap(),
+        vec!["bucket".to_string()]
+    );
+    assert_eq!(
+        runtime.zrem("idx", &["bucket".to_string()]).await.unwrap(),
+        1
+    );
+    assert_eq!(
+        runtime.zrem("idx", &["other".to_string()]).await.unwrap(),
+        1
+    );
+    assert_eq!(
+        runtime.zscan_match("idx", "*", 100).await.unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+#[tokio::test]
+async fn hash_and_sorted_set_conditions_preserve_existing_ttl_state() {
+    let runtime = CacheRuntime::memory();
+
+    assert_eq!(
+        runtime
+            .hsetnx(
+                "state",
+                HashMap::from([
+                    ("checkpoint".to_string(), Bytes::from_static(b"first")),
+                    ("intent".to_string(), Bytes::from_static(b"token")),
+                ]),
+            )
+            .await
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        runtime
+            .hsetnx(
+                "state",
+                HashMap::from([
+                    ("checkpoint".to_string(), Bytes::from_static(b"replaced")),
+                    ("discover".to_string(), Bytes::from_static(b"1")),
+                ]),
+            )
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        runtime.hget("state", "checkpoint").await.unwrap(),
+        Some(Bytes::from_static(b"first"))
+    );
+
+    assert_eq!(
+        runtime
+            .zadd(
+                "index",
+                vec![ScoredMember {
+                    member: "session".to_string(),
+                    score: 10.0,
+                }],
+            )
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        runtime
+            .zadd_with_options(
+                "index",
+                vec![
+                    ScoredMember {
+                        member: "session".to_string(),
+                        score: 5.0,
+                    },
+                    ScoredMember {
+                        member: "event".to_string(),
+                        score: 20.0,
+                    },
+                ],
+                ZAddOptions {
+                    condition: ZAddCondition::Gt,
+                },
+            )
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        runtime
+            .zadd_with_options(
+                "index",
+                vec![
+                    ScoredMember {
+                        member: "session".to_string(),
+                        score: 30.0,
+                    },
+                    ScoredMember {
+                        member: "initial".to_string(),
+                        score: 1.0,
+                    },
+                ],
+                ZAddOptions {
+                    condition: ZAddCondition::Nx,
+                },
+            )
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        runtime
+            .zmscore(
+                "index",
+                &[
+                    "initial".to_string(),
+                    "session".to_string(),
+                    "missing".to_string(),
+                ],
+            )
+            .await
+            .unwrap(),
+        vec![Some(1.0), Some(10.0), None]
+    );
+}
+
+#[test]
+fn redis_provider_default_ttl_is_300_seconds() {
+    assert_eq!(RedisProviderConfig::default().default_ttl_seconds, 300);
 }
 
 #[tokio::test]
@@ -333,6 +598,20 @@ fn sync_and_async_facades_share_one_provider_instance() {
     .unwrap();
 
     assert_eq!(value, Some(Bytes::from_static(b"value")));
+    assert_eq!(sync.unlink(&["shared".to_string()]).unwrap(), 1);
+
+    let async_runtime = runtime.clone();
+    let value = std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async move { async_runtime.get("shared").await.unwrap() })
+    })
+    .join()
+    .unwrap();
+
+    assert_eq!(value, None);
 }
 
 #[test]

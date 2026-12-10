@@ -1,21 +1,33 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
 import hashlib
-import inspect
 import json
 import logging
 import threading
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 import requests
 
+import openviking.storage.viking_fs as fs_module
+from openviking.core.context import Context
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
 from openviking.models.model_error import ModelError, ModelErrorKind, brief_for
+from openviking.observability.events import (
+    register_event_subscriber,
+    try_publish_event,
+    unregister_event_subscriber,
+)
+from openviking.observability.reporting.runtime import make_subscriber
+from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.server.identity import RequestContext, Role, UserIdentifier
 from openviking.service.resource_service import ResourceService
+from openviking.service.task_work_index import bind_task_context
+from openviking.storage.acl import ACL_CONTEXT_FIELDS, ACL_GRANT_FIELDS, EMPTY_ACL_GRANT
 from openviking.storage.collection_schemas import (
     CollectionSchemas,
     _build_embedding_metadata,
@@ -32,11 +44,11 @@ from openviking.storage.errors import (
 from openviking.storage.expr import Eq
 from openviking.storage.index_action import IndexAction
 from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
+from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
 from openviking.storage.queuefs.process_result import ProcessOutcome
 from openviking.storage.vector_ids import vector_record_id
-from openviking.storage.vectordb import engine as vectordb_engine
 from openviking.storage.vectordb.collection.collection import Collection
-from openviking.storage.vectordb.collection.result import UpdateResult, UpsertDataResult
+from openviking.storage.vectordb.collection.result import UpdateResult
 from openviking.storage.vectordb.collection.vikingdb_clients import VikingDBClient
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
 from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
@@ -47,13 +59,13 @@ from openviking.storage.vectordb_adapters.base import (
     VIKINGDB_TEXT_FIELD_BYTE_LIMIT,
     _truncate_text_field,
 )
-from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
 from openviking.storage.viking_vector_index_backend import (
     VIKINGDB_CONTENT_MAX_SIZE,
     UpsertOptions,
     VikingVectorIndexBackend,
     _SingleAccountBackend,
 )
+from openviking.storage.vikingdb_manager import VikingDBManager, VikingDBManagerProxy
 from openviking_cli.exceptions import InternalError
 from openviking_cli.utils.config.vectordb_config import (
     VectorDBBackendConfig,
@@ -183,6 +195,58 @@ def _build_queue_payload_for_account(account_id: str) -> dict:
         telemetry_id="telemetry-1",
     )
     return {"data": json.dumps(msg.to_dict())}
+
+
+@pytest.mark.asyncio
+async def test_dashboard_source_is_restored_from_each_embedding_delivery(monkeypatch):
+    class _ReportingEmbedder(_DummyEmbedder):
+        def embed(self, text, is_query=False):
+            try_publish_event("embedding.call", {"source_type": None, "prompt_tokens": 3})
+            return super().embed(text, is_query=is_query)
+
+    class _VikingDB:
+        is_closing = False
+
+        async def upsert(self, data, *, ctx, options=UpsertOptions()):
+            return data["id"]
+
+    embedder = _ReportingEmbedder()
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config", lambda: _DummyConfig(embedder)
+    )
+    handler = TextEmbeddingHandler(_VikingDB())
+    with bind_dashboard_token_source_type("create_collection"):
+        message = EmbeddingMsgConverter.from_context(
+            Context(uri="viking://resources/sample", abstract="summary"), action=IndexAction.UPSERT
+        )
+    assert message is not None
+
+    exported, original = [], []
+    register_event_subscriber(
+        "test-dashboard-token-source",
+        make_subscriber(SimpleNamespace(report=exported.append), {}),
+    )
+    register_event_subscriber("test-raw-token-source", original.append)
+    try:
+        with bind_dashboard_token_source_type("workspace_init"):
+            for payload in (
+                {"data": message.to_json()},
+                {"data": message.to_json()},
+                _build_queue_payload(),
+            ):
+                assert (await handler.on_dequeue(payload)).outcome is ProcessOutcome.SUCCESS
+    finally:
+        unregister_event_subscriber("test-dashboard-token-source")
+        unregister_event_subscriber("test-raw-token-source")
+
+    assert [event["source_type"] for event in exported] == [
+        "create_collection",
+        "create_collection",
+        "unknown",
+    ]
+    assert [
+        event.payload["source_type"] for event in original if event.event_name == "embedding.call"
+    ] == [None, None, None]
 
 
 def _build_operation_payload(msg: EmbeddingMsg) -> dict:
@@ -806,7 +870,7 @@ async def test_embedding_handler_skip_all_work_when_manager_is_closing(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_embedding_handler_open_breaker_logs_summary_instead_of_per_item_warning(
+async def test_embedding_handler_open_breaker_logs_summary_instead_of_per_item_info(
     monkeypatch, caplog
 ):
     from openviking.utils.circuit_breaker import CircuitBreakerOpen
@@ -840,19 +904,16 @@ async def test_embedding_handler_open_breaker_logs_summary_instead_of_per_item_w
 
     monkeypatch.setattr(collection_schemas.logger, "propagate", False)
     collection_schemas.logger.addHandler(caplog.handler)
-    collection_schemas.logger.setLevel(logging.WARNING)
+    collection_schemas.logger.setLevel(logging.INFO)
     try:
-        with caplog.at_level(logging.WARNING):
+        with caplog.at_level(logging.INFO):
             first_result = await handler.on_dequeue(_build_queue_payload())
             second_result = await handler.on_dequeue(_build_queue_payload())
     finally:
         collection_schemas.logger.removeHandler(caplog.handler)
 
-    warnings = [record.message for record in caplog.records if record.levelno == logging.WARNING]
-    assert (
-        warnings.count("Embedding circuit breaker is open; re-enqueueing messages account=default")
-        == 1
-    )
+    infos = [record.message for record in caplog.records if record.levelno == logging.INFO]
+    assert infos.count("Embedding circuit breaker is open; re-enqueueing messages") == 1
     for result in (first_result, second_result):
         assert result.outcome is ProcessOutcome.REQUEUED
         assert result.value is None
@@ -935,14 +996,25 @@ async def test_embedding_auth_error_fails_terminally_without_reenqueue(monkeypat
     assert vikingdb.enqueued == []  # terminal: not re-enqueued
     (await handler.breaker()).check()  # breaker not tripped (would raise if open)
 
-    # The failing resource carries a structured per-resource error: exact uri
-    # plus the actionable, kind-specific brief.
+    # The failing resource carries a structured per-resource error: exact uri,
+    # canonical API error code, and the actionable kind-specific brief.
     assert len(result.errors) == 1
     detail = result.errors[0]
     assert isinstance(detail, dict)
     assert detail["uri"] == "viking://resources/sample"
     assert detail["err_brief"] == brief_for(ModelErrorKind.AUTHENTICATION_ERROR.value)
+    assert detail["code"] == "UNAUTHENTICATED"
     assert detail["message"] == result.error
+
+    # Synchronous inline write_embedding preserves the same canonical error code
+    # instead of collapsing it to PROCESSING_ERROR (500).
+    from openviking_cli.exceptions import OpenVikingError
+
+    inline_msg = EmbeddingMsg.from_json(_build_queue_payload_for_account("acct")["data"])
+    with pytest.raises(OpenVikingError) as exc_info:
+        await handler.write_embedding(inline_msg)
+    assert exc_info.value.code == "UNAUTHENTICATED"
+    assert exc_info.value.details["errors"][0]["code"] == "UNAUTHENTICATED"
 
 
 @pytest.mark.asyncio
@@ -1014,6 +1086,88 @@ async def test_embedding_handler_treats_shutdown_write_lock_as_success(monkeypat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("task_type", "level", "fail_write", "needs_lock"),
+    [
+        ("semantic_refresh", 0, False, True),
+        ("semantic_refresh", 1, False, True),
+        ("semantic_refresh", 0, True, True),
+        ("content_write", 0, False, False),
+    ],
+)
+async def test_directory_refresh_locks_only_its_index_commit(
+    monkeypatch, task_type, level, fail_write, needs_lock
+):
+    uri = "viking://resources/team"
+    path = "/local/default/resources/team"
+    lease = {"id": "directory-index"}
+    events = []
+    embedder = _DummyEmbedder()
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config", lambda: _DummyConfig(embedder)
+    )
+
+    async def acquire(actual_path, *, timeout_secs):
+        assert timeout_secs > 0
+        assert actual_path == path and embedder.calls == 1
+        events.append("lock")
+        return lease
+
+    async def release(actual_lease):
+        assert actual_lease is lease
+        events.append("unlock")
+
+    fs = SimpleNamespace(
+        _uri_to_path=lambda u, ctx: f"/local/{ctx.account_id}/{u.removeprefix('viking://')}",
+        _async_agfs=SimpleNamespace(pathlock_acquire_exact=acquire, pathlock_release=release),
+    )
+    monkeypatch.setattr(getattr(fs_module, "_wrapped", fs_module), "get_viking_fs", lambda: fs)
+
+    async def upsert(data, **kwargs):
+        async def write():
+            if needs_lock:
+                assert events[-1] == "lock"
+            events.append("write")
+            if fail_write:
+                raise RuntimeError("index write failed")
+
+        if guard := kwargs.get("_commit_guard"):
+            events.append("prepare")
+            async with guard():
+                await write()
+        else:
+            await write()
+        return data["id"]
+
+    handler = TextEmbeddingHandler(
+        SimpleNamespace(is_closing=False, uses_content_field=False, upsert=upsert)
+    )
+    msg = EmbeddingMsg(
+        message="directory summary",
+        context_data={"uri": uri, "account_id": "default", "is_leaf": False, "level": level},
+    )
+    with bind_task_context("task", "default", "user", task_type=task_type):
+        result = await handler.on_dequeue({"data": msg.to_json()})
+    assert result.outcome is (ProcessOutcome.FAILED if fail_write else ProcessOutcome.SUCCESS)
+    assert events == (["prepare", "lock", "write", "unlock"] if needs_lock else ["write"])
+
+    if task_type == "semantic_refresh" and level == 0 and not fail_write:
+        from openviking.storage.acl import AclSpec, AclUpdate
+
+        ctx = SimpleNamespace(account_id="default")
+        for options in (
+            UpsertOptions(partial_update=True),
+            UpsertOptions(acl_update=AclUpdate(uri=uri, acl=AclSpec(entries=()))),
+        ):
+            events.clear()
+            assert (
+                await handler._upsert_directory_refresh({"id": "record", "uri": uri}, ctx, options)
+                == "record"
+            )
+            assert events == ["lock", "write", "unlock"]
+
+
+@pytest.mark.asyncio
 async def test_embedding_handler_propagates_account_id_on_success(monkeypatch):
     class _DummyVikingDB:
         is_closing = False
@@ -1052,7 +1206,9 @@ async def test_embedding_handler_materialize_content_read_failure_is_not_hidden(
         "openviking_cli.utils.config.get_openviking_config",
         lambda: _DummyConfig(embedder),
     )
-    monkeypatch.setattr("openviking.storage.viking_fs.get_viking_fs", lambda: _BrokenFS())
+    monkeypatch.setattr(
+        getattr(fs_module, "_wrapped", fs_module), "get_viking_fs", lambda: _BrokenFS()
+    )
     handler = TextEmbeddingHandler(_DummyVikingDB())
     msg = EmbeddingMsg(
         "embedding text",
@@ -1071,39 +1227,27 @@ async def test_embedding_handler_materialize_content_read_failure_is_not_hidden(
 
 
 @pytest.mark.asyncio
-async def test_embedding_handler_materialize_content_keeps_inline(monkeypatch):
-    class _DummyVikingDB:
-        is_closing = False
-
-    embedder = _DummyEmbedder()
-    monkeypatch.setattr(
-        "openviking_cli.utils.config.get_openviking_config",
-        lambda: _DummyConfig(embedder),
-    )
-
-    handler = TextEmbeddingHandler(_DummyVikingDB())
+async def test_embedding_handler_materialize_content_keeps_inline():
+    original = "x" * (VIKINGDB_CONTENT_MAX_SIZE + 17)
     msg = EmbeddingMsg(
-        "already inline",
+        original,
         {"abstract": "abstract fallback", "is_leaf": False, "account_id": "default"},
     )
     ctx = RequestContext(user=UserIdentifier("default", "default"), role=Role.ROOT)
-
-    content = await handler._materialize_content(msg, ctx)
-
-    assert content == "already inline"
+    content = await ProductionTextEmbeddingHandler._materialize_content(msg, ctx)
+    assert content == original[:VIKINGDB_CONTENT_MAX_SIZE]
 
 
 @pytest.mark.asyncio
 async def test_embedding_handler_materialize_content_uses_preloaded_source(monkeypatch):
-    class _DummyVikingDB:
-        is_closing = False
-
     class _BrokenFS:
         async def read_file(self, uri, *, ctx):
             raise AssertionError(f"must not reread {uri}")
 
-    monkeypatch.setattr("openviking.storage.viking_fs.get_viking_fs", lambda: _BrokenFS())
-    handler = TextEmbeddingHandler(_DummyVikingDB())
+    monkeypatch.setattr(
+        getattr(fs_module, "_wrapped", fs_module), "get_viking_fs", lambda: _BrokenFS()
+    )
+    original = "x" * (VIKINGDB_CONTENT_MAX_SIZE + 17)
     msg = EmbeddingMsg(
         "embedding text",
         {
@@ -1112,12 +1256,12 @@ async def test_embedding_handler_materialize_content_uses_preloaded_source(monke
             "is_leaf": True,
             "context_type": "resource",
             "account_id": "default",
-            "_materialized_content": "current body",
+            "_materialized_content": original,
         },
     )
     ctx = RequestContext(user=UserIdentifier("default", "default"), role=Role.ROOT)
-
-    assert await handler._materialize_content(msg, ctx) == "current body"
+    content = await ProductionTextEmbeddingHandler._materialize_content(msg, ctx)
+    assert content == original[:VIKINGDB_CONTENT_MAX_SIZE]
 
 
 @pytest.mark.asyncio
@@ -1212,7 +1356,11 @@ async def test_embedding_handler_drops_input_too_large_without_requeue(monkeypat
 
         def embed(self, text: str, is_query: bool = False) -> EmbedResult:
             del text, is_query
-            raise RuntimeError("Malformed input request: expected maxLength: 50000, actual: 75000")
+            raise ModelError(
+                ModelErrorKind.INPUT_TOO_LARGE,
+                "Malformed input request: expected maxLength: 50000, actual: 75000",
+                status_code=413,
+            )
 
         async def embed_async(self, text: str, is_query: bool = False) -> EmbedResult:
             return self.embed(text, is_query=is_query)
@@ -1329,7 +1477,10 @@ async def test_embedding_handler_honors_existing_record_id_override(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_embedding_handler_generates_id_and_reports_written_context(monkeypatch):
+@pytest.mark.parametrize("write_result", ["stored-record", "", None])
+async def test_embedding_handler_generates_id_and_reports_written_context(
+    monkeypatch, write_result
+):
     captured = {}
 
     class _CapturingVikingDB:
@@ -1338,7 +1489,7 @@ async def test_embedding_handler_generates_id_and_reports_written_context(monkey
 
         async def upsert(self, data, *, ctx, options=UpsertOptions()):
             captured["data"] = dict(data)
-            return data["id"]
+            return write_result
 
     embedder = _DummyEmbedder()
     monkeypatch.setattr(
@@ -1354,7 +1505,14 @@ async def test_embedding_handler_generates_id_and_reports_written_context(monkey
     result = await TextEmbeddingHandler(_CapturingVikingDB()).on_dequeue(payload)
 
     assert captured["data"]["id"] == vector_record_id("acct-new-id", "viking://resources/sample", 2)
-    assert result.value == {"vector_written": True}
+    if write_result:
+        assert result.outcome is ProcessOutcome.SUCCESS
+        assert result.value == {"vector_written": True}
+    else:
+        assert result.outcome is ProcessOutcome.FAILED
+        assert result.value is None
+        assert result.errors
+        assert result.error and "no record ID" in result.error
 
 
 def test_context_collection_uses_acl_mode_and_excludes_parent_uri():
@@ -1369,6 +1527,13 @@ def test_context_collection_uses_acl_mode_and_excludes_parent_uri():
         "DefaultValue": "none",
     }
     assert "acl_mode" in schema["ScalarIndex"]
+    for name in ("acl_direct_grants", "acl_inherited_grants"):
+        assert next(field for field in schema["Fields"] if field["FieldName"] == name) == {
+            "FieldName": name,
+            "FieldType": "list<string>",
+            "DefaultValue": ["none"],
+        }
+        assert name in schema["ScalarIndex"]
     assert "acl_enabled" not in field_names
     assert "acl_enabled" not in schema["ScalarIndex"]
     assert "parent_uri" not in field_names
@@ -1380,12 +1545,6 @@ def test_context_collection_uses_acl_mode_and_excludes_parent_uri():
     assert "parent_uri" not in schema["ScalarIndex"]
     assert "acl_restricted" not in field_names
     assert "acl_restricted" not in schema["ScalarIndex"]
-
-
-def test_context_collection_signature_has_no_include_parent_uri():
-    signature = inspect.signature(CollectionSchemas.context_collection)
-
-    assert "include_parent_uri" not in signature.parameters
 
 
 def test_volcengine_api_key_collection_reports_trusted_openviking_schema():
@@ -1401,86 +1560,6 @@ def test_volcengine_api_key_collection_reports_trusted_openviking_schema():
     assert "content" in field_names
     assert "search_tags" in field_names
     assert any(item.get("Field") == "content" for item in meta["FullText"])
-
-
-def test_volcengine_api_key_collection_ignores_unknown_fields_on_writes():
-    calls = []
-
-    class _Collection(VolcengineApiKeyCollection):
-        def _data_post(self, path, data):
-            calls.append((path, data))
-            return {"updated": 1}
-
-    collection = _Collection(
-        api_key="vk-test-token",
-        host="https://vikingdb.example.com",
-        meta_data={"ProjectName": "default", "CollectionName": "context", "IndexName": "default"},
-    )
-
-    collection.upsert_data([{"id": "rec-1", "content": "hello"}])
-    collection.update_data([{"id": "rec-1", "search_tags": ["tag"]}])
-
-    assert calls[0] == (
-        "/api/vikingdb/data/upsert",
-        {
-            "project": "default",
-            "collection_name": "context",
-            "data": [{"id": "rec-1", "content": "hello"}],
-            "ttl": 0,
-            "ignore_unknown_fields": True,
-        },
-    )
-    assert calls[1] == (
-        "/api/vikingdb/data/update",
-        {
-            "project": "default",
-            "collection_name": "context",
-            "data": [{"id": "rec-1", "search_tags": ["tag"]}],
-            "ignore_unknown_fields": True,
-        },
-    )
-
-
-def test_volcengine_aksk_collection_ignores_unknown_fields_on_writes():
-    calls = []
-
-    class _Collection(VolcengineCollection):
-        def _data_post(self, path, data):
-            calls.append((path, data))
-            return {"updated": 1}
-
-    collection = _Collection(
-        ak="ak",
-        sk="sk",
-        region="cn-beijing",
-        meta_data={"ProjectName": "default", "CollectionName": "context"},
-    )
-
-    collection.upsert_data([{"id": "rec-1", "content": "hello"}])
-    collection.update_data([{"id": "rec-1", "search_tags": ["tag"]}])
-
-    assert calls[0][1]["ignore_unknown_fields"] is True
-    assert calls[1][1]["ignore_unknown_fields"] is True
-
-
-def test_private_vikingdb_collection_ignores_unknown_fields_on_writes():
-    calls = []
-
-    class _Collection(VikingDBCollection):
-        def _data_post(self, path, data):
-            calls.append((path, data))
-            return {"updated": 1}
-
-    collection = _Collection(
-        host="https://vikingdb.example.com",
-        meta_data={"ProjectName": "default", "CollectionName": "context"},
-    )
-
-    collection.upsert_data([{"id": "rec-1", "content": "hello"}])
-    collection.update_data([{"id": "rec-1", "search_tags": ["tag"]}])
-
-    assert calls[0][1]["ignore_unknown_fields"] is True
-    assert calls[1][1]["ignore_unknown_fields"] is True
 
 
 def test_private_vikingdb_collection_raises_on_data_api_error(monkeypatch):
@@ -1558,12 +1637,16 @@ def test_private_vikingdb_collection_marks_server_error_retryable(monkeypatch):
 
 
 def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
-    def _raise_connection_error(**kwargs):
+    from openviking.pysvr.volcengine import TransportError
+
+    def _raise_transport_error(**kwargs):
         del kwargs
-        raise requests.ConnectionError("connection refused")
+        raise TransportError(
+            "Request to /api/vikingdb/data/upsert failed: connection refused"
+        )
 
     client = VikingDBClient("https://vikingdb.example.com")
-    monkeypatch.setattr(client._session, "request", _raise_connection_error)
+    monkeypatch.setattr(client._client, "request", _raise_transport_error)
 
     with pytest.raises(ConnectionError, match="connection refused") as exc_info:
         client.do_req(
@@ -1578,7 +1661,58 @@ def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
     assert exc_info.value.action == "/api/vikingdb/data/upsert"
 
 
+@pytest.mark.parametrize(
+    ("host", "expected_scheme", "expected_host", "expected_path"),
+    [
+        (
+            "https://vikingdb.example.com",
+            "https",
+            "vikingdb.example.com",
+            "/api/vikingdb/data/upsert",
+        ),
+        (
+            "http://proxy.internal/vikingdb",
+            "http",
+            "proxy.internal",
+            "/vikingdb/api/vikingdb/data/upsert",
+        ),
+        (
+            "http://proxy.internal:8080/vikingdb/",
+            "http",
+            "proxy.internal:8080",
+            "/vikingdb/api/vikingdb/data/upsert",
+        ),
+        (
+            "proxy.internal:8080/vikingdb",
+            "https",
+            "proxy.internal:8080",
+            "/vikingdb/api/vikingdb/data/upsert",
+        ),
+        ("localhost:8080", "https", "localhost:8080", "/api/vikingdb/data/upsert"),
+    ],
+)
+def test_private_vikingdb_client_keeps_host_path_prefix(
+    monkeypatch, host, expected_scheme, expected_host, expected_path
+):
+    captured = {}
+
+    def _capture(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(status_code=200)
+
+    client = VikingDBClient(host)
+    monkeypatch.setattr(client._client, "request", _capture)
+
+    client.do_req("POST", "/api/vikingdb/data/upsert", req_body={})
+
+    assert captured["scheme"] == expected_scheme
+    assert captured["host"] == expected_host
+    assert captured["path"] == expected_path
+
+
 def test_resource_service_raises_on_queue_status_errors():
+    from openviking_cli.exceptions import OpenVikingError
+
     status = {
         "embedding": {"processed_count": 1, "error_count": 1, "errors": ["AccessDenied"]},
         "indexing": {"processed_count": 0, "error_count": 0, "errors": []},
@@ -1589,8 +1723,55 @@ def test_resource_service_raises_on_queue_status_errors():
 
     assert "AccessDenied" in str(exc_info.value)
 
+    coded_status = {
+        "Embedding": {
+            "processed": 0,
+            "error_count": 1,
+            "errors": [{"message": "401 Unauthorized", "code": "UNAUTHENTICATED"}],
+        },
+        "Semantic": {"processed": 1, "error_count": 0, "errors": []},
+    }
+    with pytest.raises(OpenVikingError) as coded_exc:
+        ResourceService._raise_queue_status_errors(coded_status)
+    assert coded_exc.value.code == "UNAUTHENTICATED"
 
-def _exercise_fetch_and_search_apis(collection):
+
+@pytest.mark.parametrize(
+    ("collection_type", "credentials"),
+    [
+        pytest.param(
+            VolcengineApiKeyCollection,
+            {"api_key": "vk-test-token", "host": "https://vikingdb.example.com"},
+            id="volcengine-api-key",
+        ),
+        pytest.param(
+            VolcengineCollection,
+            {"ak": "ak", "sk": "sk", "region": "cn-beijing"},
+            id="volcengine-aksk",
+        ),
+        pytest.param(
+            VikingDBCollection,
+            {"host": "https://vikingdb.example.com"},
+            id="private-vikingdb",
+        ),
+    ],
+)
+def test_vikingdb_requests_tolerate_schema_drift(monkeypatch, collection_type, credentials):
+    collection = collection_type(
+        **credentials,
+        meta_data={"ProjectName": "default", "CollectionName": "context", "IndexName": "default"},
+    )
+    calls = {}
+
+    def capture_request(path, payload, **kwargs):
+        calls[path] = payload
+        return {}
+
+    monkeypatch.setattr(collection, "_data_post", capture_request)
+    records = [{"id": "rec-1", "content": "hello"}]
+    patch = [{"id": "rec-1", "search_tags": ["tag"]}]
+    collection.upsert_data(records)
+    collection.update_data(patch)
     collection.fetch_data(["rec-1"])
     collection.search_by_vector("default", dense_vector=[0.1, 0.2])
     collection.search_by_id("default", "rec-1")
@@ -1599,75 +1780,35 @@ def _exercise_fetch_and_search_apis(collection):
     collection.search_by_keywords("default", query="hello", mode="bm25", fields=["content"])
     collection.search_by_scalar("default", field="updated_at")
 
+    prefix = "/api/vikingdb/data"
+    assert set(calls) == {
+        f"{prefix}/{operation}"
+        for operation in (
+            "upsert",
+            "update",
+            "fetch_in_collection",
+            "search/vector",
+            "search/id",
+            "search/multi_modal",
+            "search/random",
+            "search/keywords",
+            "search/scalar",
+        )
+    }
+    for payload in calls.values():
+        assert payload["project"] == "default"
+        assert payload["collection_name"] == "context"
+        assert payload["ignore_unknown_fields"] is True
 
-def test_volcengine_api_key_collection_ignores_unknown_fields_on_fetch_and_search():
-    calls = []
-
-    class _Collection(VolcengineApiKeyCollection):
-        def _data_post(self, path, data):
-            calls.append((path, data))
-            return {}
-
-    collection = _Collection(
-        api_key="vk-test-token",
-        host="https://vikingdb.example.com",
-        meta_data={"ProjectName": "default", "CollectionName": "context", "IndexName": "default"},
+    assert calls[f"{prefix}/upsert"]["data"] == records
+    assert calls[f"{prefix}/upsert"]["ttl"] == 0
+    assert calls[f"{prefix}/update"]["data"] == patch
+    keyword_payload = calls[f"{prefix}/search/keywords"]
+    assert (keyword_payload["query"], keyword_payload["mode"], keyword_payload["fields"]) == (
+        "hello",
+        "bm25",
+        ["content"],
     )
-
-    _exercise_fetch_and_search_apis(collection)
-
-    assert [path for path, _ in calls] == [
-        "/api/vikingdb/data/fetch_in_collection",
-        "/api/vikingdb/data/search/vector",
-        "/api/vikingdb/data/search/id",
-        "/api/vikingdb/data/search/multi_modal",
-        "/api/vikingdb/data/search/random",
-        "/api/vikingdb/data/search/keywords",
-        "/api/vikingdb/data/search/scalar",
-    ]
-    keyword_payload = next(data for path, data in calls if path.endswith("/keywords"))
-    assert keyword_payload["query"] == "hello"
-    assert keyword_payload["mode"] == "bm25"
-    assert keyword_payload["fields"] == ["content"]
-    assert all(data["ignore_unknown_fields"] is True for _, data in calls)
-
-
-def test_volcengine_aksk_collection_ignores_unknown_fields_on_fetch_and_search():
-    calls = []
-
-    class _Collection(VolcengineCollection):
-        def _data_post(self, path, data, **kwargs):
-            calls.append((path, data))
-            return {}
-
-    collection = _Collection(
-        ak="ak",
-        sk="sk",
-        region="cn-beijing",
-        meta_data={"ProjectName": "default", "CollectionName": "context"},
-    )
-
-    _exercise_fetch_and_search_apis(collection)
-
-    assert all(data["ignore_unknown_fields"] is True for _, data in calls)
-
-
-def test_private_vikingdb_collection_ignores_unknown_fields_on_fetch_and_search():
-    calls = []
-
-    class _Collection(VikingDBCollection):
-        def _data_post(self, path, data):
-            calls.append((path, data))
-            return {}
-
-    collection = _Collection(
-        host="https://vikingdb.example.com",
-        meta_data={"ProjectName": "default", "CollectionName": "context"},
-    )
-
-    _exercise_fetch_and_search_apis(collection)
-
-    assert all(data["ignore_unknown_fields"] is True for _, data in calls)
 
 
 @pytest.mark.asyncio
@@ -1849,9 +1990,13 @@ async def test_single_account_backend_upsert_drops_legacy_parent_uri_before_writ
 
 
 @pytest.mark.asyncio
-async def test_single_account_backend_truncates_content_only_at_vector_write():
-    captured = {}
-    full_content = "x" * (1024 * 1024 + 17)
+@pytest.mark.parametrize(
+    "preparation,operation",
+    [("default", "upsert"), ("custom", "upsert"), ("custom", "update"), ("reject", "upsert")],
+)
+async def test_single_account_backend_prepares_content_only_at_vector_write(preparation, operation):
+    captured, prepared_inputs = {}, []
+    full_content = "x" * (VIKINGDB_CONTENT_MAX_SIZE + 17)
 
     class _Collection:
         def get_meta_data(self):
@@ -1866,7 +2011,7 @@ async def test_single_account_backend_truncates_content_only_at_vector_write():
             }
 
     class _Adapter:
-        mode = "volcengine"
+        mode = "volcengine" if preparation == "default" else "custom"
         USE_CONTENT_FIELD = True
 
         def get_collection(self):
@@ -1876,30 +2021,50 @@ async def test_single_account_backend_truncates_content_only_at_vector_write():
             captured["data"] = dict(data)
             return [data["id"]]
 
+        def update_data(self, data):
+            return self.upsert(data[0])
+
+    adapter = _Adapter()
+    if preparation != "default":
+
+        def prepare_content(value):
+            prepared_inputs.append(value)
+            if preparation == "reject":
+                raise ValueError("content rejected")
+            return "prepared:" + (value.decode("utf-8") if isinstance(value, bytes) else value)
+
+        adapter.prepare_content_for_write = prepare_content
     backend = _SingleAccountBackend(
-        config=VectorDBBackendConfig(
-            backend="volcengine",
-            name="context",
-            dimension=2,
-            volcengine=VolcengineConfig(ak="ak", sk="sk", region="cn-beijing"),
-        ),
+        config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
         bound_account_id="acc1",
-        shared_adapter=_Adapter(),
+        shared_adapter=adapter,
     )
+    source_content = full_content.encode("utf-8") if operation == "update" else full_content
     source_data = {
         "id": "rec-large",
         "uri": "viking://resources/large.txt",
         "abstract": "sample",
-        "content": full_content,
+        "content": source_content,
         "account_id": "acc1",
     }
-
-    record_id = await backend.upsert(source_data)
-
-    assert record_id == "rec-large"
-    assert source_data["content"] == full_content
-    assert VIKINGDB_CONTENT_MAX_SIZE == 1024 * 1024
-    assert captured["data"]["content"] == full_content[:VIKINGDB_CONTENT_MAX_SIZE]
+    if preparation == "reject":
+        with pytest.raises(ValueError, match="content rejected"):
+            await backend.upsert(source_data)
+        assert not captured
+    else:
+        result = await getattr(backend, operation)(source_data)
+        if operation == "upsert":
+            assert result == "rec-large"
+        else:
+            assert not result.error_message
+        expected = (
+            full_content[:VIKINGDB_CONTENT_MAX_SIZE]
+            if preparation == "default"
+            else "prepared:" + full_content
+        )
+        assert captured["data"]["content"] == expected
+    assert source_data["content"] == source_content
+    assert prepared_inputs == ([] if preparation == "default" else [source_content])
 
 
 @pytest.mark.asyncio
@@ -1967,101 +2132,6 @@ def test_vikingdb_text_field_byte_limit_is_one_mb_and_utf8_safe():
     assert VIKINGDB_TEXT_FIELD_BYTE_LIMIT == 1024 * 1024
     assert len(truncated.encode("utf-8")) == VIKINGDB_TEXT_FIELD_BYTE_LIMIT
     assert truncated == "a" * VIKINGDB_TEXT_FIELD_BYTE_LIMIT
-
-
-@pytest.mark.asyncio
-async def test_single_account_backend_collection_exists_runs_in_threadpool(monkeypatch):
-    called = {}
-
-    class _Adapter:
-        mode = "local"
-        USE_CONTENT_FIELD = False
-
-        def collection_exists(self):
-            return True
-
-    async def _fake_to_thread(func, /, *args, **kwargs):
-        called["func"] = func
-        called["args"] = args
-        called["kwargs"] = kwargs
-        return func(*args, **kwargs)
-
-    monkeypatch.setattr(
-        "openviking.storage.viking_vector_index_backend.asyncio.to_thread", _fake_to_thread
-    )
-
-    backend = _SingleAccountBackend(
-        config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
-        bound_account_id="acc1",
-        shared_adapter=_Adapter(),
-    )
-
-    assert await backend.collection_exists() is True
-    assert called["func"].__self__ is backend._adapter
-    assert called["func"].__name__ == "collection_exists"
-    assert called["args"] == ()
-    assert called["kwargs"] == {}
-
-
-@pytest.mark.asyncio
-async def test_single_account_backend_upsert_runs_adapter_in_threadpool(monkeypatch):
-    calls = []
-
-    class _Collection:
-        def get_meta_data(self):
-            return {
-                "Fields": [
-                    {"FieldName": "id"},
-                    {"FieldName": "uri"},
-                    {"FieldName": "abstract"},
-                    {"FieldName": "account_id"},
-                ]
-            }
-
-    class _Adapter:
-        mode = "local"
-        USE_CONTENT_FIELD = False
-
-        def get_collection(self):
-            return _Collection()
-
-        def upsert(self, data):
-            return [data["id"]]
-
-    async def _fake_to_thread(func, /, *args, **kwargs):
-        calls.append((func.__name__, args, kwargs))
-        return func(*args, **kwargs)
-
-    monkeypatch.setattr(
-        "openviking.storage.viking_vector_index_backend.asyncio.to_thread", _fake_to_thread
-    )
-
-    backend = _SingleAccountBackend(
-        config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
-        bound_account_id="acc1",
-        shared_adapter=_Adapter(),
-    )
-
-    record_id = await backend.upsert(
-        {
-            "id": "rec-1",
-            "uri": "viking://resources/sample",
-            "abstract": "sample",
-            "account_id": "acc1",
-            "unknown": "legacy",
-        }
-    )
-
-    assert record_id == "rec-1"
-    assert [call[0] for call in calls] == ["_prepare_upsert_payload", "upsert"]
-    assert calls[-1][1] == (
-        {
-            "id": "rec-1",
-            "uri": "viking://resources/sample",
-            "abstract": "sample",
-            "account_id": "acc1",
-        },
-    )
 
 
 @pytest.mark.asyncio
@@ -2178,136 +2248,65 @@ async def test_single_account_backend_partial_update_does_not_fill_omitted_text_
 
 
 @pytest.mark.asyncio
-async def test_local_backend_update_preserves_omitted_fields_end_to_end(
-    vector_backend_factory, tmp_path
-):
-    if not getattr(vectordb_engine, "PersistStore", None):
-        pytest.skip("local persistent vectordb engine is not available in this environment")
-
-    backend = vector_backend_factory(
-        config=VectorDBBackendConfig(
-            backend="local",
-            name="context",
-            dimension=4,
-            path=str(tmp_path),
+async def test_bound_local_updates_preserve_omitted_fields_and_append_tags(tmp_path):
+    config = VectorDBBackendConfig(backend="local", name="context", dimension=4, path=str(tmp_path))
+    manager = VikingDBManager(config)
+    manager.set_vector_config_resolver(
+        SimpleNamespace(
+            resolve=AsyncMock(
+                return_value=SimpleNamespace(vectordb=config, dedicated_vectordb=False)
+            )
         )
     )
-    ctx = SimpleNamespace(account_id="acc1")
+    ctx = RequestContext(user=UserIdentifier("acc1", "alice"), role=Role(Role.USER))
+    proxy = VikingDBManagerProxy(manager, ctx)
+    key = "rec-1"
+    uri = "viking://resources/sample"
+    vector = [0.1, 0.2, 0.3, 0.4]
 
-    created = await backend.create_collection(
-        "context", CollectionSchemas.context_collection("context", 4)
-    )
-    assert created is True
-
-    record_id = await backend.upsert(
-        {
-            "id": "rec-1",
-            "uri": "viking://resources/sample",
-            "account_id": "acc1",
-            "abstract": "before",
-            "name": "keep-me",
-            "vector": [0.1, 0.2, 0.3, 0.4],
-        },
-        ctx=ctx,
-    )
-
-    assert record_id == "rec-1"
-
-    result = await backend.update(
-        {
-            "id": "rec-1",
-            "account_id": "acc1",
-            "abstract": "after",
-        },
-        ctx=ctx,
-    )
-
-    assert result.ok is True
-    assert result.ids == ["rec-1"]
-    assert result.updated_count == 1
-
-    records = await backend.get(["rec-1"], ctx=ctx)
-
-    assert len(records) == 1
-    assert records[0]["abstract"] == "after"
-    assert records[0]["name"] == "keep-me"
-    assert records[0]["account_id"] == "acc1"
-    assert records[0]["uri"] == "viking://resources/sample"
-    assert records[0]["vector"] == pytest.approx([0.1, 0.2, 0.3, 0.4])
-
-
-@pytest.mark.asyncio
-async def test_local_backend_update_can_clear_string_field_end_to_end(
-    vector_backend_factory, tmp_path
-):
-    if not getattr(vectordb_engine, "PersistStore", None):
-        pytest.skip("local persistent vectordb engine is not available in this environment")
-
-    backend = vector_backend_factory(
-        config=VectorDBBackendConfig(
-            backend="local",
-            name="context",
-            dimension=4,
-            path=str(tmp_path),
+    try:
+        assert await manager.create_collection(
+            "context", CollectionSchemas.context_collection("context", 4)
         )
-    )
-    ctx = SimpleNamespace(account_id="acc1")
+        assert (
+            await proxy.upsert(
+                {
+                    "id": key,
+                    "uri": uri,
+                    "abstract": "before",
+                    "name": "keep-me",
+                    "tags": "legacy tags",
+                    "search_tags": ["team=storage"],
+                    "vector": vector,
+                }
+            )
+            == key
+        )
 
-    created = await backend.create_collection(
-        "context", CollectionSchemas.context_collection("context", 4)
-    )
-    assert created is True
+        result = await manager.update({"id": key, "abstract": "after", "tags": ""}, ctx=ctx)
+        assert result.ok
+        assert result.ids == [key]
+        assert result.updated_count == 1
+        (updated,) = await proxy.get([key])
+        assert (updated["abstract"], updated["tags"]) == ("after", "")
+        assert updated["search_tags"] == ["team=storage"]
 
-    record_id = await backend.upsert(
-        {
-            "id": "rec-1",
-            "uri": "viking://resources/sample",
-            "account_id": "acc1",
-            "name": "keep-me",
-            "tags": "alpha,beta",
-            "vector": [0.1, 0.2, 0.3, 0.4],
-        },
-        ctx=ctx,
-    )
-
-    assert record_id == "rec-1"
-
-    result = await backend.update(
-        {
-            "id": "rec-1",
-            "account_id": "acc1",
-            "tags": "",
-        },
-        ctx=ctx,
-    )
-
-    assert result.ok is True
-    assert result.ids == ["rec-1"]
-    assert result.updated_count == 1
-
-    records = await backend.get(["rec-1"], ctx=ctx)
-
-    assert len(records) == 1
-    assert records[0]["tags"] == ""
-    assert records[0]["name"] == "keep-me"
-    assert records[0]["vector"] == pytest.approx([0.1, 0.2, 0.3, 0.4])
-
-
-def test_local_collection_adapter_update_data_returns_ids():
-    adapter = LocalCollectionAdapter(
-        collection_name="context", project_path="", index_name="default"
-    )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [{"id": "doc-1", "name": "updated"}]
-            return UpsertDataResult(ids=["doc-1"])
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data([{"id": "doc-1", "name": "updated"}])
-
-    assert result == ["doc-1"]
+        assert (
+            await proxy.upsert(
+                {"id": key, "search_tags": ["source=runbook"]},
+                options=UpsertOptions(partial_update=True, search_tag_mode="append"),
+            )
+            == key
+        )
+        (merged,) = await proxy.get([key])
+        assert merged["id"] == key
+        assert merged["account_id"] == "acc1"
+        assert merged["uri"] == uri
+        assert (merged["name"], merged["abstract"], merged["tags"]) == ("keep-me", "after", "")
+        assert merged["search_tags"] == ["team=storage", "source=runbook"]
+        assert merged["vector"] == pytest.approx(vector)
+    finally:
+        await manager.close()
 
 
 @pytest.mark.asyncio
@@ -2755,101 +2754,125 @@ async def test_single_account_backend_count_raises_when_adapter_count_fails():
 
 @pytest.mark.asyncio
 async def test_single_account_backend_upsert_without_partial_update_keeps_legacy_upsert_behavior():
-    calls = []
+    calls, events, written = [], [], {}
+    locked = False
+    fields = ["id", "uri", "abstract", "vector", "account_id", *ACL_CONTEXT_FIELDS]
 
     class _Adapter:
         mode = "local"
         USE_CONTENT_FIELD = False
+        get_collection = staticmethod(
+            lambda: SimpleNamespace(
+                get_meta_data=lambda: {"Fields": [{"FieldName": f} for f in fields]}
+            )
+        )
 
         def upsert(self, data):
             calls.append(data)
-            return ["rec-1"]
+            return [data["id"]]
 
-    backend = _SingleAccountBackend(
+    adapter = _Adapter()
+    bound = _SingleAccountBackend(
         config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
         bound_account_id="acc1",
-        shared_adapter=_Adapter(),
+        shared_adapter=adapter,
     )
 
-    result = await backend.upsert({"id": "rec-1", "abstract": "patched"})
-
-    assert result == "rec-1"
+    assert await bound.upsert({"id": "rec-1", "abstract": "patched"}) == "rec-1"
     assert calls == [{"id": "rec-1", "abstract": "patched", "account_id": "acc1"}]
 
-
-@pytest.mark.asyncio
-async def test_viking_vector_index_backend_upsert_partial_update_delegates_to_account_backend(
-    vector_backend_factory,
-):
-    backend = vector_backend_factory(
-        config=VectorDBBackendConfig(backend="local", name="context", dimension=2)
-    )
+    vdb = object.__new__(VikingVectorIndexBackend)
+    vdb._get_backend_for_context = AsyncMock(return_value=bound)
     ctx = SimpleNamespace(account_id="acc1")
-    calls = []
 
-    class _BoundBackend:
-        async def upsert(self, data, options=UpsertOptions()):
-            calls.append((data, options))
-            return data["id"]
+    @asynccontextmanager
+    async def guard():
+        nonlocal locked
+        events.append("lock")
+        locked = True
+        try:
+            yield
+        finally:
+            locked = False
+            events.append("unlock")
 
-    backend._get_backend_for_context = AsyncMock(return_value=_BoundBackend())
+    async def materialize_acl(records, _ctx):
+        assert locked and not (ACL_CONTEXT_FIELDS & records[0].keys())
+        events.append("acl")
+        return [
+            {
+                **records[0],
+                "acl_mode": "restricted",
+                ACL_GRANT_FIELDS[0]: ["latest"],
+                ACL_GRANT_FIELDS[1]: [],
+                "unknown_acl": "drop",
+            }
+        ]
 
-    result = await backend.upsert(
-        {"id": "rec-1", "abstract": "patched"},
-        ctx=ctx,
-        options=UpsertOptions(partial_update=True, search_tag_mode="append"),
-    )
-
-    assert result == "rec-1"
-    assert calls == [({"id": "rec-1", "abstract": "patched"}, UpsertOptions(True, "append"))]
-
-
-@pytest.mark.asyncio
-async def test_vikingdb_manager_proxy_upsert_partial_update_forwards_bound_context():
-    ctx = SimpleNamespace(account_id="acc1")
-    captured = {}
-
-    class _Manager:
-        collection_name = "context"
-        mode = "local"
-        queue_manager = None
-        embedding_queue = None
-        has_queue_manager = False
-        is_closing = False
-
-        async def upsert(self, data, *, ctx, options=UpsertOptions()):
-            captured["data"] = data
-            captured["ctx"] = ctx
-            captured["options"] = options
-            return data["id"]
-
-    from openviking.storage.vikingdb_manager import VikingDBManagerProxy
-
-    proxy = VikingDBManagerProxy(_Manager(), ctx)
-    result = await proxy.upsert(
-        {"id": "rec-1", "abstract": "patched"},
-        options=UpsertOptions(partial_update=True, search_tag_mode="append"),
-    )
-
-    assert result == "rec-1"
-    assert captured == {
-        "data": {"id": "rec-1", "abstract": "patched"},
-        "ctx": ctx,
-        "options": UpsertOptions(True, "append"),
+    vdb._materialize_acl_fields = materialize_acl
+    rec = {
+        "id": "rec-2",
+        "uri": "viking://resources/team",
+        "vector": [1, 0],
+        ACL_GRANT_FIELDS[0]: ["stale"],
     }
+    with pytest.raises(ValueError, match="full write"):
+        await vdb.upsert(
+            rec, ctx=ctx, options=UpsertOptions(partial_update=True), _commit_guard=guard
+        )
 
+    def prepare(data):
+        assert not locked and not (ACL_CONTEXT_FIELDS & data.keys())
+        events.append("prepare")
+        return data
 
-def test_storage_upsert_signatures_use_options_instead_of_partial_update():
-    from openviking.storage.vikingdb_manager import VikingDBManagerProxy
+    def upsert_prepared(prepared, acl_fields):
+        assert locked
+        events.append("commit")
+        written.update({**prepared, **acl_fields})
+        return [prepared["id"]]
 
-    for method in (
-        _SingleAccountBackend.upsert,
-        VikingVectorIndexBackend.upsert,
-        VikingDBManagerProxy.upsert,
-    ):
-        signature = inspect.signature(method)
-        assert "options" in signature.parameters
-        assert "partial_update" not in signature.parameters
+    adapter.prepare_upsert, adapter.upsert_prepared = prepare, upsert_prepared
+    assert await vdb.upsert(rec, ctx=ctx, _commit_guard=guard) == "rec-2"
+    assert events == ["prepare", "lock", "acl", "commit", "unlock"]
+    assert written[ACL_GRANT_FIELDS[0]] == ["latest"]
+    assert written[ACL_GRANT_FIELDS[1]] == [EMPTY_ACL_GRANT] and "unknown_acl" not in written
+
+    def fail_prepare(_data):
+        raise RuntimeError("prepare boom")
+
+    events.clear()
+    adapter.prepare_upsert = fail_prepare
+    with pytest.raises(RuntimeError, match="prepare boom"):
+        await vdb.upsert(rec, ctx=ctx, _commit_guard=guard)
+    assert events == []
+
+    # Fallback path and cancellation during locked commit still finish the write before unlock.
+    started, finish = threading.Event(), threading.Event()
+    adapter.prepare_upsert = None
+    calls.clear()
+
+    def blocked_upsert(data):
+        assert locked
+        started.set()
+        assert finish.wait(5)
+        events.append("commit")
+        calls.append(data)
+        return [data["id"]]
+
+    adapter.upsert = blocked_upsert
+    task = asyncio.create_task(vdb.upsert(rec, ctx=ctx, _commit_guard=guard))
+    try:
+        assert await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert bound._operations and not task.done()
+    finally:
+        finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert events == ["lock", "acl", "commit", "unlock"]
+    assert calls[-1][ACL_GRANT_FIELDS[0]] == ["latest"] and not locked and not bound._operations
 
 
 @pytest.mark.asyncio
@@ -2983,95 +3006,55 @@ async def test_volcengine_backend_upsert_partial_update_creates_when_record_does
 
 
 @pytest.mark.asyncio
-async def test_viking_vector_index_backend_update_search_tags_updates_exact_uri_only():
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
-    backend = object.__new__(VikingVectorIndexBackend)
-    calls = {"fetch_by_uri": [], "get": [], "upsert": []}
-
-    resource_uri = "viking://resources/demo/doc.md"
-
-    async def _fake_fetch_by_uri(uri, *, ctx):
-        calls["fetch_by_uri"].append((uri, ctx.account_id))
-        return {"id": "root-id", "uri": resource_uri, "search_tags": ["old=root"]}
-
-    async def _fake_get(ids, *, ctx):
-        calls["get"].append((list(ids), ctx.account_id))
-        return [{"id": "root-id", "uri": resource_uri, "search_tags": ["old=root"]}]
-
-    async def _fake_upsert(data, *, ctx, options=UpsertOptions()):
-        del ctx, options
-        calls["upsert"].append(dict(data))
-        return data["id"]
-
-    backend.fetch_by_uri = _fake_fetch_by_uri
-    backend.get = _fake_get
-    backend.upsert = _fake_upsert
-
-    updated = await backend.update_search_tags(
-        resource_uri,
-        ["team=search"],
-        mode="append",
-        ctx=ctx,
-    )
-
-    assert updated == [
-        {"id": "root-id", "uri": resource_uri, "search_tags": ["old=root", "team=search"]}
-    ]
-    assert calls["fetch_by_uri"] == [(resource_uri, ctx.account_id)]
-    assert calls["get"] == [(["root-id"], ctx.account_id)]
-    assert calls["upsert"] == [
-        {"id": "root-id", "uri": resource_uri, "search_tags": ["old=root", "team=search"]}
-    ]
-
-
-@pytest.mark.asyncio
-async def test_update_search_tags_for_leaf_uri_queries_exact_uri_only(monkeypatch):
+async def test_viking_vector_index_backend_update_search_tags_updates_exact_uri_only(
+    vector_backend_factory,
+    tmp_path,
+):
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    overview_uri = "viking://resources/demo/doc.md/.overview.md"
-    calls = {"fetch_by_uri": [], "get": [], "upsert": []}
-
-    backend = VikingVectorIndexBackend.__new__(VikingVectorIndexBackend)
-
-    async def _fake_fetch_by_uri(uri, *, ctx):
-        calls["fetch_by_uri"].append((uri, ctx.account_id))
-        assert uri == overview_uri
-        return {"id": "overview-id", "uri": overview_uri, "search_tags": ["existing=1"]}
-
-    async def _fake_get(ids, *, ctx):
-        calls["get"].append((list(ids), ctx.account_id))
-        return [{"id": "overview-id", "uri": overview_uri, "search_tags": ["existing=1"]}]
-
-    async def _fake_upsert(data, *, ctx, options=UpsertOptions()):
-        del ctx, options
-        calls["upsert"].append(dict(data))
-        return data["id"]
-
-    backend.fetch_by_uri = _fake_fetch_by_uri
-    backend.get = _fake_get
-    backend.upsert = _fake_upsert
-
-    updated = await backend.update_search_tags(
-        overview_uri,
-        ["team=search"],
-        mode="append",
-        ctx=ctx,
+    backend = vector_backend_factory(
+        VectorDBBackendConfig(backend="local", name="context", dimension=4, path=str(tmp_path))
     )
+    root = "viking://resources/demo"
+    uris = {"doc": f"{root}/doc.md", "neighbor": f"{root}/doc.md.backup"}
+    try:
+        assert await backend.create_collection(
+            "context", CollectionSchemas.context_collection("context", 4)
+        )
+        ids = await backend.upsert_many(
+            [
+                {
+                    "id": identifier,
+                    "uri": uri,
+                    "context_type": "resource",
+                    "level": 2,
+                    "vector": [1.0, 0.0, 0.0, 0.0],
+                    "search_tags": ["existing=1"],
+                }
+                for identifier, uri in uris.items()
+            ],
+            ctx=ctx,
+        )
+        assert ids == list(uris)
 
-    assert updated == [
-        {"id": "overview-id", "uri": overview_uri, "search_tags": ["existing=1", "team=search"]}
-    ]
-    assert calls["fetch_by_uri"] == [(overview_uri, ctx.account_id)]
-    assert calls["get"] == [(["overview-id"], ctx.account_id)]
-    assert calls["upsert"] == [
-        {"id": "overview-id", "uri": overview_uri, "search_tags": ["existing=1", "team=search"]}
-    ]
+        updated = await backend.update_search_tags(
+            uris["doc"], ["target=doc"], mode="append", ctx=ctx
+        )
+        assert [record["id"] for record in updated] == ["doc"]
+
+        records = await backend.get(list(uris), ctx=ctx)
+        assert {record["id"]: record["search_tags"] for record in records} == {
+            "doc": ["existing=1", "target=doc"],
+            "neighbor": ["existing=1"],
+        }
+    finally:
+        await backend.close()
 
 
 @pytest.mark.asyncio
 async def test_update_search_tags_with_levels_queries_directory_uri_only():
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
     directory_uri = "viking://resources/demo/doc.md"
-    calls = {"filter": [], "get": [], "upsert": []}
+    calls = {"filter": [], "update": []}
 
     backend = VikingVectorIndexBackend.__new__(VikingVectorIndexBackend)
 
@@ -3089,21 +3072,20 @@ async def test_update_search_tags_with_levels_queries_directory_uri_only():
             {"id": "dir-l1", "uri": directory_uri, "level": 1, "search_tags": ["old=1"]},
         ]
 
-    async def _fake_upsert(data, *, ctx, options=UpsertOptions()):
-        del ctx, options
-        calls["upsert"].append(dict(data))
-        return data["id"]
+    async def _fake_update(data_list, *, ctx):
+        del ctx
+        calls["update"].append([dict(item) for item in data_list])
+        return UpdateResult(
+            ok=True, ids=[item["id"] for item in data_list], updated_count=len(data_list)
+        )
 
-    async def _fake_get(ids, *, ctx):
-        calls["get"].append((list(ids), ctx.account_id))
-        return [
-            {"id": "dir-l0", "uri": directory_uri, "level": 0, "search_tags": ["old=0"]},
-            {"id": "dir-l1", "uri": directory_uri, "level": 1, "search_tags": ["old=1"]},
-        ]
+    async def _unexpected_get(ids, *, ctx):
+        del ids, ctx
+        raise AssertionError("update_search_tags must not fetch full records via get()")
 
     backend.filter = _fake_filter
-    backend.get = _fake_get
-    backend.upsert = _fake_upsert
+    backend.get = _unexpected_get
+    backend.update = _fake_update
 
     updated = await backend.update_search_tags(
         directory_uri,
@@ -3115,29 +3097,26 @@ async def test_update_search_tags_with_levels_queries_directory_uri_only():
 
     assert len(updated) == 2
     assert len(calls["filter"]) == 1
-    assert calls["get"] == [(["dir-l0", "dir-l1"], ctx.account_id)]
     assert calls["filter"][0]["limit"] == 2
     assert "id" in calls["filter"][0]["output_fields"]
-    assert calls["upsert"] == [
-        {
-            "id": "dir-l0",
-            "uri": directory_uri,
-            "level": 0,
-            "search_tags": ["old=0", "team=search"],
-        },
-        {
-            "id": "dir-l1",
-            "uri": directory_uri,
-            "level": 1,
-            "search_tags": ["old=1", "team=search"],
-        },
+    assert calls["update"] == [
+        [
+            {
+                "id": "dir-l0",
+                "search_tags": ["old=0", "team=search"],
+            },
+            {
+                "id": "dir-l1",
+                "search_tags": ["old=1", "team=search"],
+            },
+        ]
     ]
 
 
 @pytest.mark.asyncio
-async def test_update_search_tags_with_levels_skips_records_without_id_and_private_helper_is_removed():
+async def test_update_search_tags_with_levels_skips_records_without_id():
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    calls = {"filter": [], "get": [], "upsert": []}
+    calls = {"filter": [], "update": []}
 
     backend = VikingVectorIndexBackend.__new__(VikingVectorIndexBackend)
 
@@ -3155,26 +3134,20 @@ async def test_update_search_tags_with_levels_skips_records_without_id_and_priva
             {"id": "r2", "uri": "viking://resources/demo/doc.md", "level": 2, "search_tags": None},
         ]
 
-    async def _fake_upsert(data, *, ctx, options=UpsertOptions()):
-        del ctx, options
-        calls["upsert"].append(dict(data))
-        return data["id"]
+    async def _fake_update(data_list, *, ctx):
+        del ctx
+        calls["update"].append([dict(item) for item in data_list])
+        return UpdateResult(
+            ok=True, ids=[item["id"] for item in data_list], updated_count=len(data_list)
+        )
 
-    async def _fake_get(ids, *, ctx):
-        calls["get"].append((list(ids), ctx.account_id))
-        return [
-            {
-                "id": "r1",
-                "uri": "viking://resources/demo/doc.md",
-                "level": 0,
-                "search_tags": ["old=1"],
-            },
-            {"id": "r2", "uri": "viking://resources/demo/doc.md", "level": 2, "search_tags": None},
-        ]
+    async def _unexpected_get(ids, *, ctx):
+        del ids, ctx
+        raise AssertionError("update_search_tags must not fetch full records via get()")
 
     backend.filter = _fake_filter
-    backend.get = _fake_get
-    backend.upsert = _fake_upsert
+    backend.get = _unexpected_get
+    backend.update = _fake_update
 
     updated = await backend.update_search_tags(
         "viking://resources/demo/doc.md",
@@ -3184,9 +3157,7 @@ async def test_update_search_tags_with_levels_skips_records_without_id_and_priva
         ctx=ctx,
     )
 
-    assert not hasattr(VikingVectorIndexBackend, "_apply_search_tags_to_records")
     assert calls["filter"] == [True]
-    assert calls["get"] == [(["r1", "r2"], ctx.account_id)]
     assert updated == [
         {
             "id": "r1",
@@ -3201,7 +3172,9 @@ async def test_update_search_tags_with_levels_skips_records_without_id_and_priva
             "search_tags": ["team=search"],
         },
     ]
-    assert calls["upsert"] == updated
+    assert calls["update"] == [
+        [{"id": record["id"], "search_tags": record["search_tags"]} for record in updated]
+    ]
 
 
 @pytest.mark.asyncio

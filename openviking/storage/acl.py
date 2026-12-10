@@ -22,10 +22,20 @@ class AccountConfigReader(Protocol):
     async def get_account(self, account_id: str, field: str) -> Any: ...
 
 
+class AclPrincipalDirectory(Protocol):
+    async def get_user_membership(self, account_id: str, user_id: str) -> Any: ...
+
+    async def get_groups(self, account_id: str) -> list[Any]: ...
+
+
 class AclLevel(str, Enum):
     READ = "read"
     WRITE = "write"
     MANAGE = "manage"
+
+    def allows(self, action: AclAction) -> bool:
+        required = _LEVEL_MASK[AclLevel(action.value)]
+        return _LEVEL_MASK[self] & required == required
 
 
 class AclAction(str, Enum):
@@ -46,8 +56,11 @@ _LEVEL_MASK = {
     AclLevel.MANAGE: 7,
 }
 _MASK_LEVEL = {mask: level for level, mask in _LEVEL_MASK.items()}
+# A non-grant token keeps empty permissions explicit in scalar list storage.
+EMPTY_ACL_GRANT = "none"
 ACL_GRANT_FIELDS = ("acl_direct_grants", "acl_inherited_grants")
 ACL_MODE_FIELD = "acl_mode"
+DIRECTORY_ACL_LOCK_TIMEOUT_SECS = 10.0
 ACL_CONTEXT_FIELDS = frozenset((ACL_MODE_FIELD, *ACL_GRANT_FIELDS))
 _ACL_OUTPUT_FIELDS = ["uri", *sorted(ACL_CONTEXT_FIELDS)]
 
@@ -101,23 +114,20 @@ class DirectAcl:
         return DirectAcl.from_entries((*self.entries, *other.entries))
 
     def principals_for(self, action: AclAction) -> frozenset[str]:
-        required_mask = _LEVEL_MASK[AclLevel(action.value)]
-        return frozenset(
-            entry.principal
-            for entry in self.entries
-            if _LEVEL_MASK[entry.level] & required_mask == required_mask
-        )
+        return frozenset(entry.principal for entry in self.entries if entry.level.allows(action))
 
     def context_fields(self, prefix: str) -> dict[str, Any]:
-        return {f"{prefix}_grants": [_encode_grant(entry) for entry in self.entries]}
+        grants = [_encode_grant(entry) for entry in self.entries]
+        return {f"{prefix}_grants": grants or [EMPTY_ACL_GRANT]}
 
     @classmethod
     def from_context_fields(cls, record: Mapping[str, Any], prefix: str) -> "DirectAcl":
         raw_grants = record.get(f"{prefix}_grants") or []
         if not isinstance(raw_grants, (list, tuple)):
             raise RuntimeError(f"Invalid ACL grants for {prefix}: expected a list")
-        # ponytail: 兼容离线索引将空 ACL list 还原为空字符串元素；只忽略精确空串，
-        # 其他非法 token 仍由 _decode_grant 拒绝。底层稳定保留 [] 后应删除。
+        if len(raw_grants) == 1 and raw_grants[0] == EMPTY_ACL_GRANT:
+            return cls()
+        # 离线索引可能将空列表还原为空字符串元素；仅忽略精确空串。
         raw_grants = [grant for grant in raw_grants if grant != ""]
         return cls.from_entries(_decode_grant(grant) for grant in raw_grants)
 
@@ -297,9 +307,19 @@ def has_implicit_manage(ctx: RequestContext, uri: str) -> bool:
     return is_acl_uri(uri) and ctx.role == Role.ADMIN
 
 
+def acl_permission(acl: EffectiveAcl, ctx: RequestContext) -> AclLevel | None:
+    """Resolve the caller's highest grant across its user and group principals."""
+    principals = acl_principals(ctx)
+    return max(
+        (entry.level for entry in acl.permissions.entries if entry.principal in principals),
+        key=_LEVEL_MASK.__getitem__,
+        default=None,
+    )
+
+
 def acl_allows(acl: EffectiveAcl, ctx: RequestContext, action: AclAction) -> bool:
-    principals = acl.permissions.principals_for(action)
-    return not principals.isdisjoint(acl_principals(ctx))
+    permission = acl_permission(acl, ctx)
+    return permission is not None and permission.allows(action)
 
 
 class AclManager:
@@ -312,6 +332,34 @@ class AclManager:
     ) -> None:
         self._context_store = context_store
         self._runtime_config = runtime_config
+        self._principal_directory: AclPrincipalDirectory | None = None
+
+    def set_principal_directory(self, directory: AclPrincipalDirectory) -> None:
+        """Bind the registered identities used by API key authentication."""
+        self._principal_directory = directory
+
+    async def validate_principals(self, principals: Iterable[str], ctx: RequestContext) -> None:
+        """Reject grants that cannot apply within the resource's account."""
+        if self._principal_directory is None:
+            return
+        for principal in sorted(set(principals)):
+            kind, _, identifier = normalize_acl_principal(principal).partition(":")
+            if kind == "user":
+                if identifier == "*":
+                    continue
+                exists = await self._principal_directory.get_user_membership(
+                    ctx.account_id, identifier
+                )
+            else:
+                exists = any(
+                    group["group_id"] == identifier
+                    for group in await self._principal_directory.get_groups(ctx.account_id)
+                )
+            if not exists:
+                raise InvalidArgumentError(
+                    "ACL principal must exist in the resource's account; "
+                    "cross-account ACL sharing is not supported"
+                )
 
     def set_runtime_config_manager(self, runtime_config: AccountConfigReader) -> None:
         """Bind the authoritative account configuration reader."""
@@ -367,9 +415,7 @@ class AclManager:
         records: list[dict[str, Any]] = []
         for offset in range(0, len(unique), 100):
             conditions = [PathScope("uri", uri, depth=0) for uri in unique[offset : offset + 100]]
-            records.extend(
-                await self._scroll_all(Or(conditions), _ACL_OUTPUT_FIELDS, ctx)
-            )
+            records.extend(await self._scroll_all(Or(conditions), _ACL_OUTPUT_FIELDS, ctx))
         return records
 
     async def _scroll_all(
@@ -387,7 +433,7 @@ class AclManager:
                 cursor=cursor,
                 output_fields=output_fields,
                 # ACL resolution must see records the caller's own grants hide.
-                ctx=replace(ctx, bypass_acl=True),
+                ctx=replace(ctx, bypass_acl=True, data_access=None),
             )
             records.extend(page)
             if cursor is None:
@@ -409,19 +455,24 @@ class AclManager:
         while True:
             records, cursor = await self._context_store.scroll(
                 filter=scope,
-                limit=1,
+                limit=100,
                 cursor=cursor,
                 output_fields=["uri"],
-                ctx=replace(ctx, bypass_acl=True),
+                ctx=replace(ctx, bypass_acl=True, data_access=None),
             )
+            batch_candidates: list[str] = []
             for record in records:
                 candidate = record["uri"]
                 if candidate in checked:
                     continue
                 checked.add(candidate)
+                batch_candidates.append(candidate)
+            if batch_candidates:
                 # Index levels can carry older snapshots for the same path.
-                if not acl_allows(await self.resolve(candidate, ctx), ctx, action):
-                    yield candidate
+                resolved = await self.resolve_many(batch_candidates, ctx)
+                for candidate in batch_candidates:
+                    if not acl_allows(resolved[candidate], ctx, action):
+                        yield candidate
             if cursor is None:
                 return
 
@@ -442,51 +493,55 @@ class AclManager:
         self, uris: Iterable[str], ctx: RequestContext, *, update: AclUpdate | None = None
     ) -> dict[str, EffectiveAcl]:
         unique_uris = list(dict.fromkeys(uris))
+        if not unique_uris:
+            return {}
         ancestors_by_uri = {uri: acl_ancestors(uri) for uri in unique_uris}
-        exact_records = await self._records_for_uris(unique_uris, ctx)
-        exact_groups = self._group_by_uri(exact_records)
+        # Fetch targets together with their non-root ancestors in one batch so
+        # L0/L1 sidecars (e.g. /.abstract.md), unindexed paths, and inherited
+        # lookups do not trigger a second vector scroll.
+        lookup_uris = {
+            ancestor
+            for ancestors in ancestors_by_uri.values()
+            for ancestor in ancestors
+            if ancestor != "viking://resources"
+        }
+        records = await self._records_for_uris(lookup_uris, ctx) if lookup_uris else []
+        acl_map = {
+            uri: self._effective_from_records(items)
+            for uri, items in self._group_by_uri(records).items()
+        }
+        acl_map["viking://resources"] = _RESOURCES_ROOT_ACL
+
         result: dict[str, EffectiveAcl] = {}
-        for uri, records in exact_groups.items():
-            effective = self._effective_from_records(records)
-            if not effective.enabled:
+        for uri in unique_uris:
+            if uri == "viking://resources":
+                result[uri] = _RESOURCES_ROOT_ACL
                 continue
-            # An update to this node or an ancestor requires recalculating inheritance.
-            if update is not None and update.uri in ancestors_by_uri[uri]:
+            stored = acl_map.get(uri)
+            if (
+                stored is not None
+                and stored.enabled
+                and not (update is not None and update.uri in ancestors_by_uri[uri])
+            ):
+                result[uri] = stored
                 continue
+            effective = EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl())
+            for ancestor in ancestors_by_uri[uri]:
+                ancestor_stored = acl_map.get(ancestor)
+                direct = ancestor_stored.direct if ancestor_stored is not None else DirectAcl()
+                mode = ancestor_stored.mode if ancestor_stored is not None else AclMode.NONE
+                if update is not None and ancestor == update.uri:
+                    if update.acl.entries is not None:
+                        direct = DirectAcl.from_entries(update.acl.entries)
+                    if update.acl.acl_mode is not None:
+                        mode = update.acl.acl_mode
+                effective = EffectiveAcl.from_permissions(
+                    direct,
+                    effective.permissions,
+                    mode=mode,
+                    parent_mode=effective.mode,
+                )
             result[uri] = effective
-
-        if "viking://resources" in ancestors_by_uri:
-            result["viking://resources"] = _RESOURCES_ROOT_ACL
-
-        unresolved_uris = [uri for uri in unique_uris if uri not in result]
-        if unresolved_uris:
-            ancestor_records = await self._records_for_uris(
-                (ancestor for uri in unresolved_uris for ancestor in ancestors_by_uri[uri]), ctx
-            )
-            ancestor_groups = self._group_by_uri(ancestor_records)
-            acl_map = {
-                uri: self._effective_from_records(records)
-                for uri, records in ancestor_groups.items()
-            }
-            acl_map["viking://resources"] = _RESOURCES_ROOT_ACL
-            for uri in unresolved_uris:
-                effective = EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl())
-                for ancestor in ancestors_by_uri[uri]:
-                    stored = acl_map.get(ancestor)
-                    direct = stored.direct if stored is not None else DirectAcl()
-                    mode = stored.mode if stored is not None else AclMode.NONE
-                    if update is not None and ancestor == update.uri:
-                        if update.acl.entries is not None:
-                            direct = DirectAcl.from_entries(update.acl.entries)
-                        if update.acl.acl_mode is not None:
-                            mode = update.acl.acl_mode
-                    effective = EffectiveAcl.from_permissions(
-                        direct,
-                        effective.permissions,
-                        mode=mode,
-                        parent_mode=effective.mode,
-                    )
-                result[uri] = effective
         return result
 
     async def resolve(self, uri: str, ctx: RequestContext) -> EffectiveAcl:
@@ -596,6 +651,8 @@ class AclManager:
         if entries is None and acl_mode is None:
             raise InvalidArgumentError("entries or acl_mode must be provided")
         proposed_direct = DirectAcl.from_entries(entries) if entries is not None else None
+        if proposed_direct is not None:
+            await self.validate_principals((e.principal for e in proposed_direct.entries), ctx)
         old_records = await self._subtree_records(uri, ctx)
         try:
             effective = await self._apply_subtree(

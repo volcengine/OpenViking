@@ -6,13 +6,17 @@ Search Service for OpenViking.
 Provides search operations: search, find.
 """
 
+import asyncio
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
+from openviking.core.item_search import validate_item_search_options
 from openviking.core.namespace_policy import is_system_uri
 from openviking.core.retrieval_types import SearchType
+from openviking.core.search_args import validate_search_args
 from openviking.models.rerank import RerankClient
 from openviking.retrieve.rerank_scoring import Reranker
 from openviking.server.identity import RequestContext
+from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.image_search import (
     image_bytes_to_data_uri,
@@ -131,19 +135,66 @@ class SearchService:
         image_url: str | list[str] | None,
         ctx: RequestContext,
     ) -> str | list[str] | None:
-        if isinstance(image_url, list):
-            return [await self._resolve_image_url(url, ctx) for url in image_url]
+        is_list = isinstance(image_url, list)
         if not image_url:
-            return None
-        if is_viking_uri(image_url):
+            return [] if is_list else None
+        urls = image_url if is_list else [image_url]
+        viking_uris: List[str] = []
+        for url in urls:
+            if not url or is_data_image_uri(url) or is_http_url(url):
+                continue
+            if is_viking_uri(url):
+                viking_uris.append(url)
+            else:
+                raise InvalidArgumentError(
+                    "image_url must be a data:image base64 URI, http(s) URL, or viking:// URI."
+                )
+        resolved_bytes: Dict[str, bytes] = {}
+        if viking_uris:
             viking_fs = self._ensure_initialized()
-            content = await viking_fs.read_file_bytes(image_url, ctx=ctx)
-            return image_bytes_to_data_uri(content, image_url)
-        if is_data_image_uri(image_url) or is_http_url(image_url):
-            return image_url
-        raise InvalidArgumentError(
-            "image_url must be a data:image base64 URI, http(s) URL, or viking:// URI."
-        )
+            unique_uris = list(dict.fromkeys(viking_uris))
+            read_ctx = viking_fs.authorize_read(ctx, unique_uris)
+            await viking_fs._ensure_access_many(unique_uris, read_ctx, action=AclAction.READ)
+            raw_list = await asyncio.gather(
+                *(viking_fs._read_bytes(uri, read_ctx) for uri in unique_uris)
+            )
+            resolved_bytes = dict(zip(unique_uris, raw_list, strict=True))
+        resolved = [
+            None
+            if not url
+            else image_bytes_to_data_uri(resolved_bytes[url], url)
+            if is_viking_uri(url)
+            else url
+            for url in urls
+        ]
+        return resolved if is_list else resolved[0]
+
+    @staticmethod
+    def _validate_options(
+        *,
+        query: str,
+        search_type: SearchType,
+        image_url: str | list[str] | None,
+        limit: int,
+        args: Optional[Dict[str, Any]],
+        search_as_item: bool,
+        events_time_decay_protection: Optional[str],
+    ) -> Optional[Dict[str, Any]]:
+        if search_type == "keywords" and image_url:
+            raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
+        try:
+            normalized_args = validate_search_args(
+                args, search_type=search_type, limit=limit, search_as_item=search_as_item
+            )
+            if search_as_item:
+                validate_item_search_options(
+                    query=query,
+                    image_url=image_url,
+                    events_time_decay_protection=events_time_decay_protection,
+                )
+        except ValueError as exc:
+            raise InvalidArgumentError(str(exc)) from exc
+        return normalized_args
 
     @model_retry_scope(0)
     async def search(
@@ -160,36 +211,36 @@ class SearchService:
         events_time_decay_protection: Optional[str] = None,
         search_type: SearchType = "semantic",
         context_types: Optional[List[ContextType]] = None,
+        args: Optional[Dict[str, Any]] = None,
+        search_as_item: bool = False,
     ) -> Any:
-        """Search with session context.
-
-        Args:
-            query: Query string
-            target_uri: Target directory URI(s), supports str or List[str]
-            session: Session object for context
-            limit: Max results
-            score_threshold: Score threshold
-            filter: Metadata filters
-            level: Filter by level (0=abstract, 1=overview, 2=file)
-
-        Returns:
-            FindResult
-        """
-        if search_type == "keywords" and image_url:
-            raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
+        """Search with session context."""
+        args = self._validate_options(
+            query=query,
+            search_type=search_type,
+            image_url=image_url,
+            limit=limit,
+            args=args,
+            search_as_item=search_as_item,
+            events_time_decay_protection=events_time_decay_protection,
+        )
         resolved_image_url = await self._resolve_image_url(image_url, ctx)
         _validate_query(query, resolved_image_url)
         _reject_system_targets(target_uri)
-        if search_type == "keywords":
+        if search_type == "keywords" and not search_as_item:
             await self.ensure_keywords_search_supported(ctx)
         viking_fs = self._ensure_initialized()
 
         session_info = None
-        # Intent off: session_info is unused by VikingFS — skip the archive/message scan.
-        if session is not None and self.is_intent_enabled() and not resolved_image_url:
+        if (
+            not search_as_item
+            and session is not None
+            and self.is_intent_enabled()
+            and not resolved_image_url
+        ):
             session_info = await session.get_context_for_search(query)
 
-        result = await viking_fs.search(
+        return await viking_fs.search(
             query=query,
             ctx=ctx,
             target_uri=target_uri,
@@ -202,8 +253,9 @@ class SearchService:
             events_time_decay_protection=events_time_decay_protection,
             search_type=search_type,
             context_types=context_types,
+            args=args,
+            search_as_item=search_as_item,
         )
-        return result
 
     @model_retry_scope(0)
     async def find(
@@ -218,27 +270,24 @@ class SearchService:
         image_url: str | list[str] | None = None,
         events_time_decay_protection: Optional[str] = None,
         search_type: SearchType = "semantic",
+        search_as_item: bool = False,
+        args: Optional[Dict[str, Any]] = None,
     ) -> Any:
-        """Search without session context.
-
-        Args:
-            query: Query string
-            target_uri: Target directory URI(s), supports str or List[str]
-            limit: Max results
-            score_threshold: Score threshold
-            filter: Metadata filters
-            level: Filter by level (0=abstract, 1=overview, 2=file)
-
-        Returns:
-            FindResult
-        """
-        if search_type == "keywords" and image_url:
-            raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
+        """Search without session context."""
+        args = self._validate_options(
+            query=query,
+            search_type=search_type,
+            image_url=image_url,
+            limit=limit,
+            args=args,
+            search_as_item=search_as_item,
+            events_time_decay_protection=events_time_decay_protection,
+        )
         resolved_image_url = await self._resolve_image_url(image_url, ctx)
         _validate_query(query, resolved_image_url, filter)
         _reject_system_targets(target_uri)
         viking_fs = self._ensure_initialized()
-        result = await viking_fs.find(
+        return await viking_fs.find(
             query=query,
             ctx=ctx,
             target_uri=target_uri,
@@ -249,8 +298,9 @@ class SearchService:
             image_url=resolved_image_url,
             events_time_decay_protection=events_time_decay_protection,
             search_type=search_type,
+            search_as_item=search_as_item,
+            args=args,
         )
-        return result
 
     async def find_skills(
         self,
@@ -273,8 +323,7 @@ class SearchService:
         _reject_system_targets(target_uri)
         fs = self._ensure_initialized()
         targets = resolve_retrieval_targets(target_uri, ctx).target_directories
-        for target in targets:
-            await fs._ensure_retrieval_scope(target, ctx)
+        await fs._ensure_retrieval_scope(targets, ctx)
         storage, embedder = fs._get_vector_store(), fs._get_embedder(ctx)
         if not storage:
             raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")

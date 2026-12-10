@@ -6,6 +6,7 @@
 import httpx
 import pytest
 
+from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.pyagfs.exceptions import (
     AGFSClientError,
     AGFSDirectoryNotEmptyError,
@@ -38,15 +39,10 @@ class _UpstreamHTTPError(Exception):
         self.status_code = status_code
 
 
-class _Response:
-    def __init__(self, status_code: int):
-        self.status_code = status_code
-
-
-class _HTTPStatusError(Exception):
-    def __init__(self, status_code: int, message: str):
-        super().__init__(message)
-        self.response = _Response(status_code)
+def _httpx_status_error(status_code: int, message: str) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "https://provider.example/v1/embeddings")
+    response = httpx.Response(status_code, request=request)
+    return httpx.HTTPStatusError(message, request=request, response=response)
 
 
 def test_agfs_client_does_not_exist_maps_to_not_found():
@@ -74,7 +70,7 @@ def test_agfs_client_invalid_uri_maps_to_invalid_uri():
 
 def test_agfs_http_status_keeps_storage_mapping():
     mapped = map_exception(
-        AGFSHTTPError("No such file or directory", 404),
+        AGFSHTTPError("Backend returned an error", 404),
         resource="viking://missing",
         resource_type="file",
     )
@@ -149,6 +145,56 @@ def test_wrapped_upstream_401_maps_to_unauthenticated():
     assert mapped.code == "UNAUTHENTICATED"
     assert mapped.details["upstream_status_code"] == 401
 
+    for model_err, expected_code, expected_status in (
+        (
+            ModelError(
+                ModelErrorKind.AUTHENTICATION_ERROR,
+                "MiniMax error 1004: invalid key",
+                provider="minimax",
+            ),
+            "UNAUTHENTICATED",
+            401,
+        ),
+        (
+            ModelError(
+                ModelErrorKind.QUOTA_EXHAUSTED,
+                "MiniMax error 1008: insufficient balance",
+                provider="minimax",
+            ),
+            "RESOURCE_EXHAUSTED",
+            429,
+        ),
+        (
+            ModelError(
+                ModelErrorKind.CONTENT_SAFETY,
+                "Model output was filtered (finish_reason=content_filter).",
+                provider="openai",
+            ),
+            "INVALID_ARGUMENT",
+            400,
+        ),
+        (
+            ModelError(
+                ModelErrorKind.INPUT_TOO_LARGE,
+                "input (8192 tokens) is too large to process",
+                provider="openai",
+                status_code=500,
+            ),
+            "INVALID_ARGUMENT",
+            400,
+        ),
+        (
+            RuntimeError("Volcengine embedding failed: Error code: 429 - quota"),
+            "RESOURCE_EXHAUSTED",
+            429,
+        ),
+    ):
+        mapped_model = map_exception(model_err)
+        assert mapped_model is not None
+        assert mapped_model.code == expected_code
+        assert ERROR_CODE_TO_HTTP_STATUS[mapped_model.code] == expected_status
+    assert map_exception(RuntimeError("Volcengine embedding failed: request req-401-abcd")) is None
+
 
 def test_upstream_provider_payload_message_is_not_duplicated():
     provider_error = (
@@ -183,7 +229,7 @@ def test_upstream_provider_payload_message_is_not_duplicated():
     ],
 )
 def test_upstream_status_survives_circuit_breaker(status, message, expected_code, monkeypatch):
-    error = _HTTPStatusError(status, message)
+    error = _httpx_status_error(status, message)
     breaker = CircuitBreaker(failure_threshold=1, reset_timeout=10)
     monkeypatch.setattr("openviking.utils.circuit_breaker.time.monotonic", lambda: 1000)
     breaker.record_failure(error)
@@ -201,7 +247,7 @@ def test_upstream_status_survives_circuit_breaker(status, message, expected_code
     # A failed recovery probe replaces the previous reason; recovery releases it.
     monkeypatch.setattr("openviking.utils.circuit_breaker.time.monotonic", lambda: 1011)
     breaker.check()
-    breaker.record_failure(_HTTPStatusError(502, "Embedding API error: Bad Gateway"))
+    breaker.record_failure(_httpx_status_error(502, "Embedding API error: Bad Gateway"))
     with pytest.raises(CircuitBreakerOpen) as blocked:
         breaker.check()
     assert map_exception(blocked.value).details["upstream_status_code"] == 502
@@ -214,25 +260,6 @@ def test_upstream_status_survives_circuit_breaker(status, message, expected_code
 
 
 @pytest.mark.parametrize(
-    ("message", "expected_code"),
-    [
-        ("Cohere API error: 403 Forbidden", "PERMISSION_DENIED"),
-        ("Volcengine embedding failed: Error code: 429 - quota exhausted", "RESOURCE_EXHAUSTED"),
-        ("Embedding HTTP 503: api_key is required", "UNAVAILABLE"),
-        ("Volcengine embedding failed: request req-401-abcd ended unexpectedly", None),
-        ("Embedding failed for 429 tokens", None),
-    ],
-)
-def test_upstream_text_status_requires_status_context(message, expected_code):
-    mapped = map_exception(RuntimeError(message))
-    if expected_code is None:
-        assert mapped is None
-    else:
-        assert mapped is not None
-        assert mapped.code == expected_code
-
-
-@pytest.mark.parametrize(
     ("errors", "expected_code", "expected_status"),
     [
         (
@@ -240,7 +267,11 @@ def test_upstream_text_status_requires_status_context(message, expected_code):
             "RESOURCE_EXHAUSTED",
             429,
         ),
-        ([RuntimeError("Volcengine embedding failed: HTTP 502 Bad Gateway")], "UNAVAILABLE", 503),
+        (
+            [ModelError(ModelErrorKind.TRANSIENT_SERVICE_ERROR, "Bad Gateway", status_code=502)],
+            "UNAVAILABLE",
+            503,
+        ),
         (
             [httpx.ReadTimeout("Request timed out."), httpx.ConnectTimeout("Request timed out.")],
             "DEADLINE_EXCEEDED",
@@ -384,6 +415,7 @@ def test_git_concurrent_commit_maps_to_conflict():
     assert mapped is not None
     assert mapped.code == "CONFLICT"
     assert ERROR_CODE_TO_HTTP_STATUS.get(mapped.code) == 409
+    assert mapped.details == {"conflict_type": "git_ref_cas", "retryable": True}
 
 
 def test_git_auth_failure_remains_a_client_error():
@@ -397,6 +429,9 @@ def test_git_auth_failure_remains_a_client_error():
     assert error.code == GIT_AUTH_FAILED
     assert ERROR_CODE_TO_HTTP_STATUS.get(error.code, 500) == 400
     assert error_response(error.code, error.message).status_code == 400
-    assert response_from_result(
-        {"status": "error", "code": error.code, "errors": [error.message]}
-    ).status_code == 400
+    assert (
+        response_from_result(
+            {"status": "error", "code": error.code, "errors": [error.message]}
+        ).status_code
+        == 400
+    )

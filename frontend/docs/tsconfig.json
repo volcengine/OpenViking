@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": [
+    "arco-theme.tsx",
+    "ui-i18n.tsx",
+    "rspress.config.ts",
+    "docs/**/*.ts",
+    "docs/**/*.tsx"
+  ]
+}

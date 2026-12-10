@@ -2,10 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Watch management, resource submission and single-run settlement.
 
-Permission and runtime conditions are evaluated by the store. Target stability comes
-from PathLock: a Watch row is created, and a run starts occupying it, only
-while its target's Tree lock is held; transfers rewrite rows inside their own
-lock and check occupancy there.
+Permission and runtime conditions are evaluated by the store. Native registration
+and runs take the target's Tree lock. Connector registration and runs reserve
+only their Watch, since the target may be a shared import root.
 
 Initialize after FS and TaskTracker; close after callers, Runtime, resource
 monitors and queue callbacks stop. The Manager spawns no background coroutines.
@@ -13,7 +12,7 @@ monitors and queue callbacks stop. The Manager spawns no background coroutines.
 
 import asyncio
 import inspect
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence
@@ -21,12 +20,18 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence
 from openviking.connector.auth import is_external_feishu_auth, restore_feishu_request
 from openviking.connector.delegate import ConnectorDelegate
 from openviking.observability.http_error_context import sanitize_public_http_error
+from openviking.observability.log_safety import (
+    safe_log_fields,
+    safe_path_for_log,
+    safe_uri_for_log,
+    short_hash,
+)
 from openviking.resource.git_watch_auth import (
     git_http_auth_config_from_state,
     is_git_http_auth_state,
 )
 from openviking.resource.processing_mode import DEFAULT_PROCESSING_MODE, ProcessingMode
-from openviking.resource.watch_store import WatchListPage, WatchMoveResult, WatchStore
+from openviking.resource.watch_store import WatchListPage, WatchMoveResult, WatchStore, is_connector
 from openviking.resource.watch_types import (
     MUTABLE_FIELDS,
     PermissionDeniedError,
@@ -46,9 +51,9 @@ from openviking.service.task_tracker import get_task_tracker
 from openviking.service.task_tracker_concurrency import KeyedAsyncLockPool, run_to_completion
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.utils.git_auth import GIT_AUTH_FAILED
+from openviking.utils.network_guard import ensure_public_remote_target
 from openviking_cli.exceptions import ConflictError, FailedPreconditionError
 from openviking_cli.session.user_id import UserIdentifier
-from openviking_cli.utils import VikingURI
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -57,7 +62,7 @@ __all__ = ["PermissionDeniedError", "WatchManager", "WatchPathLocks", "WatchTask
 
 
 class WatchPathLocks:
-    """Tree PathLocks on Watch targets, mapped into each account's AGFS namespace."""
+    """Tree PathLocks on native Watch targets in each account's AGFS namespace."""
 
     def __init__(self, viking_fs: Any) -> None:
         self._fs = viking_fs
@@ -68,19 +73,6 @@ class WatchPathLocks:
         from openviking_cli.session.user_id import UserIdentifier
 
         return RequestContext(user=UserIdentifier(account_id, "default"), role=Role.ROOT)
-
-    async def _existing_path(self, account_id: str, uri: str) -> str:
-        """Deepest existing ancestor-or-self of *uri*, whose Tree lock covers *uri*.
-
-        Locking a missing path materializes it on some PathLock backends.
-        """
-        ctx = self._context(account_id)
-        while not await self._fs.exists(uri, ctx=ctx):
-            parent = VikingURI(uri).parent
-            if parent is None:
-                break
-            uri = parent.uri
-        return self._fs._uri_to_path(uri, ctx=ctx)
 
     @asynccontextmanager
     async def tree(
@@ -93,7 +85,7 @@ class WatchPathLocks:
     ) -> AsyncIterator[Dict[str, Any]]:
         agfs = self._fs._async_agfs
         lease = await agfs.pathlock_acquire_tree(
-            await self._existing_path(account_id, uri),
+            self._fs._uri_to_path(uri, ctx=self._context(account_id)),
             timeout_secs=timeout,
             owner_lease_ref=owner_lease_ref,
         )
@@ -178,10 +170,12 @@ class WatchManager:
         initial_run_id: Optional[str] = None,
         lease_ref: Optional[Dict[str, Any]] = None,
     ) -> WatchTask:
-        """Create a Watch under its target's Tree lock.
+        """Create a Watch, taking the target's Tree lock only for native Watches.
 
         *initial_run_id* registers the caller's ingestion Task as the first
-        run. *lease_ref* is a lease the caller already holds on the target.
+        run. Connector Watches do not lock or occupy the shared data target.
+        Native registrations also take the target's Tree lock; *lease_ref* is
+        a lease the caller already holds on that target.
 
         Identity deletion records its fence before removing the identity's
         Watches; this checks the fence again after the insert, so a Watch
@@ -225,9 +219,12 @@ class WatchManager:
 
         try:
             try:
-                async with self._locks.tree(account_id, to_uri, owner_lease_ref=lease_ref):
-                    # Keep the target locked until the insert settles, including cancellation.
+                if is_connector(task.auth_state):
                     await run_to_completion(persist)
+                else:
+                    async with self._locks.tree(account_id, to_uri, owner_lease_ref=lease_ref):
+                        # Keep the target locked until the insert settles, including cancellation.
+                        await run_to_completion(persist)
             except LockAcquisitionError as exc:
                 raise ResourceBusyError("Watch target is being changed", uri=to_uri) from exc
             if await self._owner_deleting(account_id, user_id):
@@ -236,15 +233,19 @@ class WatchManager:
             if created:
                 try:
                     await run_to_completion(lambda: self._withdraw(task, initial_run_id))
-                except BaseException:
-                    logger.exception("[WatchManager] Failed to withdraw Watch %s", task.task_id)
+                except BaseException as _log_error:
+                    logger.info(
+                        "Failed to withdraw Watch %s error_type=%s",
+                        short_hash(str(task.task_id)),
+                        type(_log_error).__name__,
+                    )
             raise
-        logger.info(
-            "[WatchManager] Created task %s for path %s by user %s/%s",
-            task.task_id,
-            path,
-            account_id,
-            user_id,
+        logger.debug(
+            "Watch created source=%s",
+            safe_uri_for_log(path),
+            extra=safe_log_fields(
+                {"task_id": task.task_id, "account_id": account_id, "user_id": user_id}
+            ),
         )
         return task
 
@@ -505,9 +506,12 @@ class WatchManager:
         run = None
         lock_error = None
         try:
-            async with self.locks.tree(
-                task.account_id, task.to_uri, timeout=5.0 if manual else 0.0
-            ):
+            scope = (
+                nullcontext()
+                if task.connector
+                else self.locks.tree(task.account_id, task.to_uri, timeout=5.0 if manual else 0.0)
+            )
+            async with scope:
                 if await self._owner_deleting(task.account_id, task.user_id):
                     raise FailedPreconditionError("Identity deletion is in progress")
                 run = await self.store.begin_run(task, manual=manual)
@@ -539,7 +543,12 @@ class WatchManager:
                 candidates = await self.store.due_candidates(size, offset=offset)
                 for task in candidates:
                     try:
-                        async with self.locks.tree(task.account_id, task.to_uri, timeout=0.0):
+                        scope = (
+                            nullcontext()
+                            if task.connector
+                            else self.locks.tree(task.account_id, task.to_uri, timeout=0.0)
+                        )
+                        async with scope:
                             if await self._owner_deleting(task.account_id, task.user_id):
                                 offset += 1
                                 continue
@@ -549,7 +558,7 @@ class WatchManager:
                                 if run is not None:
                                     runs.append(run)
 
-                            # Keep the target locked until a reservation commits.
+                            # Keep any native target lock until a reservation commits.
                             # Record its result before propagating cancellation.
                             await run_to_completion(claim)
                     except LockAcquisitionError:
@@ -590,7 +599,7 @@ class WatchManager:
         try:
             if task.to_uri and not ConnectorDelegate.is_watch_auth_state(task.auth_state):
                 try:
-                    await self._viking_fs.stat(task.to_uri, ctx=self.context(task), skip_count=True)
+                    await self._viking_fs.stat_raw(task.to_uri, ctx=self.context(task))
                 except Exception as exc:
                     if not is_not_found_error(exc):
                         raise
@@ -609,7 +618,13 @@ class WatchManager:
             if actual_run.run_id is None:
                 if isinstance(result, WatchRunResult):
                     outcome = result
-                elif (result or {}).get("status") in {"completed", "failed", "error", "cancelled"}:
+                elif (result or {}).get("status") in {
+                    "completed",
+                    "partial",
+                    "failed",
+                    "error",
+                    "cancelled",
+                }:
                     outcome = self.result(run.task, result["status"], result, None)
                 else:
                     raise RuntimeError("Resource submission did not create a Task")
@@ -756,6 +771,7 @@ class WatchManager:
             return None
         try:
             probe_kwargs = dict(kwargs)
+            probe_kwargs["request_validator"] = ensure_public_remote_target
             if probe_kwargs.get("auth_config") is None:
                 processor = getattr(self._resource_service, "_resource_processor", None)
                 if processor is not None:
@@ -767,10 +783,10 @@ class WatchManager:
                 timeout=self.DEFAULT_GIT_PROBE_TIMEOUT,
             )
         except Exception as exc:
-            logger.warning(
-                "[WatchManager] Git probe failed for %s: %s; falling back to refresh",
-                task.path,
-                self._public_error(str(exc)),
+            logger.info(
+                "Git probe failed for %s: %s; falling back to refresh",
+                safe_path_for_log(str(task.path)),
+                type(exc).__name__,
             )
             return None
         if probed is None:
@@ -802,8 +818,10 @@ class WatchManager:
         instruction: str,
     ) -> WatchRunResult:
         result = result or {}
+        if status == "completed" and result.get("import_complete") is False:
+            status = "partial"
         states = result.get("connector_states")
-        has_states = connector and status == "completed" and "connector_states" in result
+        has_states = connector and "connector_states" in result
         if has_states and not isinstance(states, dict):
             status, error, has_states = "failed", "connector_states must be an object", False
         if status in {"failed", "error"} and not error:
@@ -811,7 +829,11 @@ class WatchManager:
             error = "; ".join(str(item) for item in errors) if errors else "watch ingestion failed"
         # A successful source import may later fail in semantic/embedding Work.
         # Its explicit checkpoint still describes the revision actually imported.
-        checkpoint = result.get("source_checkpoint") if status != "cancelled" else None
+        checkpoint = (
+            result.get("source_checkpoint")
+            if status != "cancelled" and result.get("import_complete") is not False
+            else None
+        )
         if status == "completed":
             from openviking.service.resource_service import ResourceService
 

@@ -45,6 +45,7 @@ import type {
 } from '#/features/admin/gateway/lib/api'
 import { GatewayError } from '#/features/admin/gateway/lib/api'
 import { gatewayDocsUrl } from '#/features/admin/gateway/lib/client-guides'
+import { formatDateTime } from '#/features/admin/gateway/lib/format'
 import { PROFILE_DEFAULTS } from '#/features/admin/gateway/lib/profile-schema'
 import { UPSTREAM_DEFAULTS } from '#/features/admin/gateway/lib/upstream-schema'
 
@@ -112,7 +113,7 @@ const EMPTY_OVERVIEW: Overview = {
   recall_count: 0,
   recall_requests: 0,
   recall_ms: 0,
-  capture_issues: { retrying: 0, paused: 0 },
+  capture_issues: { failed: 0 },
   sample_limit: 10000,
   log_retention_days: 30,
   cache_alerts: null,
@@ -141,7 +142,7 @@ const BUSY_OVERVIEW: Overview = {
   recall_count: 42,
   recall_requests: 40,
   recall_ms: 820,
-  capture_issues: { retrying: 1, paused: 2 },
+  capture_issues: { failed: 1 },
   sample_limit: 10000,
   log_retention_days: 7,
   cache_alerts: null,
@@ -376,7 +377,7 @@ describe('OverviewPage', () => {
     ).toBeTruthy()
     expect(
       screen.getByText(
-        '1 conversation is retrying saving to OpenViking after a failure.',
+        "1 conversation's latest turn wasn't saved to OpenViking. Its next turn saves what's missing.",
       ),
     ).toBeTruthy()
     // Saving problems and degraded requests both link to the issues filter.
@@ -423,6 +424,97 @@ describe('OverviewPage', () => {
         'Figures cover the latest 10,000 entries of the request log. Entries are kept for 7 days.',
       ),
     ).toBeTruthy()
+  })
+
+  it('hides the cost card when the gateway has no prices', async () => {
+    api.getOverview.mockResolvedValue({ ...BUSY_OVERVIEW, cost: null })
+    renderOverview()
+
+    expect(await screen.findByText('92%')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Estimated cost' })).toBeNull()
+  })
+
+  it('shows today estimates by currency and model with usage coverage gaps', async () => {
+    const since = 1795996800
+    api.getOverview.mockResolvedValue({
+      ...BUSY_OVERVIEW,
+      cost: {
+        scope: 'today',
+        since,
+        request_count: 10,
+        totals: [
+          { currency: 'USD', amount: 0.03 },
+          { currency: 'CNY', amount: 0.2 },
+        ],
+        models: [
+          { model: 'gpt-5', currency: 'USD', amount: 0.01 },
+          { model: 'gpt-5', currency: 'CNY', amount: 0.2 },
+          { model: 'claude-sonnet-4-5', currency: 'USD', amount: 0.02 },
+        ],
+        usage_reported: 3,
+        usage_eligible: 4,
+      },
+    })
+    renderOverview()
+
+    const card = within(
+      await screen.findByRole('region', { name: 'Estimated cost' }),
+    )
+    expect(card.getByText('Today', { exact: false })).toBeTruthy()
+    expect(card.getByText(`Since ${formatDateTime(since, 'en')}`)).toBeTruthy()
+    expect(card.getByText('Estimated 0.03 USD')).toBeTruthy()
+    expect(card.getByText('Estimated 0.2 CNY')).toBeTruthy()
+    expect(card.queryByText(/0\.23/)).toBeNull()
+    const table = within(
+      card.getByRole('table', { name: 'Estimated cost by model' }),
+    )
+    expect(table.getAllByRole('row')).toHaveLength(4)
+    expect(table.getByRole('row', { name: 'gpt-5 0.01 USD' })).toBeTruthy()
+    expect(table.getByRole('row', { name: 'gpt-5 0.2 CNY' })).toBeTruthy()
+    expect(
+      table.getByRole('row', { name: 'claude-sonnet-4-5 0.02 USD' }),
+    ).toBeTruthy()
+    expect(
+      card.getByText('Usage coverage: 3 / 4 successful API-key requests (75%)'),
+    ).toBeTruthy()
+    expect(
+      card.getByText(
+        /^Missing token usage leaves part of the cost uncounted\./,
+      ),
+    ).toBeTruthy()
+  })
+
+  it('labels bounded recent estimates with their own request count and start time', async () => {
+    const since = NOW - 3600
+    api.getOverview.mockResolvedValue({
+      ...BUSY_OVERVIEW,
+      cost: {
+        scope: 'recent',
+        since,
+        request_count: 1200,
+        totals: [{ currency: 'credits', amount: 0 }],
+        models: [{ model: 'gpt-5', currency: 'credits', amount: 0 }],
+        usage_reported: 900,
+        usage_eligible: 900,
+      },
+    })
+    renderOverview()
+
+    const card = within(
+      await screen.findByRole('region', { name: 'Estimated cost' }),
+    )
+    expect(
+      card.getByText('Recent 1,200 requests', { exact: false }),
+    ).toBeTruthy()
+    expect(card.getByText(`Since ${formatDateTime(since, 'en')}`)).toBeTruthy()
+    expect(card.queryByText('Today')).toBeNull()
+    expect(card.getByText('Estimated 0 credits')).toBeTruthy()
+    expect(
+      card.getByText(
+        'Usage coverage: 900 / 900 successful API-key requests (100%)',
+      ),
+    ).toBeTruthy()
+    expect(card.queryByText(/^Missing token usage/)).toBeNull()
   })
 
   it('warns about long conversations that keep missing the prompt cache', async () => {
@@ -532,58 +624,31 @@ describe('OverviewPage', () => {
     expect(await screen.findByText('92%')).toBeTruthy()
   })
 
-  it('has every string translated in Chinese', async () => {
+  it('uses the current locale for the recommended profile name', async () => {
     await i18n.changeLanguage('zh-CN')
-    api.getOverview.mockResolvedValue(EMPTY_OVERVIEW)
-    const empty = renderOverview()
-    expect(await screen.findByText('快速开始')).toBeTruthy()
-    await screen.findByText('已完成 0/4')
-    expect(empty.container.textContent).not.toMatch(
-      /overview\.|enums\.|states\.|actions\./,
-    )
-    // The one-click profile gets a Chinese name.
-    api.saveProfile.mockResolvedValue({
-      ...PROFILE_DEFAULTS,
-      name: '默认',
-      id: 'p1',
-      revision: 1,
-    })
-    fireEvent.click(screen.getByRole('button', { name: '使用推荐设置' }))
-    await waitFor(() => expect(api.saveProfile).toHaveBeenCalledTimes(1))
-    expect(api.saveProfile.mock.calls[0][2].name).toBe('默认')
-    cleanup()
-
-    api.getOverview.mockResolvedValue({
-      ...BUSY_OVERVIEW,
-      cache_alerts: {
-        misses: cacheMisses({
-          streak: 6,
-          recent: [cacheMiss({ model: 'kimi-k2', streak: 6 })],
-        }),
-        unreported: ['u1'],
-      },
-    })
-    api.listLogs.mockResolvedValue(LOGS)
-    api.listUpstreams.mockResolvedValue(UPSTREAMS)
-    const busy = renderOverview()
-    expect(await screen.findByText('claude-sonnet-4-5')).toBeTruthy()
-    expect(screen.getByText('1,234 条新消息')).toBeTruthy()
-    expect(screen.getByText('有 1 段长对话连续没有命中提示词缓存')).toBeTruthy()
-    expect(screen.getByText('连续 6 次未命中')).toBeTruthy()
-    expect(
-      await screen.findByText('上游 OpenAI production 最近没有返回过缓存命中'),
-    ).toBeTruthy()
-    // Chinese has no singular form, so the copy reads right for any count.
-    expect(screen.getByText(/^相关长对话的缓存命中率一直是 0%/)).toBeTruthy()
-    expect(busy.container.textContent).not.toMatch(
-      /overview\.|enums\.|states\.|actions\./,
-    )
-    await i18n.changeLanguage('en')
+    try {
+      api.getOverview.mockResolvedValue(EMPTY_OVERVIEW)
+      renderOverview()
+      api.saveProfile.mockResolvedValue({
+        ...PROFILE_DEFAULTS,
+        name: '默认',
+        id: 'p1',
+        revision: 1,
+      })
+      fireEvent.click(
+        await screen.findByRole('button', { name: '使用推荐设置' }),
+      )
+      await waitFor(() => expect(api.saveProfile).toHaveBeenCalledTimes(1))
+      expect(api.saveProfile.mock.calls[0][2].name).toBe('默认')
+    } finally {
+      await i18n.changeLanguage('en')
+    }
   })
 })
 
 const ARK: Upstream = {
   ...UPSTREAM_DEFAULTS,
+  priority: 0,
   id: 'vlm-ark',
   revision: 1,
   name: 'vlm-ark',

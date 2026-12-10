@@ -1,20 +1,35 @@
+import asyncio
+import io
 import json
+import zipfile
 from email.parser import BytesParser
 from email.policy import default
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
+from openviking.config.binding import manager_over_source
+from openviking.config.parser_api import get_effective_parser_api_config
+from openviking.config.source import MemoryConfigSource
+from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
+from openviking.observability.reporting import runtime
 from openviking.parse.accessors.base import LocalResource, SourceType
+from openviking.parse.output import LocalParseOutputStore
 from openviking.parse.parser_router import ParserRouter
 from openviking.parse.understanding_api import (
     PREPARED_FILE_ID_ARG,
     UnderstandingAPI,
     UnderstandingAPIError,
 )
+from openviking.server.config import EventReportingConfig, ServerConfig, TTLAdapterConfig
+from openviking.server.identity import RequestContext, Role
+from openviking.service.task_work_index import bind_task_context
 from openviking.utils.media_processor import UnifiedResourceProcessor
+from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.session.user_id import UserIdentifier
+from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 
 
 @pytest.mark.asyncio
@@ -40,8 +55,12 @@ async def test_parse_uses_downloaded_file_and_resolved_extension(
     source_name = "export"
     uploaded_names = []
     uploaded_content = []
+    monkeypatch.setenv("OV_RESOURCE_ID", "kb-upload")
 
     def handler(request):
+        assert request.headers["X-OpenViking-Resource-Id"] == "kb-upload"
+        assert request.headers["Authorization"] == "Bearer test-key"
+        assert "X-API-Key" not in request.headers
         if request.url.path.endswith("/files"):
             if request.url.query == b"uploads":
                 uploaded_names.append(json.loads(request.content)["file_name"])
@@ -61,7 +80,9 @@ async def test_parse_uses_downloaded_file_and_resolved_extension(
                 uploaded_content.append(part.get_payload(decode=True))
             return httpx.Response(200, json={"id": "file-1", "status": "active"})
         if request.method == "POST" and request.url.path.endswith("/responses"):
-            assert json.loads(request.content)["input"][0]["content"] == [
+            payload = json.loads(request.content)
+            assert payload["output_format"] == "zip"
+            assert payload["input"][0]["content"] == [
                 {"type": "file", "file": {"file_id": "file-1"}}
             ]
             return httpx.Response(200, json={"id": "response-1"})
@@ -132,10 +153,13 @@ async def test_upload_file_validates_input_and_returns_file_id(monkeypatch, tmp_
 
     assert exc_info.value.code == "INVALID_ARGUMENT"
 
+    monkeypatch.delenv("OV_RESOURCE_ID", raising=False)
+    monkeypatch.setattr("openviking.parse.understanding_api.get_server_config", lambda: None)
     source = tmp_path / "download.pdf"
     source.write_bytes(b"%PDF-1.7")
 
     def handler(request):
+        assert "X-OpenViking-Resource-Id" not in request.headers
         assert b'filename="download.pdf"' in request.content
         assert source.read_bytes() in request.content
         return httpx.Response(200, json={"id": "file-1"})
@@ -149,40 +173,115 @@ async def test_upload_file_validates_input_and_returns_file_id(monkeypatch, tmp_
 
 @pytest.mark.asyncio
 async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tmp_path):
-    zip_path = tmp_path / "result.zip"
-    zip_path.write_bytes(b"zip")
-    api = UnderstandingAPI.__new__(UnderstandingAPI)
-    api._video_exts = {"mp4"}
-    api._audio_exts = {"mp3"}
-    api._image_exts = {"png"}
-    api._create_file = AsyncMock(side_effect=AssertionError("prepared file must not reupload"))
-    api._create_response_for_file = AsyncMock(return_value={"id": "response-1"})
-
-    async def poll_response(*, response_id):
-        assert response_id == "response-1"
-        return {"status": "completed"}
-
-    monkeypatch.setattr(api, "_poll_response", poll_response)
-    monkeypatch.setattr(api, "_extract_zip_url", lambda _: "https://example.com/result.zip")
-    monkeypatch.setattr(api, "_download_zip", lambda _: _return(zip_path))
+    """Prepared work survives source cleanup and key rotation without resubmission."""
+    monkeypatch.delenv("OV_RESOURCE_ID", raising=False)
+    server_config = ServerConfig(ttl_adapter=TTLAdapterConfig(config={"resource_id": "kb-shared"}))
     monkeypatch.setattr(
-        api,
-        "_unpack_zip_to_temp_dir",
-        lambda **_: _return("viking://temp/result"),
+        "openviking.parse.understanding_api.get_server_config", lambda: server_config
     )
-
-    result = await api.parse(
-        "/tmp/upload_already_cleaned.pdf",
-        source_name="uploaded.pdf",
-        resolved_extension=".pdf",
-        **{PREPARED_FILE_ID_ARG: "file-1"},
+    cluster = OpenVikingConfig.from_dict(
+        {
+            "parser_api": {
+                "enable": True,
+                "host": "https://parser.example.test",
+                "api_key": "legacy-key",
+                "extensions": ["pdf"],
+            }
+        }
     )
+    monkeypatch.setattr("openviking.config.binding.get_openviking_config", lambda: cluster)
+    manager = manager_over_source(MemoryConfigSource(), base_config=cluster)
+    await manager.patch_account("a", {"parser_api": {"api_key": "key-a"}})
+    contexts = [
+        RequestContext(user=UserIdentifier(account, "alice"), role=Role.USER, api_key="caller-key")
+        for account in ("a", "b")
+    ]
+    requests = []
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("report/0.md", "parsed content")
 
-    api._create_response_for_file.assert_awaited_once_with(file_id="file-1")
-    assert result.meta["file_id"] == "file-1"
-    assert result.meta["response_id"] == "response-1"
-    assert result.source_format == "pdf"
-    api._create_file.assert_not_awaited()
+    async def handler(request):
+        await asyncio.sleep(0)
+        auth = request.headers.get("Authorization")
+        requests.append((request.method, request.url.path, auth))
+        assert "X-API-Key" not in request.headers
+        if request.url.path == "/result.zip":
+            assert auth is None
+            assert "X-OpenViking-Resource-Id" not in request.headers
+            return httpx.Response(200, content=archive.getvalue())
+        assert request.headers["X-OpenViking-Resource-Id"] == "kb-shared"
+        owner = {"Bearer key-a": "a", "Bearer rotated-a": "a", "Bearer legacy-key": "b"}[auth]
+        if request.url.path.endswith("/files"):
+            return httpx.Response(200, json={"id": f"file-{owner}"})
+        if request.method == "POST":
+            file_id = json.loads(request.content)["input"][0]["content"][0]["file"]["file_id"]
+            assert file_id == f"file-{owner}"
+            return httpx.Response(200, json={"id": f"response-{owner}"})
+        assert request.url.path.endswith(f"/responses/response-{owner}")
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "result": {"zip_url": "https://downloads.example.test/result.zip"},
+            },
+        )
+
+    client_type = httpx.AsyncClient
+    monkeypatch.setattr(
+        "openviking.parse.understanding_api.httpx.AsyncClient",
+        lambda **kwargs: client_type(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    source = tmp_path / "report.pdf"
+    source.write_bytes(b"%PDF-1.7")
+    processor = ResourceProcessor(object(), runtime_config_manager=manager)
+    file_ids = await asyncio.gather(
+        *[processor.upload_understanding_file(source, ctx=ctx) for ctx in contexts]
+    )
+    assert file_ids == ["file-a", "file-b"]
+    source.unlink()
+    store = LocalParseOutputStore(str(tmp_path / "artifacts"))
+    router = ParserRouter(object())
+    configs = [await get_effective_parser_api_config(manager, ctx.account_id) for ctx in contexts]
+    results = await asyncio.gather(
+        *[
+            router.parse(
+                source,
+                parser_backend="understanding",
+                parser_api_config=config,
+                understanding_file_id=file_id,
+                resolved_extension=".pdf",
+                parse_output_store=store,
+            )
+            for file_id, config in zip(file_ids, configs, strict=True)
+        ]
+    )
+    assert [result.meta["response_id"] for result in results] == ["response-a", "response-b"]
+    assert all(result.source_format == "pdf" for result in results)
+    assert sum(path.endswith("/files") for _, path, _ in requests) == 2
+    for result in results:
+        await store.cleanup(result.artifact_ref)
+
+    await manager.patch_account("a", {"parser_api": {"api_key": "rotated-a"}})
+    restored = manager_over_source(manager._source, base_config=cluster)
+    requests.clear()
+    configs = [await get_effective_parser_api_config(restored, ctx.account_id) for ctx in contexts]
+    results = await asyncio.gather(
+        *[
+            router.parse(
+                source,
+                parser_backend="understanding",
+                parser_api_config=config,
+                understanding_response_id=f"response-{ctx.account_id}",
+                parse_output_store=store,
+            )
+            for ctx, config in zip(contexts, configs, strict=True)
+        ]
+    )
+    assert all(method == "GET" for method, _, _ in requests)
+    assert {auth for _, _, auth in requests if auth} == {"Bearer rotated-a", "Bearer legacy-key"}
+    for result in results:
+        await store.cleanup(result.artifact_ref)
 
 
 @pytest.mark.asyncio
@@ -205,9 +304,6 @@ async def test_parse_failure_preserves_observed_remote_ids(monkeypatch, tmp_path
     api._video_exts = {"mp4"}
     api._audio_exts = {"mp3"}
     api._image_exts = {"png"}
-    warning = Mock()
-    monkeypatch.setattr("openviking.parse.understanding_api.logger.warning", warning)
-
     monkeypatch.setattr(api, "_create_file", AsyncMock(return_value={"id": "file-1"}))
     monkeypatch.setattr(
         api,
@@ -233,11 +329,6 @@ async def test_parse_failure_preserves_observed_remote_ids(monkeypatch, tmp_path
     }
     assert str(exc_info.value) == "remote parse failed"
     assert isinstance(exc_info.value, RuntimeError)
-    warning.assert_called_once_with(
-        "[UnderstandingAPI] Parse failed: %s; meta=%s",
-        exc_info.value.__cause__,
-        exc_info.value.meta,
-    )
 
 
 async def _return(value):
@@ -262,6 +353,64 @@ def _api_with_transport(monkeypatch, handler):
         lambda **kwargs: client_class(transport=httpx.MockTransport(handler), **kwargs),
     )
     return api
+
+
+@pytest.mark.asyncio
+async def test_completed_understanding_usage_is_reported_separately_from_calls(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv("OV_RESOURCE_ID", "library")
+    response = {
+        "id": "response-1",
+        "status": "completed",
+        "updated_at": 1796745600,
+        "usage": {"status": "complete", "total_tokens": 6584},
+    }
+    requests = []
+
+    def handle(request):
+        requests.append(request.method)
+        body = {"id": response["id"]} if request.method == "POST" else response
+        return httpx.Response(200, json=body)
+
+    parser = _api_with_transport(monkeypatch, handle)
+    log = tmp_path / "dashboard.jsonl"
+    config = EventReportingConfig(
+        enabled=True,
+        file_log={"path": str(log)},
+        telemetry={
+            "deployment": {"account_id": "cloud", "resource_id": "library", "region": "test"}
+        },
+    )
+    assert await runtime.start_reporting(config) is not None
+    shared_events = []
+    register_event_subscriber("understanding-test-audit", shared_events.append)
+    try:
+        with bind_task_context("task-1", "space", "member", task_type="add_resource"):
+            assert await parser._create_response_for_file(file_id="file-1") == {"id": "response-1"}
+            assert await parser._poll_response(response_id="response-1") == response
+            assert await parser._poll_response(response_id="response-1") == response
+    finally:
+        unregister_event_subscriber("understanding-test-audit")
+        await runtime.stop_reporting()
+
+    assert requests == ["POST", "GET", "GET"]
+    assert [event.event_name for event in shared_events] == ["understanding_call"]
+    call, usage, replay = [json.loads(line) for line in log.read_text().splitlines()]
+    assert call["event_name"] == "understanding_call"
+    assert call["call_count"] == 1
+    assert "total_tokens" not in call
+    assert usage == replay
+    assert usage["event_name"] == "understanding_parse_usage"
+    assert usage["response_id"] == "response-1"
+    assert usage["timestamp"] == 1796745600000
+    assert usage["total_tokens"] == 6584
+    assert (usage["ov_account_id"], usage["ov_user_id"], usage["task_id"]) == (
+        "space",
+        "member",
+        "task-1",
+    )
+    assert "call_count" not in usage
 
 
 @pytest.mark.asyncio
@@ -435,22 +584,28 @@ async def test_api_calls_do_not_retry_transient_http_error(monkeypatch, method):
 
 
 @pytest.mark.asyncio
-async def test_parse_http_failure_preserves_message_and_remote_ids(monkeypatch, tmp_path):
-    api = _api_with_transport(
-        monkeypatch,
-        lambda _: httpx.Response(400, json={"error": {"code": "invalid", "message": "bad file"}}),
-    )
-    api._create_file = AsyncMock(return_value={"id": "file-1"})
-    api._create_response_for_file = AsyncMock(return_value={"id": "response-1"})
-    source = tmp_path / "report.pdf"
-    source.write_bytes(b"%PDF-fixture")
+async def test_parse_http_failure_preserves_message_and_remote_ids(monkeypatch, tmp_path, caplog):
+    requests = []
 
-    with pytest.raises(UnderstandingAPIError, match="bad file") as exc_info:
-        await api.parse(source)
+    def handler(request):
+        requests.append(request)
+        assert request.headers["Authorization"] == "Bearer test-key"
+        if request.method == "POST":
+            assert request.url.path == "/api/v3/responses"
+            return httpx.Response(200, json={"id": "response-1"})
+        return httpx.Response(403, json={"message": "credential test-key cannot access response"})
+
+    api = _api_with_transport(monkeypatch, handler)
+    with pytest.raises(UnderstandingAPIError, match="cannot access response") as exc_info:
+        await api.parse(tmp_path / "removed.pdf", understanding_file_id="file-1")
 
     assert exc_info.value.meta["file_id"] == "file-1"
     assert exc_info.value.meta["response_id"] == "response-1"
     assert isinstance(exc_info.value.__cause__, httpx.HTTPStatusError)
+    assert exc_info.value.__cause__.response.status_code == 403
+    assert len(requests) == 2  # One submission and one denied poll; no fallback or resubmission.
+    assert "test-key" not in str(exc_info.value)
+    assert "test-key" not in caplog.text
 
 
 @pytest.mark.asyncio

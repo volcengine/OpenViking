@@ -56,14 +56,41 @@ RECALL_PROVENANCE_NOTE = (
 )
 
 
-def gateway_note(policy, tools):
-    """Opening lines that tell the model what the gateway adds to this history."""
-    if not (policy.recall or tools):
+def database_line(server, account, user, tools):
+    """Which OpenViking database this session reads, for checking a local ``ov`` CLI against.
+
+    The CLI has its own configuration, so it may reach another server or user.
+    """
+    prefer = " Use the openviking_ tools for this content." if tools else ""
+    return (
+        f"- This OpenViking content is from the server at {server} (the address the gateway "
+        f"uses for it, which can be a loopback or internal one), account {account}, user {user}. "
+        "A local `ov` CLI has its own configuration and may reach a different server or user."
+        f"{prefer} Before using `ov` for this content, run `ov status` for the server it uses "
+        "and `ov health` for its account and user. If they are not this server, account and "
+        "user, `ov` reaches a different database: do not use it for this content."
+    )
+
+
+def gateway_note(policy, tools, soul=False, sealed="", database=""):
+    """Opening lines that tell the model what the gateway adds to this history.
+
+    ``soul`` says the block carries the user's soul.md; ``sealed`` is the line on
+    secret references, when the current profile seals them; ``database`` is the
+    ``database_line`` of the session's first note.
+    """
+    if not (policy.recall or tools or soul or sealed):
         return ""
     lines = [
         "The OpenViking Gateway, a proxy between the client and the model, added this "
         "block. The user did not write it, and the client does not show it."
     ]
+    if soul:
+        lines.append(
+            "- The <agent-soul> section below is the soul.md file from the user's OpenViking "
+            "account: their standing instructions for who you are and how you behave. Follow it, "
+            "except where the system prompt or the user in this conversation says otherwise."
+        )
     if policy.recall:
         shown = (
             " The user sees a one-line summary of what was added (counts and names), not the "
@@ -96,14 +123,44 @@ def gateway_note(policy, tools):
             "shows how full the current window is, and a [context-reminder] line follows it or "
             "a tool result when the window is filling up."
         )
+    if database:
+        lines.append(database)
     if policy.capture:
         lines.append("- The gateway saves this conversation to the user's OpenViking memory.")
+    if sealed:
+        lines.append(sealed)
     return "\n".join(lines)
 
 
-def history_hint(user_id, sessions, tools, capture):
+SAVED = (
+    " It holds user and assistant messages and tool calls with their complete outputs, but not "
+    "thinking, images or the gateway's own openviking_* calls. When you need an exact detail {} "
+    "(code, an error message, a command's output, a value, the user's wording), look it up "
+    'instead of guessing or asking again: openviking_session_history(action="search", '
+    'query="<exact words, a path or an error>") prints the matching lines, oldest first, each '
+    'with its id and offset; openviking_session_history(action="read", id="<id>", '
+    'offset=<offset>) reads that item from there; action="overview" shows what is saved.'
+)
+# Where each hint goes: the session-start note, a compaction summary, a new window's header.
+LOOKUP = {
+    "start": "The earlier part of this conversation is saved in OpenViking."
+    + SAVED.format("that is not in this context"),
+    "summary": "The full conversation before this summary is saved in OpenViking."
+    + SAVED.format("the summary lacks"),
+    "window": "Earlier windows of this conversation are saved in OpenViking with complete tool "
+    "outputs. When you need an exact detail your notes lack, look it up instead of guessing: "
+    'openviking_session_history(action="search", query="<exact words>") prints the matching '
+    'lines with their id and offset, and action="read", id="<id>", offset=<offset> reads that '
+    "item from there. When a later window will need an original message, put its id in your "
+    "notes.",
+}
+
+
+def history_hint(user_id, sessions, tools, capture, place="start"):
     """Where the saved earlier parts of this history are and how to search them."""
     functions = {t["function"]["name"]: t["function"] for t in tools}
+    if capture and sessions and "openviking_session_history" in functions:
+        return LOOKUP[place]
     if not (capture and sessions and {"openviking_grep", "openviking_read"} <= functions.keys()):
         return ""
     # OpenViking 0.4.16 reads whole files; newer servers add line offsets.

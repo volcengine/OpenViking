@@ -2,6 +2,7 @@ import {
   CREDENTIAL_SLOTS,
   CredentialStorage,
 } from '#/features/connection/lib/credential-storage'
+import { mergeConnectionProfiles } from '#/features/connection/lib/profiles'
 import { describe, expect, it, vi } from 'vitest'
 
 const [connectionSlot, profilesSlot] = CREDENTIAL_SLOTS
@@ -123,18 +124,93 @@ describe('automatic credential encryption', () => {
     await reloaded.initialize()
     expect(reloaded.read(profilesSlot)).toBe('user-secret')
   })
-  it('does not let a stale tab overwrite credentials saved by another tab', async () => {
+  it('merges multi-window saves without overwriting another window edit, and keeps plain writes unmerged', async () => {
+    const f = await fixture()
+    const connection = {
+      serviceSelection: 'opensource',
+      baseUrl: 'http://studio.test',
+      accountId: 'default',
+      userId: 'alice',
+      apiKey: 'old-key',
+      adminApiKey: '',
+    }
+    const first = { id: 'first', name: 'default/alice', connection }
+    const second = {
+      id: 'second',
+      name: 'team/bob',
+      connection: { ...connection, userId: 'bob', apiKey: 'bob-key' },
+    }
+    const record = (activeId: string, profiles: unknown[]) =>
+      JSON.stringify({ activeId, profiles })
+    const merge =
+      (changed: string[]) => (stored: string | null, incoming: string) =>
+        mergeConnectionProfiles(stored, incoming, changed)
+    f.disk.setItem(profilesSlot, record('first', [first, second]))
+    const windowA = f.open()
+    const windowB = f.open()
+    await windowA.initialize()
+    await windowB.initialize()
+    windowA.write(
+      profilesSlot,
+      record('first', [
+        { ...first, connection: { ...connection, apiKey: 'rotated-key' } },
+        second,
+      ]),
+      merge(['first']),
+    )
+    await windowA.flush()
+    // Window B still holds the old first profile; it only switched to second.
+    windowB.write(profilesSlot, record('second', [first, second]), merge([]))
+    await windowB.flush()
+    const merged = f.open()
+    await merged.initialize()
+    const stored = JSON.parse(merged.read(profilesSlot)!)
+    expect(stored.profiles[0].connection.apiKey).toBe('rotated-key')
+    expect(stored.activeId).toBe('second')
+    // A plain write without a merger must not reuse the previous write's merger.
+    windowB.write(profilesSlot, 'second-window-key')
+    await windowB.flush()
+    const reloaded = f.open()
+    await reloaded.initialize()
+    expect(reloaded.read(profilesSlot)).toBe('second-window-key')
+  })
+  it('remerges simultaneous writes when both windows read the same record', async () => {
     const f = await fixture()
     const first = f.open()
     const second = f.open()
-    await first.initialize()
-    await second.initialize()
-    first.write(profilesSlot, 'new-user-key')
-    await first.flush()
-    second.write(profilesSlot, 'stale-user-key')
-    await expect(second.flush()).rejects.toThrow('another tab')
+    await Promise.all([first.initialize(), second.initialize()])
+    const append = (stored: string | null, incoming: string) =>
+      stored ? `${stored},${incoming}` : incoming
+    first.write(profilesSlot, 'alice', append)
+    second.write(profilesSlot, 'bob', append)
+    await Promise.all([first.flush(), second.flush()])
     const reloaded = f.open()
     await reloaded.initialize()
-    expect(reloaded.read(profilesSlot)).toBe('new-user-key')
+    expect(reloaded.read(profilesSlot)?.split(',').sort()).toEqual([
+      'alice',
+      'bob',
+    ])
+  })
+  it('reports recovery only after every failed slot has been saved', async () => {
+    const f = await fixture()
+    const recovered = vi.fn()
+    let failing = true
+    const disk = {
+      ...f.disk,
+      setItem: (slot: string, value: string) => {
+        if (failing && slot === profilesSlot) throw new Error('quota')
+        f.disk.setItem(slot, value)
+      },
+    }
+    const store = new CredentialStorage(disk, f.getKey, vi.fn(), recovered)
+    await store.initialize()
+    store.write(profilesSlot, 'new-key')
+    store.write(connectionSlot, 'connection')
+    await expect(store.flush()).rejects.toThrow('quota')
+    expect(recovered).not.toHaveBeenCalled()
+    failing = false
+    store.write(profilesSlot, 'new-key')
+    await store.flush()
+    expect(recovered).toHaveBeenCalledOnce()
   })
 })

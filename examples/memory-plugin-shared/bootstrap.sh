@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# OpenViking memory plugin installer (bootstrap). Served at
+# OpenViking context plugin installer (bootstrap). Served at
 # https://openviking.net/install and https://openviking.ai/install; both serve
 # this same file.
 #

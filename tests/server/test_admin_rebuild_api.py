@@ -20,11 +20,6 @@ admin_service = _admin_service_fixture
 admin_app = _admin_app_fixture
 admin_client = _admin_client_fixture
 
-ROOT_ACCOUNT_HEADERS = {
-    "X-API-Key": ROOT_KEY,
-    "X-OpenViking-Account": "default",
-}
-
 
 def _make_reindex_run(ctx, counters):
     from openviking.service.reindex_executor import _ReindexRunContext
@@ -32,12 +27,13 @@ def _make_reindex_run(ctx, counters):
     return _ReindexRunContext(ctx=ctx, counters=counters)
 
 
-async def test_reindex_requires_admin_role(admin_client: httpx.AsyncClient):
+async def test_reindex_requires_authentication(admin_client: httpx.AsyncClient):
     resp = await admin_client.post(
         "/api/v1/content/reindex",
         json={"uri": "viking://resources/demo", "mode": "vectors_only"},
     )
     assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == "UNAUTHENTICATED"
 
 
 async def test_reindex_user_can_only_target_own_user_scope(monkeypatch):
@@ -109,44 +105,52 @@ async def test_reindex_user_can_only_target_own_user_scope(monkeypatch):
         await reindex(body=ReindexRequest(uri="viking://user/bob"), ctx=admin_peer_ctx)
 
 
-async def test_reindex_rejects_unsupported_uri(admin_client: httpx.AsyncClient):
-    resp = await admin_client.post(
+async def test_reindex_rejects_unsupported_uri(client: httpx.AsyncClient):
+    resp = await client.post(
         "/api/v1/content/reindex",
         json={"uri": "viking://unknown/demo", "mode": "vectors_only"},
-        headers=ROOT_ACCOUNT_HEADERS,
     )
-    assert resp.status_code == 403
-    body = resp.json()
-    assert body["status"] == "error"
+    assert resp.status_code == 400, resp.text
+    error = resp.json()["error"]
+    assert error["code"] == "INVALID_URI"
+    assert error["details"]["uri"] == "viking://unknown/demo"
 
 
 @pytest.mark.parametrize(
-    "uri",
+    ("uri", "code", "reason"),
     [
-        "viking://session/test/demo",
-        "viking://user/default/sessions/test/demo",
+        ("viking://session/test/demo", "INVALID_URI", "Invalid scope 'session'"),
+        (
+            "viking://user/default/sessions/test/demo",
+            "UNSUPPORTED_URI",
+            "Unsupported reindex URI:",
+        ),
     ],
+    ids=["legacy-session-scope", "canonical-session-uri"],
 )
-async def test_reindex_rejects_session_uri(admin_client: httpx.AsyncClient, uri: str):
-    resp = await admin_client.post(
+async def test_reindex_rejects_session_uri(client: httpx.AsyncClient, uri, code, reason):
+    resp = await client.post(
         "/api/v1/content/reindex",
         json={"uri": uri, "mode": "vectors_only"},
-        headers=ROOT_ACCOUNT_HEADERS,
     )
-    assert resp.status_code == 403
-    body = resp.json()
-    assert body["status"] == "error"
+    assert resp.status_code == 400, resp.text
+    error = resp.json()["error"]
+    assert error["code"] == code
+    assert reason in error["message"]
 
 
-async def test_reindex_root_requires_explicit_account(admin_client: httpx.AsyncClient):
+async def test_reindex_root_key_cannot_be_elevated_by_account_header(
+    admin_client: httpx.AsyncClient,
+):
     resp = await admin_client.post(
         "/api/v1/content/reindex",
         json={"uri": "viking://resources/demo", "mode": "vectors_only"},
-        headers={"X-API-Key": ROOT_KEY},
+        headers={"X-API-Key": ROOT_KEY, "X-OpenViking-Account": "default"},
     )
-    assert resp.status_code == 403
-    body = resp.json()
-    assert body["status"] == "error"
+    assert resp.status_code == 403, resp.text
+    error = resp.json()["error"]
+    assert error["code"] == "PERMISSION_DENIED"
+    assert "ROOT API keys cannot access tenant-scoped data APIs" in error["message"]
 
 
 @pytest.mark.asyncio
@@ -270,6 +274,7 @@ async def test_reindex_rfv_skips_complete_file_without_enqueue_or_second_read(mo
 
     class FakeFS:
         stat = AsyncMock(return_value={"isDir": False})
+        stat_raw = stat
         read_file_bytes = AsyncMock(return_value=body)
 
     class FakeDB:
@@ -377,6 +382,7 @@ async def test_reindex_memory_semantic_request_survives_write_deduplication(monk
     )
     fs = SimpleNamespace(
         stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         exists=AsyncMock(return_value=True),
         tree=AsyncMock(return_value=[{"uri": root + "/live.md", "isDir": False}]),
         read_file=AsyncMock(side_effect=NotFoundError(root)),
@@ -404,7 +410,7 @@ async def test_reindex_memory_semantic_request_survives_write_deduplication(monk
     assert queue_fs.write.await_count == 2
     queued = SemanticMsg.from_dict(json.loads(queue_fs.write.await_args.args[1]))
     assert queued.uri == root and queued.recursive
-    assert queued.use_hierarchical_aggregation and not queued.skip_vectorization
+    assert not queued.skip_vectorization
     assert queued.ingest_options == run.ingest_options
     assert counters.deleted_records == 1
     db.strict_delete.assert_awaited_once_with(["gone"], ctx=ctx)
@@ -455,7 +461,7 @@ async def test_reindex_memory_cancellation_waits_for_inflight_reads(monkeypatch)
             settled.add(uri)
 
     fs = SimpleNamespace()
-    db = SimpleNamespace(strict_delete=AsyncMock())
+    db = SimpleNamespace(strict_delete=AsyncMock(), enqueue_embedding_msg=AsyncMock())
     monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
         "openviking.service.reindex_executor.get_service",
@@ -464,8 +470,7 @@ async def test_reindex_memory_cancellation_waits_for_inflight_reads(monkeypatch)
     executor = ReindexExecutor()
     executor._read_memory_body = read
     executor._reindex_memory_directory_chain = AsyncMock(return_value={})
-    executor._upsert_context = AsyncMock()
-    monkeypatch.setattr(executor, "_effective_file_vectorization_concurrency", lambda: 2)
+    monkeypatch.setattr("openviking.service.reindex_executor.FILE_TASK_CONCURRENCY", 2)
     ctx = RequestContext(user=UserIdentifier("test", "bob"), role=Role.USER)
     operation = asyncio.create_task(
         executor._reindex_memory_vectors(
@@ -491,7 +496,7 @@ async def test_reindex_memory_cancellation_waits_for_inflight_reads(monkeypatch)
             await asyncio.wait_for(operation, 1)
         assert settled == set(files)
         db.strict_delete.assert_not_awaited()
-        executor._upsert_context.assert_not_awaited()
+        db.enqueue_embedding_msg.assert_not_awaited()
     finally:
         finish.set()
         if not operation.done():
@@ -511,7 +516,11 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
         async def exists(self, uri, ctx=None):
             return True
 
-        async def stat(self, uri, ctx=None, skip_count=True):
+        async def stat(self, uri, ctx=None, *, extra_fields=None):
+            del extra_fields
+            return {"isDir": False}
+
+        async def stat_raw(self, uri, ctx=None):
             return {"isDir": False}
 
     seen = {}
@@ -523,12 +532,18 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
     async def fake_read_memory_body(self, uri, *, ctx):
         return _SourceRead(exists=True, text=raw_body)
 
-    async def fake_upsert_context(self, **kwargs):
-        seen[kwargs["uri"]] = kwargs
+    async def capture_msg(msg):
+        seen[msg.context_data["uri"]] = msg
+        return True
 
     monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: FakeVikingFS())
+    monkeypatch.setattr(
+        "openviking.service.reindex_executor.get_service",
+        lambda: SimpleNamespace(
+            vikingdb_manager=SimpleNamespace(enqueue_embedding_msg=capture_msg)
+        ),
+    )
     monkeypatch.setattr(ReindexExecutor, "_read_memory_body", fake_read_memory_body)
-    monkeypatch.setattr(ReindexExecutor, "_upsert_context", fake_upsert_context)
 
     service = ReindexExecutor()
     counters = _ReindexCounters()
@@ -544,14 +559,12 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
         vector_inventory={},
     )
 
+    msg = seen["viking://user/default/memories/preferences/food_preference.md"]
     assert (
-        seen["viking://user/default/memories/preferences/food_preference.md"]["abstract"]
+        msg.context_data["abstract"]
         == "User has a preference for watermelon, as mentioned in the conversation: '我爱吃西瓜'."
     )
-    assert (
-        seen["viking://user/default/memories/preferences/food_preference.md"]["vector_text"]
-        == raw_body
-    )
+    assert msg.message == raw_body
 
 
 @pytest.mark.asyncio
@@ -609,6 +622,7 @@ async def test_reindex_memory_vectors_preserves_live_sources_and_cleans_orphans(
     fs = SimpleNamespace(
         exists=AsyncMock(side_effect=lambda uri, **kw: uri == root or uri in sources),
         stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         tree=tree,
         read_file=read,
     )
@@ -623,7 +637,7 @@ async def test_reindex_memory_vectors_preserves_live_sources_and_cleans_orphans(
         lambda: SimpleNamespace(vikingdb_manager=db),
     )
     executor = ReindexExecutor()
-    monkeypatch.setattr(executor, "_effective_file_vectorization_concurrency", lambda: 2)
+    monkeypatch.setattr("openviking.service.reindex_executor.FILE_TASK_CONCURRENCY", 2)
     counters = _ReindexCounters()
     ctx = RequestContext(user=UserIdentifier("test", "admin"), role=Role.ADMIN)
 
@@ -702,7 +716,7 @@ async def test_reindex_user_namespace_partitions_memory_skill_and_resource(monke
             if recursive and record["uri"].startswith(uri + "/")
         }
 
-    fs = SimpleNamespace(stat=stat, ls=AsyncMock(side_effect=listing))
+    fs = SimpleNamespace(stat=stat, stat_raw=stat, ls=AsyncMock(side_effect=listing))
     db = SimpleNamespace(get_reindex_inventory_under_uri=AsyncMock(side_effect=inventory))
     monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
@@ -721,8 +735,19 @@ async def test_reindex_user_namespace_partitions_memory_skill_and_resource(monke
     scopes = {call.kwargs["uri"]: call.kwargs for call in executor._reindex_rfv.await_args_list}
     assert set(scopes) == {
         root + suffix
-        for suffix in ("/resources", "/skills/live", "/skills/gone", "/notes", "/persona.md")
+        for suffix in (
+            "",
+            "/resources",
+            "/skills",
+            "/skills/live",
+            "/skills/gone",
+            "/peers",
+            "/notes",
+            "/persona.md",
+        )
     }
+    for marker_uri in (root, root + "/skills", root + "/peers"):
+        assert scopes[marker_uri]["recursive"] is False
     assert scopes[root + "/skills/gone"]["root_exists"] is False
     assert set(scopes[root + "/skills/gone"]["vector_inventory"]) == {"skill"}
     memories = {
@@ -749,6 +774,7 @@ async def test_reindex_global_namespace_partitions_user_and_resources(monkeypatc
     }
     fs = SimpleNamespace(
         stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         ls=AsyncMock(side_effect=lambda uri, **kw: children[uri]),
     )
     db = SimpleNamespace(get_reindex_inventory_under_uri=AsyncMock(return_value={}))
@@ -766,13 +792,16 @@ async def test_reindex_global_namespace_partitions_user_and_resources(monkeypatc
         uri="viking://", mode="vectors_only", run=_make_reindex_run(ctx, _ReindexCounters())
     )
 
-    assert {
-        (call.kwargs["uri"], call.kwargs["context_type"])
-        for call in executor._reindex_rfv.await_args_list
-    } == {
-        ("viking://resources", "resource"),
-        ("viking://agent/skills/demo", "skill"),
+    scopes = {call.kwargs["uri"]: call.kwargs for call in executor._reindex_rfv.await_args_list}
+    assert set(scopes) == {
+        "viking://resources",
+        "viking://agent",
+        "viking://agent/tools",
+        "viking://agent/skills",
+        "viking://agent/skills/demo",
     }
+    assert scopes["viking://agent/tools"]["context_type"] == "resource"
+    assert scopes["viking://agent/skills/demo"]["context_type"] == "skill"
     assert [call.kwargs["uri"] for call in executor._reindex_user_namespace.await_args_list] == [
         "viking://user/bob"
     ]

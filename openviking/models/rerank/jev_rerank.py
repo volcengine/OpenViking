@@ -11,12 +11,12 @@ option and always compares the full candidate set.
 Speaks only the TypeSafe System One protocol. Vercel AI Gateway exposes a
 TypeSafe-compatible endpoint (https://ai-gateway.vercel.sh/typesafe/v1/systemone),
 so routing through Vercel is just a different api_base and model id.
+Set api_url to use a complete System One-compatible endpoint with a different path.
 
 Same interface as the other rerank clients:
 rerank_batch(query, documents) -> List[float]
 """
 
-import json
 import time
 from typing import Dict, List, Optional, Protocol
 
@@ -31,6 +31,7 @@ from openviking.models.jev import (
 )
 from openviking.models.rerank.base import RerankBase
 from openviking_cli.utils import get_logger
+from openviking_cli.utils.jev import resolve_jev_api_url
 
 logger = get_logger(__name__)
 
@@ -137,6 +138,7 @@ class JevRerankClient(RerankBase):
         mode: str = MODE_NOUL,
         extra_headers: Optional[Dict[str, str]] = None,
         candidates_visible: bool = False,
+        api_url: Optional[str] = None,
     ):
         super().__init__()
         if mode not in (MODE_NOUL, MODE_CHOICE):
@@ -151,11 +153,7 @@ class JevRerankClient(RerankBase):
         self.api_key = api_key
         self.model_name = model_name
         self.api_base = api_base.rstrip("/")
-        self.api_url = (
-            self.api_base
-            if self.api_base.endswith("/v1/systemone")
-            else f"{self.api_base}/v1/systemone"
-        )
+        self.api_url = resolve_jev_api_url(self.api_base, api_url)
         self.timeout = timeout
         self.log_payloads = log_payloads
         self.provider = "jev"
@@ -188,10 +186,10 @@ class JevRerankClient(RerankBase):
                 "questions": self._strategy.build_questions(documents),
             }
             if self.log_payloads:
-                logger.warning(
-                    "[JevRerank] Request items=%s payload=%s",
+                logger.debug(
+                    "rerank request summary total=%d payload=true",
                     len(documents),
-                    json.dumps(body, ensure_ascii=False),
+                    extra={"payload": True, "total": len(documents)},
                 )
             started = time.monotonic()
             resp = self._client.post(self.api_url, json=body)
@@ -199,16 +197,23 @@ class JevRerankClient(RerankBase):
             resp.raise_for_status()
             data = resp.json()
             if self.log_payloads:
-                logger.warning(
-                    "[JevRerank] Response status=%s duration_ms=%.1f payload=%s",
+                logger.debug(
+                    "rerank response summary http_status_code=%d duration_ms=%.1f payload=true",
                     resp.status_code,
                     duration_seconds * 1000,
-                    json.dumps(data, ensure_ascii=False),
+                    extra={
+                        "payload": True,
+                        "http_status_code": resp.status_code,
+                        "duration_ms": duration_seconds * 1000,
+                    },
                 )
 
             answers = data.get("answers")
             if not isinstance(answers, dict):
-                logger.warning("[JevRerank] Response has no answers object")
+                logger.info(
+                    "rerank answers missing; using vector scores degraded=true",
+                    extra={"degraded": True},
+                )
                 return None
 
             scores = self._strategy.parse_scores(answers, len(documents))
@@ -226,14 +231,24 @@ class JevRerankClient(RerankBase):
                 duration_seconds=duration_seconds,
             )
 
-            logger.debug(f"[JevRerank] Reranked {len(documents)} documents")
+            logger.debug(
+                "rerank completed total=%d", len(documents), extra={"total": len(documents)}
+            )
             return scores
 
         except httpx.HTTPStatusError as e:
-            logger.error(f"[JevRerank] API error: {e.response.status_code} {e.response.text}")
+            logger.info(
+                "rerank request rejected; using vector scores http_status_code=%d degraded=true",
+                e.response.status_code,
+                extra={"http_status_code": e.response.status_code, "degraded": True},
+            )
             return None
         except Exception as e:
-            logger.error(f"[JevRerank] Rerank failed: {e}")
+            logger.info(
+                "rerank failed; using vector scores error_type=%s degraded=true",
+                type(e).__name__,
+                extra={"error_type": type(e).__name__, "degraded": True},
+            )
             return None
 
     def close(self):
@@ -244,14 +259,15 @@ class JevRerankClient(RerankBase):
         """Create JevRerankClient from RerankConfig."""
         if not config or not config.is_available():
             return None
-        api_base, model, extra_headers = resolve_jev_target(config)
+        api_url, model, extra_headers = resolve_jev_target(config)
         return cls(
             api_key=config.api_key,
             model_name=model,
-            api_base=api_base,
+            api_base=config.api_base or DEFAULT_SYSTEM_ONE_API_BASE,
             timeout=config.timeout,
             log_payloads=config.log_payloads,
             mode=getattr(config, "mode", None) or MODE_NOUL,
             extra_headers=extra_headers,
             candidates_visible=config.candidates_visible,
+            api_url=api_url,
         )

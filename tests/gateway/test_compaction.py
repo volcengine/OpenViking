@@ -6,20 +6,22 @@ import copy
 import orjson
 import pytest
 from aiohttp import web
-from conftest import make_due, replay_records
-from test_review_regressions import worker_for
+from conftest import replay_records
 
 from openviking_gateway.blocks import block, history_hint
+from openviking_gateway.capture import reset_capture
 from openviking_gateway.client import VikingClient
 from openviking_gateway.compaction import (
     HEADER,
     IN_PROGRESS,
     INSTRUCTION,
     MEDIA_TOKENS,
+    TOOLS_UNAVAILABLE,
     UNFINISHED,
     estimate,
     opening_block,
 )
+from openviking_gateway.models import Policy
 from openviking_gateway.protocols import text_content, usage_of
 from openviking_gateway.state_store import get_state
 from openviking_gateway.tool_protocols import ResponseCapture, hidden_chain, tool_protocol
@@ -41,6 +43,8 @@ def summary_response(protocol, text="Deployed to blue; verify next."):
 
 
 class Summarizer:
+    """Answers with ``response``, or with the next of a list of responses."""
+
     def __init__(self, protocol, response=None):
         self.protocol, self.response, self.requests = protocol, response, []
 
@@ -48,6 +52,8 @@ class Summarizer:
         self.requests.append(body)
         if isinstance(self.response, Exception):
             raise self.response
+        if isinstance(self.response, list):
+            return self.response[len(self.requests) - 1]
         return self.response or summary_response(self.protocol)
 
 
@@ -83,7 +89,14 @@ async def test_user_cut_replaces_the_history_before_the_latest_user_message(
     reply = {"role": "assistant", "content": "Use the blue cluster."}
     await answered(kernel, first, credential, reply)
     messages += [reply, {"role": "user", "content": "What next?"}]
-    summarize = Summarizer(protocol)
+    summary = summary_response(protocol)
+    if protocol == "anthropic":
+        summary["content"].insert(0, {"type": "thinking", "thinking": "private reasoning"})
+    elif protocol == "responses":
+        summary["output"].insert(
+            0, {"type": "reasoning", "summary": [{"text": "private reasoning"}]}
+        )
+    summarize = Summarizer(protocol, summary)
     second = await prepare(kernel, protocol, messages, credential, policy, summarize=summarize)
     # The summary request holds exactly the replaced span and the instruction.
     [request] = summarize.requests
@@ -115,7 +128,7 @@ async def test_user_cut_replaces_the_history_before_the_latest_user_message(
 async def test_continuation_cut_keeps_thinking_and_delivers_the_cut_part_at_once(
     setup_kernel, credential, policy
 ):
-    kernel, store, viking, encryption = setup_kernel
+    kernel, store, viking, _ = setup_kernel
     policy.update(context_window=1024, recall=False)
     thinking = {"type": "enabled", "budget_tokens": 2000}
     call = {
@@ -157,11 +170,9 @@ async def test_continuation_cut_keeps_thinking_and_delivers_the_cut_part_at_once
         '<openviking-context source="gateway-compaction">\n' + HEADER + " " + IN_PROGRESS
     )
     # The replaced part is saved before the turn ends, so the model can search it now.
-    worker = await worker_for(store, encryption, credential, viking)
-    assert await worker.once()
     state = (await store.capture.get(second.scope, second.session)).value
-    assert state["delivered"] and not state["pending"]
-    assert viking.write_sessions == [second.capture_target]
+    assert [[m["role"] for m in batch] for batch in viking.writes] == [["user", "assistant"]]
+    assert viking.write_sessions == [state["ov_session"]]
     # The tool result travels with its call.
     assert viking.writes[0][-1]["parts"][-1]["tool_output"] == "blue ok"
 
@@ -198,15 +209,107 @@ async def test_failed_summary_forwards_the_history_and_backs_off(
     assert failed.metrics["compaction_failed"] == (reason or "summary_incomplete")
     assert failed.body["messages"] == messages
     assert "compaction_applied" not in failed.metrics
+    assert failed.metrics["degradations"] == ["compaction_failed"]
+    # A tool call is refused and the summary asked for once more.
+    sent = 2 if reason == "summary_tool_call" else 1
     retried = await prepare(kernel, "chat", messages, credential, policy, summarize=summarize)
-    assert retried.body["messages"] == messages and len(summarize.requests) == 1
+    assert retried.body["messages"] == messages and len(summarize.requests) == sent
+    assert retried.metrics["compaction_failed"] == "backoff"
+    assert retried.metrics["degradations"] == ["compaction_failed"]
     # After the backoff the next request tries again.
     old = await get_state(store.state, failed.scope, failed.session)
     value = copy.deepcopy(old.value)
     value["compaction"]["failed_at"] -= 61
     assert await store.state.swap(failed.scope, failed.session, old, value)
     await prepare(kernel, "chat", messages, credential, policy, summarize=summarize)
-    assert len(summarize.requests) == 2
+    assert len(summarize.requests) == 2 * sent
+
+
+@pytest.mark.parametrize(
+    "protocol,reply,appended",
+    [
+        (
+            "chat",
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "reasoning_content": "Look it up first",
+                            "tool_calls": [
+                                {
+                                    "id": "c-1",
+                                    "type": "function",
+                                    "function": {"name": "shell", "arguments": "{}"},
+                                }
+                            ],
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ]
+            },
+            [{"role": "tool", "tool_call_id": "c-1", "content": TOOLS_UNAVAILABLE}],
+        ),
+        (
+            "anthropic",
+            {
+                "content": [
+                    {"type": "thinking", "thinking": "Look it up first", "signature": "signed"},
+                    {"type": "tool_use", "id": "c-1", "name": "shell", "input": {}},
+                ],
+                "stop_reason": "tool_use",
+            },
+            [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": "c-1", "content": TOOLS_UNAVAILABLE}
+                    ],
+                }
+            ],
+        ),
+        (
+            "responses",
+            {
+                "status": "completed",
+                "output": [
+                    {"type": "reasoning", "summary": [], "encrypted_content": "sealed"},
+                    {"type": "function_call", "call_id": "c-1", "name": "shell", "arguments": "{}"},
+                    {"type": "custom_tool_call", "call_id": "c-2", "name": "patch", "input": "x"},
+                ],
+            },
+            [
+                {"type": "function_call_output", "call_id": "c-1", "output": TOOLS_UNAVAILABLE},
+                {"type": "custom_tool_call_output", "call_id": "c-2", "output": TOOLS_UNAVAILABLE},
+            ],
+        ),
+    ],
+)
+async def test_summary_tool_calls_are_refused_and_the_summary_asked_for_again(
+    setup_kernel, credential, policy, protocol, reply, appended
+):
+    kernel, _, _, _ = setup_kernel
+    policy.update(context_window=1024, recall=False)
+    field = FIELD[protocol]
+    messages = [{"role": "user", "content": "How do I deploy?"}]
+    first = await prepare(kernel, protocol, messages, credential, policy)
+    answer = {"role": "assistant", "content": "Blue."}
+    await answered(kernel, first, credential, answer)
+    messages += [answer, {"role": "user", "content": "What next?"}]
+    summarize = Summarizer(protocol, [reply, summary_response(protocol)])
+    request = await prepare(kernel, protocol, messages, credential, policy, summarize=summarize)
+    # The retry extends the first request with the reply as it came and a refusal per call.
+    asked, again = summarize.requests
+    if protocol == "chat":
+        output = [reply["choices"][0]["message"]]
+    elif protocol == "anthropic":
+        output = [{"role": "assistant", "content": reply["content"]}]
+    else:
+        output = reply["output"]
+    assert again == {**asked, field: [*asked[field], *output, *appended]}
+    assert "compaction_failed" not in request.metrics
+    assert "Deployed to blue; verify next." in text_content(request.body[field][0])
 
 
 async def test_rejected_summary_cap_retries_without_headroom(setup_kernel, credential, policy):
@@ -429,7 +532,7 @@ async def test_a_cut_that_stays_over_the_threshold_backs_off(setup_kernel, crede
     await answered(kernel, second, credential, reply, tokens=2400)
     messages += [reply, {"role": "user", "content": "And then?"}]
     third = await prepare(kernel, "chat", messages, credential, policy, summarize=summarize)
-    assert len(summarize.requests) == 1 and "compaction_failed" not in third.metrics
+    assert len(summarize.requests) == 1 and third.metrics["compaction_failed"] == "backoff"
 
 
 def test_estimate_counts_inline_media_like_an_image():
@@ -458,8 +561,11 @@ def test_estimate_counts_inline_media_like_an_image():
         ),
         ("anthropic", {"thinking": {"type": "adaptive"}}, {"max_tokens": 24000}),
         ("anthropic", {"max_tokens": 100}, {"max_tokens": 24000}),
-        ("responses", {"max_output_tokens": 50}, {"max_output_tokens": 24000}),
-        ("responses", {"reasoning": {"effort": "low"}}, {"max_output_tokens": 24000}),
+        (
+            "responses",
+            {"max_output_tokens": 50, "reasoning": {"effort": "low"}},
+            {"max_output_tokens": 24000},
+        ),
     ],
 )
 def test_summary_requests_keep_client_settings_and_set_the_cap(protocol, body, cap):
@@ -469,7 +575,11 @@ def test_summary_requests_keep_client_settings_and_set_the_cap(protocol, body, c
     request = adapter.summary_request(body, span, "Summarize", 8000)
     assert request[adapter.field] == [*span, {"role": "user", "content": "Summarize"}]
     assert request["stream"] is False and "stream_options" not in request
-    assert request["tools"] == body["tools"] and request["tool_choice"] == "auto"
+    # A changed tool choice invalidates Anthropic's cached messages, but not OpenAI's.
+    choice = "auto" if protocol == "anthropic" else "none"
+    assert request["tools"] == body["tools"] and request["tool_choice"] == choice
+    plain = {k: v for k, v in body.items() if k not in ("tools", "tool_choice")}
+    assert "tool_choice" not in adapter.summary_request(plain, span, "Summarize", 8000)
     assert {key: request[key] for key in cap} == cap
     for key in ("thinking", "reasoning", "reasoning_effort"):
         assert request.get(key) == body.get(key)
@@ -550,27 +660,38 @@ def test_summary_text_rejects_tool_calls_and_cut_off_replies(protocol, response,
     assert error.value.reason == reason
 
 
-@pytest.mark.parametrize("protocol", ["chat", "anthropic", "responses"])
-def test_summary_text_returns_text_only(protocol):
-    response = summary_response(protocol, "Summary text")
-    if protocol == "anthropic":
-        response["content"].insert(0, {"type": "thinking", "thinking": "private"})
-    if protocol == "responses":
-        response["output"].insert(0, {"type": "reasoning", "summary": []})
-    assert tool_protocol(protocol).summary_text(response) == "Summary text"
-
-
-async def test_new_openviking_sessions_turn_off_working_memory():
+@pytest.mark.parametrize("version", ["0.4.23", "0.5.0", "0.5.4"])
+async def test_gateway_disables_working_memory_without_replacing_user_policy(version):
     client = VikingClient(None, "http://unused", "0.4.16")
     bodies = []
 
     async def request(method, path, key, body=None, timeout=30):
+        if path == "/health":
+            return {
+                "version": version,
+                "role": "user",
+                "account_id": "tenant",
+                "user_id": "alice",
+            }
         bodies.append(body)
         return {}
 
     client.request = request
-    await client.create_session("key", "session")
-    assert bodies[0]["memory_policy"] == {"working_memory": {"enabled": False}}
+    await client.create_session("key", "session", Policy())
+    await client.create_session("key", "session", Policy(capture_memory_types=["events"]))
+    await client.create_session("key", "session", Policy(capture_memory_types=[]))
+    await client.commit("key", "session", keep=2)
+    if version == "0.4.23":
+        assert bodies[0]["memory_policy"] == {"working_memory": {"enabled": False}}
+        assert bodies[1]["memory_policy"]["working_memory"] == {"enabled": False}
+        assert bodies[3] == {"keep_recent_count": 2}
+    else:
+        # An absent session policy lets OpenViking resolve the user's policy.
+        assert "memory_policy" not in bodies[0]
+        assert bodies[1]["memory_policy"] == {"memory_types": ["events"]}
+        assert bodies[3] == {"keep_recent_count": 2, "enable_working_memory": False}
+    assert bodies[1]["memory_policy"]["memory_types"] == ["events"]
+    assert bodies[2]["memory_policy"]["memory_types"] == []
 
 
 async def test_proxy_sends_the_summary_with_vendor_alias_and_headers(running_gateway):
@@ -629,59 +750,68 @@ async def test_proxy_sends_the_summary_with_vendor_alias_and_headers(running_gat
 
 
 async def test_hints_name_the_sessions_that_hold_earlier_history(setup_kernel, credential, policy):
-    kernel, store, viking, encryption = setup_kernel
+    kernel, store, _, _ = setup_kernel
     policy.update(context_window=1024, gateway_tools=True)
-    worker = await worker_for(store, encryption, credential, viking)
     reply = {"role": "assistant", "content": "Blue."}
     messages = [{"role": "user", "content": "How do I deploy?"}]
     first = await prepare(kernel, "chat", messages, credential, policy)
-    await kernel.completed(first, credential, ResponseCapture("chat", reply, complete=True))
-    messages += [reply, {"role": "user", "content": "And staging?"}]
-    await prepare(kernel, "chat", messages, credential, policy)
-    assert await worker.once()
+    response = ResponseCapture("chat", reply, complete=True)
+    await kernel.completed(first, credential, response)
+    await kernel.save(first, credential, response)
+    saved = (await store.capture.get(first.scope, first.session)).value["ov_session"]
     # The client compacts its own history: the new history's opening block points
-    # to the session that holds the old one.
+    # to the session that holds the old one, which goes on receiving it.
     messages = [{"role": "user", "content": "Summary of our deploy work. Continue."}]
     fresh = await prepare(kernel, "chat", messages, credential, policy)
-    assert fresh.capture_target != first.capture_target
+    assert fresh.capture.value["ov_session"] == saved
     tools = fresh.root["tools"]
-    hint = history_hint("alice", [first.capture_target], tools, True)
+    hint = history_hint("alice", [saved], tools, True)
     assert hint and hint in opening_block(fresh.records, fresh.chain)
-    # A gateway cut names the current session first: the replaced part is queued for it.
+    # After a manual reset a gateway cut names the new session first.
+    current = await reset_capture(store.capture, fresh.scope, fresh.session, "manual_reset")
     await answered(kernel, fresh, credential, reply)
     messages += [reply, {"role": "user", "content": "Next?"}]
     second = await prepare(
         kernel, "chat", messages, credential, policy, summarize=Summarizer("chat")
     )
-    hint = history_hint("alice", [fresh.capture_target, first.capture_target], tools, True)
+    hint = history_hint("alice", [current["ov_session"], saved], tools, True)
     summary_block = second.body["messages"][0]["content"].split("</openviking-context>")[0]
     assert summary_block.endswith("\n\n" + hint + "\n")
 
 
-async def test_a_cut_that_moves_capture_to_a_new_session_names_it_first(
-    setup_kernel, credential, policy
-):
-    kernel, store, viking, encryption = setup_kernel
-    policy.update(context_window=1024, gateway_tools=True, recall=False, commit_tokens=1000000)
-    worker = await worker_for(store, encryption, credential, viking)
-    messages = [{"role": "user", "content": "Fix the build"}]
-    first = await prepare(kernel, "chat", messages, credential, policy)
-    function = {"name": "run", "arguments": "{}"}
-    step = {
-        "role": "assistant",
-        "content": "Step 0",
-        "tool_calls": [{"id": "call-0", "type": "function", "function": function}],
-    }
-    await answered(kernel, first, credential, step)
-    # The tool runs long enough for the turn to be saved while idle, without its call.
-    await make_due(store)
-    assert await worker.once()
-    messages += [step, {"role": "tool", "tool_call_id": "call-0", "content": "ok"}]
-    cut = await prepare(kernel, "chat", messages, credential, policy, summarize=Summarizer("chat"))
-    state = (await store.capture.get(cut.scope, cut.session)).value
-    assert state["reason"] == "continued_after_idle"
-    hint = history_hint(
-        "alice", [state["ov_session"], first.capture_target], cut.root["tools"], True
+@pytest.mark.parametrize(("configured", "total"), [(0, 600), (2.5, 2.5)])
+async def test_summary_call_is_limited_by_summary_timeout(configured, total):
+    from types import SimpleNamespace
+
+    import aiohttp
+
+    from openviking_gateway import proxy
+
+    timeouts = []
+
+    def post(url, *, timeout, **kwargs):
+        timeouts.append(timeout.total)
+        raise aiohttp.ClientConnectionError()
+
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            http=SimpleNamespace(post=post),
+            config=SimpleNamespace(
+                upstream_timeout_seconds=600, summary_timeout_seconds=configured
+            ),
+            store=None,
+            management=None,
+        )
     )
-    summary_block = cut.body["messages"][0]["content"].split("</openviking-context>")[0]
-    assert summary_block.endswith("\n\n" + hint + "\n")
+    request = proxy.ProxyRequest(
+        app,
+        SimpleNamespace(headers={}, url=SimpleNamespace(query="")),
+        "v1/chat/completions",
+        {},
+        proxy.RequestRecord(None, None),
+    )
+    request.model = "model"
+    upstream = {"id": "chat", "protocol": "chat", "base_url": "http://u/v1", "api_key": "k"}
+    with pytest.raises(SummaryError, match="summary_unavailable"):
+        await request.summarize(SimpleNamespace(upstream=upstream), {"model": "model"})
+    assert timeouts == [total]
