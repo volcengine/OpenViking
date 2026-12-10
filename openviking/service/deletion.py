@@ -405,6 +405,12 @@ class DeletionService:
                     )
                 )
 
+            compile_service = getattr(self._service, "compile", None)
+            lifecycle = getattr(compile_service, "lifecycle", None)
+            if lifecycle is not None and user_id is not None:
+                await run_to_completion(
+                    lambda: lifecycle.record_user_snapshot_gc(account_id, user_id)
+                )
             compile_cleanup = getattr(self._service, "compile_config_cleanup", None)
             if compile_cleanup is not None:
                 await run_to_completion(lambda: compile_cleanup(account_id, user_id))

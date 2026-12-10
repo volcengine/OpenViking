@@ -1070,3 +1070,83 @@ async def test_restore_dry_run_for_user_does_not_take_tree_lock(vfs, monkeypatch
     )
     assert applied["result"] == "applied"
     assert tree_locks == ["/local/acct_dry_user/resources/proj"]
+
+
+@pytest.mark.asyncio
+class TestDeleteSnapshotsRealGit:
+    async def test_delete_non_tip_commit(self, vfs):
+        ctx = _make_ctx(account="acct_delete_real")
+        target = "viking://resources/proj/a.md"
+        await vfs.write_file(target, b"v1", ctx=ctx)
+        first = await vfs.commit(message="first", paths=[target], ctx=ctx)
+        await vfs.write_file(target, b"v2", ctx=ctx)
+        second = await vfs.commit(message="second", paths=[target], ctx=ctx)
+
+        result = await vfs.delete_snapshots(
+            commit_ids=[first["commit_oid"]], ctx=ctx
+        )
+
+        assert result["deleted"] == [first["commit_oid"]]
+        with pytest.raises(AGFSNotFoundError):
+            await vfs.show(first["commit_oid"], ctx=ctx)
+        head = await vfs.show("main", ctx=ctx)
+        assert head["oid"] == second["commit_oid"]
+
+    async def test_delete_ref_tip_is_rejected(self, vfs):
+        ctx = _make_ctx(account="acct_delete_tip")
+        target = "viking://resources/proj/a.md"
+        await vfs.write_file(target, b"v1", ctx=ctx)
+        tip = await vfs.commit(message="tip", paths=[target], ctx=ctx)
+
+        with pytest.raises(AGFSInvalidOperationError):
+            await vfs.delete_snapshots(
+                commit_ids=[tip["commit_oid"]], dry_run=True, ctx=ctx
+            )
+
+    async def test_cleanup_only_reclaims_own_compile_commits(self, vfs):
+        from openviking.service.compile_snapshot_cleanup import CompileSnapshotCleanup
+
+        ctx = _make_ctx(account="acct_cleanup_owned")
+        path = "viking://resources/proj/a.md"
+        await vfs.write_file(path, b"manual", ctx=ctx)
+        manual = await vfs.commit(message="manual version", paths=[path], ctx=ctx)
+        await vfs.write_file(path, b"compiled", ctx=ctx)
+        task_id = "cmp_" + "a" * 32
+        compiled = await vfs.commit(
+            message=f"compile {task_id} finish", paths=[path], ctx=ctx
+        )
+        await vfs.write_file(path, b"later", ctx=ctx)
+        await vfs.commit(message="later", paths=[path], ctx=ctx)
+        run = {
+            "task_id": task_id,
+            "meta": {
+                "start_snapshot": manual["commit_oid"],
+                "finish_snapshot": compiled["commit_oid"],
+                "base_snapshot": manual["commit_oid"],
+            },
+        }
+        assert await CompileSnapshotCleanup(None, vfs).delete_run_snapshots(
+            "acct_cleanup_owned", "user1", run, set()
+        )
+        with pytest.raises(AGFSNotFoundError):
+            await vfs.show(compiled["commit_oid"], ctx=ctx)
+        assert (await vfs.show(manual["commit_oid"], ctx=ctx))["oid"] == manual["commit_oid"]
+
+    async def test_delete_skill_path_is_rejected(self, vfs):
+        from openviking_cli.exceptions import InvalidArgumentError
+
+        ctx = _make_ctx(account="acct_delete_skill")
+        skill_path = "viking://user/user1/skills/demo/SKILL.md"
+        await vfs.write_file(skill_path, b"skill", ctx=ctx)
+        skill = await vfs.commit(message="skill", paths=[skill_path], ctx=ctx)
+        later_path = "viking://resources/proj/b.md"
+        await vfs.write_file(later_path, b"later", ctx=ctx)
+        await vfs.commit(message="later", paths=[later_path], ctx=ctx)
+
+        with pytest.raises(
+            InvalidArgumentError,
+            match="Generic snapshot delete cannot modify Skills",
+        ):
+            await vfs.delete_snapshots(
+                commit_ids=[skill["commit_oid"]], dry_run=True, ctx=ctx
+            )

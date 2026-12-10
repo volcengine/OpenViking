@@ -902,7 +902,10 @@ class OpenVikingService:
             self.compile_config_cleanup = compile_store.delete_config
         compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
         self._compile_service.configure_lifecycle(compile_lifecycle)
-        get_task_tracker().compile_history_cleanup = compile_lifecycle.delete_expired
+        get_task_tracker().compile_history_cleanup = compile_lifecycle.delete_expired_if_due
+        get_task_tracker().compile_oneoff_cleanup = (
+            compile_lifecycle.delete_oneoff_snapshots
+        )
         if compile_config.scheduler_enabled:
             self._compile_scheduler = CompileScheduler(
                 self._compile_service,
