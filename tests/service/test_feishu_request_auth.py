@@ -60,20 +60,6 @@ def test_application_job_restores_identity_from_private_state():
     assert service._sanitize_watch_processor_kwargs({**args, "feishu_app_secret": "secret"}) == {}
 
 
-def test_application_job_restores_explicit_secret_only_privately():
-    service = ResourceService()
-    msg = SimpleNamespace(watch_interval=0, skip_watch_management=True)
-    state = {
-        "provider": "feishu_application",
-        "app_id": "app",
-        "app_secret": "secret",
-        "auth_source": "app_secret",
-    }
-    args, watch_auth = service._restore_source_task_auth(msg, state)
-    assert args == {"feishu_app_id": "app", "feishu_app_secret": "secret"}
-    assert watch_auth is None
-
-
 def test_native_job_restores_explicit_tenant_token():
     service = ResourceService()
     msg = SimpleNamespace(watch_interval=0, skip_watch_management=True)

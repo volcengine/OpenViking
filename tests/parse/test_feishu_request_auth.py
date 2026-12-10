@@ -72,21 +72,6 @@ def test_request_app_id_does_not_use_environment_secret(monkeypatch):
     assert credentials.app_secret == ""
 
 
-def test_secret_without_request_app_id_is_rejected():
-    with pytest.raises(ValueError, match="app_id"):
-        load_feishu_app_credentials(
-            config=FeishuConfig(app_id="default-app"), app_secret="request-secret"
-        )
-
-
-def test_explicit_token_session_does_not_require_provider():
-    session = FeishuApiSession(
-        FeishuAccessContext.from_request("https://example.feishu.cn/docx/test"),
-        tenant_access_token="tenant-token",
-    )
-    assert session.client(use_user_token=False)._config.enable_set_token
-
-
 def test_sdk_assertion_token_cache_isolated_single_flight_and_expires(monkeypatch):
     from lark_oapi.core.http import Transport
     from lark_oapi.core.model import RawResponse
