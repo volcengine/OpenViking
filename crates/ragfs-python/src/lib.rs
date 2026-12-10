@@ -2294,10 +2294,12 @@ impl RAGFSBindingClient {
     ///     ctx: Optional FsContext dict (e.g. {"account_id": ...})
     ///     before_context: Number of lines to include before each match (default: 0)
     ///     after_context: Number of lines to include after each match (default: 0)
+    ///     max_threads: Optional parallel walk thread hint from the indexed count
+    ///         under the query root (default: None)
     ///
     /// Returns:
     ///     A dict with "matches" (list of match dicts) and "count" (total matches)
-    #[pyo3(signature = (path, pattern, recursive=false, case_insensitive=false, stream=false, node_limit=None, exclude_path=None, level_limit=None, ctx=None, before_context=0, after_context=0))]
+    #[pyo3(signature = (path, pattern, recursive=false, case_insensitive=false, stream=false, node_limit=None, exclude_path=None, level_limit=None, ctx=None, before_context=0, after_context=0, max_threads=None))]
     #[allow(clippy::too_many_arguments)]
     fn grep(
         &self,
@@ -2313,6 +2315,7 @@ impl RAGFSBindingClient {
         ctx: Option<HashMap<String, String>>,
         before_context: i32,
         after_context: i32,
+        max_threads: Option<i32>,
     ) -> PyResult<Py<PyAny>> {
         if stream {
             return Err(PyRuntimeError::new_err(
@@ -2326,6 +2329,7 @@ impl RAGFSBindingClient {
         let level_limit_usize = level_limit.map(|n| if n < 0 { 0 } else { n as usize });
         let before_context = before_context.max(0) as usize;
         let after_context = after_context.max(0) as usize;
+        let max_threads = max_threads.map(|n| if n < 0 { 0 } else { n as usize });
 
         let result = self
             .run_scoped(py, fs_ctx, move || async move {
@@ -2340,6 +2344,7 @@ impl RAGFSBindingClient {
                         level_limit: level_limit_usize,
                         before_context,
                         after_context,
+                        max_threads,
                     },
                 )
                 .await

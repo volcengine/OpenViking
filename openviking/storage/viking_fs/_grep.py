@@ -294,6 +294,13 @@ class _GrepMixin:
     ):
         """Filesystem grep path: prefer native agfs grep and fall back if unavailable."""
         native_safe = content_transform is None and allowed_uris is None
+        if not native_safe:
+            logger.info(
+                "native grep skipped; using VikingFS fallback "
+                "content_transform=%s allowed_uris=%s",
+                content_transform is not None,
+                len(allowed_uris) if allowed_uris is not None else None,
+            )
         if native_safe:
             try:
                 # Session grep historically used the Python fallback, where
@@ -586,6 +593,17 @@ class _GrepMixin:
             await self._ensure_access(normalized_excluded_uri, ctx)
             excluded_path = self._uri_to_path(normalized_excluded_uri, ctx=ctx)
 
+        max_threads = None
+        if self._get_vector_store() is not None:
+            try:
+                max_threads = await self._get_cached_count(uri, self._ctx_or_default(ctx))
+                logger.info("grep max_threads estimate max_threads=%d", max_threads)
+            except Exception as exc:
+                logger.info(
+                    "grep max_threads estimate unavailable error_type=%s",
+                    type(exc).__name__,
+                )
+
         try:
             result = await self._async_agfs.grep(
                 path=path,
@@ -598,6 +616,7 @@ class _GrepMixin:
                 level_limit=level_limit,
                 before_context=before_context,
                 after_context=after_context,
+                max_threads=max_threads,
             )
         except (AttributeError, AGFSNotSupportedError, NotImplementedError):
             # Capability missing: let the outer caller fall back to the VikingFS implementation.
