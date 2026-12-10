@@ -190,6 +190,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       link.profileHash = dshProfilePatchHash(home);
       return dshHost(config).issue({
         role: config.scheduler === 'legacy' ? 'worker' : 'router', owner: 'router',
+        routerConstraints: config.scheduler === 'workers',
         policy: systemPrompt, cwd: config.workspace,
         socketPath: config.actionSocketPath, authority: authorityToken,
       }, dir, false, timeouts.startTimeoutMs);
