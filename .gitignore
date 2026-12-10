@@ -144,7 +144,6 @@ tests/api_test/openviking-server.pid
 tests/oc2ov_test/config/settings.py
 
 # Benchmark outputs
-/benchmark_results/account_stores/raw.json
 examples/benchmark/outputs/
 examples/benchmark/datasets/full/
 examples/benchmark/*.log
