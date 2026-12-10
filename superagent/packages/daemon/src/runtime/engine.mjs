@@ -470,15 +470,9 @@ export class SessionRuntime {
   }
 
   // The end of a live turn, in the activity log and to the coordinator.
-  // `delivered` names the inputs the CLI was seen to take: the session holds
-  // them, so a consumer that retries knows what it would be sending twice and
-  // the journal watermark can move with the transcript.
-  _reportTurn(items, error, { delivered = [] } = {}) {
+  _reportTurn(items, error) {
     this.telemetry.turnCompleted(inboundSeqsOf(items), error);
-    this._notify(error ? 'onTurnFailed' : 'onTurnSucceeded', {
-      ...outcomeOf(items, error),
-      ...(delivered.length > 0 ? { delivered: inboundSeqsOf(delivered) } : {}),
-    });
+    this._notify(error ? 'onTurnFailed' : 'onTurnSucceeded', outcomeOf(items, error));
   }
 
   // Inputs that never reached a turn.
@@ -758,6 +752,15 @@ export class SessionRuntime {
     return prompts;
   }
 
+  // What a surviving session owes the next prompt: the inputs this process
+  // never saw it take are only in the journal, so the next prompt carries the
+  // catch-up again (a fresh session's job, done by the session that stayed).
+  // The watermark moves to what the transcript does hold, and no further.
+  _settleLostTurn(turn, delivered) {
+    if (delivered.length > 0) this.ledger.accept(throughSeqOf(delivered));
+    if (delivered.length < promptsOf(turn).length) this.ledger.catchUpOwed = true;
+  }
+
   // Fallback 6. A process the engine had not let go is gone.
   _processExited({ code, signal, error }) {
     this.process = null;
@@ -772,14 +775,15 @@ export class SessionRuntime {
     if (turn && this.ledger.published && !survives) this.ledger.loseSession();
     this._connectionLost();
     if (turn) {
+      // A steer the CLI never took is not in the transcript and nobody else
+      // would send it again: it goes back to the head of the queue, to run as a
+      // turn of its own once the process is back (as a turn that ends does).
+      // Only the prompt and the steers it took are this turn's failure.
+      this._requeue(turn.steers.filter((steer) => !steer.taken));
       const delivered = survives && this.ledger.published ? this._deliveredPrompts(turn) : [];
-      // The session that survives holds what the CLI took, so the watermark
-      // moves with it: the store would otherwise claim less than the transcript
-      // has, and the next catch-up would read input the session already read.
-      if (delivered.length > 0) this.ledger.accept(throughSeqOf(delivered));
-      this._reportTurn(itemsOf(promptsOf(turn)),
-        error ?? new Error(`${this.runtime} connection lost (code ${code}, signal ${signal})`),
-        { delivered: itemsOf(delivered) });
+      if (survives && this.ledger.published) this._settleLostTurn(turn, delivered);
+      this._reportTurn(itemsOf([turn.prompt, ...turn.steers.filter((steer) => steer.taken).map((steer) => steer.prompt)]),
+        error ?? new Error(`${this.runtime} connection lost (code ${code}, signal ${signal})`));
     }
   }
 
@@ -844,11 +848,12 @@ export class SessionRuntime {
       this._failInputs(queued, new Error(`${this.runtime} stopped before queued work started`));
     }
     if (turn) {
-      const delivered = this.ledger.published && this._sessionSurvives() && queued.length === 0
-        ? this._deliveredPrompts(turn) : [];
-      if (delivered.length > 0) this.ledger.accept(throughSeqOf(delivered));
-      this._reportTurn(itemsOf(promptsOf(turn)), new Error(`${this.runtime} stopped during an active turn`),
-        { delivered: itemsOf(delivered) });
+      // Nothing here can run again (the queue this stop empties is reported and
+      // gone), so a session that survives owes the catch-up for whatever the
+      // transcript does not hold.
+      const survives = this.ledger.published && this._sessionSurvives() && queued.length === 0;
+      if (survives) this._settleLostTurn(turn, this._deliveredPrompts(turn));
+      this._reportTurn(itemsOf(promptsOf(turn)), new Error(`${this.runtime} stopped during an active turn`));
       // Whether the transcript took the turn's input cannot be known, unless
       // the runtime repairs the open turn on resume. What this stop empties
       // from the queue comes back only through the catch-up of a fresh start,

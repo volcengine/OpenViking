@@ -1250,9 +1250,10 @@ describe('SessionRuntime: losing the process, and stop', () => {
     env.runtime.submit([{ text: 'a steer it never took', seq: 3 }]);
     await env.script.next('steer');
     env.children[0].exit(1, null);
-    // The whole turn is one failure, but the transcript holds the prompt and the
-    // steer it took: they are named, and the watermark moved with them.
-    assert.deepEqual(env.failed, [{ inboundSeqs: [1, 2, 3], delivered: [1, 2],
+    // The turn fails for what the transcript holds; the steer it never took is
+    // not in the failure, it is queued again. The watermark stops at what the
+    // transcript has, and the session owes a catch-up for the rest.
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1, 2],
       error: 'dsh connection lost (code 1, signal null)' }]);
     assert.equal(env.store.published.syncedThroughSeq, 2, 'the journal is not behind the transcript');
     assert.equal(env.store.published.sessionReady, true, 'the session that repairs the turn is kept');
@@ -1265,20 +1266,46 @@ describe('SessionRuntime: losing the process, and stop', () => {
     assert.equal(resume.args[0], 'ses-1');
     resume.resolve(session('ses-1'));
     await until(() => env.runtime.state.connected);
-    assert.equal(env.store.contextFetches, fetches, 'no catch-up for a session that still holds the conversation');
+    // The steer nobody took runs as a turn of its own, and the catch-up the
+    // session owes carries the rest of the journal ahead of it.
+    const queued = await env.script.next('prompt');
+    assert.match(queued.body, /a steer it never took$/);
+    assert.equal(env.store.contextFetches, fetches + 1, 'the session owes the catch-up for what it never took');
+    queued.turn.ended({});
     env.runtime.submit([{ text: 'four', seq: 4 }]);
     assert.equal((await env.script.next('prompt')).body, 'four');
     await env.runtime.stop();
   });
 
-  it('names no delivered input for a runtime whose session is dropped', async () => {
+  it('keeps a session whose prompt was never acknowledged, and owes it the catch-up', async () => {
+    const env = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
+    await start(env);
+    const fetches = env.store.contextFetches;
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    await env.script.next('prompt');
+    env.children[0].exit(1, null);
+    // Nothing of that turn is in the transcript: the session stays, and the next
+    // prompt reads the journal again or the input would be gone for good.
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1], error: 'dsh connection lost (code 1, signal null)' }]);
+    assert.equal(env.store.published.syncedThroughSeq, 0);
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    const resume = await env.script.next('resume');
+    resume.resolve(session('ses-1'));
+    await until(() => env.runtime.state.connected);
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    assert.match((await env.script.next('prompt')).body, new RegExp(`${CATCH_UP}[^]*two$`));
+    assert.equal(env.store.contextFetches, fetches + 1);
+    await env.runtime.stop();
+  });
+
+  it('names only what the transcript holds for a runtime whose session is dropped', async () => {
     const env = newRuntime();
     await start(env);
     env.runtime.submit([{ text: 'one', seq: 1 }]);
     (await env.script.next('prompt')).turn.acknowledged();
     env.children[0].exit(1, null);
     // Nothing is known about what that transcript took: the fresh session reads
-    // the journal instead, so no input may be read as delivered.
+    // the journal instead, and the watermark does not move.
     assert.deepEqual(env.failed, [{ inboundSeqs: [1], error: 'agy connection lost (code 1, signal null)' }]);
     assert.equal(env.store.published.syncedThroughSeq, 0);
     await env.runtime.stop();
@@ -1290,7 +1317,7 @@ describe('SessionRuntime: losing the process, and stop', () => {
     env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
     (await env.script.next('prompt')).turn.acknowledged();
     await env.runtime.stop();
-    assert.deepEqual(env.failed, [{ inboundSeqs: [1], receiptIds: ['r-1'], delivered: [1],
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1], receiptIds: ['r-1'],
       error: 'dsh stopped during an active turn' }]);
     assert.equal(env.store.published.syncedThroughSeq, 1);
     assert.equal(env.store.published.sessionReady, true, 'a stop inside a turn keeps a session that repairs it');
