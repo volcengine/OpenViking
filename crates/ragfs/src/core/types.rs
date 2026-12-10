@@ -45,6 +45,9 @@ pub struct GrepOptions<'a> {
     pub before_context: usize,
     /// Number of lines to include after each match.
     pub after_context: usize,
+    /// Optional upper bound on parallel directory walk threads, estimated by
+    /// the caller from the amount of work under the query root.
+    pub max_threads: Option<usize>,
 }
 
 impl Default for GrepOptions<'_> {
@@ -57,6 +60,7 @@ impl Default for GrepOptions<'_> {
             level_limit: None,
             before_context: 0,
             after_context: 0,
+            max_threads: None,
         }
     }
 }

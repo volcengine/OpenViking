@@ -208,7 +208,7 @@ Search 和 Find 请求的默认 `limit` 为 `10`，可以在每次 API 或 SDK �
 | 字段 | 类型 / 常用值 | 默认值 | 作用 |
 |---|---|---|---|
 | `workspace` | path | `"./data"` | OpenViking 工作目录 |
-| `agfs.backend` | `local`、`memory`、`s3` | `local` | 文件与元数据存储后端 |
+| `agfs.backend` | `local`、`local_to_nas`、`memory`、`s3` | `local` | 文件与元数据存储后端；`local_to_nas` 挂载方式同 `local`，并为 NAS 卷启用并行 grep |
 | `vectordb.backend` | `local`、`cuvs`、`http`、`volcengine`、`vikingdb` | `local` | 向量数据库后端 |
 | `vectordb.dimension` | integer | 跟随 Embedding | 向量集合维度 |
 | `parse_output.mode` | `agfs`、`local` | `agfs` | parser 中间产物的存储后端 |
