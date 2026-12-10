@@ -32,7 +32,7 @@ test('console and upgrade availability follow independent platform policies', ()
     assert.ok(Object.isFrozen(support));
     assert.ok(Object.isFrozen(support.connectors));
   }
-  assert.deepEqual(capabilitiesFor({ ...termux, hostPlatformId: 'termux-arm64' }), { console: true, upgrade: false, autostart: true, connectors: { email: true } });
+  assert.deepEqual(capabilitiesFor({ ...termux, hostPlatformId: 'termux-arm64' }), { console: true, upgrade: true, autostart: true, connectors: { email: true } });
   for (const hostPlatformId of ['unknown-arm64', 'win32-arm64', 'termux-x64', 'termux-arm']) {
     const support = capabilitiesFor({ ...posix, hostPlatformId });
     assert.equal(support.upgrade, false, hostPlatformId);
@@ -46,7 +46,7 @@ test('file mode enforcement is a platform property: posix enforces it, win32 doe
 });
 
 test('console support does not depend on release upgrade requirements', () => {
-  for (const hostPlatformId of ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64']) {
+  for (const hostPlatformId of ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'termux-arm64']) {
     const support = capabilitiesFor({ ...posix, hostPlatformId, supportsShellScripts: false });
     assert.equal(support.upgrade, false, hostPlatformId);
     assert.equal(support.console, true, hostPlatformId);

@@ -61,7 +61,7 @@ test('Android selects the Termux facade before config loads and preserves explic
     assert.equal(platform.loginService, 'runit');
     assert.equal(platform.urlOpenCommand(), 'termux-open-url');
     assert.equal(capabilitiesFor(platform).console, true);
-    assert.equal(capabilitiesFor(platform).upgrade, false);
+    assert.equal(capabilitiesFor(platform).upgrade, true);
     assert.equal(capabilitiesFor(platform).autostart, true);
     const { getConfig } = await import(${JSON.stringify(moduleUrl('../src/config.mjs'))});
     process.env.LARK_CLI_BIN = '/custom tools/native-lark';
