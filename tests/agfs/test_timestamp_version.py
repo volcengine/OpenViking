@@ -27,6 +27,9 @@ async def test_local_binding_exposes_milliseconds_and_opt_in_read(tmp_path, ragf
 
         fs = VikingFS(agfs=client)
         ctx = RequestContext(user=UserIdentifier("account", "alice"), role=Role.ROOT)
+        refreshed = await fs.stat_raw("viking://resources/file.md", ctx=ctx, refresh=True)
+        assert refreshed["uri"] == "viking://resources/file.md"
+        assert refreshed["timestamp_version"] == expected_version
         result = await fs.read_file("viking://resources/file.md", ctx=ctx, with_meta=True)
         assert result.content == "first\nsecond\n"
         assert result.meta["timestamp_version"] == expected_version

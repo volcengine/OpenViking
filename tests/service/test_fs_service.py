@@ -160,7 +160,10 @@ class _FakeVikingFS:
 
 
 @pytest.mark.asyncio
-async def test_stat_optionally_skips_count_and_reports_lock(request_context, local_fs_service):
+@pytest.mark.parametrize("refresh", [False, True])
+async def test_stat_optionally_skips_count_and_reports_lock(
+    request_context, local_fs_service, refresh, monkeypatch
+):
     service, viking_fs = local_fs_service
     uri = "viking://resources/docs"
     await viking_fs.mkdir(uri, ctx=request_context)
@@ -185,7 +188,12 @@ async def test_stat_optionally_skips_count_and_reports_lock(request_context, loc
         is_enabled=AsyncMock(return_value=True),
         resolve_many=resolve_many,
     )
-    raw = await viking_fs.stat_raw(uri, ctx=request_context)
+    backend_stat = AsyncMock(wraps=viking_fs._async_agfs.stat)
+    monkeypatch.setattr(viking_fs._async_agfs, "stat", backend_stat)
+    raw = await viking_fs.stat_raw(uri, ctx=request_context, refresh=refresh)
+    backend_stat.assert_awaited_once_with(
+        viking_fs._uri_to_path(uri, ctx=request_context), refresh=refresh
+    )
     assert raw["uri"] == uri
     assert raw["isDir"] is True
     assert "access" not in raw
@@ -193,7 +201,10 @@ async def test_stat_optionally_skips_count_and_reports_lock(request_context, loc
     resolve_many.assert_not_awaited()
 
     with pytest.raises(PermissionDeniedError):
-        await viking_fs.stat_raw("viking://user/other/memories/private.md", ctx=request_context)
+        await viking_fs.stat_raw(
+            "viking://user/other/memories/private.md", ctx=request_context, refresh=refresh
+        )
+    assert backend_stat.await_count == 1
 
 
 @pytest.mark.asyncio

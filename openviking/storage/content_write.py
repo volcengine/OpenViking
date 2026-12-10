@@ -824,7 +824,6 @@ class ContentWriteCoordinator:
                     ctx=ctx,
                     allow_not_found=True,
                     refresh=operation["expected_timestamp_version"] is not None,
-                    lease_ref=lease,
                 )
                 exists = not stat.get("not_found")
                 if exists and stat.get("isDir") and not skip_conflicts:
@@ -2142,7 +2141,7 @@ class ContentWriteCoordinator:
         lock_guard = PathLockGuard(self._viking_fs._async_agfs, lease)
         try:
             target_state = await self._classify_locked_write_target(
-                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version, lease_ref=lease
+                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version
             )
             target_preexisting = target_state.preexisting
             is_new_file = target_state.is_new_file
@@ -2392,7 +2391,7 @@ class ContentWriteCoordinator:
             # Preserve the public invariant that generated sidecars cannot be
             # materialized, while keeping the state check inside the exact lock.
             await self._classify_locked_write_target(
-                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version, lease_ref=lease
+                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version
             )
             previous_content = await self._viking_fs.read_file(uri, ctx=ctx)
             await self._commit_content(
@@ -2578,7 +2577,7 @@ class ContentWriteCoordinator:
 
         try:
             target_state = await self._classify_locked_write_target(
-                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version, lease_ref=lease
+                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version
             )
             final_bytes = await self._commit_content(
                 [uri],
@@ -2642,16 +2641,9 @@ class ContentWriteCoordinator:
         ctx: RequestContext,
         allow_not_found: bool = False,
         refresh: bool = False,
-        lease_ref: Any = None,
     ) -> Dict[str, Any]:
         try:
-            if refresh:
-                return await self._viking_fs._async_agfs.stat(
-                    self._viking_fs._uri_to_path(uri, ctx=ctx),
-                    fs_ctx=self._viking_fs._pathlock_fs_ctx(ctx, lease_ref),
-                    refresh=True,
-                )
-            return await self._viking_fs.stat_raw(uri, ctx=ctx)
+            return await self._viking_fs.stat_raw(uri, ctx=ctx, refresh=refresh)
         except Exception as exc:
             if self._is_not_found(exc):
                 if allow_not_found:
@@ -2694,7 +2686,6 @@ class ContentWriteCoordinator:
         *,
         ctx: RequestContext,
         expected_timestamp_version: int | None = None,
-        lease_ref: Any = None,
     ) -> _LockedWriteTarget:
         """Classify a target under its write lease and reject directories or invalid new files."""
         stat = await self._safe_stat(
@@ -2702,7 +2693,6 @@ class ContentWriteCoordinator:
             ctx=ctx,
             allow_not_found=True,
             refresh=expected_timestamp_version is not None,
-            lease_ref=lease_ref,
         )
         self._check_timestamp_version(uri, expected_timestamp_version, stat)
         preexisting = not stat.get("not_found")
@@ -2922,7 +2912,7 @@ class ContentWriteCoordinator:
 
         try:
             target_state = await self._classify_locked_write_target(
-                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version, lease_ref=lease
+                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version
             )
             is_new_file = target_state.is_new_file
             write_kwargs = {

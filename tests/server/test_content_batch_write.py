@@ -92,7 +92,9 @@ class _VFS:
         del ctx
         return "/virtual/" + uri.removeprefix("viking://")
 
-    async def stat_raw(self, uri, ctx=None):
+    async def stat_raw(self, uri, ctx=None, *, refresh=False):
+        if refresh:
+            return await self._async_agfs.stat(self._uri_to_path(uri, ctx=ctx), refresh=True)
         del ctx
         if uri == self.root:
             return {"uri": uri, "isDir": True}
@@ -140,14 +142,9 @@ def timestamp_write():
     ):
         vfs = _VFS(uri.rsplit("/", 1)[0], {} if missing else {uri: "old"})
         ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ADMIN)
-        vfs._pathlock_fs_ctx = lambda ctx, lease: {
-            "account_id": ctx.account_id,
-            "lease_ref": lease["lease_ref"],
-        }
 
-        async def stat(path, *, fs_ctx, refresh):
+        async def stat(path, *, refresh):
             assert vfs._async_agfs.held and refresh is True
-            assert fs_ctx == {"account_id": ctx.account_id, "lease_ref": "lock-1"}
             if not any(vfs._uri_to_path(uri) == path for uri in vfs.files):
                 raise NotFoundError(path, "file")
             return {"isDir": False, "timestamp_version": version + len(vfs.writes)}

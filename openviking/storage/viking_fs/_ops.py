@@ -1268,6 +1268,8 @@ class _OpsMixin:
         self,
         uri: str,
         ctx: Optional[RequestContext] = None,
+        *,
+        refresh: bool = False,
     ) -> Dict[str, Any]:
         """Read physical AGFS metadata without resource ACL, vector count, or lock lookups.
 
@@ -1275,6 +1277,7 @@ class _OpsMixin:
         (user, actor-peer, upload, internal, and delegated GLOBAL scope), then
         reads AGFS metadata directly. Does not resolve 32-char vector record IDs
         or query the vector store or pathlock backend.
+        ``refresh`` bypasses metadata caches and requests fresh backend metadata.
         """
         real_ctx = self._ctx_or_default(ctx)
         if real_ctx.role == Role.GLOBAL:
@@ -1292,7 +1295,7 @@ class _OpsMixin:
             )
         path = self._uri_to_path(uri, ctx=real_ctx)
         try:
-            result = await self._async_agfs.stat(path)
+            result = await self._async_agfs.stat(path, refresh=refresh)
         except Exception as exc:
             if is_not_found_error(exc):
                 raise NotFoundError(uri, "file") from exc
