@@ -310,6 +310,9 @@ memory. Keep identity writers paused as well:
 these reads and the content restore have no shared transaction.
 Account restore applies frozen settings after identities. Registry writes use
 batches of at most 100 rows, with a 100ms asynchronous pause after each successful commit.
+Frozen-file changes also commit atomically in batches of at most 100 records.
+Restore removes all obsolete frozen settings before adding missing ones; each
+batch uses one file registry read/write or one SQL transaction.
 Retain the OVPack bundle and its checksums together.
 
 Check restored file/sidecar bytes, manifest file and record counts, representative

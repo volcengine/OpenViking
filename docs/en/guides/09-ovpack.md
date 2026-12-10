@@ -307,7 +307,9 @@ writes during backup/restore. Registry and content writes have no shared
 transaction or automatic rollback; failures can leave partial identity changes.
 User creation, role changes and group creation use typed atomic batches of at most
 100 records. Membership differences use the existing per-group methods in chunks
-of at most 100 users; frozen settings use the existing atomic per-file method. After each successful
+of at most 100 users. Frozen-file changes also use typed atomic batches of at most
+100 records: restore removes all obsolete restrictions before adding missing ones.
+Each frozen batch uses one file registry read/write or one SQL transaction. After each successful
 commit, restore waits asynchronously for 100ms outside the transaction and its locks.
 Operators must serialize account restores across synchronous calls, tasks and
 instances; there is no provider-wide restore mutex or whole-restore transaction.

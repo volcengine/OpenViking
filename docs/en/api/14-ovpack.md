@@ -472,6 +472,9 @@ A different instance may restore the same account ID; cross-account restore is r
 before target-state reads. Target state is read once directly from the account
 provider before mutation, bypassing Redis caches. Registry writes use batches of
 at most 100 rows, with an asynchronous 100ms pause after each successful commit.
+Frozen-file changes follow the same atomic batch limit; all obsolete restrictions
+are removed before missing restrictions are added. Each frozen batch uses one
+file registry read/write or one SQL transaction.
 Reads and writes are not an atomic
 transaction. Operators must serialize account restores and pause identity writes
 across all callers and instances. No provider-wide restore mutex is supplied.
