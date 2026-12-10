@@ -40,6 +40,7 @@ from openviking_cli.exceptions import (
     UnauthenticatedError,
     UnimplementedError,
 )
+from tests.server import ovpack_test_helpers as account_fixtures
 from tests.server.account_store_fakes import InMemoryAGFS
 from tests.server.ovpack_test_helpers import (
     account_archive,
@@ -47,13 +48,10 @@ from tests.server.ovpack_test_helpers import (
     pack_service,
     seed_registry,
 )
-from tests.server.ovpack_test_helpers import (
-    manager as manager,
-)
-from tests.server.ovpack_test_helpers import (
-    registry_fs as registry_fs,
-)
 from tests.storage import test_transfer_merge_binding as transfer_fixtures
+
+manager = account_fixtures.manager
+registry_fs = account_fixtures.registry_fs
 
 
 @pytest.mark.asyncio
