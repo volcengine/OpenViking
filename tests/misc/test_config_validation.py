@@ -270,7 +270,7 @@ def test_agfs_s3_auto_detect_content_type_is_forwarded_to_ragfs_plugin_config():
             {
                 "mode": "shared",
                 "backend": "sqlite",
-                "recover_stale_sec": 0,
+                "recover_stale_sec": 300,
                 "busy_timeout_ms": 5000,
             },
         ),
@@ -279,7 +279,7 @@ def test_agfs_s3_auto_detect_content_type_is_forwarded_to_ragfs_plugin_config():
             {
                 "mode": "worker",
                 "backend": "memory",
-                "recover_stale_sec": 0,
+                "recover_stale_sec": 300,
                 "busy_timeout_ms": 5000,
             },
         ),
@@ -697,6 +697,14 @@ def test_generate_plugin_config_materializes_queuefs_paths(queuefs, queue_db_pat
         assert "db_path" not in queuefs_config
     else:
         assert queuefs_config["db_path"] == expected["db_path"]
+
+
+def test_generate_plugin_config_defaults_recover_stale_sec_to_300():
+    config = AGFSConfig(path="/tmp/ov-test", backend="local")
+
+    plugins = _generate_plugin_config(config, Path("/tmp/ov-test"))
+
+    assert plugins["queuefs"]["config"]["recover_stale_sec"] == 300
 
 
 def test_generate_plugin_config_forwards_queuefs_runtime_options():
