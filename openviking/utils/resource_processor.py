@@ -17,13 +17,18 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY
 from openviking.core.context import ContextLevel
+from openviking.core.item_search import (
+    ITEM_ATTRS_OMITTED,
+    declare_item,
+    validate_item_declaration,
+    validate_resource_item_update,
+)
 from openviking.core.namespace import context_type_for_uri
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.parse.image_rewrite import rewrite_image_uris
 from openviking.parse.mode import ParseMode, normalize_parse_mode
 from openviking.parse.tree_builder import TreeBuilder
 from openviking.privacy.sanitizer import PrivacySanitizer
-from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
 from openviking.resource.processing_mode import (
     DEFAULT_PROCESSING_MODE,
     VECTORS_ONLY,
@@ -32,14 +37,7 @@ from openviking.resource.processing_mode import (
 )
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
-from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.acl import AclAction, AclSpec, AclUpdate
-from openviking.storage.catalog import (
-    ITEM_ATTRS_OMITTED,
-    declare_item,
-    validate_item_declaration,
-    validate_resource_item_update,
-)
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.expr import And, Eq, PathScope
 from openviking.storage.index_action import FieldPatch
@@ -456,15 +454,19 @@ class ResourceProcessor:
             ctx=ctx,
             lease_ref=lease_ref,
         )
-        if as_item and (target_preexisting or root_is_file):
-            await declare_item(
+        if as_item:
+            _, item_root = await declare_item(
                 fs,
                 root_uri,
                 ctx,
                 item_attrs=item_attrs,
                 is_dir=not root_is_file,
-                existing_only=True,
+                existing_only=target_preexisting,
             )
+            if item_root:
+                if not vectorize or processing_mode == VECTORS_ONLY:
+                    raise InvalidArgumentError("A new Item requires indexing its directory root")
+                ingest_options = replace(ingest_options, item_root=item_root)
         telemetry = get_current_telemetry()
         initial_vector_inventory = None
         if not source_complete:
@@ -632,41 +634,8 @@ class ResourceProcessor:
         content_commit_started_at = time.perf_counter()
         try:
             with telemetry.measure("resource.content_commit"):
-                actions = context_plan.content_tree_actions
-                if as_item and not target_preexisting:
-
-                    async def create_item_root() -> dict[str, Any] | None:
-                        await fs.mkdir(root_uri, ctx=ctx, lease_ref=lease_ref)
-                        try:
-                            declaration = await declare_item(
-                                fs, root_uri, ctx, item_attrs=item_attrs
-                            )
-                            item_root = declaration.get("_item_root")
-                            if item_root and (not vectorize or processing_mode == VECTORS_ONLY):
-                                raise InvalidArgumentError(
-                                    "A new Item requires indexing its directory root"
-                                )
-                            return item_root
-                        except Exception as exc:
-                            try:
-                                await fs.remove_files(root_uri, ctx=ctx, lease_ref=lease_ref)
-                            except Exception as cleanup_error:
-                                raise exc from cleanup_error
-                            raise
-
-                    # Only publish the declaration once the plan and its directory exist.
-                    item_root = await run_to_completion(create_item_root)
-                    actions = tuple(action for action in actions if action.relative_path)
-                    if item_root and context_plan.semantic_plan is not None:
-                        context_plan = replace(
-                            context_plan,
-                            semantic_plan=replace(
-                                context_plan.semantic_plan,
-                                ingest_options=replace(ingest_options, item_root=item_root),
-                            ),
-                        )
                 await execute_content_tree_actions(
-                    actions,
+                    context_plan.content_tree_actions,
                     store=commit_store,
                     artifact_ref=artifact_ref,
                     target=target,
@@ -1227,19 +1196,7 @@ class ResourceProcessor:
                             uri=root_uri,
                             root_is_file=root_is_file,
                         )
-                    if as_item:
-                        # The first declaration needs a fresh existence check under the lease.
-                        try:
-                            await viking_fs._async_agfs.stat(dst_path, bypass_cache=True)
-                        except AGFSNotFoundError:
-                            pass
-                        else:
-                            if candidate_uri:
-                                raise AGFSAlreadyExistsError(
-                                    f"Auto-named resource target is already occupied: {root_uri}"
-                                )
-                            target_preexisting = True
-                    elif not candidate_uri:
+                    if not candidate_uri:
                         target_preexisting = await viking_fs.exists(root_uri, ctx=ctx)
                     if preacquired_lock is None:
                         newly_reserved = not target_preexisting

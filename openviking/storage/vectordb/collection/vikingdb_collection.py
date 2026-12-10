@@ -234,14 +234,18 @@ class VikingDBCollection(VikingDBItemCollectionMixin, ICollection):
         }
         return self._data_post(path, data)
 
-    def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
+    def fetch_data(
+        self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
+    ) -> FetchDataInCollectionResult:
         path = "/api/vikingdb/data/fetch_in_collection"
-        data = {
+        data: Dict[str, Any] = {
             "project": self.project_name,
             "collection_name": self.collection_name,
             "ids": primary_keys,
             "ignore_unknown_fields": True,
         }
+        if output_fields is not None:
+            data["output_fields"] = output_fields
         resp_data = self._data_post(path, data)
         return self._parse_fetch_result(resp_data)
 

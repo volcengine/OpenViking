@@ -27,6 +27,7 @@ from openviking.connector.auth import (
     is_external_feishu_auth,
     validate_feishu_auth_args,
 )
+from openviking.core.item_search import ITEM_ATTRS_OMITTED, validate_item_declaration
 from openviking.core.namespace import is_content_root_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.parse.backend import ParserBackend, normalize_parser_backend
@@ -73,7 +74,6 @@ from openviking.service.task_domain import (
     resolve_queue_status_error_code,
 )
 from openviking.storage.acl import AclAction, AclSpec
-from openviking.storage.catalog import ITEM_ATTRS_OMITTED, validate_item_declaration
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs import QueueManager, get_queue_manager
 from openviking.storage.queuefs.add_resource_msg import AddResourcePhase

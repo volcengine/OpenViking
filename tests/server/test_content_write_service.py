@@ -121,6 +121,9 @@ async def test_write_updates_memory_file_and_parent_overview(
             ctx=ctx,
             mode="replace",
             wait=True,
+            expected_timestamp_version=(
+                await service.viking_fs.read_file(memory_uri, ctx=ctx, with_meta=True)
+            ).meta["timestamp_version"],
         )
     finally:
         bus.unregister("content-write-reporting")
@@ -706,8 +709,8 @@ class _FakeVikingFS:
         self.tree_entries = []
         self._async_agfs = _FakePathLock()
 
-    async def stat_raw(self, uri: str, ctx=None):
-        del ctx
+    async def stat_raw(self, uri: str, ctx=None, *, refresh=False):
+        del ctx, refresh
         if uri == self._file_uri or uri in self.content:
             return {"isDir": False}
         if uri == self._root_uri:
@@ -857,8 +860,8 @@ class _AnyDirVikingFS:
     def __init__(self, file_uri: str):
         self._file_uri = file_uri
 
-    async def stat_raw(self, uri: str, ctx=None):
-        del ctx
+    async def stat_raw(self, uri: str, ctx=None, *, refresh=False):
+        del ctx, refresh
         return {"isDir": uri != self._file_uri}
 
 
