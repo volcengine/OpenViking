@@ -59,7 +59,7 @@ export function formatEventLine(event) {
 
 const SKILL_OPEN = '<openviking_skills>';
 const SKILL_CLOSE = '</openviking_skills>';
-const SKILL_TURN_MAX_BYTES = 1_600;
+const SKILL_TURN_MAX_BYTES = 3_200;
 const SKILL_NOTE = /^- (?:Descriptions omitted to fit the Skill budget|\d+ more Skill\(s\) not shown)$/;
 
 function skillLineKey(line) {
@@ -80,9 +80,8 @@ function parseSkillBlock(block) {
     .map((line) => ({ key: skillLineKey(line), line }));
 }
 
-export function composeTurnSkills(items, { active = false, seen = null } = {}) {
+export function composeTurnSkills(items, { seen = null } = {}) {
   const lines = items.map((item) => String(item.text));
-  if (active && !seen) return { text: lines.join('\n'), skillKeys: [] };
   const known = new Set(seen ?? []);
   const added = [];
   const addedKeys = [];

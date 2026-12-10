@@ -178,9 +178,9 @@ export class SessionLedger {
   // the journal is already in the session: the watermark for a prompt that
   // opens a turn, and what the turn has been given so far for a steer.
   // Throws, taking nothing, when the catch-up is owed but was not prepared.
-  compose(items, afterSeq, { active = false, seenSkills = null } = {}) {
+  compose(items, afterSeq, { seenSkills = null } = {}) {
     const seqs = inboundSeqsOf(items);
-    const { text: input, skillKeys } = composeTurnSkills(items, { active, seen: seenSkills });
+    const { text: input, skillKeys } = composeTurnSkills(items, { seen: seenSkills });
     const hasSkills = skillKeys.length > 0;
     let throughSeq = afterSeq;
     let history = '';

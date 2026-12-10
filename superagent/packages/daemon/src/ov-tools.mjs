@@ -564,7 +564,7 @@ export class OVToolClient {
       source = { data: String(data) };
     }
     const result = (await this.call('/api/v1/skills', {
-      ...source, ...selected, wait: false,
+      ...source, ...selected, target_uri: 'viking://~/skills', wait: false,
     })).result;
     const installed = Array.isArray(result?.installed) ? result.installed : [result];
     const rootUris = installed.map((item) => trimmed(item?.root_uri)).filter(Boolean);

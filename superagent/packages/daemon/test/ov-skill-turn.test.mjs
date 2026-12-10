@@ -41,7 +41,7 @@ test('one Skill view survives batching and same-turn steering, then resets next 
   const later = '<openviking_skills>\n- later\n</openviking_skills>';
   const items = [{ text: 'input one', skills: first }, { text: 'input two', skills: first }];
   assert.equal(withTurnSkills(items), `input one\ninput two\n${first}`);
-  assert.equal(withTurnSkills([{ text: 'input three', skills: later }], { active: true }), 'input three');
+  assert.equal(withTurnSkills([{ text: 'input three', skills: first }], { seen: new Set(['- first']) }), 'input three');
   assert.equal(withTurnSkills([{ text: 'next turn', skills: later }]), `next turn\n${later}`);
   assert.equal(items[0].text, 'input one');
 });
@@ -73,11 +73,11 @@ test('a turn that starts without Skills allows steered Skill views and deduplica
 test('Skill view assembly preserves inline and multiline tags quoted in authenticated user text', () => {
   const inline = '[chat=test event=input] explain <openviking_skills>example</openviking_skills> please';
   assert.equal(withTurnSkills([{ text: inline }]), inline);
-  assert.equal(withTurnSkills([{ text: inline }], { active: true }), inline);
+  assert.equal(withTurnSkills([{ text: inline }], { seen: new Set(['- example']) }), inline);
 
   const multiline = '[chat=test event=input] debug:\n<openviking_skills>\n- quoted-skill\n</openviking_skills>';
   assert.equal(withTurnSkills([{ text: multiline }]), multiline);
-  assert.equal(withTurnSkills([{ text: multiline }], { active: true }), multiline);
+  assert.equal(withTurnSkills([{ text: multiline }], { seen: new Set(['- quoted-skill']) }), multiline);
 });
 
 test('oversized chunked downloads stop reading at the byte limit', async () => {
@@ -111,7 +111,7 @@ test('OVConnection.bytes allows 0-byte files such as __init__.py or .gitkeep', a
   assert.deepEqual(await nullBody.bytes('/download'), Buffer.alloc(0));
 });
 
-test('/skills slash command works in private and group views and filters out /skills root dir', async () => {
+test('/skills slash command is private-chat only and filters out /skills root dir', async () => {
   assert.deepEqual(parseCommand('/skills'), { name: 'skills', arg: '' });
   assert.deepEqual(parseCommand('/sk'), { name: 'skills', arg: '' });
   const empty = skillsCommandReply({ skills: [], recallEnabled: true });
@@ -127,12 +127,19 @@ test('/skills slash command works in private and group views and filters out /sk
   assert.match(listed.text, /mars-tax-calculator/);
   assert.match(listed.text, /viking:\/\/user\/default\/skills\/mars-tax-calculator\/SKILL\.md/);
 
+  const privateOutcome = await executeCommand(parseCommand('/skills'), { snapshot: async () => ({}) }, {
+    publicView: false,
+    skills: () => listed,
+  });
+  assert.equal(privateOutcome.ok, true);
+  assert.match(privateOutcome.text, /mars-tax-calculator/);
+
   const groupOutcome = await executeCommand(parseCommand('/skills'), { snapshot: async () => ({}) }, {
     publicView: true,
     skills: () => listed,
   });
-  assert.equal(groupOutcome.ok, true);
-  assert.match(groupOutcome.text, /mars-tax-calculator/);
+  assert.equal(groupOutcome.ok, false);
+  assert.doesNotMatch(groupOutcome.text, /mars-tax-calculator/);
 
   const recall = new OVRecall({
     fetchImpl: async () => new Response(JSON.stringify({

@@ -29,9 +29,9 @@ export const EFFORT_LEVELS = getRuntimeDefinition(DEFAULT_RUNTIME_ID).efforts;
 const COMMANDS = ['new', 'help', 'status', 'skills', 'runtime', 'model', 'effort', 'primary', 'tasks', 'task', 'worker'];
 
 // Group commands are queries; task-commands.mjs scopes their tasks to the chat.
-const PUBLIC_COMMANDS = new Set(['help', 'status', 'skills', 'tasks', 'task']);
+const PUBLIC_COMMANDS = new Set(['help', 'status', 'tasks', 'task']);
 
-const PUBLIC_ONLY_TEXT = '群里只能用 /help、/status、/skills、/tasks、/task <编号>；其他命令和设置请在私聊里用。';
+const PUBLIC_ONLY_TEXT = '群里只能用 /help、/status、/tasks、/task <编号>；其他命令和设置请在私聊里用。';
 
 function changeFeedback(applied) {
   return {
@@ -131,7 +131,6 @@ export function parseCommand(text) {
 const GROUP_HELP = [
   ['/help', '显示群里可用的命令'],
   ['/status', '查看我是否在工作'],
-  ['/skills', '查看已安装的 OpenViking Skills'],
   ['/tasks', '查看这个群里的后台任务'],
   ['/task <编号>', '查看这个群里的任务详情'],
 ];

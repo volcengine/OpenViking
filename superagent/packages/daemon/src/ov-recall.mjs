@@ -23,7 +23,7 @@ import { OV_PREFERENCES, directoryPerson, findPersonDirectory, personDirectory, 
 // says what each part means for disclosure.
 
 const DEFAULT_TIMEOUT_MS = 3_000;
-const DEFAULT_SKILL_TIMEOUT_MS = 800;
+const DEFAULT_SKILL_TIMEOUT_MS = 1_500;
 const MAX_TOKENS = 1_600;
 const SCORE_THRESHOLD = 0.35;
 // Entries served for the session's last few turns are not served again.
@@ -37,9 +37,10 @@ const READ_BATCH = 8;
 const CACHE_TTL_MS = 10 * 60_000;
 const SKILL_CACHE_TTL_MS = 3 * 60_000;
 const MIN_QUERY_CHARS = 2;
+const SKILL_QUERY_MAX_CHARS = 2_000;
 const SKILL_LIMIT = 8;
 const SKILL_DESCRIPTION_CHARS = 200;
-const SKILL_BLOCK_BYTES = 1_600;
+const SKILL_BLOCK_BYTES = 3_200;
 
 function skillCacheKey(event) {
   if (event?.conversationKey) return `skills:${event.conversationKey}`;
@@ -110,15 +111,17 @@ export class OVRecall {
         ? this.findSkills(query, event, { fresh: refreshSkills }) : null,
     ]);
     const entries = (found?.entries ?? []).filter((entry) => entry.uri);
+    const skillCandidates = this.validSkills(skills ?? []);
     report?.({
       ownerFiles: ownerPreferences?.files ?? 0,
       senderFiles: senderPreferences?.files ?? 0,
       search: !searching ? 'off' : !found ? 'timeout' : found.failed ? 'failed' : entries.length ? 'hits' : 'none',
       hits: entries.map((entry) => ({ uri: String(entry.uri), category: String(entry.category ?? ''), score: Number(entry.score) || 0 })),
+      ...(skillCandidates.length ? { skills: skillCandidates.map((skill) => String(skill.name)) } : {}),
     });
     return {
       recall: this.render(event, { sender, ownerPreferences: ownerPreferences?.text, senderPreferences: senderPreferences?.text, entries }),
-      skills: this.skillSummary(skills ?? []) ?? '',
+      skills: this.skillSummary(skillCandidates) ?? '',
     };
   }
 
@@ -167,14 +170,37 @@ export class OVRecall {
     return Array.isArray(result?.entries) ? result.entries : [];
   }
 
+  async hasInstalledSkills() {
+    const hit = this.cache.get('skills-present');
+    if (hit && this.clock() - hit.atMs < this.skillCacheTtlMs) return hit.value;
+    try {
+      const { result } = await this.connection.json(
+        `/api/v1/skills?target_uri=${encodeURIComponent('viking://~/skills')}`,
+        undefined,
+        { timeoutMs: this.skillTimeoutMs },
+      );
+      if (!Array.isArray(result?.skills)) {
+        this.cache.set('skills-present', { value: true, atMs: this.clock() });
+        return true;
+      }
+      const present = this.validSkills(result.skills).length > 0;
+      this.cache.set('skills-present', { value: present, atMs: this.clock() });
+      return present;
+    } catch {
+      return true;
+    }
+  }
+
   async findSkills(query, event = null, { fresh = true } = {}) {
     const key = skillCacheKey(event);
     const cached = key ? this.cache.get(key) : null;
     const validCached = cached && this.clock() - cached.atMs < this.skillCacheTtlMs ? cached.value : null;
     if (!fresh && validCached) return validCached;
+    if (!(await this.hasInstalledSkills())) return [];
+    const boundedQuery = String(query ?? '').slice(0, SKILL_QUERY_MAX_CHARS);
     try {
       const { result } = await this.connection.json('/api/v1/skills/find', {
-        query, limit: SKILL_LIMIT, target_uri: 'viking://~/skills',
+        query: boundedQuery, limit: SKILL_LIMIT, score_threshold: SCORE_THRESHOLD, target_uri: 'viking://~/skills',
       }, { timeoutMs: this.skillTimeoutMs });
       const skills = Array.isArray(result?.skills) ? result.skills : [];
       // Cache normal responses (including empty results); timeouts/errors throw before reaching here.
@@ -196,12 +222,7 @@ export class OVRecall {
       { timeoutMs: this.timeoutMs },
     );
     const items = Array.isArray(result?.skills) ? result.skills : [];
-    const skills = items
-      .filter((skill) => {
-        if (!skill?.name || !(skill.root_uri || skill.uri)) return false;
-        const root = String(skill.root_uri || skill.uri).replace(/\/SKILL\.md$/, '').replace(/\/+$/, '');
-        return !/\/skills$/.test(root);
-      })
+    const skills = this.validSkills(items)
       .sort((left, right) => String(left.name).localeCompare(String(right.name)));
     const signature = skills
       .map((skill) => `${skill.name}\0${skill.root_uri || skill.uri}\0${skill.description ?? ''}`)
@@ -210,6 +231,7 @@ export class OVRecall {
       this.forgetSkills();
       this.lastSkillListSignature = signature;
     }
+    this.cache.set('skills-present', { value: skills.length > 0, atMs: this.clock() });
     return { skills, rootUri: result?.root_uri ?? 'viking://~/skills' };
   }
 
@@ -228,7 +250,9 @@ export class OVRecall {
   // Skills changed (openviking_manage_skill or /skills observed list change):
   // drop cached per-conversation Skill lookups so the next line sees the update.
   forgetSkills() {
-    for (const key of this.cache.keys()) if (key.startsWith('skills:')) this.cache.delete(key);
+    for (const key of this.cache.keys()) {
+      if (key.startsWith('skills:') || key === 'skills-present') this.cache.delete(key);
+    }
   }
 
   // A cached read, a missing value too; a failure is not cached.
@@ -321,20 +345,22 @@ export class OVRecall {
     return match[1];
   }
 
-  skillSummary(skills) {
-    const candidates = skills
+  validSkills(skills) {
+    return (Array.isArray(skills) ? skills : [])
       .filter((skill) => {
         if (!skill?.name || !(skill.root_uri || skill.uri)) return false;
         const root = String(skill.root_uri || skill.uri).replace(/\/SKILL\.md$/, '').replace(/\/+$/, '');
         return !/\/skills$/.test(root);
       })
-      .sort((left, right) => String(left.name).localeCompare(String(right.name)))
       .slice(0, SKILL_LIMIT);
+  }
+
+  skillSummary(skills) {
+    const candidates = this.validSkills(skills);
     if (!candidates.length) return null;
     const open = '<openviking_skills>';
     const close = '</openviking_skills>';
     const lines = [];
-    let omitted = 0;
     const bytes = (value) => Buffer.byteLength(value, 'utf8');
     const render = (items, note = null) => `${open}\n${[...items, ...(note ? [note] : [])].join('\n')}\n${close}`;
     const formatFull = (skill) => {
@@ -344,31 +370,32 @@ export class OVRecall {
         ? `${description.slice(0, SKILL_DESCRIPTION_CHARS - 1).join('')}…` : description.join('');
       return `- ${escapeAttribute(skill.name)}: ${escapeAttribute(short)} ${escapeAttribute(`${root}/SKILL.md`)}`;
     };
-    const compact = candidates.map((skill) => {
+    const formatCompact = (skill) => {
       const root = String(skill.root_uri || skill.uri).replace(/\/SKILL\.md$/, '');
       return `- ${escapeAttribute(skill.name)} ${escapeAttribute(`${root}/SKILL.md`)}`;
-    });
-    const full = candidates.map(formatFull);
-    if (bytes(render(full)) > SKILL_BLOCK_BYTES
-      && bytes(render(compact, '- Descriptions omitted to fit the Skill budget')) <= SKILL_BLOCK_BYTES) {
-      return render(compact, '- Descriptions omitted to fit the Skill budget');
-    }
-    for (const line of full) {
-      const note = `- ${omitted + 1} more Skill(s) not shown`;
-      if (bytes(render([...lines, line])) > SKILL_BLOCK_BYTES
-        || (candidates.length > lines.length + 1 && bytes(render([...lines, line], note)) > SKILL_BLOCK_BYTES)) {
-        omitted += 1;
-      } else {
+    };
+    for (let index = 0; index < candidates.length; index += 1) {
+      const line = formatFull(candidates[index]);
+      const remaining = candidates.length - index - 1;
+      const note = remaining > 0 ? `- ${remaining} more Skill(s) not shown` : null;
+      if (bytes(render([...lines, line], note)) <= SKILL_BLOCK_BYTES) {
         lines.push(line);
+        continue;
       }
+      if (!lines.length) {
+        const compact = formatCompact(candidates[index]);
+        if (bytes(render([compact], note)) <= SKILL_BLOCK_BYTES) lines.push(compact);
+      }
+      break;
     }
-    omitted = candidates.length - lines.length;
+    const omitted = candidates.length - lines.length;
     if (omitted) {
-      let note = `- ${omitted} more Skill(s) not shown`;
+      let count = omitted;
+      let note = `- ${count} more Skill(s) not shown`;
       while (lines.length && bytes(render(lines, note)) > SKILL_BLOCK_BYTES) {
         lines.pop();
-        omitted += 1;
-        note = `- ${omitted} more Skill(s) not shown`;
+        count += 1;
+        note = `- ${count} more Skill(s) not shown`;
       }
       return render(lines, note);
     }

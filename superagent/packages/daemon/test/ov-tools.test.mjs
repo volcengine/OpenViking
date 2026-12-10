@@ -283,6 +283,7 @@ describe('OpenViking tool client', () => {
     });
     assert.deepEqual(requests(ov, 'POST /api/v1/skills').at(-1).body, {
       data: '---\nname: inline-skill\ndescription: Inline example\n---\n# Instructions',
+      target_uri: 'viking://~/skills',
       wait: false,
     });
     assert.equal(inline.data.root_uri, 'viking://user/owner/skills/installed-skill');
@@ -294,6 +295,7 @@ describe('OpenViking tool client', () => {
     assert.deepEqual(requests(ov, 'POST /api/v1/skills').at(-1).body, {
       data: 'https://github.com/example/agent-skills.git',
       skills: ['review-pr', 'docs'],
+      target_uri: 'viking://~/skills',
       wait: false,
     });
     assert.deepEqual(installed.data.root_uris, [

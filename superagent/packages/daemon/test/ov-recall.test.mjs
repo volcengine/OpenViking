@@ -59,6 +59,9 @@ function fakeOV({ entries = [], skills = [], files = {}, times = {}, delayMs = 0
     if (url.includes('/api/v1/skills/find')) {
       return Response.json({ status: 'ok', result: { skills, total: skills.length } });
     }
+    if (url.includes('/api/v1/skills?')) {
+      return Response.json({ status: 'ok', result: { skills, root_uri: 'viking://~/skills' } });
+    }
     return Response.json({ status: 'ok', result: { entries, rendered: '', stats: {} } });
   };
   return { calls, fetchImpl };
@@ -180,19 +183,22 @@ test('the owner\'s own line shows the owner\'s preferences once; the line search
   assert.equal(ov.calls.slice(calls).some(({ url }) => url.includes('/search/')), false, 'no search when the line opts out');
 });
 
-test('every non-empty line receives up to eight sorted OpenViking Skill summaries', async (t) => {
+test('every non-empty line receives up to eight relevance-ordered OpenViking Skill summaries', async (t) => {
   names(t);
   const skills = [
-    { name: 'zeta', description: 'Last by name', root_uri: 'viking://user/owner.asd/skills/zeta' },
-    { name: 'alpha', description: 'First by name', root_uri: 'viking://user/owner.asd/skills/alpha' },
+    { name: 'zeta', description: 'Most relevant', root_uri: 'viking://user/owner.asd/skills/zeta' },
+    { name: 'alpha', description: 'Second relevant', root_uri: 'viking://user/owner.asd/skills/alpha' },
   ];
   const ov = fakeOV({ skills });
   const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger });
-  const block = await recall.forEvent(chatEvent({ senderId: 'ou_owner', messageId: 'om-skills', content: '处理 PDF' }), { owner: true });
+  const longQuery = `${'处理 PDF '.repeat(400)}结尾`;
+  const block = await recall.forEvent(chatEvent({ senderId: 'ou_owner', messageId: 'om-skills', content: longQuery }), { owner: true });
   const request = ov.calls.find(({ url }) => url.endsWith('/api/v1/skills/find'));
-  assert.deepEqual(request.body, { query: '处理 PDF', limit: 8, target_uri: 'viking://~/skills' });
+  assert.deepEqual(request.body, {
+    query: longQuery.slice(0, 2_000), limit: 8, score_threshold: 0.35, target_uri: 'viking://~/skills',
+  });
   assert.match(block, /<openviking_skills>/);
-  assert.ok(block.indexOf('alpha: First by name') < block.indexOf('zeta: Last by name'));
+  assert.ok(block.indexOf('zeta: Most relevant') < block.indexOf('alpha: Second relevant'));
   assert.match(block, /viking:\/\/user\/owner\.asd\/skills\/alpha\/SKILL\.md/);
   assert.equal(block.match(/<openviking_skills>/g).length, 1);
   assert.doesNotMatch(block, /# Instructions|<memory/);
@@ -220,7 +226,7 @@ test('Skill description truncation preserves Unicode characters', () => {
   assert.equal(block.isWellFormed(), true);
 });
 
-test('Skill summaries are description-truncated and bounded without blocking the line', async (t) => {
+test('Skill summaries preserve relevance order, keep top Chinese descriptions, and tail-truncate within budget', async (t) => {
   const skills = Array.from({ length: 8 }, (_, index) => ({
     name: `skill-${index}`,
     description: `${index}-${'很长'.repeat(300)}`,
@@ -230,9 +236,9 @@ test('Skill summaries are description-truncated and bounded without blocking the
   const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger });
   const block = await recall.forEvent(chatEvent({ senderId: 'ou_owner', messageId: 'om-many', content: '执行任务' }), { owner: true });
   const available = block.slice(block.indexOf('<openviking_skills>'), block.indexOf('</openviking_skills>') + '</openviking_skills>'.length);
-  assert.ok(available.length <= 1_600, `Skill block is ${available.length} characters`);
-  assert.ok(Buffer.byteLength(available, 'utf8') <= 1_600, `Skill block is ${Buffer.byteLength(available, 'utf8')} bytes`);
-  assert.match(available, /Descriptions omitted/);
+  assert.ok(Buffer.byteLength(available, 'utf8') <= 3_200, `Skill block is ${Buffer.byteLength(available, 'utf8')} bytes`);
+  assert.match(available, /skill-0: 0-很长/);
+  assert.match(available, /more Skill\(s\) not shown/);
 
   const broken = fakeOV({ fail: true });
   const failOpen = new OVRecall({ configPath: configFile(t), fetchImpl: broken.fetchImpl, logger });
@@ -243,16 +249,18 @@ test('Skill summaries are description-truncated and bounded without blocking the
   assert.equal(empty.calls.some(({ url }) => url.includes('/skills/find')), false);
 });
 
-test('an overflowing Skill summary falls back to names instead of hiding every useful entry', () => {
+test('four Chinese Skills fit with full descriptions in relevance order without stripping descriptions', () => {
   const recall = new OVRecall({ logger });
-  const skills = Array.from({ length: 8 }, (_, index) => ({
-    name: `skill-${index}`,
-    description: '报告'.repeat(100),
-    root_uri: `viking://user/owner.asd/skills/skill-${index}`,
-  }));
+  const skills = [
+    { name: 'zz-expense-report', description: '报销单填报规范'.repeat(20), root_uri: 'viking://user/owner.asd/skills/zz-expense-report' },
+    { name: 'aa-travel', description: '差旅申请流程'.repeat(20), root_uri: 'viking://user/owner.asd/skills/aa-travel' },
+    { name: 'bb-meeting', description: '会议纪要整理'.repeat(20), root_uri: 'viking://user/owner.asd/skills/bb-meeting' },
+    { name: 'cc-release', description: '发布核对清单'.repeat(20), root_uri: 'viking://user/owner.asd/skills/cc-release' },
+  ];
   const summary = recall.skillSummary(skills);
-  for (let index = 0; index < 8; index += 1) assert.match(summary, new RegExp(`skill-${index}`));
-  assert.ok(Buffer.byteLength(summary) <= 1600);
+  assert.ok(Buffer.byteLength(summary, 'utf8') <= 3_200);
+  assert.ok(summary.indexOf('zz-expense-report: 报销单填报规范') < summary.indexOf('aa-travel: 差旅申请流程'));
+  assert.doesNotMatch(summary, /Descriptions omitted|more Skill/);
 });
 
 test('a mail sender is found by address, whatever its case; reads are kept a while and dropped when a preference changes', async (t) => {
@@ -267,8 +275,7 @@ test('a mail sender is found by address, whatever its case; reads are kept a whi
   assert.match(await recall.forEvent(carol), /who="owner"/);
   const before = ov.calls.length;
   assert.doesNotMatch(await recall.forEvent(carol), /who="sender"/);
-  assert.equal(ov.calls.length, before + 1, 'only per-turn Skill discovery runs again');
-  assert.match(ov.calls.at(-1).url, /\/api\/v1\/skills\/find$/);
+  assert.equal(ov.calls.length, before, 'no extra requests when preferences are cached and no skills are installed');
   // openviking_remember stored one: the next line shows it.
   for (const uri of [`${ROOT}/preferences/${personDirectory(carol)}/称呼.md`]) {
     tree[uri] = '- 叫她 Carol';
@@ -374,12 +381,12 @@ test('the harness shows preferences after every line and searches only where the
     runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }),
       submit: (items) => { delivered.push(...items); return { accepted: true }; } },
     roster: { warm: async () => {} },
-    recall: { forEvent: async (event, { report, ...scope }) => {
+    recall: { forEventResult: async (event, { report, ...scope }) => {
       asked.push([event.messageId, scope]);
       report(event.messageId === 'om-bot' ? { ownerFiles: 0, senderFiles: 0, search: 'off', hits: [] }
         : { ownerFiles: 3, senderFiles: scope.owner ? 0 : 1, search: scope.search ? 'hits' : 'off',
           hits: scope.search ? [{ uri: 'viking://user/a/memories/events/x.md', category: 'events', score: 0.8 }] : [] });
-      return `[daemon preferences msg=${event.messageId}: …]`;
+      return { recall: `[daemon preferences msg=${event.messageId}: …]`, skills: '' };
     } },
     isOwner: (event) => event.senderId === 'ou_owner',
     mentionTarget: (event) => (event.content.includes('@SuperAgent') ? 'me' : null),
@@ -417,7 +424,7 @@ test('the harness shows preferences after every line and searches only where the
 test('group Skill recall caches by chat and thread, refreshes on mention/DM, and invalidates on skill changes', async (t) => {
   let now = 1_000;
   let currentSkills = [];
-  let listResult = [];
+  let listResult = [{ name: 'mars-tax', description: 'Mars tax', root_uri: 'viking://user/owner.asd/skills/mars-tax' }];
   const findCalls = [];
   const fetchImpl = async (url, init) => {
     const body = init.body ? JSON.parse(init.body) : null;
@@ -566,4 +573,36 @@ test('forced Skill refresh falls back to unexpired cache on timeout or error wit
   now += 120_001;
   assert.equal((await recall.forEventResult(mentionMsg, { freshSkills: true })).skills, '');
   assert.equal(findCalls, 4);
+});
+
+test('Skill recall skips /skills/find when private skills root is empty and resumes after forgetSkills', async (t) => {
+  let installed = [];
+  let findCalls = 0;
+  let listCalls = 0;
+  const fetchImpl = async (url) => {
+    if (url.includes('/api/v1/skills/find')) {
+      findCalls += 1;
+      return Response.json({ status: 'ok', result: { skills: installed, total: installed.length } });
+    }
+    if (url.includes('/api/v1/skills?')) {
+      listCalls += 1;
+      return Response.json({ status: 'ok', result: { skills: installed, root_uri: 'viking://~/skills' } });
+    }
+    return Response.json({ status: 'error' }, { status: 404 });
+  };
+  const recall = new OVRecall({ configPath: configFile(t), fetchImpl, logger });
+  const dm = chatEvent({ chatType: 'p2p', chatId: 'oc-empty', messageId: 'om-e1', content: '查一下技能' });
+
+  // First call checks list (empty) and skips /skills/find; second call uses cached empty flag.
+  assert.equal((await recall.forEventResult(dm)).skills, '');
+  assert.equal((await recall.forEventResult(dm)).skills, '');
+  assert.equal(listCalls, 1);
+  assert.equal(findCalls, 0);
+
+  // After installing a skill and invalidating cache, /skills/find runs again.
+  installed = [{ name: 'new-skill', description: 'New', root_uri: 'viking://user/owner.asd/skills/new-skill' }];
+  recall.forgetSkills();
+  assert.match((await recall.forEventResult(dm)).skills, /new-skill/);
+  assert.equal(listCalls, 2);
+  assert.equal(findCalls, 1);
 });

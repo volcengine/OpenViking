@@ -604,10 +604,10 @@ describe('executeCommand in a group', () => {
 
   it('refuses every command that changes the session or a setting, before touching the runtime', async () => {
     const codex = fakeCodex({ model: 'gpt-5.5' });
-    for (const line of ['/new', '/runtime codex', '/model gpt-5.5', '/effort high', '/primary', '/primary status']) {
+    for (const line of ['/new', '/skills', '/runtime codex', '/model gpt-5.5', '/effort high', '/primary', '/primary status']) {
       const outcome = await executeCommand(parseCommand(line), codex, { publicView: true });
       assert.equal(outcome.ok, false, line);
-      assert.match(outcome.text, /^群里只能用 \/help、\/status、\/skills、\/tasks、\/task <编号>/, line);
+      assert.match(outcome.text, /^群里只能用 \/help、\/status、\/tasks、\/task <编号>/, line);
     }
     const unknown = await executeCommand(parseCommand('/foo'), codex, { publicView: true });
     assert.match(unknown.text, /^未知命令：\/foo\n\n群里只能用/);
