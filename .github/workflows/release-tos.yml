@@ -116,6 +116,8 @@ jobs:
         run: |
           bash .github/scripts/stamp-installer-version.sh examples/memory-plugin-shared/install.sh \
             "${RELEASE_TAG#v}" /tmp/memory-plugin-shared-install.sh
+          # The installer engine install.sh and install.ps1 download and run.
+          node .github/scripts/build-installer-zip.mjs /tmp/memory-plugin-shared-installer.zip "${RELEASE_TAG#v}"
 
       - name: Upload release artifacts to TOS
         if: steps.tos_config.outputs.configured == 'true'
@@ -173,6 +175,8 @@ jobs:
           MARKETPLACE_ZIP="/tmp/memory-plugin-marketplace-${RELEASE_TAG}.zip"
           CLAUDE_PLUGIN_ZIP="/tmp/openviking-memory-claude-${RELEASE_TAG}.zip"
           SHARED_INSTALL="/tmp/memory-plugin-shared-install.sh"
+          SHARED_INSTALL_PS1="examples/memory-plugin-shared/install.ps1"
+          SHARED_INSTALLER_ZIP="/tmp/memory-plugin-shared-installer.zip"
           SHARED_BOOTSTRAP="examples/memory-plugin-shared/bootstrap.sh"
           CLAUDE_INSTALL="examples/agent-hook-plugin/hosts/claude-code/setup-helper/install.sh"
           CODEX_INSTALL="examples/agent-hook-plugin/hosts/codex/setup-helper/install.sh"
@@ -184,7 +188,9 @@ jobs:
           upload "${MARKETPLACE_ZIP}" "releases/${RELEASE_TAG}/memory-plugin-marketplace.zip" "${ZIP_CONTENT_TYPE}" "${IMMUTABLE_CACHE_CONTROL}"
           upload "${CLAUDE_PLUGIN_ZIP}" "releases/${RELEASE_TAG}/openviking-memory-claude.zip" "${ZIP_CONTENT_TYPE}" "${IMMUTABLE_CACHE_CONTROL}"
           upload /tmp/claude-marketplace.json "releases/${RELEASE_TAG}/claude-marketplace.json" "application/json" "${IMMUTABLE_CACHE_CONTROL}"
+          upload "${SHARED_INSTALLER_ZIP}" "releases/${RELEASE_TAG}/memory-plugin-shared/installer.zip" "${ZIP_CONTENT_TYPE}" "${IMMUTABLE_CACHE_CONTROL}"
           upload "${SHARED_INSTALL}" "releases/${RELEASE_TAG}/memory-plugin-shared/install.sh" "${SHELL_CONTENT_TYPE}" "${IMMUTABLE_CACHE_CONTROL}"
+          upload "${SHARED_INSTALL_PS1}" "releases/${RELEASE_TAG}/memory-plugin-shared/install.ps1" "${SHELL_CONTENT_TYPE}" "${IMMUTABLE_CACHE_CONTROL}"
           upload "${SHARED_BOOTSTRAP}" "releases/${RELEASE_TAG}/memory-plugin-shared/bootstrap.sh" "${SHELL_CONTENT_TYPE}" "${IMMUTABLE_CACHE_CONTROL}"
           upload "${CLAUDE_INSTALL}" "releases/${RELEASE_TAG}/claude-code-memory-plugin/install.sh" "${SHELL_CONTENT_TYPE}" "${IMMUTABLE_CACHE_CONTROL}"
           upload "${CODEX_INSTALL}" "releases/${RELEASE_TAG}/codex-memory-plugin/install.sh" "${SHELL_CONTENT_TYPE}" "${IMMUTABLE_CACHE_CONTROL}"
@@ -204,7 +210,10 @@ jobs:
             echo "Uploaded plugins/memory-plugins.git/"
             UPLOADED_KEYS="${UPLOADED_KEYS}- \`plugins/memory-plugins.git/\`"$'\n'
             upload "s3://${TOS_BUCKET}/releases/${RELEASE_TAG}/claude-marketplace.json" "plugins/claude/marketplace.json" "application/json" "${NO_CACHE_CONTROL}"
+            # Both launchers download installer.zip, so it goes up first.
+            upload "s3://${TOS_BUCKET}/releases/${RELEASE_TAG}/memory-plugin-shared/installer.zip" "memory-plugin-shared/installer.zip" "${ZIP_CONTENT_TYPE}" "${NO_CACHE_CONTROL}"
             upload "${SHARED_INSTALL}" "memory-plugin-shared/install.sh" "${SHELL_CONTENT_TYPE}" "${NO_CACHE_CONTROL}"
+            upload "${SHARED_INSTALL_PS1}" "memory-plugin-shared/install.ps1" "${SHELL_CONTENT_TYPE}" "${NO_CACHE_CONTROL}"
             upload "${SHARED_BOOTSTRAP}" "memory-plugin-shared/bootstrap.sh" "${SHELL_CONTENT_TYPE}" "${NO_CACHE_CONTROL}"
             upload "${CLAUDE_INSTALL}" "claude-code-memory-plugin/install.sh" "${SHELL_CONTENT_TYPE}" "${NO_CACHE_CONTROL}"
             upload "${CODEX_INSTALL}" "codex-memory-plugin/install.sh" "${SHELL_CONTENT_TYPE}" "${NO_CACHE_CONTROL}"
@@ -222,7 +231,7 @@ jobs:
             printf '%s' "${UPLOADED_KEYS}"
             echo "- The Cursor plugin bundle (with managed command-install fallback) and TRAE/TRAE CN native Hook + MCP bundles are included in \`memory-plugin-marketplace.zip\`."
             if [ "${UPDATE_LATEST}" = "true" ]; then
-              echo "- Stable installer updated: \`memory-plugin-shared/install.sh\`."
+              echo "- Stable installer updated: \`memory-plugin-shared/install.sh\`, \`install.ps1\` and \`installer.zip\`."
             else
               echo "- Stable installer unchanged (\`update_latest=false\`)."
             fi

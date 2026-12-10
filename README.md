@@ -206,6 +206,8 @@ Install the OpenViking context plugin and help me start using it. OpenViking is 
 
 1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url <SERVER_URL> --api-key <API_KEY>
+   On Windows, run this in PowerShell instead:
+   & ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --lang en --url <SERVER_URL> --api-key <API_KEY>
 2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
    https://docs.openviking.ai/agents/en/onboarding.md
 
@@ -226,6 +228,12 @@ curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
+On Windows (Beta), run this in PowerShell:
+
+```powershell
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
 </details>
 
 Then restart your agent. The installer ends with the next steps for each tool, for example:
@@ -241,7 +249,7 @@ On its first start Codex stops at `Hooks need review`; choose `Trust all and con
 
 Try it: ask it to remember one of your preferences, then ask about it in a new session a little later. Memories are processed in the background, so it's normal not to find one right after you say it.
 
-The installer needs macOS or Linux, Node.js 18+ and curl, no sudo. On Windows, use the [desktop app](#desktop-app-beta).
+On macOS and Linux the installer needs Node.js 18+ and curl, no sudo. On Windows it runs in the PowerShell that ships with the system, needs no WSL, Git for Windows or administrator rights, and offers to install Node.js if it is missing.
 
 Setup guides for each integration:
 

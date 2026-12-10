@@ -4,7 +4,7 @@
 
 ## 安装
 
-前置条件：macOS 或 Linux、Node.js 18+，以及 `qodercli`（或国内版 `qoderclicn`）在 `PATH` 中的 Qoder CLI。安装过程中会引导配置 OpenViking 连接信息；询问要接入哪些 Agent 时选择 **Qoder CLI**。
+前置条件：Node.js 18+（Windows 上为 22+），以及 `qodercli`（或国内版 `qoderclicn`）在 `PATH` 中的 Qoder CLI。Windows 上请使用 Qoder CLI 1.1.88 或更新版本，插件的 hook 才不依赖 Git Bash。安装过程中会引导配置 OpenViking 连接信息；询问要接入哪些 Agent 时选择 **Qoder CLI**。
 
 连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
 
@@ -15,10 +15,19 @@
 
 服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
+
+:::
 
 安装后新建一个 `qodercli` 会话生效。
 
@@ -57,9 +66,17 @@ Qoder 注册 `SessionStart`、`UserPromptSubmit`、`PreToolUse`、`Stop`、`PreC
 
 重新运行安装命令即可升级。卸载：
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness qoder
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --uninstall --yes --harness qoder
+```
+
+:::
 
 卸载会移除插件、其本地 marketplace、Qoder 缓存的副本以及运行时文件，其他配置保持不变。
 

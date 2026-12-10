@@ -1546,6 +1546,7 @@ async def test_list_forwards_and_renders_tags(service):
     assert matches["count"] == 2
     assert {entry["uri"] for entry in matches["matches"]} == expected
 
+    await service.resources.wait_processed()
     await service.fs.set_tags(
         nested, ["team=search"], mode="replace", recursive=False, ctx=DEFAULT_CTX
     )
@@ -1919,7 +1920,7 @@ async def test_download_mints_token_bound_to_identity_and_uri(monkeypatch, _clea
     finally:
         _mcp_ctx.reset(token_ctx)
 
-    stat.assert_awaited_once_with("viking://user/alice/specs/design.pdf", ctx=ctx, skip_count=True)
+    stat.assert_awaited_once_with("viking://user/alice/specs/design.pdf", ctx=ctx)
     assert "viking://user/alice/specs/design.pdf (design.pdf, 2.4 MB)" in result
     match = re.search(
         r"curl -fL -o \./design\.pdf 'https://ov\.example\.com/api/v1/content/download"

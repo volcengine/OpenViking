@@ -5,6 +5,7 @@
  */
 import { createAgentLogger, loadAgentHookConfig } from "../agent-hook-runtime.mjs";
 import { maybeDetach, readHookStdin } from "../async-writer.mjs";
+import { stringifyHookJson } from "../hook-io.mjs";
 import { mayDetach, runStage } from "./index.mjs";
 
 export async function runHookProcess(host) {
@@ -17,7 +18,8 @@ export async function runHookProcess(host) {
     answered = true;
     const value = host.emit(event, output, payload);
     if (typeof value === "string") process.stdout.write(`${value}\n`);
-    else if (value) process.stdout.write(`${JSON.stringify(value)}\n`);
+    // Non-ASCII as \uXXXX: the same JSON, whatever code page the host decodes with.
+    else if (value) process.stdout.write(`${stringifyHookJson(value)}\n`);
   }
 
   async function main() {

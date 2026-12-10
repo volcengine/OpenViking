@@ -1145,7 +1145,7 @@ class SemanticProcessor(DequeueHandlerBase):
                     else f"{target_prefix}/{mapping_name}"
                 )
                 try:
-                    await viking_fs.stat(target_mapping, ctx=ctx, skip_count=True)
+                    await viking_fs.stat_raw(target_mapping, ctx=ctx)
                     continue  # already carried over
                 except Exception:
                     pass

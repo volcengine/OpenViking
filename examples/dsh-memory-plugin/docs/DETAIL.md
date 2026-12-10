@@ -15,13 +15,19 @@ Prefer `ovcli.conf` to environment variables in Desktop. On macOS, Desktop reads
 
 ## 2. Install
 
-**With the installer (macOS):**
+**With the installer (macOS and Windows):**
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
 ```
 
-It needs Node.js 18 or later. It finds Desktop and installs into it as the `dsh-desktop` harness. Open Desktop once beforehand so its profile exists, and quit it with ⌘Q while the installer runs: closing the window only hides it.
+On Windows (Beta), in PowerShell:
+
+```powershell
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
+It needs Node.js 18 or later (22 or later on Windows). It finds Desktop and installs into it as the `dsh-desktop` harness. Open Desktop once beforehand so its profile exists, and quit it while the installer runs, with ⌘Q on macOS or from its tray icon on Windows: closing the window only hides it.
 
 **From the Plugins page (manual; macOS, Windows and `dsh web`):** Plugins → Add plugin → enter `@openviking/dsh-memory-plugin` → Install, then turn it on if its switch is off. This only adds the plugin: it does not ask for your OpenViking credentials, so do step 1 first.
 

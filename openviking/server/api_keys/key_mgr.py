@@ -15,6 +15,7 @@ from openviking.observability.reporting.facts import (
 )
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
+    AccountStateExport,
     DeletionRecord,
     TrustedAuthSnapshot,
     UserSummary,
@@ -362,6 +363,9 @@ class APIKeyManager:
 
     async def get_user_membership(self, account_id, user_id):
         return await self._store.get_user_membership(account_id, user_id)
+
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        return await self._store.export_account_state(account_id)
 
     @deprecated(
         "get_user_for_management is a FileStore compatibility path and will be removed.",

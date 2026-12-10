@@ -1,0 +1,34 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../token.less';
+
+.@{agentic-prefix}-mediaTag {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: @agentic-mediaTag-border-radius;
+  vertical-align: middle;
+  user-select: all;
+  gap: @agentic-mediaTag-gap;
+}
+.@{agentic-prefix}-mediaTag:active {
+  user-select: none;
+}
+.@{agentic-prefix}-mediaTag .@{agentic-prefix}-mediaTag-label {
+  padding: @agentic-mediaTag-padding;
+  font-family: @agentic-font-family;
+  font-size: @agentic-mediaTag-font-size;
+  font-style: normal;
+  font-weight: @agentic-mediaTag-font-weight;
+  line-height: @agentic-mediaTag-line-height;
+  letter-spacing: 0.045px;
+  color: var(--color-text-3);
+}
+.@{agentic-prefix}-mediaTag-voiceTag
+  .@{agentic-prefix}-mediaTagIcon
+  > svg
+  path {
+  fill: var(--color-text-3) !important;
+}

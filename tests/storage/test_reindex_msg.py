@@ -362,7 +362,7 @@ async def test_reindex_processor_releases_adopted_lease_when_executor_startup_fa
     fs = SimpleNamespace(
         _async_agfs=agfs,
         _uri_to_path=lambda uri, **kwargs: "/local/account-1/resources/demo",
-        stat=AsyncMock(side_effect=OSError("storage unavailable")),
+        stat_raw=AsyncMock(side_effect=OSError("storage unavailable")),
     )
     service = SimpleNamespace(
         viking_fs=fs, vikingdb_manager=SimpleNamespace(has_queue_manager=True)

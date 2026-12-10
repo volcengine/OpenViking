@@ -53,8 +53,8 @@ class FakeVikingFS:
         )
         self.removed_roots: list[str] = []
 
-    async def stat(self, uri: str, ctx=None, skip_count=False):
-        assert skip_count is True
+    async def stat_raw(self, uri: str, ctx=None):
+        del ctx
         return {"uri": uri, "isDir": True}
 
     async def mkdir(self, uri: str, exist_ok: bool = False, ctx=None):
@@ -331,7 +331,7 @@ class MissingSidecarBackupVikingFS(FakeBackupVikingFS):
 
 
 class FakeRestoreVectorVikingFS(FakeVikingFS):
-    async def stat(self, uri, ctx=None, skip_count=False):
+    async def stat_raw(self, uri, ctx=None):
         raise FileNotFoundError(uri)
 
     async def tree(self, uri: str, node_limit=None, level_limit=None, ctx=None):
@@ -797,7 +797,7 @@ async def test_backup_restore_contract(
 
     fake_fs = FakeVikingFS()
     fake_fs.ls = AsyncMock(return_value=[])
-    fake_fs.stat = AsyncMock(side_effect=FileNotFoundError())
+    fake_fs.stat_raw = AsyncMock(side_effect=FileNotFoundError())
     fake_fs.rm = AsyncMock()
     assert (
         await PackService(fake_fs).restore_ovpack(
@@ -843,7 +843,7 @@ async def test_backup_restore_contract(
 
     bundle_restore_fs = FakeVikingFS()
     bundle_restore_fs.ls = AsyncMock(return_value=[])
-    bundle_restore_fs.stat = AsyncMock(side_effect=FileNotFoundError())
+    bundle_restore_fs.stat_raw = AsyncMock(side_effect=FileNotFoundError())
     bundle_restore_fs.rm = AsyncMock()
     assert (
         await PackService(bundle_restore_fs).restore_ovpack_bundle(
@@ -1746,7 +1746,7 @@ async def test_bundle_prevalidates_all_parts_before_first_mutation(
             resolved.add(index)
             yield str(bundle / manifest["parts"][index - 1]["filename"])
 
-        fs.stat = AsyncMock(side_effect=FileNotFoundError())
+        fs.stat_raw = AsyncMock(side_effect=FileNotFoundError())
         await method(
             str(bundle),
             ctx=ctx,

@@ -28,6 +28,12 @@ type ClientOptions struct {
 	// RequestID is sent as X-Request-ID on every request made through the view.
 	// Empty or whitespace-only values leave the base client's headers unchanged.
 	RequestID string
+	// User overrides X-OpenViking-User on every request made through the view.
+	// Empty or whitespace-only values leave the base client's User unchanged.
+	User string
+	// ActorPeerID overrides X-OpenViking-Actor-Peer on every request made through the view.
+	// Empty or whitespace-only values leave the base client's ActorPeerID unchanged.
+	ActorPeerID string
 }
 
 // AddResourceOptions controls AddResource.

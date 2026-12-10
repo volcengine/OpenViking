@@ -10,11 +10,7 @@ A tabbed file preview that renders each file by its format, with a path breadcru
 
 ## Import
 
-FilePreview renders the body with FileViewer from the optional peer `@ark-design/ui`. Install a version that satisfies `>=0.0.0-beta.7`, using the `beta` tag or an exact version. It declares `@arco-design/web-react`, `three` and `@types/three` as required peers, so install them too:
-
-```bash
-npm install @ark-design/ui@beta @arco-design/web-react three@^0.180.0 @types/three@^0.180.0
-```
+FilePreview bundles the built-in FileViewer component and requires no optional `@ark-design/ui` peer dependency:
 
 ```tsx
 import { FilePreview } from '@openviking/react/components/file-preview';
@@ -424,12 +420,12 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
 - Directory tabs: summaries are read-only and have no `editing`; with only one level, the level switch is hidden.
 - Two kinds of `levels`: a file tab's `levels` appear as a button group below the path row, each level may supply its own `editing`, and the callback is `onLevelChange`; a directory tab's `levels` appear as underlined tabs below the header row, and the callback is `onActiveLevelChange`.
 - Keyboard: the tab row and a directory tab's level switch respond to the arrow keys, Home and End; every tab is disabled while a save runs.
-- Exports: the component and its types come from `@openviking/react/components/file-preview`, and the package root does not export `FilePreview`; `FileViewerResource`, `ViewerHandle`, `ConfirmSlotProps` and `DownloadSlotProps` come from `@ark-design/ui/file-viewer/core`.
+- Exports: the component and its types (`FileViewerResource`, `ViewerHandle`, `ConfirmSlotProps`, `DownloadSlotProps`, etc.) come from `@openviking/react/components/file-preview`, and the package root does not export `FilePreview`.
 
 ### Content and formats
 
 - Binary content: pass PDF, Office documents and images through `source.file` or `source.url`, and do not decode them into a string for `content`.
-- Supported formats: Markdown, code, JSON and JSONL, plain text, HTML, diff and patch, CSV, TSV, XLSX, PDF, DOCX, PPTX, images, video, and MP3 and WAV audio; CAD and 3D models are not included. The exact extensions follow the FileViewer renderers in `@ark-design/ui`.
+- Supported formats: Markdown, code, JSON and JSONL, plain text, HTML, diff and patch, CSV, TSV, XLSX, PDF, DOCX, PPTX, images, video, and MP3 and WAV audio; CAD and 3D models are not included. The exact extensions follow the built-in FileViewer renderers.
 - Images and video: they render with native browser elements, recognized by extension (png, jpg, jpeg, gif, webp, avif, bmp, ico, svg; mp4, webm, mov), `fileType` or MIME type, so what displays depends on the browser.
 - Limits of images and video: they have no source view and cannot be edited; audio (mp3, wav) is played by FileViewer.
 - Image display: images are centered and scaled to fit, show their original pixel size at the bottom right and open enlarged in a dialog on click; video uses the native controls and does not autoplay.
@@ -545,7 +541,7 @@ To adjust only this component, override `--ov-ui-file-preview-*` on its root:
 | `--ov-ui-radius`                    | Corner radius of breadcrumb menu items             | `6px`                         |
 | `--ov-ui-font-mono`                 | Font of the path and the editor                    | `ui-monospace, monospace`     |
 
-The body is rendered by `@ark-design/ui`, and its colors mostly come from Arco's `--color-*` and `--primary-*` variables. Load an Arco color theme at your app entry, such as `@ark-design/ui/styles/aml-theme.css` or `@arco-design/web-react/dist/css/arco.css`; without one the variables have no value and the body's color styles do not apply. In dark mode also set `arco-theme="dark"` on `<body>`, together with `.dark` on `<html>`.
+The body is rendered by the built-in FileViewer, and its colors mostly come from Arco's `--color-*` and `--primary-*` variables. Load an Arco color theme at your app entry, such as `@ark-design/ui/styles/aml-theme.css` or `@arco-design/web-react/dist/css/arco.css`; without one the variables have no value and the body's color styles do not apply. In dark mode also set `arco-theme="dark"` on `<body>`, together with `.dark` on `<html>`.
 
 ## Analytics
 

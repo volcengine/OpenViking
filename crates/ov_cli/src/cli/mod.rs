@@ -96,7 +96,7 @@ fn parse_item_attrs(input: &str) -> Result<serde_json::Value, String> {
 
 const MAX_TIME_DECAY_DURATION_DAYS: u128 = 3000 * 365;
 
-/// Return the unchanged configuration name or a CLI usage error before contacting the server.
+/// Trim surrounding spaces, turn internal space runs into underscores, then validate.
 fn parse_compile_name(value: &str) -> Result<String, &'static str> {
     static NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
@@ -104,11 +104,17 @@ fn parse_compile_name(value: &str) -> Result<String, &'static str> {
         )
         .expect("valid compile name pattern")
     });
-    if NAME.is_match(value) {
-        return Ok(value.to_owned());
+    let value = value
+        .trim_matches(|c: char| c == ' ' || c == '\u{3000}')
+        .split(|c: char| c == ' ' || c == '\u{3000}')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("_");
+    if NAME.is_match(&value) {
+        return Ok(value);
     }
     Err(
-        "Use Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
+        "Use Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Spaces and full-width spaces are converted to underscores. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
     )
 }
 

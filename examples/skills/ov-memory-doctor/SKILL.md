@@ -44,7 +44,7 @@ Work top-down; fix the first ✗ and rerun before chasing the next. Findings tha
 
 | Doctor finding | Meaning | Action |
 |---|---|---|
-| `plugin files missing` / `the shared runtime is not assembled beside this integration` | A partial or interrupted install; the first hook dies on a missing module and the host reports nothing | Re-run the installer (`curl -fsSL https://openviking.ai/install \| bash -s -- --harness <client>`). |
+| `plugin files missing` / `the shared runtime is not assembled beside this integration` | A partial or interrupted install; the first hook dies on a missing module and the host reports nothing | Re-run the installer: on Windows in PowerShell `& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --harness <client>`, elsewhere `curl -fsSL https://openviking.ai/install \| bash -s -- --harness <client>`. |
 | `<hooks file> not found` / `has no OpenViking hooks` | The integration was never installed for this host, or the host's config was rewritten without the OpenViking entries | Re-run the installer for this host. |
 | `<hooks file> cannot be parsed` | The host's config is not valid JSON; the installer refuses to overwrite a file it cannot read | Fix the JSON with the user, then re-run the installer. |
 | `an installed hook names a script that is not on disk` / `the MCP server points at a proxy that is not on disk` | The runtime directory was moved or deleted after install | Re-run the installer. |

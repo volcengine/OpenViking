@@ -1,5 +1,10 @@
 import { Typography } from '@arco-design/web-react';
-import { WikiSuccessIcon, WikiWarningIcon } from '../../icons/index.js';
+import {
+  WikiEditIcon,
+  WikiSuccessIcon,
+  WikiWarningIcon,
+} from '../../icons/index.js';
+import { i18next } from '../../i18n/instance.js';
 import { MiddleEllipsisPath } from '../middle-ellipsis-path/index.js';
 import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import { getResourceLinkHref } from '../../shared/resource-uri.js';
@@ -15,11 +20,13 @@ export function WikiDirectoryFiles({
   data,
   labels: t,
   onOpen,
+  onRepairFile,
   defineActions,
 }: {
   data: WikiDirectoryData;
   labels: Required<WikiDashboardLabels>;
   onOpen?: (_uri: string) => void;
+  onRepairFile?: (uri: string) => void | Promise<void>;
   defineActions?: (_uri: string) => readonly WikiDashboardAction[];
 }) {
   return (
@@ -27,7 +34,18 @@ export function WikiDirectoryFiles({
       {data.files.map((file) => {
         const fixed = data.fileStates?.[file] === 'fixed';
         const StatusIcon = fixed ? WikiSuccessIcon : WikiWarningIcon;
-        const actions = defineActions?.(file) ?? [];
+        const actions = [...(defineActions?.(file) ?? [])];
+        if (onRepairFile) {
+          actions.push({
+            key: 'repair',
+            icon: <WikiEditIcon width={14} height={14} />,
+            tooltip: i18next.t('file_browser_wiki_repair_file', {
+              defaultValue: '修复：{name}',
+              name: file.split('/').pop() || file,
+            }),
+            onClick: () => void onRepairFile(file),
+          });
+        }
         const content = (
           <>
             <span

@@ -20,6 +20,8 @@ const api = vi.hoisted(() => ({
   createCompile: vi.fn(),
   createCompileConfig: vi.fn(),
   isCompileName: (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(name),
+  normalizeCompileName: (name: string) =>
+    name.split(/[ \u3000]+/).filter(Boolean).join('_'),
   fetchCompileConfig: vi.fn(),
   updateCompileConfig: vi.fn(),
   lookupSubmission: vi.fn(),
@@ -283,10 +285,10 @@ it('saves a weekly plan without navigating to a task or leaving a submission rec
     'recovery-test',
     'compile --from viking://resources/source --to viking://resources/wiki --skill viking://agent/skills/wiki',
   )
-  api.createCompileConfig.mockResolvedValueOnce({ compile_name: 'weekly-wiki' })
+  api.createCompileConfig.mockResolvedValueOnce({ compile_name: 'weekly_wiki' })
   const page = mount()
   fireEvent.click(page.getByRole('checkbox', { name: 'schedule.enabled' }))
-  fireEvent.change(planName(), { target: { value: 'weekly-wiki' } })
+  fireEvent.change(planName(), { target: { value: ' weekly wiki ' } })
   await choose(
     page.getByRole('combobox', { name: 'schedule.frequency' }),
     'schedule.weekly',
@@ -305,7 +307,7 @@ it('saves a weekly plan without navigating to a task or leaving a submission rec
     }),
   )
   expect(api.createCompileConfig).toHaveBeenCalledWith({
-    compile_name: 'weekly-wiki',
+    compile_name: 'weekly_wiki',
     from: ['viking://resources/source'],
     to: 'viking://resources/wiki',
     skill: 'viking://agent/skills/wiki',

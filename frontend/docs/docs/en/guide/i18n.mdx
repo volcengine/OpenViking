@@ -15,11 +15,14 @@ getI18n().addResourceBundle(
   'openviking-ui',
   {
     file_browser_search_title: 'Search library files',
+    file_browser_preview_workflow_weekly_schedule: 'Every {weekday}',
   },
   true,
   true,
 );
 ```
+
+Use single braces, such as `{name}`, for variables in library translations, including resources you supply through `initI18n` or `addResourceBundle`. The host's own i18next configuration is independent.
 
 Use `labels` to override individual strings. Existing `locale` props only affect formatting such as dates and numbers, and any layout adjustments that use the locale. The [AgentConnect](../components/agent-connect) catalog also follows the current i18next language.
 

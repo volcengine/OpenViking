@@ -1,12 +1,18 @@
 import {
   createElement,
+  useCallback,
   useId,
+  useMemo,
   useRef,
+  useState,
   type Dispatch,
   type SetStateAction,
 } from 'react';
 import { isAbortError } from '../../../client/response.js';
-import { Button, Notification } from '@arco-design/web-react';
+import { Button } from '@arco-design/web-react';
+import type { Locale } from '../../../shared/locale.js';
+import { Notification } from '../../../shared/primitives/notification/notification.js';
+import type { NotificationItem } from '../../../shared/primitives/notification/types.js';
 import type {
   TaskReference,
   TaskSnapshot,
@@ -36,6 +42,7 @@ export function useSubmitMemoryCommit({
   actionStatus,
   automaticTaskId,
   automaticTask,
+  locale,
   setSubmissions,
 }: {
   chat: VikingBotChatResult;
@@ -47,9 +54,36 @@ export function useSubmitMemoryCommit({
   actionStatus: Submission['status'] | 'idle';
   automaticTaskId?: string;
   automaticTask?: Pick<TaskSnapshot, 'status'>;
+  locale: Locale;
   setSubmissions: Dispatch<SetStateAction<MemoryCommitSubmissions | undefined>>;
 }) {
-  const [notification, feedback] = Notification.useNotification();
+  const [notices, setNotices] = useState<NotificationItem[]>([]);
+  const noticeSeq = useRef(0);
+  const removeNotice = useCallback((id: string) => {
+    setNotices((previous) => previous.filter((item) => item.id !== id));
+  }, []);
+  const pushNotice = useCallback(
+    (item: Omit<NotificationItem, 'id'> & { id?: string }) => {
+      const id = item.id ?? `memory-commit-notice-${++noticeSeq.current}`;
+      const nextItem: NotificationItem = { ...item, id };
+      setNotices((previous) => [
+        ...previous.filter((existing) => existing.id !== id),
+        nextItem,
+      ]);
+    },
+    [],
+  );
+  const feedback = useMemo(
+    () =>
+      notices.length > 0
+        ? createElement(Notification, {
+            locale,
+            notices,
+            onRemove: removeNotice,
+          })
+        : null,
+    [locale, notices, removeNotice],
+  );
   const notificationScope = useId();
   const copy = resolveConsoleLocale().memoryCommit;
   const currentCopy = useRef(copy);
@@ -115,8 +149,9 @@ export function useSubmitMemoryCommit({
           const labels = currentCopy.current;
           if (result.reason === 'submission_unconfirmed') {
             const noticeId = `memory-commit-${notificationScope}-${sessionId}`;
-            notification.info?.({
+            pushNotice({
               id: noticeId,
+              type: 'info',
               content: labels.unconfirmed,
               duration: 0,
               btn: createElement(
@@ -124,7 +159,7 @@ export function useSubmitMemoryCommit({
                 {
                   size: 'small',
                   onClick: () => {
-                    notification.remove?.(noticeId);
+                    removeNotice(noticeId);
                     retry.current(owner, sessionId, message);
                   },
                 },
@@ -132,7 +167,8 @@ export function useSubmitMemoryCommit({
               ),
             });
           } else {
-            notification.info?.({
+            pushNotice({
+              type: 'info',
               content:
                 result.reason === 'storage_unavailable'
                   ? labels.storageUnavailable
@@ -149,20 +185,18 @@ export function useSubmitMemoryCommit({
           update({ messageId: message, status: 'submitted', taskKey });
         }
       } catch (error) {
-        if (signal.aborted) {
-          return;
-        }
+        if (signal.aborted) return;
         update();
         if (!isAbortError(error)) {
-          notification.error?.({
+          pushNotice({
+            type: 'error',
             title: currentCopy.current.failed,
             content: error instanceof Error ? error.message : String(error),
           });
         }
       } finally {
-        if (owner.requests.get(sessionId) === request) {
+        if (owner.requests.get(sessionId) === request)
           owner.requests.delete(sessionId);
-        }
       }
     })();
   }

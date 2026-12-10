@@ -205,6 +205,8 @@ ov grep "openviking" --uri viking://resources/volcengine/OpenViking/docs/zh
 
 1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --url <SERVER_URL> --api-key <API_KEY>
+   Windows 上改为在 PowerShell 中运行：
+   & ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --lang zh --url <SERVER_URL> --api-key <API_KEY>
 2. 装好后读 OpenViking 的接入引导，按它带我完成设置。导入历史、写协作规则这类选择，引导会让你先问我。docs.openviking.ai 和 docs.openviking.net 是同一个文档站，哪个打得开用哪个：
    https://docs.openviking.ai/agents/zh/onboarding.md
 
@@ -225,6 +227,12 @@ curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 
+Windows 上（Beta）在 PowerShell 中运行：
+
+```powershell
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
 </details>
 
 装完后重启 agent。脚本结尾会列出每个工具的后续步骤，例如：
@@ -240,7 +248,7 @@ Codex 首次启动会停在 `Hooks need review`，选 `Trust all and continue`�
 
 试一下：让它记住你的一个偏好，过一会儿开个新会话再问。记忆在后台整理，刚说完查不到是正常的。
 
-安装脚本需要 macOS 或 Linux、Node.js 18+ 和 curl，不用 sudo。Windows 请使用[桌面客户端](#桌面客户端beta)。
+macOS 和 Linux 上，安装脚本需要 Node.js 18+ 和 curl，不用 sudo。Windows 上用系统自带的 PowerShell 即可运行，不需要 WSL、Git for Windows 或管理员权限；没有 Node.js 时会提出帮你安装。
 
 各集成的接入文档：
 
