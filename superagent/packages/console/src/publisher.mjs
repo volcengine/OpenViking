@@ -2,20 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { execFile as execFileCallback } from 'node:child_process';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { directoryLinkType } from '../../daemon/src/platform/index.mjs';
+import { directoryLinkType, findExecutable, hostPlatformId } from '../../daemon/src/platform/index.mjs';
+import { TERMUX_ARM64, upgradeArtifactId } from '../../daemon/src/capabilities.mjs';
 import {
   assertSha256, assertVersion, download, downloadSources, fetchText, hostPlatform, latestUrl, releaseUrls,
 } from './artifacts.mjs';
 
 // Installs the latest published release: download the archive CI built for
-// this platform, check its SHA-256 against the release manifest, unpack it
-// next to the other releases, smoke-test it with its own Node, then move the
-// `current` link (the previous release becomes `rollback`). Nothing is
-// compiled, installed from npm, or tested on this machine.
+// this platform, check its SHA-256, unpack and smoke-test it, then move the
+// `current` link (the previous release becomes `rollback`).
 
 const execFile = promisify(execFileCallback);
 export const RELEASE_METADATA = 'release.json';
@@ -76,21 +75,47 @@ async function atomicSymlink(target, linkPath) {
   }
 }
 
-// The release runs on the Node it ships: check that Node starts on this
-// machine (glibc, CPU) and that the managed Pi is the pinned version.
-export async function defaultSmokeTest(release, { execFileImpl = execFile } = {}) {
+// Check that Node can run the staged release and the pinned Pi.
+export async function defaultSmokeTest(release, { execFileImpl = execFile, env = process.env } = {}) {
   const node = path.join(release, 'node', 'bin', 'node');
   await execFileImpl(node, [path.join(release, 'packages', 'daemon', 'scripts', 'check-pi.mjs')], {
-    cwd: release, timeout: 60_000,
+    cwd: release, env, timeout: 60_000,
   });
   await execFileImpl(node, [path.join(release, 'packages', 'cli', 'bin', 'ov-superagent.mjs'), '--version'], {
-    cwd: release, timeout: 30_000,
+    cwd: release, env, timeout: 30_000,
   });
+}
+
+async function prepareTermuxRelease(release, { env, execFileImpl }) {
+  const shell = findExecutable('sh', env);
+  if (!shell || !path.isAbsolute(shell) || /\s/.test(shell)) throw new Error('Termux requires an absolute sh executable on PATH without spaces');
+  const lark = env.LARK_CLI_BIN || findExecutable('lark-cli', env);
+  if (!lark || !path.isAbsolute(lark)) throw new Error('Termux requires native lark-cli on PATH or an absolute LARK_CLI_BIN');
+  const { stdout } = await execFileImpl(lark, ['--version'], { env, timeout: 30_000 });
+  if (!/(^|\s)v?\d+\.\d+\.\d+($|[\s+-])/.test(stdout)) throw new Error('Termux lark-cli returned an invalid version');
+
+  const node = path.join(release, 'node', 'bin', 'node');
+  const launcher = await realpath(path.join(release, 'bin', 'pm2'));
+  const root = await realpath(release);
+  if (!isInside(root, launcher) || !isInside(root, await realpath(path.dirname(node)))) {
+    throw new Error('Termux launchers must be inside the staged release');
+  }
+  const script = await readFile(launcher, 'utf8');
+  const firstLine = script.indexOf('\n');
+  if (!script.startsWith('#!') || firstLine < 0) throw new Error('Termux release has no PM2 shell launcher');
+  // The current console is already running on native Node. Use that same
+  // executable for the staged checks and for the new PM2 apps.
+  await rm(node);
+  await symlink(process.execPath, node);
+  await writeFile(launcher, `#!${shell}${script.slice(firstLine)}`);
+  await chmod(launcher, 0o755);
 }
 
 // Unpacks `archive` into releasesRoot/<version>; the archive holds one
 // directory whose release.json names that version and platform.
-export async function unpackRelease(archive, { releasesRoot, version, platformId, keep = null, tarBin = 'tar', execFileImpl = execFile }) {
+export async function unpackRelease(archive, {
+  releasesRoot, version, platformId, keep = null, tarBin = 'tar', execFileImpl = execFile, check,
+}) {
   const target = path.join(releasesRoot, version);
   // A running release is never replaced in place, even one without metadata.
   if (keep && path.resolve(keep) === path.resolve(target)) {
@@ -102,10 +127,13 @@ export async function unpackRelease(archive, { releasesRoot, version, platformId
     const entries = await readdir(pending);
     if (entries.length !== 1) throw new Error('release archive must contain exactly one directory');
     const unpacked = path.join(pending, entries[0]);
+    if (!(await lstat(unpacked)).isDirectory()) throw new Error('release archive must contain exactly one directory');
     const metadata = await readReleaseMetadata(unpacked);
     if (metadata?.version !== version || metadata?.platform !== platformId) {
       throw new Error(`release archive is ${metadata?.version}/${metadata?.platform}, expected ${version}/${platformId}`);
     }
+    // A rejected release must leave any previously installed copy intact.
+    await check?.(unpacked);
     await rm(target, { recursive: true, force: true });
     await rename(unpacked, target);
     return target;
@@ -177,7 +205,8 @@ async function downloadFromSource(from, { previousMetadata, platformId, fetchImp
 export async function publishLatestRelease({
   baseDir = path.join(os.homedir(), '.ov-superagent'),
   env = process.env,
-  platformId = hostPlatform(),
+  hostId = hostPlatformId,
+  platformId = hostPlatform(upgradeArtifactId(hostId)),
   fetchImpl = globalThis.fetch,
   tarBin = env.TAR_BIN || 'tar',
   execFileImpl = execFile,
@@ -206,7 +235,6 @@ export async function publishLatestRelease({
       return { release: previousRelease, version: fetched.version, commit: previousMetadata.commit, published: false, previousRelease };
     }
     const { version, manifest } = fetched;
-    let release = null;
     let unlock = null;
     try {
       if (lock) {
@@ -218,14 +246,13 @@ export async function publishLatestRelease({
           return { release: previousRelease, version, commit: now.commit, published: false, previousRelease };
         }
       }
-      try {
-        release = await unpackRelease(archive, { releasesRoot, version, platformId, keep: previousRelease, tarBin, execFileImpl });
-        await smokeTestImpl(release, { execFileImpl });
-      } catch (error) {
-        // Never leave a half-checked release where `current` could later point.
-        if (release && release !== previousRelease) await rm(release, { recursive: true, force: true });
-        throw error;
-      }
+      const release = await unpackRelease(archive, {
+        releasesRoot, version, platformId, keep: previousRelease, tarBin, execFileImpl,
+        check: async (unpacked) => {
+          if (hostId === TERMUX_ARM64) await prepareTermuxRelease(unpacked, { env, execFileImpl });
+          await smokeTestImpl(unpacked, { env, execFileImpl });
+        },
+      });
       await activateRelease(baseDir, release, previousRelease);
       return { release, version, commit: manifest.commit, published: true, previousRelease };
     } finally {

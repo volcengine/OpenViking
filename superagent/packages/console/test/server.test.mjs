@@ -564,9 +564,12 @@ test('the console replaces itself after an upgrade that moved it to another rele
   assert.equal(restarts.length, 1);
 });
 
-test('the replacement shell outlives the console and starts it from the new release', { skip: process.platform === 'win32' }, () => {
+test('the replacement shell outlives the console and starts it from the new release', { skip: process.platform === 'win32' }, (t) => {
+  const existsSync = fs.existsSync;
+  t.mock.method(fs, 'existsSync', file => file === '/bin/sh' || existsSync(file));
   const calls = [];
   scheduleConsoleRestart({
+    implementation: { supportsShellScripts: true, findExecutable: () => assert.fail('/bin/sh should take precedence over PATH') },
     release: '/superagent/releases/0.5.0',
     pm2Bin: '/superagent/releases/0.4.0/bin/pm2',
     pm2Env: { HOME: '/home/u', PM2_HOME: '/home/u/.ov-superagent/pm2' },
@@ -582,6 +585,28 @@ test('the replacement shell outlives the console and starts it from the new rele
   assert.equal(options.env.CONFIG, '/superagent/releases/0.5.0/ecosystem.config.cjs');
   assert.equal(options.env.PM2, '/superagent/releases/0.4.0/bin/pm2', 'falls back to the running pm2 when the release has none');
   assert.equal(options.env.PM2_HOME, '/home/u/.ov-superagent/pm2');
+});
+
+test('the replacement shell uses PATH when /bin/sh is absent', { skip: process.platform === 'win32' }, (t) => {
+  const existsSync = fs.existsSync;
+  t.mock.method(fs, 'existsSync', file => file !== '/bin/sh' && existsSync(file));
+  const pm2Env = { PATH: '/native' };
+  const calls = [];
+  scheduleConsoleRestart({
+    release: '/superagent/releases/0.5.0',
+    pm2Bin: 'pm2',
+    pm2Env,
+    implementation: {
+      supportsShellScripts: true,
+      findExecutable(name, env) {
+        assert.equal(name, 'sh');
+        assert.equal(env, pm2Env);
+        return '/native/sh';
+      },
+    },
+    spawnImpl: (command) => { calls.push(command); return { unref() {} }; },
+  });
+  assert.deepEqual(calls, ['/native/sh']);
 });
 
 test('the Windows replacement is a detached batch file that outlives the console', async (t) => {
@@ -655,6 +680,54 @@ async function jobServer(t, options) {
   t.after(() => upgradeServer.close());
   return upgradeServer;
 }
+
+test('a console without automatic upgrades rejects every upgrade entry point and still restarts', { skip: process.platform === 'win32' }, async t => {
+  let restarts = 0;
+  const server = await jobServer(t, {
+    upgradeAvailable: false,
+    upgrade: async () => assert.fail('must not upgrade'),
+    updateSelf: async () => assert.fail('must not publish'),
+    restart: async () => { restarts += 1; return {}; },
+  });
+  assert.equal(server.jobs.upgradeAvailable, false);
+  assert.deepEqual(server.jobs.start('upgrade', 'all'), { refused: 'upgrade_unavailable' });
+  for (const [url, body] of [
+    ['/v1/jobs', { action: 'upgrade', target: 'all' }],
+    ['/v1/upgrade', { target: 'all' }],
+    ['/v1/updater', { upgrade: true }],
+  ]) {
+    assert.deepEqual(await post(server.socketPath, body, {}, url), { status: 403, body: { error: 'upgrade_unavailable' } });
+    assert.equal(server.jobs.busy(), null);
+  }
+  assert.equal((await post(server.socketPath, { action: 'restart', target: 'alpha' })).status, 202);
+  await server.idle();
+  assert.equal(restarts, 1);
+});
+
+test('without automatic upgrades the console can explicitly restart or follow a manually installed release', { skip: process.platform === 'win32' }, async t => {
+  for (const moved of [false, true]) {
+    let release;
+    const restarts = [];
+    const server = await jobServer(t, {
+      upgradeAvailable: false,
+      updateSelf: async ({ upgrade }) => {
+        assert.equal(upgrade, false);
+        return { release };
+      },
+      restartSelf: ({ release }) => restarts.push(release),
+    });
+    release = path.dirname(server.socketPath);
+    const request = body => post(server.socketPath, body, {}, '/v1/updater');
+    assert.equal((await request({ upgrade: false })).body.restarting, false);
+    assert.deepEqual(restarts, []);
+
+    if (moved) release = path.join(release, 'manual-install');
+    const result = await request({ upgrade: false, restart: !moved });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.restarting, true);
+    assert.deepEqual(restarts, [release]);
+  }
+});
 
 test('a job is accepted at once and polled until it ends', { skip: process.platform === 'win32' }, async (t) => {
   const calls = [];

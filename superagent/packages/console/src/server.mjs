@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import * as platform from '../../daemon/src/platform/index.mjs';
+import { capabilities } from '../../daemon/src/capabilities.mjs';
 import {
   assertUpgradeTarget,
   defaultReleaseLink,
@@ -187,8 +188,8 @@ function describeFailure(error) {
   return String(error?.message || error);
 }
 
-// After an upgrade the console still runs the old release. It cannot
-// replace itself from inside its own pm2 process (pm2 kills the process tree
+// Explicit restarts (including auth changes) and release changes replace the
+// console. It cannot replace itself inside its own pm2 process (pm2 kills the process tree
 // on delete), so a detached shell outlives it: the inner subshell is orphaned
 // before the delete, then starts superagent-console from the new release.
 // Hand-over (ecosystem.config.cjs): the superagent-updater it also deletes is
@@ -240,7 +241,11 @@ export function scheduleConsoleRestart({
     + '"$PM2" delete superagent-console >/dev/null 2>&1; '
     + '"$PM2" start "$CONFIG" --only superagent-console --update-env >/dev/null 2>&1; '
     + '"$PM2" save >/dev/null 2>&1) </dev/null >/dev/null 2>&1 &';
-  const child = spawnImpl('/bin/sh', ['-c', shell], {
+  const shellBin = fs.existsSync('/bin/sh')
+    ? '/bin/sh'
+    : implementation.findExecutable('sh', pm2Env) || implementation.findExecutable('sh');
+  if (!shellBin) throw new Error('A POSIX shell is required to restart the console');
+  const child = spawnImpl(shellBin, ['-c', shell], {
     detached: true,
     stdio: 'ignore',
     env: {
@@ -669,6 +674,7 @@ export async function createUpgradeServer({
   restartGraceMs = RESTART_GRACE_MS,
   requestBodyTimeoutMs = 5000,
   tokenPath = consoleTokenPath(),
+  upgradeAvailable = capabilities.upgrade,
 } = {}) {
   const realSelfRelease = await realpath(selfRelease).catch(() => selfRelease);
   // One piece of work at a time: the blocking self-update or one job. Holding
@@ -788,8 +794,10 @@ export async function createUpgradeServer({
   // socket: the same jobs, under the same one-at-a-time rule. No caller sends
   // an environment here, so pm2 runs in the console's own (pagePm2Env).
   const pageJobs = {
-    // { job }, or { refused: 'restarting' | 'busy' } when the console takes no work.
+    upgradeAvailable,
+    // { job }, or { refused: 'upgrade_unavailable' | 'restarting' | 'busy' }.
     start(action, target, { beforeStart } = {}) {
+      if (action === 'upgrade' && !upgradeAvailable) return { refused: 'upgrade_unavailable' };
       if (restarting) return { refused: 'restarting' };
       if (active) return { refused: 'busy' };
       if (!Object.hasOwn(actions, action)) throw new Error('action must be start, stop, restart or upgrade');
@@ -851,6 +859,11 @@ export async function createUpgradeServer({
       body = await readJsonBody(request);
       request.setTimeout(0);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('request body must be a JSON object');
+      if (!upgradeAvailable && (post === '/v1/upgrade' || body.action === 'upgrade' || body.upgrade === true)) {
+        active = null;
+        writeJson(response, 403, { error: 'upgrade_unavailable' });
+        return;
+      }
       if (post === '/v1/jobs') {
         if (body.action === 'restart') restartSpecs(body.target);
         else if (body.action === 'upgrade') assertUpgradeTarget(body.target);
