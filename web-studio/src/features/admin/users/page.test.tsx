@@ -114,6 +114,13 @@ it.each([
     )
     await screen.findByText('manager')
     expect(Boolean(screen.queryByText('actions.currentIdentity'))).toBe(current)
+    expect(
+      Boolean(
+        screen.queryByRole('columnheader', {
+          name: 'appShell:userManagement.apiKeys',
+        }),
+      ),
+    ).toBe(serverMode !== 'trusted')
     fireEvent.click(
       screen.getByRole('button', {
         name: 'appShell:userManagement.userActions',

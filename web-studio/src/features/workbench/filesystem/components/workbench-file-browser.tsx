@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { requestStudioModule } from '#/shared/api/module-request'
+import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
 import styles from '../workbench.module.css'
 
 export function WorkbenchFileBrowser({
@@ -23,6 +24,11 @@ export function WorkbenchFileBrowser({
 }) {
   const { t } = useTranslation('filesystem')
   const { connection, serverMode } = useAppConnection()
+  const showAgentConnect =
+    resolveConfiguredServiceProvider(
+      connection.baseUrl,
+      connection.serviceSelection,
+    ) === 'volcengine' || serverMode === 'api_key'
   const [initialUri] = useState(props.defaultExpandedUri)
   const request = useCallback<typeof fetch>(
     async (input, init) => {
@@ -53,13 +59,13 @@ export function WorkbenchFileBrowser({
           defaultExpandedUri={initialUri}
           className={styles.fileBrowser}
           agentConnect={
-            serverMode === 'trusted'
-              ? undefined
-              : {
+            showAgentConnect
+              ? {
                   apiKey: connection.apiKey,
                   baseUrl: connection.baseUrl,
                   showOverseasTag: false,
                 }
+              : undefined
           }
           labels={{
             actionBar: {

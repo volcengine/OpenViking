@@ -25,6 +25,7 @@ const workspace = {
       dashboard: 'Dashboard',
       members: 'Spaces and members',
       users: 'User & API Keys',
+      usersTrusted: 'Users',
       spaceConfiguration: 'Space configuration',
       permissions: 'Directory permissions',
       extraction: 'Memory extraction rules',
@@ -71,6 +72,7 @@ const workspace = {
     },
     apiKey: {
       title: 'API Key',
+      trustedTitle: 'Root Key',
       userId: 'User ID',
       account: 'Account',
       credentialType: 'Credential type',
@@ -112,6 +114,7 @@ const workspace = {
       back: 'Back',
       enterWorkbench: 'Open workbench',
       returnManagement: 'Manage team',
+      gatewayManagement: 'Gateway',
       selectUser: 'Select a user',
       selectUserDescription:
         'Select a user with a valid data credential before opening the workbench.',
@@ -759,6 +762,11 @@ const workspace = {
       assertedIdentity:
         'The current identity is supplied by the server authentication mode.',
       savedAccounts: 'Saved Accounts',
+      devAccounts: 'Switch Account',
+      devAccountPlaceholder: 'Enter or select Account ID',
+      useDevAccount: 'Switch to {{account}}',
+      devIdentityHint:
+        'Development mode accepts any Account and User ID via request headers.',
       savedAccountsHint: 'Accounts with API Keys saved on this device.',
       savedUsersHint: 'Only User API Keys saved on this device are listed.',
       noSavedUsers: 'No saved User API Key for this Account.',

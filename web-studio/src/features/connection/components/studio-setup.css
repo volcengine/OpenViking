@@ -28,7 +28,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 100svh;
-  padding: 40px clamp(32px, 8.333333vw, 120px);
+  padding: 88px clamp(32px, 8.333333vw, 120px) 48px;
 }
 .setup-header {
   position: absolute;
@@ -74,9 +74,9 @@
 .setup-content {
   width: 100%;
   max-width: 480px;
-  min-height: 492px;
   margin: auto;
-  padding-bottom: 40px;
+  padding-top: 8px;
+  padding-bottom: 32px;
 }
 .setup-heading {
   margin-bottom: 24px;
@@ -201,7 +201,7 @@
   border: 0;
   letter-spacing: 0.042px;
   height: 44px;
-  margin-top: 48px;
+  margin-top: 32px;
   padding: 0 20px;
   border-radius: 8px;
   background: var(--setup-primary);

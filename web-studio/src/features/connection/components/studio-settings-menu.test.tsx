@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
     apiKey: 'user-key',
     adminApiKey: 'root-key',
   },
+  serverMode: 'api_key' as 'api_key' | 'dev' | 'trusted',
   activateProfile: vi.fn(),
   changeLanguage: vi.fn(),
   setTheme: vi.fn(),
@@ -36,8 +37,8 @@ vi.mock('#/features/connection/hooks/use-app-connection', () => ({
     ],
     activeProfileId: 'active',
     activateProfile: state.activateProfile,
-    serverMode: 'api_key',
-    serverHealth: { auth_mode: 'api_key' },
+    serverMode: state.serverMode,
+    serverHealth: { auth_mode: state.serverMode },
     connectionRole: state.role,
   }),
 }))
@@ -71,6 +72,7 @@ beforeEach(() => {
   state.connection.baseUrl = 'http://service.test'
   state.connection.apiKey = 'user-key'
   state.connection.userId = 'alice'
+  state.serverMode = 'api_key'
   state.role = 'root'
   vi.clearAllMocks()
 })
@@ -236,3 +238,18 @@ it('offers personal usage and connection management to a user connection', () =>
       .getAttribute('href'),
   ).toBe('/settings')
 })
+
+it.each(['dev', 'trusted'] as const)(
+  'hides cross-device verification and API key sign-in badge in %s mode',
+  (mode) => {
+    state.serverMode = mode
+    state.connection.apiKey = ''
+    render(<StudioSettingsMenu managementMode={false} />)
+    fireEvent.click(screen.getByRole('button', { name: 'studioSettings.open' }))
+    expect(
+      screen.queryByRole('link', { name: 'oauth:verify.title' }),
+    ).toBeNull()
+    expect(screen.queryByText('studioSettings.apiKeySignIn')).toBeNull()
+    expect(screen.getByRole('link', { name: 'home:myUsage' })).toBeTruthy()
+  },
+)

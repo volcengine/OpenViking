@@ -1,4 +1,7 @@
-import { createConnectionHealthHeaders } from '#/features/connection/lib/auth'
+import {
+  createConnectionHealthHeaders,
+  resolveConnectionHealthApiKey,
+} from '#/features/connection/lib/auth'
 import {
   flushCredentialStorage,
   readCredentialStorage,
@@ -33,7 +36,13 @@ import { createRandomUuid } from '#/shared/lib/browser-crypto'
 export const SETUP_STORAGE_KEY = 'ov_studio_setup'
 export const WORKSPACE_SESSION_KEY = 'ov_studio_workspace_selected'
 export class StudioSetupError extends Error {
-  constructor(public readonly code: 'invalidService' | 'keyRequired') {
+  constructor(
+    public readonly code:
+      | 'invalidService'
+      | 'keyRequired'
+      | 'unsupportedLdapMode'
+      | 'unsupportedOidcMode',
+  ) {
     super(code)
   }
 }
@@ -42,11 +51,13 @@ export class StudioSetupRequestError extends Error {
   readonly stage: 'health' | 'data'
   readonly code: string
   readonly statusCode?: number
+  readonly verifiedControlConnection?: ConnectionDraft
 
   constructor(
     stage: 'health' | 'data',
     cause: unknown,
     connection: ConnectionDraft,
+    verifiedControlConnection?: ConnectionDraft,
   ) {
     const error = normalizeOvClientError(cause)
     let message = error.message
@@ -61,6 +72,7 @@ export class StudioSetupRequestError extends Error {
     this.stage = stage
     this.code = error.code
     this.statusCode = error.statusCode
+    this.verifiedControlConnection = verifiedControlConnection
   }
 }
 
@@ -166,34 +178,81 @@ export async function verifyStudioSetup(
   if (!isValidConnectionUrl(connection.baseUrl))
     throw new Error(i18n.t('studio:errors.invalidServerUrl'))
   if (connection.serviceSelection === 'volcengine') connection.adminApiKey = ''
-  let verifiedKey = connection.apiKey || connection.adminApiKey
+  const initialCredential: 'control' | 'data' = connection.apiKey
+    ? 'data'
+    : 'control'
+  let verifiedKey = resolveConnectionHealthApiKey(
+    connection,
+    initialCredential,
+    connection.authMode,
+  )
   let health = await fetchConnectionHealth(
     connection,
     signal,
-    connection.apiKey ? 'data' : 'control',
+    initialCredential,
+    connection.authMode,
   ).catch(async (error: unknown) => {
-    if (connection.apiKey && connection.adminApiKey) {
+    if (
+      connection.serviceSelection === 'opensource' &&
+      connection.apiKey &&
+      connection.adminApiKey
+    ) {
       try {
         const discovery = await fetchConnectionHealth(
-          { ...connection, apiKey: '', adminApiKey: '' },
+          { ...connection, apiKey: '', adminApiKey: '', authMode: undefined },
           signal,
           'data',
         )
-        // Only server-confirmed trusted mode may replace a data key with Root.
-        if (
-          isUsableServerHealth(discovery) &&
-          resolveServerAuthMode(discovery) === 'trusted'
-        ) {
-          const trusted = await fetchConnectionHealth(
-            connection,
-            signal,
-            'control',
-          )
-          verifiedKey = connection.adminApiKey
-          return trusted
+        if (isUsableServerHealth(discovery)) {
+          const discoveredMode = resolveServerAuthMode(discovery)
+          if (discoveredMode === 'ldap') {
+            throw new StudioSetupError('unsupportedLdapMode')
+          }
+          if (discoveredMode === 'oidc') {
+            throw new StudioSetupError('unsupportedOidcMode')
+          }
+          // Only server-confirmed trusted mode may retry with the other entered key.
+          const fallbackKey =
+            verifiedKey === connection.adminApiKey
+              ? connection.apiKey
+              : connection.adminApiKey
+          if (
+            discoveredMode === 'trusted' &&
+            fallbackKey &&
+            fallbackKey !== verifiedKey
+          ) {
+            const trusted = await fetchConnectionHealth(
+              { ...connection, apiKey: '', adminApiKey: fallbackKey },
+              signal,
+              'control',
+              'trusted',
+            )
+            verifiedKey = fallbackKey
+            return trusted
+          }
         }
       } catch (cause) {
+        if (cause instanceof StudioSetupError) throw cause
         throw new StudioSetupRequestError('health', cause, connection)
+      }
+    } else if (
+      connection.serviceSelection === 'opensource' &&
+      (connection.apiKey || connection.adminApiKey) &&
+      normalizeOvClientError(error).statusCode === 401
+    ) {
+      const discovery = await fetchConnectionHealth(
+        { ...connection, apiKey: '', adminApiKey: '', authMode: undefined },
+        signal,
+        'data',
+      ).catch(() => null)
+      if (isUsableServerHealth(discovery)) {
+        const discoveredMode = resolveServerAuthMode(discovery)
+        if (discoveredMode === 'ldap') {
+          throw new StudioSetupError('unsupportedLdapMode')
+        }
+        if (discoveredMode === 'oidc') {
+          throw new StudioSetupError('unsupportedOidcMode')
+        }
       }
     }
     throw new StudioSetupRequestError('health', error, connection)
@@ -202,6 +261,12 @@ export async function verifyStudioSetup(
     throw new StudioSetupError('invalidService')
   const mode = resolveServerAuthMode(health)
   connection.authMode = mode
+  if (mode === 'ldap') {
+    throw new StudioSetupError('unsupportedLdapMode')
+  }
+  if (mode === 'oidc') {
+    throw new StudioSetupError('unsupportedOidcMode')
+  }
   if (mode === 'trusted') {
     connection.adminApiKey = verifiedKey
     connection.apiKey = ''
@@ -254,7 +319,7 @@ export async function verifyStudioSetup(
   // Control credentials do not identify a tenant data user. Root's default
   // identity is only a placeholder; an account-admin key binds the account,
   // but must not replace the user's selected data identity.
-  if (!managementOnly) {
+  if (!managementOnly && !(mode === 'trusted' && health.role === 'root')) {
     if (identity.accountId) connection.accountId = identity.accountId
     if (identity.userId) connection.userId = identity.userId
   } else if (health.role === 'admin' && identity.accountId) {
@@ -299,7 +364,16 @@ export async function verifyStudioSetup(
         signal,
       }),
     ).catch((error: unknown) => {
-      throw new StudioSetupRequestError('data', error, connection)
+      throw new StudioSetupRequestError(
+        'data',
+        error,
+        connection,
+        mode === 'trusted' &&
+          connection.serviceSelection === 'opensource' &&
+          Boolean(connection.adminApiKey)
+          ? connection
+          : undefined,
+      )
     })
   signal.throwIfAborted()
   return connection

@@ -26,6 +26,8 @@ import {
 } from '#/features/workbench/home/lib/api'
 import { isDisabledPayload } from '#/features/workbench/home/lib/format'
 
+import type { ServerMode } from '#/shared/types/auth'
+
 function hashSecret(value: string): string {
   let hash = 0x811c9dc5
   for (let index = 0; index < value.length; index += 1) {
@@ -39,13 +41,17 @@ function getMetricsScopeKey(
   connection: ConnectionDraft,
   connectionRole: ConnectionRole,
   management: boolean,
+  serverMode: ServerMode,
 ) {
-  const metricsKey = management ? connection.adminApiKey : connection.apiKey
+  const metricsKey =
+    management || serverMode === 'trusted'
+      ? connection.adminApiKey
+      : connection.apiKey
   return {
     accountId: connection.accountId,
     baseUrl: connection.baseUrl,
     keyHash: metricsKey ? hashSecret(metricsKey) : 'none',
-    keySource: management ? 'admin' : 'data',
+    keySource: management || serverMode === 'trusted' ? 'admin' : 'data',
     role: connectionRole,
     userId: connection.userId,
   }
@@ -63,14 +69,22 @@ export function HomePage({
     unavailableKey,
     userFilter,
   } = useAdminUserScope(management, 'usage')
+  const hasTrustedDataIdentity =
+    serverMode === 'trusted' &&
+    Boolean(connection.adminApiKey.trim()) &&
+    Boolean(connection.accountId.trim()) &&
+    Boolean(connection.userId.trim())
   const hasPersonalIdentity =
     connectionRole === 'user' &&
-    (serverMode !== 'api_key' || Boolean(connection.apiKey.trim()))
+    (serverMode === 'trusted'
+      ? hasTrustedDataIdentity
+      : serverMode !== 'api_key' || Boolean(connection.apiKey.trim()))
   const hasWorkspaceUsage =
     !management &&
-    serverMode === 'api_key' &&
-    connectionRole === 'admin' &&
-    Boolean(connection.apiKey.trim())
+    (serverMode === 'dev' ||
+      (connectionRole === 'admin' &&
+        ((serverMode === 'api_key' && Boolean(connection.apiKey.trim())) ||
+          hasTrustedDataIdentity)))
   const canQueryMetrics =
     !isConnectionRoleLoading &&
     connectionRole !== 'unknown' &&
@@ -78,7 +92,12 @@ export function HomePage({
     (management || hasPersonalIdentity || hasWorkspaceUsage)
   const metricsScopeKey = {
     scopeKey,
-    identity: getMetricsScopeKey(connection, connectionRole, management),
+    identity: getMetricsScopeKey(
+      connection,
+      connectionRole,
+      management,
+      serverMode,
+    ),
   }
 
   const dashboard = useQuery({
@@ -118,7 +137,8 @@ export function HomePage({
   const summary = dashboard.data
   const identityUnavailable = !isConnectionRoleLoading && !canQueryMetrics
   const hasManagementCredential =
-    serverMode === 'api_key' &&
+    (serverMode === 'api_key' ||
+      (serverMode === 'trusted' && Boolean(connection.adminApiKey.trim()))) &&
     (connectionRole === 'admin' || connectionRole === 'root')
   const metricsUnavailable = identityUnavailable || isDisabledPayload(summary)
   const unavailableMessage = identityUnavailable
