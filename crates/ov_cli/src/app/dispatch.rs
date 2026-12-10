@@ -757,7 +757,8 @@ pub(super) async fn dispatch(
             offset,
             limit,
             with_meta,
-        } => handlers::handle_read(uri, offset, limit, with_meta, ctx).await,
+            field,
+        } => handlers::handle_read(uri, offset, limit, with_meta, field, ctx).await,
         Commands::Abstract { uri } => handlers::handle_abstract(uri, ctx).await,
         Commands::Overview { uri } => handlers::handle_overview(uri, ctx).await,
         Commands::Write {

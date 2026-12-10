@@ -27,6 +27,50 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it.each([
+    ["content", false],
+    ["content", true],
+    ["abstract", false],
+    ["abstract", true],
+  ] as const)(
+    "read supports field=%s withMeta=%s",
+    async (field, withMeta) => {
+      for (const text of ["stored text", ""]) {
+        const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              status: "ok",
+              result: text,
+              meta: { timestamp_version: 123 },
+            }),
+            {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            },
+          ),
+        );
+        const client = new OpenVikingClient({
+          baseUrl: "https://example.com",
+          fetch: fetcher,
+        });
+        const result = await client.read("resources/example.md", 0, -1, {
+          field,
+          withMeta,
+        });
+        const url = new URL(String(fetcher.mock.calls[0]![0]));
+        expect(url.searchParams.get("field")).toBe(field);
+        expect(url.searchParams.get("with_meta")).toBe(
+          withMeta ? "true" : null,
+        );
+        expect(result).toEqual(
+          withMeta
+            ? { content: text, meta: { timestampVersion: 123 } }
+            : text,
+        );
+      }
+    },
+  );
+
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

@@ -698,6 +698,9 @@ pub(crate) enum Commands {
         /// Include stored metadata, including timestamp_version, with the content
         #[arg(long, help_heading = "Common options")]
         with_meta: bool,
+        /// Read file content or its stored L2 index abstract
+        #[arg(long, default_value = "content", value_parser = ["content", "abstract"], help_heading = "Common options")]
+        field: String,
     },
     /// [Data] Read abstract content (Level 0)
     Abstract {

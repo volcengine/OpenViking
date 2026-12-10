@@ -7,6 +7,19 @@ export const client = new OpenVikingClient({
   baseUrl: "https://example.com",
 });
 
+client.read("resources/example.md").then((text: string) => text);
+client
+  .read("resources/example.md", 0, -1, { field: "abstract" })
+  .then((text: string) => text);
+client
+  .read("resources/example.md", 0, -1, {
+    field: "abstract",
+    withMeta: true,
+  })
+  .then((result) => result.meta.timestampVersion);
+// @ts-expect-error only content and abstract are supported read fields.
+client.read("resources/example.md", 0, -1, { field: "overview" });
+
 // @ts-expect-error the server only accepts local or shared temporary uploads.
 new OpenVikingClient({ baseUrl: "https://example.com", uploadMode: "proxy" });
 

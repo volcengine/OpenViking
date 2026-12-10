@@ -13,10 +13,13 @@ pub async fn read(
     offset: i64,
     limit: i64,
     with_meta: bool,
+    field: &str,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    let content = client.read_profiled(uri, offset, limit, with_meta).await?;
+    let content = client
+        .read_profiled(uri, offset, limit, with_meta, field)
+        .await?;
     if with_meta {
         crate::output::output_success(content, output_format, compact);
         Ok(())

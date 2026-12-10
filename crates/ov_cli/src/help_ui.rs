@@ -425,7 +425,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["read"],
-        purpose: "Read exact Level 2 file content from a Viking URI.",
+        purpose: "Read Level 2 file content or its stored index abstract.",
         examples: &[
             HelpItem {
                 label: "ov read viking://projects/acme/spec.md",
@@ -434,6 +434,10 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
             HelpItem {
                 label: "ov read viking://projects/acme/spec.md --offset 10 --limit 5",
                 description: "Read lines 11 through 15 (offset is zero-based).",
+            },
+            HelpItem {
+                label: "ov read viking://projects/acme/spec.md --field abstract --with-meta",
+                description: "Read the stored file index abstract with current file metadata.",
             },
         ],
         next_steps: &[

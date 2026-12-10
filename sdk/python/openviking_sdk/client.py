@@ -1694,30 +1694,55 @@ class AsyncHTTPClient:
 
     @overload
     async def read(
-        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[False] = False
+        self,
+        uri: str,
+        offset: int = 0,
+        limit: int = -1,
+        *,
+        with_meta: Literal[False] = False,
+        field: Literal["content", "abstract"] = "content",
     ) -> str:
         pass
 
     @overload
     async def read(
-        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[True]
+        self,
+        uri: str,
+        offset: int = 0,
+        limit: int = -1,
+        *,
+        with_meta: Literal[True],
+        field: Literal["content", "abstract"] = "content",
     ) -> ReadResult:
         pass
 
     @overload
     async def read(
-        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool
+        self,
+        uri: str,
+        offset: int = 0,
+        limit: int = -1,
+        *,
+        with_meta: bool,
+        field: Literal["content", "abstract"] = "content",
     ) -> Union[str, ReadResult]:
         pass
 
     async def read(
-        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool = False
+        self,
+        uri: str,
+        offset: int = 0,
+        limit: int = -1,
+        *,
+        with_meta: bool = False,
+        field: Literal["content", "abstract"] = "content",
     ) -> Union[str, ReadResult]:
-        """Read text; with_meta=True also returns metadata including timestamp_version."""
+        """Read content or its index abstract, optionally with file modification metadata."""
         params = {
             "uri": VikingURI.normalize_file_reference(uri),
             "offset": offset,
             "limit": limit,
+            "field": field,
         }
         if with_meta:
             params["with_meta"] = True
@@ -1734,8 +1759,15 @@ class AsyncHTTPClient:
             )
         return data.get("result")
 
-    async def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
-        """Read the exact UTF-8 content stored for a file, including hidden metadata."""
+    async def read_raw(
+        self,
+        uri: str,
+        offset: int = 0,
+        limit: int = -1,
+        *,
+        field: Literal["content", "abstract"] = "content",
+    ) -> str:
+        """Read stored file content or its index abstract without visible-content cleanup."""
         response = await self._request(
             "GET",
             "/api/v1/content/read",
@@ -1744,6 +1776,7 @@ class AsyncHTTPClient:
                 "offset": offset,
                 "limit": limit,
                 "raw": True,
+                "field": field,
             },
         )
         return self._handle_response(response)
@@ -3717,32 +3750,65 @@ class SyncHTTPClient:
 
     @overload
     def read(
-        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[False] = False
+        self,
+        uri: str,
+        offset: int = 0,
+        limit: int = -1,
+        *,
+        with_meta: Literal[False] = False,
+        field: Literal["content", "abstract"] = "content",
     ) -> str:
         pass
 
     @overload
     def read(
-        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[True]
+        self,
+        uri: str,
+        offset: int = 0,
+        limit: int = -1,
+        *,
+        with_meta: Literal[True],
+        field: Literal["content", "abstract"] = "content",
     ) -> ReadResult:
         pass
 
     @overload
     def read(
-        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool
+        self,
+        uri: str,
+        offset: int = 0,
+        limit: int = -1,
+        *,
+        with_meta: bool,
+        field: Literal["content", "abstract"] = "content",
     ) -> Union[str, ReadResult]:
         pass
 
     def read(
-        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool = False
+        self,
+        uri: str,
+        offset: int = 0,
+        limit: int = -1,
+        *,
+        with_meta: bool = False,
+        field: Literal["content", "abstract"] = "content",
     ) -> Union[str, ReadResult]:
-        """Read text; with_meta=True also returns metadata including timestamp_version."""
+        """Read content or its index abstract, optionally with file modification metadata."""
         return run_async(
-            self._async_client.read(uri, offset=offset, limit=limit, with_meta=with_meta)
+            self._async_client.read(
+                uri, offset=offset, limit=limit, with_meta=with_meta, field=field
+            )
         )
 
-    def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
-        return run_async(self._async_client.read_raw(uri, offset=offset, limit=limit))
+    def read_raw(
+        self,
+        uri: str,
+        offset: int = 0,
+        limit: int = -1,
+        *,
+        field: Literal["content", "abstract"] = "content",
+    ) -> str:
+        return run_async(self._async_client.read_raw(uri, offset=offset, limit=limit, field=field))
 
     def download_bytes(self, uri: str) -> bytes:
         return run_async(self._async_client.download_bytes(uri))

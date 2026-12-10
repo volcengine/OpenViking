@@ -1525,6 +1525,7 @@ pub async fn handle_read(
     offset: i64,
     limit: i64,
     with_meta: bool,
+    field: String,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -1534,6 +1535,7 @@ pub async fn handle_read(
         offset,
         limit,
         with_meta,
+        &field,
         ctx.output_format,
         ctx.compact,
     )

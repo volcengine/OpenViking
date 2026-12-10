@@ -491,11 +491,13 @@ impl HttpClient {
         offset: i64,
         limit: i64,
         with_meta: bool,
+        field: &str,
     ) -> Result<Value> {
         let mut params = vec![
             ("uri".to_string(), uri.to_string()),
             ("offset".to_string(), offset.to_string()),
             ("limit".to_string(), limit.to_string()),
+            ("field".to_string(), field.to_string()),
         ];
         if with_meta {
             params.push(("with_meta".to_string(), "true".to_string()));
@@ -3201,6 +3203,27 @@ mod tests {
                 expected["expected_timestamp_version"] = json!(version);
             }
             assert_eq!(body, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn read_forwards_field_and_optional_metadata() {
+        for field in ["content", "abstract"] {
+            for with_meta in [false, true] {
+                let (base_url, request_rx) = spawn_request_capture_server().await;
+                let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+                client
+                    .read_profiled("viking://resources/example.md", 0, -1, with_meta, field)
+                    .await
+                    .unwrap();
+                let request = request_rx.await.unwrap();
+                let path = request.split_whitespace().nth(1).unwrap();
+                let url = url::Url::parse(&format!("http://localhost{path}")).unwrap();
+                let params: std::collections::HashMap<_, _> = url.query_pairs().collect();
+                assert_eq!(url.path(), "/api/v1/content/read");
+                assert_eq!(params.get("field").map(|value| value.as_ref()), Some(field));
+                assert_eq!(params.contains_key("with_meta"), with_meta);
+            }
         }
     }
 

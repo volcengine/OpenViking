@@ -535,8 +535,9 @@ export interface ResponseEnvelope<T> {
   detail?: unknown;
 }
 
-/** Options for reading stored metadata with file content. */
+/** Select file content or its index abstract, optionally with file metadata. */
 export interface ReadOptions {
+  field?: "content" | "abstract";
   withMeta?: boolean;
 }
 

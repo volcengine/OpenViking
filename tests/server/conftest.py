@@ -315,4 +315,6 @@ async def running_server(temp_dir: Path, monkeypatch):
 
     server.should_exit = True
     thread.join(timeout=5)
-    await svc.close()
+    # The app lifespan already drained execution on the server's event loop.
+    # Only release the caller-owned storage after that loop has stopped.
+    await svc.release_storage()

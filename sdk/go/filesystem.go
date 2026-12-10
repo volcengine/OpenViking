@@ -204,12 +204,24 @@ func (c *Client) Move(ctx context.Context, fromURI, toURI string) error {
 	}, nil)
 }
 
-// Read reads file content.
-func (c *Client) Read(ctx context.Context, uri string, offset int, limit int) (string, error) {
-	query := url.Values{}
-	query.Set("uri", NormalizeURI(uri))
+// ReadOptions selects file content (default) or the abstract of its L2 index record.
+type ReadOptions struct {
+	Field string
+}
+
+func readQuery(uri string, offset int, limit int, options []ReadOptions) url.Values {
+	query := url.Values{"uri": {NormalizeURI(uri)}, "field": {"content"}}
+	if len(options) > 0 && options[0].Field != "" {
+		query.Set("field", options[0].Field)
+	}
 	queryInt(query, "offset", offset)
 	queryInt(query, "limit", limit)
+	return query
+}
+
+// Read returns file content or its index abstract.
+func (c *Client) Read(ctx context.Context, uri string, offset int, limit int, options ...ReadOptions) (string, error) {
+	query := readQuery(uri, offset, limit, options)
 	var result string
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/content/read", query, nil, &result)
 	return result, err
@@ -227,10 +239,9 @@ type ReadMeta struct {
 }
 
 // ReadMeta reads current content with stored metadata, including its timestamp version.
-func (c *Client) ReadMeta(ctx context.Context, uri string, offset int, limit int) (*ReadResult, error) {
-	query := url.Values{"uri": {NormalizeURI(uri)}, "with_meta": {"true"}}
-	queryInt(query, "offset", offset)
-	queryInt(query, "limit", limit)
+func (c *Client) ReadMeta(ctx context.Context, uri string, offset int, limit int, options ...ReadOptions) (*ReadResult, error) {
+	query := readQuery(uri, offset, limit, options)
+	query.Set("with_meta", "true")
 	var content string
 	env, err := c.doJSONEnvelope(ctx, http.MethodGet, "/api/v1/content/read", query, nil, &content)
 	if err != nil {

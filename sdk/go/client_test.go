@@ -50,6 +50,49 @@ func writeOK(t *testing.T, w http.ResponseWriter, result any) {
 	}
 }
 
+func TestReadFieldAndMetadata(t *testing.T) {
+	for _, field := range []string{"", "content", "abstract"} {
+		for _, withMeta := range []bool{false, true} {
+			for _, text := range []string{"stored text", ""} {
+				t.Run(fmt.Sprintf("%s/%t/%q", field, withMeta, text), func(t *testing.T) {
+					expectedField := field
+					if expectedField == "" {
+						expectedField = "content"
+					}
+					client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						if r.URL.Path != "/api/v1/content/read" ||
+							r.URL.Query().Get("field") != expectedField ||
+							(r.URL.Query().Get("with_meta") == "true") != withMeta {
+							t.Errorf("unexpected read request: %s", r.URL)
+						}
+						w.Header().Set("Content-Type", "application/json")
+						json.NewEncoder(w).Encode(map[string]any{
+							"status": "ok", "result": text,
+							"meta": map[string]any{"timestamp_version": 123},
+						})
+					}))
+					defer closeServer()
+					var options []ReadOptions
+					if field != "" {
+						options = []ReadOptions{{Field: field}}
+					}
+					if withMeta {
+						result, err := client.ReadMeta(context.Background(), "resources/example.md", 0, -1, options...)
+						if err != nil || result.Content != text || result.Meta.TimestampVersion == nil || *result.Meta.TimestampVersion != 123 {
+							t.Fatalf("read metadata: result=%+v err=%v", result, err)
+						}
+					} else {
+						result, err := client.Read(context.Background(), "resources/example.md", 0, -1, options...)
+						if err != nil || result != text {
+							t.Fatalf("read: result=%q err=%v", result, err)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
 func writeAPIError(t *testing.T, w http.ResponseWriter, status int, code string, details map[string]any) {
 	t.Helper()
 	w.Header().Set("Content-Type", "application/json")

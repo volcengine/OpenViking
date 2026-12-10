@@ -22,6 +22,62 @@ from openviking_sdk.errors import ConflictError, NotFoundError
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+@pytest.mark.parametrize("field", ["content", "abstract"])
+@pytest.mark.parametrize("with_meta", [False, True])
+@pytest.mark.parametrize("text", ["stored text", ""])
+async def test_read_field_and_metadata_preserve_return_contract(
+    client_type, field, with_meta, text
+):
+    def handle(request):
+        assert request.url.path == "/api/v1/content/read"
+        assert request.url.params["field"] == field
+        assert (request.url.params.get("with_meta") == "true") is with_meta
+        return httpx.Response(
+            200, json={"status": "ok", "result": text, "meta": {"timestamp_version": 123}}
+        )
+
+    client = client_type(url="http://localhost:1933")
+    async_client = client if client_type is AsyncHTTPClient else client._async_client
+    async_client._http = httpx.AsyncClient(
+        base_url="http://localhost:1933", transport=httpx.MockTransport(handle)
+    )
+    try:
+        result = client.read("resources/example.md", field=field, with_meta=with_meta)
+        if client_type is AsyncHTTPClient:
+            result = await result
+        if with_meta:
+            assert result.content == text
+            assert result.meta == {"timestamp_version": 123}
+        else:
+            assert result == text
+    finally:
+        await async_client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+async def test_read_raw_forwards_index_abstract_field(client_type):
+    def handle(request):
+        assert request.url.params["field"] == "abstract"
+        assert request.url.params["raw"] == "true"
+        return httpx.Response(200, json={"status": "ok", "result": "stored abstract"})
+
+    client = client_type(url="http://localhost:1933")
+    async_client = client if client_type is AsyncHTTPClient else client._async_client
+    async_client._http = httpx.AsyncClient(
+        base_url="http://localhost:1933", transport=httpx.MockTransport(handle)
+    )
+    try:
+        result = client.read_raw("resources/example.md", field="abstract")
+        if client_type is AsyncHTTPClient:
+            result = await result
+        assert result == "stored abstract"
+    finally:
+        await async_client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
 async def test_add_mcp_preserves_native_connection_payload(client_type):
     headers = {"Authorization": "Bearer native-token", "Accept": "application/json"}
 

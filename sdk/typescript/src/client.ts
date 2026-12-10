@@ -833,7 +833,7 @@ export class OpenVikingClient {
       body: { from_uri: normalizeURI(fromUri), to_uri: normalizeURI(toUri) },
     });
   }
-  /** Read text; withMeta: true also returns metadata including timestampVersion. */
+  /** Read content or its index abstract; withMeta also returns file metadata. */
   read(
     uri: string,
     offset?: number,
@@ -862,6 +862,7 @@ export class OpenVikingClient {
       uri: normalizeURI(uri),
       offset,
       limit,
+      field: options.field ?? "content",
       ...(options.withMeta ? { with_meta: true } : {}),
     };
     if (!options.withMeta)

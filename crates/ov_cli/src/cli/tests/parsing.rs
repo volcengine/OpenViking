@@ -330,6 +330,38 @@ fn cli_read_line_ranges() {
 }
 
 #[test]
+fn cli_read_field_accepts_abstract_with_metadata_and_rejects_unknown_fields() {
+    let cli = Cli::try_parse_from([
+        "ov",
+        "read",
+        "viking://resources/example.md",
+        "--field",
+        "abstract",
+        "--with-meta",
+    ])
+    .expect("abstract with metadata should parse");
+    match cli.command {
+        Commands::Read {
+            field, with_meta, ..
+        } => {
+            assert_eq!(field, "abstract");
+            assert!(with_meta);
+        }
+        _ => panic!("expected read command"),
+    }
+    assert!(
+        Cli::try_parse_from([
+            "ov",
+            "read",
+            "viking://resources/example.md",
+            "--field",
+            "overview",
+        ])
+        .is_err()
+    );
+}
+
+#[test]
 fn cli_compile_memory_modes_accept_optional_target_and_reject_conflicts() {
     for mode in [vec!["memory"], vec!["--skill", "memory"]] {
         for target in [None, Some("viking://~/memories/entities")] {
