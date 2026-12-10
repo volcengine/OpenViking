@@ -2631,18 +2631,30 @@ class _OpsMixin:
         ctx: Optional[RequestContext] = None,
         *,
         with_meta: bool = False,
+        max_bytes: Optional[int] = None,
+        acl_checked: bool = False,
     ) -> str | ReadResult:
         """Read text, optionally sliced by lines, with opt-in fresh metadata.
 
         Metadata is read before the body without locking writers. Its precision
         follows the backend's modification time.
+
+        ``acl_checked`` is for trusted internal callers that already checked the
+        resolved URI's ACL. Namespace visibility is still enforced.
         """
+        if max_bytes is not None and max_bytes < 0:
+            raise InvalidArgumentError("max_bytes must be non-negative")
+        ctx = self._ctx_or_default(ctx)
+        uri = await self.resolve_uri(uri, ctx)
+        ctx = self.authorize_read(ctx, [uri])
+        if acl_checked:
+            if not self._is_accessible(uri, ctx):
+                raise PermissionDeniedError(f"Access denied for {uri}", resource=uri)
+        else:
+            await self._ensure_access(uri, ctx)
+        stat = None
         meta = None
         if with_meta:
-            ctx = self._ctx_or_default(ctx)
-            uri = await self.resolve_uri(uri, ctx)
-            ctx = self.authorize_read(ctx, [uri])
-            await self._ensure_access(uri, ctx)
             path = self._uri_to_path(uri, ctx=ctx)
             try:
                 stat = await self._async_agfs.stat(
@@ -2653,7 +2665,9 @@ class _OpsMixin:
                     raise NotFoundError(uri, "file") from exc
                 raise
             meta = ReadMeta(timestamp_version=stat.get("timestamp_version"))
-        text = self._decode_bytes(await self.read_file_bytes(uri, ctx=ctx))
+        text = self._decode_bytes(
+            await self._read_bytes(uri, ctx, max_bytes=max_bytes, file_stat=stat)
+        )
         if offset == 0 and limit == -1:
             return ReadResult(text, meta) if with_meta else text
         lines = text.splitlines(keepends=True)

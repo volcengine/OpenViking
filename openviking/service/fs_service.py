@@ -1380,31 +1380,15 @@ class FSService:
         resolved_uri = uri if authorized else await self._resolve_uri(uri, ctx)
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
-        reader = (
-            (partial(viking_fs.read_file, with_meta=True) if with_meta else viking_fs.read_file)
-            if max_bytes is None
-            else partial(viking_fs.read_file_bytes, max_bytes=max_bytes)
-        )
+        read_options = {}
+        if with_meta:
+            read_options["with_meta"] = True
+        if max_bytes is not None:
+            read_options["max_bytes"] = max_bytes
+        if authorized:
+            read_options["acl_checked"] = True
         try:
-            stat = None
-            if with_meta and (authorized or max_bytes is not None):
-                if not authorized:
-                    ctx = viking_fs.authorize_read(ctx, [resolved_uri])
-                    await viking_fs._ensure_access(resolved_uri, ctx)
-                stat = await viking_fs._async_agfs.stat(
-                    viking_fs._uri_to_path(resolved_uri, ctx=ctx),
-                    fs_ctx={"account_id": ctx.account_id},
-                    refresh=True,
-                )
-            if authorized or (with_meta and max_bytes is not None):
-                raw = await viking_fs._read_bytes(
-                    resolved_uri, ctx, max_bytes=max_bytes, file_stat=stat
-                )
-                meta = (
-                    ReadMeta(timestamp_version=stat.get("timestamp_version")) if with_meta else None
-                )
-                return resolved_uri, viking_fs._decode_bytes(raw), meta
-            content = await reader(resolved_uri, ctx=ctx)
+            content = await viking_fs.read_file(resolved_uri, ctx=ctx, **read_options)
         except Exception as exc:
             if not is_not_found_error(exc):
                 raise
@@ -1414,10 +1398,8 @@ class FSService:
             return await self._read_content(
                 legacy_uri, ctx, max_bytes=max_bytes, with_meta=with_meta
             )
-        if with_meta and max_bytes is None:
+        if isinstance(content, ReadResult):
             return resolved_uri, content.content, content.meta
-        if max_bytes is not None:
-            content = viking_fs._decode_bytes(content)
         return resolved_uri, content, None
 
     async def read(
