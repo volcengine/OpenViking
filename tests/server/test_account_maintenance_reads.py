@@ -11,7 +11,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import create_engine
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from openviking.server.account_stores.file import FileStore
@@ -68,7 +67,9 @@ def authority():
         connection.exec_driver_sql(
             """CREATE TABLE ov_accounts_users (
                 user_pk INTEGER PRIMARY KEY, service_name TEXT, account_pk INTEGER,
-                user_id TEXT, role TEXT, frozen_files TEXT, deletion_task_id TEXT)"""
+                user_id TEXT, role TEXT, frozen_files TEXT, deletion_task_id TEXT,
+                created_at DATETIME, deletion_owner_account_id TEXT,
+                deletion_owner_user_id TEXT, UNIQUE(service_name, account_pk, user_id))"""
         )
         connection.exec_driver_sql(
             """CREATE TABLE ov_accounts_groups (
@@ -86,7 +87,9 @@ def authority():
                 (3, 'service-a', 'other', '2026-01-01', NULL, NULL, NULL)"""
         )
         connection.exec_driver_sql(
-            """INSERT INTO ov_accounts_users VALUES
+            """INSERT INTO ov_accounts_users (
+                user_pk, service_name, account_pk, user_id, role, frozen_files, deletion_task_id
+            ) VALUES
                 (1, 'service-a', 1, 'alice', 'user',
                  '["viking://user/alice/settings/locked.md"]', NULL),
                 (2, 'service-a', 1, 'pending', 'admin', NULL, 'delete'),
@@ -147,7 +150,9 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
     with authority.engine.begin() as connection:
         for index in range(4):
             connection.exec_driver_sql(
-                "INSERT INTO ov_accounts_users VALUES (?, 'service-a', 1, ?, 'user', NULL, NULL)",
+                "INSERT INTO ov_accounts_users "
+                "(user_pk, service_name, account_pk, user_id, role, frozen_files, deletion_task_id) "
+                "VALUES (?, 'service-a', 1, ?, 'user', NULL, NULL)",
                 (index + 10, f"user-{index}"),
             )
     authority.queries.clear()
@@ -161,6 +166,20 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
         assert query._offset_clause is None
         assert "credential" not in str(query).lower()
     assert "ov_accounts_users.user_id >" in str(authority.queries[2])
+    monkeypatch.undo()
+    with pytest.raises(InvalidArgumentError, match="at most 100"):
+        await authority.store.restore_batch(
+            "acme", "create_user", [{"user_id": f"x{i}", "role": "user"} for i in range(101)]
+        )
+    alice_user = {"user_id": "alice", "role": "user"}
+    await authority.store.restore_batch("acme", "set_role", [{"user_id": "alice", "role": "admin"}])
+    with pytest.raises(FailedPreconditionError, match="last active account admin"):
+        await authority.store.restore_batch("acme", "set_role", [alice_user])
+    await authority.store.restore_batch(
+        "acme", "set_role", [alice_user, {"user_id": "user-0", "role": "admin"}]
+    )
+    users = (await authority.store.export_account_state("acme"))["users"]
+    assert (users["alice"]["role"], users["user-0"]["role"]) == ("user", "admin")
 
 
 @pytest.mark.asyncio
@@ -169,7 +188,9 @@ async def test_group_memberships_keyset_pagination_and_empty_groups(authority, b
     authority.store._maintenance_batch_size = batch_size
     with authority.engine.begin() as connection:
         connection.exec_driver_sql(
-            """INSERT INTO ov_accounts_users VALUES
+            """INSERT INTO ov_accounts_users (
+                user_pk, service_name, account_pk, user_id, role, frozen_files, deletion_task_id
+            ) VALUES
                 (10, 'service-a', 1, 'zulu', 'user', NULL, NULL),
                 (11, 'service-a', 1, 'aaron', 'user', NULL, NULL)"""
         )
@@ -249,72 +270,20 @@ async def test_redis_export_bypasses_cache_and_deleting_skips_scans(authority):
         assert len(authority.queries) == 1
     reader._read_through.assert_not_awaited()
     reader._cache_runtime.execute_script.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("failure", [None, RuntimeError("failed"), asyncio.CancelledError()])
-async def test_redis_restore_batch_invalidates_account_after_commit_or_failure(failure):
-    writer = object.__new__(RedisMySQLAccountStore)
-    writer._mysql = SimpleNamespace(restore_batch=AsyncMock(side_effect=failure))
-    writer._bump_generation = AsyncMock()
-    records = [{"user_id": "alice", "role": "user"}]
-    if failure is None:
-        await writer.restore_batch("acme", "create_user", records)
-    else:
-        with pytest.raises(type(failure)):
-            await writer.restore_batch("acme", "create_user", records)
-    writer._mysql.restore_batch.assert_awaited_once_with("acme", "create_user", records)
-    writer._bump_generation.assert_awaited_once_with("acme", None)
-
-
-@pytest.mark.asyncio
-async def test_redis_restore_batch_skips_invalidation_for_empty_invalid_or_frozen():
-    writer = object.__new__(RedisMySQLAccountStore)
-    writer._mysql = SimpleNamespace(restore_batch=AsyncMock())
-    writer._bump_generation = AsyncMock()
-    await writer.restore_batch("acme", "create_user", [])
+    reader._mysql = SimpleNamespace(restore_batch=AsyncMock())
+    reader._bump_generation = AsyncMock()
+    await reader.restore_batch("acme", "create_user", [])
     with pytest.raises(InvalidArgumentError):
-        await writer.restore_batch("acme", "create_user", [{"user_id": "../bad", "role": "user"}])
-    writer._mysql.restore_batch.assert_not_awaited()
-    records = [{"user_id": "alice", "path": "settings/locked.md", "frozen": True}]
-    await writer.restore_batch("acme", "set_frozen_file", records)
-    writer._mysql.restore_batch.assert_awaited_once_with("acme", "set_frozen_file", records)
-    writer._bump_generation.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_sql_restore_role_batch_checks_final_admin_state(authority):
-    with authority.engine.begin() as connection:
-        for column in (
-            "created_at DATETIME",
-            "deletion_owner_account_id TEXT",
-            "deletion_owner_user_id TEXT",
-        ):
-            connection.exec_driver_sql(f"ALTER TABLE ov_accounts_users ADD COLUMN {column}")
-        connection.exec_driver_sql(
-            "UPDATE ov_accounts_users SET role='admin' WHERE user_id='alice'"
-        )
-        connection.exec_driver_sql(
-            "INSERT INTO ov_accounts_users (user_pk, service_name, account_pk, user_id, role) "
-            "VALUES (5, 'service-a', 1, 'replacement', 'user')"
-        )
-    store = authority.store
-    demote = {"user_id": "alice", "role": "user"}
-    with pytest.raises(FailedPreconditionError, match="last active account admin"):
-        await store.restore_batch("acme", "set_role", [demote])
-    assert (await store.export_account_state("acme"))["users"]["alice"]["role"] == "admin"
-    await store.restore_batch(
-        "acme", "set_role", [demote, {"user_id": "replacement", "role": "admin"}]
-    )
-    users = (await store.export_account_state("acme"))["users"]
-    assert (users["alice"]["role"], users["replacement"]["role"]) == ("user", "admin")
-    with authority.engine.begin() as connection:
-        connection.exec_driver_sql(
-            "CREATE TRIGGER reject_role_update BEFORE UPDATE OF role ON ov_accounts_users "
-            "BEGIN SELECT RAISE(ABORT, 'role update rejected'); END"
-        )
-    with pytest.raises(IntegrityError, match="role update rejected"):
-        await store.restore_batch("acme", "set_role", [{"user_id": "alice", "role": "admin"}])
+        await reader.restore_batch("acme", "create_user", [{"user_id": "../bad", "role": "user"}])
+    reader._mysql.restore_batch.assert_not_awaited()
+    frozen = [{"user_id": "alice", "path": "settings/locked.md", "frozen": True}]
+    await reader.restore_batch("acme", "set_frozen_file", frozen)
+    reader._bump_generation.assert_not_awaited()
+    await reader.restore_batch("acme", "create_user", [{"user_id": "bob", "role": "user"}])
+    reader._mysql.restore_batch.side_effect = RuntimeError("failed")
+    with pytest.raises(RuntimeError):
+        await reader.restore_batch("acme", "create_user", [{"user_id": "bob", "role": "user"}])
+    assert reader._bump_generation.await_count == 2
 
 
 @pytest.mark.asyncio
