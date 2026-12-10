@@ -13,6 +13,14 @@ class QueueWorkerConfig(BaseModel):
         gt=0,
         description="Maximum number of jobs processed concurrently",
     )
+    max_concurrent_per_account: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Maximum jobs of this queue one account may have running at the same time; "
+            "0 applies no per-account limit"
+        ),
+    )
 
 
 class QueueWorkersConfig(BaseModel):
@@ -25,5 +33,5 @@ class QueueWorkersConfig(BaseModel):
         default_factory=lambda: QueueWorkerConfig(max_concurrent=8)
     )
     external_task: QueueWorkerConfig = Field(
-        default_factory=lambda: QueueWorkerConfig(max_concurrent=10)
+        default_factory=lambda: QueueWorkerConfig(max_concurrent=10, max_concurrent_per_account=3)
     )

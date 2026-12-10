@@ -198,7 +198,7 @@ class CompileApiConfig(BaseModel):
 
     base_url: str = ""
     gateway_token: str = ""
-    http_timeout_seconds: float = 10.0
+    http_timeout_seconds: float = 30.0
     poll_interval_ms: int = 30000
     # Run durable Compile scheduling on this instance.
     scheduler_enabled: bool = False

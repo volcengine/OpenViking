@@ -48,6 +48,7 @@ from typing_extensions import NotRequired, TypedDict
 
 from openviking.core.identifiers import validate_user_id
 from openviking.core.namespace import classify_uri
+from openviking.observability.log_safety import short_hash
 from openviking.pyagfs import AsyncAGFSClient
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.pyagfs.exceptions import (
@@ -139,7 +140,7 @@ CompileName = Annotated[
 ]
 _COMPILE_NAME = TypeAdapter(CompileName)
 HISTORY_RETENTION_SECONDS = 7 * 24 * 3600
-GIT_RETRIES = 3
+GIT_RETRIES = 8
 SNAPSHOT_BUSY_SECONDS = 30.0
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
 _NULL_OID = "0" * 40
@@ -319,6 +320,9 @@ class CompileStore(Protocol):
         fresh: bool = False,
     ) -> AsyncIterator[tuple[str, str, dict]]:
         """Iterate configurations matching the filters and cursor."""
+
+    def list_due_configs(self, now: Any) -> AsyncIterator[tuple[str, str, dict]]:
+        """Iterate the automatic configurations whose next slot is at or before ``now``."""
 
     async def list_runs(
         self,
@@ -1072,7 +1076,25 @@ class CompileLifecycle:
                         expected={key: run[key] for key in ("status", "finished_at", "actor")},
                     ):
                         removed += 1
+                        await self._remove_graph_staging(scope[0], scope[1], scope[3])
         return removed
+
+    async def _remove_graph_staging(self, account_id: str, user_id: str, task_id: str) -> None:
+        """Drop the files a compile graph staged for a run that is being forgotten."""
+        root = UserIdentifier(account_id=account_id, user_id=user_id)
+        try:
+            await self._fs.rm(
+                f"viking://temp/{user_id}/compile/{task_id}",
+                recursive=True,
+                ctx=RequestContext(user=root, role=Role.ROOT),
+            )
+        except Exception as exc:
+            logger.info(
+                "compile graph staging cleanup failed task_id_hash=%s error_type=%s",
+                short_hash(task_id),
+                type(exc).__name__,
+                extra={"degraded": True},
+            )
 
     async def task_ctx(self, task: Any) -> RequestContext:
         """Restore the accepted executor with current groups and normal ACL checks.
@@ -2148,7 +2170,9 @@ async def retry_git(action: Any) -> Any:
         except GitConcurrentCommitError:
             if attempt == GIT_RETRIES - 1:
                 raise
-            await asyncio.sleep(random.uniform(0.1, 0.5))
+            # Several tasks of one account finish together; a growing, jittered wait
+            # spreads their commits without letting one wait for long.
+            await asyncio.sleep(min(2.0, 0.1 * 2**attempt) * random.uniform(0.5, 1.5))
 
 
 async def commit_snapshot(

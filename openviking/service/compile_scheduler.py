@@ -32,7 +32,7 @@ logger = get_logger(__name__)
 
 TZ = ZoneInfo("Asia/Shanghai")
 COMPILE_TARGET_ITEM_TYPE = "compile_target"
-COMPENSATION_SCAN_SECONDS = 6 * 3600.0
+COMPENSATION_SCAN_SECONDS = 15 * 60.0
 CREDENTIAL_PROVIDER = "encrypted_api_key"
 
 
@@ -158,7 +158,11 @@ class CompileScheduler:
 
     async def scan_once(self, now: Optional[datetime] = None) -> None:
         now = now or datetime.now(TZ)
-        async for account_id, compile_name, record in self._store.list_configs():
+        # A store that can filter asks the database for the due configurations only; the
+        # file store and older stores fall back to the full scan.
+        due = getattr(self._store, "list_due_configs", None)
+        records = due(now) if due is not None else self._store.list_configs()
+        async for account_id, compile_name, record in records:
             try:
                 owner_user_id = record["execution_context"]["owner_user_id"]
                 if is_due(record, now):

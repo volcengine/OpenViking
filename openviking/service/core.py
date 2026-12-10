@@ -26,7 +26,7 @@ from openviking.resource.watch_runtime import WatchRuntime
 from openviking.server.identity import RequestContext, Role
 from openviking.service.agent_evolution_service import AgentEvolutionService
 from openviking.service.compile_scheduler import CompileScheduler, build_credential_encryptor
-from openviking.service.compile_service import CompileService
+from openviking.service.compile_service import CompileAPIClient, CompileService
 from openviking.service.compile_targets import CompileLifecycle, CompileStateStore, CompileStore
 from openviking.service.debug_service import DebugService
 from openviking.service.external_task_service import ExternalTaskService, set_external_task_service
@@ -176,6 +176,9 @@ class OpenVikingService:
         self._agent_evolution_service = AgentEvolutionService()
         self._external_task_service = ExternalTaskService(
             credential_encryptor=build_credential_encryptor(config.encryption)
+        )
+        self._external_task_service.configure_polling(
+            max_in_flight_per_account=config.queue_workers.external_task.max_concurrent_per_account
         )
         self._mcp_service = MCPService(self, self._live_context_mount_store)
         self._compile_service = CompileService(
@@ -1257,6 +1260,7 @@ class OpenVikingService:
             task_tracker.stop_cleanup_loop()
             task_tracker.compile_history_cleanup = None
         await task_tracker.close()
+        await CompileAPIClient.close_clients()
         if close_compile_store is not None:
             await close_compile_store()
             self._close_compile_store = None

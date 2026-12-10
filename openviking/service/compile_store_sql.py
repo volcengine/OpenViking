@@ -523,6 +523,34 @@ class SQLCompileStore:
         )
         return [dict(row) for row in await self._fetch(statement)]
 
+    async def list_due_configs(self, now) -> AsyncIterator[tuple[str, str, dict]]:
+        """Automatic configurations whose saved next slot is at or before ``now``.
+
+        Slots are stored as ISO timestamps in one time zone, so their text order is
+        their time order and the database can do the comparison on an index.
+        """
+        cutoff = now.isoformat()
+        c = self._configs.c
+        query = (
+            select(
+                c.account_id,
+                c.owner_user_id,
+                c.compile_name,
+                *_project(self._configs, _CONFIG_COLUMNS, _CONFIG_COLUMNS),
+            )
+            .where(
+                c.service_name == self._service_name,
+                c.auto_update.is_(True),
+                c.next_triggered_slot.is_not(None),
+                c.next_triggered_slot <= cutoff,
+            )
+            .order_by(c.account_id, c.owner_user_id, c.compile_name)
+        )
+        for row in await self._sql_runtime.run(lambda statement=query: self._fetch(statement)):
+            record = _decode(row, _CONFIG_COLUMNS, _CONFIG_COLUMNS)
+            record["execution_context"]["owner_user_id"] = row["owner_user_id"]
+            yield row["account_id"], row["compile_name"], record
+
     async def list_runs(
         self,
         account_id: str | None = None,

@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
+import weakref
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -287,6 +289,10 @@ class CompileSessionStatus(BaseModel):
     result: dict[str, Any] | None = None
 
 
+# Pooled clients per event loop: a client is bound to the loop that created it.
+_client_pools: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict]" = weakref.WeakKeyDictionary()
+
+
 @dataclass(frozen=True)
 class _CompileEndpoint:
     base_url: str
@@ -392,6 +398,35 @@ class CompileAPIClient:
             headers=self._headers(connection),
         )
 
+    def _client(self) -> httpx.AsyncClient:
+        """One connection pool per endpoint and event loop.
+
+        A compile is polled for minutes and every task talks to the same endpoint, so a
+        new connection per request cost more than the request itself.
+        """
+        loop = asyncio.get_running_loop()
+        pools = _client_pools.setdefault(loop, {})
+        key = (self._endpoint.base_url, self._endpoint.http_timeout_seconds, self._endpoint.local)
+        client = pools.get(key)
+        if client is None or client.is_closed:
+            client = httpx.AsyncClient(
+                timeout=self._endpoint.http_timeout_seconds,
+                trust_env=not self._endpoint.local,
+                follow_redirects=False,
+                limits=httpx.Limits(max_connections=64, max_keepalive_connections=16),
+            )
+            pools[key] = client
+        return client
+
+    @staticmethod
+    async def close_clients() -> None:
+        """Close every pooled connection; the service calls it when it shuts down."""
+        while _client_pools:
+            _, pools = _client_pools.popitem()
+            while pools:
+                _, client = pools.popitem()
+                await client.aclose()
+
     async def _request(
         self,
         method: str,
@@ -401,17 +436,12 @@ class CompileAPIClient:
         json: Mapping[str, Any],
     ) -> Any:
         try:
-            async with httpx.AsyncClient(
-                timeout=self._endpoint.http_timeout_seconds,
-                trust_env=not self._endpoint.local,
-                follow_redirects=False,
-            ) as client:
-                response = await client.request(
-                    method,
-                    f"{self._endpoint.base_url}{path}",
-                    headers=dict(headers),
-                    json=dict(json),
-                )
+            response = await self._client().request(
+                method,
+                f"{self._endpoint.base_url}{path}",
+                headers=dict(headers),
+                json=dict(json),
+            )
         except httpx.RequestError as exc:
             reason = str(exc).strip() or type(exc).__name__
             message = f"Failed to reach the compile kernel service: {reason}"
@@ -489,6 +519,7 @@ class CompileService:
     task_type = "compile"
     task_id_prefix = "cmp_"
     poll_max_attempts = 3
+    deferrable = True  # a compile runs remotely for minutes; its queue slot is released meanwhile
 
     def __init__(
         self,
@@ -540,7 +571,7 @@ class CompileService:
         self._local_endpoint = _CompileEndpoint(
             base_url=base_url.rstrip("/"),
             gateway_token=gateway_token,
-            http_timeout_seconds=10.0,
+            http_timeout_seconds=self._config.http_timeout_seconds,
             poll_interval_ms=self._config.poll_interval_ms,
             local=True,
         )

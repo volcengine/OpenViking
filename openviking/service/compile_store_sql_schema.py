@@ -115,6 +115,13 @@ def make_compile_tables(
             "owner_user_id",
             name="uq_compile_configs_name" if is_mysql else f"uq_{prefix}_configs_name",
         ),
+        # The scheduler asks for the automatic configurations whose slot is due.
+        Index(
+            "ix_compile_configs_due" if is_mysql else f"ix_{prefix}_configs_due",
+            "service_name",
+            "auto_update",
+            "next_triggered_slot",
+        ),
         **(options if is_mysql else {}),
     )
     runs = Table(

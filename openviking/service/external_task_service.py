@@ -103,6 +103,9 @@ class ExternalTaskProvider(Protocol):
     task_type: str
     task_id_prefix: str
     poll_max_attempts: int
+    #: True when waiting for this provider can be deferred: the queue slot is released
+    #: while the remote side works and the delivery is enqueued again to poll later.
+    deferrable: bool
 
     @property
     def poll_interval_seconds(self) -> float: ...
@@ -162,6 +165,14 @@ class ExternalTaskService:
         self._executing: set[str] = set()
         self._submission_locks = KeyedAsyncLockPool[str]()
         self._submission_dispatcher = OwnerLoopDispatcher()
+        # Deliveries that will be enqueued again to poll a running remote task. An entry
+        # stays until that delivery is picked up, so a task never gets two poll chains.
+        self._poll_timers: dict[str, asyncio.Task] = {}
+        self._max_in_flight_per_account = 0
+
+    def configure_polling(self, *, max_in_flight_per_account: int) -> None:
+        """Cap how many tasks of one deferrable type an account may run remotely at once."""
+        self._max_in_flight_per_account = max(0, int(max_in_flight_per_account))
 
     def _credential_encryptor(self) -> Any:
         if self.credential_encryptor is None:
@@ -249,6 +260,70 @@ class ExternalTaskService:
             key = self._serialization_key(task)
             if key is not None:
                 self._owners.setdefault(key, set()).add(task.task_id)
+        await self.resume_polling()
+
+    async def resume_polling(self) -> None:
+        """Re-enqueue the deliveries that were waiting for remote work when this process stopped.
+
+        A deferred delivery was acknowledged when it released its slot, so the queue holds
+        no message for it after a restart. The task record still says it is polling.
+        """
+        tracker = get_task_tracker()
+        for task_type, provider in self._providers.items():
+            if not provider.deferrable:
+                continue
+            try:
+                running = await tracker.list_tasks(
+                    task_type=task_type, status=TaskStatus.RUNNING.value, limit=None
+                )
+            except Exception:
+                logger.exception("Failed to resume deferred external task polling", extra={"task_type": task_type})
+                continue
+            for task in running:
+                if task.stage == "polling" and task.task_id not in self._poll_timers:
+                    self._schedule_poll(task, provider)
+
+    def _schedule_poll(self, task: TaskRecord, provider: ExternalTaskProvider) -> None:
+        async def poll_later() -> None:
+            try:
+                await asyncio.sleep(provider.poll_interval_seconds)
+                from openviking.storage.queuefs import QueueManager, get_queue_manager
+
+                await get_queue_manager().enqueue(
+                    QueueManager.EXTERNAL_TASK,
+                    {"task_id": task.task_id, "account_id": task.account_id, "user_id": task.user_id},
+                    serial_key=self.queue_serial_key(task),
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception(
+                    "Failed to re-enqueue an external task poll", extra={"task_id": task.task_id}
+                )
+                self._poll_timers.pop(task.task_id, None)
+
+        self._poll_timers[task.task_id] = asyncio.create_task(poll_later())
+
+    def _defer_poll(self, task: TaskRecord, provider: ExternalTaskProvider) -> bool:
+        """Release the queue slot while the remote side works.
+
+        Returns False for a provider that cannot be deferred; the caller then keeps
+        waiting in the slot as before.
+        """
+        if not provider.deferrable:
+            return False
+        if task.task_id not in self._poll_timers:
+            self._schedule_poll(task, provider)
+        return True
+
+    async def _admit(self, task: TaskRecord, provider: ExternalTaskProvider) -> bool:
+        """Hold a new submission while its account already runs its share of remote work."""
+        if not provider.deferrable or self._max_in_flight_per_account <= 0:
+            return True
+        running = await get_task_tracker().list_tasks(
+            task_type=task.task_type, status=TaskStatus.RUNNING.value, account_id=task.account_id, limit=None
+        )
+        return sum(1 for item in running if item.stage == "polling") < self._max_in_flight_per_account
 
     def _release(self, task: TaskRecord) -> None:
         key = self._serialization_key(task)
@@ -577,6 +652,8 @@ class ExternalTaskService:
                 self._owners.setdefault(key, set()).add(task_id)
             self._executing.add(task_id)
             claimed = True
+            # A deferred poll has been picked up; the next wait schedules a fresh one.
+            self._poll_timers.pop(task_id, None)
             auth = await self._task_auth(task_id, account_id, user_id)
             task.auth = auth
             terminal = auth.get("external_terminal_snapshot")
@@ -647,6 +724,13 @@ class ExternalTaskService:
             stage="polling" if external_task_id else "submitting",
         )
         snapshot = None
+        if external_task_id is None and not await self._admit(task, provider):
+            # The account is at its cap: wait outside the queue slot instead of holding it.
+            await tracker.patch_task(
+                task_id, TaskPatch(stage="queued"), account_id=account_id, user_id=user_id
+            )
+            self._defer_poll(task, provider)
+            return
         if external_task_id is None:
             try:
                 external_task_id = await self._retry(
@@ -708,6 +792,8 @@ class ExternalTaskService:
                     ) from exc
                 raise
             if finished:
+                return
+            if self._defer_poll(task, provider):
                 return
             await asyncio.sleep(provider.poll_interval_seconds)
 
