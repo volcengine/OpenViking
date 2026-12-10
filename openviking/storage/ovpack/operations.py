@@ -1521,6 +1521,7 @@ async def restore_ovpack(
             )
 
         manifest_entries = manifest_entries_by_path(manifest)
+        restore_type(manifest)
         backup_scopes = backup_scopes_from_manifest(manifest, manifest_entries)
         members = validated_import_members(infolist, base_name, root_uri)
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
@@ -1908,6 +1909,7 @@ async def restore_ovpack_bundle(
             "Only backup ovpack packages can be restored with ov restore or the restore API",
             details={"root": base_name},
         )
+    restore_type(bundle_manifest)
     backup_scopes = backup_scopes_from_bundle_manifest(bundle_manifest)
     selected_type = restore_type(bundle_manifest, backup_type, data_options)
     part_resolver = resolve_part or _local_dir_part_resolver(
