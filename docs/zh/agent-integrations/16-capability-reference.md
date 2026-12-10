@@ -607,6 +607,7 @@ OpenClaw 保留 `openclaw.json` 及自身环境变量，不读取 `ovcli.conf` �
 - `OPENVIKING_WRITE_PATH_ASYNC`：写入可以在后台完成的宿主，即[宿主事件参考](#host-events)中“写入可脱离进程”为“是”的宿主。
 - `OPENVIKING_RECALL_COMPRESS=client`：Claude Code 和 Codex。`server` 和 `auto` 适用于[召回摘要](#召回摘要)中列出的所有集成。
 - `OPENVIKING_SEAL_SECRETS`（`sealSecrets`）：Claude Code 和 pi，见 [Claude Code 的封存密钥](./02-claude-code.md#seal-secrets)和 [pi 的封存密钥](./11-pi.md#seal-secrets)。
+- 额外召回目录相关设置（`OPENVIKING_RECALL_EXTRA_SCOPE_URI`、`OPENVIKING_RECALL_EXTRA_SCOPE_LIMIT`、`OPENVIKING_RECALL_EXTRA_SCOPE_MIN_SCORE`）：所有基于共享插件代码的集成，以及 Hermes 外部插件；见[调整召回延迟](./19-recall-tuning.md#从额外目录召回)。
 - 工作区及 `ovcli.conf` plugin 配置层适用于编码宿主。OpenClaw、Hermes 和 magpie 将自身设置映射到 flow；共享生命周期不意味着宿主支持所有共享环境变量。
 
 <a id="_3-7-additional-ux-comparison"></a>

@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 import openviking.server.mcp_endpoint as mcp_endpoint
+from openviking.retrieve.context_assembler import AssembleResult, ExtraScope
 from openviking.server.dependencies import set_service
 from openviking.server.identity import RequestContext, Role
 from openviking_cli.exceptions import InvalidArgumentError
@@ -27,6 +28,7 @@ CONTEXT_ONLY_ARGS = {
     "detail_by_category": {"events": "full"},
     "dedup_turns": 3,
     "exclude_uris": ["viking://user/test_user/memories/secret.md"],
+    "extra_scopes": [{"target_uri": "viking://user/test_user/memories", "limit": 5}],
     "peer_scope": "actor",
     "other_peer_penalty": 0.5,
     "other_peer_penalties": {"events": 0.5},
@@ -163,6 +165,59 @@ async def test_context_mode_still_refuses_list_only_arguments():
         await mcp_endpoint.search(
             query="anything", mode="context", target_uri="viking://user/test_user"
         )
+
+
+@pytest.mark.asyncio
+async def test_context_mode_validates_and_forwards_extra_scopes(monkeypatch):
+    captured = {}
+
+    async def fake_assemble_context(*, service, ctx, params):
+        del service, ctx
+        captured["params"] = params
+        return AssembleResult(entries=[], rendered="scoped context", digest="")
+
+    monkeypatch.setattr(mcp_endpoint, "assemble_context", fake_assemble_context)
+    result = await mcp_endpoint.search(
+        query="notes",
+        mode="context",
+        extra_scopes=[
+            {"type": "SHARED_DOCS", "target_uri": "viking://~/team-notes", "limit": 5, "min_score": 0.2},
+            {"target_uri": "viking://user/test_user/other-notes"},
+        ],
+    )
+
+    assert result == "scoped context"
+    assert captured["params"].extra_scopes == [
+        ExtraScope(
+            target_uri="viking://user/test_user/team-notes",
+            limit=5,
+            min_score=0.2,
+            type="SHARED_DOCS",
+        ),
+        ExtraScope(
+            target_uri="viking://user/test_user/other-notes",
+            limit=3,
+            min_score=0.2,
+            type="",
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scopes",
+    [
+        [{"target_uri": "viking://~/team-notes", "limit": 0}],
+        [{"target_uri": "viking://~/team-notes", "limit": 11}],
+        [{"target_uri": "viking://~/team-notes", "limit": 5, "source": "ops"}],
+        [{"target_uri": "   ", "limit": 5}],
+        [{"target_uri": "viking://~/team-notes", "limit": 5, "min_score": 1.5}],
+        [{"target_uri": "viking://~/team-notes", "limit": 5}] * 6,
+    ],
+)
+async def test_context_mode_rejects_malformed_extra_scopes(scopes):
+    with pytest.raises(InvalidArgumentError):
+        await mcp_endpoint.search(query="notes", mode="context", extra_scopes=scopes)
 
 
 @pytest.mark.asyncio

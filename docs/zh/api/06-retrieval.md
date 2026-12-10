@@ -726,7 +726,7 @@ Agent 插件每轮注入上下文时，过去需要按类型逐个检索、再�
 
 **L0 检索域**：`query`、`image_url`、`context_type`、`limit`、`score_threshold`、`filter`、`tags`、`since`/`until` 以及可选的 `events_time_decay_protection` 与 list 模式一致。`limit` 只约束 quota-free 检索；一旦 `purpose` 或显式 `quotas` 启用分桶检索，各分类配额之和就是候选上限。`target_uri` 在 context 模式下暂不支持（返回 400）；`level` 被忽略，档位由 `detail` 决定。
 
-**可选 Rerank**：开启 `retrieval.apply_rerank_to_context` 且 `rerank` 配置可用时，文本查询每个请求对合并、去重后的候选执行一次 Rerank，以原始 `query` 与各条扩展查询拼接后的文本打分，只由扩展查询召回的命中也按该扩展点明的主题评判。不设配额时为此召回 `2 × limit` 条候选；分桶检索每桶最多重排 `2 × quota` 条，候选不足的桶留出的名额让给其他桶。Skill 以其包摘要参与打分。参与重排的候选 `score` 变为 Rerank 分数，`other_peer_penalty` 仍在其上生效。`score_threshold` 随之改为过滤最终分数而非召回；未指定时，`rerank.threshold` 只过滤模型分数。模型未打分的候选（文本为空或 Rerank 调用失败）保留向量分数。图像查询不执行 Rerank。`stats.rerank` 报告 `used`、`candidates`（送入模型的数量）和 `capped`（被每桶上限排除的数量）
+**可选 Rerank**：开启 `retrieval.apply_rerank_to_context` 且 `rerank` 配置可用时，文本查询每个请求对合并、去重后的候选执行一次 Rerank，以原始 `query` 与各条扩展查询拼接后的文本打分，只由扩展查询召回的命中也按该扩展点明的主题评判。不设配额时为此召回 `2 × limit` 条候选；分桶检索每桶最多重排 `2 × quota` 条，候选不足的桶留出的名额让给其他桶。Skill 以其包摘要参与打分。参与重排的候选 `score` 变为 Rerank 分数，`other_peer_penalty` 仍在其上生效。`score_threshold` 随之改为过滤最终分数而非召回；未指定时，`rerank.threshold` 只过滤模型分数。模型未打分的候选（文本为空或 Rerank 调用失败）保留向量分数。图像查询不执行 Rerank。`stats.rerank` 报告 `used`、`candidates`（送入模型的数量）和 `capped`（被每桶上限排除的数量）。每个 `extra_scopes` 作用域加入同一次 Rerank 调用，并按各自的阈值（`min_score`，缺省为请求的 `score_threshold`）过滤
 
 **L1 查询理解**
 
@@ -746,6 +746,7 @@ Agent 插件每轮注入上下文时，过去需要按类型逐个检索、再�
 | `detail` | `abstract` \| `overview` \| `full` \| object | None | 为每条结果请求同一个起始档和最高档；请求档不可用或装不进预算时仍逐档退档而不截断。省略时按类别取默认档（见下）。也可传按类别的对象，如 `{"events":"overview","preferences":"abstract"}`，未列出的类别仍取默认档。`"auto"` 是已废弃的写法，等价于省略 |
 | `dedup_turns` | int | 0 | 跨轮冷却轮数，需要 `session_id`；账本存在 `{session_uri}/.recall_log.json` |
 | `exclude_uris` | string[] | [] | 无状态去重兜底，最多 200 条，与 `dedup_turns` 取并集。目录 URI 会排除整棵子树；只想排除已返回的目录节点本身时，回传它的 `.abstract.md` 和 `.overview.md` URI；`dedup_turns` 只冷却原样返回过的 URI |
+| `extra_scopes` | object[] | [] | 最多 5 个附加作用域，每项为 `{"target_uri", "limit", "min_score"}`；语义见下方「附加作用域」规则 |
 | `peer_scope` | `actor` \| `all` | `all` | `actor` 排除其他 peer，但仍保留全局、User 自有和当前 Actor Peer 内容 |
 | `other_peer_penalty` | number \| object | 按类型默认值 | 对其他 peer 结果施加的分数折损 |
 
@@ -770,6 +771,7 @@ Agent 插件每轮注入上下文时，过去需要按类型逐个检索、再�
   | 目录命中 | 概览档 | 概览档 | 目录条目读取 `.overview.md`，不展开整个子树。skill 包命中除外：它们归一到 `<包根>/SKILL.md`，按上面的文件档位处理 |
 
 - **Skill 包**：一个包的每个文件、每层目录各存一条向量记录，它们在配额生效之前先合并成一条——不管命中的是包里哪个文件，每个包只出一条 entry、只占一个名额。这条 entry 的 `uri` 是 `<包根>/SKILL.md`，和 `/skills/find` 返回的 `skill_md_uri` 是同一条路径，正文是包自己的摘要；包的摘要还没生成时退成裸 `uri`，不拿命中的那个文件的摘要顶替。因此 `dedup_turns` 是按包冷却的：某个包以摘要档或更深的档位注入过之后，冷却窗口内命中包里任何文件都会被排除
+- **附加作用域（`extra_scopes`）**：每个作用域在自己的 `target_uri` 上独立检索——每条规划查询一次搜索，遵循请求的 `filter` 和上文的去重规则——并使用自己的 `limit`（1–10），因此作用域条目不占用分类配额，分类条目也不占用作用域的名额。`min_score`（0–1）只对该作用域生效；缺省时作用域沿用请求的 `score_threshold`，有 Rerank 时两者都过滤重排后的分数，各作用域的候选加入同一次 Rerank 调用。分类或 quota-free 结果已经交付的 URI 不会重复交付——以分类条目为准，同一条规则也避免两个作用域交付同一个 URI。`dedup_turns`、`exclude_uris` 和预置目录规则对作用域条目同样生效。`stats.extra_scopes` 按作用域报告 `target_uri`、`limit`、`min_score`、`searched`（命中条数）和 `selected`（最终保留条数），且只在请求携带作用域时出现；某个作用域检索失败时记入 `stats.retrieval_errors`，不会让整个请求失败
 - **保底**：每条结果至少给出 `uri`。记忆类摘要缺失或超出单条上限时回落到概览档：写入侧把整篇正文存进了摘要标量，所以对记忆类别而言概览档在内容阶梯上位于摘要档*之下*，这次替换披露得更少。而 `resources` / `skills` 的摘要是语义处理生成的短摘要，同样的替换会去读调用方没有请求的正文，因此这两类直接退成裸 `uri`，不向上加深
 - **显式 `detail`**：把该档作为全部结果请求的起点和上限；装不下的条目仍逐档退档而不截断。上述记忆类概览档替换是实际档位唯一可能高于指定档的情况，且仅因为它比指定档携带的内容更少
 - **概览档按来源取骨架**：记忆文件取开头的 `# Summary` 段，代码文件取函数与类签名（复用 `code_outline`），长文档取标题树加首段
@@ -822,7 +824,8 @@ curl -X POST http://localhost:1933/api/v1/search/search \
         "score": 0.45,
         "detail": "full",
         "text": "# Summary\n档位模型改为按类别定义默认档\n...",
-        "origin": "self"
+        "origin": "self",
+        "tags": []
       },
       {
         "uri": "viking://user/default/memories/entities/software/openviking_fs.md",
@@ -830,7 +833,8 @@ curl -X POST http://localhost:1933/api/v1/search/search \
         "score": 0.43,
         "detail": "abstract",
         "text": "OpenViking FS 存储层……",
-        "origin": "self"
+        "origin": "self",
+        "tags": []
       }
     ],
     "rendered": "<memory uri=\"viking://user/default/memories/events/2026/07/14/tier_design.md\" type=\"events\" score=\"0.45\" detail=\"full\">\n# Summary\n...\n</memory>",
@@ -862,6 +866,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 | `entries[].category` | string | `events`/`entities`/`preferences`/`experiences`/`resources`/`skills`，或 `memories`（四个具名类型之外的内置记忆类型） |
 | `entries[].detail` | string | 实际档位：`full`、`overview`、`abstract` 或 `uri` |
 | `entries[].text` | string | 该档位的正文；`uri` 档为空 |
+| `entries[].tags` | string[] | 命中携带的严格小写 `k=v` 检索标签；没有标签时为 `[]` |
 | `rendered` | string | 扁平 XML 上下文块，可直接注入；重写返回 `no_relevant` 时为空 |
 | `digest` | string | 重写成功时的摘要；失败或压缩器判定无相关记忆时为空字符串 |
 | `stats` | object | 预算用量、档位分布、扩展与重写状态（`off`、`ok`、`no_relevant`、`failed` 或 `timeout`）、去重账本状态；某个检索域失败时附带 `retrieval_errors`，用于区分「检索坏了」和「确实没有相关记忆」；请求应用了 context Rerank 时附带 `rerank` |
@@ -876,6 +881,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 - `mode="list"` 下显式携带任何 context 专用参数 → 400
 - `mode="context"` 下传 `target_uri` → 400
 - `quotas` 出现未知键 → 400
+- `extra_scopes` 某一项超出边界（超过 5 个作用域、`limit` 不在 1–10、`min_score` 不在 0–1、未知键、`target_uri` 为空白）→ 400
 - context 模式下被忽略的字段（`level`、`purpose` 或显式配额生效时的 `limit`）会记录在 `stats.ignored`
 
 ---

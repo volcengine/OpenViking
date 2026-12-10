@@ -23,6 +23,7 @@ from openviking.retrieve.context_assembler.models import AssembledEntry
 from openviking.retrieve.context_assembler.params import (
     OTHER_MEMORY_CATEGORY,
     AssembleParams,
+    ExtraScope,
     normalize_detail,
     normalize_penalties,
     normalize_quotas,
@@ -1363,6 +1364,55 @@ async def test_context_rerank_scores_against_the_expanded_queries_once(monkeypat
     assert _scored(result) == [("redis.md", 0.9)]
 
 
+async def test_flat_mode_cuts_to_limit_across_planned_queries(monkeypatch):
+    planner = SimpleNamespace(
+        get_completion_async=AsyncMock(
+            return_value=json.dumps({"queries": [{"query": "expanded"}]})
+        )
+    )
+    session = _fake_session()
+    session.get_context_for_search = AsyncMock(
+        return_value={"latest_archive_overview": "recent turns"}
+    )
+    monkeypatch.setattr(
+        "openviking.retrieve.context_assembler.expansion.get_openviking_config",
+        lambda: OpenVikingConfig.from_dict({}),
+    )
+
+    finds = []
+
+    async def fake_find(**kwargs):
+        finds.append(kwargs)
+        top = 0.9 if kwargs["query"] == "q" else 0.8
+        return _FakeFindResult(
+            memories=[
+                _hit(
+                    f"{PREFERENCES}/{kwargs['query']}-{i}.md",
+                    top - i * 0.4,
+                    f"{kwargs['query']} {i}",
+                )
+                for i in range(2)
+            ]
+        )
+
+    service = SimpleNamespace(
+        search=SimpleNamespace(find=fake_find),
+        fs=SimpleNamespace(read_visible=None),
+        sessions=SimpleNamespace(get=AsyncMock(return_value=session)),
+        viking_fs=None,
+        vlm_resolver=SimpleNamespace(get_query_planner=AsyncMock(return_value=planner)),
+    )
+
+    result = await _assemble_flat(service, session_id="s1")
+
+    assert result.stats["planned_queries"] == ["q", "expanded"]
+    # Every planned query recalls up to `limit` hits, and flat mode still
+    # serves at most `limit` of them: the two best across both queries.
+    assert [entry.uri.rsplit("/", 1)[-1] for entry in result.entries] == ["q-0.md", "expanded-0.md"]
+    assert result.stats["candidates"] == 2
+    assert "rerank" not in result.stats
+
+
 async def _async_value(value):
     return value
 
@@ -1577,3 +1627,399 @@ async def test_context_rerank_keeps_the_other_peer_penalty():
     )
 
     assert [(entry.uri, entry.score) for entry in result.entries] == [(own, 0.85)]
+
+
+SCOPE_TARGET = "viking://resources/team-notes"
+
+
+def _scope_service(scope_hits, finds=None, *, bucket_hits=None):
+    """Answers the scope target with ``scope_hits`` and category targets with ``bucket_hits``."""
+
+    async def fake_find(**kwargs):
+        if finds is not None:
+            finds.append(kwargs)
+        if kwargs["target_uri"] == SCOPE_TARGET:
+            return _FakeFindResult(memories=list(scope_hits))
+        return _FakeFindResult(resources=list(bucket_hits or []))
+
+    return SimpleNamespace(
+        search=SimpleNamespace(find=fake_find),
+        fs=SimpleNamespace(read_visible=None),
+        sessions=SimpleNamespace(),
+        viking_fs=None,
+    )
+
+
+async def test_extra_scope_entries_serve_beyond_the_category_quotas():
+    finds = []
+
+    async def fake_find(**kwargs):
+        finds.append(kwargs)
+        target_uri = kwargs["target_uri"]
+        if target_uri == SCOPE_TARGET:
+            return _FakeFindResult(
+                memories=[
+                    {
+                        "uri": f"{SCOPE_TARGET}/{index}.md",
+                        "score": 0.5,
+                        "abstract": f"team note {index}",
+                        "level": 2,
+                    }
+                    for index in range(5)
+                ]
+            )
+        leaf = target_uri.rsplit("/", 1)[-1]
+        if leaf in ("events", "entities", "preferences", "experiences"):
+            count = 2 if leaf == "entities" else 1
+            return _FakeFindResult(
+                memories=[
+                    {
+                        "uri": f"{target_uri}/{index}.md",
+                        "score": 0.9 - index * 0.01,
+                        "abstract": f"{target_uri} {index}",
+                        "level": 2,
+                    }
+                    for index in range(count)
+                ]
+            )
+        if leaf == "resources":
+            return _FakeFindResult(
+                resources=[
+                    {
+                        "uri": f"{target_uri}/doc.md",
+                        "score": 0.8,
+                        "abstract": f"{target_uri} doc",
+                        "level": 2,
+                    }
+                ]
+            )
+        return _FakeFindResult()
+
+    async def fake_find_skills(**kwargs):
+        skills = []
+        for root in kwargs["target_uri"]:
+            scope = "agent" if root.startswith("viking://agent/") else "user"
+            skills.append(
+                {
+                    "uri": f"{root}/{scope}-skill/scripts/run.py",
+                    "score": 0.7,
+                    "abstract": f"{scope} script",
+                    "level": 2,
+                }
+            )
+        return _FakeFindResult(skills=skills)
+
+    async def fake_read(uri, **kwargs):
+        del kwargs
+        return f"# Summary\n{uri}"
+
+    async def fake_abstract(uri, **kwargs):
+        del kwargs
+        return f"name: {uri.rstrip('/').rsplit('/', 1)[-1]}"
+
+    service = SimpleNamespace(
+        search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
+        fs=SimpleNamespace(read_visible=fake_read, abstract=fake_abstract),
+        sessions=SimpleNamespace(),
+        viking_fs=None,
+    )
+    result = await assemble_context(
+        service=service,
+        ctx=_ctx(),
+        params=AssembleParams(
+            query="notes",
+            purpose="coding",
+            peer_scope="actor",
+            max_tokens=10000,
+            extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=5, type="SHARED_DOCS")],
+        ),
+    )
+
+    scope_calls = [call for call in finds if call["target_uri"] == SCOPE_TARGET]
+    assert len(scope_calls) == 1
+    assert scope_calls[0]["limit"] == 5
+    uris = [entry.uri for entry in result.entries]
+    assert all(f"{SCOPE_TARGET}/{index}.md" in uris for index in range(5))
+    assert len(result.entries) == 15
+    assert Counter(entry.category for entry in result.entries)["resources"] == 8
+    assert result.stats["quotas"]["resources"] == 3
+    by_uri = {entry.uri: entry for entry in result.entries}
+    assert by_uri[f"{SCOPE_TARGET}/0.md"].scope_type == "SHARED_DOCS"
+    assert by_uri[f"{SCOPE_TARGET}/0.md"].to_dict()["scope_type"] == "SHARED_DOCS"
+    assert "extra_scopes" not in result.stats
+
+
+async def test_extra_scope_min_score_filters_scope_hits():
+    finds = []
+    scope_hits = [
+        {"uri": f"{SCOPE_TARGET}/strong.md", "score": 0.95, "abstract": "strong", "level": 2},
+        {"uri": f"{SCOPE_TARGET}/weak.md", "score": 0.85, "abstract": "weak", "level": 2},
+    ]
+
+    async def fake_find(**kwargs):
+        finds.append(kwargs)
+        if kwargs["target_uri"] == SCOPE_TARGET:
+            threshold = kwargs["score_threshold"]
+            kept = [hit for hit in scope_hits if threshold is None or hit["score"] > threshold]
+            return _FakeFindResult(memories=kept)
+        return _FakeFindResult()
+
+    service = SimpleNamespace(
+        search=SimpleNamespace(find=fake_find),
+        fs=SimpleNamespace(read_visible=None),
+        sessions=SimpleNamespace(),
+        viking_fs=None,
+    )
+    result = await assemble_context(
+        service=service,
+        ctx=_ctx(),
+        params=AssembleParams(
+            query="notes",
+            peer_scope="actor",
+            extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=5, min_score=0.9)],
+        ),
+    )
+
+    scope_calls = [call for call in finds if call["target_uri"] == SCOPE_TARGET]
+    assert {call["score_threshold"] for call in scope_calls} == {0.9}
+    assert [entry.uri for entry in result.entries] == [f"{SCOPE_TARGET}/strong.md"]
+
+
+async def test_extra_scope_min_score_admits_hits_below_the_request_threshold():
+    finds = []
+    category_hit = {"uri": f"{USER_ROOT}/resources/near.md", "score": 0.3, "abstract": "near"}
+
+    async def fake_find(**kwargs):
+        finds.append(kwargs)
+        threshold = kwargs["score_threshold"] or 0.0
+        if kwargs["target_uri"] == SCOPE_TARGET:
+            low = {"uri": f"{SCOPE_TARGET}/low.md", "score": 0.25, "abstract": "low note"}
+            return _FakeFindResult(memories=[low] if low["score"] > threshold else [])
+        return _FakeFindResult(memories=[category_hit] if category_hit["score"] > threshold else [])
+
+    service = SimpleNamespace(
+        search=SimpleNamespace(find=fake_find),
+        fs=SimpleNamespace(read_visible=None),
+        sessions=SimpleNamespace(),
+        viking_fs=None,
+    )
+    result = await assemble_context(
+        service=service,
+        ctx=_ctx(),
+        params=AssembleParams(
+            query="notes",
+            score_threshold=0.35,
+            peer_scope="actor",
+            extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=5, min_score=0.2)],
+        ),
+    )
+
+    by_target = {call["target_uri"]: call["score_threshold"] for call in finds}
+    assert by_target[""] == 0.35
+    assert by_target[SCOPE_TARGET] == 0.2
+    assert [entry.uri for entry in result.entries] == [f"{SCOPE_TARGET}/low.md"]
+
+
+async def test_a_scope_hit_already_served_by_a_category_bucket_is_dropped():
+    shared = f"{SCOPE_TARGET}/shared.md"
+    service = _scope_service(
+        [{"uri": shared, "score": 0.6, "abstract": "scope copy", "level": 2}],
+        bucket_hits=[{"uri": shared, "score": 0.9, "abstract": "bucket copy", "level": 2}],
+    )
+
+    result = await assemble_context(
+        service=service,
+        ctx=_ctx(),
+        params=AssembleParams(
+            query="notes",
+            quotas={"resources": 3},
+            peer_scope="actor",
+            extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=5)],
+        ),
+    )
+
+    served = {entry.uri: entry.score for entry in result.entries}
+    assert served == {shared: 0.9}
+    assert result.entries[0].scope_type == ""
+
+
+async def test_extra_scope_drops_caller_excluded_uris():
+    scope_hits = [
+        {"uri": f"{SCOPE_TARGET}/secret.md", "score": 0.9, "abstract": "secret", "level": 2},
+        {"uri": f"{SCOPE_TARGET}/kept.md", "score": 0.8, "abstract": "kept", "level": 2},
+    ]
+    service = _scope_service(scope_hits)
+
+    result = await assemble_context(
+        service=service,
+        ctx=_ctx(),
+        params=AssembleParams(
+            query="notes",
+            peer_scope="actor",
+            exclude_uris=[f"{SCOPE_TARGET}/secret.md"],
+            extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=5)],
+        ),
+    )
+
+    assert [entry.uri for entry in result.entries] == [f"{SCOPE_TARGET}/kept.md"]
+    assert result.stats["excluded"] == 1
+
+
+async def test_extra_scope_drops_ledger_cooled_uris(monkeypatch):
+    cooled_uri = f"{SCOPE_TARGET}/served.md"
+    scope_hits = [
+        {"uri": cooled_uri, "score": 0.9, "abstract": "served", "level": 2},
+        {"uri": f"{SCOPE_TARGET}/kept.md", "score": 0.8, "abstract": "kept", "level": 2},
+    ]
+
+    class _Ledger:
+        status = "on"
+        turn = 1
+
+        def cooled_uris(self):
+            return {cooled_uri}
+
+        async def record(self, entries):
+            _ = entries
+
+    async def fake_load(**kwargs):
+        _ = kwargs
+        return _Ledger()
+
+    monkeypatch.setattr(pipeline_module.RecallLedger, "load", staticmethod(fake_load))
+    service = _scope_service(scope_hits)
+
+    result = await assemble_context(
+        service=service,
+        ctx=_ctx(),
+        params=AssembleParams(
+            query="notes",
+            peer_scope="actor",
+            extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=5)],
+        ),
+    )
+
+    assert [entry.uri for entry in result.entries] == [f"{SCOPE_TARGET}/kept.md"]
+    assert result.stats["excluded"] == 1
+
+
+async def test_extra_scope_reranks_once_with_its_own_threshold():
+    finds = []
+    flat_hits = [
+        {"uri": f"{PREFERENCES}/a.md", "score": 0.9, "abstract": "text a", "level": 2},
+        {"uri": f"{PREFERENCES}/b.md", "score": 0.8, "abstract": "text b", "level": 2},
+    ]
+    scope_hits = [
+        {"uri": f"{SCOPE_TARGET}/one.md", "score": 0.7, "abstract": "scope one", "level": 2},
+        {"uri": f"{SCOPE_TARGET}/two.md", "score": 0.6, "abstract": "scope two", "level": 2},
+    ]
+
+    async def fake_find(**kwargs):
+        finds.append(kwargs)
+        if kwargs["target_uri"] == SCOPE_TARGET:
+            return _FakeFindResult(memories=list(scope_hits[: kwargs["limit"]]))
+        return _FakeFindResult(memories=list(flat_hits[: kwargs["limit"]]))
+
+    service = SimpleNamespace(
+        search=SimpleNamespace(find=fake_find),
+        fs=SimpleNamespace(read_visible=None),
+        sessions=SimpleNamespace(),
+        viking_fs=None,
+    )
+    client = _FakeRerankClient({"text a": 0.5, "text b": 0.45, "scope one": 0.3, "scope two": 0.15})
+
+    result = await _assemble_flat(
+        _rerank_service(service, client),
+        extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=2, min_score=0.2)],
+    )
+
+    assert len(client.calls) == 1
+    assert client.calls[0] == ("q", ["text a", "text b", "scope one", "scope two"])
+    scope_calls = [call for call in finds if call["target_uri"] == SCOPE_TARGET]
+    assert {call["score_threshold"] for call in scope_calls} == {None}
+    # "scope two" clears rerank.threshold (0.1) but not the scope's min_score.
+    assert _scored(result) == [("a.md", 0.5), ("b.md", 0.45), ("one.md", 0.3)]
+    assert result.stats["rerank"] == {"used": True, "candidates": 4, "capped": 0}
+
+
+async def test_scope_min_score_serves_a_shared_page_the_bucket_threshold_rejects():
+    shared = f"{SCOPE_TARGET}/shared.md"
+    bucket_hits = [
+        {"uri": shared, "score": 0.9, "abstract": "shared page", "level": 2},
+        {"uri": f"{USER_ROOT}/resources/r1.md", "score": 0.8, "abstract": "bucket one", "level": 2},
+        {"uri": f"{USER_ROOT}/resources/r2.md", "score": 0.7, "abstract": "bucket two", "level": 2},
+    ]
+    scope_hits = [
+        {"uri": shared, "score": 0.9, "abstract": "shared page", "level": 2},
+        {"uri": f"{SCOPE_TARGET}/s2.md", "score": 0.5, "abstract": "scope two", "level": 2},
+    ]
+
+    async def fake_find(**kwargs):
+        if kwargs["target_uri"] == SCOPE_TARGET:
+            return _FakeFindResult(memories=list(scope_hits))
+        return _FakeFindResult(resources=list(bucket_hits))
+
+    service = SimpleNamespace(
+        search=SimpleNamespace(find=fake_find),
+        fs=SimpleNamespace(read_visible=None),
+        sessions=SimpleNamespace(),
+        viking_fs=None,
+    )
+    client = _FakeRerankClient(
+        {"shared page": 0.3, "bucket one": 0.9, "bucket two": 0.8, "scope two": 0.5}
+    )
+
+    result = await _assemble_flat(
+        _rerank_service(service, client),
+        quotas={"resources": 3},
+        score_threshold=0.35,
+        extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=5, min_score=0.2)],
+    )
+
+    # One rerank call over the four distinct candidates; the shared page is
+    # pooled once even though both groups recalled it.
+    assert client.calls == [("q", ["shared page", "bucket one", "bucket two", "scope two"])]
+    served = {entry.uri: entry.score for entry in result.entries}
+    assert served == {
+        shared: 0.3,
+        f"{USER_ROOT}/resources/r1.md": 0.9,
+        f"{USER_ROOT}/resources/r2.md": 0.8,
+        f"{SCOPE_TARGET}/s2.md": 0.5,
+    }
+    # 0.3 sits below the request threshold 0.35 governing the resources bucket
+    # and above the scope's min_score 0.2, so the scope serves the page the
+    # bucket rejected.
+    assert result.stats["rerank"] == {"used": True, "candidates": 4, "capped": 0}
+
+
+async def test_a_failed_extra_scope_find_is_reported_not_fatal():
+    events = f"{USER_ROOT}/memories/events"
+
+    async def fake_find(**kwargs):
+        if kwargs["target_uri"] == SCOPE_TARGET:
+            raise RuntimeError("scope embedder unavailable")
+        if kwargs["target_uri"].endswith("/events"):
+            return _FakeFindResult(
+                memories=[{"uri": f"{events}/e.md", "score": 0.8, "abstract": "event", "level": 2}]
+            )
+        return _FakeFindResult()
+
+    service = SimpleNamespace(
+        search=SimpleNamespace(find=fake_find),
+        fs=SimpleNamespace(read_visible=None),
+        sessions=SimpleNamespace(),
+        viking_fs=None,
+    )
+    result = await assemble_context(
+        service=service,
+        ctx=_ctx(),
+        params=AssembleParams(
+            query="notes",
+            quotas={"events": 1},
+            peer_scope="actor",
+            extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=3)],
+        ),
+    )
+
+    assert [entry.uri for entry in result.entries] == [f"{events}/e.md"]
+    assert result.stats["retrieval_errors"] == ["RuntimeError: scope embedder unavailable"]

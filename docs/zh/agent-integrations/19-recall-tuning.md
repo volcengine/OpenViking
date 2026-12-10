@@ -40,3 +40,9 @@ export OPENVIKING_RECALL_COMPRESS=off
 查询扩展、检索和 digest 压缩依次执行。查询扩展默认超时为 5 秒（`retrieval.recall_intent_timeout_s`），digest 默认超时为 30 秒（`retrieval.recall_rewrite_timeout_s`）。
 
 `OPENVIKING_RECALL_CONTEXT_TIMEOUT_MS` 或 `plugin.recallContextTimeoutMs` 控制客户端等待整个 context 请求的上限。未设置时沿用插件的普通超时；请求带 session 且未将 query expansion 设为 `off` 时至少 15 秒，请求 digest 时至少 45 秒。自定义值应高于该请求会用到的服务端超时，并低于宿主 hook 的超时；客户端提前结束会丢失整个响应。
+
+### 从额外目录召回
+
+`OPENVIKING_RECALL_EXTRA_SCOPES` 或 `plugin.recallExtraScopes` 用于在常规召回之外覆盖额外召回范围（对象数组，每项含可选 `type`、`uri` 及可选 `quota`（默认 `3`，范围 `1`–`10`），例如 `[{"type": "SHARED_DOCS", "uri": "viking://resources/shared-docs/", "quota": 3}]`）。未配置（默认 `null`）时不发送 `extra_scopes`，由服务端/云端代理应用默认策略；显式配为空数组 `[]` 可关闭额外召回；配为非空数组则整体覆盖服务端默认。所有基于共享插件代码的集成和 Hermes 外部插件都读取该配置。
+
+不支持 `extra_scopes` 字段的旧服务端会拒绝一次请求。插件随后去掉该字段重试一次，并把这次降级记录到 `~/.openviking/state/extra-scopes.json`（保留六小时），后续请求不再发送该字段，而不是反复失败。
