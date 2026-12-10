@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class IndexRepairConfig(BaseModel):
-    enabled: bool = False
+    enabled: bool = True
     record_failures: bool = True
     semantic_repair_enabled: bool = False
     dispatch_interval_seconds: float = Field(default=5, ge=5)

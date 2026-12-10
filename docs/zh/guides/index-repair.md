@@ -5,13 +5,13 @@
 
 ## 配置落账和派发
 
-默认开启故障落账，关闭自动派发和语义修复：
+默认开启故障落账和 embedding 自动修复；语义修复需单独开启：
 
 ```json
 {
   "index_repair": {
     "record_failures": true,
-    "enabled": false,
+    "enabled": true,
     "semantic_repair_enabled": false,
     "dispatch_interval_seconds": 5,
     "retry_base_seconds": 30,

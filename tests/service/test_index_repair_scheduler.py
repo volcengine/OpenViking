@@ -50,7 +50,7 @@ async def test_disabled_scheduler_leaves_failure_pending(store):
     async def unexpected(_):
         pytest.fail("Disabled scheduler dispatched")
 
-    scheduler = IndexRepairScheduler(store, IndexRepairConfig(), unexpected)
+    scheduler = IndexRepairScheduler(store, IndexRepairConfig(enabled=False), unexpected)
     assert not await scheduler.run_once()
     assert (await store.list_items())[0].status is RepairStatus.PENDING
 

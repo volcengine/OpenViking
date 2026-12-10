@@ -6,14 +6,14 @@ source incarnation. It does not scan historical content for missing indexes.
 
 ## Configure recording and dispatch
 
-Failure recording is enabled by default. Automatic dispatch and semantic repair
-are disabled by default:
+Failure recording and automatic embedding repair are enabled by default.
+Semantic repair has a separate opt-in switch:
 
 ```json
 {
   "index_repair": {
     "record_failures": true,
-    "enabled": false,
+    "enabled": true,
     "semantic_repair_enabled": false,
     "dispatch_interval_seconds": 5,
     "retry_base_seconds": 30,
