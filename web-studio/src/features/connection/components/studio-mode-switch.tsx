@@ -19,6 +19,7 @@ import {
   PanelsTopLeftIcon,
   UserRoundIcon,
   UsersRoundIcon,
+  WaypointsIcon,
 } from 'lucide-react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -57,9 +58,12 @@ export function StudioModeSwitch({
         index,
     )
   const needsUserKey = managementMode && !hasDataIdentity && users.length === 0
+  const isDevGateway = !managementMode && serverMode === 'dev'
   const label = needsUserKey
     ? t('accountSwitcher:scope.addUserKey')
-    : t(managementMode ? 'modes.enterWorkbench' : 'modes.returnManagement')
+    : isDevGateway
+      ? t('modes.gatewayManagement')
+      : t(managementMode ? 'modes.enterWorkbench' : 'modes.returnManagement')
   const content = (
     <>
       {needsUserKey ? (
@@ -68,6 +72,8 @@ export function StudioModeSwitch({
         <ArrowLeftIcon className="size-4" />
       ) : managementMode ? (
         <PanelsTopLeftIcon className="size-4" />
+      ) : isDevGateway ? (
+        <WaypointsIcon className="size-4" />
       ) : (
         <UsersRoundIcon className="size-4" />
       )}

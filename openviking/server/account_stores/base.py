@@ -7,14 +7,15 @@ from abc import ABC, abstractmethod
 from typing_extensions import deprecated
 
 from openviking.server.account_stores.models import (
-    AccountRestoreOperation,
-    AccountRestoreRecord,
     AccountStateExport,
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
+    GroupCreate,
     GroupSummary,
     TrustedAuthSnapshot,
+    UserCreate,
+    UserRoleChange,
     UsersPage,
     UserSummary,
 )
@@ -28,20 +29,17 @@ class AccountStore(ABC):
         """Whether management writes must be rejected before acquiring locks."""
         return False
 
-    def account_restore_guard(self, account_id: str):
-        """Exclude other restores of this target across provider instances/processes."""
-        from openviking_cli.exceptions import FailedPreconditionError
-
-        raise FailedPreconditionError("Account store does not support serialized restore")
+    @abstractmethod
+    async def create_users(self, account_id: str, users: list[UserCreate]) -> None:
+        """Create at most 100 identities atomically, without credentials."""
 
     @abstractmethod
-    async def restore_batch(
-        self,
-        account_id: str,
-        operation: AccountRestoreOperation,
-        records: list[AccountRestoreRecord],
-    ) -> None:
-        """Apply at most 100 mutations atomically, checking roles against the final state."""
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        """Update at most 100 roles atomically, protecting the last active admin."""
+
+    @abstractmethod
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        """Create at most 100 empty groups atomically."""
 
     @abstractmethod
     async def load(self) -> None: ...

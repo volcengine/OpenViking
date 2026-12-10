@@ -546,3 +546,45 @@ it.each(['connections.switch', 'scope.switchUser'])(
     expect(screen.getAllByRole('option').length).toBeGreaterThan(0)
   },
 )
+
+it('allows switching custom Account and User IDs directly in dev mode', async () => {
+  state.serverMode = 'dev'
+  state.apiKey = ''
+  mount()
+  fireEvent.click(screen.getByRole('button', { name: 'scope.switchAccount' }))
+  fireEvent.change(
+    screen.getByRole('searchbox', { name: 'searchPlaceholder' }),
+    {
+      target: { value: 'sandbox' },
+    },
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'scope.useDevAccount' }))
+  await waitFor(() =>
+    expect(state.switchIdentity).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: 'sandbox',
+        userId: 'alice',
+        apiKey: '',
+      }),
+    ),
+  )
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+  fireEvent.click(screen.getByRole('button', { name: 'scope.switchUser' }))
+  fireEvent.change(
+    screen.getByRole('searchbox', { name: 'scope.searchUsers' }),
+    {
+      target: { value: 'dev-user' },
+    },
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'scope.useTrustedUser' }))
+  await waitFor(() =>
+    expect(state.switchIdentity).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        accountId: 'team-a',
+        userId: 'dev-user',
+        apiKey: '',
+      }),
+    ),
+  )
+})

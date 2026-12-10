@@ -126,6 +126,7 @@ export function StudioLayout({ children }: { children: React.ReactNode }) {
                   showGateway={showGateway}
                   gatewayOnly={isGatewayHost || !canManage}
                   developmentMode={serverMode === 'dev'}
+                  trustedMode={serverMode === 'trusted'}
                 />
               </SidebarContent>
               {service.version ? (

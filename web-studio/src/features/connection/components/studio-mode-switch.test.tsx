@@ -185,12 +185,12 @@ it('retains the Return to Management entry in the workbench', () => {
       .getAttribute('href'),
   ).toBe('/admin')
 })
-it('keeps the Gateway management entry in development mode', () => {
+it('labels the development mode management entry as Gateway', () => {
   mocks.serverMode = 'dev'
   render(<StudioModeSwitch managementMode={false} />)
   expect(
     screen
-      .getByRole('link', { name: 'modes.returnManagement' })
+      .getByRole('link', { name: 'modes.gatewayManagement' })
       .getAttribute('href'),
   ).toBe('/admin')
 })

@@ -7,7 +7,11 @@ import { HomePage } from './page'
 
 const state = vi.hoisted(() => ({
   role: 'user',
+  serverMode: 'api_key',
   apiKey: 'user-key',
+  adminApiKey: 'control-key',
+  accountId: 'workspace',
+  userId: 'alice',
   summary: vi.fn(),
   tokens: vi.fn(),
   commits: vi.fn(),
@@ -16,14 +20,14 @@ const state = vi.hoisted(() => ({
 vi.mock('#/features/connection/hooks/use-app-connection', () => ({
   useAppConnection: () => ({
     connection: {
-      accountId: 'workspace',
+      accountId: state.accountId,
       baseUrl: 'http://service.test',
-      userId: 'alice',
+      userId: state.userId,
       apiKey: state.apiKey,
-      adminApiKey: 'control-key',
+      adminApiKey: state.adminApiKey,
     },
     connectionRole: state.role,
-    serverMode: 'api_key',
+    serverMode: state.serverMode,
   }),
 }))
 vi.mock('#/features/connection/hooks/use-admin-space-headers', () => ({
@@ -47,7 +51,12 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 beforeEach(() => {
+  state.role = 'user'
+  state.serverMode = 'api_key'
   state.apiKey = 'user-key'
+  state.adminApiKey = 'control-key'
+  state.accountId = 'workspace'
+  state.userId = 'alice'
   vi.stubGlobal('matchMedia', () => ({ matches: true }))
 })
 
@@ -98,13 +107,17 @@ it('loads workspace usage with the current account admin data credential', async
 })
 
 it.each([
-  ['admin', ''],
-  ['root', 'root-key'],
-])(
-  'links %s without an account admin data credential to the admin dashboard',
-  (role, apiKey) => {
+  ['api_key', 'admin', '', 'control-key', 'alice'],
+  ['api_key', 'root', 'root-key', 'control-key', 'alice'],
+  ['trusted', 'root', '', 'trusted-root-key', ''],
+] as const)(
+  'links %s %s without a data identity to the admin dashboard',
+  (serverMode, role, apiKey, adminApiKey, userId) => {
+    state.serverMode = serverMode
     state.role = role
     state.apiKey = apiKey
+    state.adminApiKey = adminApiKey
+    state.userId = userId
     renderUsage()
 
     expect(screen.getByText('personalUsageManagementScope')).toBeTruthy()
@@ -116,5 +129,26 @@ it.each([
     expect(state.summary).not.toHaveBeenCalled()
     expect(state.tokens).not.toHaveBeenCalled()
     expect(state.commits).not.toHaveBeenCalled()
+  },
+)
+
+it.each([
+  ['dev', 'root', '', 7],
+  ['trusted', 'admin', 'trusted-root-key', 31],
+] as const)(
+  'loads workspace usage in %s mode without a User API key',
+  async (serverMode, role, adminApiKey, total) => {
+    state.serverMode = serverMode
+    state.role = role
+    state.apiKey = ''
+    state.adminApiKey = adminApiKey
+    state.summary.mockResolvedValue({ context_counts: { total } })
+    state.tokens.mockResolvedValue({ items: [] })
+    state.commits.mockResolvedValue({ items: [] })
+    renderUsage()
+
+    expect(screen.getByRole('heading', { name: 'workspaceUsage' })).toBeTruthy()
+    expect(await screen.findByText(String(total))).toBeTruthy()
+    expect(state.summary).toHaveBeenCalledWith(undefined)
   },
 )
