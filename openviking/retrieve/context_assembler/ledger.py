@@ -25,8 +25,8 @@ LEDGER_VERSION = 1
 MAX_LEDGER_URIS = 500
 
 
-def _record_turn(record: Any) -> Optional[int]:
-    """Turn a stored record was written at, or ``None`` when it is unusable.
+def _record_turn(record: Any, key: str = "turn") -> Optional[int]:
+    """Turn stored under ``key`` in a record, or ``None`` when it is unusable.
 
     The ledger is a file on disk: a half-written or hand-edited record must
     degrade to "no dedup for that URI", never fail the request that reads it.
@@ -34,25 +34,13 @@ def _record_turn(record: Any) -> Optional[int]:
     if not isinstance(record, dict):
         return None
     try:
-        return int(record.get("turn", 0))
+        return int(record.get(key, 0))
     except (TypeError, ValueError):
         return None
 
 
-def _resolve_turn(session: Any) -> int:
-    """Monotonic message counter used as the turn clock."""
-    meta = getattr(session, "meta", None)
-    total = getattr(meta, "total_message_count", None) if meta is not None else None
-    live = len(getattr(session, "messages", None) or [])
-    try:
-        total_int = int(total) if total is not None else 0
-    except (TypeError, ValueError):
-        total_int = 0
-    return max(total_int, live)
-
-
 class RecallLedger:
-    """Turn-distance cooldown over URIs already served in this session."""
+    """Recall-distance cooldown over URIs already served in this session."""
 
     def __init__(
         self,
@@ -94,7 +82,7 @@ class RecallLedger:
             service=service,
             ctx=ctx,
             session_uri=session_uri,
-            turn=_resolve_turn(session),
+            turn=0,
             dedup_turns=dedup_turns,
         )
         try:
@@ -117,6 +105,8 @@ class RecallLedger:
             )
             ledger._data = {}
             ledger.status = "new"
+        # The clock counts recalls: each one runs one past the last persisted.
+        ledger._turn = (_record_turn(ledger._data, "updated_turn") or 0) + 1
         return ledger
 
     @property
@@ -128,26 +118,36 @@ class RecallLedger:
         return entries if isinstance(entries, dict) else {}
 
     def cooled_uris(self) -> Set[str]:
-        """URIs served within the last ``dedup_turns`` turns."""
+        """URIs served by any of the previous ``dedup_turns`` recalls."""
         cooled: Set[str] = set()
         for uri, record in self._entries().items():
             served_turn = _record_turn(record)
             if served_turn is None or served_turn > self._turn:
-                # Archive rotation reset the clock; treat the record as expired.
+                # Only corrupt data puts a record ahead of the clock; treat it as expired.
                 continue
             if record.get("detail") == "uri":
                 # A bare URI carried no content, so the next turn is free to
                 # serve it again — the entry lost to budget pressure, not to
                 # the reader having already seen it.
                 continue
-            if self._turn - served_turn < self._dedup_turns:
+            if self._turn - served_turn <= self._dedup_turns:
                 cooled.add(str(uri))
         return cooled
 
     async def record(self, entries: Iterable[Any]) -> None:
-        """Upsert served URIs at the current turn; failures are non-fatal."""
+        """Persist the current recall turn and any served URIs.
+
+        Every recall calls this, even one that served nothing, so the clock
+        advances once per request instead of once per appended message.
+        Failures are non-fatal.
+        """
         viking_fs = getattr(self._service, "viking_fs", None)
         if viking_fs is None:
+            return
+        entries = list(entries)
+        if not entries and not self._entries():
+            # Nothing to cool: skip the write, so a cold session creates no file
+            # and an empty recall after a failed read cannot wipe the ledger.
             return
         stored = dict(self._entries())
         for entry in entries:
@@ -158,8 +158,8 @@ class RecallLedger:
 
         keep_from = self._turn - (self._dedup_turns * 4)
         turns = {uri: _record_turn(record) for uri, record in stored.items()}
-        # A record ahead of the clock survived an archive rotation and can never
-        # expire on its own; drop it here rather than let it hold a slot.
+        # A record ahead of the clock (only corrupt data) can never expire on its
+        # own; drop it here rather than let it hold a slot.
         pruned = {
             uri: record
             for uri, record in stored.items()
