@@ -1450,11 +1450,7 @@ class FSService:
         bypass_acl: bool = False,
     ) -> str:
         """Read public content, hiding reserved metadata from memory files.
-
-        Accepts a Viking URI or a 32-char hex vector record id. ``bypass_acl``
-        skips only shared-resource ACL lookups after an upstream check (such as
-        retrieval ``acl_filter``); delegated ``GLOBAL`` scope and namespace
-        isolation are still enforced.
+        Accepts a Viking URI or a 32-char hex vector record id.
         """
         # Resolve id to URI before classify_uri / visible_content which expect
         # a real viking:// URI.
@@ -1497,11 +1493,7 @@ class FSService:
         concurrency: int = 10,
         bypass_acl: bool = False,
     ) -> Dict[str, str]:
-        """Read public content for multiple URIs, loading privacy settings once.
-
-        ``bypass_acl`` skips only shared-resource ACL lookups; delegated
-        ``GLOBAL`` scope and namespace isolation remain enforced.
-        """
+        """Read public content for multiple URIs, loading privacy settings once."""
         unique_uris = [
             uri for uri in dict.fromkeys(uris) if _uri_suffix(uri) not in _KNOWN_BINARY_EXTENSIONS
         ]
