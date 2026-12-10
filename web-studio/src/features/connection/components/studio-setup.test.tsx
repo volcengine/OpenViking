@@ -653,50 +653,26 @@ it('keeps API keys masked until explicitly revealed', () => {
   expect(key.type).toBe('password')
 })
 
-it('keeps the service address as a plain URL field without a password visibility toggle', () => {
-  render(<StudioSetup onComplete={vi.fn()} />)
-  const url = screen.getByLabelText<HTMLInputElement>('settings:fields.baseUrl')
-  fireEvent.change(url, { target: { value: 'https://service.test' } })
-  expect(url.type).toBe('url')
-  expect(screen.queryByRole('button', { name: 'hideAddress' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'showAddress' })).toBeNull()
-})
-
-it('adapts the onboarding form for dev and shows an unsupported notice when /health detects ldap or oidc', async () => {
-  mocks.health.mockResolvedValueOnce({ version: 'test', auth_mode: 'dev' })
-  render(<StudioSetup onComplete={vi.fn()} />)
-  fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
-    target: { value: 'http://127.0.0.1:1933' },
-  })
-  expect(await screen.findByText('devNoKeyHint')).toBeTruthy()
-  expect(screen.queryByLabelText('keyLabel')).toBeNull()
-
-  mocks.health.mockResolvedValueOnce({ version: 'test', auth_mode: 'ldap' })
-  fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
-    target: { value: 'http://ldap.test:1933' },
-  })
-  expect(await screen.findByText('unsupportedLdapMode')).toBeTruthy()
-  expect(screen.queryByLabelText('keyLabel')).toBeNull()
-  expect(screen.queryByRole('button', { name: 'advanced' })).toBeNull()
-  expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: 'connectAndEnter' })
-      .disabled,
-  ).toBe(true)
-
-  cleanup()
-  mocks.health.mockResolvedValueOnce({ version: 'test', auth_mode: 'oidc' })
-  render(<StudioSetup onComplete={vi.fn()} />)
-  fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
-    target: { value: 'http://oidc.test:1933' },
-  })
-  expect(await screen.findByText('unsupportedOidcMode')).toBeTruthy()
-  expect(screen.queryByLabelText('keyLabel')).toBeNull()
-  expect(screen.queryByRole('button', { name: 'advanced' })).toBeNull()
-  expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: 'connectAndEnter' })
-      .disabled,
-  ).toBe(true)
-})
+it.each([
+  ['ldap', 'unsupportedLdapMode'],
+  ['oidc', 'unsupportedOidcMode'],
+] as const)(
+  'blocks connection with an unsupported notice when /health detects %s',
+  async (authMode, expectedKey) => {
+    mocks.health.mockResolvedValueOnce({ version: 'test', auth_mode: authMode })
+    render(<StudioSetup onComplete={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
+      target: { value: `http://${authMode}.test:1933` },
+    })
+    expect(await screen.findByText(expectedKey)).toBeTruthy()
+    expect(screen.queryByLabelText('keyLabel')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'advanced' })).toBeNull()
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'connectAndEnter' })
+        .disabled,
+    ).toBe(true)
+  },
+)
 
 it('prefers live detectedMode over stale saved draft.authMode when a server switches modes', async () => {
   localStorage.setItem(

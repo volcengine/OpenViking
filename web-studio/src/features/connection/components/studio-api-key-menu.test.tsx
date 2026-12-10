@@ -137,7 +137,6 @@ it('hides the API Key menu in dev mode', () => {
   state.connection.adminApiKey = ''
   const { container } = render(<StudioApiKeyMenu managementMode={false} />)
   expect(container.innerHTML).toBe('')
-  expect(screen.queryByRole('button', { name: 'apiKey.title' })).toBeNull()
 })
 
 it('shows the trusted Root key title and label in trusted mode', () => {

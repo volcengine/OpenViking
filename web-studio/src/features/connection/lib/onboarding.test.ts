@@ -665,57 +665,26 @@ it('exposes the verified trusted control connection when initial data verificati
 })
 
 it.each([
-  ['ldap', 'unsupportedLdapMode'],
-  ['oidc', 'unsupportedOidcMode'],
+  ['ldap', '', 'unsupportedLdapMode', false],
+  ['oidc', 'some-key', 'unsupportedOidcMode', true],
 ] as const)(
   'rejects %s servers with a clear unsupported auth mode error',
-  async (authMode, expectedCode) => {
-    get.mockResolvedValueOnce({
-      data: {
-        version: 'test',
-        auth_mode: authMode,
-      },
-    })
-    await expect(
-      verifyStudioSetup(
-        {
-          ...draft,
-          apiKey: '',
-          adminApiKey: '',
-        },
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow(expectedCode)
-  },
-)
-
-it.each([
-  ['ldap', 'unsupportedLdapMode'],
-  ['oidc', 'unsupportedOidcMode'],
-] as const)(
-  'surfaces unsupported %s mode instead of raw 401 when an API key is submitted',
-  async (authMode, expectedCode) => {
-    get
-      .mockRejectedValueOnce(
+  async (authMode, apiKey, expectedCode, failInitialHealthWith401) => {
+    if (failInitialHealthWith401) {
+      get.mockRejectedValueOnce(
         new OvClientError({
           code: 'Unauthorized',
           statusCode: 401,
           message: 'Unauthorized',
         }),
       )
-      .mockResolvedValueOnce({
-        data: {
-          version: 'test',
-          auth_mode: authMode,
-        },
-      })
+    }
+    get.mockResolvedValueOnce({
+      data: { version: 'test', auth_mode: authMode },
+    })
     await expect(
       verifyStudioSetup(
-        {
-          ...draft,
-          apiKey: 'some-key',
-          adminApiKey: '',
-        },
+        { ...draft, apiKey, adminApiKey: '' },
         new AbortController().signal,
       ),
     ).rejects.toThrow(expectedCode)

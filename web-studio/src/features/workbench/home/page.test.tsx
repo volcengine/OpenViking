@@ -107,13 +107,17 @@ it('loads workspace usage with the current account admin data credential', async
 })
 
 it.each([
-  ['admin', ''],
-  ['root', 'root-key'],
-])(
-  'links %s without an account admin data credential to the admin dashboard',
-  (role, apiKey) => {
+  ['api_key', 'admin', '', 'control-key', 'alice'],
+  ['api_key', 'root', 'root-key', 'control-key', 'alice'],
+  ['trusted', 'root', '', 'trusted-root-key', ''],
+] as const)(
+  'links %s %s without a data identity to the admin dashboard',
+  (serverMode, role, apiKey, adminApiKey, userId) => {
+    state.serverMode = serverMode
     state.role = role
     state.apiKey = apiKey
+    state.adminApiKey = adminApiKey
+    state.userId = userId
     renderUsage()
 
     expect(screen.getByText('personalUsageManagementScope')).toBeTruthy()
@@ -128,49 +132,23 @@ it.each([
   },
 )
 
-it('loads workspace usage in dev mode without API keys', async () => {
-  state.serverMode = 'dev'
-  state.role = 'root'
-  state.apiKey = ''
-  state.adminApiKey = ''
-  state.summary.mockResolvedValue({ context_counts: { total: 7 } })
-  state.tokens.mockResolvedValue({ items: [] })
-  state.commits.mockResolvedValue({ items: [] })
-  renderUsage()
+it.each([
+  ['dev', 'root', '', 7],
+  ['trusted', 'admin', 'trusted-root-key', 31],
+] as const)(
+  'loads workspace usage in %s mode without a User API key',
+  async (serverMode, role, adminApiKey, total) => {
+    state.serverMode = serverMode
+    state.role = role
+    state.apiKey = ''
+    state.adminApiKey = adminApiKey
+    state.summary.mockResolvedValue({ context_counts: { total } })
+    state.tokens.mockResolvedValue({ items: [] })
+    state.commits.mockResolvedValue({ items: [] })
+    renderUsage()
 
-  expect(screen.getByRole('heading', { name: 'workspaceUsage' })).toBeTruthy()
-  expect(await screen.findByText('7')).toBeTruthy()
-  expect(state.summary).toHaveBeenCalledWith(undefined)
-})
-
-it('loads workspace usage for an asserted trusted admin using the Root key', async () => {
-  state.serverMode = 'trusted'
-  state.role = 'admin'
-  state.apiKey = ''
-  state.adminApiKey = 'trusted-root-key'
-  state.summary.mockResolvedValue({ context_counts: { total: 31 } })
-  state.tokens.mockResolvedValue({ items: [] })
-  state.commits.mockResolvedValue({ items: [] })
-  renderUsage()
-
-  expect(screen.getByRole('heading', { name: 'workspaceUsage' })).toBeTruthy()
-  expect(await screen.findByText('31')).toBeTruthy()
-  expect(state.summary).toHaveBeenCalledWith(undefined)
-})
-
-it('links a trusted root connection without a selected data user to the admin dashboard', () => {
-  state.serverMode = 'trusted'
-  state.role = 'root'
-  state.apiKey = ''
-  state.adminApiKey = 'trusted-root-key'
-  state.userId = ''
-  renderUsage()
-
-  expect(screen.getByText('personalUsageManagementScope')).toBeTruthy()
-  expect(
-    screen
-      .getByRole('link', { name: 'viewWorkspaceUsage' })
-      .getAttribute('href'),
-  ).toBe('/admin/dashboard')
-  expect(state.summary).not.toHaveBeenCalled()
-})
+    expect(screen.getByRole('heading', { name: 'workspaceUsage' })).toBeTruthy()
+    expect(await screen.findByText(String(total))).toBeTruthy()
+    expect(state.summary).toHaveBeenCalledWith(undefined)
+  },
+)

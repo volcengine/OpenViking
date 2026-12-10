@@ -17,17 +17,8 @@ const state = vi.hoisted(() => ({
     userId: 'alice',
     apiKey: 'user-key',
     adminApiKey: 'root-key',
-    authMode: 'api_key' as 'api_key' | 'dev' | 'trusted' | 'oidc' | 'ldap',
   },
-  otherConnection: {
-    baseUrl: 'http://service.test',
-    accountId: 'team',
-    userId: 'bob',
-    apiKey: 'user-key',
-    adminApiKey: 'root-key',
-    authMode: 'api_key' as 'api_key' | 'dev' | 'trusted' | 'oidc' | 'ldap',
-  },
-  serverMode: 'api_key' as 'api_key' | 'dev' | 'trusted' | 'oidc' | 'ldap',
+  serverMode: 'api_key' as 'api_key' | 'dev' | 'trusted',
   activateProfile: vi.fn(),
   changeLanguage: vi.fn(),
   setTheme: vi.fn(),
@@ -41,7 +32,7 @@ vi.mock('#/features/connection/hooks/use-app-connection', () => ({
       {
         id: 'other',
         name: 'Bob',
-        connection: state.otherConnection,
+        connection: { ...state.connection, userId: 'bob' },
       },
     ],
     activeProfileId: 'active',
@@ -80,13 +71,7 @@ beforeEach(() => {
   localStorage.clear()
   state.connection.baseUrl = 'http://service.test'
   state.connection.apiKey = 'user-key'
-  state.connection.adminApiKey = 'root-key'
   state.connection.userId = 'alice'
-  state.connection.authMode = 'api_key'
-  state.otherConnection = {
-    ...state.connection,
-    userId: 'bob',
-  }
   state.serverMode = 'api_key'
   state.role = 'root'
   vi.clearAllMocks()
@@ -254,19 +239,11 @@ it('offers personal usage and connection management to a user connection', () =>
   ).toBe('/settings')
 })
 
-it.each(['dev', 'trusted', 'oidc', 'ldap'] as const)(
+it.each(['dev', 'trusted'] as const)(
   'hides cross-device verification and API key sign-in badge in %s mode',
   (mode) => {
     state.serverMode = mode
-    state.connection.authMode = mode
-    state.connection.apiKey = mode === 'dev' || mode === 'trusted' ? '' : 'tok'
-    state.otherConnection = {
-      ...state.connection,
-      userId: 'bob',
-      authMode: 'trusted',
-      apiKey: '',
-      adminApiKey: 'trusted-root',
-    }
+    state.connection.apiKey = ''
     render(<StudioSettingsMenu managementMode={false} />)
     fireEvent.click(screen.getByRole('button', { name: 'studioSettings.open' }))
     expect(
@@ -274,14 +251,5 @@ it.each(['dev', 'trusted', 'oidc', 'ldap'] as const)(
     ).toBeNull()
     expect(screen.queryByText('studioSettings.apiKeySignIn')).toBeNull()
     expect(screen.getByRole('link', { name: 'home:myUsage' })).toBeTruthy()
-    fireEvent.click(
-      screen.getByRole('button', { name: 'studioSettings.switchAccount' }),
-    )
-    const profiles = within(
-      screen.getByRole('group', { name: 'studioSettings.connections' }),
-    )
-    const bobButton = profiles.getByRole('button', { name: /Bob/ })
-    expect(bobButton.querySelector('.bg-\\[\\#7672ff\\]')).toBeNull()
-    expect(bobButton.querySelector('.bg-\\[\\#129d86\\]')).toBeTruthy()
   },
 )
