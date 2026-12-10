@@ -7,6 +7,7 @@ import {
   ChatRoster,
   collectRosterMembers,
   lookupMemberName,
+  parseRosterPayload,
   registerNameResolver,
   sanitizeMemberName,
 } from '../src/roster.mjs';
@@ -48,6 +49,60 @@ describe('collectRosterMembers', () => {
       { id: 'ou_alice12345678', name: 'Alice' },
       { id: 'ou_bot123456789', name: 'Helper_Bot' },
     ]);
+  });
+});
+
+describe('parseRosterPayload', () => {
+  it('reads the current lark-cli shape (member_id) and reports unnamed members', () => {
+    const parsed = parseRosterPayload({
+      chat_id: 'oc_chat123456',
+      users: [
+        { member_id: 'ou_alice12345678', name: 'Alice', tenant_key: 't' },
+        { member_id: 'ou_unnamed123456', name: '', tenant_key: 't' },
+      ],
+      bots: [{ app_id: 'cli_x', member_id: 'ou_bot123456789', name: 'Helper' }],
+      has_more: false,
+      truncations: 0,
+    });
+    assert.deepEqual(parsed.members, [
+      { id: 'ou_alice12345678', name: 'Alice' },
+      { id: 'ou_bot123456789', name: 'Helper' },
+    ]);
+    assert.deepEqual([...parsed.unnamedIds], ['ou_unnamed123456']);
+    assert.equal(parsed.incomplete, false);
+    assert.deepEqual(parsed.buckets, ['users:2', 'bots:1']);
+  });
+
+  it('accepts unknown buckets and alternate id/name fields', () => {
+    const parsed = parseRosterPayload({
+      member_list: [
+        { user_id: 'ou_carol12345678', display_name: 'Carol' },
+        { open_id: 'ou_dave123456789', name: '  ', en_name: 'Dave' },
+        { user_id: 'not-an-open-id', name: 'Nobody' },
+      ],
+      page_token: '',
+      tags: ['a', 'b'],
+    });
+    assert.deepEqual(parsed.members, [
+      { id: 'ou_carol12345678', name: 'Carol' },
+      { id: 'ou_dave123456789', name: 'Dave' },
+    ]);
+    assert.equal(parsed.droppedNoId, 1);
+    assert.deepEqual(parsed.buckets, ['member_list:3']);
+  });
+
+  it('flags a paged or truncated roster as incomplete', () => {
+    assert.equal(parseRosterPayload({ users: [], has_more: true }).incomplete, true);
+    assert.equal(parseRosterPayload({ users: [], truncations: 2 }).incomplete, true);
+  });
+
+  it('does not count a member as unnamed when another entry names them', () => {
+    const parsed = parseRosterPayload({
+      users: [{ member_id: 'ou_alice12345678', name: '' }],
+      members: [{ open_id: 'ou_alice12345678', name: 'Alice' }],
+    });
+    assert.deepEqual(parsed.members, [{ id: 'ou_alice12345678', name: 'Alice' }]);
+    assert.equal(parsed.unnamedIds.size, 0);
   });
 });
 
@@ -164,6 +219,66 @@ describe('ChatRoster', () => {
       () => roster.resolveNames('oc_chat123456', ['Alice']),
       /roster is unavailable/,
     );
+  });
+});
+
+describe('ChatRoster name-miss logging', () => {
+  function recordingLogger() {
+    const events = [];
+    const logger = {
+      debug(event, details) { events.push({ level: 'debug', event, details }); },
+      info(event, details) { events.push({ level: 'info', event, details }); },
+      warn(event, details) { events.push({ level: 'warn', event, details }); },
+      error() {},
+      child() { return this; },
+    };
+    return { logger, events };
+  }
+
+  it('logs one redacted miss per member and roster, telling absent from unnamed', async () => {
+    const { logger, events } = recordingLogger();
+    const roster = new ChatRoster({
+      fetchMembers: async () => ({
+        users: [
+          { member_id: 'ou_alice12345678', name: 'Alice' },
+          { member_id: 'ou_unnamed123456', name: '' },
+        ],
+      }),
+      logger,
+    });
+    await roster.warm('oc_chat123456');
+    assert.equal(roster.nameForId('oc_chat123456', 'ou_alice12345678'), 'Alice');
+    assert.equal(roster.nameForId('oc_chat123456', 'ou_unnamed123456'), null);
+    assert.equal(roster.nameForId('oc_chat123456', 'ou_c520a8e8xxxxxx'), null);
+    assert.equal(roster.nameForId('oc_chat123456', 'ou_c520a8e8xxxxxx'), null); // deduped
+    assert.equal(roster.nameForId('oc_chat123456', 'me'), null); // not an open_id: silent
+    const misses = events.filter((entry) => entry.event === 'roster_name_miss');
+    assert.equal(misses.length, 2);
+    assert.deepEqual(misses.map((entry) => [entry.details.member, entry.details.reason]), [
+      ['ou_unnamed1', 'no_usable_name'],
+      ['ou_c520a8e8', 'not_in_roster'],
+    ]);
+    assert.equal(misses[1].details.rosterSize, 1);
+    assert.equal(misses[1].details.chatId, 'oc_chat123456');
+    assert.ok(!JSON.stringify(misses).includes('ou_c520a8e8xxxxxx'));
+    const refreshed = events.find((entry) => entry.event === 'roster_refreshed');
+    assert.equal(refreshed.level, 'info'); // something was dropped
+    assert.equal(refreshed.details.unnamed, 1);
+  });
+
+  it('stays silent when no roster was ever fetched for the chat', () => {
+    const { logger, events } = recordingLogger();
+    const roster = new ChatRoster({ fetchMembers: async () => ({}), logger });
+    assert.equal(roster.nameForId('oc_never123456', 'ou_c520a8e8xxxxxx'), null);
+    assert.equal(events.length, 0);
+  });
+
+  it('includes the chat in roster_fetch_failed', async () => {
+    const { logger, events } = recordingLogger();
+    const roster = new ChatRoster({ fetchMembers: async () => { throw new Error('nope'); }, logger });
+    await roster.warm('oc_chat123456');
+    const failed = events.find((entry) => entry.event === 'roster_fetch_failed');
+    assert.equal(failed.details.chatId, 'oc_chat123456');
   });
 });
 
