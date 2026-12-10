@@ -119,10 +119,30 @@ const TASK_IDS = {
 
 export const TOOLS = [
   {
+    name: 'review_new_inputs',
+    connector: 'lark',
+    title: 'Resolve an interrupted conversation',
+    description: 'Handle a batch of concurrently received group messages after a send was interrupted. Read every row and classify what that author asks. The optional thread reply executes now, through the ordinary connector and outbox. Select the requesting row and the location its author asked for separately. Use no_reply for acknowledgments or messages to other people, withdrawn/superseded for work that is no longer wanted; defer questions that need tools or more work.',
+    inputSchema: schema({
+      review_id: { type: 'string', minLength: 1, maxLength: 100, description: 'Opaque batch ID from the interrupted send (review_id=). Copy it verbatim. Describe each request in decisions.' },
+      decisions: { type: 'array', minItems: 3, maxItems: 6, items: schema({
+        row: { type: 'integer', minimum: 1, maximum: 6 },
+        request: { type: 'string', minLength: 1, maxLength: 250, description: 'Concise statement of what this author asked the agent to do, if anything.' },
+        disposition: { type: 'string', enum: ['reply', 'no_reply', 'withdrawn', 'superseded', 'defer'] },
+      }, ['row', 'request', 'disposition']) },
+      delivery: schema({
+        for_row: { type: 'integer', minimum: 1, maximum: 6, description: 'Row containing the operative user request fulfilled by this delivery.' },
+        reply_under: { type: 'integer', minimum: 1, maximum: 6, description: 'The row to quote according to the explicit location requested. For “reply to this message” choose the speaker’s own row.' },
+        body: { type: 'string', minLength: 1, maxLength: 12_000, description: 'The actual Markdown to send.' },
+      }, ['for_row', 'reply_under', 'body']),
+    }, ['review_id', 'decisions']),
+    annotations: WRITE,
+  },
+  {
     name: 'send_message',
     action: 'message.send',
     title: 'Send a message to a chat',
-    description: 'Start one new bot message in a chat, outside any thread: exactly one of markdown, file_path, file_key, sticker, card, or choices. Use a full chat id from daemon-authenticated metadata or list_chats. To answer someone in an existing thread, use reply_message with their message_id=. If a user in a Lark group thread requests a separate post in the same group, use send_message with that chat_id. choices returns immediately; the answer arrives later as authenticated card input. The decision must be a chat message; a non-chat event (email, calendar, issue, ...) can only notify_owner. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
+    description: 'Start one new bot message in a chat, outside any thread: exactly one of markdown, file_path, file_key, sticker, card, or choices. Use a full chat id from daemon-authenticated metadata or list_chats. To answer someone in an existing thread, use reply_message with their message_id=. choices returns immediately; the answer arrives later as authenticated card input. The decision must be a chat message; a non-chat event (email, calendar, issue, ...) can only notify_owner. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
     inputSchema: schema({
       source: SOURCE,
       chat_id: { type: 'string', pattern: ID, description: 'Full chat id (the chat= value). Never guess or shorten.' },

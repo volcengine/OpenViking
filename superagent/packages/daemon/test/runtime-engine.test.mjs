@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
+import { MessageInbox } from '../src/inbox.mjs';
 import { createOpencodeDriver } from '../src/runtime/drivers/opencode.mjs';
 import { SessionRuntime } from '../src/runtime/engine.mjs';
 import { supportsFileModes } from '../src/platform/index.mjs';
@@ -722,6 +724,45 @@ describe('SessionRuntime: a session and settings given at launch', () => {
 // is settled in exactly one callback. The Core has no integration test of its own for this,
 // so these unit tests are its only fence; do not delete or rewrite one without an equivalent.
 describe('[contract] SessionRuntime: input during a live turn', () => {
+  it('a failed steer does not release unread inbox inputs while the original turn is still live', async (t) => {
+    const failed = [];
+    const env = newRuntime({
+      onTurnFailed(info) { failed.push(info); inbox.turnEnded(); },
+      onTurnSucceeded() { inbox.turnEnded(); },
+    });
+    const db = new DatabaseSync(':memory:');
+    const inbox = new MessageInbox({
+      db, capabilities: () => env.runtime.capabilities,
+      runtime: {
+        snapshot: () => ({ work: { turnInProgress: env.runtime.turnInProgress } }),
+        submit: (...args) => env.runtime.submit(...args),
+        hasTurnInput: seq => env.runtime.hasTurnInput(seq),
+      },
+    });
+    t.after(async () => { inbox.stop(); await env.runtime.stop(); db.close(); });
+    await start(env);
+    env.runtime.submit([{ seq: 1, text: 'original' }]);
+    const { turn } = await env.script.next('prompt');
+    inbox.add({ seq: 2, text: 'queued correction', scopeKey: 'thread-1' });
+    assert.equal(inbox.check().delivered, 1);
+    await env.script.next('steer');
+    assert.equal(inbox.awaitingRuntimeInput('thread-1'), true);
+
+    t.mock.method(env.store, 'cognitionJournalSeqForInbound', seq => {
+      if (seq === 3) throw new Error('journal unavailable');
+      return seq;
+    });
+    env.runtime.submit([{ seq: 3, text: 'an independent input' }]);
+    assert.deepEqual(failed.map(info => info.inboundSeqs), [[3]]);
+    assert.equal(env.runtime.hasTurnInput(1), true);
+    assert.equal(inbox.awaitingRuntimeInput('thread-1'), true);
+
+    turn.ended({});
+    await env.script.next('prompt');
+    assert.equal(env.runtime.hasTurnInput(2), true);
+    assert.equal(inbox.awaitingRuntimeInput('thread-1'), false);
+  });
+
   it('steers into the live turn; the steer\'s inputs end with it once the CLI has taken it', async () => {
     const env = newRuntime();
     await start(env, 'ses-1', { model: 'model-a' });

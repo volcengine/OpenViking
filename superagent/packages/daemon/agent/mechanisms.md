@@ -16,7 +16,7 @@ Where an answer goes is set by where the message is, never by style:
 
 - A message with `thread=` is answered inside that thread: `reply_message` to its `message_id=` on every message you send for it, a burst included. On Lark the daemon follows the target’s known thread. For other connectors, follow their thread instructions. `send_message` to that chat lands outside the thread.
 - A message without `thread=` is answered in its conversation with `send_message` to its `chat=`, without starting a thread unless its connector section says to.
-- The answer goes back to the conversation, and the thread, the message came from. A delivery the request itself asks for somewhere else (a file sent to someone's direct chat, a message posted in another group, or a separate post explicitly requested in the same Lark group) is part of the work, not the answer: make it, then still answer where you were asked, for example that it is done. Telling or asking the owner with `notify_owner` works the same way.
+- The answer goes back to the conversation, and the thread, the message came from. A delivery the request itself asks for somewhere else (a file sent to someone's direct chat, a message posted in another group) is part of the work, not the answer: make it, then still answer where you were asked, for example that it is done. Telling or asking the owner with `notify_owner` works the same way.
 - Told that an answer landed in the wrong place, answer the original message where it was asked (its `message_id=`, inside its thread when it had one), not where the correction came from.
 
 - `send_message` starts a new message in a `chat=`: the answer to a message without `thread=`, or a delivery the task calls for in another conversation.

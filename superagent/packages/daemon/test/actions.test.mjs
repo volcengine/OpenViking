@@ -22,7 +22,7 @@ import { Harness } from '../src/harness.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { TaskManager } from '../src/tasks.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
-import { formatInboundLine } from '../src/runtime-input.mjs';
+import { formatInboundLine, mentionTarget } from '../src/runtime-input.mjs';
 import { personDirectory, personId } from '../src/ov-person.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
@@ -889,26 +889,32 @@ describe('agent tools', () => {
     assert.equal(result.text, JSON.stringify({ archive_id: 'archive_002', messages: [] }));
     assert.equal((await call('read_openviking_session_context', { epoch })).data.text, JSON.stringify({ messages: [] }));
   });
-  it('returns the actionable Lark reply target after a stale same-chat send, without delivering anything', async (t) => {
+  it('puts Lark message IDs on their own quoted lines without prescribing an action', async (t) => {
     const { inbound, call, connectors } = setup(t);
+    connectors.mentionTarget = event => mentionTarget(event.mentions, 'ou_bot12345678');
     const scope = { chatId: 'oc_group12345678', threadId: 'omt_topic1234567' };
     const earlier = inbound({ ...scope, messageId: 'om_first12345678' });
-    const latest = inbound({ ...scope, messageId: 'om_latest1234567' });
+    const middle = inbound({ ...scope, eventId: 'evt-change', messageId: 'om_change1234567', senderId: OWNER.id,
+      content: 'Change the date.', mentions: [{ key: '@_1', id: 'ou_bot12345678' }] });
+    const latest = inbound({ ...scope, eventId: 'evt-cancel', messageId: 'om_latest1234567',
+      content: 'Cancel the post.', mentions: [{ key: '@_2', id: 'ou_other12345678' }] });
     inbound({ ...scope, threadId: 'omt_other1234567', messageId: 'om_elsewhere1234' });
     const send = { chat_id: scope.chatId, decision_id: earlier.eventId, markdown: 'answer' };
-    let args;
-    await assert.rejects(call('send_message', send), (error) => {
+    await assert.rejects(call('send_message', send), error => {
       assert.equal(error.code, 'stale_decision');
-      args = JSON.parse(error.message.match(/use reply_message with (\{[^}]+\})/)[1]);
-      assert.deepEqual(args, { decision_id: latest.eventId, message_id: latest.messageId, source: 'lark' });
+      assert.doesNotMatch(error.message, /om_latest1234567|evt-cancel|om_change1234567|evt-change|\{.*decision_id/);
+      const lines = error.detail.split('\n');
+      for (const row of [latest, middle]) {
+        const line = lines.find(line => line.endsWith(row.content));
+        assert.ok(line?.includes(`message_id=${row.messageId} event=${row.eventId} `));
+        assert.match(line, row === middle ? / owner=1 .*mention=me\]/ : / mention=other\]/);
+      }
+      assert.doesNotMatch(error.detail, /om_elsewhere1234/);
       return true;
     });
     await assert.rejects(call('send_message', { ...send, chat_id: 'oc_another123456' }),
-      (error) => error.code === 'stale_decision' && !error.message.includes('use reply_message with'));
+      error => error.code === 'stale_decision' && !error.detail.includes('message_id='));
     assert.equal(connectors.calls.length, 0);
-    await call('reply_message', { ...args, markdown: 'answer' });
-    assert.equal(connectors.calls[0].input.reply_in_thread, true);
-    assert.equal(connectors.calls[0].input.message_id, latest.messageId);
   });
 
   it('follows the selected Lark message, including an earlier message, and preserves historical retry keys', async (t) => {
@@ -938,27 +944,25 @@ describe('agent tools', () => {
     assert.equal(connectors.calls.at(-1).input.reply_in_thread, true);
   });
 
-  it('posts separately in the same Lark group when requested and keeps threaded interim updates scoped', async (t) => {
+  it('refuses a separate send from a Lark thread to its own group', async (t) => {
     const { call, connectors, inbound, store } = setup(t);
     const chatId = 'oc_group12345678';
     const request = inbound({ chatId, messageId: 'om_inThread12345', threadId: 'omt_topic1234567' });
     const group = inbound({ messageId: 'om_mainChat12345', chatId });
     const post = { chat_id: chatId, decision_id: request.eventId, markdown: 'separate post' };
     await assert.rejects(call('send_message', { ...post, interim: true }), /interim message goes only where decision_id is/);
-    await call('send_message', post);
-    await call('send_message', post);
-    assert.equal(connectors.calls.length, 1);
-    const { idempotency_key, ...payload } = connectors.calls[0].input;
-    assert.ok(idempotency_key);
-    assert.deepEqual(payload, { chat_id: chatId, content: { type: 'markdown', text: 'separate post' } });
-    const sent = store.db.prepare('SELECT conv_key, inbound_seq FROM outbox').get();
-    assert.equal(sent.conv_key, group.conversationKey);
-    assert.equal(sent.inbound_seq, request.seq);
+    await assert.rejects(call('send_message', post), (error) => {
+      assert.equal(error.code, 'thread_target_mismatch');
+      assert.match(error.message, /request you are answering/);
+      assert.doesNotMatch(error.message, new RegExp(request.messageId));
+      return true;
+    });
+    assert.equal(connectors.calls.length, 0);
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM outbox').get().n, 0);
     await call('reply_message', { message_id: 'om_inThread12345', markdown: 'answer', reply_in_thread: true, decision_id: 'message:om_inThread12345' });
     await call('send_message', { chat_id: 'oc_group12345678', markdown: 'answer', decision_id: 'message:om_mainChat12345' });
     await call('send_message', { source: 'lark', chat_id: 'oc_p2pSomeone1234', markdown: 'the file', decision_id: 'message:om_inThread12345' });
     assert.deepEqual(connectors.calls.map((item) => [item.action, item.input.message_id ?? item.input.chat_id]), [
-      ['message.send', 'oc_group12345678'],
       ['message.reply', 'om_inThread12345'],
       ['message.send', 'oc_group12345678'],
       ['message.send', 'oc_p2pSomeone1234'],
@@ -2408,9 +2412,9 @@ describe('inbox scheduler', () => {
       submit(items, options) { this.submissions.push({ items, ...options }); return { accepted: true }; },
     };
   }
-  function attach(store, service) {
+  function attach(store, service, activeInput = 'steer') {
     const runtime = workingRuntime();
-    const inbox = new MessageInbox({ db: store.db, runtime, capabilities: () => ({ agentTools: 'core', activeInput: 'steer' }) });
+    const inbox = new MessageInbox({ db: store.db, runtime, capabilities: () => ({ agentTools: 'core', activeInput }) });
     service.attachInbox(inbox);
     return { runtime, inbox };
   }
@@ -2445,6 +2449,32 @@ describe('inbox scheduler', () => {
     await assert.rejects(call('message_check', {}, 'retired-token'), (error) => error.code === 'authority_revoked');
   });
 
+  it('withholds queued thread IDs until the runtime admits the input for the next turn', async (t) => {
+    const { store, service, call, connectors } = setup(t, { scheduler: 'inbox' });
+    const { runtime, inbox } = attach(store, service, 'queue-next-turn');
+    t.after(() => inbox.stop());
+    const scope = { chatId: 'oc_queueTesting', threadId: 'omt_queueTesting', chatType: 'group' };
+    const first = store.ingest(chatEvent({ ...scope, messageId: 'om_firstQueued123' })).inbound;
+    const next = store.ingest(chatEvent({ ...scope, messageId: 'om_changeQueued123', eventId: 'evt-queue-change' })).inbound;
+    const line = formatInboundLine(next);
+    inbox.add({ seq: next.seq, text: line, scopeKey: next.scopeKey }, scope);
+    const args = { chat_id: scope.chatId, decision_id: first.eventId, markdown: 'old draft' };
+    const submit = runtime.submit;
+    runtime.submit = () => ({ accepted: false });
+    for (const timing of [/still waiting in your inbox/, /when this turn ends/]) {
+      await assert.rejects(call('send_message', args), error => {
+        assert.equal(error.code, 'stale_decision');
+        assert.match(error.message, timing);
+        assert.doesNotMatch(error.message, /evt-queue-change|om_changeQueued123/);
+        assert.ok(!error.detail);
+        return true;
+      });
+      runtime.submit = submit;
+    }
+    assert.deepEqual(runtime.submissions.flatMap(batch => batch.items.map(item => item.text)), [line]);
+    assert.equal(connectors.calls.length, 0);
+  });
+
   it('stops repeated empty message checks for one scope and resets on delivery', async (t) => {
     const stops = [];
     const { store, service, call } = setup(t, { scheduler: 'inbox', onNoProgress: (info) => stops.push(info) });
@@ -2474,20 +2504,29 @@ describe('inbox scheduler', () => {
     const { store, service, call, connectors } = setup(t, { scheduler: 'inbox' });
     const { runtime, inbox } = attach(store, service);
     const chatId = 'oc_heldChat12345678';
-    const older = store.ingest(chatEvent({ messageId: 'om_heldOlder12345', chatId, chatType: 'group' })).inbound;
-    const newer = store.ingest(chatEvent({ messageId: 'om_heldNewer12345', chatId, chatType: 'group' })).inbound;
-    inbox.add(...wait({ ...newer, chatId }));
+    const threadId = 'omt_waiting123456';
+    const older = store.ingest(chatEvent({ messageId: 'om_heldOlder12345', chatId, threadId, chatType: 'group' })).inbound;
+    const newer = store.ingest(chatEvent({ messageId: 'om_heldNewer12345', eventId: 'evt-waiting', chatId, threadId, chatType: 'group' })).inbound;
+    const line = formatInboundLine(newer);
+    inbox.add({ seq: newer.seq, text: line, scopeKey: newer.scopeKey, chatType: 'group' },
+      { chatId, threadId, source: 'lark', chatType: 'group', from: 'Bob' });
 
     await assert.rejects(call('send_message', { chat_id: chatId, markdown: 'stale answer', decision_id: 'message:om_heldOlder12345' }),
-      (error) => error.code === 'stale_decision' && /1 newer input\(s\) .* were waiting in your inbox; they follow as your next input/.test(error.message));
-    assert.deepEqual(runtime.submissions.at(-1).items.map((item) => item.seq), [newer.seq]);
+      error => {
+        assert.equal(error.code, 'stale_decision');
+        assert.match(error.message, /were waiting in your inbox; they follow as your next input/);
+        assert.doesNotMatch(error.message, /evt-waiting|om_heldNewer12345|reply_message/);
+        assert.ok(!error.detail);
+        return true;
+      });
+    assert.deepEqual(runtime.submissions.at(-1).items.map(({ seq, text }) => [seq, text]), [[newer.seq, line]]);
     assert.equal(inbox.size, 0);
     assert.equal(connectors.calls.length, 0);
     // Seen now: the plain refusal, as on the legacy scheduler.
     await assert.rejects(call('send_message', { chat_id: chatId, markdown: 'stale again', decision_id: 'message:om_heldOlder12345' }),
       /a newer authenticated input arrived/);
 
-    const third = store.ingest(chatEvent({ messageId: 'om_heldThird12345', chatId, chatType: 'group' })).inbound;
+    const third = store.ingest(chatEvent({ messageId: 'om_heldThird12345', chatId, threadId, chatType: 'group' })).inbound;
     inbox.add(...wait({ ...third, chatId }));
     const silent = await call('stay_silent', { decision_id: 'message:om_heldOlder12345' });
     assert.match(silent.text, /1 newer input\(s\) there were waiting in your inbox and follow as your next input/);

@@ -65,8 +65,15 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
 - **Freshness fence.** Unchanged: a delivery is still refused when a newer
   accepted input exists in its scope. Under the inbox that input may still be
   waiting, so the model could not reconsider anything. The refusal then
-  delivers that scope's waiting inputs at once and says so; a `stay_silent` on
-  a superseded input does the same.
+  releases that scope's waiting inputs to the runtime. A runtime that queues
+  input for its next turn shows them then. The refusal provides no IDs for
+  waiting messages. A `stay_silent` on a superseded input follows the same path.
+- **Overlapping requests in a Lark thread.** When a send to the same group
+  is interrupted by several messages already delivered to the Router, the
+  daemon can quote the original request and each update together. If the full
+  exchange fits, `review_new_inputs` lets the Router decide each row, credit a
+  delivery to the request it fulfills, and select which message to reply under.
+  Other requests can remain open. A newer input invalidates the review.
 - **Decisions.** An input counts as consumed when it is delivered, by a wake,
   `message_check` or a held delivery, exactly as a steered input does. Inputs
   never delivered are never nudged.
