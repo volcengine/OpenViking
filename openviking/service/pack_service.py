@@ -187,7 +187,7 @@ class PackService:
         """Back up the current account as a single restore-only .ovpack file."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
         normalize_backup_type(backup_type)
-        if backup_type == "account" and include_vectors is not None:
+        if backup_type == "account" and include_vectors:
             raise InvalidArgumentError("include_vectors is not valid for type account")
         viking_fs = None if backup_type == "account" else self._ensure_initialized()
         snapshot = await self._capture_account(ctx) if backup_type == "account" else None
@@ -216,7 +216,7 @@ class PackService:
         """Back up the current account as a multi-part OVPack v3 bundle."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
         normalize_backup_type(backup_type)
-        if backup_type == "account" and include_vectors is not None:
+        if backup_type == "account" and include_vectors:
             raise InvalidArgumentError("include_vectors is not valid for type account")
         viking_fs = None if backup_type == "account" else self._ensure_initialized()
         snapshot = await self._capture_account(ctx) if backup_type == "account" else None
