@@ -649,6 +649,7 @@ export class AgentRuntime {
         const result = await this._selectRuntime(request.runtime, request.model, {
           persistPreference: request.persistPreference !== false,
           resumeInterrupted: request.resumeInterrupted === true,
+          allowModelFallback: request.allowModelFallback === true,
         });
         if (request.persistPreference !== false && result.ok !== false) this.onRuntimeSelected?.(this.runtime);
         return { ok: true, kind: request.kind, ...result };
@@ -791,7 +792,10 @@ export class AgentRuntime {
       unchanged: unchanged && !effortChanged, effort, previousEffort, effortChanged };
   }
 
-  async _selectRuntime(value, requestedModel, { persistPreference = true, resumeInterrupted = false } = {}) {
+  // A named model is held to unless the caller allows the fallback: the
+  // automatic backup names FALLBACK_MODEL as a preference, and a catalogue that
+  // stopped listing it must not keep the backup from starting.
+  async _selectRuntime(value, requestedModel, { persistPreference = true, resumeInterrupted = false, allowModelFallback = false } = {}) {
     const definition = getRuntimeDefinition(value);
     if (!definition) throw new Error(`Unknown runtime: ${value}`);
     if (definition.id === this.runtime) {
@@ -804,7 +808,7 @@ export class AgentRuntime {
       ?? (this.config[`${definition.id}Model`] || undefined)
       ?? (initial.runtime === definition.id ? initial.model : definition.defaultModel));
     return this._hardSwitch({ runtime: definition.id, model, canonical: model || definition.canonicalDefault,
-      allowModelFallback: requestedModel === undefined, persistPreference, resumeInterrupted });
+      allowModelFallback: allowModelFallback || requestedModel === undefined, persistPreference, resumeInterrupted });
   }
 
   async _hardSwitch(target) {

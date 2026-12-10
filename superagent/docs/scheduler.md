@@ -444,7 +444,7 @@ that is another runtime. The one exception is a runtime that cannot serve:
   as before; if it still fails, the task moves.
 
 A task that must move goes to the runtime workers are set to, when that is
-another one, else to the fallback: by default the router's `fallbackRuntime` when workers can run there. Never to a runtime that
+another one, else to the fallback: by default the router's `fallbackRuntime` when workers can run there (none unless configured). Never to a runtime that
 is out itself. One round moves at most twice for failures, so two failing
 runtimes are not tried back and forth; with nowhere to go, the failure is
 reported as before. A failure another runtime would share (a cancelled turn,
@@ -510,7 +510,8 @@ Configure slot counts through the daemon environment. Existing per-instance
 slot overrides in SQLite still take precedence over the environment and survive
 restart. `/tasks` shows the counts in force. The `/workers` command, including
 its settings subcommands, is no longer available. Existing fallback overrides
-also remain effective; without one, workers use the router's `fallbackRuntime`.
+also remain effective; without one, workers use the router's `fallbackRuntime`,
+and have no fallback when it is not configured.
 
 The default is the old 3 and 1. More slots buy more concurrent turns only
 while the endpoint, the machine and the router can carry them: each turn is

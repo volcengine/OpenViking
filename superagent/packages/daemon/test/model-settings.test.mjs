@@ -98,6 +98,26 @@ it('retries a model-specific startup failure once with the runtime default', asy
   assert.equal(store.getSetting('claude_model'), '');
 });
 
+it('holds to a named model the catalogue does not list unless the caller allows the fallback', async (t) => {
+  const named = { kind: 'select-runtime', runtime: 'claude', model: 'claude-retired', persistPreference: false };
+  const held = fixture(t, { claudeFactory: (options) => backend('claude', options) });
+  await assert.rejects(held.runtime.transition(named), /claude model is unavailable: claude-retired/);
+  assert.equal(held.runtime.runtime, 'codex');
+
+  const stages = [];
+  const { runtime } = fixture(t, { claudeFactory: (options) => {
+    const agent = backend('claude', options);
+    stages.push(agent);
+    return agent;
+  } });
+  const result = await runtime.transition({ ...named, allowModelFallback: true });
+  assert.equal(result.ok, true);
+  assert.equal(runtime.runtime, 'claude');
+  assert.equal(result.modelFallback.from, 'claude-retired');
+  assert.notEqual(result.model, 'claude-retired');
+  assert.deepEqual(stages.map((agent) => agent.model), ['claude-retired', '']);
+});
+
 for (const failure of ['authentication', 'default-start', 'commit']) it(`rolls back a runtime fallback on ${failure} failure`, async (t) => {
   const stages = [];
   const { runtime, store } = fixture(t, { claudeFactory: (options) => {

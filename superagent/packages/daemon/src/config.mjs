@@ -251,7 +251,11 @@ export function getConfig() {
   const dataDir = manifestDirEnv('OV_SUPERAGENT_DATA_DIR', configuredDataDir);
   const primaryRuntime = process.env.OV_SUPERAGENT_PRIMARY_RUNTIME
     ? enumEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', '', RUNTIME_IDS) : '';
-  const fallbackRuntime = enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', 'codex', RUNTIME_IDS);
+  // No backup unless one is configured: switching spends another runtime's
+  // quota, often another account's, so by default the owner chooses
+  // (FailurePolicy tells them how).
+  const fallbackRuntime = process.env.OV_SUPERAGENT_FALLBACK_RUNTIME
+    ? enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', '', RUNTIME_IDS) : '';
   const configuredTempDir = (process.env.OV_SUPERAGENT_TEMP_DIR ?? '').trim();
   if (configuredTempDir && !path.isAbsolute(configuredTempDir)) {
     throw new Error('OV_SUPERAGENT_TEMP_DIR must be an absolute path');
@@ -421,9 +425,9 @@ export function getConfig() {
     // while an unpack and a second instance start at the same time. A start that
     // times out fails the daemon, so the bound is adjustable.
     dshStartTimeoutMs: intEnv('OV_SUPERAGENT_DSH_START_TIMEOUT_MS', 30_000, { min: 1_000 }),
-    // Only Codex uses the legacy model default; other backends keep their own
-    // saved/configured model and effort unless explicitly overridden.
-    fallbackModel: process.env.FALLBACK_MODEL || (fallbackRuntime === 'codex' ? 'gpt-5.6-sol' : ''),
+    // Every backup, Codex included, keeps its own saved/configured model and
+    // effort unless explicitly overridden (notices.mjs tryModelFallback).
+    fallbackModel: process.env.FALLBACK_MODEL || '',
     host,
     port: intEnv('OV_SUPERAGENT_PORT', 3738, { min: 1, max: 65535 }),
     httpEnabled: boolEnv('OV_SUPERAGENT_HTTP_ENABLED', true),
