@@ -17,7 +17,7 @@ language, and depth; by default write in the sources' main language for a knowle
 - Persist every page through `scripts/write_wiki.py`. OpenViking Compile owns derived
   sidecars and task history. Do not generate `.overview.md`, `.abstract.md`, `AGENTS.md`,
   `CLAUDE.md`, or duplicate logs.
-- The scripts handle clustering, citation verification, anchor compilation, quality gates, and
+- The scripts handle planning, citation verification, anchor compilation, quality gates, and
   safe writing. Run them in order, and never hand-edit what they generate.
 
 ## Layout
@@ -25,9 +25,10 @@ language, and depth; by default write in the sources' main language for a knowle
 | File | Role |
 | --- | --- |
 | `scripts/_common.py` | Shared stdlib helpers imported by all compile scripts |
-| `scripts/workspace_init.py` | Stage 0: read inputs once (local or `viking://`), cluster by directory/topic/TF-IDF, cut shards, write `worker_task_NN.md` |
-| `references/01_output_spec.md`, `references/02_conflict_spec.md` | what Stage 1 shard workers must know |
-| `scripts/merge_plan.py`, `references/04_consolidation_spec.md` | Stage 2: plan post-compilation consolidation of fragmented/overlapping draft pages and cross-shard conflict checks |
+| `scripts/planning.py` | Planning helpers: plan listings for a plan worker, plan validation, token-budget packing, merge batches |
+| `scripts/workspace_init.py` | Stage 0: read inputs once (local or `viking://`), write the plan inputs or apply a bucket plan, cut nodes by token budget, write `worker_task_NN.md` |
+| `references/01_output_spec.md`, `references/02_conflict_spec.md` | what Stage 1 node workers must know |
+| `scripts/merge_plan.py`, `references/04_consolidation_spec.md` | Stage 2: plan the consolidation of overlapping draft pages and the cross-node claim comparison |
 | `scripts/render_staging.py` | Stage 3: compile final pages, redirect links, verify quotes/anchors, build index |
 | `references/03_quality_gate_spec.md`, `scripts/gate_check.py` | Stage 4a: the quality gates (including consolidation conservation) |
 | `scripts/write_wiki.py` | Stage 4b: the only way a page reaches `to` |
@@ -69,84 +70,120 @@ PY
 
 When `skill` is already a local directory, use it directly as `<skill_dir>`.
 
-## Stage 0: bring inputs together, cluster, and shard
+## Stage 0: bring inputs together, plan, and cut nodes
+
+Run Stage 0 twice. The first call only writes the planning inputs; the second applies the plan.
 
 ```bash
-python3 <skill_dir>/scripts/workspace_init.py \
-  --from <from_1> [--from <from_2> ...] \
-  --to <to> --workspace <ws> --skill-dir <skill_dir> \
+# 1. planning inputs
+python3 <skill_dir>/scripts/workspace_init.py --from <from_1> [--from <from_2> ...] \
+  --to <to> --workspace <ws> --skill-dir <skill_dir> --plan-only \
   [--instructions "<instructions>"] [--changes-json <changes.json>]
+
+# 2. after the plan worker wrote <ws>/plan/bucket_plan.json
+python3 <skill_dir>/scripts/workspace_init.py --from <from_1> [--from <from_2> ...] \
+  --to <to> --workspace <ws> --skill-dir <skill_dir> --bucket-plan <ws>/plan/bucket_plan.json \
+  [--instructions "<instructions>"] [--changes-json <changes.json>] [--token-budget 60000]
 ```
 
-Repeat `--from` for each entry in the task's `from` list. Pass `--instructions` whenever the task provides non-empty `instructions`, and pass `--changes-json` in incremental mode (containing `base`, `head`, `full_dirs`, `diff_dirs`). This reads the candidate sources and the existing target Wiki once (local directories in place, `viking://` concurrently through `ov`, treating a missing `to` as an empty baseline), then writes `<ws>/ledger.json`, `<ws>/shards/shard_NN.json`, pre-bundled 1-based line-numbered source files (`<ws>/shards/sources_NN*.md` in `standard` mode), and one self-contained `<ws>/shards/worker_task_NN.md` per shard.
+Repeat `--from` for each entry in the task's `from` list. Pass `--instructions` whenever the task
+provides non-empty `instructions`, and pass `--changes-json` in incremental mode (containing
+`base`, `head`, `full_dirs`, `diff_dirs`). Both calls read the candidate sources and the existing
+target Wiki once (local directories in place, `viking://` concurrently through `ov`, a missing `to`
+as an empty baseline).
 
-In `standard` mode (at most 2,500 logical documents and 8 MB), OpenViking chunked document folders
-are automatically grouped into logical documents (keeping every chunk's exact cite path and line
-numbers in `sources_NN*.md`), and each shard holds up to 120 KB of sources,
-clustered by directory hierarchy, recurring title prefixes, and TF-IDF similarity so related
-documents land together. Each task sheet also lists high-similarity cross-shard neighbours and
-overlapping human-protected baseline conclusions, plus a size budget for its pages (a fifth of
-its source text by default; pass `--budget <ratio>` to change it).
+**Plan worker.** The first call writes `<ws>/plan/plan_task.md` and its listing files. Launch one
+clean-context worker on that task sheet:
 
-**Survival mode (> 2,500 logical documents or > 8 MB).** If an oversized corpus is passed in,
-`workspace_init.py` automatically switches `ledger.json` to `"mode": "survival"` to guarantee
-completion over exhaustive detail: it caps shards at 20 (`--max-survival-shards`), skips $O(N^2)$
-clustering, and pre-builds a bounded digest (`shards/digest_NN.md`, ≤ 60 KB) per shard. When
-`ledger.json` reports `"mode": "survival"`, run Stage 1 workers on `worker_task_NN.md` (which
-reads the digest), skip Stage 2 consolidation, then run Stage 3 and Stage 4 as usual, and note
-the degraded mode in your final report.
+> You are a plan worker. Read `<ws>/plan/plan_task.md` and do exactly what it says. Write only the
+> file it names.
+
+The worker groups the documents into subject buckets from their paths and titles alone, then runs
+the `planning.py check` command from its task sheet until it prints `plan: OK`. When the whole
+corpus fits one node, skip the plan worker and omit `--bucket-plan`: documents are then grouped by
+directory.
+
+The second call turns the plan into worker nodes and writes `<ws>/ledger.json`,
+`<ws>/shards/shard_NN.json`, pre-bundled 1-based line-numbered source files
+(`<ws>/shards/sources_NN*.md`), and one self-contained `<ws>/shards/worker_task_NN.md` per node.
+
+**Node size is a token budget, not a file count.** A node holds at most `--token-budget` tokens of
+source text (60,000 by default; about 1,000 short notes or 40 long articles), so many small
+documents share one worker and one long document is never cut. OpenViking chunked document folders
+are grouped into logical documents first, keeping every chunk's exact cite path and line numbers.
+Two changes that rewrite the same existing page are placed in one node. Each task sheet lists the
+related nodes, the existing pages the node must rewrite, the deleted sources it must account for,
+the human-protected conclusions that overlap it, and a size budget for its pages (a fifth of its
+source text by default; pass `--budget <ratio>` to change it).
+
+**Summary mode.** A run that coordinates its own workers (no OpenViking compile graph behind it)
+cannot manage hundreds of nodes. When the plan yields more than `--max-nodes` nodes (24 by default),
+`workspace_init.py` switches `ledger.json` to `"mode": "survival"`: at most 20 shards
+(`--max-survival-shards`), each with a bounded digest (`shards/digest_NN.md`) instead of full
+sources. Run Stage 1 workers on those digests, skip Stage 2, then run Stage 3 and Stage 4, and
+state the degraded mode in the final report. Pass `--max-nodes 0` when a compile graph runs the
+nodes.
 
 ## Stage 1: read, detect conflicts, and write draft pages
 
-Each shard gets **one** clean-context worker, at most three active at a time. Count a worker as
-finished only after it actually returns/exits — never launch the next batch or start Stage 2
-merely because `result.json` appeared on disk via file polling. Pass only the task sheet path and
-this message:
+Each node gets **one** clean-context worker, at most three active at a time unless a compile graph
+schedules them. Count a worker as finished only after it actually returns or exits — never start
+Stage 2 merely because `result.json` appeared on disk. Pass only the task sheet path and this
+message:
 
 > You are a compile worker. Read `<ws>/shards/worker_task_NN.md` and do exactly what it says.
 > Write only into the output directory it names.
 
-The worker reads its shard's pre-bundled source file(s) completely, writes the Wiki pages under
-`<ws>/extractions/<shard>/pages/` and `<ws>/extractions/<shard>/result.json`, runs
-`scripts/render_staging.py --workspace <ws> --shard <shard> --check-only` once to validate its
-output in one shot, and records every material conflict it finds (within a source, across sources
-in the shard, against high-similarity cross-shard neighbours listed on its task sheet, or against
-human-protected baseline conclusions) using the alignment and five-question test in
-`references/02_conflict_spec.md`.
+The worker reads its node's pre-bundled source file(s) completely, writes the Wiki pages under
+`<ws>/extractions/<shard>/pages/`, `<ws>/extractions/<shard>/result.json` (coverage, skips,
+conflicts, `deleted_pages`), and `<ws>/extractions/<shard>/fact_cards.json` (the hard claims its
+pages make). It runs `scripts/render_staging.py --workspace <ws> --shard <shard> --check-only`
+once to validate its output in one shot, and records every material conflict it finds (within a
+source, across the node, against the related nodes on its task sheet, or against human-protected
+baseline conclusions) using the alignment and five-question test in `references/02_conflict_spec.md`.
 
-A worker returns a short factual summary: sources covered, conflicts recorded, pages written,
-and anything it could not do. A summary is not proof of output: check that `result.json` and
-the pages exist. When the ledger reports `single_pass` (at most 12 sources and 30 KB), do the
-single shard yourself instead of delegating.
+A worker returns a short factual summary: sources covered, conflicts recorded, pages written, and
+anything it could not do. A summary is not proof of output: check that `result.json` and the pages
+exist. When the ledger reports `single_pass` (at most 12 sources and 30 KB), do the single node
+yourself instead of delegating.
 
-When a shard's pages run well over its size budget, give the same worker a condense pass rather
-than redoing the shard: keep every anchor, every citation, and every fact about rules and limits;
+When a node's pages run well over their size budget, give the same worker a condense pass rather
+than redoing the node: keep every anchor, every citation, and every fact about rules and limits;
 cut procedures, option lists, examples, and background until the pages fit.
 
-## Stage 2: consolidate and cross-check across shards
+## Stage 2: group, merge, and cross-check across nodes
+
+Stage 2 starts with one grouping worker and continues with one merge worker per batch.
 
 ```bash
 python3 scripts/merge_plan.py --workspace <ws> --skill-dir <skill dir>
 ```
 
-Because Stage 1 shards stay small for model accuracy, related or single-source draft pages may
-land in separate files across shards. `merge_plan.py` passes well-sized standalone pages straight
-through to `<ws>/consolidated/pages/` (zero LLM cost) and groups fragmented, overlapping, or
-cross-shard-neighbour-linked drafts into bounded merge batches
-(`<ws>/consolidation/merge_task_NN.md`, each ≤ 18 KB).
+The first run exits with status 3 and writes `<ws>/group/plan_task.md` with a catalog of every
+draft (path, title, description). Status 3 is not a failure: it means a grouping worker is needed.
 
-For each merge batch, launch one clean-context consolidation worker (at most three active at a
-time; wait for a worker to formally return/exit before launching the next batch or proceeding to
-Stage 3 — never treat `merge_result_NN.json` appearing on disk as completion while the worker is
-still running):
+> You are a grouping worker. Read `<ws>/group/plan_task.md` and do exactly what it says. Write only
+> the files it names.
 
-> You are a consolidation worker. Read `<ws>/consolidation/merge_task_NN.md` and do exactly what
-> it says. Write only into the output paths it names.
+The grouping worker decides which drafts explain the same subject and belong on one page —
+including synonyms and mixed languages — and writes `<ws>/semantic_groups.json`. A draft it leaves
+out is kept as it is. Run `merge_plan.py` again. It copies standalone drafts unchanged to
+`<ws>/consolidated/pages/`, cuts an oversized group into parts a worker can merge, packs small
+independent groups into batches (`<ws>/consolidation/merge_task_NN.md`, each at most 18 KB), and
+compares every shard's `fact_cards.json` by subject, so each merge task sheet lists the claims
+other shards made about the subjects being merged.
+
+For each merge batch, launch one clean-context consolidation worker (wait for a worker to return
+before launching the next batch or proceeding to Stage 3):
+
+> You are a consolidation worker. Read `<ws>/consolidation/merge_task_NN.md` and do exactly what it
+> says. Write only into the output paths it names.
 
 Each consolidation worker merges its group(s) into well-structured pages, preserves every `[[Cx]]`
-anchor and every cited source, checks for unrecorded cross-draft conflicts (including affirmative,
-numeric, date, owner, or rule contradictions across shards), and writes `merge_result_NN.json`.
-Skip Stage 2 when `merge_plan.py` reports 0 merge groups (e.g. `single_pass` or `survival`).
+anchor and every cited source, checks the claims other shards made about its subjects, and writes
+`merge_result_NN.json`. Skip Stage 2 when `merge_plan.py` reports that it is skipped (`single_pass`
+or summary mode). When no grouping worker is available, `merge_plan.py --no-grouping` merges only
+drafts that share a final path and passes every other draft through.
 
 ## Stage 3: compile
 

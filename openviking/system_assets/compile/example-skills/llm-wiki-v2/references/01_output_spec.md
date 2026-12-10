@@ -53,7 +53,7 @@ A sentence that carries a claim with a recorded conflict is wrapped whole (ficti
 
 `[[S03-C1]]The retention guide states that exported reports are deleted after 30 days, whereas the security policy requires keeping them for at least 90 days, and the sources do not establish which rule applies.[[/S03-C1]]`
 
-- Exactly one complete sentence inside the anchor.
+- One complete sentence inside the anchor, or two that belong together (a claim and its exception, or a statement and the attribution that qualifies it).
 - Inside a paragraph or a list item. Never in a table row, heading, code block, or frontmatter.
 - The id must exist in your `result.json`. One anchor per recorded sentence.
 - The sentence presents every side with attribution and cites each side's source inside the sentence (its cite path and line), so that no reader sees only one side and every claim can be opened. For a `fixed` conflict it states the corrected claim.

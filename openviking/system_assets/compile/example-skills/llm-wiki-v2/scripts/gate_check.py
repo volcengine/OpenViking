@@ -22,7 +22,7 @@ from _common import (
     FRONTMATTER_RE,
     HUMAN_FIX_PLAN,
     TRAILER_RE,
-    is_single_sentence,
+    is_anchor_text,
     parse_frontmatter,
     prose_bytes,
     read_entry,
@@ -264,8 +264,8 @@ class Gate:
                     self.fail((where, "match_text is empty"), "ANCHOR_NOT_SENTENCE")
                 elif match_text not in body:
                     self.fail((where, "match_text not found verbatim in the page body"), "ANCHOR_NOT_SENTENCE")
-                elif not is_single_sentence(match_text):
-                    self.fail((where, f"match_text must be exactly one complete sentence: {match_text[:60]!r}"), "ANCHOR_NOT_SENTENCE")
+                elif not is_anchor_text(match_text):
+                    self.fail((where, f"match_text must be one sentence, or two that belong together: {match_text[:60]!r}"), "ANCHOR_NOT_SENTENCE")
 
     # Gate 5: sentences and records a human resolution protects are untouched
     def human_conclusions(self) -> None:

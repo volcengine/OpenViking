@@ -6,7 +6,7 @@ Read this together with `consolidation/merge_task_NN.md`. A consolidation worker
 
 The compiler and quality gate verify these mechanically. Breaking any of them fails Stage 3/4:
 
-1. **Preserve every conflict anchor**: keep every `[[Cx]]...[[/Cx]]` anchored sentence from the draft pages intact (one complete sentence inside the anchor, citing every side inside the sentence).
+1. **Preserve every conflict anchor**: keep every `[[Cx]]...[[/Cx]]` anchored sentence from the draft pages intact (one sentence, or two that belong together, inside the anchor, citing every side inside the sentence).
    - If two drafts recorded the exact same factual disagreement under two different IDs (for example `S08-C1` and `S10-C1`), keep the clearer anchored sentence (e.g. `S08-C1`), make sure it cites all sides, and map the dropped ID in `dedup_conflicts`: `{"S10-C1": "S08-C1"}`.
    - Never silently drop a conflict anchor.
 2. **Preserve every cited source**: every source path cited in the input drafts must still appear in at least one inline citation (`[Title](<cite#L...>)`) in your consolidated page(s). Do not write a `## Sources` section; the compiler rebuilds it.
@@ -29,6 +29,15 @@ While merging the drafts, compare capabilities, limits, values, dates, defaults,
 - If you find an unrecorded disagreement across the drafts (not already covered by an existing `[[Cx]]` anchor), apply the alignment and five yes/no questions from `02_conflict_spec.md`.
 - If it passes, add a conflict object to `new_conflicts` in your `merge_result_NN.json` (with a unique id like `MERGE_01-C1` and verbatim `claims` quotes copied from the cited raw source lines), and wrap the conflict sentence in `[[MERGE_01-C1]]...[[/MERGE_01-C1]]` inside the consolidated page.
 - Open the raw source file to copy exact verbatim `quote` text whenever you record a new conflict; the compiler verifies every quote against the source.
+
+### Claims other shards made about your subjects
+
+Stage 1 workers each registered the hard claims they put on their pages (`fact_cards.json`). When your task sheet has a section "Claims about your subjects, made by other shards", it lists the claims from shards whose drafts are **not** in your batch, for every subject your drafts also make claims about.
+
+- Read it as a list of leads, not as content. It is a worker's summary of a source, so it can be wrong.
+- Compare each lead with what your drafts state for the same subject: the same rule, number, date, default, or owner.
+- When they disagree and no existing `[[Cx]]` anchor records it, open both cited sources, copy the verbatim quotes, and record a new conflict as above.
+- Never copy a lead onto your page. A claim enters a page only when a source you read supports it.
 
 ## 4. `merge_result_NN.json` schema
 

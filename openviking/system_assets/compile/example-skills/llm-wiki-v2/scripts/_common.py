@@ -1,21 +1,15 @@
 """Shared pure-stdlib helpers for LLM Wiki compile scripts (no domain-specific vocabularies)."""
 
-import math
 import random
 import re
 import time
-from collections import Counter, OrderedDict, defaultdict
+from collections import OrderedDict
 from pathlib import Path
 
 HUMAN_FIX_PLAN = "用户手动解决内容冲突，修正后的内容如正文所示"
 TRAILER_RE = re.compile(r"<!--\s*CONFLICTS_CONTENT\b(.*?)-->", re.DOTALL)
 FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n", re.DOTALL)
 ANCHOR_RE = re.compile(r"\[\[([A-Za-z0-9][A-Za-z0-9_-]*)\]\](.+?)\[\[/\1\]\]")
-PREFIX_RE = re.compile(r"^([^:：|｜\-]{2,60}?)(?::\s+|：\s*|\s+-\s+|\s*[|｜]\s*)\S")
-ID_OR_DATE_RE = re.compile(
-    r"^(?:\d{4}[-/.年]\d{1,2}(?:[-/.月]\d{1,2}日?)?|[A-Za-z]{1,6}[-_#]?\d+|#?\d+|v\d+(?:\.\d+)*)$",
-    re.I,
-)
 ABBREVIATIONS = {"e.g", "i.e", "vs", "etc", "mr", "mrs", "ms", "dr", "prof", "inc", "ltd", "approx", "max", "min", "fig", "no"}
 STOP_WORDS = frozenset(
     "a an the and or but if then else of to in on at by for with from as is are was were be been being this that these those "
@@ -54,21 +48,6 @@ def tokenize(text: str) -> list:
     return tokens
 
 
-def cosine(left: dict, right: dict) -> float:
-    if len(left) > len(right):
-        left, right = right, left
-    return sum(value * right[token] for token, value in left.items() if token in right)
-
-
-def centroid(vectors: dict, members: list) -> dict:
-    merged: dict = {}
-    for key in members:
-        for token, value in vectors[key].items():
-            merged[token] = merged.get(token, 0.0) + value
-    norm = math.sqrt(sum(value * value for value in merged.values())) or 1.0
-    return {token: value / norm for token, value in merged.items()}
-
-
 def read_entry(entry: dict, workspace: Path) -> str:
     """Read a ledger entry's text from disk (local) or staged cache (viking://)."""
     if entry.get("local_path"):
@@ -101,42 +80,6 @@ def parse_frontmatter(text: str, parse_lists: bool = False):
     return fm, text[match.end():], duplicates
 
 
-def detect_corpus_affixes(prefixed: list) -> tuple:
-    """Statistically detect dominant leading (>=25%) and trailing (>=10%, >=3 stems) prefix affixes."""
-    lead_strip: set = set()
-    trail_strip: set = set()
-    if len(prefixed) < 5:
-        return lead_strip, trail_strip
-    first_w: Counter = Counter()
-    last_w_cnt: Counter = Counter()
-    last_w_stems: dict = defaultdict(set)
-    for p in prefixed:
-        toks = p.split()
-        if len(toks) >= 2:
-            first_w[toks[0].lower()] += 1
-            last_w_cnt[toks[-1].lower()] += 1
-            last_w_stems[toks[-1].lower()].add(" ".join(toks[:-1]).lower())
-    for w, cnt in first_w.items():
-        if cnt >= 0.25 * len(prefixed) and len(w) >= 2 and w not in STOP_WORDS:
-            lead_strip.add(w)
-    for w, cnt in last_w_cnt.items():
-        if cnt >= max(3, 0.10 * len(prefixed)) and len(last_w_stems[w]) >= 3 and len(w) >= 3 and w not in STOP_WORDS:
-            trail_strip.add(w)
-    return lead_strip, trail_strip
-
-
-def strip_affixes(text: str, lead_strip: set, trail_strip: set) -> str:
-    toks = text.split()
-    while len(toks) >= 2 and toks[0].lower() in lead_strip:
-        toks = toks[1:]
-    while len(toks) >= 2 and toks[-1].lower() in trail_strip:
-        toks = toks[:-1]
-    norm = " ".join(toks).strip(" -_")
-    if not norm or len(norm) < 2 or norm.lower() in lead_strip or norm.lower() in trail_strip:
-        return ""
-    return norm
-
-
 def sentence_end(line: str, pos: int) -> bool:
     before = line[:pos]
     if re.search(r"\d$", before) and re.match(r"\d", line[pos + 1 : pos + 2]):
@@ -150,18 +93,30 @@ def sentence_end(line: str, pos: int) -> bool:
     return w.lower() not in ABBREVIATIONS and not (w.isupper() and len(w) <= 2)
 
 
-def is_single_sentence(text: str) -> bool:
+def sentence_count(text: str) -> int:
+    """Sentences in a span, ignoring decimals, abbreviations, and dots inside version numbers."""
     stripped = text.strip().rstrip("\"'”’)]}*")
     if not stripped or stripped[-1] not in ".!?。！？":
-        return False
+        return 0
+    count = 1
     for pos, char in enumerate(stripped[:-1]):
-        if char in ".!?。！？":
-            following = stripped[pos + 1 : pos + 2]
-            if char == "." and not sentence_end(stripped, pos):
-                continue
-            if not following or following.isspace() or char in "。！？" or following.isupper() or following.isdigit():
-                return False
-    return True
+        if char not in ".!?。！？":
+            continue
+        if char == "." and not sentence_end(stripped, pos):
+            continue
+        following = stripped[pos + 1 : pos + 2]
+        if not following or following.isspace() or char in "。！？" or following.isupper() or following.isdigit():
+            count += 1
+    return count
+
+
+def is_anchor_text(text: str) -> bool:
+    """Whether a conflict anchor may hold this text: one sentence, or two that belong together.
+
+    A claim and the exception to it often need a second sentence; forcing them into one
+    produced anchors that read wrongly or failed the check.
+    """
+    return 0 < sentence_count(text) <= 2
 
 
 LINK_TARGET_RE = re.compile(r"\]\((?:<[^>\n]+>|[^)\s]+)\)")

@@ -13,7 +13,7 @@ Run `gate_check.py --workspace <dir>` after every `render_staging.py`. It writes
 | | `DELETE_UNKNOWN` | `deleted_pages` names a page that is not in the existing Wiki | use the exact path of an existing page, or drop the entry |
 | | `HUMAN_RECORD_CHANGED` | the run would delete or alter a page carrying a human resolution | keep the page and its protected sentence |
 | 4 Conflicts | `CONFLICT_SCHEMA` | a record lacks a field or holds an invalid value | fill or correct the field in `result.json` or `merge_result_NN.json` |
-| | `ANCHOR_*` | an anchor is not one complete sentence, sits in a table or heading, names an unknown id, or a marker is left over | rewrite the sentence or correct the id in the page file |
+| | `ANCHOR_*` | an anchor holds more than two sentences, or none, sits in a table or heading, names an unknown id, or a marker is left over | rewrite the sentence or correct the id in the page file |
 | | `QUOTE_NOT_FOUND` | a claim quote does not appear on the cited source line | copy the quote verbatim from the source |
 | 5 Human conclusions | `HUMAN_RECORD_CHANGED` | a sentence or record a human resolution protects was altered or dropped | restore it from the baseline page |
 | 6 Index | `INDEX_PAGE_UNKNOWN` | the index lists a page that does not exist | fix the page path that produced it |

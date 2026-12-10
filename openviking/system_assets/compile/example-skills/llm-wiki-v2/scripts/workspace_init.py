@@ -1,28 +1,26 @@
 #!/usr/bin/env python3
-"""Stage 0 of the LLM Wiki compile: bring inputs together once, cluster, shard, and write worker task sheets.
+"""Stage 0 of the LLM Wiki compile: bring inputs together once, plan nodes, and write worker task sheets.
 
 Usage:
     python3 workspace_init.py --from <dir-or-viking-uri> --to <dir-or-viking-uri> --workspace <dir>
-        [--skill-dir <dir>] [--include "*.md"] [--shard-kb 80] [--pack-kb 20] [--pack-size 12] [--ov ov]
+        [--skill-dir <dir>] [--include "*.md"] [--token-budget 60000] [--budget 0.20] [--ov ov]
+        [--bucket-plan <bucket_plan.json>] [--plan-only] [--max-nodes 24] [--changes-json <changes>]
 
 Local directories are mapped in place (nothing is copied). viking:// URIs are pulled once
 with the ov CLI into <workspace>/raw_from and <workspace>/baseline_to. Either way the later
 stages read only through ledger.json and never touch the source system again.
 
-Outputs in <workspace>:
-    ledger.json                every candidate source (id, cite path, title, size, pack, shard, neighbours) and baseline pages
-    shards/shard_NN.json       worker shards, each <= --shard-kb of sources with whole topic packs kept together
-    shards/sources_NN*.md      pre-bundled 1-based line-numbered source text per shard (standard mode, <= 36 KB each)
-    shards/worker_task_NN.md   self-contained task sheet per shard (with cross-shard neighbour & human-conclusion pointers)
-    shards/digest_NN.md        bounded digest per shard (survival mode only, >2000 files or >8 MB)
+Planning has two steps. `--plan-only` writes plan/plan_input.json, the listing files and
+plan/plan_task.md, then stops: one plan worker reads the listings and writes a bucket plan
+(grouping documents by path and title). A second call with `--bucket-plan` applies it.
+Without a bucket plan the documents are grouped by directory, which needs no model.
 
-Clustering is domain-agnostic:
-1. Top subdirectory when sources are nested.
-2. Data-driven recurring title prefix before a delimiter (:, -, |), rejecting dates/IDs and
-   automatically stripping statistically dominant corpus affixes. Only prefixes with >= 2 docs
-   form a domain group.
-3. Greedy TF-IDF centroid clustering for remaining documents, followed by domain-block
-   nearest-centroid chaining into shards so related topics stay together.
+Outputs in <workspace>:
+    ledger.json                every candidate source (id, cite path, title, size, tokens, shard) and baseline pages
+    shards/shard_NN.json       worker nodes, each at most --token-budget tokens of sources
+    shards/sources_NN*.md      pre-bundled 1-based line-numbered source text per node (<= 36 KB each)
+    shards/worker_task_NN.md   self-contained task sheet per node (affected pages, deleted sources, human conclusions)
+    shards/digest_NN.md        bounded digest per node (summary mode only, see --max-nodes)
 """
 
 import argparse
@@ -37,35 +35,25 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+import planning
 from _common import (
     HUMAN_FIX_PLAN,
-    ID_OR_DATE_RE,
-    PREFIX_RE,
     SOURCES_HEADING_RE,
-    STOP_WORDS,
     TRAILER_RE,
     atomic_write,
-    centroid,
-    cosine,
-    detect_corpus_affixes,
     link_references,
     read_entry,
-    strip_affixes,
     text_token_estimate,
     tokenize,
     with_retries,
 )
 
-LOOSE_JOIN_SIMILARITY = 0.14   # prefix-less source joins an existing pack at this cosine or better
-LOOSE_CLUSTER_SIMILARITY = 0.16  # loose sources cluster together by TF-IDF at this cosine or better
-ABSORB_SIMILARITY = 0.22       # a pack of <= 2 sources merges into a neighbour pack at this cosine or better
-CROSS_SHARD_HINT_SIM = 0.22    # minimum cosine for cross-shard neighbour hints on a worker task sheet
-HUMAN_MATCH_OVERLAP = 0.35     # minimum weighted token overlap to flag a human-protected sentence
 BUNDLE_MAX_BYTES = 36 * 1024   # split pre-bundled source files around this size so each fits in one Read call
 BASELINE_BUNDLE_MAX_BYTES = 24 * 1024  # one existing page injected into a task sheet
 MAX_DELETED_DIFFS = 50         # per-file deleted diffs are fetched concurrently up to this many
 DELETED_DIFF_CHARS = 2000      # a deleted diff is context, not a whole file
 LS_PAGE_SIZE = 2000            # `ov ls` page size; see list_viking for why it is large
+HUMAN_MATCH_OVERLAP = 0.35     # share of a human-protected sentence's tokens a source must contain to be flagged
 CHUNK_FILE_RE = re.compile(r"^.+_[0-9a-f]{6,12}_\d{2,4}\.md$", re.I)
 DOC_CONTAINER_EXTS = {".md", ".pdf", ".docx", ".doc", ".txt", ".html", ".htm", ".pptx", ".xlsx", ".csv", ".json"}
 
@@ -126,6 +114,7 @@ def group_logical_docs(sources: list) -> list:
                     "title": title,
                     "bytes": sum(c["bytes"] for c in chunks),
                     "lines": sum(c["lines"] for c in chunks),
+                    "tokens": sum(c.get("tokens", 0) for c in chunks),
                     "chunks": chunks,
                 }
             )
@@ -138,6 +127,7 @@ def group_logical_docs(sources: list) -> list:
                     "title": entry["title"],
                     "bytes": entry["bytes"],
                     "lines": entry["lines"],
+                    "tokens": entry.get("tokens", 0),
                     "chunks": [entry],
                 }
             )
@@ -150,47 +140,6 @@ def title_of(text: str) -> str:
         if stripped:
             return stripped[:200]
     return ""
-
-
-def infer_domains(sources: list) -> dict:
-    """Data-driven domain inference with zero hardcoded corpus words.
-
-    1. Top subdirectory when sources are nested.
-    2. Recurring title prefix before a delimiter (:, -, |), rejecting dates and doc IDs.
-       Statistically dominant leading/trailing affixes are stripped automatically.
-    3. Only normalized prefixes shared by >=2 documents form a domain group.
-    """
-    raw: dict = {}
-    for entry in sources:
-        rel = entry["id"]
-        if "/" in rel:
-            top_dir = rel.split("/", 1)[0].strip(" -_")
-            if top_dir and top_dir.lower() not in STOP_WORDS:
-                raw[rel] = ("dir", top_dir)
-                continue
-        match = PREFIX_RE.match(entry["title"].strip())
-        if match:
-            cand = match.group(1).strip(" -_")
-            if cand and not ID_OR_DATE_RE.match(cand):
-                raw[rel] = ("prefix", cand)
-
-    prefixed = [val for kind, val in raw.values() if kind == "prefix"]
-    lead_strip, trail_strip = detect_corpus_affixes(prefixed)
-
-    normalized: dict = {}
-    for rel, (kind, val) in raw.items():
-        if kind == "dir":
-            normalized[rel] = val
-            continue
-        norm = strip_affixes(val, lead_strip, trail_strip)
-        if norm:
-            normalized[rel] = norm
-
-    counts = Counter(v.lower() for v in normalized.values())
-    canonical: dict = {}
-    for v in normalized.values():
-        canonical.setdefault(v.lower(), v)
-    return {rel: canonical[v.lower()] for rel, v in normalized.items() if counts[v.lower()] >= 2}
 
 
 def run_ov_raw(command: list, ov: str) -> tuple:
@@ -508,217 +457,8 @@ def stage_in(args) -> tuple:
         entry["title"] = title_of(text)
         entry["bytes"] = len(text.encode("utf-8"))
         entry["lines"] = max(1, len(text.splitlines()))
+        entry["tokens"] = text_token_estimate(text)
     return sources, baseline, skipped_stage_in, deleted_diffs
-
-
-def build_vectors(sources: list, workspace: Path) -> tuple:
-    """Return (L2-normalised TF-IDF vectors, idf weights); title tokens count four times, opening twice."""
-    counts = {}
-    for entry in sources:
-        text = read_doc_text(entry, workspace)
-        counter = Counter(tokenize(text[:400]))
-        counter.update(tokenize(text))
-        counter.update({token: count * 3 for token, count in Counter(tokenize(entry["title"])).items()})
-        counts[entry["id"]] = counter
-    total = max(1, len(sources))
-    frequency = Counter(token for counter in counts.values() for token in counter)
-    weight = {token: math.log(total / frequency[token]) + 1.0 for token, count in frequency.items() if count < 0.45 * total}
-    vectors = {}
-    for key, counter in counts.items():
-        vector = {token: (1.0 + math.log(count)) * weight[token] for token, count in counter.items() if token in weight}
-        norm = math.sqrt(sum(value * value for value in vector.values())) or 1.0
-        vectors[key] = {token: value / norm for token, value in vector.items()}
-    return vectors, weight
-
-
-def build_neighbours(sources: list, vectors: dict, top_k: int = 16) -> dict:
-    """Populate top-8 neighbours on each source entry and return full top-K map using an inverted index."""
-    inverted: dict = defaultdict(list)
-    for entry in sources:
-        vec = vectors[entry["id"]]
-        for token, w in sorted(vec.items(), key=lambda kv: -kv[1])[:20]:
-            inverted[token].append((entry["id"], w))
-    neigh_map: dict = {}
-    for entry in sources:
-        src_id = entry["id"]
-        vec = vectors[src_id]
-        scores: dict = defaultdict(float)
-        for token, w in vec.items():
-            postings = inverted.get(token)
-            if not postings or len(postings) > 250:
-                continue
-            for other_id, other_w in postings:
-                if other_id != src_id:
-                    scores[other_id] += w * other_w
-        near = [(other, score) for other, score in sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))[:top_k] if score > 0.05]
-        neigh_map[src_id] = near
-        entry["neighbours"] = [{"id": other, "cosine": round(score, 3)} for other, score in near[:8]]
-    return neigh_map
-
-
-def split_group(members: list, sizes: dict, vectors: dict, pack_size: int, limit: int) -> list:
-    """Greedy seeding: the most central unassigned source starts a pack and takes its nearest neighbours."""
-    unassigned = set(members)
-    packs = []
-    while unassigned:
-        seed = max(unassigned, key=lambda item: sum(cosine(vectors[item], vectors[other]) for other in unassigned if other != item))
-        pack, used = [seed], sizes[seed]
-        unassigned.remove(seed)
-        for item in sorted(unassigned, key=lambda other: (-cosine(vectors[seed], vectors[other]), other)):
-            if len(pack) >= pack_size or used + sizes[item] > limit:
-                break
-            pack.append(item)
-            used += sizes[item]
-            unassigned.remove(item)
-        packs.append(pack)
-    return packs
-
-
-def build_packs(sources: list, vectors: dict, neigh_map: dict, pack_size: int, pack_kb: int) -> list:
-    """Build topic packs from data-driven domains + greedy TF-IDF clustering, then chain related domain blocks."""
-    sizes = {entry["id"]: entry["bytes"] for entry in sources}
-    limit = pack_kb * 1024
-    dom_map = infer_domains(sources)
-    groups: dict = defaultdict(list)
-    for entry in sources:
-        groups[dom_map.get(entry["id"], "")].append(entry["id"])
-    loose = groups.pop("", [])
-
-    packs = []
-    for domain in sorted(groups):
-        members = groups[domain]
-        if len(members) <= pack_size and sum(sizes[item] for item in members) <= limit:
-            packs.append({"domain": domain, "members": members})
-        else:
-            packs.extend({"domain": domain, "members": pack} for pack in split_group(members, sizes, vectors, pack_size, limit))
-
-    def has_room(pack: dict, item: str) -> bool:
-        return len(pack["members"]) < pack_size and sum(sizes[m] for m in pack["members"]) + sizes[item] <= limit
-
-    # 1. Attach loose docs to an existing domain pack when clearly related.
-    unassigned_loose = []
-    for item in sorted(loose, key=lambda other: (-sizes[other], other)):
-        best = None
-        for index, pack in enumerate(packs):
-            if has_room(pack, item):
-                score = cosine(vectors[item], centroid(vectors, pack["members"]))
-                if score >= LOOSE_JOIN_SIMILARITY and (best is None or score > best[0]):
-                    best = (score, index)
-        if best:
-            packs[best[1]]["members"].append(item)
-        else:
-            unassigned_loose.append(item)
-
-    # 2. Cluster remaining loose docs via greedy TF-IDF centroid clustering.
-    unassigned = set(unassigned_loose)
-    while unassigned:
-        seed = max(
-            unassigned,
-            key=lambda x: (sum(s for o, s in neigh_map.get(x, ()) if o in unassigned and s >= LOOSE_CLUSTER_SIMILARITY), -sizes[x], x),
-        )
-        members, used = [seed], sizes[seed]
-        unassigned.remove(seed)
-        cent = dict(vectors[seed])
-        while len(members) < pack_size:
-            cands = {o for m in members for o, _ in neigh_map.get(m, ()) if o in unassigned}
-            best_o, best_s = None, -1.0
-            for o in cands:
-                if used + sizes[o] <= limit:
-                    sc = cosine(vectors[o], cent)
-                    if sc > best_s:
-                        best_s, best_o = sc, o
-            if best_o is None or best_s < LOOSE_CLUSTER_SIMILARITY:
-                break
-            members.append(best_o)
-            used += sizes[best_o]
-            unassigned.remove(best_o)
-            cent = centroid(vectors, members)
-        packs.append({"domain": "", "members": members})
-
-    # 3. Absorb tiny packs (<=2 sources) into their closest pack with room.
-    centroids = [centroid(vectors, pack["members"]) for pack in packs]
-    idx = 0
-    while idx < len(packs):
-        if len(packs[idx]["members"]) <= 2:
-            small = packs[idx]
-            best_j, best_sc = None, ABSORB_SIMILARITY
-            for j, pack in enumerate(packs):
-                if j == idx or len(pack["members"]) + len(small["members"]) > pack_size:
-                    continue
-                if sum(sizes[m] for m in pack["members"]) + sum(sizes[m] for m in small["members"]) > limit:
-                    continue
-                sc = cosine(centroids[idx], centroids[j])
-                if sc >= best_sc:
-                    best_sc, best_j = sc, j
-            if best_j is not None:
-                packs[best_j]["members"].extend(small["members"])
-                centroids[best_j] = centroid(vectors, packs[best_j]["members"])
-                packs.pop(idx)
-                centroids.pop(idx)
-                continue
-        idx += 1
-
-    # 4. Keep same-domain packs consecutive, then order domain blocks by nearest-centroid chain
-    #    so semantically related domains land in the same shard.
-    dom_blocks: dict = defaultdict(list)
-    for idx, pack in enumerate(packs):
-        key = pack["domain"] if pack["domain"] else f"__anon_{idx}"
-        dom_blocks[key].append(pack)
-    block_list = list(dom_blocks.values())
-    block_cents = [centroid(vectors, [m for p in blk for m in p["members"]]) for blk in block_list]
-    ordered: list = []
-    remaining = list(range(len(block_list)))
-    if remaining:
-        cur = max(remaining, key=lambda i: sum(len(p["members"]) for p in block_list[i]))
-        remaining.remove(cur)
-        ordered.extend(block_list[cur])
-        cur_cent = block_cents[cur]
-        while remaining:
-            nxt = max(remaining, key=lambda i: (cosine(cur_cent, block_cents[i]), sum(len(p["members"]) for p in block_list[i])))
-            remaining.remove(nxt)
-            ordered.extend(block_list[nxt])
-            cur_cent = block_cents[nxt]
-    for index, pack in enumerate(ordered, 1):
-        pack["id"] = f"pack_{index:03d}"
-    return ordered
-
-
-def name_pack(pack: dict, vectors: dict) -> str:
-    counts: Counter = Counter()
-    for key in pack["members"]:
-        counts.update(vectors[key])
-    words = [token for token, _ in counts.most_common(4)]
-    return (pack["domain"] + ": " if pack["domain"] else "") + " ".join(words)
-
-
-def build_shards(packs: list, sizes: dict, shard_kb: int, max_packs: int) -> list:
-    """Bin-pack whole packs into shards; a pack larger than one shard is cut into consecutive pieces."""
-    limit = shard_kb * 1024
-    shards: list = []
-    current: list = []
-    used = 0
-    for pack in packs:
-        pieces, piece, piece_bytes = [], [], 0
-        for item in pack["members"]:
-            if piece and piece_bytes + sizes[item] > limit:
-                pieces.append(piece)
-                piece, piece_bytes = [], 0
-            piece.append(item)
-            piece_bytes += sizes[item]
-        pieces.append(piece)
-        for members in pieces:
-            block = {"pack": pack["id"], "domain": pack["domain"], "name": pack["name"], "members": members, "bytes": sum(sizes[m] for m in members)}
-            if current and (used + block["bytes"] > limit or len(current) >= max_packs):
-                shards.append({"blocks": current})
-                current, used = [], 0
-            current.append(block)
-            used += block["bytes"]
-    if current:
-        shards.append({"blocks": current})
-    if len(shards) > 1 and sum(block["bytes"] for block in shards[-1]["blocks"]) < 8 * 1024:
-        tail = shards.pop()["blocks"]
-        shards[-1]["blocks"].extend(tail)
-    return shards
 
 
 def build_survival_shards(sources: list, workspace: Path, max_shards: int, digest_kb: int = 56) -> tuple:
@@ -883,7 +623,12 @@ def human_protected_sentences(baseline: list, workspace: Path) -> list:
     return protected
 
 
-def human_hints_for_shard(shard: dict, protected: list, vectors: dict, idf: dict) -> list:
+def source_tokens(docs: list, workspace: Path) -> dict:
+    """Content tokens of each logical document: {document id: set of tokens}."""
+    return {doc["id"]: set(tokenize(read_doc_text(doc, workspace))) for doc in docs}
+
+
+def human_hints_for_shard(shard: dict, protected: list, doc_tokens: dict) -> list:
     """Find human-protected baseline sentences overlapping any source in this shard (polarity-agnostic)."""
     if not protected:
         return []
@@ -894,14 +639,9 @@ def human_hints_for_shard(shard: dict, protected: list, vectors: dict, idf: dict
         toks = set(tokenize(plain))
         if len(toks) < 2:
             continue
-        weights = {t: idf.get(t, 1.0) for t in toks if t in idf}
-        total = sum(weights.values())
-        if total <= 0:
-            continue
         best_src, best_score = None, 0.0
         for member in shard_members:
-            vec = vectors.get(member["id"], {})
-            overlap = sum(w for t, w in weights.items() if t in vec) / total
+            overlap = len(toks & doc_tokens.get(member["id"], set())) / len(toks)
             if overlap > best_score:
                 best_score, best_src = overlap, member
         if best_src and best_score >= HUMAN_MATCH_OVERLAP:
@@ -973,7 +713,6 @@ def build_source_bundles(shard: dict, mine: list, number_of: dict, workspace: Pa
 def render_task_sheet(
     shard: dict,
     sources: list,
-    by_id: dict,
     number_of: dict,
     skill_dir: str,
     workspace: Path,
@@ -1052,7 +791,7 @@ def render_task_sheet(
         n_chunks = len(entry.get("chunks") or [entry])
         cite_col = f"`{entry['cite']}`" if n_chunks == 1 else f"`{entry['cite']}` (+{n_chunks - 1} chunks in bundle)"
         lines.append(f"| {number_of[entry['id']]} | `{entry['id']}` | {cite_col} | {entry['title'].replace('|', '/')} | {entry['bytes'] / 1024:.1f} KB |")
-    lines += ["", "## Topic packs (a suggested grouping, not a page plan)", ""]
+    lines += ["", "## Subject bucket", "", "Your sources were grouped into one subject bucket. Treat it as a reading order, not a page plan.", ""]
     for block in shard["blocks"]:
         numbers = ", ".join(str(number_of[member["id"]]) for member in block["members"])
         lines.append(f"- **{block['name']}** ({len(block['members'])} sources): #{numbers}")
@@ -1060,34 +799,15 @@ def render_task_sheet(
         lines += ["", "This shard is small enough for a single pass: no delegation is needed."]
     if shard.get("budget_bytes"):
         lines += ["", f"Size budget: your pages' prose together (excluding citation URL targets, Sources sections, and conflict records) should stay under about {shard['budget_bytes'] / 1024:.0f} KB. The Wiki is a reference, not a transcript; never drop conflicts or abbreviate link labels to save bytes."]
-
-    # Lightweight zero-regex cross-shard neighbour hints
-    cross_links = []
-    for entry in mine:
-        added = 0
-        for nb in entry.get("neighbours", []):
-            other = by_id.get(nb["id"])
-            if not other or other["shard"] == shard["id"] or nb["cosine"] < CROSS_SHARD_HINT_SIM:
-                continue
-            cross_links.append((nb["cosine"], entry, other))
-            added += 1
-            if added >= 2:
-                break
-    cross_links.sort(key=lambda item: (-item[0], item[1]["id"], item[2]["id"]))
-    cross_links = cross_links[:20]
-    if cross_links:
+    if shard.get("related"):
         lines += [
             "",
-            "## Cross-shard related sources (check if a claim here may contradict another shard)",
+            "## Related shards (check if a claim here contradicts one of them)",
             "",
-            "These sources in other shards share strong topic overlap with yours. If your source states a concrete rule, limit, date, default, or owner that might clash with a related source below, open that file to verify; if they genuinely conflict, record it in `result.json` and anchor it on your page. Otherwise Stage 2 consolidation will also cross-check overlapping drafts.",
+            "The shards below compile sources on an overlapping subject. If your source states a concrete rule, limit, date, default, or owner that might clash with them, open that source to verify; if they genuinely conflict, record it in `result.json` and anchor it on your page. A later stage also compares the hard claims of every shard.",
             "",
         ]
-        for sim, src_entry, other_entry in cross_links:
-            lines.append(
-                f"- #{number_of[src_entry['id']]} ({src_entry['title']}) ↔ `{other_entry['cite']}` "
-                f"({other_entry['shard']}, sim={sim:.2f}) — {other_entry['title']}"
-            )
+        lines.extend(shard["related"])
 
     if human_hits:
         lines += [
@@ -1105,7 +825,19 @@ def render_task_sheet(
         "## Output — write only these",
         "",
         f"- Pages: `{workspace.as_posix()}/extractions/{shard['id']}/pages/<type>/<title>.md`",
-        f"- `{workspace.as_posix()}/extractions/{shard['id']}/result.json` — `coverage`, `skipped`, and any `conflicts` you found (within-source, across your shard, against cross-shard related sources, or against human-protected conclusions)",
+        f"- `{workspace.as_posix()}/extractions/{shard['id']}/result.json` — `coverage`, `skipped`, `deleted_pages`, and any `conflicts` you found (within-source, across your shard, against related shards, or against human-protected conclusions)",
+        f"- `{workspace.as_posix()}/extractions/{shard['id']}/fact_cards.json` — the hard claims your pages make, for the cross-shard comparison (format below)",
+        "",
+        "### fact_cards.json",
+        "",
+        "One card per checkable claim you put on a page: a capability switch, a number, date or default, a process rule, or a responsibility. "
+        "Skip explanations, background, and anything a reader cannot get wrong. Keep each field short; cite the line the claim rests on.",
+        "",
+        "```json",
+        '[{"subject": "Refunds", "attribute": "deadline", "claim": "Refunds must be requested within 30 days", "scope": "all plans", "cite": "<cite path>#L12", "page": "concept/Refunds.md"}]',
+        "```",
+        "",
+        "Use the same `subject` spelling for the same thing, so claims from different shards about it can be compared.",
         "",
         "## Self-check (run once after writing)",
         "",
@@ -1177,13 +909,11 @@ def main() -> int:
     parser.add_argument("--instructions-file", type=Path, default=None, help="UTF-8 file containing task instructions")
     parser.add_argument("--changes-json", default="", help="incremental compile changes JSON string or file path")
     parser.add_argument("--include", action="append", default=None, help="glob for candidate sources (default *.md; repeatable)")
-    parser.add_argument("--shard-kb", type=int, default=120, help="source bytes one worker reads, at most (standard mode)")
-    parser.add_argument("--pack-kb", type=int, default=20)
-    parser.add_argument("--pack-size", type=int, default=12)
-    parser.add_argument("--max-packs-per-shard", type=int, default=9)
+    parser.add_argument("--token-budget", type=int, default=planning.DEFAULT_TOKEN_BUDGET, help="source tokens one worker reads, at most (standard mode)")
     parser.add_argument("--budget", type=float, default=0.20, help="Wiki bytes allowed per byte of source text, per shard")
-    parser.add_argument("--survival-files", type=int, default=2500, help="switch to survival mode above this many logical documents")
-    parser.add_argument("--survival-mb", type=float, default=8.0, help="switch to survival mode above this many MB of sources")
+    parser.add_argument("--bucket-plan", default="", help="bucket_plan.json written by a plan worker; without it documents are grouped by directory")
+    parser.add_argument("--plan-only", action="store_true", help="write plan/ (listings and the plan worker's task sheet) and stop")
+    parser.add_argument("--max-nodes", type=int, default=24, help="switch to survival mode above this many worker nodes (0 disables the cap)")
     parser.add_argument("--max-survival-shards", type=int, default=20, help="hard shard cap in survival mode")
     parser.add_argument("--workers", type=int, default=8, help="concurrent ov read workers when staging viking:// URIs")
     parser.add_argument("--ov", default="ov")
@@ -1226,25 +956,77 @@ def main() -> int:
         raise SystemExit(f"no candidate sources under {args.src}")
     docs = group_logical_docs(sources)
     doc_sizes = {doc["id"]: doc["bytes"] for doc in docs}
+    doc_tokens = {doc["id"]: doc["tokens"] for doc in docs}
     total_bytes = sum(doc_sizes.values())
-    mode = "survival" if (len(docs) > args.survival_files or total_bytes > int(args.survival_mb * 1024 * 1024)) else "standard"
     doc_by_id = {doc["id"]: doc for doc in docs}
+    entries = [
+        {"id": doc["id"], "title": doc["title"], "directory": planning.directory_of(doc["id"]), "tokens": doc["tokens"]}
+        for doc in docs
+    ]
 
-    vectors: dict = {}
-    idf: dict = {}
+    plan_dir = args.workspace / "plan"
+    if args.plan_only:
+        written = planning.write_plan_inputs(
+            entries, plan_dir, skill_dir=skill_dir, output_path=(plan_dir / planning.PLAN_FILE).as_posix(),
+            heading="bucket the source documents",
+            guidance=(
+                "Sources in one directory usually belong together; split a directory only when its titles clearly span subjects.",
+                "Documents that rewrite the same existing Wiki page are moved into one bucket for you.",
+            ),
+        )
+        print(
+            f"plan: {len(docs)} documents, about {sum(doc_tokens.values())} tokens; wrote {written['input']}, "
+            f"{len(written['listings'])} listing(s) and {written['task']}. Run one plan worker on the task sheet, "
+            "then run this command again with --bucket-plan."
+        )
+        return 0
+    if args.bucket_plan:
+        plan, _ = planning.normalize_plan(entries, json.loads(Path(args.bucket_plan).read_text(encoding="utf-8")), strict=True)
+        plan_source = "worker"
+    else:
+        plan = planning.fallback_plan(entries)
+        plan_source = "directory"
+
+    def pages_of(doc: dict) -> list:
+        return sorted({rel for chunk in doc["chunks"] for rel in baseline_index.get(chunk["cite"], {}).get("pages", [])})
+
+    # Two changes that touch one existing page are compiled together, or each rewrites
+    # the page without the other's changes.
+    units = planning.page_units(docs, pages_of) if baseline_index else {}
+    planning.bind_units(plan, units)
+    nodes = planning.pack_nodes(plan, doc_tokens, args.token_budget)
+    mode = "survival" if args.max_nodes and len(nodes) > args.max_nodes else "standard"
+
     if mode == "survival":
-        for doc in docs:
-            doc["neighbours"] = []
         packs, shards = build_survival_shards(docs, args.workspace, args.max_survival_shards)
         single_pass = False
     else:
-        vectors, idf = build_vectors(docs, args.workspace)
-        neigh_map = build_neighbours(docs, vectors)
-        packs = build_packs(docs, vectors, neigh_map, args.pack_size, args.pack_kb)
-        for pack in packs:
-            pack["name"] = name_pack(pack, vectors)
-        shards = build_shards(packs, doc_sizes, args.shard_kb, args.max_packs_per_shard)
+        packs = [
+            {"id": f"bucket_{number:03d}", "domain": bucket["name"], "name": bucket["name"], "members": list(bucket["documents"])}
+            for number, bucket in enumerate(plan["buckets"], 1)
+        ]
+        shards = [
+            {
+                "bucket": node["bucket"], "buckets": node["buckets"], "tokens": node["tokens"], "over_budget": node["over_budget"],
+                "blocks": [
+                    {
+                        "pack": node["bucket"], "domain": node["bucket"], "name": " + ".join(node["buckets"]),
+                        "members": [doc_by_id[document] for document in node["documents"]],
+                        "bytes": sum(doc_sizes[document] for document in node["documents"]),
+                    }
+                ],
+            }
+            for node in nodes
+        ]
         single_pass = len(docs) <= 12 and total_bytes < 30 * 1024
+
+    shards_of_bucket, related_buckets = defaultdict(list), defaultdict(set)
+    for shard in shards:
+        for name in shard.get("buckets", [shard.get("bucket", "")]):
+            shards_of_bucket[name].append(shard)
+    for left, right in plan.get("related") or []:
+        related_buckets[left].add(right)
+        related_buckets[right].add(left)
 
     for number, shard in enumerate(shards, 1):
         shard["id"] = f"shard_{number:02d}"
@@ -1257,14 +1039,21 @@ def main() -> int:
                 block["members"] = [doc_by_id[item] for item in block["members"]]
             for member in block["members"]:
                 member["pack"], member["shard"] = block["pack"], shard["id"]
-                mapped_nbs = [
-                    {"id": doc_by_id[nb["id"]]["chunks"][0]["id"], "cosine": nb["cosine"]}
-                    for nb in member.get("neighbours", [])
-                    if nb["id"] in doc_by_id
-                ]
                 for chunk in member.get("chunks") or [member]:
                     chunk["pack"], chunk["shard"] = block["pack"], shard["id"]
-                    chunk["neighbours"] = mapped_nbs
+
+    # Where to look for a contradicting claim: the rest of this bucket, then related buckets.
+    for shard in shards:
+        bucket = shard.get("bucket", "")
+        related = []
+        for name in [bucket] + sorted(related_buckets.get(bucket, ())):
+            for other in shards_of_bucket.get(name, []):
+                if other is shard:
+                    continue
+                count = sum(len(block["members"]) for block in other["blocks"])
+                relation = "same bucket" if name == bucket else "related bucket"
+                related.append(f"- `{other['id']}` — {relation} **{name}**, {count} sources")
+        shard["related"] = related[:12]
 
     ledger = {
         "generated_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
@@ -1275,17 +1064,19 @@ def main() -> int:
         "instructions": instructions,
         "include": args.include,
         "limits": {
-            "shard_kb": args.shard_kb, "pack_kb": args.pack_kb, "pack_size": args.pack_size, "budget": args.budget,
-            "survival_files": args.survival_files, "survival_mb": args.survival_mb, "max_survival_shards": args.max_survival_shards,
+            "token_budget": args.token_budget, "budget": args.budget,
+            "max_nodes": args.max_nodes, "max_survival_shards": args.max_survival_shards,
         },
+        "plan": {"source": plan_source, "buckets": [bucket["name"] for bucket in plan["buckets"]], "related": plan.get("related") or []},
         "source_count": len(sources),
         "doc_count": len(docs),
         "source_bytes": total_bytes,
+        "source_tokens": sum(doc_tokens.values()),
         "single_pass": single_pass,
         "sources": sources,
         "logical_docs": [
             {
-                "id": doc["id"], "cite": doc["cite"], "title": doc["title"], "bytes": doc["bytes"],
+                "id": doc["id"], "cite": doc["cite"], "title": doc["title"], "bytes": doc["bytes"], "tokens": doc["tokens"],
                 "shard": doc.get("shard", ""), "pack": doc.get("pack", ""),
                 "chunks": [c["id"] for c in doc.get("chunks") or [doc]],
             }
@@ -1308,6 +1099,7 @@ def main() -> int:
     shards_dir.mkdir(exist_ok=True)
     number_of = {doc["id"]: number for number, doc in enumerate(docs, 1)}
     protected = human_protected_sentences(baseline, args.workspace) if mode != "survival" else []
+    doc_token_sets = source_tokens(docs, args.workspace) if protected else {}
 
     for shard in shards:
         num_str = shard["id"].split("_")[1]
@@ -1338,9 +1130,9 @@ def main() -> int:
                 shard["affected_pages"] = affected
                 shard_json["affected_pages"] = affected
             (shards_dir / f"{shard['id']}.json").write_text(json.dumps(shard_json, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            human_hits = human_hints_for_shard(shard, protected, vectors, idf)
+            human_hits = human_hints_for_shard(shard, protected, doc_token_sets)
             sheet = render_task_sheet(
-                shard, docs, doc_by_id, number_of, skill_dir, args.workspace, human_hits, bundle_paths,
+                shard, docs, number_of, skill_dir, args.workspace, human_hits, bundle_paths,
                 instructions=instructions, affected=affected, baseline_bundle=baseline_bundle, deleted=deleted_diffs,
             )
         (shards_dir / f"worker_task_{num_str}.md").write_text(sheet + "\n", encoding="utf-8")
@@ -1351,9 +1143,9 @@ def main() -> int:
     skip_note = f", {len(skipped_stage_in)} permission-skipped" if skipped_stage_in else ""
     doc_note = f" ({len(docs)} logical docs)" if len(docs) != len(sources) else ""
     print(
-        f"ledger: {len(sources)} sources{doc_note} ({total_bytes / 1024:.0f} KB){skip_note}, {len(baseline)} baseline pages, "
-        f"{len(packs)} packs, {len(shards)} shard(s){tag}; "
-        f"largest shard {max((s['bytes'] for s in shards), default=0) / 1024:.0f} KB; wrote {len(shards)} worker task sheet(s)"
+        f"ledger: {len(sources)} sources{doc_note} ({total_bytes / 1024:.0f} KB, about {ledger['source_tokens']} tokens){skip_note}, "
+        f"{len(baseline)} baseline pages, {len(plan['buckets'])} bucket(s) by {plan_source}, {len(shards)} shard(s){tag}; "
+        f"largest shard about {max((s.get('tokens', 0) for s in shards), default=0)} tokens; wrote {len(shards)} worker task sheet(s)"
     )
     return 0
 

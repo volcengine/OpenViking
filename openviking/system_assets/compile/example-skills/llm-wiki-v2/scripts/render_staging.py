@@ -31,7 +31,7 @@ from pathlib import Path
 from _common import (
     ANCHOR_RE,
     HUMAN_FIX_PLAN,
-    is_single_sentence,
+    is_anchor_text,
     parse_frontmatter as _parse_fm,
     prose_bytes,
     read_entry,
@@ -269,8 +269,8 @@ def check_anchors(body: str, path: str, registry: dict, problems: Problems) -> l
                 continue
             if in_code or line.lstrip().startswith(("|", "#")):
                 problems.add("ANCHOR_PLACEMENT", where, "anchors belong in a paragraph or list item, not a table, heading, or code block")
-            if not is_single_sentence(text):
-                problems.add("ANCHOR_NOT_SENTENCE", where, f"anchor must hold exactly one complete sentence: {text[:70]!r}")
+            if not is_anchor_text(text):
+                problems.add("ANCHOR_NOT_SENTENCE", where, f"anchor must hold one sentence, or two that belong together: {text[:70]!r}")
             found.append((conflict_id, text))
         leftover = LEFTOVER_RE.sub("", line)
         if "[[" in leftover or "]]" in leftover:

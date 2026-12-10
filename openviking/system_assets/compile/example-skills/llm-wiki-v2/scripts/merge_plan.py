@@ -1,50 +1,51 @@
 #!/usr/bin/env python3
-"""Stage 2c-1 of the LLM Wiki compile: plan post-compilation page consolidation.
+"""Stage 2 of the LLM Wiki compile: plan the consolidation of the draft pages.
 
 Usage:
     python3 merge_plan.py --workspace <dir> --skill-dir <dir>
-        [--max-group-kb 18] [--max-group-sources 18] [--stub-kb 1.2]
-        [--merge-sim 0.30] [--stub-sim 0.18]
+        [--semantic-groups <semantic_groups.json>] [--max-group-kb 18] [--max-group-pages 10]
 
-Reads ledger.json and the shard draft pages under extractions/shard_*/pages/,
-clusters fragmented or cross-shard overlapping pages into bounded merge groups,
-copies well-sized standalone pages straight through to consolidated/pages/, and
-writes one self-contained task sheet per merge group under consolidation/.
+Reads ledger.json and the shard draft pages under extractions/shard_*/pages/. Which drafts
+belong on one page is decided by a grouping worker from the draft catalog (titles and
+descriptions). Everything else is decided here:
+
+    first run   writes group/ (the catalog listing and the grouping worker's task sheet)
+                and exits with status 3
+    next run    applies semantic_groups.json: well-sized standalone pages pass through
+                unchanged (copied to consolidated/pages/), an oversized group is cut into
+                equal parts, and small independent groups are packed into worker batches
+
+Exit status 3 means "a grouping worker is needed"; any other non-zero status is a failure.
+Without a grouping worker the run still plans: drafts that share a final path are merged
+and every other draft passes through.
+
+The same run compares the hard claims of every shard (fact_cards.json) by subject, so a
+merge worker sees what other shards assert about the subjects it is merging.
 
 Outputs in <workspace>:
     merge_plan.json                  full plan (passthrough, merge_groups, expected_sources, expected_conflicts)
     consolidated/pages/**            passthrough pages copied verbatim (anchors intact)
-    consolidation/merge_task_NN.md   one task sheet per merge group for Stage 2c-2 workers
+    consolidation/merge_task_NN.md   one task sheet per merge batch for Stage 2 workers
+    consolidation/merge_result_NN.json is what each merge worker writes back
 """
 
 import argparse
 import json
-import math
 import re
 import shutil
 import sys
-from collections import Counter, OrderedDict, defaultdict
+from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from _common import (
-    ANCHOR_RE,
-    HUMAN_FIX_PLAN,
-    ID_OR_DATE_RE,
-    PREFIX_RE,
-    STOP_WORDS,
-    TRAILER_RE,
-    centroid,
-    cosine,
-    detect_corpus_affixes,
-    parse_frontmatter as _parse_fm,
-    safe_name,
-    stem,
-    strip_affixes,
-    tokenize,
-)
+import planning
+from _common import ANCHOR_RE, HUMAN_FIX_PLAN, TRAILER_RE, parse_frontmatter as _parse_fm, safe_name
 
 LINK_RE = re.compile(r"\[([^\]]*)\]\((?:<([^>]+?)>|([^\s)]+))")
+GROUP_FILE = "semantic_groups.json"
+ALIASES_FILE = "subject_aliases.json"
+NEEDS_GROUPING = 3
+GROUPING_SKIP_PAGES = 3
 
 
 def parse_frontmatter(text: str) -> tuple:
@@ -68,118 +69,6 @@ def extract_cites(body: str, cite_set: set) -> list:
     return found
 
 
-def infer_domains(pages: list) -> tuple:
-    """Assign a normalized domain key to each draft page using data-driven prefixes & recurring leading phrases."""
-    raw_prefixes = {}
-    for page in pages:
-        m = PREFIX_RE.match(page["title"].strip())
-        if m:
-            cand = m.group(1).strip(" -_")
-            if cand and not ID_OR_DATE_RE.match(cand):
-                raw_prefixes[page["key"]] = cand
-
-    title_leads = [p["title"].strip() for p in pages]
-    lead_strip, _ = detect_corpus_affixes(title_leads)
-    p_lead, p_trail = detect_corpus_affixes(list(raw_prefixes.values()))
-    lead_strip |= p_lead
-
-    explicit_domains = Counter()
-    for page in pages:
-        raw = raw_prefixes.get(page["key"], "")
-        dom = strip_affixes(raw, lead_strip, p_trail).lower() if raw else ""
-        if dom:
-            explicit_domains[dom] += 1
-            page["_explicit_domain"] = dom
-        else:
-            page["_explicit_domain"] = ""
-
-    def stripped_title(title: str) -> str:
-        return strip_affixes(title.strip(), lead_strip, set()) or title.strip()
-
-    lead1: Counter = Counter()
-    lead2: Counter = Counter()
-    for page in pages:
-        words = re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]{2,}", stripped_title(page["title"]).lower())
-        if words and words[0] not in STOP_WORDS:
-            lead1[stem(words[0])] += 1
-        if len(words) >= 2 and words[0] not in STOP_WORDS:
-            lead2[f"{words[0]} {words[1]}"] += 1
-
-    known_two = {k for k, v in lead2.items() if v >= 2} | {k for k in explicit_domains if " " in k}
-    known_one = {stem(k) for k, v in lead1.items() if v >= 2} | {stem(k) for k in explicit_domains if " " not in k}
-
-    for page in pages:
-        if page["_explicit_domain"]:
-            dom = page["_explicit_domain"]
-            page["domain"] = dom if " " in dom else stem(dom)
-            continue
-        words = re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]{2,}", stripped_title(page["title"]).lower())
-        if len(words) >= 2 and f"{words[0]} {words[1]}" in known_two:
-            page["domain"] = f"{words[0]} {words[1]}"
-        elif words and stem(words[0]) in known_one:
-            page["domain"] = stem(words[0])
-        else:
-            page["domain"] = ""
-    return sorted(lead_strip), sorted(p_trail)
-
-
-def build_vectors(pages: list) -> dict:
-    counts = {}
-    for page in pages:
-        c = Counter(tokenize(page["body"]))
-        c.update({t: n * 4 for t, n in Counter(tokenize(page["title"])).items()})
-        c.update({t: n * 2 for t, n in Counter(tokenize(" ".join(page["tags"]))).items()})
-        counts[page["key"]] = c
-    total = max(1, len(pages))
-    df = Counter(t for c in counts.values() for t in c)
-    idf = {t: math.log(total / cnt) + 1.0 for t, cnt in df.items() if cnt < 0.45 * total}
-    vectors = {}
-    for key, c in counts.items():
-        vec = {t: (1.0 + math.log(cnt)) * idf[t] for t, cnt in c.items() if t in idf}
-        norm = math.sqrt(sum(v * v for v in vec.values())) or 1.0
-        vectors[key] = {t: v / norm for t, v in vec.items()}
-    return vectors
-
-
-def split_oversized(group_keys: list, by_key: dict, vectors: dict, max_bytes: int, max_sources: int, max_pages: int) -> list:
-    """Split an oversized merge group into coherent sub-groups via greedy TF-IDF seeding."""
-    unassigned = set(group_keys)
-    subgroups = []
-    while unassigned:
-        seed = max(unassigned, key=lambda k: (by_key[k]["bytes"], sum(cosine(vectors[k], vectors[o]) for o in unassigned if o != k)))
-        sub = [seed]
-        used_bytes = by_key[seed]["bytes"]
-        used_sources = set(by_key[seed]["cites"])
-        unassigned.remove(seed)
-        for cand in sorted(unassigned, key=lambda o: (-cosine(vectors[seed], vectors[o]), o)):
-            cand_bytes = by_key[cand]["bytes"]
-            cand_sources = used_sources | set(by_key[cand]["cites"])
-            if len(sub) >= max_pages or used_bytes + cand_bytes > max_bytes or len(cand_sources) > max_sources:
-                continue
-            sub.append(cand)
-            used_bytes += cand_bytes
-            used_sources = cand_sources
-            unassigned.remove(cand)
-        subgroups.append(sub)
-    # Fold any tiny leftover singleton back into its closest subgroup if it fits with 25% slack.
-    if len(subgroups) > 1:
-        kept = []
-        singles = []
-        for sub in subgroups:
-            if len(sub) == 1 and by_key[sub[0]]["is_stub"]:
-                singles.append(sub[0])
-            else:
-                kept.append(sub)
-        for s in singles:
-            if kept:
-                best = max(kept, key=lambda g: cosine(vectors[s], centroid(vectors, g)))
-                best.append(s)
-            else:
-                kept.append([s])
-        subgroups = kept
-    return subgroups
-
-
 def load_human_pages(ledger: dict, workspace: Path) -> set:
     human_rels = set()
     for entry in ledger.get("baseline", []):
@@ -201,13 +90,64 @@ def load_human_pages(ledger: dict, workspace: Path) -> set:
     return human_rels
 
 
-def render_merge_task(batch: dict, by_key: dict, skill_dir: str, workspace: Path, instructions: str = "") -> str:
+def load_fact_cards(workspace: Path) -> list:
+    """Every hard claim the shard workers registered, with the shard that made it."""
+    cards = []
+    root = workspace / "extractions"
+    for shard_dir in sorted(root.glob("shard_*")) if root.is_dir() else []:
+        path = shard_dir / "fact_cards.json"
+        if not path.is_file():
+            continue
+        try:
+            entries = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(entries, dict):
+            entries = entries.get("cards") or []
+        for card in entries:
+            if isinstance(card, dict) and card.get("subject") and card.get("claim"):
+                cards.append(dict(card, shard=shard_dir.name))
+    return cards
+
+
+def load_aliases(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+    aliases = {}
+    if isinstance(raw, dict):
+        for spelling, subject in raw.items():
+            if isinstance(spelling, str) and isinstance(subject, str) and spelling.strip() and subject.strip():
+                aliases[planning.bucket_key(spelling)] = planning.bucket_key(subject)
+    return aliases
+
+
+def claims_elsewhere(table: dict, batch_members: set) -> list:
+    """Claims about a subject this batch also makes claims about, made by other shards."""
+    lines = []
+    for subject in sorted(table):
+        cards = table[subject]
+        inside = [card for card in cards if card.get("_page") in batch_members]
+        outside = [card for card in cards if card.get("_page") not in batch_members]
+        if not inside or not outside:
+            continue
+        own = "; ".join(f"{card.get('attribute', '?')}: {card['claim']}" for card in inside[:4])
+        lines.append(f"- **{subject}** — yours: {own}")
+        for card in outside[:6]:
+            lines.append(f"  - elsewhere ({card.get('shard', '?')}): {card.get('attribute', '?')}: {card['claim']} — `{card.get('cite', '')}`")
+    return lines
+
+
+def render_merge_task(batch: dict, by_key: dict, skill_dir: str, workspace: Path, instructions: str, claims: list) -> str:
     subgroups = batch["subgroups"]
-    members = [by_key[k] for k in batch["members"]]
-    total_kb = sum(m["bytes"] for m in members) / 1024
-    all_cites = sorted({c for m in members for c in m["cites"]})
-    all_conflicts = sorted({cid for m in members for cid in m["anchors"]})
-    human_targets = [m["rel"] for m in members if m["has_human"]]
+    members = [by_key[key] for key in batch["members"]]
+    total_kb = sum(member["bytes"] for member in members) / 1024
+    all_cites = sorted({cite for member in members for cite in member["cites"]})
+    all_conflicts = sorted({cid for member in members for cid in member["anchors"]})
+    human_targets = [member["rel"] for member in members if member["has_human"]]
 
     multi = len(subgroups) > 1
     lines = [
@@ -238,19 +178,31 @@ def render_merge_task(batch: dict, by_key: dict, skill_dir: str, workspace: Path
         f"## Draft pages to consolidate ({len(members)} pages, {total_kb:.1f} KB total)",
         "",
     ]
-    for idx, sg in enumerate(subgroups):
+    for idx, group in enumerate(subgroups):
         if multi:
             label = chr(ord("A") + idx) if idx < 26 else str(idx + 1)
-            sg_kb = sum(by_key[k]["bytes"] for k in sg["members"]) / 1024
-            lines += [f"### Sub-group {label} ({sg['domain'] or 'related'}, {len(sg['members'])} pages, {sg_kb:.1f} KB) — merge independently", ""]
+            group_kb = sum(by_key[key]["bytes"] for key in group["members"]) / 1024
+            lines += [f"### Sub-group {label} ({group['bucket']}, {len(group['members'])} pages, {group_kb:.1f} KB) — merge independently", ""]
         lines += [
             "| Draft path (read this file) | Current rel | Type | Sources | Size | Anchors |",
             "| --- | --- | --- | --- | --- | --- |",
         ]
-        for k in sg["members"]:
-            m = by_key[k]
-            anchors_str = ", ".join(m["anchors"]) or "—"
-            lines.append(f"| `{m['file']}` | `{m['rel']}` | `{m['type']}` | {len(m['cites'])} | {m['bytes'] / 1024:.1f} KB | {anchors_str} |")
+        for key in group["members"]:
+            member = by_key[key]
+            anchors_str = ", ".join(member["anchors"]) or "—"
+            lines.append(f"| `{member['file']}` | `{member['rel']}` | {member['type']} | {len(member['cites'])} | {member['bytes'] / 1024:.1f} KB | {anchors_str} |")
+        lines.append("")
+    if claims:
+        lines += [
+            "## Claims about your subjects, made by other shards",
+            "",
+            "Each shard registered the hard claims it put on its pages. The subjects below appear both in your drafts and elsewhere. "
+            "Compare your drafts' rules, numbers, dates, defaults and owners with the claims from other shards. "
+            "When they are incompatible and no existing `[[Cx]]` anchor records it, verify both sides in the cited sources, "
+            "then record a new conflict in `new_conflicts` and anchor it on your page. Do not copy an outside claim onto your page unless your drafts support it.",
+            "",
+        ]
+        lines.extend(claims)
         lines.append("")
     lines += [
         "## Conservation checklist (checked by gate_check.py)",
@@ -275,44 +227,56 @@ def render_merge_task(batch: dict, by_key: dict, skill_dir: str, workspace: Path
     return "\n".join(lines)
 
 
-def pack_merge_batches(raw_groups: list, by_key: dict, max_batch_bytes: int, max_subgroups: int = 4) -> list:
-    """Bin-pack small independent merge groups into worker batches <= max_batch_bytes."""
-    ordered = sorted(raw_groups, key=lambda g: -sum(by_key[k]["bytes"] for k in g["members"]))
-    batches = []
-    for g in ordered:
-        g_bytes = sum(by_key[k]["bytes"] for k in g["members"])
-        placed = False
-        for b in batches:
-            if len(b["subgroups"]) < max_subgroups and b["bytes"] + g_bytes <= max_batch_bytes:
-                b["subgroups"].append(g)
-                b["bytes"] += g_bytes
-                placed = True
-                break
-        if not placed:
-            batches.append({"subgroups": [g], "bytes": g_bytes})
-    return batches
+def write_grouping_inputs(pages: list, workspace: Path, skill_dir: str, cards: list) -> None:
+    """The catalog a grouping worker reads: every draft's path, title and description."""
+    entries = [
+        {
+            "id": page["key"],
+            "title": page["title"],
+            "directory": "",
+            "note": page["description"][:160],
+            "tokens": max(1, page["bytes"] // 4),
+        }
+        for page in pages
+    ]
+    written = planning.write_plan_inputs(
+        entries, workspace / "group", skill_dir=skill_dir, output_path=(workspace / GROUP_FILE).as_posix(),
+        heading="group the draft pages",
+        guidance=(
+            "Drafts that explain the same subject, or fragments of one subject, go in one group: they will be merged into one page.",
+            "Synonyms and mixed languages name one subject: `Permissions` and `ACL` belong together.",
+            "A draft that stands well on its own may be left in no group; it is then kept as it is.",
+        ),
+    )
+    subjects = sorted({planning.bucket_key(card["subject"]) for card in cards})
+    (workspace / "group" / "subjects.md").write_text(
+        "# Subjects the shards made claims about\n\n"
+        "After writing the groups, map every spelling below that names the same subject to one subject spelling "
+        f"and write it to `{workspace / ALIASES_FILE}` as JSON (`{{\"acl\": \"Permissions\"}}`). Omit the file when every spelling is its own subject.\n\n"
+        + "\n".join(f"- {subject}" for subject in subjects)
+        + "\n",
+        encoding="utf-8",
+    )
+    return written
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--skill-dir", required=True)
+    parser.add_argument("--semantic-groups", type=Path, default=None, help="groups written by a grouping worker (default: <workspace>/semantic_groups.json)")
     parser.add_argument("--max-group-kb", type=float, default=18.0, help="max draft KB combined in one merge group")
     parser.add_argument("--max-batch-kb", type=float, default=18.0, help="max draft KB packed into one consolidation worker batch")
     parser.add_argument("--max-group-sources", type=int, default=18, help="max unique sources combined in one merge group")
     parser.add_argument("--max-group-pages", type=int, default=10, help="max draft pages combined in one merge group")
-    parser.add_argument("--stub-kb", type=float, default=1.2, help="pages smaller than this (or with <=1 source) are stubs")
-    parser.add_argument("--merge-sim", type=float, default=0.30, help="cosine threshold to merge cross-domain groups")
-    parser.add_argument("--stub-sim", type=float, default=0.28, help="cosine threshold to absorb a stub into a neighbour")
+    parser.add_argument("--no-grouping", action="store_true", help="plan without a grouping worker: merge only drafts that share a final path")
     args = parser.parse_args()
 
     workspace = args.workspace
     ledger = json.loads((workspace / "ledger.json").read_text(encoding="utf-8"))
     cite_set = {entry["cite"] for entry in ledger["sources"]}
-    cite_to_doc = {entry["cite"]: (entry.get("doc_id") or entry["id"]) for entry in ledger["sources"]}
     human_rels = load_human_pages(ledger, workspace)
 
-    # Load all draft pages from extractions/shard_*/pages/
     pages = []
     ext_root = workspace / "extractions"
     for shard_dir in sorted(ext_root.glob("shard_*")) if ext_root.is_dir() else []:
@@ -326,7 +290,7 @@ def main() -> int:
             title = str(fm.get("title", path.stem)).strip()
             rel = f"{page_type}/{safe_name(title)}.md" if page_type else path.relative_to(pages_dir).as_posix()
             cites = extract_cites(body, cite_set)
-            anchors = [m.group(1) for m in ANCHOR_RE.finditer(body)]
+            anchors = [match.group(1) for match in ANCHOR_RE.finditer(body)]
             tags = fm.get("tags") if isinstance(fm.get("tags"), list) else []
             nbytes = len(text.encode("utf-8"))
             pages.append(
@@ -338,246 +302,147 @@ def main() -> int:
                     "rel": rel,
                     "type": page_type,
                     "title": title,
+                    "description": str(fm.get("description", "")).strip(),
                     "tags": tags,
                     "body": body,
                     "bytes": nbytes,
                     "cites": cites,
-                    "doc_ids": sorted({cite_to_doc[c] for c in cites if c in cite_to_doc}),
                     "anchors": anchors,
-                    "is_stub": len(cites) <= 1 or nbytes < int(args.stub_kb * 1024),
                     "has_human": rel in human_rels,
                 }
             )
 
     if not pages:
         raise SystemExit(f"no draft pages found under {ext_root}")
-
-    if ledger.get("mode") == "survival":
-        print(f"merge_plan: skipped [SURVIVAL MODE] ({len(pages)} draft pages go directly to Stage 3)")
+    if ledger.get("mode") == "survival" or ledger.get("single_pass") or len(pages) <= GROUPING_SKIP_PAGES:
+        print(f"merge_plan: skipped ({len(pages)} draft pages go directly to Stage 3)")
         return 0
 
-    lead_affixes, trail_affixes = infer_domains(pages)
-    vectors = build_vectors(pages)
-    by_key = {p["key"]: p for p in pages}
+    by_key = {page["key"]: page for page in pages}
+    sizes = {page["key"]: page["bytes"] for page in pages}
+    sources_of = {page["key"]: page["cites"] for page in pages}
+    group_path = args.semantic_groups or (workspace / GROUP_FILE)
 
-    def is_comparison_only(keys: list) -> bool:
-        return all(by_key[k]["type"] == "comparison" for k in keys)
+    # Two shards that wrote the same final path must land in one group, whatever the grouping says.
+    shared = defaultdict(list)
+    for page in pages:
+        shared[page["rel"]].append(page["key"])
+    forced = {key for keys in shared.values() if len(keys) > 1 for key in keys}
 
-    # Step 0: exact same-rel collisions across shards MUST be grouped together first (never split passthrough vs merge).
-    by_rel: dict = defaultdict(list)
-    for p in pages:
-        by_rel[p["rel"]].append(p["key"])
-    collided_keys = set()
-    groups = []
-    for rel, keys in sorted(by_rel.items()):
-        if len(keys) >= 2:
-            dom = next((by_key[k]["domain"] for k in keys if by_key[k]["domain"]), "")
-            groups.append({"domain": dom, "members": sorted(keys), "locked_rel": rel})
-            collided_keys.update(keys)
+    if group_path.is_file():
+        entries = [{"id": page["key"], "title": page["title"], "directory": ""} for page in pages]
+        plan, problems = planning.normalize_plan(entries, json.loads(group_path.read_text(encoding="utf-8")))
+        for problem in problems:
+            print(f"merge_plan: grouping: {problem}", file=sys.stderr)
+        # A draft the answer did not place stands alone; only what it named is merged.
+        named = set(plan["assigned"]) - forced
+        plan["buckets"] = [
+            {"name": bucket["name"], "documents": [document for document in bucket["documents"] if document in named]}
+            for bucket in plan["buckets"]
+        ]
+        grouped = sorted(named)
+    elif args.no_grouping:
+        plan, grouped = {"buckets": [], "related": []}, []
+    else:
+        written = write_grouping_inputs(pages, workspace, args.skill_dir, load_fact_cards(workspace))
+        print(
+            f"merge_plan: {len(pages)} draft pages need grouping; wrote {written['task']} and {len(written['listings'])} listing(s). "
+            "Run one grouping worker on the task sheet, then run this command again."
+        )
+        return NEEDS_GROUPING
+    if forced:
+        plan["buckets"].insert(0, {"name": "same path", "documents": sorted(forced)})
 
-    # Step 1: initial groups by normalized domain (keep comparison pages separate from non-comparison pages).
-    domain_buckets: dict = defaultdict(list)
-    singles = []
-    for p in pages:
-        if p["key"] in collided_keys:
-            continue
-        if p["type"] == "comparison":
-            singles.append(p["key"])
-        elif p["domain"]:
-            domain_buckets[p["domain"]].append(p["key"])
-        else:
-            singles.append(p["key"])
+    groups = planning.merge_groups(
+        plan, sizes, sources_of, int(args.max_group_kb * 1024), args.max_group_sources, args.max_group_pages
+    )
+    # A comparison page states differences; merging it into the subject it compares loses that.
+    groups = [
+        {"bucket": group["bucket"], "members": [key for key in group["members"] if not (by_key[key]["type"] == "comparison" and group["bucket"] != "same path")]}
+        for group in groups
+    ]
+    groups = [group for group in groups if len(group["members"]) > 1]
+    merged_keys = {key for group in groups for key in group["members"]}
 
-    for dom in sorted(domain_buckets):
-        members = domain_buckets[dom]
-        # Attach to an existing collided group of the same domain if one exists.
-        target = next((g for g in groups if g["domain"] == dom and not is_comparison_only(g["members"])), None)
-        if target is not None:
-            target["members"].extend(members)
-        elif len(members) >= 2:
-            groups.append({"domain": dom, "members": members})
-        else:
-            singles.extend(members)
-    for k in singles:
-        groups.append({"domain": by_key[k]["domain"], "members": [k]})
-
-    # Build high-similarity logical-document pairs from ledger neighbours (both cross-shard and
-    # same-shard-split-across-pages) so drafts covering strongly related sources get grouped together
-    # for consolidation & conflict checking regardless of which chunk each draft cited.
-    # Note: workspace_init.py stores `neighbours` on `ledger["sources"]` (pointing to chunks[0]["id"]),
-    # while `doc_id` maps every chunk back to its logical document.
-    src_by_id = {e["id"]: e for e in ledger["sources"]}
-    related_doc_pairs: dict = {}
-    for e in ledger["sources"]:
-        doc_a = e.get("doc_id") or e["id"]
-        for nb in e.get("neighbours") or []:
-            other = src_by_id.get(nb.get("id"))
-            score = float(nb.get("cosine", 0.0))
-            if other and score >= 0.22:
-                doc_b = other.get("doc_id") or other["id"]
-                if doc_a != doc_b:
-                    pair = frozenset((doc_a, doc_b))
-                    if score > related_doc_pairs.get(pair, 0.0):
-                        related_doc_pairs[pair] = score
-
-    # Step 2: cross-domain merge for overlapping groups (high page cosine, shared doc, or related source-doc pair)
-    max_bytes = int(args.max_group_kb * 1024)
-    merged_any = True
-    while merged_any:
-        merged_any = False
-        best_pair = None
-        for i in range(len(groups)):
-            for j in range(i + 1, len(groups)):
-                gi, gj = groups[i]["members"], groups[j]["members"]
-                if is_comparison_only(gi) != is_comparison_only(gj):
-                    continue  # preserve explicit comparison pages
-                if sum(by_key[k]["bytes"] for k in gi + gj) > max_bytes * 1.4:
-                    continue
-                sim = cosine(centroid(vectors, gi), centroid(vectors, gj))
-                docs_i = {d for k in gi for d in by_key[k]["doc_ids"]}
-                docs_j = {d for k in gj for d in by_key[k]["doc_ids"]}
-                shared_docs = bool(docs_i & docs_j)
-                best_doc_sim = max(
-                    (related_doc_pairs.get(frozenset((di, dj)), 0.0) for di in docs_i for dj in docs_j),
-                    default=0.0,
-                )
-                qualifies = (
-                    sim >= args.merge_sim
-                    or (shared_docs and sim >= 0.22)
-                    or (best_doc_sim >= 0.22 and sim >= 0.20)
-                    or (best_doc_sim >= 0.26 and sim >= 0.08 and len(gi) + len(gj) <= 4)
-                )
-                rank = sim + 0.5 * best_doc_sim
-                if qualifies and (best_pair is None or rank > best_pair[0]):
-                    best_pair = (rank, i, j)
-        if best_pair:
-            _, i, j = best_pair
-            groups[i]["members"].extend(groups[j]["members"])
-            if not groups[i]["domain"]:
-                groups[i]["domain"] = groups[j]["domain"]
-            groups.pop(j)
-            merged_any = True
-
-    # Step 3: absorb remaining singleton stubs into their closest compatible neighbor group
-    remaining_stubs = [g for g in groups if len(g["members"]) == 1 and by_key[g["members"][0]]["is_stub"] and by_key[g["members"][0]]["type"] != "comparison"]
-    for stub_group in remaining_stubs:
-        if stub_group not in groups:
-            continue
-        sk = stub_group["members"][0]
-        best = None
-        for target in groups:
-            if target is stub_group or is_comparison_only(target["members"]):
-                continue
-            if sum(by_key[k]["bytes"] for k in target["members"]) + by_key[sk]["bytes"] > max_bytes * 1.4:
-                continue
-            sim = cosine(vectors[sk], centroid(vectors, target["members"]))
-            if sim >= args.stub_sim and (best is None or sim > best[0]):
-                best = (sim, target)
-        if best:
-            best[1]["members"].append(sk)
-            groups.remove(stub_group)
-
-    # Step 4: split oversized groups so we never produce megapages (keeping same-rel pairs together)
-    final_groups = []
-    for g in groups:
-        total_b = sum(by_key[k]["bytes"] for k in g["members"])
-        total_s = len({c for k in g["members"] for c in by_key[k]["cites"]})
-        if len(g["members"]) > 1 and (total_b > max_bytes or total_s > args.max_group_sources or len(g["members"]) > args.max_group_pages):
-            for sub in split_oversized(g["members"], by_key, vectors, max_bytes, args.max_group_sources, args.max_group_pages):
-                final_groups.append({"domain": g["domain"], "members": sub})
-        else:
-            final_groups.append(g)
-
-    # Safety check: if splitting separated two drafts with the exact same rel, re-unify them into one merge group.
-    rel_to_group: dict = {}
-    reunified = []
-    for g in final_groups:
-        rels = {by_key[k]["rel"] for k in g["members"]}
-        hit = next((rel_to_group[r] for r in rels if r in rel_to_group), None)
-        if hit is not None:
-            hit["members"].extend(g["members"])
-            for r in rels:
-                rel_to_group[r] = hit
-        else:
-            reunified.append(g)
-            for r in rels:
-                rel_to_group[r] = g
-    final_groups = reunified
-
-    # Prepare output directories
     consolidated_pages = workspace / "consolidated" / "pages"
     consolidation_dir = workspace / "consolidation"
-    if consolidated_pages.is_dir():
-        shutil.rmtree(consolidated_pages)
-    if consolidation_dir.is_dir():
-        shutil.rmtree(consolidation_dir)
-    consolidated_pages.mkdir(parents=True, exist_ok=True)
-    consolidation_dir.mkdir(parents=True, exist_ok=True)
+    for directory in (consolidated_pages, consolidation_dir):
+        if directory.is_dir():
+            shutil.rmtree(directory)
+        directory.mkdir(parents=True, exist_ok=True)
 
     passthrough = []
-    raw_merge_groups = []
-    for g in final_groups:
-        if len(g["members"]) == 1:
-            m = by_key[g["members"][0]]
-            dest = consolidated_pages / m["rel"]
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(m["file"], dest)
-            passthrough.append(
-                {
-                    "key": m["key"],
-                    "rel": m["rel"],
-                    "draft_rel": m["draft_rel"],
-                    "file": m["file"],
-                    "dest": dest.as_posix(),
-                    "bytes": m["bytes"],
-                    "cites": m["cites"],
-                    "anchors": m["anchors"],
-                }
-            )
-        else:
-            raw_merge_groups.append({"domain": g["domain"], "members": sorted(g["members"])})
+    for page in pages:
+        if page["key"] in merged_keys:
+            continue
+        dest = consolidated_pages / page["rel"]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(page["file"], dest)
+        passthrough.append(
+            {
+                "key": page["key"],
+                "rel": page["rel"],
+                "draft_rel": page["draft_rel"],
+                "file": page["file"],
+                "dest": dest.as_posix(),
+                "bytes": page["bytes"],
+                "cites": page["cites"],
+                "anchors": page["anchors"],
+            }
+        )
 
-    # Step 5: bin-pack small independent merge groups into worker batches <= max_batch_kb
-    batches = pack_merge_batches(raw_merge_groups, by_key, int(args.max_batch_kb * 1024))
+    batches = planning.pack_merge_batches(groups, sizes, int(args.max_batch_kb * 1024))
+    table = planning.index_fact_cards(load_fact_cards(workspace), load_aliases(workspace / ALIASES_FILE))
+    for card_group in table.values():
+        for card in card_group:
+            page_path = str(card.get("page", ""))
+            card["_page"] = next((key for key in by_key if key.endswith("/" + page_path) or key.split("/", 1)[1] == page_path), "")
+
     merge_groups = []
     for batch_idx, batch in enumerate(batches, 1):
         gid = f"merge_{batch_idx:02d}"
-        all_members = sorted(k for sg in batch["subgroups"] for k in sg["members"])
+        all_members = sorted(key for group in batch["subgroups"] for key in group["members"])
         entry = {
             "id": gid,
-            "domain": ", ".join(sorted({sg["domain"] for sg in batch["subgroups"] if sg["domain"]})),
+            "domain": ", ".join(sorted({group["bucket"] for group in batch["subgroups"] if group["bucket"]})),
             "subgroups": batch["subgroups"],
             "members": all_members,
-            "draft_rels": [by_key[k]["rel"] for k in all_members],
+            "draft_rels": [by_key[key]["rel"] for key in all_members],
             "bytes": batch["bytes"],
-            "sources": sorted({c for k in all_members for c in by_key[k]["cites"]}),
-            "anchors": sorted({a for k in all_members for a in by_key[k]["anchors"]}),
+            "sources": sorted({cite for key in all_members for cite in by_key[key]["cites"]}),
+            "anchors": sorted({anchor for key in all_members for anchor in by_key[key]["anchors"]}),
             "task_sheet": (consolidation_dir / f"merge_task_{batch_idx:02d}.md").as_posix(),
             "result_file": (consolidation_dir / f"merge_result_{batch_idx:02d}.json").as_posix(),
         }
         (consolidation_dir / f"merge_task_{batch_idx:02d}.md").write_text(
-            render_merge_task(entry, by_key, args.skill_dir, workspace, instructions=ledger.get("instructions", "")) + "\n", encoding="utf-8"
+            render_merge_task(
+                entry, by_key, args.skill_dir, workspace, ledger.get("instructions", ""),
+                claims_elsewhere(table, set(all_members)),
+            )
+            + "\n",
+            encoding="utf-8",
         )
         merge_groups.append(entry)
 
-    plan = {
+    plan_out = {
         "generated_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
-        "detected_affixes": {"lead": lead_affixes, "trail": trail_affixes},
+        "grouping": "worker" if group_path.is_file() else "none",
         "draft_page_count": len(pages),
+        "grouped_page_count": len(grouped),
         "passthrough_count": len(passthrough),
-        "logical_merge_group_count": len(raw_merge_groups),
+        "logical_merge_group_count": len(groups),
         "merge_group_count": len(merge_groups),
-        "estimated_final_pages": len(passthrough) + len(raw_merge_groups),
-        "expected_sources": sorted({c for p in pages for c in p["cites"]}),
-        "expected_conflicts": sorted({a for p in pages for a in p["anchors"]}),
+        "estimated_final_pages": len(passthrough) + len(groups),
+        "expected_sources": sorted({cite for page in pages for cite in page["cites"]}),
+        "expected_conflicts": sorted({anchor for page in pages for anchor in page["anchors"]}),
         "passthrough": passthrough,
         "merge_groups": merge_groups,
     }
-    (workspace / "merge_plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (workspace / "merge_plan.json").write_text(json.dumps(plan_out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(
-        f"merge_plan: {len(pages)} draft pages -> {len(passthrough)} passthrough + {len(raw_merge_groups)} logical group(s) "
-        f"packed into {len(merge_groups)} worker batch(es) (~{plan['estimated_final_pages']} target pages); "
-        f"largest batch {max((g['bytes'] for g in merge_groups), default=0) / 1024:.1f} KB"
+        f"merge_plan: {len(pages)} draft pages -> {len(passthrough)} passthrough + {len(groups)} merge group(s) "
+        f"packed into {len(merge_groups)} worker batch(es) (~{plan_out['estimated_final_pages']} target pages); "
+        f"largest batch {max((group['bytes'] for group in merge_groups), default=0) / 1024:.1f} KB"
     )
     return 0
 
