@@ -195,7 +195,7 @@ async def backup_ovpack(
         if body is not None and "include_vectors" in body.model_fields_set
         else None
     )
-    if backup_type == "account" and include_vectors is not None:
+    if backup_type == "account" and include_vectors:
         raise InvalidArgumentError("include_vectors is not valid for type account")
     wait = body.wait if body is not None else True
     max_part_size = normalize_max_part_size(body.max_part_size) if body is not None else None

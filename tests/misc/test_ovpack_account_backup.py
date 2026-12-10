@@ -952,7 +952,8 @@ async def test_http_types_options_auth_and_cleanup(http_pack):
         response = await client.post(
             "/api/v1/pack/backup", json={"type": "account", "include_vectors": flag}
         )
-        assert response.status_code == 400
+        assert response.status_code == (400 if flag else 200)
+    http_pack.tasks.submit.reset_mock()
     for wait in (False, True):
         for option in (
             {"on_conflict": None},
