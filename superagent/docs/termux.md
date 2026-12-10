@@ -1,5 +1,8 @@
 # OpenViking SuperAgent on Termux
 
+Termux is not an officially supported platform. Stability and continued
+compatibility are not guaranteed.
+
 Native Termux arm64 uses the POSIX installer and reuses the JavaScript,
 production dependencies and static resources in the `linux-arm64` release.
 The installer uses existing native tools; it does not install Node or lark-cli.
