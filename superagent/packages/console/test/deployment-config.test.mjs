@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import nodeTest from 'node:test';
+import { cleanPm2ControlEnv } from '../src/pm2.mjs';
 // The Windows preview does not ship the console (docs/windows.md), so its
 // suite has no Windows behavior to measure. Keep the same cases for POSIX.
 const test = (name, ...rest) => {
@@ -143,6 +144,22 @@ test('passes timer storage selection from the manifest into the daemon environme
     applyDeploymentDaemonEnv(env, deployment);
     assert.equal(env.OV_SUPERAGENT_TIMER_STORAGE, 'sqlite');
     assert.equal(resolvedDeploymentDaemonEnv(deployment, { OV_SUPERAGENT_TIMER_STORAGE: 'ov' }).OV_SUPERAGENT_TIMER_STORAGE, 'ov');
+  });
+});
+
+test('DF_BASH_UNCONFINED reaches the daemon from the manifest and the shell that runs ovsa', () => {
+  const manifest = validManifest();
+  withManifest(manifest, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, {}).DF_BASH_UNCONFINED, undefined);
+    const shell = cleanPm2ControlEnv({ HOME: os.homedir(), DF_BASH_UNCONFINED: '1' });
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, shell).DF_BASH_UNCONFINED, '1');
+  });
+  manifest.env.DF_BASH_UNCONFINED = '1';
+  withManifest(manifest, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(deployment.ignoredFields, []);
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, {}).DF_BASH_UNCONFINED, '1');
   });
 });
 

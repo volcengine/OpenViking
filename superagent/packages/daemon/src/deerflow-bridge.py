@@ -356,10 +356,39 @@ def _rewrite_media_payload_text(text: str, media_dir: str) -> str:
     return updated
 
 
+def _image_extensions(path: str) -> tuple[str, ...]:
+    """The extensions view_image accepts for a file's contents, the usual one first."""
+    with open(path, "rb") as handle:
+        head = handle.read(12)
+    if head.startswith(b"\xff\xd8\xff"):
+        return (".jpg", ".jpeg")
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return (".png",)
+    if head.startswith(b"RIFF") and head[8:12] == b"WEBP":
+        return (".webp",)
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return (".gif",)
+    return ()
+
+
+def _sandbox_sees_thread_workspace() -> bool:
+    """Whether a file written to the thread workspace on this host is visible to
+    DeerFlow's sandbox: yes for the local provider and local containers, no for
+    remote sandboxes."""
+    try:
+        from deerflow.sandbox.sandbox_provider import get_sandbox_provider
+
+        return bool(getattr(get_sandbox_provider(), "uses_thread_data_mounts", False))
+    except Exception:
+        return False
+
+
 def _stage_image_for_view(image_path: str, media_dir: str, thread_data: Any) -> str | None:
     """Copy a SuperAgent attachment into the thread workspace for DeerFlow's view_image.
 
-    view_image only accepts /mnt/user-data paths, whatever sandbox.mounts says.
+    view_image only accepts /mnt/user-data paths, whatever sandbox.mounts says,
+    and an extension that matches the contents. Connectors may save attachments
+    without one (Slack names them by hash), so the copy gets the right one.
     Returns the path to pass instead, or None to leave the call unchanged.
     """
     if not image_path or not media_dir or not isinstance(thread_data, dict):
@@ -369,7 +398,7 @@ def _stage_image_for_view(image_path: str, media_dir: str, thread_data: Any) -> 
         return None
     media_root = os.path.realpath(media_dir)
     prefix = SUPERAGENT_MEDIA_MOUNT + "/"
-    source = os.path.join(media_root, image_path[len(prefix) :]) if image_path.startswith(prefix) else image_path
+    source = os.path.join(media_root, image_path[len(prefix) :].lstrip("/")) if image_path.startswith(prefix) else image_path
     source = os.path.realpath(source)
     # Only files that really live in the media directory: no "..", no symlink out.
     if not source.startswith(media_root + os.sep) or not os.path.isfile(source):
@@ -377,6 +406,9 @@ def _stage_image_for_view(image_path: str, media_dir: str, thread_data: Any) -> 
     rel_dir = ".superagent-media"
     name = os.path.relpath(source, media_root).replace(os.sep, "_")
     try:
+        extensions = _image_extensions(source)
+        if extensions and os.path.splitext(name)[1].lower() not in extensions:
+            name += extensions[0]
         target_dir = Path(workspace_path) / rel_dir
         target_dir.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target_dir / name)
@@ -430,7 +462,7 @@ def _bash_sandbox_prefix(bwrap: str, workspace: str, media_dir: str) -> list[str
         args += ["--bind", real_workspace, target]
     if media_dir and os.path.isdir(media_dir):
         real_media = os.path.realpath(media_dir)
-        for target in (real_media, SUPERAGENT_MEDIA_MOUNT):
+        for target in dict.fromkeys((real_media, os.path.abspath(media_dir), SUPERAGENT_MEDIA_MOUNT)):
             args += ["--ro-bind", real_media, target]
     return args + ["--chdir", real_workspace]
 
@@ -447,7 +479,7 @@ def _bash_launch(command: str, workspace: str, media_dir: str) -> tuple[list[str
     shell = ["/bin/sh", "-c", command]
     if os.environ.get(BASH_UNCONFINED_ENV, "").strip() == "1":
         return shell, None
-    opt_out = f"Only the operator of this instance can allow unsandboxed commands, with {BASH_UNCONFINED_ENV}=1."
+    opt_out = f"Only the operator of this instance can allow unsandboxed commands, with {BASH_UNCONFINED_ENV}=1 under env in ~/.ov-superagent/config.json."
     bwrap = shutil.which("bwrap")
     if not bwrap:
         raise _BashSandboxUnavailable(f"bubblewrap (bwrap) is not installed on this host, so bash is disabled. {opt_out}")
@@ -839,9 +871,10 @@ def _build_middleware(bridge: "DeerFlowBridge", *, include_workspace_bash: bool 
             args = tool_call.get("args")
             if name == "view_image" and isinstance(args, dict):
                 state = getattr(request, "state", None) or getattr(getattr(request, "runtime", None), "state", None) or {}
-                staged = _stage_image_for_view(str(args.get("image_path") or ""), bridge.media_dir, state.get("thread_data"))
-                if staged is not None and hasattr(request, "override"):
-                    request = request.override(tool_call={**tool_call, "args": {**args, "image_path": staged}})
+                if hasattr(request, "override") and _sandbox_sees_thread_workspace():
+                    staged = _stage_image_for_view(str(args.get("image_path") or ""), bridge.media_dir, state.get("thread_data"))
+                    if staged is not None:
+                        request = request.override(tool_call={**tool_call, "args": {**args, "image_path": staged}})
             if include_workspace_bash and name in LOCAL_FILE_TOOLS and isinstance(args, dict):
                 raw_path = args.get("path")
                 if isinstance(raw_path, str) and os.path.isabs(raw_path):

@@ -425,6 +425,21 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
       'assert stage("/mnt/superagent-media/missing.png") is None',
       'assert stage("/mnt/user-data/uploads/b.png") is None',
       'assert stage("/mnt/superagent-media/a.png", None) is None',
+      'assert stage("/mnt/superagent-media//a.png") == want',
+      // Attachments without an extension, or with the wrong one.
+      'def staged_name(name, head):',
+      '    Path(media, name).write_bytes(head + b"\\0" * 16)',
+      '    path = stage("/mnt/superagent-media/" + name)',
+      '    assert Path(root, "thread/.superagent-media", os.path.basename(path)).read_bytes() == Path(media, name).read_bytes()',
+      '    return os.path.basename(path)',
+      'png, jpg = b"\\x89PNG\\r\\n\\x1a\\n", b"\\xff\\xd8\\xff\\xe0"',
+      'assert staged_name("9f86d081", png) == "9f86d081.png"',
+      'assert staged_name("9f86d082", jpg) == "9f86d082.jpg"',
+      'assert staged_name("9f86d083", b"RIFF\\0\\0\\0\\0WEBP") == "9f86d083.webp"',
+      'assert staged_name("9f86d084", b"GIF89a") == "9f86d084.gif"',
+      'assert staged_name("photo.JPEG", jpg) == "photo.JPEG"',
+      'assert staged_name("wrong.jpg", png) == "wrong.jpg.png"',
+      'assert staged_name("notes", b"plain text") == "notes"',
     ]);
   });
 
@@ -442,6 +457,24 @@ describe('DeerFlow driver: handshake, sessions, models and settings', () => {
       'assert "model-key" not in run("env; cat /proc/*/environ")[1]',
       'assert int(run("ls /proc | grep -c \'^[0-9]\'")[1]) < 10',
       'assert run("exit 7") == (7, "")',
+      'os.symlink(media, os.path.join(root, "media-link"))',
+      'media = os.path.join(root, "media-link")',
+      'assert run(f"cat {media}/a.png") == (0, "image bytes")',
+    ]);
+  });
+
+  it('bridge stages images only for a sandbox that sees the thread workspace', { skip: !python }, (t) => {
+    runBridge(t, [
+      'from types import ModuleType, SimpleNamespace',
+      'provider = SimpleNamespace()',
+      'fake = ModuleType("deerflow.sandbox.sandbox_provider")',
+      'fake.get_sandbox_provider = lambda: provider',
+      'sys.modules.update({"deerflow": ModuleType("deerflow"), "deerflow.sandbox": ModuleType("deerflow.sandbox"), fake.__name__: fake})',
+      'assert mod._sandbox_sees_thread_workspace() is False',
+      'provider.uses_thread_data_mounts = False',
+      'assert mod._sandbox_sees_thread_workspace() is False',
+      'provider.uses_thread_data_mounts = True',
+      'assert mod._sandbox_sees_thread_workspace() is True',
     ]);
   });
 
