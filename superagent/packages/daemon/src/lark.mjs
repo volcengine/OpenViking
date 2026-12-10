@@ -334,15 +334,21 @@ export class LarkClient {
     return this.cli(['im', ...args], label, options);
   }
 
-  async cli(args, label, { cwd = this.config.projectDir, timeoutMs = this.config.sendTimeoutMs } = {}) {
+  async cli(args, label, { cwd = this.config.projectDir, timeoutMs = this.config.sendTimeoutMs, retractMessageId } = {}) {
     const result = await this.registry.run(this.config.larkCliBin, ['--profile', this.profile, ...args], {
       cwd, timeoutMs,
     });
     if (result.timedOut) throw new Error(`lark-cli ${label} timed out after ${timeoutMs}ms`);
     let parsed = null;
     try { parsed = JSON.parse(result.stdout); } catch {}
-    if (result.code !== 0 || parsed?.ok === false) {
+    if (result.code !== 0 || parsed?.ok === false || (retractMessageId && parsed?.error)) {
       const detail = parsed?.error?.message || result.stderr.trim() || result.stdout.trim() || `exit ${result.code}`;
+      if (retractMessageId && (String(parsed?.error?.code) === '230026' || parsed?.error?.code === 'message_not_owned'
+        || parsed?.error === 'message_not_owned' || /\bmessage_not_owned\b/.test(detail))) {
+        throw new Error(`message_not_owned: message_id=${retractMessageId} was not sent by this bot. `
+          + 'Use list_thread_messages in the topic or list_chat_messages in the chat. '
+          + "Find this bot's reply, match its content to the requested message, then retry retract_message with that reply's message_id.");
+      }
       throw new Error(`lark-cli ${label} failed: ${redactSensitive(detail).slice(-2_000)}`);
     }
     if (!parsed || typeof parsed !== 'object') throw new Error(`lark-cli ${label} returned invalid JSON`);
@@ -642,7 +648,7 @@ export class LarkClient {
     }
     await this.im([
       'messages', 'delete', '--as', 'bot', '--params', JSON.stringify({ message_id: messageId }), '--format', 'json', '--yes',
-    ], 'retract message');
+    ], 'retract message', { retractMessageId: messageId });
     return { retracted: true };
   }
 
