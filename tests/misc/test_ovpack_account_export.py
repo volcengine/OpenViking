@@ -24,7 +24,6 @@ from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
     PermissionDeniedError,
-    UnimplementedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.account_store_fakes import InMemoryAGFS
@@ -240,11 +239,11 @@ async def test_account_backup_requires_admin_store_and_rejects_vector_options(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bundle", [False, True])
-async def test_account_restore_is_explicitly_unsupported_before_restore_feature(
-    manager, tmp_path, bundle
-):
+async def test_account_restore_accepts_exported_snapshot(manager, tmp_path, bundle):
     service = pack_service(None, manager)
     path = await account_archive(service, tmp_path, bundle)
     operation = service.restore_ovpack_bundle if bundle else service.restore_ovpack
-    with pytest.raises(UnimplementedError, match="account restore is not implemented"):
-        await operation(path, context())
+    assert await operation(path, context()) == "viking://"
+    assert (await manager.export_account_state("default"))["users"]["operator"][
+        "role"
+    ] == Role.ADMIN
