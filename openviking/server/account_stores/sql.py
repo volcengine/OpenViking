@@ -121,6 +121,34 @@ def _validate_creation_role(role: str) -> Role:
     return Role(role)
 
 
+def validate_sql_restore_batch(
+    operation: AccountRestoreOperation, records: list[AccountRestoreRecord]
+) -> None:
+    """Validate SQL restore input before opening a transaction or invalidating Redis."""
+    validate_restore_batch(operation, records)
+    for record in records:
+        if "user_id" in record:
+            _validate(
+                record["user_id"],
+                validate_user_id,
+                "user_id",
+                64 if operation == "create_user" else _SQL_IDENTIFIER_MAX_LENGTH,
+            )
+        if "group_id" in record:
+            _validate(
+                record["group_id"],
+                lambda value: validate_identifier_part(value, "group_id"),
+                "group_id",
+                _SQL_IDENTIFIER_MAX_LENGTH,
+            )
+        if operation == "create_user":
+            _validate_creation_role(record["role"])
+        elif operation == "set_role":
+            _validate_role(record["role"])
+        elif operation == "set_frozen_file":
+            frozen_file_uri(record["user_id"], record["path"])
+
+
 def _like_pattern(pattern: str) -> str:
     escaped = []
     for character in pattern:
@@ -480,7 +508,11 @@ class SQLAccountStore(AccountStore):
     async def _protect_last_admin(self, session: AsyncSession, account, user) -> None:
         if user.role != Role.ADMIN or user.deletion_task_id:
             return
-        count = await session.scalar(
+        if await self._count_active_admins(session, account) <= 1:
+            raise FailedPreconditionError("Cannot remove the last active account admin")
+
+    async def _count_active_admins(self, session: AsyncSession, account) -> int:
+        return await session.scalar(
             select(func.count())
             .select_from(User)
             .where(
@@ -490,8 +522,6 @@ class SQLAccountStore(AccountStore):
                 User.deletion_task_id.is_(None),
             )
         )
-        if count <= 1:
-            raise FailedPreconditionError("Cannot remove the last active account admin")
 
     @staticmethod
     def _account_summary(account, user_count: int) -> AccountSummary:
@@ -821,28 +851,7 @@ class SQLAccountStore(AccountStore):
         records: list[AccountRestoreRecord],
     ) -> None:
         """Commit at most 100 identity/membership rows under one account lock."""
-        validate_restore_batch(operation, records)
-        for record in records:
-            if "user_id" in record:
-                _validate(
-                    record["user_id"],
-                    validate_user_id,
-                    "user_id",
-                    64 if operation == "create_user" else _SQL_IDENTIFIER_MAX_LENGTH,
-                )
-            if "group_id" in record:
-                _validate(
-                    record["group_id"],
-                    lambda value: validate_identifier_part(value, "group_id"),
-                    "group_id",
-                    _SQL_IDENTIFIER_MAX_LENGTH,
-                )
-            if operation == "create_user":
-                _validate_creation_role(record["role"])
-            elif operation == "set_role":
-                _validate_role(record["role"])
-            elif operation == "set_frozen_file":
-                frozen_file_uri(record["user_id"], record["path"])
+        validate_sql_restore_batch(operation, records)
         if not records:
             return
         try:
@@ -859,6 +868,7 @@ class SQLAccountStore(AccountStore):
                     )
                 elif operation == "set_role":
                     users = await self._restore_batch_users(session, account, records)
+                    roles = {}
                     for record in records:
                         user_id, role = record["user_id"], record["role"]
                         user = users.get(user_id)
@@ -869,12 +879,19 @@ class SQLAccountStore(AccountStore):
                             raise InvalidArgumentError(
                                 "GLOBAL identities cannot change roles; delete and recreate instead."
                             )
-                        if role != Role.ADMIN:
-                            await self._protect_last_admin(session, account, user)
-                        user.role = role
-                        # Keep last-admin checks authoritative for the next row,
-                        # including several demotions in the same transaction.
-                        await session.flush()
+                        roles[user_id] = role
+                    admin_delta = sum(
+                        int(role == Role.ADMIN) - int(users[user_id].role == Role.ADMIN)
+                        for user_id, role in roles.items()
+                    )
+                    if admin_delta < 0:
+                        count = await self._count_active_admins(session, account)
+                        if count + admin_delta <= 0:
+                            raise FailedPreconditionError(
+                                "Cannot demote the last active account admin"
+                            )
+                    for user_id, role in roles.items():
+                        users[user_id].role = role
                 elif operation == "set_frozen_file":
                     users = await self._restore_batch_users(session, account, records, frozen=True)
                     for record in records:
@@ -896,6 +913,8 @@ class SQLAccountStore(AccountStore):
                 else:
                     await self._restore_batch_members(session, account, operation, records)
         except IntegrityError as exc:
+            if operation not in {"create_user", "create_group"}:
+                raise
             kind = "user" if operation == "create_user" else "group"
             raise AlreadyExistsError("account restore batch", kind) from exc
 
@@ -909,7 +928,7 @@ class SQLAccountStore(AccountStore):
                     .where(
                         User.service_name == self._service_name,
                         User.account_pk == account.account_pk,
-                        User.user_id.in_([record["user_id"] for record in records]),
+                        User.user_id.in_(sorted({record["user_id"] for record in records})),
                     )
                     .order_by(User.user_pk)
                     .with_for_update()
@@ -926,7 +945,7 @@ class SQLAccountStore(AccountStore):
                     .where(
                         Group.service_name == self._service_name,
                         Group.account_pk == account.account_pk,
-                        Group.group_id.in_([record["group_id"] for record in records]),
+                        Group.group_id.in_(sorted({record["group_id"] for record in records})),
                     )
                     .order_by(Group.group_pk)
                     .with_for_update()

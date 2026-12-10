@@ -1,13 +1,26 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Tooltip } from '../../shared/primitives/tooltip/index.js';
+import type { TooltipPlacement } from '../../shared/primitives/tooltip/types.js';
 import { useViewActive } from '../../shared/view-activity.js';
-import { splitDisplayPath } from './split-display-path.js';
-export {
-  type DisplayPathParts,
+import {
+  measureAvailableWidth,
   splitDisplayPath,
-} from './split-display-path.js';
+  type DisplayPathParts,
+} from './path-layout.js';
+
+export { splitDisplayPath, type DisplayPathParts };
 
 const ELLIPSIS = '…';
+
+export interface MiddleEllipsisPathProps {
+  value: string;
+  className?: string;
+  tooltipContent?: string;
+  tooltipPosition?: TooltipPlacement;
+  collapseFromEnd?: boolean;
+  focusable?: boolean;
+  isTooltipEnabled?: boolean;
+}
 
 /**
  * Show a path by dropping whole levels once the available width runs out. The
@@ -22,15 +35,11 @@ export function MiddleEllipsisPath({
   value,
   className,
   tooltipContent,
+  tooltipPosition = 'top',
   collapseFromEnd = false,
+  focusable,
   isTooltipEnabled = true,
-}: {
-  value: string;
-  className?: string;
-  tooltipContent?: string;
-  collapseFromEnd?: boolean;
-  isTooltipEnabled?: boolean;
-}) {
+}: MiddleEllipsisPathProps) {
   const active = useViewActive();
   const containerRef = useRef<HTMLSpanElement | null>(null);
   const measureRef = useRef<HTMLSpanElement | null>(null);
@@ -53,48 +62,10 @@ export function MiddleEllipsisPath({
       return undefined;
     }
 
-    // A collapsed path narrows itself, so measuring its own width would keep it
-    // collapsed forever. The surrounding row owns the real available width, and
-    // the icon, gaps and remove button inside the tag take their share of it.
-    const availableWidth = () => {
-      const row = container.closest<HTMLElement>('[data-reference-row]');
-      if (!row) {
-        return container.parentElement?.clientWidth ?? container.clientWidth;
-      }
-
-      let occupied = 0;
-      for (const sibling of Array.from(row.children)) {
-        if (sibling.contains(container)) {
-          continue;
-        }
-        occupied += sibling.getBoundingClientRect().width;
-        occupied +=
-          Number.parseFloat(window.getComputedStyle(row).columnGap) || 0;
-      }
-      const tag = container.closest<HTMLElement>(
-        '.ov-viking-bot__reference-tag',
-      );
-      if (tag) {
-        const tagStyle = window.getComputedStyle(tag);
-        occupied +=
-          (Number.parseFloat(tagStyle.paddingLeft) || 0) +
-          (Number.parseFloat(tagStyle.paddingRight) || 0);
-        for (const sibling of Array.from(tag.children)) {
-          if (sibling.contains(container)) {
-            continue;
-          }
-          occupied += sibling.getBoundingClientRect().width;
-          occupied += Number.parseFloat(tagStyle.columnGap) || 0;
-        }
-      }
-
-      return Math.max(0, row.clientWidth - occupied);
-    };
-
     const update = () => {
       // Levels are re-derived here so the effect depends on the path text alone.
       const { segments: parts } = splitDisplayPath(text);
-      const available = availableWidth();
+      const available = measureAvailableWidth(container);
       const widthOf = (name: string) =>
         measure
           .querySelector<HTMLElement>(`[data-measure="${name}"]`)
@@ -119,9 +90,7 @@ export function MiddleEllipsisPath({
       }
       setHiddenCount(count);
       const full = container.querySelector('.ov-middle-ellipsis-path__full');
-      setTextClipped(
-        collapseFromEnd && !!full && full.scrollWidth > full.clientWidth,
-      );
+      setTextClipped(!!full && full.scrollWidth > full.clientWidth + 1);
     };
 
     update();
@@ -155,15 +124,17 @@ export function MiddleEllipsisPath({
     hasTrailingSlash && tail.length ? '/' : ''
   }`;
   const rootText = `${protocol}${prefix.map((segment) => `${segment}/`).join('')}`;
+  const focusableTabIndex =
+    isTooltipEnabled && (focusable ?? collapseFromEnd) && truncated
+      ? 0
+      : undefined;
 
   const path = (
     <span
       ref={containerRef}
       data-truncated={truncated || undefined}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Allow keyboard users to reveal the full truncated path.
-      tabIndex={
-        isTooltipEnabled && collapseFromEnd && truncated ? 0 : undefined
-      }
+      tabIndex={focusableTabIndex}
       className={['ov-middle-ellipsis-path', className]
         .filter(Boolean)
         .join(' ')}
@@ -211,7 +182,7 @@ export function MiddleEllipsisPath({
     <Tooltip
       delay={0}
       content={!active || !truncated ? null : (tooltipContent ?? text)}
-      placement="top"
+      placement={tooltipPosition}
       disabled={!active || !truncated}
     >
       {path}

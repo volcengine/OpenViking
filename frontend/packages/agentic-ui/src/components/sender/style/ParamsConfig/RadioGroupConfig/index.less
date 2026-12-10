@@ -1,0 +1,147 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../token.less';
+
+.@{agentic-prefix}-sender-params-config-radio-group-config--radio-group-config {
+  display: flex !important;
+  gap: @agentic-sender-params-config-radio-group-config--radio-group-config-gap;
+  border-radius: @agentic-sender-params-config-radio-group-config--radio-group-config-border-radius;
+  flex-wrap: nowrap;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--radio-group-config.@{agentic-prefix}-sender-params-config-radio-group-config--auto-wrap {
+  --count: 3;
+  flex-wrap: wrap;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--radio-group-config.@{agentic-prefix}-sender-params-config-radio-group-config--auto-wrap
+  .@{arco-prefix}-radio-button {
+  flex: 0 1
+    calc(
+      (
+          100% - (var(--count) - 1) *
+            @agentic-sender-params-config-radio-group-config--radio-group-config-gap
+        ) /
+        var(--count)
+    );
+  min-width: calc(
+    (
+        100% - (var(--count) - 1) *
+          @agentic-sender-params-config-radio-group-config--radio-group-config-gap
+      ) /
+      var(--count)
+  );
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--radio-group-config
+  .@{arco-prefix}-radio-button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: @agentic-sender-params-config-radio-group-config--radio-group-config-gap-2;
+  flex: 0 0 auto;
+  border-radius: @agentic-sender-params-config-radio-group-config--radio-group-config-border-radius;
+  margin: 0;
+  line-height: @agentic-sender-params-config-radio-group-config--radio-group-config-line-height;
+  overflow: hidden;
+  background: var(--color-bg-5);
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--radio-group-config
+  .@{arco-prefix}-radio-button:hover:not(.@{arco-prefix}-radio-disabled) {
+  color: var(--color-text-1) !important;
+  text-rendering: optimizeLegibility;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--radio-group-config
+  .@{arco-prefix}-radio-button:hover:not(
+    .@{arco-prefix}-radio-disabled
+  )::after {
+  content: '';
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border: @agentic-border-width solid var(--color-border-4);
+  border-radius: @agentic-sender-params-config-radio-group-config--radio-group-config-border-radius;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--radio-group-config
+  .@{arco-prefix}-radio-button-inner {
+  width: 100%;
+  padding: 0;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--radio-group-config
+  .@{arco-prefix}-radio-checked {
+  background-color: var(--color-bg-1) !important;
+  font-weight: @agentic-sender-params-config-radio-group-config--radio-group-config-font-weight;
+  color: var(--color-text-1);
+  box-shadow: none !important;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--radio-group-config
+  .@{arco-prefix}-radio-checked::after {
+  content: '';
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border: @agentic-border-width solid var(--color-border-3);
+  border-radius: @agentic-sender-params-config-radio-group-config--radio-group-config-border-radius;
+  z-index: 10;
+  background-color: transparent;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--full-bgc {
+  background: var(--color-bg-5);
+  flex-wrap: nowrap;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--full-bgc.@{agentic-prefix}-sender-params-config-radio-group-config--auto-wrap {
+  flex-wrap: wrap;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--full-bgc.@{agentic-prefix}-sender-params-config-radio-group-config--auto-wrap
+  .@{arco-prefix}-radio-button {
+  flex: 1 1
+    calc(
+      (
+          100% - (var(--count) - 1) *
+            @agentic-sender-params-config-radio-group-config--radio-group-config-gap
+        ) /
+        var(--count)
+    );
+  min-width: calc(
+    (
+        100% - (var(--count) - 1) *
+          @agentic-sender-params-config-radio-group-config--radio-group-config-gap
+      ) /
+      var(--count)
+  );
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--full-bgc.@{agentic-prefix}-sender-params-config-radio-group-config--auto-wrap
+  .@{arco-prefix}-radio-button:hover:not(.@{arco-prefix}-radio-checked) {
+  box-sizing: border-box;
+  border: @agentic-border-width solid var(--color-border-4);
+  background-color: var(--color-bg-5) !important;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--full-bgc
+  .@{arco-prefix}-radio-button {
+  box-sizing: border-box;
+  flex: 1 1 0%;
+  border: @agentic-border-width solid transparent;
+  background-color: transparent !important;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--full-bgc
+  .@{arco-prefix}-radio-button::after {
+  background-color: transparent !important;
+  display: none;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--full-bgc
+  .@{arco-prefix}-radio-button-inner {
+  box-shadow: none !important;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--full-bgc
+  .@{arco-prefix}-radio-checked {
+  background-color: var(--color-bg-1) !important;
+  font-weight: @agentic-sender-params-config-radio-group-config--full-bgc-font-weight;
+  color: var(--color-text-1);
+  border: @agentic-border-width solid var(--color-border-3);
+  box-shadow: none !important;
+}
+.@{agentic-prefix}-sender-params-config-radio-group-config--full-bgc
+  .@{arco-prefix}-radio-checked::after {
+  display: none;
+}

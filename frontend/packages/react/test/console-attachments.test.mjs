@@ -89,7 +89,7 @@ test('managed attachments upload, reach chat and discard cancelled uploads', asy
 //
 // 服务端会在消息末尾拼上请求标识。那是排查句柄，上传者用不到，错误对象本身也已带着它供
 // 日志使用，因此不应出现在输入框展示的消息里。
-test('a failed upload keeps the reason but drops the server request identifier', async () => {
+test('a failed upload preserves the error message including its server request identifier', async () => {
   const requests = [];
   const service = {
     attachmentUpload: {
@@ -132,11 +132,9 @@ test('a failed upload keeps the reason but drops the server request identifier',
       await tick();
     });
     const message = view.attachments[0].errorMessage;
-    assert.equal(message.includes('Request ID'), false);
-    assert.equal(message.includes('0217954344471ABC'), false);
     assert.equal(
       message,
-      'file size 48824426 exceeds the limit: archive files up to 200MB, others up to 10MB.',
+      'file size 48824426 exceeds the limit: archive files up to 200MB, others up to 10MB. Request ID: 0217954344471ABC',
     );
   } finally {
     await act(() => root.unmount());

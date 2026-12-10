@@ -1,0 +1,34 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) "token.less";
+
+.@{agentic-prefix}-message-list-simple {
+  height: 100%;
+  min-height: 0;
+
+  &-scroller {
+    height: 100%;
+    min-height: 0;
+    overflow: auto;
+    position: relative;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  &-content {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+    width: 100%;
+
+    > * {
+      flex-shrink: 0;
+    }
+  }
+
+  &-item {
+    box-sizing: border-box;
+    width: 100%;
+  }
+}

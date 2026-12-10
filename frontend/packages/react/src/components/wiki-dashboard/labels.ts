@@ -39,15 +39,15 @@ const getDefaultLabels = localizedCopy(() => ({
     'wiki_dashboard_human_conclusion',
     '与人工结论冲突',
   ),
-  resolvedBy: i18next.t('wiki_dashboard_resolved_by', '冲突处理方'),
+  resolvedBy: i18next.t('wiki_dashboard_resolved_by', '修复人'),
   repairedBy: (name: string) =>
-    i18next.t('wiki_dashboard_repaired_by', '{{name}} 修复', { name }),
+    i18next.t('wiki_dashboard_repaired_by', '{name} 修复', { name }),
   repairBy: (name: string, source?: 'automatic' | 'manual') =>
     source === 'automatic'
-      ? i18next.t('wiki_dashboard_repair_by_detail', '{{name}} 自动修复', {
+      ? i18next.t('wiki_dashboard_repair_by_detail', '{name} 自动修复', {
           name,
         })
-      : i18next.t('wiki_dashboard_repair_by', '{{name}} 修复', { name }),
+      : i18next.t('wiki_dashboard_repair_by', '{name} 修复', { name }),
   repairDetails: i18next.t('wiki_dashboard_repair_details', '详细'),
   repairHistory: i18next.t('wiki_dashboard_repair_history', '修复回溯'),
   repairSummary: i18next.t('wiki_dashboard_repair_summary', '修复总结'),
@@ -63,7 +63,7 @@ const getDefaultLabels = localizedCopy(() => ({
   retry: i18next.t('wiki_dashboard_retry', '重试'),
   open: i18next.t('wiki_dashboard_open', '打开文件'),
   editConflict: (title: string) =>
-    i18next.t('wiki_dashboard_edit_conflict', '人工修改：{{title}}', { title }),
+    i18next.t('wiki_dashboard_edit_conflict', '人工修改：{title}', { title }),
   solution: i18next.t('wiki_dashboard_solution', '修复方案'),
   occurred: i18next.t('wiki_dashboard_occurred', '检测时间'),
   fixedAt: i18next.t('wiki_dashboard_fixed_at', '修复时间'),

@@ -345,7 +345,7 @@ def test_volcengine_collection_update_data_posts_to_update_endpoint(monkeypatch)
 
     monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
 
-    result = collection.update_data([{"id": "doc-1", "name": "updated"}])
+    result = collection.update_data([{"id": "doc-1", "account_id": "tenant-a", "name": "updated"}])
 
     assert result == {"updated": 1}
     assert captured["method"] == "POST"
@@ -626,7 +626,7 @@ def test_volcengine_api_key_collection_update_data_posts_to_update_endpoint(monk
 
     monkeypatch.setattr(collection.data_client, "do_req", _fake_do_req)
 
-    result = collection.update_data([{"id": "doc-1", "name": "updated"}])
+    result = collection.update_data([{"id": "doc-1", "account_id": "tenant-a", "name": "updated"}])
 
     assert result == {"updated": 1}
     assert captured["method"] == "POST"

@@ -5,6 +5,7 @@
 import asyncio
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -15,6 +16,8 @@ from openviking_cli.exceptions import (
     AlreadyExistsError,
     FailedPreconditionError,
     InvalidArgumentError,
+    NotFoundError,
+    PermissionDeniedError,
     UnauthenticatedError,
 )
 from tests.server.account_store_fakes import InMemoryAGFS
@@ -124,6 +127,34 @@ async def test_restore_waits_for_peer_deletion_to_clear_memberships(monkeypatch)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["add_noop", "add_missing", "remove_noop"])
+async def test_group_update_refreshes_peer_memberships_on_noop_or_error(operation):
+    fs = SimpleNamespace(agfs=InMemoryAGFS())
+    writer, reader = FileStore(fs), FileStore(fs)
+    await writer.load()
+    await writer.create_account("acme", "admin")
+    await writer.create_user("acme", "alice", "user")
+    await writer.create_group("acme", "team")
+    await writer.add_group_members("acme", "team", ["admin", "alice"])
+    await reader.load()
+    assert await reader.get_user_group_ids("acme", "alice") == ("team",)
+    await writer.begin_deletion(
+        "acme", "alice", task_id="delete", owner_account_id="acme", owner_user_id="admin"
+    )
+    await writer.finish_deletion("acme", "alice", "delete")
+    await writer.restore_batch("acme", "create_user", [{"user_id": "alice", "role": "user"}])
+
+    if operation == "add_noop":
+        assert await reader.add_group_members("acme", "team", ["admin"]) is True
+    elif operation == "add_missing":
+        with pytest.raises(NotFoundError):
+            await reader.add_group_members("acme", "team", ["missing"])
+    else:
+        assert await reader.remove_group_members("acme", "team", ["alice"]) is False
+    assert await reader.get_user_group_ids("acme", "alice") == ()
+
+
+@pytest.mark.asyncio
 async def test_watched_status_reads_peer_account_deletion_and_creation():
     fs = SimpleNamespace(agfs=InMemoryAGFS())
     writer = FileStore(fs)
@@ -177,6 +208,20 @@ async def test_file_batches_are_atomic_and_recheck_last_admin():
     with pytest.raises(FailedPreconditionError, match="last active account admin"):
         await store.restore_batch("acme", "set_role", [{"user_id": "admin", "role": "user"}])
     assert fs.agfs.read("/local/acme/_system/users.json") == before
+    with pytest.raises(PermissionDeniedError):
+        await store.set_role("acme", "missing", "root")
+    with pytest.raises(InvalidArgumentError):
+        await store.set_role("acme", "missing", "invalid")
+    with pytest.raises(InvalidArgumentError):
+        await store.restore_batch(
+            "acme", "set_frozen_file", [{"user_id": "missing", "path": "../evil", "frozen": True}]
+        )
+    await store.create_group("acme", "team")
+    for operation in ("add_member", "remove_member"):
+        with pytest.raises(InvalidArgumentError):
+            await store.restore_batch(
+                "acme", operation, [{"group_id": "team", "user_id": "../evil"}]
+            )
 
 
 @pytest.mark.asyncio
@@ -213,7 +258,7 @@ async def test_file_restore_role_batch_accepts_noop_in_account_without_admin():
 
 
 @pytest.mark.asyncio
-async def test_restore_rechecks_credentials_after_waiting_for_user_lease(monkeypatch):
+async def test_set_role_preserves_credentials_rotated_by_peer(monkeypatch):
     fs = SimpleNamespace(agfs=InMemoryAGFS())
     store = FileStore(fs)
     await store.load()
@@ -228,8 +273,44 @@ async def test_restore_rechecks_credentials_after_waiting_for_user_lease(monkeyp
         return await original(path, **kwargs)
 
     monkeypatch.setattr(store._async_agfs, "pathlock_acquire_exact", acquire)
-    await store.restore_batch("acme", "set_role", [{"user_id": "alice", "role": "admin"}])
+    await store.set_role("acme", "alice", "admin")
     assert (
         json.loads(fs.agfs.read("/local/acme/_system/users.json"))["users"]["alice"]["key"]
         == "rotated-key"
     )
+
+
+@pytest.mark.asyncio
+async def test_file_group_and_frozen_batches_preserve_warm_memberships(monkeypatch):
+    store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
+    await store.load()
+    await store.create_account("acme", "admin")
+    await store.create_user("acme", "alice", "user")
+    await store.restore_batch("acme", "create_group", [{"group_id": "team"}])
+    member = {"group_id": "team", "user_id": "alice"}
+    await store.restore_batch("acme", "add_member", [member])
+
+    write = AsyncMock(wraps=store._write_groups_json)
+    monkeypatch.setattr(store, "_write_groups_json", write)
+    await store.restore_batch("acme", "add_member", [member, member])
+    await store.restore_batch("acme", "remove_member", [{**member, "user_id": "missing"}])
+    write.assert_not_awaited()
+
+    read = AsyncMock(wraps=store._read_json)
+    monkeypatch.setattr(store, "_read_json", read)
+    await store.set_role("acme", "alice", "admin")
+    await store.set_role("acme", "alice", "user")
+    frozen = {"user_id": "alice", "path": "settings/locked.md", "frozen": True}
+    with pytest.raises(PermissionDeniedError):
+        await store.restore_batch(
+            "acme", "set_frozen_file", [frozen, {**frozen, "user_id": "admin"}]
+        )
+    assert await store.get_frozen_files("acme", "alice") == ()
+    await store.restore_batch("acme", "set_frozen_file", [frozen])
+    assert await store.get_frozen_files("acme", "alice") == (
+        "viking://user/alice/settings/locked.md",
+    )
+    assert await store.get_user_group_ids("acme", "alice") == ("team",)
+    assert all(call.args[0] != "/local/acme/_system/groups.json" for call in read.await_args_list)
+    await store.restore_batch("acme", "remove_member", [member])
+    assert await store.get_user_group_ids("acme", "alice") == ()

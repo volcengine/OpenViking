@@ -708,6 +708,7 @@ async def test_file_batch_group_removal_is_atomic_and_persists_indexes(monkeypat
 
 async def test_file_concurrent_batch_group_removals_preserve_all_updates(monkeypatch):
     store = _file_store()
+    peer = FileStore(SimpleNamespace(agfs=store._viking_fs.agfs))
     await store.load()
     try:
         await store.create_account_with_api_key("acme", "alice", "alice-key")
@@ -715,20 +716,22 @@ async def test_file_concurrent_batch_group_removals_preserve_all_updates(monkeyp
             await store.create_user("acme", user_id, "user")
         await store.create_group("acme", "engineering")
         await store.add_group_members("acme", "engineering", ["alice", "bob", "carol"])
+        await peer.load()
         write = store._write_groups_json
 
-        async def yielding_write(account_id, groups):
+        async def yielding_write(*args, **kwargs):
             await asyncio.sleep(0)
-            await write(account_id, groups)
+            await write(*args, **kwargs)
 
         monkeypatch.setattr(store, "_write_groups_json", yielding_write)
         assert await asyncio.gather(
             store.remove_group_members("acme", "engineering", ["alice"]),
-            store.remove_group_members("acme", "engineering", ["bob", "missing"]),
+            peer.remove_group_members("acme", "engineering", ["bob", "missing"]),
         ) == [True, True]
         await store.load()
         assert await store.get_group_members("acme", "engineering") == ["carol"]
         assert await store.get_user_group_ids("acme", "alice") == ()
         assert await store.get_user_group_ids("acme", "bob") == ()
     finally:
+        await peer.close()
         await store.close()

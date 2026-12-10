@@ -270,13 +270,13 @@ class APIKeyManager:
                 for user_id in frozen_users:
                     self._data_policies.invalidate_frozen(account_id, user_id)
         if operation in {"create_user", "set_role"}:
-            for record in records:
+            for user_id, role in {record["user_id"]: record["role"] for record in records}.items():
                 _report_registry_change(
                     "membership_change",
                     account_id,
-                    record["user_id"],
+                    user_id,
                     "created" if operation == "create_user" else "updated",
-                    role=record["role"],
+                    role=role,
                     **(
                         {"registration_source": "backup_restore"}
                         if operation == "create_user"

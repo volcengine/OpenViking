@@ -1,6 +1,6 @@
-# Components Agent Guide
+# 业务组件开发指南
 
-适用于本目录及其子目录，同时遵循 [Frontend Agent Guide](../../../../AGENTS.md)。
+适用于本目录及其子目录，同时遵循 [OpenViking 组件库开发指南](../../../../AGENTS.md)。
 
 ## 视图层边界
 
@@ -15,4 +15,4 @@
 - 每个组件独占一个 kebab-case 目录，入口文件与目录同名；组件私有的子组件、Hook、类型和样式就近放置。
 - 迁入代码时先拆出数据获取和业务编排，组件仅保留视图、交互和必要的公开接口。示例使用固定公开数据，由示例外层模拟状态更新；组件在没有后端连接时也应能独立展示和操作。
 - 组件公开入口为 `components/<组件>`，样式入口为 `components/<组件>/style.css`，并纳入 `components/style.css` 和整包 `style.css`。单组件 CSS 必须可独立消费，JS 入口不隐式加载 CSS。不提供 `components` 聚合 JS 入口。
-- 更新公开入口时同步维护包导出、Rslib 入口、声明路径及示例；验证要求沿用 Frontend Agent Guide。
+- 更新公开入口时同步维护包导出、Rslib 入口、声明路径及示例；验证要求沿用 [OpenViking 组件库开发指南](../../../../AGENTS.md)。

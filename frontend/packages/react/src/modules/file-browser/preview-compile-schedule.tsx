@@ -140,8 +140,8 @@ export function compileScheduleFields(schedule: CompileScheduleDraft) {
         ? null
         : {
             frequency: mode,
-            hour: hour!,
-            minute: minute!,
+            hour: hour,
+            minute: minute,
             ...(mode === 'weekly' ? { weekday } : {}),
           },
   };

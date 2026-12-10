@@ -27,6 +27,12 @@ const pending = (name) =>
   Boolean(
     row(name)?.querySelector('[aria-label="View pending Wiki conflicts"]'),
   );
+const hasFolderIcon = (name) =>
+  Boolean(
+    row(name)?.querySelector('.ov-file-tree__icon-slot .ov-file-tree__folder'),
+  );
+const hasCustomIcon = (name) =>
+  Boolean(row(name)?.querySelector('.ov-file-tree__icon-slot > svg'));
 const toggle = async (name) =>
   click(row(name)?.querySelector('[data-role="toggle"]'));
 
@@ -34,7 +40,7 @@ for (const [label, hasConflict] of [
   ['Open Wiki dashboard', false],
   ['View pending Wiki conflicts', true],
 ]) {
-  test(`${label} preserves directory selection while hiding a known-empty board`, async () => {
+  test(`${label} shows the directory name while the preview is loading`, async () => {
     const summary = deferred();
     const fetch = fixture(
       target,
@@ -59,12 +65,10 @@ for (const [label, hasConflict] of [
       )?.textContent;
     try {
       const indicator = row('wiki')?.querySelector(`[aria-label="${label}"]`);
-      if (hasConflict) {
-        await click(indicator);
-      } else {
-        assert.equal(indicator, null);
-        await click(row('wiki'));
-      }
+      assert.equal(hasFolderIcon('wiki'), false);
+      assert.equal(hasCustomIcon('wiki'), true);
+      assert.ok(indicator);
+      await click(indicator);
       assert.ok(fetch.calls.some(({ path }) => path.endsWith('/abstract')));
       assert.equal(tabTitle(), 'wiki');
       await act(async () => summary.resolve('Summary'));
@@ -112,10 +116,14 @@ test('descendant conflicts mark every collapsed Wiki ancestor across pages and c
   const view = await mount(tree(fetch, null));
   try {
     assert.equal(pending('wiki'), true);
+    assert.equal(hasCustomIcon('wiki'), true);
+    assert.equal(hasFolderIcon('wiki'), false);
     assert.equal(row('concept'), undefined);
     assert.equal(pending('wiki-old'), false);
+    assert.equal(hasFolderIcon('wiki-old'), true);
     await toggle('wiki');
     assert.equal(pending('concept'), true);
+    assert.equal(hasFolderIcon('concept'), true);
     assert.equal(pending('safe'), false);
     assert.equal(row('deep'), undefined);
     await toggle('concept');
@@ -135,16 +143,12 @@ test('descendant conflicts mark every collapsed Wiki ancestor across pages and c
     conflicts = false;
     await click(document.querySelector('[aria-label="Refresh"]'));
     assert.equal(pending('wiki'), false);
-    assert.equal(
-      row('wiki').querySelector('.ov-file-browser__dashboard'),
-      null,
-    );
+    assert.ok(row('wiki').querySelector('[aria-label="Open Wiki dashboard"]'));
     assert.equal(indexed().length, 10);
     await toggle('wiki');
     assert.equal(pending('concept'), false);
-    assert.equal(
-      row('concept').querySelector('.ov-file-browser__dashboard'),
-      null,
+    assert.ok(
+      row('concept').querySelector('[aria-label="Open Wiki dashboard"]'),
     );
   } finally {
     await view.unmount();
