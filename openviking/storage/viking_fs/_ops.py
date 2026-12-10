@@ -2656,70 +2656,65 @@ class _OpsMixin:
                 raise PermissionDeniedError(f"Access denied for {uri}", resource=uri)
         else:
             await self._ensure_access(uri, ctx)
-        if field == "abstract":
-            if uri_leaf_name(uri) in ABSTRACT_OVERVIEW_FILENAMES:
-                raise InvalidArgumentError("Index abstract reads require an L2 file URI")
-            meta = ReadMeta(timestamp_version=None) if with_meta else None
+        if field == "abstract" and uri_leaf_name(uri) in ABSTRACT_OVERVIEW_FILENAMES:
+            raise InvalidArgumentError("Index abstract reads require an L2 file URI")
+        stat = None
+        if with_meta or field == "abstract":
+            path = self._uri_to_path(uri, ctx=ctx)
             try:
-                info = await self._async_agfs.stat(
-                    self._uri_to_path(uri, ctx=ctx),
-                    fs_ctx={"account_id": ctx.account_id},
-                    refresh=with_meta,
+                stat = await self._async_agfs.stat(
+                    path, fs_ctx={"account_id": ctx.account_id}, refresh=with_meta
                 )
             except Exception as exc:
                 if not is_not_found_error(exc):
                     raise
-                # The index is authoritative here; a missing body need not erase its abstract.
-            else:
-                if info.get("isDir", info.get("is_dir")):
-                    raise InvalidArgumentError("Index abstract reads require an L2 file URI")
-                if with_meta:
-                    meta = ReadMeta(timestamp_version=info.get("timestamp_version"))
-            vector_store = self._get_vector_store()
-            if vector_store is None:
-                raise NotInitializedError("Vector store")
-            records = await vector_store.get_strict(
-                [vector_record_id(ctx.account_id, uri, level=2)], ctx=ctx
-            )
-            if not records or records[0].get("uri") != uri or records[0].get("level") != 2:
-                raise NotFoundError(
-                    uri,
-                    "index",
-                    reason="The data may not have been indexed yet or may have been deleted",
-                )
-            abstract = records[0].get("abstract")
-            if abstract is None:
-                abstract = ""
-            if not isinstance(abstract, str):
-                raise OpenVikingError("Stored index abstract must be a string", code="INTERNAL")
-            if max_bytes is not None and len(abstract.encode("utf-8")) > max_bytes:
-                raise ResourceExhaustedError(
-                    "Index abstract exceeds the read byte limit",
-                    details={"reason": "read_limit_exceeded", "max_bytes": max_bytes},
-                )
-            return ReadResult(abstract, meta) if with_meta else abstract
-        stat = None
-        meta = None
-        if with_meta:
-            path = self._uri_to_path(uri, ctx=ctx)
-            try:
-                stat = await self._async_agfs.stat(
-                    path, fs_ctx={"account_id": ctx.account_id}, refresh=True
-                )
-            except Exception as exc:
-                if is_not_found_error(exc):
+                if field == "content":
                     raise NotFoundError(uri, "file") from exc
-                raise
-            meta = ReadMeta(timestamp_version=stat.get("timestamp_version"))
-        text = self._decode_bytes(
-            await self._read_bytes(uri, ctx, max_bytes=max_bytes, file_stat=stat)
+                # A stored index abstract remains readable when its file body is missing.
+        meta = (
+            ReadMeta(timestamp_version=(stat or {}).get("timestamp_version")) if with_meta else None
         )
-        if offset == 0 and limit == -1:
-            return ReadResult(text, meta) if with_meta else text
-        lines = text.splitlines(keepends=True)
-        sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
-        text = "".join(sliced)
+        if field == "abstract":
+            if stat and stat.get("isDir", stat.get("is_dir")):
+                raise InvalidArgumentError("Index abstract reads require an L2 file URI")
+            text = await self._read_index_abstract(uri, ctx, max_bytes=max_bytes)
+        else:
+            text = self._decode_bytes(
+                await self._read_bytes(uri, ctx, max_bytes=max_bytes, file_stat=stat)
+            )
+            if offset != 0 or limit != -1:
+                lines = text.splitlines(keepends=True)
+                sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
+                text = "".join(sliced)
         return ReadResult(text, meta) if with_meta else text
+
+    async def _read_index_abstract(
+        self, uri: str, ctx: RequestContext, *, max_bytes: Optional[int] = None
+    ) -> str:
+        """Read an exact L2 abstract after the caller checks URI access and file type."""
+        vector_store = self._get_vector_store()
+        if vector_store is None:
+            raise NotInitializedError("Vector store")
+        records = await vector_store.get_strict(
+            [vector_record_id(ctx.account_id, uri, level=2)], ctx=ctx
+        )
+        if not records or records[0].get("uri") != uri or records[0].get("level") != 2:
+            raise NotFoundError(
+                uri,
+                "index",
+                reason="The data may not have been indexed yet or may have been deleted",
+            )
+        abstract = records[0].get("abstract")
+        if abstract is None:
+            abstract = ""
+        if not isinstance(abstract, str):
+            raise OpenVikingError("Stored index abstract must be a string", code="INTERNAL")
+        if max_bytes is not None and len(abstract.encode("utf-8")) > max_bytes:
+            raise ResourceExhaustedError(
+                "Index abstract exceeds the read byte limit",
+                details={"reason": "read_limit_exceeded", "max_bytes": max_bytes},
+            )
+        return abstract
 
     async def read_file_bytes(
         self,
