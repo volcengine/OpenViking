@@ -90,6 +90,7 @@ from openviking.storage.queuefs.content_write_msg import ContentWriteMsg
 from openviking.storage.queuefs.semantic_msg import build_semantic_coalesce_key
 from openviking.storage.queuefs.semantic_ops.directory_refresh import enqueue_directory_refresh
 from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
+from openviking.storage.read_result import ReadMeta, ReadResult
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_fs._ops import extract_entry_tags
@@ -1271,37 +1272,48 @@ class FSService:
         *,
         max_bytes: int | None = None,
         authorized: bool = False,
-    ) -> tuple[str, str]:
+        with_meta: bool = False,
+    ) -> tuple[str, str, ReadMeta | None]:
         """Resolve the URI and read stored content without Privacy restoration."""
         viking_fs = self._ensure_initialized()
         resolved_uri = uri if authorized else await self._resolve_uri(uri, ctx)
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
-        reader = (
-            viking_fs.read_file
-            if max_bytes is None
-            else partial(viking_fs.read_file_bytes, max_bytes=max_bytes)
-        )
-        try:
-            if authorized:
-                raw = await viking_fs._read_bytes(resolved_uri, ctx, max_bytes=max_bytes)
-                return resolved_uri, viking_fs._decode_bytes(raw)
-            content = await reader(resolved_uri, ctx=ctx)
-        except NotFoundError:
-            if "%20" not in resolved_uri:
-                raise
-            legacy_uri = validate_safe_viking_uri_path(resolved_uri.replace("%20", " "))
-            content = await reader(legacy_uri, ctx=ctx)
-            resolved_uri = legacy_uri
+        read_options = {}
+        if with_meta:
+            read_options["with_meta"] = True
         if max_bytes is not None:
-            content = viking_fs._decode_bytes(content)
-        return resolved_uri, content
+            read_options["max_bytes"] = max_bytes
+        if authorized:
+            read_options["acl_checked"] = True
+        try:
+            content = await viking_fs.read_file(resolved_uri, ctx=ctx, **read_options)
+        except Exception as exc:
+            if not is_not_found_error(exc):
+                raise
+            if "%20" not in resolved_uri:
+                raise NotFoundError(resolved_uri, "file") from exc
+            legacy_uri = validate_safe_viking_uri_path(resolved_uri.replace("%20", " "))
+            return await self._read_content(
+                legacy_uri, ctx, max_bytes=max_bytes, with_meta=with_meta
+            )
+        if isinstance(content, ReadResult):
+            return resolved_uri, content.content, content.meta
+        return resolved_uri, content, None
 
-    async def read(self, uri: str, ctx: RequestContext, offset: int = 0, limit: int = -1) -> str:
-        """Read file content, restoring the owner's Privacy references when enabled."""
+    async def read(
+        self,
+        uri: str,
+        ctx: RequestContext,
+        offset: int = 0,
+        limit: int = -1,
+        *,
+        with_meta: bool = False,
+    ) -> str | ReadResult:
+        """Read content with opt-in stored metadata and optional Privacy restoration."""
         uri = await self._resolve_uri(uri, ctx)
         ctx = self._ensure_initialized().authorize_read(ctx, [uri])
-        resolved_uri, content = await self._read_content(uri, ctx)
+        resolved_uri, content, meta = await self._read_content(uri, ctx, with_meta=with_meta)
         scope = PrivacySanitizer.scope_from_uri(resolved_uri, ctx)
         if (
             self._privacy_config_service is not None
@@ -1333,10 +1345,11 @@ class FSService:
                 content = await restorer.restore_content(content, uri=resolved_uri)
 
         if offset == 0 and limit == -1:
-            return content
+            return ReadResult(content, meta) if with_meta else content
         lines = content.splitlines(keepends=True)
         sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
-        return "".join(sliced)
+        content = "".join(sliced)
+        return ReadResult(content, meta) if with_meta else content
 
     async def read_visible(
         self,
@@ -1345,10 +1358,11 @@ class FSService:
         offset: int = 0,
         limit: int = -1,
         *,
+        with_meta: bool = False,
         user_settings: ResolvedPrivacyConfig | None = None,
         acl_checked: bool = False,
-    ) -> str:
-        """Read public content, hiding reserved metadata from memory files.
+    ) -> str | ReadResult:
+        """Read public content with opt-in metadata, hiding reserved memory metadata.
         Accepts a Viking URI or a 32-char hex vector record id.
         """
         # Resolve id to URI before classify_uri / visible_content which expect
@@ -1367,8 +1381,12 @@ class FSService:
             else None
         )
         try:
-            resolved_uri, content = await self._read_content(
-                resolved_uri, ctx, max_bytes=max_bytes, authorized=acl_checked
+            resolved_uri, content, meta = await self._read_content(
+                resolved_uri,
+                ctx,
+                max_bytes=max_bytes,
+                authorized=acl_checked,
+                with_meta=with_meta,
             )
         except ResourceExhaustedError as exc:
             if not exc.details or exc.details.get("reason") != "read_limit_exceeded":
@@ -1379,10 +1397,11 @@ class FSService:
             ) from exc
         content = await self._make_content_visible(resolved_uri, content, ctx, settings=settings)
         if offset == 0 and limit == -1:
-            return content
+            return ReadResult(content, meta) if with_meta else content
         lines = content.splitlines(keepends=True)
         sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
-        return "".join(sliced)
+        content = "".join(sliced)
+        return ReadResult(content, meta) if with_meta else content
 
     async def read_visible_many(
         self,
@@ -1746,6 +1765,7 @@ class FSService:
         resolve_conflicts: bool = False,
         use_snapshot: bool = False,
         defer_processing: bool = False,
+        expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         """Write content with optional snapshots; restores supply their own commit callback."""
         viking_fs = self._ensure_initialized()
@@ -1771,6 +1791,7 @@ class FSService:
             acl=acl,
             resolve_conflicts=resolve_conflicts,
             defer_processing=defer_processing,
+            expected_timestamp_version=expected_timestamp_version,
         )
         return await write()
 

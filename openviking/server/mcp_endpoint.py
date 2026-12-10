@@ -1854,6 +1854,7 @@ async def write(
     resolve_conflicts: bool = False,
     use_snapshot: bool = False,
     defer_processing: bool = False,
+    expected_timestamp_version: Annotated[Optional[int], Field(strict=True, ge=0)] = None,
 ) -> str:
     """Write text to a viking:// file. Use this for files you author yourself (notes, profiles, state), the same way you would use a working directory. To change part of an existing file, prefer the edit tool over a full rewrite. To store a file, document, URL, or repo the user gives you, use add_resource; for a skill, use add_skill. Do not copy its text into a file here instead.
 
@@ -1865,6 +1866,10 @@ async def write(
       Markdown file in replace mode (including its create alias); defaults to false.
     - defer_processing: save content without semantic or vector processing. Run reindex
       for this URI before relying on search; defaults to false.
+    - expected_timestamp_version: require a nonnegative integer version from HTTP
+      read(with_meta=true), ov read --with-meta, or an SDK versioned read.
+      Checked under the write lock; a mismatch fails without writing. Omit or use
+      null to disable the check; zero is valid, and empty strings are rejected.
     - acl: optional shared-resource ACL with acl_mode (inherit/restricted) and entries
       (principal=user:<id>/group:<id>/user:*, level=read/write/manage). Explicit ACL
       requires manage on the target, or its parent for a new file. Omit to preserve
@@ -1886,6 +1891,7 @@ async def write(
         resolve_conflicts=resolve_conflicts,
         use_snapshot=use_snapshot,
         defer_processing=defer_processing,
+        expected_timestamp_version=expected_timestamp_version,
     )
     written = result.get("written_bytes", 0)
     message = (
