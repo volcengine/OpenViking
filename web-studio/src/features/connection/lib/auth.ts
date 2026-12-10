@@ -20,8 +20,8 @@ export function createConnectionHealthHeaders(
         : credential === 'data'
           ? connection.apiKey
           : connection.adminApiKey || connection.apiKey
-  if (!apiKey) return headers
-  Object.assign(headers, createApiKeyHeaders(apiKey, auth))
+  if (!apiKey && serverMode !== 'dev') return headers
+  if (apiKey) Object.assign(headers, createApiKeyHeaders(apiKey, auth))
   const isHosted = auth === 'bearer'
   const assertedIdentity = !(
     serverMode === 'trusted' && credential === 'control'

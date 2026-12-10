@@ -208,7 +208,10 @@ export function StudioSetup({
     ? 'zh-CN'
     : 'en'
   function update(next: Partial<ConnectionDraft>) {
-    if ('baseUrl' in next || 'adminApiKey' in next) setControlVerified(false)
+    if ('baseUrl' in next || 'adminApiKey' in next) {
+      setControlVerified(false)
+      setDirectoryOpen(false)
+    }
     if (
       'baseUrl' in next ||
       'adminApiKey' in next ||
@@ -231,6 +234,7 @@ export function StudioSetup({
     if (selectedConnectionId === NEW_CONNECTION)
       newDraftsRef.current[provider] = draft
     setControlVerified(false)
+    setDirectoryOpen(false)
     setSelectedDirectoryIdentity(false)
     setSelectedConnectionId(id)
     providerSelectionsRef.current[provider] = id
@@ -265,6 +269,7 @@ export function StudioSetup({
           )?.id ??
           NEW_CONNECTION)
     setControlVerified(false)
+    setDirectoryOpen(false)
     setSelectedDirectoryIdentity(false)
     setSelectedConnectionId(nextId)
     const savedHostedConnection = savedConnections.find(
@@ -361,7 +366,16 @@ export function StudioSetup({
         }
       }
     } catch (err) {
-      if (!controller.signal.aborted)
+      if (!controller.signal.aborted) {
+        if (
+          err instanceof StudioSetupRequestError &&
+          err.verifiedControlConnection &&
+          connectionRevision === connectionRevisionRef.current
+        ) {
+          setDraft(err.verifiedControlConnection)
+          setControlVerified(true)
+          setDirectoryOpen(true)
+        }
         setError(
           err instanceof StudioSetupError
             ? t(err.code)
@@ -369,6 +383,7 @@ export function StudioSetup({
               ? err
               : new StudioSetupRequestError('data', err, draft),
         )
+      }
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null
@@ -606,9 +621,7 @@ export function StudioSetup({
                   </p>
                 ) : null}
               </div>
-              {draft.serviceSelection === 'opensource' &&
-              !controlVerified &&
-              canReturnToWorkspace ? (
+              {draft.serviceSelection === 'opensource' && !controlVerified ? (
                 <div>
                   <button
                     type="button"

@@ -42,11 +42,13 @@ export class StudioSetupRequestError extends Error {
   readonly stage: 'health' | 'data'
   readonly code: string
   readonly statusCode?: number
+  readonly verifiedControlConnection?: ConnectionDraft
 
   constructor(
     stage: 'health' | 'data',
     cause: unknown,
     connection: ConnectionDraft,
+    verifiedControlConnection?: ConnectionDraft,
   ) {
     const error = normalizeOvClientError(cause)
     let message = error.message
@@ -61,6 +63,7 @@ export class StudioSetupRequestError extends Error {
     this.stage = stage
     this.code = error.code
     this.statusCode = error.statusCode
+    this.verifiedControlConnection = verifiedControlConnection
   }
 }
 
@@ -254,7 +257,7 @@ export async function verifyStudioSetup(
   // Control credentials do not identify a tenant data user. Root's default
   // identity is only a placeholder; an account-admin key binds the account,
   // but must not replace the user's selected data identity.
-  if (!managementOnly) {
+  if (!managementOnly && !(mode === 'trusted' && health.role === 'root')) {
     if (identity.accountId) connection.accountId = identity.accountId
     if (identity.userId) connection.userId = identity.userId
   } else if (health.role === 'admin' && identity.accountId) {
@@ -299,7 +302,16 @@ export async function verifyStudioSetup(
         signal,
       }),
     ).catch((error: unknown) => {
-      throw new StudioSetupRequestError('data', error, connection)
+      throw new StudioSetupRequestError(
+        'data',
+        error,
+        connection,
+        mode === 'trusted' &&
+          connection.serviceSelection === 'opensource' &&
+          Boolean(connection.adminApiKey)
+          ? connection
+          : undefined,
+      )
     })
   signal.throwIfAborted()
   return connection

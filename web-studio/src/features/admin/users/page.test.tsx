@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-import { UserManagementPanel } from '#/features/admin/users/page'
+import {
+  UserManagementPanel,
+  UserManagementRoute,
+} from '#/features/admin/users/page'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   cleanup,
@@ -70,6 +73,11 @@ vi.mock('#/features/admin/users/components/add-user-dialog', () => ({
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
   useNavigate: () => mocks.navigate,
+  useRouterState: ({
+    select,
+  }: {
+    select: (state: { location: { pathname: string } }) => string
+  }) => select({ location: { pathname: '/admin/users' } }),
   Outlet: () => null,
 }))
 vi.mock('react-i18next', () => ({
@@ -168,5 +176,54 @@ it('creates a teammate and shows their credential without replacing the administ
     expect.objectContaining({ apiKey: 'admin-key' }),
     expect.objectContaining({ userId: 'teammate' }),
   )
+  client.clear()
+})
+
+it('hides the API key security notice and API Keys column in trusted mode while keeping them in api_key mode', async () => {
+  mocks.users = [
+    {
+      accountId: 'team',
+      userId: 'alice',
+      role: 'user',
+    },
+  ]
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+
+  mocks.serverMode = 'trusted'
+  mocks.connectionRole = 'root'
+  mocks.connection.apiKey = ''
+  render(
+    <QueryClientProvider client={client}>
+      <UserManagementRoute />
+      <UserManagementPanel />
+    </QueryClientProvider>,
+  )
+  await screen.findByText('alice')
+  expect(screen.queryByText('userManagement.keyNotice')).toBeNull()
+  expect(
+    screen.queryByRole('columnheader', {
+      name: 'appShell:userManagement.apiKeys',
+    }),
+  ).toBeNull()
+  cleanup()
+
+  mocks.serverMode = 'api_key'
+  mocks.connectionRole = 'admin'
+  mocks.connection.apiKey = 'my-key'
+  render(
+    <QueryClientProvider client={client}>
+      <UserManagementRoute />
+      <UserManagementPanel />
+    </QueryClientProvider>,
+  )
+  await screen.findByText('alice')
+  expect(screen.getByText('userManagement.keyNotice')).toBeTruthy()
+  expect(
+    screen.getByRole('columnheader', {
+      name: 'appShell:userManagement.apiKeys',
+    }),
+  ).toBeTruthy()
   client.clear()
 })

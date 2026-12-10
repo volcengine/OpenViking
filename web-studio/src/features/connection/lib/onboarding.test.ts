@@ -583,3 +583,83 @@ it('does not retry an invalid data credential with Root in API Key mode', async 
   expect(get).toHaveBeenCalledTimes(2)
   expect(vi.mocked(createClient).mock.calls[1][0]?.headers).toEqual({})
 })
+
+it('sends asserted account and user headers when verifying a dev connection without an API key', async () => {
+  get
+    .mockResolvedValueOnce({
+      data: { version: 'test', auth_mode: 'dev' },
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      headers: {},
+      data: { status: 'ok', result: [] },
+    })
+  const result = await verifyStudioSetup(
+    {
+      ...draft,
+      apiKey: '',
+      adminApiKey: '',
+      accountId: 'sandbox',
+      userId: 'bob',
+    },
+    new AbortController().signal,
+  )
+  expect(result).toMatchObject({
+    authMode: 'dev',
+    apiKey: '',
+    adminApiKey: '',
+    accountId: 'sandbox',
+    userId: 'bob',
+  })
+  expect(vi.mocked(createClient).mock.calls.at(-1)?.[0]?.headers).toEqual({
+    'X-OpenViking-Account': 'sandbox',
+    'X-OpenViking-User': 'bob',
+  })
+})
+
+it('exposes the verified trusted control connection when initial data verification fails', async () => {
+  get
+    .mockResolvedValueOnce({
+      data: {
+        version: 'test',
+        auth_mode: 'trusted',
+        role: 'root',
+        account_id: 'trusted',
+        user_id: 'trusted',
+      },
+    })
+    .mockRejectedValueOnce(
+      new OvClientError({
+        code: 'InvalidArgument',
+        statusCode: 400,
+        message: 'Trusted mode requests must include X-OpenViking-Account.',
+      }),
+    )
+  let caught: unknown
+  try {
+    await verifyStudioSetup(
+      {
+        ...draft,
+        apiKey: 'trusted-root',
+        adminApiKey: '',
+        accountId: '',
+        userId: '',
+      },
+      new AbortController().signal,
+    )
+  } catch (error) {
+    caught = error
+  }
+  expect(caught).toBeInstanceOf(StudioSetupRequestError)
+  expect(caught).toMatchObject({
+    stage: 'data',
+    statusCode: 400,
+    verifiedControlConnection: {
+      authMode: 'trusted',
+      apiKey: '',
+      adminApiKey: 'trusted-root',
+      accountId: '',
+      userId: '',
+    },
+  })
+})

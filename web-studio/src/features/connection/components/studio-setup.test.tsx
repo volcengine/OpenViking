@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import brandLockup from '#/assets/onboarding/brand.svg'
 import { StudioSetup } from '#/features/connection/components/studio-setup'
+import { StudioSetupRequestError } from '#/features/connection/lib/onboarding'
 import {
   cleanup,
   fireEvent,
@@ -511,13 +512,68 @@ it('cancels an in-flight verification without replacing the saved workspace', as
   expect(localStorage.getItem('ov_studio_setup')).toBe('complete')
 })
 
-it('keeps the first-use screen focused on the connection fields', () => {
+it('keeps the first-use screen focused while keeping advanced fields collapsed by default', () => {
   render(<StudioSetup onComplete={vi.fn()} onCancel={vi.fn()} />)
   expect(screen.queryByRole('button', { name: 'exit' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'advanced' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'cancel' })).toBeNull()
+  const toggle = screen.getByRole('button', { name: 'advanced' })
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(
+    document.getElementById('setup-advanced-fields')?.hasAttribute('inert'),
+  ).toBe(true)
   expect(screen.getByLabelText('settings:fields.baseUrl')).toBe(
     document.activeElement,
   )
+})
+
+it('opens the identity directory automatically when a trusted root key fails default data verification on first launch', async () => {
+  const verifiedTrustedConnection = {
+    serviceSelection: 'opensource' as const,
+    authMode: 'trusted' as const,
+    baseUrl: 'https://trusted.test',
+    apiKey: '',
+    adminApiKey: 'trusted-root',
+    accountId: 'default',
+    userId: 'default',
+  }
+  mocks.verify.mockRejectedValueOnce(
+    new StudioSetupRequestError(
+      'data',
+      new Error('Account default not found'),
+      verifiedTrustedConnection,
+      verifiedTrustedConnection,
+    ),
+  )
+  render(<StudioSetup onComplete={vi.fn()} />)
+  fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
+    target: { value: 'https://trusted.test' },
+  })
+  fireEvent.change(screen.getByLabelText('keyLabel'), {
+    target: { value: 'trusted-root' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'connectAndEnter' }))
+
+  const pickUser = await screen.findByText('choose-directory-user')
+  expect(screen.getByRole('alert').textContent).toContain(
+    'Account default not found',
+  )
+  expect(screen.getByLabelText<HTMLInputElement>('keyLabel').value).toBe('')
+
+  fireEvent.click(pickUser)
+  mocks.verify.mockImplementationOnce(async (draft) => draft)
+  fireEvent.click(screen.getByRole('button', { name: 'connectAndEnter' }))
+  await waitFor(() =>
+    expect(mocks.verify).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        adminApiKey: 'trusted-root',
+        apiKey: '',
+        accountId: 'team',
+        userId: 'alice',
+      }),
+      expect.any(AbortSignal),
+    ),
+  )
+  expect(screen.getByRole('button', { name: 'enter' })).toBeTruthy()
 })
 
 it('opens the account/user picker only after Verify and rejects a mismatched user key', async () => {

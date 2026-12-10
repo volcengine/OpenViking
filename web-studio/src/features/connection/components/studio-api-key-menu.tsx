@@ -33,6 +33,9 @@ export function StudioApiKeyMenu({
 }) {
   const { t } = useTranslation('appShell')
   const { connection, connectionRole, serverMode } = useAppConnection()
+  if (serverMode === 'dev') {
+    return null
+  }
   const apiKey =
     managementMode || serverMode === 'trusted'
       ? connection.adminApiKey || (isGatewayHost ? connection.apiKey : '')
