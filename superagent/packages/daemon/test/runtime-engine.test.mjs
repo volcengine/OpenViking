@@ -1125,6 +1125,7 @@ describe('SessionRuntime: losing the process, and stop', () => {
       { inboundSeqs: [1], receiptIds: ['r-1'], error: 'agy connection lost (code 1, signal null)' },
     ]);
     assert.equal(env.store.published.sessionReady, false, 'that session is never resumed');
+    assert.equal(env.store.published.syncedThroughSeq, 0, 'nothing here may read as delivered');
     assert.equal(env.runtime.state.connected, false);
 
     await open(env, 'ses-2');
@@ -1277,7 +1278,9 @@ describe('SessionRuntime: losing the process, and stop', () => {
     await env.runtime.stop();
   });
 
-  it('keeps a session whose prompt was never acknowledged, and owes it the catch-up', async () => {
+  // The other half of the same rule: a process that dies before the CLI took the
+  // prompt leaves nothing of that turn in the transcript.
+  it('keeps that session when the prompt was never acknowledged, and owes the catch-up too', async () => {
     const env = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
     await start(env);
     const fetches = env.store.contextFetches;
@@ -1295,19 +1298,6 @@ describe('SessionRuntime: losing the process, and stop', () => {
     env.runtime.submit([{ text: 'two', seq: 2 }]);
     assert.match((await env.script.next('prompt')).body, new RegExp(`${CATCH_UP}[^]*two$`));
     assert.equal(env.store.contextFetches, fetches + 1);
-    await env.runtime.stop();
-  });
-
-  it('names only what the transcript holds for a runtime whose session is dropped', async () => {
-    const env = newRuntime();
-    await start(env);
-    env.runtime.submit([{ text: 'one', seq: 1 }]);
-    (await env.script.next('prompt')).turn.acknowledged();
-    env.children[0].exit(1, null);
-    // Nothing is known about what that transcript took: the fresh session reads
-    // the journal instead, and the watermark does not move.
-    assert.deepEqual(env.failed, [{ inboundSeqs: [1], error: 'agy connection lost (code 1, signal null)' }]);
-    assert.equal(env.store.published.syncedThroughSeq, 0);
     await env.runtime.stop();
   });
 
