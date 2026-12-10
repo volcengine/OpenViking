@@ -211,8 +211,7 @@ class ToolResultStore:
     async def read_metadata(self, tool_result_id: str) -> Dict[str, Any]:
         metadata_uri = f"{self._result_uri(tool_result_id)}/metadata.json"
         try:
-            raw_result = await self._viking_fs.read_file(metadata_uri, ctx=self._ctx)
-            raw = raw_result.content
+            raw = await self._viking_fs.read_file(metadata_uri, ctx=self._ctx)
         except NotFoundError:
             raise
         except Exception as exc:
@@ -239,11 +238,10 @@ class ToolResultStore:
             raise InvalidArgumentError("limit must be -1 or greater than or equal to 0")
 
         metadata = await self.read_metadata(tool_result_id)
-        content_result = await self._viking_fs.read_file(
+        content = await self._viking_fs.read_file(
             f"{self._result_uri(tool_result_id)}/output.txt",
             ctx=self._ctx,
         )
-        content = content_result.content
         end = None if limit == -1 else offset + limit
         chunk = content[offset:end]
         total_chars = len(content)
@@ -274,11 +272,10 @@ class ToolResultStore:
         if limit <= 0:
             raise InvalidArgumentError("limit must be greater than 0")
 
-        content_result = await self._viking_fs.read_file(
+        content = await self._viking_fs.read_file(
             f"{self._result_uri(tool_result_id)}/output.txt",
             ctx=self._ctx,
         )
-        content = content_result.content
         matches = []
         start = 0
         while len(matches) < limit:

@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+
 import asyncio
 import hashlib
 import json
@@ -13,7 +14,6 @@ from openviking.service.task_tracker import TaskStatus
 from openviking.session.archive_store import ArchiveState, ArchiveStore
 from openviking.session.session import Session
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
-from openviking.storage.read_result import ReadResult
 from openviking_cli.exceptions import FailedPreconditionError, NotFoundError
 
 SESSION_URI = "viking://user/alice/sessions/session"
@@ -35,7 +35,7 @@ class _RecoveryFS:
     async def read_file(self, uri, **kwargs):
         if uri not in self.files:
             raise NotFoundError(uri, "file")
-        return ReadResult(self.files[uri])
+        return self.files[uri]
 
     async def write_file(self, uri, content, **kwargs):
         self.files[uri] = content

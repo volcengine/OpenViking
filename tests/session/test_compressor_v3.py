@@ -50,7 +50,6 @@ from openviking.session.train import (
     Trajectory,
 )
 from openviking.session.train.components.session_commit import _case_spec_message_to_request
-from openviking.storage.read_result import ReadResult
 from openviking.telemetry import OperationTelemetry, bind_telemetry
 from openviking_cli.exceptions import ConflictError
 from openviking_cli.session.user_id import UserIdentifier
@@ -777,14 +776,12 @@ async def test_v3_extract_trains_only_canonical_case_after_patch_merge(monkeypat
             del ctx
             if uri != canonical_uri:
                 raise FileNotFoundError(uri)
-            return ReadResult(
-                MemoryFileUtils.write(
-                    MemoryFile(
-                        uri=canonical_uri,
-                        content="",
-                        memory_type="cases",
-                        extra_fields=dict(canonical_fields),
-                    )
+            return MemoryFileUtils.write(
+                MemoryFile(
+                    uri=canonical_uri,
+                    content="",
+                    memory_type="cases",
+                    extra_fields=dict(canonical_fields),
                 )
             )
 
@@ -1049,9 +1046,9 @@ async def test_v3_fast_path_writes_final_memory_diff_with_case_traj_and_exp(monk
         async def read_file(self, uri, ctx=None):
             del ctx
             if uri.endswith("/cases/duplicate_booking.md"):
-                return ReadResult("# duplicate_booking\n\n<!-- MEMORY_FIELDS\n{}\n-->")
+                return "# duplicate_booking\n\n<!-- MEMORY_FIELDS\n{}\n-->"
             if uri.endswith("/experiences/booking_duplicate_handling.md"):
-                return ReadResult("new exp content\n\n<!-- MEMORY_FIELDS\n{}\n-->")
+                return "new exp content\n\n<!-- MEMORY_FIELDS\n{}\n-->"
             raise FileNotFoundError(uri)
 
     compressor = SessionCompressorV3(vikingdb=None, rollout_analyzer=SimpleNamespace())
@@ -1166,7 +1163,7 @@ async def test_v3_builds_training_memory_diff_from_streaming_result(monkeypatch)
         async def read_file(self, uri, ctx=None):
             del ctx
             assert uri.endswith("/experiences/booking_duplicate_handling.md")
-            return ReadResult("new exp content\n\n<!-- MEMORY_FIELDS\n{}\n-->")
+            return "new exp content\n\n<!-- MEMORY_FIELDS\n{}\n-->"
 
     compressor = SessionCompressorV3(vikingdb=None, rollout_analyzer=SimpleNamespace())
     plan = PolicyUpdatePlan(
@@ -1253,12 +1250,10 @@ async def test_v3_training_memory_diff_filters_batch_items_by_current_analysis_t
     class FakeFS:
         async def read_file(self, uri, ctx=None):
             del ctx
-            return ReadResult(
-                {
-                    exp_a: "exp a\n\n<!-- MEMORY_FIELDS\n{}\n-->",
-                    exp_b: "exp b\n\n<!-- MEMORY_FIELDS\n{}\n-->",
-                }[uri]
-            )
+            return {
+                exp_a: "exp a\n\n<!-- MEMORY_FIELDS\n{}\n-->",
+                exp_b: "exp b\n\n<!-- MEMORY_FIELDS\n{}\n-->",
+            }[uri]
 
     compressor = SessionCompressorV3(vikingdb=None, rollout_analyzer=SimpleNamespace())
     training_result = RolloutTrainingResult(
@@ -1588,7 +1583,7 @@ async def test_v3_training_commits_snapshot_without_rewriting_link_endpoints(mon
 
         async def read_file(self, uri, ctx=None):
             del ctx
-            return ReadResult(self.files[uri])
+            return self.files[uri]
 
         async def write_file(self, uri, content, ctx=None, lease_ref=None):
             del ctx, lease_ref

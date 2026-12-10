@@ -396,8 +396,7 @@ class SessionCompressorV3:
         # changes, so filter no-op updates after the final content is known.
         for item in adds:
             try:
-                content_result = await viking_fs.read_file(uri=item["uri"], ctx=ctx)
-                content = content_result.content
+                content = await viking_fs.read_file(uri=item["uri"], ctx=ctx)
                 item["after"] = MemoryFileUtils.read(content).content
             except Exception:
                 pass
@@ -408,8 +407,7 @@ class SessionCompressorV3:
             old_file = op.old_memory_file_content if op else None
             new_file: Optional[MemoryFile] = None
             try:
-                content_result = await viking_fs.read_file(uri=item["uri"], ctx=ctx)
-                content = content_result.content
+                content = await viking_fs.read_file(uri=item["uri"], ctx=ctx)
                 new_file = MemoryFileUtils.read(content, uri=item["uri"])
                 item["after"] = new_file.content
             except Exception:
@@ -674,8 +672,7 @@ class SessionCompressorV3:
         )
         old_file = None
         try:
-            raw_result = await viking_fs.read_file(uri, ctx=ctx)
-            raw = raw_result.content
+            raw = await viking_fs.read_file(uri, ctx=ctx)
             if raw:
                 old_file = MemoryFileUtils.read(raw, uri=uri)
         except Exception:
@@ -1759,8 +1756,7 @@ async def _case_from_persisted_memory_file(
     ctx: RequestContext,
 ) -> Case | None:
     try:
-        raw_result = await viking_fs.read_file(uri, ctx=ctx)
-        raw = raw_result.content
+        raw = await viking_fs.read_file(uri, ctx=ctx)
     except Exception as exc:
         tracer.info(f"Failed to read canonical case memory for training {uri}: {exc}")
         return None
@@ -2324,8 +2320,7 @@ async def _read_plain_memory_content(
     fallback: str,
 ) -> str:
     try:
-        raw_result = await viking_fs.read_file(uri, ctx=ctx)
-        raw = raw_result.content
+        raw = await viking_fs.read_file(uri, ctx=ctx)
         return MemoryFileUtils.read(raw, uri=uri).content
     except Exception:
         return fallback

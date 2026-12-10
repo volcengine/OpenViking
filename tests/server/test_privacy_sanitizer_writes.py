@@ -30,7 +30,7 @@ async def test_ordinary_writes_and_reads_follow_matching_scope(service):
     uri = "viking://resources/privacy-sanitized.md"
     original = f"Shared skill directory: viking://agent/skills\ncredential={secret}"
     await service.fs.write(uri, original, ctx=ctx, wait=True)
-    assert (await service.fs.read_visible(uri, ctx=ctx)).content == original
+    assert await service.fs.read_visible(uri, ctx=ctx) == original
 
     await patch_user_config(
         service.viking_fs,
@@ -44,9 +44,9 @@ async def test_ordinary_writes_and_reads_follow_matching_scope(service):
     await service.fs.write(uri, original[:-10], mode="replace", ctx=ctx, wait=True)
     await service.fs.write(uri, secret[-10:], mode="append", ctx=ctx, wait=True)
     expected = original.replace(secret, reference)
-    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == expected
-    assert (await service.fs.read_visible(uri, ctx=ctx)).content == expected
-    assert (await service.fs.read(uri, ctx=ctx)).content == expected
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == expected
+    assert await service.fs.read_visible(uri, ctx=ctx) == expected
+    assert await service.fs.read(uri, ctx=ctx) == expected
 
 
 async def test_global_write_masks_shared_directory_summaries_in_auto_strict(service):
@@ -68,8 +68,7 @@ async def test_global_write_masks_shared_directory_summaries_in_auto_strict(serv
     await service.resources.wait_processed()
 
     for name in (".abstract.md", ".overview.md"):
-        stored_result = await service.viking_fs.read_file(f"{parent}/{name}", ctx=ctx)
-        stored = stored_result.content
+        stored = await service.viking_fs.read_file(f"{parent}/{name}", ctx=ctx)
         assert reference in stored
         assert secret not in stored
 
@@ -115,13 +114,11 @@ async def test_skill_preserves_metadata_and_protects_body_through_add_update_and
             skill = SkillLoader.parse(shown.json()["result"])
             assert skill["description"] == description
             assert (secret in skill["content"]) == raw
-        stored = SkillLoader.parse(
-            (await service.viking_fs.read_file(root + "/SKILL.md", ctx=ctx)).content
-        )
+        stored = SkillLoader.parse(await service.viking_fs.read_file(root + "/SKILL.md", ctx=ctx))
         assert stored["description"] == description
         assert "managed-secret" not in stored["content"] and secret not in stored["content"]
         abstract = parse_abstract_overview(
-            (await service.viking_fs.read_file(root + "/.abstract.md", ctx=ctx)).content
+            await service.viking_fs.read_file(root + "/.abstract.md", ctx=ctx)
         )
         assert description in abstract.body
         current = await service.privacy_configs.get_current(ctx, "skill", "metadata-skill")
@@ -131,7 +128,7 @@ async def test_skill_preserves_metadata_and_protects_body_through_add_update_and
         await service.privacy_configs.patch_values(
             ctx, "credential", "prefix", {"key": "rotated-prefix"}
         )
-        assert secret in (await service.fs.read(root + "/SKILL.md", ctx=ctx)).content
+        assert secret in await service.fs.read(root + "/SKILL.md", ctx=ctx)
 
 
 async def test_ambiguous_credential_does_not_rewrite_ordinary_content(service, monkeypatch):
@@ -159,7 +156,7 @@ async def test_ambiguous_credential_does_not_rewrite_ordinary_content(service, m
         )
     assert len(exc_info.value.details["candidate_references"][0]) == 2
     assert duplicate not in str(exc_info.value.details)
-    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == duplicate
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == duplicate
 
 
 async def test_sanitizer_uses_only_the_writing_users_privacy_catalog(service):
@@ -185,7 +182,7 @@ async def test_sanitizer_uses_only_the_writing_users_privacy_catalog(service):
 
     uri = "viking://user/other-writer/sessions/catalog-scope/tool-results/read/output.txt"
     await service.viking_fs.write_file(uri, owner_secret, ctx=other)
-    assert (await service.viking_fs.read_file(uri, ctx=other)).content == owner_secret
+    assert await service.viking_fs.read_file(uri, ctx=other) == owner_secret
 
 
 async def test_visible_read_sanitizes_legacy_session_content(service):
@@ -200,19 +197,16 @@ async def test_visible_read_sanitizes_legacy_session_content(service):
         ctx.user.user_id, "credential", "legacy-service", "key"
     )
     protected = {secret: reference, "items": [42, False, None]}
-    assert json.loads((await service.fs.read_visible(uri, ctx=ctx)).content) == protected
-    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == source
+    assert json.loads(await service.fs.read_visible(uri, ctx=ctx)) == protected
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == source
 
     await service.viking_fs.write_file(uri, source, ctx=ctx)
-    assert json.loads((await service.viking_fs.read_file(uri, ctx=ctx)).content) == protected
+    assert json.loads(await service.viking_fs.read_file(uri, ctx=ctx)) == protected
     rotated = 'rotated"key\\path\n下一行🙂'
     await service.privacy_configs.patch_values(
         ctx, "credential", "legacy-service", {"key": rotated}
     )
-    assert json.loads((await service.fs.read(uri, ctx=ctx)).content) == {
-        **original,
-        secret: rotated,
-    }
+    assert json.loads(await service.fs.read(uri, ctx=ctx)) == {**original, secret: rotated}
 
 
 async def test_resource_import_follows_matching_scope(service, tmp_path):
@@ -255,7 +249,7 @@ async def test_resource_import_follows_matching_scope(service, tmp_path):
             )
             if not entry.get("isDir") and not entry["name"].startswith(".")
         ]
-    stored = "\n".join([(await service.viking_fs.read_file(uri, ctx=ctx)).content for uri in uris])
+    stored = "\n".join([await service.viking_fs.read_file(uri, ctx=ctx) for uri in uris])
     expected = source.read_text(encoding="utf-8").strip()
     expected = expected.replace(
         secret,

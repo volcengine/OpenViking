@@ -304,7 +304,7 @@ async def test_restore_acl_and_reindex_identity(client_with_resource, service, m
         ctx=writer,
     )
     assert delete_plan["diff"]["to_delete"] == ["remove.md"]
-    assert (await service.fs.read(file_uri, ctx=writer)).content == "v2"
+    assert await service.fs.read(file_uri, ctx=writer) == "v2"
 
     reindex_contexts: list[RequestContext] = []
 
@@ -836,9 +836,7 @@ async def test_restore_delete_removes_orphaned_vectors(client, service, monkeypa
     task = await _wait_task_terminal(client, result["task_id"])
     assert task["status"] == "completed", task
     assert task["resource_id"] == root
-    assert (
-        await service.viking_fs.read_file(restored_uri, ctx=ctx)
-    ).content == "Initial snapshot body."
+    assert await service.viking_fs.read_file(restored_uri, ctx=ctx) == "Initial snapshot body."
     assert not await service.viking_fs.exists(deleted_uri, ctx=ctx)
     restored_vectors = await vectors()
     assert set(restored_vectors) == {restored_uri}
@@ -974,11 +972,11 @@ async def test_full_restore_preserves_frozen_files_for_reserved_name_user(servic
             await service.viking_fs.restore(source_commit=v1["commit_oid"], ctx=ctx)
         assert denied.value.details["reason"] == "admin_file_frozen"
         for uri in (frozen_uri, free_uri):
-            assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == "v2"
+            assert await service.viking_fs.read_file(uri, ctx=ctx) == "v2"
 
         await manager.set_frozen_file(account_id, user_id, "resources/project/keep.md", False)
         await service.viking_fs.restore(source_commit=v1["commit_oid"], ctx=ctx)
         for uri in (frozen_uri, free_uri):
-            assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == "v1"
+            assert await service.viking_fs.read_file(uri, ctx=ctx) == "v1"
     finally:
         await manager.close()

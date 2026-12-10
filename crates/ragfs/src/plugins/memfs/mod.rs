@@ -3,7 +3,6 @@
 //! A simple file system that stores all data in memory. All data is lost
 //! when the server restarts. This is useful for temporary storage and testing.
 
-use crate::core::types::system_time_millis;
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -23,7 +22,6 @@ struct FileEntry {
     mode: u32,
     /// Last modification time
     mod_time: SystemTime,
-    timestamp_version: u64,
     /// Whether this is a directory
     is_dir: bool,
 }
@@ -31,33 +29,27 @@ struct FileEntry {
 impl FileEntry {
     /// Create a new file entry
     fn new_file(mode: u32) -> Self {
-        let now = SystemTime::now();
         Self {
             data: Vec::new(),
             mode,
-            mod_time: now,
-            timestamp_version: system_time_millis(now),
+            mod_time: SystemTime::now(),
             is_dir: false,
         }
     }
 
     /// Create a new directory entry
     fn new_dir(mode: u32) -> Self {
-        let now = SystemTime::now();
         Self {
             data: Vec::new(),
             mode,
-            mod_time: now,
-            timestamp_version: system_time_millis(now),
+            mod_time: SystemTime::now(),
             is_dir: true,
         }
     }
 
     /// Update modification time
     fn touch(&mut self) {
-        let now = SystemTime::now();
-        self.mod_time = now;
-        self.timestamp_version = system_time_millis(now);
+        self.mod_time = SystemTime::now();
     }
 }
 
@@ -390,14 +382,13 @@ impl FileSystem for MemFileSystem {
         for child_path in children {
             if let Some(entry) = entries.get(&child_path) {
                 let name = Self::file_name(&child_path);
-                result.push(FileInfo::new(
+                result.push(FileInfo {
                     name,
-                    entry.data.len() as u64,
-                    entry.mode,
-                    entry.mod_time,
-                    entry.timestamp_version,
-                    entry.is_dir,
-                ));
+                    size: entry.data.len() as u64,
+                    mode: entry.mode,
+                    mod_time: entry.mod_time,
+                    is_dir: entry.is_dir,
+                });
             }
         }
 
@@ -411,14 +402,13 @@ impl FileSystem for MemFileSystem {
         let entries = self.entries.read().await;
 
         match entries.get(&normalized) {
-            Some(entry) => Ok(FileInfo::new(
-                Self::file_name(&normalized),
-                entry.data.len() as u64,
-                entry.mode,
-                entry.mod_time,
-                entry.timestamp_version,
-                entry.is_dir,
-            )),
+            Some(entry) => Ok(FileInfo {
+                name: Self::file_name(&normalized),
+                size: entry.data.len() as u64,
+                mode: entry.mode,
+                mod_time: entry.mod_time,
+                is_dir: entry.is_dir,
+            }),
             None => Err(Error::not_found(&normalized)),
         }
     }

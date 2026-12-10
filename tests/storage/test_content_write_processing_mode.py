@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -17,7 +18,6 @@ from openviking.storage.abstract_overview import (
 )
 from openviking.storage.content_write import ContentWriteCoordinator
 from openviking.storage.context_update_plan import ContextUpdatePlan
-from openviking.storage.read_result import ReadResult
 from openviking.utils.ingest_options import IngestOptions
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
@@ -65,7 +65,7 @@ class _FakeVikingFS:
     def __init__(self):
         self.write_file = AsyncMock()
         self.write_file_bytes = AsyncMock()
-        self.read_file = AsyncMock(return_value=ReadResult("previous"))
+        self.read_file = AsyncMock(return_value="previous")
         self._async_agfs = _FakePathLock()
 
     def _uri_to_path(self, uri, ctx=None):

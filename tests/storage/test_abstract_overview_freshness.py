@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+
 import asyncio
 
 import pytest
@@ -14,7 +15,6 @@ from openviking.storage.abstract_overview import (
     write_abstract_overview,
 )
 from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
-from openviking.storage.read_result import ReadResult
 
 
 class _FakeFS:
@@ -30,7 +30,7 @@ class _FakeFS:
         self.read_count += 1
         if uri not in self.files:
             raise KeyError(uri)
-        return ReadResult(self.files[uri])
+        return self.files[uri]
 
     async def write_file(self, uri, content, ctx=None, lease_ref=None):
         self.write_count += 1

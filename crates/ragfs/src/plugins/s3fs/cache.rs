@@ -237,7 +237,13 @@ mod tests {
         assert!(cache.get("/test").await.is_none());
 
         // Put and hit
-        let files = vec![FileInfo::new_file("file.txt".to_string(), 100, 0o644)];
+        let files = vec![FileInfo {
+            name: "file.txt".to_string(),
+            size: 100,
+            mode: 0o644,
+            mod_time: std::time::SystemTime::now(),
+            is_dir: false,
+        }];
 
         cache.put("/test".to_string(), files.clone()).await;
         let result = cache.get("/test").await;
@@ -253,7 +259,13 @@ mod tests {
         assert!(cache.get("/test").await.is_none());
 
         // Put file info
-        let info = FileInfo::new_file("file.txt".to_string(), 100, 0o644);
+        let info = FileInfo {
+            name: "file.txt".to_string(),
+            size: 100,
+            mode: 0o644,
+            mod_time: std::time::SystemTime::now(),
+            is_dir: false,
+        };
 
         cache.put("/test".to_string(), Some(info)).await;
         let result = cache.get("/test").await;

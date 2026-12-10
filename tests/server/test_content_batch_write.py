@@ -22,7 +22,6 @@ from openviking.storage.context_update_plan import (
     FileRefreshIntent,
 )
 from openviking.storage.queuefs.queue_middleware import EnqueueReceipt
-from openviking.storage.read_result import ReadResult
 from openviking.storage.viking_fs import VikingFS
 from openviking.telemetry.context import bind_telemetry
 from openviking.telemetry.operation import OperationTelemetry
@@ -105,14 +104,10 @@ class _VFS:
         del ctx
         if uri not in self.files:
             raise NotFoundError(uri, "file")
-        value = self.files[uri]
-        return ReadResult(value.decode("utf-8") if isinstance(value, bytes) else value)
+        return self.files[uri]
 
     async def read_file_bytes(self, uri, ctx=None):
-        del ctx
-        if uri not in self.files:
-            raise NotFoundError(uri, "file")
-        value = self.files[uri]
+        value = await self.read_file(uri, ctx=ctx)
         return value.encode() if isinstance(value, str) else value
 
     async def write_file(self, uri, content, ctx=None, lease_ref=None):
@@ -162,44 +157,6 @@ def timestamp_write():
         return vfs, FSService(viking_fs=vfs), ctx
 
     return setup
-
-
-@pytest.mark.parametrize("model_name", ["WriteContentRequest", "BatchWriteOperation"])
-@pytest.mark.parametrize("version", [None, "", 0, 123, -1, True, 1.5, "123"])
-def test_timestamp_version_request_validation(model_name, version):
-    from pydantic import ValidationError
-
-    from openviking.server.routers import content
-
-    model = getattr(content, model_name)
-    fields = {"uri": "viking://resources/a.md", "content": "new"}
-    if type(version) is int and version >= 0 or version is None or version == "":
-        request = model(**fields, expected_timestamp_version=version)
-        assert request.expected_timestamp_version == (None if version == "" else version)
-        assert model(**fields).expected_timestamp_version is None
-    else:
-        with pytest.raises(ValidationError):
-            model(**fields, expected_timestamp_version=version)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("batch", [False, True])
-@pytest.mark.parametrize("mode", ["replace", "append", "create"])
-@pytest.mark.parametrize("version", [None, "", 0, 123])
-async def test_timestamp_version_write_matches_or_keeps_default(
-    timestamp_write, mode, version, batch
-):
-    vfs, service, ctx = timestamp_write(version=version if type(version) is int else 123)
-    uri = next(iter(vfs.files))
-    operation = {"uri": uri, "content": "new", "mode": mode, "expected_timestamp_version": version}
-    if batch:
-        await service.batch_write(root_uri=vfs.root, operations=[operation], ctx=ctx, wait=False)
-    else:
-        await service.write(**operation, ctx=ctx, wait=True)
-    assert vfs.files[uri] == ("oldnew" if mode == "append" else "new")
-    assert vfs._async_agfs.stat.await_count == (0 if version is None or version == "" else 1)
-    assert not vfs._async_agfs.held
-    assert vfs._async_agfs.releases == 1
 
 
 @pytest.mark.asyncio
@@ -287,38 +244,6 @@ async def test_batch_timestamp_preflight_and_skip_conflicts(timestamp_write, ski
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("use_timestamp,use_sha", [(True, False), (False, True), (True, True)])
-async def test_sha_guard_detects_changed_bytes_with_unchanged_timestamp(
-    timestamp_write, use_timestamp, use_sha
-):
-    uri = "viking://resources/wiki/a.md"
-    version = 1_700_000_000_000
-    vfs, service, ctx = timestamp_write(uri, version=version)
-    # Simulate a second write within the backend's timestamp granularity.
-    vfs.files[uri] = "newer"
-    operation = {"uri": uri, "content": "edited"}
-    if use_timestamp:
-        operation["expected_timestamp_version"] = version
-    if use_sha:
-        operation["expected_sha256"] = hashlib.sha256(b"old").hexdigest()
-    write = service.batch_write(
-        root_uri=vfs.root,
-        operations=[operation],
-        ctx=ctx,
-        defer_processing=True,
-    )
-    if use_sha:
-        with pytest.raises(ConflictError):
-            await write
-        assert vfs.files[uri] == "newer"
-        assert vfs.writes == []
-    else:
-        await write
-        assert vfs.files[uri] == "edited"
-    assert not vfs._async_agfs.held
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("batch", [False, True])
 async def test_timestamp_stat_transport_failure_is_not_a_conflict(timestamp_write, batch):
     vfs, service, ctx = timestamp_write("viking://resources/wiki/a.md")
@@ -337,36 +262,6 @@ async def test_timestamp_stat_transport_failure_is_not_a_conflict(timestamp_writ
             await service.write(**operation, ctx=ctx)
     assert not vfs._async_agfs.held
     assert vfs.writes == []
-
-
-@pytest.mark.asyncio
-async def test_concurrent_timestamp_writers_only_one_matches(timestamp_write):
-    vfs, service, ctx = timestamp_write()
-    uri = next(iter(vfs.files))
-    mutex = asyncio.Lock()
-    acquire, release = (vfs._async_agfs.pathlock_acquire_exact, vfs._async_agfs.pathlock_release)
-
-    async def locked_acquire(path):
-        await mutex.acquire()
-        return await acquire(path)
-
-    async def locked_release(lease):
-        await release(lease)
-        mutex.release()
-
-    vfs._async_agfs.pathlock_acquire_exact = locked_acquire
-    vfs._async_agfs.pathlock_release = locked_release
-    results = await asyncio.gather(
-        *(
-            service.write(uri, text, ctx, wait=True, expected_timestamp_version=123)
-            for text in ("first", "second")
-        ),
-        return_exceptions=True,
-    )
-    assert sum(isinstance(result, ConflictError) for result in results) == 1
-    assert len(vfs.writes) == 1
-    assert vfs._async_agfs.releases == 2
-    assert not mutex.locked()
 
 
 @pytest.mark.asyncio
@@ -1620,8 +1515,8 @@ async def test_batch_refreshes_directory_after_editing_its_abstract(service, nam
     assert result["created"] == [added]
     assert result["updated"] == [abstract]
     await asyncio.wait_for(service.resources.wait_processed(), timeout=10)
-    assert "Directory purpose." in (await service.viking_fs.read_file(abstract, ctx=ctx)).content
-    assert "theme.md" in (await service.viking_fs.read_file(overview, ctx=ctx)).content
+    assert "Directory purpose." in await service.viking_fs.read_file(abstract, ctx=ctx)
+    assert "theme.md" in await service.viking_fs.read_file(overview, ctx=ctx)
 
 
 @pytest.mark.asyncio

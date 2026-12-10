@@ -440,8 +440,7 @@ class ResourceMemoryLinkService:
         viking_fs = self._get_viking_fs()
         current = memory_file
         try:
-            raw_result = await viking_fs.read_file(memory_uri, ctx=ctx)
-            raw = raw_result.content
+            raw = await viking_fs.read_file(memory_uri, ctx=ctx)
             current = MemoryFileUtils.read(raw, uri=memory_uri)
         except (NotFoundError, FileNotFoundError):
             result = MemoryUpdateResult()
@@ -542,9 +541,8 @@ class ResourceMemoryLinkService:
         search_needle = self._resource_uri_search_needle(resource_uri)
         for uri in candidate_uris:
             try:
-                raw_result = await viking_fs.read_file(uri, ctx=ctx)
-                raw = raw_result.content
-                raw_text = raw
+                raw = await viking_fs.read_file(uri, ctx=ctx)
+                raw_text = raw if isinstance(raw, str) else str(raw or "")
             except Exception:
                 continue
             if search_needle and search_needle not in raw_text:
@@ -610,8 +608,7 @@ class ResourceMemoryLinkService:
         viking_fs = self._get_viking_fs()
         for abstract_uri in self._resource_abstract_uri_candidates(resource_uri):
             try:
-                abstract_result = await viking_fs.read_file(abstract_uri, ctx=ctx)
-                abstract = abstract_result.content
+                abstract = await viking_fs.read_file(abstract_uri, ctx=ctx)
             except Exception:
                 continue
             abstract = self._clean_resource_abstract(abstract)
@@ -659,8 +656,7 @@ class ResourceMemoryLinkService:
         recursive: bool = True,
     ) -> None:
         try:
-            raw_result = await self._get_viking_fs().read_file(memory_uri, ctx=ctx)
-            raw = raw_result.content
+            raw = await self._get_viking_fs().read_file(memory_uri, ctx=ctx)
         except (NotFoundError, FileNotFoundError) as exc:
             raise NotFoundError(memory_uri, "memory") from exc
         mf = MemoryFileUtils.read(raw, uri=memory_uri)

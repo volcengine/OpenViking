@@ -689,7 +689,7 @@ class MCPService:
         documents: list[dict[str, Any]] = []
         for uri, content in zip(uris, contents, strict=True):
             try:
-                document = json.loads(content.content)
+                document = json.loads(content)
                 tool = document["tool"]
                 tool_name = tool["name"]
             except (KeyError, TypeError, json.JSONDecodeError) as exc:
@@ -720,7 +720,7 @@ class MCPService:
     ) -> dict[str, Any]:
         """Read and validate a tool definition after checking its server registration."""
         try:
-            content = (await self._service.fs.read(uri, ctx=ctx)).content
+            content = await self._service.fs.read(uri, ctx=ctx)
             document = json.loads(content)
             tool = document["tool"]
         except (AGFSNotFoundError, NotFoundError, FileNotFoundError) as exc:

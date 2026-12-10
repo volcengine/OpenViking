@@ -294,13 +294,13 @@ class TestVikingFSURITraversalGuard:
         fs.agfs.read = AsyncMock(return_value=b"hello")
 
         result = await fs.read_file("viking://resources/docs/guide.md", with_meta=with_meta)
-        assert result.content == "hello"
-        assert result.meta == ({"timestamp_version": 123} if with_meta else None)
+        assert (result.content if with_meta else result) == "hello"
         if with_meta:
+            assert result.meta == {"timestamp_version": 123}
             fs.agfs.stat.assert_awaited_once_with(
                 "/local/default/resources/docs/guide.md",
                 fs_ctx={"account_id": "default"},
-                bypass_cache=True,
+                refresh=True,
             )
         else:
             fs.agfs.stat.assert_not_awaited()

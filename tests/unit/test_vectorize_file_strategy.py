@@ -11,7 +11,6 @@ from openviking.parse.parsers.media.utils import (
     MPEG_TS_PROBE_BYTES,
 )
 from openviking.storage.index_action import FieldPatch
-from openviking.storage.read_result import ReadResult
 from openviking.utils import embedding_utils
 from openviking.utils.embedding_input import EMBEDDING_TRUNCATION_SUFFIX
 from openviking.utils.ingest_options import IngestOptions
@@ -68,8 +67,7 @@ class DummyFS:
 
     async def read_file(self, _path, ctx=None):
         self.read_file_calls += 1
-        content = self.content
-        return ReadResult(content.decode("utf-8") if isinstance(content, bytes) else content)
+        return self.content
 
     async def read_file_bytes(self, _path, ctx=None):
         self.read_file_bytes_calls += 1

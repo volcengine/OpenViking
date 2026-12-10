@@ -18,7 +18,6 @@ import pytest
 
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.parsers.zip_parser import ZipParser
-from openviking.storage.read_result import ReadResult
 
 
 class _FakeVikingFS:
@@ -50,8 +49,8 @@ class _FakeVikingFS:
     async def read(self, uri: str, offset: int = 0, size: int = -1) -> bytes:
         return self.files.get(uri, b"")
 
-    async def read_file(self, uri: str, **_: Any) -> ReadResult:
-        return ReadResult(self.files.get(uri, b"").decode("utf-8"))
+    async def read_file(self, uri: str, **_: Any) -> str:
+        return self.files.get(uri, b"").decode("utf-8")
 
     async def glob(self, pattern: str, uri: str = "viking://", **_: Any) -> Dict[str, Any]:
         prefix = uri.rstrip("/") + "/"

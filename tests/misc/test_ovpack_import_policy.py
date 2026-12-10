@@ -29,7 +29,6 @@ from openviking.storage.ovpack.operations import (
     import_ovpack_bundle,
     restore_ovpack,
 )
-from openviking.storage.read_result import ReadResult
 from openviking.system_assets import SYSTEM_ASSETS_DIR
 from openviking_cli.exceptions import (
     InvalidArgumentError,
@@ -127,7 +126,7 @@ class FakeExportVikingFS:
         return uri in self.text_files
 
     async def read_file(self, uri: str, ctx=None):
-        return ReadResult(self.text_files[uri])
+        return self.text_files[uri]
 
     async def read_file_bytes(self, uri: str, ctx=None):
         if uri in self.text_files:

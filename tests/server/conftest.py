@@ -315,6 +315,4 @@ async def running_server(temp_dir: Path, monkeypatch):
 
     server.should_exit = True
     thread.join(timeout=5)
-    # The HTTP lifespan has drained execution on the server loop.
-    # Release the caller-owned storage without dispatching to that closed loop again.
-    await svc.release_storage()
+    await svc.close()

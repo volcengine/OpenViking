@@ -175,8 +175,7 @@ class SkillOperationUpdater:
         ctx: RequestContext,
     ) -> Optional[Dict[str, Any]]:
         try:
-            raw_content_result = await self._viking_fs.read_file(skill_md_uri, ctx=ctx)
-            raw_content = raw_content_result.content
+            raw_content = await self._viking_fs.read_file(skill_md_uri, ctx=ctx)
         except (FileNotFoundError, NotFoundError):
             return None
 
@@ -205,10 +204,9 @@ class SkillOperationUpdater:
         ctx: RequestContext,
     ) -> Optional[Dict[str, Any]]:
         try:
-            abstract_result = await self._viking_fs.read_file(
+            abstract = await self._viking_fs.read_file(
                 f"{root_uri.rstrip('/')}/.abstract.md", ctx=ctx
             )
-            abstract = abstract_result.content
         except (FileNotFoundError, NotFoundError):
             return None
         parsed = yaml.safe_load(body_for_preview(abstract))

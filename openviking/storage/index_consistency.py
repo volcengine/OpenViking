@@ -105,9 +105,8 @@ async def _read_text_if_exists(viking_fs, uri: str, ctx: RequestContext) -> str:
     try:
         if not await viking_fs.exists(uri, ctx=ctx):
             return ""
-        content_result = await viking_fs.read_file(uri, ctx=ctx)
-        content = content_result.content
-        return content
+        content = await viking_fs.read_file(uri, ctx=ctx)
+        return content.decode("utf-8") if isinstance(content, bytes) else str(content)
     except Exception:
         return ""
 

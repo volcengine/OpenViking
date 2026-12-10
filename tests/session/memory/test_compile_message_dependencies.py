@@ -22,7 +22,6 @@ from openviking.session.memory.merge_op import MergeOp
 from openviking.session.memory.schema_model_generator import SchemaModelGenerator
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.session.memory.utils.template_utils import TemplateUtils
-from openviking.storage.read_result import ReadResult
 from openviking_cli.exceptions import NotFoundError
 from tests.session.memory.test_consolidation_compile import _ctx
 from tests.session.memory.test_consolidation_compile import language_config as _language_config
@@ -178,7 +177,7 @@ async def test_compile_resolves_cross_type_new_replacement(output_format, name, 
     async def read_file(uri, **kwargs):
         if uri not in store:
             raise NotFoundError(uri)
-        return ReadResult(store[uri])
+        return store[uri]
 
     async def write_file(uri, content, **kwargs):
         store[uri] = content

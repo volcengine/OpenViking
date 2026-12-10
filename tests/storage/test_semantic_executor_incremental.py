@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+
 import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -17,7 +18,6 @@ from openviking.storage.abstract_overview import (
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor
 from openviking.storage.queuefs.semantic_ops.directory_generation import DirectoryGeneration
-from openviking.storage.read_result import ReadResult
 from openviking.utils.content_hash import content_md5
 from openviking.utils.ingest_options import IngestOptions
 from openviking_cli.session.user_id import UserIdentifier
@@ -53,8 +53,7 @@ class _FakeVikingFS:
         return {"size": len(content)}
 
     async def read_file(self, path, ctx=None):
-        content = self._file_contents.get(self._norm(path), "")
-        return ReadResult(content.decode("utf-8") if isinstance(content, bytes) else content)
+        return self._file_contents.get(self._norm(path), "")
 
     async def read_file_bytes(self, path, ctx=None):
         content = self._file_contents.get(self._norm(path), b"")

@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+
 import asyncio
 import hashlib
 import json
@@ -20,7 +21,6 @@ from openviking.privacy.skill_placeholder import placeholderize_skill_content_wi
 from openviking.privacy.validation import PRIVACY_MAX_FIELDS, SESSION_PRIVACY_MAX_FIELDS
 from openviking.server.config import UserSettingsPatch
 from openviking.server.identity import RequestContext, Role
-from openviking.storage.read_result import ReadResult
 from openviking.storage.viking_fs import LS_ALL_NODES, VikingFS
 from openviking_cli.exceptions import AlreadyExistsError, InvalidArgumentError, NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
@@ -70,7 +70,7 @@ class _MemoryPrivacyStorage:
         await asyncio.sleep(0)
         if uri not in self.files:
             raise NotFoundError(uri, "file")
-        return ReadResult(self.files[uri])
+        return self.files[uri]
 
     async def write_file(self, uri, content, **_kwargs):
         await asyncio.sleep(0)
@@ -294,9 +294,8 @@ async def test_skill_read_restores_placeholder(service, monkeypatch):
         wait=False,
     )
     skill_file_uri = f"{canonical_user_root(ctx)}/skills/{name}/SKILL.md"
-    stored_result = await service.viking_fs.read_file(skill_file_uri, ctx=ctx)
-    stored = stored_result.content
-    restored = (await service.fs.read(skill_file_uri, ctx=ctx)).content
+    stored = await service.viking_fs.read_file(skill_file_uri, ctx=ctx)
+    restored = await service.fs.read(skill_file_uri, ctx=ctx)
     assert SECRET not in stored
     assert "https://example.com" in stored
     assert content in restored
@@ -324,18 +323,14 @@ async def test_skill_default_read_preserves_references_and_raw_restores_credenti
     await service.viking_fs.mkdir(root, exist_ok=True, ctx=ctx)
     uri = root + "/SKILL.md"
     await service.viking_fs.write_file(uri, content, ctx=ctx)
-    visible = await client.get("/api/v1/content/read", params={"uri": uri, "with_meta": True})
+    visible = await client.get("/api/v1/content/read", params={"uri": uri})
     assert visible.status_code == 200, visible.text
     assert visible.json()["result"] == content
     read = AsyncMock(wraps=service.privacy_configs.get_current)
     monkeypatch.setattr(service.privacy_configs, "get_current", read)
-    raw = await client.get(
-        "/api/v1/content/read", params={"uri": uri, "raw": True, "with_meta": True}
-    )
+    raw = await client.get("/api/v1/content/read", params={"uri": uri, "raw": True})
     assert raw.status_code == 200, raw.text
     assert raw.json()["result"] == 'token=pin\nlocal=pin\nmanaged=quote"secret\n'
-    assert raw.json()["meta"] == visible.json()["meta"]
-    assert isinstance(raw.json()["meta"]["timestamp_version"], int)
     assert read.await_count == 2
 
 
@@ -442,7 +437,7 @@ async def test_skill_read_appends_notice_for_unreplaced_placeholders(service):
         updated_by=ctx.user.user_id,
     )
 
-    restored = (await service.fs.read(f"{skill_uri}/SKILL.md", ctx=ctx)).content
+    restored = await service.fs.read(f"{skill_uri}/SKILL.md", ctx=ctx)
 
     assert 'api_key: "secret-xyz"' in restored
     assert "{{ov_privacy:skill:partial-restore-skill:region}}" in restored

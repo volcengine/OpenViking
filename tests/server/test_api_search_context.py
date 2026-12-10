@@ -336,7 +336,7 @@ async def test_context_mode_dedup_ledger_round_trips_through_agfs(
     assert [entry["uri"] for entry in first.json()["result"]["entries"]] == [file_uri]
 
     ledger_uri = f"viking://user/default/sessions/{session_id}/.recall_log.json"
-    ledger = json.loads((await service.viking_fs.read_file(ledger_uri, ctx=ctx)).content)
+    ledger = json.loads(await service.viking_fs.read_file(ledger_uri, ctx=ctx))
     assert file_uri in ledger["entries"]
 
     second = await client.post("/api/v1/search/search", json=payload)
@@ -379,7 +379,7 @@ async def test_context_mode_first_recall_materializes_session_and_records_ledger
     ledger_uri = f"{session_uri}/.recall_log.json"
     assert await service.viking_fs.exists(f"{session_uri}/messages.jsonl", ctx=ctx)
     assert await service.viking_fs.exists(f"{session_uri}/.meta.json", ctx=ctx)
-    ledger = json.loads((await service.viking_fs.read_file(ledger_uri, ctx=ctx)).content)
+    ledger = json.loads(await service.viking_fs.read_file(ledger_uri, ctx=ctx))
     assert file_uri in ledger["entries"]
 
     added = await client.post(
@@ -387,10 +387,9 @@ async def test_context_mode_first_recall_materializes_session_and_records_ledger
         json={"role": "user", "content": "first captured message"},
     )
     assert added.status_code == 200
-    messages_result = await service.viking_fs.read_file(f"{session_uri}/messages.jsonl", ctx=ctx)
-    messages = messages_result.content
+    messages = await service.viking_fs.read_file(f"{session_uri}/messages.jsonl", ctx=ctx)
     assert "first captured message" in messages
-    persisted_ledger = json.loads((await service.viking_fs.read_file(ledger_uri, ctx=ctx)).content)
+    persisted_ledger = json.loads(await service.viking_fs.read_file(ledger_uri, ctx=ctx))
     assert file_uri in persisted_ledger["entries"]
 
     second = await client.post("/api/v1/search/search", json=payload)
@@ -447,8 +446,7 @@ async def test_context_mode_session_materialization_failure_stays_stateless(
         json={"role": "user", "content": "capture repairs the partial session"},
     )
     assert added.status_code == 200
-    messages_result = await service.viking_fs.read_file(f"{session_uri}/messages.jsonl", ctx=ctx)
-    messages = messages_result.content
+    messages = await service.viking_fs.read_file(f"{session_uri}/messages.jsonl", ctx=ctx)
     assert "capture repairs the partial session" in messages
     assert not await service.viking_fs.exists(f"{session_uri}/.recall_log.json", ctx=ctx)
 

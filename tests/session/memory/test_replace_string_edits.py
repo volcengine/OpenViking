@@ -33,7 +33,6 @@ from openviking.session.memory.merge_op import (
 )
 from openviking.session.memory.schema_model_generator import SchemaModelGenerator
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
-from openviking.storage.read_result import ReadResult
 
 URI = "viking://user/alice/memories/notes/example.md"
 OLD = "before\nold line\nafter"
@@ -197,7 +196,7 @@ async def test_runtime_uses_latest_stored_content_not_the_compiler_snapshot(fiel
         stored[uri] = content
 
     fs = SimpleNamespace(
-        read_file=AsyncMock(side_effect=lambda uri, **kw: ReadResult(stored[uri])), write_file=write
+        read_file=AsyncMock(side_effect=lambda uri, **kw: stored[uri]), write_file=write
     )
     registry = MemoryTypeRegistry(load_schemas=False)
     registry.register(schema())

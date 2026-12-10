@@ -161,13 +161,6 @@ ov overview viking://resources/docs/
 ```python
 content = client.read(uri="viking://resources/docs/api.md")
 print(f"Content:\n{content}")
-
-result = client.read("viking://resources/docs/api.md", with_meta=True)
-if result.meta["timestamp_version"] is not None:
-    client.write(
-        "viking://resources/docs/api.md", result.content + "\nUpdated.",
-        options={"expected_timestamp_version": result.meta["timestamp_version"]},
-    )
 ```
 
 **TypeScript SDK**
@@ -175,15 +168,6 @@ if result.meta["timestamp_version"] is not None:
 ```typescript
 const content = await client.read("viking://resources/docs/api.md", 0, -1);
 console.log(content);
-
-const result = await client.read("viking://resources/docs/api.md", 0, -1, {
-  withMeta: true,
-});
-if (result.meta.timestampVersion !== null) {
-  await client.write("viking://resources/docs/api.md", result.content + "\nUpdated.", {
-    expectedTimestampVersion: result.meta.timestampVersion,
-  });
-}
 ```
 
 **Go SDK**
@@ -194,29 +178,16 @@ if err != nil {
     return err
 }
 fmt.Println(content)
-
-result, err := client.ReadMeta(ctx, "viking://resources/docs/api.md", 0, -1)
-if err != nil {
-    return err
-}
-if result.Meta.TimestampVersion != nil {
-    _, err = client.Write(ctx, "viking://resources/docs/api.md", result.Content+"\nUpdated.", &openviking.WriteOptions{
-        ExpectedTimestampVersion: result.Meta.TimestampVersion,
-    })
-    if err != nil {
-        return err
-    }
-}
 ```
 
 **HTTP API**
 
 ```
-GET /api/v1/content/read?uri={uri}&with_meta=true
+GET /api/v1/content/read?uri={uri}
 ```
 
 ```bash
-curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/docs/api.md&with_meta=true" \
+curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/docs/api.md" \
   -H "X-API-Key: your-key"
 ```
 
@@ -225,7 +196,6 @@ curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/do
 ```bash
 ov read viking://resources/docs/api.md
 ov read viking://resources/docs/api.md --with-meta -o json
-# 用上一步返回的 meta.timestamp_version 做条件写入。
 ov write viking://resources/docs/api.md --content "Updated." --expected-timestamp-version 1796601600123
 ```
 
@@ -235,28 +205,13 @@ ov write viking://resources/docs/api.md --content "Updated." --expected-timestam
 ```json
 {
   "status": "ok",
-  "result": "# API Documentation\n\nFull content of the file...",
-  "meta": {
-    "timestamp_version": 1796601600123
-  }
+  "result": "# API Documentation\n\nFull content of the file..."
 }
 ```
 
-`meta.timestamp_version` 是底层文件修改时间对应的 Unix 毫秒时间戳整数。
-默认 `meta` 为 `null`；设置 `with_meta=true` 后，先绕过缓存读取新鲜元数据，再读取正文。
-普通读取不会为版本信息增加 stat。按行截取、Privacy
-还原和可见内容投影仍返回底层文件的版本；实时 MCP 输出替换内容时，版本为 `null`。
-
-Python 和 TypeScript 的 `read()` 默认返回字符串；设置 `with_meta=True` 或
-`withMeta: true` 后返回 `ReadResult`，包含 `content` 和 `meta`，当前为
-`meta["timestamp_version"]`（TypeScript 为 `meta.timestampVersion`）。
-Go 保留返回字符串的 `Read()`，使用 `ReadMeta()` 返回 `ReadResult`。
-版本不可用时为 `None` / `null` / `nil`，
-不能用于版本校验；省略 `expected_timestamp_version` 就是不带版本条件的写入。
-版本过期时返回 `CONFLICT`（HTTP 409），SDK 保留冲突详情。文件元数据也包含
-`timestamp_version`，原有 `modTime` 格式保持不变。本地文件保留毫秒精度；
-S3 使用后端现有的秒级修改时间乘以 1000，同一秒内的多次修改可能得到相同版本。
-它不是唯一修订标识。读取不锁定写入，因此元数据和正文不保证来自同一个原子快照。
+HTTP 返回新增 `meta`（默认 `null`）；`with_meta=true` 时先绕过缓存 stat，再读取正文，返回 `{"timestamp_version":1796601600123}`。普通读取不增加版本 stat；按行截取和 Privacy 投影保留版本，实时 MCP 输出或版本不可用时为 `null`。
+Python/TypeScript 的 `read()` 默认仍返回字符串；`with_meta=True` / `withMeta: true` 返回 `{content, meta}`，版本分别为 `meta["timestamp_version"]` / `meta.timestampVersion`。Go 使用 `ReadMeta()` 的 `Meta.TimestampVersion`。
+版本由底层修改时间派生为 Unix 毫秒整数，`modTime` 不变。S3 保留秒级精度；读取不锁定写入，版本不是唯一修订号，元数据和正文也不是原子快照。需要字节一致性时可在批量写入中同时使用 `expected_sha256`。
 
 ---
 

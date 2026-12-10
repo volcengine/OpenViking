@@ -18,55 +18,27 @@ async def test_write_timestamp_cas_from_read(client, service):
         await client.get("/api/v1/content/read", params={"uri": uri, "with_meta": True})
     ).json()["meta"]["timestamp_version"]
     assert type(version) is int
-    operation = {"uri": uri, "content": "new", "expected_timestamp_version": version + 1}
-    stale = await client.post(
-        "/api/v1/content/write",
-        json={**operation, "defer_processing": True},
-    )
-    assert stale.status_code == 409
-    assert stale.json()["error"]["code"] == "CONFLICT"
+    operation = {
+        "uri": uri,
+        "content": "new",
+        "expected_timestamp_version": version + 1,
+    }
+    stale = await client.post("/api/v1/content/write", json={**operation, "defer_processing": True})
     details = {
         "resource": uri,
         "conflict_type": "timestamp_version_mismatch",
         "expected_timestamp_version": version + 1,
         "actual_timestamp_version": version,
     }
-    assert stale.json()["error"]["details"] == details
-    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == "old"
-
-    missing = "viking://resources/timestamp-cas/missing.md"
-    batch = await client.post(
-        "/api/v1/content/batch-write",
-        json={
-            "root_uri": "viking://resources/timestamp-cas",
-            "operations": [
-                operation,
-                {**operation, "uri": missing, "expected_timestamp_version": version},
-            ],
-            "skip_conflicts": True,
-            "defer_processing": True,
-        },
-    )
-    assert batch.status_code == 200
-    conflicts = batch.json()["result"]["conflicts"]
-    assert [item["details"] for item in conflicts] == [
-        details,
-        {
-            **details,
-            "resource": missing,
-            "expected_timestamp_version": version,
-            "actual_timestamp_version": None,
-        },
-    ]
-    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == "old"
+    assert stale.status_code == 409 and stale.json()["error"]["details"] == details
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == "old"
 
     operation["expected_timestamp_version"] = version
     matched = await client.post(
-        "/api/v1/content/write",
-        json={**operation, "defer_processing": True},
+        "/api/v1/content/write", json={**operation, "defer_processing": True}
     )
     assert matched.status_code == 200
-    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == "new"
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == "new"
 
 
 async def _first_file_uri(client, root_uri: str) -> str:
@@ -100,19 +72,9 @@ async def test_write_allows_existing_semantic_sidecar_but_rejects_relations(
 
     client, uri = client_with_resource
 
-    version = (
-        await client.get(
-            "/api/v1/content/read", params={"uri": f"{uri}/.overview.md", "with_meta": True}
-        )
-    ).json()["meta"]["timestamp_version"]
     overview_resp = await client.post(
         "/api/v1/content/write",
-        json={
-            "uri": f"{uri}/.overview.md",
-            "content": "new content",
-            "wait": True,
-            "expected_timestamp_version": version,
-        },
+        json={"uri": f"{uri}/.overview.md", "content": "new content", "wait": True},
     )
     assert overview_resp.status_code == 200
     assert overview_resp.json()["result"]["vector_status"] == "complete"
@@ -256,7 +218,7 @@ async def test_single_write_bypasses_tasks_and_queues(
         == ("deferred" if defer_processing else "complete")
     )
     ctx = RequestContext(user=service.user, role=Role.ROOT)
-    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == content
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == content
     record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
     if defer_processing:
         assert not record
@@ -357,7 +319,7 @@ async def test_inline_index_failure_preserves_content_and_allows_retry(
     assert auth_error["code"] == "UNAUTHENTICATED"
     assert auth_error["details"]["errors"][0]["code"] == "UNAUTHENTICATED"
     ctx = RequestContext(user=service.user, role=Role.ROOT)
-    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == request["content"]
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == request["content"]
     response = await client.post("/api/v1/content/write", json=request)
     assert response.status_code == 200, response.text
     record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
@@ -656,4 +618,4 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
     assert rejected.json()["error"]["code"] == "INVALID_ARGUMENT"
     assert await service.vikingdb_manager.get_strict(record_ids, ctx=root_ctx) == after
     for uri, owner in [(file_uri, ctx), (unindexed, ctx), (foreign, foreign_ctx)]:
-        assert (await service.viking_fs.read_file(uri, ctx=owner)).content == "original content"
+        assert await service.viking_fs.read_file(uri, ctx=owner) == "original content"

@@ -483,7 +483,7 @@ async def test_skills_api_update_retains_privacy_until_explicit_delete(client, s
     current = (await client.get(target)).json()["result"]["current"]
     assert current == privacy_response.json()["result"]
     assert (await client.get(target + "/versions/1")).status_code == 200
-    restored = (await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx)).content
+    restored = await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx)
     assert json.loads(restored)["parts"][0]["text"] == "secret-1"
     response = await client.delete(target)
     assert response.status_code == 200 and response.json()["result"]["deleted"]
@@ -810,8 +810,7 @@ async def test_skills_api_update_accepts_binary_auxiliary_files(client, service)
     await service.privacy_configs.patch_values(owner, "skill", name, {field: rotated})
     await service.privacy_configs.upsert(reader, "skill", name, {field: "MemberSetting42"})
     current = await service.privacy_configs.get_current(owner, "skill", name)
-    stored_result = await service.viking_fs.read_file(root + "/SKILL.md", ctx=owner)
-    stored = stored_result.content
+    stored = await service.viking_fs.read_file(root + "/SKILL.md", ctx=owner)
 
     upload = await client.post(
         "/api/v1/resources/temp_upload",
@@ -822,7 +821,7 @@ async def test_skills_api_update_accepts_binary_auxiliary_files(client, service)
     rejected = await client.put("/api/v1/skills/" + name, json=source)
     assert rejected.status_code == 409, rejected.text
     assert original not in rejected.text and rotated not in rejected.text
-    assert (await service.viking_fs.read_file(root + "/SKILL.md", ctx=owner)).content == stored
+    assert await service.viking_fs.read_file(root + "/SKILL.md", ctx=owner) == stored
     download = await client.get("/api/v1/content/download", params={"uri": root + "/preview.bin"})
     assert download.status_code == 200 and download.content == binary
 
@@ -844,8 +843,8 @@ async def test_skills_api_update_accepts_binary_auxiliary_files(client, service)
     assert (await service.privacy_configs.get_version(owner, "skill", name, 1)).values == {
         field: original
     }
-    assert rotated in (await service.fs.read(root + "/SKILL.md", ctx=owner)).content
-    assert "MemberSetting42" in (await service.fs.read(root + "/SKILL.md", ctx=reader)).content
+    assert rotated in await service.fs.read(root + "/SKILL.md", ctx=owner)
+    assert "MemberSetting42" in await service.fs.read(root + "/SKILL.md", ctx=reader)
 
 
 async def test_skills_api_validate_inline_skill(client):

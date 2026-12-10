@@ -24,7 +24,6 @@ from openviking.session.memory.dataclass import (
 )
 from openviking.session.memory.memory_updater import MemoryUpdater
 from openviking.session.memory.utils import MemoryFileUtils
-from openviking.storage.read_result import ReadResult
 
 
 def _link(from_uri: str, to_uri: str, link_type: str = "related_to") -> dict:
@@ -87,7 +86,7 @@ def _build_split_operations(delete_replacements=None):
         files[uri] = MemoryFileUtils.write(file_content)
 
     mock_viking_fs = MagicMock()
-    mock_viking_fs.read_file = AsyncMock(side_effect=lambda uri, ctx=None: ReadResult(files[uri]))
+    mock_viking_fs.read_file = AsyncMock(side_effect=lambda uri, ctx=None: files[uri])
 
     async def write_file(uri, content, ctx=None, **kwargs):
         files[uri] = content
@@ -222,7 +221,7 @@ def _build_replacement_operations(delete_replacements, deleted_uris_with_links=N
         files[uri] = MemoryFileUtils.write(deleted_file)
 
     mock_viking_fs = MagicMock()
-    mock_viking_fs.read_file = AsyncMock(side_effect=lambda uri, ctx=None: ReadResult(files[uri]))
+    mock_viking_fs.read_file = AsyncMock(side_effect=lambda uri, ctx=None: files[uri])
 
     async def write_file(uri, content, ctx=None, **kwargs):
         files[uri] = content

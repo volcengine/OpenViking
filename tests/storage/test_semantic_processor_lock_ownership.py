@@ -19,7 +19,6 @@ from openviking.storage.queuefs.semantic_lock import SemanticLockScope
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
 from openviking.storage.queuefs.semantic_ops.directory_generation import DirectoryGeneration
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
-from openviking.storage.read_result import ReadResult
 
 
 def _processor():
@@ -69,7 +68,7 @@ async def test_memory_semantic_directory_does_not_release_borrowed_lock(monkeypa
     from openviking_cli.session.user_id import UserIdentifier
 
     fs = _FakeVikingFS(pathlock)
-    fs.read_file = AsyncMock(return_value=ReadResult(""))
+    fs.read_file = AsyncMock(return_value="")
     fs.write_file = AsyncMock()
     monkeypatch.setattr("openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fs)
     processor._generate_directory_semantics = AsyncMock(

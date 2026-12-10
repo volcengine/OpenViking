@@ -153,11 +153,10 @@ class TestCommit:
         assert result.get("task_id") is not None
         assert "memory_diff_uri" not in result
         assert "memories_extracted" not in result
-        archive_content_result = await wm_session_with_messages._viking_fs.read_file(
+        archive_content = await wm_session_with_messages._viking_fs.read_file(
             f"{result['archive_uri']}/messages.jsonl",
             ctx=wm_session_with_messages.ctx,
         )
-        archive_content = archive_content_result.content
         archived_messages = [
             json.loads(line) for line in archive_content.split("\n") if line.strip()
         ]
@@ -211,10 +210,9 @@ class TestCommit:
         assert scheduler.report.await_count == 2
         result = commit_results[0]
         assert result["status"] == "accepted"
-        archive_content_result = await session._viking_fs.read_file(
+        archive_content = await session._viking_fs.read_file(
             f"{result['archive_uri']}/messages.jsonl", ctx=session.ctx
         )
-        archive_content = archive_content_result.content
         archived_messages = [json.loads(line) for line in archive_content.split("\n") if line]
         assert len(archived_messages) == 6
         assert archived_messages[-1]["parts"][0]["text"] == "append after idle check"
@@ -877,10 +875,7 @@ class TestCommit:
         assert len(set(archive_uris)) == 2
         root = f"viking://user/{user}/memories/preferences/{user}"
         for topic, preference in preferences.items():
-            content_result = await session._viking_fs.read_file(
-                f"{root}/{topic}.md", ctx=session.ctx
-            )
-            content = content_result.content
+            content = await session._viking_fs.read_file(f"{root}/{topic}.md", ctx=session.ctx)
             assert preference in content
         assert session.messages == []
 
@@ -1061,12 +1056,10 @@ class TestCommit:
         assert not await _marker_exists(session, archive_uri, ".partial.json")
 
         failed_payload = json.loads(
-            (
-                await session._viking_fs.read_file(
-                    f"{archive_uri}/.failed.json",
-                    ctx=session.ctx,
-                )
-            ).content
+            await session._viking_fs.read_file(
+                f"{archive_uri}/.failed.json",
+                ctx=session.ctx,
+            )
         )
         assert failed_payload.get("skipped") is True
         assert "synthetic extraction failure" in failed_payload["error"]

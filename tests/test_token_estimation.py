@@ -5,7 +5,6 @@
 
 from openviking.message import Message, TextPart
 from openviking.session.archive_store import ArchiveStore
-from openviking.storage.read_result import ReadResult
 from openviking.utils.token_estimation import (
     estimate_text_tokens,
     truncate_text_to_token_budget,
@@ -35,7 +34,7 @@ async def test_archive_overview_tokens_do_not_trust_stale_low_metadata():
     class FakeFS:
         async def read_file(self, uri, ctx=None):
             del uri, ctx
-            return ReadResult('{"overview_tokens": 1}')
+            return '{"overview_tokens": 1}'
 
     store = ArchiveStore(FakeFS(), None, "viking://user/default/sessions/test")
 
@@ -51,7 +50,7 @@ async def test_archive_overview_tokens_keep_higher_metadata_estimate():
     class FakeFS:
         async def read_file(self, uri, ctx=None):
             del uri, ctx
-            return ReadResult('{"overview_tokens": 5}')
+            return '{"overview_tokens": 5}'
 
     store = ArchiveStore(FakeFS(), None, "viking://user/default/sessions/test")
 

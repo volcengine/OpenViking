@@ -14,9 +14,9 @@ from typing import Any
 
 from openviking.core.namespace import context_type_for_uri, owner_fields_for_uri
 from openviking.server.identity import RequestContext, Role
-from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb_adapters import create_collection_adapter
 from openviking.storage.vectordb_adapters.base import _truncate_text_field
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.agfs_utils import (
     RagfsBindingConfig,
@@ -285,7 +285,7 @@ class LocalAgfsContentSourceReader:
 
     async def read_text(self, uri: str, ctx: RequestContext) -> str:
         try:
-            return (await self._viking_fs.read_file(uri, ctx=ctx)).content
+            return await self._viking_fs.read_file(uri, ctx=ctx)
         except Exception:
             return ""
 

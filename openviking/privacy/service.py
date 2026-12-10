@@ -94,10 +94,7 @@ class UserPrivacyConfigService:
 
     async def _read_credential_revision(self, ctx: RequestContext) -> Optional[str]:
         try:
-            content_result = await self._viking_fs.read_file(
-                self._credential_revision_uri(ctx), ctx=ctx
-            )
-            content = content_result.content
+            content = await self._viking_fs.read_file(self._credential_revision_uri(ctx), ctx=ctx)
             revision = json.loads(content).get("revision")
         except (NotFoundError, FileNotFoundError, ValueError, AttributeError):
             return None
@@ -286,10 +283,9 @@ class UserPrivacyConfigService:
         self, ctx: RequestContext, category: str, target_key: str
     ) -> Optional[UserPrivacyConfigMeta]:
         try:
-            content_result = await self._viking_fs.read_file(
+            content = await self._viking_fs.read_file(
                 meta_uri(self._user_space(ctx), category, target_key), ctx=ctx
             )
-            content = content_result.content
         except (NotFoundError, FileNotFoundError):
             return None
         return UserPrivacyConfigMeta.from_dict(json.loads(content))
@@ -314,10 +310,9 @@ class UserPrivacyConfigService:
         self, ctx: RequestContext, category: str, target_key: str
     ) -> Optional[UserPrivacyConfigVersion]:
         try:
-            content_result = await self._viking_fs.read_file(
+            content = await self._viking_fs.read_file(
                 current_uri(self._user_space(ctx), category, target_key), ctx=ctx
             )
-            content = content_result.content
         except (NotFoundError, FileNotFoundError):
             return None
         return UserPrivacyConfigVersion.from_dict(json.loads(content))
@@ -326,10 +321,9 @@ class UserPrivacyConfigService:
         self, ctx: RequestContext, category: str, target_key: str, version: int
     ) -> Optional[UserPrivacyConfigVersion]:
         try:
-            content_result = await self._viking_fs.read_file(
+            content = await self._viking_fs.read_file(
                 version_uri(self._user_space(ctx), category, target_key, version), ctx=ctx
             )
-            content = content_result.content
         except (NotFoundError, FileNotFoundError):
             return None
         return UserPrivacyConfigVersion.from_dict(json.loads(content))

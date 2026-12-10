@@ -175,11 +175,11 @@ async def test_admin_and_root_can_manage_global_directory_with_account_isolation
     await fs.mkdir(SYSTEM_COMPILE_GLOBAL_ROOT, ctx=ctx)
     await fs.write(uri, "first", ctx)
     await fs.write(uri, "updated", ctx)
-    assert (await fs.read_file(uri, ctx=ctx)).content == "updated"
+    assert await fs.read_file(uri, ctx=ctx) == "updated"
     assert not await fs.exists(uri, other_account)
-    assert (await fs.read_file(uri, ctx=_ctx(Role.USER))).content == "updated"
-    assert (await fs.read_file(uri, ctx=_ctx(Role.GLOBAL))).content == "updated"
-    assert (await fs.read_file(uri, ctx=_ctx(Role.ROOT))).content == "updated"
+    assert await fs.read_file(uri, ctx=_ctx(Role.USER)) == "updated"
+    assert await fs.read_file(uri, ctx=_ctx(Role.GLOBAL)) == "updated"
+    assert await fs.read_file(uri, ctx=_ctx(Role.ROOT)) == "updated"
     for denied_role in (Role.USER, Role.GLOBAL):
         with pytest.raises(PermissionDeniedError):
             await fs.mkdir(f"{SYSTEM_COMPILE_GLOBAL_ROOT}/denied", ctx=_ctx(denied_role))

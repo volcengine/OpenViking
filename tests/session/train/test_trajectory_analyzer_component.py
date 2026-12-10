@@ -23,7 +23,6 @@ from openviking.session.train.components.trajectory_analyzer import (
     TrajectoryAnalyzerContext,
     TrajectoryRolloutAnalyzer,
 )
-from openviking.storage.read_result import ReadResult
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -136,7 +135,7 @@ class FakeVikingFS:
     async def read_file(self, uri, ctx=None):
         if uri not in self.files:
             raise FileNotFoundError(uri)
-        return ReadResult(self.files[uri])
+        return self.files[uri]
 
     async def write_file(self, uri, content, ctx=None, lock_handle=None, lease_ref=None):
         del lock_handle, lease_ref

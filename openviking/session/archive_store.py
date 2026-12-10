@@ -271,8 +271,7 @@ class ArchiveStore:
             done: Dict[str, Any] = {}
             if done_exists:
                 try:
-                    raw_done_result = await self._viking_fs.read_file(done_uri, ctx=self._ctx)
-                    raw_done = raw_done_result.content
+                    raw_done = await self._viking_fs.read_file(done_uri, ctx=self._ctx)
                     parsed_done = json.loads(raw_done or "{}")
                     if isinstance(parsed_done, dict):
                         done = self.normalize_done(parsed_done)
@@ -342,8 +341,9 @@ class ArchiveStore:
                 failed_exists = False
             if failed_exists:
                 try:
-                    failed_result = await self._viking_fs.read_file(failed_uri, ctx=self._ctx)
-                    parsed_failed = json.loads(failed_result.content or "{}")
+                    parsed_failed = json.loads(
+                        await self._viking_fs.read_file(failed_uri, ctx=self._ctx) or "{}"
+                    )
                     if isinstance(parsed_failed, dict):
                         failed = parsed_failed
                 except Exception as exc:
@@ -403,8 +403,9 @@ class ArchiveStore:
     async def read_done(self, archive_uri: str) -> Dict[str, Any]:
         """Read completion metadata without changing the terminal boundary."""
         try:
-            done_result = await self._viking_fs.read_file(f"{archive_uri}/.done", ctx=self._ctx)
-            done = json.loads(done_result.content)
+            done = json.loads(
+                await self._viking_fs.read_file(f"{archive_uri}/.done", ctx=self._ctx)
+            )
         except Exception:
             return {}
         return self.normalize_done(done) if isinstance(done, dict) else {}
@@ -420,10 +421,7 @@ class ArchiveStore:
     async def read_overview(self, archive_uri: str) -> str:
         """Read archive overview text."""
         try:
-            overview_result = await self._viking_fs.read_file(
-                f"{archive_uri}/.overview.md", ctx=self._ctx
-            )
-            overview = overview_result.content
+            overview = await self._viking_fs.read_file(f"{archive_uri}/.overview.md", ctx=self._ctx)
         except Exception:
             return ""
         return body_for_preview(overview or "")
@@ -431,10 +429,7 @@ class ArchiveStore:
     async def read_abstract(self, archive_uri: str, overview: str = "") -> str:
         """Read archive abstract text, falling back to summary extraction."""
         try:
-            abstract_result = await self._viking_fs.read_file(
-                f"{archive_uri}/.abstract.md", ctx=self._ctx
-            )
-            abstract = abstract_result.content
+            abstract = await self._viking_fs.read_file(f"{archive_uri}/.abstract.md", ctx=self._ctx)
         except Exception:
             abstract = ""
 
@@ -449,10 +444,9 @@ class ArchiveStore:
         """Read overview token estimate from archive metadata."""
         overview_tokens = estimate_text_tokens(overview)
         try:
-            meta_content_result = await self._viking_fs.read_file(
+            meta_content = await self._viking_fs.read_file(
                 f"{archive_uri}/.meta.json", ctx=self._ctx
             )
-            meta_content = meta_content_result.content
             meta_tokens = int(json.loads(meta_content).get("overview_tokens", overview_tokens))
             overview_tokens = max(overview_tokens, meta_tokens)
         except Exception:
@@ -461,10 +455,7 @@ class ArchiveStore:
 
     async def read_messages(self, archive_uri: str) -> List[Message]:
         """Read archived messages from one archive."""
-        content_result = await self._viking_fs.read_file(
-            f"{archive_uri}/messages.jsonl", ctx=self._ctx
-        )
-        content = content_result.content
+        content = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
 
         messages: List[Message] = []
         for line in content.strip().split("\n"):
@@ -487,16 +478,12 @@ class ArchiveStore:
         persisted = phase1.get("messages_sha256") if isinstance(phase1, dict) else None
         if isinstance(persisted, str) and persisted:
             return persisted
-        raw_result = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
-        raw = raw_result.content
+        raw = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     async def read_meta(self, archive_uri: str) -> Dict[str, Any]:
         try:
-            content_result = await self._viking_fs.read_file(
-                f"{archive_uri}/.meta.json", ctx=self._ctx
-            )
-            content = content_result.content
+            content = await self._viking_fs.read_file(f"{archive_uri}/.meta.json", ctx=self._ctx)
             parsed = json.loads(content)
             return parsed if isinstance(parsed, dict) else {}
         except Exception:

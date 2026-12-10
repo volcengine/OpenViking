@@ -38,7 +38,6 @@ from openviking.session.memory.memory_updater import (
 )
 from openviking.session.memory.merge_op import FieldType, MergeOp
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
-from openviking.storage.read_result import ReadResult
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.test_task_tracker import _FakeAgfs
@@ -313,7 +312,7 @@ async def test_root_compile_updates_two_types_through_real_loop_and_updater(
     async def read_file(uri, ctx):
         if uri not in files:
             raise NotFoundError(uri)
-        return ReadResult(files[uri])
+        return files[uri]
 
     async def write_file(uri, content, ctx, lease_ref=None):
         files[uri] = content

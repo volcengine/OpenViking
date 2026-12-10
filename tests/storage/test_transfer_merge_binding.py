@@ -796,9 +796,9 @@ async def test_watch_persistence_overwrites_after_backup_removal_failure(binding
 
     monkeypatch.setattr(fs, "rm", fail_backup_removal)
     await store.patch_task(task.task_id, WatchPatch({"reason": "after"}), WatchAuthority())
-    stored = json.loads((await fs.read_file(store.STORAGE_URI, ctx=ctx)).content)
+    stored = json.loads(await fs.read_file(store.STORAGE_URI, ctx=ctx))
     assert stored["tasks"][0]["reason"] == "after"
-    backup = json.loads((await fs.read_file(store.STORAGE_BAK_URI, ctx=ctx)).content)
+    backup = json.loads(await fs.read_file(store.STORAGE_BAK_URI, ctx=ctx))
     assert backup["tasks"][0]["reason"] == "before"
     assert not await fs.exists(store.STORAGE_TMP_URI, ctx=ctx)
 

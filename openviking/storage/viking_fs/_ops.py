@@ -2628,7 +2628,7 @@ class _OpsMixin:
         ctx: Optional[RequestContext] = None,
         *,
         with_meta: bool = False,
-    ) -> ReadResult:
+    ) -> str | ReadResult:
         """Read text, optionally sliced by lines, with opt-in fresh metadata.
 
         Metadata is read before the body without locking writers. Its precision
@@ -2652,10 +2652,11 @@ class _OpsMixin:
             meta = ReadMeta(timestamp_version=stat.get("timestamp_version"))
         text = self._decode_bytes(await self.read_file_bytes(uri, ctx=ctx))
         if offset == 0 and limit == -1:
-            return ReadResult(text, meta)
+            return ReadResult(text, meta) if with_meta else text
         lines = text.splitlines(keepends=True)
         sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
-        return ReadResult("".join(sliced), meta)
+        text = "".join(sliced)
+        return ReadResult(text, meta) if with_meta else text
 
     async def read_file_bytes(
         self,

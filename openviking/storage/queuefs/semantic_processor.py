@@ -1150,8 +1150,7 @@ class SemanticProcessor(DequeueHandlerBase):
                 except Exception:
                     pass
                 try:
-                    mapping_content_result = await viking_fs.read_file(src_mapping, ctx=ctx)
-                    mapping_content = mapping_content_result.content
+                    mapping_content = await viking_fs.read_file(src_mapping, ctx=ctx)
                 except Exception:
                     continue  # no sidecar at this level
                 try:
@@ -1191,7 +1190,7 @@ class SemanticProcessor(DequeueHandlerBase):
         content = (
             file_content
             if file_content is not None
-            else (await viking_fs.read_file(file_path, ctx=active_ctx)).content
+            else await viking_fs.read_file(file_path, ctx=active_ctx)
         )
         if isinstance(content, bytes):
             from openviking.utils.embedding_utils import _decode_text_bytes
@@ -1459,8 +1458,7 @@ class SemanticProcessor(DequeueHandlerBase):
                     continue
                 file_uri = f"{dir_uri}/{name}"
                 try:
-                    raw_result = await get_viking_fs().read_file(file_uri, ctx=ctx)
-                    raw = raw_result.content
+                    raw = await get_viking_fs().read_file(file_uri, ctx=ctx)
                 except Exception as exc:
                     if not is_not_found_error(exc):
                         raise
@@ -1534,8 +1532,7 @@ class SemanticProcessor(DequeueHandlerBase):
         from openviking.utils.skill_processor import SkillProcessor
 
         if skill_content is None:
-            skill_content_result = await get_viking_fs().read_file(f"{uri}/SKILL.md", ctx=ctx)
-            skill_content = skill_content_result.content
+            skill_content = await get_viking_fs().read_file(f"{uri}/SKILL.md", ctx=ctx)
         if isinstance(skill_content, bytes):
             skill_content = skill_content.decode("utf-8")
         definition = SkillLoader.parse(skill_content)

@@ -13,7 +13,6 @@ from openviking.service.reindex_executor import ReindexExecutor
 from openviking.service.task_store import PersistentTaskStore
 from openviking.service.task_tracker import TaskTracker
 from openviking.storage.errors import LockAcquisitionError
-from openviking.storage.read_result import ReadResult
 from openviking_cli.exceptions import NotFoundError, OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.test_task_tracker import _FakeAgfs
@@ -94,7 +93,7 @@ async def test_reindex_single_file_keeps_concurrent_chunk_named_file(monkeypatch
         stat=stat,
         stat_raw=stat,
         exists=AsyncMock(side_effect=lambda value, **kw: value in sources),
-        read_file=AsyncMock(side_effect=lambda value, **kw: ReadResult(sources[value])),
+        read_file=AsyncMock(side_effect=lambda value, **kw: sources[value]),
     )
     db = SimpleNamespace(
         has_queue_manager=True,

@@ -166,8 +166,7 @@ class SessionSkillContextProvider(SessionExtractContextProvider):
             return await super().execute_tool(tool_call)
 
         try:
-            raw_content_result = await self._viking_fs.read_file(uri, ctx=self._ctx)
-            raw_content = raw_content_result.content
+            raw_content = await self._viking_fs.read_file(uri, ctx=self._ctx)
         except NotFoundError as exc:
             logger.debug("session skill read missing uri=%s", safe_uri_for_log(uri))
             return {"error": str(exc)}

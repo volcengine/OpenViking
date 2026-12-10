@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -23,7 +24,6 @@ from openviking.session.memory.utils.content_template import (
 )
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.session.memory.utils.template_utils import TemplateUtils
-from openviking.storage.read_result import ReadResult
 
 
 @pytest.mark.parametrize("memory_type", ["events"])
@@ -598,7 +598,7 @@ async def test_account_content_template_runtime_failure_preserves_existing_file(
     schema._account_content_template = True
     validate_content_template(schema.content_template, "events")
     fs = SimpleNamespace(
-        read_file=AsyncMock(return_value=ReadResult("# Existing body")), write_file=AsyncMock()
+        read_file=AsyncMock(return_value="# Existing body"), write_file=AsyncMock()
     )
     updater = MemoryUpdater(registry=registry)
     updater._viking_fs = fs

@@ -342,7 +342,7 @@ async def test_phase2_defers_live_predecessor_and_skips_missing_queue_work(
     live_work.remove("task-2")
     assert await session._can_run_archive(3)
     failed = json.loads(
-        (await session._viking_fs.read_file(f"{second_uri}/.failed.json", ctx=session.ctx)).content
+        await session._viking_fs.read_file(f"{second_uri}/.failed.json", ctx=session.ctx)
     )
     assert failed["stage"] == "queue_missing"
     assert not await session._viking_fs.exists(f"{session.uri}/history/archive_001/.failed.json")
@@ -420,9 +420,7 @@ async def test_phase2_processes_only_current_archive(
         agent_evolution_enabled=True,
     )
 
-    done = json.loads(
-        (await session._viking_fs.read_file(f"{current_uri}/.done", ctx=session.ctx)).content
-    )
+    done = json.loads(await session._viking_fs.read_file(f"{current_uri}/.done", ctx=session.ctx))
     task = await get_task_tracker().get(task_id)
     context = await session.get_session_context()
     assert seen_message_ids == [["u2"]]
@@ -503,9 +501,7 @@ async def test_phase2_retry_does_not_repeat_completed_current_archive_steps(
         },
     )
 
-    done = json.loads(
-        (await session._viking_fs.read_file(f"{current_uri}/.done", ctx=session.ctx)).content
-    )
+    done = json.loads(await session._viking_fs.read_file(f"{current_uri}/.done", ctx=session.ctx))
     assert summary_inputs == [["u2"]]
     assert long_term_inputs == []
     assert done["completed_memory_steps"]["long_term"] == ["u2"]
@@ -696,7 +692,7 @@ async def test_phase2_persists_checkpoint_from_same_summary_call(
     )
 
     meta = json.loads(
-        (await session._viking_fs.read_file(f"{archive_uri}/.meta.json", ctx=session.ctx)).content
+        await session._viking_fs.read_file(f"{archive_uri}/.meta.json", ctx=session.ctx)
     )
     context = await session.get_session_context()
     assert calls == 1
@@ -1737,7 +1733,7 @@ async def test_session_state_lock_serializes_root_meta_without_blocking_archive_
 
     fresh = client(session_id=initial.session_id)
     await fresh.load()
-    assert (await fresh._viking_fs.read_file(memory_diff_uri, ctx=fresh.ctx)).content == "{}"
+    assert await fresh._viking_fs.read_file(memory_diff_uri, ctx=fresh.ctx) == "{}"
     assert [message.content for message in fresh.messages] == ["first", "second"]
     assert fresh.meta.message_count == 2
     assert fresh.meta.total_message_count == 2
@@ -1858,12 +1854,10 @@ async def test_phase1_root_rewrite_failure_marks_orphan_archive_failed(
 
     states = await session._archives.scan_states()
     failed = json.loads(
-        (
-            await session._viking_fs.read_file(
-                f"{states[0].archive_uri}/.failed.json",
-                ctx=session.ctx,
-            )
-        ).content
+        await session._viking_fs.read_file(
+            f"{states[0].archive_uri}/.failed.json",
+            ctx=session.ctx,
+        )
     )
     fresh = client(session_id=session.session_id)
     await fresh.load()
@@ -1932,9 +1926,7 @@ async def test_commit_publication_failure_does_not_block_following_archive(tmp_p
         ] == ["archive me"]
         # The same predecessor must become skippable after its publisher fails.
         assert await second._can_run_archive(2)
-        failed = json.loads(
-            (await fs.read_file(f"{first_archive}/.failed.json", ctx=first.ctx)).content
-        )
+        failed = json.loads(await fs.read_file(f"{first_archive}/.failed.json", ctx=first.ctx))
         assert failed["stage"] == "queue_missing"
     finally:
         release.set()
@@ -2003,9 +1995,7 @@ async def test_interrupted_phase1_recovers_when_root_rewrite_is_durable(
     assert recovering.meta.memories_extracted == {"total": 4}
     assert recovering.meta.last_auto_commit_at
     persisted = json.loads(
-        (
-            await recovering._viking_fs.read_file(f"{session.uri}/.meta.json", ctx=recovering.ctx)
-        ).content
+        await recovering._viking_fs.read_file(f"{session.uri}/.meta.json", ctx=recovering.ctx)
     )
     assert persisted["last_auto_commit_at"] == recovering.meta.last_auto_commit_at
 
@@ -2036,7 +2026,7 @@ async def test_interrupted_phase1_before_root_rewrite_becomes_failed(
     states = await session._archives.scan_states()
     context = await session.get_session_context()
     failed = json.loads(
-        (await session._viking_fs.read_file(f"{archive_uri}/.failed.json", ctx=session.ctx)).content
+        await session._viking_fs.read_file(f"{archive_uri}/.failed.json", ctx=session.ctx)
     )
     assert states[0].state == "failed"
     assert failed["error"] == "Phase 1 has no QueueFS work to resume"
@@ -2080,11 +2070,9 @@ async def test_stale_worker_uses_lock_snapshot_memory_policy_for_queue_message(
     assert set(queued_policy["memory_types"]).isdisjoint(AGENT_EVOLUTION_MEMORY_TYPES)
     assert "agent_evolution_enabled" not in queued[0]
     archive_meta = json.loads(
-        (
-            await stale_session._viking_fs.read_file(
-                f"{result['archive_uri']}/.meta.json",
-                ctx=stale_session.ctx,
-            )
-        ).content
+        await stale_session._viking_fs.read_file(
+            f"{result['archive_uri']}/.meta.json",
+            ctx=stale_session.ctx,
+        )
     )
     assert archive_meta["agent_evolution"]["enabled"] is False

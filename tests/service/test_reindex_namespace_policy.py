@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+
 from unittest.mock import AsyncMock
 
 import pytest
@@ -7,7 +8,6 @@ import pytest
 from openviking.server.identity import RequestContext, Role
 from openviking.service.reindex_executor import ReindexExecutor
 from openviking.storage.index_consistency import build_index_expectations
-from openviking.storage.read_result import ReadResult
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -23,7 +23,7 @@ async def test_file_only_namespace_skips_index_checks_and_rejects_reindex(monkey
     uri = "viking://system/memory/memory_templates/custom/demo"
     fs = AsyncMock()
     fs.exists.return_value = True
-    fs.read_file.return_value = ReadResult("description")
+    fs.read_file.return_value = "description"
     expectations = await build_index_expectations(
         fs, uri, [{"rel_path": "template.md", "isDir": False, "size": 11}], ctx
     )

@@ -2049,8 +2049,7 @@ class ReindexExecutor:
 
     async def _read_memory_directory_source(self, uri: str, *, ctx: RequestContext) -> _SourceRead:
         try:
-            raw_result = await get_viking_fs().read_file(uri, ctx=ctx)
-            raw = raw_result.content
+            raw = await get_viking_fs().read_file(uri, ctx=ctx)
         except (asyncio.CancelledError, LockError):
             raise
         except NotFoundError:
@@ -2111,8 +2110,10 @@ class ReindexExecutor:
         try:
             if not await viking_fs.exists(uri, ctx=ctx):
                 return ""
-            content_result = await viking_fs.read_file(uri, ctx=ctx)
-            return content_result.content
+            content = await viking_fs.read_file(uri, ctx=ctx)
+            if isinstance(content, bytes):
+                return content.decode("utf-8", errors="replace")
+            return str(content or "")
         except Exception:
             return ""
 
@@ -2125,8 +2126,11 @@ class ReindexExecutor:
         if not exists:
             return _SourceRead(exists=False)
         try:
-            content_result = await viking_fs.read_file(uri, ctx=ctx)
-            content = content_result.content
+            content = await viking_fs.read_file(uri, ctx=ctx)
         except Exception as exc:
             return _SourceRead(exists=True, error=exc)
-        return _SourceRead(exists=True, text=content)
+        if isinstance(content, bytes):
+            text = content.decode("utf-8", errors="replace")
+        else:
+            text = str(content or "")
+        return _SourceRead(exists=True, text=text)

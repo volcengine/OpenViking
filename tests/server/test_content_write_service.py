@@ -16,7 +16,6 @@ from openviking.storage.abstract_overview import parse_abstract_overview
 from openviking.storage.acl import AclMode
 from openviking.storage.content_write import ContentWriteCoordinator
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
-from openviking.storage.read_result import ReadResult
 from openviking.storage.vector_ids import vector_record_id
 from openviking.utils.tags import build_search_tags_filter
 from openviking_cli.exceptions import (
@@ -147,19 +146,16 @@ async def test_write_updates_memory_file_and_parent_overview(
     await service.resources.wait_processed()
     assert indexed_before_overview == [True]
     assert await service.vikingdb_manager.exists(memory_id, ctx=ctx)
-    stored_result = await service.viking_fs.read_file(memory_uri, ctx=ctx)
-    stored = stored_result.content
+    stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
     assert visible_content(stored, uri=memory_uri) == "Updated preference"
     load_model.assert_not_awaited()
     if overview_failure:
         assert not await service.viking_fs.exists(overview_uri, ctx=ctx)
         return
-    overview_result = await service.viking_fs.read_file(overview_uri, ctx=ctx)
-    overview = overview_result.content
+    overview = await service.viking_fs.read_file(overview_uri, ctx=ctx)
     assert "[Theme](./theme.md)" in overview
     abstract_uri = f"{memory_dir}/.abstract.md"
-    raw_abstract_result = await service.viking_fs.read_file(abstract_uri, ctx=ctx)
-    raw_abstract = raw_abstract_result.content
+    raw_abstract = await service.viking_fs.read_file(abstract_uri, ctx=ctx)
     l0 = parse_abstract_overview(raw_abstract)
     assert "Long-term preferences for alice" in l0.body
     assert l0.is_manual_abstract
@@ -174,8 +170,8 @@ async def test_write_updates_memory_file_and_parent_overview(
     assert result["overview_status"] == "queued"
     await service.resources.wait_processed()
     assert await service.vikingdb_manager.exists(abstract_id, ctx=ctx)
-    assert (await service.viking_fs.read_file(abstract_uri, ctx=ctx)).content == raw_abstract
-    assert (await service.viking_fs.read_file(overview_uri, ctx=ctx)).content == overview
+    assert await service.viking_fs.read_file(abstract_uri, ctx=ctx) == raw_abstract
+    assert await service.viking_fs.read_file(overview_uri, ctx=ctx) == overview
     load_model.assert_not_awaited()
 
 
@@ -222,8 +218,7 @@ async def test_memory_replace_preserves_metadata(service):
         mode="replace",
     )
 
-    stored_result = await service.viking_fs.read_file(memory_uri, ctx=ctx)
-    stored = stored_result.content
+    stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
     stored_result = MemoryFileUtils.read(stored)
 
     assert stored_result.content == "Updated preference"
@@ -363,8 +358,7 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
 
     await service.fs.write(uri, content="line2\n", ctx=writer, mode="append", wait=True)
     assert (await service.fs.get_acl(uri, ctx=admin))["direct_entries"] == []
-    stored_result = await service.viking_fs.read_file(uri, ctx=reader)
-    stored = stored_result.content
+    stored = await service.viking_fs.read_file(uri, ctx=reader)
     assert stored == "line1\nline2\n"
     with pytest.raises(PermissionDeniedError):
         await service.fs.write(uri, content="denied", ctx=reader)
@@ -374,7 +368,7 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
     await service.runtime_config_manager.patch_account(
         writer.account_id, {"acl": {"enabled": False}}
     )
-    assert (await service.viking_fs.read_file(uri, ctx=outsider)).content == stored
+    assert await service.viking_fs.read_file(uri, ctx=outsider) == stored
     await service.runtime_config_manager.patch_account(
         writer.account_id, {"acl": {"enabled": True}}
     )
@@ -457,8 +451,7 @@ async def test_memory_append_preserves_metadata(service):
         mode="append",
     )
 
-    stored_result = await service.viking_fs.read_file(memory_uri, ctx=ctx)
-    stored = stored_result.content
+    stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
     stored_result = MemoryFileUtils.read(stored)
 
     assert stored_result.content == "Original preference\nUpdated preference"
@@ -475,8 +468,7 @@ async def test_memory_write_adds_resource_refs_for_markdown_resource_link(servic
 
     await service.fs.write(memory_uri, content=content, ctx=ctx, mode="replace")
 
-    stored_result = await service.viking_fs.read_file(memory_uri, ctx=ctx)
-    stored = stored_result.content
+    stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
     mf = MemoryFileUtils.read(stored, uri=memory_uri)
     refs = mf.extra_fields["resource_refs"]
     assert mf.content == content
@@ -505,8 +497,7 @@ async def test_memory_write_adds_resource_refs_for_user_scoped_resource_links(
 
     await service.fs.write(memory_uri, content=content, ctx=ctx, mode="replace")
 
-    stored_result = await service.viking_fs.read_file(memory_uri, ctx=ctx)
-    stored = stored_result.content
+    stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
     mf = MemoryFileUtils.read(stored, uri=memory_uri)
     refs = mf.extra_fields["resource_refs"]
     assert mf.content == content
@@ -529,8 +520,7 @@ async def test_memory_write_linkifies_bare_resource_uri_previous_sentence(servic
         mode="replace",
     )
 
-    stored_result = await service.viking_fs.read_file(memory_uri, ctx=ctx)
-    stored = stored_result.content
+    stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
     mf = MemoryFileUtils.read(stored, uri=memory_uri)
     assert mf.content == f"[用户上传了一张越前龙马的照片]({resource_uri})"
     refs = mf.extra_fields["resource_refs"]
@@ -554,8 +544,7 @@ async def test_memory_write_linkifies_resource_uri_marker_with_readable_anchor(s
         mode="replace",
     )
 
-    stored_result = await service.viking_fs.read_file(memory_uri, ctx=ctx)
-    stored = stored_result.content
+    stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
     mf = MemoryFileUtils.read(stored, uri=memory_uri)
     assert (
         mf.content
@@ -580,8 +569,7 @@ async def test_memory_write_ignores_resource_uri_in_inline_code(service):
 
     await service.fs.write(memory_uri, content=content, ctx=ctx, mode="replace")
 
-    stored_result = await service.viking_fs.read_file(memory_uri, ctx=ctx)
-    stored = stored_result.content
+    stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
     mf = MemoryFileUtils.read(stored, uri=memory_uri)
     assert mf.content == content
     assert "resource_refs" not in mf.extra_fields
@@ -618,8 +606,7 @@ async def test_memory_create_refreshes_nested_schema_overview(service):
     )
 
     await service.resources.wait_processed()
-    overview_result = await service.viking_fs.read_file(f"{memory_dir}/.overview.md", ctx=ctx)
-    overview = overview_result.content
+    overview = await service.viking_fs.read_file(f"{memory_dir}/.overview.md", ctx=ctx)
     assert result["root_uri"] == memory_dir
     assert "(./不二周助-link-test.md)" in overview
 
@@ -648,15 +635,13 @@ async def test_memory_rm_refreshes_nested_schema_overview(service, has_preset_ab
     )
 
     await service.resources.wait_processed()
-    before_result = await service.viking_fs.read_file(f"{memory_dir}/.overview.md", ctx=ctx)
-    before = before_result.content
+    before = await service.viking_fs.read_file(f"{memory_dir}/.overview.md", ctx=ctx)
     assert "[不二周助-delete-test.md](./不二周助-delete-test.md)" in before
 
     await service.fs.rm(deleted_uri, ctx=ctx, wait=True)
 
     await service.resources.wait_processed()
-    after_result = await service.viking_fs.read_file(f"{memory_dir}/.overview.md", ctx=ctx)
-    after = after_result.content
+    after = await service.viking_fs.read_file(f"{memory_dir}/.overview.md", ctx=ctx)
     assert "不二周助-delete-test" not in after
     assert "[越前龙马-keep-test.md](./越前龙马-keep-test.md)" in after
 
@@ -666,8 +651,7 @@ async def test_memory_rm_refreshes_nested_schema_overview(service, has_preset_ab
     overview_id = vector_record_id(ctx.account_id, memory_dir, level=1)
     index = service.vikingdb_manager
     if has_preset_abstract:
-        preset_abstract_result = await service.viking_fs.read_file(abstract_uri, ctx=ctx)
-        preset_abstract = preset_abstract_result.content
+        preset_abstract = await service.viking_fs.read_file(abstract_uri, ctx=ctx)
         assert parse_abstract_overview(preset_abstract).is_manual_abstract
     else:
         # main previously wrote only L1 for these directories.
@@ -684,9 +668,7 @@ async def test_memory_rm_refreshes_nested_schema_overview(service, has_preset_ab
     assert not await index.exists(overview_id, ctx=ctx)
     assert await index.exists(abstract_id, ctx=ctx) is has_preset_abstract
     if has_preset_abstract:
-        abstract = parse_abstract_overview(
-            (await service.viking_fs.read_file(abstract_uri, ctx=ctx)).content
-        )
+        abstract = parse_abstract_overview(await service.viking_fs.read_file(abstract_uri, ctx=ctx))
         assert abstract.body == parse_abstract_overview(preset_abstract).body
         assert abstract.is_manual_abstract
         assert abstract.metadata["freshness"]["pending_child_changes"] == 0
@@ -755,7 +737,7 @@ class _FakeVikingFS:
 
     async def read_file(self, uri: str, ctx=None):
         del ctx
-        return ReadResult(self.content[uri])
+        return self.content[uri]
 
     async def write_file(self, uri: str, content: str, ctx=None, lock_handle=None, lease_ref=None):
         del ctx

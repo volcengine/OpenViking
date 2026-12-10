@@ -52,7 +52,6 @@ from openviking.session.memory.utils import (
 from openviking.storage.abstract_overview import parse_abstract_overview
 from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
-from openviking.storage.read_result import ReadResult
 from openviking.system_assets import builtin_memory_templates_dir
 from openviking_cli.exceptions import ConflictError, NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
@@ -451,7 +450,7 @@ class TestMemoryUpdater:
         async def read_file(uri, **kwargs):
             if uri not in files:
                 raise FileNotFoundError(uri)
-            return ReadResult(files[uri])
+            return files[uri]
 
         template = "# Events Overview\n{% for item in items %}\n- [{{ item.file_content.summary|default(item.file_name, true) }}](./{{ item.file_name }})\n{% endfor %}"
         registry = MemoryTypeRegistry(load_schemas=False)
@@ -527,7 +526,7 @@ class TestMemoryUpdater:
                 async def read_file(self, uri, ctx=None):
                     if uri not in self.files:
                         raise FileNotFoundError(uri)
-                    return ReadResult(self.files[uri])
+                    return self.files[uri]
 
             fs = MemoryFS({file_uri: content})
             fs.exists = AsyncMock(return_value=True)
@@ -892,7 +891,7 @@ class TestMemoryUpdater:
 
         async def mock_read_file(uri, **kwargs):
             assert uri in live_uris, f"{uri} was read after deletion"
-            return ReadResult(MemoryFileUtils.write(MemoryFile(uri=uri, content="memory content")))
+            return MemoryFileUtils.write(MemoryFile(uri=uri, content="memory content"))
 
         mock_viking_fs.read_file = AsyncMock(side_effect=mock_read_file)
         mock_viking_fs.write_file = AsyncMock()
@@ -1049,9 +1048,7 @@ class TestMemoryUpdater:
         }
 
         mock_viking_fs = MagicMock()
-        mock_viking_fs.read_file = AsyncMock(
-            side_effect=lambda uri, ctx=None: ReadResult(files[uri])
-        )
+        mock_viking_fs.read_file = AsyncMock(side_effect=lambda uri, ctx=None: files[uri])
 
         async def write_file(uri, content, ctx=None, **kwargs):
             files[uri] = content
@@ -1170,7 +1167,7 @@ class TestMemoryUpdater:
         async def read_file(uri, **kwargs):
             if uri not in store:
                 raise NotFoundError(uri, "file")
-            return ReadResult(store[uri])
+            return store[uri]
 
         async def write_file(uri, content, **kwargs):
             store[uri] = content
@@ -1247,7 +1244,7 @@ class TestMemoryUpdater:
         async def read_file(uri, **kwargs):
             if uri not in store:
                 raise NotFoundError(uri, "file")
-            return ReadResult(store[uri])
+            return store[uri]
 
         async def write_file(uri, content, **kwargs):
             store[uri] = content
@@ -1301,7 +1298,7 @@ class TestMemoryUpdater:
         target_uri = "viking://user/u/memories/entities/person/陈静娴.md"
         old_file = MemoryFile(uri=source_uri, memory_type="entities", content="source")
         mock_viking_fs = MagicMock()
-        mock_viking_fs.read_file = AsyncMock(return_value=ReadResult(target_content))
+        mock_viking_fs.read_file = AsyncMock(return_value=target_content)
         updater = MemoryUpdater(registry=MagicMock())
         updater._get_viking_fs = MagicMock(return_value=mock_viking_fs)
         updater._apply_upsert = AsyncMock()
@@ -1646,7 +1643,7 @@ class TestMemoryUpdater:
         mock_viking_fs = MagicMock()
 
         async def read_file(uri, **kwargs):
-            return ReadResult(store[uri])
+            return store[uri]
 
         async def write_file(uri, content, **kwargs):
             store[uri] = content
@@ -1723,7 +1720,7 @@ class TestMemoryUpdater:
         mock_viking_fs = MagicMock()
 
         async def read_file(uri, **kwargs):
-            return ReadResult(store[uri])
+            return store[uri]
 
         async def write_file(uri, content, **kwargs):
             store[uri] = content
@@ -1815,7 +1812,7 @@ class TestMemoryUpdater:
         async def read_file(uri, **kwargs):
             if uri not in store:
                 raise NotFoundError(uri, "file")
-            return ReadResult(store[uri])
+            return store[uri]
 
         async def write_file(uri, content, **kwargs):
             store[uri] = content
@@ -2155,7 +2152,7 @@ class TestMemoryUpdater:
         mock_viking_fs = MagicMock()
 
         async def mock_read_file(uri, **kwargs):
-            return ReadResult(store.get(uri))
+            return store.get(uri)
 
         async def mock_write_file(uri, content, **kwargs):
             store[uri] = content
@@ -2228,7 +2225,7 @@ class TestMemoryUpdater:
         async def mock_read_file(uri, **kwargs):
             if uri == resource_uri:
                 raise AssertionError("resource target should not be read as a memory file")
-            return ReadResult(store.get(uri))
+            return store.get(uri)
 
         async def mock_write_file(uri, content, **kwargs):
             if uri == resource_uri:
@@ -2295,7 +2292,7 @@ class TestMemoryUpdater:
         mock_viking_fs = MagicMock()
 
         async def mock_read_file(uri, **kwargs):
-            return ReadResult(store.get(uri))
+            return store.get(uri)
 
         async def mock_write_file(uri, content, **kwargs):
             store[uri] = content
@@ -2365,7 +2362,7 @@ class TestMemoryUpdater:
         mock_viking_fs = MagicMock()
 
         async def mock_read_file(uri, **kwargs):
-            return ReadResult(store.get(uri))
+            return store.get(uri)
 
         async def mock_write_file(uri, content, **kwargs):
             store[uri] = content
@@ -2471,7 +2468,7 @@ Line 4"""
 
         # Mock VikingFS
         mock_viking_fs = MagicMock()
-        mock_viking_fs.read_file = AsyncMock(return_value=ReadResult(original_full_content))
+        mock_viking_fs.read_file = AsyncMock(return_value=original_full_content)
         written_content = None
 
         async def mock_write_file(uri, content, **kwargs):
@@ -2524,7 +2521,7 @@ Goodbye"""
 
         # Mock VikingFS
         mock_viking_fs = MagicMock()
-        mock_viking_fs.read_file = AsyncMock(return_value=ReadResult(original_full_content))
+        mock_viking_fs.read_file = AsyncMock(return_value=original_full_content)
         written_content = None
 
         async def mock_write_file(uri, content, **kwargs):
@@ -2573,7 +2570,7 @@ Goodbye"""
         )
 
         mock_viking_fs = MagicMock()
-        mock_viking_fs.read_file = AsyncMock(return_value=ReadResult(original_full_content))
+        mock_viking_fs.read_file = AsyncMock(return_value=original_full_content)
         written_content = None
 
         async def mock_write_file(uri, content, **kwargs):
@@ -2638,7 +2635,7 @@ class TestConsecutivePatchesSameURI:
         mock_viking_fs = MagicMock()
 
         async def mock_read_file(uri, **kwargs):
-            return ReadResult(store.get(uri))
+            return store.get(uri)
 
         async def mock_write_file(uri, content, **kwargs):
             store[uri] = content
@@ -2700,7 +2697,7 @@ class TestConsecutivePatchesSameURI:
         mock_viking_fs = MagicMock()
 
         async def mock_read_file(uri, **kwargs):
-            return ReadResult(store.get(uri))
+            return store.get(uri)
 
         async def mock_write_file(uri, content, **kwargs):
             store[uri] = content
@@ -2749,7 +2746,7 @@ class TestConsecutivePatchesSameURI:
         mock_viking_fs = MagicMock()
 
         async def mock_read_file(uri, **kwargs):
-            return ReadResult(store.get(uri))
+            return store.get(uri)
 
         async def mock_write_file(uri, content, **kwargs):
             store[uri] = content
@@ -2821,7 +2818,7 @@ class TestConsecutivePatchesSameURI:
         mock_viking_fs = MagicMock()
 
         async def mock_read_file(uri, **kwargs):
-            return ReadResult(store.get(uri))
+            return store.get(uri)
 
         async def mock_write_file(uri, content, **kwargs):
             store[uri] = content
@@ -2888,7 +2885,7 @@ class TestConsecutivePatchesSameURI:
         mock_viking_fs = MagicMock()
 
         async def mock_read_file(uri, **kwargs):
-            return ReadResult(store.get(uri))
+            return store.get(uri)
 
         async def mock_write_file(uri, content, **kwargs):
             store[uri] = content
@@ -2919,10 +2916,7 @@ class TestConsecutivePatchesSameURI:
         # but _apply_upsert reads from disk which now has "ALPHA beta gamma"
         patch2 = StrPatch(blocks=[SearchReplaceBlock(search="beta", replace="BETA")])
         if read_timeout:
-            mock_viking_fs.read_file.side_effect = [
-                TimeoutError("read timeout"),
-                ReadResult(store[uri]),
-            ]
+            mock_viking_fs.read_file.side_effect = [TimeoutError("read timeout"), store[uri]]
         op2 = ResolvedOperation(
             old_memory_file_content=MemoryFile(
                 uri=uri,

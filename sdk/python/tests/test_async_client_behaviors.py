@@ -13,76 +13,11 @@ from openviking_sdk import (
     ContextPart,
     ImagePart,
     Message,
-    ReadResult,
     SyncHTTPClient,
     TextPart,
     ToolPart,
 )
 from openviking_sdk.errors import ConflictError, NotFoundError
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
-@pytest.mark.parametrize("version", [0, 123, None])
-async def test_read_meta_is_opt_in_and_can_guard_write(client_type, version, sdk_transport):
-    requests = []
-    details = {
-        "conflict_type": "timestamp_version_mismatch",
-        "expected_timestamp_version": version,
-        "actual_timestamp_version": 456,
-    }
-
-    def handle(request):
-        requests.append(request)
-        if request.method == "GET":
-            return httpx.Response(
-                200,
-                json={"status": "ok", "result": "", "meta": {"timestamp_version": version}},
-            )
-        assert json.loads(request.content)["expected_timestamp_version"] == version
-        return httpx.Response(
-            409,
-            json={
-                "status": "error",
-                "error": {
-                    "code": "CONFLICT",
-                    "message": "version changed",
-                    "details": details,
-                },
-            },
-        )
-
-    sdk_transport(handle)
-    client = client_type(url="http://localhost:1933")
-
-    async def call(method, *args, **kwargs):
-        result = method(*args, **kwargs)
-        return await result if client_type is AsyncHTTPClient else result
-
-    await call(client.initialize)
-    try:
-        for kwargs in ({}, {"with_meta": False}):
-            assert await call(client.read, "resources/a.md", **kwargs) == ""
-            assert "with_meta" not in requests[-1].url.params
-        result = await call(client.read, "resources/a.md", 2, 3, with_meta=True)
-        assert result == ReadResult(content="", meta={"timestamp_version": version})
-        assert dict(requests[-1].url.params) == {
-            "uri": "viking://resources/a.md",
-            "offset": "2",
-            "limit": "3",
-            "with_meta": "true",
-        }
-        if version is not None:
-            with pytest.raises(ConflictError) as error:
-                await call(
-                    client.write,
-                    "resources/a.md",
-                    "new",
-                    options={"expected_timestamp_version": result.meta["timestamp_version"]},
-                )
-            assert error.value.details == details
-    finally:
-        await call(client.close)
 
 
 @pytest.mark.asyncio
@@ -573,11 +508,6 @@ async def test_async_http_client_sends_event_memory_tag_configuration():
 async def test_write_omits_legacy_defaults_and_preserves_explicit_empty_content(sdk_transport):
     requests = []
     document = "viking://resources/demo.md"
-    cas_details = {
-        "conflict_type": "timestamp_version_mismatch",
-        "expected_timestamp_version": 0,
-        "actual_timestamp_version": 123,
-    }
 
     def handle(request):
         assert (request.method, request.url.path) == ("POST", "/api/v1/content/write")
@@ -588,11 +518,7 @@ async def test_write_omits_legacy_defaults_and_preserves_explicit_empty_content(
                 409,
                 json={
                     "status": "error",
-                    "error": {
-                        "code": "CONFLICT",
-                        "message": "revision changed",
-                        "details": cas_details,
-                    },
+                    "error": {"code": "CONFLICT", "message": "revision changed"},
                 },
             )
         return httpx.Response(200, json={"status": "ok", "result": {"uri": document}})
@@ -603,7 +529,7 @@ async def test_write_omits_legacy_defaults_and_preserves_explicit_empty_content(
     try:
         result = await client.write(document, "")
         assert result["uri"] == document
-        with pytest.raises(ConflictError, match="revision changed") as raised:
+        with pytest.raises(ConflictError, match="revision changed"):
             await client.write(
                 document,
                 "resolved",
@@ -614,7 +540,6 @@ async def test_write_omits_legacy_defaults_and_preserves_explicit_empty_content(
                     "expected_timestamp_version": 0,
                 },
             )
-        assert raised.value.details == cas_details
     finally:
         await client.close()
     assert requests[0]["content"] == ""

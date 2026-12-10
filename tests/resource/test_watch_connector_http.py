@@ -217,7 +217,7 @@ async def test_first_import_and_trigger_allow_http_connector_data_callback(
         assert state.current_run_id is None
         assert state.task.last_status == ("completed" if second_status == "succeeded" else "failed")
         assert len(await tracker.list_tasks(**OWNER)) == 2
-        assert (await watch_vfs.read_file(TARGET + "/downloaded.txt", ctx=ctx)).content == "round 2"
+        assert await watch_vfs.read_file(TARGET + "/downloaded.txt", ctx=ctx) == "round 2"
     finally:
         server.close()
         await server.wait_closed()

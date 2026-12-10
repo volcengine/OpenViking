@@ -74,4 +74,4 @@ async def test_extraction_applies_memory_changes_and_preserves_agent_files(tmp_p
     assert result.errors == []
     assert not await fs.exists(profile_uri, ctx=ctx)
     for uri, content in protected.items():
-        assert (await fs.read_file(uri, ctx=ctx)).content == content
+        assert await fs.read_file(uri, ctx=ctx) == content

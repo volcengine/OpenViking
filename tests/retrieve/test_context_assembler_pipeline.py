@@ -34,7 +34,6 @@ from openviking.retrieve.rerank_scoring import Reranker
 from openviking.server.config import UserSettingsPatch
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import patch_user_config
-from openviking.service.fs_service import ReadResult
 from openviking.utils.token_estimation import estimate_text_tokens
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
@@ -92,7 +91,7 @@ def _service(
         del kwargs
         if uri not in bodies:
             raise FileNotFoundError(uri)
-        return ReadResult(bodies[uri], {"timestamp_version": 1700000000123})
+        return bodies[uri]
 
     async def fake_abstract(uri, **kwargs):
         del kwargs
@@ -310,7 +309,7 @@ async def test_purpose_quotas_are_not_truncated_by_global_limit():
 
     async def fake_read(uri, **kwargs):
         del kwargs
-        return ReadResult(f"# Summary\n{uri}", {"timestamp_version": 1700000000123})
+        return f"# Summary\n{uri}"
 
     async def fake_abstract(uri, **kwargs):
         del kwargs
@@ -478,7 +477,7 @@ async def test_recall_keeps_skill_placeholders_and_masks_stored_memories(service
         ctx,
         UserSettingsPatch.model_validate({"privacy": {"mode": "auto_strict", "restore": True}}),
     )
-    assert "orchid-blue" in (await service.fs.read(skill_uri, ctx=ctx)).content
+    assert "orchid-blue" in await service.fs.read(skill_uri, ctx=ctx)
 
     hits = _FakeFindResult(memories=[_hit(event_uri, 0.8)], skills=[_skill_hit(skill_uri, 0.9)])
     monkeypatch.setattr(service.search, "find", AsyncMock(return_value=hits))
@@ -513,9 +512,7 @@ async def test_only_candidates_that_can_deepen_are_read():
     async def fake_read(uri, **kwargs):
         del kwargs
         reads.append(uri)
-        return ReadResult(
-            "# Summary\ngist\n\n# ChatLog:\nnoise", {"timestamp_version": 1700000000123}
-        )
+        return "# Summary\ngist\n\n# ChatLog:\nnoise"
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
@@ -738,7 +735,7 @@ def _skill_service(hits, abstracts=None, *, finds=None, reads=None, bodies=None)
         del kwargs
         if bodies is None or uri not in bodies:
             raise AssertionError(f"a skill entry must not read a body: {uri}")
-        return ReadResult(bodies[uri], {"timestamp_version": 1700000000123})
+        return bodies[uri]
 
     return SimpleNamespace(
         search=SimpleNamespace(find_skills=fake_find_skills),
@@ -1044,7 +1041,7 @@ async def test_flat_retrieval_collapses_skills_and_leaves_other_hits_alone():
 
     async def fake_read(uri, **kwargs):
         del kwargs
-        return ReadResult("September, in outline.", {"timestamp_version": 1700000000123})
+        return "September, in outline."
 
     async def fake_abstract(uri, **kwargs):
         del kwargs
@@ -1088,7 +1085,7 @@ def _bucket_service(hits_by_target, finds=None):
 
     async def fake_read(uri, **kwargs):
         del kwargs
-        return ReadResult(f"# Summary\n{uri}", {"timestamp_version": 1700000000123})
+        return f"# Summary\n{uri}"
 
     return SimpleNamespace(
         search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
@@ -1116,7 +1113,7 @@ async def test_preset_scope_directories_are_not_served():
 
     async def fake_read(uri, **kwargs):
         del kwargs
-        return ReadResult(f"overview of {uri}", {"timestamp_version": 1700000000123})
+        return f"overview of {uri}"
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),

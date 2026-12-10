@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+
 import json
 from unittest.mock import AsyncMock
 
@@ -7,7 +8,6 @@ import pytest
 
 from openviking.message import Message, TextPart
 from openviking.session.session import Session, SessionMeta
-from openviking.storage.read_result import ReadResult
 
 
 class _PathLock:
@@ -51,7 +51,7 @@ class _MetaVikingFS:
         del ctx
         if uri not in self.files:
             raise FileNotFoundError(uri)
-        return ReadResult(self.files[uri])
+        return self.files[uri]
 
     async def write_file(self, uri, content, ctx=None, lease_ref=None):
         del ctx

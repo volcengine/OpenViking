@@ -1880,8 +1880,7 @@ async def filter_valid_links(
             endpoint_exists_cache[uri] = False
             return False
         try:
-            content_result = await viking_fs.read_file(uri, ctx=ctx)
-            content = content_result.content
+            content = await viking_fs.read_file(uri, ctx=ctx)
             exists = bool(content)
         except (NotFoundError, FileNotFoundError):
             exists = False
@@ -2423,8 +2422,7 @@ async def _persisted_delete_relation_uris(
     deleted_uris.update(operations.delete_replacements or {})
     for deleted_uri in sorted(deleted_uris):
         try:
-            content_result = await viking_fs.read_file(deleted_uri, ctx=ctx)
-            content = content_result.content
+            content = await viking_fs.read_file(deleted_uri, ctx=ctx)
         except (FileNotFoundError, NotFoundError):
             continue
         if not content:

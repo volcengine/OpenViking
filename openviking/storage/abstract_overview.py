@@ -627,6 +627,11 @@ async def write_abstract_overview(
             if abstract is not None
             else None
         )
+        if isinstance(current_overview, bytes):
+            current_overview = current_overview.decode("utf-8")
+        if isinstance(current_abstract, bytes):
+            current_abstract = current_abstract.decode("utf-8")
+
         if rendered_overview is None and current_overview is not None:
             await viking_fs.rm(overview_uri, ctx=ctx, lease_ref=sidecar_lease, no_vector=True)
         elif rendered_overview is not None and current_overview != rendered_overview:
@@ -650,12 +655,12 @@ async def write_abstract_overview(
 
 async def read_sidecar_if_exists(
     viking_fs: Any, uri: str, ctx: Optional[RequestContext]
-) -> str | None:
+) -> str | bytes | None:
     read_file = getattr(viking_fs, "read_file", None)
     if read_file is None:
         return None
     try:
-        return (await read_file(uri, ctx=ctx)).content
+        return await read_file(uri, ctx=ctx)
     except KeyError:
         # Lightweight storage doubles commonly expose an in-memory mapping and
         # use KeyError for a missing optional sidecar. Production backends use

@@ -178,13 +178,11 @@ async def test_agent_directories_are_shared_within_account(fs, actor_ctx):
             "viking://agent/tools",
             "viking://agent/workflows",
         ]
-        assert (
-            await fs.read_file("viking://agent/skills/demo/SKILL.md", ctx=ctx)
-        ).content == "shared skill"
+        assert await fs.read_file("viking://agent/skills/demo/SKILL.md", ctx=ctx) == "shared skill"
         await fs.write_file("viking://agent/workflows/daily.md", "updated workflow", ctx=ctx)
         assert (
-            await fs.read_file("viking://agent/workflows/daily.md", ctx=ctx)
-        ).content == "updated workflow"
+            await fs.read_file("viking://agent/workflows/daily.md", ctx=ctx) == "updated workflow"
+        )
 
     other_account = replace(actor_ctx, user=UserIdentifier("other-acct", "support_bot"))
     with pytest.raises(NotFoundError):

@@ -153,7 +153,6 @@ async def test_search_endpoints_inline_visible_content_when_requested(
         {**hit, "content": sample_markdown_file.read_text()}
     ]
     if endpoint == "find":
-        # Content-only reads reuse the ACL check and do not request version metadata.
         assert stat_spy.await_count == 0
         assert scroll_spy.await_count == 0
 

@@ -5,7 +5,6 @@
 //! tree in memory here. This module owns the reconstruction algorithm so that
 //! `mod.rs` only keeps routing and the `FileSystem` trait implementation.
 
-use crate::core::types::system_time_millis;
 use std::collections::HashSet;
 use std::time::SystemTime;
 
@@ -39,7 +38,7 @@ where
     F: Fn(&str) -> String,
 {
     let mut seen_dirs: HashSet<String> = HashSet::new();
-    let mut entries: Vec<(String, bool, u64, SystemTime, u64)> = Vec::new();
+    let mut entries: Vec<(String, bool, u64, SystemTime)> = Vec::new();
 
     for obj in objects {
         let raw_path = key_to_path(&obj.key);
@@ -55,18 +54,11 @@ where
                 continue;
             }
             if seen_dirs.insert(dir_path.clone()) {
-                let now = SystemTime::now();
-                entries.push((dir_path, true, 0, now, system_time_millis(now)));
+                entries.push((dir_path, true, 0, SystemTime::now()));
             }
         } else {
             let file_path = raw_path;
-            entries.push((
-                file_path.clone(),
-                false,
-                obj.size as u64,
-                obj.last_modified,
-                obj.timestamp_version,
-            ));
+            entries.push((file_path.clone(), false, obj.size as u64, obj.last_modified));
 
             // Recover intermediate directories *below the query root* from the
             // file's query-root-relative path. Using the relative path (instead
@@ -78,16 +70,15 @@ where
             for i in 1..rel_parts.len() {
                 let dir_path = format!("{}/{}", base, rel_parts[..i].join("/"));
                 if seen_dirs.insert(dir_path.clone()) {
-                    let now = SystemTime::now();
-                    entries.push((dir_path, true, 0, now, system_time_millis(now)));
+                    entries.push((dir_path, true, 0, SystemTime::now()));
                 }
             }
         }
     }
 
-    let mut filtered: Vec<&(String, bool, u64, SystemTime, u64)> = Vec::new();
+    let mut filtered: Vec<&(String, bool, u64, SystemTime)> = Vec::new();
     for entry in &entries {
-        let (path, is_dir, _size, _mod_time, _timestamp_version) = entry;
+        let (path, is_dir, _size, _mod_time) = entry;
         let name = s3_file_name(path);
 
         if !*is_dir && name.starts_with('.') && !show_hidden {
@@ -136,21 +127,20 @@ where
     });
 
     let mut result = Vec::new();
-    for (path, is_dir, size, mod_time, timestamp_version) in filtered {
+    for (path, is_dir, size, mod_time) in filtered {
         let rel_path = relative_match_file(query_root, path);
         let name = s3_file_name(path);
 
         result.push(TreeEntry {
             path: path.clone(),
             rel_path,
-            info: FileInfo::new(
+            info: FileInfo {
                 name,
-                *size,
-                if *is_dir { 0o755 } else { 0o644 },
-                *mod_time,
-                *timestamp_version,
-                *is_dir,
-            ),
+                size: *size,
+                mode: if *is_dir { 0o755 } else { 0o644 },
+                mod_time: *mod_time,
+                is_dir: *is_dir,
+            },
             extra: std::collections::HashMap::new(),
         });
     }
@@ -213,29 +203,12 @@ mod tests {
             key: key.to_string(),
             size,
             last_modified: std::time::SystemTime::now(),
-            timestamp_version: 1_700_000_000_123,
             is_dir_marker,
         }
     }
 
     fn identity_key_to_path(key: &str) -> String {
         format!("/{}", key)
-    }
-
-    #[test]
-    fn test_build_tree_entries_preserves_timestamp_version() {
-        let mut object = make_meta("root/file.txt", 1, false);
-        object.last_modified =
-            SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-        let entries = build_tree_entries_from_flat_listing(
-            "/root",
-            &[object],
-            false,
-            None,
-            identity_key_to_path,
-        )
-        .unwrap();
-        assert_eq!(entries[0].info.timestamp_version, 1_700_000_000_123);
     }
 
     #[test]

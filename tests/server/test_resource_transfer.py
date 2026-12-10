@@ -79,8 +79,8 @@ async def test_resource_transfer_http_copy_and_move_preserves_file_contents(
             headers={"X-OpenViking-User": "publisher"},
         )
         assert copy_response.status_code == 200, copy_response.text
-        assert (await service.fs.read(f"{source}/{child}", ctx=ctx)).content == content
-        assert (await service.fs.read(f"{copied}/{child}", ctx=ctx)).content == content
+        assert await service.fs.read(f"{source}/{child}", ctx=ctx) == content
+        assert await service.fs.read(f"{copied}/{child}", ctx=ctx) == content
 
         move_response = await client.post(
             "/api/v1/resources/mv",
@@ -91,8 +91,8 @@ async def test_resource_transfer_http_copy_and_move_preserves_file_contents(
     assert move_response.status_code == 200, move_response.text
     with pytest.raises(NotFoundError):
         await service.fs.stat(copied, ctx=ctx)
-    assert (await service.fs.read(f"{moved}/{child}", ctx=ctx)).content == content
-    assert (await service.fs.read(f"{source}/{child}", ctx=ctx)).content == content
+    assert await service.fs.read(f"{moved}/{child}", ctx=ctx) == content
+    assert await service.fs.read(f"{source}/{child}", ctx=ctx) == content
     copies = {row["uri"]: row for row in rows if row.get("operation") == "copy"}
     assert {uri: row["change_type"] for uri, row in copies.items()} == {
         f"{copied}/{child}": "modified",

@@ -410,7 +410,7 @@ class DirectoryInitializer:
                 elif isinstance(raw, BaseException):
                     raise raw
                 else:
-                    contents[name] = body_for_preview(raw.content)
+                    contents[name] = body_for_preview(raw)
         except AbstractOverviewFormatError as exc:
             logger.info(
                 "directory metadata invalid; preserving existing contents uri=%s account_id=%s error_type=%s",

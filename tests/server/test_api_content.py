@@ -18,7 +18,6 @@ from openviking.server.routers.content import (
     batch_write,
 )
 from openviking.service.task_tracker import get_task_tracker
-from openviking_cli.client.http import AsyncHTTPClient
 from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_api_resources import _wait_task_terminal
@@ -225,8 +224,8 @@ async def test_read_memory_uses_visible_projection_and_raw_bypasses_it(
     assert full.status_code == 200
     assert full.json()["result"] == raw_content
     assert full.json()["meta"] == raw.json()["meta"]
-    assert (await service.fs.read(uri, ctx)).content == raw_content
-    assert (await service.fs.read_visible(uri, ctx)).content == "line one\nline two"
+    assert await service.fs.read(uri, ctx) == raw_content
+    assert await service.fs.read_visible(uri, ctx) == "line one\nline two"
     live_read.assert_not_awaited()
 
     live = await client.get("/api/v1/content/read", params={"uri": uri, "with_meta": True})
@@ -236,49 +235,8 @@ async def test_read_memory_uses_visible_projection_and_raw_bypasses_it(
     live_read.assert_awaited_once()
 
 
-async def test_sdk_read_keeps_string_result_with_timestamp_version(client, service):
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
-    uri = "viking://resources/versioned-read.md"
-    await service.viking_fs.write_file(uri, "first\nsecond\n", ctx=ctx)
-    sdk = AsyncHTTPClient(url="http://testserver", profile_enabled=False)
-    sdk._http = client
-    sdk._owns_http = False
-    assert await sdk.read(uri) == "first\nsecond\n"
-    assert await sdk.read(uri, offset=1, limit=1) == "second\n"
-    assert await sdk.read_raw(uri) == "first\nsecond\n"
-    metadata = await sdk.stat(uri)
-    assert isinstance(metadata["timestamp_version"], int)
-    assert metadata["timestamp_version"] > 0
-    result = await sdk.read(uri, offset=1, limit=1, with_meta=True)
-    assert result.content == "second\n"
-    assert result.meta["timestamp_version"] == metadata["timestamp_version"]
-    await sdk.write(
-        uri,
-        "updated\n",
-        options={
-            "expected_timestamp_version": result.meta["timestamp_version"],
-            "defer_processing": True,
-        },
-    )
-    assert await sdk.read(uri) == "updated\n"
 
 
-async def test_read_directory_uri_returns_invalid_argument(client_with_resource):
-    client, uri = client_with_resource
-
-    resp = await client.get("/api/v1/content/read", params={"uri": uri})
-
-    assert resp.status_code == 400
-    body = resp.json()
-    assert body["status"] == "error"
-    assert body["error"]["code"] == "INVALID_ARGUMENT"
-    assert "Directory URI is not readable as a file" in body["error"]["message"]
-    assert "List it first, then read a file URI." in body["error"]["message"]
-    assert body["error"]["details"] == {
-        "resource": uri,
-        "expected": "file",
-        "actual": "directory",
-    }
 
 
 @pytest.mark.parametrize("uri", ["viking://temp/generated", "viking://queue/tasks"])
@@ -367,8 +325,7 @@ async def test_directory_index_preserves_summaries_and_tags(client, service):
     assert seeded.json()["result"]["indexed_levels"] == [0]
     await service.fs.write(f"{uri}/child/note.md", "Content", ctx=ctx, wait=True)
     await service.resources.wait_processed()
-    original_result = await service.viking_fs.read_file(f"{uri}/.abstract.md", ctx=ctx)
-    original = original_result.content
+    original = await service.viking_fs.read_file(f"{uri}/.abstract.md", ctx=ctx)
     await service.fs.set_tags(uri, ["team=search"], mode="append", recursive=False, ctx=ctx)
     tagging = await service.fs.ensure_compile_target(uri, ctx)
     await get_task_tracker().wait(
@@ -380,8 +337,8 @@ async def test_directory_index_preserves_summaries_and_tags(client, service):
     )
     assert repeated.status_code == 200, repeated.text
     assert repeated.json()["result"]["created_abstract"] is False
-    assert (await service.viking_fs.read_file(f"{uri}/.abstract.md", ctx=ctx)).content == original
-    assert (await service.fs.read(f"{uri}/child/note.md", ctx)).content == "Content"
+    assert await service.viking_fs.read_file(f"{uri}/.abstract.md", ctx=ctx) == original
+    assert await service.fs.read(f"{uri}/child/note.md", ctx) == "Content"
     records = await service.vikingdb_manager.filter(
         filter=PathScope("uri", uri), output_fields=["uri", "level", "search_tags"], ctx=ctx
     )

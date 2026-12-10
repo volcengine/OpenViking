@@ -16,7 +16,6 @@ from openviking.service.resource_memory_link_service import (
 )
 from openviking.session.memory.dataclass import MemoryFile
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
-from openviking.storage.read_result import ReadResult
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -29,7 +28,7 @@ class _FakeVikingFS:
 
     async def read_file(self, uri, ctx=None):
         self.read_calls.append(uri)
-        return ReadResult(self.store[uri])
+        return self.store[uri]
 
     async def write_file(self, uri, content, ctx=None):
         self.store[uri] = content
@@ -329,7 +328,9 @@ async def test_on_resource_added_reuses_same_reason_session(request_context):
     await entered.wait()
     second = asyncio.create_task(add_reason("fuji"))
     await asyncio.sleep(0)
-    worker = asyncio.create_task(asyncio.to_thread(lambda: asyncio.run(add_from_other_queue())))
+    worker = asyncio.create_task(
+        asyncio.to_thread(lambda: asyncio.run(add_from_other_queue()))
+    )
     try:
         assert await asyncio.to_thread(worker_waiting.wait, 3)
         assert len(session_service.got) == 1

@@ -889,8 +889,7 @@ class ContentWriteCoordinator:
                         and uri.lower().endswith(".md")
                     ):
                         continue
-                    previous_content_result = await self._viking_fs.read_file(uri, ctx=ctx)
-                    previous_content = previous_content_result.content
+                    previous_content = await self._viking_fs.read_file(uri, ctx=ctx)
                     edited = operation["content"]
                     edited_bytes = edited.encode("utf-8") if isinstance(edited, str) else edited
                     (
@@ -1822,8 +1821,7 @@ class ContentWriteCoordinator:
             uri = operation["uri"]
             existing_raw: str | bytes | None = None
             if write_mode == "append" and existed:
-                existing_raw_result = await self._viking_fs.read_file(uri, ctx=ctx)
-                existing_raw = existing_raw_result.content
+                existing_raw = await self._viking_fs.read_file(uri, ctx=ctx)
             final_bytes = await self._render_final_bytes(
                 uri,
                 operation["content"],
@@ -2157,8 +2155,7 @@ class ContentWriteCoordinator:
                 and target_preexisting
             )
             if (mode == "append" or resolve_conflicts) and target_preexisting:
-                previous_content_result = await self._viking_fs.read_file(uri, ctx=ctx)
-                previous_content = previous_content_result.content
+                previous_content = await self._viking_fs.read_file(uri, ctx=ctx)
             if resolve_conflicts:
                 edited_bytes = content.encode("utf-8") if isinstance(content, str) else content
                 resolved_bytes, ingest_options, conflict_tags = self._resolve_conflict_edit(
@@ -2397,8 +2394,7 @@ class ContentWriteCoordinator:
             await self._classify_locked_write_target(
                 uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version, lease_ref=lease
             )
-            previous_content_result = await self._viking_fs.read_file(uri, ctx=ctx)
-            previous_content = previous_content_result.content
+            previous_content = await self._viking_fs.read_file(uri, ctx=ctx)
             await self._commit_content(
                 [uri],
                 lease,
@@ -2494,7 +2490,7 @@ class ContentWriteCoordinator:
 
         async def read_if_exists(uri: str) -> Optional[str]:
             try:
-                return (await self._viking_fs.read_file(uri, ctx=ctx)).content
+                return await self._viking_fs.read_file(uri, ctx=ctx)
             except Exception as exc:
                 if self._is_not_found(exc):
                     return None
@@ -2809,24 +2805,21 @@ class ContentWriteCoordinator:
             # to the same explicit materialization state as single-file write.
             is_new_file = mode == "create"
         if is_abstract_overview_uri(uri) and existing_raw is None:
-            existing_raw_result = await self._viking_fs.read_file(uri, ctx=ctx)
-            existing_raw = existing_raw_result.content
+            existing_raw = await self._viking_fs.read_file(uri, ctx=ctx)
         elif (
             context_type_for_uri(uri) == "memory"
             and not is_new_file
             and mode in {"replace", "append"}
             and existing_raw is None
         ):
-            existing_raw_result = await self._viking_fs.read_file(uri, ctx=ctx)
-            existing_raw = existing_raw_result.content
+            existing_raw = await self._viking_fs.read_file(uri, ctx=ctx)
         elif (
             context_type_for_uri(uri) != "memory"
             and not is_abstract_overview_uri(uri)
             and mode == "append"
             and existing_raw is None
         ):
-            existing_raw_result = await self._viking_fs.read_file(uri, ctx=ctx)
-            existing_raw = existing_raw_result.content
+            existing_raw = await self._viking_fs.read_file(uri, ctx=ctx)
         final_bytes = await self._render_final_bytes(
             uri,
             content,

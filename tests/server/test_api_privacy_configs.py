@@ -407,7 +407,7 @@ async def test_privacy_scan_is_dry_run_by_default_and_fix_rewrites_content(
     assert report["limits"]["max_concurrent_scans_per_process"] == 1
     assert report["scanned_bytes"] > 0
     assert secret not in str(report)
-    assert secret in (await service.viking_fs.read_file(uri, ctx=ctx)).content
+    assert secret in await service.viking_fs.read_file(uri, ctx=ctx)
 
     fixed = await client.post(
         "/api/v1/privacy-configs/scan",
@@ -416,8 +416,7 @@ async def test_privacy_scan_is_dry_run_by_default_and_fix_rewrites_content(
     assert fixed.status_code == 200, fixed.text
     fixed_report = fixed.json()["result"]
     assert fixed_report["repaired_files"] == 1
-    stored_result = await service.viking_fs.read_file(uri, ctx=ctx)
-    stored = stored_result.content
+    stored = await service.viking_fs.read_file(uri, ctx=ctx)
     reference = build_privacy_field_reference(owner, "credential", "legacy-service", "custom_field")
     assert yaml.safe_load(stored) == {
         "display": reference,
@@ -471,8 +470,7 @@ Use no credentials yet.
     report = fixed.json()["result"]
     assert report["repaired_files"] == 1
     assert report["reindex"]
-    stored_result = await service.viking_fs.read_file(skill_uri, ctx=ctx)
-    stored = stored_result.content
+    stored = await service.viking_fs.read_file(skill_uri, ctx=ctx)
     assert secret not in stored
     assert (
         build_privacy_field_reference(

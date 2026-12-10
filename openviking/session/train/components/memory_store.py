@@ -50,7 +50,7 @@ class ExperienceSetLoader:
             if uri.endswith("/.overview.md") or uri.endswith("/.abstract.md"):
                 continue
 
-            raw = (await viking_fs.read_file(uri, ctx=ctx)).content or ""
+            raw = await viking_fs.read_file(uri, ctx=ctx) or ""
             mf = MemoryFileUtils.read(raw, uri=uri)
             fields = dict(mf.extra_fields or {})
             policy_name = str(fields.get("experience_name") or name.removesuffix(".md"))
@@ -135,8 +135,7 @@ class SkillSetLoader:
 
             skill_md_uri = f"{dir_uri.rstrip('/')}/SKILL.md"
             try:
-                raw_result = await viking_fs.read_file(skill_md_uri, ctx=ctx)
-                raw = raw_result.content
+                raw = await viking_fs.read_file(skill_md_uri, ctx=ctx)
             except Exception:
                 continue
             if not raw:

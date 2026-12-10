@@ -225,8 +225,8 @@ async def read(
             read_result = await service.fs.read_visible(
                 resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta
             )
-        result = read_result.content
-        meta = read_result.meta
+        result = read_result.content if with_meta else read_result
+        meta = read_result.meta if with_meta else None
         if not raw:
             if offset == 0 and limit == -1:
                 live_result = await service.mcps.read_live_context(result, _ctx)

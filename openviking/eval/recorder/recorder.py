@@ -6,7 +6,6 @@ IO Recorder implementation for OpenViking evaluation.
 
 import json
 import threading
-from dataclasses import asdict, is_dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -91,8 +90,6 @@ class IORecorder:
         """Serialize response for JSON compatibility."""
         if response is None:
             return None
-        if is_dataclass(response) and not isinstance(response, type):
-            return self._serialize_response(asdict(response))
         if isinstance(response, bytes):
             return {"__bytes__": response.decode("utf-8", errors="replace")}
         if isinstance(response, dict):

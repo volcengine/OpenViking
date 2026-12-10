@@ -7,8 +7,6 @@ import threading
 from types import SimpleNamespace
 from typing import Any
 
-from openviking.storage.read_result import ReadResult
-
 
 class InMemoryAGFS:
     """Tiny synchronous AGFS fake for training integration tests."""
@@ -204,7 +202,7 @@ class InMemoryVikingFS:
         ]
 
     async def read_file(self, uri: str, ctx=None):
-        return ReadResult(self.files[uri])
+        return self.files[uri]
 
     async def write_file(self, uri: str, content: str, ctx=None):
         self.files[uri] = content

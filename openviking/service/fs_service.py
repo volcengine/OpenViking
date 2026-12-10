@@ -628,8 +628,7 @@ class FSService:
             existing = None
             if preserve_existing:
                 try:
-                    existing_result = await viking_fs.read_file(abstract_uri, ctx=ctx)
-                    existing = existing_result.content
+                    existing = await viking_fs.read_file(abstract_uri, ctx=ctx)
                 except Exception as exc:
                     if not is_not_found_error(exc):
                         raise
@@ -1382,7 +1381,7 @@ class FSService:
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
         reader = (
-            partial(viking_fs.read_file, with_meta=with_meta)
+            (partial(viking_fs.read_file, with_meta=True) if with_meta else viking_fs.read_file)
             if max_bytes is None
             else partial(viking_fs.read_file_bytes, max_bytes=max_bytes)
         )
@@ -1415,9 +1414,11 @@ class FSService:
             return await self._read_content(
                 legacy_uri, ctx, max_bytes=max_bytes, with_meta=with_meta
             )
-        if max_bytes is None:
+        if with_meta and max_bytes is None:
             return resolved_uri, content.content, content.meta
-        return resolved_uri, viking_fs._decode_bytes(content), None
+        if max_bytes is not None:
+            content = viking_fs._decode_bytes(content)
+        return resolved_uri, content, None
 
     async def read(
         self,
@@ -1427,7 +1428,7 @@ class FSService:
         limit: int = -1,
         *,
         with_meta: bool = False,
-    ) -> ReadResult:
+    ) -> str | ReadResult:
         """Read content with opt-in stored metadata and optional Privacy restoration."""
         uri = await self._resolve_uri(uri, ctx)
         ctx = self._ensure_initialized().authorize_read(ctx, [uri])
@@ -1463,10 +1464,11 @@ class FSService:
                 content = await restorer.restore_content(content, uri=resolved_uri)
 
         if offset == 0 and limit == -1:
-            return ReadResult(content, meta)
+            return ReadResult(content, meta) if with_meta else content
         lines = content.splitlines(keepends=True)
         sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
-        return ReadResult("".join(sliced), meta)
+        content = "".join(sliced)
+        return ReadResult(content, meta) if with_meta else content
 
     async def read_visible(
         self,
@@ -1478,7 +1480,7 @@ class FSService:
         with_meta: bool = False,
         user_settings: ResolvedPrivacyConfig | None = None,
         acl_checked: bool = False,
-    ) -> ReadResult:
+    ) -> str | ReadResult:
         """Read public content with opt-in metadata, hiding reserved memory metadata.
         Accepts a Viking URI or a 32-char hex vector record id.
         """
@@ -1514,10 +1516,11 @@ class FSService:
             ) from exc
         content = await self._make_content_visible(resolved_uri, content, ctx, settings=settings)
         if offset == 0 and limit == -1:
-            return ReadResult(content, meta)
+            return ReadResult(content, meta) if with_meta else content
         lines = content.splitlines(keepends=True)
         sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
-        return ReadResult("".join(sliced), meta)
+        content = "".join(sliced)
+        return ReadResult(content, meta) if with_meta else content
 
     async def read_visible_many(
         self,
@@ -1552,11 +1555,9 @@ class FSService:
         async def _read(uri: str) -> None:
             async with semaphore:
                 try:
-                    contents[uri] = (
-                        await self.read_visible(
-                            uri, ctx, user_settings=user_settings, acl_checked=acl_checked
-                        )
-                    ).content
+                    contents[uri] = await self.read_visible(
+                        uri, ctx, user_settings=user_settings, acl_checked=acl_checked
+                    )
                 except Exception:
                     pass
 
@@ -2053,9 +2054,7 @@ class FSService:
             "attrs": {"tags": tags},
         }
         if result["context_type"] == "memory" and not stat_result.get("isDir", False):
-            result["attrs"]["memory"] = self._clean_memory_attrs(
-                (await self.read(uri, ctx=ctx)).content
-            )
+            result["attrs"]["memory"] = self._clean_memory_attrs(await self.read(uri, ctx=ctx))
         return result
 
     @staticmethod
@@ -2169,8 +2168,7 @@ class FSService:
             names = [".abstract.md"] if require_abstract else [".abstract.md", ".overview.md"]
             for level, name in enumerate(names):
                 try:
-                    raw_result = await viking_fs.read_file(f"{uri}/{name}", ctx=ctx)
-                    raw = raw_result.content
+                    raw = await viking_fs.read_file(f"{uri}/{name}", ctx=ctx)
                 except Exception as exc:
                     if is_not_found_error(exc):
                         continue
@@ -2516,8 +2514,7 @@ class FSService:
                 return True
             for level, name in enumerate((".abstract.md", ".overview.md")):
                 try:
-                    raw_result = await viking_fs.read_file(f"{uri}/{name}", ctx=ctx)
-                    raw = raw_result.content
+                    raw = await viking_fs.read_file(f"{uri}/{name}", ctx=ctx)
                 except Exception as exc:
                     if not is_not_found_error(exc):
                         raise

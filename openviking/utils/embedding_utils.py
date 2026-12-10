@@ -40,7 +40,6 @@ from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.queuefs import get_queue_manager
 from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
 from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
-from openviking.storage.read_result import ReadResult
 from openviking.storage.resource_rnfv import NON_PORTABLE_VECTOR_RECORD_FIELDS
 from openviking.storage.viking_fs import LS_ALL_NODES, get_viking_fs
 from openviking.utils.embedding_input import truncate_embedding_input
@@ -361,8 +360,6 @@ async def _resolve_resource_content_type(
 
 def _coerce_text_file_content(raw: Any) -> str:
     """Coerce known text-file content returned by VikingFS into str."""
-    if isinstance(raw, ReadResult):
-        raw = raw.content
     if isinstance(raw, bytes):
         return _decode_text_bytes(raw)
     return raw or ""
@@ -865,13 +862,11 @@ async def index_resource(
     overview = ""
 
     if await viking_fs.exists(abstract_uri, ctx=ctx):
-        content_result = await viking_fs.read_file(abstract_uri, ctx=ctx)
-        content = content_result.content
+        content = await viking_fs.read_file(abstract_uri, ctx=ctx)
         abstract = content.decode("utf-8") if isinstance(content, bytes) else content
 
     if await viking_fs.exists(overview_uri, ctx=ctx):
-        content_result = await viking_fs.read_file(overview_uri, ctx=ctx)
-        content = content_result.content
+        content = await viking_fs.read_file(overview_uri, ctx=ctx)
         overview = content.decode("utf-8") if isinstance(content, bytes) else content
 
     if abstract or overview:

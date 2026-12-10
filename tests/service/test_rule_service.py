@@ -10,7 +10,7 @@ import yaml
 
 from openviking.server.identity import RequestContext, Role
 from openviking.server.resource_ingest import AddResourceRequest
-from openviking.service.fs_service import FSService, ReadResult
+from openviking.service.fs_service import FSService
 from openviking.service.rule_jev import RuleJevScore
 from openviking.service.rule_service import (
     MAX_SOURCE_CHARS,
@@ -180,9 +180,7 @@ async def test_load_rule_accepts_missing_applies_when():
     markdown = f"---\n{yaml.safe_dump(metadata, sort_keys=False)}---\n"
     service = RuleService()
     service.set_dependencies(
-        fs=SimpleNamespace(
-            read=AsyncMock(return_value=ReadResult(markdown, {"timestamp_version": 1700000000123}))
-        ),
+        fs=SimpleNamespace(read=AsyncMock(return_value=markdown)),
         resources=SimpleNamespace(),
         search=SimpleNamespace(),
         vlm_resolver=SimpleNamespace(),
@@ -228,7 +226,7 @@ class _FS:
     async def read(self, uri, ctx):
         if uri not in self.documents:
             raise NotFoundError(uri, "file")
-        return ReadResult(self.documents[uri], {"timestamp_version": 1700000000123})
+        return self.documents[uri]
 
     async def batch_write(self, **kwargs):
         self.batch = kwargs
@@ -251,7 +249,7 @@ class _CleanupFS:
     async def read(self, uri, ctx):
         if uri not in self.documents:
             raise NotFoundError(uri, "file")
-        return ReadResult(self.documents[uri], {"timestamp_version": 1700000000123})
+        return self.documents[uri]
 
     async def batch_write(self, **kwargs):
         for operation in kwargs["operations"]:
@@ -2498,9 +2496,7 @@ async def test_recall_reports_corrupt_scenario_instead_of_silently_omitting_it()
     fs = SimpleNamespace(
         stat=AsyncMock(return_value={}),
         glob=AsyncMock(return_value={"matches": [uri]}),
-        read=AsyncMock(
-            return_value=ReadResult("invalid metadata", {"timestamp_version": 1700000000123})
-        ),
+        read=AsyncMock(return_value="invalid metadata"),
     )
     service = RuleService()
     service.set_dependencies(

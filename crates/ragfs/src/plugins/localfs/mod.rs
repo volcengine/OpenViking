@@ -3,7 +3,6 @@
 //! This plugin mounts a local directory into RAGFS virtual file system,
 //! providing direct access to local files and directories.
 
-use crate::core::types::system_time_millis;
 use async_trait::async_trait;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -974,10 +973,6 @@ impl FileSystem for LocalFileSystem {
 
                 let name = entry.file_name().to_string_lossy().to_string();
                 let mode = if metadata.is_dir() { 0o755 } else { 0o644 };
-                let timestamp_version = metadata
-                    .modified()
-                    .map(system_time_millis)
-                    .unwrap_or_default();
                 let mod_time = metadata
                     .modified()
                     .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
@@ -987,7 +982,6 @@ impl FileSystem for LocalFileSystem {
                     metadata.len(),
                     mode,
                     mod_time,
-                    timestamp_version,
                     metadata.is_dir(),
                 ));
             }
@@ -1022,10 +1016,6 @@ impl FileSystem for LocalFileSystem {
                 .to_string_lossy()
                 .to_string();
             let mode = if metadata.is_dir() { 0o755 } else { 0o644 };
-            let timestamp_version = metadata
-                .modified()
-                .map(system_time_millis)
-                .unwrap_or_default();
             let mod_time = metadata
                 .modified()
                 .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
@@ -1035,7 +1025,6 @@ impl FileSystem for LocalFileSystem {
                 metadata.len(),
                 mode,
                 mod_time,
-                timestamp_version,
                 metadata.is_dir(),
             ))
         })

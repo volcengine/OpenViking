@@ -65,7 +65,7 @@ async def test_sdk_add_resource(http_client, tmp_path):
     acl = await service.fs.get_acl(result["root_uri"], ctx=creator)
     assert acl["acl_mode"] == "inherit"
     assert acl["direct_entries"] == []
-    content = (await service.fs.read(result["root_uri"] + "/sdk_sample.md", ctx=creator)).content
+    content = await service.fs.read(result["root_uri"] + "/sdk_sample.md", ctx=creator)
     assert content == SAMPLE_MD_CONTENT
 
 

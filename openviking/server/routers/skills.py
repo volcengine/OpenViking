@@ -162,7 +162,7 @@ async def _list_skills_from_root(
         if not await _entry_looks_like_skill(service, ctx, entry):
             continue
         summary = _skill_summary_from_entry(entry)
-        history = await read_skill_history(service.viking_fs, ctx, summary["root_uri"])
+        history = await read_skill_history(service.fs, ctx, summary["root_uri"])
         summary.update(skill_history_summary(history))
         results.append(summary)
     return results
@@ -501,7 +501,7 @@ async def _read_skill_detail(
             or (level is None and include_content is not False)
         )
         content = (
-            (await service.fs.read(_skill_md_uri(root_uri), ctx=ctx)).content
+            await service.fs.read(_skill_md_uri(root_uri), ctx=ctx)
             if show_content or not meta
             else ""
         )
@@ -515,9 +515,7 @@ async def _read_skill_detail(
             result["content"] = content
             result["content_sha256"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
             if include_integrity:
-                visible_content = (
-                    await service.fs.read_visible(_skill_md_uri(root_uri), ctx=ctx)
-                ).content
+                visible_content = await service.fs.read_visible(_skill_md_uri(root_uri), ctx=ctx)
                 result["visible_content_sha256"] = hashlib.sha256(
                     visible_content.encode("utf-8")
                 ).hexdigest()
@@ -535,7 +533,7 @@ async def _read_skill_detail(
                 result["revision"] = revision
         if include_source:
             result["source"] = await read_skill_source_metadata(service, ctx, root_uri)
-        history = await read_skill_history(service.viking_fs, ctx, root_uri)
+        history = await read_skill_history(service.fs, ctx, root_uri)
         result.update(skill_history_summary(history))
         result["history"] = (history or {}).get("events", [])
         return result
@@ -721,7 +719,7 @@ async def get_skill_audit(
         ]
     )
     for root_uri in candidate_roots:
-        history = await read_skill_history(service.viking_fs, _ctx, root_uri)
+        history = await read_skill_history(service.fs, _ctx, root_uri)
         if history is not None:
             result = dict(history)
             result["events"] = history["events"][-limit:]
@@ -987,10 +985,10 @@ async def delete_skill(
     """Remove one installed agent skill."""
     service = get_service()
     root_uri = await _require_skill(service, _ctx, skill_name, target_uri)
-    before_hash = await skill_package_hash(service.viking_fs, _ctx, root_uri)
+    before_hash = await skill_package_hash(service.fs, _ctx, root_uri)
     result = await service.fs.rm(root_uri, ctx=_ctx, recursive=True)
     history = await record_skill_change(
-        service.viking_fs,
+        service.fs,
         _ctx,
         root_uri,
         operation="delete",

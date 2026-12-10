@@ -122,9 +122,6 @@ ov tree viking://resources -L 2
 ov read viking://resources/...
 # Read lines 11 through 15 (zero-based offset; limit -1 reads to the end)
 ov read viking://resources/... --offset 10 --limit 5
-ov read viking://resources/... --with-meta -o json
-# Guard a write with meta.timestamp_version returned above.
-ov write viking://resources/... --content "Updated." --expected-timestamp-version 1796601600123
 
 # Retrieve context
 ov find "what is openviking"

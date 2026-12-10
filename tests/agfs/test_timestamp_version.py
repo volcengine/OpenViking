@@ -3,7 +3,6 @@
 
 import os
 
-from openviking.pyagfs import AsyncAGFSClient
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.session.user_id import UserIdentifier
@@ -32,12 +31,5 @@ async def test_local_binding_exposes_milliseconds_and_opt_in_read(tmp_path, ragf
         assert result.content == "first\nsecond\n"
         assert result.meta["timestamp_version"] == expected_version
 
-        await AsyncAGFSClient(client).write(path, b"updated")
-        updated_ns = timestamp_ns + 2_000_000
-        os.utime(disk_path, ns=(updated_ns, updated_ns))
-        result = await fs.read_file("viking://resources/file.md", ctx=ctx, with_meta=True)
-        assert result.content == "updated"
-        assert result.meta["timestamp_version"] == disk_path.stat().st_mtime_ns // 1_000_000
-        assert result.meta["timestamp_version"] > expected_version
     finally:
         client.close()

@@ -52,7 +52,7 @@ async def test_cleanup_reserved_target_removes_only_empty_directory(watch_vfs):
             await watch_vfs._async_agfs.pathlock_release(lock)
 
     assert not await watch_vfs.exists(empty, ctx=ctx)
-    assert (await watch_vfs.read_file(document, ctx=ctx)).content == "keep these contents"
+    assert await watch_vfs.read_file(document, ctx=ctx) == "keep these contents"
 
 
 @pytest.mark.asyncio

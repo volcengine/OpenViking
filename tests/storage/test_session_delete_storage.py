@@ -206,7 +206,7 @@ async def test_ttl_recycles_under_native_tree_lease_and_retries_failed_deletion(
             )
         )
         assert (await engine.recycle_due(request)).deleted == 0
-        assert (await fs.read_file(event + "/event.md", ctx=ctx)).content == "historical event"
+        assert await fs.read_file(event + "/event.md", ctx=ctx) == "historical event"
         monkeypatch.setattr(
             "openviking.ttl.runtime.time.time_ns", lambda: engine._recycle_after_ms * 1_000_000
         )
@@ -222,7 +222,7 @@ async def test_ttl_recycles_under_native_tree_lease_and_retries_failed_deletion(
         assert failed.failed == 1 and failed.skipped >= 1
         assert await cache_runtime.redis.zscore(prefix + "sessions", session) > 1
         assert await cache_runtime.redis.zscore(prefix + "user_events", event) == event_score
-        assert (await fs.read_file(event + "/event.md", ctx=ctx)).content == "historical event"
+        assert await fs.read_file(event + "/event.md", ctx=ctx) == "historical event"
         assert (await fs._async_agfs.pathlock_observe())["active_locks"] == 0
 
         vectors.delete_uris.side_effect = None
@@ -231,9 +231,7 @@ async def test_ttl_recycles_under_native_tree_lease_and_retries_failed_deletion(
         with pytest.raises(NotFoundError):
             await fs.stat(event, ctx=ctx)
         assert await cache_runtime.redis.zscore(prefix + "user_events", event) is None
-        assert (
-            await fs.read_file(session + "/messages.jsonl", ctx=ctx)
-        ).content == "recent message"
+        assert await fs.read_file(session + "/messages.jsonl", ctx=ctx) == "recent message"
         assert (await fs._async_agfs.pathlock_observe())["active_locks"] == 0
     finally:
         await engine.aclose()

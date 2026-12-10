@@ -220,7 +220,7 @@ def _collect_source_trajectories(
         exp_uri = _entry_uri(entry)
         if not exp_uri:
             continue
-        raw = run_async(service.fs.read(exp_uri, ctx=ctx)).content or ""
+        raw = run_async(service.fs.read(exp_uri, ctx=ctx)) or ""
         mf = MemoryFileUtils.read(raw) if raw else None
         if not mf:
             continue

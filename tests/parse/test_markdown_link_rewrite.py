@@ -12,7 +12,6 @@ from openviking.parse.output import LocalParseOutputStore
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.parsers.directory import DirectoryParser
 from openviking.parse.parsers.markdown import MarkdownParser, _RewriteContext
-from openviking.storage.read_result import ReadResult
 
 
 @pytest.mark.asyncio
@@ -327,7 +326,7 @@ class FakeVikingFS:
         if uri not in self.files:
             raise FileNotFoundError(uri)
         data = self.files[uri]
-        return ReadResult(data.decode("utf-8") if isinstance(data, bytes) else data)
+        return data.decode("utf-8") if isinstance(data, bytes) else data
 
     async def glob(self, pattern, uri="", **kw):
         # Mirror VikingFS.glob enough for _ingest_local_images, which only ever asks

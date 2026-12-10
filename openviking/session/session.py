@@ -588,10 +588,9 @@ class Session:
         """
         self._loaded = False
         try:
-            content_result = await self._viking_fs.read_file(
+            content = await self._viking_fs.read_file(
                 f"{self._session_uri}/messages.jsonl", ctx=self.ctx
             )
-            content = content_result.content
         except Exception as exc:
             if not _is_storage_not_found(exc):
                 raise
@@ -605,10 +604,9 @@ class Session:
         """Restore persisted metadata, including supported pre-meta sessions."""
         found = True
         try:
-            meta_content_result = await self._viking_fs.read_file(
+            meta_content = await self._viking_fs.read_file(
                 f"{self._session_uri}/.meta.json", ctx=self.ctx
             )
-            meta_content = meta_content_result.content
             self._meta = SessionMeta.from_dict(json.loads(meta_content))
             self._compression.compression_index = max(0, int(self._meta.commit_count))
             self._stats.compression_count = self._compression.compression_index
@@ -660,9 +658,7 @@ class Session:
         """
 
         async def read() -> str:
-            return (
-                await self._viking_fs.read_file(f"{self._session_uri}/.meta.json", ctx=self.ctx)
-            ).content
+            return await self._viking_fs.read_file(f"{self._session_uri}/.meta.json", ctx=self.ctx)
 
         def is_retryable(exc: Exception) -> bool:
             if isinstance(exc, (TimeoutError, ConnectionError)):
@@ -1216,10 +1212,7 @@ class Session:
         async with self._archive_meta_merge_lock:
             meta: Dict[str, Any] = {}
             try:
-                content_result = await self._viking_fs.read_file(
-                    f"{archive_uri}/.meta.json", ctx=self.ctx
-                )
-                content = content_result.content
+                content = await self._viking_fs.read_file(f"{archive_uri}/.meta.json", ctx=self.ctx)
                 parsed = json.loads(content)
                 if isinstance(parsed, dict):
                     meta = parsed
@@ -1314,10 +1307,7 @@ class Session:
         # replace registered privacy values. Retry callers read this back via
         # get_session_archive() instead of needing raw filesystem access.
         try:
-            stored_result = await self._viking_fs.read_file(
-                f"{archive_uri}/messages.jsonl", ctx=self.ctx
-            )
-            stored = stored_result.content
+            stored = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self.ctx)
             phase1["messages_sha256"] = hashlib.sha256(stored.encode("utf-8")).hexdigest()
         except Exception as exc:
             if not _is_storage_not_found(exc):
@@ -2061,8 +2051,7 @@ class Session:
         try:
             meta_uri = f"{msg.archive_uri}/.meta.json"
             try:
-                meta_raw_result = await fs.read_file(meta_uri, ctx=self.ctx)
-                meta_raw = meta_raw_result.content
+                meta_raw = await fs.read_file(meta_uri, ctx=self.ctx)
             except Exception as exc:
                 if _is_storage_not_found(exc):
                     raise FailedPreconditionError("Archive recovery metadata is missing") from exc
@@ -2081,10 +2070,7 @@ class Session:
                     raise FailedPreconditionError(
                         f"Recovery queue metadata does not match archive field {field_name}"
                     )
-            raw_messages_result = await fs.read_file(
-                f"{msg.archive_uri}/messages.jsonl", ctx=self.ctx
-            )
-            raw_messages = raw_messages_result.content
+            raw_messages = await fs.read_file(f"{msg.archive_uri}/messages.jsonl", ctx=self.ctx)
             actual_hash = hashlib.sha256(raw_messages.encode("utf-8")).hexdigest()
             if actual_hash != recovery.get("messages_sha256"):
                 raise FailedPreconditionError("Archive messages changed after recovery enqueue")
@@ -2092,8 +2078,7 @@ class Session:
                 return
             failed_uri = f"{msg.archive_uri}/.failed.json"
             try:
-                failed_raw_result = await fs.read_file(failed_uri, ctx=self.ctx)
-                failed_raw = failed_raw_result.content
+                failed_raw = await fs.read_file(failed_uri, ctx=self.ctx)
             except Exception as exc:
                 if not _is_storage_not_found(exc):
                     raise
@@ -2103,8 +2088,7 @@ class Session:
                 # activated; an unexplained missing marker is ambiguous.
                 backup_uri = f"{msg.archive_uri}/.failure-before-{msg.task_id}.json"
                 try:
-                    failed_raw_result = await fs.read_file(backup_uri, ctx=self.ctx)
-                    failed_raw = failed_raw_result.content
+                    failed_raw = await fs.read_file(backup_uri, ctx=self.ctx)
                 except Exception as backup_exc:
                     if _is_storage_not_found(backup_exc):
                         raise FailedPreconditionError(
@@ -2171,10 +2155,7 @@ class Session:
             if await fs.exists(f"{state.archive_uri}/.done", ctx=self.ctx):
                 raise FailedPreconditionError("Completed archives cannot be retried")
 
-            raw_messages_result = await fs.read_file(
-                f"{state.archive_uri}/messages.jsonl", ctx=self.ctx
-            )
-            raw_messages = raw_messages_result.content
+            raw_messages = await fs.read_file(f"{state.archive_uri}/messages.jsonl", ctx=self.ctx)
             actual_hash = hashlib.sha256(raw_messages.encode("utf-8")).hexdigest()
             if actual_hash != expected_hash:
                 raise FailedPreconditionError("Archive messages changed after recovery audit")
@@ -2313,10 +2294,7 @@ class Session:
             recovery_meta = dict(msg.recovery)
             recovery_meta["created_at"] = get_current_timestamp()
             if state.state == "failed":
-                failed_raw_result = await fs.read_file(
-                    f"{state.archive_uri}/.failed.json", ctx=self.ctx
-                )
-                failed_raw = failed_raw_result.content
+                failed_raw = await fs.read_file(f"{state.archive_uri}/.failed.json", ctx=self.ctx)
                 recovery_meta["failed_sha256"] = hashlib.sha256(
                     failed_raw.encode("utf-8")
                 ).hexdigest()
@@ -2430,10 +2408,9 @@ class Session:
             return True
 
         try:
-            failed_result = await self._viking_fs.read_file(
-                f"{msg.archive_uri}/.failed.json", ctx=self.ctx
+            failed = json.loads(
+                await self._viking_fs.read_file(f"{msg.archive_uri}/.failed.json", ctx=self.ctx)
             )
-            failed = json.loads(failed_result.content)
         except Exception as exc:
             if not _is_storage_not_found(exc):
                 raise
@@ -2448,11 +2425,12 @@ class Session:
 
         if not await self._ensure_phase1_ready(msg.archive_uri):
             try:
-                failed_result = await self._viking_fs.read_file(
-                    f"{msg.archive_uri}/.failed.json",
-                    ctx=self.ctx,
+                failed = json.loads(
+                    await self._viking_fs.read_file(
+                        f"{msg.archive_uri}/.failed.json",
+                        ctx=self.ctx,
+                    )
                 )
-                failed = json.loads(failed_result.content)
                 error = str(failed.get("error") or "session commit Phase 1 is not ready")
             except Exception:
                 error = "session commit Phase 1 is not ready"
@@ -2586,11 +2564,10 @@ class Session:
         previous_diff_raw = ""
         if self._viking_fs:
             try:
-                previous_diff_raw_result = await self._viking_fs.read_file(
+                previous_diff_raw = await self._viking_fs.read_file(
                     f"{archive_uri}/memory_diff.json",
                     ctx=self.ctx,
                 )
-                previous_diff_raw = previous_diff_raw_result.content
                 previous_diff = json.loads(previous_diff_raw or "{}")
                 if isinstance(previous_diff, dict):
                     memory_diffs.append(previous_diff)
@@ -2611,11 +2588,10 @@ class Session:
                 if not self._viking_fs:
                     return result
                 try:
-                    current_diff_raw_result = await self._viking_fs.read_file(
+                    current_diff_raw = await self._viking_fs.read_file(
                         f"{archive_uri}/memory_diff.json",
                         ctx=self.ctx,
                     )
-                    current_diff_raw = current_diff_raw_result.content
                     if current_diff_raw != previous_diff_raw:
                         current_diff = json.loads(current_diff_raw or "{}")
                         if isinstance(current_diff, dict):
@@ -2625,11 +2601,10 @@ class Session:
                                 ctx=self.ctx,
                                 memory_diffs=memory_diffs,
                             )
-                            previous_diff_raw_result = await self._viking_fs.read_file(
+                            previous_diff_raw = await self._viking_fs.read_file(
                                 f"{archive_uri}/memory_diff.json",
                                 ctx=self.ctx,
                             )
-                            previous_diff_raw = previous_diff_raw_result.content
                 except Exception as exc:
                     if not _is_storage_not_found(exc):
                         raise
@@ -3056,11 +3031,10 @@ class Session:
                         ):
                             memory_diff_uri = candidate_memory_diff_uri
                             try:
-                                raw_memory_diff_result = await self._viking_fs.read_file(
+                                raw_memory_diff = await self._viking_fs.read_file(
                                     candidate_memory_diff_uri,
                                     ctx=self.ctx,
                                 )
-                                raw_memory_diff = raw_memory_diff_result.content
                                 memory_diff = json.loads(raw_memory_diff or "{}")
                                 if isinstance(memory_diff, dict):
                                     skipped_memory_operations.extend(
@@ -3631,11 +3605,10 @@ class Session:
         """Read the authoritative root JSONL without silently dropping corrupt rows."""
         if not self._viking_fs:
             return list(self._messages)
-        content_result = await self._viking_fs.read_file(
+        content = await self._viking_fs.read_file(
             f"{self._session_uri}/messages.jsonl",
             ctx=self.ctx,
         )
-        content = content_result.content
         return self._parse_live_messages(content)
 
     @staticmethod

@@ -16,7 +16,6 @@ from openviking.session.memory.tools import (
     get_tool,
     memory_maintenance_notice,
 )
-from openviking.storage.read_result import ReadResult
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -42,7 +41,7 @@ class TestMemoryTools:
 
         class MockVikingFS:
             async def read_file(self, uri, ctx=None, **kwargs):
-                return ReadResult(
+                return (
                     "Gina values [emotional support](../../events/2023/03/23/mutual_business_support.md) "
                     "with Jon.\n\n"
                     "<!-- MEMORY_FIELDS\n"
@@ -94,7 +93,7 @@ class TestMemoryTools:
         class MockVikingFS:
             async def read_file(self, uri, ctx=None, **kwargs):
                 assert uri == canonical_uri
-                return ReadResult(
+                return (
                     'line1\nline2\nline3\n\n<!-- MEMORY_FIELDS\n{"memory_type": "experiences"}\n-->'
                 )
 
@@ -129,9 +128,7 @@ class TestMemoryTools:
 
         class MockVikingFS:
             async def read_file(self, uri, ctx=None, **kwargs):
-                return ReadResult(
-                    'line1\nline2\n\n<!-- MEMORY_FIELDS\n{"memory_type": "experiences"}\n-->'
-                )
+                return 'line1\nline2\n\n<!-- MEMORY_FIELDS\n{"memory_type": "experiences"}\n-->'
 
         tool_ctx = ToolContext(
             viking_fs=MockVikingFS(),
