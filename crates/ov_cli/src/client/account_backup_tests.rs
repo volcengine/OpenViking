@@ -117,4 +117,15 @@ async fn account_rejects_explicit_vector_options_before_http() {
             Err(Error::Client(message)) if message.contains("--include-vectors"))
         );
     }
+    for (conflict, vectors) in [
+        (Some("fail"), None),
+        (Some("overwrite"), None),
+        (Some("skip"), None),
+        (None, Some("auto")),
+    ] {
+        assert!(matches!(
+            client.restore_ovpack("missing.ovpack", Some("account"), conflict, vectors, true, false).await,
+            Err(Error::Client(message)) if message.contains("not valid for --type account")
+        ));
+    }
 }

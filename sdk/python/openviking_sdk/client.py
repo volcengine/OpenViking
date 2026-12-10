@@ -2620,7 +2620,7 @@ class AsyncHTTPClient:
         vector_mode: Optional[str] = None,
         type: Optional[str] = None,
     ) -> str:
-        """Restore a data/account package; full is reserved and returns UNIMPLEMENTED."""
+        """Restore serially to the same account; omit data options for account packages."""
         request_data: Dict[str, Any] = {}
         if type is not None:
             request_data["type"] = type

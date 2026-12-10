@@ -2214,6 +2214,11 @@ impl HttpClient {
         if backup_type == Some("full") {
             return Err(Error::Client("OVPack type full is not implemented".into()));
         }
+        if backup_type == Some("account") && (on_conflict.is_some() || vector_mode.is_some()) {
+            return Err(Error::Client(
+                "--on-conflict and --vector-mode are not valid for --type account".into(),
+            ));
+        }
         let mut body = serde_json::json!({});
         if let Some(backup_type) = backup_type {
             body["type"] = json!(backup_type);
