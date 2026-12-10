@@ -1064,7 +1064,7 @@ class FileStore(AccountStore):
             members = set(group.get("members", []))
             if members.issuperset(user_ids):
                 return True
-            group["members"] = sorted(members.union(user_ids))
+            groups[group_id] = {**group, "members": sorted(members.union(user_ids))}
             await self._replace_groups(account_id, account, groups, lease)
             return True
 
@@ -1076,7 +1076,7 @@ class FileStore(AccountStore):
             members = set(group.get("members", []))
             if members.isdisjoint(user_ids):
                 return False
-            group["members"] = sorted(members.difference(user_ids))
+            groups[group_id] = {**group, "members": sorted(members.difference(user_ids))}
             await self._replace_groups(account_id, account, groups, lease)
             return True
 
@@ -1168,6 +1168,9 @@ class FileStore(AccountStore):
         self, account_id: str, account: AccountInfo, groups: Dict[str, dict], lease: object
     ) -> None:
         await self._write_groups_json(account_id, groups, lease_ref=lease)
+        self._cache_groups(account_id, account, groups)
+
+    def _cache_groups(self, account_id: str, account: AccountInfo, groups: Dict[str, dict]) -> None:
         account.groups = groups
         account.groups_loaded = True
         self._rebuild_account_group_index(account_id)
@@ -1589,11 +1592,14 @@ class FileStore(AccountStore):
                     raise AlreadyExistsError(user_id, "user")
                 users[user_id] = {"role": role}
                 continue
+            if operation == "set_role":
+                role = validate_account_user_role(record["role"])
+            else:
+                uri = frozen_file_uri(user_id, record["path"])
             user = users.get(user_id)
             if user is None:
                 raise NotFoundError(user_id, "user")
             if operation == "set_role":
-                role = validate_account_user_role(record["role"])
                 if user.get("deletion"):
                     raise FailedPreconditionError("User deletion is in progress")
                 if user.get("role") == Role.GLOBAL:
@@ -1603,7 +1609,6 @@ class FileStore(AccountStore):
                 active_admins += int(role == Role.ADMIN) - int(user.get("role") == Role.ADMIN)
                 user["role"] = role
             else:
-                uri = frozen_file_uri(user_id, record["path"])
                 frozen = record["frozen"]
                 if frozen:
                     if user.get("deletion"):
@@ -1633,8 +1638,10 @@ class FileStore(AccountStore):
                         raise AlreadyExistsError(group_id, "group")
                     groups[group_id] = {"members": []}
                     continue
-                group = self._require_group(groups, group_id)
                 user_id = record["user_id"]
+                if error := validate_user_id(user_id):
+                    raise InvalidArgumentError(error)
+                group = self._require_group(groups, group_id)
                 members = set(group.get("members", []))
                 if operation == "add_member":
                     user = users.get(user_id)
@@ -1660,7 +1667,10 @@ class FileStore(AccountStore):
             await self._refresh_accounts_from_store_unlocked()
             account = self._require_account(account_id)
             async with self._locked_groups(account_id) as (groups, lease):
-                yield account, groups, lease
+                # Publish the persisted snapshot even on a no-op or failed update.
+                # Writers replace group entries in the copy until persistence succeeds.
+                self._cache_groups(account_id, account, groups)
+                yield account, groups.copy(), lease
 
     @asynccontextmanager
     async def _locked_groups(self, account_id: str):

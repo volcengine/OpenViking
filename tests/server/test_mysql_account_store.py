@@ -179,7 +179,7 @@ async def test_mysql_restore_batches_atomic_bounds_keys_and_last_admin(mysql_acc
             "set_frozen_file",
             [
                 {"user_id": "u002", "path": "settings/locked.md", "frozen": True},
-                {"user_id": "admin", "path": "settings/locked.md", "frozen": True},
+                {"user_id": "u001", "path": "settings/locked.md", "frozen": True},
             ],
         )
     assert await writer.get_frozen_files("acme", "u002") == ()
