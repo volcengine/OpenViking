@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { ErrorNotification } from '../../../shared/feedback/error-notification.js';
-import { useToast } from '../../../shared/primitives/toast/use-toast.js';
+import { useMessage } from '../../../shared/feedback/use-message.js';
 import { useValidationLifetime } from './use-validation-lifetime.js';
 import { focusError, focusInvalidAnswer } from './focus-error.js';
 import { InteractionActions } from './interaction-actions.js';
@@ -45,7 +45,7 @@ export function InteractionForm({
   progress?: ReactNode;
 }) {
   const id = useId();
-  const [toast, toastHolder] = useToast({ locale });
+  const [showMessage, toastHolder, clearMessages] = useMessage();
   const formRef = useRef<HTMLFormElement>(null);
   const { validationRequest, mounted } = useValidationLifetime();
   const composing = useRef(false);
@@ -63,7 +63,7 @@ export function InteractionForm({
     if (blocked) return;
     setFieldErrors((errors) => clearChangedErrors(errors, answer, value));
     setAnswer(value);
-    toast.clear();
+    clearMessages();
     setValidation((previous) =>
       clearChangedValidation(previous, answer, value),
     );
@@ -79,14 +79,14 @@ export function InteractionForm({
     const invalid = validateAnswer(request, answer);
     setValidation(invalid);
     if (invalid || !answer) {
-      toast.warning({
+      showMessage('warning', {
         id: 'validation',
         content: invalid ? labels[invalid] : labels.required,
       });
       focusInvalidAnswer(formRef.current, invalid);
       return;
     }
-    toast.clear();
+    clearMessages();
     inFlight.current = true;
     setPending(true);
     setSubmitError(undefined);

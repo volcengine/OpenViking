@@ -1,8 +1,9 @@
+import { mount } from './helpers/module-dom.mjs';
+import { waitForPopup } from './helpers/popup-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount } from './helpers/module-dom.mjs';
 
 const click = (node) => act(async () => node.click());
 const submit = (view) =>
@@ -165,7 +166,10 @@ test('schedule errors belong to the invalid field and clear on any value change'
     assertCleared(time);
     assert.equal(document.activeElement === weekday, true);
     await click(view.container.querySelector('input[value=none]'));
-    assert.equal(view.container.querySelector('[role=alert]') === null, true);
+    await waitForPopup(
+      () => !view.container.querySelector('[role=alert]'),
+      'Schedule errors clear when scheduling is disabled',
+    );
   } finally {
     await view.unmount();
   }

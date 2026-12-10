@@ -20,12 +20,15 @@ function response(call) {
 }
 function activeLevel(view) {
   return view.container.querySelector(
-    '.ov-file-preview__level[aria-selected="true"]',
+    '.ov-file-preview__levels [role="tab"][aria-selected="true"]',
   );
 }
 async function selectLevel(view, index) {
   await act(async () => {
-    view.container.querySelectorAll('.ov-file-preview__level')[index].click();
+    const tabs = view.container.querySelectorAll(
+      '.ov-file-preview__levels [role="tab"]',
+    );
+    tabs[index].click();
   });
   await settle();
 }

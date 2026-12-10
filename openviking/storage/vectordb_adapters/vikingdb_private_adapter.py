@@ -4,11 +4,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_clients import VIKINGDB_APIS, VikingDBClient
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
+from openviking.storage.vectordb.collection.vikingdb_item_collection import supports_item_catalog
 
 from .base import (
     VIKINGDB_STRING_FIELD_BYTE_LIMIT,
@@ -24,7 +25,9 @@ class VikingDBPrivateCollectionAdapter(CollectionAdapter):
     _STRING_FIELD_BYTE_LIMIT = VIKINGDB_STRING_FIELD_BYTE_LIMIT
     _TEXT_FIELD_BYTE_LIMIT = VIKINGDB_TEXT_FIELD_BYTE_LIMIT
     USE_CONTENT_FIELD = True
+    supports_fulltext_grep = True
     enable_path_glob = True
+    supports_item_search = True
 
     def __init__(
         self,
@@ -40,6 +43,7 @@ class VikingDBPrivateCollectionAdapter(CollectionAdapter):
         self._host = host
         self._headers = headers
         self._project_name = project_name
+        self._collection_meta: Dict[str, Any] = {}
 
     @classmethod
     def from_config(cls, config: Any):
@@ -75,6 +79,7 @@ class VikingDBPrivateCollectionAdapter(CollectionAdapter):
         meta = self._fetch_collection_meta()
         if meta is None:
             return
+        self._collection_meta = meta
         self._collection = Collection(
             VikingDBCollection(
                 host=self._host,
@@ -88,6 +93,11 @@ class VikingDBPrivateCollectionAdapter(CollectionAdapter):
         if self._collection is None:
             raise NotImplementedError("private vikingdb collection should be pre-created")
         return self._collection
+
+    def validate_item_support(self) -> None:
+        self.get_collection()
+        if not supports_item_catalog(self._collection_meta):
+            raise NotImplementedError("VikingDB collection does not have the Item schema")
 
     def _sanitize_scalar_index_fields(
         self,
@@ -125,17 +135,3 @@ class VikingDBPrivateCollectionAdapter(CollectionAdapter):
 
     def _normalize_record_for_read(self, record: Dict[str, Any]) -> Dict[str, Any]:
         return super()._normalize_record_for_read(record)
-
-    def update_data(self, data_list: List[Dict[str, Any]]):
-        data_list = [self._normalize_record_for_write(item) for item in data_list]
-        result = self.get_collection().update_data(data_list)
-        if isinstance(result, dict):
-            for key in ("primary_keys", "ids"):
-                values = result.get(key)
-                if isinstance(values, list):
-                    return [str(item) for item in values if item is not None]
-            if result.get("updated") == 0:
-                return []
-        if isinstance(result, list):
-            return [str(item) for item in result if item is not None]
-        return [str(item["id"]) for item in data_list if item.get("id") is not None]

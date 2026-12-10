@@ -51,7 +51,7 @@ class _FakeVikingFS:
     def _uri_to_path(self, uri, ctx=None):
         return "/local/acme/" + uri.removeprefix("viking://")
 
-    async def stat(self, uri, ctx, *, skip_count):
+    async def stat_raw(self, uri, ctx):
         if uri in self.contexts or uri in self.directories:
             return {"isDir": True}
         raise FileNotFoundError(uri)

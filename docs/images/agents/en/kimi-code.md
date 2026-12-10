@@ -45,5 +45,5 @@ The agent checks the connection and walks you through the first use.
 
 ## Reference
 
-- Docs on Manual Settings: [Kimi Code](https://docs.openviking.net/en/agent-integrations/08-community-plugins)
+- Docs on Manual Settings: [Kimi Code](https://docs.openviking.net/en/agent-integrations/24-kimicode)
 - Code: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

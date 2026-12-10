@@ -1,13 +1,10 @@
 import json
-from collections import Counter
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 import vikingbot.providers.vlm_adapter as vlm_adapter
-from vikingbot.compile.models import CompileLimits
-from vikingbot.compile.pipeline_io import JsonModel, ModelCallError
 from vikingbot.providers.vlm_adapter import VLMProviderAdapter
 from volcenginesdkarkruntime._exceptions import (
     ArkAPITimeoutError,
@@ -15,7 +12,7 @@ from volcenginesdkarkruntime._exceptions import (
 )
 from volcenginesdkarkruntime._streaming import AsyncStream
 
-from openviking.models.model_error import ModelError, ModelErrorKind, model_error_kind
+from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.models.vlm.backends.litellm_vlm import LiteLLMVLMProvider
 from openviking.models.vlm.backends.openai_vlm import OpenAIVLM
 from openviking.models.vlm.backends.volcengine_vlm import (
@@ -98,13 +95,20 @@ class _CaptureLogger:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("max_retries,expected_calls", [(0, 1), (2, 3)])
-async def test_chat_preserves_model_retry_budget(monkeypatch, max_retries, expected_calls):
+@pytest.mark.parametrize(
+    "kind,max_retries,expected_calls",
+    [
+        (ModelErrorKind.RATE_LIMIT_ERROR, 0, 1),
+        (ModelErrorKind.RATE_LIMIT_ERROR, 2, 3),
+        (ModelErrorKind.INPUT_TOO_LARGE, 2, 1),
+    ],
+)
+async def test_chat_preserves_model_retry_budget(monkeypatch, kind, max_retries, expected_calls):
     monkeypatch.setattr("openviking.utils.model_retry.asyncio.sleep", AsyncMock())
     backend = VolcEngineVLM(
         {"provider": "volcengine", "model": "test-model", "max_retries": max_retries}
     )
-    error = ModelError(ModelErrorKind.RATE_LIMIT_ERROR, "rate limited", status_code=429)
+    error = ModelError(kind, kind.value)
     completion = AsyncMock(side_effect=error)
     monkeypatch.setattr(backend, "get_completion_async", completion)
     adapter = VLMProviderAdapter(
@@ -114,22 +118,8 @@ async def test_chat_preserves_model_retry_budget(monkeypatch, max_retries, expec
     response = await adapter.chat(messages=[{"role": "user", "content": "hello"}])
 
     assert response.finish_reason == "error"
-    assert response.error_kind is ModelErrorKind.RATE_LIMIT_ERROR
+    assert response.error_kind is kind
     assert completion.await_count == expected_calls
-
-
-@pytest.mark.asyncio
-async def test_chat_preserves_input_error_for_compile_without_retry():
-    fake_vlm = _FakeVLM([ModelError(ModelErrorKind.INPUT_TOO_LARGE, "Input rejected")])
-    adapter = VLMProviderAdapter(fake_vlm, "test-model", langfuse_client=_DisabledLangfuse())
-    files = SimpleNamespace(put=AsyncMock())
-    model = JsonModel(adapter, "test-model", 0.0, files, CompileLimits(), {}, Counter())
-
-    with pytest.raises(ModelCallError) as raised:
-        await model.call("reduce", [{"role": "user", "content": "hello"}], [], max_tokens=128)
-
-    assert model_error_kind(raised.value) is ModelErrorKind.INPUT_TOO_LARGE
-    assert fake_vlm.calls == 1
 
 
 @pytest.mark.asyncio

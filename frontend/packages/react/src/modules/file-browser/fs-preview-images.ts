@@ -1,7 +1,7 @@
 import { OV_PATHS } from '../../client/paths.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import type { FilePreviewFileTab } from '../../components/file-preview/index.js';
-import { mimeTypeOf } from './fs-file-kind.js';
+import { mimeTypeOf, withPreviewMimeType } from './fs-file-kind.js';
 
 export function createPreviewImageResolver(
   client: OvClient,
@@ -74,6 +74,7 @@ export function readPreviewImage(
       responseType: 'blob',
       options,
     })
+    .then((blob) => withPreviewMimeType(blob, type))
     .then(
       (blob) =>
         new Promise<string>((resolve, reject) => {
@@ -85,7 +86,7 @@ export function readPreviewImage(
           };
           reader.onerror = () =>
             reject(new Error(reader.error?.message ?? 'Could not read image'));
-          reader.readAsDataURL(new Blob([blob], { type }));
+          reader.readAsDataURL(blob);
         }),
     );
 }

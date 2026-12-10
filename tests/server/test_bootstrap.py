@@ -343,6 +343,7 @@ def test_main_restart_cleans_up_managed_children_and_preserves_launch_command(
         classmethod(
             lambda cls, **kw: SimpleNamespace(
                 uses_redis_expiry=lambda: False,
+                uses_expiry=lambda: False,
                 expiry=ExpiryConfig(),
             )
         ),

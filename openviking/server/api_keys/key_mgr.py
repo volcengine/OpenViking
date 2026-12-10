@@ -14,7 +14,15 @@ from openviking.observability.reporting.facts import (
     report_registry_change as _report_registry_change,
 )
 from openviking.server.account_stores.base import AccountStore
-from openviking.server.account_stores.models import DeletionRecord, UserSummary
+from openviking.server.account_stores.models import (
+    AccountStateExport,
+    DeletionRecord,
+    GroupCreate,
+    TrustedAuthSnapshot,
+    UserCreate,
+    UserRoleChange,
+    UserSummary,
+)
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -130,6 +138,9 @@ class APIKeyManager:
             raise UnauthenticatedError("Registered account identity has an invalid role") from None
         return ResolvedIdentity(role=registered_role, account_id=account_id, user_id=user_id)
 
+    async def get_trusted_auth_snapshot(self, account_id: str, user_id: str) -> TrustedAuthSnapshot:
+        return await self._store.get_trusted_auth_snapshot(account_id, user_id)
+
     @staticmethod
     def _is_authenticatable_identity(
         identity: ResolvedIdentity | None, deletion: DeletionRecord | None
@@ -236,6 +247,32 @@ class APIKeyManager:
             registration_source="admin_api",
         )
         return key
+
+    async def _create_user_identities(self, account_id: str, users: list[UserCreate]) -> None:
+        """Internal backup replay entry: create identities without issuing API keys."""
+        self.require_writable()
+        await self._store.create_users(account_id, users)
+        for user in users:
+            _report_registry_change(
+                "membership_change",
+                account_id,
+                user.user_id,
+                "created",
+                role=str(user.role),
+                registration_source="backup_restore",
+            )
+
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        self.require_writable()
+        await self._store.set_roles(account_id, changes)
+        for change in changes:
+            _report_registry_change(
+                "membership_change", account_id, change.user_id, "updated", role=str(change.role)
+            )
+
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        self.require_writable()
+        await self._store.create_groups(account_id, groups)
 
     async def regenerate_key(self, account_id, user_id, seed=None, *, expected_api_key=None):
         if not self._issue_user_keys:
@@ -355,6 +392,9 @@ class APIKeyManager:
 
     async def get_user_membership(self, account_id, user_id):
         return await self._store.get_user_membership(account_id, user_id)
+
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        return await self._store.export_account_state(account_id)
 
     @deprecated(
         "get_user_for_management is a FileStore compatibility path and will be removed.",

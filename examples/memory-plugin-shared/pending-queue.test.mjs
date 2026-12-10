@@ -1,18 +1,20 @@
 import assert from "node:assert/strict";
-import { readdir, utimes, writeFile } from "node:fs/promises";
+import fsPromises, { readdir, utimes, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
 
 import {
   claimForReplay,
-  createPendingCommitLookup,
   deferCommitBehindPendingWrites,
+  dequeue,
   enqueue,
   listPending,
+  lookupPendingMetadata,
   releaseClaim,
   replayPending,
-} from "./lib/pending-queue.mjs";
-import { createOvHttp } from "./lib/ov-http.mjs";
+} from "../agent-hook-plugin/lib/pending-queue.mjs";
+import { createOvHttp } from "../agent-hook-plugin/lib/ov-http.mjs";
 import { withMockOpenViking, withPendingDir, writeJson } from "./testing/support.mjs";
 
 test("replayPending sends queued entries and removes them after success", async () => {
@@ -34,20 +36,70 @@ test("replayPending sends queued entries and removes them after success", async 
   });
 });
 
-test("commit lookup follows on-disk claims, releases and legacy markers", async () => {
+test("pending metadata lookup follows claims, releases and legacy markers", async () => {
   await withPendingDir(async (dir) => {
-    const commits = createPendingCommitLookup();
+    const pending = lookupPendingMetadata;
     const { path } = await enqueue("commitSession", "session-a", {});
     await enqueue("commitSession", "session-b", {});
-    assert.deepEqual(await commits("session-a"), [path]);
+    assert.deepEqual(
+      (await pending()).filter(({ entry }) => entry.sessionId === "session-a").map(({ filename }) => filename),
+      [path],
+    );
     const claimed = await claimForReplay(path);
-    assert.deepEqual(await commits("session-a"), []);
+    assert.deepEqual((await pending()).filter(({ entry }) => entry.sessionId === "session-a"), []);
     await releaseClaim(claimed);
-    assert.deepEqual(await commits("session-a"), [path]);
+    assert.deepEqual(
+      (await pending()).filter(({ entry }) => entry.sessionId === "session-a").map(({ filename }) => filename),
+      [path],
+    );
 
     const legacy = "legacy.json";
     await writeFile(join(dir, legacy), JSON.stringify({ type: "commitSession", sessionId: "session-a" }));
-    assert.deepEqual((await commits("session-a")).sort(), [legacy, path].sort());
+    assert.deepEqual(
+      (await pending()).filter(({ entry }) => entry.sessionId === "session-a").map(({ filename }) => filename).sort(),
+      [legacy, path].sort(),
+    );
+  });
+});
+
+test("pending metadata is refreshed when a dequeued filename is reused", async () => {
+  await withPendingDir(async () => {
+    const pending = lookupPendingMetadata;
+    const payload = { marker: "same-filename" };
+    const first = await enqueue("commitSession", "metadata-reuse", payload, { createdAt: 1 });
+    await pending();
+    assert.equal(await dequeue(first.path), true);
+    await enqueue("commitSession", "metadata-reuse", payload, { createdAt: 99 });
+    const [{ entry }] = await pending();
+    assert.equal(entry.createdAt, 99);
+  });
+});
+
+test("pending metadata lookup reads only newly discovered canonical payloads", async (t) => {
+  await withPendingDir(async () => {
+    const pending = lookupPendingMetadata;
+    const first = await enqueue("addMessage", "metadata-cache", { content: "one" });
+    const second = await enqueue("addMessage", "metadata-cache", { content: "two" });
+    await pending();
+
+    const original = fsPromises.readFile;
+    const reads = [];
+    const reader = t.mock.method(fsPromises, "readFile", function (path, ...args) {
+      reads.push(path);
+      return original(path, ...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.equal((await pending()).length, 2);
+      assert.deepEqual(reads, [], "known canonical queue entries reuse metadata only");
+      const third = await enqueue("addMessage", "metadata-cache", { content: "three" });
+      assert.equal((await pending()).length, 3);
+      assert.deepEqual(reads, [join(process.env.OPENVIKING_PENDING_DIR, third.path)]);
+      assert.ok(first.path && second.path);
+    } finally {
+      reader.mock.restore();
+      syncBuiltinESMExports();
+    }
   });
 });
 

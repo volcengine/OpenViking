@@ -1,0 +1,171 @@
+.ov-directory-selection-guide__content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.ov-directory-selection-guide__illustration {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 228 / 124;
+  border-radius: 6px;
+}
+.ov-directory-selection-guide__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ov-directory-selection-guide__title {
+  margin: 0;
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+}
+.ov-directory-selection-guide__description {
+  margin: 0;
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font-size: 12px;
+  line-height: 20px;
+}
+.ov-directory-selection-guide__footer {
+  display: flex;
+  justify-content: flex-end;
+}
+.ov-directory-selection-guide__footer .arco-btn {
+  height: 24px;
+  border-radius: 4px;
+  padding: 2px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.ov-directory-selection-guide__close.arco-btn {
+  --ov-ui-color-link: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  --ov-ui-color-primary-muted: var(
+    --ov-ui-color-text-1,
+    var(--ov-ui-text-1-default)
+  );
+  --ov-ui-color-link-active: var(
+    --ov-ui-color-text-1,
+    var(--ov-ui-text-1-default)
+  );
+
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+}
+.ov-directory-selection-guide .ov-directory-tour__card {
+  border-radius: 12px;
+}
+.ov-team-experience-guide__bubble.ov-directory-selection-guide-panel {
+  border-radius: 12px;
+}
+.ov-directory-selection-guide[data-visible='true'] > .ov-directory-tour__card,
+.ov-directory-selection-guide-panel {
+  animation: ov-directory-selection-appear 200ms cubic-bezier(0.22, 1, 0.36, 1)
+    both;
+}
+/* Fit the rendered directory rows, including expanded children, rather than
+   stretching the highlight over the scroll viewport's unused space. */
+.ov-directory-selection-guide-scope .ov-file-tree__rows {
+  flex: none;
+  height: auto;
+  min-height: 0;
+}
+.ov-directory-selection-guide .ov-directory-tour__highlight,
+.ov-directory-selection-guide-active .ov-directory-selection-guide-outline,
+.ov-directory-selection-guide__highlight {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  pointer-events: none;
+}
+.ov-directory-selection-guide-active .ov-directory-selection-guide-outline {
+  inset: 0;
+}
+@property --ov-directory-selection-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+.ov-directory-selection-guide .ov-directory-tour__highlight::before,
+.ov-directory-selection-guide-active
+  .ov-directory-selection-guide-outline::before,
+.ov-directory-selection-guide__highlight::before {
+  position: absolute;
+  inset: 0;
+  content: '';
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--ov-directory-selection-angle),
+    #e1f8f8 0deg,
+    #e1f8f8 230deg,
+    #23cdcd 285deg,
+    #009fa6 320deg,
+    #e1f8f8 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: ov-directory-selection-flow 3s linear infinite;
+}
+.ov-directory-selection-guide-active,
+.ov-directory-selection-guide-active .ov-file-tree__body,
+.ov-directory-selection-guide-active .ov-file-tree__row,
+.ov-directory-selection-guide-active .ov-file-tree__row:hover,
+.ov-directory-selection-guide-active .ov-directory-selection-guide-root,
+.ov-directory-selection-guide-active .arco-tree-node,
+.ov-directory-selection-guide-active .arco-tree-node:hover,
+.ov-directory-selection-guide-active .arco-tree-node-selected:hover,
+.ov-directory-selection-guide-scope .ov-file-tree__rows,
+.ov-directory-selection-guide-scope .ov-file-tree__row,
+.ov-directory-selection-guide-scope .ov-file-tree__row:hover,
+.ov-directory-selection-guide-scope .ov-file-tree__row[data-selected],
+.ov-file-tree__row.ov-directory-selection-guide-row,
+.ov-file-tree__row.ov-directory-selection-guide-row:hover,
+.ov-file-tree__row.ov-directory-selection-guide-row[data-selected],
+.ov-file-tree__state-row.ov-directory-selection-guide-row {
+  border-radius: 6px;
+  --ov-ui-file-tree-row-active-background: #f3fdfd;
+  background-color: var(--ov-ui-file-tree-row-active-background);
+}
+@keyframes ov-directory-selection-flow {
+  to {
+    --ov-directory-selection-angle: 360deg;
+  }
+}
+@keyframes ov-directory-selection-appear {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ov-directory-selection-guide[data-visible='true'] > .ov-directory-tour__card,
+  .ov-directory-selection-guide-panel {
+    animation: none;
+  }
+  .ov-directory-selection-guide .ov-directory-tour__highlight::before,
+  .ov-directory-selection-guide-active
+    .ov-directory-selection-guide-outline::before,
+  .ov-directory-selection-guide__highlight::before {
+    animation: none;
+  }
+}

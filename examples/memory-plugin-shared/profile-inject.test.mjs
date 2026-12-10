@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildProfileBlock, estimateTokens, isRepeatInjection, truncateToBytes } from "./lib/profile-inject.mjs";
+import { buildProfileBlock, estimateTokens, isRepeatInjection, truncateToBytes } from "../agent-hook-plugin/lib/profile-inject.mjs";
 
 const CATALOG = { skillCatalog: true, skillCatalogTokenBudget: 1200 };
 
@@ -192,11 +192,11 @@ test("a byte cap keeps the whole block under it with profile, index and catalog"
   assert.ok(Buffer.byteLength(uncapped.block) > 9500);
 });
 
-test("when the cap cannot hold everything, the memory index goes before the catalog", async () => {
+test("a small byte cap preserves a compact catalog without profile overflow", async () => {
   const { fetchJSON } = fakeServer({ profile: HEAVY_PROFILE, memories: HEAVY_MEMORIES, skills: HEAVY_SKILLS });
   const result = await buildProfileBlock(fetchJSON, 10000, "", { ...CATALOG, sessionStartMaxBytes: 1000 });
-  assert.ok(Buffer.byteLength(result.block) <= 1000 || !result.block.includes("<available-"), result.block);
-  assert.doesNotMatch(result.block, /<available-memories>/);
+  assert.ok(Buffer.byteLength(result.block) <= 1000, result.block);
+  assert.match(result.block, /<available-skills>/);
 });
 
 test("the two roots share no client-side cap, so shared skills survive a full private root", async () => {
@@ -445,4 +445,41 @@ test("a peer profile left with only headings after dedup is omitted", async () =
   const out = await buildProfileBlock(fetchJSON, 4000, "p1");
   assert.ok(out.block.includes("- a"));
   assert.equal((out.block.match(/<user-profile /g) || []).length, 1);
+});
+
+
+test("a small profile budget bounds CJK and mixed-language elision", async () => {
+  for (const profile of ["偏好简洁回答。".repeat(400), HEAVY_PROFILE, "中文".repeat(250) + "\n" + "ascii ".repeat(2000)]) {
+    const { fetchJSON } = fakeServer({ profile });
+    const result = await buildProfileBlock(fetchJSON, 500);
+    assert.ok(result.tokens <= 500, `profile used ${result.tokens} tokens`);
+    assert.match(result.block, /profile truncated/);
+    const body = result.block.match(/<user-profile[^>]*>\n([\s\S]*?)\n<\/user-profile>/)[1];
+    assert.ok(estimateTokens(body) <= 250, "the profile respects its half of the memory budget");
+  }
+});
+
+
+test("profile discovery recovers from an outage and never shares users across connections", async () => {
+  let offline = true;
+  let discoveryCalls = 0;
+  const client = (user) => async (path) => {
+    if (path === "/api/v1/system/status") {
+      discoveryCalls++;
+      return offline ? { ok: false, status: 503 } : { ok: true, result: { user } };
+    }
+    if (offline) return { ok: false, status: 503 };
+    const uri = new URL(path, "http://localhost").searchParams.get("uri");
+    if (uri === `viking://user/${user}/memories/profile.md`) return { ok: true, result: `profile of ${user}` };
+    return { ok: true, result: [] };
+  };
+  const alice = client("alice-space");
+  assert.equal(await buildProfileBlock(alice, 1000), null);
+  offline = false;
+  assert.match((await buildProfileBlock(alice, 1000)).block, /profile of alice-space/);
+  assert.equal(discoveryCalls, 2, "failed discovery is retried");
+  assert.match((await buildProfileBlock(alice, 1000)).block, /profile of alice-space/);
+  assert.equal(discoveryCalls, 2, "successful discovery is reused by this client");
+  assert.match((await buildProfileBlock(client("bob-space"), 1000)).block, /profile of bob-space/);
+  assert.equal(discoveryCalls, 3, "another connection discovers its own user");
 });

@@ -130,7 +130,9 @@ export function useOverlayPosition(
     const trigger = triggerRef.current;
     if (!trigger || !surface) return;
     const originalZIndex = surface.style.zIndex;
-    const owner = trigger.closest('.ov-modal, .ov-popover');
+    const owner = trigger.closest(
+      '.arco-modal, .arco-modal-wrapper, .ov-modal, .ov-popover',
+    );
     if (owner) {
       const ownerZIndex = Number.parseInt(
         window.getComputedStyle(owner).zIndex,

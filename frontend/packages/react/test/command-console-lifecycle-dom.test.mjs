@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { initI18n } from '@openviking/react/i18n';
 import { test } from 'node:test';
 import {
   mount,
@@ -109,7 +110,9 @@ test('formatted Markdown link labels contain one anchor and invoke the host once
   }
 });
 
-test('failed clipboard writes keep the copy action and do not report success', async () => {
+test('failed clipboard writes keep the copy action and do not report success', async (t) => {
+  await initI18n('zh');
+  t.after(() => initI18n('en'));
   const copied = [];
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,

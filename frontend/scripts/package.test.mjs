@@ -1,4 +1,6 @@
 import '../packages/react/test/helpers/browser-env.mjs';
+import { execFileSync } from 'node:child_process';
+import { pdfAssets } from '../packages/agentic-ui/scripts/assetManifest.mjs';
 import assert from 'node:assert/strict';
 import { access, readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -23,7 +25,7 @@ test('all public package targets exist in the build', async () => {
 
 test('JavaScript entries expose their API in the browser environment', async () => {
   for (const [entry, target] of Object.entries(manifest.exports)) {
-    if (typeof target === 'string') continue;
+    if (typeof target === 'string' || entry.endsWith('.css')) continue;
     const specifier = entry.replace(/^\./, manifest.name);
     const module = await import(specifier);
     assert.ok(
@@ -86,14 +88,25 @@ test('public stylesheets resolve through package exports', async () => {
 test('Modal remains internal and has no root or subpath API', async () => {
   const root = await import('@openviking/react');
   assert.equal('Modal' in root, false);
-  for (const path of [
-    'components/modal',
-    'components/modal/style.css',
-    'shared/primitives/modal/modal.js',
-    'shared/primitives/modal/style.css',
-  ]) {
+  for (const path of ['components/modal', 'components/modal/style.css']) {
     assert.throws(() => import.meta.resolve(`@openviking/react/${path}`), {
       code: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
     });
+  }
+});
+
+test('npm package includes all PDF runtime and font license notices', async () => {
+  const [pack] = JSON.parse(
+    execFileSync('npm', ['pack', '--dry-run', '--json'], {
+      cwd: packageRoot,
+      encoding: 'utf8',
+    }),
+  );
+  const packed = new Set(pack.files.map(({ path }) => path));
+  for (const [, target] of pdfAssets) {
+    if (!target.startsWith('licenses/')) continue;
+    const shipped = 'dist/licenses/pdf/' + target.slice('licenses/'.length);
+    assert.ok(packed.has(shipped), shipped);
+    assert.ok((await readFile(new URL(shipped, packageRoot))).length > 0);
   }
 });

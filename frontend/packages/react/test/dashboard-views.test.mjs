@@ -1,9 +1,10 @@
+import { mount } from './helpers/module-dom.mjs';
+import { getI18n } from '@openviking/react/i18n';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement as h } from 'react';
+import { act, createElement as h } from 'react';
 import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
 import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
-import { mount } from './helpers/module-dom.mjs';
 
 test('dashboard views render supplied states without a Provider or requests', async () => {
   const original = globalThis.fetch;
@@ -89,6 +90,7 @@ test('dashboard labels inherit undefined defaults and preserve explicit empty st
         .getAttribute('aria-label'),
       /Severity/,
     );
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(
       h(WikiDashboard, {
         kind: 'directory',

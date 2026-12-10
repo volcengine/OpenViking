@@ -1,6 +1,6 @@
 import { createElement } from 'react';
-import { useConfig } from '@ark-design/ui/config-provider';
-import type { MDRendererHeaderProps } from '@ark-design/ui/markdown-renderer/full';
+import { useConfig } from '@openviking/agentic-ui/config-provider';
+import type { MDRendererHeaderProps } from '@openviking/agentic-ui/markdown-renderer/full';
 
 /** Keep sanitized explicit anchor IDs while retaining the renderer's heading layout. */
 export function DirectoryHeading({

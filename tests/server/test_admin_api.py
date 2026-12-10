@@ -3666,6 +3666,18 @@ async def test_remove_user(
         account_id=acct,
         user_id="bob",
     )
+    from openviking.service.compile_targets import new_record
+
+    compile_store = admin_service.compile.lifecycle.store
+    compile_inputs = {
+        "from": ["viking://resources/source"],
+        "to": "viking://resources/output",
+        "skill": "viking://system/compile/example-skills/llm-wiki",
+    }
+    bob_run = "cmp_" + "1" * 32
+    await compile_store.create(acct, "bob", new_record(compile_inputs), compile_name="wiki")
+    await compile_store.put_run(acct, "bob", "wiki", {"task_id": bob_run, "created_at": 1})
+    await compile_store.create(acct, "alice", new_record(compile_inputs), compile_name="wiki")
     resp = await admin_client.delete(
         f"/api/v1/admin/accounts/{acct}/users/bob", headers=admin_headers
     )
@@ -3694,6 +3706,9 @@ async def test_remove_user(
         )
         is None
     )
+    assert await compile_store.get(acct, "bob", "wiki") is None
+    assert await compile_store.get_run(acct, "bob", "wiki", bob_run) is None
+    assert await compile_store.get(acct, "alice", "wiki") is not None
 
     missing = await admin_client.delete(
         f"/api/v1/admin/accounts/{acct}/users/bob",

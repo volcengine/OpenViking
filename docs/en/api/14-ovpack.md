@@ -62,6 +62,8 @@ Packages all resources under the specified URI into a `.ovpack` file for backup 
 |-----------|------|----------|---------|-------------|
 | uri | string | Yes | - | Viking URI to export |
 | include_vectors | boolean | No | false | Include a pure-dense vector snapshot; hybrid index types are rejected |
+| max_part_size | integer | No | - | Maximum bytes per part for multi-part mode (e.g. `268435456`); omitted uses single-file mode and rejects payloads above `pack.max_single_file_bytes` (default 256MB) |
+| wait | boolean | No | true | Whether to wait for completion; set `false` to return `task_id` immediately |
 
 **Permission Requirements**: ROOT, ADMIN, or USER
 
@@ -398,10 +400,12 @@ roots in the target account. Regular import rejects backup packages. Vector hand
 vectorization. Only ROOT or ADMIN can call this endpoint, and it restores all
 packaged user paths in the current account.
 
-`on_conflict=overwrite` performs a merge-upsert: package paths missing from the
-target are created, matching paths are overwritten, and target-only paths are
-preserved. It does not delete the full `viking://resources`, `viking://user`, or
-`viking://agent` tree. Only added or overwritten package content has its vectors updated. `skip`
+`on_conflict=overwrite` replaces content in the backup's declared scopes: missing paths
+are created, matching paths are overwritten, and target-only paths in those scopes are
+deleted. Excluded runtime/control files and other scopes remain. It does not automatically
+back up or roll back old content; back up the target first if needed. After interruption,
+submit a fresh overwrite restore with the same package. Tasks may report
+`target_may_be_partial: true` until successful completion, including indexing. `skip`
 remains a scope-root-level skip, but the complete manifest, content checksums,
 and vector metadata are validated before it can return. Corrupt backups fail
 even with `skip`.
@@ -480,6 +484,8 @@ After an asynchronous export or backup succeeds, use `download_path` from the ta
 
 ```http
 GET /api/v1/pack/download/{task_id}
+GET /api/v1/pack/download/{task_id}/manifest
+GET /api/v1/pack/download/{task_id}/parts/{part_index}
 ```
 
 ```bash
@@ -488,7 +494,7 @@ curl -f http://localhost:1933/api/v1/pack/download/ceee086a-542a-4e03-90d7-3381d
   --output backup.ovpack
 ```
 
-A successful response returns HTTP `200` and streams `application/zip` bytes. `Content-Disposition` provides the file name, and `Content-Length` provides the file size. An unfinished task returns `412`. A missing task, a task owned by another identity, or an expired archive returns `404`.
+Single-file tasks stream `application/zip` from `GET /api/v1/pack/download/{task_id}`. Multi-part tasks (requested with `max_part_size`) return `manifest.download_path` (`/manifest`) and `parts[].download_path` (`/parts/{part_index}`) with `sha256` checksums for streamed part-by-part download. An unfinished task returns `412`. A missing task, a task owned by another identity, or an expired archive returns `404`.
 
 ---
 

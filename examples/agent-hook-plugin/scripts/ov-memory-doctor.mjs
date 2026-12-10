@@ -3,35 +3,44 @@
 /**
  * Client-side diagnostics for the hook hosts.
  *
- * Cursor, TRAE, TRAE CN and ZCode are installed by writing into the host's own
- * configuration files rather than through a plugin marketplace, so what can go
- * wrong is different from Claude Code's and Codex's: the host config may have
- * lost the OpenViking entries, the assembled runtime beside the integration may
- * be missing or stale, or the client may simply never have been installed.
+ * Cursor, TRAE, TRAE CN, ZCode and GitHub Copilot are installed by writing into
+ * the host's own configuration files rather than through a plugin marketplace,
+ * so what can go wrong is different from Claude Code's and Codex's: the host
+ * config may have lost the OpenViking entries, the assembled runtime beside the
+ * integration may be missing or stale, or the client may simply never have
+ * been installed.
  * Antigravity, Kimi Code, CodeBuddy Code and Qoder CLI load a plugin directory
  * instead, where the equivalent failure is a plugin the host never registered.
  * The configuration and connection sections are the ones every harness shares.
+ * Claude Code and Codex have doctors of their own, and this script hands over
+ * to them.
  *
  * Usage:
  *   node ov-memory-doctor.mjs [<client>] [--json] [--offline] [--timeout <ms>] [--no-color]
  *
- * The client defaults to the one this copy was installed for. Exit code 1 when
- * any check fails, 0 otherwise. Never prints a full api key.
+ * The client defaults to the one this copy was installed for, else the host
+ * the environment names. Exit code 1 when any check fails, 0 otherwise. Never
+ * prints a full api key.
  */
 
+import { spawnSync } from "node:child_process";
 import { readdirSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { loadAgentHookConfig } from "../../memory-plugin-shared/lib/agent-hook-runtime.mjs";
+import { loadAgentHookConfig } from "../lib/agent-hook-runtime.mjs";
+import { userHome, userOvDir } from "../lib/home.mjs";
 import {
+  createOvcliHint,
   credentialSources,
   existsPath,
   fmtAge,
   fmtBytes,
+  hasInstallerHook,
   homeShort,
+  hookScriptPaths,
   inspectConfigFiles,
+  installHint,
   inspectJsonFile,
   reportCredentials,
   reportPeer,
@@ -41,16 +50,20 @@ import {
   scanDebugLog,
   sweepEnv,
   tryJson,
-} from "../../memory-plugin-shared/lib/doctor-core.mjs";
+} from "../lib/doctor-core.mjs";
 
 const PLUGIN_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..");
+// The doctor is a process entry: the platform and home are read once, here.
+const PLATFORM = process.platform;
+const HOME_DIR = userHome();
 const REQUIRED_PLUGIN_FILES = ["scripts/hook.mjs", "scripts/uri-guard.mjs", "servers/mcp-proxy.mjs", "hosts/index.mjs"];
 const SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory", "openviking-rule-search", "ov-memory-doctor"];
 
 // Kimi Code, CodeBuddy Code and Qoder CLI load a plugin in their own format,
 // with this integration two levels inside it.
 const hostPlugin = (...rest) => resolvePath(PLUGIN_ROOT, "..", "..", ...rest);
-const antigravityPlugin = (...rest) => join(homedir(), ".gemini", "config", "plugins", "openviking-memory", ...rest);
+const antigravityPlugin = (...rest) => join(HOME_DIR, ".gemini", "config", "plugins", "openviking-memory", ...rest);
+const copilotHome = (...rest) => join(process.env.COPILOT_HOME || join(HOME_DIR, ".copilot"), ...rest);
 // CodeBuddy Code and Qoder CLI run an installed plugin from a versioned copy in
 // their cache. Uninstalling marks that copy orphaned instead of deleting it,
 // and disabling only flips the plugin's enabledPlugins entry.
@@ -63,6 +76,17 @@ const hostLoaded = (...configDirs) => configDirs.some((dir) => {
   return versions.some((version) => !existsPath(join(cache, version, ".orphaned_at")))
     && tryJson(join(dir, "settings.json"))?.enabledPlugins?.["openviking-memory@openviking"] !== false;
 });
+
+/**
+ * TRAE's MCP file lives in the editor's user directory: `~/Library/Application
+ * Support/<app>/User` on macOS, `%APPDATA%\\<app>\\User` on Windows (the VS Code
+ * fork layout; host-trae report), `~/.trae[-cn]` elsewhere.
+ */
+function traeMcpPath(app, dotDir) {
+  if (PLATFORM === "darwin") return join(HOME_DIR, "Library", "Application Support", app, "User", "mcp.json");
+  if (PLATFORM === "win32") return join(process.env.APPDATA || join(HOME_DIR, "AppData", "Roaming"), app, "User", "mcp.json");
+  return join(HOME_DIR, dotDir, "mcp.json");
+}
 
 /**
  * Where each client keeps what the installer writes.
@@ -78,42 +102,48 @@ const CLIENTS = {
   cursor: {
     cliName: "cursor",
     launcherHint: "Cursor",
-    hooks: () => join(homedir(), ".cursor", "hooks.json"),
-    mcp: () => join(homedir(), ".cursor", "mcp.json"),
-    skills: () => join(homedir(), ".cursor", "skills"),
-    extras: () => [join(homedir(), ".cursor", "rules", "openviking-memory.mdc")],
+    hooks: () => join(HOME_DIR, ".cursor", "hooks.json"),
+    mcp: () => join(HOME_DIR, ".cursor", "mcp.json"),
+    skills: () => join(HOME_DIR, ".cursor", "skills"),
+    extras: () => [join(HOME_DIR, ".cursor", "rules", "openviking-memory.mdc")],
   },
   trae: {
     cliName: "trae",
     launcherHint: "TRAE",
-    hooks: () => join(homedir(), ".trae", "hooks.json"),
-    mcp: () => (process.platform === "darwin"
-      ? join(homedir(), "Library", "Application Support", "Trae", "User", "mcp.json")
-      : join(homedir(), ".trae", "mcp.json")),
-    skills: () => join(homedir(), ".trae", "skills"),
+    hooks: () => join(HOME_DIR, ".trae", "hooks.json"),
+    mcp: () => traeMcpPath("Trae", ".trae"),
+    skills: () => join(HOME_DIR, ".trae", "skills"),
   },
   "trae-cn": {
     cliName: "trae",
     launcherHint: "TRAE CN",
-    hooks: () => join(homedir(), ".trae-cn", "hooks.json"),
-    mcp: () => (process.platform === "darwin"
-      ? join(homedir(), "Library", "Application Support", "Trae CN", "User", "mcp.json")
-      : join(homedir(), ".trae-cn", "mcp.json")),
-    skills: () => join(homedir(), ".trae-cn", "skills"),
+    hooks: () => join(HOME_DIR, ".trae-cn", "hooks.json"),
+    mcp: () => traeMcpPath("Trae CN", ".trae-cn"),
+    skills: () => join(HOME_DIR, ".trae-cn", "skills"),
   },
   zcode: {
     cliName: "zcode",
     launcherHint: "ZCode",
-    hooks: () => join(homedir(), ".zcode", "cli", "config.json"),
-    mcp: () => join(homedir(), ".zcode", "cli", "config.json"),
-    skills: () => join(homedir(), ".zcode", "skills"),
+    hooks: () => join(HOME_DIR, ".zcode", "cli", "config.json"),
+    mcp: () => join(HOME_DIR, ".zcode", "cli", "config.json"),
+    skills: () => join(HOME_DIR, ".zcode", "skills"),
   },
   antigravity: {
     cliName: "agy",
     launcherHint: "Antigravity",
+    // The plugin directory is wholly ours: its hooks.json names our script and
+    // carries no installer tag (the win32 form runs ./scripts/hook.mjs from the plugin dir).
+    ownsPluginDir: true,
     hooks: () => antigravityPlugin("hooks.json"),
     mcp: () => antigravityPlugin("mcp_config.json"),
     skills: () => antigravityPlugin("skills"),
+  },
+  copilot: {
+    cliName: "copilot",
+    launcherHint: "GitHub Copilot",
+    hooks: () => copilotHome("hooks", "openviking-copilot.json"),
+    mcp: () => copilotHome("mcp-config.json"),
+    skills: () => copilotHome("skills"),
   },
   kimicode: {
     cliName: "kimi",
@@ -135,7 +165,7 @@ const CLIENTS = {
     hooks: () => hostPlugin("hooks", "hooks.json"),
     mcp: () => hostPlugin(".mcp.json"),
     skills: () => hostPlugin("skills"),
-    registered: () => hostLoaded(join(homedir(), ".codebuddy")),
+    registered: () => hostLoaded(join(HOME_DIR, ".codebuddy")),
   },
   qoder: {
     cliName: "qodercli",
@@ -145,8 +175,8 @@ const CLIENTS = {
     mcp: () => hostPlugin(".mcp.json"),
     skills: () => hostPlugin("skills"),
     registered: () => hostLoaded(
-      process.env.QODER_CONFIG_DIR || join(homedir(), ".qoder"),
-      process.env.QODERCN_CONFIG_DIR || join(homedir(), ".qoder-cn"),
+      process.env.QODER_CONFIG_DIR || join(HOME_DIR, ".qoder"),
+      process.env.QODERCN_CONFIG_DIR || join(HOME_DIR, ".qoder-cn"),
     ),
   },
 };
@@ -163,13 +193,34 @@ function resolveClient(argv) {
   return CLIENTS[basename(PLUGIN_ROOT)] ? basename(PLUGIN_ROOT) : "cursor";
 }
 
+// The hosts with a doctor of their own, under the names a user may pass.
+const OWN_DOCTORS = { "claude-code": "claude-code", claude: "claude-code", codex: "codex" };
+
+/**
+ * Claude Code or Codex, when nothing names one of the clients above: the
+ * argument, else where this copy sits, else what the host puts in the
+ * environment of the commands it runs.
+ */
+function ownDoctorHost(argv) {
+  const named = argv.find((arg) => OWN_DOCTORS[arg] || CLIENTS[arg]);
+  if (named) return OWN_DOCTORS[named] || "";
+  if (CLIENTS[tryJson(join(PLUGIN_ROOT, "integration.json"))?.client] || CLIENTS[basename(PLUGIN_ROOT)]) return "";
+  const under = (dir) => Boolean(dir) && `${PLUGIN_ROOT}${sep}`.startsWith(`${resolvePath(dir)}${sep}`);
+  const env = process.env;
+  if (under(env.CLAUDE_CONFIG_DIR) || PLUGIN_ROOT.includes(`${sep}.claude${sep}`)) return "claude-code";
+  if (under(env.CODEX_HOME) || PLUGIN_ROOT.includes(`${sep}.codex${sep}`)) return "codex";
+  if (env.CLAUDECODE || env.CLAUDE_PLUGIN_ROOT) return "claude-code";
+  if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX || env.PLUGIN_ROOT) return "codex";
+  return "";
+}
+
 const CLIENT = resolveClient(process.argv.slice(2));
 const SPEC = CLIENTS[CLIENT];
 // TRAE CN is served by the TRAE host directory.
 const HOST_DIR = CLIENT === "trae-cn" ? "trae" : CLIENT;
 
 function hookStateDir() {
-  const root = process.env.OPENVIKING_HOOK_STATE_DIR || join(homedir(), ".openviking", "hook-state");
+  const root = process.env.OPENVIKING_HOOK_STATE_DIR || join(userOvDir(), "hook-state");
   return join(root, CLIENT);
 }
 
@@ -183,17 +234,16 @@ function checkInstall(report) {
     report.warn(`this copy was installed for ${installed.client}, not ${CLIENT}`, "", `run the ${installed.client} copy, or pass the client name as an argument`);
   }
 
-  const missing = REQUIRED_PLUGIN_FILES.filter((rel) => !existsPath(join(PLUGIN_ROOT, rel)));
+  const missing = [...REQUIRED_PLUGIN_FILES, `hosts/${HOST_DIR}/host.mjs`].filter((rel) => !existsPath(join(PLUGIN_ROOT, rel)));
   if (!manifest) missing.unshift(relative(PLUGIN_ROOT, manifestPath));
-  if (missing.length) report.fail("plugin files missing", missing.join(", "), `curl -fsSL https://openviking.ai/install | bash -s -- --harness ${CLIENT}`);
-  else report.ok("plugin files present (hook entry, URI guard, MCP proxy, host adapters)");
+  if (missing.length) report.fail("plugin files missing", missing.join(", "), installHint(CLIENT, PLATFORM));
+  else report.ok("plugin files present (hook entry, URI guard, MCP proxy, host module)");
 
-  // The runtime is not vendored: it sits beside the integration, assembled from
-  // lib/MANIFEST at install time. A stale or absent copy is ERR_MODULE_NOT_FOUND
-  // on the first hook, which the host reports as nothing at all.
-  const shared = resolvePath(PLUGIN_ROOT, "..", "memory-plugin-shared", "lib");
+  // An absent runtime is ERR_MODULE_NOT_FOUND on the first hook, which the host
+  // reports as nothing at all.
+  const shared = join(PLUGIN_ROOT, "lib");
   const modules = existsPath(shared) ? readdirSync(shared).filter((name) => name.endsWith(".mjs")) : [];
-  if (!modules.length) report.fail("the shared runtime is not assembled beside this integration", homeShort(shared), `re-run the installer with --harness ${CLIENT}`);
+  if (!modules.length) report.fail("the shared runtime is missing from this integration", homeShort(shared), `re-run the installer with --harness ${CLIENT}`);
   else report.ok(`shared runtime: ${modules.length} modules in ${homeShort(shared)}`);
   if (!SPEC.manifest && !existsPath(join(PLUGIN_ROOT, "hosts", HOST_DIR, "hooks.json"))) {
     report.fail(`no hooks template for ${CLIENT}`, "", "re-run the installer");
@@ -211,15 +261,15 @@ function checkInstall(report) {
     const declared = hooks.data.hooks?.events || hooks.data.hooks || hooks.data["openviking-memory"] || {};
     const events = Array.isArray(declared) ? declared.map((hook) => hook?.event) : Object.keys(declared);
     // A file shared with the user's own hooks is told apart by the installer's
-    // tag; a host plugin's hooks are all ours and name the script directly.
-    if (!text.includes(SPEC.manifest ? "scripts/hook.mjs" : "OPENVIKING_INTEGRATION_ID")) report.fail(`${homeShort(hooksPath)} has no OpenViking hooks`, `events present: ${events.join(", ") || "(none)"}`, `re-run the installer with --harness ${CLIENT}`);
+    // tag, or on Windows by our hook script's path; a host plugin's hooks are
+    // all ours and name the script directly.
+    if (!((SPEC.manifest || SPEC.ownsPluginDir) ? text.includes("scripts/hook.mjs") : hasInstallerHook(text))) report.fail(`${homeShort(hooksPath)} has no OpenViking hooks`, `events present: ${events.join(", ") || "(none)"}`, `re-run the installer with --harness ${CLIENT}`);
     else {
       report.ok(`hooks in ${homeShort(hooksPath)}: ${events.join(", ")}`);
       if (!text.includes("scripts/hook.mjs")) report.warn("the installed hook commands do not name scripts/hook.mjs", "they were written by an older installer", "re-run the installer");
       if (CLIENT === "zcode" && hooks.data.hooks?.enabled !== true) report.fail("ZCode's hook runner is off", "config.json has hooks.enabled != true, so no hook fires", "re-run the installer, or set hooks.enabled = true");
     }
-    for (const command of String(text).match(/'([^']*\.mjs)'/gu) || []) {
-      const script = command.slice(1, -1);
+    for (const script of hookScriptPaths(hooks.data, { home: HOME_DIR })) {
       if (!existsPath(script)) report.fail("an installed hook names a script that is not on disk", script, "re-run the installer");
     }
   }
@@ -229,7 +279,7 @@ function checkInstall(report) {
   const server = mcp.ok ? (mcp.data.mcpServers?.openviking || mcp.data.mcp?.servers?.openviking) : null;
   if (installed?.capabilities && !installed.capabilities.includes("mcp")) {
     report.info("the installer wrote no MCP server: the 'openviking' server registered before it is the only one");
-  } else if (!mcp.exists) report.warn(`${homeShort(mcpPath)} not found`, "the MCP memory tools are not wired up", `re-run the installer with --harness ${CLIENT}`);
+  } else if (!mcp.exists) report.warn(`${homeShort(mcpPath)} not found`, "the OpenViking MCP tools are not wired up", `re-run the installer with --harness ${CLIENT}`);
   else if (!mcp.ok) report.fail(`${homeShort(mcpPath)} cannot be parsed`, mcp.error, "fix the JSON");
   else if (!server) report.fail(`no 'openviking' MCP server in ${homeShort(mcpPath)}`, "", `re-run the installer with --harness ${CLIENT}`);
   else {
@@ -255,7 +305,7 @@ function checkConfig(report, cfg, host) {
   report.section("Configuration");
   const { cliConf, ovConf } = inspectConfigFiles(report, host);
   if (!cliConf.ok && !ovConf.ok && !(process.env.OPENVIKING_URL || process.env.OPENVIKING_BASE_URL)) {
-    report.fail("no usable config — the plugin falls back to http://127.0.0.1:1933 with no key", "", "create ~/.openviking/ovcli.conf with url + api_key (chmod 600)");
+    report.fail("no usable config — the plugin falls back to http://127.0.0.1:1933 with no key", "", createOvcliHint(PLATFORM));
   }
   const keyInfo = reportCredentials(report, cfg, credentialSources(cfg, cliConf, ovConf), { account: cfg.account, user: cfg.user });
   report.info(`auth mode ${cfg.authMode} (identity headers ${cfg.sendIdentityHeaders ? "sent" : "not sent"})`);
@@ -267,7 +317,6 @@ function checkConfig(report, cfg, host) {
     `auto-capture ${cfg.autoCapture ? "on" : "OFF"}`,
     `write path ${cfg.writePathAsync ? "async" : "sync"}`,
   ];
-  if (CLIENT === "cursor") toggles.push(`commit threshold ${cfg.commitTurnThreshold}`);
   reportToggles(report, cfg, host, toggles);
 
   sweepEnv(report, cfg, host);
@@ -328,7 +377,13 @@ function isDirectRun() {
   }
 }
 
-if (isDirectRun()) {
+const handover = isDirectRun() ? ownDoctorHost(process.argv.slice(2)) : "";
+if (handover) {
+  const args = process.argv.slice(2).filter((arg) => !OWN_DOCTORS[arg]);
+  const run = spawnSync(process.execPath, [join(PLUGIN_ROOT, "hosts", handover, "ov-memory-doctor.mjs"), ...args], { stdio: "inherit" });
+  if (run.error) console.error("ov-memory-doctor failed:", run.error.message);
+  process.exit(run.status ?? 2);
+} else if (isDirectRun()) {
   runDoctor(HOST).catch((err) => {
     console.error("ov-memory-doctor failed:", err?.stack || err?.message || err);
     process.exit(2);

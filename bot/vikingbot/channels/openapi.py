@@ -34,6 +34,7 @@ from vikingbot.channels.openapi_models import (
     SessionDetailResponse,
     SessionInfo,
     SessionListResponse,
+    ToolChatStreamEvent,
 )
 from vikingbot.config.schema import (
     BaseChannelConfig,
@@ -119,11 +120,17 @@ class PendingResponse:
         self.event = asyncio.Event()
         self.stream_queue: asyncio.Queue[Optional[ChatStreamEvent]] = asyncio.Queue()
 
-    async def add_event(self, event_type: str, data: Any):
+    async def add_event(self, event_type: str, data: Any, *, tool_call_id: str | None = None):
         """Add an event to the response."""
         event = {"type": event_type, "data": data, "timestamp": datetime.now().isoformat()}
         self.events.append(event)
-        await self.stream_queue.put(ChatStreamEvent(event=EventType(event_type), data=data))
+        if tool_call_id is None:
+            stream_event = ChatStreamEvent(event=EventType(event_type), data=data)
+        else:
+            stream_event = ToolChatStreamEvent(
+                event=EventType(event_type), data=data, tool_call_id=tool_call_id
+            )
+        await self.stream_queue.put(stream_event)
 
     def set_final(self, content: str):
         """Set the final response content."""
@@ -296,10 +303,10 @@ class OpenAPIChannel(BaseChannel):
                 await pending.add_event("content_delta", msg.content)
             elif msg.event_type == OutboundEventType.REASONING_DELTA:
                 await pending.add_event("reasoning_delta", msg.content)
-            elif msg.event_type == OutboundEventType.TOOL_CALL:
-                await pending.add_event("tool_call", msg.content)
-            elif msg.event_type == OutboundEventType.TOOL_RESULT:
-                await pending.add_event("tool_result", msg.content)
+            elif msg.event_type in (OutboundEventType.TOOL_CALL, OutboundEventType.TOOL_RESULT):
+                await pending.add_event(
+                    msg.event_type.value, msg.content, tool_call_id=msg.tool_call_id
+                )
             elif msg.event_type == OutboundEventType.ITERATION:
                 await pending.add_event("iteration", msg.content)
             return
@@ -334,10 +341,10 @@ class OpenAPIChannel(BaseChannel):
             await pending.add_event("content_delta", msg.content)
         elif msg.event_type == OutboundEventType.REASONING_DELTA:
             await pending.add_event("reasoning_delta", msg.content)
-        elif msg.event_type == OutboundEventType.TOOL_CALL:
-            await pending.add_event("tool_call", msg.content)
-        elif msg.event_type == OutboundEventType.TOOL_RESULT:
-            await pending.add_event("tool_result", msg.content)
+        elif msg.event_type in (OutboundEventType.TOOL_CALL, OutboundEventType.TOOL_RESULT):
+            await pending.add_event(
+                msg.event_type.value, msg.content, tool_call_id=msg.tool_call_id
+            )
         elif msg.event_type == OutboundEventType.ITERATION:
             await pending.add_event("iteration", msg.content)
 

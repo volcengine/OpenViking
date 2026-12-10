@@ -1,6 +1,6 @@
 {
   "name": "@openviking/openclaw-plugin",
-  "version": "2026.11.19",
+  "version": "2026.12.4",
   "displayName": "OpenViking",
   "description": "OpenClaw context-engine plugin — OpenViking AI memory, long-term memory, knowledge base, semantic search, RAG, context engine. 长期记忆 · 知识库 · 语义检索 · 上下文引擎",
   "type": "module",
@@ -21,18 +21,18 @@
   "files": [
     "dist/",
     "*.ts",
-    "adapters/",
+    "*.mjs",
+    "*.d.mts",
     "commands/setup.ts",
-    "config/feature-gates.json",
-    "registries/",
-    "routing/",
     "shared/",
     "plugin/",
     "services/",
     "!vitest.config.ts",
+    "tsconfig*.json",
     "install-manifest.json",
     "openclaw.plugin.json",
     "package.json",
+    "LICENSE",
     "README.md",
     "INSTALL.md",
     "INSTALL-ZH.md",
@@ -48,11 +48,7 @@
     "test:watch": "vitest"
   },
   "engines": {
-    "openclaw": ">=2026.5.27"
-  },
-  "dependencies": {
-    "@sinclair/typebox": "0.34.48",
-    "fflate": "^0.8.2"
+    "openclaw": ">=2026.8.1"
   },
   "repository": {
     "type": "git",
@@ -62,7 +58,7 @@
     "axios": "^1.16.1"
   },
   "homepage": "https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "OpenViking Contributors",
   "openclaw": {
     "extensions": [
@@ -70,12 +66,12 @@
     ],
     "setupEntry": "./dist/commands/setup.js",
     "compat": {
-      "pluginApi": ">=2026.5.27",
-      "minGatewayVersion": "2026.5.27"
+      "pluginApi": ">=2026.8.1",
+      "minGatewayVersion": "2026.8.1"
     },
     "build": {
-      "openclawVersion": "2026.5.27",
-      "pluginSdkVersion": "2026.5.27"
+      "openclawVersion": "2026.8.1",
+      "pluginSdkVersion": "2026.8.1"
     }
   },
   "devDependencies": {
@@ -83,5 +79,13 @@
     "@volcengine/tos-sdk": "^2.9.1",
     "typescript": "^5.8.0",
     "vitest": "^4.1.0"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.8.1"
+  },
+  "peerDependenciesMeta": {
+    "openclaw": {
+      "optional": true
+    }
   }
 }

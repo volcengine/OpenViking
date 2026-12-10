@@ -4,6 +4,7 @@ import {
   formatBytes,
   formatClockTime,
   formatCompact,
+  formatCost,
   formatDateTime,
   formatDuration,
   formatNumber,
@@ -89,4 +90,11 @@ describe('addresses', () => {
 it('shortens long ids', () => {
   expect(shortenId('0123456789abcdef')).toBe('01234567…')
   expect(shortenId('012345678')).toBe('012345678')
+})
+
+it('formats small cost estimates with three significant digits and arbitrary currency labels', () => {
+  expect(formatCost(0.000012345, 'USD', 'en')).toBe('0.0000123 USD')
+  expect(formatCost(1234.5, 'credits', 'en')).toBe('1,230 credits')
+  expect(formatCost(0, 'CNY', 'zh-CN')).toBe('0 CNY')
+  expect(formatCost(1.25, '', 'en')).toBe('1.25')
 })

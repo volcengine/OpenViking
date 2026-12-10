@@ -9,7 +9,7 @@ function VikingBotView(props: VikingBotProps) {
   return (
     <ErrorBoundary
       fallback={slots?.errorFallback}
-      message={useRenderErrors(props.locale).bot}
+      message={useRenderErrors().bot}
       locale={props.locale}
       resetKeys={[props.listKey]}
     >

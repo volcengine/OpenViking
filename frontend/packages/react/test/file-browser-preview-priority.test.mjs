@@ -66,16 +66,17 @@ test('listed memory Markdown reads once, reuses the body and invalidates on refr
     assert.equal(tab().source.content, 'Refreshed profile');
 
     await act(async () => {
+      await tab().editing.loadContent();
       await tab().editing.save('Saved profile');
       tab().editing.onSave?.();
     });
     await settle();
-    assert.equal(reads(), 4);
+    assert.equal(reads(), 6);
     assert.equal(tab().source.content, 'Saved profile');
 
     body = 'Other account profile';
     await view.render(page(profile, 'two'));
-    assert.equal(reads(), 5);
+    assert.equal(reads(), 7);
     assert.equal(tab().source.content, 'Other account profile');
   } finally {
     await view.unmount();
