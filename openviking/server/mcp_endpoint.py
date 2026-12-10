@@ -1193,7 +1193,7 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
     contents: dict[str, str] = {}
     if read_content:
         contents = await service.fs.read_visible_many(
-            [item["uri"] for item in items], ctx=ctx, acl_checked=True
+            [item["uri"] for item in items], ctx=ctx, bypass_acl=True
         )
 
     lines = []

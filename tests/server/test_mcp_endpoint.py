@@ -756,10 +756,10 @@ async def test_find_tool_inlines_visible_content_when_requested(service, monkeyp
             skills=[],
         )
 
-    async def fake_read_visible_many(uris, *, ctx, acl_checked=False):
+    async def fake_read_visible_many(uris, *, ctx, bypass_acl=False):
         assert list(uris) == ["viking://resources/visible.md"]
         assert ctx == DEFAULT_CTX
-        assert acl_checked is True
+        assert bypass_acl is True
         return {"viking://resources/visible.md": "full visible content"}
 
     monkeypatch.setattr(service.search, "find", fake_find)

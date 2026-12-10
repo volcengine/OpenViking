@@ -123,10 +123,16 @@ async def test_context_mode_applies_valid_context_only_arguments(monkeypatch):
         )
     ]
     storage_result = FindResult(memories=hits, resources=[], skills=[])
+
+    async def fake_read_visible_many(uris, *, ctx, concurrency=10, bypass_acl=False):
+        del ctx, concurrency, bypass_acl
+        return dict.fromkeys(uris, "# Summary\nOverview of kept result")
+
     service = SimpleNamespace(
         search=SimpleNamespace(find=AsyncMock(return_value=storage_result)),
         fs=SimpleNamespace(
-            read_visible=AsyncMock(return_value="# Summary\nOverview of kept result")
+            read_visible=AsyncMock(return_value="# Summary\nOverview of kept result"),
+            read_visible_many=AsyncMock(side_effect=fake_read_visible_many),
         ),
     )
     monkeypatch.setattr(mcp_endpoint, "get_service", lambda: service)
