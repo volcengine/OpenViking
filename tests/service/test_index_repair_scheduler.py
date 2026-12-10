@@ -9,8 +9,9 @@ import pytest
 import pytest_asyncio
 from test_index_repair_store import requirement
 
+from openviking.service.index_repair_recorder import IndexRepairRecorder
 from openviking.service.index_repair_scheduler import IndexRepairScheduler
-from openviking.service.index_repair_store import RepairStatus, RepairUpdate
+from openviking.service.index_repair_store import RepairRecordingError, RepairStatus, RepairUpdate
 from openviking.service.index_repair_store_sqlite import SQLiteRepairStore
 from openviking_cli.utils.config.index_repair_config import IndexRepairConfig
 
@@ -146,3 +147,16 @@ async def test_stop_drains_admitted_attempt_with_consumers_alive(store):
     release.set()
     await stopping
     assert await store.list_items() == []
+
+
+async def test_failed_recording_propagates_instead_of_acknowledging(store, monkeypatch):
+    async def unavailable(_):
+        raise ConnectionError("database unavailable")
+
+    monkeypatch.setattr(store, "record_failure", unavailable)
+    recorder = IndexRepairRecorder(store, enabled=True)
+    values = requirement().__dict__.copy()
+    values.pop("status")
+    with pytest.raises(RepairRecordingError):
+        await recorder.record(**values)
+    assert recorder.record_errors == 1
