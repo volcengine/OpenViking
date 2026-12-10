@@ -169,5 +169,17 @@ def register_runtime_task_routes(
         await load_session(body, http_request, auth, cancel=False)
         return {}
 
+    @router.get("/runtime/v1/capabilities")
+    async def compile_capabilities(
+        http_request: Request,
+        auth: Any = Depends(verify_gateway_request),
+    ) -> dict[str, Any]:
+        """Say whether this executor can run a Skill's scripts.
+
+        The kernel asks before it splits a compile into nodes: a node runs scripts, so an
+        executor without a shell gets the whole compile as one session instead.
+        """
+        return {"task_type": "compile", "exec_enabled": service._compile_capabilities().exec_enabled}
+
 
 __all__ = ["register_compile_routes", "register_runtime_task_routes"]

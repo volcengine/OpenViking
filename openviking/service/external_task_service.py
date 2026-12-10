@@ -97,6 +97,11 @@ class ExternalTaskCancellation:
     terminal_snapshot: ExternalTaskSnapshot | None = None
 
 
+def _deferrable(provider: "ExternalTaskProvider") -> bool:
+    """A provider that predates the attribute keeps waiting in its queue slot."""
+    return getattr(provider, "deferrable", False) is True
+
+
 class ExternalTaskProvider(Protocol):
     """Adapter contract for one external asynchronous task type."""
 
@@ -270,7 +275,7 @@ class ExternalTaskService:
         """
         tracker = get_task_tracker()
         for task_type, provider in self._providers.items():
-            if not provider.deferrable:
+            if not _deferrable(provider):
                 continue
             try:
                 running = await tracker.list_tasks(
@@ -310,7 +315,7 @@ class ExternalTaskService:
         Returns False for a provider that cannot be deferred; the caller then keeps
         waiting in the slot as before.
         """
-        if not provider.deferrable:
+        if not _deferrable(provider):
             return False
         if task.task_id not in self._poll_timers:
             self._schedule_poll(task, provider)
@@ -318,7 +323,7 @@ class ExternalTaskService:
 
     async def _admit(self, task: TaskRecord, provider: ExternalTaskProvider) -> bool:
         """Hold a new submission while its account already runs its share of remote work."""
-        if not provider.deferrable or self._max_in_flight_per_account <= 0:
+        if not _deferrable(provider) or self._max_in_flight_per_account <= 0:
             return True
         running = await get_task_tracker().list_tasks(
             task_type=task.task_type, status=TaskStatus.RUNNING.value, account_id=task.account_id, limit=None

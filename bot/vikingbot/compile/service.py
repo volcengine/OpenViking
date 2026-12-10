@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import json
+import re
 import shutil
 import time
 import uuid
@@ -60,6 +61,52 @@ from vikingbot.openviking_mount.ov_server import VikingClient
 from vikingbot.providers.base import LLMProvider, LLMResponse, LLMStreamEvent
 from vikingbot.sandbox import SandboxManager
 from vikingbot.sandbox.base import SandboxBackend as WorkspaceSandbox
+
+def _frontmatter_value(skill_text: str, key: str) -> str | None:
+    """A scalar frontmatter value of a SKILL.md, or None when the file does not declare it."""
+    head = skill_text[:4096]
+    if not head.startswith("---"):
+        return None
+    end = head.find("\n---", 3)
+    if end == -1:
+        return None
+    match = re.search(rf"(?m)^{key}:\s*(.+?)\s*$", head[3:end])
+    return match.group(1).strip().strip("\"'") if match else None
+
+
+def _graph_node(request) -> dict | None:
+    """The compile-graph node a request runs, when the kernel sent one."""
+    node = (request.args or {}).get("compile_node")
+    return node if isinstance(node, dict) and node else None
+
+
+def skill_for_executor(skill_text: str, exec_enabled: bool, allow_fallback: bool = True) -> str | None:
+    """The Skill to run instead, when this one needs a shell the executor does not have.
+
+    A Skill that runs scripts says so in its SKILL.md frontmatter and names the Skill that
+    does the same job without a shell::
+
+        requires_exec: true
+        fallback_skill: viking://system/compile/example-skills/llm-wiki
+
+    An environment without a sandbox or shell then keeps working through the fallback,
+    while the same request runs the scripted Skill wherever a shell is available.
+
+    A compile-graph node cannot fall back: it is one piece of a compile the kernel already
+    split for the scripted Skill. With ``allow_fallback`` false the node fails at once, before
+    any model is used, and the kernel runs the compile as one session instead.
+    """
+    if exec_enabled or (_frontmatter_value(skill_text, "requires_exec") or "").lower() != "true":
+        return None
+    fallback = _frontmatter_value(skill_text, "fallback_skill") if allow_fallback else None
+    if not fallback:
+        raise CompileFailure(
+            "SKILL_REQUIRES_EXEC",
+            "This Skill runs scripts and this executor has no shell; enable a sandbox or allow_compile_exec.",
+            stage="queued",
+        )
+    return fallback.rstrip("/")
+
 
 _COMPILE_ISOLATED_EXEC_BACKENDS = frozenset(
     {
@@ -276,16 +323,21 @@ class BotCompileService:
             normalized_request = await self._normalize_request(request, connection=connection)
             task_id = task_id or "cmp_" + uuid.uuid4().hex
             now = utc_now()
+            # A compile-graph node is one unit of work that the kernel scheduled. Running the
+            # Map/Shuffle/Reduce pipeline on it would schedule the same work a second time.
+            graph_node = _graph_node(request)
             task = CompileTask(
                 task_id=task_id,
                 principal_scope=principal_scope,
                 sanitized_request=normalized_request,
-                meta={"mode": self.config.compile.mode},
+                meta={"mode": "simple" if graph_node else self.config.compile.mode},
                 status="accepted",
                 stage="queued",
                 created_at=now,
                 updated_at=now,
             )
+            if graph_node:
+                task.meta["compile_node"] = graph_node
             if normalized_request.conversation_id:
                 try:
                     exists = self.agent_loop.sessions.has_persisted(task.conversation_key)
@@ -775,9 +827,25 @@ class BotCompileService:
             client = await VikingClient.create(connection=connection, config=self.config)
             task = await self.store.get(task_id)
             simple_mode = task.meta["mode"] == "simple"
-            skill_text = await client.read_raw(f"{request.skill}/SKILL.md")
+            skill_uri = request.skill.rstrip("/")
+            skill_text = await client.read_raw(f"{skill_uri}/SKILL.md")
             if not skill_text.strip():
                 raise ValueError("Compile Skill is empty")
+            fallback = skill_for_executor(
+                skill_text,
+                self._compile_capabilities().exec_enabled,
+                allow_fallback="compile_node" not in task.meta,
+            )
+            if fallback is not None:
+                skill_text = await client.read_raw(f"{fallback}/SKILL.md")
+                if not skill_text.strip():
+                    raise ValueError("Compile fallback Skill is empty")
+                skill_uri = fallback
+
+                def record(task: CompileTask) -> None:
+                    task.meta["skill_fallback"] = {"from": request.skill, "to": fallback}
+
+                await self.store.update(task_id, record)
             # An empty task workspace prevents bootstrap files from becoming outputs.
             workspace.mkdir(parents=True, exist_ok=True)
             sandbox = await sandbox_manager.get_sandbox(session_key)
@@ -830,6 +898,7 @@ class BotCompileService:
                     save_progress,
                     agent_usage,
                     exec_enabled=self._compile_capabilities().exec_enabled,
+                    skill_uri=skill_uri,
                 )
 
                 def finish(task):

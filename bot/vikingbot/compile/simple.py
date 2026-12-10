@@ -602,8 +602,13 @@ async def run(
     usage,
     *,
     exec_enabled=False,
+    skill_uri=None,
 ):
-    """Compile with task-scoped tools, retaining confirmed writes if a later turn fails."""
+    """Compile with task-scoped tools, retaining confirmed writes if a later turn fails.
+
+    ``skill_uri`` is the Skill that actually runs, when it differs from the requested one.
+    """
+    skill_uri = skill_uri or request.skill
     changes = request.changes or {}
     incremental = (changes.get("execution") or {}).get("mode") == "incremental"
     recovery = incremental and changes.get("recovery_sources")
@@ -612,13 +617,13 @@ async def run(
         "from": sources,
         "to": request.to,
         "instruction": request.instruction,
-        "skill_uri": request.skill,
+        "skill_uri": skill_uri,
         "skill": skill,
     }
     registry = ToolRegistry(config=loop.config)
     # Bind file paths to the same task workspace that exec uses.
     registry.register(CompileChildTool(WriteFileTool(), ".", merge_only=True))
-    roots = [*sources, request.skill, request.to]
+    roots = [*sources, skill_uri, request.to]
     unread_uris: set[str] = set()
     for reader in (VikingListTool, VikingMultiReadTool, VikingGlobTool, VikingGrepTool):
         tool = reader(config=loop.config, client=client)
@@ -719,7 +724,7 @@ async def run(
                 actor_peer_id=(connection or {}).get("actor_peer_id"),
                 reject_unlisted_exec_paths=False,
             )
-            active = await runtime.activate_from_read(f"{request.skill}/SKILL.md", skill)
+            active = await runtime.activate_from_read(f"{skill_uri}/SKILL.md", skill)
             if active is None:
                 raise CompileFailure(
                     "SKILL_INVALID", "Expected a remote Skill definition", stage="agent"

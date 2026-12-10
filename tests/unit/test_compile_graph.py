@@ -341,3 +341,55 @@ def test_a_patch_goes_before_the_sources_section():
     patched = compile_graph.CompileGraph._append(page, "## Related pages\n\n- [B](<b>)").decode("utf-8")
     assert patched.index("## Related pages") < patched.index("## Sources")
     assert patched.endswith("- [A](<u>)\n")
+
+
+class _RuntimeWithoutShell:
+    def __init__(self, capabilities):
+        self.capabilities = capabilities
+        self.asked = 0
+
+    async def get_capabilities(self, connection=None):
+        self.asked += 1
+        if isinstance(self.capabilities, Exception):
+            raise self.capabilities
+        return self.capabilities
+
+
+def compile_service(runtime):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from openviking.service.compile_service import CompileService
+    from openviking_cli.utils.config.open_viking_config import CompileApiConfig
+
+    service = CompileService(CompileApiConfig(), None, None)
+    service._client = lambda: runtime
+    graph = SimpleNamespace(start=AsyncMock(), remove_staging=AsyncMock(), clear=AsyncMock())
+    service._graph = lambda *args, **kwargs: graph
+    return service, graph
+
+
+REQUEST = {"skill": compile_graph.PACKAGED_SKILL, "from": ["viking://resources/src"], "to": TO, "instruction": "", "args": None}
+CONNECTION = {"account_id": "acct", "user_id": "u1"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("capabilities", [{"exec_enabled": False}, {"exec_enabled": True}, None])
+async def test_the_graph_waits_for_a_runtime_that_runs_scripts(capabilities):
+    service, graph = compile_service(_RuntimeWithoutShell(capabilities))
+    handle = await service._start_graph(REQUEST, CONNECTION, TASK, None)
+    if capabilities == {"exec_enabled": False}:
+        # Every node runs the Skill's scripts: without a shell the compile is one session,
+        # and the executor substitutes the Skill's prompt-only fallback.
+        assert handle is None and graph.start.await_count == 0
+    else:
+        assert handle == compile_graph.graph_handle(TASK) and graph.start.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_runtime_that_does_not_answer_the_capability_query_keeps_the_graph():
+    from openviking.service.external_task_service import ExternalTaskError
+
+    service, graph = compile_service(_RuntimeWithoutShell(ExternalTaskError("NOT_FOUND", "no such route", transient=False)))
+    assert await service._start_graph(REQUEST, CONNECTION, TASK, None) == compile_graph.graph_handle(TASK)
+    assert graph.start.await_count == 1

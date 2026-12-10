@@ -351,6 +351,13 @@ class CompileAPIClient:
         )
         return self._validate(CompileSessionAccepted, response)
 
+    async def get_capabilities(self, connection: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """What the Runtime can do; today only whether it runs a Skill's scripts."""
+        body = await self._request("GET", "/runtime/v1/capabilities", headers=self._headers(connection), json={})
+        if isinstance(body, dict) and isinstance(body.get("result"), dict):
+            return body["result"]
+        return body if isinstance(body, dict) else {}
+
     async def get(
         self,
         session_id: str,
@@ -1089,12 +1096,29 @@ class CompileService:
         graph = self._graph(task_id, payload, connection, changes)
         if graph is None:
             return None
+        if not await self._runtime_runs_scripts(connection):
+            # Every node of the graph runs the Skill's scripts. An executor without a shell
+            # gets one session, and the executor substitutes the Skill's prompt-only fallback.
+            return None
         try:
             await graph.start()
         except compile_graph.GraphUnavailable as exc:
             logger.warning("Compile graph is off for this deployment: %s", exc)
             return None
         return compile_graph.graph_handle(task_id)
+
+    async def _runtime_runs_scripts(self, connection: Mapping[str, Any]) -> bool:
+        """Whether the Runtime can run a Skill's scripts.
+
+        A Runtime that does not answer the capability query is assumed to run them: the
+        managed-agent runtime always has a shell, and it predates the query.
+        """
+        try:
+            capabilities = await self._client().get_capabilities(connection)
+        except ExternalTaskError as exc:
+            logger.info("Compile runtime capabilities unavailable error_code=%s", exc.code)
+            return True
+        return not (isinstance(capabilities, dict) and capabilities.get("exec_enabled") is False)
 
     async def _advance_graph(
         self,
