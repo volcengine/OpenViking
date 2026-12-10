@@ -47,7 +47,14 @@ function ovError(code, message) {
 function toolError(error) {
   if (error?.code) return error;
   const status = error?.httpStatus;
-  if (status === 400 || status === 422) return ovError('openviking_invalid_input', 'OpenViking rejected the input');
+  if (error?.keywordsUnavailable) {
+    return ovError('openviking_keywords_unavailable',
+      'Keyword search is unavailable on this backend or index (HTTP 400). For semantic matches use openviking_find.');
+  }
+  if (status === 400 || status === 422) {
+    const reason = status === 422 ? 'request validation failed' : 'request rejected';
+    return ovError('openviking_invalid_input', `OpenViking ${reason} (HTTP ${status}${error.validation ? ', ' + error.validation : ''})`);
+  }
   if (status === 401) return ovError('openviking_unauthorized', 'OpenViking rejected the credentials');
   if (status === 403) return ovError('openviking_forbidden', 'OpenViking refused this action');
   if (status === 404) return ovError('openviking_not_found', 'Nothing is stored at that address');

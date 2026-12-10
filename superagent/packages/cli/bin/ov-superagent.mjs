@@ -15,7 +15,7 @@ import { PALETTE, flushOutput, padEnd, styler, width } from '../src/ui.mjs';
 
 // [command, arguments, what it does], in groups.
 const commands = () => {
-  const target = t('[实例|web|updater]', '[instance|web|updater]');
+  const target = t('[实例|console]', '[instance|console]');
   return [
     [t('配置', 'Set up'), [
       ['setup', '', t('添加、修改或删除实例：接入消息渠道、设主渠道等',
@@ -26,15 +26,15 @@ const commands = () => {
     [t('运行', 'Run'), [
       ['start', target, t('启动本机已安装的版本；不写实例时启动全部', 'Start the installed release; everything when no instance is named')],
       ['stop', target, t('停止', 'Stop')],
-      ['restart', `${target} [--wait]`, t('交给升级服务重启并立即返回；--wait 等待结果', 'Restart through the updater and return; --wait follows it to the end')],
+      ['restart', `${target} [--wait]`, t('交给升级服务重启并立即返回；--wait 等待结果', 'Restart through the console and return; --wait follows it to the end')],
       ['status', '', t('查看各进程状态和接入的 IM', 'Show each process and its IMs')],
       ['logs', t('[实例]', '[instance]'), t('查看日志', 'Show the logs')],
-      ['web auth', '[--key|--host|--show]', t('设置网页控制台的 API key 和监听地址，并重启 Web',
-        'Set the web console API key and listen address, then restart the Web')],
+      ['console auth', '[--key|--host|--show|--off]', t('给控制台设 API key，让别的机器不用 SSH 也能打开；--off 关掉',
+        'Give the console an API key so other machines can open it without SSH; --off turns it off')],
     ]],
     [t('维护', 'Maintain'), [
       ['upgrade', t('[实例|all] [--wait]', '[instance|all] [--wait]'), t('升级到最新版本；不写时升级全部；--wait 等待结果', 'Upgrade to the latest release; everything when no instance is named; --wait follows it to the end')],
-      ['job', t('<任务编号> [--wait]', '<job-id> [--wait]'), t('查看交给升级服务的重启或升级任务；--wait 等它结束', 'Show how a restart or upgrade handed to the updater went; --wait follows it to the end')],
+      ['job', t('<任务编号> [--wait]', '<job-id> [--wait]'), t('查看交给升级服务的重启或升级任务；--wait 等它结束', 'Show how a restart or upgrade handed to the console went; --wait follows it to the end')],
       ['autostart', '<enable|disable>', t('开机自动启动（不需要 sudo）', 'Start at login (no sudo needed)')],
       ['pi', t('[参数...]', '[arguments...]'), t('打开内置的 Pi（例如用 /login 登录模型）', 'Open the built-in Pi (e.g. /login to a model)')],
     ]],
@@ -99,6 +99,12 @@ async function main([command, ...args], lang) {
         prompter.close();
       }
     }
+    case 'console': {
+      if (args[0] !== 'auth') break;
+      await needInstances();
+      const { consoleAuthCommand } = await import('../src/console-auth.mjs');
+      return consoleAuthCommand(args.slice(1));
+    }
     case 'start':
     case 'stop':
     case 'restart': {
@@ -107,7 +113,7 @@ async function main([command, ...args], lang) {
       if (rest.length > 1 || rest.some((arg) => arg.startsWith('-'))) break;
       await needInstances();
       const control = await import('../src/control.mjs');
-      if (command === 'restart') return control.updaterRestartCommand(rest[0], { wait });
+      if (command === 'restart') return control.consoleRestartCommand(rest[0], { wait });
       return control[`${command}Command`](rest[0]);
     }
     case 'status': {
@@ -131,12 +137,6 @@ async function main([command, ...args], lang) {
       const agent = await chooseInstance({ deployment: loadInstances(), requested: args[0], prompter, question: t('看哪个实例的日志', 'Whose logs') })
         .finally(() => prompter.close());
       return logsCommand(agent.id);
-    }
-    case 'web': {
-      if (args[0] !== 'auth') break;
-      await needInstances();
-      const { webAuthCommand } = await import('../src/web-auth.mjs');
-      return webAuthCommand(args.slice(1));
     }
     case 'login': {
       const [{ loginCommand }, { Prompter }] = await Promise.all([import('../src/login.mjs'), import('../src/prompt.mjs')]);

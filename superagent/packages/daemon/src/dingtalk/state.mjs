@@ -29,20 +29,11 @@ export class DingTalkState {
         PRIMARY KEY (profile, message_id)
       );
     `);
+    this.db.exec('CREATE INDEX IF NOT EXISTS dws_sent_age ON dws_sent(sent_at)');
+    // A table with a kind column may hold DWS rows; only Stream rows are delivered.
+    // TODO(2027-03-01): Remove no later than this date: the cleanup of those rows.
     const columns = this.db.prepare('PRAGMA table_info(pending)').all().map(({ name }) => name);
-    if (!columns.includes('group_id')) this.db.exec('ALTER TABLE pending ADD COLUMN group_id TEXT');
-    if (!columns.includes('kind')) this.db.exec("ALTER TABLE pending ADD COLUMN kind TEXT NOT NULL DEFAULT 'stream'");
-    if (!columns.includes('created_at')) this.db.exec('ALTER TABLE pending ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0');
-    if (!columns.includes('profile')) this.db.exec('ALTER TABLE pending ADD COLUMN profile TEXT');
-    // Every staged message prunes and every release reads one group; without
-    // these both scanned the whole table.
-    this.db.exec(`
-      CREATE INDEX IF NOT EXISTS pending_age ON pending(kind, created_at);
-      CREATE INDEX IF NOT EXISTS pending_group ON pending(group_id, kind, seq);
-      CREATE INDEX IF NOT EXISTS dws_sent_age ON dws_sent(sent_at);
-    `);
-    // Old DWS rows without a Profile cannot be attributed to the new receiver.
-    this.db.prepare("DELETE FROM pending WHERE kind <> 'stream' AND (profile IS NULL OR profile IS NOT ?)").run(profile);
+    if (columns.includes('kind')) this.db.exec("DELETE FROM pending WHERE kind <> 'stream'");
   }
 
   recordDwsSent(messageId, before) {
@@ -56,39 +47,12 @@ export class DingTalkState {
   }
 
   // A redelivery of a message still waiting here is the same message.
-  stage(event, group = null, kind = 'stream') {
-    const { changes } = this.db.prepare(
-      'INSERT OR IGNORE INTO pending (event_id, envelope, group_id, kind, created_at, profile) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run(event.id, JSON.stringify(event), group, kind, Date.now(), kind === 'stream' ? null : this.profile);
-    return changes > 0;
+  stage(event) {
+    this.db.prepare('INSERT OR IGNORE INTO pending (event_id, envelope) VALUES (?, ?)').run(event.id, JSON.stringify(event));
   }
 
   pending(limit = 100) {
-    return this.db.prepare("SELECT seq, envelope FROM pending WHERE kind = 'stream' ORDER BY seq LIMIT ?").all(limit);
-  }
-
-  pendingGroup(group, limit = 100) {
-    return this.db.prepare("SELECT seq, envelope, kind FROM pending WHERE group_id = ? AND kind <> 'stream' ORDER BY seq LIMIT ?").all(group, limit);
-  }
-
-  pendingKinds() {
-    return this.db.prepare("SELECT DISTINCT group_id, kind FROM pending WHERE kind <> 'stream'").all();
-  }
-
-  reconcileGroup(group, route) {
-    if (route.channel !== 'dws') this.db.prepare("DELETE FROM pending WHERE group_id = ? AND kind <> 'stream'").run(group);
-    else if (route.strategy === 'reply-only') this.db.prepare("UPDATE pending SET kind = 'context' WHERE group_id = ? AND kind = 'ambient'").run(group);
-  }
-
-  // Expired context lines go, and a group keeps its newest `maxLines`. Split in
-  // two so each side uses its index; the old OR form scanned the whole table.
-  pruneContext(group, before, maxLines) {
-    this.db.prepare("DELETE FROM pending WHERE kind = 'context' AND created_at < ?").run(before);
-    this.db.prepare(`
-      DELETE FROM pending WHERE kind = 'context' AND group_id = ? AND seq NOT IN (
-        SELECT seq FROM pending WHERE group_id = ? AND kind = 'context' ORDER BY seq DESC LIMIT ?
-      )
-    `).run(group, group, maxLines);
+    return this.db.prepare('SELECT seq, envelope FROM pending ORDER BY seq LIMIT ?').all(limit);
   }
 
   // Delete the batch after writing it to the Worker output pipe. A crash

@@ -873,7 +873,7 @@ if ($Isolated) {
         [void][IO.Directory]::CreateDirectory($InstallerState.Stage)
     } catch { Die (M "写不了 $Place：$($_.Exception.Message)" "cannot write $Place`: $($_.Exception.Message)") }
 } else {
-    # The updater takes the same lock while it upgrades.
+    # The console takes the same lock while it upgrades.
     $deadlock = Join-Path $SuperAgentHome 'deploy.lock'
     try {
         [void][IO.Directory]::CreateDirectory($SuperAgentHome)
@@ -990,7 +990,7 @@ Cleanup
 $configFile = if ($env:OV_SUPERAGENT_CONFIG) { $env:OV_SUPERAGENT_CONFIG } else { Join-Path $SuperAgentHome 'config.json' }
 # Only the next step differs from install.sh: an isolated copy is not reachable by
 # `ov-superagent`, so it names its own start command. A default install is managed
-# by `ov-superagent`, whose updater runs this same installer with -NoSetup.
+# by `ov-superagent`, whose console runs this same installer with -NoSetup.
 if ($Isolated) {
     $isolatedStart = Short (Join-Path $Place 'superagent-preview.ps1')
     Note (M "下一步：按 docs\windows-preview.md 写好 manifest，然后运行 $isolatedStart -Action start" "next: write the manifest as docs\windows-preview.md describes, then run $isolatedStart -Action start")

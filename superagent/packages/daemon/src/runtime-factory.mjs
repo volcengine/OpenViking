@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { DshAgent } from './dsh.mjs';
+import { createDshDriver } from './runtime/drivers/dsh.mjs';
 import { RUNTIME_IDS, getRuntimeDefinition } from './runtime-catalog.mjs';
 import { SessionRuntime } from './runtime/engine.mjs';
 import { createAgyDriver } from './runtime/drivers/agy.mjs';
@@ -18,11 +18,9 @@ import { createTraexDriver } from './runtime/drivers/traex.mjs';
 // factories and the runtime contract (runtime/contract.mjs), never on provider classes.
 export function createRuntimeFactories(config, store, logger, overrides = {}) {
   const definitions = RUNTIME_IDS.map(getRuntimeDefinition);
-  const constructors = {
-    dsh: DshAgent,
-  };
   // The runtimes on the shared engine (runtime/engine.mjs): one driver each.
   const drivers = {
+    dsh: createDshDriver,
     opencode: createOpencodeDriver,
     agy: createAgyDriver,
     claude: createClaudeDriver,
@@ -39,9 +37,11 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
     return [definition.id, (backendOptions, runtimeConfig = config) => {
       const runtimeLogger = logger.child({ component: definition.id });
       const createDriver = drivers[definition.id];
-      if (createDriver) return new SessionRuntime(runtimeConfig, store, runtimeLogger, backendOptions, createDriver);
-      const Agent = constructors[definition.id];
-      return new Agent(runtimeConfig, store, runtimeLogger, backendOptions);
+      return new SessionRuntime(runtimeConfig, store, runtimeLogger, {
+        ...backendOptions,
+        ...(definition.id === 'dsh' && !backendOptions.startTimeoutMs && runtimeConfig.dshStartTimeoutMs
+          ? { startTimeoutMs: runtimeConfig.dshStartTimeoutMs } : {}),
+      }, createDriver);
     }];
   }));
 }

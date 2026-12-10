@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const ICONS = {
-  'ov-logo': fileURLToPath(new URL('../assets/ov-logo-white.png', import.meta.url)),
+  'ov-logo': fileURLToPath(new URL('../assets/ov-logo-teal.png', import.meta.url)),
 };
 
 const digests = new Map();

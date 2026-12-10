@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pm2Defaults } from './control.mjs';
-import { defaultReleaseLink } from '../../updater/src/targets.mjs';
+import { defaultReleaseLink } from '../../console/src/targets.mjs';
 
 const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
 export function serviceDirectory(env) {
@@ -13,7 +13,7 @@ export function serviceDirectory(env) {
 }
 
 function releaseLink(homeDir, env) {
-  const release = env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || defaultReleaseLink(homeDir);
+  const release = env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink(homeDir);
   if (!path.isAbsolute(release)) throw new Error('The release link must be absolute.');
   return release;
 }

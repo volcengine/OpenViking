@@ -1,16 +1,16 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { tryDeployLock } from '../../updater/src/deploy-lock.mjs';
+import { tryDeployLock } from '../../console/src/deploy-lock.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { removeManagedApps, restartCommand } from './control.mjs';
+import { removeManagedApps } from './control.mjs';
 import { readManifest, validateManifest, superagentCommand, superagentHome, writeManifest } from './manifest.mjs';
 import { t } from './i18n.mjs';
 
 // No data or credentials are deleted. The last instance returns the machine
 // to first setup by backing up and removing its manifest, rather than writing
-// an empty deployment that the daemon, Web and updater cannot load.
+// an empty deployment that the daemon and the console cannot load.
 export async function removeInstance({ prompter, manifest, configPath, env, control = {} }) {
   const agent = await prompter.select(t('删除哪个实例', 'Which instance to remove'), manifest.agents.map((agent) => ({
     label: `${agent.displayName} (${agent.id})`, value: agent,
@@ -37,10 +37,9 @@ export async function removeInstance({ prompter, manifest, configPath, env, cont
     return 0;
   }
   prompter.navigable = false;
-  const releaseLink = env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || path.join(superagentHome(env), 'current');
+  const releaseLink = env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || path.join(superagentHome(env), 'current');
   const unlock = tryDeployLock(path.dirname(releaseLink));
   if (!unlock) throw new Error(t('正在部署、升级或删除实例，完成后再试。', 'A deployment, upgrade or instance removal is running; try again when it finishes.'));
-  let saved = false;
   const cli = superagentCommand(env);
   const unchanged = () => {
     if (JSON.stringify(readManifest(env).value) !== JSON.stringify(manifest)) {
@@ -51,9 +50,7 @@ export async function removeInstance({ prompter, manifest, configPath, env, cont
     unchanged();
     if (!last) validateManifest(configPath, next);
     const options = { env, releaseLink, stdout: { write() {} } };
-    await (control.remove ?? removeManagedApps)(last ? ['updater', agent.id, 'web'] : [agent.id], {
-      ...options, checkTargets: last ? [] : ['web'],
-    });
+    await (control.remove ?? removeManagedApps)(last ? ['console', agent.id] : [agent.id], options);
     unchanged();
     if (last) {
       fs.copyFileSync(configPath, `${configPath}.bak`);
@@ -61,17 +58,12 @@ export async function removeInstance({ prompter, manifest, configPath, env, cont
     } else {
       writeManifest(configPath, next, { expected: manifest });
     }
-    saved = true;
     prompter.success(t(`实例 ${agent.id} 已删除，原配置备份在 ${configPath}.bak；数据和凭据已保留。`,
       `Instance ${agent.id} removed; previous configuration backed up at ${configPath}.bak. Data and credentials are kept.`));
-    if (!last) await (control.restart ?? restartCommand)('web', options);
     return 0;
   } catch (error) {
-    prompter.info(saved
-      ? t(`实例已删除，但控制台更新失败：${error.message}\n修好后运行 ${cli} restart web。`,
-        `The instance was removed, but the console update failed: ${error.message}\nOnce fixed, run ${cli} restart web.`)
-      : t(`删除未完成，实例配置保留；部分进程可能已停止：${error.message}\n修好后重新运行 ${cli} setup 删除，或运行 ${cli} start 恢复。`,
-        `Removal did not finish; the instance configuration is kept, but some processes may have stopped: ${error.message}\nOnce fixed, retry removal with ${cli} setup, or run ${cli} start to restore them.`));
+    prompter.info(t(`删除未完成，实例配置保留；部分进程可能已停止：${error.message}\n修好后重新运行 ${cli} setup 删除，或运行 ${cli} start 恢复。`,
+      `Removal did not finish; the instance configuration is kept, but some processes may have stopped: ${error.message}\nOnce fixed, retry removal with ${cli} setup, or run ${cli} start to restore them.`));
     return 1;
   } finally {
     await unlock();

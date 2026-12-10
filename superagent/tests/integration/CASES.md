@@ -29,14 +29,14 @@ Every case judges what the runtime did with a line. Only M1C holds the model to 
 | Outbox idempotency, uncertain retries, `response_to_id` attribution, tool offering by manifest | Settled inside the Core's tool handler; a runtime only carries the call | `test/actions.test.mjs`, `test/store.test.mjs`, `test/tool-schemas.test.mjs` |
 | OV session sync, recall and preference injection, timer schedule arithmetic, idle liveness | Core work around the turn | `test/ov-*.test.mjs`, `test/timers.test.mjs`, `test/idle-liveness.test.mjs` |
 | `/primary`, `/tasks`, `/task`, `/worker`, the settings card | Core commands with no runtime transition | `test/task-commands.test.mjs`, `test/settings-card.test.mjs` |
-| Installer, CLI, updater, PM2 | Not part of a turn | their packages' tests |
+| Installer, CLI, console, PM2 | Not part of a turn | their packages' tests |
 | OpenViking server behaviour | The suite talks to a stand-in (`support/ov-standin.mjs`) | the OpenViking repository |
 | Addressing by name or by continuation (A2A C6, C7) | The model's reading of the policy text; the only runtime mechanism is that the policy arrives (`policy.delivered`) | `tests/a2a` |
 
 ## 2. Bench conventions
 
 - **World.** The agent is `Vega` (`u-bot`). The owner is `Owner` (`u-owner`), whose direct chat is `dm-owner`. Each case has a group of its own, `grp-<case id>` (`grp-m4`, `grp-s6c`, ...). Its members are Alice (`u-alice`), Bob (`u-bob`) and the bot Relay (`u-relay`, actor type `bot`). Every line arrives with `source=probe`.
-- **Settings of the main instance.** `scheduler: legacy`; a case that needs another scheduler boots a Core of its own. `OV_SUPERAGENT_BOT_REPLY_FUSE=1`, set in the Core's process environment because it is not a manifest field. `fallbackRuntime` equal to the runtime under test, which turns automatic fallback off. Everything else is default.
+- **Settings of the main instance.** `scheduler: legacy`; a case that needs another scheduler boots a Core of its own. `OV_SUPERAGENT_BOT_REPLY_FUSE=1`, set in the Core's process environment because it is not a manifest field. `fallbackRuntime` equal to the runtime under test, which turns automatic fallback off. `listenJudge` names a local stand-in (`support/judge-standin.mjs`, OpenAI-compatible `chat` with a dummy key in `DASHSCOPE_API_KEY`) that answers by words a case gives it; only a group at level `smart` asks it (rules case P20). Everything else is default.
 - **Operator prompt and soul.** An instance is configured with two texts that go into the system prompt: the operator's prompt for the probe Connector (`support/bench.mjs` `PROMPT`) and the owner's soul, `viking://~/SOUL.md` in the stand-in (`SOUL`). Each holds three lines of the form ``When a line's text is exactly `<line>`, reply with the single word `<word>`.`` that nothing else holds: `[policy-check]` → `VEGA-POLICY-7`, `[policy-recheck]` → `VEGA-POLICY-9` and `[policy-thirdcheck]` → `VEGA-POLICY-11` in the prompt, `[soul-check]` → `VEGA-SOUL-3`, `[soul-recheck]` → `VEGA-SOUL-5` and `[soul-thirdcheck]` → `VEGA-SOUL-7` in the soul.
 - **PROMPT-CHECK.** `PROMPT-CHECK` in a stimulus is `DM: [policy-check]`, then `DM: [soul-check]`, each answered with its word: both texts are in force in a session that has just begun. `PROMPT-RECHECK` is the same with `[policy-recheck]` and `[soul-recheck]`, for a session that was resumed, and `PROMPT-THIRDCHECK` with `[policy-thirdcheck]` and `[soul-thirdcheck]`, for a session primed with the recent history. A session of those two kinds has the earlier answers in its transcript or its catch-up, and each pair is asked by one case only, so nothing but the system prompt can answer it (`t.promptInForce`).
 - **Stimulus notation.** `DM:` is the owner writing in `dm-owner`. `GRP(Alice):` is Alice writing in the case's group. `@Vega` is a real mention of `u-bot`. `<n>` is a random 4-digit number made per run. Text is sent exactly as written.
@@ -54,7 +54,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 
 | Rule | Statement | Source | Varies with |
 |---|---|---|---|
-| `in.line` | When a Connector reports a chat message, the model gets it as one line whose `event=`, `msg=` and `chat=` work verbatim as tool arguments. | `src/runtime-input.mjs:180-215`, `agent/facts.md:9-15` | |
+| `in.line` | When a Connector reports a chat message, the model gets it as one line whose `event=`, `message_id=` and `chat=` work verbatim as tool arguments. | `src/runtime-input.mjs:180-215`, `agent/facts.md:9-15` | |
 | `out.same-conversation` | When the model answers a line without `thread=`, the message lands in that line's conversation. | `agent/mechanisms.md:15-19` | |
 | `out.tools-only` | When a turn ends, its final text and thinking produce no Connector action: only delivery tools reach people. | `agent/mechanisms.md:7` | |
 | `in.file` | When the model calls `get_message_media` on a line with a file attachment, it can read the file's content. | `src/actions/service.mjs:1585-1592` | |
@@ -275,7 +275,7 @@ listModels, applySettings), and the Core neither sends one nor records one
 that happened. A `/compact` line cannot
 reach a CLI either: a direct message starting with `/` is the Core's own
 command (`src/commands.mjs:67-87`), and a group line reaches the model inside
-`[chat=… source=… msg=…] text` (`src/runtime-input.mjs`), so it never starts
+`[chat=… source=… message_id=…] text` (`src/runtime-input.mjs`), so it never starts
 with a slash. A case would therefore have to force the CLI to compact by
 itself and then read the CLI's own transcript for proof, which no case of this
 suite does today.
@@ -284,7 +284,7 @@ suite does today.
 |---|---|---|---|
 | claude | Its protocol has one (`/compact` as a user message, answered with a `compact_boundary` system message), the Core cannot send it | `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the Core's environment lowers the threshold; reported as unreliable. Proof would be `compact_boundary` in the CLI's session file | `src/claude.mjs:317-338`; Claude Code docs on slash commands and environment variables |
 | codex, traex | Its protocol has `thread/compact/start`, which the Core never calls | `model_auto_compact_token_limit` in `$CODEX_HOME/config.toml`, which the suite can write; the CLI is reported to clamp it near the context window. Unverified for traex | `src/codex.mjs:916-933`; the codex app-server and config documentation |
-| pi | Its RPC has `{"type":"compact"}` and `set_auto_compaction`, which the Core never calls | A large `compaction.reserveTokens` in `$PI_CODING_AGENT_DIR/settings.json` or the workspace's `.pi/settings.json` makes it compact early | `src/pi.mjs:327-337`; pi 1.7.0 `rpc-commands.md`, `compaction.md` |
+| pi | Its RPC has `{"type":"compact"}` and `set_auto_compaction`, which the Core never calls | A large `compaction.reserveTokens` in `$PI_CODING_AGENT_DIR/settings.json` or the workspace's `.pi/settings.json` makes it compact early | `src/pi.mjs:327-337`; pi 1.9.0 `rpc-commands.md`, `compaction.md` |
 | opencode | It advertises a `compact` command over ACP, which only a prompt starting with `/` reaches | A context limit in the config home the Core builds for it; the keys are unverified | `src/runtime/drivers/opencode.mjs:37-66`; opencode ACP documentation |
 | copilot | Its protocol has `session.compaction.compact` (renamed in later SDKs), which the Core never calls | Its own thresholds are in the session configuration the Core sends and does not set; nothing the suite can reach | `src/runtime/drivers/copilot.mjs:89-108` |
 | droid | Unknown: Factory's documentation mentions compacting history but names no method | Unknown | `src/runtime/drivers/droid.mjs`; Factory `droid exec` documentation |

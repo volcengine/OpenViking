@@ -86,7 +86,7 @@ irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers download from whichever answers first and fall back to the other. The package bundles Node, PM2, chat CLIs, and Pi. On first installation, `ovsa setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
 
 - For **Codex** or **Claude Code**, install and sign in to that CLI first.
-- For **DeepSeek Harness**, install `dsh` **0.2.x** (`0.2.2-rc.1` or later) on Node 24.9+, then manage its model routes with `ovsa dsh model`.
+- For **DeepSeek Harness**, install `dsh` **0.2.2-rc.5** yourself (Node 24.22.3), then select it in `ovsa setup` and manage its model routes with `ovsa dsh model`.
 - For **Qoder**, install and sign in to the `qoderclicn` CLI (`qodercli` for Qoder Global); nothing else is needed.
 
 Once configured, send the bot a task in a direct chat:
@@ -123,7 +123,7 @@ For upgrades and rollbacks, see the [platform-specific instructions](docs/instal
 
 ### Local Console
 
-Open `http://127.0.0.1:3737` to monitor live message processing, tool calls, and delivery activity.
+Open `http://127.0.0.1:3737` for the console: status, Router conversation, tasks, the activity trace of every turn (messages, tool calls, delivery), channels, OpenViking, timers and settings of every instance. Use [decision review](docs/router-evaluation-evidence.md) to inspect individual messages or [connect a remote Console](docs/usage-reference.md#remote-console-sources) through SSH.
 
 > [!IMPORTANT]
 > **Connect trusted chats only.** The agent can operate on its configured workspace, and chats served by one instance share runtime context. Feishu setup asks whether to authorize searching and reading messages as your user; review the scope before granting access. See [message access](docs/usage-reference.md#message-access).
@@ -138,6 +138,7 @@ The release-process guide is currently in Chinese.
 |---|---|
 | Installation, model sign-in, first connection | [Installation](install.md) |
 | Chat channels, email, attachments, and cards | [Feature reference](docs/usage-reference.md#chat-channels-and-email) |
+| Which group messages wake the agent (`listen.json`, the `smart` judge) | [What wakes the agent in groups](docs/usage-reference.md#what-wakes-the-agent-in-groups) |
 | QQ groups through a personal account (OneBot) | [OneBot Connector](docs/onebot-connector.md) |
 | DingTalk internal group mentions, replies and reminders | [DingTalk setup](docs/installation-reference.md#dingtalk-group-setup) |
 | An IM you connect yourself | [External Connector](docs/external-connector.md) |

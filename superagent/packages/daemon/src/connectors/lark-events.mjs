@@ -56,7 +56,7 @@ export function normalizeLarkEvent(input, instance = 'lark') {
 
 // A recall or a reaction on a message the bot can see. Lark names the message
 // but not always its chat or thread (reactions carry no chat at all), so the
-// Core places it from its own history (lark-message-events.mjs). msg= is a
+// Core places it from its own history (lark-message-events.mjs). message_id= is a
 // stable internal id; the message it is about is the parent.
 const MESSAGE_EVENT_KINDS = {
   'im.message.recalled_v1': 'message.recalled',

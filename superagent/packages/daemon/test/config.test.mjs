@@ -102,7 +102,7 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.equal(config.channel, 'mattermost');
     assert.deepEqual(config.connectors, ['mattermost', 'lark']);
     assert.deepEqual(config.externalConnectors, [{
-      id: 'mattermost', command: '/usr/local/bin/ovsa-mattermost', args: ['--once'], prompt: null,
+      id: 'mattermost', command: path.normalize('/usr/local/bin/ovsa-mattermost'), args: ['--once'], prompt: null,
     }]);
     setEnv('OV_SUPERAGENT_CHANNEL', 'lark');
     setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["lark"]');
@@ -464,7 +464,8 @@ describe('release-owned prompts and the instance role', () => {
     }
   });
 
-  it('replies in groups only when addressed only when the instance asks', () => {
+  it('reads listen.json from the data directory and the legacy group switch for its default', () => {
+    assert.equal(getConfig().listenFile, path.join(getConfig().dataDir, 'listen.json'));
     setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
     assert.equal(getConfig().groupAddressedOnly, false);
     setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'true');
@@ -472,6 +473,27 @@ describe('release-owned prompts and the instance role', () => {
     setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'maybe');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_GROUP_ADDRESSED_ONLY must be a boolean/);
     setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
+  });
+
+  it('reads the listen judge with its key from the environment, and fails start when the key is missing', () => {
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', undefined);
+    assert.equal(getConfig().listenJudge, null);
+    const judge = { api: 'systemone', model: 'doubao-seed-2-1-lite-260915', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', threshold: 0.5, apiKeyEnv: 'ARK_API_KEY' };
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', JSON.stringify(judge));
+    setEnv('ARK_API_KEY', ' ark-key ');
+    assert.deepEqual(getConfig().listenJudge, {
+      api: 'systemone', model: 'doubao-seed-2-1-lite-260915', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', threshold: 0.5, apiKey: 'ark-key',
+    });
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', JSON.stringify({ ...judge, api: 'chat', body: { thinking: { type: 'disabled' } } }));
+    assert.deepEqual(getConfig().listenJudge.body, { thinking: { type: 'disabled' } });
+    setEnv('ARK_API_KEY', undefined);
+    assert.throws(() => getConfig(), /listenJudge needs ARK_API_KEY/);
+    setEnv('ARK_API_KEY', 'ark-key');
+    for (const broken of ['{', '{}', JSON.stringify({ ...judge, api: 'other' }), JSON.stringify({ ...judge, threshold: 0 })]) {
+      setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', broken);
+      assert.throws(() => getConfig(), /OV_SUPERAGENT_LISTEN_JUDGE_JSON is invalid/);
+    }
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', undefined);
   });
 
   it('has no switch for natural writing, explicit silence or staged replies: they are always on', () => {

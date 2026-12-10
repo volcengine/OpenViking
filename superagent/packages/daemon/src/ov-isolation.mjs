@@ -114,7 +114,7 @@ export function claudeIsolationSettings({ env = process.env, workspace = null } 
   };
 }
 
-// Pi's built-ins, unchanged through pi 1.7.0. Keep the indirect MCP tools too:
+// Pi's built-ins, unchanged through pi 1.9.0. Keep the indirect MCP tools too:
 // servers using codemode/deferred exposure need codemode/tool-search even though
 // the Core's own tools have direct exposure.
 export const PI_BUILTIN_EXTENSIONS = Object.freeze(['builtin:mcp', 'builtin:llama.cpp', 'builtin:codemode', 'builtin:tool-search']);

@@ -246,6 +246,9 @@ export class OVSessionContext {
     if (!columns.has('identity')) store.db.exec('ALTER TABLE ov_session_sync ADD COLUMN identity TEXT');
     if (!columns.has('finalized_seq')) store.db.exec('ALTER TABLE ov_session_sync ADD COLUMN finalized_seq INTEGER NOT NULL DEFAULT -1');
     if (!columns.has('pending_task')) store.db.exec('ALTER TABLE ov_session_sync ADD COLUMN pending_task TEXT');
+    // How far OV has archived this session and when it last did (the console shows it).
+    if (!columns.has('archived_seq')) store.db.exec('ALTER TABLE ov_session_sync ADD COLUMN archived_seq INTEGER NOT NULL DEFAULT 0');
+    if (!columns.has('archived_at_ms')) store.db.exec('ALTER TABLE ov_session_sync ADD COLUMN archived_at_ms INTEGER');
     // The epoch's session in the namespace this connection writes to, once
     // it exists there; null before binding and for another connection's.
     // Recall and the archive tool use nothing else, so neither reaches into
@@ -574,8 +577,8 @@ export class OVSessionContext {
     await this.write(state, final ? 'finalize' : 'commit', seq,
       (options) => this.client.commit(state.session_id, { final, ...options }));
     if (this.stopped) throw new Error('OV sync stopped');
-    this.store.db.prepare(`UPDATE ov_session_sync SET pending_task=NULL${final ? ',finalized_seq=?' : ''}
-      WHERE epoch=? AND identity=?`).run(...(final ? [seq] : []), state.epoch, this.identity);
+    this.store.db.prepare(`UPDATE ov_session_sync SET pending_task=NULL,archived_seq=MAX(archived_seq,?),archived_at_ms=?${final ? ',finalized_seq=?' : ''}
+      WHERE epoch=? AND identity=?`).run(seq, Date.now(), ...(final ? [seq] : []), state.epoch, this.identity);
     state.pending_task = null;
     if (final) state.finalized_seq = seq;
   }

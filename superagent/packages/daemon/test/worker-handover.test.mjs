@@ -36,6 +36,22 @@ function writeSession(dir, name, events) {
 }
 
 describe('recentTranscript', () => {
+  it('reads TraeX history appends in order and renders each item once across event representations', (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'traex-transcript-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const items = CODEX_SESSION.filter((event) => event.type === 'response_item').map((event) => event.payload);
+    const expected = recentTranscript(writeSession(dir, 'codex.jsonl', CODEX_SESSION), 'codex');
+    const legacy = writeSession(dir, 'legacy.jsonl', CODEX_SESSION);
+    assert.deepEqual(recentTranscript(legacy, 'traex'), expected);
+    const file = writeSession(dir, 'native.jsonl', [
+      { type: 'history_mutation', payload: { operation: 'append', items: items.slice(0, 5) } },
+      { type: 'event_msg', payload: { type: 'item_completed', item: items[4] } },
+      { type: 'history_mutation', payload: { operation: 'replace', items } },
+      { type: 'history_mutation', payload: { operation: 'append', items: items.slice(5) } },
+    ]);
+    assert.deepEqual(recentTranscript(file, 'traex'), expected);
+  });
+
   it('reads the last messages of a Codex, Pi or Claude Code session: inputs, words and one line per tool call', (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -81,6 +97,18 @@ describe('recentTranscript', () => {
     assert.ok(entries.every((entry) => entry.role !== 'worker' || entry.text.length <= 1_201));
     assert.deepEqual(recentTranscript(path.join(dir, 'missing.jsonl'), 'pi'), []);
     assert.deepEqual(recentTranscript(pi, 'dsh'), []);
+    const agy = writeSession(dir, 'transcript_full.jsonl', [
+      { step_index: 1, type: 'USER_INPUT', source: 'USER_EXPLICIT', content: '[task t244] export frontend\nmore details' },
+      { step_index: 2, type: 'PLANNER_RESPONSE', source: 'MODEL', thinking: 'internal', tool_calls: [{ name: 'run_command', args: { CommandLine: 'git status' } }] },
+      { step_index: 3, type: 'GENERIC', source: 'MODEL', content: 'tool result ignored' },
+      { step_index: 4, type: 'SYSTEM_MESSAGE', source: 'SYSTEM', content: 'system notice ignored' },
+      { step_index: 5, type: 'PLANNER_RESPONSE', source: 'MODEL', content: 'Checked git status; creating the PR now.' },
+    ]);
+    assert.deepEqual(recentTranscript(agy, 'agy'), [
+      { role: 'input', text: '[task t244] export frontend (…)' },
+      { role: 'tool', text: 'run_command {"CommandLine":"git status"}' },
+      { role: 'worker', text: 'Checked git status; creating the PR now.' },
+    ]);
   });
 });
 
@@ -92,9 +120,9 @@ function fakeExecutor(sessions) {
     turns,
     supports: (runtime) => ['pi', 'codex', 'traex', 'claude'].includes(runtime),
     transcriptFile: (runtime, taskId, sessionId) => sessions.get(`${runtime}:${sessionId}`) ?? null,
-    start({ task, prompt }) {
+    start({ task, prompt, onSession }) {
       let finish;
-      const turn = { task, prompt };
+      const turn = { task, prompt, onSession };
       turn.done = new Promise((resolve) => { finish = resolve; });
       turn.finish = (result = { text: '' }) => finish(result);
       turns.push(turn);
@@ -129,7 +157,7 @@ function setup(t, { router = { runtime: 'codex', model: 'gpt-5.6-sol', effort: '
   const settings = new WorkerSettings({ store, config, router: () => router, now: () => clock.now });
   const tasks = new TaskManager({
     db, config: { workspace }, executor, inbox, runtimes: settings, now: () => clock.now,
-    lineFor: (input) => `[chat=${input.chat_id} msg=${input.message_id} event=${input.event_id}] ${input.content}`,
+    lineFor: (input) => `[chat=${input.chat_id} message_id=${input.message_id} event=${input.event_id}] ${input.content}`,
     recordActivity: (kind, fields) => activities.push({ kind, ...fields }),
   });
   t.after(() => { tasks.shutdown(); inbox.stop(); });
@@ -337,5 +365,20 @@ describe('worker runtime handover', () => {
     assert.deepEqual(tasks.handovers('t1').map((row) => `${row.from_runtime}→${row.to_runtime}`), ['codex→pi', 'pi→codex']);
     assert.equal(tasks.get('t1').status, 'failed');
     assert.equal(executor.turns.length, 9);
+  });
+
+  it('persists last_session mid-turn via onSession without prematurely setting native_session', async (t) => {
+    const { tasks, executor, create } = setup(t);
+    create('live session visibility');
+    const turn = executor.turns[0];
+    assert.equal(tasks.get('t1').native_session, null);
+    assert.equal(tasks.get('t1').last_session, null);
+    turn.onSession('conv-live-123');
+    assert.equal(tasks.get('t1').last_session, 'conv-live-123');
+    assert.equal(tasks.get('t1').native_session, null);
+    turn.finish({ text: 'done', nativeSession: 'conv-live-123' });
+    await settle();
+    assert.equal(tasks.get('t1').native_session, 'conv-live-123');
+    assert.equal(tasks.get('t1').last_session, 'conv-live-123');
   });
 });

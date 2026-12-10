@@ -189,6 +189,17 @@ export class AgentRuntime {
       && resolveRuntimeModelTarget(initialSelector).runtime !== this.config.primaryRuntime
       ? `${this.config.primaryRuntime}:` : initialSelector || (this.config.primaryRuntime ? `${this.config.primaryRuntime}:` : '');
     const freshTarget = resolveRuntimeModelTarget(configuredSelector);
+    // Apply an explicitly changed managed DSH model once, after setup/console
+    // saved it. Ordinary restarts keep later /model choices from SQLite.
+    const changedDshModel = this.config.dshVersion && freshTarget.runtime === 'dsh'
+      && selectorNamesModel(configuredSelector)
+      && this.store.getSetting('dsh_configured_model') !== configuredSelector;
+    const commitDshModel = () => {
+      if (changedDshModel) this.store.transaction(() => {
+        this.store.setSetting('dsh_model', freshTarget.model);
+        this.store.setSetting('dsh_configured_model', configuredSelector);
+      });
+    };
     const freshCognition = this.store.hasCognitionRuntime?.() === false;
     this.runtime = freshCognition ? freshTarget.runtime : persistedRuntime;
     // A daemon generation must never inherit the previous process's authority.
@@ -200,7 +211,8 @@ export class AgentRuntime {
       // Reuse the same staged handoff as /runtime. There is no old backend in
       // this daemon generation, and the fresh token above has already fenced a
       // sidecar that may have survived the previous process.
-      await this._selectRuntime(freshTarget.runtime, undefined, { persistPreference: false });
+      await this._selectRuntime(freshTarget.runtime, changedDshModel ? freshTarget.model : undefined, { persistPreference: false });
+      commitDshModel();
       return;
     }
     this.backend = this._instantiate(this.runtime, {
@@ -210,8 +222,10 @@ export class AgentRuntime {
       // start then fails loudly instead of running something else.
       allowModelFallback: !selectorNamesModel(configuredSelector),
       ...(freshCognition ? { initialModel: freshTarget.model } : {}),
+      ...(changedDshModel ? { model: freshTarget.model } : {}),
     });
     await this.backend.start();
+    commitDshModel();
     this._authorityChanged(cognition);
   }
 

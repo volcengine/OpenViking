@@ -460,9 +460,15 @@ export class TaskManager {
   }
 
   // Tasks asked in a thread, any round, the latest first: the exact signal
-  // reaches past the working set.
-  threadTasks(chatId, threadId) {
+  // reaches past the working set. A thread opened on a chat message: the root
+  // arrived without a thread id, so a round it asked records only the
+  // message; a reply there that names the root joins the round to the thread.
+  threadTasks(chatId, threadId, threadRootId = null) {
     if (!chatId || !threadId) return [];
+    if (threadRootId) {
+      this.db.prepare('UPDATE task_rounds SET origin_thread = ? WHERE origin_chat = ? AND origin_thread IS NULL AND origin_message = ?')
+        .run(threadId, chatId, threadRootId);
+    }
     return this.db.prepare(`SELECT task_id, MAX(opened_at_ms) AS at FROM task_rounds WHERE origin_chat = ? AND origin_thread = ?
       GROUP BY task_id ORDER BY at DESC LIMIT ?`).all(chatId, threadId, THREAD_TASKS).map((row) => row.task_id);
   }
@@ -510,13 +516,13 @@ export class TaskManager {
     if (!detail) return head;
     const sent = delivery?.sent;
     return [head,
-      `origin: msg=${metadataTag(task.origin_message ?? '')} event=${metadataTag(task.origin_event ?? '')}`,
+      `origin: message_id=${metadataTag(task.origin_message ?? '')} event=${metadataTag(task.origin_event ?? '')}`,
       ...(task.round > 1 ? this.rounds(task.id).slice(1).map((round) => `round ${round.round}: from ${round.requester_name ?? 'unknown'}`
-        + ` msg=${metadataTag(round.origin_message ?? '')} event=${metadataTag(round.origin_event ?? '')}${round.outcome ? ` (${round.outcome})` : ''}`) : []),
+        + ` message_id=${metadataTag(round.origin_message ?? '')} event=${metadataTag(round.origin_event ?? '')}${round.outcome ? ` (${round.outcome})` : ''}`) : []),
       ...(task.summary ? [`summary: ${oneLine(clip(task.summary, SUMMARY_CHARS))}`] : []),
       ...(task.question ? [`question waiting: ${oneLine(clip(task.question, SUMMARY_CHARS))}`] : []),
       ...(JSON.parse(task.artifacts_json).length ? [`artifacts: ${JSON.parse(task.artifacts_json).map(oneLine).join(', ')}`] : []),
-      ...(sent ? [`sent ${new Date(sent.at).toISOString().slice(0, 16)}Z as msg=${metadataTag(sent.messageId ?? '')}: ${oneLine(clip(sent.text, SUMMARY_CHARS))}`] : []),
+      ...(sent ? [`sent ${new Date(sent.at).toISOString().slice(0, 16)}Z as message_id=${metadataTag(sent.messageId ?? '')}: ${oneLine(clip(sent.text, SUMMARY_CHARS))}`] : []),
       ...(delivery && !sent && ['offered', 'pending', 'unrelayed'].includes(delivery.state) && task.draft
         ? [`draft never sent:\n${clip(task.draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
       ...(task.model || task.effort ? [`worker: ${[task.runtime, task.model && `model ${task.model}`, task.effort && `effort ${task.effort}`].filter(Boolean).join(', ')}`] : []),
@@ -537,7 +543,7 @@ export class TaskManager {
     if (task.status === 'running' && startedAt) parts.push(`working for ${this.ago(startedAt)}`);
     if (delivery) {
       const what = delivery.reportState === 'needs_user' ? 'question' : 'result';
-      if (delivery.state === 'sent') parts.push(`${what} sent ${this.ago(delivery.sent?.at ?? delivery.at)} ago${delivery.sent?.messageId ? ` as msg=${metadataTag(delivery.sent.messageId)}` : ''}`);
+      if (delivery.state === 'sent') parts.push(`${what} sent ${this.ago(delivery.sent?.at ?? delivery.at)} ago${delivery.sent?.messageId ? ` as message_id=${metadataTag(delivery.sent.messageId)}` : ''}`);
       else if (delivery.state === 'silent') parts.push(`${what} not sent: you stayed silent on it`);
       else if (delivery.state === 'unrelayed') parts.push(`${what} never sent`);
       else if (delivery.state === 'settled') parts.push(`${what} handled ${this.ago(delivery.at)} ago`);
@@ -672,7 +678,7 @@ export class TaskManager {
     // this line replies to and those asked in its thread, however long ago.
     const pool = this.workingSet();
     const known = new Set(pool.map((task) => task.id));
-    for (const id of [replyTask, ...this.threadTasks(event.chatId, event.threadId)]) {
+    for (const id of [replyTask, ...this.threadTasks(event.chatId, event.threadId, event.threadRootId)]) {
       if (!id || known.has(id)) continue;
       const task = this.get(id);
       if (task) { pool.push(task); known.add(id); }
@@ -922,7 +928,7 @@ export class TaskManager {
         clip(detail, 600), this.now());
     }
     this.db.prepare(`UPDATE tasks SET runtime = ?, model = ?, effort = ?, asked_model = NULL, asked_effort = ?, native_session = NULL,
-      updated_at_ms = ? WHERE id = ?`).run(to, settings.model, settings.effort, effort, this.now(), task.id);
+      last_session = NULL, updated_at_ms = ? WHERE id = ?`).run(to, settings.model, settings.effort, effort, this.now(), task.id);
     this.recordActivity('task.runtime_switched', {
       summary: `${task.id} ${from} → ${to} (${reason})${detail ? `: ${clip(detail, 160)}` : ''}`,
       metadata: { task: task.id, round: task.round ?? 1, from, to, reason, handover: task.turns > 0 },
@@ -1388,6 +1394,12 @@ export class TaskManager {
     try {
       slot.handle = this.executor.start({
         task: this.get(task.id), prompt, authority: token, fork,
+        // Record the live session as soon as the runtime reports it so the
+        // console can inspect an in-progress turn without marking native_session
+        // as a resumable checkpoint before the turn completes.
+        onSession: (sessionId) => {
+          this.db.prepare('UPDATE tasks SET last_session = ? WHERE id = ?').run(sessionId, task.id);
+        },
       });
       result = await slot.handle.done;
     } catch (error) {
@@ -1524,7 +1536,7 @@ export class TaskManager {
     const artifacts = JSON.parse(report.artifacts_json ?? '[]');
     return [
       `[task report] task=${task.id}${round} state=${report.state} title="${oneLine(clip(task.title, 80))}" requester=${metadataTag(origin.requester_name ?? task.requester_name ?? 'unknown')}${report.structured ? '' : ' unstructured=1'}${working ? ' working=1' : ''}${again ? ' undelivered=1' : ''}`,
-      `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)} msg=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
+      `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)} message_id=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
       // The router's own routing note, such as where the result goes.
       ...(task.note ? [`note: ${oneLine(task.note)}`] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),

@@ -7,10 +7,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { validToken, validUrl } from './api.mjs';
 
 const QQ_ID = /^[1-9][0-9]{0,15}$/;
-const CLASSES = new Set(['direct', 'ambient', 'context']);
 
-// Address, token, owner, reply routes, names and the lines waiting for
-// release of one instance's OneBot account, in a database only the daemon
+// Address, token, owner, reply routes, names and the lines not yet handed to
+// the Core of one instance's OneBot account, in a database only the daemon
 // user can read. There is no receiver lease: OneBot hands every event to
 // every connection instead of splitting them.
 export class OneBotState {
@@ -42,10 +41,13 @@ export class OneBotState {
         chat TEXT NOT NULL, mid TEXT NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (chat, mid)
       );
       CREATE TABLE IF NOT EXISTS pending (
-        seq INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL, class TEXT NOT NULL, at INTEGER NOT NULL,
-        envelope_json TEXT NOT NULL
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL, envelope_json TEXT NOT NULL
       );
     `);
+    // A table with the class and at columns drops them; its rows are delivered as they are.
+    // TODO(2027-03-01): Remove no later than this date: this upgrade of the old table.
+    const columns = this.db.prepare('PRAGMA table_info(pending)').all().map((column) => column.name);
+    if (columns.includes('class')) this.db.exec('ALTER TABLE pending DROP COLUMN class; ALTER TABLE pending DROP COLUMN at;');
   }
 
   transaction(fn) {
@@ -115,45 +117,19 @@ export class OneBotState {
     return Boolean(this.db.prepare('SELECT 1 FROM sent WHERE chat = ? AND mid = ?').get(chat, String(mid)));
   }
 
-  // Classified lines wait here until their chat is released, so a restart
-  // loses none of them.
-  stage({ chat, cls, at, envelope }) {
-    if (!CLASSES.has(cls) || !Number.isSafeInteger(at)) throw new Error('Invalid OneBot pending line');
-    return Number(this.db.prepare('INSERT INTO pending (chat, class, at, envelope_json) VALUES (?, ?, ?, ?)')
-      .run(chat, cls, at, JSON.stringify(envelope)).lastInsertRowid);
+  // Lines wait here until the Core has them: OneBot does not replay what
+  // arrived while the subscription was paused or the daemon was down.
+  enqueue({ chat, envelope }) {
+    return Number(this.db.prepare('INSERT INTO pending (chat, envelope_json) VALUES (?, ?)')
+      .run(chat, JSON.stringify(envelope)).lastInsertRowid);
   }
 
-  pendingChats() {
-    const chats = new Map();
-    for (const row of this.db.prepare('SELECT chat, class FROM pending ORDER BY seq').all()) {
-      if (!chats.has(row.chat)) chats.set(row.chat, new Set());
-      chats.get(row.chat).add(row.class);
-    }
-    return [...chats].map(([chat, classes]) => ({ chat, classes }));
-  }
-
-  pending(chat) {
-    return this.db.prepare('SELECT * FROM pending WHERE chat = ? ORDER BY seq').all(chat)
-      .map((row) => ({ seq: Number(row.seq), cls: row.class, at: Number(row.at), envelope: JSON.parse(row.envelope_json) }));
+  pending() {
+    return this.db.prepare('SELECT * FROM pending ORDER BY seq').all()
+      .map((row) => ({ seq: Number(row.seq), chat: row.chat, envelope: JSON.parse(row.envelope_json) }));
   }
 
   delivered(seq) { this.db.prepare('DELETE FROM pending WHERE seq = ?').run(seq); }
-
-  // Every line waiting in a chat that is no longer connected.
-  discard(chat) { this.db.prepare('DELETE FROM pending WHERE chat = ?').run(chat); }
-
-  // A group set to "mention": the chatter waiting there only rides along now.
-  demote(chat) { this.db.prepare(`UPDATE pending SET class = 'context' WHERE chat = ? AND class = 'ambient'`).run(chat); }
-
-  // Context lines of a chat older than `before` are dropped unseen, then all
-  // but the newest `maxLines` of the rest, so an old line does not take the
-  // place of a fresh one.
-  pruneContext(chat, { maxLines, before }) {
-    this.db.prepare(`DELETE FROM pending WHERE chat = ? AND class = 'context' AND at < ?`).run(chat, before);
-    this.db.prepare(`DELETE FROM pending WHERE chat = ? AND class = 'context' AND seq NOT IN (
-      SELECT seq FROM pending WHERE chat = ? AND class = 'context' ORDER BY seq DESC LIMIT ?)`)
-      .run(chat, chat, maxLines);
-  }
 
   prune(before) {
     this.db.prepare('DELETE FROM routes WHERE saved_at < ?').run(before);

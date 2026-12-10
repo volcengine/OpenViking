@@ -25,7 +25,7 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 
 See [runtime configuration](docs/installation-reference.md#prerequisites) for models, version detection, and environment variables. Do not put API keys in `config.json` or commit them to a repository.
 
-DeepSeek Harness has no separate sign-in. Its model routes and credentials belong to the instance's own DSH settings document, `<dataDir>/dsh/home/profiles/sdk/cordis.patch.yml`, with the key values in `<dataDir>/dsh/home/.credentials.yaml` beside it; `ovsa dsh model` adds, removes and imports routes, repairs an unreadable settings document, and stores or removes keys, all through DSH's own services, and the isolated DSH home never reads routes or credentials from your `~/.dsh`. Only the built-in `deepseek-official` route needs `DEEPSEEK_API_KEY`. `dsh` is found on PATH or named by `DSH_BIN`: like every other `*_BIN`, a bare command name also goes through PATH and a path is used as-is, and the value may come from the manifest `env` or from the shell (setup reads the manifest copy too). `OV_SUPERAGENT_DSH_EFFORT` sets the effort a new instance starts with and is read from the process environment only. See [DSH runtime](docs/dsh-runtime.md).
+DeepSeek Harness has no separate sign-in. Install `dsh` 0.2.2-rc.5 yourself (`npm i -g @deepseek-ai/dsh@0.2.2-rc.5`); setup finds it on PATH or through `DSH_BIN` and does not download it. Model routes and keys live in the instance's own DSH home and are managed with `ovsa dsh model`. See [DSH runtime](docs/dsh-runtime.md).
 
 Qoder runs on the Qoder CLI's own daemon protocol rather than a terminal harness: OpenViking SuperAgent starts `qoderclicn --sdk` and drives it over NDJSON, so no SDK package is installed with the release. The CLI is not bundled either — install it and sign in once, or set `QODERCN_PERSONAL_ACCESS_TOKEN` (Global: `QODER_PERSONAL_ACCESS_TOKEN`) for an unattended host. `QODER_BIN` names the executable, `QODERCN_CONFIG_DIR` (Global: `QODER_CONFIG_DIR`) pins the CLI's config home, `OV_SUPERAGENT_QODER_SITE=global` selects Qoder Global, and `OV_SUPERAGENT_QODER_MODEL` or `/model` selects from the live catalogue. See [Qoder runtime](docs/qoder-runtime.md).
 
@@ -76,11 +76,11 @@ ovsa logs primary
 ovsa restart primary
 ```
 
-Open `http://127.0.0.1:3737` to view activity. Send a specific task in a direct chat and verify both the reply and the workspace result. An online process alone does not prove that messaging works.
+Open `http://127.0.0.1:3737` for the console and its activity trace. Send a specific task in a direct chat and verify both the reply and the workspace result. An online process alone does not prove that messaging works.
 
 - Add or edit instances and channels, or remove an instance: `ovsa setup`.
 - Renew expired authentication: `ovsa login <channel> [instance]`.
-- Restart: `ovsa restart primary` hands the restart to the updater and returns; add `--wait` to follow it. The instance's owner gets a message in their IM once it is back, also when the instance restarted itself.
+- Restart: `ovsa restart primary` hands the restart to the console and returns; add `--wait` to follow it. The instance's owner gets a message in their IM once it is back, also when the instance restarted itself.
 - Upgrade: `ovsa upgrade primary` (`--wait` to follow it, or `ovsa job <id>` later); the instance's owner gets a message in their IM when it has finished. It works on macOS / Linux and on Windows, where it installs the newest Windows preview through the PowerShell installer the release ships. See [upgrade and rollback](docs/installation-reference.md#upgrade-and-rollback).
 - Enable startup at login: `ovsa autostart enable`. On Linux, use `loginctl enable-linger` if the service must continue after logout; on Windows it adds a per-user Startup-folder entry, with no service or administrator.
 - Change the interface language: `ovsa --lang zh` or `ovsa --lang en`.

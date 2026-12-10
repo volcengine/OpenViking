@@ -252,7 +252,7 @@ describe('Claude runtime: start', () => {
     assert.deepEqual([store.global().sessionId, store.global().sessionReady], [agent.threadId, false]);
     assert.equal(agent.sessionDescriptor.sessionReady, false);
 
-    submit(agent, '[chat=oc_now12345678 msg=om_now12345678] current request', 7);
+    submit(agent, '[chat=oc_now12345678 message_id=om_now12345678] current request', 7);
     const body = persistent[0].prompts[0];
     assert.match(body, /daemon OpenViking context/);
     assert.match(body, /earlier question/);

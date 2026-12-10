@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
+import { dshWorkerCommand, dshWorkerReader } from './dsh-worker.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
@@ -51,7 +52,7 @@ const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|E
 // What Claude Code, Codex and agy say when the session a turn resumes is gone
 // (`claude --resume`, `codex exec resume`, `agy --conversation`): the task
 // starts a new session from its record instead of failing.
-const SESSION_LOST = /No conversation found with session ID|Invalid session identifier|找不到源会话 transcript|transcript.*(?:不存在|not found)|no rollout found for thread id|conversation "[^"]*" not found/i;
+const SESSION_LOST = /No conversation found with session ID|Invalid session identifier|找不到源会话 transcript|transcript.*(?:不存在|not found)|no rollout found for thread id|conversation "[^"]*" not found|session "[^"]*" does not exist/i;
 
 function tail(text, chars = 1_500) {
   const value = String(text ?? '').trim();
@@ -153,11 +154,19 @@ function rolloutFile(root, threadId) {
 }
 
 // agy keeps a conversation's transcript in its own home, which a worker's
-// config home links (prepareAgyGeminiDir).
-function agySessionFile(env, conversationId) {
-  const file = path.join(env.HOME || os.homedir(), '.gemini', 'antigravity-cli', 'brain', conversationId,
-    '.system_generated', 'logs', 'transcript_full.jsonl');
-  return fs.existsSync(file) ? file : null;
+// config home links (prepareAgyGeminiDir). When a worker created its own
+// antigravity-cli directory before ~/.gemini/antigravity-cli existed, check
+// the task's isolated config home as well.
+function agySessionFile(config, env, taskId, conversationId) {
+  const roots = [path.join(env.HOME || os.homedir(), '.gemini', 'antigravity-cli')];
+  if (config?.dataDir && taskId) roots.push(path.join(config.dataDir, 'workers', taskId, 'gemini', 'antigravity-cli'));
+  for (const root of roots) {
+    for (const name of ['transcript_full.jsonl', 'transcript.jsonl']) {
+      const file = path.join(root, 'brain', conversationId, '.system_generated', 'logs', name);
+      if (fs.existsSync(file)) return file;
+    }
+  }
+  return null;
 }
 
 // agy cuts off a rule's ending past 24 KB, and preferences in Chinese can take
@@ -173,12 +182,13 @@ function agyRuleParts(policy) {
 }
 
 // Where a runtime keeps one of a task's sessions, if it is still there.
-function sessionFile(config, env, runtime, taskId, sessionId) {
+export function sessionFile(config, env, runtime, taskId, sessionId) {
+  if (runtime === 'dsh') return null; // SDK persistence is not a Pi JSONL file.
   if (runtime === 'claude') return claudeSessionFile(env, sessionId);
   if (runtime === 'qoder') return qoderSessionFile(config, env, sessionId);
   if (runtime === 'codex') return codexSessionFile(env, sessionId);
   if (runtime === 'traex') return traexSessionFile(env, sessionId);
-  if (runtime === 'agy') return agySessionFile(env, sessionId);
+  if (runtime === 'agy') return agySessionFile(config, env, taskId, sessionId);
   return piSessionFile(config, taskId, sessionId);
 }
 
@@ -238,6 +248,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
 
 // Each runtime: how to build one turn's command, and how to read its result.
 const RUNTIMES = {
+  dsh: { command: dshWorkerCommand, reader: dshWorkerReader },
   pi: {
     async command({ config, task, prompt, authority, model, effort, policyFile, fork }) {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);
@@ -490,6 +501,8 @@ export class WorkerExecutor {
   // and clean them up themselves (Claude Code after 30 days by default).
   sessionState(task, { maxBytes = FORK_MAX_BYTES } = {}) {
     if (!task.native_session || !WORKER_RUNTIMES.includes(task.runtime)) return 'kept';
+    // DSH owns its persistence layout; session/resume is the existence check.
+    if (task.runtime === 'dsh') return 'kept';
     const file = sessionFile(this.config, process.env, task.runtime, task.id, task.native_session);
     if (!file) return 'deleted';
     try { return fs.statSync(file).size > maxBytes ? 'large' : 'kept'; } catch { return 'deleted'; }
@@ -506,7 +519,7 @@ export class WorkerExecutor {
     return { model: model && model !== runtime ? model : null, effort: effort || null };
   }
 
-  start({ task, prompt, authority, fork = null }) {
+  start({ task, prompt, authority, fork = null, onSession = null }) {
     const definition = RUNTIMES[task.runtime];
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
@@ -538,12 +551,24 @@ export class WorkerExecutor {
       });
       if (stopped) return { text: '', error: 'stopped' };
       const reader = definition.reader();
+      let reportedSession = task.native_session || null;
+      const notifySession = (sessionId) => {
+        if (!sessionId || sessionId === reportedSession) return;
+        reportedSession = sessionId;
+        try { onSession?.(sessionId); } catch { /* best-effort live visibility */ }
+      };
+      if (!task.native_session && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) {
+        notifySession(task.session_id);
+      }
       let stderr = '';
       return await new Promise((resolve) => {
         child = this.spawn(command, args, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
-        jsonLines(child.stdout, (event) => reader.line(event));
+        jsonLines(child.stdout, (event) => {
+          reader.line(event);
+          if (reader.state.nativeSession) notifySession(reader.state.nativeSession);
+        });
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
         child.once('error', (error) => resolve({ ...reader.state, error: safeError(error), transient: false }));

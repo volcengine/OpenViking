@@ -478,7 +478,7 @@ stop_legacy_instances() {
 }
 
 mkdir -p "$OV_SUPERAGENT_HOME/releases"
-# The updater takes the same lock while it upgrades.
+# The console takes the same lock while it upgrades.
 # A lock not renewed for 5 minutes was left by a deploy that died: take it over.
 # It is moved aside and checked again before it goes, so a lock another deploy
 # took in its place meanwhile is put back, never removed (deploy-lock.mjs does
@@ -568,7 +568,7 @@ fi
 # and we own the deployment lock. A refused install must leave it running.
 stop_legacy_instances
 
-# Physical paths: /home may be a symlink, and the updater links real paths.
+# Physical paths: /home may be a symlink, and the console links real paths.
 physical() { (cd "$1" 2>/dev/null && pwd -P) || true; }
 TARGET="$OV_SUPERAGENT_HOME/releases/$VERSION"
 PREVIOUS=$(physical "$OV_SUPERAGENT_HOME/current")

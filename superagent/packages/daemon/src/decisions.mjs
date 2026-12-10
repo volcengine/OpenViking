@@ -42,7 +42,7 @@ export function switchNotice({ from, to, failed = false, sent = [] }) {
       + ' and the inputs it was working on are shown again below. Its reasoning and tool results did not carry over.'
       + ' Before redoing anything, check what it already did: files it may have changed and commands it may have run'
       + ' (look at their current state), and what it sent.'
-      + ' When answering an input below, copy its own msg= as the reply target; do not substitute a message id from'
+      + ' When answering an input below, copy its own message_id= as the reply target; do not substitute a message id from'
       + ' earlier history or a chat listing unless that input explicitly asks you to reply there.'
       + ' Once a delivery for that input succeeds, do not send the same answer again merely to change its reply target.',
   ];
@@ -101,7 +101,9 @@ export class DecisionPolicy {
       store, harness, logger, recordActivity, decisionReminderLimit, notifyFailure, isStopping,
       blockedDelayMs, setTimer, clearTimer,
     });
-    // seq -> { reminded, limit, timer }: undecided inputs still being reminded.
+    // seq -> { reminded, limit, blocked, timer, queueing, delivery }: undecided
+    // inputs still being reminded; queueing while a reminder is on its way to
+    // the inbox, delivery its promise.
     this.pending = new Map();
     this.recovered = new Set();
   }
@@ -175,11 +177,25 @@ export class DecisionPolicy {
     this.pending.delete(seq);
   }
 
-  remind(row, entry, runtime) {
-    entry.reminded += 1;
-    this.harness.redeliverUndecided(row, { seq: row.seq, undecided: true });
-    this.missing(row, 'NUDGED', runtime);
-    this.logger.info('decision_nudged', { seq: row.seq, reminder: entry.reminded, conversationRef: opaqueRef(row.scopeKey) });
+  // Shows an undecided input again (a reminder, or with `recovery` the one
+  // redelivery a loop-stopped turn's input gets). It counts only once the
+  // input is handed on: one decided while it waited behind other inputs, or
+  // forgotten by stop(), costs nothing. One already waiting in the inbox or on
+  // its way there is not shown twice; then this returns false.
+  remind(row, entry, runtime, { recovery = false } = {}) {
+    if (entry.queueing || this.harness.inbox?.entries.some((waiting) => waiting.item.seq === row.seq)) return false;
+    entry.queueing = true;
+    entry.delivery = (async () => this.harness.redeliverUndecided(row, { seq: row.seq, undecided: coreTools(runtime) }))()
+      .then((retained) => {
+        if (retained === false || this.pending.get(row.seq) !== entry) return;
+        if (recovery) this.remember(row.seq, this.recovered);
+        else entry.reminded += 1;
+        this.missing(row, 'NUDGED', runtime, recovery ? 'loop_stopped' : null);
+        this.logger.info('decision_nudged', { seq: row.seq, reminder: entry.reminded, conversationRef: opaqueRef(row.scopeKey) });
+      })
+      .catch((error) => this.logger.warn('decision_reminder_failed', { error: safeError(error) }))
+      .finally(() => { entry.queueing = false; });
+    return true;
   }
 
   // Every accepted input this turn consumed, each on its own.
@@ -204,7 +220,7 @@ export class DecisionPolicy {
       counts.expected_unsettled += 1;
       const entry = this.track(row.seq);
       // A blocked input's first reminder is its timer's.
-      if (entry.timer) continue;
+      if (entry.timer || entry.queueing || this.harness.inbox?.entries.some((waiting) => waiting.item.seq === row.seq)) continue;
       if (entry.reminded < entry.limit) {
         this.remind(row, entry, runtime);
         counts.nudged += 1;
@@ -256,11 +272,15 @@ export class DecisionPolicy {
           .catch((error) => this.logger.warn('stopped_turn_notice_failed', { error: safeError(error) }));
         continue;
       }
-      this.remember(row.seq, this.recovered);
-      // undecided=1 only where the policy explains it: a runtime with the Core tools.
-      this.harness.redeliverUndecided(row, { seq: row.seq, undecided: coreTools(runtime) });
-      this.missing(row, 'NUDGED', runtime, 'loop_stopped');
-      counts.redelivered += 1;
+      const entry = this.track(row.seq);
+      // The redelivery below replaces a stale timer's reminder.
+      if (entry.timer) {
+        this.clearTimer(entry.timer);
+        entry.timer = null;
+      }
+      if (this.remind(row, entry, runtime, { recovery: true })) {
+        counts.redelivered += 1;
+      }
     }
     if (checked > 0) this.logger.info('stopped_turn_settlement', counts);
     return counts;

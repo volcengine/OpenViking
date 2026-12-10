@@ -1,6 +1,6 @@
 {
   "name": "@ov-superagent/daemon",
-  "version": "0.5.7-preview",
+  "version": "0.5.8-final-preview",
   "license": "AGPL-3.0",
   "private": true,
   "description": "Personal Agent connectors, runtime execution, SQLite state, and private activity API.",
@@ -9,7 +9,7 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.9.0",
     "@larksuite/cli": "1.0.99",
     "@tencent-connect/qqbot-nodejs": "1.0.5",
     "dingtalk-stream": "2.1.5",
@@ -18,7 +18,7 @@
   },
   "scripts": {
     "start": "node src/main.mjs",
-    "check": "for file in src/*.mjs src/runtime/*.mjs src/runtime/drivers/*.mjs src/dsh/*.mjs src/dsh-bridge/*.mjs src/actions/*.mjs src/connectors/*.mjs src/qq/*.mjs src/telegram/*.mjs src/weixin/*.mjs scripts/*.mjs; do node --check \"$file\" || exit 1; done",
+    "check": "for file in src/*.mjs src/runtime/*.mjs src/runtime/drivers/*.mjs src/dsh-bridge/*.mjs src/dsh-host/*.mjs src/actions/*.mjs src/connectors/*.mjs src/qq/*.mjs src/telegram/*.mjs src/weixin/*.mjs scripts/*.mjs; do node --check \"$file\" || exit 1; done",
     "test": "node --test test/*.test.mjs",
     "health": "node scripts/healthcheck.mjs"
   }

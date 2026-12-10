@@ -170,10 +170,14 @@ test('OV_SUPERAGENT_DOWNLOAD_BASE alone asks only that location, and an empty OV
 });
 
 test('the real installer carries the line the bootstrap checks for', () => {
-  const head = fs.readFileSync(fileURLToPath(new URL('../../../scripts/install.sh', import.meta.url)), 'utf8').split('\n').slice(0, 6);
+  // A Windows checkout can carry CRLF for a POSIX script; the bootstrap reads
+  // lines, so the check normalizes them before splitting.
+  const head = fs.readFileSync(fileURLToPath(new URL('../../../scripts/install.sh', import.meta.url)), 'utf8')
+    .replace(/\r\n/g, '\n').split('\n').slice(0, 6);
   assert.ok(head[0].startsWith('#!'));
   assert.ok(head.includes('# OpenViking SuperAgent installer.'));
-  const windows = fs.readFileSync(fileURLToPath(new URL('../../../scripts/windows/install-preview.ps1', import.meta.url)), 'utf8').replace(/^﻿/, '').split('\n').slice(0, 6);
+  const windows = fs.readFileSync(fileURLToPath(new URL('../../../scripts/windows/install-preview.ps1', import.meta.url)), 'utf8')
+    .replace(/^﻿/, '').replace(/\r\n/g, '\n').split('\n').slice(0, 6);
   assert.ok(windows.some(line => line.startsWith('# OpenViking SuperAgent installer for Windows')));
   const ps1 = fs.readFileSync(fileURLToPath(new URL('../../../scripts/windows/bootstrap.ps1', import.meta.url)));
   assert.ok(ps1.every(byte => byte < 0x80), 'bootstrap.ps1 is ASCII without a BOM: irm | iex would read a BOM as a token');

@@ -39,10 +39,10 @@ replace an existing working installation's configuration while evaluating this p
 Launch from the same terminal after configuring the manifest:
 
 ```powershell
-pm2 start ecosystem.config.cjs --only superagent-primary,superagent-web
+pm2 start ecosystem.config.cjs --only superagent-primary,superagent-console
 pm2 describe superagent-primary
 pm2 logs superagent-primary --lines 50 --nostream
-pm2 stop superagent-primary superagent-web
+pm2 stop superagent-primary superagent-console
 ```
 
 PM2 is the user-installed, unmodified program. OpenViking SuperAgent does not patch its Windows
@@ -71,7 +71,7 @@ apps; it does not update a separate installed release.
   established, and localhost Web access is not per-user authentication.
 - OpenViking SuperAgent does not provision or verify Windows ACLs. Use private user-owned data,
   workspace and temporary directories. No filesystem sandbox is claimed.
-- Upgrade/updater and stable Windows release builds are disabled. Autostart is
+- Upgrades and stable Windows release builds are disabled. Autostart is
   available at the user level: `ovsa autostart enable` writes a script into the
   current user's own Startup folder, which the shell runs at logon. It is not a
   service, needs no administrator, and shows up in Task Manager's Startup tab.

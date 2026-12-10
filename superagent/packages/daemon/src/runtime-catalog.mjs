@@ -235,7 +235,7 @@ export const RUNTIME_CATALOG = Object.freeze({
     capabilities: {
       modelCatalog: 'dynamic', effortControl: 'selectable', activeInput: 'steer',
       scopePolicy: 'any',
-      turnCancel: 'in-place', usage: 'reported', worker: false,
+      turnCancel: 'in-place', usage: 'reported', worker: true,
       agentTools: 'core',
     },
   }),
@@ -409,6 +409,17 @@ export function currentModelEntry({ runtime, model, resolvedModel, models = [] }
 
 export function supportedModelEfforts(snapshot) {
   return currentModelEntry(snapshot)?.efforts ?? [];
+}
+
+export function resolveRouterModel(snapshot) {
+  const runtime = snapshot?.runtime || '';
+  const rawModel = snapshot?.model || '';
+  const model = isRuntimeDefaultModel(runtime, rawModel) ? '' : rawModel;
+  const entry = currentModelEntry(snapshot ?? {});
+  const fallbackDefault = !model && entry?.id && !isRuntimeDefaultModel(runtime, entry.id) ? entry.id : '';
+  const resolvedModel = entry?.resolvedModel || snapshot?.resolvedModel || fallbackDefault || '';
+  const defaultEffort = entry?.defaultEffort || '';
+  return { model, resolvedModel, defaultEffort };
 }
 
 // undefined means discovery did not establish capabilities; `null` explicitly

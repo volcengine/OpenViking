@@ -54,7 +54,7 @@ it('consumes a canonical non-chat event without provider raw, chat, message, act
   assert.equal(delivered.length, 1);
   assert.match(delivered[0].text, /^\[source=github kind=issue.opened event=issue-open-123 subject=issue:owner\/repo#123 time=/);
   assert.match(delivered[0].text, /Review requested ⏎ \/help is part of the issue body$/);
-  assert.doesNotMatch(delivered[0].text, /chat=|msg=|from=|forged/);
+  assert.doesNotMatch(delivered[0].text, /chat=|message_id=|from=|forged/);
   assert.equal(delivered[0].target, undefined);
   assert.equal(delivered[0].conversationKey, null);
   assert.equal(delivered[0].scope.key, '["github","issue","owner/repo#123"]');
@@ -267,7 +267,7 @@ it('routes an explicit non-chat reply by instance and action, with non-chat hist
   assert.doesNotMatch(sent[0][2].content.text, /\/model/);
   const reply = formatCognitionJournalLine(store.cognitionJournal().at(-1));
   assert.match(reply, /source=github instance=github-work action=issue.comment in_reply_to_event=/);
-  assert.doesNotMatch(reply, /chat=|msg=/);
+  assert.doesNotMatch(reply, /chat=|message_id=/);
   policy.onTurnSucceeded({ inboundSeqs: [inbound.seq] });
   assert.equal(policy.failureNoticeMutes.size, 0);
 });

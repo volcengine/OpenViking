@@ -29,7 +29,7 @@ function affectedInput(event) {
     `source=${event.source ?? event.connectorInstance ?? 'unknown'}`,
     event.chatId && `chat=${event.chatId}`,
     event.threadId && `thread=${event.threadId}`,
-    event.messageId && `msg=${event.messageId}`,
+    event.messageId && `message_id=${event.messageId}`,
     event.eventId && `event=${event.eventId}`,
   ].filter(Boolean).join(' ');
 }

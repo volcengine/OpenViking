@@ -79,7 +79,7 @@ export function assertPiHelp(output) {
 
 // The check's budget covers both probes, not each one: a cold machine pays the
 // cost once per process, and the two probes run back to back. It is deliberately
-// below the 60s the updater allows the whole script, so a slow machine gets this
+// below the 60s the console allows the whole script, so a slow machine gets this
 // message instead of an opaque outer timeout. The measured cold start is ~7s.
 export const PI_CHECK_DEADLINE_MS = 30_000;
 
