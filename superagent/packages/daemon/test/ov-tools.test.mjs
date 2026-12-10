@@ -97,8 +97,14 @@ describe('OpenViking tool client', () => {
     assert.equal(found.data.hits.find((hit) => hit.type === 'skill').score, 0.75);
     assert.match(found.text, /Use openviking_read to expand a URI/);
 
+    // BM25 scores can exceed one. Preserve the backend's scale in both outputs.
+    ov.state.searchResult = {
+      memories: [{ uri: 'viking://user/u/memories/a.md', score: 56.4831, abstract: 'literal match' }],
+      total: 1,
+    };
     const searched = await client(ov).search({ query: 'exact words', search_type: 'keywords' });
-    assert.equal(searched.text, found.text);
+    assert.match(searched.text, /\[memory, ranking score=56\.4831\]/);
+    assert.equal(searched.data.hits[0].score, 56.4831);
     assert.deepEqual(requests(ov, 'POST /api/v1/search/search').at(-1).body, {
       query: 'exact words', limit: 10, search_type: 'keywords',
     });
