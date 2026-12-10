@@ -33,6 +33,11 @@ export function StudioApiKeyMenu({
 }) {
   const { t } = useTranslation('appShell')
   const { connection, connectionRole, serverMode } = useAppConnection()
+  if (serverMode === 'dev') {
+    return null
+  }
+  const titleKey =
+    serverMode === 'trusted' ? 'apiKey.trustedTitle' : 'apiKey.title'
   const apiKey =
     managementMode || serverMode === 'trusted'
       ? connection.adminApiKey || (isGatewayHost ? connection.apiKey : '')
@@ -51,6 +56,7 @@ export function StudioApiKeyMenu({
     <CredentialPopover
       key={`${managementMode}:${createConnectionRoleProbeKey(connection, serverMode)}`}
       apiKey={apiKey}
+      title={t(titleKey)}
       managementMode={managementMode}
       identityLabel={identityLabel}
       identityValue={identityValue}
@@ -63,12 +69,14 @@ export function StudioApiKeyMenu({
 
 function CredentialPopover({
   apiKey,
+  title,
   managementMode,
   identityLabel,
   identityValue,
   credentialLabel,
 }: {
   apiKey: string
+  title: string
   managementMode: boolean
   identityLabel: string
   identityValue: string
@@ -95,7 +103,7 @@ function CredentialPopover({
   return (
     <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger
-        aria-label={t('apiKey.title')}
+        aria-label={title}
         className={`inline-flex items-center justify-center px-2 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-muted ${managementMode ? 'h-9 gap-2 rounded-md sm:px-2.5' : 'h-7 gap-1 rounded-full text-xs'}`}
       >
         {managementMode ? (
@@ -103,16 +111,14 @@ function CredentialPopover({
         ) : (
           <KeyIcon className="size-4 text-foreground/80" />
         )}
-        <span className="hidden sm:inline">{t('apiKey.title')}</span>
+        <span className="hidden sm:inline">{title}</span>
       </PopoverTrigger>
       <PopoverContent
         align="end"
         sideOffset={10}
         className="w-[min(25rem,calc(100vw-1.5rem))] gap-5 rounded-xl p-5 shadow-lg"
       >
-        <PopoverTitle className="text-lg font-semibold">
-          {t('apiKey.title')}
-        </PopoverTitle>
+        <PopoverTitle className="text-lg font-semibold">{title}</PopoverTitle>
         <dl className="flex min-w-0 flex-col gap-5">
           <div className="space-y-1.5">
             <dt className="text-xs text-muted-foreground">{identityLabel}</dt>

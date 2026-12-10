@@ -87,6 +87,7 @@ import { getErrorMessage } from '#/shared/lib/error'
 
 export function UserManagementRoute() {
   const { t } = useTranslation(['appShell', 'settings'])
+  const { serverMode } = useAppConnection()
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   })
@@ -97,7 +98,13 @@ export function UserManagementRoute() {
   return (
     <section className="studio-users-page">
       <header className="users-page-heading">
-        <h1>{t('adminNavigation.users')}</h1>
+        <h1>
+          {t(
+            serverMode === 'trusted'
+              ? 'adminNavigation.usersTrusted'
+              : 'adminNavigation.users',
+          )}
+        </h1>
         <Tooltip>
           <TooltipTrigger
             aria-label={t('userManagement.help')}
@@ -108,13 +115,15 @@ export function UserManagementRoute() {
           <TooltipContent>{t('userManagement.help')}</TooltipContent>
         </Tooltip>
       </header>
-      <div className="users-security-notice">
-        <ShieldAlertIcon aria-hidden="true" />
-        <div>
-          <p>{t('userManagement.keyNotice')}</p>
-          <p>{t('userManagement.agentNotice')}</p>
+      {serverMode !== 'trusted' ? (
+        <div className="users-security-notice">
+          <ShieldAlertIcon aria-hidden="true" />
+          <div>
+            <p>{t('userManagement.keyNotice')}</p>
+            <p>{t('userManagement.agentNotice')}</p>
+          </div>
         </div>
-      </div>
+      ) : null}
       <Outlet />
     </section>
   )
@@ -344,6 +353,8 @@ export function UserManagementPanel({
     )
   }
 
+  const showUserApiKeys = serverMode !== 'trusted'
+
   return (
     <div className="users-member-panel">
       <div className="users-toolbar">
@@ -409,9 +420,11 @@ export function UserManagementPanel({
                 <TableHeader>
                   <TableRow className="bg-muted/20 hover:bg-muted/20">
                     <TableHead>{t('appShell:userManagement.userId')}</TableHead>
-                    <TableHead>
-                      {t('appShell:userManagement.apiKeys')}
-                    </TableHead>
+                    {showUserApiKeys ? (
+                      <TableHead>
+                        {t('appShell:userManagement.apiKeys')}
+                      </TableHead>
+                    ) : null}
                     <TableHead>{t('memoryPolicy.title')}</TableHead>
                     <TableHead>{t('table.groups')}</TableHead>
                     <TableHead>{t('table.actions')}</TableHead>
@@ -473,13 +486,15 @@ export function UserManagementPanel({
                             ) : null}
                           </div>
                         </TableCell>
-                        <TableCell>
-                          <UserApiKeyCell
-                            key={`${adminConnection.baseUrl}:${user.apiKey ?? user.keyPrefix}`}
-                            user={user}
-                            onCopy={(value) => void copyKey(value)}
-                          />
-                        </TableCell>
+                        {showUserApiKeys ? (
+                          <TableCell>
+                            <UserApiKeyCell
+                              key={`${adminConnection.baseUrl}:${user.apiKey ?? user.keyPrefix}`}
+                              user={user}
+                              onCopy={(value) => void copyKey(value)}
+                            />
+                          </TableCell>
+                        ) : null}
                         <TableCell>
                           <UserMemoryPolicyCell
                             connection={adminConnection}

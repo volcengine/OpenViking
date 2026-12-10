@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import brandLockup from '#/assets/onboarding/brand.svg'
 import { StudioSetup } from '#/features/connection/components/studio-setup'
+import { StudioSetupRequestError } from '#/features/connection/lib/onboarding'
 import {
   cleanup,
   fireEvent,
@@ -14,6 +15,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   verify: vi.fn(),
   complete: vi.fn(),
+  health: vi.fn(),
   language: vi.fn(),
   theme: vi.fn(),
 }))
@@ -46,6 +48,10 @@ vi.mock('react-i18next', async (original) => ({
     },
   }),
 }))
+vi.mock('#/features/connection/lib/health', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  fetchConnectionHealth: mocks.health,
+}))
 vi.mock('#/features/connection/lib/onboarding', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   markStudioSetupPending: vi.fn(),
@@ -58,6 +64,7 @@ afterEach(() => {
 })
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.health.mockRejectedValue(new Error('offline'))
   localStorage.clear()
 })
 
@@ -511,13 +518,67 @@ it('cancels an in-flight verification without replacing the saved workspace', as
   expect(localStorage.getItem('ov_studio_setup')).toBe('complete')
 })
 
-it('keeps the first-use screen focused on the connection fields', () => {
+it('keeps the first-use screen focused while keeping advanced fields collapsed by default', () => {
   render(<StudioSetup onComplete={vi.fn()} onCancel={vi.fn()} />)
   expect(screen.queryByRole('button', { name: 'exit' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'advanced' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'cancel' })).toBeNull()
+  const toggle = screen.getByRole('button', { name: 'advanced' })
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(
+    document.getElementById('setup-advanced-fields')?.hasAttribute('inert'),
+  ).toBe(true)
   expect(screen.getByLabelText('settings:fields.baseUrl')).toBe(
     document.activeElement,
   )
+})
+
+it('opens the identity directory automatically when a trusted root key fails default data verification on first launch', async () => {
+  const verifiedTrustedConnection = {
+    serviceSelection: 'opensource' as const,
+    authMode: 'trusted' as const,
+    baseUrl: 'https://trusted.test',
+    apiKey: '',
+    adminApiKey: 'trusted-root',
+    accountId: 'default',
+    userId: 'default',
+  }
+  mocks.verify.mockRejectedValueOnce(
+    new StudioSetupRequestError(
+      'data',
+      new Error('Account default not found'),
+      verifiedTrustedConnection,
+      verifiedTrustedConnection,
+    ),
+  )
+  render(<StudioSetup onComplete={vi.fn()} />)
+  fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
+    target: { value: 'https://trusted.test' },
+  })
+  fireEvent.change(screen.getByLabelText('keyLabel'), {
+    target: { value: 'trusted-root' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'connectAndEnter' }))
+
+  const pickUser = await screen.findByText('choose-directory-user')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByText('trustedControlVerified')).toBeTruthy()
+  expect(screen.queryByLabelText('keyLabel')).toBeNull()
+
+  fireEvent.click(pickUser)
+  mocks.verify.mockImplementationOnce(async (draft) => draft)
+  fireEvent.click(screen.getByRole('button', { name: 'connectAndEnter' }))
+  await waitFor(() =>
+    expect(mocks.verify).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        adminApiKey: 'trusted-root',
+        apiKey: '',
+        accountId: 'team',
+        userId: 'alice',
+      }),
+      expect.any(AbortSignal),
+    ),
+  )
+  expect(screen.getByRole('button', { name: 'enter' })).toBeTruthy()
 })
 
 it('opens the account/user picker only after Verify and rejects a mismatched user key', async () => {
@@ -592,15 +653,53 @@ it('keeps API keys masked until explicitly revealed', () => {
   expect(key.type).toBe('password')
 })
 
-it('can hide and reveal the service address without changing the draft', () => {
-  render(<StudioSetup onComplete={vi.fn()} />)
-  const url = screen.getByLabelText<HTMLInputElement>('settings:fields.baseUrl')
-  fireEvent.change(url, { target: { value: 'https://service.test' } })
-  fireEvent.click(screen.getByRole('button', { name: 'hideAddress' }))
-  expect(url.type).toBe('password')
-  expect(url.value).toBe('https://service.test')
-  fireEvent.click(screen.getByRole('button', { name: 'showAddress' }))
-  expect(url.type).toBe('url')
+it.each([
+  ['ldap', 'unsupportedLdapMode'],
+  ['oidc', 'unsupportedOidcMode'],
+] as const)(
+  'blocks connection with an unsupported notice when /health detects %s',
+  async (authMode, expectedKey) => {
+    mocks.health.mockResolvedValueOnce({ version: 'test', auth_mode: authMode })
+    render(<StudioSetup onComplete={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('settings:fields.baseUrl'), {
+      target: { value: `http://${authMode}.test:1933` },
+    })
+    expect(await screen.findByText(expectedKey)).toBeTruthy()
+    expect(screen.queryByLabelText('keyLabel')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'advanced' })).toBeNull()
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'connectAndEnter' })
+        .disabled,
+    ).toBe(true)
+  },
+)
+
+it('prefers live detectedMode over stale saved draft.authMode when a server switches modes', async () => {
+  localStorage.setItem(
+    'ov_console_connection_profiles',
+    JSON.stringify({
+      activeId: 'saved-oss',
+      profiles: [
+        {
+          id: 'saved-oss',
+          name: 'Open source',
+          connection: {
+            serviceSelection: 'opensource',
+            authMode: 'api_key',
+            baseUrl: 'http://switched.test:1933',
+            apiKey: 'old-key',
+            adminApiKey: '',
+            accountId: 'default',
+            userId: 'default',
+          },
+        },
+      ],
+    }),
+  )
+  mocks.health.mockResolvedValueOnce({ version: 'test', auth_mode: 'dev' })
+  render(<StudioSetup onComplete={vi.fn()} canReturnToWorkspace />)
+  expect(await screen.findByText('devNoKeyHint')).toBeTruthy()
+  expect(screen.queryByLabelText('keyLabel')).toBeNull()
 })
 
 it('moves focus to the API key when selecting the hosted service', () => {

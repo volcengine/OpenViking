@@ -302,7 +302,7 @@ async function probeDataAccess(
     input.apiKeyAuth ?? resolveApiKeyAuth(input.baseUrl),
   )
 
-  if (input.serverMode === 'trusted') {
+  if (input.serverMode === 'trusted' || input.serverMode === 'dev') {
     setOptionalHeader(headers, 'X-OpenViking-Account', input.accountId)
     setOptionalHeader(headers, 'X-OpenViking-User', input.userId)
   }

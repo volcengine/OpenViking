@@ -1,9 +1,12 @@
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { useStudioService } from '#/features/connection/hooks/use-studio-service'
 import { StudioVersion } from '#/features/connection/components/studio-version'
+import type { ConnectionDraft } from '#/features/connection/lib/types'
 import { setUserLanguage } from '#/i18n/core'
 import { validateFilesystemSearch } from '#/shared/lib/filesystem-search'
+import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
 import { cn } from '#/shared/lib/utils'
+import type { ServerMode } from '#/shared/types/auth'
 import { Link } from '@tanstack/react-router'
 import { Popover, PopoverContent, PopoverTrigger } from '#/shared/ui/popover'
 import {
@@ -36,6 +39,25 @@ const AVATAR =
   'relative flex shrink-0 items-center justify-center rounded-full font-medium text-white'
 const MENU_SURFACE =
   'gap-1 rounded-xl bg-popover p-1.5 shadow-[0_2px_6px_#0b0b0f0f,0_8px_24px_#0b0b0f1a] ring-border/60'
+
+function profileUsesApiKey(
+  connection: ConnectionDraft,
+  activeMode?: ServerMode,
+): boolean {
+  const mode =
+    activeMode && activeMode !== 'checking' && activeMode !== 'offline'
+      ? activeMode
+      : connection.authMode
+  const isHosted =
+    resolveConfiguredServiceProvider(
+      connection.baseUrl,
+      connection.serviceSelection,
+    ) === 'volcengine'
+  if (!isHosted && mode && mode !== 'api_key') {
+    return false
+  }
+  return Boolean(connection.apiKey || connection.adminApiKey)
+}
 
 function SettingsAvatar({
   name,
@@ -105,8 +127,7 @@ export function StudioSettingsMenu({
         )
       : t('studioSettings.settings')
   const usesApiKey =
-    serverMode !== 'trusted' &&
-    serverMode !== 'dev' &&
+    (provider === 'volcengine' || serverMode === 'api_key') &&
     Boolean(showUser ? connection.apiKey : connection.adminApiKey)
   const [open, setOpen] = React.useState(false)
   const language = (i18n.resolvedLanguage ?? i18n.language).startsWith('zh')
@@ -195,15 +216,17 @@ export function StudioSettingsMenu({
               <span className="flex-1">{t('home:myUsage')}</span>
               <ChevronRightIcon className="size-3 text-muted-foreground" />
             </Link>
-            <Link
-              to="/oauth/verify"
-              onClick={() => setOpen(false)}
-              className={MENU_ITEM}
-            >
-              <ShieldCheckIcon className="size-4 shrink-0 text-muted-foreground" />
-              <span className="flex-1">{t('oauth:verify.title')}</span>
-              <ChevronRightIcon className="size-3 text-muted-foreground" />
-            </Link>
+            {serverMode === 'api_key' ? (
+              <Link
+                to="/oauth/verify"
+                onClick={() => setOpen(false)}
+                className={MENU_ITEM}
+              >
+                <ShieldCheckIcon className="size-4 shrink-0 text-muted-foreground" />
+                <span className="flex-1">{t('oauth:verify.title')}</span>
+                <ChevronRightIcon className="size-3 text-muted-foreground" />
+              </Link>
+            ) : null}
           </div>
         ) : null}
         <div className="px-3 pb-1">
@@ -301,9 +324,9 @@ export function StudioSettingsMenu({
                       >
                         <SettingsAvatar
                           name={profile.name}
-                          usesApiKey={Boolean(
-                            profile.connection.apiKey ||
-                            profile.connection.adminApiKey,
+                          usesApiKey={profileUsesApiKey(
+                            profile.connection,
+                            active ? serverMode : undefined,
                           )}
                           className="size-8 text-sm"
                         />

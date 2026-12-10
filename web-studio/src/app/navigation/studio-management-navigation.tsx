@@ -19,6 +19,7 @@ import {
   CpuIcon,
   ListChecksIcon,
   ScrollTextIcon,
+  UsersIcon,
   WaypointsIcon,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -31,6 +32,7 @@ export function StudioManagementNavigation({
   showGateway = false,
   gatewayOnly = false,
   developmentMode = false,
+  trustedMode = false,
 }: {
   pathname: string
   isRoot: boolean
@@ -39,6 +41,7 @@ export function StudioManagementNavigation({
   showGateway?: boolean
   gatewayOnly?: boolean
   developmentMode?: boolean
+  trustedMode?: boolean
 }) {
   const { t } = useTranslation('appShell')
   const groups = [
@@ -68,8 +71,10 @@ export function StudioManagementNavigation({
                 : []),
               {
                 to: '/admin/users',
-                title: 'adminNavigation.users',
-                icon: KeyRoundIcon,
+                title: trustedMode
+                  ? 'adminNavigation.usersTrusted'
+                  : 'adminNavigation.users',
+                icon: trustedMode ? UsersIcon : KeyRoundIcon,
               },
               {
                 to: '/admin/users/memory-templates',
