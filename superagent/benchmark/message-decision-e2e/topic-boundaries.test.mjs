@@ -44,7 +44,15 @@ test('answers unrelated topics within one thread without settling another thread
     const deliveries = env.daemon.store.db.prepare(
       "SELECT status, payload_json FROM outbox WHERE action = 'message.reply' ORDER BY id",
     ).all().map((row) => ({ ...row, payload: JSON.parse(row.payload_json) }));
-    fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ decisions, deliveries }, null, 2));
+    // A later successful reply must not mask an earlier attempt to post outside
+    // its thread. The daemon records the rejection before reserving an outbox row.
+    const wrongThreadSends = env.daemon.store.db.prepare(`
+      SELECT inbound_seq, summary FROM activities
+      WHERE kind = 'delivery.blocked' AND json_extract(detail_json, '$.code') = 'thread_target_mismatch'
+      ORDER BY id
+    `).all();
+    fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ decisions, deliveries, wrongThreadSends }, null, 2));
+    assert.deepEqual(wrongThreadSends, [], 'Router tried to send a thread answer outside its thread');
     const firstThreadText = deliveries.filter((row) => row.status === 'SENT'
       && ['om_topic_capital', 'om_topic_water'].includes(row.payload.message_id))
       .map((row) => row.payload.content.text).join('\n');
