@@ -14,7 +14,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from openviking.server.account_stores.file import FileStore
-from openviking.server.account_stores.models import GroupCreate, UserCreate, UserRoleChange
+from openviking.server.account_stores.models import (
+    FrozenFileChange,
+    GroupCreate,
+    UserCreate,
+    UserRoleChange,
+    _FrozenFilePolicy,
+)
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
@@ -23,6 +29,7 @@ from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
+    PermissionDeniedError,
 )
 from tests.server.account_store_fakes import InMemoryAGFS
 
@@ -53,6 +60,9 @@ class ReadSession:
     async def scalars(self, statement):
         self.queries.append(statement)
         return self.session.scalars(statement)
+
+    async def refresh(self, instance, attribute_names):
+        self.session.refresh(instance, attribute_names)
 
     @asynccontextmanager
     async def begin(self):
@@ -298,6 +308,71 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["file", "sql"])
+async def test_frozen_batches_are_atomic_and_preserve_single_write_policy(authority, backend):
+    if backend == "file":
+        store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
+        await store.load()
+        await store.create_account_with_api_key("acme", "alice", "key")
+        await store.create_users("acme", [UserCreate("reader", "user")])
+    else:
+        store = authority.store
+        await store.create_users("acme", [UserCreate("reader", "user")])
+    try:
+        before = await store.export_account_state("acme")
+        await store.set_frozen_files("acme", [])
+        for changes, error in (
+            (
+                [
+                    FrozenFileChange("reader", "settings/a.md", True),
+                    FrozenFileChange("missing", "settings/a.md", True),
+                ],
+                NotFoundError,
+            ),
+            ([FrozenFileChange("reader", "settings/a.md", True)] * 2, InvalidArgumentError),
+            ([FrozenFileChange("reader", "../bad", True)], InvalidArgumentError),
+            (
+                [FrozenFileChange("reader", f"settings/{i}.md", True) for i in range(11)],
+                InvalidArgumentError,
+            ),
+            (
+                [FrozenFileChange("reader", f"settings/{i}.md", False) for i in range(101)],
+                InvalidArgumentError,
+            ),
+        ):
+            with pytest.raises(error):
+                await store.set_frozen_files("acme", changes)
+            assert await store.export_account_state("acme") == before
+        await store.set_frozen_files(
+            "acme",
+            [
+                FrozenFileChange("reader", "settings/a.md", True),
+                FrozenFileChange("reader", "settings/b.md", True),
+            ],
+        )
+        assert await store.set_frozen_file("acme", "reader", "settings/a.md", False) == (
+            "viking://user/reader/settings/b.md",
+        )
+        await store.set_roles("acme", [UserRoleChange("reader", "admin")])
+        with pytest.raises(PermissionDeniedError):
+            await store.set_frozen_files(
+                "acme", [FrozenFileChange("reader", "settings/c.md", True)]
+            )
+        await store.set_frozen_files(
+            "acme",
+            [FrozenFileChange("reader", "settings/c.md", True)],
+            _policy=_FrozenFilePolicy.RESTORE,
+        )
+        assert await store.get_frozen_files("acme", "reader") == (
+            "viking://user/reader/settings/b.md",
+            "viking://user/reader/settings/c.md",
+        )
+    finally:
+        if backend == "file":
+            await store.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("batch_size", [2, 3])
 async def test_group_memberships_keyset_pagination_and_empty_groups(authority, batch_size):
     authority.store._maintenance_batch_size = batch_size
@@ -385,7 +460,9 @@ async def test_redis_export_bypasses_cache_and_deleting_skips_scans(authority):
         assert len(authority.queries) == 1
     reader._read_through.assert_not_awaited()
     reader._cache_runtime.execute_script.assert_not_awaited()
-    reader._mysql = SimpleNamespace(create_users=AsyncMock(), set_frozen_file=AsyncMock())
+    reader._mysql = SimpleNamespace(
+        create_users=AsyncMock(), set_frozen_file=AsyncMock(), set_frozen_files=AsyncMock()
+    )
     reader._bump_generation = AsyncMock()
     await reader.create_users("acme", [UserCreate(**record) for record in []])
     reader._mysql.create_users.assert_not_awaited()
@@ -400,6 +477,18 @@ async def test_redis_export_bypasses_cache_and_deleting_skips_scans(authority):
             "acme", [UserCreate(**record) for record in [{"user_id": "bob", "role": "user"}]]
         )
     assert reader._bump_generation.await_count == 3
+    reader._bump_generation.reset_mock()
+    await reader.set_frozen_files("acme", [])
+    reader._bump_generation.assert_not_awaited()
+    await reader.set_frozen_files(
+        "acme",
+        [
+            FrozenFileChange("alice", "settings/a.md", True),
+            FrozenFileChange("alice", "settings/b.md", True),
+        ],
+    )
+    reader._mysql.set_frozen_files.assert_awaited_once()
+    reader._bump_generation.assert_awaited_once_with("acme", None)
 
 
 @pytest.mark.asyncio
