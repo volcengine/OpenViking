@@ -27,3 +27,6 @@
 
 需要在不使用 Redis 的情况下跨进程或主机共享路径锁时，参见
 [PostgreSQL PathLock 配置](../configuration/01-server.md#postgresql-pathlock)。
+
+对已经落账的语义和 embedding 故障进行持久化退避回补，参见
+[后台索引修复](index-repair.md)。
