@@ -775,15 +775,19 @@ export class SessionRuntime {
     if (turn && this.ledger.published && !survives) this.ledger.loseSession();
     this._connectionLost();
     if (turn) {
-      // A steer the CLI never took is not in the transcript and nobody else
-      // would send it again: it goes back to the head of the queue, to run as a
-      // turn of its own once the process is back (as a turn that ends does).
-      // Only the prompt and the steers it took are this turn's failure.
-      this._requeue(turn.steers.filter((steer) => !steer.taken));
       const delivered = survives && this.ledger.published ? this._deliveredPrompts(turn) : [];
-      if (survives && this.ledger.published) this._settleLostTurn(turn, delivered);
-      this._reportTurn(itemsOf([turn.prompt, ...turn.steers.filter((steer) => steer.taken).map((steer) => steer.prompt)]),
-        error ?? new Error(`${this.runtime} connection lost (code ${code}, signal ${signal})`));
+      if (survives) {
+        // A steer the CLI never took is in no transcript and nobody else would
+        // send it again: it goes back to the head of the queue, to run as a turn
+        // of its own once the process is back (as a turn that ends does). Only
+        // the prompt and the steers it took are this turn's failure.
+        this._requeue(turn.steers.filter((steer) => !steer.taken));
+        if (this.ledger.published) this._settleLostTurn(turn, delivered);
+      }
+      const reported = survives
+        ? [turn.prompt, ...turn.steers.filter((steer) => steer.taken).map((steer) => steer.prompt)]
+        : promptsOf(turn);
+      this._reportTurn(itemsOf(reported), error ?? new Error(`${this.runtime} connection lost (code ${code}, signal ${signal})`));
     }
   }
 
