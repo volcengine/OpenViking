@@ -3,7 +3,27 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { messageMemoryExcerpts } from '../console/router-input.js';
+import { inputSections, inputSummary, messageMemoryExcerpts } from '../console/router-input.js';
+
+test('a handback reason, the returned message, and a batched Worker report are separate model inputs', () => {
+  const handback = '[task handback] task=t7 title="Check the run" reason="The sender addressed another person."';
+  const report = '[task report] task=t7 round=2 state=dropped title="Check the run" requester=Alice';
+  const sections = inputSections([
+    handback,
+    'These inputs reached that task, but it will not handle them and nothing has answered them: decide on each as a new input (a new task, an answer, or nothing). Never route them back to that task.',
+    '[chat=example source=lark msg=om_3 event=e3] I will ask the author directly.',
+    report,
+    'summary:',
+    '| The Worker returned this message.',
+  ].join('\n'));
+
+  assert.deepEqual(sections, [
+    { kind: 'handback', metadata: handback, body: 'The sender addressed another person.' },
+    { kind: 'message', metadata: '[chat=example source=lark msg=om_3 event=e3]', body: 'I will ask the author directly.' },
+    { kind: 'report', metadata: report, body: 'summary:\n| The Worker returned this message.' },
+  ]);
+  assert.equal(inputSummary(sections), 'The sender addressed another person.');
+});
 
 test('message memory excerpts keep batched messages separate and mark the retained cutoff', () => {
   const input = [

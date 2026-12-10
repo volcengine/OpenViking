@@ -10,11 +10,15 @@ export function inputSections(value) {
   for (const line of lines) {
     const message = /^(\[chat=[^\]]+\])\s*(.*)$/.exec(line);
     const daemon = /^(\[daemon (context|preferences|recall) (?:message_id|msg|event)=[^\]]+\])\s*$/.exec(line);
-    if (message || daemon) {
-      current = { kind: message ? 'message' : daemon[2], metadata: (message ?? daemon)[1], lines: [] };
+    const handback = /^\[task handback\] task=\S+ title=".*?" reason="(.*)"\s*$/.exec(line);
+    const report = /^\[task report\] task=\S+ (?:round=\d+ )?state=\S+ /.test(line);
+    if (message || daemon || handback || report) {
+      const kind = message ? 'message' : daemon ? daemon[2] : handback ? 'handback' : 'report';
+      current = { kind, metadata: (message ?? daemon)?.[1] ?? line, lines: [] };
       sections.push(current);
       if (message?.[2]) current.lines.push(message[2]);
-    } else {
+      if (handback) current.lines.push(handback[1]);
+    } else if (current?.kind !== 'handback' || !line.startsWith('These inputs reached that task, but it will not handle them')) {
       if (!current) {
         current = { kind: 'input', metadata: null, lines: [] };
         sections.push(current);
@@ -95,6 +99,7 @@ export function routerInputView(h, sections, original) {
   const labels = {
     input: t("输入正文"), message: t("收到的消息"), context: t("补充上下文"),
     preferences: t("附带偏好"), recall: t("自动召回"),
+    handback: t("Worker 退回消息"), report: t("Worker 报告"),
   };
   return h('div', { class: 'prompt-sections' },
     sections.map((section) => {
@@ -110,7 +115,8 @@ export function routerInputView(h, sections, original) {
 }
 
 export function inputSummary(sections) {
-  return (sections.find(({ kind, body }) => kind === 'message' && body)
+  return (sections.find(({ kind, body }) => kind === 'handback' && body)
+    ?? sections.find(({ kind, body }) => kind === 'message' && body)
     ?? sections.find(({ kind, body }) => (kind === 'input' || kind === 'context') && body)
     ?? sections.find(({ body }) => body))?.body ?? '';
 }
