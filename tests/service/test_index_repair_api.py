@@ -67,6 +67,8 @@ async def test_summary_http_authorization_and_account_isolation(
         else:
             assert response.status_code == 200
             result = response.json()["result"]
+            assert result["enabled"] is True
+            assert result["semantic_repair_enabled"] is False
             assert result["backlog"]["pending"]["count"] == (1 if account == "tenant-a" else 2)
             assert "private-" not in response.text
             assert "source-body" not in response.text

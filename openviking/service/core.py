@@ -916,6 +916,8 @@ class OpenVikingService:
                 IndexRepairRecorder,
                 set_index_repair_recorder,
             )
+            from openviking.service.index_repair_runtime import IndexRepairRuntime
+            from openviking.service.index_repair_scheduler import IndexRepairScheduler
 
             self._index_repair_store = config.storage.build_repair_store(
                 service_name=config.service_name
@@ -926,7 +928,10 @@ class OpenVikingService:
                     self._index_repair_store, enabled=config.index_repair.record_failures
                 )
             )
-
+            runtime = IndexRepairRuntime(self._index_repair_store)
+            self._index_repair_scheduler = IndexRepairScheduler(
+                self._index_repair_store, config.index_repair, runtime.dispatch_and_wait
+            )
 
         sql_compile_store = config.storage.build_compile_store(config.service_name)
         if sql_compile_store is not None:
