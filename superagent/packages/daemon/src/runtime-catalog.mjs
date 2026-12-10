@@ -627,7 +627,8 @@ export function parseRuntimeModelSelector(value) {
   };
 }
 
-function staticModelRuntime(model) {
+// The runtime whose static catalogue names this model, or null.
+export function staticModelRuntime(model) {
   return RUNTIME_IDS.find((id) => RUNTIME_CATALOG[id].models.includes(model)) ?? null;
 }
 

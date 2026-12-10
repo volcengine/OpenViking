@@ -728,6 +728,25 @@ test('the scheduler is workers unless an instance picks legacy or the inbox, and
   });
 });
 
+test('a task chooses its own worker only on an instance that turns it on, always pinned in the daemon env', () => {
+  const manifest = validManifest();
+  manifest.agents[1].taskWorkerChoice = true;
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_TASK_WORKER_CHOICE: 'true' };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').taskWorkerChoice, false);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_TASK_WORKER_CHOICE, 'false', 'neither the shell nor another instance leaks in');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_TASK_WORKER_CHOICE, 'true');
+  });
+  const broken = validManifest();
+  broken.agents[0].taskWorkerChoice = 'on';
+  withManifest(broken, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.taskWorkerChoice must be a boolean/);
+  });
+});
+
 test('Lark message access is the owner\'s unless an instance keeps to the bot\'s chats, and only a Lark instance has it', () => {
   const manifest = validManifest();
   manifest.agents[1].larkMessageAccess = 'bot';

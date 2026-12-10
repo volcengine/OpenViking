@@ -455,6 +455,10 @@ export function getConfig() {
     // the main session hands longer work to (tasks.mjs), and is the default.
     // Read at start only.
     scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'workers', ['legacy', 'inbox', 'workers']),
+    // agents[].taskWorkerChoice: with the workers scheduler, whether the router
+    // may ask a task's own runtime, model and effort (task_create). Off, they
+    // are not in the tool at all, and the workers' settings decide.
+    taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', false),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
     // RESERVED_SLOTS these defaults must equal; worker-settings.mjs

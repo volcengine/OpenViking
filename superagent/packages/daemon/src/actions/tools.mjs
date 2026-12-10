@@ -21,7 +21,8 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // under task authority, subject to its connector and capability requirements.
 // Both discovery and execution use this metadata; `workersInput` holds
 // the fields a delivery gains with the workers scheduler (the tasks it
-// answers for).
+// answers for), and `workerChoiceInput` those task_create gains on an
+// instance that lets a task choose its worker (agents[].taskWorkerChoice).
 
 const ID = '^[A-Za-z0-9_.:@=+-]{1,256}$';
 const SOURCE = {
@@ -233,6 +234,11 @@ export const TOOLS = [
       follows: { ...TASK_ID, description: 'The task whose result this separate work builds on: the new worker starts from what that task produced. Not for changing that result itself: that is task_route to that task.' },
       decision_instance: DECISION_INSTANCE,
     }, ['trigger_ids', 'title']),
+    workerChoiceInput: {
+      runtime: { type: 'string', minLength: 1, maxLength: 16, description: 'Optional, only when the person names it: the runtime this task\'s worker runs on instead of the workers\' own, one of those listed above. The task comes back to it in later rounds; while it cannot serve, the task runs where the workers\' tasks go then.' },
+      model: { type: 'string', minLength: 1, maxLength: 100, description: 'Optional: the model this task\'s worker runs on, as the task\'s runtime names it. It applies on that runtime only, through the task\'s rounds.' },
+      effort: { type: 'string', minLength: 1, maxLength: 16, description: 'Optional: the reasoning effort of this task\'s worker, one of the levels listed above for the task\'s runtime. Kept through the task\'s rounds where the runtime has it.' },
+    },
     annotations: LOCAL_WRITE,
   },
   {
@@ -642,16 +648,27 @@ export const TOOLS = [
   },
 ];
 
+// What task_create says on an instance that does not let a task choose its
+// worker (agents[].taskWorkerChoice off): its schema has no such fields, so
+// a person's choice cannot take effect, and the router tells them.
+export const WORKER_CHOICE_OFF = 'This agent does not let a task choose its worker\'s runtime, model or effort: when the person asks for one, create the task without it and tell them the choice is not applied here.';
+
 // A tool as this instance offers it: with the workers scheduler its
 // `workersInput` fields, and on a bot-only Lark instance the bot identity, join
-// the schema as optional properties.
-export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false } = {}) {
+// the schema as optional properties. `workerChoice`: on an instance that lets
+// a task choose its worker, what task_create says of the choice (the
+// runtimes here and the workers' own settings), and its `workerChoiceInput`
+// fields join the schema; otherwise it says WORKER_CHOICE_OFF.
+export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false, workerChoice = null } = {}) {
   const botOnly = larkMessageAccess === 'bot';
+  const choice = Boolean(tool.workerChoiceInput && workerChoice);
   const extra = {
     ...(workers ? tool.workersInput : {}),
+    ...(choice ? tool.workerChoiceInput : {}),
     ...(botOnly && tool.identityInput ? { as: BOT_IDENTITY } : {}),
   };
-  const description = (botOnly && tool.botOnlyDescription) || tool.description;
+  const base = (botOnly && tool.botOnlyDescription) || tool.description;
+  const description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
   if (Object.keys(extra).length === 0 && description === tool.description) return tool;
   return { ...tool, description, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...extra } } };
 }

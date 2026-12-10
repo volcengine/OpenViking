@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { applySettings, currentSettings, listenStatusText, nextDraft, redrawn, settingsCard, settledCard, statusCard } from '../src/settings-card.mjs';
-import { settingsModels } from '../src/settings-models.mjs';
+import { settingsModels, workerModels } from '../src/settings-models.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 
@@ -491,5 +494,29 @@ describe('listen in /status', () => {
   it('says nothing about listen where it has no part (a non-owner direct chat)', () => {
     assert.equal(listenStatusText(null), '');
     assert.equal(factBlocks(statusCard({ headline: '状态：空闲', snapshot: snapshotFor() })).length, 0);
+  });
+});
+
+describe('the models a task\'s worker may be asked onto', () => {
+  it('lists Codex\'s cached models, hidden ones too, and has no list for a runtime that takes any id', async (t) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-models-'));
+    const before = process.env.CODEX_HOME;
+    t.after(() => {
+      if (before === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = before;
+      fs.rmSync(home, { recursive: true, force: true });
+    });
+    process.env.CODEX_HOME = home;
+    fs.writeFileSync(path.join(home, 'models_cache.json'), JSON.stringify({ models: [
+      { slug: 'gpt-6-astra', visibility: 'list', supported_reasoning_levels: [{ effort: 'low' }, { effort: 'ultra' }] },
+      { slug: 'gpt-5.6-sol', visibility: 'hide', supported_reasoning_levels: [{ effort: 'medium' }] },
+    ] }));
+    assert.deepEqual(await workerModels('codex'), [
+      { id: 'gpt-6-astra', efforts: ['low', 'ultra'] },
+      { id: 'gpt-5.6-sol', efforts: ['medium'] },
+    ]);
+    // Claude Code and DSH take ids no list here names.
+    assert.equal(await workerModels('claude'), null);
+    assert.equal(await workerModels('dsh'), null);
   });
 });
