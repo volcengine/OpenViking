@@ -2147,6 +2147,13 @@ class ResourceService:
                     "parameters did not route to the Connector integration."
                 )
         if delegate_to_connector:
+            if any(
+                key in kwargs or key in (args or {})
+                for key in (FEISHU_APP_ID_ARG, FEISHU_APP_SECRET_ARG)
+            ):
+                raise InvalidArgumentError(
+                    "Native Feishu application credentials cannot be passed to a Connector; use its private auth configuration."
+                )
             if kwargs.get("as_item", False):
                 raise UnimplementedError(
                     "Connector-backed add_resource does not support as_item until the "
@@ -2271,6 +2278,42 @@ class ResourceService:
         async with feishu_auth_scope(
             connector, path=path, ctx=ctx, args=kwargs, state=normalized_args.watch_auth_state
         ) as watch_auth_state:
+            if (
+                watch_auth_state is None
+                and watch_interval > 0
+                and FeishuAccessor._is_feishu_url(path)
+            ):
+                from openviking.parse.accessors.feishu_auth import application_auth_state
+                from openviking.parse.accessors.feishu_session import normalize_lark_file
+
+                if not normalize_lark_file(kwargs):
+                    from openviking.config.feishu import get_effective_feishu_config
+
+                    if self._runtime_config_manager is None:
+                        raise RuntimeError("Runtime config manager is not initialized")
+                    config = await get_effective_feishu_config(
+                        self._runtime_config_manager, ctx.account_id
+                    )
+                    explicit_app = any(
+                        key in kwargs for key in (FEISHU_APP_ID_ARG, FEISHU_APP_SECRET_ARG)
+                    )
+                    default_assertion = bool(config.app_id or os.getenv("FEISHU_APP_ID")) and not (
+                        config.app_secret or os.getenv("FEISHU_APP_SECRET")
+                    )
+                    if explicit_app or default_assertion:
+                        credentials = load_feishu_app_credentials(
+                            config=config,
+                            app_id=kwargs.get(FEISHU_APP_ID_ARG),
+                            app_secret=kwargs.get(FEISHU_APP_SECRET_ARG),
+                        )
+                        watch_auth_state = application_auth_state(credentials)
+            if (
+                isinstance(watch_auth_state, dict)
+                and watch_auth_state.get("provider") == "feishu_application"
+            ):
+                from openviking.parse.accessors.feishu_auth import application_auth_args
+
+                kwargs.update(application_auth_args(watch_auth_state))
             normalized_args.watch_auth_state = watch_auth_state
             # These sources derive their final file/title target during parsing.
             # A Watch must see that exact target before returning the first Task.

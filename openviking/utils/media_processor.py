@@ -387,6 +387,11 @@ class UnifiedResourceProcessor:
                     source,
                     feishu_access_token=kwargs.get("feishu_access_token"),
                     feishu_config=kwargs.get("feishu_config"),
+                    **{
+                        key: kwargs[key]
+                        for key in ("feishu_app_id", "feishu_app_secret")
+                        if key in kwargs
+                    },
                     **(
                         {"lark_file": kwargs["lark_file"]}
                         if kwargs.get("lark_file") is not None

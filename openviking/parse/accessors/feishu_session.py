@@ -130,8 +130,6 @@ class FeishuApiSession:
                 builder = builder.client_assertion_provider(
                     credentials.client_assertion_binding.provider
                 )
-                if not credentials.oauth_base_url:
-                    builder = builder.oauth_base_url(credentials.domain)
             else:
                 builder = builder.app_secret(credentials.app_secret)
 

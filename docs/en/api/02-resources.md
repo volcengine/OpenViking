@@ -214,7 +214,7 @@ This endpoint is the core entry point for resource management. It supports vario
 - Feishu user-token imports pass `args.feishu_access_token`.
 - Application imports accept `args.feishu_app_id` and `args.feishu_app_secret`. An App ID alone requires a host-injected provider registered with `set_feishu_client_assertion_provider_factory`; standalone Core reports missing credentials if no provider is available. A request App ID never borrows an Account default Secret.
 - Explicit tenant tokens use `args.lark_file={"tenant_access_token":"..."}` for native document and directory fetching. User and tenant tokens are mutually exclusive. Tenant tokens support one-time ingestion only; use application credentials for Watches.
-- `feishu.oauth_base_url` selects the OAuth endpoint; Client Assertion defaults to `feishu.domain`. Async jobs and Watches preserve application identity in private auth state and reacquire tokens when restored.
+- `feishu.oauth_base_url` selects the OAuth endpoint; Public domains use the SDK OAuth defaults; custom domains require an explicit OAuth base URL. Async jobs and Watches preserve application identity in private auth state and reacquire tokens when restored.
 - Core `add_resource` fields such as `path`, `to`, `watch_interval`, and `include` are not allowed inside `args`. Native imports also reject `args.exclude`; TOS Connector imports accept it with `args.tos_prefix`.
 
 **Additional Notes**:

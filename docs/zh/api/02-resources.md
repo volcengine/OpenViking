@@ -214,7 +214,7 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 - 飞书用户 token 导入传 `args.feishu_access_token`。
 - 应用身份导入可传 `args.feishu_app_id` 与 `args.feishu_app_secret`；只传 App ID 时，需要宿主通过 `set_feishu_client_assertion_provider_factory` 注入可用的 Client Assertion Provider。独立 Core 未注入 Provider 时会报缺少应用凭据。显式 App ID 不会与 Account 默认 Secret 拼接。
 - 显式 tenant token 使用 `args.lark_file={"tenant_access_token":"..."}`，可用于原生单文档及目录抓取。用户 token 与 tenant token 不能同时提供；tenant token 仅支持一次性导入，自动刷新请使用应用凭据。
-- `feishu.oauth_base_url` 控制 OAuth Token 接口，未指定时 Client Assertion 使用 `feishu.domain`。应用身份与认证来源随异步任务和 Watch 私有状态保存，恢复时重新获取 Token。
+- `feishu.oauth_base_url` 控制 OAuth Token 接口，未指定时公网域名沿用 SDK 默认 OAuth 地址；私有域名需要显式设置。应用身份与认证来源随异步任务和 Watch 私有状态保存，恢复时重新获取 Token。
 - `path`、`to`、`watch_interval`、`include` 等 `add_resource` 核心字段不能放入 `args`。原生导入也拒绝 `args.exclude`；TOS Connector 导入允许它与 `args.tos_prefix` 一起使用。
 
 **补充说明**：

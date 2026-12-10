@@ -105,7 +105,7 @@ def feishu_sdk_config(credentials: FeishuAppCredentials):
     config.app_secret = credentials.app_secret
     config.domain = credentials.domain
     config.timeout = credentials.request_timeout
-    config.oauth_base_url = credentials.oauth_base_url or credentials.domain
+    config.oauth_base_url = credentials.oauth_base_url
     if credentials.client_assertion_binding:
         config.client_assertion_provider = credentials.client_assertion_binding.provider
     return config

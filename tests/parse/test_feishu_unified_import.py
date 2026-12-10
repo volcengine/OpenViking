@@ -222,6 +222,29 @@ async def test_unified_directory_preserves_application_credentials_for_virtual_l
 
 
 @pytest.mark.asyncio
+async def test_inline_wiki_preflight_receives_request_application(monkeypatch):
+    processor = UnifiedResourceProcessor(vlm_processor=object())
+    processor._parser_router = SimpleNamespace(
+        should_use_understanding_directly=lambda *a, **k: True,
+        should_use_understanding_api=lambda *a, **k: True,
+        parse=AsyncMock(return_value=object()),
+    )
+    preflight = AsyncMock(
+        return_value=SimpleNamespace(doc_type="docx", resolved_wiki=("docx", "doc", "Guide"))
+    )
+    monkeypatch.setattr(FeishuAccessor, "preflight_source", preflight)
+    config = FeishuConfig(app_id="default-app", app_secret="default-secret")
+    await processor.process(
+        "https://example.feishu.cn/wiki/root",
+        feishu_config=config,
+        feishu_app_id="request-app",
+        feishu_app_secret="request-secret",
+    )
+    assert preflight.await_args.kwargs["feishu_app_id"] == "request-app"
+    assert preflight.await_args.kwargs["feishu_app_secret"] == "request-secret"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["legacy", "native", "understanding"])
 async def test_directory_omits_source_directories_without_imported_content(
     monkeypatch, tmp_path, mode

@@ -268,3 +268,50 @@ def test_sdk_token_failure_does_not_expose_assertion(monkeypatch):
     with pytest.raises(ValueError, match="Failed to obtain Feishu tenant token") as error:
         feishu_auth.get_feishu_tenant_token(credentials, resolve_feishu_tenant_token_cache(None))
     assert "private-assertion" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "domain,expected",
+    [
+        ("https://open.feishu.cn", "https://accounts.feishu.cn"),
+        ("https://open.larksuite.com", "https://accounts.larksuite.com"),
+    ],
+)
+def test_public_application_provider_keeps_sdk_oauth_endpoint(monkeypatch, domain, expected):
+    from lark_oapi.core.token.manager import resolve_oauth_base_url
+
+    feishu_auth.set_feishu_client_assertion_provider_factory(lambda _: binding())
+    credentials = load_feishu_app_credentials(config=FeishuConfig(app_id="app", domain=domain))
+    assert resolve_oauth_base_url(feishu_auth.feishu_sdk_config(credentials)) == expected
+    session = FeishuApiSession(FeishuAccessContext(FeishuConfig(domain=domain), credentials))
+    assert resolve_oauth_base_url(session.client(use_user_token=False)._config) == expected
+    from unittest.mock import Mock
+
+    from lark_oapi.core.http import Transport
+    from lark_oapi.core.model import RawResponse
+    from lark_oapi.core.token import TokenManager
+
+    from openviking.parse.accessors.feishu_token import FeishuTenantTokenCache
+
+    retrieve = Mock(return_value=SimpleNamespace(value="assertion", target_info=None))
+    selected = feishu_auth.FeishuClientAssertionBinding(
+        SimpleNamespace(retrieve_token=retrieve), "public-test"
+    )
+    feishu_auth.set_feishu_client_assertion_provider_factory(lambda _: selected)
+    credentials = load_feishu_app_credentials(config=FeishuConfig(app_id="app", domain=domain))
+    urls = []
+
+    def execute(config, request, option=None):
+        urls.append(request.uri)
+        response = RawResponse()
+        response.status_code = 200
+        response.content = json.dumps({"access_token": "tenant-token", "expires_in": 7200}).encode()
+        return response
+
+    monkeypatch.setattr(Transport, "execute", execute)
+    monkeypatch.setattr(TokenManager, "cache", TokenManager.cache)
+    assert (
+        feishu_auth.get_feishu_tenant_token(credentials, FeishuTenantTokenCache()) == "tenant-token"
+    )
+    assert urls == [expected + "/oauth/v3/token"]
+    retrieve.assert_called_once_with(expected.removeprefix("https://"))

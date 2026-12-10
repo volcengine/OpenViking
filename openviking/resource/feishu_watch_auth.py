@@ -386,9 +386,8 @@ class FeishuOAuthClient:
                 builder = builder.client_assertion_provider(
                     self._credentials.client_assertion_binding.provider
                 )
-                builder = builder.oauth_base_url(
-                    self._credentials.oauth_base_url or self._credentials.domain
-                )
+                if self._credentials.oauth_base_url:
+                    builder = builder.oauth_base_url(self._credentials.oauth_base_url)
             else:
                 builder = builder.app_secret(self._credentials.app_secret)
                 if self._credentials.oauth_base_url:
