@@ -11,14 +11,14 @@ const groupKey = (scope) => JSON.stringify([scope.connector, scope.chat]);
 const topicName = (scope) => scope.threadPreview || scope.thread || t("主会话");
 
 const DECISION_TYPES = {
-  worker: () => t("交给 Worker"),
+  worker: () => t("关联 Worker"),
   silent: () => t("不回复"),
-  delivered: () => t("已记录外发"),
+  delivered: () => t("已决定发送"),
   covered: () => t("与另一条消息一起处理"),
   held: () => t("监听暂留"),
   missing: () => t("缺少决策"),
-  pending: () => t("待处理"),
-  unseen: () => t("未进 Router"),
+  pending: () => t("已进入 Router，尚无决策记录"),
+  unseen: () => t("未找到 Router 输入记录"),
 };
 
 function decisionType(message) {
@@ -32,15 +32,13 @@ function decisionType(message) {
 
 function decisionPillLabel(message) {
   const kind = decisionType(message);
-  if (kind === 'worker') return t("派发 {0}", message.workers.join('、'));
-  if (kind === 'delivered') return t("已回复");
+  if (kind === 'worker') return t("关联 {0}", message.workers.join('、'));
   if (kind === 'covered') return t("合并处理");
   return DECISION_TYPES[kind]();
 }
 
 function decisionTone(kind) {
-  if (kind === 'worker') return 'info';
-  if (kind === 'delivered') return 'ok';
+  if (kind === 'worker' || kind === 'delivered') return 'info';
   if (kind === 'missing') return 'warn';
   return '';
 }
@@ -324,7 +322,7 @@ export function routerReviewView({
   function deliveryStatus(item) {
     const uncertain = item.status === 'UNCERTAIN';
     return h('span', { class: 'chip ' + (uncertain ? 'warn' : 'ok') },
-      uncertain ? t("发送结果不确定") : t("已送达"));
+      uncertain ? t("发送结果不确定") : t("已发送"));
   }
 
   function bubble(item) {
@@ -352,7 +350,7 @@ export function routerReviewView({
       ? h('div', { class: 'conv-msg-meta bot' },
         item.status === 'UNCERTAIN'
           ? h('span', { class: 'conv-delivery-warn' }, '⚠ ' + t("发送结果不确定"))
-          : h('span', { class: 'conv-delivery-ok', title: t("已送达") }, '✓'),
+          : h('span', { class: 'conv-delivery-ok', title: t("已发送") }, '✓'),
         h('time', { class: 'muted num' }, clockText),
         h('strong', {}, name),
         h('span', { class: 'review-flow-avatar', 'aria-hidden': 'true' }, 'V'))

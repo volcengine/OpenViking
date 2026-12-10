@@ -81,7 +81,7 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
     // The decision each message ended with, and the one that settled it when a
     // decision on a newer message covered it.
     const decisions = new Map(reader.all(`
-      SELECT d.seq, d.outcome, d.decided_at_ms, c.seq AS covered_by_seq
+      SELECT d.seq, d.outcome, d.decided_at_ms, d.covered_by, c.seq AS covered_by_seq
       FROM decisions d LEFT JOIN connector_events c ON c.event_id = d.covered_by
       WHERE d.seq IN (${marks(seqs)})`, ...seqs).map((row) => [row.seq, row]));
     const queued = new Set(reader.has('inbox_pending')
@@ -150,7 +150,7 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
           : replies.some((reply) => reply.state === 'silent') || decided?.outcome === 'silent' ? 'silent'
             : missing ? 'missing'
               : replies.length ? 'reaction'
-                : decided?.outcome === 'delivered' ? 'covered'
+                : decided?.outcome === 'delivered' ? (decided.covered_by ? 'covered' : 'recorded')
                   : isQueued ? 'queued'
                     : completed ? 'unrecorded'
                       : 'processing';
@@ -191,9 +191,6 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
     const covering = new Set(rounds.map((round) => round.group).filter((group) => group?.startsWith('seq:')));
     for (const round of rounds) {
       if (covering.has(`seq:${round.seq}`) && !round.group) round.group = `seq:${round.seq}`;
-      // An earlier message of a batch without its own record was answered by
-      // the decision on the batch's last one.
-      if (round.decision === 'unrecorded' && round.group && round.group !== `seq:${round.seq}`) round.decision = 'covered';
     }
     const context = contextEstimate(reader);
     const currentEpoch = currentEpochOf(reader, router);

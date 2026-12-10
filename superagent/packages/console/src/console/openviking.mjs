@@ -75,7 +75,7 @@ function readAttached(reader) {
       chatName: chat?.name ?? null,
       ownerFiles: Number(detail.ownerFiles) || 0,
       senderFiles: Number(detail.senderFiles) || 0,
-      search: ['off', 'hits', 'none', 'timeout', 'failed'].includes(detail.search) ? detail.search : 'off',
+      search: ['off', 'hits', 'none', 'timeout', 'failed'].includes(detail.search) ? detail.search : 'unknown',
       hits: (Array.isArray(detail.hits) ? detail.hits : []).filter((hit) => typeof hit?.uri === 'string')
         .map((hit) => ({ uri: hit.uri, category: String(hit.category ?? ''), score: Number(hit.score) || 0 })),
     };

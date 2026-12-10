@@ -101,7 +101,7 @@ export class ConsoleError extends Error {
  * @property {string | null} sender
  * @property {string} text
  * @property {string | null} messageType
- * @property {'reply' | 'task' | 'silent' | 'reaction' | 'covered' | 'queued' | 'processing' | 'missing' | 'unrecorded'} decision
+ * @property {'reply' | 'task' | 'silent' | 'reaction' | 'recorded' | 'covered' | 'queued' | 'processing' | 'missing' | 'unrecorded'} decision
  * @property {string | null} group  Rounds one decision settled share a group.
  * @property {number | null} epoch  The router session the message went to.
  * @property {{ id: string, title: string, status: string, runtime: string | null, reopened: boolean }[]} tasks
@@ -146,11 +146,11 @@ export class ConsoleError extends Error {
  * @typedef {TaskSummary & {
  *   note: string, request: string, summary: string, draft: string, question: string, artifacts: string[],
  *   rounds: { round: number, requester: string | null, openedAt: number, endedAt: number | null, outcome: string | null }[],
- *   inputs: { role: string, text: string, at: number, deliveredAt: number | null }[],
+ *   inputs: { role: string, round?: number | null, text: string, at: number, deliveredAt: number | null }[],
  *   reports: { state: string, summary: string, at: number, settledAt: number | null }[],
  *   finalReport: { state: string, draft: string, at: number } | null,
  *   timeline: { kind: 'task.created' | 'task.turn_started' | 'task.turn_completed' | 'task.reported' | 'task.reopened' | 'task.ended'
- *     | 'task.runtime_switched' | 'task.delivered' | 'task.unrelayed', detail: string, at: number }[],
+ *     | 'task.runtime_switched' | 'task.delivered' | 'task.unrelayed' | 'task.report_settled' | 'task.report_silent' | 'task.report_handed_back' | 'task.report_queued' | 'task.report_sent' | 'task.report_uncertain', detail: string, at: number }[],
  *   hasSession: boolean }} Task
  *
  * @typedef {{ runtime: string | null, state: 'ok' | 'none' | 'missing' | 'unsupported',
@@ -180,7 +180,7 @@ export class ConsoleError extends Error {
  *
  * @typedef {{ count: number, lastAt: number | null }} Archive  entries in one of the daemon's archives in OpenViking
  * @typedef {{ id: number, seq: number | null, at: number, from: string | null, source: string | null, chatType: string | null,
- *   chatName: string | null, ownerFiles: number, senderFiles: number, search: 'off' | 'hits' | 'none' | 'timeout' | 'failed',
+ *   chatName: string | null, ownerFiles: number, senderFiles: number, search: 'unknown' | 'off' | 'hits' | 'none' | 'timeout' | 'failed',
  *   hits: { uri: string, category: string, score: number }[] }} AttachedMemory  what the daemon attached to one line
  * @typedef {{ state: 'ok' | 'not_configured' | 'unreachable' | 'unauthorized' | 'error',
  *   sync: { synced: number, archived: number, archivedAt: number | null, pending: number } | null,
@@ -302,8 +302,29 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         runtime: () => get(`${base}/runtime`),
         dsh: () => get(`${base}/dsh`),
         saveDsh: payload => get(`${base}/dsh`, null, payload),
-        /** @returns {Promise<Conversation>} */
-        conversation: ({ before } = {}) => get(`${base}/conversation`, { before }),
+        /** The page ending at a message seq, or an older page by receipt activity id. @returns {Promise<Conversation | null>} */
+        conversation: async ({ before, seq } = {}) => {
+          if (seq == null) return get(`${base}/conversation`, { before });
+          // The existing conversation cursor is exclusive and uses activity IDs.
+          // Resolve the message through the trace API so this also works on older remote consoles.
+          const { activities } = await get(`${base}/activity`, { seq });
+          const receipt = activities.findLast((row) => row.kind === 'message.received' && row.inboundSeq === seq);
+          if (receipt && Number.isSafeInteger(receipt.id + 1)) {
+            const page = await get(`${base}/conversation`, { before: receipt.id + 1 });
+            if (page.rounds.some((round) => round.seq === seq)) return page;
+          }
+          // IM messages are stored independently of their receipt in the activity journal.
+          const review = await get(`${base}/review-case`, { seq }).catch((error) => {
+            if (error.code === 'review_case_not_found') return null;
+            if (['remote_review_unavailable', 'not_found'].includes(error.code)) {
+              throw new ConsoleError(404, 'conversation_lookup_unavailable');
+            }
+            throw error;
+          });
+          if (!review) return null;
+          if (review.anchor?.seq !== seq) throw new ConsoleError(502, 'malformed');
+          throw new ConsoleError(404, 'conversation_trace_unavailable');
+        },
         /**
          * The newest page, or one of: `before` an id (the older page), `after` an id (rows since, for polling),
          * `seq` (the turn that took that message up).

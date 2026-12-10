@@ -6,9 +6,30 @@ import { inputSections, routerInputView } from './router-input.js';
 import { timelineScroll } from './timeline-scroll.js';
 
 const decisions = localized(() => ({
-  create: t("新建 Worker"), route: t("路由到已有 Worker"), reopen: t("重开 Worker 任务"),
-  silent: t("不回复"), delivered: t("已记录外发"), missing: t("缺少决策"),
+  create: t("新建 Worker"), route: t("交给已有任务"), reopen: t("给已有任务开启新一轮"),
+  silent: t("不回复"), delivered: t("已决定发送"), missing: t("缺少决策"),
   unsettled: t("未找到处理结果"),
+}));
+const roundEndLabels = localized(() => ({
+  done: t("Worker 本轮完成"), blocked: t("Worker 本轮受阻"), failed: t("Worker 本轮失败"),
+  dropped: t("Worker 判定无需处理"), stopped: t("本轮已停止"),
+}));
+function routingLabel(target, seq) {
+  if (target.relation !== 'route') return decisions[target.relation] || t("关联 Worker");
+  const inputs = target.inputs.filter((input) => input.seq === seq);
+  if (inputs.some((input) => input.role === 'owner')) return t("交给已有任务处理");
+  if (inputs.length && inputs.every((input) => input.role === 'context')) return t("给已有任务补充背景");
+  return t("关联已有任务");
+}
+const reportStates = localized(() => ({
+  progress: t("进展报告"), done: t("完成报告"), needs_user: t("需要用户补充"), blocked: t("受阻"), dropped: t("Worker 判定无需处理"), failed: t("失败"),
+}));
+const reportActions = localized(() => ({
+  stay_silent: t("Router 决定不转发报告"), unrelayed: t("Router 未转发结果"), handed_back: t("本轮输入已全部退回"),
+  reply_message: t("已登记回复"), send_message: t("已决定发送"), notify_owner: t("已登记通知负责人"),
+}));
+const sentMessageLabels = localized(() => ({
+  'message.reply': t("回复已发送"), 'message.send': t("消息已发送"),
 }));
 const labels = localized(() => [['reasonable',t("合理")],['unreasonable',t("不合理")],['insufficient',t("证据不足")]]);
 const instant = (value) => value ? new Date(value).toLocaleString(language === 'zh' ? 'zh-CN' : 'en', {hour12:false}) : '—';
@@ -25,6 +46,57 @@ const outboundActions = localized(() => ({
 const toolStates = localized(() => ({
   COMPLETED: t("工具已返回"), FAILED: t("工具执行失败"), ERROR: t("工具执行失败"),
 }));
+// A steered turn can finish a tool under a newer inbound sequence. The tool ID
+// pairs the two records. Only explicit message arguments attribute extra calls.
+export function reviewToolTrace(rows, anchor, direct) {
+  const calls = new Map();
+  const pending = new Map();
+  let thinking = null;
+  for (const row of rows) {
+    if (!row.kind.startsWith('agent.')) continue;
+    const { toolName, toolId } = row.detail;
+    const tool = String(toolName ?? '').split('__').at(-1);
+    const key = JSON.stringify([tool, toolId]);
+    if (row.kind === 'agent.turn_started' || row.kind === 'agent.turn_completed') pending.clear();
+    if (row.kind === 'agent.tool_called') {
+      if (toolId) pending.delete(key);
+      let args;
+      try { args = typeof row.detail.input === 'string' ? JSON.parse(row.detail.input) : row.detail.input; } catch {}
+      const targeted = Boolean(anchor.eventId) && (args?.decision_id === anchor.eventId ||
+        (Array.isArray(args?.trigger_ids) && args.trigger_ids.includes(anchor.eventId)));
+      const other = !targeted && (args?.decision_id || args?.trigger_ids?.length);
+      const original = direct.get(row.id);
+      if (!other && (original || targeted) && tool) {
+        const call = original ?? { id: row.id, at: row.at, tool, toolId };
+        const entry = { call, thinking };
+        calls.set(call.id, entry);
+        if (toolId) pending.set(key, entry);
+      } else if (original && other) calls.set(row.id, null);
+    } else if (['agent.tool_completed', 'agent.tool'].includes(row.kind) && toolId) {
+      const entry = pending.get(key);
+      if (entry) entry.receipt = { id: row.id, at: row.at, status: row.status };
+      pending.delete(key);
+    }
+    // A model input, another call or a turn boundary breaks adjacency.
+    thinking = row.kind === 'agent.thinking' && (row.detail.thinking || row.summary) ? row.id : null;
+  }
+  return calls;
+}
+
+export function filteredReactionHint(record, source = record?.source) {
+  if (source !== 'lark' || record?.messageType !== 'reaction' || record.filterReason !== 'unsupported_message_type') return null;
+  return t("表情未交给 Router。飞书接入层会检查表情是否针对机器人在该会话或话题中的最新回复。");
+}
+
+export function previousReactionTarget(result, previous) {
+  const id = result.anchor.parentId;
+  if (!id || !previous?.scope.chatId || result.scope.connector !== previous.scope.connector ||
+      result.scope.source !== previous.scope.source) return null;
+  return [previous.anchor, ...(previous.localContext?.entries ?? [])].find((record) =>
+    record.source === 'connector_events' && record.senderType === 'user' && record.messageType !== 'reaction' &&
+    record.seq < result.anchor.seq && record.messageId === id)?.seq ?? null;
+}
+
 export function reviewLookup(h, select, value = '') {
   const form = h('form', { class: 'panel trace-browser-card trace-browser-actions review-lookup' });
   const input = h('input', {
@@ -58,8 +130,12 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
     const link = (label, href) => h('a', { class: 'link', href }, label);
     root.append(pane);
 
+    let previousTarget;
     let view = 'before';
     let current;
+    let traceRequest;
+    let toolTrace;
+    let traceError;
     const drafts = new Map();
     let phase = 'before';
     let offsets = [0];
@@ -161,18 +237,19 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
         note(t("这里展示整个任务轮次的输入和报告。带输入序号的记录可与当前消息核对。")),
         result.targets.map((target) => h('details', {class:'review-disclosure',open:target.id===result.selectedTask?.id && target.round===result.selectedTask?.round},
           h('summary', {}, target.id + t(" · 第 ") + target.round + t(" 轮 · ") + target.title),
-          h('div', {class:'trace-browser-actions'}, chip(decisions[target.relation]), target.runtime && chip(target.runtime),
-            chip(instant(target.at)), target.outcome && chip(target.outcome)),
+          h('div', {class:'trace-browser-actions'}, chip(routingLabel(target, result.anchor.seq)), target.runtime && chip(target.runtime),
+            chip(instant(target.at)), target.outcome && chip(target.outcome === 'handed_back' ? t("本轮输入已全部退回") : roundEndLabels[target.outcome] || target.outcome)),
           detail(t("任务当前保存的路由备注"), target.routingNote), detail(t("任务当前保存的记忆线索"), target.memoryLeads),
           h('h3', {}, t("该轮的任务输入记录")),
-          h('ul', {}, target.inputs.map((item) => h('li', {}, metaCode('task_inputs #' + item.id), ' · ' + item.role,
-            item.seq != null && t(" · 输入 #") + item.seq, item.deliveredAt && t(" · 已交给 Worker"),
+          h('ul', {}, target.inputs.map((item) => h('li', {}, metaCode('task_inputs #' + item.id), ' · ' + ({ owner: t("需处理的消息"), context: t("背景资料") }[item.role] || item.role),
+            item.seq != null && t(" · 输入 #") + item.seq, item.seenAt && t(" · 已进入 Worker 输入"),
+            item.deliveredAt && t(" · 本轮已确认处理该输入"),
             item.handedBackAt && t(" · 已退回"), detail(t("输入正文"), item.content)))),
           h('h3', {}, t("该轮报告与交付")),
           target.reports.length ? h('ol', {class:'trace-browser-timeline'}, target.reports.map((item) => h('li', {},
-            chip(item.state), ' ', metaCode('task_reports #' + item.id), ' ', note(instant(item.at)),
-            item.relayedAt && chip(t("已进入 Router 转报流程")), item.settledBy && chip(t("结算 ") + item.settledBy),
-            item.outboxId && chip('outbox #' + item.outboxId), item.deliveryStatus && chip(t("外发 ") + item.deliveryStatus),
+            chip(item.state === 'dropped' && target.outcome === 'handed_back' ? t("退回后结束本轮") : reportStates[item.state] || item.state), ' ', metaCode('task_reports #' + item.id), ' ', note(instant(item.at)),
+            item.relayedAt && chip(t("报告已进入 Router 收件箱")), item.settledBy && chip(reportActions[item.settledBy] || item.settledBy),
+            item.outboxId && chip('outbox #' + item.outboxId), item.deliveryStatus && chip(t("外发 · {0}", outboundStates[item.deliveryStatus] || item.deliveryStatus)),
             detail(t("报告摘要"), item.summary), detail(t("答复草稿"), item.draft), detail(t("向用户提问"), item.question)))) : note(t("没有观测到该轮报告。")))),
         result.workerExcerpt && h('details', {class:'review-disclosure'}, h('summary', {}, t("原生 Worker 会话片段")),
           note(t("这是任务当前可读会话的尾部，可能包含其他轮次。状态 ") + result.workerExcerpt.state),
@@ -224,7 +301,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
         h('div', { class: 'review-boundary' }, t("期望的 Router 动作 "), createSelect({
           label: t("期望的 Router 动作 "), className: 'select-sm select-up', value: values.expectedAction || '',
           options: [['', t("未选择")], ['reply', t("直接回复")], ['wait', t("等待更多信息")], ['silent', t("不回复")],
-            ['create', t("新建 Worker")], ['route', t("路由到已有 Worker")], ['reopen', t("重开已有任务")],
+            ['create', decisions.create], ['route', decisions.route], ['reopen', decisions.reopen],
             ['other', t("其他（写入依据）")]],
           onChange: (value) => change('expectedAction', value),
         }).el),
@@ -263,7 +340,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
 
     function executionEvents(result, expanded) {
       const { anchor, decisionPoint: point, router, targets } = result;
-      const events = [{ at: anchor.knownAt || anchor.at, label: t("实例收到消息") }];
+      const events = [{ at: anchor.knownAt || anchor.at, label: anchor.knownAt ? t("实例收到消息") : t("消息创建") }];
       const add = (at, label, note, tone, body) => events.push({ at, label, note, tone, body });
       const handbacks = router.actionEvidence.filter((event) =>
         event.kind === 'task.handed_back' && event.inboundSeq === anchor.seq);
@@ -273,8 +350,8 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       const reportTasks = new Map();
       for (const target of targets) {
         const task = t("{0} · 第 {1} 轮", target.id, target.round);
-        add(target.at, t("Router · {0}", decisions[target.relation] || t("关联 Worker")), task, 'router',
-          expanded && target.title && h('p', {}, target.title));
+        add(target.at, t("Router · {0}", routingLabel(target, anchor.seq)), task, 'router',
+          expanded && target.title && h('p', {}, t("任务标题「{0}」", target.title)));
         const inputs = target.inputs.filter((input) => input.seq === anchor.seq);
         const returned = inputs.filter((input) => input.handedBackAt);
         const taskHandbacks = handbacks.filter((event) =>
@@ -283,12 +360,19 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
           targets.filter((item) => item.id === target.id).length === 1 ? taskHandbacks : [];
         if (handback) usedHandbacks.add(handback.id);
         for (const input of inputs) {
-          if (input.deliveredAt) add(input.deliveredAt, t("Worker 收到消息"), task);
+          if (input.seenAt) add(input.seenAt, t("本条消息进入 Worker 输入"), task);
           if (input.handedBackAt) add(input.handedBackAt, t("Worker 退回消息"), task, 'warn',
             handbackReason(handback));
         }
+        const roundEnd = roundEndLabels[target.outcome];
+        if (target.endedAt && roundEnd) {
+          const tone = ['done', 'dropped'].includes(target.outcome) ? undefined : 'warn';
+          add(target.endedAt, roundEnd, task, tone);
+        }
         for (const report of target.reports) {
-          if (report.outboxId != null) reportTasks.set(report.outboxId, task);
+          if (report.outboxId == null) continue;
+          if (!reportTasks.has(report.outboxId)) reportTasks.set(report.outboxId, new Set());
+          reportTasks.get(report.outboxId).add(task);
         }
       }
       for (const handback of handbacks) {
@@ -296,13 +380,20 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
           handbackReason(handback));
       }
       if (expanded) {
-        for (const event of router.actionEvidence) {
-          if (event.kind !== 'agent.tool_called' || !event.tool) continue;
-          const receipt = event.toolId && router.actionEvidence.find((entry) =>
-            entry.toolId === event.toolId && entry.turnId === event.turnId && entry.tool === event.tool &&
-            ['agent.tool', 'agent.tool_completed'].includes(entry.kind));
-          add(event.at, t("Router 调用 {0}", event.tool), t("活动 #") + event.id, 'router',
-            toolExecution(event, receipt));
+        const direct = new Map(router.actionEvidence.filter((event) => event.kind === 'agent.tool_called' && event.tool)
+          .map((event) => [event.id, event]));
+        const calls = new Map([...direct].map(([id, call]) => [id, { call }]));
+        for (const [id, entry] of toolTrace ?? []) {
+          if (entry) calls.set(id, entry);
+          else calls.delete(id);
+        }
+        for (const { call, receipt, thinking } of calls.values()) {
+          const recorded = call.toolId && router.actionEvidence.find((entry) =>
+            entry.toolId === call.toolId && entry.turnId === call.turnId && entry.tool === call.tool &&
+            entry.id > call.id && ['agent.tool', 'agent.tool_completed'].includes(entry.kind));
+          const paired = recorded && (!receipt || receipt.id === recorded.id) ? recorded : receipt;
+          add(call.at, t("Router 调用 {0}", call.tool), t("活动 #") + call.id, 'router',
+            toolExecution(call, paired, thinking, anchor.seq));
         }
       } else if (point.tool && !(targets.length && ['task_route', 'task_create'].includes(point.tool.tool))
         && !(point.tool.tool === 'stay_silent' && point.ledger?.outcome === 'silent')) {
@@ -311,28 +402,41 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       if (point.ledger) {
         const { at, outcome, coveredBy } = point.ledger;
         // Routing also records a silent ledger outcome. The task row already describes that decision.
-        if (coveredBy) add(at, t("与另一条消息一起处理"), decisions[outcome]);
+        if (coveredBy && outcome === 'delivered') add(at, t("Router 登记合并回复"));
+        else if (coveredBy && outcome === 'silent') add(at, t("Router 合并决定不回复"));
+        else if (coveredBy) add(at, t("与另一条消息一起处理"), decisions[outcome]);
         else if (outcome !== 'silent' || !targets.length) add(at, decisions[outcome] || outcome);
+        else if (router.actionEvidence.some((event) => event.kind === 'delivery.silent' && event.inboundSeq === anchor.seq &&
+            targets.every((target) => event.at < target.at)) && targets.every((target) => target.at > at)) {
+          add(at, t("Router 决定不直接回复这条消息"));
+        }
       }
       for (const record of router.sideEffects) {
         const action = outboundActions[record.action];
-        add(record.at, t("外发 · {0}", outboundStates[record.status] || record.status),
-          expanded ? [action || record.action, 'outbox #' + record.id].filter(Boolean).join(' · ') : action,
+        const sentMessage = record.status === 'SENT' && sentMessageLabels[record.action];
+        const description = sentMessage ? null : action || (expanded ? record.action : null);
+        add(record.at, sentMessage || t("外发 · {0}", outboundStates[record.status] || record.status),
+          expanded ? [description, t("发送记录 #{0}", record.id)].filter(Boolean).join(' · ') : description,
           record.status === 'SENT' ? 'sent' : 'warn',
-          expanded && outboundExecution(record, reportTasks.get(record.id)));
+          expanded && outboundExecution(record, Array.from(reportTasks.get(record.id) ?? []).join(' · ')));
       }
       return events.sort((a, b) => (a.at || Infinity) - (b.at || Infinity));
     }
 
-    function toolExecution(call, receipt) {
+    function toolExecution(call, receipt, thinking, seq) {
+      const traceLink = (label, id) => link(label, '#/activity/' + seq + '?event=' + id);
       const output = receipt?.output;
       return h('div', { class: 'review-execution-evidence' },
         h('p', { class: 'muted' }, receipt
           ? [toolStates[receipt.status] || receipt.status || t("工具已返回"), instant(receipt.at)].join(' · ')
-          : t("未找到关联的工具返回")),
+          : toolTrace ? t("已加载的轨迹中未找到工具返回") : t("本条消息的记录中未找到工具返回")),
+        receipt && !output && toolTrace?.get(call.id) && traceLink(t("查看工具返回 · 活动 #{0}", receipt.id), call.id),
+        thinking ? traceLink(t("查看调用前的思考记录 · 活动 #{0}", thinking), thinking)
+          : toolTrace?.has(call.id) ? note(t("调用前未见相邻的思考正文。")) : null,
         output?.text && h('p', { class: 'review-execution-preview' }, output.text.slice(0, 240),
           (output.text.length > 240 || output.clipped) && '…'),
-        detail(t("实际调用参数"), call.input || receipt?.input),
+        call.input || receipt?.input ? detail(t("实际调用参数"), call.input || receipt?.input)
+          : traceLink(t("查看实际调用参数"), call.id),
         (output?.clipped || output?.text?.length > 240) && detail(t("记录的工具返回"), output));
     }
 
@@ -345,12 +449,32 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
         record.error?.text && note(record.error.text));
     }
 
+    function reactionNote(result, hint) {
+      const { anchor } = result;
+      const el = h('span', {}, hint);
+      const showTarget = (seq) => {
+        if (seq) el.replaceChildren(t("表情加在其他用户的消息上，未交给 Router。"), ' ',
+          link(t("查看原消息 #{0}", seq), '#/router-review/seq/' + seq));
+      };
+      if ('reactionTargetSeq' in anchor) showTarget(anchor.reactionTargetSeq);
+      else if (anchor.parentId && anchor.seq > 1) {
+        // Older consoles omit the target. Check one nearby page for the exact message ID.
+        previousTarget ??= instance.reviewCase({ seq: anchor.seq - 1 })
+          .then((previous) => previousReactionTarget(result, previous)).catch(() => null);
+        previousTarget.then(showTarget);
+      }
+      return el;
+    }
+
     function sequence(result, expanded = false) {
       const { anchor, decisionPoint: point, router, targets } = result;
       const receivedAt = anchor.knownAt || anchor.at;
+      const hint = filteredReactionHint(anchor, result.scope.source);
       return h('section', { class: expanded ? 'panel trace-browser-card review-execution' : 'review-sequence' },
         expanded ? h('header', { class: 'review-execution-head' }, h('h2', {}, t("本条消息的执行记录")),
           link(t("查看本轮运行轨迹"), '#/activity/' + anchor.seq)) : h('h3', {}, t("处理时序")),
+        expanded && !toolTrace && instance.activity && h('div', { class: 'muted', role: 'status' },
+          traceError ? [traceError, button(t("重试"), load)] : t("正在核对回合中的工具调用…")),
         h('ol', { class: 'review-sequence-list' }, executionEvents(result, expanded).map(({ at, label, note, tone, body }) => h('li', { 'data-tone': tone },
           at ? h('time', { dateTime: new Date(at).toISOString(), title: instant(at) },
             new Date(at).toDateString() === new Date(receivedAt).toDateString() ? clockTime(at) : instant(at))
@@ -358,7 +482,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
           h('div', { class: 'review-sequence-event' }, h('strong', {}, label),
             note && h('span', { class: 'review-sequence-note' }, note), body)))),
         h('div', { class: 'review-sequence-foot' },
-          !point.tool && !targets.length && !point.ledger && h('span', {}, actionLabel(result)),
+          !point.tool && !targets.length && !point.ledger && (hint ? reactionNote(result, hint) : h('span', {}, actionLabel(result))),
           !router.sideEffects.length && h('span', {}, t("无关联外发记录"))));
     }
 
@@ -414,6 +538,23 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       if (workbarHadFocus) actions.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
     }
 
+    async function loadToolTrace(result) {
+      if (toolTrace || traceRequest || !instance.activity) return;
+      traceError = null;
+      try {
+        traceRequest = instance.activity({ seq: result.anchor.seq });
+        const trace = await traceRequest;
+        if (!alive()) return;
+        const direct = new Map(result.router.actionEvidence.filter((event) => event.kind === 'agent.tool_called').map((event) => [event.id, event]));
+        toolTrace = reviewToolTrace(trace.activities, result.anchor, direct);
+      } catch (err) {
+        traceError = errorText(err);
+      } finally { traceRequest = null; }
+      if (alive() && view === 'after' && current?.anchor.seq === result.anchor.seq) {
+        pane.querySelector('.review-execution')?.replaceWith(sequence(current, true));
+      }
+    }
+
     async function load() {
       if (!initial) {
         pane.replaceChildren(card(t("查看消息详情"), note(t("输入消息序号或任务 ID，也可以从「消息与决策」或 Worker 任务打开消息详情。"))));
@@ -428,6 +569,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
         if (token !== generation || !alive()) return;
         onLoad?.(result);
         draw(result);
+        if (view === 'after') loadToolTrace(result);
       } catch (err) {
         if (token === generation && alive()) {
           const missing = err?.code === 'review_case_not_found';

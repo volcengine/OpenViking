@@ -239,7 +239,7 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     const { body: task } = await get('/api/instances/alpha/tasks/t1');
     assert.equal(task.finalReport.draft, '已整理三项配置');
     assert.deepEqual(task.artifacts, ['接入说明.md']);
-    assert.deepEqual(task.timeline.map((step) => step.kind), ['task.created', 'task.reported', 'task.delivered']);
+    assert.deepEqual(task.timeline.map((step) => step.kind), ['task.created', 'task.reported', 'task.report_settled']);
     assert.equal((await get('/api/instances/alpha/tasks/t9')).status, 404);
     const { body: session } = await get('/api/instances/alpha/tasks/t1/session');
     assert.equal(session.state, 'none');
@@ -266,6 +266,37 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.deepEqual(memory, { state: 'not_configured', sync: null, attached: [], stored: null, soul: { kind: 'default', uri: null, readable: true } });
 
     assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'the console never writes');
+  });
+});
+
+test('report handling, outbox receipts, and input rounds use their own records', async () => {
+  await withConsole(async ({ get, dataDir }) => {
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    try {
+      db.exec(`ALTER TABLE task_inputs ADD COLUMN round INTEGER;
+        UPDATE task_inputs SET round = 4 WHERE task_id = 't1';
+        ALTER TABLE task_report_deliveries ADD COLUMN outbox_id INTEGER;
+        ALTER TABLE outbox ADD COLUMN updated_at_ms INTEGER;
+        UPDATE task_report_deliveries SET outbox_id = 1 WHERE report_id = 1`);
+      const task = async () => (await get('/api/instances/alpha/tasks/t1')).body;
+      const update = db.prepare('UPDATE outbox SET status = ?, updated_at_ms = ?, sent_at_ms = ? WHERE id = 1');
+      for (const [state, receipt] of [['PENDING', null], ['UNCERTAIN', 'task.report_uncertain'], ['SENT', 'task.report_sent']]) {
+        update.run(state, NOW, state === 'SENT' ? NOW : null);
+        const result = await task();
+        assert.equal(result.inputs[0].round, 4);
+        assert.deepEqual(result.timeline.filter(({ kind }) => kind.startsWith('task.report_')).map(({ kind, at }) => [kind, at]),
+          [['task.report_queued', NOW - 2900], ...(receipt ? [[receipt, NOW]] : [])]);
+      }
+      for (const [action, kind] of [['stay_silent', 'task.report_silent'], ['unrelayed', 'task.unrelayed'], ['handed_back', 'task.report_handed_back']]) {
+        db.prepare('UPDATE task_report_deliveries SET outbox_id = NULL, settled_by = ?').run(action);
+        const result = await task();
+        assert.equal(result.timeline.at(-1).kind, kind);
+        if (action === 'handed_back') assert.equal(result.finalReport, null);
+      }
+      db.exec("UPDATE decisions SET covered_by = NULL WHERE seq = 8");
+      const conversation = (await get('/api/instances/alpha/conversation')).body;
+      assert.equal(conversation.rounds.find(({ seq }) => seq === 8).decision, 'recorded');
+    } finally { db.close(); }
   });
 });
 
@@ -445,7 +476,7 @@ test('console says why an instance\'s health could not be read', async () => {
 
 test('the client reads every route, and the frontend directory can be replaced', async () => {
   const { createConsoleClient } = await import('../console/client.js');
-  await withConsole(async ({ server }) => {
+  await withConsole(async ({ server, dataDir }) => {
     const client = createConsoleClient({ baseUrl: server.url.replace(/\/$/, '') });
     const { instances } = await client.instances();
     const alpha = client.instance(instances[0].id);
@@ -453,6 +484,26 @@ test('the client reads every route, and the frontend directory can be replaced',
     assert.equal((await alpha.runtime()).basics.id, 'alpha');
     const conversation = await alpha.conversation();
     assert.equal((await alpha.conversation({ before: conversation.rounds[1].id })).rounds.length, 1);
+    const firstMessage = conversation.rounds[0];
+    assert.notEqual(firstMessage.seq, firstMessage.id, 'message sequence and receipt activity id are distinct');
+    const focused = await alpha.conversation({ seq: firstMessage.seq });
+    assert.deepEqual(focused.rounds.map(({ seq }) => seq), [firstMessage.seq]);
+    assert.equal(await alpha.conversation({ seq: 999_999 }), null);
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    try {
+      db.exec(`ALTER TABLE connector_events ADD COLUMN connector_instance TEXT DEFAULT 'lark';
+        ALTER TABLE activities ADD COLUMN turn_id TEXT;
+        ALTER TABLE outbox ADD COLUMN inbound_seq INTEGER;
+        ALTER TABLE task_inputs ADD COLUMN seq INTEGER;
+        ALTER TABLE task_inputs ADD COLUMN round INTEGER;
+        ALTER TABLE task_rounds ADD COLUMN origin_seq INTEGER;
+        ALTER TABLE tasks ADD COLUMN origin_seq INTEGER;
+        ALTER TABLE tasks ADD COLUMN round INTEGER;
+        ALTER TABLE tasks ADD COLUMN leads TEXT;`);
+      db.prepare("DELETE FROM activities WHERE kind = 'message.received' AND inbound_seq = ?").run(firstMessage.seq);
+      await assert.rejects(alpha.conversation({ seq: firstMessage.seq }), { code: 'conversation_trace_unavailable' });
+      assert.equal((await alpha.reviewCase({ seq: firstMessage.seq })).anchor.seq, firstMessage.seq);
+    } finally { db.close(); }
     assert.equal((await alpha.activity({ seq: 7 })).focus.seq, 7);
     assert.equal((await alpha.tasks()).tasks.length, 2);
     assert.equal((await alpha.task('t1')).id, 't1');
@@ -951,6 +1002,7 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
     input.run(9, JSON.stringify({input:'discussion about [daemon recall and preferences]'}), NOW - 2300);
     input.run(10, JSON.stringify({input:'[daemon recall event=in10: OpenViking memory that may bear on this line]\n<memory type="facts" uri="viking://~/memory/test.md" />'}), NOW - 2200);
     input.run(11, JSON.stringify({input:'[daemon preferences message_id=om_11: standing preferences for this line]\n<memory who="sender" type="preferences">\nARK_API_KEY=sk-abcdefghijklmnop\npartial line…'}), NOW - 2100);
+    activity.run(11, '{}', NOW - 6000);
     activity.run(7, JSON.stringify({ from: 'Ada', ownerFiles: 3, senderFiles: 1, search: 'hits',
       hits: [{ uri: 'viking://user/a/memories/experiences/ci.md', category: 'experiences', score: 0.82 }] }), NOW - 5000);
     activity.run(8, JSON.stringify({ from: 'Ada', ownerFiles: 3, senderFiles: 0, search: 'timeout', hits: [] }), NOW - 2500);
@@ -982,7 +1034,8 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
     assert.deepEqual(ov.stored, { mail: { count: 2, lastAt: Date.parse('2026-12-02T00:00:00.000Z') }, meetings: { count: 0, lastAt: null } });
     assert.deepEqual(ov.soul, { kind: 'default', uri: null, readable: true });
     // Newest first, with the chat each line came from.
-    assert.deepEqual(ov.attached.map(({ id, at, ...row }) => row), [
+    assert.equal(ov.attached.find(({ seq }) => seq === 11).search, 'unknown');
+    assert.deepEqual(ov.attached.filter(({ seq }) => seq !== 11).map(({ id, at, ...row }) => row), [
       { seq: 8, from: 'Ada', source: 'lark', chatType: 'group', chatName: '产品讨论', ownerFiles: 3, senderFiles: 0, search: 'timeout', hits: [] },
       { seq: 7, from: 'Ada', source: 'lark', chatType: 'group', chatName: '产品讨论', ownerFiles: 3, senderFiles: 1, search: 'hits',
         hits: [{ uri: 'viking://user/a/memories/experiences/ci.md', category: 'experiences', score: 0.82 }] },

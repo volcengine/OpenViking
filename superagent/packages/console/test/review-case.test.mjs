@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { ACTIVITY_METADATA_TEXT_LIMIT } from '../../daemon/src/activity.mjs';
+import { filteredReactionHint, previousReactionTarget, reviewToolTrace } from '../console/review-cases.js';
 import { readReviewCase } from '../src/console/review-cases.mjs';
 
 test('a review attributes a terminal tool only to the input it explicitly settled', (t) => {
@@ -105,8 +106,18 @@ test('a late routing receipt identifies the Worker while keeping the earlier evi
     const review = readReviewCase({id:'primary',dataDir}, {seq});
     assert.equal(review.coverage.exactAction, confirmed);
     assert.equal(review.decisionPoint.ts, 30);
+    assert.equal(review.targets[0].inputs[0].seenAt, null, 'legacy task input has no observed receipt time');
   }
+  db.exec(`
+    ALTER TABLE task_inputs ADD COLUMN seen_at_ms INTEGER;
+    UPDATE task_inputs SET seen_at_ms=32, delivered_at_ms=48 WHERE seq=3;
+    UPDATE task_rounds SET outcome='done', ended_at_ms=49 WHERE origin_seq=3;
+  `);
   db.close();
+  const { targets: [reopened] } = readReviewCase({ id:'primary', dataDir }, { seq:3 });
+  assert.equal(reopened.inputs[0].seenAt, 32);
+  assert.equal(reopened.inputs[0].deliveredAt, 48);
+  assert.equal(reopened.endedAt, 49);
   const result = readReviewCase({ id:'primary', dataDir }, { seq:1 });
   assert.equal(result.caseId, 'primary:1:routing:t44:1');
   assert.equal(result.decisionPoint.tool?.toolId, 'success');
@@ -119,4 +130,38 @@ test('a late routing receipt identifies the Worker while keeping the earlier evi
     { text: 'short message…', clipped: false },
   ]);
   assert.equal(result.coverage.promptClipped, true);
+});
+
+test('a steered turn pairs tool results across inputs and attributes routing by explicit triggers', () => {
+  const event = (id, kind, inboundSeq, detail = {}) => ({ id, kind: 'agent.' + kind, inboundSeq, detail });
+  const tool = (toolId, input = null) => ({ toolId, toolName: 'mcp__agent__task_route', input });
+  const rows = [
+    event(1, 'tool_called', 7, tool('a', '{"trigger_ids":["a"]}')),
+    event(2, 'steered', 8),
+    event(3, 'tool_completed', 8, tool('a')),
+    event(4, 'thinking', 8, { thinking: 'recorded' }),
+    event(5, 'tool_called', 8, tool('b', { trigger_ids: ['a', 'b'] })),
+    event(6, 'tool_called', 7, tool('c', { trigger_ids: ['b'] })),
+    event(7, 'turn_completed', 8),
+    event(8, 'tool_completed', 8, tool('b')),
+  ];
+  const direct = new Map([[1, { id: 1 }], [6, { id: 6 }]]);
+  const calls = reviewToolTrace(rows, { eventId: 'a' }, direct);
+  assert.equal(calls.get(1).receipt.id, 3);
+  assert.equal(calls.get(1).thinking, null);
+  assert.equal(calls.get(5).thinking, 4);
+  assert.equal(calls.get(5).receipt, undefined);
+  assert.equal(calls.get(6), null);
+});
+
+test('filtered Lark reactions only identify a source message when its ID and connector match', () => {
+  const scope = { source: 'lark', connector: 'account-1', chatId: 'group' };
+  const result = { scope, anchor: { seq: 5, parentId: 'message', messageType: 'reaction', filterReason: 'unsupported_message_type' } };
+  const previous = { scope, anchor: { seq: 4, source: 'connector_events', messageId: 'message', messageType: 'text', senderType: 'user' } };
+  assert.ok(filteredReactionHint(result.anchor, scope.source));
+  assert.equal(filteredReactionHint({ ...result.anchor, filterReason: null }, scope.source), null);
+  assert.equal(filteredReactionHint(result.anchor, 'other'), null);
+  assert.equal(previousReactionTarget(result, previous), 4);
+  assert.equal(previousReactionTarget(result, { ...previous, scope: { ...scope, connector: 'account-2' } }), null);
+  assert.equal(previousReactionTarget(result, { ...previous, anchor: { ...previous.anchor, messageId: 'unrelated' } }), null);
 });
