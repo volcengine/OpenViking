@@ -20,6 +20,8 @@ from openviking.observability.reporting.token_sources import (
 )
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
+from openviking.service.index_repair_recorder import record_stage_failure
+from openviking.service.index_repair_store import RepairRecordingError
 from openviking.service.task_domain import make_work_error
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import (
@@ -223,12 +225,16 @@ class SemanticTreeExecutor:
         file_ingest_options: Optional[Dict[str, IngestOptions | Dict[str, Any]]] = None,
         semantic_plan: Optional["SemanticPlan"] = None,
         telemetry_id: str | None = None,
+        repair_event_id: str = "",
         source_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
         source_raw_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
         materialize_content: bool = False,
         write_embedding: Optional["EmbeddingWriter"] = None,
+        repair_validate=None,
     ):
         self._processor = processor
+        self._repair_validate = repair_validate
+        self._repair_generation_contracts = {}
         self._context_type = context_type
         self._ctx = ctx
         self._incremental_update = incremental_update
@@ -277,6 +283,7 @@ class SemanticTreeExecutor:
         self._task_context = None if write_embedding is not None else get_task_context()
         self._telemetry = get_current_telemetry()
         self._telemetry_id = telemetry_id
+        self._repair_event_id = repair_event_id or telemetry_id
         self._stale = False
         self._changed_paths = {
             path for key in ("added", "modified", "deleted") for path in self._changes.get(key, [])
@@ -384,7 +391,64 @@ class SemanticTreeExecutor:
             if entry.kind == "file" and (abstract := self._entry_record_abstract(entry, 2))
         }
 
+    async def _record_repair(
+        self,
+        uri: str,
+        stage: str,
+        *,
+        reason="unavailable",
+        source_content=None,
+        failure_kind=None,
+    ):
+        if not self._repair_event_id:
+            task = self._task_context
+            if task is None:
+                # An inline operation's caller owns delivery retry. No fabricated event ID.
+                return
+            event_id = task.work_id or task.task_id
+        else:
+            event_id = self._repair_event_id
+        source_md5 = self._file_md5s.get(uri)
+        if source_md5 is None and source_content is not None:
+            source_md5 = content_md5(source_content)
+        await record_stage_failure(
+            uri=uri,
+            stage=stage,
+            artifact_unit="file_summary" if stage == "semantic_file" else "directory_l0_l1",
+            event_id=f"{event_id}:{stage}:{uri}",
+            ctx=self._ctx,
+            source_md5=source_md5,
+            vectorize=not self._skip_vectorization,
+            ingest_options=self._file_ingest_options.get(uri, self._ingest_options),
+            reason=reason,
+            source_lease=self._lock,
+            aggregate_directory=self._aggregate_directory,
+            generation_contract=self._repair_generation_contracts.get(uri),
+            failure_kind=failure_kind,
+        )
+
+    async def _capture_repair_generation(self, uri):
+        from openviking.service.index_repair_recorder import get_index_repair_recorder
+
+        recorder = get_index_repair_recorder()
+        if recorder is None or not recorder.enabled:
+            return
+        from openviking.service.index_repair_fingerprints import generation_contract
+
+        try:
+            self._repair_generation_contracts[uri] = await generation_contract(
+                self._processor._vlm_resolver,
+                self._processor._runtime_config_manager,
+                self._ctx.account_id,
+            )
+        except Exception:
+            # Recording retains this as an explicit blocked capability if a
+            # failed stage cannot resolve an authoritative generation contract.
+            self._repair_generation_contracts[uri] = "unavailable"
+
     def _handle_node_failure(self, uri: str, error: Exception) -> None:
+        if isinstance(error, RepairRecordingError):
+            raise error
         if self._write_embedding is not None:
             raise error
         if self._context_type == "skill":
@@ -1283,9 +1347,27 @@ class SemanticTreeExecutor:
                 if file_content is not None:
                     summary_kwargs["file_content"] = file_content
                 self._record_summary_source(parent_uri, file_path, "generated")
+                await self._capture_repair_generation(file_path)
                 summary_dict = await self._processor._generate_single_file_summary(
                     file_path, **summary_kwargs
                 )
+                if summary_dict.get("outcome") == "degraded":
+                    # Ordinary ingestion can still embed the original content.
+                    # Automatic repair requires a successful semantic artifact.
+                    semantic_succeeded = self._repair_validate is None
+                    await self._record_repair(
+                        file_path,
+                        "semantic_file",
+                        reason=str(summary_dict.get("reason") or "degraded"),
+                        failure_kind=summary_dict.get("failure_kind"),
+                        source_content=file_content,
+                    )
+                    if self._repair_validate is not None:
+                        raise OpenVikingError(
+                            "File semantic generation degraded", code="UNAVAILABLE"
+                        )
+        except RepairRecordingError:
+            raise
         except (AbstractOverviewFormatError, FileNotFoundError, ValueError):
             self._record_summary_failure(parent_uri, file_path)
             # A generated sidecar that opted into OKF must never be treated as
@@ -1293,6 +1375,7 @@ class SemanticTreeExecutor:
             # corrupted YAML into a later regeneration.
             raise
         except Exception as e:
+            await self._record_repair(file_path, "semantic_file", source_content=file_content)
             self._record_summary_failure(parent_uri, file_path)
             logger.info(
                 "Failed to generate summary for %s: %s",
@@ -1325,6 +1408,8 @@ class SemanticTreeExecutor:
             use_summary = self._is_code_repo and bool(summary_dict.get("summary"))
             try:
                 vectorize_kwargs: Dict[str, Any] = {}
+                if self._lock is not None:
+                    vectorize_kwargs["repair_source_lease"] = self._lock
                 if self._write_embedding is not None:
                     vectorize_kwargs["write_embedding"] = self._write_embedding
                 if file_content is not None:
@@ -1456,6 +1541,8 @@ class SemanticTreeExecutor:
         return results
 
     async def _is_stale(self) -> bool:
+        if self._repair_validate is not None:
+            await self._repair_validate()
         if not self._coalesce_key or self._coalesce_version <= 0:
             return False
         from openviking.storage.queuefs.semantic_queue import is_semantic_coalesce_stale
@@ -1600,6 +1687,7 @@ class SemanticTreeExecutor:
                     need_vectorize = should_write
                     children_changed = should_write
             if should_write and (overview is None or abstract is None):
+                await self._capture_repair_generation(dir_uri)
                 async with node.lock:
                     file_summaries = self._finalize_file_summaries(node)
                     children_abstracts = await self._finalize_children_abstracts(node)
@@ -1645,10 +1733,11 @@ class SemanticTreeExecutor:
                         return
                     raise
 
-        except AbstractOverviewFormatError:
+        except (AbstractOverviewFormatError, RepairRecordingError):
             raise
         except Exception as e:
             if directory_refresh:
+                await self._record_repair(dir_uri, "semantic_directory")
                 raise
             logger.debug(
                 "Failed to generate overview for %s: %s",
@@ -1657,6 +1746,7 @@ class SemanticTreeExecutor:
             )
             if aggregation := self._parent_aggregation_stats.get(dir_uri):
                 aggregation.status = "failed"
+            await self._record_repair(dir_uri, "semantic_directory")
             self._handle_node_failure(dir_uri, e)
         else:
             slots = {}
@@ -1668,11 +1758,18 @@ class SemanticTreeExecutor:
             if need_vectorize and not self._skip_vectorization:
                 try:
                     directory_vector_kwargs: Dict[str, Any] = {}
+                    from openviking.service.index_repair_recorder import get_index_repair_recorder
+
+                    recorder = get_index_repair_recorder()
+                    if recorder is not None and recorder.enabled and self._lock is not None:
+                        directory_vector_kwargs["repair_source_lease"] = self._lock
                     if self._write_embedding is not None:
                         directory_vector_kwargs["write_embedding"] = self._write_embedding
                     include_abstract = abstract is not None
                     include_overview = overview is not None
                     if not include_overview:
+                        if self._repair_validate is not None:
+                            raise RuntimeError("Repair directory overview was not generated")
                         vector_store = self._viking_fs._get_vector_store()
                         if vector_store is not None:
                             record_id = vector_record_id(
@@ -1700,29 +1797,31 @@ class SemanticTreeExecutor:
 
                         include_abstract = include_abstract and should_emit(0)
                         include_overview = include_overview and should_emit(1)
-                        directory_vector_kwargs = {
-                            "scalar_overrides": {
-                                level: values
-                                for level in (0, 1)
-                                if (values := self._plan_scalar_override(dir_uri, level))
-                            },
-                            "actions": {
-                                level: slot.action
-                                for level, slot in slots.items()
-                                if slot.action in {IndexAction.UPSERT, IndexAction.MERGE}
-                            },
-                            "field_patches": {
-                                level: slot.field_patch
-                                for level, slot in slots.items()
-                                if slot.field_patch is not None
-                            },
-                            "include_abstract": include_abstract,
-                            "include_overview": include_overview,
-                            "md5s": {
-                                0: content_md5((abstract or "").encode("utf-8")),
-                                1: content_md5((overview or "").encode("utf-8")),
-                            },
-                        }
+                        directory_vector_kwargs.update(
+                            {
+                                "scalar_overrides": {
+                                    level: values
+                                    for level in (0, 1)
+                                    if (values := self._plan_scalar_override(dir_uri, level))
+                                },
+                                "actions": {
+                                    level: slot.action
+                                    for level, slot in slots.items()
+                                    if slot.action in {IndexAction.UPSERT, IndexAction.MERGE}
+                                },
+                                "field_patches": {
+                                    level: slot.field_patch
+                                    for level, slot in slots.items()
+                                    if slot.field_patch is not None
+                                },
+                                "include_abstract": include_abstract,
+                                "include_overview": include_overview,
+                                "md5s": {
+                                    0: content_md5((abstract or "").encode("utf-8")),
+                                    1: content_md5((overview or "").encode("utf-8")),
+                                },
+                            }
+                        )
                     if self._telemetry_id is not None:
                         directory_vector_kwargs["telemetry_id"] = self._telemetry_id
                     if include_abstract or include_overview:

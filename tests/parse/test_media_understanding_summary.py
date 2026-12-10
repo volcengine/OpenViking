@@ -256,6 +256,8 @@ async def test_unknown_size_media_stops_at_hard_staging_limit(
     assert result == {
         "name": "unknown-size.mp4",
         "summary": "",
+        "outcome": "degraded",
+        "reason": "media_unsupported",
     }
     assert fs.read.await_count == 3
     assert client.path_calls == 0
@@ -337,7 +339,13 @@ async def test_provider_failure_returns_empty_summary(monkeypatch):
         vlm=client,
     )
 
-    assert result == {"name": "clip.mp4", "summary": ""}
+    assert result == {
+        "name": "clip.mp4",
+        "summary": "",
+        "outcome": "degraded",
+        "reason": "model_unavailable",
+        "failure_kind": None,
+    }
 
 
 def test_refusal_provider_output_is_rejected():
