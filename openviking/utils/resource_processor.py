@@ -633,38 +633,23 @@ class ResourceProcessor:
         try:
             with telemetry.measure("resource.content_commit"):
                 actions = context_plan.content_tree_actions
-                if not target_preexisting:
+                commit_ctx = ctx
+                if not target_preexisting and (
+                    not source_complete or (vectorize and not rnfv.vectors.records_by_id)
+                ):
                     if source_complete:
                         await fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
-                else:
-                    write_uris, delete_uris, deleted_dirs = [], [], []
-                    for action in actions:
-                        action_uri = target._resolve(action.relative_path)
-                        if action.operation != ContentTreeOperation.DELETE:
-                            write_uris.append(action_uri)
-                        if action.operation != ContentTreeOperation.UPSERT:
-                            delete_uris.append(action_uri)
-                            if action.old_kind == "directory":
-                                deleted_dirs.append(action_uri)
-                    if write_uris:
-                        await fs._ensure_access_many(write_uris, ctx, action=AclAction.WRITE)
-                    if delete_uris:
-                        await fs._ensure_access_many(delete_uris, ctx, action=AclAction.MANAGE)
-                    for deleted_dir in deleted_dirs:
-                        await fs._ensure_descendant_access(
-                            deleted_dir, ctx, action=AclAction.MANAGE
-                        )
-                authorized_ctx = replace(ctx, bypass_acl=True)
-                target = AgfsResourceTarget(
-                    viking_fs=fs, root_uri=root_uri, ctx=authorized_ctx, lease_ref=lease_ref
-                )
+                    commit_ctx = replace(ctx, bypass_acl=True)
+                    target = AgfsResourceTarget(
+                        viking_fs=fs, root_uri=root_uri, ctx=commit_ctx, lease_ref=lease_ref
+                    )
                 if as_item and not target_preexisting:
 
                     async def create_item_root() -> dict[str, Any] | None:
-                        await fs.mkdir(root_uri, ctx=authorized_ctx, lease_ref=lease_ref)
+                        await fs.mkdir(root_uri, ctx=commit_ctx, lease_ref=lease_ref)
                         try:
                             declaration = await declare_item(
-                                fs, root_uri, authorized_ctx, item_attrs=item_attrs
+                                fs, root_uri, commit_ctx, item_attrs=item_attrs
                             )
                             item_root = declaration.get("_item_root")
                             if item_root and (not vectorize or processing_mode == VECTORS_ONLY):
@@ -674,9 +659,7 @@ class ResourceProcessor:
                             return item_root
                         except Exception as exc:
                             try:
-                                await fs.remove_files(
-                                    root_uri, ctx=authorized_ctx, lease_ref=lease_ref
-                                )
+                                await fs.remove_files(root_uri, ctx=commit_ctx, lease_ref=lease_ref)
                             except Exception as cleanup_error:
                                 raise exc from cleanup_error
                             raise

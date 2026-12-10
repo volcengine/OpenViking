@@ -1648,15 +1648,11 @@ class ContentWriteCoordinator:
             async def _apply_recursive(dir_uri: str) -> None:
                 try:
                     store = self._require_tag_store()
-                    dir_targets, access_checked = await self._collect_directory_tag_targets(
-                        uri=dir_uri, ctx=ctx
-                    )
+                    dir_targets = await self._collect_directory_tag_targets(uri=dir_uri, ctx=ctx)
                     if not dir_targets:
                         raise NotFoundError(dir_uri, "semantic file")
                     await self._viking_fs._ensure_access_many(
-                        [str(t["uri"]) for t in dir_targets],
-                        replace(ctx, bypass_acl=True) if access_checked else ctx,
-                        action=AclAction.WRITE,
+                        [str(t["uri"]) for t in dir_targets], ctx, action=AclAction.WRITE
                     )
                     updated_records = await store.update_search_tags(
                         dir_uri.rstrip("/"),
@@ -2934,7 +2930,7 @@ class ContentWriteCoordinator:
 
     async def _collect_directory_tag_targets(
         self, *, uri: str, ctx: RequestContext
-    ) -> tuple[list[dict[str, object]], bool]:
+    ) -> list[dict[str, object]]:
         entries = await self._viking_fs.tree(
             uri,
             ctx=ctx,
@@ -2945,19 +2941,11 @@ class ContentWriteCoordinator:
         deduped: list[dict[str, object]] = []
         seen: set[str] = set()
         directory_levels: dict[str, set[int]] = {}
-        access_checked = bool(entries)
         for entry in entries:
             entry_uri = entry.get("uri", "")
             if not entry_uri or is_watch_task_control_uri(entry_uri):
                 continue
             normalized_uri = entry_uri.rstrip("/")
-            if "access" not in entry:
-                access_checked = False
-            elif entry.get("access") not in {"write", "manage"}:
-                raise PermissionDeniedError(
-                    f"Access denied for {normalized_uri}: write permission required",
-                    resource=normalized_uri,
-                )
             dedupe_key = f"dir:{normalized_uri}" if entry.get("isDir") else f"file:{normalized_uri}"
             if dedupe_key in seen:
                 continue
@@ -2976,7 +2964,7 @@ class ContentWriteCoordinator:
                 deduped.append({"uri": normalized_uri})
         for directory_uri, levels in directory_levels.items():
             deduped.append({"uri": directory_uri, "levels": sorted(levels)})
-        return deduped, access_checked
+        return deduped
 
     async def _resolve_root_uri(
         self,
