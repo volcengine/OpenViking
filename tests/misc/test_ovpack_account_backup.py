@@ -73,6 +73,42 @@ async def target_manager():
 
 
 @pytest.mark.asyncio
+async def test_restore_frozen_changes_batch_removals_before_additions(monkeypatch):
+    manager = SimpleNamespace(set_frozen_files=AsyncMock())
+    users = [
+        {
+            "user_id": f"u{i}",
+            "role": "user",
+            "frozen_files": [f"viking://user/u{i}/settings/new.md"],
+        }
+        for i in range(101)
+    ]
+    current = {
+        user["user_id"]: {
+            "role": "user",
+            "deleting": False,
+            "frozen_files": (f"viking://user/{user['user_id']}/settings/old.md",),
+        }
+        for user in users
+    }
+    before_write = AsyncMock()
+    sleep = AsyncMock()
+    monkeypatch.setattr("openviking.storage.ovpack.accounts.asyncio.sleep", sleep)
+    restore = AccountRestore(
+        manager,
+        context(role=Role.ROOT),
+        {"version": 1, "account_id": "default", "users": users, "groups": []},
+        before_write=before_write,
+    )
+    await restore.restore_frozen_files(current)
+    calls = manager.set_frozen_files.await_args_list
+    assert [len(call.args[1]) for call in calls] == [100, 1, 100, 1]
+    assert [call.args[1][0].frozen for call in calls] == [False, False, True, True]
+    before_write.assert_awaited_once()
+    assert sleep.await_count == 4
+
+
+@pytest.mark.asyncio
 async def test_preflight_blocks_all_admin_demotions_before_any_batch(manager, monkeypatch):
     await manager._create_user_identities(
         "default", [UserCreate(f"admin{i:03}", "admin") for i in range(100)]
