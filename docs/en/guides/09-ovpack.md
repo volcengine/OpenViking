@@ -241,6 +241,9 @@ Account parts target 80% of `--max-part-size` at JSONL record boundaries, then
 check the finalized ZIP size against the full limit. Oversized parts are split
 again before publication, using byte fragments for an oversized single record.
 Restore joins fragments before parsing; a limit below ZIP metadata overhead fails.
+Local multipart output accepts precreated empty directories, stages a complete
+bundle before publication, and cleans failed output for same-path retries.
+Existing nonempty directories and concurrent exports to the same path are rejected.
 Backup defaults to data. Restore infers the domain from the package when omitted.
 Data omits vectors by default. Pause identity and content writes
 when consistency is required; capture has no cross-store snapshot transaction.

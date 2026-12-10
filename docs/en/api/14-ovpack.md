@@ -460,6 +460,11 @@ record may be split into byte fragments, which restore concatenates before
 decoding and validating the complete snapshot. A limit too small for ZIP metadata
 fails explicitly. The bundle manifest retains the original limit.
 
+Local multipart exports and backups accept a precreated empty directory. They
+stage output until completion, publish the manifest last, and clean their own
+artifacts on failure so the same path can be retried. Nonempty directories and
+concurrent exports to the same directory are rejected to preserve existing files.
+
 Example artifact (group records must precede their membership records):
 
 ```jsonl
