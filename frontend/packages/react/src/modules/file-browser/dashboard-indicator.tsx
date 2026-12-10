@@ -18,8 +18,6 @@ export function DashboardIndicator({
   labels?: FileBrowserDashboardLabels;
   onOpen: (uri: string) => void;
 }) {
-  if (dashboard.kind === 'wiki' && dashboard.pendingConflicts === false)
-    return null;
   const text = dashboardLabels(labels);
   const label =
     dashboard.kind === 'experience'

@@ -60,7 +60,7 @@ test('selection survives a cold locale switch and stays cleared after a catalog 
   };
   try {
     await respond(en, 'en');
-    assert.equal(tab(0).textContent, 'Access to Mainstream Agents');
+    assert.equal(tab(0).textContent, 'Connect Existing Agents');
     await press(item('Hermes'));
     await press(tab(1));
     await press(item('CLI'));

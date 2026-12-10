@@ -1,0 +1,65 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) 'token.less';
+
+.@{agentic-prefix}-preview-component-audio-1 {
+  display: flex;
+  width: 136px;
+  align-items: center;
+  justify-content: center;
+}
+.@{agentic-prefix}-preview-component-audio-2 {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: calc(0.25rem * 1);
+}
+.@{agentic-prefix}-preview-component-audio-3 {
+  display: flex;
+  flex: none;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background-color: var(--color-bg-4);
+  padding: @agentic-preview-audio-3-padding;
+}
+.@{agentic-prefix}-preview-component-audio-4 {
+  pointer-events: none;
+  height: calc(0.25rem * 3);
+  width: calc(0.25rem * 3);
+}
+.@{agentic-prefix}-preview-component-audio-5 {
+  pointer-events: none;
+  height: calc(0.25rem * 3);
+  width: calc(0.25rem * 3);
+}
+.@{agentic-prefix}-preview-component-audio-6 {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: @agentic-preview-audio-6-font-size;
+  --agentic-internal-leading: 22px;
+  line-height: @agentic-preview-audio-6-line-height;
+  color: var(--color-text-2);
+}
+.@{agentic-prefix}-preview-component-audio-7 {
+  flex: none;
+  font-size: @agentic-preview-audio-7-font-size;
+  --agentic-internal-leading: 22px;
+  line-height: @agentic-preview-audio-7-line-height;
+  color: var(--color-text-3);
+  --agentic-internal-numeric-spacing: tabular-nums;
+  font-variant-numeric: ~"var(--agentic-internal-ordinal,)"
+    ~"var(--agentic-internal-slashed-zero,)"
+    ~"var(--agentic-internal-numeric-figure,)"
+    ~"var(--agentic-internal-numeric-spacing,)"
+    ~"var(--agentic-internal-numeric-fraction,)";
+}
+.@{agentic-prefix}-preview-component-audio-8 {
+  display: none;
+}

@@ -257,6 +257,7 @@ async def test_redis_restore_batch_invalidates_account_after_commit_or_failure(f
 
 
 @pytest.mark.asyncio
+@pytest.mark.asyncio
 async def test_maintenance_concurrency_limit_release_and_nonblocking_regular_reads(
     authority, monkeypatch
 ):

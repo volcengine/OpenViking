@@ -34,12 +34,12 @@ export const hitlLabels = localizedCopy(() => ({
     '请输入以 viking:// 开头的 OpenViking URI',
   ),
   weekly: (weekday: string, time: string) =>
-    i18next.t('console_hitl_weekly', '每{{weekday}} {{time}}', {
+    i18next.t('console_hitl_weekly', '每{weekday} {time}', {
       weekday,
       time,
     }),
   daily: (time: string) =>
-    i18next.t('console_hitl_daily', '每日 {{time}}', { time }),
+    i18next.t('console_hitl_daily', '每日 {time}', { time }),
   directory: i18next.t('console_hitl_directory', '目录'),
   sourceDirectoryPlaceholder: i18next.t(
     'console_hitl_source_directory_placeholder',

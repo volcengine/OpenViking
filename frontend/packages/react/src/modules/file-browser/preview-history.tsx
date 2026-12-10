@@ -1,4 +1,5 @@
 import { Select } from '@arco-design/web-react';
+import { MiddleEllipsisPath } from '../../components/middle-ellipsis-path/index.js';
 
 import type { ReactNode } from 'react';
 import { useCallback, useState } from 'react';
@@ -74,10 +75,19 @@ export function PreviewHistory(props: PreviewHistoryProps) {
                       typeof value === 'string' ? value : undefined,
                     )
                   }
+                  renderFormat={(option) => {
+                    const currentUri =
+                      typeof option?.value === 'string' ? option.value : file;
+                    return currentUri ? (
+                      <MiddleEllipsisPath value={currentUri} focusable />
+                    ) : (
+                      option?.children
+                    );
+                  }}
                 >
                   {files.data?.map((uri) => (
                     <Select.Option key={uri} value={uri}>
-                      {uri}
+                      <MiddleEllipsisPath value={uri} tooltipPosition="right" />
                     </Select.Option>
                   ))}
                 </Select>

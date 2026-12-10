@@ -97,7 +97,7 @@ test('Skill upload shows local validation in a Toast and preserves the server er
     await act(async () => finishRead('Skill without frontmatter'));
     await settle();
     assert.equal(
-      document.querySelectorAll('.arco-notification-error').length,
+      document.querySelectorAll('.ov-notification--error').length,
       1,
     );
     assert.match(notificationError().textContent, /Missing skill name/);

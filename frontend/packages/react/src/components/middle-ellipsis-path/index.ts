@@ -1,1 +1,4 @@
-export { MiddleEllipsisPath } from './middle-ellipsis-path.js';
+export {
+  MiddleEllipsisPath,
+  type MiddleEllipsisPathProps,
+} from './middle-ellipsis-path.js';

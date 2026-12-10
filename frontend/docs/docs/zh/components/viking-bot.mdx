@@ -15,13 +15,9 @@ import { VikingBot } from '@openviking/react/components/viking-bot';
 import '@openviking/react/components/viking-bot/style.css';
 ```
 
-样式入口已包含主题基线和视图用到的 `@ark-design/ui` 样式，可以单独引入。
+样式入口已包含主题基线和视图用到的内置 Agentic UI 样式，可以单独引入。
 
-消息列表和输入区由 `@ark-design/ui` 渲染。它是可选 peer 依赖，不会随 `@openviking/react` 自动安装，使用消息列表或输入区前需要安装不低于 `0.0.0-beta.7` 的版本：
-
-```bash
-npm install @ark-design/ui@0.0.0-beta.7
-```
+消息列表和输入区已内置在 `@openviking/react` 中，不再需要额外安装 `@ark-design/ui` peer 依赖。
 
 只需要待确认交互区时，可以从 `interaction` 子路径导入 `VikingBotInteraction`，同时引入对应样式：
 
@@ -68,7 +64,7 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 
 带引用发送时，宿主把引用和用户问题组织成一段提示词再发给模型，格式与火山控制台一致：开头一段说明，`### 引用资料` 下列出每个文件或目录，`### 用户问题` 下是用户输入的原话。
 
-用户消息气泡显示发给模型的原文，不把提示词拆回问题和引用标签；只去掉首尾空白，附件仍显示为标签。这样用户看到的就是模型收到的内容。
+Console 的用户消息气泡和复制内容只显示用户输入的原始问题，引用资源单独显示在气泡上方。模型请求和历史存储保留完整提示词。宿主可通过 `displayText` 和 `references` 接入同样的展示方式。
 
 ### 待确认交互
 
@@ -166,6 +162,7 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 | id            | 消息的唯一标识                                                                                      | `string`                                                                            | 必填     |
 | role          | 消息角色；`system` 显示为提示条，`tool` 用于独立的工具块                                            | `'user' \| 'assistant' \| 'system' \| 'tool'`                                       | 必填     |
 | parts         | 消息内容，由多个片段组成                                                                            | `readonly VikingBotMessagePart[]`                                                   | 必填     |
+| references    | 在用户问题气泡上方单独显示的引用资源，保留 `parts` 原文                                             | `readonly VikingBotReference[]`                                                     | -        |
 | turnId        | 轮次标识；相邻的助手消息 `turnId` 相同或任一条未设置时，合并为一轮显示                              | `string`                                                                            | -        |
 | createdAt     | 创建时间，ISO 时间字符串；用户消息和每轮最后一条含文本的助手回复在悬停或聚焦时显示，格式随 `locale` | `string`                                                                            | -        |
 | streaming     | 该助手消息是否仍在生成；为 `true` 且没有片段时显示加载气泡                                          | `boolean`                                                                           | -        |
@@ -194,11 +191,12 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 
 ### VikingBotTextPart
 
-| 参数   | 说明                                                        | 类型                    | 默认值       |
-| ------ | ----------------------------------------------------------- | ----------------------- | ------------ |
-| type   | 片段类型                                                    | `'text'`                | 必填         |
-| text   | 文本内容                                                    | `string`                | 必填         |
-| format | 文本格式：`'markdown'` 按 Markdown 渲染，`'plain'` 逐字显示 | `'plain' \| 'markdown'` | `'markdown'` |
+| 参数        | 说明                                                        | 类型                    | 默认值       |
+| ----------- | ----------------------------------------------------------- | ----------------------- | ------------ |
+| type        | 片段类型                                                    | `'text'`                | 必填         |
+| text        | 文本内容                                                    | `string`                | 必填         |
+| displayText | 渲染与复制使用的文字，`text` 保留原始内容                   | `string`                | -            |
+| format      | 文本格式：`'markdown'` 按 Markdown 渲染，`'plain'` 逐字显示 | `'plain' \| 'markdown'` | `'markdown'` |
 
 ### VikingBotReasoningPart
 
@@ -773,11 +771,11 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 - 引用只出现在 `VikingBotDraft.references`，不会写进草稿文本。切换账号或会话时，宿主需要同时重置 `references.selected` 和 `attachments`。
 - 待确认交互是宿主状态，不是后端暂停：宿主根据自己的流生成问题，答案发回后清除 `interaction`。组件只渲染表单，并通过 `onSubmit` 上报答案。
 - 内置待确认表单在对应字段下方显示校验提示，修改输入会清除本地校验错误和提交错误；`error` prop 由宿主清除。
-- 消息列表和输入区在首次渲染时才加载 `@ark-design/ui`，加载期间先显示空容器。导入 VikingBot 本身不会加载它，因此模块在没有 `window` 的环境中也能导入。
+- 消息列表和输入区的内置渲染器在首次渲染时按需加载，加载期间先显示空容器。导入 VikingBot 本身不会加载它，因此模块在没有 `window` 的环境中也能导入。
 - 双击消息日期可复制排查 JSON；这是内部排查入口，日期不显示悬停提示，也不响应单击。助手日期复制消息标识、角色、时间和生成状态；合并回复使用提供展示日期的原始消息，确保 ID 与时间成对。用户日期复制**当前已加载消息**的这些元数据，不是完整会话导出。JSON 同时包含复制时间、时区及明确传入的 `debugContext` 字段，不含消息正文、请求配置、请求头或页面 URL，也不发起取数。设置了 `onCopy` 时由其执行复制，否则使用内置剪贴板及降级复制；日期复制会显示本地化的成功或失败反馈。
 - `VikingBotComposer`、`VikingBotMessageList` 和 `VikingBotSessionActions` 可以单独使用，例如把 `VikingBotSessionActions` 放进自己的顶栏。
 - `groupMessages`、`groupByActivity` 和 `messageText` 与内置消息列表使用同一套规则，自定义 `messageList` 时可以直接使用。
-- `DEFAULT_LABELS` 和 `DEFAULT_INTERACTION_LABELS` 列出了各自 `labels` 的全部键。组件渲染时使用 i18next 当前语言。
+- `DEFAULT_LABELS` 和 `DEFAULT_INTERACTION_LABELS` 各自在首次读取时生成默认文案快照。需要读取 i18next 当前语言的 VikingBot 默认文案时，从 `@openviking/react/components/viking-bot` 导入并调用 `getDefaultLabels()`。渲染中的文案会随语言切换更新。
 - 类型从 `@openviking/react/components/viking-bot` 导出，包根入口只导出 `VikingBot` 和 `VikingBotProps`。`VikingBotInputFeatures` 提供 `VikingBot` 与 `VikingBotComposer` 共用的 `quickInputs`、`onQuickInputSelect` 和 `references`。通过 `renderQuickInputTooltip(description, button)` 为传入的按钮接入宿主的气泡组件，省略时使用内置提示。
 
 ## 请求与会话
