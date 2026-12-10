@@ -982,10 +982,34 @@ function columnCards(tasks, key, limit, { filtered = false, writable = false } =
   return [list, foot];
 }
 
+function taskElapsed(task, now = Date.now()) {
+  const start = task?.roundOpenedAt ?? task?.createdAt;
+  const end = isLiveTask(task) ? now : (task?.endedAt ?? task?.updatedAt);
+  if (start == null || end == null) return '';
+  const ms = Math.max(0, end - start);
+  if (ms < 60_000) return t("{0} 秒", Math.max(1, Math.round(ms / 1000)));
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return t("{0} 分钟", minutes);
+  const hours = Math.floor(minutes / 60);
+  const remMinutes = minutes % 60;
+  if (hours < 48) return remMinutes ? t("{0} 小时 {1} 分", hours, remMinutes) : t("{0} 小时", hours);
+  return t("{0} 天", Math.floor(hours / 24));
+}
+
 function taskCard(task, key, { writable = false } = {}) {
   const [statusText, statusTone] = TASK_STATUS[task.status] ?? [task.status, ''];
   const excerpt = key === 'waiting' ? (task.question || task.summary) : task.summary;
   const hasQuickStop = key === 'waiting' && writable;
+  const elapsed = taskElapsed(task);
+  const elapsedTitle = elapsed ? (isLiveTask(task) ? t("已耗时 {0}", elapsed) : t("耗时 {0}", elapsed)) : '';
+
+  const headNode = h('div', { class: 'card-head' },
+    h('span', { class: 'card-id num' }, task.id),
+    elapsed
+      ? h('span', { class: 'card-duration num', title: elapsedTitle },
+        svgIcon(ICON_CLOCK, 'card-duration-ico'),
+        elapsed)
+      : null);
 
   const pills = [];
   if (key === 'running' && task.status === 'queued') {
@@ -1007,9 +1031,7 @@ function taskCard(task, key, { writable = false } = {}) {
     : null;
   const metaNode = h('div', { class: 'card-meta' },
     personNode,
-    h('span', { class: 'card-time-id' },
-      h('span', { class: 'num' }, time(task.updatedAt, { date: true })),
-      h('span', { class: 'card-id-muted num' }, task.id)));
+    h('span', { class: 'card-time num' }, time(task.updatedAt, { date: true })));
 
   const noteTone = key === 'waiting' ? 'warn' : key === 'other' ? 'bad' : '';
   const noteNode = excerpt
@@ -1029,6 +1051,7 @@ function taskCard(task, key, { writable = false } = {}) {
     : null;
 
   const children = [
+    headNode,
     h('div', { class: 'card-title' }, task.title),
     pills.length ? h('div', { class: 'card-pills' }, ...pills) : null,
     metaNode,
@@ -1182,10 +1205,12 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
       h('button', { class: 'tab active', role: 'tab', 'aria-selected': 'true', 'data-key': 'overview', onclick: () => select('overview') }, t("概览")),
       h('button', { class: 'tab', role: 'tab', 'aria-selected': 'false', 'data-key': 'session', onclick: () => select('session') }, t("Session 对话")));
     drawStopArea();
+    const drawerElapsed = taskElapsed(task);
     body.replaceChildren(
       h('div', { class: 'drawer-title' },
         h('div', { class: 'drawer-title-row' }, h('h3', {}, task.title), triggerStopBtn),
-        h('div', { class: 'drawer-meta' }, h('span', { class: `chip ${tone}` }, statusText), h('span', { class: 'muted num' }, task.id),
+        h('div', { class: 'drawer-meta' }, h('span', { class: `chip ${tone}` }, statusText), h('span', { class: 'chip num' }, task.id),
+          drawerElapsed ? h('span', { class: 'chip num', title: live ? t("已耗时 {0}", drawerElapsed) : t("耗时 {0}", drawerElapsed) }, svgIcon(ICON_CLOCK, 'chip-ico'), drawerElapsed) : null,
           task.runtime ? runtimeChip(task.runtime) : null,
           task.model ? h('span', { class: 'chip num', title: t("模型") }, task.model) : null,
           taskEffort ? h('span', { class: 'chip num', title: t("推理档位") }, taskEffort) : null),

@@ -25,6 +25,7 @@ function taskSummary(row) {
     summary: clip(row.summary || row.draft, 160),
     turns: row.turns,
     createdAt: row.created_at_ms,
+    roundOpenedAt: row.round_opened_at_ms ?? null,
     updatedAt: row.updated_at_ms,
     endedAt: row.ended_at_ms,
   };
@@ -47,12 +48,16 @@ export function readTasks(agent, { limit = 60 } = {}) {
         tasks: [],
       };
     }
+    const hasRounds = reader.has('task_rounds');
     const rows = reader.all(`
-      SELECT * FROM tasks WHERE status NOT IN ('done','blocked','dropped','failed','stopped')
-      UNION ALL
-      SELECT * FROM (SELECT * FROM tasks WHERE status IN ('done','blocked','dropped','failed','stopped')
-        ORDER BY updated_at_ms DESC LIMIT ?)
-      ORDER BY updated_at_ms DESC`, limit);
+      SELECT t.*${hasRounds ? ', (SELECT MAX(opened_at_ms) FROM task_rounds tr WHERE tr.task_id = t.id) AS round_opened_at_ms' : ''}
+      FROM (
+        SELECT * FROM tasks WHERE status NOT IN ('done','blocked','dropped','failed','stopped')
+        UNION ALL
+        SELECT * FROM (SELECT * FROM tasks WHERE status IN ('done','blocked','dropped','failed','stopped')
+          ORDER BY updated_at_ms DESC LIMIT ?)
+      ) t
+      ORDER BY t.updated_at_ms DESC`, limit);
     const running = rows.filter((row) => row.status === 'running').length;
     return {
       enabled,
@@ -107,6 +112,7 @@ export function readTask(agent, taskId) {
     const request = inputs.find((input) => input.role !== 'context') ?? null;
     return {
       ...taskSummary(task),
+      roundOpenedAt: rounds.at(-1)?.opened_at_ms ?? null,
       note: clip(task.note, 2_000),
       request: request ? clip(request.text, 6_000) : '',
       summary: clip(task.summary, 4_000),

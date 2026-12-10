@@ -1681,3 +1681,22 @@ test('console stops waiting or running tasks via the daemon and gates read-only 
     assert.equal(refused.body.error, 'api_key_required');
   });
 });
+
+test('console exposes latest roundOpenedAt on tasks list and detail for duration display', async () => {
+  await withConsole(async ({ get, dataDir }) => {
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    try {
+      db.prepare('INSERT INTO task_rounds(task_id, round, requester_name, opened_at_ms, ended_at_ms, outcome) VALUES (?, ?, ?, ?, ?, ?)')
+        .run('t1', 1, 'Ada', NOW - 90_000, NOW - 60_000, 'done');
+      db.prepare('INSERT INTO task_rounds(task_id, round, requester_name, opened_at_ms, ended_at_ms, outcome) VALUES (?, ?, ?, ?, ?, ?)')
+        .run('t1', 2, 'Ada', NOW - 15_000, NOW - 3_000, 'done');
+    } finally {
+      db.close();
+    }
+    const { body: list } = await get('/api/instances/alpha/tasks');
+    assert.equal(list.tasks.find((item) => item.id === 't1').roundOpenedAt, NOW - 15_000);
+    assert.equal(list.tasks.find((item) => item.id === 't2').roundOpenedAt, null);
+    const { body: detail } = await get('/api/instances/alpha/tasks/t1');
+    assert.equal(detail.roundOpenedAt, NOW - 15_000);
+  });
+});
