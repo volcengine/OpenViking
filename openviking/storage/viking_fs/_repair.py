@@ -32,7 +32,7 @@ class _RepairMixin:
         # acquisition inferred from equal bytes after the fault.
         directory = False
         if source_md5 is None:
-            info = await self.stat(uri, ctx=ctx, skip_count=True)
+            info = await self.stat_raw(uri, ctx=ctx)
             directory = bool(info.get("isDir", info.get("is_dir")))
             if not directory:
                 return {"reason": "original_fingerprint_unavailable"}
