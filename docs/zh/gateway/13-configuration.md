@@ -55,7 +55,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 | `max_body_bytes` | 两者 | `268435456`（256 MiB） | 1,024 及以上 | 请求和上传的大小上限，单位为字节 |
 | `upstream_timeout_seconds` | 两者 | `600` | 大于 0 | 网关等待服务商的秒数：等回复开始（建立连接、发送请求、收到响应头），以及之后等回复的每一部分。持续有数据的回复不会被切断，无论持续多久。等待超时时，客户端收到 504 `upstream_timeout`；已经开始的流以一条错误事件结束 |
 | `upstream_egress` | 两者 | `any` | `any`、`public` | `public` 要求使用 HTTPS。保存上游和加载默认上游时检查 IP 字面量，建立连接时检查 URL 和 DNS 解析结果。被拦截的模型请求返回 403 `upstream_address_blocked`。见[上游地址](11-security-and-data.md#upstream-egress) |
-| `upstream_egress_exempt_hosts` | 两者 | `[]` | ASCII DNS 主机名数组，逐项精确匹配 | 在 `public` 模式下，这些主机名可以解析到非公网地址。匹配时忽略大小写和末尾的一个点，仅对列出的主机生效。IP 字面量、通配符、URL 和端口均无效。仍须使用 HTTPS 并校验证书。 |
+| `upstream_egress_exempt_hosts` | 两者 | `[]` | ASCII DNS 主机名数组，逐项精确匹配 | 在 `public` 模式下，这些主机名可以解析到非公网地址。匹配时忽略大小写和末尾的一个点，仅对列出的主机生效。IP 字面量、通配符、URL 和端口均无效。列出的主机名在所有端口上豁免，DNS 解析出的任何地址（包括回环和链路本地地址）都放行，因此只列出 DNS 由你控制的主机名。仍须使用 HTTPS 并校验证书。 |
 | `prepare_timeout_seconds` | 两者 | `0` | 0 及以上 | 网关为请求补充记忆（查找会话、召回、画像、工具）最多花费的秒数，超过后不带记忆转发请求，并标记 `prepare_timeout`。压缩摘要请求的时间不计入。`0` 表示不限制 |
 | `summary_timeout_seconds` | 两者 | `0` | 0 及以上 | 一次压缩摘要请求的总秒数，见[摘要怎么生成](05-long-conversations.md#how-the-summary-is-written)。`0` 表示使用 `upstream_timeout_seconds` |
 | `openviking_budget_seconds` | 两者 | `0` | 0 及以上 | 每个请求一个从到达时开始计算的截止时间，覆盖密钥检查、召回、用户画像和工具列表；见[OpenViking 异常](12-troubleshooting.md#openviking-is-degraded)。`0` 表示各调用沿用自己的超时 |
