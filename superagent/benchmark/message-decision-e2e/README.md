@@ -73,6 +73,32 @@ correct thread. The result file lists those attempts in `wrongThreadSends`.
 RUN_TOPIC_BOUNDARIES=1 node --test benchmark/message-decision-e2e/topic-boundaries.test.mjs
 ```
 
+## Lark thread placement after interrupted sends
+
+Two synthetic conversations share a group, a thread, and two attempted group
+posts rejected because newer messages arrived. In one case the final message
+cancels the announcement and requests a reply in the thread. In the other it
+requests a separate post visible to the whole group.
+
+The daemon test suite runs both delivery contracts offline. To evaluate a
+model’s first decision on the same inputs, set the Pi provider/model configured
+on your machine and run from `superagent/`:
+
+```sh
+LARK_THREAD_REPLAY_MODEL='<provider>/<model-id>' node --test packages/daemon/test/lark-thread-placement.test.mjs
+```
+
+The model sees the current Router policy, tool schemas, and actual stale-send
+errors. Each case checks the first tool selection, the latest decision ID,
+and the payload delivered to a fake connector. A later correction cannot
+turn a failed first choice into a pass. All message text, identifiers, and
+timestamps in the fixtures are fictional. The live run requires model credentials.
+
+For a baseline comparison, copy only this test file to a worktree of the PR
+base at the same path. Run the same command in both worktrees with the same
+model. Each revision supplies its own policy, tool definitions and rejection
+messages. Compare the first tool call and the delivery assertion separately.
+
 ## Evidence
 
 The output root contains `summary.json`; each scenario contains `result.json`.
