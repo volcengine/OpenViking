@@ -111,6 +111,9 @@ class _RepairMixin:
         return dependencies
 
     async def validate_index_repair_source(self: Any, item, *, ctx, lease_ref):
+        from openviking.pyagfs.exceptions import AGFSNotFoundError
+        from openviking_cli.exceptions import NotFoundError
+
         parent = item.snapshot.get("semantic_parent")
         if parent:
             from types import SimpleNamespace
@@ -137,5 +140,5 @@ class _RepairMixin:
             return content_md5(await self.read_file_bytes(item.uri, ctx=ctx)) == item.snapshot.get(
                 "source_md5"
             )
-        except FileNotFoundError:
+        except (FileNotFoundError, NotFoundError, AGFSNotFoundError):
             return False
