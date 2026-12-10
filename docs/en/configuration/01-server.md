@@ -311,7 +311,7 @@ Search and Find requests default to `limit: 10`; override the limit on each API 
 | Field | Type / common values | Default | Purpose |
 |---|---|---|---|
 | `workspace` | path | `"./data"` | OpenViking workspace |
-| `agfs.backend` | `local`, `memory`, `s3` | `local` | File and metadata backend |
+| `agfs.backend` | `local`, `local_to_nas`, `memory`, `s3` | `local` | File and metadata backend; `local_to_nas` mounts like `local` and enables parallel grep for NAS-backed volumes |
 | `cache.instances` | object | required when a cache consumer is enabled | Named CacheRuntime providers; must include `default` |
 | `agfs.cachefs.instance` | instance name | `"default"` | Runtime used when `cachefs.backend="cache"` |
 | `agfs.queuefs.instance` | instance name | `"default"` | Runtime used when `queuefs.backend="cache"` |

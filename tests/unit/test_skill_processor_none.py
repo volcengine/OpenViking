@@ -120,14 +120,7 @@ async def test_process_skill_preserves_hyphenated_allowed_tools_in_meta(options)
     viking_fs.tree = AsyncMock(return_value=[])
     viking_fs.write_file = AsyncMock()
     viking_fs._ensure_access = AsyncMock()
-    viking_fs._get_vector_store.return_value.catalog_execute = AsyncMock(
-        return_value={
-            "item_uuid": "uuid-skill",
-            "uri": "viking://agent/skills/dict-skill",
-            "item_attrs": [],
-            "index_with_root": True,
-        }
-    )
+    viking_fs._get_vector_store.return_value.get_item_roots = AsyncMock(return_value={})
     viking_fs._async_agfs.pathlock_acquire_tree = AsyncMock(return_value={"lease_ref": "test"})
     viking_fs._async_agfs.pathlock_release = AsyncMock()
 
@@ -147,8 +140,8 @@ async def test_process_skill_preserves_hyphenated_allowed_tools_in_meta(options)
         allow_local_path_resolution=False,
         **options,
     )
-    catalog = viking_fs._get_vector_store.return_value.catalog_execute
-    assert catalog.await_count == (1 if options else 0)
+    get_roots = viking_fs._get_vector_store.return_value.get_item_roots
+    assert get_roots.await_count == (1 if options else 0)
     assert result["name"] == "dict-skill"
     from openviking.core.skill_loader import SkillLoader
 
@@ -158,7 +151,8 @@ async def test_process_skill_preserves_hyphenated_allowed_tools_in_meta(options)
     assert written["skill_dict"]["allowed_tools"] == ["Read"]
     assert written["skill_dict"]["tags"] == ["dict"]
     ingest = processor._enqueue_skill_package.await_args.kwargs["ingest_options"]
-    assert (ingest.item_root["item_uuids"] if options else ingest) == (
-        ["uuid-skill"] if options else None
-    )
+    if options:
+        assert len(ingest.item_root["item_uuids"]) == 1 and ingest.item_root["item_uuids"][0]
+    else:
+        assert ingest is None
     viking_fs._async_agfs.pathlock_release.assert_not_awaited()

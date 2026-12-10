@@ -1,8 +1,10 @@
+import { codexContext } from "./conversation.mjs";
+
 /** Protocol normalization only. The flow owns filtering, OV parts and peer. */
 export function captureMessages(messages, protocol) {
   const out = [], calls = new Set(), results = new Set(), geminiCalls = new Map();
   for (const [index, raw] of messages.entries()) {
-    if (!raw || ["system", "developer"].includes(raw.role)) continue;
+    if (!raw || codexContext(raw, protocol) || ["system", "developer"].includes(raw.role)) continue;
     let message = raw;
     if (protocol === "chat") {
       if (raw.function_call || raw.role === "function") return null;

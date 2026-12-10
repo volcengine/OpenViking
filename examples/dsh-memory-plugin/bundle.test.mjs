@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
@@ -9,6 +9,7 @@ import { PLUGIN_VERSION } from "./config.mjs";
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url));
 const FORBIDDEN_IDENTIFIER = ["tra", "ex"].join("");
 const FORBIDDEN_PATTERN = new RegExp(FORBIDDEN_IDENTIFIER, "i");
+const IMPORT_SPECIFIER_RE = /(?:^|[\s;(=])(?:import|export)\b[^;'"]*?from\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)|(?:^|[\s;])import\s*["']([^"']+)["']/g;
 
 test("bundle uses neutral DSH naming and bounded peers", async () => {
   const manifest = JSON.parse(await readFile(
@@ -81,6 +82,26 @@ test("plugin source tree contains no product-specific identifier", async () => {
     assert.doesNotMatch(path, FORBIDDEN_PATTERN);
     assert.doesNotMatch(await readFile(file, "utf8"), FORBIDDEN_PATTERN, path);
   }
+});
+
+// The host compatibility job copies this directory to a scratch tree and runs
+// its tests there; `dsh plugin add` likewise sees only the package directory.
+// An import that reaches a sibling of this plugin resolves in the checkout but
+// not in either copy, which is how skills.test.mjs failed on a new host release.
+test("the plugin's modules only import files that travel with the plugin", async () => {
+  const escapes = [];
+  for (const file of await sourceFiles(PLUGIN_DIR)) {
+    if (!/\.(?:mjs|cjs|js)$/.test(file)) continue;
+    for (const match of (await readFile(file, "utf8")).matchAll(IMPORT_SPECIFIER_RE)) {
+      const specifier = match[1] ?? match[2] ?? match[3];
+      if (!specifier.startsWith(".")) continue;
+      const target = resolve(dirname(file), specifier);
+      if (target !== PLUGIN_DIR && !target.startsWith(`${PLUGIN_DIR}${sep}`)) {
+        escapes.push(`${relative(PLUGIN_DIR, file)} imports ${specifier}`);
+      }
+    }
+  }
+  assert.deepEqual(escapes, [], "relative imports must stay inside the plugin directory");
 });
 
 async function sourceFiles(dir) {
