@@ -103,12 +103,14 @@ def _not_found_result() -> StoreOperationResult:
 def _applied_finalization(
     finalized: tuple[TaskRecord, bool] | None,
 ) -> StoreOperationResult:
-    reached_terminal = (
-        finalized is not None and finalized[1] and finalized[0].status in TERMINAL_TASK_STATUSES
-    )
     return StoreOperationResult.applied(
-        task_terminal_status=finalized[0].status if reached_terminal else None,
-        terminal_task=finalized[0] if reached_terminal else None,
+        terminal_task=(
+            finalized[0]
+            if finalized is not None
+            and finalized[1]
+            and finalized[0].status in TERMINAL_TASK_STATUSES
+            else None
+        )
     )
 
 

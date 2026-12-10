@@ -9,7 +9,6 @@ from openviking.observability.context import (
     bind_root_observability_context,
     reset_root_observability_context,
 )
-from openviking.server.error_mapping import map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_tracker import get_task_tracker
 from openviking.service.task_work_index import bind_task_context_from_message
@@ -96,7 +95,7 @@ class SessionCommitProcessor(DequeueHandlerBase):
         try:
             msg, ctx = self._parse_message(data)
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-            return ProcessResult.failed(str(exc), error_code="INVALID_ARGUMENT")
+            return ProcessResult.failed(str(exc))
 
         await self._finalize_cancelled(msg, ctx)
         return ProcessResult.cancelled()
@@ -108,7 +107,7 @@ class SessionCommitProcessor(DequeueHandlerBase):
         try:
             msg, ctx = self._parse_message(data)
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-            return ProcessResult.failed(str(exc), error_code="INVALID_ARGUMENT")
+            return ProcessResult.failed(str(exc))
         # Failed registration must retain queue work; processing errors remain terminal.
         await get_task_tracker().create(
             "session_commit",
@@ -121,6 +120,5 @@ class SessionCommitProcessor(DequeueHandlerBase):
             try:
                 processed = await self._process(msg, ctx)
             except Exception as exc:
-                mapped = map_exception(exc)
-                return ProcessResult.failed(str(exc), error_code=mapped.code if mapped else None)
+                return ProcessResult.failed(str(exc))
         return ProcessResult.success() if processed else ProcessResult.retry()

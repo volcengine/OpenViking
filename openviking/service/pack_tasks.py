@@ -314,7 +314,7 @@ class PackTasks(DequeueHandlerBase):
             if error and error.details:
                 result["details"] = error.details
             await tracker.fail(task_id, message, result=result, **owner)
-            return ProcessResult.failed(message, error_code=result["code"])
+            return ProcessResult.failed(message)
 
     @staticmethod
     def _archive_uri(task_id: str, ctx: RequestContext) -> str:

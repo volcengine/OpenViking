@@ -166,18 +166,14 @@ class ReindexProcessor(DequeueHandlerBase):
             )
             return ProcessResult.success()
         except Exception as exc:
-            failure_result = mapped_error_result(exc)
             await tracker.fail(
                 msg.task_id,
                 str(exc),
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
-                result=failure_result,
+                result=mapped_error_result(exc),
             )
-            return ProcessResult.failed(
-                str(exc),
-                error_code=failure_result.get("code") if failure_result else None,
-            )
+            return ProcessResult.failed(str(exc))
         finally:
             await lock_guard.close()
             unregister_telemetry(telemetry_id)

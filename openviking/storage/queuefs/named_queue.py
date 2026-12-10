@@ -353,19 +353,25 @@ class NamedQueue:
             raise
         except Exception as exc:
             self._record_error(str(exc), data)
+            from openviking.server.error_mapping import map_exception
+
+            mapped = map_exception(exc)
             self._publish_duration(
                 data,
                 process_started,
                 "exception",
-                error_code=self._error_code_from_exception(exc),
+                error_code=mapped.code if mapped is not None and mapped.code else "UNKNOWN",
             )
             raise
         self._record_result(result, data)
-        error_code = (
-            self._error_code_from_result(result)
-            if result.outcome is ProcessOutcome.FAILED
-            else None
-        )
+        error_code: Optional[str] = None
+        if result.outcome is ProcessOutcome.FAILED:
+            if result.errors:
+                from openviking.service.task_domain import resolve_work_errors_code
+
+                error_code = resolve_work_errors_code(result.errors, default="UNKNOWN")
+            else:
+                error_code = "UNKNOWN"
         self._publish_duration(data, process_started, result.outcome.value, error_code=error_code)
         return result
 
@@ -393,23 +399,6 @@ class NamedQueue:
             if end_to_end >= 0:
                 payload["end_to_end_duration_seconds"] = end_to_end
         try_publish_event("queue.processed", payload)
-
-    @staticmethod
-    def _error_code_from_exception(exc: Exception) -> str:
-        from openviking.server.error_mapping import map_exception
-
-        mapped = map_exception(exc)
-        return mapped.code if mapped is not None and mapped.code else "UNKNOWN"
-
-    @staticmethod
-    def _error_code_from_result(result: ProcessResult) -> str:
-        if isinstance(result.error_code, str) and result.error_code.strip():
-            return result.error_code.strip()
-        if result.errors:
-            from openviking.service.task_domain import resolve_work_errors_code
-
-            return resolve_work_errors_code(result.errors, default="UNKNOWN")
-        return "UNKNOWN"
 
     @staticmethod
     def _extract_enqueued_at(data: Dict[str, Any]) -> Optional[float]:

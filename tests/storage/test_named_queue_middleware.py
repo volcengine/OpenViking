@@ -246,7 +246,10 @@ async def test_process_dequeued_exception_publishes_exception_outcome(transport,
         async def on_dequeue(self, data):
             if data["id"] == "m":
                 raise RuntimeError("failed")
-            return ProcessResult.failed("rate limited", error_code="RESOURCE_EXHAUSTED")
+            return ProcessResult.failed(
+                "rate limited",
+                errors=({"message": "rate limited", "code": "RESOURCE_EXHAUSTED"},),
+            )
 
     monkeypatch.setattr(
         "openviking.storage.queuefs.named_queue.time.perf_counter",
