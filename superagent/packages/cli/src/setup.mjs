@@ -717,11 +717,10 @@ const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false, taskWorkerChoice: f
 // with its tools after the restart on save; its session stays.
 const POLICY_SWITCHES = new Set(['meetingNotes']);
 
-// The default listen levels setup offers, in the order 其他设置 cycles them;
-// `smart` needs a judge backend.
-const listenChoices = (state) => (state.judge ? ['mention', 'smart', 'all'] : ['mention', 'all']);
-const listenLabel = (level) => ({ all: t('每条消息', 'every line'), smart: t('判断相关时', 'when judged relevant') })[level]
-  ?? t('被找时', 'when addressed');
+// The default listen levels setup offers; `smart` needs a judge backend.
+const LISTEN_LEVELS = ['mention', 'smart', 'all'];
+const listenLabel = (level) => ({ all: t('每条消息', 'every message'), smart: t('AI 判断相关时', 'when AI finds it relevant') })[level]
+  ?? t('有人找它时', 'when someone asks for it');
 const listenPath = (dataDir) => path.join(dataDir, 'listen.json');
 // An AI colleague is woken in groups when addressed; a Q&A assistant answers
 // questions nobody @mentions it for, so every line wakes it. A new instance
@@ -739,15 +738,15 @@ const savedListenLevel = (agent) => (fs.existsSync(listenPath(agent.dataDir))
 
 // The judge backends setup offers, each with a model to start from.
 const JUDGE_CHOICES = () => [
-  { value: 'none', label: t('不用', 'None'), hint: t('「判断相关时」不可选', '"when judged relevant" is not offered') },
+  { value: 'none', label: t('不用', 'None'), hint: t('不配的话，「AI 判断相关时」用不了', 'without one, "when AI finds it relevant" cannot be used') },
   { value: 'systemone', label: 'System One', model: 'doubao-seed-2-1-lite-260915',
-    hint: t('推荐。火山方舟的判定模型；阿里云百炼也是这个协议，填它的地址', 'recommended. Volcengine Ark\'s decision model; Alibaba Bailian speaks it too, at its own address') },
-  { value: 'decisions', label: 'OpenAI Decisions', model: 'gpt-6-luna', hint: t('OpenAI 的判定接口', 'OpenAI\'s decision API') },
+    hint: t('推荐。火山方舟专门做判断的模型；阿里云百炼也兼容，填它的地址就行', 'recommended. Volcengine Ark\'s decision model; Alibaba Bailian speaks it too, at its own address') },
+  { value: 'decisions', label: 'OpenAI Decisions', model: 'gpt-6-luna', hint: t('OpenAI 专门做判断的接口', 'OpenAI\'s decision API') },
   { value: 'chat', label: t('OpenAI 兼容 chat', 'OpenAI-compatible chat'), model: 'doubao-seed-2-1-lite-260915',
-    hint: t('普通小模型，回答叫醒或不叫醒；默认火山方舟，地址和 model 可改成任何 chat completions 接口',
+    hint: t('任意普通小模型，让它回答要不要处理；默认用火山方舟，也能换成任何兼容 OpenAI chat 接口的服务',
       'an ordinary small model, answering wake or not; Volcengine Ark to start with, or any chat completions endpoint and model') },
 ];
-const judgeShown = (judge) => (judge ? `${judge.api} · ${judge.model}` : t('不用', 'none'));
+const judgeShown = (judge) => (judge ? `${judge.api} · ${judge.model}` : t('没配', 'none'));
 
 // Whether listen.json, with `listen` as its "*", would still be valid without
 // a judge: an error message, or null.
@@ -768,16 +767,16 @@ function smartLeft(dataDir, listen) {
 // provider keys are kept. Returns why nothing changed, or null.
 async function askJudge({ prompter, env }, state) {
   const choices = JUDGE_CHOICES();
-  const api = await prompter.select(t('判定后端', 'Judge backend'), choices.map(({ model: _model, ...choice }) => choice), {
+  const api = await prompter.select(t('选一个判断用的小模型', 'Pick the small model that judges'), choices.map(({ model: _model, ...choice }) => choice), {
     // With none set yet the cursor starts on the recommended one.
-    initial: choices.findIndex(({ value }) => value === (state.judge?.api ?? 'systemone')), label: t('判定后端', 'Judge backend'),
+    initial: choices.findIndex(({ value }) => value === (state.judge?.api ?? 'systemone')), label: t('判断用的小模型', 'Judging model'),
   });
   if (api === 'none') {
     if (!state.judge) return null;
     const listen = state.listen === 'smart' ? 'mention' : state.listen;
     const problem = smartLeft(state.dataDir, listen);
     if (problem) {
-      return t(`listen.json 还要用判定后端（${problem}），先把那里的 smart 改掉`,
+      return t(`listen.json 里还有群在用「AI 判断相关时」（${problem}），先把那里的 smart 改掉`,
         `listen.json still needs the judge (${problem}); change its smart entries first`);
     }
     Object.assign(state, { judge: null, judgeKey: null, listen });
@@ -785,8 +784,8 @@ async function askJudge({ prompter, env }, state) {
   }
   const same = state.judge?.api === api ? state.judge : null;
   const defaults = LISTEN_JUDGE_APIS[api];
-  const model = (await prompter.text(t('判定用的 model', 'Judge model'), {
-    label: t('判定 model', 'Judge model'), initial: same?.model ?? choices.find(({ value }) => value === api).model,
+  const model = (await prompter.text(t('小模型的 model 名', 'The small model\'s model name'), {
+    label: t('model', 'Model'), initial: same?.model ?? choices.find(({ value }) => value === api).model,
     validate: (value) => (value.trim() ? null : t('必填', 'Required')),
   })).trim();
   const baseUrl = (await prompter.text(t(`接口地址（不含结尾的 ${defaults.path}）`, `API base URL (without the ${defaults.path} at the end)`), {
@@ -805,7 +804,7 @@ async function askJudge({ prompter, env }, state) {
   if (!saved || await prompter.confirm(t(`已经有 ${keyEnv}，换一个？`, `${keyEnv} is set already; replace it?`), false)) {
     key = String(await prompter.secret(t(`粘贴 ${keyEnv}（不回显，保存时写入 secrets.env）`,
       `Paste ${keyEnv} (hidden; saved to secrets.env with the instance)`)) || '').trim();
-    if (!key && !saved) return t(`没有 ${keyEnv}，判定后端没有改`, `No ${keyEnv}, so the judge backend is unchanged`);
+    if (!key && !saved) return t(`没有 ${keyEnv}，判断用的小模型没有改`, `No ${keyEnv}, so the judging model is unchanged`);
   }
   // Only what differs from the API's defaults is written; a threshold or a
   // request body set by hand stays while the API does.
@@ -848,11 +847,33 @@ function meetingNotesRefusal(ctx, state) {
     `${instanceName(holder)} stores the meeting notes already: only one instance on a machine can; switch it off there first`) : null;
 }
 
-const LISTEN_SETTING = () => ({ label: t('群里叫醒它', 'Woken in groups by'),
-  hint: t('被找时：被 @、被引用回复、被叫到名字或接着跟它聊；判断相关时：另外由判定后端看安静下来的消息值不值得叫醒它；每条消息：群里安静几秒后都叫醒它。没叫醒它的消息照样读到，回不回由它决定',
-    'when addressed: @mentioned, quote-replied to, called by name or talked to in a follow-up; when judged relevant: also when the judge backend finds the lines of a quiet chat worth it; every line: any line, after a few quiet seconds. It still reads the lines that do not wake it, and decides itself whether to reply') });
-const JUDGE_SETTING = () => ({ label: t('判定后端', 'Judge backend'),
-  hint: t('「判断相关时」用的小模型：每批没叫醒它的群消息问它一次', 'the small model "when judged relevant" asks, once per batch of group lines nothing else woke it for') });
+const LISTEN_SETTING = () => ({ label: t('群聊回应', 'Group chats'),
+  hint: t('什么样的群消息会让它处理；其他消息它也看得到，但不会因此发言',
+    'which group messages it acts on; it still sees the others, but does not speak up because of them') });
+const JUDGE_SETTING = () => ({ label: t('判断用的小模型', 'Judging model'),
+  hint: t('「AI 判断相关时」靠它判断群里的讨论和它有没有关系', '"when AI finds it relevant" asks it whether a group discussion concerns the agent') });
+
+const listenHint = (level, state) => ({
+  mention: t('被 @、被回复、被叫名字，或接着跟它聊', '@mentioned, replied to, called by name, or talked to in a follow-up'),
+  smart: t('有人找它时之外，再用一个小模型判断群里的讨论和它有没有关系，有关也会处理', 'also when a small model finds a group discussion concerns it')
+    + (state.judge ? '' : t(' · 需要先配一个小模型，选它后接着配', ' · needs a small model first: choosing this sets one up next')),
+  all: t('群里每句话都会处理（等群里安静几秒后一起看）', 'every message (read together once the chat goes quiet for a few seconds)'),
+})[level];
+
+// The default level, picked from all three. `smart` without a judge backend
+// sets one up first, and is kept only if one was set. Returns why nothing
+// changed, or null.
+async function askListen(ctx, state) {
+  const level = await ctx.prompter.select(t('群聊里，什么情况下处理消息（三选一）', 'In group chats, act on messages (pick one)'),
+    LISTEN_LEVELS.map((value) => ({ value, label: listenLabel(value), hint: listenHint(value, state) })),
+    { initial: Math.max(0, LISTEN_LEVELS.indexOf(state.listen)), label: LISTEN_SETTING().label });
+  if (level === 'smart' && !state.judge) {
+    const notice = await askJudge(ctx, state);
+    if (!state.judge) return notice;
+  }
+  state.listen = level;
+  return null;
+}
 
 // `workers`: a switch only an instance on the workers scheduler has.
 const SWITCHES = () => [
@@ -902,18 +923,17 @@ async function askSwitches(ctx, state) {
       const listen = LISTEN_SETTING();
       const judge = JUDGE_SETTING();
       const labelWidth = Math.max(width(listen.label), width(judge.label), ...switches.map(({ label }) => width(label))) + 2;
-      const choice = await prompter.select(t('其他设置（选一项就切换开关）', 'Other settings (pick one to switch it)'), [
+      const choice = await prompter.select(t('其他设置（选一项修改）', 'Other settings (pick one to change it)'), [
         ...switches.map(({ key, label, hint }, index) => ({ label: padEnd(label, labelWidth), hint: `${onOff(state.switches[key])} · ${hint}`, value: index })),
         { label: padEnd(listen.label, labelWidth), hint: `${listenLabel(state.listen)} · ${listen.hint}`, value: 'listen' },
-        { label: padEnd(judge.label, labelWidth), hint: `${judgeShown(state.judge)} · ${judge.hint}`, value: 'judge' },
+        ...(state.judge ? [{ label: padEnd(judge.label, labelWidth), hint: `${judgeShown(state.judge)} · ${judge.hint}`, value: 'judge' }] : []),
         ...(privacy ? [{ label: padEnd(t('隐私授权', 'Privacy consent'), labelWidth), hint: privacyShown(state, ctx), value: 'privacy' }] : []),
         { label: t('完成', 'Done'), value: 'done' },
       ], { initial: cursor, label: t('其他设置', 'Other settings') });
       if (choice === 'done') return;
       if (choice === 'listen') {
         cursor = switches.length;
-        const choices = listenChoices(state);
-        state.listen = choices[(choices.indexOf(state.listen) + 1) % choices.length];
+        try { notice = await askListen(ctx, state); } catch (error) { if (!(error instanceof GoBack)) throw error; }
         continue;
       }
       if (choice === 'judge') {
@@ -922,7 +942,7 @@ async function askSwitches(ctx, state) {
         continue;
       }
       if (choice === 'privacy') {
-        cursor = switches.length + 2;
+        cursor = switches.length + (state.judge ? 2 : 1);
         try { await askConsent(ctx, state); } catch (error) { if (!(error instanceof GoBack)) throw error; }
         continue;
       }
