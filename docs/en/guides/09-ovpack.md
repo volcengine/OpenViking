@@ -32,8 +32,15 @@ scope roots together (these are namespace roots, not a statement that their cont
 - `viking://agent`
 
 Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
-user content within the current account. Backup packages do not contain user
-accounts or the server API-key registry. User files, including privacy configuration containing external credentials, are still part of the content tree; treat the archive accordingly.
+user content within the current account. Use `ov backup <file.ovpack> --type account`
+to save user IDs, user roles (user/admin/global), groups, memberships,
+and frozen-file settings;
+the default `--type data` contains data only.
+Identity snapshots exclude API keys, key hashes, OAuth tokens, ROOT keys, service
+configuration, and plugin role definitions. Embedded/dev deployments without an
+account store can produce content-only backups; explicitly requesting account
+backup requires a configured store. User files, including privacy
+configuration containing external credentials, remain part of the content tree.
 
 Sessions are included through the user namespace at
 `viking://user/{user_id}/sessions/{session_id}`. The
@@ -223,7 +230,100 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 
 For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten or deleted, or use a separate clean target. `overwrite` replaces matching paths and deletes target-only paths in the backup's declared scopes; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
 
-After restoring content, register the remaining users with the same `user_id` values found in the package. Existing user directories do not mean that user accounts exist. The target generates new API keys; source keys are not restored. Verify reads with each target user's key before switching clients.
+Select business domains with `--type`: data and account are separate packages.
+Vector snapshots remain optional for data.
+`--type full` is reserved and fails with `OVPack type full is not implemented`.
+
+The package manifest declares `data` or `account` and checksums.
+Account JSONL occupies `_ovpack/account.jsonl`; multipart packages split it into
+ordered fragments. Data and optional vectors retain their existing structure.
+Account parts target 80% of `--max-part-size` at JSONL record boundaries, then
+check the finalized ZIP size against the full limit. Oversized parts are split
+again before publication, using byte fragments for an oversized single record.
+Restore joins fragments before parsing; a limit below ZIP metadata overhead fails.
+Local multipart output accepts precreated empty directories, stages a complete
+bundle before publication, and cleans failed output for same-path retries.
+Existing nonempty directories and concurrent exports to the same path are rejected.
+Backup defaults to data. Restore infers the domain from the package when omitted.
+Data omits vectors by default. Pause identity and content writes
+when consistency is required; capture has no cross-store snapshot transaction.
+
+Back up and restore the account and data separately:
+
+```bash
+ov backup ./backups/account.ovpack --type account
+ov backup ./backups/openviking.ovpack
+# Use the same account ID on the initialized target instance:
+ov restore ./backups/account.ovpack
+ov restore ./backups/openviking.ovpack --on-conflict overwrite
+# Changed embedding model: recompute vectors.
+ov restore ./backups/openviking.ovpack --vector-mode recompute --on-conflict overwrite
+```
+
+Account operations require a configured account store and ROOT or ADMIN; they do not
+require content or vector storage. They support existing asynchronous tasks;
+artifact transport still uses the configured temporary storage. Account backup
+accepts omitted, false, or null `include_vectors`; true returns HTTP 400.
+Supplying `on_conflict`/`vector_mode` for account restore returns HTTP 400,
+including explicit null values.
+Account restore restores missing users, roles, group memberships and frozen settings
+in the current target account. The
+snapshot `account_id` must equal the authenticated target account_id, including for ROOT.
+Another instance may restore the same account ID; cross-account restore is rejected
+before any target-state read. Existing users retain
+their API keys, and restored roles immediately affect authorization. Newly
+restored users have no API key; generate target keys through the admin
+regenerate-key API before switching clients. Explicit data restore never replays
+account metadata. An explicit restore type must match the package.
+
+Identity restoration merges the snapshot: target-only users and groups survive;
+groups named in the snapshot regain exactly their saved membership, and saved
+users regain their roles. Content follows `on_conflict`. For example, after
+backing up A at T1 and deleting A/creating B at T2, an overwrite restore at T3
+recreates A and its data while retaining B's identity. B's content absent from the
+backup is deleted within the declared scopes. A's old key is not reactivated.
+
+The entire JSONL file, structure and references are validated before registry changes.
+Account/deletion state and permissions
+are checked once, immediately before the first identity change, and the
+read state is reused for identity restoration. ADMIN cannot create GLOBAL users,
+change their freezes, or add/remove their group memberships through restore. GLOBAL
+roles cannot be changed in place, including by ROOT. Restore cannot demote the
+executing ADMIN. Ordinary frozen-setting writes still require a USER target.
+Restore replays historical ADMIN restrictions, and GLOBAL restrictions for ROOT,
+through the existing atomic frozen-file core after identities. It cannot bypass
+path validation, the ten-file limit or active-user checks. Saved restrictions
+continue to block applicable content writes.
+Single archives use the existing size limit; use multipart for larger snapshots.
+Each membership is a separate record; empty groups
+are preserved. Maintenance reads include the complete account without truncating users.
+Backup reads user roles, frozen settings, and
+pending-deletion state together; a user pending deletion rejects the backup.
+FileStore reads persisted users once. MySQL/PostgreSQL scan users, groups, and
+memberships with keyset cursors and a default batch size of 1,000 rows; each
+batch releases its database connection. Account status checks do not count users.
+`server.account_store.params.maintenance_batch_size` sets the batch size and
+`maintenance_concurrency` limits simultaneous maintenance reads per store
+instance (default: 1, shared by backup and restore preflight). For RedisMySQL,
+set both options inside `server.account_store.params.mysql`; these reads bypass
+Redis. Waiting for admission does not occupy a database connection, and online
+authentication does not use this limiter. Multiple workers/instances each have
+their own limit. The complete result is still assembled in memory; the batch
+size is not a total account-size or memory limit. These reads
+do not form an atomic snapshot. Pause identity management as well as content
+writes during backup/restore. Registry and content writes have no shared
+transaction or automatic rollback; failures can leave partial identity changes.
+User creation, role changes and group creation use typed atomic batches of at most
+100 records. Membership differences use the existing per-group methods in chunks
+of at most 100 users. Frozen-file changes also use typed atomic batches of at most
+100 records: restore removes all obsolete restrictions before adding missing ones.
+Each frozen batch uses one file registry read/write or one SQL transaction. After each successful
+commit, restore waits asynchronously for 100ms outside the transaction and its locks.
+Operators must serialize account restores across synchronous calls, tasks and
+instances; there is no provider-wide restore mutex or whole-restore transaction.
+After fixing a failure, submit a fresh restore using the same OVPack package,
+without on_conflict. Each attempt rereads authoritative state and recomputes
+remaining changes. Data restore retains its fail/overwrite/skip policies.
 
 ## Python SDK
 
@@ -256,13 +356,15 @@ def migrate_project():
         client.close()
 ```
 
-Full backup:
+Data backup and restore:
 
 ```python
+client.backup_ovpack(to="./backups/account.ovpack", type="account")
 client.backup_ovpack(
     to="./backups/openviking.ovpack",
     include_vectors=True,
 )
+client.restore_ovpack(file_path="./backups/account.ovpack")
 client.restore_ovpack(
     file_path="./backups/openviking.ovpack",
     on_conflict="overwrite",
@@ -304,7 +406,7 @@ Full backup:
 backupPath, err := client.BackupOVPack(
     ctx,
     "./backups/openviking.ovpack",
-    &openviking.PackOptions{IncludeVectors: true},
+    &openviking.PackOptions{Type: "data", IncludeVectors: true},
 )
 if err != nil {
     return err
@@ -323,6 +425,10 @@ if err != nil {
 }
 fmt.Println(restoredURI)
 ```
+
+For account metadata, use `&openviking.PackOptions{Type: "account"}` for backup
+and `&openviking.ImportPackOptions{Type: "account"}` for restore, without data
+options. `Type: "full"` is reserved and returns UNIMPLEMENTED.
 
 ## HTTP API
 
@@ -523,8 +629,9 @@ id, uri, account_id, owner_user_id, owner_space,
 created_at, updated_at, active_count
 ```
 
-User ownership is rebuilt from `viking://user/{user_id}` paths. User accounts
-and API keys are not OVPack content.
+User ownership is rebuilt from `viking://user/{user_id}` paths. The independent
+`--type account` OVPack carries identity metadata; export/import and data backup/restore
+do not migrate identities. API keys are excluded from identity snapshots.
 
 With `--include-vectors`, export also stores pure-dense vectors and embedding
 metadata. Even when import restores dense snapshots, runtime fields are rebuilt

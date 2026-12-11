@@ -20,7 +20,9 @@
   支持对应参数。准备下载示例需要的 `curl`、`jq` 和 `shasum`。
 - 预留服务端临时/归档存储及本地备份空间。Dense 数据、文件大小、压缩和临时文件都影响
   容量。256 MB 分片参数不是进程内存上限；大文件可能独占更大的分片。
-- 账号注册表、API Key 注册表、服务配置及其他所需基础设施另行备份。OVPack 包含受支持
+- `--type account` 保存用户、角色、用户组、成员关系和冻结设置。
+  数据使用默认的 `--type data` 另行备份。
+  API Key 注册表、服务配置及其他所需基础设施仍需另行备份。OVPack 包含受支持
   的 resources、用户内容（包括 session）及 agent 内容，不是全实例备份。
   即使源存储加密，导出包内容仍是明文。
 - 本地使用空目录，操作证据放在包目录之外，不记录密钥。
@@ -37,7 +39,8 @@ mkdir -p ./backup-evidence ./backups/openviking
 
 使用部署已有的维护控制，在**所有实例**停止业务写入和新的修改任务提交。暂停 watch/
 connector 生产者、定时 reindex、session commit、import/restore，以及直接通过
-SDK/CLI/存储写入的客户端。会修改备份数据的读触发标量/计数更新和其他维护工作也要暂停。
+SDK/CLI/存储写入的客户端。暂停用户、角色、组成员和冻结设置的管理写入。
+会修改备份数据的读触发标量/计数更新和其他维护工作也要暂停。
 
 保留 worker，让此前已接纳工作及语义、embedding 派生工作和延后重试完成。
 不要先停 worker，也不要在等待时拒绝这些派生工作。
@@ -124,9 +127,21 @@ v3 导出的是可迁移标量白名单。所需字段不在白名单时，先�
 
 ## 4. 生成服务端归档
 
-异步提交带 dense 向量的分片备份：
+同步下载数据分片：
 
 ```bash
+ov backup ./backups/data --include-vectors --max-part-size 256MB
+```
+
+结果包含 `data/manifest.json` 和保存数据及向量的 OVPack 分片。
+账号另用 `ov backup ./backups/account.ovpack --type account` 备份。
+仍须完成上文停写与审计步骤，用 `ov restore ./backups/data --on-conflict overwrite`
+恢复数据包。
+
+在身份和内容管理保持停写时，异步提交数据分片备份：
+
+```bash
+mkdir -p ./backups
 ov backup --include-vectors --max-part-size 256MB --wait false
 ```
 
@@ -232,8 +247,24 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 避免静默重新 embedding。恢复不提供现有业务账号原子替换保证。
 目标保持停写；恢复失败可能留下部分数据。
 
-检查用户子树前，先用源 `user_id` 注册目标用户。用户目录存在不代表用户已注册，
-源 API Key 不会恢复。
+账号恢复要求目标 account_id 与快照一致，ROOT 也不能绕过。隔离演练使用另一实例中的同名账号。
+跨操作人、同步调用和任务串行执行账号恢复，并暂停身份写入；没有后端级恢复互斥。
+失败后使用同一包提交新请求并省略 on_conflict，新请求重新读取状态并计算剩余差集。
+账号恢复会补建用户并恢复角色、组成员和冻结设置；核对这些身份数据。
+补建用户没有 API Key，先由管理员生成目标密钥再检查用户子树。已有密钥保留，
+源 API Key 不会恢复。纯数据包需要按源 `user_id` 手动注册用户，或使用账号 OVPack。
+存在待删除用户时拒绝账号备份。账号恢复在完整 JSONL 校验后、首次注册表写入前，
+直接按游标分批读取当前账号状态并预检一次（绕过 Redis）。SQL 存储默认每批 1,000 行，
+每个存储实例最多同时执行 1 个维护读取，每批结束后归还连接。
+通过 `server.account_store.params` 中的 `maintenance_batch_size` 和
+`maintenance_concurrency` 配置；RedisMySQL 放在其 `mysql` 子配置内。
+多个 worker 各自限流，下载带宽限制不控制这些查询；完整元数据仍在内存中组装。
+身份管理也应保持停写：
+这些读取与内容恢复没有共享事务。
+账号恢复先完整预检，再恢复用户/组，最后应用冻结设置。
+账号写入每批最多 100 条，每批提交成功后异步等待 100ms。包和校验记录一起保留。
+冻结变更同样每批最多 100 条且整批原子；先解除所有多余冻结，再添加缺失冻结。
+每个冻结批次只读改写一次文件注册表，或提交一个 SQL 事务。
 
 核对恢复后的文件/侧边文件字节、manifest 文件与记录计数、代表性可迁移标量/tag、
 向量是否可用，以及已知查询的检索结果。对恢复后的索引子树执行 `ov system consistency`。
