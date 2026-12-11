@@ -5,6 +5,7 @@ import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.service import fs_service as fs_module
+from openviking.service.fs_service import FSService
 from openviking.service.task_store import PersistentTaskStore
 from openviking.service.task_tracker import TaskTracker, set_task_tracker
 from openviking.storage.errors import LockAcquisitionError
@@ -12,6 +13,7 @@ from openviking.storage.queuefs import compile_target_tag_processor as tag_modul
 from openviking.storage.queuefs.content_write_msg import ContentWriteMsg
 from openviking.storage.queuefs.content_write_processor import ContentWriteProcessor
 from openviking.storage.queuefs.process_result import ProcessOutcome
+from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.test_task_tracker import _FakeAgfs
 
@@ -107,15 +109,58 @@ async def test_compile_tag_retry_preserves_work_and_progress(monkeypatch, pendin
         "last_index_enqueue": 42,
     }
     if isinstance(pending, LockAcquisitionError):
-        payload.update(retry_count=512, lock_retry_count=500)
+        payload.update(retry_count=2)
     result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(payload)
     assert result.outcome is ProcessOutcome.REQUEUED
     retry = manager.enqueue.await_args.args[1]
     assert retry == {**payload, "retry_count": payload.get("retry_count", 0) + 1}
-    tag_module.sleep.assert_awaited_once_with(60.0 if "retry_count" in payload else 5.0)
+    tag_module.sleep.assert_awaited_once_with(10.0 if "retry_count" in payload else 5.0)
     result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(retry)
     assert result.outcome is ProcessOutcome.SUCCESS
     manager.enqueue.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "error,retry_count,outcome,needle",
+    [
+        (InvalidArgumentError("Directory summary is empty"), 0, ProcessOutcome.FAILED, "empty"),
+        (OSError("store offline"), tag_module.MAX_RETRY_ATTEMPTS - 1, ProcessOutcome.FAILED, "limit"),
+        (LockAcquisitionError("busy"), tag_module.MAX_RETRY_ATTEMPTS + 10, ProcessOutcome.REQUEUED, None),
+    ],
+)
+async def test_compile_tag_failure_policy(monkeypatch, error, retry_count, outcome, needle):
+    """Business errors fail, other transient errors are bounded, locks keep waiting."""
+    fs = SimpleNamespace(finalize_compile_directories=AsyncMock(side_effect=error))
+    manager = SimpleNamespace(enqueue=AsyncMock())
+    monkeypatch.setattr(tag_module, "get_queue_manager", lambda: manager)
+    monkeypatch.setattr(tag_module, "sleep", AsyncMock())
+    payload = {
+        "uri": "viking://resources/output", "account_id": "account", "user_id": "user",
+        "task_id": "tag-task", "_task_work_id": "tag-work", "retry_count": retry_count,
+    }
+    result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(payload)
+    assert result.outcome is outcome
+    if needle:
+        assert needle in result.error
+        manager.enqueue.assert_not_awaited()
+    else:
+        assert manager.enqueue.await_args.args[1]["retry_count"] == retry_count + 1
+
+
+async def test_finalize_regenerates_empty_abstract():
+    agfs = SimpleNamespace(pathlock_acquire_tree=AsyncMock(return_value={}), pathlock_release=AsyncMock())
+    vfs = SimpleNamespace(
+        stat_raw=AsyncMock(return_value={"isDir": True}), _ensure_access=AsyncMock(),
+        _async_agfs=agfs, _uri_to_path=lambda *a, **k: "/p", write_file=AsyncMock(),
+        read_file=AsyncMock(side_effect=["---\ndirectory: viking://resources/out/\n---\n", FileNotFoundError()]),
+    )
+    svc = SimpleNamespace(
+        _ensure_initialized=lambda: vfs, _reject_storage_internal_target=lambda u: None,
+        _directory_index_records=AsyncMock(side_effect=RuntimeError("stop")),
+    )
+    with pytest.raises(RuntimeError, match="stop"):
+        await FSService.finalize_compile_directories(svc, "viking://resources/out", _ctx(), progress={})
+    assert "compile generated folder" in vfs.write_file.await_args.args[1]
 
 
 async def test_compile_tag_requeues_and_reacquires_stale_lease(monkeypatch):
