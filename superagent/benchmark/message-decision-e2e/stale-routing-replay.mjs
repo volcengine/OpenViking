@@ -45,7 +45,7 @@ const redirect = { batches: [[old], [editor(confirm), ack]], draft: staleDraft,
 const scenarios = {
   // Synthetic reconstruction of the failure path described in PR #6926.
   historyUnavailable: {
-    batches: [[owner('设备维护窗口是几点？请在当前话题里确认。')]],
+    batches: [[owner('设备维护窗口已定在下午三点，请在当前话题里确认。')]],
     historyUnavailable: true, draft: '设备维护窗口是下午三点。', mode: 'reply', target: 1,
     body: [/下午三点|下午3点|15[:：]00/], offlineBody: '设备维护窗口是下午三点。',
   },
