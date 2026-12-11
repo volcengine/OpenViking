@@ -52,6 +52,8 @@ async def test_service_applies_configured_queue_worker_limits(tmp_path, monkeypa
     OpenVikingConfigSingleton.reset_instance()
     service = OpenVikingService()
     try:
+        assert service.pack._mount_store is service._live_context_mount_store
+        assert service._mcp_service._mount_store is service._live_context_mount_store
         manager = get_queue_manager()
         assert manager._max_concurrent_for_queue(manager.EXTERNAL_PARSE) == 9
         assert manager._max_concurrent_for_queue(manager.ADD_RESOURCE) == 7

@@ -35,6 +35,17 @@ Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
 user content within the current account. Backup packages do not contain user
 accounts or the server API-key registry. User files, including privacy configuration containing external credentials, are still part of the content tree; treat the archive accordingly.
 
+Data backups include Live Context mount bindings as structured metadata on the
+corresponding `.md` file entries, for single archives and multipart bundles. Restore
+validates all files and bindings before writing, then replaces the mount index for
+the restored scopes in the target account after restoring files. Other accounts
+are unaffected; `skip` and `fail` do not change the index. The shared SQLite database
+is never copied. Bindings preserve node/tool URIs, arguments, input revision and
+display/execution settings; they do not include the MCP server registry or remote
+tool results. Configure the MCP servers on the target separately. Older backups
+remain readable, but cannot recover bindings they did not contain. Subtree
+`export/import` and account-registry backups do not include mount bindings.
+
 Sessions are included through the user namespace at
 `viking://user/{user_id}/sessions/{session_id}`. The
 `viking://session/...` alias is not an OVPack v3 import/export scope.

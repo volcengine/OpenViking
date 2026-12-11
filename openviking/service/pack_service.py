@@ -9,9 +9,11 @@ Provides ovpack export/import and backup/restore operations (single-file and mul
 from __future__ import annotations
 
 import zipfile
+from contextlib import nullcontext
 from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
 
 from openviking.server.identity import RequestContext, Role
+from openviking.storage.live_context_mount_store import LiveContextMountStore
 from openviking.storage.ovpack.accounts import (
     capture_account_snapshot,
 )
@@ -66,6 +68,7 @@ class PackService:
         vector_config_resolver=None,
         max_single_file_bytes: int = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
         default_part_size_bytes: int = OVPACK_DEFAULT_PART_SIZE_BYTES,
+        mount_store: LiveContextMountStore | None = None,
     ):
         self._viking_fs = viking_fs
         self._vector_store = vector_store
@@ -73,6 +76,16 @@ class PackService:
         self.max_single_file_bytes = max_single_file_bytes
         self.default_part_size_bytes = default_part_size_bytes
         self._account_manager = None
+        self._mount_store = mount_store
+
+    async def _mount_operation(self, operation, *args, **kwargs):
+        """Coordinate node files and their bindings with MCP mount operations."""
+        async with (
+            self._mount_store.lock(kwargs["ctx"])
+            if self._mount_store is not None
+            else nullcontext()
+        ):
+            return await operation(*args, mount_store=self._mount_store, **kwargs)
 
     def set_account_manager(self, manager) -> None:
         """Bind the configured registry; embedded/dev deployments may have none."""
@@ -87,11 +100,10 @@ class PackService:
         """Set VikingFS instance (for deferred initialization)."""
         self._viking_fs = viking_fs
 
-    @staticmethod
-    async def _restore_archive(operation, *args, **kwargs):
+    async def _restore_archive(self, operation, *args, **kwargs):
         """Map ZIP errors from manifest inspection and payload validation alike."""
         try:
-            return await operation(*args, **kwargs)
+            return await self._mount_operation(operation, *args, **kwargs)
         except zipfile.BadZipFile as exc:
             raise InvalidArgumentError("Invalid OVPack ZIP archive.") from exc
 
@@ -191,7 +203,8 @@ class PackService:
             raise InvalidArgumentError("include_vectors is not valid for type account")
         viking_fs = None if backup_type == "account" else self._ensure_initialized()
         snapshot = await self._capture_account(ctx) if backup_type == "account" else None
-        return await local_backup_ovpack(
+        return await self._mount_operation(
+            local_backup_ovpack,
             viking_fs,
             to,
             ctx=maintenance_ctx,
@@ -220,7 +233,8 @@ class PackService:
             raise InvalidArgumentError("include_vectors is not valid for type account")
         viking_fs = None if backup_type == "account" else self._ensure_initialized()
         snapshot = await self._capture_account(ctx) if backup_type == "account" else None
-        return await local_backup_ovpack_bundle(
+        return await self._mount_operation(
+            local_backup_ovpack_bundle,
             viking_fs,
             ctx=maintenance_ctx,
             max_part_size=max_part_size or self.default_part_size_bytes,
