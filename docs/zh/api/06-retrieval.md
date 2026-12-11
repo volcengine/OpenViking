@@ -884,6 +884,10 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 
 `grep()` 方法在文件系统中执行正则表达式匹配搜索，用于查找包含特定模式的文件和内容行。与语义搜索不同，grep 是精确的模式匹配。
 
+每条命中默认包含 `size`，表示完整文件内容的字节数，而非匹配行或已扫描部分的大小。加密文件使用解密后的字节数，内容过滤前计算；同一文件的多条命中携带相同大小。大小不可用时返回 `null`，旧版服务可能省略字段，不能将未知大小当作空文件。
+
+HTTP API、Python/TypeScript/Go SDK 和 CLI JSON 输出保留该字段。CLI 表格输出显示 `size: 16384 bytes`，MCP 在每个文件标题旁显示一次 `(size=16384 bytes)`；大小未知时显示 `unknown`。Agent 可以据此选择全文读取或使用 `read` 的按行 `offset`/`limit` 局部读取。字节数不是 token 数，也不保证局部读取会减少底层存储 I/O。
+
 **处理流程**：
 1. 从指定 URI 开始遍历文件系统
 2. 对每个文件内容进行正则表达式匹配
@@ -972,6 +976,7 @@ results = client.grep(
 print(f"Found {results['count']} matches")
 for match in results['matches']:
     print(f"  {match['uri']}:{match['line']}")
+    print(f"    file size (bytes): {match.get('size')}")
     print(f"    {match['content']}")
 ```
 
@@ -1038,6 +1043,7 @@ HTTP `POST /api/v1/search/grep` 在不做过滤时可传 `include_tags: true` �
       {
         "uri": "viking://resources/docs/auth.md",
         "line": 15,
+        "size": 16384,
         "content": "User authentication is handled by...",
         "before_context": [
           {
