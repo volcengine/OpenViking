@@ -1,0 +1,285 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+// DSH 0.3 native session client: one process, many bound sessions, sealing and
+// recycling. Every case runs against the fake `dsh` executable, which mirrors
+// the native SDK server's session methods (see fake-dsh.mjs).
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {
+  DshConnectionLostError, DshSessionClient, SessionLeaseTransport,
+} from '../src/dsh-client.mjs';
+import { dshCommand, dshLaunchArgs, sanitizeDshEnv } from '../src/dsh-runtime.mjs';
+import { JsonRpcPeer } from '../src/runtime/jsonrpc-peer.mjs';
+import { spawn, spawnDetached, terminateProcessTree } from '../src/platform/index.mjs';
+import { installNodeCommand } from './fake-executable.mjs';
+import {
+  cleanupLiveDshRoot, dshHomePath, hermeticDshEnv, prepareLiveDshRoot, realDshAvailability,
+} from './real-dsh.mjs';
+
+const FAKE_DSH = path.join(path.dirname(new URL(import.meta.url).pathname), 'fake-dsh.mjs');
+const realDsh = await realDshAvailability();
+const SPEC = Object.freeze({
+  role: 'router', owner: 'router', policy: 'policy text', cwd: '',
+  skillDirs: [], socketPath: '/tmp/ovsa.sock', authority: 'token-1',
+});
+
+function fixture(t, { recycleSealedSessions, env = {} } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-dsh-client-'));
+  fs.chmodSync(root, 0o700);
+  const binDirectory = path.join(root, 'bin');
+  fs.mkdirSync(binDirectory, { mode: 0o700 });
+  const bin = installNodeCommand(binDirectory, 'dsh', { file: FAKE_DSH });
+  const dataDir = path.join(root, 'data');
+  const workspace = path.join(root, 'workspace');
+  fs.mkdirSync(workspace, { mode: 0o700 });
+  const run = path.join(dataDir, 'dsh', 'run');
+  fs.mkdirSync(run, { recursive: true, mode: 0o700 });
+  const overlay = path.join(run, 'ovsa-overlay.json');
+  fs.writeFileSync(overlay, '[]\n', { mode: 0o600 });
+  const logPath = path.join(root, 'fake-dsh.jsonl');
+  const client = new DshSessionClient({
+    launch: {
+      bin,
+      args: dshLaunchArgs({ patchPath: overlay }),
+      cwd: workspace,
+      env: { ...sanitizeDshEnv(process.env, { dataDir }), FAKE_DSH_LOG: logPath, ...env },
+    },
+    handshake: { cwd: workspace, provider: 'deepseek-official', model: 'deepseek-flash' },
+    timeouts: { startTimeoutMs: 20_000, controlTimeoutMs: 10_000, recycleGraceMs: 2_000 },
+    ...(recycleSealedSessions === undefined ? {} : { recycleSealedSessions }),
+  });
+  t.after(async () => {
+    await client.stop().catch(() => {});
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  return {
+    root, dataDir, workspace, logPath, client, overlay,
+    spec: { ...SPEC, cwd: workspace },
+    requests() {
+      if (!fs.existsSync(logPath)) return [];
+      return fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
+    },
+  };
+}
+
+function waitFor(predicate, { timeoutMs = 5_000, label = 'condition' } = {}) {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const check = () => {
+      let value;
+      try { value = predicate(); } catch (error) { reject(error); return; }
+      if (value) { resolve(value); return; }
+      if (Date.now() - started > timeoutMs) { reject(new Error(`timed out waiting for ${label}`)); return; }
+      setTimeout(check, 20).unref?.();
+    };
+    check();
+  });
+}
+
+const delay = ms => new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
+
+test('a client starts one process with the profile and overlay, then stops it', async t => {
+  const { client, requests } = fixture(t);
+  assert.equal(client.stateName, 'stopped');
+  await client.start();
+  assert.equal(client.stateName, 'running');
+  assert.ok(client.pid > 0);
+  assert.equal(client.sealedCount, 0);
+  assert.equal(client.sessionCount, 0);
+
+  const spawn = requests().find(entry => entry.event === 'spawn');
+  assert.deepEqual(spawn.argv.slice(0, 4), ['--profile', 'sdk-preset', '--patch', spawn.argv[3]]);
+  assert.equal(spawn.profile, 'sdk-preset');
+  const methods = requests().filter(entry => entry.event === 'request').map(entry => entry.method);
+  assert.deepEqual(methods.slice(0, 2), ['superagent/hello', 'initialize']);
+
+  await client.stop();
+  assert.equal(client.stateName, 'stopped');
+  assert.ok(requests().some(entry => entry.event === 'request' && entry.method === 'shutdown'));
+});
+
+test('a lease binds before creating, and the bind carries the role and cwd', async t => {
+  const { client, spec, workspace, requests } = fixture(t);
+  await client.start();
+  const lease = client.lease(spec);
+  assert.equal(lease.state, 'new');
+  const opened = await lease.open();
+  assert.equal(opened.sessionId, lease.sessionId);
+  assert.equal(opened.cwd, workspace);
+  assert.equal(lease.state, 'open');
+  assert.equal(client.sessionCount, 1);
+
+  const calls = requests().filter(entry => entry.event === 'request').map(entry => entry.method);
+  const bindAt = calls.indexOf('ovsa/session/bind');
+  const createAt = calls.indexOf('session/working-directory/get');
+  assert.ok(bindAt > 0, 'a bind is sent');
+  assert.ok(createAt > bindAt, 'the bind precedes the session creation');
+  const bind = requests().find(entry => entry.method === 'ovsa/session/bind');
+  assert.equal(bind.params.sessionId, lease.sessionId);
+  assert.equal(bind.params.spec.role, 'router');
+  assert.equal(bind.params.spec.cwd, workspace);
+  await client.stop();
+});
+
+test('a prompt returns a messageId and its turn notifications reach the lease', async t => {
+  const { client, spec } = fixture(t);
+  await client.start();
+  const lease = client.lease(spec);
+  await lease.open();
+  const seen = [];
+  lease.onNotification(frame => seen.push(frame));
+  const receipt = await lease.request('session/prompt', { contentBlocks: [{ type: 'text', text: 'hi' }] });
+  assert.match(receipt.messageId, /^msg-/);
+  await waitFor(() => seen.some(frame => frame.params?.event?.type === 'turn/end'), { label: 'turn/end' });
+  const types = seen.filter(frame => frame.method === 'session.event').map(frame => frame.params.event.type);
+  assert.deepEqual(types, ['user/message', 'assistant/message', 'turn/end']);
+  const answer = seen.find(frame => frame.params?.event?.type === 'assistant/message');
+  assert.equal(answer.params.event.data.message.content[0].text, 'echo: hi');
+  assert.deepEqual(seen.filter(frame => frame.method === 'session.status').map(frame => frame.params.status), ['running', 'idle']);
+  // Every frame is the leased session's, never another session's.
+  assert.ok(seen.every(frame => frame.params.sessionId === lease.sessionId));
+  await client.stop();
+});
+
+test('a resume binds the persisted id before asking DSH to restore it', async t => {
+  const { client, spec, requests } = fixture(t);
+  await client.start();
+  const lease = client.lease(spec);
+  const resumed = await lease.resume('session-persisted-1');
+  assert.equal(resumed.sessionId, 'session-persisted-1');
+  assert.equal(lease.sessionId, 'session-persisted-1');
+  assert.equal(lease.state, 'open');
+  const calls = requests().filter(entry => entry.event === 'request').map(entry => entry.method);
+  const bindAt = calls.indexOf('ovsa/session/bind');
+  const resumeAt = calls.indexOf('session/resume');
+  assert.ok(bindAt > 0 && resumeAt > bindAt, 'the bind precedes the resume');
+  const bind = requests().find(entry => entry.method === 'ovsa/session/bind');
+  assert.equal(bind.params.sessionId, 'session-persisted-1');
+  const prompt = await lease.request('session/prompt', { contentBlocks: [{ type: 'text', text: 'again' }] });
+  assert.match(prompt.messageId, /^msg-/);
+  await client.stop();
+});
+
+test('release seals the session: idempotent, and its turn requests are refused', async t => {
+  const { client, spec } = fixture(t);
+  await client.start();
+  const lease = client.lease(spec);
+  await lease.open();
+  await lease.release();
+  assert.equal(lease.state, 'sealed');
+  assert.equal(client.sealedCount, 1);
+  assert.equal(client.sessionCount, 0);
+  await lease.release();
+  assert.equal(client.sealedCount, 1);
+  await assert.rejects(
+    lease.request('session/prompt', { contentBlocks: [{ type: 'text', text: 'late' }] }),
+    error => error.code === 'DSH_SESSION_NOT_OPEN',
+  );
+  await client.stop();
+});
+
+test('an unexpected exit reports one loss, fails live leases, and refuses new ones', async t => {
+  const { client, spec } = fixture(t);
+  const losses = [];
+  client.onConnectionLost(error => losses.push(error));
+  await client.start();
+  const lease = client.lease(spec);
+  await lease.open();
+  client.child.kill('SIGKILL');
+  await waitFor(() => losses.length === 1, { label: 'the loss notification' });
+  assert.equal(client.stateName, 'stopped');
+  assert.equal(lease.state, 'lost');
+  assert.equal(client.sessionCount, 0);
+  assert.ok(losses[0] instanceof DshConnectionLostError);
+  await delay(100);
+  assert.equal(losses.length, 1, 'a second exit event must not report a second loss');
+  assert.throws(() => client.lease(spec), error => error.code === 'DSH_CLIENT_NOT_RUNNING');
+  await client.stop();
+});
+
+test('the process is replaced at an idle boundary once enough sessions are sealed', async t => {
+  const { client, spec } = fixture(t, { recycleSealedSessions: 2 });
+  await client.start();
+  const firstPid = client.pid;
+  for (let index = 0; index < 2; index += 1) {
+    const lease = client.lease(spec);
+    await lease.open();
+    await lease.release();
+  }
+  assert.equal(client.sealedCount, 2);
+  await waitFor(() => client.pid !== firstPid && client.stateName === 'running', { label: 'the recycled process' });
+  assert.equal(client.sealedCount, 0);
+  assert.notEqual(client.pid, firstPid);
+  // The new process accepts sessions again.
+  const lease = client.lease(spec);
+  await lease.open();
+  assert.equal(lease.state, 'open');
+  await client.stop();
+});
+
+test('a lease transport routes frames and notifications through one session', async t => {
+  const { client, spec } = fixture(t);
+  await client.start();
+  const transport = new SessionLeaseTransport(client, { spec });
+  const frames = [];
+  transport.onStdout(text => frames.push(JSON.parse(text)));
+  const exited = [];
+  transport.onExit(error => exited.push(error));
+  const opened = await transport.start({}, { model: 'deepseek-official/deepseek-flash' });
+  assert.ok(opened.sessionId);
+  assert.equal(opened.model, 'deepseek-official/deepseek-flash');
+  assert.equal(transport.running, true);
+
+  transport.write(JSON.stringify({
+    jsonrpc: '2.0', id: 'r1', method: 'session/prompt',
+    params: { contentBlocks: [{ type: 'text', text: 'transport' }] },
+  }));
+  await waitFor(() => frames.some(frame => frame.id === 'r1' && frame.result?.messageId), { label: 'the routed reply' });
+  await waitFor(() => frames.some(frame => frame.method === 'session.event'), { label: 'a routed notification' });
+
+  await transport.stop();
+  assert.equal(transport.running, false);
+  assert.equal(client.sessionCount, 0);
+  assert.equal(client.sealedCount, 1);
+  await client.stop();
+});
+
+// The launch contract against the real 0.3.0 line: `--profile sdk-preset` boots
+// the native SDK server, which accepts `initialize` and creates a session under
+// a caller-supplied id. The daemon's `ovsa/session/bind` sits in front of it
+// (R2's bridge); this case pins the arguments and the native session call, so a
+// profile rename or a launch regression fails here.
+test('real 0.3.0 accepts the profile, the overlay, and a caller-chosen session id', {
+  skip: realDsh.ok ? false : realDsh.reason, timeout: 120_000,
+}, async (t) => {
+  const root = prepareLiveDshRoot({ prefix: 'dsh-client-live-' });
+  t.after(() => cleanupLiveDshRoot(root.root));
+  const overlay = path.join(root.root, 'run', 'ovsa-overlay.json');
+  fs.mkdirSync(path.dirname(overlay), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(overlay, '[]\n', { mode: 0o600 });
+  const env = hermeticDshEnv({ root });
+  Object.assign(env, { DSH_HOME: dshHomePath(root.root), DSH_AGENTS_HOME: path.join(root.root, 'agents') });
+  const invocation = dshCommand({ bin: realDsh.bin, patchPath: overlay });
+  const child = spawn(invocation.command, invocation.args, {
+    cwd: root.workspace, env, shell: false, detached: spawnDetached, stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  t.after(() => terminateProcessTree(child, 'SIGKILL'));
+  const peer = new JsonRpcPeer({ write: text => child.stdin.write(text), label: 'dsh-live', idPrefix: 'live' });
+  child.stdout.on('data', chunk => peer.read(chunk));
+  child.stderr.on('data', () => {});
+  child.once('exit', (code, signal) => peer.close(new Error(`live dsh exited ${code}/${signal}`)));
+  await peer.request('initialize', {
+    cwd: root.workspace, provider: 'deepseek-official', model: 'deepseek-flash',
+  }, 60_000);
+  const sessionId = 'ovsa-live-session-1';
+  const created = await peer.request('session/working-directory/get', { sessionId }, 60_000);
+  assert.equal(created.cwd, root.workspace);
+  const again = await peer.request('session/working-directory/get', { sessionId }, 60_000);
+  assert.equal(again.cwd, root.workspace, 'the same id addresses the live session, not a new one');
+  await peer.request('shutdown', {}, 10_000).catch(() => {});
+  peer.close(new Error('done'));
+});
