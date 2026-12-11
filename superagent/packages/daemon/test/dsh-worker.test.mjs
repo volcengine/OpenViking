@@ -42,16 +42,9 @@ test('headless failure and missing terminal reason never count as successful wor
   assert.ok(reader.incompleteError);
 });
 
-test('presets keep read-only router, full worker, bounded waits and no title model calls', () => {
-  const router = buildDshPatch();
-  const worker = buildDshPatch({ role: 'worker', surface: 'headless', bridgePath: null });
-  assert.equal(router.find(row => row.id === 'tool-fs').config.write, false);
-  assert.equal(worker.find(row => row.id === 'tool-fs').config.write, true);
-  assert.equal(router.find(row => row.id === 'tool-subagent').disabled, true);
-  assert.equal(worker.find(row => row.id === 'tool-subagent'), undefined);
-  for (const patch of [router, worker]) {
-    assert.equal(patch.find(row => row.id === 'bash-sandbox').config.maxTimeoutMs, 5000);
-    assert.equal(patch.find(row => row.id === 'tool-jobs').config.maxWaitTimeoutMs, 5000);
-    assert.equal(patch.find(row => row.id === 'session-title-llm').disabled, true);
-  }
+test('the legacy patch carries no role composition (G4: roles live in the overlay)', () => {
+  const patch = buildDshPatch();
+  assert.equal(patch.some(row => row.id === 'tool-fs'), false);
+  assert.equal(patch.some(row => row.id === 'tool-subagent'), false);
+  assert.equal(patch.some(row => row.id === 'session-title-llm'), false);
 });

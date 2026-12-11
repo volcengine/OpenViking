@@ -3,7 +3,6 @@
 
 import { dshInvocation } from '../../../managed-dsh.cjs';
 
-import { dshRolePatch } from './dsh-presets.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -339,7 +338,6 @@ export function buildDshPatch({
     } });
   }
   patch.push({ id: 'system-prompt', config: { personaPrefix: escapeDshTemplate(policy) } });
-  patch.push(...dshRolePatch(role, surface));
   return patch;
 }
 

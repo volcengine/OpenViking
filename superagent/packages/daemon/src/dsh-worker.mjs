@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { dshHost } from './dsh-host/manager.mjs';
 import { dshHostHome, dshSkillDirectories } from './dsh-config.mjs';
 import { parseDshModel } from './dsh-runtime.mjs';
 import { turnFailure } from './runtime-input.mjs';
@@ -69,17 +68,6 @@ function sessionSelection(model, effort, client) {
     ? { provider, model: client.handshake.model }
     : parseDshModel(client.handshake.model);
   return { ...parsed, reasoningEffort: effort };
-}
-
-// The legacy per-turn channel: a worker turn driven over its own loopback
-// connection to the instance's shared host. Kept only while the old host
-// composition is still the one daemon.mjs builds; the shared client replaces
-// it (DshWorkerPool below) as soon as the composition root hands one over.
-export async function dshWorkerCommand({ config, task, prompt, authority, model, effort, policy, scratch }) {
-  const host = await dshHost(config).prepare();
-  return host.issue({ role: 'worker', owner: `task:${task.id}`, policy, cwd: task.workdir,
-    socketPath: config.actionSocketPath, authority }, scratch,
-  { prompt, model, effort, sessionId: task.native_session || null });
 }
 
 export function dshWorkerReader() {

@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { closeDshHost } from './dsh-host/manager.mjs';
 import { DshSessionClient } from './dsh-client.mjs';
 import { writeDshOverlay } from './dsh-profile.mjs';
 import {
@@ -1156,7 +1155,6 @@ export class PersonalAgentDaemon {
       try { await this.dshClient?.stop({ graceMs: 5_000 }); } catch (error) {
         this.logger.warn('dsh_client_stop_failed', { error: safeError(error) });
       }
-      await closeDshHost(this.config);
       try { await stopActionApi(this.actionApi); } catch (error) {
         this.logger.warn('action_api_stop_failed', { error });
       }

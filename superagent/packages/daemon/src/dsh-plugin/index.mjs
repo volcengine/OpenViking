@@ -168,7 +168,7 @@ export async function apply(ctx) {
    * @param {boolean} readOnly - a subagent keeps the closure read-only.
    */
   async function registerMcpClosure(agent, rec, readOnly) {
-    const endpoint = { socketPath: rec.spec.socketPath, authority: rec.spec.authority, client: 'dsh-host' };
+    const endpoint = { socketPath: rec.spec.socketPath, authority: rec.spec.authority, client: 'ovsa' };
     const handle = createMcpHandler(endpoint, { readOnly });
     const { result: { tools } } = await handle(
       { jsonrpc: '2.0', id: 1, method: 'tools/list' },

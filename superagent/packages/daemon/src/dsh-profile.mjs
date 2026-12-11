@@ -247,7 +247,7 @@ export function writeDshOverlay({ dataDir, ...overrides } = {}) {
 // ── The pre-switch private patch ───────────────────────────────────────────
 //
 // `dsh-runtime.mjs` still builds the old `--profile sdk` patch until the
-// switch commit, and `dsh-presets.mjs` re-exports this for it. G4 deletes
+// the old host. G4 deleted it together with the private protocol.
 // both. Nothing new may import it.
 
 // SDK sessions use the profile's flat composition, not Desktop's agentPreset
