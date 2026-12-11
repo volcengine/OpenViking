@@ -202,6 +202,7 @@ fence 不随投影保留策略或账号数据删除而清理，以防止旧队�
 | `POST /api/v1/resources` | `add_resource` |
 | `POST /api/v1/skills` | `add_skill` |
 | `POST /api/v1/sessions/{session_id}/messages` | `session_add_message` |
+| `POST /api/v1/sessions/{session_id}/messages/batch` | `session_add_message` |
 | `POST /api/v1/sessions/{session_id}/commit` | `session_commit` |
 
 只有 `2xx/3xx` 会进入上下文提交统计。

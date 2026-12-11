@@ -313,6 +313,8 @@ def context_write_operation_for_http(method: str, route: str, status_code: int) 
         return "add_skill"
     if route == "/api/v1/sessions/{session_id}/messages":
         return "session.add_message"
+    if route == "/api/v1/sessions/{session_id}/messages/batch":
+        return "session.add_message"
     if route == "/api/v1/sessions/{session_id}/commit":
         return "session.commit"
     return None
