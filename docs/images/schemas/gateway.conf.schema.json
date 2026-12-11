@@ -1,0 +1,809 @@
+{
+  "$defs": {
+    "ClientRules": {
+      "additionalProperties": false,
+      "description": "Changes to the packaged ``client-rules.json``, applied when the gateway starts.",
+      "properties": {
+        "auxiliary_patterns": {
+          "$ref": "#/$defs/RuleChanges"
+        },
+        "noise_patterns": {
+          "$ref": "#/$defs/RuleChanges"
+        },
+        "noise_tags": {
+          "$ref": "#/$defs/RuleChanges"
+        },
+        "plugin_tags": {
+          "$ref": "#/$defs/RuleChanges"
+        }
+      },
+      "title": "ClientRules",
+      "type": "object"
+    },
+    "ModelPrice": {
+      "additionalProperties": false,
+      "properties": {
+        "cache_read": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cache Read"
+        },
+        "cache_write": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cache Write"
+        },
+        "input": {
+          "minimum": 0,
+          "title": "Input",
+          "type": "number"
+        },
+        "output": {
+          "minimum": 0,
+          "title": "Output",
+          "type": "number"
+        }
+      },
+      "required": [
+        "input",
+        "output"
+      ],
+      "title": "ModelPrice",
+      "type": "object"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_windows": {
+          "default": false,
+          "title": "Agent Windows",
+          "type": "boolean"
+        },
+        "capture": {
+          "default": true,
+          "title": "Capture",
+          "type": "boolean"
+        },
+        "capture_memory_types": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Capture Memory Types"
+        },
+        "client_overrides": {
+          "default": true,
+          "title": "Client Overrides",
+          "type": "boolean"
+        },
+        "commit_tokens": {
+          "default": 100000,
+          "maximum": 9007199254740992,
+          "minimum": 1,
+          "title": "Commit Tokens",
+          "type": "integer"
+        },
+        "compaction": {
+          "default": true,
+          "title": "Compaction",
+          "type": "boolean"
+        },
+        "compaction_threshold": {
+          "default": 0.9,
+          "maximum": 0.98,
+          "minimum": 0.5,
+          "title": "Compaction Threshold",
+          "type": "number"
+        },
+        "context_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Context Types",
+          "type": "array"
+        },
+        "context_window": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740992,
+              "minimum": 1024,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Context Window"
+        },
+        "disabled_tools": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Disabled Tools",
+          "type": "array"
+        },
+        "enroll_tool_secrets": {
+          "default": false,
+          "title": "Enroll Tool Secrets",
+          "type": "boolean"
+        },
+        "gateway_tools": {
+          "default": true,
+          "title": "Gateway Tools",
+          "type": "boolean"
+        },
+        "idle_seconds": {
+          "default": 1800,
+          "minimum": 1,
+          "title": "Idle Seconds",
+          "type": "number"
+        },
+        "keep_recent_messages": {
+          "default": 10,
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Keep Recent Messages",
+          "type": "integer"
+        },
+        "max_tokens": {
+          "default": 1600,
+          "maximum": 32000,
+          "minimum": 64,
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "name": {
+          "default": "Default",
+          "title": "Name",
+          "type": "string"
+        },
+        "profile": {
+          "default": true,
+          "title": "Profile",
+          "type": "boolean"
+        },
+        "profile_max_tokens": {
+          "default": 4000,
+          "maximum": 32000,
+          "minimum": 0,
+          "title": "Profile Max Tokens",
+          "type": "integer"
+        },
+        "query_max_chars": {
+          "default": 8000,
+          "maximum": 32000,
+          "minimum": 3,
+          "title": "Query Max Chars",
+          "type": "integer"
+        },
+        "quotas": {
+          "additionalProperties": {
+            "maximum": 9007199254740992,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Quotas",
+          "type": "object"
+        },
+        "recall": {
+          "default": true,
+          "title": "Recall",
+          "type": "boolean"
+        },
+        "recall_peer_scope": {
+          "default": "all",
+          "enum": [
+            "all",
+            "actor"
+          ],
+          "title": "Recall Peer Scope",
+          "type": "string"
+        },
+        "recall_timeout": {
+          "default": 2,
+          "exclusiveMinimum": 0,
+          "maximum": 30,
+          "title": "Recall Timeout",
+          "type": "number"
+        },
+        "score_threshold": {
+          "default": 0.35,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Score Threshold",
+          "type": "number"
+        },
+        "seal_secrets": {
+          "default": false,
+          "title": "Seal Secrets",
+          "type": "boolean"
+        },
+        "session_max_tokens": {
+          "default": 30000,
+          "maximum": 9007199254740992,
+          "minimum": 0,
+          "title": "Session Max Tokens",
+          "type": "integer"
+        },
+        "show_recall": {
+          "default": false,
+          "title": "Show Recall",
+          "type": "boolean"
+        },
+        "show_tool_calls": {
+          "default": true,
+          "title": "Show Tool Calls",
+          "type": "boolean"
+        },
+        "soul": {
+          "default": true,
+          "title": "Soul",
+          "type": "boolean"
+        },
+        "summary_max_tokens": {
+          "default": 8000,
+          "maximum": 32000,
+          "minimum": 1000,
+          "title": "Summary Max Tokens",
+          "type": "integer"
+        },
+        "tool_max_rounds": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740992,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Max Rounds"
+        },
+        "tool_result_bytes": {
+          "default": 65536,
+          "maximum": 1048576,
+          "minimum": 1024,
+          "title": "Tool Result Bytes",
+          "type": "integer"
+        },
+        "tool_timeout_seconds": {
+          "default": 30,
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "title": "Tool Timeout Seconds",
+          "type": "number"
+        },
+        "tool_total_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Total Seconds"
+        },
+        "tool_total_tokens": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740992,
+              "minimum": 1024,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Total Tokens"
+        },
+        "window_hard_ratio": {
+          "default": 0.85,
+          "maximum": 0.97,
+          "minimum": 0.4,
+          "title": "Window Hard Ratio",
+          "type": "number"
+        },
+        "window_soft_ratio": {
+          "default": 0.7,
+          "maximum": 0.95,
+          "minimum": 0.3,
+          "title": "Window Soft Ratio",
+          "type": "number"
+        }
+      },
+      "title": "Policy",
+      "type": "object"
+    },
+    "RuleChanges": {
+      "additionalProperties": false,
+      "properties": {
+        "add": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Add",
+          "type": "array"
+        },
+        "remove": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Remove",
+          "type": "array"
+        }
+      },
+      "title": "RuleChanges",
+      "type": "object"
+    },
+    "StorageConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "kernel": {
+          "default": "sqlite",
+          "enum": [
+            "sqlite",
+            "redis"
+          ],
+          "title": "Kernel",
+          "type": "string"
+        },
+        "key_prefix": {
+          "default": "ovgw:",
+          "pattern": "^[^{}*?\\[\\]\\\\]*$",
+          "title": "Key Prefix",
+          "type": "string"
+        },
+        "management": {
+          "default": "sqlite",
+          "enum": [
+            "sqlite",
+            "redis"
+          ],
+          "title": "Management",
+          "type": "string"
+        },
+        "redis": {
+          "additionalProperties": true,
+          "title": "Redis",
+          "type": "object"
+        }
+      },
+      "title": "StorageConfig",
+      "type": "object"
+    },
+    "Upstream": {
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "object"
+        },
+        "allow_coding_plan": {
+          "default": false,
+          "title": "Allow Coding Plan",
+          "type": "boolean"
+        },
+        "allow_gateway_tools": {
+          "default": true,
+          "title": "Allow Gateway Tools",
+          "type": "boolean"
+        },
+        "api_key": {
+          "default": "",
+          "title": "Api Key",
+          "type": "string"
+        },
+        "append_endpoint_path": {
+          "default": true,
+          "title": "Append Endpoint Path",
+          "type": "boolean"
+        },
+        "auth_mode": {
+          "default": "managed",
+          "enum": [
+            "managed",
+            "passthrough"
+          ],
+          "title": "Auth Mode",
+          "type": "string"
+        },
+        "base_url": {
+          "title": "Base Url",
+          "type": "string"
+        },
+        "cache_min_tokens": {
+          "default": 1024,
+          "minimum": 0,
+          "title": "Cache Min Tokens",
+          "type": "integer"
+        },
+        "coding_plan": {
+          "default": false,
+          "title": "Coding Plan",
+          "type": "boolean"
+        },
+        "context_windows": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Context Windows",
+          "type": "object"
+        },
+        "currency": {
+          "default": "",
+          "maxLength": 16,
+          "title": "Currency",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "failover": {
+          "default": false,
+          "title": "Failover",
+          "type": "boolean"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "key_header": {
+          "default": "authorization",
+          "enum": [
+            "authorization",
+            "api-key",
+            "x-api-key"
+          ],
+          "title": "Key Header",
+          "type": "string"
+        },
+        "models": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Models",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "prices": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ModelPrice"
+          },
+          "title": "Prices",
+          "type": "object"
+        },
+        "priority": {
+          "default": 0,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "protocol": {
+          "enum": [
+            "anthropic",
+            "chat",
+            "responses"
+          ],
+          "title": "Protocol",
+          "type": "string"
+        },
+        "replay_reasoning": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replay Reasoning"
+        },
+        "vendor": {
+          "default": "generic",
+          "enum": [
+            "generic",
+            "anthropic",
+            "openai",
+            "deepseek",
+            "ark",
+            "byteplus"
+          ],
+          "title": "Vendor",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "protocol",
+        "base_url"
+      ],
+      "title": "Upstream",
+      "type": "object"
+    }
+  },
+  "$id": "https://docs.openviking.ai/schemas/gateway.conf.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "client_rules": {
+      "$ref": "#/$defs/ClientRules"
+    },
+    "default_profile": {
+      "$ref": "#/$defs/Policy"
+    },
+    "default_upstreams": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Upstream"
+      },
+      "title": "Default Upstreams",
+      "type": "object"
+    },
+    "encryption": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Encryption"
+    },
+    "health_interval_seconds": {
+      "default": 60,
+      "minimum": 1,
+      "title": "Health Interval Seconds",
+      "type": "number"
+    },
+    "host": {
+      "default": "127.0.0.1",
+      "title": "Host",
+      "type": "string"
+    },
+    "keep_alive_seconds": {
+      "default": 75,
+      "exclusiveMinimum": 0,
+      "title": "Keep Alive Seconds",
+      "type": "number"
+    },
+    "log_path": {
+      "default": "",
+      "title": "Log Path",
+      "type": "string"
+    },
+    "log_retention_days": {
+      "default": 30,
+      "minimum": 1,
+      "title": "Log Retention Days",
+      "type": "integer"
+    },
+    "management_api": {
+      "default": true,
+      "title": "Management Api",
+      "type": "boolean"
+    },
+    "management_key": {
+      "default": "",
+      "title": "Management Key",
+      "type": "string"
+    },
+    "max_body_bytes": {
+      "default": 268435456,
+      "minimum": 1024,
+      "title": "Max Body Bytes",
+      "type": "integer"
+    },
+    "max_inflight_requests": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Max Inflight Requests",
+      "type": "integer"
+    },
+    "mcp_file_links": {
+      "default": "proxy",
+      "enum": [
+        "proxy",
+        "direct"
+      ],
+      "title": "Mcp File Links",
+      "type": "string"
+    },
+    "min_server_version": {
+      "default": "0.4.16",
+      "title": "Min Server Version",
+      "type": "string"
+    },
+    "openviking_auto_commit": {
+      "default": false,
+      "title": "Openviking Auto Commit",
+      "type": "boolean"
+    },
+    "openviking_breaker_failures": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Openviking Breaker Failures",
+      "type": "integer"
+    },
+    "openviking_breaker_seconds": {
+      "default": 30,
+      "exclusiveMinimum": 0,
+      "title": "Openviking Breaker Seconds",
+      "type": "number"
+    },
+    "openviking_budget_seconds": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Openviking Budget Seconds",
+      "type": "number"
+    },
+    "openviking_keys": {
+      "default": false,
+      "title": "Openviking Keys",
+      "type": "boolean"
+    },
+    "openviking_url": {
+      "minLength": 1,
+      "title": "Openviking Url",
+      "type": "string"
+    },
+    "port": {
+      "default": 1935,
+      "maximum": 65535,
+      "minimum": 1,
+      "title": "Port",
+      "type": "integer"
+    },
+    "prepare_timeout_seconds": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Prepare Timeout Seconds",
+      "type": "number"
+    },
+    "public_url": {
+      "default": "",
+      "title": "Public Url",
+      "type": "string"
+    },
+    "request_log_backup_count": {
+      "default": 168,
+      "minimum": 0,
+      "title": "Request Log Backup Count",
+      "type": "integer"
+    },
+    "request_log_limit": {
+      "default": 10000,
+      "minimum": 1,
+      "title": "Request Log Limit",
+      "type": "integer"
+    },
+    "request_log_path": {
+      "default": "",
+      "title": "Request Log Path",
+      "type": "string"
+    },
+    "request_log_rotation_interval_hours": {
+      "default": 1,
+      "exclusiveMinimum": 0,
+      "title": "Request Log Rotation Interval Hours",
+      "type": "integer"
+    },
+    "request_log_sink": {
+      "default": "store",
+      "enum": [
+        "store",
+        "stdout",
+        "file"
+      ],
+      "title": "Request Log Sink",
+      "type": "string"
+    },
+    "response_ttl_seconds": {
+      "default": 2592000,
+      "minimum": 60,
+      "title": "Response Ttl Seconds",
+      "type": "integer"
+    },
+    "session_ttl_seconds": {
+      "default": 86400,
+      "minimum": 3600,
+      "title": "Session Ttl Seconds",
+      "type": "integer"
+    },
+    "snapshot_interval_seconds": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Snapshot Interval Seconds",
+      "type": "number"
+    },
+    "storage": {
+      "$ref": "#/$defs/StorageConfig"
+    },
+    "storage_path": {
+      "default": "~/.openviking/gateway",
+      "title": "Storage Path",
+      "type": "string"
+    },
+    "summary_timeout_seconds": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Summary Timeout Seconds",
+      "type": "number"
+    },
+    "tenancy": {
+      "default": "account",
+      "enum": [
+        "account",
+        "key"
+      ],
+      "title": "Tenancy",
+      "type": "string"
+    },
+    "trusted_host_headers": {
+      "default": false,
+      "title": "Trusted Host Headers",
+      "type": "boolean"
+    },
+    "upstream_timeout_seconds": {
+      "default": 600,
+      "exclusiveMinimum": 0,
+      "title": "Upstream Timeout Seconds",
+      "type": "number"
+    },
+    "workers": {
+      "default": 1,
+      "maximum": 64,
+      "minimum": 1,
+      "title": "Workers",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "openviking_url"
+  ],
+  "title": "StandaloneGatewayConfig",
+  "type": "object"
+}

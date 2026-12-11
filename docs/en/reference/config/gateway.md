@@ -6,6 +6,8 @@ description: Look up every OpenViking Gateway configuration field, environment v
 
 This reference covers every field in embedded (`ov.conf` `gateway` section) and standalone (`gateway.conf`) OpenViking Gateway deployments, environment-variable overrides, context profile fields, and upstream settings. For conceptual workflows and Studio instructions, see [Gateway Overview](../../guides/gateway/overview.md), [Studio Management](../../guides/gateway/studio-management.md), and [Gateway Operations](../../guides/gateway/operations.md).
 
+> **Complete JSON Schema**: [`gateway.conf.schema.json`](/schemas/gateway.conf.schema.json) for standalone deployments (or the `gateway` section in [`ov.conf.schema.json`](/schemas/ov.conf.schema.json) for embedded mode), auto-exported from Pydantic models and verified in CI. Map it via editor `json.schemas` settings rather than adding an inline `"$schema"` key to `gateway.conf`.
+
 ## Where the Settings Live {#configuration-reference}
 
 Embedded and standalone gateways share most fields; they differ in which file holds them and how you initialize it. The **Form** column under [Gateway fields](#gateway-fields) marks fields used by only one deployment form.

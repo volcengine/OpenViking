@@ -6,6 +6,8 @@ description: Complete field reference, provider snippets, storage backends, role
 
 OpenViking server loads JSON configuration from `ov.conf` at startup. Run `openviking-server init` for initial setup and `openviking-server doctor` to verify environment and model connectivity.
 
+> **Complete JSON Schema**: [`ov.conf.schema.json`](/schemas/ov.conf.schema.json) (auto-exported from the `OpenVikingConfig` Pydantic model and verified in CI). Diff this file across releases to inspect added, changed, or default-updated fields, or map it in your editor (such as VS Code `json.schemas`) for autocomplete and validation.
+
 ## File Loading, Substitution, and Scope
 
 `openviking-server` resolves `ov.conf` in order: `--config /path/to/ov.conf` → `OPENVIKING_CONFIG_FILE` → `~/.openviking/ov.conf` → `/etc/openviking/ov.conf`.

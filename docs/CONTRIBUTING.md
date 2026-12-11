@@ -63,6 +63,7 @@
 
 3. **配置参考（`reference/config/`）**
    - 按配置文件/服务组织（`server.md`、`client.md`、`gateway.md`），按配置段给出字段表（类型、默认值、生效方式）和最小合法 JSON。
+   - 完整机器 Schema 位于 `docs/images/schemas/{ov,ovcli,gateway}.conf.schema.json`，由 Pydantic 模型自动导出。修改服务端、客户端或网关配置模型后，运行 `python3 docs/scripts/export-config-schemas.py` 同步更新（并用 `--check` 校验无漂移）。
 
 ---
 

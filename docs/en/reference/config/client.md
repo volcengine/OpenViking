@@ -6,6 +6,8 @@ description: Complete field reference for ovcli.conf, agent memory plugin settin
 
 `ovcli.conf` is the shared client configuration file for the `ov` CLI and Python HTTP SDK. It stores server connection details, authentication identity, command defaults, and upload filters.
 
+> **Complete JSON Schema**: [`ovcli.conf.schema.json`](/schemas/ovcli.conf.schema.json) (auto-exported from `OVCLIConfig` and verified in CI). Map it via your editor's `json.schemas` setting rather than adding an inline `"$schema"` key to `ovcli.conf` (strict config loading rejects unknown top-level keys).
+
 Agent memory plugins built on the shared configuration loader also read the `plugin` section of `ovcli.conf`, repository workspace files, and `OPENVIKING_*` environment variables for recall, capture, and diagnostics. See [Agent Integrations](../../guides/agents/overview.md) for host-specific support.
 
 Use `ov config` to manage CLI profiles and `ov config show` to inspect the active file with secrets masked. Editing or renaming a profile preserves extra top-level keys such as `plugin`; switching profiles preserves the active file's `plugin` section whenever the incoming profile omits it. See [CLI Configuration and Profiles](../cli/cli-config.md) for profile management and environment-variable precedence.

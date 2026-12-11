@@ -6,6 +6,8 @@ description: OpenViking 服务端配置（ov.conf）的完整字段表、模型�
 
 OpenViking 服务端在启动时读取 JSON 配置文件 `ov.conf`。首次配置建议运行 `openviking-server init`，保存后运行 `openviking-server doctor` 校验环境与模型连通性。
 
+> **完整 JSON Schema**：[`ov.conf.schema.json`](/schemas/ov.conf.schema.json)（由 `OpenVikingConfig` Pydantic 模型自动导出并受 CI 校验）。版本升级时可直接对比该文件的 Git Diff 查看全部新增、变更与默认值调整，也可在编辑器（如 VS Code `json.schemas`）中关联以获得字段补全与校验。
+
 ## 文件加载、环境变量与作用域
 
 `openviking-server` 按以下顺序查找 `ov.conf`：`--config /path/to/ov.conf` → `OPENVIKING_CONFIG_FILE` → `~/.openviking/ov.conf` → `/etc/openviking/ov.conf`。

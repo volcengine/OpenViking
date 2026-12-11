@@ -6,6 +6,8 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
 
 本参考涵盖嵌入模式（`ov.conf` 中的 `gateway` 段）与独立模式（`gateway.conf`）的全部网关字段、环境变量覆盖规则、上下文配置字段与上游设置。概念说明和 Studio 操作见[网关概览](../../guides/gateway/overview.md)、[Studio 网关管理](../../guides/gateway/studio-management.md)与[网关运维](../../guides/gateway/operations.md)。
 
+> **完整 JSON Schema**：独立网关见 [`gateway.conf.schema.json`](/schemas/gateway.conf.schema.json)（嵌入模式见 [`ov.conf.schema.json`](/schemas/ov.conf.schema.json) 的 `gateway` 段），均由 Pydantic 模型自动导出并受 CI 校验。请通过编辑器 `json.schemas` 关联，不要在 `gateway.conf` 内联写入 `"$schema"`。
+
 ## 配置文件与位置 {#configuration-reference}
 
 嵌入网关与独立网关共用绝大部分字段，区别仅在文件位置和初始化命令。仅适用于单一形态的字段在[网关字段](#gateway-fields)的「适用于」列中标明。
