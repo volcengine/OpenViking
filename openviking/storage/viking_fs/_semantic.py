@@ -82,15 +82,6 @@ class _SemanticMixin:
         ctx: Optional[RequestContext] = None,
     ) -> str:
         """Read a directory's L0 summary or a file's stored L2 index abstract."""
-        content, _ = await self.abstract_with_type(uri, ctx=ctx)
-        return content
-
-    async def abstract_with_type(
-        self,
-        uri: str,
-        ctx: Optional[RequestContext] = None,
-    ) -> tuple[str, bool]:
-        """Return the abstract and whether its source is a directory, using one stat."""
         real_ctx = self._ctx_or_default(ctx)
         ctx = self.authorize_read(real_ctx, [uri])
         await self._ensure_access(uri, ctx)
@@ -113,11 +104,11 @@ class _SemanticMixin:
                 raise NotFoundError(uri, "index", reason="The file may not have been indexed yet")
             abstract = records[0].get("abstract")
             if abstract is None:
-                return "", False
+                return ""
             if not isinstance(abstract, str):
                 raise OpenVikingError("Stored index abstract must be a string", code="INTERNAL")
-            return abstract, False
-        return await self._read_directory_summary(uri, "abstract", ctx=ctx), True
+            return abstract
+        return await self._read_directory_summary(uri, "abstract", ctx=ctx)
 
     async def overview(
         self,

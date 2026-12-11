@@ -1456,20 +1456,15 @@ class FSService:
             return None
         return await self._privacy_sanitizer.settings_for_uri(uri, ctx, user_settings=user_settings)
 
-    async def make_visible(
-        self, uri: str, content: str, ctx: RequestContext, *, plain_text: bool = False
-    ) -> str:
+    async def make_visible(self, uri: str, content: str, ctx: RequestContext) -> str:
         """Apply ``read_visible``'s read-time visibility step to text already read from uri.
 
         Raises ``ResourceExhaustedError`` when privacy matching applies and the
         text exceeds the sanitizer's size or replacement limit.
-        ``plain_text`` skips document format parsing while retaining the URI's privacy scope.
         """
         ctx = self._ensure_initialized().authorize_read(ctx, [uri])
         settings = await self._visible_read_settings(uri, ctx)
-        return await self._make_content_visible(
-            uri, content, ctx, settings=settings, plain_text=plain_text
-        )
+        return await self._make_content_visible(uri, content, ctx, settings=settings)
 
     async def _make_content_visible(
         self,
@@ -1478,7 +1473,6 @@ class FSService:
         ctx: RequestContext,
         *,
         settings: ResolvedPrivacyConfig | None = None,
-        plain_text: bool = False,
     ) -> str:
         """Hide memory metadata and sanitize private values in already-read text."""
         if classify_uri(uri).is_memory:
@@ -1490,22 +1484,17 @@ class FSService:
                     ctx=ctx,
                     uri=uri,
                     settings=settings,
-                    **({"plain_text": True} if plain_text else {}),
                 )
             ).content
         return content
 
     async def abstract(self, uri: str, ctx: RequestContext) -> str:
-        """Read directory summaries unchanged and apply visibility rules to file abstracts."""
+        """Read a directory's L0 summary or a file's stored index abstract."""
         viking_fs = self._ensure_initialized()
         if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
             await viking_fs._ensure_access(uri, ctx)
             raise InvalidArgumentError(f"abstract is not supported for namespace: {uri}")
-        content, is_dir = await viking_fs.abstract_with_type(uri, ctx=ctx)
-        if is_dir:
-            return content
-        # The original URI controls access and privacy scope, not the summary's format.
-        return await self.make_visible(uri, content, ctx, plain_text=True)
+        return await viking_fs.abstract(uri, ctx=ctx)
 
     async def overview(self, uri: str, ctx: RequestContext) -> str:
         """Read L1 overview (.overview.md)."""
