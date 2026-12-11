@@ -1,25 +1,21 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// When a chat's staged lines reach the Core. The Core wakes the model for
-// every event and refuses a reply once a newer event arrived in that chat, so
-// a busy group delivered line by line would keep every answer stale. Lines
-// addressed to the agent go at once; unaddressed chatter waits until the chat
-// has been quiet for a moment; context only rides along. This is scheduling
-// alone: the lines themselves stay in the Connector's state.
+// When the listen gate (listen.mjs) hands a conversation's waiting lines to
+// the model. The Core refuses a reply once a newer input arrived in that
+// conversation, so a busy group woken line by line would keep every answer
+// stale: waiting lines go once the conversation has been quiet for a moment.
+// This is quiet timing alone: which lines wait is in connector_events.listen,
+// and a line that wakes the model at once is handed over by the caller.
 
 export const MAX_HOLD_MS = 45_000;
 export const TURN_GRACE_MS = 20_000;
-export const CONTEXT_LINES = 30;
-export const CONTEXT_AGE_MS = 6 * 60 * 60 * 1000;
 
 export class ReleaseGate {
-  // `settleMs()` is read on every decision, before any chat is looked at, so
-  // a policy reload applies to lines already waiting. `release(chat)` must
-  // deliver every line staged in that chat; the gate counts the chat as
-  // released when it calls it. The
-  // clock is monotonic: a wall clock stepped back would re-arm a waiting chat
-  // for as long as it stepped, past MAX_HOLD.
+  // `settleMs` is how long a chat must be quiet. `release(chat)` must deliver
+  // every line staged in that chat; the gate counts the chat as released when
+  // it calls it. The clock is monotonic: a wall clock stepped back would
+  // re-arm a waiting chat for as long as it stepped, past MAX_HOLD.
   constructor({ settleMs, release, now = () => performance.now(), setTimer = setTimeout, clearTimer = clearTimeout }) {
     this.settleMs = settleMs;
     this.release = release;
@@ -35,45 +31,44 @@ export class ReleaseGate {
   chat(id) {
     let state = this.chats.get(id);
     if (!state) {
-      state = { lastActivity: -Infinity, lastRelease: null, grace: false, firstAmbient: null, immediate: false };
+      state = { lastActivity: -Infinity, lastRelease: null, grace: false, firstWaiting: null };
       this.chats.set(id, state);
     }
     return state;
   }
 
-  // A line of class `cls` was staged in `chat` at `at` (the gate's clock).
-  staged(chat, cls, at = this.now()) {
+  // A waiting line arrived in `chat`: activity, and the wait starts if none runs.
+  staged(chat) {
     const state = this.chat(chat);
-    state.lastActivity = Math.max(state.lastActivity, at);
-    if (cls === 'direct') state.immediate = true;
-    else if (cls === 'ambient') state.firstAmbient ??= at;
+    state.lastActivity = this.now();
+    state.firstWaiting ??= state.lastActivity;
     this.run();
   }
 
-  // The Connector sent to `chat`; `at` is when the send was written. A send
-  // written after the chat's last release answers the batch that release
-  // gave, so its grace ends; one written before answered an earlier batch and
-  // leaves it. Either way the send is activity the chat must then be quiet after.
-  sent(chat, at = this.now()) {
-    const state = this.chat(chat);
-    state.lastActivity = Math.max(state.lastActivity, this.now());
-    if (state.lastRelease === null || at >= state.lastRelease) state.grace = false;
+  // The caller handed the chat's lines over itself (a line woke the model at
+  // once): a release like the gate's own, and activity, without the callback.
+  released(chat) {
+    const now = this.now();
+    Object.assign(this.chat(chat), { lastActivity: now, firstWaiting: null, lastRelease: now, grace: true });
     this.run();
   }
 
-  // After a restart: lines that were waiting have waited long enough.
-  resume(chat, classes) {
-    if (!classes.has('direct') && !classes.has('ambient')) return;
-    this.chat(chat).immediate = true;
-    this.run();
-  }
-
-  // The chat's ambient lines are context now (its group was set to
-  // "mention"), so they no longer make it due. A direct line still does.
-  demoted(chat) {
+  // The agent sent to `chat`: the grace ends, and the chat must then be quiet
+  // after the send. A chat with nothing staged has nothing to schedule.
+  sent(chat) {
     const state = this.chats.get(chat);
-    if (!state || state.firstAmbient === null) return;
-    state.firstAmbient = null;
+    if (!state) return;
+    state.lastActivity = this.now();
+    state.grace = false;
+    this.run();
+  }
+
+  // The last release in `chat` woke nobody, so no turn will answer it: the
+  // grace ends, which is not activity.
+  unanswered(chat) {
+    const state = this.chats.get(chat);
+    if (!state) return;
+    state.grace = false;
     this.run();
   }
 
@@ -82,11 +77,10 @@ export class ReleaseGate {
     this.cancel();
   }
 
-  due(state, settleMs) {
-    if (state.immediate) return -Infinity;
-    if (state.firstAmbient === null) return null;
+  due(state) {
+    if (state.firstWaiting === null) return null;
     const grace = state.grace ? state.lastRelease + TURN_GRACE_MS : -Infinity;
-    return Math.min(Math.max(state.lastActivity + settleMs, grace), state.firstAmbient + MAX_HOLD_MS);
+    return Math.min(Math.max(state.lastActivity + this.settleMs, grace), state.firstWaiting + MAX_HOLD_MS);
   }
 
   // Releases every chat that is due, earliest first, then arms one timer for
@@ -97,16 +91,14 @@ export class ReleaseGate {
     this.releasing = true;
     try {
       for (;;) {
-        // Read first: a reload it notices may demote a chat (demoted).
-        const settleMs = this.settleMs();
         const now = this.now();
         let next = null;
         for (const [chat, state] of this.chats) {
-          const due = this.due(state, settleMs);
+          const due = this.due(state);
           if (due !== null && due <= now && (!next || due < next.due)) next = { chat, state, due };
         }
         if (!next) break;
-        Object.assign(next.state, { immediate: false, firstAmbient: null, lastRelease: now, grace: true });
+        Object.assign(next.state, { firstWaiting: null, lastRelease: now, grace: true });
         this.release(next.chat);
       }
     } finally {
@@ -116,10 +108,9 @@ export class ReleaseGate {
   }
 
   schedule() {
-    const settleMs = this.settleMs();
     let next = null;
     for (const state of this.chats.values()) {
-      const due = this.due(state, settleMs);
+      const due = this.due(state);
       if (due !== null && (next === null || due < next)) next = due;
     }
     if (next === this.timerAt) return;

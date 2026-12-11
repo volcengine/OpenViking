@@ -15,8 +15,8 @@ function Invoke-BundledNode {
 }
 # The preview's apps, plus the names a pre-release build used, so an old copy
 # never keeps running next to this one. A missing app is not an error.
-$apps = @('superagent-primary', 'superagent-web')
-$legacyApps = @('vika-primary', 'vika-web')
+$apps = @('superagent-primary', 'superagent-console')
+$legacyApps = @('superagent-updater', 'superagent-web', 'vika-primary', 'vika-web')
 function Stop-Apps([string]$verb) {
     foreach ($app in $apps + $legacyApps) {
         & $node $pm2 $verb $app 2>$null | Out-Null
@@ -34,7 +34,6 @@ try {
         & (Join-Path $PSScriptRoot 'node_modules\@larksuite\cli\bin\lark-cli.exe') --version
         if ($LASTEXITCODE -ne 0) { throw 'Bundled lark-cli check failed' }
         Invoke-BundledNode -Arguments @('packages/daemon/scripts/check-pi.mjs')
-        Invoke-BundledNode -Arguments @('packages/daemon/scripts/check-durable.mjs')
         # Resolve PM2 without starting its daemon during install/CI.
         Invoke-BundledNode -Arguments @('scripts/windows/check-pm2.cjs')
         return

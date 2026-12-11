@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DecisionPolicy } from '../src/decisions.mjs';
 import { Harness } from '../src/harness.mjs';
+import { MessageInbox } from '../src/inbox.mjs';
 import { Store } from '../src/store.mjs';
 import { chatEvent, mailEvent } from './event-fixture.mjs';
 
@@ -50,6 +51,7 @@ function setup(t, { runtime = 'codex', decisionReminderLimit = undefined, notify
     const due = timers.filter((timer) => !timer.cleared && !timer.fired);
     for (const timer of due) { timer.fired = true; timer.fn(); }
     await harness.ingressBarrier;
+    await Promise.all([...policy.pending.values()].map((entry) => entry.delivery));
     harness.flushBufferedIngress();
     return due.length;
   };
@@ -57,18 +59,71 @@ function setup(t, { runtime = 'codex', decisionReminderLimit = undefined, notify
   const turn = async (inboundSeqs) => {
     policy.onTurnSucceeded({ inboundSeqs });
     await harness.ingressBarrier;
+    await Promise.all([...policy.pending.values()].map((entry) => entry.delivery));
     // A group line waits out the burst window otherwise.
     harness.flushBufferedIngress();
   };
   const stopped = async (inboundSeqs) => {
     policy.onTurnStopped({ inboundSeqs });
     await harness.ingressBarrier;
+    await Promise.all([...policy.pending.values()].map((entry) => entry.delivery));
     harness.flushBufferedIngress();
   };
   return { store, policy, submitted, activities, logs, state, timers, ingest, silence, deliver, fire, settlement, turn, stopped };
 }
 
 describe('turn-end decision settlement', () => {
+  it('does not show or charge a reminder whose input is decided while it waits behind other inputs', async (t) => {
+    const { policy, submitted, activities, ingest, silence } = setup(t);
+    let release;
+    const preparing = new Promise((resolve) => { release = resolve; });
+    // Another input still being prepared holds the ingress barrier.
+    policy.harness.enqueueIngress(() => preparing);
+    const row = ingest({ messageId: 'om_lateReminder123' });
+    policy.onTurnSucceeded({ inboundSeqs: [row.seq] });
+    silence(row);
+    release();
+    await policy.pending.get(row.seq).delivery;
+    assert.equal(submitted.length, 0);
+    assert.deepEqual(activities, []);
+    policy.stop();
+  });
+
+  it('does not duplicate a waiting turn-end reminder when the stale timer fires', async (t) => {
+    const { store, policy, activities, ingest, turn, fire } = setup(t);
+    const inbox = new MessageInbox({
+      db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) },
+      capabilities: () => ({ agentTools: 'core' }),
+    });
+    policy.harness.inbox = inbox;
+    t.after(() => { policy.stop(); inbox.stop(); });
+    const row = ingest({ messageId: 'om_beforeTimer123' });
+    await turn([row.seq]);
+    policy.onStaleDecision({ seq: row.seq });
+    await fire();
+    assert.equal(inbox.size, 1);
+    assert.deepEqual(activities.map(({ status }) => status), ['NUDGED']);
+  });
+
+  it('waits for a timer reminder still in the inbox instead of recording its input missing', async (t) => {
+    const { store, policy, activities, ingest, turn, fire } = setup(t, { decisionReminderLimit: 0 });
+    const runtime = {
+      snapshot: () => ({ work: { turnInProgress: true } }),
+      submit: () => ({ accepted: true }),
+    };
+    const inbox = new MessageInbox({ db: store.db, runtime, capabilities: () => ({ agentTools: 'core' }) });
+    policy.harness.inbox = inbox;
+    t.after(() => inbox.stop());
+    const row = ingest({ messageId: 'om_queuedTimer12' });
+    policy.onStaleDecision({ seq: row.seq });
+    await fire();
+    // The turn that held the input ends while its one reminder still waits.
+    await turn([row.seq]);
+    assert.equal(inbox.size, 1);
+    assert.equal(store.decisionOutcome(row.seq), null);
+    assert.deepEqual(activities.map(({ status }) => status), ['NUDGED']);
+  });
+
   it('leaves a decided input alone', async (t) => {
     const { activities, submitted, ingest, silence, settlement, turn } = setup(t);
     const row = ingest({ messageId: 'om_decided123456' });
@@ -91,7 +146,7 @@ describe('turn-end decision settlement', () => {
     for (const [index, item] of submitted.entries()) {
       assert.equal(item.seq, row.seq);
       assert.equal(item.receiptId, undefined);
-      assert.match(item.text, /^\[chat=oc_p2p12345678 source=lark chat_type=p2p msg=om_forgot1234567 event=message:om_forgot1234567 time=\S+ from=\S+ undecided=1\] hello$/);
+      assert.match(item.text, /^\[chat=oc_p2p12345678 source=lark chat_type=p2p message_id=om_forgot1234567 event=message:om_forgot1234567 time=\S+ from=\S+ undecided=1\] hello$/);
       assert.equal(logs.filter((line) => line.message === 'decision_nudged')[index].reminder, index + 1);
     }
     assert.doesNotMatch(JSON.stringify(logs), /oc_p2p|om_forgot/);
@@ -180,7 +235,7 @@ describe('turn-end decision settlement', () => {
     // The timer reminds, mid-turn, with the input's seq.
     assert.equal(await fire(), 1);
     assert.deepEqual(activities.slice(1).map(({ status, inboundSeq }) => [status, inboundSeq]), [['NUDGED', held.seq]]);
-    assert.match(submitted.at(-1).text, /msg=om_heldA12345678 [^\]]* undecided=1\]/);
+    assert.match(submitted.at(-1).text, /message_id=om_heldA12345678 [^\]]* undecided=1\]/);
     assert.equal(submitted.at(-1).seq, held.seq);
     // Then the shared turn-end steps: two more reminders, then MISSING.
     await turn([held.seq]);
@@ -232,10 +287,10 @@ describe('turn-end decision settlement', () => {
     const mail = store.ingest(mailEvent({ uid: 7 })).inbound;
     await turn([card.seq, quote.seq, group.seq, mail.seq]);
     assert.deepEqual(activities.map(({ inboundSeq }) => inboundSeq), [card.seq, quote.seq, group.seq]);
-    const line = (messageId) => submitted.find((item) => item.text.includes(` msg=${messageId} `)).text;
+    const line = (messageId) => submitted.find((item) => item.text.includes(` message_id=${messageId} `)).text;
     assert.match(line('om_quoteMe123456'), / reply_to=me undecided=1\]/);
     assert.match(line('ca_answer1234567'), / reply_to=me undecided=1\]/);
-    assert.match(line('om_ambient123456'), /msg=om_ambient123456 [^\]]* undecided=1\]/);
+    assert.match(line('om_ambient123456'), /message_id=om_ambient123456 [^\]]* undecided=1\]/);
     assert.deepEqual([settlement().expected_unsettled, settlement().optional_unsettled, settlement().nudged], [3, 1, 3]);
   });
 
@@ -251,12 +306,7 @@ describe('turn-end decision settlement', () => {
     assert.deepEqual(activities.map(({ status, inboundSeq }) => [status, inboundSeq]), [['NUDGED', asked.seq]]);
   });
 
-  it('does nothing for Volc or while the daemon stops', async (t) => {
-    const volc = setup(t, { runtime: 'volc' });
-    const row = volc.ingest({ messageId: 'om_volc12345678' });
-    await volc.turn([row.seq]);
-    assert.deepEqual([volc.activities, volc.submitted, volc.logs], [[], [], []]);
-
+  it('does nothing while the daemon stops', async (t) => {
     const stopping = setup(t);
     stopping.state.stopping = true;
     const other = stopping.ingest({ messageId: 'om_stopping123456' });
@@ -290,7 +340,7 @@ describe('loop-stopped turn recovery', () => {
     // settled it.
     await stopped([looped.seq, waiting.seq, older.seq, mail.seq]);
     assert.deepEqual(submitted.map((item) => item.seq), [waiting.seq, older.seq, mail.seq]);
-    assert.match(submitted[0].text, /msg=om_waiting123456 event=message:om_waiting123456 [^\]]* undecided=1\] hello$/);
+    assert.match(submitted[0].text, /message_id=om_waiting123456 event=message:om_waiting123456 [^\]]* undecided=1\] hello$/);
     assert.deepEqual(logs.filter((line) => line.message === 'stopped_turn_settlement').at(-1),
       { message: 'stopped_turn_settlement', decided: 1, redelivered: 3, missing: 0 });
     assert.deepEqual(activities.map(({ status, inboundSeq, metadata }) => [status, inboundSeq, metadata.expectation]),
@@ -304,15 +354,15 @@ describe('loop-stopped turn recovery', () => {
     assert.deepEqual(activities.at(-1).status, 'MISSING');
   });
 
-  it('brings a line back untagged on Volc, which has no stay_silent and whose turn ends check nothing', async (t) => {
-    const { submitted, ingest, turn, stopped } = setup(t, { runtime: 'volc' });
-    const row = ingest({ messageId: 'om_plain12345678', chatId: 'oc_plain1234567' });
-    await turn([row.seq]);
-    assert.deepEqual(submitted, [], 'no reminder after a normal turn');
+  it('clears an armed stale timer on loop-stop recovery instead of firing a duplicate', async (t) => {
+    const { policy, submitted, ingest, stopped, fire } = setup(t);
+    const row = ingest({ messageId: 'om_staleThenStop1' });
+    policy.onStaleDecision({ seq: row.seq });
     await stopped([row.seq]);
     assert.equal(submitted.length, 1);
-    assert.equal(submitted[0].seq, row.seq);
-    assert.doesNotMatch(submitted[0].text, /undecided=/);
+    // The timer the held reply armed does not show it a second time.
+    assert.equal(await fire(), 0);
+    assert.equal(submitted.length, 1);
   });
 });
 

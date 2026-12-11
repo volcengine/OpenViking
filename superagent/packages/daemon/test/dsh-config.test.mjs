@@ -3,7 +3,7 @@
 
 // The DSH configuration surface, end to end: what the daemon reads for DSH
 // (config.mjs) and how those variables travel through the deployment manifest
-// and the pm2/updater environments (deployment-config.cjs). DSH owns its model
+// and the pm2/console environments (deployment-config.cjs). DSH owns its model
 // configuration, so the only daemon-side DSH settings are the binary path and
 // the start-up reasoning effort.
 
@@ -185,7 +185,7 @@ describe('how the DSH variables travel through deployment', () => {
       applyDeploymentDaemonEnv(env, deployment, sourceEnv);
       assert.equal(env.DSH_BIN, '/opt/dsh-from-shell');
       assert.equal(env.OV_SUPERAGENT_DSH_EFFORT, 'xhigh');
-      // The same rule for the updater's own process environment.
+      // The same rule for the console's own process environment.
       const overrides = deploymentDaemonEnvOverrides(sourceEnv);
       assert.equal(overrides.DSH_BIN, '/opt/dsh-from-shell');
       assert.equal(overrides.OV_SUPERAGENT_DSH_EFFORT, 'xhigh');

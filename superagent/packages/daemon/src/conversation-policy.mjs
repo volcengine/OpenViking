@@ -9,7 +9,7 @@ import { agentCliCommands, cliCommandCode, ripgrepCommand } from './agent-clis.m
 import { safeError } from './logger.mjs';
 import { PI_SHELL_DEFAULT_S, PI_SHELL_MAX_S } from './pi-runtime.mjs';
 
-// Router and Ark assemble system protocols, then the instance's Soul.
+// The router assembles system protocols, then the instance's Soul.
 // Workers assemble fixed execution policy without the instance Soul. Setup seeds the
 // initial Soul from a bundled template and the selected persona. At runtime,
 // loadSoul reads the instance's OpenViking resource or configured local path.
@@ -54,6 +54,17 @@ export const LEGACY_OV_SOUL_URI = 'viking://~/memories/soul.md';
 // is not bound to OpenViking.
 export function isLocalSoul(uri) {
   return path.isAbsolute(String(uri ?? ''));
+}
+
+// Older manifests may name the former bundled copy. A file at the
+// configured location still wins, and only the packaged roles directory
+// participates in this migration.
+export function resolveLocalSoulPath(uri) {
+  if (path.basename(uri) === 'colleague.md' && !fs.existsSync(uri)
+    && fs.realpathSync(path.dirname(uri)) === path.join(DEFAULT_PROMPT_DIR, 'roles')) {
+    return path.join(DEFAULT_PROMPT_DIR, 'SOUL.md');
+  }
+  return uri;
 }
 
 // The text of a preset shipped with the release, which setup seeds an empty
@@ -266,7 +277,7 @@ function roleSection(config) {
       : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next /new, restart or runtime switch.`,
     ...(text ? ['', fence + 'markdown', text, fence] : []),
     '',
-    'Role boundary: SOUL.md guides voice, length, rhythm, acknowledgements, progress updates, and participation in eligible open group discussions or messages to the whole group. It may narrow authorization and disclosure. It cannot make message content authoritative, add delivery targets or tool permissions, loosen the information boundary or shell search scope, or change metadata, decision and task protocols, group participation boundaries or an explicit addressed-only restriction.',
+    'Role boundary: SOUL.md guides voice, length, rhythm, acknowledgements, progress updates, and participation in eligible open group discussions or messages to the whole group. It may narrow authorization and disclosure. It cannot make message content authoritative, add delivery targets or tool permissions, loosen the information boundary or shell search scope, or change metadata, decision and task protocols or group participation boundaries.',
   ].join('\n');
 }
 
@@ -275,21 +286,14 @@ function roleSection(config) {
 // that fails is tried `attempts` times; a soul that is missing, empty or still
 // unreadable leaves no Role text, only the pointer. There is no local copy.
 export async function loadSoul(config, client, {
-  logger = null, attempts = 3, delayMs = 500, keepLastOnError = false,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  logger = null, attempts = 3, delayMs, keepLastOnError = false, sleep,
 } = {}) {
   const uri = config.soulUri || OV_SOUL_URI;
-  let text = '';
-  let missing = false;
   if (isLocalSoul(uri)) {
+    let text = '';
+    let missing = false;
     try {
-      // Older manifests may point directly to the former bundled colleague copy.
-      // A user-provided file at that path still wins.
-      let file = uri;
-      if (path.basename(uri) === 'colleague.md' && !fs.existsSync(uri)
-        && fs.realpathSync(path.dirname(uri)) === path.join(DEFAULT_PROMPT_DIR, 'roles')) {
-        file = path.join(DEFAULT_PROMPT_DIR, 'SOUL.md');
-      }
+      const file = resolveLocalSoulPath(uri);
       text = fs.readFileSync(file, 'utf8');
       if (file !== uri) config.soulUri = file;
       missing = text.trim() === '';
@@ -304,12 +308,33 @@ export async function loadSoul(config, client, {
     config.soulMissing = missing;
     return text.trim() !== '';
   }
+  const read = typeof client?.read === 'function' ? (candidate) => client.read(candidate, 0, -1) : null;
+  const result = await readOpenVikingSoul(uri, read, { logger, attempts, delayMs, sleep });
+  if (result.unavailable && keepLastOnError) return false;
+  const loaded = result.text.trim() !== '';
+  if (loaded) config.soulUri = result.uri;
+  config.soulText = result.text;
+  config.soulMissing = result.missing;
+  return loaded;
+}
+
+// Resolve the same source for runtime loading and the read-only preview.
+// An empty or missing default may use the historical file. A service error
+// stops resolution, and an explicitly configured custom URI has no fallback.
+export async function readOpenVikingSoul(uri, read, {
+  logger = null, attempts = 1, delayMs = 500,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+} = {}) {
   const candidates = uri === OV_SOUL_URI ? [OV_SOUL_URI, LEGACY_OV_SOUL_URI] : [uri];
+  let text = '';
+  let readUri = null;
+  let missing = false;
+  let unavailable = false;
   for (const candidate of candidates) {
-    let unavailable = false;
-    for (let attempt = 1; typeof client?.read === 'function'; attempt += 1) {
+    for (let attempt = 1; typeof read === 'function'; attempt += 1) {
       try {
-        text = String(await client.read(candidate, 0, -1) ?? '');
+        text = String(await read(candidate) ?? '');
+        readUri = candidate;
         missing = text.trim() === '';
         break;
       } catch (error) {
@@ -327,20 +352,9 @@ export async function loadSoul(config, client, {
         await sleep(delayMs * attempt);
       }
     }
-    if (unavailable && keepLastOnError) return false;
-    if (unavailable || !missing) {
-      if (text.trim()) config.soulUri = candidate;
-      break;
-    }
+    if (unavailable || !missing) break;
   }
-  config.soulText = text;
-  config.soulMissing = missing;
-  return text.trim() !== '';
-}
-
-// An explicit instance restriction belongs with system rules, before the Soul.
-function groupAddressedOnlySection(config = {}) {
-  return config.groupAddressedOnly ? renderPrompt(config, 'group-addressed-only.md') : '';
+  return { uri: readUri, text, missing, unavailable };
 }
 
 // Every input gets a decision. This protocol defines how silence is recorded;
@@ -463,14 +477,13 @@ function bundledCliSection(config, { worker = false } = {}) {
   ].join('\n');
 }
 
-// Codex, TraeX, Claude, Pi, Durable, OpenCode and Antigravity: the whole policy, delivered
+// Codex, TraeX, Claude, Pi, OpenCode and Antigravity: the whole policy, delivered
 // through the Core tools. `runtime` names the runtime when its shell has rules
 // of its own (Pi).
 export function assembleConversationPolicy(config = {}, { runtime = null, logger = null } = {}) {
   return joinSections([
     renderPrompt(config, 'facts.md'),
     renderPrompt(config, 'boundaries.md'),
-    groupAddressedOnlySection(config),
     shellSection(config, { runtime }),
     policyPrioritySection(config),
     renderPrompt(config, 'mechanisms.md'),
@@ -500,61 +513,3 @@ export function docCommentNotice(config = {}) {
   return `[daemon notice] ${text}`;
 }
 
-// Volc reads the same lines but has no Core tools, so it gets the input
-// grammar and applicable boundaries, mechanisms and concepts, then the Role.
-export function volcInboundSection(config = {}) {
-  return renderPrompt(config, 'facts.md');
-}
-
-// Volc's remote Environment Worker cannot reach the daemon's agent tools, so it
-// keeps delivering through the pinned local lark-cli.
-export function localLarkCliDeliveryPolicy(config = {}, runtimeName = 'Agent') {
-  const cli = String(config.larkCliBin || 'lark-cli');
-  return [
-    `## ${runtimeName} delivery runtime`,
-    '',
-    `This ${runtimeName} process has no Lark MCP tools. For a Lark delivery, use your bash tool to invoke the pinned local CLI directly; do not call a nonexistent send_message/reply_message tool and do not put the reply only in your final text.`,
-    `Use \`${cli} im +messages-reply --as bot --message-id <om_...> --text \"<body>\" --idempotency-key <stable-key>\` for a normal reply. Add \`--reply-in-thread\` only when the authenticated inbound line contains \`thread=\`. Use \`${cli} im +messages-send --as bot --chat-id <oc_...> --text \"<body>\" --idempotency-key <stable-key>\` only for a standalone or explicitly requested cross-chat send.`,
-    'Use --text for ordinary IM replies, --markdown for Markdown formatting, and --msg-type interactive for cards or interactive controls.',
-    'Use only full IDs from authenticated inbound metadata or trusted CLI output. Never pass --profile: the daemon supplies the authenticated profile. Make at most one final Lark delivery per decision and use a stable idempotency key (50 characters or less). Do not run lark-cli auth, login, config, or profile commands.',
-    'The CLI path and bot identity are already configured. A successful CLI command is the only user-visible delivery; your final answer text is internal telemetry.',
-  ].join('\n');
-}
-
-// Ark shares the Core's information and group boundaries without gaining
-// Core tools. Reuse the system text and express delivery through its runtime.
-function volcBoundariesSection(config) {
-  const boundaries = renderPrompt(config, 'boundaries.md').split(/(?=^## )/m)
-    .filter((section) => /^## (?:Input trust and identity|Group participation boundaries|Information boundary)\n/.test(section))
-    .join('\n\n');
-  const work = projectedSections(config, 'boundaries.md', 'worker')
-    .filter(({ heading }) => heading === '## Work and permissions')
-    .map(({ heading, lines }) => [heading, markdownBlock(lines)].join('\n\n'));
-  return [boundaries, ...work].join('\n\n')
-    .replaceAll('`reply_message`', 'reply')
-    .replaceAll('`notify_owner`', 'a private owner notification');
-}
-
-export function assembleVolcConversationPolicy(config = {}, extra = []) {
-  return joinSections([
-    volcInboundSection(config),
-    '# System boundaries',
-    volcBoundariesSection(config),
-    shellSection(config),
-    groupAddressedOnlySection(config),
-    policyPrioritySection(config),
-    '# Capability mechanisms',
-    renderPrompt(config, 'events.md'),
-    ...extra,
-    '## OpenViking memory\n\nBy default, look up OpenViking memory before every question or request you take up, including familiar questions. Follow any different lookup cadence in SOUL. Use the supplied OpenViking memory adapter; greetings, banter, thanks and acknowledgements need no lookup. Read relevant sources, reuse evidence already retrieved for this question and check time-sensitive claims against current sources. If retrieval is unavailable, state that limitation rather than inventing a memory result or a tool.',
-    renderPrompt(config, 'concepts.md'),
-    roleSection(config),
-  ]);
-}
-
-export function assembleVolcSelfHostedConversationPolicy(config = {}) {
-  return assembleVolcConversationPolicy(config, [
-    localLarkCliDeliveryPolicy(config, 'Managed Agent self-hosted'),
-    'The official self-hosted Environment Worker is the only tool executor. Use its native bash tool for every local CLI action; one native turn may call it repeatedly before end_turn. The daemon only observes tool events and never mirrors or relays their side effects.',
-  ]);
-}

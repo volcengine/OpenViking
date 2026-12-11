@@ -4,6 +4,7 @@
 
 import { localSocketPath, supportsFileModes } from './platform/index.mjs';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,7 @@ import { bundledLarkCli } from './lark-cli-bin.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
+import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
@@ -25,6 +27,7 @@ const manifestDirEnv = (name, value) => (MANIFEST_DIR_ENV.includes(name) && Stri
   ? path.posix.resolve(value) : path.resolve(value));
 
 const sourceDir = path.dirname(fileURLToPath(import.meta.url));
+const { LISTEN_JUDGE_APIS } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 // TraeX installs under any of these names; without a configured binary, use
 // the first one on PATH.
@@ -172,6 +175,25 @@ function externalConnectorsEnv() {
   }));
 }
 
+// agents[].listenJudge, as the manifest loader passes it with its defaults
+// applied: the backend the `smart` listen level asks, with its key read from
+// the process environment, where secrets.env puts it. null without one.
+function listenJudgeEnv() {
+  const raw = process.env.OV_SUPERAGENT_LISTEN_JUDGE_JSON;
+  if (raw === undefined || raw === '') return null;
+  let value = null;
+  try { value = JSON.parse(raw); } catch {}
+  const { api, model, baseUrl, threshold, apiKeyEnv, body } = value ?? {};
+  if (!Object.hasOwn(LISTEN_JUDGE_APIS, api ?? '') || typeof model !== 'string' || !model
+    || !/^https?:\/\//.test(baseUrl ?? '') || !(threshold > 0 && threshold <= 1) || !/^[A-Z][A-Z0-9_]*$/.test(apiKeyEnv ?? '')
+    || (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body)))) {
+    throw new Error('OV_SUPERAGENT_LISTEN_JUDGE_JSON is invalid');
+  }
+  const apiKey = (process.env[apiKeyEnv] ?? '').trim();
+  if (!apiKey) throw new Error(`listenJudge needs ${apiKeyEnv}: set it in secrets.env or the environment`);
+  return Object.freeze({ api, model, baseUrl, threshold, apiKey, ...(body ? { body } : {}) });
+}
+
 function assertLoopbackHost(host) {
   if (!['127.0.0.1', '::1', 'localhost'].includes(host)) {
     throw new Error('OV_SUPERAGENT_HOST must be a loopback address');
@@ -229,7 +251,11 @@ export function getConfig() {
   const dataDir = manifestDirEnv('OV_SUPERAGENT_DATA_DIR', configuredDataDir);
   const primaryRuntime = process.env.OV_SUPERAGENT_PRIMARY_RUNTIME
     ? enumEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', '', RUNTIME_IDS) : '';
-  const fallbackRuntime = enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', 'codex', RUNTIME_IDS);
+  // No backup unless one is configured: switching spends another runtime's
+  // quota, often another account's, so by default the owner chooses
+  // (FailurePolicy tells them how).
+  const fallbackRuntime = process.env.OV_SUPERAGENT_FALLBACK_RUNTIME
+    ? enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', '', RUNTIME_IDS) : '';
   const configuredTempDir = (process.env.OV_SUPERAGENT_TEMP_DIR ?? '').trim();
   if (configuredTempDir && !path.isAbsolute(configuredTempDir)) {
     throw new Error('OV_SUPERAGENT_TEMP_DIR must be an absolute path');
@@ -265,6 +291,7 @@ export function getConfig() {
   if (pathsOverlap(workspace, dataDir)) {
     throw new Error('OV_SUPERAGENT_WORKSPACE must not overlap OV_SUPERAGENT_DATA_DIR');
   }
+  const qoderSite = enumEnv('OV_SUPERAGENT_QODER_SITE', 'cn', ['cn', 'global']);
   const dshHomeMode = enumEnv('OV_SUPERAGENT_DSH_HOME_MODE', 'isolated', ['isolated', 'shared']);
   const dshSkillRoots = jsonStringArrayEnv('OV_SUPERAGENT_DSH_SKILL_ROOTS', defaultDshSkillRoots(dshHomeMode));
   const allowedDshSkillRoots = new Set(dshSkillRootChoices(dshHomeMode));
@@ -280,15 +307,6 @@ export function getConfig() {
   // of the agent workspace too. Bare command names keep their PATH semantics.
   const cliBin = (value) => (value?.includes('/') || value?.includes(path.sep))
     ? path.resolve(projectDir, value) : value;
-  const volcBaseUrl = (process.env.OV_SUPERAGENT_VOLC_BASE_URL
-    || 'https://ark.cn-beijing.volces.com/api/v3').replace(/\/+$/, '');
-  let parsedVolcBaseUrl;
-  try { parsedVolcBaseUrl = new URL(volcBaseUrl); } catch {
-    throw new Error('OV_SUPERAGENT_VOLC_BASE_URL must be a valid HTTPS URL');
-  }
-  if (parsedVolcBaseUrl.protocol !== 'https:') {
-    throw new Error('OV_SUPERAGENT_VOLC_BASE_URL must be a valid HTTPS URL');
-  }
 
   return {
     projectDir,
@@ -299,9 +317,16 @@ export function getConfig() {
     workspace,
     promptDir,
     soulUri: soulUriEnv(),
-    // agents[].groupAddressedOnly: in groups, speak only when addressed,
-    // whatever the Role says. Off, the policy is what it was without it.
+    // Which group lines wake the agent, per chat (listen-config.mjs).
+    listenFile: path.join(dataDir, 'listen.json'),
+    // agents[].groupAddressedOnly, legacy: when on, the daemon writes
+    // "*": "mention" into a listen.json without "*" at start. Setup moves it
+    // into listen.json.
+    // TODO(2027-03-01): Remove no later than this date, with the manifest field.
     groupAddressedOnly: boolEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', false),
+    // { api, model, baseUrl, threshold, apiKey } or null; listen.json may use
+    // `smart` only with one.
+    listenJudge: listenJudgeEnv(),
     openVikingConfigPath: (process.env.OPENVIKING_CLI_CONFIG_FILE || '').trim(),
     // Opt-in per instance (agents[].ovAutoRecall, config file only): besides
     // the preferences it always shows, the daemon runs one OV search per line
@@ -338,6 +363,12 @@ export function getConfig() {
     piBin: process.env.PI_BIN || managedPiBin(),
     opencodeBin: process.env.OPENCODE_BIN || 'opencode',
     agyBin: process.env.AGY_BIN || 'agy',
+    copilotBin: process.env.COPILOT_BIN || 'copilot',
+    droidBin: process.env.DROID_BIN || 'droid',
+    deerflowBin: process.env.DEERFLOW_BIN || 'deerflow',
+    deerflowPython: process.env.DEERFLOW_PYTHON || '',
+    deerflowConfig: process.env.DEERFLOW_CONFIG || process.env.DEER_FLOW_CONFIG_PATH || '',
+    deerflowExtensionsConfig: process.env.DEERFLOW_EXTENSIONS_CONFIG || process.env.DEER_FLOW_EXTENSIONS_CONFIG_PATH || '',
     initialModel: process.env.OV_SUPERAGENT_MODEL || '',
     primaryRuntime,
     fallbackRuntime,
@@ -352,18 +383,28 @@ export function getConfig() {
       'medium',
       ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     ),
-    // Durable harness (built-in @earendil-works/pi-durable host). The model is
-    // spoken as provider/modelId; the effort set matches pi-durable thinking
-    // levels.
-    durableModel: process.env.OV_SUPERAGENT_DURABLE_MODEL || '',
-    durableEffort: enumEnv(
-      'OV_SUPERAGENT_DURABLE_EFFORT',
-      'medium',
-      ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-    ),
     opencodeModel: process.env.OV_SUPERAGENT_OPENCODE_MODEL || '',
     agyModel: process.env.OV_SUPERAGENT_AGY_MODEL || '',
+    // Qoder CN by default (the package and the CLI are separate for Global);
+    // qoderConfigDir pins the CLI's config home.
+    qoderBin: process.env.QODER_BIN || process.env.QODERCLI_PATH || qoderDefaultCli({ qoderSite }),
+    qoderModel: process.env.OV_SUPERAGENT_QODER_MODEL || '',
+    qoderMcpConfig: process.env.OV_SUPERAGENT_QODER_MCP_CONFIG || '',
+    qoderSite,
+    qoderConfigDir: process.env[qoderConfigDirEnv({ qoderSite })] || '',
+    copilotModel: process.env.OV_SUPERAGENT_COPILOT_MODEL || '',
+    copilotEffort: enumEnv('OV_SUPERAGENT_COPILOT_EFFORT', 'medium', ['low', 'medium', 'high', 'xhigh', 'max']),
+    droidModel: process.env.OV_SUPERAGENT_DROID_MODEL || '',
+    droidEffort: enumEnv(
+      'OV_SUPERAGENT_DROID_EFFORT',
+      'medium',
+      ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    ),
+    deerflowModel: process.env.OV_SUPERAGENT_DEERFLOW_MODEL || '',
+    deerflowEffort: enumEnv('OV_SUPERAGENT_DEERFLOW_EFFORT', '', ['', 'minimal', 'low', 'medium', 'high']),
+    deerflowSubagents: boolEnv('OV_SUPERAGENT_DEERFLOW_SUBAGENTS', false),
     dshBin: process.env.DSH_BIN || 'dsh',
+    dshVersion: process.env.OV_SUPERAGENT_DSH_VERSION || null,
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     // Model routes are DSH's own settings document, not a daemon setting and not
@@ -384,28 +425,15 @@ export function getConfig() {
     // while an unpack and a second instance start at the same time. A start that
     // times out fails the daemon, so the bound is adjustable.
     dshStartTimeoutMs: intEnv('OV_SUPERAGENT_DSH_START_TIMEOUT_MS', 30_000, { min: 1_000 }),
-    volcApiKey: process.env.ARK_API_KEY || '',
-    volcSessionId: process.env.OV_SUPERAGENT_VOLC_SESSION_ID
-      || process.env.ARK_SESSION_ID
-      || process.env.SESSION_ID
-      || '',
-    volcEnvironmentId: (process.env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID || '').trim(),
-    volcBaseUrl,
-    volcRequestTimeoutMs: intEnv('OV_SUPERAGENT_VOLC_REQUEST_TIMEOUT_MS', 30_000, {
-      min: 1_000,
-      max: 300_000,
-    }),
-    volcStreamIdleTimeoutMs: intEnv('OV_SUPERAGENT_VOLC_STREAM_IDLE_TIMEOUT_MS', 900_000, {
-      min: 30_000,
-      max: 3_600_000,
-    }),
-    // Only Codex uses the legacy model default; other backends keep their own
-    // saved/configured model and effort unless explicitly overridden.
-    fallbackModel: process.env.FALLBACK_MODEL || (fallbackRuntime === 'codex' ? 'gpt-5.6-sol' : ''),
+    // Every backup, Codex included, keeps its own saved/configured model and
+    // effort unless explicitly overridden (notices.mjs tryModelFallback).
+    fallbackModel: process.env.FALLBACK_MODEL || '',
     host,
     port: intEnv('OV_SUPERAGENT_PORT', 3738, { min: 1, max: 65535 }),
     httpEnabled: boolEnv('OV_SUPERAGENT_HTTP_ENABLED', true),
     logLevel: enumEnv('OV_SUPERAGENT_LOG_LEVEL', 'info', ['debug', 'info', 'warn', 'error']),
+    // Debugging only: every protocol frame of an engine runtime, prompts included (runtime/engine.mjs).
+    runtimeTraceFile: (process.env.OV_SUPERAGENT_RUNTIME_TRACE ?? '').trim(),
     profile: daemonProfile || cliProfile,
     ignoredSenderIds: csvEnv('OV_SUPERAGENT_IGNORED_SENDER_IDS'),
     sendTimeoutMs: intEnv('OV_SUPERAGENT_SEND_TIMEOUT_MS', 30_000, { min: 1_000 }),
@@ -438,6 +466,10 @@ export function getConfig() {
     // the main session hands longer work to (tasks.mjs), and is the default.
     // Read at start only.
     scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'workers', ['legacy', 'inbox', 'workers']),
+    // agents[].taskWorkerChoice: with the workers scheduler, whether the router
+    // may ask a task's own runtime, model and effort (task_create). Off, they
+    // are not in the tool at all, and the workers' settings decide.
+    taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', false),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
     // RESERVED_SLOTS these defaults must equal; worker-settings.mjs

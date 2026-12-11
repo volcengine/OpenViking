@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { managedDshBin } from '../../../managed-dsh.cjs';
+
 // The writing half of `ovsa dsh model`: everything that spawns DSH or touches a
 // file on disk.
 //
@@ -62,7 +64,8 @@ export function storedCredentialRefs(agent, env = process.env) {
 // merged into the child: the daemon applies that env to itself, never to the DSH
 // process, and a second source here would edit a document with a binary the
 // instance does not run.
-export function dshBin(env, deployment) {
+export function dshBin(env, deployment, agent) {
+  if (agent?.dshVersion) return managedDshBin(agent.dshVersion, env);
   for (const candidate of [env.DSH_BIN, deployment?.env?.DSH_BIN]) {
     const value = text(candidate);
     if (value) return value;
@@ -77,7 +80,7 @@ export function withControl({ agent, deployment, env }, run) {
     dataDir: agent.dataDir,
     dshHomeMode: agent.dshHomeMode,
     homeDir: dshHostHome(env),
-    bin: dshBin(env, deployment),
+    bin: dshBin(env, deployment, agent),
     env,
   }, run);
 }

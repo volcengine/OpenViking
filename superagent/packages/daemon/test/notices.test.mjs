@@ -3,14 +3,19 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { AgentRuntime } from '../src/agent-runtime.mjs';
 import { createLogger } from '../src/logger.mjs';
 import { FailurePolicy } from '../src/notices.mjs';
+import { classifyModelError } from '../src/runtime-catalog.mjs';
 import { mentionTarget as mentionTargetOf } from '../src/runtime-input.mjs';
+import { Store } from '../src/store.mjs';
 import { chatEvent } from './event-fixture.mjs';
+import { fakeRuntime } from './helpers/fake-runtime.mjs';
 
 describe('automatic claude fallback', () => {
-  function makeFallbackPolicy({ runtime = 'claude', setModelError = null, fallbackModel } = {}) {
+  function makeFallbackPolicy({ runtime = 'claude', setModelError = null, fallbackModel, appliedModel, ownerNoticeFails = 0 } = {}) {
     const calls = [];
+    const requests = [];
     const delivered = [];
     const replies = [];
     const ownerNotices = [];
@@ -21,9 +26,11 @@ describe('automatic claude fallback', () => {
         assert.equal(request.kind, 'select-runtime');
         assert.equal(request.runtime, 'codex');
         calls.push(['setModel', request.model]);
+        requests.push(request);
         if (setModelError) throw setModelError;
         this.runtime = 'codex';
-        return { ok: true, runtimeChanged: true, runtime: 'codex', model: request.model };
+        // As AgentRuntime reports a switch: '' is the backup's own default.
+        return { ok: true, runtimeChanged: true, runtime: 'codex', model: appliedModel ?? request.model ?? '' };
       },
       submit(items) { delivered.push(items); return { accepted: true }; },
     };
@@ -39,22 +46,49 @@ describe('automatic claude fallback', () => {
         createTimeMs: Date.UTC(2026, 7, 7, 10, 0),
         mentions: [],
       },
+      2: {
+        seq: 2,
+        messageId: 'om_failed_234567',
+        chatId: 'oc_other123456',
+        threadId: 'omt_thread123456',
+        conversationKey: 'profile:tenant:oc_other123456:omt_thread123456',
+        senderId: 'ou_sender234567',
+        content: '在吗',
+        createTimeMs: Date.UTC(2026, 7, 7, 10, 1),
+        mentions: [],
+      },
+      3: {
+        seq: 3,
+        messageId: 'om_failed_345678',
+        chatId: 'oc_chat123456',
+        threadId: null,
+        conversationKey: 'profile:tenant:oc_chat123456:main',
+        senderId: 'ou_sender123456',
+        content: '还有这个',
+        createTimeMs: Date.UTC(2026, 7, 7, 10, 2),
+        mentions: [],
+      },
     };
+    let noticesToFail = ownerNoticeFails;
     const policy = new FailurePolicy({
-      config: fallbackModel === undefined ? { fallbackModel: 'gpt-5.6-sol' } : { fallbackModel },
+      config: { fallbackRuntime: 'codex', fallbackModel: fallbackModel === undefined ? 'gpt-5.6-sol' : fallbackModel },
       store: {
         getCognitionState: () => ({ runtime: agentRuntime.runtime }),
         inboundBySeq: (seq) => inboundRows[seq] ? chatEvent(inboundRows[seq]) : null,
       },
       actions: {
         async replyToEvent(event, text) { replies.push({ messageId: event.messageId, text }); return { ok: true }; },
-        async notifyOwnerForEvent(event, text) { ownerNotices.push({ messageId: event.messageId, text }); return { ok: true }; },
+        async notifyOwnerForEvent(event, text) {
+          if (noticesToFail > 0) { noticesToFail -= 1; return { ok: false, error: new Error('send failed') }; }
+          ownerNotices.push({ messageId: event.messageId, text });
+          return { ok: true };
+        },
       },
       logger: createLogger('error', { test: 'claude-fallback' }),
       runtime: agentRuntime,
       recordActivity(kind, fields) { activities.push({ kind, ...fields }); return true; },
     });
-    return { policy, agentRuntime, calls, delivered, replies, ownerNotices, activities };
+    return { policy, agentRuntime, calls, requests, delivered, replies, ownerNotices, activities };
   }
 
   it('hard-switches to the fallback model, notifies only the owner, and retries the failed turn', async () => {
@@ -72,16 +106,71 @@ describe('automatic claude fallback', () => {
     assert.match(ownerNotices[0].text, /受影响消息/);
     assert.equal(delivered.length, 1);
     assert.equal(delivered[0][0].seq, 1);
-    assert.match(delivered[0][0].text, /^\[chat=oc_chat123456 source=lark chat_type=p2p msg=om_failed_123456 .*\] 帮我看下这个$/);
+    assert.match(delivered[0][0].text, /^\[chat=oc_chat123456 source=lark chat_type=p2p message_id=om_failed_123456 .*\] 帮我看下这个$/);
     const fallback = activities.find((entry) => entry.kind === 'agent.fallback');
     assert.equal(fallback.status, 'SWITCHED');
     assert.equal(fallback.metadata.model, 'gpt-5.6-sol');
   });
 
-  it('honours FALLBACK_MODEL from config', async () => {
-    const { policy, calls } = makeFallbackPolicy({ fallbackModel: 'gpt-6-luna' });
+  it('honours FALLBACK_MODEL from config as a preference the live catalogue may overrule', async () => {
+    const { policy, calls, requests } = makeFallbackPolicy({ fallbackModel: 'gpt-6-luna' });
     await policy.onTurnFailed({ inboundSeqs: [1], error: 'boom' });
     assert.deepEqual(calls, [['setModel', 'gpt-6-luna']]);
+    assert.equal(requests[0].allowModelFallback, true);
+  });
+
+  it('names no backup model without FALLBACK_MODEL and reports what the backup started on', async () => {
+    const limit = "You've hit your weekly limit · resets 6pm (UTC)";
+    // The backup's own default: Codex reports no model, so the runtime is named.
+    const own = makeFallbackPolicy({ fallbackModel: '' });
+    assert.equal(await own.policy.onTurnFailed({ inboundSeqs: [1], error: limit }), true);
+    assert.equal(own.requests[0].model, undefined);
+    assert.equal(own.requests[0].allowModelFallback, true);
+    assert.match(own.ownerNotices[0].text, /^claude 运行异常，已自动切换到 codex 重试。claude 恢复前/);
+    // A model the backup saved earlier is the one it reports.
+    const saved = makeFallbackPolicy({ fallbackModel: '', appliedModel: 'gpt-6.2-sol' });
+    assert.equal(await saved.policy.onTurnFailed({ inboundSeqs: [1], error: limit }), true);
+    assert.match(saved.ownerNotices[0].text, /已自动切换到 gpt-6\.2-sol 重试/);
+    assert.equal(saved.activities.find((entry) => entry.kind === 'agent.fallback').metadata.model, 'gpt-6.2-sol');
+  });
+
+  it('names what the backup started on, not a FALLBACK_MODEL its catalogue turned down', async (t) => {
+    // The real coordinator: Codex no longer lists the configured model, so the
+    // switch starts Codex again on its own default, which reports no model.
+    const silent = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
+    const store = new Store(':memory:', silent);
+    store.initializeCognition('claude', 'old-authority');
+    const stages = [];
+    const runtime = new AgentRuntime({ workspace: '/tmp/superagent-test' }, store, silent, {
+      codexFactory: (options) => {
+        const agent = Object.assign(fakeRuntime('codex', options), {
+          async listModels() { return [{ id: 'gpt-6.2-sol', isDefault: true, efforts: ['medium'] }]; },
+        });
+        stages.push(agent);
+        return agent;
+      },
+    });
+    runtime.runtime = 'claude';
+    runtime.backend = Object.assign(fakeRuntime('claude'), { state: { connected: true, activeTurn: 0, queued: 0 } });
+    t.after(async () => { await runtime.stop(); store.close(); });
+    const failed = chatEvent({ seq: 1, messageId: 'om_failed_123456', chatId: 'oc_chat123456' });
+    const ownerNotices = [];
+    const activities = [];
+    const policy = new FailurePolicy({
+      config: { initialModel: 'claude:', fallbackRuntime: 'codex', fallbackModel: 'gpt-5.6-sol' },
+      store: { getCognitionState: () => store.getCognitionState(), inboundBySeq: (seq) => (seq === 1 ? failed : null) },
+      actions: { async notifyOwnerForEvent(event, text) { ownerNotices.push(text); return { ok: true }; } },
+      logger: silent,
+      runtime,
+      recordActivity(kind, fields) { activities.push({ kind, ...fields }); return true; },
+    });
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: "You've hit your 5-hour limit · resets 3pm" }), true);
+    assert.equal(runtime.runtime, 'codex');
+    assert.deepEqual(stages.map((agent) => agent.model), ['gpt-5.6-sol', '']);
+    assert.match(ownerNotices[0], /^claude 运行异常，已自动切换到 codex 重试（gpt-5\.6-sol 不可用）。/);
+    const fallback = activities.find((entry) => entry.kind === 'agent.fallback');
+    assert.equal(fallback.metadata.model, '');
+    assert.deepEqual(fallback.metadata.modelFallback, { from: 'gpt-5.6-sol', to: '' });
   });
 
   it('never falls back from the codex runtime and sends recoverable faults only to the owner', async () => {
@@ -94,6 +183,22 @@ describe('automatic claude fallback', () => {
     assert.equal(replies.length, 0);
     assert.equal(ownerNotices.length, 1);
     assert.match(ownerNotices[0].text, /quota exceeded/);
+  });
+
+  it('falls back on what the runtime reported of the model request, whatever the CLI made of it in words', async () => {
+    // A primary the owner chose: only a recoverable failure is retried elsewhere.
+    const onPi = () => { const made = makeFallbackPolicy({ runtime: 'pi' }); made.policy.onRuntimeSelected('pi'); return made; };
+    for (const error of ['API Error: Request rejected (429)', 'pi stop: error: 429: {"type":"rate_limit_error"}']) {
+      const unread = onPi();
+      await unread.policy.onTurnFailed({ inboundSeqs: [1], error });
+      assert.equal(unread.calls.length, 0, 'the words alone are not an outage the daemon knows');
+      const { policy, calls } = onPi();
+      assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error, modelError: classifyModelError({ message: error, status: 429 }) }), true);
+      assert.equal(calls.length, 1);
+    }
+    const denied = onPi();
+    await denied.policy.onTurnFailed({ inboundSeqs: [1], error: 'request failed', modelError: classifyModelError({ message: 'request failed', status: 401 }) });
+    assert.equal(denied.calls.length, 0, 'a refused key is not retried on another runtime');
   });
 
   it('attempts only one automatic fallback per cooldown window', async () => {
@@ -110,6 +215,31 @@ describe('automatic claude fallback', () => {
     policy.lastFallbackAtMs = Date.now() - 6 * 60 * 1_000;
     await policy.onTurnFailed({ inboundSeqs: [1], error: 'boom again' });
     assert.equal(calls.length, 2);
+    assert.equal(ownerNotices.length, 1, 'the owner was already told claude is down');
+  });
+
+  it('tells the owner about switches away from a primary once, until that primary serves a turn', async () => {
+    const { policy, agentRuntime, calls, ownerNotices, activities } = makeFallbackPolicy();
+    const limit = "You've hit your weekly limit · resets 6pm (UTC)";
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: limit }), true);
+    assert.equal(ownerNotices.length, 1);
+    assert.match(ownerNotices[0].text, /claude 恢复前，再次切换不另行通知/);
+    // The backup serving turns says nothing about claude.
+    policy.onTurnSucceeded();
+    // Each timed return finds claude still out of quota and switches again.
+    for (const seq of [2, 3]) {
+      agentRuntime.runtime = 'claude';
+      policy.lastFallbackAtMs = 0;
+      assert.equal(await policy.onTurnFailed({ inboundSeqs: [seq], error: limit }), true);
+    }
+    assert.equal(calls.length, 3);
+    assert.equal(ownerNotices.length, 1);
+    assert.equal(activities.filter((entry) => entry.kind === 'agent.fallback').at(-1).metadata.noticeMuted, true);
+    // claude serves a turn again: its next outage is news.
+    agentRuntime.runtime = 'claude';
+    policy.onTurnSucceeded();
+    policy.lastFallbackAtMs = 0;
+    await policy.onTurnFailed({ inboundSeqs: [1], error: limit });
     assert.equal(ownerNotices.length, 2);
   });
 
@@ -134,6 +264,98 @@ describe('automatic claude fallback', () => {
     assert.equal(replies.length, 0);
     assert.equal(ownerNotices.length, 1);
     assert.match(ownerNotices[0].text, /5-hour limit/);
+  });
+
+  it('tells the owner once per runtime while every input fails there, until a turn succeeds there', async () => {
+    const { policy, agentRuntime, ownerNotices, activities, replies } = makeFallbackPolicy({ runtime: 'codex' });
+    const limit = "You've hit your weekly limit · resets 6pm (UTC)";
+    // Two chats, one of them twice: the limit is the runtime's, not a chat's.
+    for (const seq of [1, 2, 3]) assert.equal(await policy.onTurnFailed({ inboundSeqs: [seq], error: limit }), false);
+    assert.equal(replies.length, 0);
+    assert.equal(ownerNotices.length, 1);
+    assert.match(ownerNotices[0].text, /^Runtime 处理失败，未向原用户暴露异常。codex 恢复前，后续失败不再逐条通知。\n异常：You've hit your weekly limit/);
+    const statuses = () => activities.filter((entry) => entry.kind === 'agent.failure_notice').map((entry) => entry.status);
+    assert.deepEqual(statuses(), ['NOTIFYING_OWNER', 'MUTED', 'MUTED']);
+    // Another runtime failing is news to the owner.
+    agentRuntime.runtime = 'pi';
+    await policy.onTurnFailed({ inboundSeqs: [1], error: limit });
+    assert.equal(ownerNotices.length, 2);
+    // pi serving a turn says nothing about codex.
+    policy.onTurnSucceeded();
+    agentRuntime.runtime = 'codex';
+    await policy.onTurnFailed({ inboundSeqs: [2], error: limit });
+    assert.equal(ownerNotices.length, 2);
+    // codex serving one ends its mute.
+    policy.onTurnSucceeded();
+    await policy.onTurnFailed({ inboundSeqs: [3], error: limit });
+    assert.equal(ownerNotices.length, 3);
+    // So does an operator's runtime choice.
+    policy.onRuntimeSelected('codex');
+    await policy.onTurnFailed({ inboundSeqs: [1], error: limit });
+    assert.equal(ownerNotices.length, 4);
+  });
+
+  it('keeps the primary muted while the backup serves turns between returns inside the cooldown', async () => {
+    // A return interval under the five-minute cooldown: each return finds claude
+    // still out of quota, and inside the cooldown no switch is attempted.
+    const { policy, agentRuntime, calls, ownerNotices, activities } = makeFallbackPolicy();
+    const limit = "You've hit your 5-hour limit · resets 3pm";
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: limit }), true);
+    policy.onTurnSucceeded();
+    agentRuntime.runtime = 'claude';
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [2], error: limit }), false);
+    assert.equal(ownerNotices.length, 2);
+    assert.match(ownerNotices[1].text, /^Runtime 处理失败，未向原用户暴露异常。claude 恢复前/);
+    // Past the cooldown claude fails over again, quietly, and codex serves turns.
+    policy.lastFallbackAtMs = 0;
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [3], error: limit }), true);
+    policy.onTurnSucceeded();
+    // The next early return: codex's turns said nothing about claude.
+    agentRuntime.runtime = 'claude';
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: limit }), false);
+    assert.equal(calls.length, 2);
+    assert.equal(ownerNotices.length, 2);
+    assert.deepEqual(activities.filter((entry) => entry.kind === 'agent.failure_notice').map((entry) => entry.status),
+      ['NOTIFYING_OWNER', 'MUTED']);
+    // claude serving a turn ends its mute.
+    policy.onTurnSucceeded();
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [2], error: limit }), false);
+    assert.equal(ownerNotices.length, 3);
+  });
+
+  it('reports a backup failing along with the primary once per outage of the primary', async () => {
+    const { policy, agentRuntime, ownerNotices } = makeFallbackPolicy();
+    const limit = "You've hit your weekly limit · resets 6pm (UTC)";
+    // claude runs out, and the retry fails on codex as well.
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: limit }), true);
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: limit }), false);
+    assert.equal(ownerNotices.length, 2);
+    assert.match(ownerNotices[1].text, /^Runtime 处理失败，未向原用户暴露异常。codex 恢复前/);
+    // A timed return in the same outage switches again: codex stays muted.
+    agentRuntime.runtime = 'claude';
+    policy.lastFallbackAtMs = 0;
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [2], error: limit }), true);
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [2], error: limit }), false);
+    assert.equal(ownerNotices.length, 2);
+    // claude recovers and serves a turn; codex, only a backup, serves none.
+    agentRuntime.runtime = 'claude';
+    policy.onTurnSucceeded();
+    // claude's next outage is news, and so is codex failing along with it.
+    policy.lastFallbackAtMs = 0;
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [3], error: limit }), true);
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [3], error: limit }), false);
+    assert.equal(ownerNotices.length, 4);
+  });
+
+  it('keeps the owner notice eligible while its delivery fails', async () => {
+    const { policy, ownerNotices, activities } = makeFallbackPolicy({ runtime: 'codex', ownerNoticeFails: 1 });
+    await policy.onTurnFailed({ inboundSeqs: [1], error: 'quota exceeded' });
+    await policy.onTurnFailed({ inboundSeqs: [2], error: 'quota exceeded' });
+    await policy.onTurnFailed({ inboundSeqs: [3], error: 'quota exceeded' });
+    assert.equal(ownerNotices.length, 1);
+    assert.equal(ownerNotices[0].messageId, 'om_failed_234567');
+    assert.deepEqual(activities.filter((entry) => entry.kind === 'agent.failure_notice').map((entry) => entry.status),
+      ['NOTIFYING_OWNER', 'FAILED', 'NOTIFYING_OWNER', 'MUTED']);
   });
 
   it('does not fallback legacy Claude for explicitly non-retryable failures', async () => {
@@ -399,6 +621,87 @@ describe('configurable runtime fallback', () => {
     assert.equal(f.replies.length, 0);
     assert.equal(f.ownerNotices.length, 1);
     assert.match(f.ownerNotices[0], /quota exceeded/);
+  });
+});
+
+describe('owner choice without a backup', () => {
+  function makePolicy({ config = { initialModel: 'claude:' }, options = ['claude', 'codex', 'pi'], switchCard = null } = {}) {
+    const transitions = [];
+    const ownerNotices = [];
+    const replies = [];
+    const agentRuntime = {
+      runtime: 'claude',
+      async transition(request) {
+        transitions.push(request);
+        this.runtime = request.runtime;
+        return { ok: true, runtimeChanged: true, runtime: request.runtime, model: '' };
+      },
+      submit() { return { accepted: true }; },
+    };
+    const policy = new FailurePolicy({
+      config,
+      store: {
+        getCognitionState: () => ({ runtime: agentRuntime.runtime }),
+        inboundBySeq: (seq) => chatEvent({ seq, messageId: `om_failed_${seq}23456`, chatId: 'oc_chat123456',
+          conversationKey: 'profile:tenant:oc_chat123456:main', mentions: [] }),
+      },
+      actions: {
+        async replyToEvent(event, text) { replies.push(text); return { ok: true }; },
+        async notifyOwnerForEvent(event, text, purpose, options) { ownerNotices.push({ text, purpose, options }); return { ok: true }; },
+      },
+      logger: createLogger('error', { test: 'owner-choice' }),
+      runtime: agentRuntime,
+      recordActivity() { return true; },
+      switchOptions: () => options,
+      switchCard,
+    });
+    return { policy, agentRuntime, transitions, ownerNotices, replies };
+  }
+  const LIMIT = "You've hit your usage limit. Upgrade to Pro or try again at 3:05 PM.";
+
+  it('switches nowhere unless a backup is configured, and tells the owner how to switch, once', async () => {
+    const switchCard = async () => ({ header: { title: { tag: 'plain_text', content: 'Runtime 与模型' } } });
+    const { policy, transitions, ownerNotices, replies } = makePolicy({ switchCard });
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: LIMIT }), false);
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [2], error: LIMIT }), false);
+    assert.deepEqual(transitions, [], 'no automatic switch, to codex or anywhere');
+    assert.deepEqual(replies, [], 'the sender is not told');
+    assert.equal(ownerNotices.length, 1);
+    assert.match(ownerNotices[0].text, /^Runtime 处理失败，未向原用户暴露异常。claude 恢复前，后续失败不再逐条通知。\n/);
+    assert.match(ownerNotices[0].text, /\n要换用其他 Runtime，发 \/runtime <名称>（可选：codex、pi）；只换模型发 \/model <名称>。$/);
+    assert.equal(ownerNotices[0].options.card, switchCard, 'the Runtime and model card follows where it can');
+  });
+
+  it('leaves an unconfigured claude, which used to go to codex on any failure, where it is', async () => {
+    const { policy, transitions, replies, ownerNotices } = makePolicy({ config: {} });
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: 'Claude API exploded' }), false);
+    assert.deepEqual(transitions, []);
+    assert.equal(replies.length, 1, 'the failure notice any runtime sends');
+    assert.deepEqual(ownerNotices, []);
+  });
+
+  it('names as choices only the runtimes not known to be down', async () => {
+    // The configured backup failing too: neither it nor the primary it
+    // stands in for is a choice.
+    const backed = makePolicy({ config: { initialModel: 'claude:', fallbackRuntime: 'codex', fallbackReturnAfterMs: 0 } });
+    assert.equal(await backed.policy.onTurnFailed({ inboundSeqs: [1], error: LIMIT }), true);
+    assert.equal(backed.agentRuntime.runtime, 'codex');
+    assert.equal(await backed.policy.onTurnFailed({ inboundSeqs: [2], error: 'quota exceeded' }), false);
+    assert.match(backed.ownerNotices.at(-1).text, /^Runtime 处理失败，未向原用户暴露异常。codex 恢复前/);
+    assert.match(backed.ownerNotices.at(-1).text, /（可选：pi）/);
+    assert.equal(backed.ownerNotices.at(-1).options, undefined, 'no card without a builder');
+    // One the owner was told about.
+    const told = makePolicy();
+    told.policy.runtimeFailureMutes.set('pi', { summary: 'quota exceeded', atMs: 0 });
+    await told.policy.onTurnFailed({ inboundSeqs: [1], error: LIMIT });
+    assert.match(told.ownerNotices[0].text, /（可选：codex）/);
+    // Nothing else installed, or no list: only the model can change.
+    for (const options of [['claude'], () => { throw new Error('probe failed'); }]) {
+      const alone = makePolicy({ options });
+      alone.policy.switchOptions = typeof options === 'function' ? options : () => options;
+      await alone.policy.onTurnFailed({ inboundSeqs: [1], error: LIMIT });
+      assert.match(alone.ownerNotices[0].text, /\n要换模型，发 \/model <名称>。$/);
+    }
   });
 });
 

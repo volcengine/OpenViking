@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { note, plain, table } from './command-cards.mjs';
+import { TONE, factLines, factStrip, heading, markdown, md, note, plain } from './command-cards.mjs';
 import { RUNTIME_IDS, compatibleModelEffort, currentModelEntry, getRuntimeDefinition, isRuntimeDefaultModel, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
@@ -111,10 +111,12 @@ function nowRows(snapshot, settings) {
 // A row of columns, side by side on a phone too: [weight, elements] each.
 function row(columns) {
   return { tag: 'column_set', flex_mode: 'none', horizontal_spacing: '8px',
-    columns: columns.map(([weight, elements]) => ({ tag: 'column', width: 'weighted', weight, vertical_align: 'center', elements })) };
+    columns: columns.map(([weight, elements]) => ({ tag: 'column', width: 'weighted', weight, vertical_align: 'center', vertical_spacing: '4px', elements })) };
 }
 
 const label = (text) => ({ tag: 'div', text: plain(text, NOTE) });
+// A dropdown under its own label.
+const field = (text, control) => [label(text), control];
 
 function listedModel(models, saved) {
   if (!saved) return undefined;
@@ -142,8 +144,13 @@ function offeredRuntimes(ids, availability, keep = []) {
   return ids.filter((id) => availability[id]?.available !== false || keep.includes(id));
 }
 
-const nowTable = (snapshot, settings) => table([['who', '', '80px'], ['runtime', 'Runtime'], ['model', '模型'], ['effort', '推理档位']],
-  nowRows(snapshot, settings));
+// What runs now, side by side: the runtime in bold, its model and effort under it.
+const WHO = { router: 'Router', worker: 'Worker' };
+const nowStrip = (snapshot, settings) => factStrip(nowRows(snapshot, settings)
+  .map(({ who, runtime, model, effort }) => [WHO[who], runtime, effort === '—' ? model : `${model} · ${effort}`]));
+// The same in one line of small print, above a form whose dropdowns say it again.
+const nowNote = (snapshot, settings) => note(`当前　${nowRows(snapshot, settings)
+  .map(({ who, runtime, model, effort }) => `${WHO[who]} ${[runtime, model, ...(effort === '—' ? [] : [effort])].join(' · ')}`).join('　')}`);
 
 // The settings card. `draft` holds the runtimes chosen above the form; `seen`,
 // what was set when the card was first drawn (a submission refuses to apply
@@ -179,17 +186,17 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
   const routerIds = offeredRuntimes(RUNTIME_IDS, availability, keep);
   const workerIds = offeredRuntimes(WORKER_RUNTIMES, availability, keep);
 
-  // Laid out in rows, a label then its dropdowns side by side, so the card
-  // stays short: the runtimes in one row above the form, then one row each
-  // for the router's and the workers' model and effort.
+  // Every dropdown sits under its own label: the two runtimes side by side
+  // above the form, then a row each for the router's and the workers' model
+  // and effort.
   const routerRuntime = select(routerIds.map((id) => [id, id]), draft.router,
     { name: 'router_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'router' }) }] });
   const routerModel_ = select(modelOptions(routerModels, kept.model ? null : 'Runtime 默认', routerSelection, kept.model), routerModel,
     { name: 'router_model', placeholder: plain('模型') });
   const routerEffort_ = select(routerEfforts.map((level) => [level, level]), routerEffort,
     { name: 'router_effort', placeholder: plain('推理档位'), ...(routerEfforts.length ? {} : { disabled: true }) });
-  const runtimes = [[1, [label('router')]], [3, [routerRuntime]]];
-  const rows = [row([[1, []], [4, [label('模型')]], [2, [label('推理档位')]]]), row([[1, [label('router')]], [4, [routerModel_]], [2, [routerEffort_]]])];
+  const runtimes = [[1, field('Router', routerRuntime)]];
+  const rows = [row([[2, field('Router 模型', routerModel_)], [1, field('Router 推理档位', routerEffort_)]])];
   const notes = routerModels.length ? [] : [`${draft.router} 暂未读取到模型目录，可用 /model <名称> 设置`];
   if (routerModels.length && kept.model && !routerSelection) notes.push(`router 已保存的模型 ${kept.model} 无法匹配当前目录，可重新选择`);
 
@@ -204,23 +211,22 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
     const workerModels = runs ? modelsOf(runtime, snapshot) : [];
     const workerSelection = listedModel(workerModels, own.model);
     const unset = (inherited) => (runtime === draft.router && inherited ? inherited : 'CLI 默认');
-    runtimes.push([1, [label('worker')]], [3, [select(workerIds.map((id) => [draft.worker === FOLLOW && id === draft.router ? FOLLOW : id, id]), draft.worker,
-      { name: 'worker_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'worker' }) }] })]]);
-    rows.push(row([[1, [label('worker')]],
-      [4, [select(modelOptions(workerModels, unset(kept.model), workerSelection, own.model), own.model || DEFAULT,
-        { name: 'worker_model', placeholder: plain('模型'), ...(runs ? {} : { disabled: true }) })]],
-      [2, [select([[DEFAULT, unset(routerEffort)], ...efforts.map((level) => [level, level])], own.effort || DEFAULT,
-        { name: 'worker_effort', placeholder: plain('推理档位'), ...(runs && efforts.length ? {} : { disabled: true }) })]]]));
+    runtimes.push([1, field('Worker', select(workerIds.map((id) => [draft.worker === FOLLOW && id === draft.router ? FOLLOW : id, id]), draft.worker,
+      { name: 'worker_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'worker' }) }] }))]);
+    rows.push(row([
+      [2, field('Worker 模型', select(modelOptions(workerModels, unset(kept.model), workerSelection, own.model), own.model || DEFAULT,
+        { name: 'worker_model', placeholder: plain('模型'), ...(runs ? {} : { disabled: true }) }))],
+      [1, field('Worker 推理档位', select([[DEFAULT, unset(routerEffort)], ...efforts.map((level) => [level, level])], own.effort || DEFAULT,
+        { name: 'worker_effort', placeholder: plain('推理档位'), ...(runs && efforts.length ? {} : { disabled: true }) }))]]));
     if (!runs) notes.push(`worker 不能运行在 ${runtime} 上：请为 worker 另选一个 Runtime`);
     else if (!workerModels.length) notes.push(`${runtime} 未找到可选模型，请检查该 Runtime 的模型配置后重试`);
     else if (own.model && !workerSelection) notes.push(`worker 已保存的模型 ${own.model} 无法匹配当前目录，可重新选择`);
   }
 
   const elements = [
-    { tag: 'markdown', content: '**当前**' }, nowTable(snapshot, settings),
-    { tag: 'markdown', content: '**Runtime**' },
+    heading('Runtime'),
     row(runtimes),
-    { tag: 'markdown', content: '**模型与推理档位**' },
+    heading('模型与推理档位'),
     {
       tag: 'form', name: 'settings',
       elements: [...rows, ...notes.map(note), row([[1, [{
@@ -229,25 +235,36 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
       }]], [1, [{
         tag: 'button', name: 'cancel', text: plain('取消'), type: 'default', width: 'fill',
         behaviors: [{ type: 'callback', value: { [SETTINGS_CARD]: 'cancel' } }],
-      }]], [3, []]])],
+      }]], [2, []]])],
     },
+    nowNote(snapshot, settings),
     ...(now.worker ? [note('Worker 设置用于新任务，以及无法续接原会话的复开任务。')] : []),
   ];
 
   return {
     schema: '2.0', config: { update_multi: true },
-    header: { template: 'blue', title: plain('Runtime 与模型') },
+    header: { template: TONE.neutral, title: plain('Runtime 与模型') },
     body: { elements },
   };
 }
 
-// A runtime chosen above the form: the card again, with that choice.
-export function redrawn({ interaction, snapshot, settings, saved, availability = null }) {
-  const { draft, seen, side } = interaction.value ?? {};
+// The runtimes a runtime choice above the form asks for, on top of `base`: the
+// latest the daemon recorded for this card, else what the card was drawn with.
+// Null for a choice the card never offered.
+export function nextDraft(interaction, settings, base = null) {
+  const { draft, side } = interaction.value ?? {};
   const option = interaction.option;
   const valid = side === 'router' ? RUNTIME_IDS.includes(option) : side === 'worker' && settings ? [FOLLOW, ...WORKER_RUNTIMES].includes(option) : false;
-  if (!valid || !draft) return null;
-  return settingsCard({ snapshot, settings, saved, seen, availability, draft: { ...draft, [side]: option } });
+  const from = base ?? draft;
+  if (!valid || !from) return null;
+  return { ...from, [side]: option };
+}
+
+// A runtime chosen above the form: the card again, with that choice.
+export function redrawn({ interaction, snapshot, settings, saved, availability = null, base = null }) {
+  const draft = nextDraft(interaction, settings, base);
+  if (!draft) return null;
+  return settingsCard({ snapshot, settings, saved, seen: interaction.value.seen, availability, draft });
 }
 
 function firstLine(text) {
@@ -256,8 +273,19 @@ function firstLine(text) {
 
 // A submission, applied as the commands it stands for. `run(name, arg)` runs a
 // router command, `runWorkers(name, value)` applies a worker setting.
-export async function applySettings({ interaction, snapshot, settings, run, runWorkers }) {
-  const { draft, seen } = interaction.value ?? {};
+//
+// `latest` is the runtimes the user last chose above the form, as the daemon
+// recorded them when the choice came in. The card is redrawn for a choice
+// only after its models are read, and Lark shows a chosen option at once, so
+// a form may be submitted while the card still has the runtimes it was drawn
+// with. The runtimes chosen are applied; a model or effort from a form drawn
+// for another runtime is not (the runtime's own default stands instead).
+export async function applySettings({ interaction, snapshot, settings, run, runWorkers, latest = null }) {
+  const { draft: drawn, seen } = interaction.value ?? {};
+  const draft = latest ?? drawn;
+  const workerRuntimeOf = (value) => (value?.worker === FOLLOW ? value?.router : value?.worker);
+  const routerForm = drawn?.router === draft?.router;
+  const workerForm = workerRuntimeOf(drawn) === workerRuntimeOf(draft);
   const form = interaction.form ?? {};
   if (!draft || seen !== JSON.stringify(currentSettings(snapshot, settings))) return { stale: true, steps: [] };
   const steps = [];
@@ -269,7 +297,11 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
 
   const stays = draft.router === snapshot.runtime;
   const routerReady = stays || (RUNTIME_IDS.includes(draft.router) && step('router Runtime', await run('runtime', draft.router)));
-  if (routerReady) {
+  // The sides whose form was drawn for another runtime: their model and effort are left as is.
+  const skipped = [];
+  const chose = (...names) => names.some((name) => typeof form[name] === 'string' && form[name] !== DEFAULT);
+  if (routerReady && !routerForm && chose('router_model', 'router_effort')) skipped.push('router');
+  if (routerReady && routerForm) {
     const routerModel = typeof form.router_model === 'string' ? form.router_model : DEFAULT;
     if (routerModel !== DEFAULT && !(stays && routerModel === snapshot.model)) step('router 模型', await run('model', routerModel));
     const routerEffort = typeof form.router_effort === 'string' ? form.router_effort : DEFAULT;
@@ -282,7 +314,8 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
     const workerReady = draft.worker === (settings.configuredRuntime() ?? FOLLOW)
       || step('worker Runtime', await runWorkers('runtime', draft.worker));
     const runtime = followsRouter ? draft.router : draft.worker;
-    if (workerReady && settings.preferred() === runtime && isWorkerRuntime(runtime)) {
+    if (workerReady && !workerForm && chose('worker_model', 'worker_effort')) skipped.push('worker');
+    if (workerReady && workerForm && settings.preferred() === runtime && isWorkerRuntime(runtime)) {
       const own = settings.own(runtime);
       const model = typeof form.worker_model === 'string' ? form.worker_model : null;
       if (model && model !== (own.model || DEFAULT)) step('worker 模型', await runWorkers('model', model));
@@ -290,39 +323,70 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
       if (effort && effort !== (own.effort || DEFAULT)) step('worker 推理档位', await runWorkers('effort', effort));
     }
   }
-  return { stale: false, steps };
+  return { stale: false, steps, skipped };
 }
 
 // The card once answered: what each step did, and what is set now.
-export function settledCard({ stale = false, cancelled = false, steps = [], snapshot, settings = null }) {
+export function settledCard({ stale = false, cancelled = false, steps = [], skipped = [], snapshot, settings = null }) {
   const failed = steps.filter((entry) => !entry.ok).length;
-  const [title, template] = cancelled ? ['已取消，没有修改', 'grey'] : stale ? ['设置已在别处修改，没有应用', 'orange']
-    : steps.length === 0 ? ['没有改动', 'grey'] : failed === steps.length ? ['未应用', 'orange']
-      : failed ? [`部分未应用（${failed} 项）`, 'orange'] : ['已应用', 'green'];
+  const [title, template] = cancelled ? ['已取消，设置没有修改', TONE.stopped] : stale ? ['设置已在别处修改，没有应用', TONE.attention]
+    : steps.length === 0 ? ['设置没有改动', TONE.neutral] : failed === steps.length ? ['设置未应用', TONE.attention]
+      : failed ? [`设置部分未应用（${failed} 项）`, TONE.attention] : ['设置已应用', TONE.done];
   const elements = [];
   if (steps.length) {
-    elements.push({ tag: 'markdown', content: '**结果**' },
-      table([['label', '项目', '120px'], ['result', '结果']], steps.map((entry) => ({ label: entry.label, result: `${entry.ok ? '✓' : '✗'} ${entry.text}` }))));
+    elements.push(markdown(steps.map((entry) => `${entry.ok ? '✅' : '❌'} **${entry.label}**　${md(entry.text)}`).join('\n')));
   }
   if (stale) elements.push(note('卡片发出后设置被其他命令改过：请重新发送 /runtime，在最新的设置上修改'));
-  elements.push({ tag: 'markdown', content: '**当前**' }, nowTable(snapshot, settings), note('/runtime 再次修改'));
-  return { schema: '2.0', config: { update_multi: true }, header: { template, title: plain(title), subtitle: plain('Runtime 与模型') }, body: { elements } };
+  if (skipped.length) {
+    elements.push(note(`提交时卡片还没换成新 Runtime 的选项：${skipped.join('、')} 的模型和推理档位没有改，需要时再发 /runtime 修改`));
+  }
+  elements.push(nowStrip(snapshot, settings), note('/runtime 再次修改'));
+  return { schema: '2.0', config: { update_multi: true }, header: { template, title: plain(title) }, body: { elements } };
 }
 
-// /status as a card: what the agent is doing, what it runs on, its tasks.
-export function statusCard({ headline, snapshot, settings = null, queued = 0, tasksLine = '', slots = null }) {
+// The listen gate in /status, as label/value rows: `{ level }` for a group;
+// for the owner's direct chat also `chats` ({ name, level, own }), `held` (lines
+// held in the last 24 hours), `error` (a broken listen.json) and `blind` (the
+// instances that report no bot identity, so an @mention of it is not seen),
+// and `judge` ({ api, model, error }: the judge backend and its last error) or null.
+const LISTEN_LABELS = { mention: '被找时', smart: '判断相关时', all: '每条消息' };
+const listenLabel = (level) => LISTEN_LABELS[level] ?? level;
+
+export function listenStatusRows(listen) {
+  if (!listen) return [];
+  if (!listen.chats) return [['本群叫醒它', listenLabel(listen.level)]];
+  return [
+    ['群里叫醒它', `${listenLabel(listen.level)}（默认）`],
+    ...(listen.chats.length ? [['单独设置的群', listen.chats
+      .map((chat) => `${chat.name} ${listenLabel(chat.level)}${chat.own ? '' : '（默认）'}`).join(' · ')]] : []),
+    ['近 24 小时压下', `${listen.held} 条（只作上下文）`],
+    ...(listen.error ? [['listen.json', `有错误，仍用上一份：${listen.error}`]] : []),
+    ...(listen.judge ? [['判定后端', `${listen.judge.api} · ${listen.judge.model}`]] : []),
+    ...(listen.judge?.error ? [['判定上次失败', listen.judge.error]] : []),
+    ...(listen.blind.length ? [['看不到 @ 的实例', listen.blind.join('、')]] : []),
+  ];
+}
+
+export function listenStatusText(listen) {
+  return listenStatusRows(listen).map(([key, value]) => `${key}：${value}`).join('\n');
+}
+
+// /status as a card: what the agent is doing, what it runs on, its tasks, and
+// what wakes it in groups.
+export function statusCard({ headline, snapshot, settings = null, queued = 0, tasksLine = '', slots = null, listen = null }) {
   const working = /工作中|切换/.test(headline);
   const facts = queued > 0 ? [['排队消息', String(queued)]] : [];
   if (settings) {
     facts.push(['后台任务', tasksLine.replace(/^后台任务：/, '').replace(/（\/tasks 查看）$/, '') || '无'],
       ...(slots ? [['worker 槽位', `${slots.used}/${slots.of}（跟进预留 ${slots.reserved}/${slots.reservedOf}）`]] : []));
   }
+  facts.push(...listenStatusRows(listen));
   return {
     schema: '2.0', config: { update_multi: true },
-    header: { template: /未连接/.test(headline) ? 'red' : working ? 'blue' : 'green', title: plain('状态'), subtitle: plain(headline.replace(/^状态：/, '')) },
+    header: { template: /未连接/.test(headline) ? TONE.failed : working ? TONE.neutral : TONE.done, title: plain(headline) },
     body: { elements: [
-      ...(facts.length ? [table([['key', '项目', '110px'], ['value', '内容']], facts.map(([key, val]) => ({ key, value: val })))] : []),
-      { tag: 'markdown', content: '**Runtime 与模型**' }, nowTable(snapshot, settings),
+      nowStrip(snapshot, settings),
+      ...(facts.length ? [factLines(facts)] : []),
       note(`私聊 /runtime 修改配置${settings ? ' · /tasks 查看任务' : ''}`),
     ] },
   };

@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as posix from '../../daemon/src/platform/posix.mjs';
 import * as windows from '../../daemon/src/platform/win32.mjs';
-import { autostartCommand, autostartEnabled, startupEntry } from '../src/autostart.mjs';
+import { autostartCommand, autostartEnabled, startupEntry, systemUnitName } from '../src/autostart.mjs';
 
 function home(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-autostart-'));
@@ -263,3 +263,66 @@ test('Windows: Startup executes the launcher with existing or missing logs', { s
   }
 });
 
+
+test('Linux root: a system unit, no user bus or linger', async (t) => {
+  const directory = home(t);
+  const systemUnitDir = path.join(directory, 'etc-systemd-system');
+  const unitName = systemUnitName(directory);
+  // A second instance gets its own unit name instead of overwriting this one.
+  assert.notEqual(systemUnitName(path.join(directory, 'other')), unitName);
+  assert.match(unitName, /^superagent-[0-9a-f]{8}\.service$/);
+  // A user unit left by an earlier install must be retired, or it would
+  // start the instance a second time once a user bus exists. Retiring it
+  // must not use --now, which would stop a running instance.
+  const userUnit = path.join(directory, '.config', 'systemd', 'user', 'superagent.service');
+  fs.mkdirSync(path.dirname(userUnit), { recursive: true });
+  fs.writeFileSync(userUnit, '[Service]\n');
+  const calls = [];
+  let output = '';
+  const code = await autostartCommand(['enable'], {
+    env: { PATH: '/usr/bin' }, homeDir: directory,
+    platform: { ...posix, loginService: 'systemd' }, uid: 0, systemUnitDir,
+    execFileImpl: async (command, args) => { calls.push([command, ...args]); return { stdout: '' }; },
+    output: { write: (text) => { output += text; } },
+  });
+  assert.equal(code, 0);
+  const unit = fs.readFileSync(path.join(systemUnitDir, unitName), 'utf8');
+  assert.match(unit, /WantedBy=multi-user\.target/);
+  // PM2 derives its paths from HOME; a system service would otherwise get
+  // HOME=/root even when the instance lives elsewhere.
+  assert.match(unit, new RegExp(`Environment=HOME=${literal(directory)}`));
+  assert.match(unit, new RegExp(`User=${fs.statSync(directory).uid}`));
+  assert.equal(fs.existsSync(userUnit), false);
+  assert.deepEqual(calls, [
+    ['systemctl', 'daemon-reload'],
+    ['systemctl', 'enable', unitName],
+    ['systemctl', '--user', 'disable', 'superagent.service'],
+    ['systemctl', '--user', 'daemon-reload'],
+  ]);
+  assert.equal(autostartEnabled({
+    env: {}, homeDir: directory, platform: { ...posix, loginService: 'systemd' }, uid: 0, systemUnitDir,
+  }), true);
+
+  const disableCalls = [];
+  const disableCode = await autostartCommand(['disable'], {
+    env: { PATH: '/usr/bin' }, homeDir: directory,
+    platform: { ...posix, loginService: 'systemd' }, uid: 0, systemUnitDir,
+    execFileImpl: async (command, args) => { disableCalls.push([command, ...args]); return { stdout: '' }; },
+    output: { write: () => {} },
+  });
+  assert.equal(disableCode, 0);
+  assert.equal(fs.existsSync(path.join(systemUnitDir, unitName)), false);
+  assert.ok(disableCalls.some((call) => call.join(' ') === `systemctl disable --now ${unitName}`));
+});
+
+test('Linux non-root without a user bus: a clear hint, no unit left behind', async (t) => {
+  const directory = home(t);
+  const result = await run(directory, { ...posix, loginService: 'systemd' }, 'enable', async (command) => {
+    if (command === 'loginctl') return { stdout: 'yes\n' };
+    throw new Error('Command failed: systemctl --user daemon-reload\nFailed to connect to bus: No medium found');
+  });
+  assert.equal(result.code, 1);
+  assert.match(result.output, /user bus/);
+  assert.match(result.output, /enable-linger/);
+  assert.equal(fs.existsSync(path.join(directory, '.config', 'systemd', 'user', 'superagent.service')), false);
+});

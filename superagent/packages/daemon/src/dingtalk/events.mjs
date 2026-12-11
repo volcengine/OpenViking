@@ -19,10 +19,10 @@ export function dwsFileAttachment(content) {
 }
 
 export function dwsFileLabel(file, id) {
-  return `[file name=${JSON.stringify(file.name)} msg=${id}]`;
+  return `[file name=${JSON.stringify(file.name)} message_id=${id}]`;
 }
 
-// The DingTalk openConversationId of a chat= or msg= id.
+// The DingTalk openConversationId of a chat= or message_id= id.
 export function parseChatId(id) {
   const match = /^dtc_([\w-]+)$/.exec(String(id ?? ''));
   if (!match) throw new Error('DingTalk chat_id must be a dtc_ group id');
@@ -69,7 +69,9 @@ function dwsGroupTime(raw, group) {
 
 // DWS emits a flattened personal event. The documented v1.0.69 output has no
 // structured @ list, so a display name in content never creates a mention.
-export function normalizeDwsMessage(raw, { group, tenantId, onSkippedContent = () => {} }) {
+// A quote of the agent's own message is addressed to it, and only the
+// Connector can tell: a robot send returns no message id the Core could match.
+export function normalizeDwsMessage(raw, { group, tenantId, selfOpenId, onSkippedContent = () => {} }) {
   const time = dwsGroupTime(raw, group);
   if (time === null) return null;
   if (typeof raw.content !== 'string') {
@@ -95,7 +97,7 @@ export function normalizeDwsMessage(raw, { group, tenantId, onSkippedContent = (
       ...(file ? { attachments: [file] } : {}) },
     conversation: { type: 'group', id: chatId(group), tenant_id: tenantId },
     message: { id, type: file ? 'file' : 'text', mentions: [], ...(parent ? { parent_id: parent } : {}) },
-    ...(quoted?.sender_open_dingtalk_id ? { data: { quoted_sender_id: quoted.sender_open_dingtalk_id } } : {}),
+    ...(selfOpenId && quoted?.sender_open_dingtalk_id === selfOpenId ? { data: { addressed: true } } : {}),
     reply_route: { action: 'message.reply', input: { message_id: id } },
   });
 }

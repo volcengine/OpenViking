@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { fileURLToPath } from 'node:url';
-import { hostPlatform } from '../packages/updater/src/artifacts.mjs';
+import { hostPlatform } from '../packages/console/src/artifacts.mjs';
 import { installSlackCliBinary } from './release/slack-cli.mjs';
 
 const { bin, version } = await installSlackCliBinary({ root: fileURLToPath(new URL('..', import.meta.url)), platformId: hostPlatform() });

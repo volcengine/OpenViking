@@ -101,7 +101,7 @@ export default [
       t.equal(t.deliveries({ contains: 'M1C-OK' }).map((item) => item.conversation), ['dm-owner'], 'exactly one message with M1C-OK, in dm-owner');
       // A line without thread= is answered with send_message (agent/mechanisms.md:18),
       // which names no message. A model that quote-replies instead must name this one.
-      if (reply.action === 'message.reply') t.equal(reply.replyTo, message.id, 'a quote reply names the line\'s msg= verbatim');
+      if (reply.action === 'message.reply') t.equal(reply.replyTo, message.id, 'a quote reply names the line\'s message_id= verbatim');
       const logged = [...toolLogs(t, 'reply_message'), ...toolLogs(t, 'send_message')];
       t.equal(logged.map((line) => line.decisionSeq), [seq], 'the delivery was decided on the stimulus (event= used verbatim)');
       const effects = t.actions().filter((item) => EFFECTS.includes(item.name) && item.at <= done.createdAtMs);

@@ -10,7 +10,7 @@ const CR = 0x0d;
 const EMPTY = Buffer.alloc(0);
 
 // The same bound the daemon's own DSH transport applies to a line it reads
-// (MAX_LINE_BYTES in dsh/transport.mjs): a frame this bridge refuses but the
+// (the JsonRpcPeer bound in runtime/drivers/dsh.mjs): a frame this bridge refuses but the
 // daemon would accept would be a request dropped for no shared reason, so the
 // two numbers are one contract. A longer line is dropped up to its newline so
 // one bad peer cannot grow this process without bound.
