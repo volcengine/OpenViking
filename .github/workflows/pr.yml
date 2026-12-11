@@ -314,3 +314,21 @@ jobs:
           "${GITHUB_WORKSPACE}/.langchain-wheel-venv/bin/python" \
             "${GITHUB_WORKSPACE}/integrations/frameworks/langchain/tests/installed_smoke.py"
           uv pip check --python "${GITHUB_WORKSPACE}/.langchain-wheel-venv/bin/python"
+
+  python-boundary-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Check Python private-access boundaries (SLF001)
+        run: |
+          uvx ruff check --select SLF001 \
+            openviking/server/routers \
+            openviking/pyagfs \
+            openviking/resource/watch_runtime.py \
+            openviking/storage/pathlock_transfer.py

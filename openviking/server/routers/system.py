@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field
 
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
-from openviking.pyagfs import AsyncAGFSClient
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import AuthMode, RequestContext
@@ -106,7 +105,7 @@ async def readiness_check(request: Request):
     # If service is still initializing, return 503 immediately
     try:
         service = get_service()
-        if not service._initialized:
+        if not service.is_initialized:
             return JSONResponse(
                 status_code=503,
                 content={"status": "not_ready", "reason": "initializing"},
@@ -127,7 +126,10 @@ async def readiness_check(request: Request):
     try:
         if not initialize_default:
             # This node probe has no Account context; check the shared mount.
-            await AsyncAGFSClient(get_viking_fs().agfs).ls("/local")
+            async_agfs = service.async_agfs
+            if async_agfs is None:
+                raise RuntimeError("AGFS client not initialized")
+            await async_agfs.ls("/local")
             checks["agfs"] = {"status": "ok", "checks": {"filesystem": "ok"}}
         else:
             checks["agfs"] = await _probe_agfs_readiness()
@@ -142,7 +144,7 @@ async def readiness_check(request: Request):
             checks["vectordb"] = "not_configured"
         else:
             viking_fs = get_viking_fs()
-            storage = viking_fs._get_vector_store()
+            storage = viking_fs.vector_store
             if storage:
                 healthy = await storage.health_check()
                 checks["vectordb"] = "ok" if healthy else "unhealthy"
@@ -218,7 +220,7 @@ async def system_status(
     return Response(
         status="ok",
         result={
-            "initialized": service._initialized,
+            "initialized": service.is_initialized,
             "user": ctx.user.user_id,
         },
     )

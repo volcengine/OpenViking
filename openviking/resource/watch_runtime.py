@@ -29,6 +29,7 @@ class WatchRuntime:
         self,
         watch_manager: WatchManager,
         *,
+        async_agfs: Any = None,
         leader_enabled: bool = True,
         max_concurrency: int = 4,
         poll_interval: float = POLL_INTERVAL,
@@ -51,12 +52,11 @@ class WatchRuntime:
         self._dispatcher = OwnerLoopDispatcher()
         self._leadership_candidate = leadership_candidate
         if leader_enabled and leadership_candidate is None:
-            viking_fs = watch_manager._viking_fs
-            if viking_fs is None:
+            if async_agfs is None:
                 raise ValueError(
-                    "Watch leader election requires VikingFS or a leadership candidate"
+                    "Watch leader election requires async_agfs or a leadership candidate"
                 )
-            self._leadership_candidate = viking_fs._async_agfs.leader_candidate(
+            self._leadership_candidate = async_agfs.leader_candidate(
                 "watch-scheduler",
                 str(uuid.uuid4()),
                 ttl_secs=leader_ttl,

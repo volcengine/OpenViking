@@ -59,7 +59,11 @@ async def make_runtime(watch_vfs, watch_tracker, service):
             resource_service=service,
         )
         await manager.initialize()
-        runtime = WatchRuntime(manager, **{"leader_enabled": False, **kwargs})
+        runtime = WatchRuntime(
+            manager,
+            async_agfs=watch_vfs._async_agfs,
+            **{"leader_enabled": False, **kwargs},
+        )
         await runtime.start()
         created.append(runtime)
         return runtime

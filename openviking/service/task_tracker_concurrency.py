@@ -9,61 +9,14 @@ from concurrent.futures import Future as ConcurrentFuture
 from concurrent.futures import InvalidStateError
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, AsyncIterator, Awaitable, Callable, Coroutine, Generic, TypeVar
+from typing import Any, AsyncIterator, Callable, Coroutine, Generic, TypeVar
 
-from openviking.concurrency import AsyncSemaphore
+from openviking.concurrency import AsyncSemaphore, run_to_completion
 
 _KeyT = TypeVar("_KeyT")
 _ResultT = TypeVar("_ResultT")
 
-
-async def run_to_completion(
-    factory: Callable[[], Awaitable[_ResultT]],
-) -> _ResultT:
-    """Finish started work before propagating caller cancellation.
-
-    ``asyncio.to_thread`` cancellation cannot stop the underlying synchronous
-    call. Waiting for the work to settle keeps lock and concurrency accounting
-    aligned with the physical I/O lifetime. Only cancellation received during
-    this call overrides a work failure.
-    """
-    caller: Any = asyncio.current_task()
-    initial_cancelling = (
-        caller.cancelling() if caller is not None and hasattr(caller, "cancelling") else 0
-    )
-    work: asyncio.Future[_ResultT] | None = None
-    cancellation: asyncio.CancelledError | None = None
-    try:
-        work = asyncio.ensure_future(factory())
-        while not work.done():
-            try:
-                await asyncio.shield(work)
-            except asyncio.CancelledError as exc:
-                if work.cancelled():
-                    raise
-                cancellation = exc
-            except BaseException:
-                # A work failure can race with a new cancellation; historical
-                # requests do not suppress errors from cancellation cleanup.
-                if cancellation is None and (
-                    caller is None
-                    or not hasattr(caller, "cancelling")
-                    or caller.cancelling() <= initial_cancelling
-                ):
-                    raise
-                cancellation = cancellation or asyncio.CancelledError()
-
-        if cancellation is not None:
-            if not work.cancelled():
-                # Caller cancellation wins once it has been observed. Consume a
-                # later work failure so asyncio does not report it as unhandled.
-                work.exception()
-            raise cancellation
-        return work.result()
-    finally:
-        # Propagated exceptions retain this frame. Keeping either task here
-        # creates a traceback cycle that also retains the finished request.
-        del work, caller, cancellation
+__all__ = ["KeyedAsyncLockPool", "OwnerLoopDispatcher", "run_to_completion"]
 
 
 class OwnerLoopDispatcher:

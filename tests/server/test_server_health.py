@@ -226,18 +226,19 @@ async def test_lifespan_retains_account_store_when_service_close_cancelled(monke
 async def test_readiness_tracks_startup_and_filesystem_health(
     monkeypatch, enable_default_resources, explicit_cluster_resources, roles
 ):
+    agfs_ls = AsyncMock(return_value=[])
     filesystem = SimpleNamespace(
         ls=AsyncMock(return_value=[]),
-        agfs=SimpleNamespace(ls=Mock(return_value=[])),
-        _get_vector_store=lambda: SimpleNamespace(health_check=AsyncMock(return_value=True)),
+        vector_store=SimpleNamespace(health_check=AsyncMock(return_value=True)),
     )
     values = {"enable_default_resources": enable_default_resources}
     if explicit_cluster_resources:
         values["storage"] = {"vectordb": {"backend": "local"}}
     config = OpenVikingConfig.from_dict(values)
     service = SimpleNamespace(
-        _initialized=False,
+        is_initialized=False,
         _config=config,
+        async_agfs=SimpleNamespace(ls=agfs_ls),
         embedding_provider=object(),
     )
     monkeypatch.setattr(OpenVikingConfigSingleton, "_instance", config)
@@ -260,7 +261,7 @@ async def test_readiness_tracks_startup_and_filesystem_health(
         assert initializing.json() == {"status": "not_ready", "reason": "initializing"}
         filesystem.ls.assert_not_awaited()
 
-        service._initialized = True
+        service.is_initialized = True
         ready = await client.get("/ready")
         assert ready.status_code == 200
         assert ready.json() == {
@@ -277,7 +278,7 @@ async def test_readiness_tracks_startup_and_filesystem_health(
         if enable_default_resources:
             filesystem.ls.side_effect = OSError("storage unavailable")
         else:
-            filesystem.agfs.ls.side_effect = OSError("storage unavailable")
+            agfs_ls.side_effect = OSError("storage unavailable")
         unavailable = await client.get("/ready")
         assert unavailable.status_code == 503
         assert unavailable.json()["status"] == "not_ready"

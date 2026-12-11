@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Awaitable, Callable, TypeVar
 
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.concurrency import run_to_completion
 
 _ResultT = TypeVar("_ResultT")
 
@@ -14,10 +14,20 @@ _ResultT = TypeVar("_ResultT")
 class PathLockGuard:
     """Track one owned lease across cancellation-safe handoff and release."""
 
-    def __init__(self, agfs: Any, lease: Any = None) -> None:
+    def __init__(
+        self,
+        agfs: Any,
+        lease: Any = None,
+        *,
+        fs_ctx: dict[str, str] | None = None,
+    ) -> None:
         self._agfs = agfs
         self._lease = lease
+        self._fs_ctx = fs_ctx
         self._transferred = False
+
+    def _ctx_kwargs(self) -> dict[str, Any]:
+        return {"fs_ctx": self._fs_ctx} if self._fs_ctx is not None else {}
 
     @property
     def lease(self) -> Any:
@@ -47,7 +57,9 @@ class PathLockGuard:
     async def to_handoff(self) -> Any:
         if self._lease is None:
             raise RuntimeError("pathlock guard does not own a lease")
-        return await run_to_completion(lambda: self._agfs.pathlock_to_handoff(self._lease))
+        return await run_to_completion(
+            lambda: self._agfs.pathlock_to_handoff(self._lease, **self._ctx_kwargs())
+        )
 
     async def adopt(
         self,
@@ -59,7 +71,7 @@ class PathLockGuard:
 
         async def settle() -> Any:
             try:
-                lease = await self._agfs.pathlock_adopt(handoff)
+                lease = await self._agfs.pathlock_adopt(handoff, **self._ctx_kwargs())
             except Exception:
                 if fallback is None:
                     raise
@@ -72,7 +84,7 @@ class PathLockGuard:
 
     async def abandon(self, handoff: Any) -> None:
         """Revoke handoff without adopting it; return None after native cleanup."""
-        await run_to_completion(lambda: self._agfs.pathlock_abandon(handoff))
+        await run_to_completion(lambda: self._agfs.pathlock_abandon(handoff, **self._ctx_kwargs()))
 
     async def handoff(self) -> None:
         """Transfer ownership when dispatch was performed by a compatibility caller."""
@@ -80,7 +92,7 @@ class PathLockGuard:
             raise RuntimeError("pathlock guard does not own a lease")
 
         async def settle() -> None:
-            await self._agfs.pathlock_handoff(self._lease)
+            await self._agfs.pathlock_handoff(self._lease, **self._ctx_kwargs())
             self._lease = None
             self._transferred = True
 
@@ -99,12 +111,14 @@ class PathLockGuard:
 
         async def settle() -> _ResultT:
             lease = self._lease
-            await self._agfs.pathlock_handoff(lease)
+            await self._agfs.pathlock_handoff(lease, **self._ctx_kwargs())
             self._lease = None
 
             async def reclaim() -> None:
                 adopt = getattr(self._agfs, "pathlock_adopt", None)
-                self._lease = await adopt(handoff) if callable(adopt) else lease
+                self._lease = (
+                    await adopt(handoff, **self._ctx_kwargs()) if callable(adopt) else lease
+                )
 
             try:
                 result = await dispatch()
@@ -131,7 +145,7 @@ class PathLockGuard:
         async def settle() -> _ResultT:
             result = await dispatch()
             lease = self._lease
-            await self._agfs.pathlock_release(lease)
+            await self._agfs.pathlock_release(lease, **self._ctx_kwargs())
             self._lease = None
             return result
 
@@ -144,7 +158,7 @@ class PathLockGuard:
             if self._lease is None:
                 return
             lease = self._lease
-            await self._agfs.pathlock_release(lease)
+            await self._agfs.pathlock_release(lease, **self._ctx_kwargs())
             self._lease = None
 
         await run_to_completion(settle)

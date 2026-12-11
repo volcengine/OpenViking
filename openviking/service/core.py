@@ -21,6 +21,7 @@ from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.service import UserPrivacyConfigService
+from openviking.pyagfs import AsyncAGFSClient
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_runtime import WatchRuntime
 from openviking.server.identity import RequestContext, Role
@@ -53,7 +54,6 @@ from openviking.storage.live_context_mount_store import (
     LiveContextMountStore,
     resolve_mount_database_path,
 )
-from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
 from openviking.storage.queuefs.compile_target_tag_processor import CompileTargetTagProcessor
 from openviking.storage.queuefs.content_write_processor import ContentWriteProcessor
@@ -127,6 +127,7 @@ class OpenVikingService:
 
         # Infrastructure
         self._agfs_client: Optional[Any] = None
+        self._async_agfs: Optional[AsyncAGFSClient] = None
         self._queue_manager: Optional[QueueManager] = None
         self._vikingdb_manager: Optional[VikingDBManager] = None
         self._viking_fs: Optional[VikingFS] = None
@@ -238,6 +239,9 @@ class OpenVikingService:
         # Create RAGFS client using utility
         runtime_binding_config = binding_config or RagfsBindingConfig(agfs=config.agfs)
         self._agfs_client = create_agfs_client(runtime_binding_config, git_config=git_config)
+        self._async_agfs = (
+            AsyncAGFSClient(self._agfs_client) if self._agfs_client is not None else None
+        )
 
         # Initialize QueueManager with agfs_client
         if self._agfs_client:
@@ -415,15 +419,14 @@ class OpenVikingService:
         from openviking.config.scope import ScopeKind
         from openviking.config.vector import AccountVectorConfigResolver
         from openviking.config.vlm import AccountVLMProvider
-        from openviking.pyagfs import AsyncAGFSClient
 
-        if self._agfs_client is None:
+        if self._async_agfs is None:
             raise RuntimeError("AGFS client not initialized")
         base_config = self._config.model_copy(
             update={"agent_evolution": self._agent_evolution_base_config.model_copy(deep=True)},
         )
         manager = build_runtime_config_manager(
-            AsyncAGFSClient(self._agfs_client),
+            self._async_agfs,
             settings=self._config.runtime_config,
             base_config=base_config,
         )
@@ -492,6 +495,16 @@ class OpenVikingService:
     def _agfs(self) -> Any:
         """Internal access to AGFS client for APIKeyManager."""
         return self._agfs_client
+
+    @property
+    def async_agfs(self) -> Optional[AsyncAGFSClient]:
+        """Get shared async AGFS client."""
+        return self._async_agfs
+
+    @property
+    def is_initialized(self) -> bool:
+        """Return whether the service has completed initialization."""
+        return self._initialized
 
     @property
     def viking_fs(self) -> Optional[VikingFS]:
@@ -740,6 +753,7 @@ class OpenVikingService:
             vlm_resolver=self._vlm_resolver,
             embedding_provider=self._embedding_provider,
             vector_config_resolver=self._vector_config_resolver,
+            async_agfs=self._async_agfs,
         )
         if enable_recorder:
             logger.info("VikingFS IO Recorder enabled")
@@ -813,6 +827,7 @@ class OpenVikingService:
         await self._watch_manager.initialize()
         self._watch_runtime = WatchRuntime(
             self._watch_manager,
+            async_agfs=self._async_agfs,
             leader_enabled=self._config.enable_watch_scheduler,
         )
 
@@ -1045,9 +1060,9 @@ class OpenVikingService:
                 if ttl_expiry_enabled:
                     self._ttl_adapter.install_expiry(self._expiry_runtime.scheduler)
                 if snapshot_expiry_enabled:
-                    if self._viking_fs is None:
+                    if self._viking_fs is None or self._async_agfs is None:
                         raise RuntimeError("Snapshot GC requires an initialized VikingFS")
-                    reporter = self._expiry_runtime.install_snapshot_gc(self._viking_fs._async_agfs)
+                    reporter = self._expiry_runtime.install_snapshot_gc(self._async_agfs)
                     self._viking_fs.set_snapshot_gc_reporter(reporter)
                 await self._expiry_runtime.start_storage()
             except Exception:
@@ -1292,6 +1307,7 @@ class OpenVikingService:
                 await asyncio.to_thread(close_agfs)
             self._agfs_client = None
             logger.info("RAGFS binding closed")
+        self._async_agfs = None
 
         embedder = getattr(self, "_embedder", None)
         if embedder is not None:
@@ -1411,20 +1427,15 @@ class OpenVikingService:
         self._ensure_initialized()
         if not self._viking_fs:
             raise NotInitializedError("VikingFS")
-        agfs = self._viking_fs._async_agfs
-        path = self._viking_fs._uri_to_path("viking://", ctx=ctx)
-        guard = PathLockGuard(agfs)
         try:
-            try:
-                lease = await guard.acquire(
-                    lambda: agfs.pathlock_acquire_tree(path, timeout_secs=10.0)
-                )
-            except LockAcquisitionError as exc:
-                raise ResourceBusyError(
-                    f"Account workspace is busy and cannot be initialized now: {ctx.account_id}",
-                    uri="viking://",
-                ) from exc
-            yield lease
+            guard = await self._viking_fs.acquire_tree_lock("viking://", ctx=ctx, timeout_secs=10.0)
+        except LockAcquisitionError as exc:
+            raise ResourceBusyError(
+                f"Account workspace is busy and cannot be initialized now: {ctx.account_id}",
+                uri="viking://",
+            ) from exc
+        try:
+            yield guard.lease
         finally:
             await guard.close()
 
@@ -1451,12 +1462,12 @@ class OpenVikingService:
     async def reconcile_system_assets(self, account_lister: AccountLister) -> int:
         """Synchronize packaged system assets for every active account."""
         self._ensure_initialized()
-        if not self._system_asset_synchronizer or not self._viking_fs:
+        if not self._system_asset_synchronizer or not self._async_agfs:
             return 0
         return await SystemAssetReconciler(
             self._system_asset_synchronizer,
             account_lister,
-            self._viking_fs._async_agfs,
+            self._async_agfs,
             user_id=self._config.default_user or self._user.user_id,
             skip_account_ids={self._user.account_id},
         ).sync_if_changed()
@@ -1464,23 +1475,20 @@ class OpenVikingService:
     async def initialize_user_directories(self, ctx: RequestContext) -> int:
         """Initialize the user's preset directories under one user Tree lease."""
         self._ensure_initialized()
-        if not self._directory_initializer:
+        if not self._directory_initializer or not self._viking_fs:
             return 0
-        agfs = self._viking_fs._async_agfs
         uri = canonical_user_root(ctx)
-        path = self._viking_fs._uri_to_path(uri, ctx=ctx)
-        guard = PathLockGuard(agfs)
         try:
-            try:
-                lease = await guard.acquire(lambda: agfs.pathlock_acquire_tree(path))
-            except LockAcquisitionError as exc:
-                raise ResourceBusyError(
-                    f"User workspace is busy and cannot be initialized now: {ctx.user.user_id}",
-                    uri=uri,
-                ) from exc
+            guard = await self._viking_fs.acquire_tree_lock(uri, ctx=ctx)
+        except LockAcquisitionError as exc:
+            raise ResourceBusyError(
+                f"User workspace is busy and cannot be initialized now: {ctx.user.user_id}",
+                uri=uri,
+            ) from exc
+        try:
             with bind_dashboard_token_source_type("register_user"):
                 return await self._directory_initializer.initialize_user_directories(
-                    ctx, lease_ref=lease
+                    ctx, lease_ref=guard.lease
                 )
         finally:
             await guard.close()

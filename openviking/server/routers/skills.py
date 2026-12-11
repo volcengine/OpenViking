@@ -7,9 +7,8 @@ import hashlib
 import json
 import shutil
 import uuid
-from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator, Dict, Optional
+from typing import Any, Dict, Optional
 
 import yaml
 from fastapi import APIRouter, Depends, Request
@@ -47,6 +46,7 @@ from openviking.utils.skill_processor import validate_skill_name
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotFoundError,
+    NotInitializedError,
     ResourceExhaustedError,
 )
 from openviking_cli.utils import get_logger
@@ -455,27 +455,6 @@ async def _skill_manifest_with_integrity(
     return files, revision
 
 
-@asynccontextmanager
-async def _skill_snapshot_lock(
-    service,
-    ctx: RequestContext,
-    root_uri: str,
-) -> AsyncIterator[None]:
-    """Hold the storage tree lock while one content-addressed Skill view is read."""
-    viking_fs = service.fs._ensure_initialized()  # noqa: SLF001
-    await viking_fs._ensure_access(root_uri, ctx)  # noqa: SLF001
-    path = viking_fs._uri_to_path(root_uri, ctx=ctx)  # noqa: SLF001
-    fs_ctx = {"account_id": ctx.account_id}
-    lease = await viking_fs._async_agfs.pathlock_acquire_tree(  # noqa: SLF001
-        path,
-        fs_ctx=fs_ctx,
-    )
-    try:
-        yield
-    finally:
-        await viking_fs._async_agfs.pathlock_release(lease, fs_ctx=fs_ctx)  # noqa: SLF001
-
-
 async def _read_skill_detail(
     service,
     ctx: RequestContext,
@@ -539,7 +518,10 @@ async def _read_skill_detail(
         return result
 
     if include_integrity:
-        async with _skill_snapshot_lock(service, ctx, root_uri):
+        viking_fs = service.viking_fs
+        if viking_fs is None:
+            raise NotInitializedError("VikingFS")
+        async with viking_fs.lock_tree(root_uri, ctx=ctx, check_access=True):
             return await read_fields()
     return await read_fields()
 
@@ -818,9 +800,11 @@ async def update_skill(
         skill_root_parent = root_uri.rsplit("/", 1)[0]
         preparation = None
         privacy = service.privacy_configs
-        viking_fs = service.fs._ensure_initialized()  # noqa: SLF001
-        update_lease = None
-        privacy_lease = None
+        viking_fs = service.viking_fs
+        if viking_fs is None:
+            raise NotInitializedError("VikingFS")
+        update_guard = None
+        privacy_guard = None
         task_id = str(uuid.uuid4())
         cleanup_warnings = []
 
@@ -830,10 +814,8 @@ async def update_skill(
             logger.warning(warning, exc_info=True)
 
         async def prepare_replacement() -> None:
-            nonlocal update_lease, privacy_lease, before_hash
-            update_lease = await viking_fs._async_agfs.pathlock_acquire_tree(
-                viking_fs._uri_to_path(root_uri, ctx=_ctx)
-            )
+            nonlocal update_guard, privacy_guard, before_hash
+            update_guard = await viking_fs.acquire_tree_lock(root_uri, ctx=_ctx)
             # Tree acquisition may recreate a missing directory for its token.
             # Recheck the installed definition under the lock.
             if not await viking_fs.exists(f"{root_uri}/SKILL.md", ctx=_ctx):
@@ -842,16 +824,15 @@ async def update_skill(
             if privacy is not None:
                 # Always acquire package then config, and keep both locks
                 # until this update's writes have finished.
-                privacy_lease = await viking_fs._async_agfs.pathlock_acquire_tree(
-                    viking_fs._uri_to_path(
-                        privacy.get_config_root(_ctx, "skill", skill_name), ctx=_ctx
-                    ),
+                privacy_guard = await viking_fs.acquire_tree_lock(
+                    privacy.get_config_root(_ctx, "skill", skill_name),
+                    ctx=_ctx,
                     timeout_secs=30.0,
                 )
 
         async def release_update_locks() -> None:
             try:
-                if privacy_lease is not None:
+                if privacy_guard is not None:
                     try:
                         # Deletion inside the update preserved the locked
                         # directory. Remove an empty config only now, after
@@ -865,7 +846,7 @@ async def update_skill(
                                 privacy.get_config_root(_ctx, "skill", skill_name),
                                 recursive=True,
                                 ctx=_ctx,
-                                lease_ref=privacy_lease,
+                                lease_ref=privacy_guard.lease,
                             )
                     except Exception as exc:
                         # Config writes have already finished.
@@ -875,10 +856,10 @@ async def update_skill(
                             privacy.get_config_root(_ctx, "skill", skill_name), exc
                         )
                     finally:
-                        await viking_fs._async_agfs.pathlock_release(privacy_lease)
+                        await privacy_guard.close()
             finally:
-                if update_lease is not None:
-                    await viking_fs._async_agfs.pathlock_release(update_lease)
+                if update_guard is not None:
+                    await update_guard.close()
 
         try:
             async with resolve_skill_source(
@@ -894,7 +875,7 @@ async def update_skill(
                 if len(targets) != 1:
                     raise InvalidArgumentError("Update source must identify exactly one skill")
                 skill_data, skill_source = targets[0]
-                preparation = await service.resources._skill_processor.prepare_skill_processing(  # noqa: SLF001
+                preparation = await service.resources.skill_processor.prepare_skill_processing(
                     skill_data,
                     ctx=_ctx,
                     allow_local_path_resolution=isinstance(skill_data, Path),
@@ -913,17 +894,19 @@ async def update_skill(
                 # All synchronous configuration changes must finish before the
                 # package can produce background summary or embedding work.
                 preparation.skill_dict = await run_to_completion(
-                    lambda: service.resources._skill_processor.apply_skill_privacy(  # noqa: SLF001
+                    lambda: service.resources.skill_processor.apply_skill_privacy(
                         preparation.skill_dict,
                         preparation.privacy,
                         _ctx,
                         change_reason="auto-extracted from update_skill",
-                        owner_lease_ref=privacy_lease,
+                        owner_lease_ref=(
+                            privacy_guard.lease if privacy_guard is not None else None
+                        ),
                     )
                 )
                 await run_to_completion(
                     lambda: clear_skill_package_contents(
-                        viking_fs, root_uri, ctx=_ctx, lease_ref=update_lease
+                        viking_fs, root_uri, ctx=_ctx, lease_ref=update_guard.lease
                     )
                 )
                 result = await service.resources.add_skill(
@@ -937,7 +920,7 @@ async def update_skill(
                     target_uri=skill_root_parent,
                     source_metadata=skill_source,
                     task_id=task_id,
-                    owner_lease_ref=update_lease,
+                    owner_lease_ref=update_guard.lease,
                     request_id=getattr(http_request.state, "request_id", None),
                     before_hash=before_hash,
                 )
