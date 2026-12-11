@@ -1,19 +1,21 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+// The DSH driver speaks the SDK's own session protocol (SPEC §5.1) over
+// whichever transport the engine gave it. It owns no process and no host: the
+// session is a lease on the shared `dsh --profile sdk-preset` client
+// (`dsh-client.mjs`), which binds the role before creating or resuming it.
+// `launch()` only issues the lease request; `connect`, `open` and `resume`
+// report what the client did and take the session's model route from there.
 import { dshInvocation } from '../../../../../managed-dsh.cjs';
-import { dshHost } from '../../dsh-host/manager.mjs';
-import { randomUUID } from 'node:crypto';
-import { agentToolEnv } from '../../actions/api.mjs';
-import { agentCliCommands } from '../../agent-clis.mjs';
-import { dshHostHome } from '../../dsh-config.mjs';
+import { SessionLeaseTransport } from '../../dsh-client.mjs';
+import { dshSkillDirectories, dshHostHome } from '../../dsh-config.mjs';
 import {
-  assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports,
-  DSH_BRIDGE_DAEMON_METHODS, DSH_DEFAULT_MODEL, DSH_EFFORTS,
-  dshProfilePatchHash, dshVersionText, parseDshModel,
+  assertDshNodeVersion, assertSupportedDshVersion,
+  DSH_DEFAULT_MODEL, DSH_EFFORTS,
+  dshVersionText, parseDshModel,
   retryDshNotReady, sanitizeDshEnv,
 } from '../../dsh-runtime.mjs';
-import { compatibleModelEffort } from '../../runtime-catalog.mjs';
 import { turnFailure } from '../../runtime-input.mjs';
 import { JsonRpcPeer } from '../jsonrpc-peer.mjs';
 
@@ -21,19 +23,149 @@ const number = value => Number.isFinite(value) ? value : 0;
 const live = (link, current) => link === current && !current.peer.closed;
 const selection = (model, effort) => ({ ...parseDshModel(model), ...(effort ? { reasoningEffort: effort } : {}) });
 
-// The host plugin exposes the session protocol over a logical channel.
-// This driver owns only protocol frames and their meaning;
-// Engine owns input queues, receipts, policy, session ledger and reconnect.
+// The bind spec of one lease (SPEC §5.2). The authority stays in the plugin's
+// closure on the DSH side: it never enters the environment, a log or a frame.
+function bindSpec({ config, systemPrompt, authorityToken }) {
+  const homeDir = dshHostHome(process.env);
+  return {
+    role: config.scheduler === 'legacy' ? 'worker' : 'router',
+    owner: 'router',
+    policy: systemPrompt,
+    cwd: config.workspace,
+    skillDirs: dshSkillDirectories({
+      workspace: config.workspace, dataDir: config.dataDir,
+      mode: config.dshHomeMode, selected: config.dshSkillRoots, homeDir,
+    }),
+    socketPath: config.actionSocketPath,
+    authority: authorityToken,
+  };
+}
+
+/**
+ * The lease request `launch()` hands the transport. `session` is filled in by
+ * `DshLeaseTransport` once the client has opened or resumed it, which is how
+ * the driver learns the session the lease owns without touching the client.
+ * @typedef {object} DshLeaseRequest
+ * @property {string} command  empty: no process is spawned for a lease
+ * @property {string[]} args
+ * @property {object} env
+ * @property {{spec: object, resumeSessionId: string|null, model: string, effort: string}} lease
+ * @property {{sessionId: string, cwd?: string, model?: string}|null} session
+ */
+
+/**
+ * The `RuntimeTransport` implementation for one DSH session (SPEC §5.3): the
+ * engine's `start(launch, handshake)` convention over `SessionLeaseTransport`,
+ * which binds and opens or resumes the session on the shared client. The
+ * composition root passes `() => new DshLeaseTransport(client)` as the engine's
+ * `createTransport` for DSH.
+ *
+ * `kill()` is the engine's fault path: there is no private process to take
+ * down, so the lease is sealed and the exit is reported, and engine fallback 6
+ * resumes the session on a fresh lease of the same client.
+ */
+export class DshLeaseTransport {
+  constructor(client) {
+    if (!client || typeof client.lease !== 'function') throw new TypeError('dsh lease transport requires a DshSessionClient');
+    this.client = client;
+    this.state = 'new';
+    this.inner = null;
+    this.request = null;
+    // Assigned by the engine before start(), as for every transport.
+    this.onStdout = () => {};
+    this.onExit = () => {};
+    this.exited = false;
+    this.fault = null;
+  }
+
+  get starting() { return this.state === 'starting'; }
+
+  get running() { return this.state === 'running'; }
+
+  get sessionId() { return this.inner?.sessionId ?? null; }
+
+  /**
+   * Bind and create or restore the session, then run the owner's handshake.
+   * @param launch - the driver's `launch(...)`, which returns the lease request.
+   * @param handshake - the engine's protocol start.
+   */
+  async start(launch, handshake) {
+    if (this.state !== 'new') throw new Error('dsh lease transport already started');
+    const request = launch(null);
+    const spec = request?.lease;
+    if (!spec || typeof spec.spec !== 'object') throw new Error('dsh lease request is missing its bind spec');
+    this.request = request;
+    this.state = 'starting';
+    this.inner = new SessionLeaseTransport(this.client, {
+      spec: spec.spec, resumeSessionId: spec.resumeSessionId ?? null,
+    });
+    this.inner.onStdout(text => this._emitStdout(text));
+    this.inner.onExit(error => this._exit(error ?? new Error('dsh lease transport lost its connection')));
+    try {
+      const opened = await this.inner.start({});
+      request.session = opened;
+      await handshake();
+      this.state = 'running';
+    } catch (error) {
+      // Fallback 1: a session that cannot be restored gets a fresh one, with
+      // the catch-up the engine owes it. A lost connection or an unauthenticated
+      // account is not about the transcript, and is left as it is.
+      if (spec.resumeSessionId && error.code !== 'DSH_CONNECTION_LOST'
+        && error.code !== 'DSH_CLIENT_NOT_RUNNING' && error.kind !== 'auth') {
+        error.relaunch = 'fresh';
+      }
+      await this.inner.stop().catch(() => {});
+      this.state = 'ended';
+      throw error;
+    }
+  }
+
+  write(text) {
+    if (this.state !== 'running' && this.state !== 'starting') {
+      throw new Error('dsh lease transport is not connected');
+    }
+    this.inner.write(text);
+  }
+
+  // The owner cannot use what this session sends: seal it and report the exit,
+  // so the engine's fallback 6 rebuilds the session on a new lease.
+  kill(error) {
+    if (this.exited) return;
+    this.fault = error ?? new Error('dsh lease transport was killed');
+    this.state = 'ended';
+    const inner = this.inner;
+    if (!inner) { this._exit(this.fault); return; }
+    inner.stop().catch(() => {}).then(() => this._exit(this.fault));
+  }
+
+  async stop() {
+    if (this.state === 'ended' || this.state === 'new') { this.state = 'ended'; return; }
+    this.state = 'ended';
+    await this.inner?.stop().catch(() => {});
+  }
+
+  _emitStdout(text) {
+    try { this.onStdout(text); } catch (error) { this.client.logger?.warn?.('dsh_transport_stdout_failed', { error: error.message }); }
+  }
+
+  _exit(error) {
+    if (this.exited) return;
+    this.exited = true;
+    this.state = 'ended';
+    try { this.onExit({ code: null, signal: null, error: error ?? null }); } catch {}
+  }
+}
+
+// The SDK bridge exposes the session protocol over the client connection this
+// driver's transport carries. The driver owns only protocol frames and their
+// meaning; Engine owns input queues, receipts, policy, session ledger and
+// reconnect, and the client owns the process, the bind and the session.
 export function createDshDriver({ config, logger, host, timeouts, probe }) {
   let link;
+  let lease = null;
   let version = '';
   const homeDir = dshHostHome(process.env);
   const home = { dataDir: config.dataDir, dshHomeMode: config.dshHomeMode, homeDir };
-  const environment = authorityToken => sanitizeDshEnv(process.env, {
-    ...home, profile: config.connectors?.includes('lark') ? config.profile : '',
-    actions: authorityToken ? agentToolEnv(config, authorityToken) : null,
-    cliBins: agentCliCommands(config).map(({ bin }) => bin),
-  });
   const request = (attached, method, params, timeout = timeouts.controlTimeoutMs) =>
     retryDshNotReady(() => attached.peer.request(method, params, timeout));
 
@@ -174,28 +306,52 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     return error;
   }
 
-  const dirty = () => Boolean(link && link.profileHash !== dshProfilePatchHash(home));
+  // The session the lease transport opened or resumed for this launch.
+  function leasedSession(operation) {
+    const opened = lease?.session;
+    if (!opened?.sessionId) throw new Error(`dsh ${operation} was called before the lease transport opened a session`);
+    return opened;
+  }
+
+  // The one-off version probe's environment: instance DSH roots, and nothing of
+  // a task or router authority (it must never reach a DSH process or its shell).
+  function probeEnvironment() {
+    const env = sanitizeDshEnv(process.env, home);
+    for (const key of Object.keys(env)) if (/^PERSONAL_AGENT_/i.test(key)) delete env[key];
+    return env;
+  }
+
   return {
-    id: 'dsh', policyVersion: 'dsh-shared-host-v1', clearsEffort: true, needsReload: dirty,
+    // No `needsReload`: one client serves every session, and the plugin refuses
+    // a second bind of a sealed session, so a per-session relaunch could not
+    // resume it. Model and effort changes apply in place with `select`, and a
+    // settings document change goes through the native settings service
+    // (SPEC §5.9), not a relaunch.
+    id: 'dsh', policyVersion: 'dsh-shared-host-v1', clearsEffort: true,
     async preflight() {
       assertDshNodeVersion();
       const invocation = dshInvocation(config.dshBin || 'dsh', ['--version']);
-      const answer = await probe(invocation.command, invocation.args, environment());
+      // The version probe carries no authority and no action socket: nothing of
+      // this instance's environment may reach a one-shot run.
+      const answer = await probe(invocation.command, invocation.args, probeEnvironment());
       version = dshVersionText(answer.stdout, answer.stderr);
       if (version) assertSupportedDshVersion(version);
-      await dshHost(config).prepare();
     },
-    launch({ dir, systemPrompt, authorityToken, model, effort }) {
-      link.requested = { model: model || DSH_DEFAULT_MODEL, effort };
-      link.profileHash = dshProfilePatchHash(home);
-      return dshHost(config).issue({
-        role: config.scheduler === 'legacy' ? 'worker' : 'router', owner: 'router',
-        policy: systemPrompt, cwd: config.workspace,
-        socketPath: config.actionSocketPath, authority: authorityToken,
-      }, dir, false, timeouts.startTimeoutMs);
+    launch({ resume, systemPrompt, authorityToken, model, effort }) {
+      lease = {
+        command: '', args: [], env: {},
+        lease: {
+          spec: bindSpec({ config, systemPrompt, authorityToken }),
+          resumeSessionId: resume ?? null,
+          model: model || DSH_DEFAULT_MODEL,
+          effort: effort || '',
+        },
+        session: null,
+      };
+      return lease;
     },
     attach(io) {
-      const attached = { sessionId: null, turn: null, model: '', effort: '' };
+      const attached = { sessionId: null, turn: null, model: '', effort: '', models: [] };
       attached.peer = new JsonRpcPeer({ ...io, label: 'dsh', logger, idPrefix: 'dsh',
         maxFrameBytes: 16_000_000, defaultTimeoutMs: timeouts.controlTimeoutMs,
         onMessage: frame => onMessage(attached, frame), onOverflow: error => host.fatal(error) });
@@ -205,47 +361,44 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     detach(error) { const attached = link; link = null; attached?.peer.close(error); },
     async connect() {
       const attached = link;
-      const { model } = attached.requested;
-      let { effort } = attached.requested;
-      // The first frames wait for the host to start, so they get the startup
-      // budget rather than the shorter control timeout: a cold DSH host on a
-      // busy machine takes far longer than an established session would.
-      const hello = await request(attached, 'superagent/hello', {}, timeouts.startTimeoutMs);
-      if (!bridgeHelloSupports(hello, DSH_BRIDGE_DAEMON_METHODS)) throw new Error('incompatible DSH SDK bridge');
+      const opened = leasedSession('connect');
+      attached.sessionId = opened.sessionId;
+      const requested = lease?.lease?.model || DSH_DEFAULT_MODEL;
+      // The client owns the connection handshake (hello and initialize); the
+      // catalogue entry comes from the model service on the open session.
       try {
-        const info = await request(attached, 'superagent/llm/model/info', parseDshModel(model), timeouts.startTimeoutMs);
-        const entry = { id: model, isDefault: true, effortsKnown: true,
-          efforts: (info?.reasoning?.efforts ?? []).map(item => item.id).filter(id => DSH_EFFORTS.includes(id)) };
-        attached.models = [entry];
-        effort = compatibleModelEffort(entry, effort) ?? '';
+        const info = await request(attached, 'superagent/llm/model/info', parseDshModel(requested), timeouts.startTimeoutMs);
+        attached.models = [{ id: requested, isDefault: true, effortsKnown: true,
+          efforts: (info?.reasoning?.efforts ?? []).map(item => item.id).filter(id => DSH_EFFORTS.includes(id)) }];
       } catch (error) {
-        logger.warn('dsh_initial_model_info_failed', { model, error: error.message });
+        logger.warn('dsh_initial_model_info_failed', { model: requested, error: error.message });
       }
-      try {
-        await attached.peer.request('initialize', { cwd: config.workspace, ...selection(model, effort), approvalRequests: true }, timeouts.startTimeoutMs);
-      } catch (error) { throw modelSetupError(error); }
-      attached.model = model;
-      attached.effort = effort || '';
-      // On a fresh home the launcher creates its profile before initialize.
-      // No settings existed to race with in that case; do not restart it again.
-      if (attached.profileHash === null) attached.profileHash = dshProfilePatchHash(home);
+      // The session's route is the driver's to set before the first prompt; a
+      // failed select leaves it unknown, so the start fails here.
+      await select(attached, requested, lease?.lease?.effort || '', timeouts.startTimeoutMs);
       return { version, steer: true };
     },
     async open() {
       const attached = link;
-      attached.sessionId = randomUUID();
-      await request(attached, 'session/working-directory/get', { sessionId: attached.sessionId }, timeouts.startTimeoutMs);
-      return { sessionId: attached.sessionId, model: attached.model, effort: attached.effort, models: attached.models };
+      const opened = leasedSession('open');
+      attached.sessionId = opened.sessionId;
+      return { sessionId: opened.sessionId, model: attached.model, effort: attached.effort, models: attached.models };
     },
     async resume(sessionId, params) {
       const attached = link;
-      await request(attached, 'session/resume', { sessionId }, timeouts.startTimeoutMs);
+      const opened = leasedSession('resume');
+      if (opened.sessionId !== sessionId) {
+        throw new Error(`dsh lease resumed ${opened.sessionId}, not ${sessionId}`);
+      }
       attached.sessionId = sessionId;
-      const selected = await select(attached, params.model || attached.model, attached.effort, timeouts.startTimeoutMs);
-      return { sessionId, ...selected, models: attached.models, empty: false };
+      // The preset is never selected on resume (SPEC §5.6); only the model
+      // route is, and only when the request differs from what was selected.
+      if (params.model && params.model !== attached.model) {
+        await select(attached, params.model, attached.effort, timeouts.startTimeoutMs);
+      }
+      return { sessionId, model: attached.model, effort: attached.effort, models: attached.models, empty: false };
     },
     async applySettings({ model, effort }) {
-      if (dirty()) return null; // Engine relaunches at an idle boundary.
       return select(link, model, effort);
     },
     async listModels() {

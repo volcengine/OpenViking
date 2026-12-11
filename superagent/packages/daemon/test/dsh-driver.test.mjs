@@ -1,84 +1,204 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
+// The DSH driver over its lease transport: the protocol frames it writes, the
+// turn it settles, and the lease it asks for. No process, no host: the client
+// is a fake with the surface `SessionLeaseTransport` uses, and every request
+// the driver makes is answered by the test.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { dshHost, closeDshHost } from '../src/dsh-host/manager.mjs';
-import { createDshDriver } from '../src/runtime/drivers/dsh.mjs';
-import { DSH_BRIDGE_DAEMON_METHODS, dshProfilePatchPath } from '../src/dsh-runtime.mjs';
+import { createDshDriver, DshLeaseTransport } from '../src/runtime/drivers/dsh.mjs';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+const MODELS = { providers: [{ provider: 'test', models: [{ id: 'model', name: 'model' }] }] };
+const EFFORTS = { reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } };
+
+// The `DshSessionClient` surface `SessionLeaseTransport` calls, plus what the
+// test needs to see: every request in order, the bind spec of every lease, and
+// a way to lose the connection. An answer may be `{ result }`, `{ reject }` or
+// `{ pending: true }` (settled by `idle()`), so a test can hold a turn open.
+function fakeClient(options = {}) {
+  const calls = [];
+  const leases = [];
+  const waits = [];
+  const lost = new Set();
+  const state = { steers: 0 };
+  const client = {
+    logger: quiet,
+    running: true,
+    starting: false,
+    stateName: 'running',
+    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100, releaseTimeoutMs: 100, recycleGraceMs: 10 },
+    onConnectionLost(fn) { lost.add(fn); return () => { lost.delete(fn); }; },
+    lease(spec) {
+      const lease = new FakeLease(client, spec, `lease-${leases.length + 1}`);
+      leases.push(lease);
+      return lease;
+    },
+    request(method, params) { return client.answer(method, params); },
+    answer(method, params) {
+      calls.push({ method, params });
+      const override = options.answer?.(method, params);
+      if (override?.pending) {
+        return new Promise(resolve => waits.push(() => resolve(override.result ?? {})));
+      }
+      if (override?.reject) return Promise.reject(override.reject);
+      if (override) return Promise.resolve(override.result);
+      if (method === 'session/wait') return new Promise(resolve => waits.push(() => resolve({})));
+      if (method === 'session/steer') return Promise.resolve({ messageId: `m${state.steers++}` });
+      if (method === 'session/working-directory/get') return Promise.resolve({});
+      if (method === 'session/resume' || method === 'session/cancel') return Promise.resolve({});
+      if (method === 'superagent/session/model/select') return Promise.resolve(params);
+      if (method === 'superagent/llm/models') return Promise.resolve(MODELS);
+      if (method === 'superagent/llm/model/info') return Promise.resolve(EFFORTS);
+      return Promise.resolve({});
+    },
+    lose(error) {
+      client.running = false;
+      for (const lease of leases) lease._lost(error);
+      for (const fn of lost) fn(error);
+    },
+  };
+  return { client, calls, leases, waits, state, lost };
+}
+
+class FakeLease {
+  constructor(client, spec, sessionId) {
+    this.client = client;
+    this.spec = spec;
+    this.sessionId = sessionId;
+    this.state = 'new';
+    this.notifications = new Set();
+  }
+
+  async open() {
+    this.state = 'opening';
+    await this.client.request('ovsa/session/bind', { sessionId: this.sessionId, spec: this.spec });
+    const result = await this.client.request('session/working-directory/get', { sessionId: this.sessionId });
+    this.state = 'open';
+    return { sessionId: this.sessionId, cwd: result?.cwd ?? this.spec.cwd };
+  }
+
+  async resume(sessionId) {
+    this.sessionId = sessionId;
+    this.state = 'opening';
+    await this.client.request('ovsa/session/bind', { sessionId, spec: this.spec });
+    await this.client.request('session/resume', { sessionId });
+    this.state = 'open';
+    return { sessionId };
+  }
+
+  request(method, params) { return this.client.request(method, params); }
+
+  onNotification(fn) { this.notifications.add(fn); return () => { this.notifications.delete(fn); }; }
+
+  notify(frame) {
+    for (const fn of this.notifications) fn(frame);
+  }
+
+  async release() {
+    if (this.state === 'sealed' || this.state === 'lost') return;
+    this.state = 'sealed';
+    await this.client.request('ovsa/session/release', { sessionId: this.sessionId });
+  }
+
+  _lost(error) { this.state = 'lost'; this.lastError = error; }
+}
+
+// One driver attached to one lease transport over the fake client. `start()`
+// does what the engine does: create the transport, assign its callbacks,
+// attach the driver, then hand it the driver's launch and the handshake.
 async function fixture(t, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-driver-'));
   const config = { dataDir: dir, workspace: dir, connectors: [], actionMcpPath: '/fake/mcp.mjs',
-    actionSocketPath: path.join(dir, 'actions.sock'), ...options.config };
-  const writes = [];
+    actionSocketPath: path.join(dir, 'actions.sock'), dshSkillRoots: [], ...options.config };
   const seen = [];
   const host = Object.fromEntries(['modelWorking', 'note', 'thinking', 'toolCalled', 'toolEnded',
     'usage', 'interactionDeclined', 'settingsChanged', 'fatal'].map(name => [name, value => seen.push([name, value])]));
   const driver = createDshDriver({ config, logger: quiet, host,
-    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 }, probe: async () => ({ stdout: '0.2.2-rc.5' }) });
-  const feed = frame => driver.receive(`${JSON.stringify(frame)}\n`);
-  const reply = (frame, result) => feed({ id: frame.id, result });
-  const failure = (frame, message, code = -32603) => feed({ id: frame.id, error: { code, message } });
-  driver.attach({ write(text) {
-    const frame = JSON.parse(text); writes.push(frame);
-    queueMicrotask(() => {
-      if (options.answer?.(frame, { reply, failure }) === true) return;
-      if (frame.method === 'initialize') reply(frame, {});
-      if (frame.method === 'superagent/hello') reply(frame, { bridge: 'superagent-dsh-bridge', version: 2, methods: DSH_BRIDGE_DAEMON_METHODS });
-      if (frame.method === 'session/working-directory/get' || frame.method === 'session/resume' || frame.method === 'session/cancel') reply(frame, {});
-      if (frame.method === 'superagent/session/model/select') reply(frame, frame.params);
-      if (frame.method === 'superagent/llm/models') reply(frame, { providers: [{ provider: 'test', models: [{ id: 'model', name: 'model' }] }] });
-      if (frame.method === 'superagent/llm/model/info') reply(frame, { reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } });
-    });
-  } });
-  t.after(async () => { driver.detach(new Error('test complete')); await closeDshHost(config); fs.rmSync(dir, { recursive: true, force: true }); });
-  const params = { dir, model: 'test/model', effort: 'high', systemPrompt: 'POLICY', authorityToken: 'task-token' };
+    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 }, probe: async () => ({ stdout: '0.3.0-alpha.1' }) });
+  const fake = fakeClient(options);
+  const transport = new DshLeaseTransport(fake.client);
+  const exits = [];
+  transport.onStdout = chunk => driver.receive(chunk);
+  transport.onExit = exit => exits.push(exit);
+  const params = { model: 'test/model', effort: 'high', systemPrompt: 'POLICY', authorityToken: 'task-token' };
+  const requests = [];
   await driver.preflight();
-  const launch = driver.launch(params);
-  const connected = driver.connect();
-  if (options.noConnect) return { driver, connected, writes, seen };
-  await connected;
-  const session = options.resume ? await driver.resume(options.resume, params) : await driver.open(params);
-  const calls = method => writes.filter(frame => frame.method === method);
-  const event = (type, data, sessionId = session.sessionId) => feed({ method: 'session.event', params: { sessionId, event: { type, data } } });
-  const turn = { acknowledged: () => seen.push(['ack']), ended: value => seen.push(['end', value]) };
-  const acknowledge = async (index = 0, before = false) => {
-    const frame = calls('session/steer')[index];
-    if (before) event('user/message', { id: `m${index}` });
-    reply(frame, { messageId: `m${index}` });
-    await flush();
-    if (!before) event('user/message', { id: `m${index}` });
+  driver.attach({ write: text => transport.write(text), trace: () => {} });
+  const start = transport.start(
+    () => driver.launch({ dir: null, resume: options.resume, ...params }),
+    async () => {
+      requests.push(await driver.connect());
+      requests.push(options.resume
+        ? await driver.resume(options.resume, params)
+        : await driver.open());
+    },
+  );
+  const f = {
+    driver, config, transport, fake, exits, seen, params, requests, dir,
+    start,
+    get session() { return requests.at(-1); },
+    calls: method => fake.calls.filter(frame => frame.method === method),
+    lease: () => fake.leases.at(-1),
+    event(type, data, sessionId = requests.at(-1)?.sessionId) {
+      fake.leases.at(-1).notify({ method: 'session.event', params: { sessionId, event: { type, data } } });
+    },
+    idle: async (n = 1) => {
+      for (let i = 0; i < n; i += 1) {
+        await flush();
+        for (const resolve of fake.waits.splice(0)) resolve();
+        await flush();
+      }
+    },
+    turn: () => ({ acknowledged: () => seen.push(['ack']), ended: value => seen.push(['end', value]) }),
+    acknowledge: async (index = 0, before = false) => {
+      const frame = fake.calls.filter(item => item.method === 'session/steer')[index];
+      if (before) f.event('user/message', { id: `m${index}` });
+      await flush();
+      if (!before) f.event('user/message', { id: `m${index}` });
+      assert.ok(frame, `steer ${index} was written`);
+    },
   };
-  const idle = async () => { reply(calls('session/wait').at(-1), {}); await flush(); };
-  return { driver, config, params, launch, session, writes, seen, feed, reply, failure, calls, event, turn, acknowledge, idle };
+  t.after(async () => {
+    await transport.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  if (!options.noStart) await start;
+  return f;
 }
 
-test('channel carries no authority and binds the selected role and skills inside the daemon', async t => {
-  const f = await fixture(t, { config: { dshSkillRoots: [] } });
-  assert.match(f.launch.env.DSH_HOME, /dsh[/\\]home$/);
-  const descriptor = JSON.parse(fs.readFileSync(f.launch.args.at(-1)));
-  assert.equal(descriptor.authority, undefined);
-  assert.equal(f.launch.env.PERSONAL_AGENT_AUTHORITY, undefined);
-  const { spec } = dshHost(f.config).offers.get(descriptor.ticket);
-  assert.equal(spec.role, 'router');
-  assert.equal(spec.policy, 'POLICY');
-  assert.deepEqual(spec.skillDirs, []);
+test('launch asks for a bound lease and carries no authority outside the bind spec', async t => {
+  const f = await fixture(t);
+  const request = f.transport.request;
+  assert.equal(request.command, '');
+  assert.deepEqual(request.args, []);
+  assert.equal(request.lease.spec.authority, 'task-token');
+  assert.equal(request.lease.spec.role, 'router');
+  assert.equal(request.lease.spec.owner, 'router');
+  assert.equal(request.lease.spec.policy, 'POLICY');
+  assert.equal(request.lease.spec.cwd, f.config.workspace);
+  assert.equal(request.lease.spec.socketPath, f.config.actionSocketPath);
+  assert.deepEqual(request.lease.spec.skillDirs, []);
+  assert.equal(request.lease.resumeSessionId, null);
+  assert.equal(request.lease.model, 'test/model');
+  // The bind precedes the session request, and the session is the client's.
+  const methods = f.fake.calls.map(call => call.method);
+  assert.ok(methods.indexOf('ovsa/session/bind') < methods.indexOf('session/working-directory/get'));
+  assert.equal(f.session.sessionId, f.lease().sessionId);
 });
 
 test('legacy main session requests the worker composition', async t => {
   const f = await fixture(t, { config: { scheduler: 'legacy' } });
-  const descriptor = JSON.parse(fs.readFileSync(f.launch.args.at(-1)));
-  assert.equal(dshHost(f.config).offers.get(descriptor.ticket).spec.role, 'worker');
+  assert.equal(f.transport.request.lease.spec.role, 'worker');
 });
 
 test('consumption before ACK is recognized; turn/end alone does not finish', async t => {
   const f = await fixture(t);
-  f.driver.prompt('input', f.turn);
+  f.driver.prompt('input', f.turn());
   await f.acknowledge(0, true);
   f.event('turn/end', { reason: { kind: 'completed' } });
   assert.deepEqual(f.seen.filter(([name]) => name === 'ack' || name === 'end'), [['ack']]);
@@ -88,7 +208,7 @@ test('consumption before ACK is recognized; turn/end alone does not finish', asy
 
 test('steer accepted across an idle response is waited again and never duplicated', async t => {
   const f = await fixture(t);
-  f.driver.prompt('first', f.turn);
+  f.driver.prompt('first', f.turn());
   await f.acknowledge();
   f.driver.steer('next', { taken: () => f.seen.push(['taken']), dropped: () => assert.fail('not dropped') });
   await f.idle();
@@ -102,19 +222,18 @@ test('steer accepted across an idle response is waited again and never duplicate
   assert.equal(f.seen.filter(([name]) => name === 'end').length, 1);
 });
 
-test('unobserved accepted input kills connection instead of claiming success or replaying', async t => {
-  const f = await fixture(t);
-  f.driver.prompt('input', f.turn);
-  f.reply(f.calls('session/steer')[0], { messageId: 'unknown' });
+test('unobserved accepted input kills the lease instead of claiming success or replaying', async t => {
+  const f = await fixture(t, { answer: method => (method === 'session/steer' ? { result: { messageId: 'unknown' } } : undefined) });
+  f.driver.prompt('input', f.turn());
   await flush();
-  for (let i = 0; i < 3; i++) await f.idle();
+  for (let i = 0; i < 5; i++) await f.idle();
   assert.match(f.seen.find(([name]) => name === 'fatal')[1].message, /confirm consumption/);
   assert.equal(f.seen.some(([name]) => name === 'end'), false);
 });
 
 test('root output and usage exclude child sessions and preserve structured model failures', async t => {
   const f = await fixture(t);
-  f.driver.prompt('input', f.turn);
+  f.driver.prompt('input', f.turn());
   await f.acknowledge();
   f.event('assistant/message', { message: { content: [{ type: 'text', text: 'child' }] } }, 'child');
   f.event('assistant/message', { message: { content: [{ type: 'text', text: 'root' }] }, usage: { inputTokens: 10, cacheReadTokens: 4, outputTokens: 3 } });
@@ -125,13 +244,42 @@ test('root output and usage exclude child sessions and preserve structured model
   assert.equal(f.seen.at(-1)[1].error.failure.status, 429);
 });
 
-test('resume reasserts model and clear-effort sends no pinned default', async t => {
+test('resume reports the session the lease restored, and a new route is selected once', async t => {
   const f = await fixture(t, { resume: 'stored-session' });
   assert.equal(f.session.sessionId, 'stored-session');
+  assert.equal(f.lease().state, 'open');
+  // One select, made by the lease before the handshake: the driver does not
+  // re-assert the preset's route on resume.
   assert.equal(f.calls('superagent/session/model/select').length, 1);
   const applied = await f.driver.applySettings({ model: 'test/new', effort: '' });
   assert.equal(applied.effort, '');
   assert.equal('reasoningEffort' in f.calls('superagent/session/model/select').at(-1).params, false);
+});
+
+test('a resume the lease cannot restore asks the engine for a fresh session', async t => {
+  const error = Object.assign(new Error('no recorded preset'), { code: -32603 });
+  const f = await fixture(t, {
+    resume: 'old-session', noStart: true,
+    answer: method => (method === 'session/resume' ? { reject: error } : undefined),
+  });
+  await assert.rejects(f.start, value => {
+    assert.equal(value.relaunch, 'fresh');
+    return true;
+  });
+  assert.notEqual(f.lease().state, 'open');
+  assert.equal(f.exits.length, 0, 'a failed start is not an exit');
+});
+
+test('a lost connection on resume is not turned into a fresh session', async t => {
+  const error = Object.assign(new Error('dsh exited'), { code: 'DSH_CONNECTION_LOST' });
+  const f = await fixture(t, {
+    resume: 'old-session', noStart: true,
+    answer: method => (method === 'session/resume' ? { reject: error } : undefined),
+  });
+  await assert.rejects(f.start, value => {
+    assert.equal(value.relaunch, undefined);
+    return true;
+  });
 });
 
 test('native model capabilities drive the catalogue', async t => {
@@ -142,65 +290,113 @@ test('native model capabilities drive the catalogue', async t => {
   assert.equal(models[0].effortsKnown, true);
 });
 
-test('configuration content change requests an Engine relaunch', async t => {
+test('a settings change is applied to the live session, never by relaunching it', async t => {
   const f = await fixture(t);
-  assert.equal(f.driver.needsReload(), false);
-  const file = dshProfilePatchPath({ dataDir: f.config.dataDir });
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, '[]');
-  assert.equal(f.driver.needsReload(), true);
-  assert.equal(await f.driver.applySettings({ model: 'test/model', effort: '' }), null);
+  // One client serves every session; a relaunch would have to re-bind a sealed
+  // session, which the plugin refuses. Settings go through select and the
+  // native settings service instead (SPEC §5.9).
+  assert.equal(f.driver.needsReload, undefined);
+  const applied = await f.driver.applySettings({ model: 'test/other', effort: 'low' });
+  assert.deepEqual(applied, { model: 'test/other', effort: 'low' });
+  assert.equal(f.calls('superagent/session/model/select').length, 2);
 });
 
-test('SDK approval requests are rejected, including descendants', async t => {
+test('a server request that reaches the session is declined, not answered by a person', async t => {
   const f = await fixture(t);
-  f.feed({ id: 'ask', method: 'approval/request', params: { sessionId: 'child' } });
-  assert.deepEqual(f.writes.at(-1), { jsonrpc: '2.0', id: 'ask', result: { outcome: 'rejected' } });
+  f.lease().notify({ id: 'ask', method: 'approval/request', params: { sessionId: f.lease().sessionId } });
+  await flush();
+  // The lease transport routes only session methods; the client answers server
+  // requests. A frame that arrives here is still refused and reported.
+  assert.deepEqual(f.seen.find(([name]) => name === 'interactionDeclined'), ['interactionDeclined', 'approval/request']);
 });
 
-test('cancel clears SDK inbox and waits for whole-agent idle', async t => {
+test('cancel clears the SDK inbox and waits for whole-agent idle', async t => {
   const f = await fixture(t);
-  f.driver.prompt('input', f.turn);
+  f.driver.prompt('input', f.turn());
   await f.acknowledge();
   const cancelled = f.driver.cancel();
   await flush();
   assert.equal(f.calls('session/cancel')[0].params.keepInbox, false);
   assert.equal(f.driver.canSteer(), false);
   f.event('turn/end', { reason: { kind: 'aborted' } });
-  for (const frame of f.calls('session/wait')) f.reply(frame, {});
+  await f.idle(2);
   await cancelled;
 });
 
-test('incompatible bridge fails before opening a session', async t => {
-  const f = await fixture(t, { noConnect: true, answer(frame, { reply }) {
-    if (frame.method !== 'superagent/hello') return false;
-    reply(frame, { bridge: 'other' }); return true;
-  } });
-  await assert.rejects(f.connected, /incompatible/);
+test('preflight refuses any DSH but 0.3.0-alpha.1 before a lease is asked for', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-driver-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const driver = createDshDriver({
+    config: { dataDir: dir, workspace: dir, connectors: [], dshSkillRoots: [] }, logger: quiet,
+    host: {}, timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 },
+    probe: async () => ({ stdout: '0.2.3-alpha.4\n' }),
+  });
+  await assert.rejects(driver.preflight(), /unsupported DSH version 0\.2\.3-alpha\.4/);
+});
+
+test('the version probe carries no authority and no action socket', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-driver-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let probed;
+  const driver = createDshDriver({
+    config: { dataDir: dir, workspace: dir, connectors: ['lark'], profile: 'test-profile', dshSkillRoots: [] },
+    logger: quiet, host: {}, timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 },
+    probe: async (command, args, env) => { probed = env; return { stdout: '0.3.0-alpha.1' }; },
+  });
+  await driver.preflight();
+  for (const key of Object.keys(probed)) assert.doesNotMatch(key, /^PERSONAL_AGENT_/);
+  assert.match(probed.DSH_HOME, /dsh[/\\]home$/);
 });
 
 test('explicit unavailable model fails rather than silently selecting another provider', async t => {
-  const f = await fixture(t, { noConnect: true, answer(frame, { failure }) {
-    if (frame.method !== 'initialize') return false;
-    failure(frame, 'unknown provider route'); return true;
-  } });
-  await assert.rejects(f.connected, error => {
+  const f = await fixture(t, {
+    noStart: true,
+    answer: method => (method === 'superagent/session/model/select'
+      ? { reject: Object.assign(new Error('unknown provider route'), { code: -32603 }) }
+      : undefined),
+  });
+  await assert.rejects(f.start, error => {
     assert.match(error.message, /unknown provider/);
     assert.match(error.message, /ovsa dsh model list/);
     assert.match(error.message, /No alternate provider/);
     assert.equal(error.code, -32603);
     return true;
   });
-  assert.equal(f.writes.filter(frame => frame.method === 'initialize').length, 1);
+  assert.equal(f.calls('superagent/session/model/select').length, 1);
 });
-
 
 test('oversized input is refused before writing any SDK frame', async t => {
   const f = await fixture(t);
-  f.driver.prompt('界'.repeat(5_400_000), f.turn);
+  f.driver.prompt('界'.repeat(5_400_000), f.turn());
   assert.equal(f.calls('session/steer').length, 0);
   assert.equal(f.calls('session/wait').length, 0);
   const result = f.seen.find(([name]) => name === 'end')[1];
   assert.equal(result.refused, true);
   assert.match(result.error.message, /frame limit/);
+});
+
+test('the lease transport seals the session on kill and reports one exit', async t => {
+  const f = await fixture(t);
+  assert.equal(f.transport.running, true);
+  const error = new Error('turn watchdog: no output');
+  f.transport.kill(error);
+  await flush();
+  assert.equal(f.transport.running, false);
+  assert.equal(f.lease().state, 'sealed');
+  assert.equal(f.exits.length, 1);
+  assert.equal(f.exits[0].error, error);
+  f.transport.kill(new Error('again'));
+  await flush();
+  assert.equal(f.exits.length, 1, 'the exit is reported once');
+  await f.transport.stop();
+  assert.equal(f.exits.length, 1, 'stop() reports no exit');
+});
+
+test('the lease transport reports a lost connection as the session\'s exit', async t => {
+  const f = await fixture(t);
+  f.fake.client.lose(Object.assign(new Error('dsh exited (code 1, signal null)'), { code: 'DSH_CONNECTION_LOST' }));
+  await flush();
+  assert.equal(f.exits.length, 1);
+  assert.match(f.exits[0].error.message, /dsh exited/);
+  assert.equal(f.transport.running, false);
 });
