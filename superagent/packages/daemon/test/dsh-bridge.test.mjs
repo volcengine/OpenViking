@@ -95,6 +95,9 @@ test('bridge hello, steer and cancel use native agent operations', () => {
   );
   assert.ok(hello.methods.includes('session/steer'));
   assert.ok(hello.methods.includes('session/cancel'));
+  // OVSA's own methods are advertised the same way: the list IS the surface.
+  assert.ok(hello.methods.includes('ovsa/session/bind'));
+  assert.ok(hello.methods.includes('ovsa/session/release'));
   const result = handlers['session/steer']({ sessionId: 'session', contentBlocks: [{ type: 'text', text: 'continue' }] });
   assert.equal(agent.steered.length, 1);
   assert.equal(agent.steered[0].id, result.messageId);
@@ -164,6 +167,46 @@ test('bridge handles its own requests without forwarding them', async t => {
   assert.equal(frames.find(frame => frame.id === 'c').error.code, -32602);
   assert.deepEqual(frames.find(frame => frame.id === 'd').result, { cancelled: true });
   assert.equal(h.forwardedText(), '{"method":"superagent/hello"}\n');
+});
+
+test('ovsa session bind and release reach the sessions plugin over the wire', async t => {
+  const calls = [];
+  const sessions = {
+    bind(params) {
+      calls.push(['bind', params.sessionId, params.spec.role]);
+      return { sessionId: params.sessionId, role: params.spec.role };
+    },
+    release(sessionId) { calls.push(['release', sessionId]); return { sealed: true }; },
+  };
+  const h = harness(t, { services: { ovsaSessions: sessions } });
+  h.input.write(request('ovsa/session/bind', { sessionId: 'session', spec: { role: 'router' } }, 'bind'));
+  h.input.write(request('ovsa/session/release', { sessionId: 'session' }, 'release'));
+  h.input.write(request('ovsa/session/release', { sessionId: '' }, 'empty'));
+  h.input.write(request('ovsa/session/bind', { spec: {} }, 'no-id'));
+  h.input.end();
+  await waitUntil(() => h.frames().length === 4, 'four bridge responses');
+  const frames = h.frames();
+  assert.deepEqual(frames.find(frame => frame.id === 'bind').result, { sessionId: 'session', role: 'router' });
+  assert.deepEqual(frames.find(frame => frame.id === 'release').result, { sealed: true });
+  assert.equal(frames.find(frame => frame.id === 'empty').error.code, -32602);
+  assert.equal(frames.find(frame => frame.id === 'no-id').error.code, -32602);
+  // The plugin owns validation and the bind table; the bridge only carries it.
+  assert.deepEqual(calls, [['bind', 'session', 'router'], ['release', 'session']]);
+  assert.equal(h.forwardedBytes().length, 0, 'ovsa methods are the bridge\'s own');
+});
+
+test('ovsa session methods answer NOT_READY until the sessions plugin activates', () => {
+  const { handlers } = fixture();
+  // The daemon retries exactly this code while the plugin row is still
+  // activating, so a bind cannot be lost to startup ordering.
+  assert.throws(
+    () => handlers['ovsa/session/bind']({ sessionId: 'session', spec: {} }),
+    error => error.code === -32002,
+  );
+  assert.throws(
+    () => handlers['ovsa/session/release']({ sessionId: 'session' }),
+    error => error.code === -32002,
+  );
 });
 
 test('a steer text with U+2028 and U+2029 stays one frame and reaches the agent', async t => {

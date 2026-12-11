@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { DSH_SESSION_SERVICE } from '../dsh-profile.mjs';
+
 export const BRIDGE_ID = 'superagent-dsh-bridge';
 export const BRIDGE_VERSION = 2;
 
@@ -221,6 +223,20 @@ export function createBridgeHandlers({
   modelInfoTimeoutMs = MODEL_INFO_TIMEOUT_MS,
 }) {
   const handlers = {
+    // The sessions plugin owns the bind table and validates the spec; the
+    // bridge only carries the request. A bind must precede the session's
+    // creation or resume, so `session/*` stays a native method (SPEC §5.1).
+    'ovsa/session/bind'(params) {
+      const sessions = requireService(ctx, DSH_SESSION_SERVICE);
+      if (typeof params?.sessionId !== 'string') throw invalid('sessionId must be a non-empty string');
+      return sessions.bind(params);
+    },
+    'ovsa/session/release'(params) {
+      const sessions = requireService(ctx, DSH_SESSION_SERVICE);
+      const sessionId = text(params.sessionId);
+      if (!sessionId) throw invalid('sessionId must be a non-empty string');
+      return sessions.release(sessionId);
+    },
     'session/steer'(params) {
       const agent = sessionAgent(agents, params.sessionId);
       if (!Array.isArray(params.contentBlocks) || params.contentBlocks.length === 0) {
