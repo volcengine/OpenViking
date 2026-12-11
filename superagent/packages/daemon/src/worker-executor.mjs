@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
-import { DshWorkerPool, dshWorkerCommand, dshWorkerConcurrency, dshWorkerReader } from './dsh-worker.mjs';
+import { DshWorkerPool, dshWorkerConcurrency, dshWorkerReader } from './dsh-worker.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
@@ -255,7 +255,9 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
 
 // Each runtime: how to build one turn's command, and how to read its result.
 const RUNTIMES = {
-  dsh: { command: dshWorkerCommand, reader: dshWorkerReader },
+  // A DSH task runs as a lease on the daemon's shared client (dshPool);
+  // there is no per-turn private host any more.
+  dsh: { command: () => { throw new Error('a dsh task requires the daemon DSH client'); }, reader: dshWorkerReader },
   pi: {
     async command({ config, task, prompt, authority, model, effort, policyFile, fork }) {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);

@@ -72,11 +72,11 @@ test('generated patch replaces SDK transport and keeps config/mcp variants', (t)
   assert.equal(rows[0].config.maxTokensAsSuccess, true);
   assert.equal(rows[1].config.toolCallTimeoutMs, 30000);
   assert.equal(patch.find(row => row.id === 'system-prompt').config.personaPrefix, 'use {⁠{this}}');
-  const disabled = patch.filter(row => row.disabled).map(row => row.id);
-  for (const id of ['tool-ask-user', 'schedule', 'tool-schedule', 'tool-plugin-manager', 'present']) assert.ok(disabled.includes(id));
-  // fork inherits the parent composition and cannot take an independent
-  // preset, so it is the one delegation tool a child preset cannot scope.
-  assert.ok(disabled.includes('tool-subagent-fork'));
+  // The legacy host's role rows are gone with the private protocol (G4): a
+  // patch for the short-lived settings DSH carries the bridge, MCP server and
+  // system prompt, and nothing that shapes a session's tool surface.
+  assert.equal(patch.some(row => row.id === 'tool-fs'), false);
+  assert.equal(patch.some(row => row.id === 'tool-subagent-fork'), false);
   const probe = buildDshPatch({ mcp: null });
   assert.equal(probe.find(row => row.insert).insert.length, 1);
   const native = buildDshPatch({ bridgePath: null });
