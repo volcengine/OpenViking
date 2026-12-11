@@ -43,7 +43,7 @@ Automatic recall and capture run in a Node.js bridge, the npm package `@openviki
 
 ## Automatic context and identity
 
-The plugin maps Hermes callbacks to the shared OpenViking flow. `prefetch` supplies `<openviking-context>` before a model call; `sync_turn` captures the turn. The first prompt includes profile context, and a sender's first appearance adds its peer profile. Hermes still manages its own conversation history and compression, and the plugin continues to mirror Hermes's native context additions, replacements, and removals.
+The plugin maps Hermes callbacks to the shared OpenViking flow. `prefetch` supplies `<openviking-context>` before a model call; `sync_turn` captures the turn. The first prompt includes profile context, and a sender's first appearance adds its peer profile. Hermes still manages its own conversation history and compression, and the plugin mirrors native memory edits by default. Set `memory.openviking.mirror_native_memory: false` to keep subsequent native edits local while continuing automatic turn capture and recall.
 
 User messages from chat platforms carry `<platform>.<sender>` as their peer; assistant messages carry the configured agent peer. CLI turns carry no peer. With `recall_scope: peer`, recall includes shared user context and the current sender's context; `shared` and an unset scope search across peers. Peers organize context within an OpenViking user, rather than authorizing access between users.
 

@@ -38,6 +38,7 @@ Quick Local uses `${OPENVIKING_QUICK_LOCAL_API_KEY}` and explicit `default` acco
 | `recall_prefer_abstract` | false | Prefer summaries when enabled. |
 | `profile_token_budget` | 6000 | Session/peer profile budget. |
 | `commit_token_threshold` | 20000 | Server session policy token threshold. |
+| `mirror_native_memory` | true | Mirror successful Hermes native memory additions, replacements and removals to OpenViking. Set to `false` to keep subsequent native edits local. |
 
 Their `OPENVIKING_<SETTING>` forms override YAML. The four retired keys listed in the README no longer affect behavior. The server also receives the shared idle commit policy; idle extraction requires server-side `memory.session_auto_commit.enabled`.
 
@@ -47,4 +48,4 @@ All generated state is under the active `$HERMES_HOME/openviking/`: `hooks/` hol
 
 `pending_sessions/` and `runs/` are old migration files. Recovery directly commits only markers belonging to a matching connection and a dead owner, deleting successful markers. Old run-lock pathnames remain stable so concurrent recovery uses the same inode. Remove stale run files only while all Hermes processes using that profile are stopped.
 
-Native mirrors use `memory_mirror_registry.json` to preserve exact entry identity. A successful native add is mirrored to preferences or patterns; replacement/removal requires the host's authoritative previous entry. Failed native operations have no remote effect. Unknown old entries are not guessed.
+Native mirrors use `memory_mirror_registry.json` to preserve exact entry identity. A successful native add is mirrored to preferences or patterns; replacement/removal requires the host's authoritative previous entry. Failed native operations have no remote effect. Unknown old entries are not guessed. Turning mirroring off leaves existing OpenViking entries in place. Turning it back on resumes mirroring new operations without replaying edits made while it was off.

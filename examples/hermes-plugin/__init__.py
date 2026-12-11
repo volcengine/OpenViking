@@ -161,6 +161,12 @@ _CONFIG_SCHEMA = [
     _cfg_field("profile_token_budget", "Maximum session-start memory tokens injected", type="integer", minimum=500, maximum=50000, default=6000),
     _cfg_field("recall_timeout_seconds", "Total timeout for recall (seconds)", **_NUM, default=4.0),
     _cfg_field("recall_prefer_abstract", "Use abstracts instead of full L2 reads", type="boolean", default=False),
+    _cfg_field(
+        "mirror_native_memory",
+        "Mirror Hermes native memory additions, replacements, and removals to OpenViking",
+        type="boolean",
+        default=True,
+    ),
 ]
 # Typed settings (config.yaml primary, env override) keyed by config key.
 _SETTING_SPECS = {f["key"]: f for f in _CONFIG_SCHEMA if "type" in f}
@@ -2281,11 +2287,12 @@ class OpenVikingMemoryProvider(MemoryProvider):
         metadata: Optional[Dict[str, Any]] = None,
     ) -> None:
         """Mirror successful built-in memory mutations to OpenViking."""
-        if not self._writes_enabled:
-            return
-        if action not in {"add", "replace", "remove"} or not self._ensure_client():
+        if not self._writes_enabled or action not in {"add", "replace", "remove"}:
             return
         if action in {"add", "replace"} and not content:
+            return
+        config, env = self._profile_config_and_env()
+        if not self._setting("mirror_native_memory", config, env=env) or not self._ensure_client():
             return
         subdir = _MEMORY_WRITE_TARGET_SUBDIR_MAP.get(target, "preferences")
         try:

@@ -1,6 +1,6 @@
 # OpenViking context for Hermes
 
-OpenViking adds durable context to Hermes: automatic conversation capture, relevant context before each turn, and the OpenViking server's MCP tools. Hermes's native memory writes are also mirrored into OpenViking.
+OpenViking adds durable context to Hermes: automatic conversation capture, relevant context before each turn, and the OpenViking server's MCP tools. Hermes's native memory writes are mirrored into OpenViking by default. Set `memory.openviking.mirror_native_memory` to `false` to keep native edits local.
 
 Install this directory with Hermes and run its setup wizard:
 

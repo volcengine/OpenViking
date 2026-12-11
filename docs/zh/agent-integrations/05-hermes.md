@@ -41,7 +41,7 @@ hermes
 
 ## 自动上下文与身份
 
-插件将 Hermes 回调映射到共享 OpenViking flow：`prefetch` 在模型调用前提供 `<openviking-context>`，`sync_turn` 采集本轮。首次提问包含 profile 上下文，某个发送者首次出现时补充其 peer profile。对话历史和压缩继续由 Hermes 管理；插件继续镜像 Hermes 原生上下文的新增、替换和删除。
+插件将 Hermes 回调映射到共享 OpenViking flow：`prefetch` 在模型调用前提供 `<openviking-context>`，`sync_turn` 采集本轮。首次提问包含 profile 上下文，某个发送者首次出现时补充其 peer profile。对话历史和压缩继续由 Hermes 管理；插件默认将 Hermes 原生记忆的新增、替换和删除同步到 OpenViking。将 `memory.openviking.mirror_native_memory` 设为 `false` 后，后续原生记忆变更只保存在 Hermes 中，自动轮次采集和召回继续运行。
 
 聊天平台用户消息使用 `<平台>.<发送者>` 作为 peer，助手消息使用配置的 agent peer，CLI 轮次不带 peer。`recall_scope: peer` 召回共享用户上下文及当前发送者的上下文；`shared` 和未设置 scope 时跨 peer 检索。peer 用于组织同一 OpenViking 用户内的上下文，不承担用户间授权。
 
