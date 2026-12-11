@@ -597,6 +597,47 @@ function Install-Release([string]$stageDir, [string]$version) {
     return [pscustomobject]@{ Changed = $true; Previous = $previous }
 }
 
+# ---- The console's Node at one fixed path ---------------------------------
+# Windows Firewall asks once whether a program may accept connections from the
+# network, and remembers the answer for that program's exact image path: a new
+# path asks again, and an answer from a user who is not an administrator is a
+# block. Every release unpacks its own runtime\node.exe, so a console opened to
+# the LAN (`ovsa console auth`) was asked after every upgrade.
+#
+# The console therefore runs from ~\.ov-superagent\runtime\node.exe
+# (ecosystem.config.cjs), which points at the installed release's own Node: a
+# hard link, so nothing is copied, and the link is moved to the new release on
+# each install. One firewall answer for that path - Windows' own question, or
+# an administrator's rule - then covers every release. A volume without hard
+# links gets a copy. The installer changes no firewall setting itself.
+function Set-ConsoleRuntime([string]$releaseDir) {
+    $node = Get-BundledNode $releaseDir
+    if (-not $node) { return }
+    $runtimeDir = Join-Path $SuperAgentHome 'runtime'
+    $target = Join-Path $runtimeDir 'node.exe'
+    try {
+        [void][IO.Directory]::CreateDirectory($runtimeDir)
+        if (Test-Path -LiteralPath $target -PathType Leaf) {
+            # The same Node (a release keeps its pinned version) keeps the link.
+            if ((Get-Sha256 $target) -eq (Get-Sha256 $node)) { return }
+            # A running image cannot be deleted, but it can be renamed aside; the
+            # console that runs it keeps working until it restarts.
+            $retired = Join-Path $runtimeDir ('node.exe.old-' + $PID + '-' + [DateTime]::UtcNow.Ticks)
+            try { [IO.File]::Move($target, $retired) }
+            catch {
+                Warn (M '控制台的 Node 正在运行，这次不换；下次安装再更新' 'the console is running its Node; the next install updates it')
+                return
+            }
+        }
+        try { New-Item -ItemType HardLink -Path $target -Value $node -ErrorAction Stop | Out-Null }
+        catch { Copy-Item -LiteralPath $node -Destination $target -Force }
+        Get-ChildItem -LiteralPath $runtimeDir -Filter 'node.exe.old-*' -Force -ErrorAction SilentlyContinue |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+    } catch {
+        Warn (M "控制台的固定 Node 没建好：$($_.Exception.Message)" "could not link the console's Node: $($_.Exception.Message)")
+    }
+}
+
 # `current` moves on upgrade; bin\ov-superagent.cmd does not. The batch file finds the
 # .ov-superagent directory from its own location, so no HOME or USERPROFILE is guessed
 # (a machine may have HOME pointing somewhere else) and the file stays ASCII
@@ -977,6 +1018,8 @@ if ($Isolated) {
     catch { $detail = $_.Exception.Message; Die (M "装不到 $(Short $SuperAgentHome)：$detail" "cannot install to $(Short $SuperAgentHome)`: $detail") }
     $changed = $result.Changed
     $previous = $result.Previous
+    # Before the console restarts on this release: it starts from this link.
+    Set-ConsoleRuntime (Release-Path (Join-Path $SuperAgentHome 'releases') $version)
     # -Lang is kept, as `ovsa --lang` keeps it.
     if ($Lang) { Set-Content -LiteralPath (Join-Path $SuperAgentHome 'language') -Value $Lang -Encoding ascii }
     if ($nodeRelative) {
