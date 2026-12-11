@@ -536,8 +536,13 @@ export class Prompter {
     }).concat(footer ? [`  ${footer}`] : []);
     this.draw(`? ${question}${help}\n${ESC}?25l${lines().join('\n')}\n`);
     const redraw = (note = '') => {
-      this.draw(`${ESC}${lines().length + (redraw.noted ? 1 : 0)}A${ESC}0J${lines().join('\n')}\n${note ? `  ${note}\n` : ''}`);
-      redraw.noted = Boolean(note);
+      // The rows the list takes on screen, not its lines: a long hint is wrapped
+      // by the terminal, and clearing by lines would leave the wrapped tail of
+      // the last row behind and push the list down once per key.
+      const rows = rowsOf(lines().join('\n'), this.columns)
+        + (redraw.noted ? rowsOf(`  ${redraw.noted}`, this.columns) : 0);
+      this.draw(`${ESC}${rows}A${ESC}0J${lines().join('\n')}\n${note ? `  ${note}\n` : ''}`);
+      redraw.noted = note;
     };
     const move = (step) => {
       const position = enabled.indexOf(cursor);

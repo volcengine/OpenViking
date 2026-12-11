@@ -141,6 +141,18 @@ test('drawn multiselect: the squares say what is ticked, the bar says where the 
   assert.doesNotMatch(shown(), /[❯●○]/);
 });
 
+test('plain list: a hint the terminal wraps is cleared as whole rows, so no copy of the list is left behind', async () => {
+  const { prompter, type, shown } = plainTerminal();
+  const choices = [
+    { label: 'A', value: 'a', hint: 'x'.repeat(150) },
+    { label: 'B', value: 'b' },
+  ];
+  type(DOWN, '\r');
+  assert.equal(await prompter.select('选', choices), 'b');
+  // A takes two rows at 80 columns and B one: the redraw goes up three.
+  assert.match(shown(), /\x1b\[3A\x1b\[0J/);
+});
+
 test('a select footer sits under the rows; a drawn one links the address it names and goes with the answer', async () => {
   const footer = '开通：https://example.com/ov/';
   const drawnOne = drawnTerminal();
