@@ -2,15 +2,33 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Shared primitives for Jev-compatible System One endpoints."""
 
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 from urllib.parse import urlsplit
 
-from openviking_cli.utils.jev import resolve_jev_api_url
+from openviking_cli.utils.jev import resolve_jev_api_url, validate_jev_api_url
 
 MODE_NOUL = "noul"
 MODE_CHOICE = "choice"
 DEFAULT_SYSTEM_ONE_API_BASE = "https://api.typesafe.ai"
 DEFAULT_SYSTEM_ONE_URL = f"{DEFAULT_SYSTEM_ONE_API_BASE}/v1/systemone"
+
+PROTOCOL_SYSTEMONE = "systemone"
+PROTOCOL_GOOGLE = "google"
+GOOGLE_DECISIONS_HOST = "generativelanguage.googleapis.com"
+DEFAULT_GOOGLE_DECISIONS_URL = f"https://{GOOGLE_DECISIONS_HOST}/v1beta/decisions"
+DEFAULT_GOOGLE_DECISIONS_MODEL = "gemini-decision-1"
+
+
+def resolve_google_decisions_url(
+    api_base: str = DEFAULT_GOOGLE_DECISIONS_URL, api_url: Optional[str] = None
+) -> str:
+    """Resolve a complete Google Decisions endpoint from a base or explicit URL."""
+    if api_url is not None:
+        return validate_jev_api_url(api_url)
+    base = api_base.rstrip("/")
+    if not urlsplit(base).path.strip("/"):
+        base = f"{base}/v1beta"
+    return base if base.endswith("/decisions") else f"{base}/decisions"
 
 
 def resolve_jev_target(config) -> Tuple[str, str, Dict[str, str]]:

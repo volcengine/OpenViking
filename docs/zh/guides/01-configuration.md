@@ -1202,7 +1202,7 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 ### rerank
 
 用于搜索结果精排的 Rerank 模型。支持 VikingDB（火山引擎）、Cohere、OpenAI
-兼容接口、LiteLLM 和 Jev。
+兼容接口、LiteLLM、Jev 和 Google Gemini Decisions。
 
 **火山引擎 (VikingDB):**
 
@@ -1238,15 +1238,15 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 
 | 参数 | 类型 | 说明 |
 |------|------|------|
-| `provider` | str | `"vikingdb"`、`"cohere"`、`"openai"`、`"litellm"` 或 `"jev"`。省略时基于字段自动识别。 |
+| `provider` | str | `"vikingdb"`、`"cohere"`、`"openai"`、`"litellm"`、`"jev"` 或 `"google"`。省略时基于字段自动识别。 |
 | `ak` | str | VikingDB Access Key（仅 `vikingdb` 提供方使用） |
 | `sk` | str | VikingDB Secret Key（仅 `vikingdb` 提供方使用） |
 | `model_name` | str | 模型名称（仅 `vikingdb` 提供方使用，默认：`doubao-seed-rerank`） |
-| `api_key` | str | API Key（用于 `openai`、`cohere` 或 `jev` 提供方） |
-| `api_base` | str | 接口基础地址（用于 `openai` 或 `jev`；Jev 默认为 `https://api.typesafe.ai`，缺少 `/v1/systemone` 时自动追加；Vercel 使用 `https://ai-gateway.vercel.sh/typesafe/v1/systemone`） |
-| `api_url` | str 或 `null` | 仅用于 Jev：完整请求地址，原样使用并优先于 `api_base`；未配置或 `null` 时保留 `api_base` 行为 |
-| `model` | str | 模型名称（用于 OpenAI 兼容、LiteLLM 或 `jev` 提供方） |
-| `mode` | `"noul"`、`"choice"` 或 `null` | Jev Rerank 模式；省略或 `null` 时使用 `"noul"` |
+| `api_key` | str | API Key（用于 `openai`、`cohere`、`jev` 或 `google` 提供方） |
+| `api_base` | str | 接口基础地址（用于 `openai`、`jev` 或 `google`；Jev 默认为 `https://api.typesafe.ai`，缺少 `/v1/systemone` 时自动追加；Vercel 使用 `https://ai-gateway.vercel.sh/typesafe/v1/systemone`；Google 默认为 `https://generativelanguage.googleapis.com/v1beta/decisions`） |
+| `api_url` | str 或 `null` | 仅用于 Jev 和 Google：完整请求地址，原样使用并优先于 `api_base`；未配置或 `null` 时保留 `api_base` 行为 |
+| `model` | str | 模型名称（用于 OpenAI 兼容、LiteLLM、`jev` 或 `google` 提供方） |
+| `mode` | `"noul"`、`"choice"` 或 `null` | Jev 和 Google Rerank 模式；省略或 `null` 时使用 `"noul"` |
 | `candidates_visible` | bool | 仅用于 Jev Noul；默认 `false`，每个候选隔离到自己的问题中。显式 `true` 可共享候选上下文；Choice 忽略此选项。 |
 | `timeout` | float | HTTP Rerank provider（包括 Jev）的请求超时时间，单位为秒。默认：`30.0` |
 | `max_input_tokens` | int | 每个 query-document 对发送给 reranker 的最大估算原始文本 token 数；超长输入会保留开头和结尾。`0` 表示不截断。默认：`0` |
@@ -1260,6 +1260,7 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 - `openai`: OpenAI 兼容的 Rerank 接口
 - `litellm`: LiteLLM Rerank 接口
 - `jev`: Jev (TypeSafe System One) 结构化判定接口（端点与模式说明见[服务端配置](../configuration/01-server.md#rerank)）
+- `google`: Google Gemini Decisions API（`https://generativelanguage.googleapis.com/v1beta/decisions`，模型 `gemini-decision-1`），使用 `x-goog-api-key` 认证
 
 如果未配置 Rerank，搜索仅使用向量相似度。
 

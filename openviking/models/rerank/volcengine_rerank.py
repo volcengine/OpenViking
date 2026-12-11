@@ -208,7 +208,7 @@ class RerankClient(RerankBase):
 
             return OpenAIRerankClient.from_config(config)
 
-        if provider == "jev":
+        if provider in ("jev", "google"):
             from openviking.models.rerank.jev_rerank import JevRerankClient
 
             return JevRerankClient.from_config(config)
