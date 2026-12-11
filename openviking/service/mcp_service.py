@@ -38,6 +38,7 @@ from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
 )
+from openviking.utils.network_guard import ensure_public_remote_target
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking.utils.tags import normalize_search_tags
 from openviking_cli.exceptions import (
@@ -554,6 +555,13 @@ class MCPService:
         headers: dict[str, str],
         timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
     ) -> AsyncIterator[Client]:
+        # The registry is a user-writable document (and shared registries may
+        # predate validation), so the outbound endpoint is checked at this
+        # single choke point used by discovery and tool invocation. This is the
+        # same public-target guard applied to remote resources and git imports:
+        # loopback, link-local, metadata and non-public destinations are
+        # rejected unless allow_private_networks permits private ranges.
+        await asyncio.to_thread(ensure_public_remote_target, str(server.get("url") or ""))
         timeout = httpx2.Timeout(timeout_seconds, read=timeout_seconds)
         url = server["url"]
         if server.get("query_params"):
