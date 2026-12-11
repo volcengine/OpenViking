@@ -121,6 +121,13 @@ git clone https://github.com/YOUR_USERNAME/OpenViking.git
 cd OpenViking
 ```
 
+On Linux and macOS, check that the required toolchain versions (Python, CMake,
+Rust, and a C++ compiler) are available before building from source:
+
+```bash
+make check-deps
+```
+
 We recommend using `uv`:
 
 ```bash
