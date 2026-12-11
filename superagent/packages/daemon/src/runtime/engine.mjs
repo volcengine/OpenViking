@@ -183,7 +183,9 @@ export class SessionRuntime {
   // `createDriver({ config, logger, host, timeouts })` is one of
   // drivers/<cli>.mjs. `options` is the contract's, plus the test seams:
   // `spawn`, `terminateProcessTree`, `createTransport` (contract.mjs
-  // RuntimeTransport, default RuntimeProcessTransport) and the five timings.
+  // RuntimeTransport, default RuntimeProcessTransport), the five timings, and
+  // `turnWatchdog` (`{ idleMs, totalMs }`, from `config.turnWatchdog`; absent
+  // or zero = off).
   constructor(config, store, logger, options, createDriver) {
     this.config = config;
     this.logger = logger;
@@ -204,6 +206,11 @@ export class SessionRuntime {
     this.reconnectBaseMs = options.reconnectBaseMs ?? RECONNECT_BASE_MS;
     this.reconnectCapMs = options.reconnectCapMs ?? RECONNECT_CAP_MS;
     this.controlTimeoutMs = options.controlTimeoutMs ?? CONTROL_TIMEOUT_MS;
+    // A turn that stops producing output, or runs past its budget, is taken
+    // down: `transport.kill`, and fallback 6 resumes the session. Off unless
+    // the instance asks for it (`{ idleMs, totalMs }`, either may be absent).
+    this.turnWatchdog = options.turnWatchdog ?? config.turnWatchdog ?? null;
+    this.watchdog = null;
 
     this.driver = createDriver({
       config,
@@ -400,7 +407,10 @@ export class SessionRuntime {
     };
     const transport = this.createTransport();
     this.process = transport;
-    transport.onStdout = (chunk) => this.driver.receive(chunk);
+    transport.onStdout = (chunk) => {
+      this._heardFromTransport();
+      this.driver.receive(chunk);
+    };
     transport.onExit = (exit) => this._processExited(exit);
     this.driver.attach({ write: (text) => transport.write(text), trace: this.trace });
     let opened;
@@ -613,6 +623,7 @@ export class SessionRuntime {
     const turn = { prompt, steers: [], acknowledged: false, cancelling: false };
     this.turn = turn;
     this.phase = 'turn';
+    this._armWatchdog();
     // The model is the id that was asked for, as `/model` takes it and the gate
     // gave it to the session, not the name the catalogue or the CLI has for it
     // (TraeX lists `gpt-6-luna` as `GPT-6-Luna`); with none asked for, what the
@@ -699,6 +710,7 @@ export class SessionRuntime {
     }
     // A steer never seen taken lost the race with the end of the turn.
     this._requeue(turn.steers.filter((steer) => !steer.taken));
+    this._stopWatchdog();
     this.turn = null;
     this.phase = 'idle';
     // The callback runs before the queue drains: an input submitted inside it
@@ -740,6 +752,7 @@ export class SessionRuntime {
 
   _abandonTurn() {
     const abandoned = outcomeOf(itemsOf(promptsOf(this.turn)));
+    this._stopWatchdog();
     this.turn = null;
     this.phase = 'settling';
     this.telemetry.turnAbandoned();
@@ -762,6 +775,58 @@ export class SessionRuntime {
     deadline.unref();
     // A turn with neither a seq nor a receipt has nothing to report.
     if (abandoned.inboundSeqs.length > 0 || abandoned.receiptIds) this._notify('onTurnAbandoned', abandoned);
+  }
+
+  // ---- the turn watchdog ------------------------------------------------------
+
+  // The live turn's two limits: no output from the CLI for `idleMs`, and the
+  // whole turn past `totalMs`. A driver's silence is not proof of work: a model
+  // step, a tool and a child job all print as the CLI reports them.
+  _armWatchdog() {
+    const limits = this.turnWatchdog;
+    if (!limits || this.phase !== 'turn') return;
+    this._stopWatchdog();
+    const idleMs = Number.isFinite(limits.idleMs) && limits.idleMs > 0 ? limits.idleMs : 0;
+    const totalMs = Number.isFinite(limits.totalMs) && limits.totalMs > 0 ? limits.totalMs : 0;
+    if (!idleMs && !totalMs) return;
+    this.watchdog = { idleMs, idle: null, total: null };
+    if (idleMs) this._watchIdle();
+    if (totalMs) {
+      this.watchdog.total = setTimeout(() => this._watchdogFired(`turn exceeded ${totalMs} ms`), totalMs);
+      this.watchdog.total.unref?.();
+    }
+  }
+
+  _watchIdle() {
+    const watchdog = this.watchdog;
+    if (!watchdog?.idleMs) return;
+    watchdog.idle = setTimeout(() => this._watchdogFired(`no output for ${watchdog.idleMs} ms`), watchdog.idleMs);
+    watchdog.idle.unref?.();
+  }
+
+  // The CLI said something: the turn is still alive, so the idle limit starts again.
+  _heardFromTransport() {
+    const watchdog = this.watchdog;
+    if (!watchdog || this.phase !== 'turn') return;
+    clearTimeout(watchdog.idle);
+    this._watchIdle();
+  }
+
+  _watchdogFired(why) {
+    if (this.phase !== 'turn' || !this.turn) return;
+    this._stopWatchdog();
+    const error = new Error(`${this.runtime} turn watchdog: ${why}`);
+    error.code = 'TURN_WATCHDOG';
+    this.logger.warn(`${this.runtime}_turn_watchdog`, { reason: why });
+    // The turn ends through the transport's exit, with this error: fallback 6.
+    this.process?.kill(error);
+  }
+
+  _stopWatchdog() {
+    if (!this.watchdog) return;
+    clearTimeout(this.watchdog.idle);
+    clearTimeout(this.watchdog.total);
+    this.watchdog = null;
   }
 
   // ---- losing the process ----------------------------------------------------
@@ -791,6 +856,7 @@ export class SessionRuntime {
 
   // Fallback 6. A process the engine had not let go is gone.
   _processExited({ code, signal, error }) {
+    this._stopWatchdog();
     this.process = null;
     this.driver.detach(new Error(`${this.runtime} connection lost`));
     this.logger.warn(`${this.runtime}_disconnected`, { code, signal, error: error ? safe(error) : undefined });
@@ -876,6 +942,7 @@ export class SessionRuntime {
   }
 
   _stop() {
+    this._stopWatchdog();
     const turn = this.turn;
     this.turn = null;
     this.phase = 'stopped';
