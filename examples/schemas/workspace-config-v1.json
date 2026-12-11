@@ -60,7 +60,7 @@
           "description": "`all` also sweeps the other peers under this user, demoted in ranking; `actor` searches only this workspace's own peer."
         },
         "dedup_turns": { "type": "integer", "minimum": 0, "maximum": 20 },
-        "max_items": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "max_items": { "type": "integer", "minimum": 1, "maximum": 50 },
         "score_threshold": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     },

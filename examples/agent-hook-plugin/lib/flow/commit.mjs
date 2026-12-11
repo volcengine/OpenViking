@@ -3,7 +3,7 @@
  * session end. In between OpenViking commits by itself: the session carries
  * this config's auto-commit policy, and the server checks the token threshold
  * on every message write and the idle time where its idle commit is on.
- * Needs a server with session auto-commit policies (0.4.13 or later).
+ * Needs a server that can set a policy on an existing session (0.4.14 or later).
  */
 
 import { commitAgentSession } from "../agent-hook-runtime.mjs";
@@ -42,7 +42,7 @@ export async function commitWhenDue(ctx, state, { boundary, sent, captured }) {
   if (captured > 0) next.hasCapturedTurn = true;
   if (boundary) {
     if (next.capturedSinceCommit > 0 && (boundary !== "compact" || cfg.autoCommitOnCompact !== false)) {
-      const committed = await commitAgentSession(fetchJSON, sessionId, log, COMMIT_BODY);
+      const committed = await commitAgentSession(fetchJSON, sessionId, log, COMMIT_BODY, ctx.cfg);
       if (committed.ok || committed.pendingQueued) next.capturedSinceCommit = 0;
       if (committed.ok) ctx.outcome.committed = true;
     }

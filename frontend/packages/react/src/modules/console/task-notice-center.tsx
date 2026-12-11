@@ -4,10 +4,13 @@ import type { ReactNode } from 'react';
 import { TaskTrackingProvider } from '../../shared/task-tracking/context.js';
 import type { TaskService } from '../../shared/task-tracking/types.js';
 import type { Locale } from '../../shared/locale.js';
+import type { NotificationItem } from '../../shared/primitives/notification/types.js';
 import { ConsoleTaskNotifications } from './task-notifications.js';
+import { ConsoleTrackedTasks } from './tracked-tasks.js';
 import type {
   ConsoleTaskNoticeOptions,
   ConsoleTaskTrackingHandle,
+  ConsoleTrackedTaskReference,
 } from './types.js';
 
 /**
@@ -30,21 +33,34 @@ const Context = TaskNoticeHandleContext;
  */
 export const TaskNoticeCenterPresence = createContext(false);
 
+type RenderNoticeChildren = (
+  _handle: ConsoleTaskTrackingHandle | undefined,
+) => ReactNode;
+
 export interface TaskNoticeCenterProps {
   locale: Locale;
   /** 打开资源，供「查看结果」使用。 Opens a resource for the result action. */
-  onOpenUri?: (uri: string) => void;
+  onOpenUri?: (_uri: string) => void;
   /** 任务通知定制。 Per-task notice overrides. */
   notices?: ConsoleTaskNoticeOptions;
+  /** Workbench can retain its existing notification card and stack. */
+  notificationStyle?: 'native' | 'workbench';
   /** 轮询任务的服务。 Service for polled tasks. */
   service?: TaskService;
+  /** Host-discovered tasks to poll across child routes. */
+  trackedTasks?: readonly ConsoleTrackedTaskReference[];
+  /** 宿主注入的非任务通知（如全局请求报错），与任务通知共享同一堆叠容器。 */
+  extraNotices?: readonly NotificationItem[];
+  /** 关闭宿主注入通知时的回调。 */
+  onRemoveExtraNotice?: (_id: string) => void;
+  /** 宿主翻译刷新版本号；远端词条异步到达时递增以重放通知。 */
+  translationRevision?: number;
   /**
    * 子树。传函数时拿到登记句柄，功能据此把任务登记进来；未挂调度中心时句柄为空。
    * The subtree. Passing a function hands over the registration handle so features can register
    * their tasks; the handle is undefined when no notice center is mounted.
    */
-  children?:
-    ReactNode | ((handle: ConsoleTaskTrackingHandle | undefined) => ReactNode);
+  children?: ReactNode | RenderNoticeChildren;
 }
 
 /**
@@ -61,7 +77,12 @@ export function TaskNoticeCenter({
   locale,
   onOpenUri,
   notices,
+  notificationStyle = 'native',
   service,
+  trackedTasks,
+  extraNotices,
+  onRemoveExtraNotice,
+  translationRevision,
   children,
 }: TaskNoticeCenterProps) {
   const [handle, setHandle] = useState<ConsoleTaskTrackingHandle>();
@@ -81,10 +102,17 @@ export function TaskNoticeCenter({
           rendering a duplicate set of notices that then unmounts. */}
       <TaskNoticeCenterPresence.Provider value={true}>
         <Context.Provider value={value}>
+          <ConsoleTrackedTasks tasks={trackedTasks} />
           <ConsoleTaskNotifications
             locale={locale}
+            notificationStyle={notificationStyle}
             {...(onOpenUri ? { onOpenMemoryUri: onOpenUri } : {})}
             {...(notices ? { notices } : {})}
+            {...(extraNotices ? { extraNotices } : {})}
+            {...(onRemoveExtraNotice ? { onRemoveExtraNotice } : {})}
+            {...(translationRevision !== undefined
+              ? { translationRevision }
+              : {})}
             onTaskTrackingChange={register}
           />
           {/* 传函数时交出句柄；普通节点照常渲染，宿主可自行通过 children 函数取句柄。 */}

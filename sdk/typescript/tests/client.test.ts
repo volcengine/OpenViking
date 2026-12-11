@@ -17,6 +17,7 @@ import {
   OpenVikingClient,
   OpenVikingError,
   normalizeURI,
+  type AddResourceOptions,
 } from "../src/index.js";
 
 const ok = (result: unknown) =>
@@ -26,6 +27,61 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it("addMCP preserves the native connection payload", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(ok({ valid: true }));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const headers = {
+      Authorization: "Bearer native-token",
+      Accept: "application/json",
+    };
+    await client.addMCP("weather", "https://mcp.example.com", headers, {
+      targetUri: "viking://agent/tools",
+    });
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(String(url)).toBe("https://example.com/api/v1/mcps");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      name: "weather",
+      url: "https://mcp.example.com",
+      headers,
+      wait: false,
+      target_uri: "viking://agent/tools",
+    });
+  });
+
+  it("validateMCP sends only native connection info", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(ok({ valid: true }));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const headers = { Authorization: "Bearer native-token" };
+    await client.validateMCP("weather", "http://mcp.example.com", headers);
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(String(url)).toBe("https://example.com/api/v1/mcps/validate");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      name: "weather",
+      url: "http://mcp.example.com",
+      headers,
+    });
+  });
+
+  it("does not expose a top-level resource parse mode option", () => {
+    const options: AddResourceOptions = {
+      // @ts-expect-error parse_mode is configured through args
+      parseMode: "no_split",
+    };
+    expect((options as unknown as Record<string, unknown>).parseMode).toBe(
+      "no_split",
+    );
+  });
+
   it("normalizes URIs", () => {
     expect(normalizeURI("resources/docs")).toBe("viking://resources/docs");
     expect(normalizeURI("viking://resources/docs")).toBe(
@@ -306,6 +362,7 @@ describe("OpenVikingClient", () => {
     await client.write("resources/demo.md", "", {
       resolveConflicts: true,
       useSnapshot: true,
+      expectedTimestampVersion: 0,
     });
 
     expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
@@ -313,6 +370,7 @@ describe("OpenVikingClient", () => {
       content: "",
       resolve_conflicts: true,
       use_snapshot: true,
+      expected_timestamp_version: 0,
     });
   });
 
@@ -340,6 +398,7 @@ describe("OpenVikingClient", () => {
           content: "hello",
           mode: "upsert",
           expectedSha256: "a".repeat(64),
+          expectedTimestampVersion: 0,
           tags: ["team=search"],
           tagMode: "append",
           acl: {
@@ -370,6 +429,7 @@ describe("OpenVikingClient", () => {
         content: "hello",
         mode: "upsert",
         expected_sha256: "a".repeat(64),
+        expected_timestamp_version: 0,
         tags: ["team=search"],
         tag_mode: "append",
         acl: {
@@ -507,6 +567,9 @@ describe("OpenVikingClient", () => {
       "locked",
       "id",
     ]);
+    expect(legacy!.searchParams.has("include_abstract")).toBe(false);
+    expect(legacy!.searchParams.has("include_overview")).toBe(false);
+    expect(legacy!.searchParams.get("overview_limit")).toBe("4000");
     expect(lastPage!.searchParams.get("offset")).toBe("1");
     expect(legacy!.searchParams.has("offset")).toBe(false);
     expect(treeFirstPage!.searchParams.get("level_limit")).toBe("1");

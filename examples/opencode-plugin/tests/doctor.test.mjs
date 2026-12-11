@@ -13,7 +13,7 @@ function runDoctor(home) {
   const run = spawnSync(process.execPath, [DOCTOR, "--offline", "--json"], {
     cwd: home,
     // Only node on PATH, so the `opencode --version` probe never starts a real host.
-    env: { ...env, HOME: home, PATH: dirname(process.execPath) },
+    env: { ...env, HOME: home, USERPROFILE: home, PATH: dirname(process.execPath) },
     encoding: "utf8",
   })
   const report = JSON.parse(run.stdout)

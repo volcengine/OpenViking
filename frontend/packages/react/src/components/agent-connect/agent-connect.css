@@ -1,4 +1,5 @@
 @import './agent-connect-code-block.css';
+@import './agent-connect-load-state.css';
 
 .ov-agent-connect {
   --ov-ui-agent-connect-text: var(
@@ -109,11 +110,11 @@
 .ov-agent-connect *::after {
   box-sizing: border-box;
 }
-.ov-agent-connect :where(button:not(.ov-button)) {
+.ov-agent-connect :where(button:not(.arco-btn)) {
   font: inherit;
   cursor: pointer;
 }
-.ov-agent-connect button:not(.ov-button):focus-visible,
+.ov-agent-connect button:not(.arco-btn):focus-visible,
 .ov-agent-connect a:focus-visible {
   outline: 2px solid var(--ov-ui-color-focus, var(--ov-ui-focus-default));
   outline-offset: 2px;
@@ -203,6 +204,35 @@
   height: 20px;
   flex: 0 0 20px;
 }
+.ov-agent-connect__icon-mask {
+  background: currentColor;
+  mask-image: var(
+    --ov-ui-agent-connect-local-mask,
+    var(--ov-ui-agent-connect-remote-mask)
+  );
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+.ov-agent-connect__icon-mask[data-icon-file='deepseek-harness.svg'] {
+  --ov-ui-agent-connect-local-mask: url('../../../../icons/svg/agent-connect/deepseek-harness.svg');
+}
+.ov-agent-connect__icon-mask[data-icon-file='deerflow.svg'] {
+  --ov-ui-agent-connect-local-mask: url('../../../../icons/svg/agent-connect/deerflow.svg');
+}
+.ov-agent-connect__icon-mask[data-icon-file='pi.svg'] {
+  --ov-ui-agent-connect-local-mask: url('../../../../icons/svg/agent-connect/pi.svg');
+}
+.ov-agent-connect__icon-mask[data-icon-file='zcode.svg'] {
+  --ov-ui-agent-connect-local-mask: url('../../../../icons/svg/agent-connect/zcode.svg');
+}
+.ov-agent-connect__icon-mask[data-icon-file='kimi-code.svg'] {
+  --ov-ui-agent-connect-local-mask: url('../../../../icons/svg/agent-connect/kimi-code.svg');
+}
+.ov-agent-connect__item-icon,
+.ov-agent-connect__detail-glyph {
+  object-fit: contain;
+}
 .ov-agent-connect__layout--custom .ov-agent-connect__item-icon {
   width: 16px;
   height: 16px;
@@ -235,13 +265,17 @@
   border: 1px solid var(--ov-ui-agent-connect-border);
   border-radius: 12px;
 }
-.ov-agent-connect__detail-icon--frame > svg {
+.ov-agent-connect__detail-glyph {
   width: 48px;
   height: 48px;
 }
-.ov-agent-connect__layout--custom .ov-agent-connect__detail-icon--frame > svg {
+.ov-agent-connect__layout--custom .ov-agent-connect__detail-glyph {
   width: 24px;
   height: 24px;
+}
+.ov-agent-connect__detail-icon[data-full-icon] .ov-agent-connect__detail-glyph {
+  width: 100%;
+  height: 100%;
 }
 .ov-agent-connect__summary {
   display: flex;
@@ -297,11 +331,11 @@
   line-height: 22px;
   overflow-wrap: anywhere;
 }
-.ov-agent-connect__copy.ov-button {
+.ov-agent-connect__copy.arco-btn {
   max-width: 100%;
-  min-height: var(--ov-ui-button-height);
-  margin-inline-start: auto;
   height: auto;
+  min-height: 32px;
+  margin-inline-start: auto;
   padding-block: 2px;
   overflow-wrap: anywhere;
   white-space: normal;
@@ -309,7 +343,6 @@
 .ov-agent-connect__copy svg {
   width: 16px;
   height: 16px;
-  flex: 0 0 16px;
 }
 .ov-agent-connect__body,
 .ov-agent-connect__code-block,

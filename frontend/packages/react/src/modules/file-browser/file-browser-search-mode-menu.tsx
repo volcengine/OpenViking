@@ -13,7 +13,7 @@ export function FileBrowserSearchModeMenu({
   text: ResolvedLabels;
   onSelect: (mode: SearchMode) => void;
 }) {
-  const label = `${text.searchSwitchMode} (${value})`;
+  const label = text.searchCurrentModeLabel(value);
   return (
     <Select<SearchMode>
       variant="simple"

@@ -197,7 +197,7 @@ describe("TOS release and single installer contract", () => {
     const clientScript = readText("scripts/tos-release-client.mjs");
     const uploader = readText("scripts/upload_tos.py");
 
-    expect(packageJson.dependencies["@volcengine/tos-sdk"]).toBeUndefined();
+    expect(packageJson.dependencies?.["@volcengine/tos-sdk"]).toBeUndefined();
     expect(packageJson.devDependencies["@volcengine/tos-sdk"]).toBeDefined();
     expect(packageJson.overrides?.axios).toMatch(/^\^1\./);
     expect(uploader).toContain("TosClientV2");

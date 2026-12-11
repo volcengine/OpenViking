@@ -7,9 +7,11 @@ Logging utilities for OpenViking.
 import atexit
 import contextvars
 import copy
+import errno as errno_module
 import json
 import logging
 import queue
+import re
 import sys
 import threading
 import warnings
@@ -26,6 +28,7 @@ from openviking.observability.context import (
 )
 from openviking.observability.log_safety import (
     DEFAULT_LOG_FORMAT,
+    safe_frame_path_for_log,
     safe_log_fields,
     safe_path_for_log,
 )
@@ -164,6 +167,106 @@ def _server_showwarning(message, category, filename, lineno, file=None, line=Non
     )
 
 
+_TRACEBACK_MARKER = "Traceback (most recent call last):"
+_TRACEBACK_EXCEPTION_RE = re.compile(
+    r"^(?:[A-Za-z_][A-Za-z0-9_]*\.)*([A-Za-z_][A-Za-z0-9_]*)(?::|$)"
+)
+_TRACEBACK_FRAME_RE = re.compile(r'^\s*(?:\|\s+)?File "([^"]+)", line (\d+), in (.+)$')
+_SAFE_FUNC_NAME_RE = re.compile(r"^[A-Za-z0-9_.<>-]{1,80}$")
+_MAX_STACK_FRAMES = 5
+_MAX_STACK_LENGTH = 512
+_MAX_CAUSE_DEPTH = 3
+
+
+def _format_safe_stack(frames: list[tuple[str, str, str]]) -> Optional[str]:
+    entries: list[str] = []
+    for filename, lineno, func in frames[-_MAX_STACK_FRAMES:]:
+        if not lineno.isdigit():
+            continue
+        safe_func = func if _SAFE_FUNC_NAME_RE.fullmatch(func) else "?"
+        entries.append(f"{safe_frame_path_for_log(filename)}:{lineno}:{safe_func}")
+    while entries:
+        rendered = "->".join(entries)
+        if len(rendered) <= _MAX_STACK_LENGTH:
+            return rendered
+        entries.pop(0)
+    return None
+
+
+def _extract_tb_stack(tb: Any) -> Optional[str]:
+    frames: list[tuple[str, str, str]] = []
+    current = tb
+    while current is not None:
+        code = current.tb_frame.f_code
+        frames.append((code.co_filename, str(current.tb_lineno), code.co_name))
+        current = current.tb_next
+    return _format_safe_stack(frames)
+
+
+def _extract_exception_chain(exc: Optional[BaseException]) -> tuple[Optional[str], Optional[str]]:
+    """Return (error_cause_chain, posix_errno_code) without reading exception text."""
+    if exc is None:
+        return None, None
+    causes: list[str] = []
+    errno_code: Optional[str] = None
+    seen: set[int] = {id(exc)}
+    current: Optional[BaseException] = exc
+    while current is not None:
+        if errno_code is None and isinstance(current, OSError) and current.errno is not None:
+            errno_code = errno_module.errorcode.get(current.errno)
+        nxt = current.__cause__ if current.__cause__ is not None else current.__context__
+        if nxt is None or id(nxt) in seen:
+            break
+        seen.add(id(nxt))
+        if len(causes) < _MAX_CAUSE_DEPTH:
+            causes.append(type(nxt).__name__)
+        current = nxt
+    return (":".join(causes) if causes else None), errno_code
+
+
+def _extract_traceback_block_error_type(block: str) -> Optional[str]:
+    for raw_line in block.splitlines():
+        stripped = raw_line.lstrip()
+        if stripped.startswith("| "):
+            line = stripped[2:]
+        elif stripped == "|":
+            continue
+        else:
+            line = raw_line
+        if not line or line[0].isspace():
+            continue
+        match = _TRACEBACK_EXCEPTION_RE.match(line)
+        if match:
+            return match.group(1)
+        break
+    return None
+
+
+def _extract_traceback_skeleton(
+    message: str,
+) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    """Extract (error_type, error_cause, error_stack) from a formatted Python traceback."""
+    if _TRACEBACK_MARKER not in message:
+        return None, None, None
+    blocks = message.split(_TRACEBACK_MARKER)[1:]
+    block_types = [
+        err_type
+        for block in blocks
+        if (err_type := _extract_traceback_block_error_type(block)) is not None
+    ]
+    error_type = block_types[-1] if block_types else None
+    cause_types = list(reversed(block_types[:-1]))[:_MAX_CAUSE_DEPTH]
+    error_cause = ":".join(cause_types) if cause_types else None
+
+    frames: list[tuple[str, str, str]] = []
+    for raw_line in blocks[-1].splitlines():
+        match = _TRACEBACK_FRAME_RE.match(raw_line)
+        if match:
+            frames.append((match.group(1), match.group(2), match.group(3).strip()))
+    error_stack = _format_safe_stack(frames)
+    return error_type, error_cause, error_stack
+
+
 class _SafeLogRecordFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         safe = safe_log_fields(record.__dict__)
@@ -172,7 +275,18 @@ class _SafeLogRecordFilter(logging.Filter):
                 del record.__dict__[key]
         record.__dict__.update(safe)
         if record.exc_info:
-            record.error_type = record.exc_info[0].__name__
+            exc_type, exc_val, exc_tb = record.exc_info
+            if exc_type is not None:
+                record.error_type = exc_type.__name__
+            error_cause, errno_code = _extract_exception_chain(exc_val)
+            if error_cause is not None and not record.__dict__.get("error_cause"):
+                record.error_cause = error_cause
+            if errno_code is not None and not record.__dict__.get("error_code"):
+                record.error_code = errno_code
+            if record.levelno >= logging.ERROR and exc_tb is not None:
+                error_stack = _extract_tb_stack(exc_tb)
+                if error_stack is not None:
+                    record.error_stack = error_stack
             record.exc_info = None
         record.exc_text = None
         if not isinstance(record.msg, str):
@@ -195,7 +309,18 @@ class _SafeLogRecordFilter(logging.Filter):
         except (TypeError, ValueError, KeyError):
             message = "log message formatting failed"
             record.msg, record.args = message, ()
-        if record.name == "uvicorn.error" and "Traceback (most recent call last)" in message:
+        if record.name == "uvicorn.error" and _TRACEBACK_MARKER in message:
+            error_type, error_cause, error_stack = _extract_traceback_skeleton(message)
+            if not record.__dict__.get("error_type") and error_type is not None:
+                record.error_type = error_type
+            if not record.__dict__.get("error_cause") and error_cause is not None:
+                record.error_cause = error_cause
+            if (
+                record.levelno >= logging.ERROR
+                and not record.__dict__.get("error_stack")
+                and error_stack is not None
+            ):
+                record.error_stack = error_stack
             message = "asgi runtime failed"
             record.msg, record.args = message, ()
             record.error_code = "ASGI_RUNTIME_FAILED"

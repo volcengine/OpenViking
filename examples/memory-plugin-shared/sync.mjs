@@ -48,12 +48,18 @@ export const TARGETS = [
     dir: join(ROOT, "examples", "pi-coding-agent-extension", "shared"),
     committed: false,
   },
-  // Published as a package too, but ov-install's GitHub source downloads the
-  // plugin file by file at a git ref, and it has no way to run this generator.
+  // Published as a package.
   {
     root: join(ROOT, "examples", "openclaw-plugin"),
     dir: join(ROOT, "examples", "openclaw-plugin", "shared"),
-    committed: true,
+    committed: false,
+  },
+  // Hermes installs its plugin directory from git, but the Node bridge reaches
+  // it as the npm package @openviking/hermes-plugin, which this directory packs.
+  {
+    root: join(ROOT, "examples", "hermes-plugin", "node"),
+    dir: join(ROOT, "examples", "hermes-plugin", "node", "shared"),
+    committed: false,
   },
 ];
 
@@ -150,7 +156,9 @@ export async function directSharedImports({ root, dir }) {
       if (!spec.startsWith(".") || spec.endsWith(".d.mts")) continue;
       const resolved = resolvePath(dirname(file), spec);
       if (!resolved.startsWith(dir + sep)) continue;
-      const name = resolved.slice(dir.length + 1);
+      // Module names are lib-relative POSIX paths everywhere else; a native
+      // separator here would make the closure resolve flow/ imports from lib/.
+      const name = resolved.slice(dir.length + 1).split(sep).join("/");
       seeds.add(name);
       // A module this sync has not generated yet is not missing — it is the
       // reason to run the sync. What is missing is a module that exists

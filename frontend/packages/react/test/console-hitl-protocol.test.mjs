@@ -8,6 +8,7 @@ const { readGroup, pendingGroup, isInputTool } = await load(
   'console-hitl-protocol',
 );
 const { summarizeMessages } = await load('console-hitl-summary');
+const { getI18n } = await load('ui-i18n');
 const cards = [{ card_type: 'compile_name', title: 'Name', payload: {} }];
 const body = { schema_version: '1.0', cards };
 
@@ -109,7 +110,8 @@ test('only the named OpenViking tool activates cards in the latest user turn', (
   assert.equal(pendingGroup([{ ...messages[1], parts: [tool] }]), undefined);
 });
 
-test('history summaries preserve wire text, resolve original option labels, and leave invalid input untouched', () => {
+test('history summaries preserve wire text, resolve original option labels, and leave invalid input untouched', async () => {
+  await getI18n().changeLanguage('en');
   const original = JSON.stringify({
     type: 'request_user_input_response',
     schema_version: '1.0',

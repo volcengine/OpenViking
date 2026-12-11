@@ -29,9 +29,74 @@ pub(crate) use upload::{UploadCliOptions, legacy_upload_option_error};
 use crate::output::OutputFormat;
 use clap::{ArgAction, Parser, Subcommand};
 
+#[derive(clap::Args, Debug, Default)]
+pub(crate) struct ItemSearchArgs {
+    /// Metadata filter as JSON; Item attributes use field=item_attrs
+    #[arg(
+        long,
+        value_name = "json",
+        value_parser = |s: &str| serde_json::from_str::<serde_json::Value>(s),
+        help_heading = "Advanced options"
+    )]
+    pub(crate) filter: Option<serde_json::Value>,
+    /// Group matching chunks by Item root (commercial VikingDB only)
+    #[arg(
+        long = "search-as-item",
+        conflicts_with_all = ["read_content", "events_time_decay_protection"],
+        help_heading = "Common options"
+    )]
+    pub(crate) search_as_item: bool,
+    /// Item score aggregation (default: max)
+    #[arg(
+        long,
+        value_parser = ["max", "sum"],
+        requires = "search_as_item",
+        value_name = "max|sum",
+        help_heading = "Common options"
+    )]
+    pub(crate) aggregation: Option<String>,
+}
+
+impl ItemSearchArgs {
+    pub(crate) fn accepts_empty_query(
+        &self,
+        context_types: Option<&[String]>,
+        tags: Option<&[String]>,
+    ) -> bool {
+        self.search_as_item
+            && (self.filter.is_some()
+                || context_types.is_some_and(|values| !values.is_empty())
+                || tags.is_some_and(|values| !values.is_empty()))
+    }
+
+    pub(crate) fn search_args(
+        &self,
+        mut args: Option<serde_json::Map<String, serde_json::Value>>,
+    ) -> Option<serde_json::Map<String, serde_json::Value>> {
+        if let Some(op) = &self.aggregation {
+            args.get_or_insert_with(serde_json::Map::new)
+                .insert("aggregation".into(), serde_json::json!(op));
+        }
+        args
+    }
+}
+
+fn parse_item_attrs(input: &str) -> Result<serde_json::Value, String> {
+    let attrs: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(input).map_err(|err| err.to_string())?;
+    if attrs.iter().any(|(key, value)| {
+        key.is_empty() || key.contains('=') || key.contains('\0') || value.contains('\0')
+    }) {
+        return Err(
+            "Item attributes cannot have empty keys, '=' in keys, or NUL characters.".to_string(),
+        );
+    }
+    Ok(serde_json::json!(attrs))
+}
+
 const MAX_TIME_DECAY_DURATION_DAYS: u128 = 3000 * 365;
 
-/// Return the unchanged configuration name or a CLI usage error before contacting the server.
+/// Trim surrounding spaces, turn internal space runs into underscores, then validate.
 fn parse_compile_name(value: &str) -> Result<String, &'static str> {
     static NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
@@ -39,11 +104,17 @@ fn parse_compile_name(value: &str) -> Result<String, &'static str> {
         )
         .expect("valid compile name pattern")
     });
-    if NAME.is_match(value) {
-        return Ok(value.to_owned());
+    let value = value
+        .trim_matches(|c: char| c == ' ' || c == '\u{3000}')
+        .split(|c: char| c == ' ' || c == '\u{3000}')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("_");
+    if NAME.is_match(&value) {
+        return Ok(value);
     }
     Err(
-        "Use Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
+        "Use Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Spaces and full-width spaces are converted to underscores. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
     )
 }
 
@@ -177,7 +248,7 @@ pub(crate) enum Commands {
                 "add_type", "to", "parent", "parent_auto_create",
                 "strict_mode", "ignore_dirs", "include", "exclude",
                 "no_directly_upload_media", "tags", "tag_mode", "acl",
-                "reason", "instruction"
+                "reason", "instruction", "as_item", "item_attrs"
             ]
         )]
         manifest: Option<String>,
@@ -283,6 +354,23 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         tag_mode: String,
+        /// Declare the imported resource root as an Item (commercial VikingDB only)
+        #[arg(
+            long = "as-item",
+            conflicts_with = "manifest",
+            help_heading = "Common options"
+        )]
+        as_item: bool,
+        /// Immutable Item attributes as a flat JSON string map
+        #[arg(
+            long = "item-attrs",
+            value_name = "json",
+            requires = "as_item",
+            conflicts_with = "manifest",
+            value_parser = parse_item_attrs,
+            help_heading = "Common options"
+        )]
+        item_attrs: Option<serde_json::Value>,
         #[command(flatten)]
         upload_options: UploadCliOptions,
         /// ACL JSON, for example {"acl_mode":"restricted","entries":[]}
@@ -322,7 +410,7 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         abs_limit: i32,
-        /// Include directory L0 abstracts (defaults to the selected output mode)
+        /// Include directory L0 abstracts and file abstracts (defaults to the selected output mode)
         #[arg(
             long = "include-abstract",
             default_missing_value = "true",
@@ -427,7 +515,7 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         abs_limit: i32,
-        /// Include directory L0 abstracts (defaults to the selected output mode)
+        /// Include directory L0 abstracts and file abstracts (defaults to the selected output mode)
         #[arg(
             long = "include-abstract",
             default_missing_value = "true",
@@ -529,6 +617,18 @@ pub(crate) enum Commands {
         /// Initial directory description
         #[arg(long, value_name = "text", help_heading = "Common options")]
         description: Option<String>,
+        /// Declare this directory as an Item (commercial VikingDB only)
+        #[arg(long = "as-item", help_heading = "Common options")]
+        as_item: bool,
+        /// Immutable Item attributes as a flat JSON string map
+        #[arg(
+            long = "item-attrs",
+            value_name = "json",
+            requires = "as_item",
+            value_parser = parse_item_attrs,
+            help_heading = "Common options"
+        )]
+        item_attrs: Option<serde_json::Value>,
         /// ACL JSON, for example {"acl_mode":"restricted","entries":[]}
         #[arg(long, value_parser = |s: &str| serde_json::from_str::<serde_json::Value>(s))]
         acl: Option<serde_json::Value>,
@@ -595,6 +695,9 @@ pub(crate) enum Commands {
         /// Number of lines to read; -1 reads to the end
         #[arg(long, default_value_t = -1, allow_negative_numbers = true, value_parser = clap::value_parser!(i64).range(-1..), help_heading = "Common options")]
         limit: i64,
+        /// Include stored metadata, including timestamp_version, with the content
+        #[arg(long, help_heading = "Common options")]
+        with_meta: bool,
     },
     /// [Data] Read abstract content (Level 0)
     Abstract {
@@ -640,6 +743,9 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         mode: Option<String>,
+        /// Write only if the file still has this timestamp version
+        #[arg(long, help_heading = "Advanced options")]
+        expected_timestamp_version: Option<u64>,
         /// Wait for async processing to finish
         #[arg(long, default_value = "false", help_heading = "Common options")]
         wait: bool,
@@ -766,6 +872,11 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         events_time_decay_protection: Option<String>,
+        #[command(flatten)]
+        item: ItemSearchArgs,
+        /// Advanced retrieval arguments such as {"aggregation":"sum"}
+        #[arg(long)]
+        args: Option<String>,
     },
     /// [Experimental][Data] Run context-aware retrieval
     Search {
@@ -866,6 +977,8 @@ pub(crate) enum Commands {
         /// JSON args for keyword search: {"bm25_k1":1.2,"bm25_b":0.75,"post_process_input_limit":1000}
         #[arg(long, value_name = "json", help_heading = "Advanced options")]
         args: Option<String>,
+        #[command(flatten)]
+        item: ItemSearchArgs,
     },
     /// [Data] Run content pattern search
     Grep {
@@ -892,6 +1005,9 @@ pub(crate) enum Commands {
         /// Case insensitive
         #[arg(short, long, help_heading = "Common options")]
         ignore_case: bool,
+        /// Search filesystem content directly, bypassing index candidates
+        #[arg(long, help_heading = "Common options")]
+        strict: bool,
         /// Number of lines to show after each match
         #[arg(
             short = 'a',
@@ -1035,6 +1151,9 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         max_part_size: Option<u64>,
+        /// Maximum download MB/s (default: 20; 1 MB = 1,000,000 bytes; 0 = unlimited)
+        #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps, value_name = "MB/s", help_heading = "Common options")]
+        max_download_mbps: f64,
         /// Wait for OVPack processing to complete
         #[arg(
             long,
@@ -1063,6 +1182,9 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         max_part_size: Option<u64>,
+        /// Maximum download MB/s (default: 20; 1 MB = 1,000,000 bytes; 0 = unlimited)
+        #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps, value_name = "MB/s", help_heading = "Common options")]
+        max_download_mbps: f64,
         /// Wait for OVPack processing to complete
         #[arg(
             long,

@@ -8,6 +8,39 @@ import json
 import pytest
 
 
+async def test_write_timestamp_cas_from_read(client, service):
+    from openviking.server.identity import RequestContext, Role
+
+    uri = "viking://resources/timestamp-cas/a.md"
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    await service.viking_fs.write_file(uri, "old", ctx=ctx)
+    version = (
+        await client.get("/api/v1/content/read", params={"uri": uri, "with_meta": True})
+    ).json()["meta"]["timestamp_version"]
+    assert type(version) is int
+    operation = {
+        "uri": uri,
+        "content": "new",
+        "expected_timestamp_version": version + 1,
+    }
+    stale = await client.post("/api/v1/content/write", json={**operation, "defer_processing": True})
+    details = {
+        "resource": uri,
+        "conflict_type": "timestamp_version_mismatch",
+        "expected_timestamp_version": version + 1,
+        "actual_timestamp_version": version,
+    }
+    assert stale.status_code == 409 and stale.json()["error"]["details"] == details
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == "old"
+
+    operation["expected_timestamp_version"] = version
+    matched = await client.post(
+        "/api/v1/content/write", json={**operation, "defer_processing": True}
+    )
+    assert matched.status_code == 200
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == "new"
+
+
 async def _first_file_uri(client, root_uri: str) -> str:
     resp = await client.get(
         "/api/v1/fs/ls",
@@ -200,6 +233,7 @@ async def test_single_write_bypasses_tasks_and_queues(
 
 
 async def test_inline_write_observes_worker_breaker(client, service, monkeypatch):
+    from openviking.models.model_error import ModelError, ModelErrorKind
     from openviking.utils.circuit_breaker import CircuitBreakerOpen
 
     manager = service._queue_manager
@@ -227,22 +261,63 @@ async def test_inline_write_observes_worker_breaker(client, service, monkeypatch
     assert response.json()["error"]["code"] == "UNAVAILABLE"
     assert checked == [True]
 
+    def quota_exhausted():
+        checked.append("quota")
+        raise CircuitBreakerOpen("quota open") from ModelError(
+            ModelErrorKind.QUOTA_EXHAUSTED,
+            "AccountQuotaExceeded",
+            provider="volcengine",
+            status_code=429,
+        )
+
+    monkeypatch.setattr(breaker, "check", quota_exhausted)
+    quota_response = await client.post(
+        "/api/v1/content/write",
+        json={
+            "uri": "viking://resources/inline/shared.md",
+            "content": "shared state",
+            "wait": True,
+        },
+    )
+    assert quota_response.status_code == 429, quota_response.text
+    assert quota_response.json()["error"]["code"] == "RESOURCE_EXHAUSTED"
+    assert checked == [True, "quota"]
+
 
 async def test_inline_index_failure_preserves_content_and_allows_retry(
     client, service, monkeypatch
 ):
+    from openviking.models.model_error import ModelError, ModelErrorKind
     from openviking.server.identity import RequestContext, Role
+    from openviking.storage import collection_schemas
     from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 
     async def fail_index(*args, **kwargs):
         raise OSError("index unavailable")
+
+    async def fail_embed_auth(*args, **kwargs):
+        raise ModelError(
+            ModelErrorKind.AUTHENTICATION_ERROR,
+            "Volcengine embedding failed: Error code: 401 - {'error': {'code': 'AuthenticationError', "
+            "'message': \"The API key doesn't exist.\"}}",
+            provider="volcengine",
+            status_code=401,
+            code="AuthenticationError",
+        )
 
     uri = "viking://resources/inline/retry.md"
     request = {"uri": uri, "content": "An entry about telescopes.", "wait": True}
     with monkeypatch.context() as patch:
         patch.setattr(SemanticProcessor, "_vectorize_single_file", fail_index)
         response = await client.post("/api/v1/content/write", json=request)
-    assert response.status_code >= 400
+    assert response.status_code == 500
+    with monkeypatch.context() as patch:
+        patch.setattr(collection_schemas, "embed_compat", fail_embed_auth)
+        auth_response = await client.post("/api/v1/content/write", json=request)
+    assert auth_response.status_code == 401, auth_response.text
+    auth_error = auth_response.json()["error"]
+    assert auth_error["code"] == "UNAUTHENTICATED"
+    assert auth_error["details"]["errors"][0]["code"] == "UNAUTHENTICATED"
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     assert await service.viking_fs.read_file(uri, ctx=ctx) == request["content"]
     response = await client.post("/api/v1/content/write", json=request)

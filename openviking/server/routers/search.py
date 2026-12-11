@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Search endpoints for OpenViking HTTP Server."""
 
-import asyncio
 import math
 from typing import Annotated, Any, Dict, List, Literal, Optional, Sequence, Union
 
@@ -10,6 +9,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi import Response as FastAPIResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from openviking.core.item_search import validate_item_search_options
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
@@ -77,6 +77,8 @@ def resolve_search_filter(
     until: Optional[str],
     time_field: Optional[TimeField],
     tags: Optional[List[str]],
+    *,
+    search_as_item: bool = False,
 ) -> Optional[Dict[str, Any]]:
     try:
         merged = merge_search_filter(
@@ -86,7 +88,7 @@ def resolve_search_filter(
             until=until,
             time_field=time_field,
         )
-        tag_filter = build_search_tags_filter(tags)
+        tag_filter = build_search_tags_filter(tags, include_item_attrs=search_as_item)
         if not tag_filter:
             return merged
         if merged:
@@ -125,9 +127,7 @@ def _resolve_image_url(
     return resolved
 
 
-class FindRequest(BaseModel):
-    """Request model for find."""
-
+class _RetrievalRequestBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     query: str = ""
@@ -147,13 +147,45 @@ class FindRequest(BaseModel):
     read_content: bool = False
     telemetry: TelemetryRequest = False
     events_time_decay_protection: Optional[str] = None
+    args: Optional[Dict[str, Any]] = None
+    search_as_item: bool = False
+
+    def _validate_common(self, *, search_type: SearchType = "semantic", mode: str = "list") -> None:
+        validate_event_time_decay_request(self.events_time_decay_protection)
+        if self.search_as_item:
+            validate_item_search_options(
+                query=self.query,
+                image_url=self.image_url,
+                mode=mode,
+                read_content=self.read_content,
+                include_provenance=self.include_provenance,
+                events_time_decay_protection=self.events_time_decay_protection,
+            )
+        if search_type == "keywords":
+            if not self.query.strip():
+                raise ValueError("query must not be empty when search_type='keywords'")
+            if self.image_url:
+                raise ValueError("image_url is not supported when search_type='keywords'")
+        if self.args is not None and mode != "list":
+            raise ValueError("args are only supported in mode='list'")
+        self.args = validate_search_args(
+            self.args,
+            search_type=search_type,
+            limit=_resolve_search_limit(self.limit, self.node_limit),
+            search_as_item=self.search_as_item,
+        )
+
+
+class FindRequest(_RetrievalRequestBase):
+    """Request model for find."""
 
     @model_validator(mode="after")
-    def _validate_time_decay(self) -> "FindRequest":
-        validate_event_time_decay_request(self.events_time_decay_protection)
-        if self.events_time_decay_protection is not None:
-            if not self.query.strip() and not self.image_url:
-                raise ValueError("events_time_decay_protection requires a semantic query or image")
+    def _validate_request(self) -> "FindRequest":
+        self._validate_common()
+        if self.events_time_decay_protection is not None and not (
+            self.query.strip() or self.image_url
+        ):
+            raise ValueError("events_time_decay_protection requires a semantic query or image")
         return self
 
 
@@ -212,7 +244,7 @@ def context_only_fields_error(supplied_fields, as_named_by_caller=None) -> Optio
     return f"{', '.join(names)} require mode='context'; set mode='context' or drop these fields"
 
 
-class SearchRequest(BaseModel):
+class SearchRequest(_RetrievalRequestBase):
     """Request model for search with session.
 
     ``mode="list"`` is the historical ranked-hit response. ``mode="context"``
@@ -220,30 +252,8 @@ class SearchRequest(BaseModel):
     cross-turn dedup and the optional digest all live behind it.
     """
 
-    model_config = ConfigDict(extra="forbid")
-
-    query: str = ""
     search_type: SearchType = "semantic"
-    image_url: str | list[str] | None = None
-    target_uri: Union[str, List[str]] = ""
-    context_type: Optional[Union[str, List[str]]] = None
     session_id: Optional[str] = None
-    limit: int = Field(default=DEFAULT_LIMIT, ge=1)
-    node_limit: Optional[int] = Field(default=None, ge=1)
-    score_threshold: Optional[float] = None
-    filter: Optional[Dict[str, Any]] = None
-    include_provenance: bool = False
-    tags: Optional[List[str]] = None
-
-    since: Optional[str] = None
-    until: Optional[str] = None
-    time_field: Optional[TimeField] = None
-    level: Optional[Union[int, str, List[int]]] = None
-    read_content: bool = False
-    telemetry: TelemetryRequest = False
-    events_time_decay_protection: Optional[str] = None
-    args: Optional[Dict[str, Any]] = None
-
     mode: Literal["list", "context"] = "list"
 
     query_expansion: Literal["off", "auto"] = "auto"
@@ -259,27 +269,13 @@ class SearchRequest(BaseModel):
     rewrite_max_bullets: int = Field(default=6, ge=1, le=20)
 
     @model_validator(mode="after")
-    def _validate_mode(self) -> "SearchRequest":
-        validate_event_time_decay_request(self.events_time_decay_protection)
-        if self.search_type == "keywords":
-            if not self.query.strip():
-                raise ValueError("query must not be empty when search_type='keywords'")
-            if self.image_url:
-                raise ValueError("image_url is not supported when search_type='keywords'")
-        if self.args is not None:
-            if self.mode != "list":
-                raise ValueError("args are only supported in mode='list'")
-            self.args = validate_search_args(
-                self.args,
-                search_type=self.search_type,
-                limit=_resolve_search_limit(self.limit, self.node_limit),
-            )
+    def _validate_request(self) -> "SearchRequest":
+        self._validate_common(search_type=self.search_type, mode=self.mode)
         if self.mode == "list":
             error = context_only_fields_error(self.model_fields_set)
             if error:
                 raise ValueError(error)
             return self
-
         if self.read_content:
             raise ValueError("read_content is only supported in mode='list'")
         if self.target_uri:
@@ -304,16 +300,16 @@ async def _inline_read_content(
         for hit in result.get(category, [])
         if isinstance(hit, dict) and isinstance(hit.get("uri"), str)
     ]
-    semaphore = asyncio.Semaphore(10)
+    if not hits:
+        return result
 
-    async def _read(hit: Dict[str, Any]) -> None:
-        async with semaphore:
-            try:
-                hit["content"] = await service.fs.read_visible(hit["uri"], ctx=ctx)
-            except Exception:
-                pass
-
-    await asyncio.gather(*(_read(hit) for hit in hits))
+    contents = await service.fs.read_visible_many(
+        [hit["uri"] for hit in hits], ctx=ctx, bypass_acl=True
+    )
+    for hit in hits:
+        content = contents.get(hit["uri"])
+        if content is not None:
+            hit["content"] = content
     return result
 
 
@@ -369,6 +365,10 @@ class GrepRequest(BaseModel):
     include_tags: bool = False
     before_context: int = Field(default=0, ge=0)
     after_context: int = Field(default=0, ge=0)
+    strict: bool = Field(
+        default=False,
+        description="Scan filesystem content without full-text candidate retrieval; limits still apply.",
+    )
 
 
 class GlobRequest(BaseModel):
@@ -398,6 +398,7 @@ async def find(
         request.until,
         request.time_field,
         request.tags,
+        search_as_item=request.search_as_item,
     )
     resolved_target_uri = _resolve_uri_or_uris(request.target_uri, _ctx)
     resolved_image_url = _resolve_image_url(request.image_url, _ctx)
@@ -414,6 +415,8 @@ async def find(
             level=_resolve_levels(request.level) or None,
             image_url=resolved_image_url,
             events_time_decay_protection=request.events_time_decay_protection,
+            search_as_item=request.search_as_item,
+            args=request.args,
         ),
     )
     result = execution.result
@@ -506,6 +509,7 @@ async def search(
         request.until,
         request.time_field,
         request.tags,
+        search_as_item=request.search_as_item,
     )
     if request.mode == "context":
         return await _search_context(
@@ -521,8 +525,7 @@ async def search(
 
     async def _search():
         session = None
-        # Intent off: skip session.load — SearchService will not scan session either.
-        if request.session_id and service.search.is_intent_enabled():
+        if not request.search_as_item and request.session_id and service.search.is_intent_enabled():
             session = service.sessions.session(_ctx, request.session_id)
             await session.load()
         return await service.search.search(
@@ -541,6 +544,7 @@ async def search(
             image_url=resolved_image_url,
             events_time_decay_protection=request.events_time_decay_protection,
             args=request.args,
+            search_as_item=request.search_as_item,
         )
 
     execution = await run_operation(
@@ -614,6 +618,7 @@ async def grep(
         include_tags=request.include_tags,
         before_context=request.before_context,
         after_context=request.after_context,
+        strict=request.strict,
     )
     return Response(status="ok", result=result)
 

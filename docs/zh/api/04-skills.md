@@ -188,6 +188,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
 |------|------|------|--------|------|
 | data | Any | 否 | - | 内联 SKILL.md、结构化/MCP 数据或 Git URL；与 `temp_file_id` 选择一个 |
 | temp_file_id | string | 否 | - | 临时上传文件 ID（通过 `temp_upload` 获取）；与 `data` 选择一个 |
+| as_item | bool | 否 | False | 首次安装时将 Skill 目录声明为 [Item](06-retrieval.md#item-search-preview)；默认不声明 |
 | wait | bool | 否 | False | 是否等待技能处理完成 |
 | timeout | float | 否 | None | 已废弃：仅为兼容旧请求保留，传入值会被忽略；HTTP 超时使用客户端配置 |
 | telemetry | TelemetryRequest | 否 | False | 是否返回遥测数据 |

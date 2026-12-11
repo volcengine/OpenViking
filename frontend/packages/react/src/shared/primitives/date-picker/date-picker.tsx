@@ -13,7 +13,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Popover } from '../popover/popover.js';
 import type { KeyboardEvent } from 'react';
 import { useLocale } from '../../locale-context.js';
-import { resolveLocale } from '../../locale.js';
 import type { Locale } from '../../locale.js';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
@@ -98,7 +97,7 @@ export function DatePicker({
   // Accessible copy defaults from the locale, with explicit labels winning — the same
   // rule Modal follows, so a Chinese dialog's date controls are not read out in English.
   const locale = useLocale(localeProp);
-  const text = resolveLocale({ 'en-US': enUS, 'zh-CN': zhCN }, locale);
+  const text = locale === 'zh-CN' ? zhCN : enUS;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
   const popupId = useId();

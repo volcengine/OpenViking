@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -177,6 +178,131 @@ func TestWithOptionsSharesHTTPClientAndIsolatesRequestID(t *testing.T) {
 		"client-default",
 	}; !reflect.DeepEqual(requestIDs, want) {
 		t.Fatalf("request IDs = %#v, want %#v", requestIDs, want)
+	}
+}
+
+func TestWithOptionsOverridesUserAndActorPeerID(t *testing.T) {
+	type seenHeaders struct {
+		user        string
+		actorPeerID string
+		requestID   string
+	}
+	var got []seenHeaders
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, seenHeaders{
+			user:        r.Header.Get("X-OpenViking-User"),
+			actorPeerID: r.Header.Get("X-OpenViking-Actor-Peer"),
+			requestID:   r.Header.Get("X-Request-ID"),
+		})
+		writeOK(t, w, map[string]any{"status": "ok"})
+	}))
+	defer closeServer()
+
+	both := client.WithOptions(ClientOptions{
+		User:        " agent-a ",
+		ActorPeerID: " peer-a ",
+		RequestID:   " req-a ",
+	})
+	userOnly := client.WithOptions(ClientOptions{User: "agent-b"})
+	peerOnly := client.WithOptions(ClientOptions{ActorPeerID: "peer-b"})
+	reqOnly := client.WithOptions(ClientOptions{RequestID: "req-only"})
+	whitespace := client.WithOptions(ClientOptions{User: "   ", ActorPeerID: "\t"})
+	chained := userOnly.WithOptions(ClientOptions{ActorPeerID: "peer-c", RequestID: "req-c"})
+
+	for _, scoped := range []*Client{both, userOnly, peerOnly, reqOnly, whitespace, chained} {
+		if scoped.httpClient != client.httpClient {
+			t.Fatal("request-scoped clients must share the underlying HTTP client")
+		}
+	}
+	if client.user != "alice" || client.actorPeerID != "peer-1" || client.requestUser != "" || client.requestActorPeerID != "" {
+		t.Fatalf("base client mutated: user=%q actorPeerID=%q reqUser=%q reqPeer=%q",
+			client.user, client.actorPeerID, client.requestUser, client.requestActorPeerID)
+	}
+
+	ctx := context.Background()
+	for _, current := range []*Client{client, both, userOnly, peerOnly, reqOnly, whitespace, chained, client} {
+		if _, err := current.Health(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	want := []seenHeaders{
+		{user: "alice", actorPeerID: "peer-1", requestID: ""},
+		{user: "agent-a", actorPeerID: "peer-a", requestID: "req-a"},
+		{user: "agent-b", actorPeerID: "peer-1", requestID: ""},
+		{user: "alice", actorPeerID: "peer-b", requestID: ""},
+		{user: "alice", actorPeerID: "peer-1", requestID: "req-only"},
+		{user: "alice", actorPeerID: "peer-1", requestID: ""},
+		{user: "agent-b", actorPeerID: "peer-c", requestID: "req-c"},
+		{user: "alice", actorPeerID: "peer-1", requestID: ""},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("headers = %#v, want %#v", got, want)
+	}
+
+	// Request-scoped overrides take precedence over base ExtraHeaders, while
+	// empty options preserve ExtraHeaders just like RequestID.
+	got = nil
+	client.extraHeaders["X-OpenViking-User"] = "extra-user"
+	client.extraHeaders["X-OpenViking-Actor-Peer"] = "extra-peer"
+	for _, current := range []*Client{
+		client.WithOptions(ClientOptions{}),
+		client.WithOptions(ClientOptions{User: "override-user", ActorPeerID: "override-peer"}),
+	} {
+		if _, err := current.Health(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantExtra := []seenHeaders{
+		{user: "extra-user", actorPeerID: "extra-peer", requestID: ""},
+		{user: "override-user", actorPeerID: "override-peer", requestID: ""},
+	}
+	if !reflect.DeepEqual(got, wantExtra) {
+		t.Fatalf("extra-header precedence = %#v, want %#v", got, wantExtra)
+	}
+}
+
+func TestWithOptionsConcurrentIdentityIsolation(t *testing.T) {
+	const workers = 32
+
+	var mu sync.Mutex
+	seen := make(map[string]string, workers)
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen[r.Header.Get("X-Request-ID")] = r.Header.Get("X-OpenViking-User") + "/" + r.Header.Get("X-OpenViking-Actor-Peer")
+		mu.Unlock()
+		writeOK(t, w, map[string]any{"status": "ok"})
+	}))
+	defer closeServer()
+
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			reqClient := client.WithOptions(ClientOptions{
+				User:        fmt.Sprintf("agent-%d", i),
+				ActorPeerID: fmt.Sprintf("peer-%d", i),
+				RequestID:   fmt.Sprintf("req-%d", i),
+			})
+			if _, err := reqClient.Health(context.Background()); err != nil {
+				errs <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < workers; i++ {
+		reqID := fmt.Sprintf("req-%d", i)
+		want := fmt.Sprintf("agent-%d/peer-%d", i, i)
+		if got := seen[reqID]; got != want {
+			t.Fatalf("%s identity = %q, want %q", reqID, got, want)
+		}
 	}
 }
 
@@ -508,6 +634,9 @@ func TestSearchContextSendsContextOptionsAndRejectsModeOverride(t *testing.T) {
 func TestWriteSendsProcessingModeAndExtra(t *testing.T) {
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := readJSONBody(t, r)
+		if body["expected_timestamp_version"] != float64(0) {
+			t.Fatalf("timestamp version = %#v", body["expected_timestamp_version"])
+		}
 		if body["processing_mode"] != "vectors_only" || body["future_flag"] != float64(0) || body["wait"] != true || !reflect.DeepEqual(body["tags"], []any{}) || body["tag_mode"] != "replace" || body["use_snapshot"] != true || body["resolve_conflicts"] != true {
 			t.Fatalf("body = %#v", body)
 		}
@@ -523,6 +652,8 @@ func TestWriteSendsProcessingModeAndExtra(t *testing.T) {
 		UseSnapshot:      true,
 		ResolveConflicts: true,
 		Extra:            map[string]any{"future_flag": 0},
+
+		ExpectedTimestampVersion: new(int64),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -558,6 +689,8 @@ func TestBatchWriteAndDownloadBytes(t *testing.T) {
 					"acl_mode": "restricted",
 					"entries":  []any{map[string]any{"principal": "group:engineering", "level": "write"}},
 				},
+
+				"expected_timestamp_version": float64(0),
 			}) {
 				t.Fatalf("operation = %#v", operations[0])
 			}
@@ -582,6 +715,8 @@ func TestBatchWriteAndDownloadBytes(t *testing.T) {
 			Tags:           []string{"team=search"},
 			TagMode:        "append",
 			ACL:            &ACLSpec{ACLMode: "restricted", Entries: []ACLEntry{{Principal: "group:engineering", Level: "write"}}},
+
+			ExpectedTimestampVersion: new(int64),
 		},
 	}
 	for _, wait = range []*bool{nil, Bool(false), Bool(true)} {

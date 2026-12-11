@@ -1,6 +1,7 @@
+import { Button } from '@arco-design/web-react';
 import { useLang } from '@rspress/core/runtime';
 import { useRef, useState } from 'react';
-import { Button } from '#demo-controls';
+
 import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
 import '@openviking/react/components/file-browser-action-bar/style.css';
 

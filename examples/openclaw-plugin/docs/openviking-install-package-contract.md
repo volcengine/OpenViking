@@ -2,7 +2,7 @@
 
 This document records the install/package contract that the OpenViking OpenClaw plugin must keep stable.
 
-It intentionally documents the current package contract instead of the unpublished TOS shell-script flow from #2613. Current main does not contain those TOS publishing scripts, so the safe contract is the npm/openclaw package shape that is actually built and installed by this repository.
+This contract covers npm/ClawHub packages.
 
 ## Required Package Entries
 
@@ -15,7 +15,7 @@ The plugin package must include:
 | `dist/commands/setup.js` | Setup entry used by OpenClaw. |
 | `package.json` | OpenClaw package metadata and runtime dependencies. |
 | `openclaw.plugin.json` | Plugin manifest. |
-| `install-manifest.json` | Install-time file contract. |
+| `install-manifest.json` | Plugin identity and compatibility metadata. |
 | `README.md`, `INSTALL.md`, `INSTALL-ZH.md` | User-facing install and usage docs. |
 | `skills/` | Packaged OpenViking skills. |
 
@@ -46,27 +46,14 @@ The package currently keeps an `axios` override to avoid installing vulnerable o
 
 ## Install Manifest
 
-`install-manifest.json` defines the source files and metadata required by the OpenClaw install flow. When a new runtime source module is imported by `index.ts` or setup code, add it to `files.required`.
-
-Required entries should include core runtime modules such as:
-
-- `index.ts`
-- `config.ts`
-- `context-engine.ts`
-- `client.ts`
-- `auto-recall.ts`
-- `recall-trace.ts`
-- `commands/setup.ts`
-- `package.json`
-- `openclaw.plugin.json`
-
-Optional entries are for files that improve the installed plugin but are not needed to load the runtime, such as lockfiles or extra docs.
+`install-manifest.json` records the plugin identity (`plugin`), `pluginVersion`, and the `compatibility` versions. Setup reads the OpenViking compatibility range from it, and `scripts/generate-release-manifest.mjs` reads the compatibility floors from it. `pluginVersion` must equal the `package.json` `version`.
 
 ## Verification Checklist
 
 Before publishing or merging package-contract changes, run:
 
 ```bash
+node ../memory-plugin-shared/sync.mjs
 npm test -- tests/ut/package-install-contract.test.ts
 npm run typecheck
 npm run build
@@ -79,10 +66,13 @@ The package contract test should verify:
 - compiled setup entry exists after build,
 - `openclaw.extensions` and `openclaw.setupEntry` point to `dist/*.js`,
 - package `files` include runtime assets and docs,
-- install manifest required files exist,
 - runtime dependencies and overrides are present,
 - both release packaging paths strip `devDependencies` before `npm pack`.
 
-## Out Of Scope
+## Version and MCP contract
 
-The #2613 branch also contained draft TOS publishing/install notes. Those notes depend on release scripts and object-storage upload flow that are not present in current main. They should be added only with the corresponding scripts and CI/release process, not as standalone documentation.
+The package engine and OpenClaw compatibility metadata, install manifest, and generated release metadata must agree on the minimum OpenClaw version, 2026.8.1.
+
+The plugin manifest declares `mcpServers.openviking`; the runtime resolver supplies its URL and headers per requester. Do not embed credentials in that declaration. `contracts.tools` is empty because tool names and schemas are obtained from the server. Retired configuration keys remain in the config schema for upgrade compatibility.
+
+The build must copy `host.mjs`, `decode.mjs`, and their shared imports into the runtime package alongside compiled `flow-runtime.js`. Merely compiling TypeScript does not copy `.mjs` files. `shared/` is not committed: `npm run prepack` and `build.sh` generate it.

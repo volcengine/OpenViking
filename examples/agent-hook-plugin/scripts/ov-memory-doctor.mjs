@@ -25,18 +25,22 @@
 
 import { spawnSync } from "node:child_process";
 import { readdirSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadAgentHookConfig } from "../lib/agent-hook-runtime.mjs";
+import { userHome, userOvDir } from "../lib/home.mjs";
 import {
+  createOvcliHint,
   credentialSources,
   existsPath,
   fmtAge,
   fmtBytes,
+  hasInstallerHook,
   homeShort,
+  hookScriptPaths,
   inspectConfigFiles,
+  installHint,
   inspectJsonFile,
   reportCredentials,
   reportPeer,
@@ -49,14 +53,17 @@ import {
 } from "../lib/doctor-core.mjs";
 
 const PLUGIN_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..");
+// The doctor is a process entry: the platform and home are read once, here.
+const PLATFORM = process.platform;
+const HOME_DIR = userHome();
 const REQUIRED_PLUGIN_FILES = ["scripts/hook.mjs", "scripts/uri-guard.mjs", "servers/mcp-proxy.mjs", "hosts/index.mjs"];
 const SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory", "openviking-rule-search", "ov-memory-doctor"];
 
 // Kimi Code, CodeBuddy Code and Qoder CLI load a plugin in their own format,
 // with this integration two levels inside it.
 const hostPlugin = (...rest) => resolvePath(PLUGIN_ROOT, "..", "..", ...rest);
-const antigravityPlugin = (...rest) => join(homedir(), ".gemini", "config", "plugins", "openviking-memory", ...rest);
-const copilotHome = (...rest) => join(process.env.COPILOT_HOME || join(homedir(), ".copilot"), ...rest);
+const antigravityPlugin = (...rest) => join(HOME_DIR, ".gemini", "config", "plugins", "openviking-memory", ...rest);
+const copilotHome = (...rest) => join(process.env.COPILOT_HOME || join(HOME_DIR, ".copilot"), ...rest);
 // CodeBuddy Code and Qoder CLI run an installed plugin from a versioned copy in
 // their cache. Uninstalling marks that copy orphaned instead of deleting it,
 // and disabling only flips the plugin's enabledPlugins entry.
@@ -69,6 +76,17 @@ const hostLoaded = (...configDirs) => configDirs.some((dir) => {
   return versions.some((version) => !existsPath(join(cache, version, ".orphaned_at")))
     && tryJson(join(dir, "settings.json"))?.enabledPlugins?.["openviking-memory@openviking"] !== false;
 });
+
+/**
+ * TRAE's MCP file lives in the editor's user directory: `~/Library/Application
+ * Support/<app>/User` on macOS, `%APPDATA%\\<app>\\User` on Windows (the VS Code
+ * fork layout; host-trae report), `~/.trae[-cn]` elsewhere.
+ */
+function traeMcpPath(app, dotDir) {
+  if (PLATFORM === "darwin") return join(HOME_DIR, "Library", "Application Support", app, "User", "mcp.json");
+  if (PLATFORM === "win32") return join(process.env.APPDATA || join(HOME_DIR, "AppData", "Roaming"), app, "User", "mcp.json");
+  return join(HOME_DIR, dotDir, "mcp.json");
+}
 
 /**
  * Where each client keeps what the installer writes.
@@ -84,39 +102,38 @@ const CLIENTS = {
   cursor: {
     cliName: "cursor",
     launcherHint: "Cursor",
-    hooks: () => join(homedir(), ".cursor", "hooks.json"),
-    mcp: () => join(homedir(), ".cursor", "mcp.json"),
-    skills: () => join(homedir(), ".cursor", "skills"),
-    extras: () => [join(homedir(), ".cursor", "rules", "openviking-memory.mdc")],
+    hooks: () => join(HOME_DIR, ".cursor", "hooks.json"),
+    mcp: () => join(HOME_DIR, ".cursor", "mcp.json"),
+    skills: () => join(HOME_DIR, ".cursor", "skills"),
+    extras: () => [join(HOME_DIR, ".cursor", "rules", "openviking-memory.mdc")],
   },
   trae: {
     cliName: "trae",
     launcherHint: "TRAE",
-    hooks: () => join(homedir(), ".trae", "hooks.json"),
-    mcp: () => (process.platform === "darwin"
-      ? join(homedir(), "Library", "Application Support", "Trae", "User", "mcp.json")
-      : join(homedir(), ".trae", "mcp.json")),
-    skills: () => join(homedir(), ".trae", "skills"),
+    hooks: () => join(HOME_DIR, ".trae", "hooks.json"),
+    mcp: () => traeMcpPath("Trae", ".trae"),
+    skills: () => join(HOME_DIR, ".trae", "skills"),
   },
   "trae-cn": {
     cliName: "trae",
     launcherHint: "TRAE CN",
-    hooks: () => join(homedir(), ".trae-cn", "hooks.json"),
-    mcp: () => (process.platform === "darwin"
-      ? join(homedir(), "Library", "Application Support", "Trae CN", "User", "mcp.json")
-      : join(homedir(), ".trae-cn", "mcp.json")),
-    skills: () => join(homedir(), ".trae-cn", "skills"),
+    hooks: () => join(HOME_DIR, ".trae-cn", "hooks.json"),
+    mcp: () => traeMcpPath("Trae CN", ".trae-cn"),
+    skills: () => join(HOME_DIR, ".trae-cn", "skills"),
   },
   zcode: {
     cliName: "zcode",
     launcherHint: "ZCode",
-    hooks: () => join(homedir(), ".zcode", "cli", "config.json"),
-    mcp: () => join(homedir(), ".zcode", "cli", "config.json"),
-    skills: () => join(homedir(), ".zcode", "skills"),
+    hooks: () => join(HOME_DIR, ".zcode", "cli", "config.json"),
+    mcp: () => join(HOME_DIR, ".zcode", "cli", "config.json"),
+    skills: () => join(HOME_DIR, ".zcode", "skills"),
   },
   antigravity: {
     cliName: "agy",
     launcherHint: "Antigravity",
+    // The plugin directory is wholly ours: its hooks.json names our script and
+    // carries no installer tag (the win32 form runs ./scripts/hook.mjs from the plugin dir).
+    ownsPluginDir: true,
     hooks: () => antigravityPlugin("hooks.json"),
     mcp: () => antigravityPlugin("mcp_config.json"),
     skills: () => antigravityPlugin("skills"),
@@ -148,7 +165,7 @@ const CLIENTS = {
     hooks: () => hostPlugin("hooks", "hooks.json"),
     mcp: () => hostPlugin(".mcp.json"),
     skills: () => hostPlugin("skills"),
-    registered: () => hostLoaded(join(homedir(), ".codebuddy")),
+    registered: () => hostLoaded(join(HOME_DIR, ".codebuddy")),
   },
   qoder: {
     cliName: "qodercli",
@@ -158,8 +175,8 @@ const CLIENTS = {
     mcp: () => hostPlugin(".mcp.json"),
     skills: () => hostPlugin("skills"),
     registered: () => hostLoaded(
-      process.env.QODER_CONFIG_DIR || join(homedir(), ".qoder"),
-      process.env.QODERCN_CONFIG_DIR || join(homedir(), ".qoder-cn"),
+      process.env.QODER_CONFIG_DIR || join(HOME_DIR, ".qoder"),
+      process.env.QODERCN_CONFIG_DIR || join(HOME_DIR, ".qoder-cn"),
     ),
   },
 };
@@ -203,7 +220,7 @@ const SPEC = CLIENTS[CLIENT];
 const HOST_DIR = CLIENT === "trae-cn" ? "trae" : CLIENT;
 
 function hookStateDir() {
-  const root = process.env.OPENVIKING_HOOK_STATE_DIR || join(homedir(), ".openviking", "hook-state");
+  const root = process.env.OPENVIKING_HOOK_STATE_DIR || join(userOvDir(), "hook-state");
   return join(root, CLIENT);
 }
 
@@ -219,7 +236,7 @@ function checkInstall(report) {
 
   const missing = [...REQUIRED_PLUGIN_FILES, `hosts/${HOST_DIR}/host.mjs`].filter((rel) => !existsPath(join(PLUGIN_ROOT, rel)));
   if (!manifest) missing.unshift(relative(PLUGIN_ROOT, manifestPath));
-  if (missing.length) report.fail("plugin files missing", missing.join(", "), `curl -fsSL https://openviking.ai/install | bash -s -- --harness ${CLIENT}`);
+  if (missing.length) report.fail("plugin files missing", missing.join(", "), installHint(CLIENT, PLATFORM));
   else report.ok("plugin files present (hook entry, URI guard, MCP proxy, host module)");
 
   // An absent runtime is ERR_MODULE_NOT_FOUND on the first hook, which the host
@@ -244,15 +261,15 @@ function checkInstall(report) {
     const declared = hooks.data.hooks?.events || hooks.data.hooks || hooks.data["openviking-memory"] || {};
     const events = Array.isArray(declared) ? declared.map((hook) => hook?.event) : Object.keys(declared);
     // A file shared with the user's own hooks is told apart by the installer's
-    // tag; a host plugin's hooks are all ours and name the script directly.
-    if (!text.includes(SPEC.manifest ? "scripts/hook.mjs" : "OPENVIKING_INTEGRATION_ID")) report.fail(`${homeShort(hooksPath)} has no OpenViking hooks`, `events present: ${events.join(", ") || "(none)"}`, `re-run the installer with --harness ${CLIENT}`);
+    // tag, or on Windows by our hook script's path; a host plugin's hooks are
+    // all ours and name the script directly.
+    if (!((SPEC.manifest || SPEC.ownsPluginDir) ? text.includes("scripts/hook.mjs") : hasInstallerHook(text))) report.fail(`${homeShort(hooksPath)} has no OpenViking hooks`, `events present: ${events.join(", ") || "(none)"}`, `re-run the installer with --harness ${CLIENT}`);
     else {
       report.ok(`hooks in ${homeShort(hooksPath)}: ${events.join(", ")}`);
       if (!text.includes("scripts/hook.mjs")) report.warn("the installed hook commands do not name scripts/hook.mjs", "they were written by an older installer", "re-run the installer");
       if (CLIENT === "zcode" && hooks.data.hooks?.enabled !== true) report.fail("ZCode's hook runner is off", "config.json has hooks.enabled != true, so no hook fires", "re-run the installer, or set hooks.enabled = true");
     }
-    for (const command of String(text).match(/'([^']*\.mjs)'/gu) || []) {
-      const script = command.slice(1, -1);
+    for (const script of hookScriptPaths(hooks.data, { home: HOME_DIR })) {
       if (!existsPath(script)) report.fail("an installed hook names a script that is not on disk", script, "re-run the installer");
     }
   }
@@ -288,7 +305,7 @@ function checkConfig(report, cfg, host) {
   report.section("Configuration");
   const { cliConf, ovConf } = inspectConfigFiles(report, host);
   if (!cliConf.ok && !ovConf.ok && !(process.env.OPENVIKING_URL || process.env.OPENVIKING_BASE_URL)) {
-    report.fail("no usable config — the plugin falls back to http://127.0.0.1:1933 with no key", "", "create ~/.openviking/ovcli.conf with url + api_key (chmod 600)");
+    report.fail("no usable config — the plugin falls back to http://127.0.0.1:1933 with no key", "", createOvcliHint(PLATFORM));
   }
   const keyInfo = reportCredentials(report, cfg, credentialSources(cfg, cliConf, ovConf), { account: cfg.account, user: cfg.user });
   report.info(`auth mode ${cfg.authMode} (identity headers ${cfg.sendIdentityHeaders ? "sent" : "not sent"})`);

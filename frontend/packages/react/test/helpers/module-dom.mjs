@@ -1,5 +1,4 @@
-import { after } from 'node:test';
-import { JSDOM } from 'jsdom';
+import './browser-env.mjs';
 import { act, createElement, startTransition } from 'react';
 
 /**
@@ -10,48 +9,13 @@ import { act, createElement, startTransition } from 'react';
  * through effects, which static rendering cannot exercise, so a real tree is
  * mounted here and `render` waits for the commit.
  */
-const dom = new JSDOM('<!doctype html><html><body></body></html>', {
-  pretendToBeVisual: true,
-});
-for (const name of [
-  'window',
-  'document',
-  'Node',
-  'Element',
-  'HTMLElement',
-  'HTMLImageElement',
-  'HTMLIFrameElement',
-  'MutationObserver',
-  'SVGElement',
-]) {
-  globalThis[name] = name === 'window' ? dom.window : dom.window[name];
-}
-globalThis.getComputedStyle = window.getComputedStyle.bind(window);
 // jsdom omits scrolling and CSS.escape. FileTree uses it in a quoted selector.
 HTMLElement.prototype.scrollIntoView = () => {};
 globalThis.CSS = {
   escape: (value) => value.replaceAll('\\', '\\\\').replaceAll('"', '\\"'),
 };
-Object.defineProperty(globalThis, 'navigator', {
-  configurable: true,
-  value: dom.window.navigator,
-});
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-// jsdom 没有 ResizeObserver，而订阅容器宽度的 Hook 依赖它；测试里给一个只记录
-// 目标、从不回调的替身即可——测试断言的是渲染结果，不是尺寸变化。
-//
-// jsdom has no ResizeObserver and the container-width Hook needs one; the stub here
-// records its target and never calls back, which is enough because these tests assert
-// on rendered output rather than on size changes.
-if (typeof globalThis.ResizeObserver === 'undefined') {
-  globalThis.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
 const { createRoot } = await import('react-dom/client');
-after(() => dom.window.close());
 
 /**
  * 让出若干次微任务与一个宏任务：effect 里的 await 链要在下一次断言前跑完。
@@ -76,6 +40,18 @@ export async function setTextarea(textarea, value) {
   });
 }
 
+async function waitForCommandPanel(container) {
+  const deadline = Date.now() + 5000;
+  while (container.querySelector('.ov-console-skeleton')) {
+    if (Date.now() >= deadline) {
+      throw new Error('Command panel did not finish loading');
+    }
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+}
+
 /**
  * 挂载一棵组件树并返回重新渲染与卸载。
  * Mounts a tree and returns a re-render and an unmount.
@@ -88,6 +64,7 @@ export async function mount(element) {
     root.render(element);
   });
   await settle();
+  await waitForCommandPanel(container);
   return {
     container,
     async render(next) {
@@ -95,6 +72,7 @@ export async function mount(element) {
         root.render(next);
       });
       await settle();
+      await waitForCommandPanel(container);
     },
     /**
      * 在 `startTransition` 里重新渲染，用来制造「这次渲染可能被放弃」的场景。

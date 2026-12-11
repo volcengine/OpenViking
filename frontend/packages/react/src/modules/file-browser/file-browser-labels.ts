@@ -1,21 +1,15 @@
-import { useLocale } from '../../shared/locale-context.js';
-import workflowEn from './locales/preview-workflow.en-US.js';
-import workflowZh from './locales/preview-workflow.zh-CN.js';
+import { i18next } from '../../i18n/instance.js';
+import type { SearchMode } from './search-types.js';
+import { getPreviewWorkflowCopy } from './preview-workflow-copy.js';
+import {
+  getBuiltInLabels,
+  getRenderErrors,
+  getStackedEmpty,
+  getEmptySummaries,
+} from './built-in-labels.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
 import type { FileBrowserWorkflowLabels } from './preview-workflow-types.js';
-import { resolveLocale, type Locale } from '../../shared/locale.js';
-import enUS, {
-  renderErrors as renderEn,
-  stackedEmpty as stackedEmptyEn,
-  emptySummaries as emptySummariesEn,
-} from './locales/en-US.js';
-import zhCN, {
-  renderErrors as renderZh,
-  stackedEmpty as stackedEmptyZh,
-  emptySummaries as emptySummariesZh,
-} from './locales/zh-CN.js';
-
-const LOCALES = { 'en-US': enUS, 'zh-CN': zhCN };
-const STACKED_EMPTY = { 'en-US': stackedEmptyEn, 'zh-CN': stackedEmptyZh };
+import { type Locale, mergeLabels } from '../../shared/locale.js';
 
 import type {
   FilePreviewLabels,
@@ -39,6 +33,7 @@ export type ShellLabels = Omit<
 
 /** 解析后的外壳文案，外加透传给两个组件的文案。 */
 export interface ResolvedLabels extends Required<ShellLabels> {
+  searchCurrentModeLabel: (mode: SearchMode) => string;
   vectorSummaryHints: Record<'find' | 'search', string>;
   workflow: Required<FileBrowserWorkflowLabels>;
   tree: FileTreeLabels | undefined;
@@ -48,20 +43,26 @@ export interface ResolvedLabels extends Required<ShellLabels> {
 /** 逐项合并默认文案；树与预览的文案原样透传，缺省由组件自己兜底。 */
 export function resolveLabels(
   labels: FileBrowserLabels | undefined,
-  locale: Locale,
+  _locale: Locale,
   stacked = false,
 ): ResolvedLabels {
-  const text = resolveLocale(LOCALES, locale, labels);
+  const text = mergeLabels(getBuiltInLabels(), labels);
   return {
     ...text,
+    searchCurrentModeLabel:
+      labels?.searchSwitchMode === undefined
+        ? (mode) =>
+            i18next.t('file_browser_search_current_mode', '搜索模式：{mode}', {
+              mode,
+            })
+        : (mode) => `${text.searchSwitchMode} (${mode})`,
     vectorSummaryHints: {
       find: labels?.searchModeHints?.find ?? text.searchVectorMode,
       search: labels?.searchModeHints?.search ?? text.searchVectorMode,
     },
-    empty: stacked ? (labels?.empty ?? STACKED_EMPTY[locale]) : text.empty,
-    workflow: resolveLocale<Required<FileBrowserWorkflowLabels>>(
-      { 'en-US': workflowEn, 'zh-CN': workflowZh },
-      locale,
+    empty: stacked ? (labels?.empty ?? getStackedEmpty()) : text.empty,
+    workflow: mergeLabels<Required<FileBrowserWorkflowLabels>>(
+      getPreviewWorkflowCopy(),
       labels?.workflows,
     ),
     tree: labels?.tree,
@@ -92,7 +93,7 @@ export function withDirectoryEmptyLabel(
   return labels;
 }
 
-export const DEFAULT_LABELS: Required<ShellLabels> = enUS;
+export const getDefaultLabels = getBuiltInLabels;
 
 export interface DirectorySummaryLabels {
   l0: string;
@@ -108,7 +109,7 @@ export function resolveSummaryLabels(
   labels?: FileBrowserLabels,
 ) {
   const text = resolveLabels(labels, locale);
-  const empty = locale === 'zh-CN' ? emptySummariesZh : emptySummariesEn;
+  const empty = getEmptySummaries();
   const sharedEmpty = labels?.summaryEmpty ?? labels?.preview?.fileEmpty;
   return {
     l0: text.l0Summary,
@@ -130,6 +131,7 @@ export function resolvePaneLabels(
 }
 
 /** Private render-failure copy; independent of request errors and public label overrides. */
-export function useRenderErrors(locale?: Parameters<typeof useLocale>[0]) {
-  return useLocale(locale) === 'zh-CN' ? renderZh : renderEn;
+export function useRenderErrors() {
+  useI18nRevision();
+  return getRenderErrors();
 }

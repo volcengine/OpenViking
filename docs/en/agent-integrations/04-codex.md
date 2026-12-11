@@ -15,12 +15,21 @@ For a managed connection, select **OpenViking Managed Service**, then:
 
 Older installers use **Custom URL** for BytePlus.
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
-Codex installs from a git repository published with each OpenViking release and keeps remote update support. TraeCode CLI 2.0 accepts this Codex-format plugin directly: select **TraeCode CLI 2.0** when the installer asks which harnesses to install, and launch it with `trae-cli`.
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
+
+Codex installs from a git repository published with each OpenViking release and keeps remote update support. On Windows without Git, it installs from the downloaded bundle instead; re-run the installer to update it. TraeCode CLI 2.0 accepts this Codex-format plugin directly: select **TraeCode CLI 2.0** when the installer asks which harnesses to install, and launch it with `trae-cli`.
 
 ### First launch: trust the hooks
 
@@ -57,7 +66,7 @@ Launch `codex`; the `SessionStart` hook loads your profile, and every prompt get
 ## What is different on Codex
 
 - **Session end needs Codex 0.145 or newer.** Codex before 0.145 has no `SessionEnd`, and on 0.145+ it fires only on a graceful exit (`/quit`, `/exit`, double `Ctrl-C`, EOF, end of a `codex exec` run), not on `SIGTERM`, a closed terminal, `kill -9` or a crash. Without it, the plugin does not commit the last stretch of a session. Enable `memory.session_auto_commit.enabled` on the server so the idle commit covers it. The OpenViking managed service on Volcengine has it on by default. See [What happens at exit](./16-capability-reference.md#what-happens-at-exit).
-- **No subagent capture and no tool-call hook.** The `viking://` guard is not installed on Codex.
+- **No subagent capture and no tool-call hook.** The `viking://` guard is not installed on Codex: Codex writes a `PreToolUse` notice between a tool call and its output, and Responses servers that check the history as chat messages, such as Volcengine Ark, reject that order with HTTP 400.
 - **Hook trust**, above.
 - **Recall digest:** with `recallCompress` set to `auto`, Codex uses its local compressor when available. See [Recall digest](./16-capability-reference.md#recall-digest).
 

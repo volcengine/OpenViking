@@ -175,8 +175,8 @@ async def test_server_lifespan_routes_defaults_and_cors(tmp_path, monkeypatch, m
 
     gateway_config = EmbeddedGatewayConfig(enabled=True, storage_path=str(tmp_path / "gateway"))
     encryption = EncryptionConfig(enabled=True, local={"key_file": str(tmp_path / "master.key")})
-    # FastMCP's session manager is single-use; keep this lifespan isolated from other tests.
-    monkeypatch.setattr(mcp, "_session_manager", None)
+    # The session manager is single-use; keep this lifespan isolated from other tests.
+    monkeypatch.setattr(mcp._lowlevel_server, "_session_manager", None)
     monkeypatch.setattr(
         server_module,
         "get_openviking_config",
