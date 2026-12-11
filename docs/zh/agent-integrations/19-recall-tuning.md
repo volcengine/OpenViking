@@ -45,4 +45,6 @@ export OPENVIKING_RECALL_COMPRESS=off
 
 `OPENVIKING_RECALL_EXTRA_SCOPES` 或 `plugin.recallExtraScopes` 用于在常规召回之外覆盖额外召回范围（对象数组，每项含可选 `type`、`uri` 及可选 `quota`（默认 `3`，范围 `1`–`10`），例如 `[{"type": "SHARED_DOCS", "uri": "viking://resources/shared-docs/", "quota": 3}]`）。未配置（默认 `null`）时不发送 `extra_scopes`，由服务端/云端代理应用默认策略；显式配为空数组 `[]` 可关闭额外召回；配为非空数组则整体覆盖服务端默认。所有基于共享插件代码的集成和 Hermes 外部插件都读取该配置。
 
+`rendered` 和 `digest` 文本本身不带标签。召回到的条目带 tags 时，注入块末尾会追加一行 `Tags on recalled entries: <uri> [<tag>, ...]; ...`，每个带标签的条目列一次，页面上设置的标签（例如由写入它的服务端设置）因此能在模型拿到的上下文里看到。这一行加在所有压缩步骤之后，所以开启 digest 压缩后仍然保留。
+
 不支持 `extra_scopes` 字段的旧服务端会拒绝一次请求。插件随后去掉该字段重试一次，并把这次降级记录到 `~/.openviking/state/extra-scopes.json`（保留六小时），后续请求不再发送该字段，而不是反复失败。

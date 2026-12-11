@@ -45,4 +45,6 @@ Query expansion, retrieval, and digest compression run in sequence. Query expans
 
 `OPENVIKING_RECALL_EXTRA_SCOPES` or `plugin.recallExtraScopes` optionally overrides auxiliary recall scopes as a JSON array of `{ type?, uri, quota? }` objects (`quota` defaults to `3`, range `1`–`10`; for example `[{"type": "SHARED_DOCS", "uri": "viking://resources/shared-docs/", "quota": 3}]`). Leaving it unset (`null`, the default) omits `extra_scopes` so the server or cloud proxy applies its default policy; setting it to `[]` explicitly disables auxiliary recall; setting a non-empty array replaces the server default. Every integration built on the shared plugin code and the Hermes external plugin read this setting.
 
+The `rendered` and `digest` text carries no tags. When a recalled entry has tags, the injected block ends with a line `Tags on recalled entries: <uri> [<tag>, ...]; ...` listing each tagged entry once, so a tag set on a page (for example by the server that wrote it) is visible in the context the model receives. The line is appended after every compression stage, so it survives digest rewriting.
+
 A server that predates `extra_scopes` rejects the field once. The plugin then retries the same request without it and records the downgrade in `~/.openviking/state/extra-scopes.json` for six hours, so later requests skip the rejected field instead of failing.
