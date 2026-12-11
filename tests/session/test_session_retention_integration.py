@@ -3,6 +3,7 @@
 
 import asyncio
 import json
+import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -110,7 +111,10 @@ async def test_two_pending_archives_are_visible_independent_of_commit_count(
 
 async def test_session_context_enforces_hard_budget_without_mutating_archive_raw(
     client,
+    monkeypatch,
 ):
+    import openviking.session.session as session_module
+
     session = client(session_id="session_context_hard_budget_test")
     await session.ensure_exists()
     archived = _text_message("u1", "user", "A" * 4000)
@@ -119,9 +123,18 @@ async def test_session_context_enforces_hard_budget_without_mutating_archive_raw
     session._messages = [live]
     await session._write_to_agfs_async(messages=[live])
 
+    loop_thread, fit_threads = threading.get_ident(), []
+    orig_fit = session_module.fit_active_messages_to_budget
+    monkeypatch.setattr(
+        session_module,
+        "fit_active_messages_to_budget",
+        lambda *a, **kw: (fit_threads.append(threading.get_ident()), orig_fit(*a, **kw))[1],
+    )
+
     context = await session.get_session_context(token_budget=100)
     raw = await session._archives.read_messages(f"{session.uri}/history/archive_001")
 
+    assert fit_threads and loop_thread not in fit_threads
     assert context["estimatedTokens"] <= 100
     assert context["stats"]["activeTokens"] <= 100
     assert raw[0].content == "A" * 4000
@@ -1614,13 +1627,24 @@ async def test_commit_externalizes_tool_outputs_across_the_whole_turn(
 
 async def test_turn_budget_commit_archives_complete_old_turn_and_keeps_latest_user(
     client,
+    monkeypatch,
 ):
+    import openviking.session.session as session_module
+
     session = client(session_id="turn_budget_phase1_boundary_test")
     await session.ensure_exists()
     session.add_message("user", [TextPart("first query")])
     session.add_message("assistant", [TextPart("first answer")])
     session.add_message("user", [TextPart("latest query")])
     session.add_message("assistant", [TextPart("latest answer")])
+
+    loop_thread, plan_threads = threading.get_ident(), []
+    orig_plan = session_module.plan_retention
+    monkeypatch.setattr(
+        session_module,
+        "plan_retention",
+        lambda *a, **kw: (plan_threads.append(threading.get_ident()), orig_plan(*a, **kw))[1],
+    )
 
     result = await session.commit_async(
         retention_mode="turn_budget",
@@ -1634,6 +1658,7 @@ async def test_turn_budget_commit_archives_complete_old_turn_and_keeps_latest_us
     )
     archived = await session._archives.read_messages(result["archive_uri"])
 
+    assert plan_threads and loop_thread not in plan_threads
     assert [message.content for message in archived] == ["first query", "first answer"]
     assert [message.content for message in session.messages] == ["latest query", "latest answer"]
     assert result["estimated_active_tokens"] > 0

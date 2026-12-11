@@ -196,7 +196,7 @@ def test_oversized_legacy_assistant_only_turn_archives_without_checkpoint():
     assert plan.budget_exceeded is False
 
 
-def test_complete_old_turns_are_archived_before_splitting_latest_turn():
+def test_complete_old_turns_are_archived_before_splitting_latest_turn(monkeypatch):
     messages = [
         _message("u1", "user", "first"),
         _message("a1", "assistant", "answer one"),
@@ -214,6 +214,25 @@ def test_complete_old_turns_are_archived_before_splitting_latest_turn():
 
     assert [message.id for message in plan.archive_messages] == ["u1", "a1"]
     assert [message.id for message in plan.retained_messages] == ["u2", "a2", "u3", "a3"]
+    assert plan.estimated_active_tokens == sum(m.estimated_tokens for m in plan.retained_messages)
+
+    many = [
+        m
+        for i in range(25)
+        for m in (
+            _message(f"mu{i}", "user", f"问题{i}" * 10),
+            _message(f"ma{i}", "assistant", f"回答{i}" * 10),
+        )
+    ]
+    calls, orig = [], Message.estimated_token_units.fget
+    monkeypatch.setattr(
+        Message,
+        "estimated_token_units",
+        property(lambda self: (calls.append(1), orig(self))[1]),
+    )
+    many_plan = plan_retention(many, keep_recent_turn_count=25, token_budget=120)
+    assert len(calls) <= len(many)
+    assert [m.id for m in many_plan.retained_messages] == ["mu24", "ma24"]
 
 
 def test_turn_retention_fields_require_explicit_mode_opt_in():
@@ -257,6 +276,7 @@ def test_active_budget_reserves_space_for_long_anchor_and_final():
     assert plan.messages[0].content
     assert plan.messages[1].content == "done"
     assert plan.estimated_tokens <= 5
+    assert plan.estimated_tokens == sum(message.estimated_tokens for message in plan.messages)
     assert plan.dropped_message_ids == []
     assert plan.truncated_message_ids == ["u1"]
 
