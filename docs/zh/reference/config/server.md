@@ -69,7 +69,7 @@ PATCH 请求将变更包在 `{"settings": {...}}` 中，采用三态语义：省
   },
   "vlm": {
     "provider": "volcengine",
-    "model": "doubao-seed-2-0-lite-260428",
+    "model": "doubao-seed-2-1-lite-260915",
     "api_base": "https://ark.cn-beijing.volces.com/api/v3",
     "api_key": "${ARK_API_KEY}",
     "thinking": false
@@ -205,7 +205,17 @@ API 型 `embedding`、`vlm`、`query_planner` 和 `rerank` 复用部分字段名
 <details>
 <summary><b>Embedding 提供商配置示例（火山方舟、OpenAI、Azure、DashScope、Gemini、Ollama、Jina、Voyage、Hybrid）</b></summary>
 
-**火山方舟（多模态 dense 或 hybrid）：**
+**火山方舟 / BytePlus ModelArk（按计费方式区分端点与模型名）：**
+
+| 接入方式 | `api_base` | 默认 Embedding 模型 | 默认 VLM 模型 |
+|---|---|---|---|
+| 火山方舟按量付费 | `https://ark.cn-beijing.volces.com/api/v3` | `doubao-embedding-vision-251215` | `doubao-seed-2-1-lite-260915` |
+| 火山方舟 Agent Plan | `https://ark.cn-beijing.volces.com/api/plan/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
+| 火山方舟 Coding Plan | `https://ark.cn-beijing.volces.com/api/coding/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
+| BytePlus ModelArk 按量付费 | `https://ark.ap-southeast.bytepluses.com/api/v3` | `skylark-embedding-vision-251215` | `seed-2-0-lite-260428` |
+| BytePlus Coding Plan | `https://ark.ap-southeast.bytepluses.com/api/coding/v3` | `skylark-embedding-vision` | `dola-seed-2.0-lite` |
+
+> 订阅套餐必须使用对应的套餐端点与无日期后缀模型名；使用按量端点 `/api/v3` 不会扣减套餐额度。
 
 ```json
 {
@@ -228,6 +238,7 @@ API 型 `embedding`、`vlm`、`query_planner` 和 `rerank` 复用部分字段名
   "embedding": {
     "hybrid": {
       "provider": "volcengine",
+      "api_base": "https://ark.cn-beijing.volces.com/api/v3",
       "api_key": "${ARK_API_KEY}",
       "model": "doubao-embedding-vision-251215",
       "dimension": 1024
@@ -271,13 +282,14 @@ API 型 `embedding`、`vlm`、`query_planner` 和 `rerank` 复用部分字段名
 }
 ```
 
-**DashScope（阿里云百炼）：**`api_base` 仅填根地址（国内 `https://dashscope.aliyuncs.com`，国际 `https://dashscope-intl.aliyuncs.com`），OpenViking 会按模式自动拼接路径。
+**DashScope（阿里云百炼）：**`api_base` 仅填业务空间专属根地址（如 `https://<workspace-id>.cn-beijing.maas.aliyuncs.com`，支持 `cn-beijing` / `ap-southeast-1` / `us-east-1` / `ap-northeast-1`；旧版共享根地址 `https://dashscope.aliyuncs.com` 与 `https://dashscope-intl.aliyuncs.com` 仍兼容），OpenViking 会按 `input` 模式自动拼接 `/compatible-mode/v1` 或多模态路径。
 
 ```json
 {
   "embedding": {
     "dense": {
       "provider": "dashscope",
+      "api_base": "https://your-workspace-id.cn-beijing.maas.aliyuncs.com",
       "api_key": "${DASHSCOPE_API_KEY}",
       "model": "text-embedding-v4",
       "dimension": 1024,
@@ -399,7 +411,20 @@ API 型 `embedding`、`vlm`、`query_planner` 和 `rerank` 复用部分字段名
 当前火山方舟音视频理解支持 `MP3`、`WAV`、`AAC`、`M4A`（音频）与 `MP4`、`AVI`、`MOV`（视频）；其余可入库格式（`OGG`、`FLAC`、`OPUS`、`AC3`、`MKV`、`WEBM`、`FLV`、`WMV`、`TS`）保留原文件并按文件名建索引，不做转码。上传至 Ark Files API 的文件沿用方舟默认保留策略，响应存储默认关闭并在处理后尽力删除远端文件。
 
 <details>
-<summary><b>VLM 提供商配置示例（火山方舟、OpenAI、Codex OAuth / API Key、Kimi、GLM、Ollama）</b></summary>
+<summary><b>VLM 提供商配置示例（火山方舟、DashScope、OpenAI、Codex OAuth / API Key、Kimi、GLM、Ollama）</b></summary>
+
+**阿里云百炼 DashScope（OpenAI 兼容模式，需填业务空间专属端点或旧版 `https://dashscope.aliyuncs.com/compatible-mode/v1`）：**
+
+```json
+{
+  "vlm": {
+    "provider": "openai",
+    "api_base": "https://your-workspace-id.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "model": "qwen3.5-plus"
+  }
+}
+```
 
 **OpenAI Codex（OAuth 模式，先运行 `openviking-server init` 完成登录/导入）：**
 
@@ -470,14 +495,14 @@ API 型 `embedding`、`vlm`、`query_planner` 和 `rerank` 复用部分字段名
 }
 ```
 
-**火山方舟开启音视频理解：**
+**火山方舟开启音视频理解（订阅套餐请改用对应套餐的 `api_base` 与模型名）：**
 
 ```json
 {
   "vlm": {
     "provider": "volcengine",
     "api_key": "${ARK_API_KEY}",
-    "model": "doubao-seed-2-0-lite-260428",
+    "model": "doubao-seed-2-1-lite-260915",
     "api_base": "https://ark.cn-beijing.volces.com/api/v3",
     "timeout": 1200,
     "max_retries": 3,
@@ -532,12 +557,14 @@ API 型 `embedding`、`vlm`、`query_planner` 和 `rerank` 复用部分字段名
 | `timeout` | float（秒） | `30.0` | 单次 HTTP 请求超时 |
 | `log_payloads` | boolean | `false` | 仅 Jev：`log.level=DEBUG` 时输出安全请求/响应摘要（不含正文） |
 
+（以下以阿里云百炼业务空间专属 Rerank 端点为例；旧版共享端点 `https://dashscope.aliyuncs.com/compatible-api/v1/reranks` 仍兼容。）
+
 ```json
 {
   "rerank": {
     "provider": "openai",
     "api_key": "${RERANK_API_KEY}",
-    "api_base": "https://dashscope.aliyuncs.com/compatible-api/v1/reranks",
+    "api_base": "https://your-workspace-id.cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks",
     "model": "qwen3-rerank",
     "timeout": 120,
     "max_input_tokens": 2048,

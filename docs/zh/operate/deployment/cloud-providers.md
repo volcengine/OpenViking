@@ -55,11 +55,11 @@ openviking-server init --config /tmp/openviking-volcengine-test/ov.conf
 
 在交互菜单选择 **VolcEngine account setup (火山账号授权配置)** 并选定接入方式。向导会打开火山官方设备码授权页，自动获取项目（默认 `default`）下匹配的 API Key，并提供模型选择及可选的在线连通性验证。
 
-| 接入方式 | 凭据来源 | API 路径 | 默认嵌入模型 |
-| --- | --- | --- | --- |
-| Agent Plan 个人版 | 个人套餐专属 Key | `/api/plan/v3` | `doubao-embedding-vision` |
-| Coding Plan 个人版 | 普通方舟 Key | `/api/coding/v3` | `doubao-embedding-vision` |
-| 按量付费 | 普通方舟 Key | `/api/v3` | `doubao-embedding-vision-251215` |
+| 接入方式 | 凭据来源 | API 路径 | 默认嵌入模型 | 默认 VLM 模型 |
+| --- | --- | --- | --- | --- |
+| Agent Plan 个人版 | 个人套餐专属 Key | `/api/plan/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
+| Coding Plan 个人版 | 普通方舟 Key | `/api/coding/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
+| 按量付费 | 普通方舟 Key | `/api/v3` | `doubao-embedding-vision-251215` | `doubao-seed-2-1-lite-260915` |
 
 授权配置说明：
 
@@ -76,7 +76,7 @@ openviking-server init --config /tmp/openviking-volcengine-test/ov.conf
   "vlm": {
     "provider": "volcengine",
     "api_key": "your-ark-api-key",
-    "model": "doubao-seed-2-0-lite-260428",
+    "model": "doubao-seed-2-1-lite-260915",
     "api_base": "https://ark.cn-beijing.volces.com/api/v3",
     "temperature": 0.1,
     "max_retries": 3
@@ -98,7 +98,7 @@ openviking-server init --config /tmp/openviking-volcengine-test/ov.conf
 
 - `provider`：固定填 `"volcengine"`。
 - `api_base`：北京地域默认为 `https://ark.cn-beijing.volces.com/api/v3`；其他地域请从方舟控制台复制完整地址，勿仅替换域名中的地域名。
-- `model`：示例中的 `doubao-seed-2-0-lite-260428` 与 `doubao-embedding-vision-251215` 为参考版本，最新可用模型见[方舟模型发布记录](https://docs.volcengine.com/docs/ark/model-release-announcement?lang=zh)。
+- `model`：示例中的 `doubao-seed-2-1-lite-260915` 与 `doubao-embedding-vision-251215` 为按量付费参考版本（订阅套餐使用上表无日期后缀模型名），最新可用模型见[方舟模型发布记录](https://docs.volcengine.com/docs/ark/model-release-announcement?lang=zh)。
 - `embedding.dense.dimension` 与 `input`：须与模型输出维度及输入模态（`"multimodal"` 或 `"text"`）一致，见[方舟向量化文档](https://docs.volcengine.com/docs/ark/vectorization?lang=zh)。对存量数据更换 Embedding 模型前需评估索引重建。
 
 ### 验证配置

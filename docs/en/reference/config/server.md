@@ -69,7 +69,7 @@ PATCH requests wrap updates in `{"settings": {...}}` with three-state semantics:
   },
   "vlm": {
     "provider": "volcengine",
-    "model": "doubao-seed-2-0-lite-260428",
+    "model": "doubao-seed-2-1-lite-260915",
     "api_base": "https://ark.cn-beijing.volces.com/api/v3",
     "api_key": "${ARK_API_KEY}",
     "thinking": false
@@ -205,7 +205,17 @@ Changing `model` or `dimension` can make existing vector collections incompatibl
 <details>
 <summary><b>Embedding provider examples (Volcengine, OpenAI, Azure, DashScope, Gemini, Ollama, Jina, Voyage, Hybrid)</b></summary>
 
-**Volcengine (multimodal dense or hybrid):**
+**Volcengine Ark / BytePlus ModelArk (endpoints and model IDs vary by billing tier):**
+
+| Access mode | `api_base` | Default Embedding model | Default VLM model |
+|---|---|---|---|
+| Volcengine Pay-as-you-go | `https://ark.cn-beijing.volces.com/api/v3` | `doubao-embedding-vision-251215` | `doubao-seed-2-1-lite-260915` |
+| Volcengine Agent Plan | `https://ark.cn-beijing.volces.com/api/plan/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
+| Volcengine Coding Plan | `https://ark.cn-beijing.volces.com/api/coding/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
+| BytePlus ModelArk Pay-as-you-go | `https://ark.ap-southeast.bytepluses.com/api/v3` | `skylark-embedding-vision-251215` | `seed-2-0-lite-260428` |
+| BytePlus Coding Plan | `https://ark.ap-southeast.bytepluses.com/api/coding/v3` | `skylark-embedding-vision` | `dola-seed-2.0-lite` |
+
+> Subscription plans must use their dedicated plan endpoint and undated model names; calling `/api/v3` bills as pay-as-you-go instead of drawing from plan quota.
 
 ```json
 {
@@ -228,6 +238,7 @@ Changing `model` or `dimension` can make existing vector collections incompatibl
   "embedding": {
     "hybrid": {
       "provider": "volcengine",
+      "api_base": "https://ark.cn-beijing.volces.com/api/v3",
       "api_key": "${ARK_API_KEY}",
       "model": "doubao-embedding-vision-251215",
       "dimension": 1024
@@ -271,13 +282,14 @@ Changing `model` or `dimension` can make existing vector collections incompatibl
 }
 ```
 
-**DashScope (Alibaba Tongyi):** Use base URL `https://dashscope.aliyuncs.com` (CN) or `https://dashscope-intl.aliyuncs.com` (intl) without appending mode-specific paths.
+**DashScope (Alibaba Cloud Model Studio):** Set `api_base` to your workspace root domain only (e.g. `https://<workspace-id>.cn-beijing.maas.aliyuncs.com`; regions include `cn-beijing`, `ap-southeast-1`, `us-east-1`, `ap-northeast-1`; legacy shared hosts `https://dashscope.aliyuncs.com` and `https://dashscope-intl.aliyuncs.com` remain supported). OpenViking appends `/compatible-mode/v1` or the multimodal endpoint automatically based on `input`.
 
 ```json
 {
   "embedding": {
     "dense": {
       "provider": "dashscope",
+      "api_base": "https://your-workspace-id.cn-beijing.maas.aliyuncs.com",
       "api_key": "${DASHSCOPE_API_KEY}",
       "model": "text-embedding-v4",
       "dimension": 1024,
@@ -399,7 +411,20 @@ Vision Language Model used for L0/L1 summaries, memory extraction, and optional 
 Audio/video understanding on Volcengine Ark currently supports `MP3`, `WAV`, `AAC`, `M4A` (audio) and `MP4`, `AVI`, `MOV` (video); other parsed media formats (`OGG`, `FLAC`, `OPUS`, `AC3`, `MKV`, `WEBM`, `FLV`, `WMV`, `TS`) are stored and indexed by filename without transcoding. Files uploaded to Ark Files API use Ark's default retention policy and are deleted best-effort after processing (`store: false` by default).
 
 <details>
-<summary><b>VLM provider examples (Volcengine, OpenAI, Codex OAuth / API key, Kimi, GLM, Ollama)</b></summary>
+<summary><b>VLM provider examples (Volcengine, DashScope, OpenAI, Codex OAuth / API key, Kimi, GLM, Ollama)</b></summary>
+
+**Alibaba Cloud DashScope (OpenAI-compatible endpoint; use your workspace domain or legacy `https://dashscope.aliyuncs.com/compatible-mode/v1`):**
+
+```json
+{
+  "vlm": {
+    "provider": "openai",
+    "api_base": "https://your-workspace-id.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "model": "qwen3.5-plus"
+  }
+}
+```
 
 **OpenAI Codex (OAuth — authenticate with `openviking-server init`):**
 
@@ -470,14 +495,14 @@ Audio/video understanding on Volcengine Ark currently supports `MP3`, `WAV`, `AA
 }
 ```
 
-**Volcengine with media understanding enabled:**
+**Volcengine with media understanding enabled (use the matching plan `api_base` and model ID for subscription plans):**
 
 ```json
 {
   "vlm": {
     "provider": "volcengine",
     "api_key": "${ARK_API_KEY}",
-    "model": "doubao-seed-2-0-lite-260428",
+    "model": "doubao-seed-2-1-lite-260915",
     "api_base": "https://ark.cn-beijing.volces.com/api/v3",
     "timeout": 1200,
     "max_retries": 3,
@@ -532,12 +557,14 @@ Reranks retrieval candidates. Rerank has no `enabled` flag; it activates when th
 | `timeout` | float (seconds) | `30.0` | Per-request HTTP timeout |
 | `log_payloads` | boolean | `false` | Jev only: log safe metadata summaries when `log.level=DEBUG` (omits query/document/response text) |
 
+(Example uses Alibaba Cloud DashScope workspace-scoped rerank endpoint; legacy `https://dashscope.aliyuncs.com/compatible-api/v1/reranks` remains supported.)
+
 ```json
 {
   "rerank": {
     "provider": "openai",
     "api_key": "${RERANK_API_KEY}",
-    "api_base": "https://dashscope.aliyuncs.com/compatible-api/v1/reranks",
+    "api_base": "https://your-workspace-id.cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks",
     "model": "qwen3-rerank",
     "timeout": 120,
     "max_input_tokens": 2048,

@@ -55,11 +55,11 @@ openviking-server init --config /tmp/openviking-volcengine-test/ov.conf
 
 Select **VolcEngine account setup** and choose your billing/access mode. The wizard opens the official Volcengine device-code authorization page, fetches matching API keys from your project (default `default`), and lets you select models and optionally run a live verification call.
 
-| Access mode | Key source | API path | Default embedding model |
-| --- | --- | --- | --- |
-| Personal Agent Plan | Dedicated personal plan key | `/api/plan/v3` | `doubao-embedding-vision` |
-| Personal Coding Plan | Ordinary Ark key | `/api/coding/v3` | `doubao-embedding-vision` |
-| Pay-as-you-go | Ordinary Ark key | `/api/v3` | `doubao-embedding-vision-251215` |
+| Access mode | Key source | API path | Default embedding model | Default VLM model |
+| --- | --- | --- | --- | --- |
+| Personal Agent Plan | Dedicated personal plan key | `/api/plan/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
+| Personal Coding Plan | Ordinary Ark key | `/api/coding/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
+| Pay-as-you-go | Ordinary Ark key | `/api/v3` | `doubao-embedding-vision-251215` | `doubao-seed-2-1-lite-260915` |
 
 Notes on browser authorization:
 
@@ -76,7 +76,7 @@ Merge the `vlm` and `embedding` blocks into `~/.openviking/ov.conf` (preserving 
   "vlm": {
     "provider": "volcengine",
     "api_key": "your-ark-api-key",
-    "model": "doubao-seed-2-0-lite-260428",
+    "model": "doubao-seed-2-1-lite-260915",
     "api_base": "https://ark.cn-beijing.volces.com/api/v3",
     "temperature": 0.1,
     "max_retries": 3
@@ -98,7 +98,7 @@ Key fields (see [Server Configuration](../../reference/config/server.md) for all
 
 - `provider`: `"volcengine"`
 - `api_base`: Beijing default is `https://ark.cn-beijing.volces.com/api/v3`. For other regions, copy the exact endpoint from the Ark console instead of guessing hostnames.
-- `model`: Example IDs above (`doubao-seed-2-0-lite-260428` and `doubao-embedding-vision-251215`) are reference versions; check [Ark Model Releases](https://docs.volcengine.com/docs/ark/model-release-announcement?lang=zh) for current availability.
+- `model`: Example IDs above (`doubao-seed-2-1-lite-260915` and `doubao-embedding-vision-251215`) are pay-as-you-go reference versions (subscription plans use the undated names in the table above); check [Ark Model Releases](https://docs.volcengine.com/docs/ark/model-release-announcement?lang=zh) for current availability.
 - `embedding.dense.dimension` and `input`: Must match the model's output dimension and modality (`"multimodal"` or `"text"`; see [Ark Vectorization Docs](https://docs.volcengine.com/docs/ark/vectorization?lang=zh)). Changing embedding models on existing data requires re-indexing.
 
 ### Verify Configuration
