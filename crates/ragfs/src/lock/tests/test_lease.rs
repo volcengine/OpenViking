@@ -186,6 +186,29 @@ impl Drop for RedisResponseDelayProxy {
         assert_eq!(mgr.metrics_snapshot().await.active_lock_count, 0);
     }
 
+    /// A legacy sidecar under a regular file is absent, not a fatal read error.
+    #[tokio::test]
+    async fn acquire_exact_on_regular_file_ignores_legacy_sidecar_under_file() {
+        use crate::plugins::localfs::LocalFileSystem;
+
+        let root = tempfile::TempDir::new().unwrap();
+        let fs = Arc::new(LocalFileSystem::new(root.path().to_str().unwrap()).unwrap());
+        fs.write("/manifest.json", b"{}", 0, WriteFlag::Create)
+            .await
+            .unwrap();
+        let config = PathLockConfig::default();
+        let provider = Arc::new(FilesystemPathLockProvider::new(
+            fs.clone(),
+            config.lock_expire_secs,
+        ));
+        let manager = PathLockManager::new(fs, provider, config);
+        let lease = manager
+            .acquire_exact("/manifest.json", Duration::ZERO, None)
+            .await
+            .unwrap();
+        manager.release(&lease).await.unwrap();
+    }
+
     /// Keep coverage for paths that remain after a partial lease release.
     #[tokio::test]
     async fn release_selected_preserves_remaining_coverage() {

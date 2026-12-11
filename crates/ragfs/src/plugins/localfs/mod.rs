@@ -363,6 +363,11 @@ impl LocalFileSystem {
         if error.kind() == std::io::ErrorKind::NotFound {
             return Error::NotFound(path.to_string());
         }
+        if error.kind() == std::io::ErrorKind::NotADirectory {
+            // A path component is a regular file (for example a lock sidecar such
+            // as `<file>/.path.ovlock`), so the target cannot exist.
+            return Error::NotFound(path.to_string());
+        }
         if error.kind() == std::io::ErrorKind::IsADirectory {
             return Error::plugin(format!("is a directory: {}", path));
         }
@@ -1593,6 +1598,18 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, Error::InvalidPath(_)));
+    }
+
+    #[tokio::test]
+    async fn test_localfs_read_under_regular_file_reports_not_found() {
+        let (dir, fs) = localfs();
+        write_file(dir.path(), "manifest.json", "{}");
+
+        assert_eq!(fs.read("/manifest.json", 0, 0).await.unwrap(), b"{}");
+        assert!(matches!(
+            fs.read("/manifest.json/.path.ovlock", 0, 0).await,
+            Err(Error::NotFound(path)) if path == "/manifest.json/.path.ovlock"
+        ));
     }
 
     #[tokio::test]
