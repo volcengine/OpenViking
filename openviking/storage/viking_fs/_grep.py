@@ -844,6 +844,7 @@ class _GrepMixin:
                 "line": line_no,
                 "uri": file_uri,
                 "content": match.get("content", ""),
+                "size": match.get("size"),
             }
             if before_context > 0:
                 mapped_match["before_context"] = match.get("before_context", [])

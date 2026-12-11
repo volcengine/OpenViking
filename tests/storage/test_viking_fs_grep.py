@@ -1308,6 +1308,7 @@ async def test_grep_with_context_uses_agfs_and_maps_context(monkeypatch, fs):
             "matches": [
                 {
                     "file": "a.md",
+                    "size": 4096,
                     "line": 2,
                     "content": "needle",
                     "before_context": [{"line": 1, "content": "before"}],
@@ -1347,6 +1348,7 @@ async def test_grep_with_context_uses_agfs_and_maps_context(monkeypatch, fs):
             "line": 2,
             "uri": "viking://resources/a.md",
             "content": "needle",
+            "size": 4096,
             "before_context": [{"line": 1, "content": "before"}],
             "after_context": [{"line": 3, "content": "after"}],
         }
@@ -1358,7 +1360,7 @@ async def test_grep_maps_agfs_matches_to_viking_uris(monkeypatch, fs):
     async def fake_grep(**kwargs):
         return {
             "matches": [
-                {"file": "dir/a.md", "line": 2, "content": "first match"},
+                {"file": "dir/a.md", "size": 123, "line": 2, "content": "first match"},
                 {"file": "/dir/b.md", "line_number": 5, "content": "second match"},
             ],
             "files_scanned": 7,
@@ -1374,11 +1376,13 @@ async def test_grep_maps_agfs_matches_to_viking_uris(monkeypatch, fs):
                 "line": 2,
                 "uri": "viking://resources/dir/a.md",
                 "content": "first match",
+                "size": 123,
             },
             {
                 "line": 5,
                 "uri": "viking://resources/dir/b.md",
                 "content": "second match",
+                "size": None,
             },
         ],
         "count": 2,
