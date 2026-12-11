@@ -78,12 +78,12 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                 user_id=metadata.user_id,
             )
 
-        await run_to_completion(register)
-        if registration is WorkRegistration.REJECTED:
-            raise TaskWorkRejected(
-                f"Task {metadata.task_id} is unavailable; rejected work for {ctx.queue}"
-            )
         try:
+            await run_to_completion(register)
+            if registration is WorkRegistration.REJECTED:
+                raise TaskWorkRejected(
+                    f"Task {metadata.task_id} is unavailable; rejected work for {ctx.queue}"
+                )
             message_id = await call_next(ctx)
         except BaseException as exc:
             if ctx.committed:
@@ -161,6 +161,10 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                     await self._persist_result(metadata, result)
                     return result
                 if started.code is StoreOperationCode.ALREADY_TERMINAL:
+                    if ctx.queue in ("Semantic", "ContentWrite"):
+                        result = await ctx.cancel()
+                        if result.outcome is ProcessOutcome.RETRY:
+                            return result
                     await self._tracker.settle_work(metadata.task_id, metadata.work_id, **owner)
                     return ProcessResult.success()
                 if started.code is StoreOperationCode.WORK_NOT_OPEN:

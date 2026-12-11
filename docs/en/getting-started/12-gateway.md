@@ -83,7 +83,7 @@ In the issue-key form, enter a name, check **Who is this for?**, and select your
 
 [![Studio gateway key form: enter a name and select a context profile and upstream](/quickstart/gateway/key-en.jpg)](/quickstart/gateway/key-en.jpg)
 
-The client uses this gateway key to access the model, while the provider API key stays in the upstream configuration. The `ov` CLI continues to use its existing OpenViking connection to inspect sessions and memories.
+The client uses this gateway key to access the model, while the provider API key stays in the upstream configuration. The `ov` CLI keeps its own OpenViking connection, so it shows these sessions and memories only when that connection reaches the same server, account and user as the gateway key: `ov status` shows the server, and `ov health` the account and user.
 
 ## Send two turns
 

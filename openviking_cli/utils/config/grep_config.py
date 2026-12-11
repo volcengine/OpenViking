@@ -5,8 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-# Grep engine mode type alias — import this instead of repeating Literal["auto", "fs"]
-GrepEngine = Literal["auto", "fs"]
+# Grep engine mode type alias — import this instead of repeating the literals.
+GrepEngine = Literal["auto", "fs", "fulltext"]
 
 
 class GrepConfig(BaseModel):
@@ -15,8 +15,9 @@ class GrepConfig(BaseModel):
     engine: GrepEngine = Field(
         default="auto",
         description=(
-            "Search engine mode: 'auto' uses vikingdb bm25 recall when available, "
-            "'fs' forces local filesystem search."
+            "Search engine mode: 'auto' uses available full-text recall at or above the record-count "
+            "threshold, 'fulltext' skips that threshold, and 'fs' forces filesystem search. "
+            "Both 'auto' and 'fulltext' fall back to filesystem search when recall is unavailable."
         ),
     )
 
@@ -24,6 +25,7 @@ class GrepConfig(BaseModel):
         default=10000,
         ge=0,
         description=(
-            "L2 record count threshold to switch to vikingdb; 0 means always use vikingdb."
+            "Record-count threshold under the search URI in 'auto' mode; "
+            "0 skips the count check. Ignored in 'fs' and 'fulltext' modes."
         ),
     )

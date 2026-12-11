@@ -1,0 +1,19 @@
+{
+  "what": "agentStop names the transcript by path",
+  "read": {
+    "event": "agentStop",
+    "payload": {
+      "sessionId": "c285a019-a144-4f74-8b8f-fb04514beea2",
+      "timestamp": 1796272265245,
+      "cwd": "/home/dev/proj",
+      "transcriptPath": "/home/dev/.copilot/session-state/c285a019-a144-4f74-8b8f-fb04514beea2/events.jsonl",
+      "stopReason": "end_turn",
+      "stop_hook_active": false
+    }
+  },
+  "expect": {
+    "prompt": "",
+    "transcript": "/home/dev/.copilot/session-state/c285a019-a144-4f74-8b8f-fb04514beea2/events.jsonl",
+    "resumed": ""
+  }
+}

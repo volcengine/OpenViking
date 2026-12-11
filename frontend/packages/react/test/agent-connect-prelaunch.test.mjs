@@ -1,25 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, createElement } from 'react';
+import { initI18n } from '@openviking/react/i18n';
 import { AgentConnect } from '@openviking/react/components/agent-connect';
 import { mount } from './helpers/module-dom.mjs';
+import { mockAgentConnectCatalog } from './helpers/agent-connect-catalog.mjs';
 
 const pre =
   'https://shms8eb05es6du8q1aoq5.apigateway-cn-beijing.volceapi.com/openviking';
 const custom = 'https://custom.example/openviking';
-const click = (button) => act(() => button.click());
+const click = (button) => act(async () => button.click());
 
-test('prelaunch endpoint reaches displayed and copied instructions across catalogs and locales', async () => {
+test('prelaunch endpoint reaches displayed and copied instructions across catalogs and locales', async (t) => {
+  mockAgentConnectCatalog(t);
   const copied = [];
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: { writeText: async (text) => copied.push(text) },
   });
   const props = { apiKey: 'test-key', baseUrl: custom, isPrelaunch: true };
+  await initI18n('en');
   const host = await mount(createElement(AgentConnect, props));
   try {
-    for (const locale of ['en-US', 'zh-CN']) {
-      await host.render(createElement(AgentConnect, { ...props, locale }));
+    for (const language of ['en', 'zh']) {
+      await act(() => initI18n(language));
       for (const tab of host.container.querySelectorAll(
         '[role="tablist"] > [role="tab"]',
       )) {

@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 
-test('trajectory details translate roles without reloading messages on locale changes', async () => {
+test('trajectory details translate roles without reloading messages when the language changes', async () => {
+  await initI18n('en');
   const directory = 'viking://user/alice/memories/experiences';
   const uri = `${directory}/check.md`;
   const fetch = recordingFetch(({ path, uri: target }) => {
@@ -35,19 +37,18 @@ test('trajectory details translate roles without reloading messages on locale ch
       };
     },
   };
-  const render = (locale) =>
+  const view = await mount(
     h(
       OpenVikingProvider,
       { fetch },
       h(FileBrowser, {
         rootUri: directory,
         uri,
-        locale,
         dashboardKinds: ['experience'],
         experienceDataSource,
       }),
-    );
-  const view = await mount(render('en-US'));
+    ),
+  );
   const click = async (selector, label) => {
     const element = [...view.container.querySelectorAll(selector)].find(
       (item) => item.textContent === label,
@@ -65,7 +66,7 @@ test('trajectory details translate roles without reloading messages on locale ch
     await click('[role="tab"]', 'Source trace');
     await click('button', 'Trajectory details');
     assert.deepEqual(roles(), ['User', 'Agent', 'Tool', 'custom', 'Unknown']);
-    await view.render(render('zh-CN'));
+    await act(() => getI18n().changeLanguage('zh'));
     assert.deepEqual(roles(), ['用户', '助手', '工具', 'custom', '未知']);
     assert.ok(document.querySelector('section[aria-label="轨迹正文"]'));
     assert.ok(document.querySelector('section[aria-label="来源消息"]'));
@@ -73,7 +74,7 @@ test('trajectory details translate roles without reloading messages on locale ch
       document.querySelector('[role="dialog"]').textContent,
       /Original content/,
     );
-    await view.render(render('en-US'));
+    await act(() => getI18n().changeLanguage('en'));
     assert.deepEqual(roles(), ['User', 'Agent', 'Tool', 'custom', 'Unknown']);
     assert.equal(messageReads, 1);
   } finally {

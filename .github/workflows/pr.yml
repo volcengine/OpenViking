@@ -70,6 +70,10 @@ jobs:
           git diff --exit-code
 
       - name: Run memory plugin tests
+        env:
+          # The Windows replay runs the POSIX registrations here too, which
+          # exercises the replay harness without a Windows machine.
+          OPENVIKING_REPLAY_ANY_OS: '1'
         run: |
           # A pattern no plugin matches yet contributes nothing rather than
           # reaching node as a literal.
@@ -80,7 +84,11 @@ jobs:
             examples/*/servers/*.test.mjs \
             examples/*/tests/*.test.mjs \
             examples/*-plugin/*.test.mjs \
+            examples/*/hosts/*/*.test.mjs \
             examples/memory-plugin-shared/*.test.mjs \
+            examples/memory-plugin-shared/lib/install/*.test.mjs \
+            examples/memory-plugin-shared/installer/*.test.mjs \
+            examples/memory-plugin-shared/installer/hosts/*.test.mjs \
             agent-plugins/*.test.mjs \
             | grep -vFxf <(printf '%s\n' $INSTALLER_TESTS))
           node --test $files
@@ -94,10 +102,10 @@ jobs:
         run: |
           bash -n .github/scripts/stage-memory-plugin-marketplace.sh
           bash -n examples/memory-plugin-shared/install.sh
-          bash -n examples/claude-code-memory-plugin/setup-helper/install.sh
-          bash -n examples/claude-code-memory-plugin/setup-helper/tos-install.sh
-          bash -n examples/codex-memory-plugin/setup-helper/install.sh
-          bash -n examples/codex-memory-plugin/setup-helper/tos-install.sh
+          bash -n examples/agent-hook-plugin/hosts/claude-code/setup-helper/install.sh
+          bash -n examples/agent-hook-plugin/hosts/claude-code/setup-helper/tos-install.sh
+          bash -n examples/agent-hook-plugin/hosts/codex/setup-helper/install.sh
+          bash -n examples/agent-hook-plugin/hosts/codex/setup-helper/tos-install.sh
 
   openclaw-tests:
     needs: check-deps
@@ -181,6 +189,20 @@ jobs:
     uses: ./.github/workflows/_build.yml
     with:
       os_json: ${{ needs.check-deps.outputs.wheel_os }}
+
+  rust-svr-tests:
+    needs: check-deps
+    if: ${{ needs.check-deps.outputs.deps_changed == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - uses: ./.github/actions/compiler-cache
+      - name: Run unit and integration tests
+        run: cargo test --locked -p ov-svr-volcengine
 
   sdk-python-tests:
     needs: check-deps

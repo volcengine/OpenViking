@@ -237,12 +237,45 @@
 
 .ov-console-activation__actions {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   inline-size: 100%;
   gap: 12px;
   justify-items: center;
 }
 
-.ov-console-activation__action.ov-button {
+.ov-console-activation__actions .arco-checkbox {
+  display: flex;
+  align-items: flex-start;
+  inline-size: calc(100% + 4px);
+  margin-inline-start: -24px;
+  text-align: left;
+  line-height: 22px;
+}
+
+.ov-console-activation__actions .arco-checkbox-icon-hover {
+  margin-block-start: 3px;
+  flex: none;
+}
+
+.ov-console-activation__actions .arco-checkbox-text {
+  flex: 1;
+  min-inline-size: 0;
+  color: var(--ov-ui-console-muted);
+  font-size: 13px;
+  line-height: 22px;
+  text-align: justify;
+  text-align-last: left;
+}
+
+.ov-console-activation__actions .arco-checkbox-text .arco-link {
+  display: inline;
+  white-space: normal;
+  word-break: keep-all;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.ov-console-activation__action.arco-btn {
   inline-size: 200px;
   max-inline-size: 100%;
   min-block-size: 32px;
@@ -261,10 +294,6 @@
 }
 
 @container (max-width: 360px) {
-  .ov-console-activation {
-    padding-block-start: 40px;
-  }
-
   .ov-console-activation__main {
     gap: 20px;
   }

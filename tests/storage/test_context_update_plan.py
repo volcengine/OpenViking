@@ -2543,7 +2543,11 @@ async def test_resource_processor_dispatches_direct_index_actions_without_semant
         "openviking.utils.resource_processor.vectorize_directory_meta",
         vectorize_directory,
     )
-    processor = ResourceProcessor(SimpleNamespace(get_embedder=lambda: None))
+    vikingdb = SimpleNamespace(
+        get_embedder=lambda: None,
+        account_uses_content_field=AsyncMock(return_value=False),
+    )
+    processor = ResourceProcessor(vikingdb)
     processor._vectorize_resource_file = AsyncMock()
     ctx = RequestContext(UserIdentifier("acc", "user"), Role.USER)
     await processor._enqueue_index_actions(
@@ -2751,7 +2755,9 @@ async def test_vectorize_resource_file_seeds_summary_from_existing_abstract(
         scalar_override,
         field_patch,
         action,
+        write_embedding,
     ):
+        assert write_embedding is None
         captured["summary_dict"] = summary_dict
         captured["scalar_override"] = scalar_override
         captured["ingest_options"] = ingest_options

@@ -807,6 +807,88 @@ async def test_directory_semantic_ingest_commits_plan_before_summarizer(monkeypa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("source_uri", "source_format", "ingest_args", "document_scope"),
+    [
+        ("https://example.com/guide.docx", "docx", {}, "document"),
+        (
+            "https://example.larkoffice.com/docx/guide",
+            "docx",
+            {"enable_nested_import": True},
+            None,
+        ),
+        (
+            "https://example.larkoffice.com/wiki/guide",
+            "wiki",
+            {"enable_nested_import": True, "nested_depth": 2},
+            None,
+        ),
+        ("https://example.com/guide.zip", "zip", {}, None),
+    ],
+    ids=["single-document", "nested-feishu-docx", "nested-feishu-wiki", "zip"],
+)
+async def test_url_import_passes_source_to_queued_semantic_plan(
+    monkeypatch, watch_vfs, tmp_path, source_uri, source_format, ingest_args, document_scope
+):
+    from openviking.parse.base import NodeType, ParseResult, ResourceNode
+    from openviking.parse.output import LocalParseOutputStore
+    from openviking.server.identity import RequestContext, Role
+    from openviking.utils.resource_processor import ResourceProcessor
+    from openviking_cli.session.user_id import UserIdentifier
+
+    root_uri = "viking://resources/doc"
+    ctx = RequestContext(user=UserIdentifier("acct", "alice"), role=Role.ADMIN)
+    _patch_viking_fs(monkeypatch, watch_vfs)
+    monkeypatch.setattr("openviking.parse.tree_builder.get_viking_fs", lambda: watch_vfs)
+    store = LocalParseOutputStore(local_root=str(tmp_path / "document-artifact"))
+    artifact = await store.create_artifact()
+    await store.write_bytes(artifact, "guide/chapter/body.md", b"Chapter content")
+    if ingest_args.get("enable_nested_import"):
+        await store.write_bytes(artifact, "guide/linked-document/body.md", b"Linked document")
+
+    processor = ResourceProcessor(vikingdb=_DummyVikingDB(), media_storage=None)
+    processor._build_parse_output_store = MagicMock(return_value=store)
+    processor._feishu_source_config_kwargs = AsyncMock(side_effect=lambda ctx, kwargs: kwargs)
+    processor._get_media_processor = MagicMock(
+        return_value=SimpleNamespace(
+            process=AsyncMock(
+                return_value=ParseResult(
+                    root=ResourceNode(type=NodeType.ROOT),
+                    source_path=source_uri,
+                    source_format=source_format,
+                    temp_dir_path=artifact.root,
+                    artifact_ref=artifact,
+                )
+            )
+        )
+    )
+    summarize = AsyncMock(return_value={"status": "success", "enqueued_count": 0})
+    processor._summarizer = SimpleNamespace(summarize=summarize)
+
+    result = await processor.process_resource(
+        path=source_uri,
+        ctx=ctx,
+        to=root_uri,
+        summarize=True,
+        build_index=False,
+        defer_post_processing=True,
+        **ingest_args,
+    )
+    assert result["status"] == "success", result
+    prepared = result["_post_process"]
+    await processor.finish_prepared_resource(
+        prepared, ctx=ctx, resource_lock=result["_resource_lock"], summarize=True, build_index=False
+    )
+
+    plan = SemanticPlan.from_dict(summarize.await_args.kwargs["semantic_plan"])
+    assert plan.root_uri == root_uri
+    assert any(entry.relative_path == "chapter" for entry in plan.tree.entries)
+    assert plan.source_metadata == prepared["semantic_source"]
+    assert plan.source_metadata["uri"] == source_uri
+    assert plan.source_metadata.get("scope") == document_scope
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("auto_candidate", [False, True])
 async def test_resource_processor_allows_flat_root_only_for_single_no_split_source(
     monkeypatch,

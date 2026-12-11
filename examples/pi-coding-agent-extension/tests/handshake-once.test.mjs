@@ -1,5 +1,7 @@
 /** Exercise the extension lifecycle with REST available and MCP refused. */
 
+// First: the modules below read the home as they load.
+import "../../memory-plugin-shared/testing/temp-home.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -47,12 +49,13 @@ const MANAGED_ENV = [
   "OPENVIKING_DEBUG_LOG",
   "OV_DEBUG_LOG",
   "OPENVIKING_PENDING_DIR",
+  "OPENVIKING_HOOK_STATE_DIR",
 ];
 
 async function startServer() {
   const initializes = [];
   const requests = [];
-  const gate = { health: null };
+  const gate = { rest: null, result: {} };
   const server = createServer((req, res) => {
     const chunks = [];
     req.on("data", (chunk) => chunks.push(chunk));
@@ -71,11 +74,11 @@ async function startServer() {
         res.end(JSON.stringify({ detail: "root key cannot reach /mcp" }));
         return;
       }
-      if (path === "/health") await gate.health;
-      // Everything the REST half touches during startup: /health, the profile
-      // fetch, recall. An empty result keeps each of them a no-op.
+      await gate.rest;
+      // Everything the REST half touches: the profile fetch, recall, capture.
+      // An empty result keeps each of them a no-op.
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ status: "ok", result: {} }));
+      res.end(JSON.stringify({ status: "ok", result: gate.result }));
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -134,6 +137,7 @@ async function withExtension(t, fn) {
   process.env.OPENVIKING_CLI_CONFIG_FILE = join(dir, "ovcli.conf");
   process.env.OPENVIKING_CONFIG_FILE = join(dir, "ov.conf");
   process.env.OPENVIKING_PENDING_DIR = join(dir, "pending");
+  process.env.OPENVIKING_HOOK_STATE_DIR = join(dir, "state");
   await writeFile(join(dir, "ovcli.conf"), JSON.stringify({ plugin: { pi: {} } }), "utf8");
 
   t.after(async () => {
@@ -148,7 +152,7 @@ async function withExtension(t, fn) {
   // Dynamic, so the resolve hook above is already installed. The module is
   // evaluated once per process; each call to its default export builds a fresh
   // extension instance with its own bridge and its own session state.
-  const mod = await import(join(EXTENSION_DIR, "index.ts"));
+  const mod = await import(pathToFileURL(join(EXTENSION_DIR, "index.ts")).href);
   assert.equal(typeof mod.default, "function");
 
   const { pi, handlers, tools } = fakePi();
@@ -164,7 +168,7 @@ async function withExtension(t, fn) {
     ctx: fakeCtx(notified, statuses),
     configPath: join(dir, "ovcli.conf"),
     turn: (prompt) => handlers.get("before_agent_start")(
-      { type: "before_agent_start", prompt, systemPrompt: "BASE" },
+      { type: "before_agent_start", messageType: "user", prompt, systemPrompt: "BASE" },
       fakeCtx(notified, statuses),
     ),
     shutdown: () => handlers.get("session_shutdown")(
@@ -210,9 +214,45 @@ test("a refused handshake still leaves the session working", async (t) => {
     assert.deepEqual(tools, []);
     if (result) assert.ok(!/OpenViking tools/.test(result.systemPrompt));
     assert.ok(
-      statuses.some(([, status]) => /OV ✓/.test(status) && /tools ✗/.test(status)),
+      statuses.some(([, status]) => /tools ✗/.test(status)),
       JSON.stringify(statuses),
     );
+    await shutdown();
+  });
+});
+
+test("custom runs neither recall an absent query nor reuse the previous run's block", async (t) => {
+  await withExtension(t, async ({ server, handlers, ctx, turn, shutdown }) => {
+    await turn("remember the deployment settings");
+    server.gate.result = { rendered: "<openviking-context>previous recall</openviking-context>" };
+    const context = () => handlers.get("context")({
+      messages: [{ role: "user", content: "remember the deployment settings" }],
+    }, ctx);
+    const first = await context();
+    assert.match(JSON.stringify(first.messages), /previous recall/);
+    const recallRequests = () => server.requests.filter((request) => request === "POST /api/v1/search/search").length;
+    const requests = recallRequests();
+    assert.ok(requests > 0);
+
+    const customRun = () => handlers.get("before_agent_start")({
+      type: "before_agent_start", messageType: "custom", systemPrompt: "BASE",
+      message: { customType: "notification", content: "done", display: false },
+    }, ctx);
+    await customRun();
+    assert.doesNotMatch(JSON.stringify((await context()).messages), /previous recall/);
+    assert.equal(recallRequests(), requests);
+
+    // Leave one user prompt pending, then replace its run with an idle custom
+    // event before context. No absent/stale query may reach the shared flow.
+    await turn("a pending query");
+    await customRun();
+    const custom = await context();
+    assert.doesNotMatch(JSON.stringify(custom.messages), /previous recall/);
+    assert.equal(recallRequests(), requests);
+
+    await turn("recall for the next user turn");
+    assert.match(JSON.stringify((await context()).messages), /previous recall/);
+    assert.equal(recallRequests(), requests + 1);
     await shutdown();
   });
 });
@@ -234,10 +274,10 @@ test("reload clears only the owning extension's coexistence marker", async (t) =
   });
 });
 
-test("shutdown during health check cannot restore the marker or register tools", async (t) => {
+test("shutdown during the session opening cannot restore the marker or register tools", async (t) => {
   await withExtension(t, async ({ server, turn, shutdown, tools }) => {
     let release;
-    server.gate.health = new Promise((resolve) => { release = resolve; });
+    server.gate.rest = new Promise((resolve) => { release = resolve; });
     const starting = turn("hello");
     await shutdown();
     release();
@@ -254,7 +294,7 @@ for (const plugin of [{ mcpEnabled: false }, { bypassSession: true }]) {
       // The instance loads configuration at construction, so reload it first.
       await shutdown();
       await writeFile(configPath, JSON.stringify({ plugin: { pi: plugin } }));
-      const { default: extension } = await import(join(EXTENSION_DIR, "index.ts"));
+      const { default: extension } = await import(pathToFileURL(join(EXTENSION_DIR, "index.ts")).href);
       const { pi, handlers } = fakePi();
       await extension(pi);
       await handlers.get("before_agent_start")({ prompt: "hello", systemPrompt: "BASE" }, fakeCtx());
@@ -269,7 +309,7 @@ for (const plugin of [{ autoCapture: false }, { autoCapture: false, takeoverEnab
     await withExtension(t, async ({ server, shutdown, configPath }) => {
       await shutdown();
       await writeFile(configPath, JSON.stringify({ plugin: { pi: { ...plugin, mcpEnabled: false } } }));
-      const { default: extension } = await import(join(EXTENSION_DIR, "index.ts"));
+      const { default: extension } = await import(pathToFileURL(join(EXTENSION_DIR, "index.ts")).href);
       const { pi, handlers } = fakePi();
       await extension(pi);
       await handlers.get("before_agent_start")({ prompt: "hello", systemPrompt: "BASE" }, fakeCtx());

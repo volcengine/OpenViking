@@ -56,8 +56,18 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
             if unavailable
             else ""
         )
+        directory_rules = ""
+        if context.supports_directory_merges:
+            allowed_operations = " or ".join(
+                f"`{operation}`" for operation in context.directory_operations
+            )
+            directory_rules = (
+                "## Directory Operations\n"
+                "- Put directory operations in the `directory_merges` array. "
+                f"Use {allowed_operations} as the operation.\n"
+            )
         return (
-            creation_rule + "## Output Format\n"
+            creation_rule + directory_rules + "## Output Format\n"
             "The final output of the model must strictly follow the JSON Schema format shown below:\n"
             f"```json\n{schema}\n```"
         )

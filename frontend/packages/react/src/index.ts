@@ -30,6 +30,8 @@ export type { DirectoryTourProps } from './components/directory-tour/index.js';
 
 export { WikiDashboard } from './components/wiki-dashboard/index.js';
 export type { WikiDashboardProps } from './components/wiki-dashboard/index.js';
+export { UserAvatar } from './components/user-avatar/index.js';
+export type { UserAvatarProps } from './components/user-avatar/index.js';
 export { ExperienceDashboard } from './components/experience-dashboard/index.js';
 export type { ExperienceDashboardProps } from './components/experience-dashboard/index.js';
 

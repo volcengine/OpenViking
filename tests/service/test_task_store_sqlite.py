@@ -167,14 +167,15 @@ async def test_sqlite_factory_persistence_and_query_plan(tmp_path):
 @pytest.mark.asyncio
 async def test_sqlite_rejects_newer_schema_and_can_retry(tmp_path):
     path = tmp_path / "tasks.db"
+    newer_version = SQLiteTaskWorkStore.SCHEMA_VERSION + 1
     with sqlite3.connect(path) as connection:
-        connection.execute("PRAGMA user_version=2")
+        connection.execute(f"PRAGMA user_version={newer_version}")
     store = SQLiteTaskWorkStore(params={"path": str(path)})
     try:
         with pytest.raises(RuntimeError, match="Unsupported SQLite task schema"):
             await store.load()
         with sqlite3.connect(path) as connection:
-            assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+            assert connection.execute("PRAGMA user_version").fetchone()[0] == newer_version
             connection.execute("PRAGMA user_version=0")
         await store.load()
         assert (
@@ -220,6 +221,85 @@ async def test_sqlite_wal_reads_during_write_and_lock_timeout_recovers(tmp_path)
             await holder
         await first.close()
         await second.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_local_writers_queue_without_blocking_reads_and_cancel_cleanly(tmp_path):
+    store = SQLiteTaskWorkStore(
+        params={"path": str(tmp_path / "tasks.db"), "busy_timeout_ms": 50, "maxsize": 2}
+    )
+    locked, release = threading.Event(), threading.Event()
+    holder = None
+    writers = []
+    cancelled = None
+    try:
+        await store.load()
+        await store.create(TaskRecord(task_id="existing", task_type="compile", **OWNER))
+
+        async def hold_write(stage="uncommitted"):
+            async with store._transaction() as session:
+                await session.execute(text("UPDATE ov_tasks SET stage=:stage"), {"stage": stage})
+                locked.set()
+                await asyncio.to_thread(release.wait)
+
+        holder = asyncio.create_task(store._sql_runtime.run(hold_write))
+        assert await asyncio.to_thread(locked.wait, 3)
+        writers = [
+            asyncio.create_task(
+                store.create(TaskRecord(task_id=f"queued-{index}", task_type="compile", **OWNER))
+            )
+            for index in range(3)
+        ]
+        cancelled = asyncio.create_task(
+            store.create(TaskRecord(task_id="cancelled", task_type="compile", **OWNER))
+        )
+        # The holder outlives the configured SQLite timeout. Local waiters must
+        # queue outside the connection pool instead of timing out inside SQLite.
+        await asyncio.sleep(0.15)
+        assert all(not writer.done() for writer in [*writers, cancelled])
+        existing = await asyncio.wait_for(store.get_task("existing", **OWNER), 3)
+        assert existing is not None and existing.stage is None
+        cancelled.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(cancelled, 3)
+        release.set()
+        await asyncio.wait_for(holder, 3)
+        results = await asyncio.wait_for(asyncio.gather(*writers), 3)
+        assert all(result.created for result in results)
+        assert await store.get_task("cancelled", **OWNER) is None
+        existing = await store.get_task("existing", **OWNER)
+        assert existing is not None and existing.stage == "uncommitted"
+
+        # Cancellation while holding the writer lock must roll back before the
+        # next queued operation can proceed.
+        locked.clear()
+        release.clear()
+        holder = asyncio.create_task(store._sql_runtime.run(lambda: hold_write("rolled-back")))
+        assert await asyncio.to_thread(locked.wait, 3)
+        writer = asyncio.create_task(
+            store.create(TaskRecord(task_id="after-rollback", task_type="compile", **OWNER))
+        )
+        writers.append(writer)
+        holder.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(holder, 3)
+        release.set()
+        assert (await asyncio.wait_for(writer, 3)).created
+        existing = await store.get_task("existing", **OWNER)
+        assert existing is not None and existing.stage == "uncommitted"
+        await store.close()
+        await store.load()
+        assert (
+            await store.create(TaskRecord(task_id="reopened", task_type="compile", **OWNER))
+        ).created
+    finally:
+        release.set()
+        tasks = [*writers, *(task for task in (holder, cancelled) if task is not None)]
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await store.close()
 
 
 @pytest.mark.asyncio

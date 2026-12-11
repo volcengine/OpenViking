@@ -11,6 +11,7 @@ export interface FsEntry {
   isDir?: boolean;
   size?: number;
   modTime?: string;
+  expires_at?: string | null;
   abstract?: string;
   tags?: readonly string[];
   access?: 'denied' | 'container' | 'read' | 'write' | 'manage';

@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for shared model retry helpers."""
 
-import asyncio
 import logging
 
 import httpx
@@ -10,23 +9,8 @@ import openai
 import pytest
 
 from openviking.models.model_error import ModelError, ModelErrorKind, model_error_boundary
-from openviking.pyagfs.exceptions import (
-    AGFSClientError,
-    AGFSConnectionError,
-    AGFSNotADirectoryError,
-    AGFSTimeoutError,
-)
-from openviking.storage.errors import InvalidPathLockRequestError
 from openviking.utils.exceptions import AllCredentialsFailedError
 from openviking.utils.model_retry import (
-    ERROR_CLASS_AUTH,
-    ERROR_CLASS_CONTENT_SAFETY,
-    ERROR_CLASS_INPUT_TOO_LARGE,
-    ERROR_CLASS_PERMANENT,
-    ERROR_CLASS_QUOTA_EXCEEDED,
-    ERROR_CLASS_TRANSIENT,
-    ERROR_CLASS_UNKNOWN,
-    classify_api_error,
     extract_metric_error_code,
     retry_async,
     retry_sync,
@@ -84,64 +68,6 @@ async def test_retry_logs_only_attempts_without_sensitive_text(
     assert all(record.operation == "embed" and record.exc_info is None for record in records)
     assert secret not in caplog.text
     assert all(secret not in str(record.__dict__) for record in records)
-
-
-@pytest.mark.parametrize("wrapped", [False, True])
-@pytest.mark.parametrize(
-    "error_type",
-    [
-        FileNotFoundError,
-        PermissionError,
-        IsADirectoryError,
-        NotADirectoryError,
-        AGFSNotADirectoryError,
-        InvalidPathLockRequestError,
-    ],
-)
-@pytest.mark.parametrize("message", ["/resources/notes.txt", "timeout at /arbitrary/input.md"])
-def test_classify_permanent_filesystem_errors(error_type, message, wrapped):
-    error = error_type(message)
-    if wrapped:
-        wrapper = RuntimeError("storage operation failed")
-        wrapper.__cause__ = error
-        error = wrapper
-    assert classify_api_error(error) == ERROR_CLASS_PERMANENT
-
-
-@pytest.mark.parametrize("wrapped", [False, True])
-@pytest.mark.parametrize(
-    ("error", "expected"),
-    [
-        (AGFSTimeoutError("request timeout"), ERROR_CLASS_TRANSIENT),
-        (AGFSConnectionError("connection refused"), ERROR_CLASS_TRANSIENT),
-        (AGFSClientError("unexpected storage failure"), ERROR_CLASS_UNKNOWN),
-    ],
-)
-def test_classify_other_agfs_errors(error, expected, wrapped):
-    if wrapped:
-        wrapper = RuntimeError("storage operation failed")
-        wrapper.__cause__ = error
-        error = wrapper
-    assert classify_api_error(error) == expected
-
-
-def test_classify_api_error_recognizes_request_burst_too_fast():
-    assert classify_api_error(RuntimeError("RequestBurstTooFast")) == ERROR_CLASS_TRANSIENT
-
-
-def test_classify_api_error_recognizes_timed_out_message():
-    assert classify_api_error(RuntimeError("Request timed out.")) == ERROR_CLASS_TRANSIENT
-
-
-@pytest.mark.parametrize("error_type", [TimeoutError, asyncio.TimeoutError])
-@pytest.mark.parametrize("wrapped", [False, True])
-def test_classify_api_error_treats_bare_timeout_as_transient(error_type, wrapped):
-    error = error_type()
-    if wrapped:
-        wrapper = RuntimeError("vlm call failed")
-        wrapper.__cause__ = error
-        error = wrapper
-    assert classify_api_error(error) == ERROR_CLASS_TRANSIENT
 
 
 class _ProviderError(RuntimeError):
@@ -229,93 +155,81 @@ async def test_retry_async_preserves_local_error_without_parsing_message():
     assert attempts["count"] == 1
 
 
-# --- quota_exceeded classification ---
+# --- rate-limit backoff ---
 
 
-def test_classify_account_quota_exceeded():
-    """AccountQuotaExceeded is classified as quota_exceeded, not transient."""
-    error = RuntimeError(
-        'API Error: 429 {"error":{"code":"AccountQuotaExceeded",'
-        '"message":"You have exceeded the 5-hour usage quota"}}'
-    )
-    assert classify_api_error(error) == ERROR_CLASS_QUOTA_EXCEEDED
-
-
-def test_classify_quota_limit():
-    """'quota limit' is classified as quota_exceeded."""
-    assert classify_api_error(RuntimeError("quota limit reached")) == ERROR_CLASS_QUOTA_EXCEEDED
-
-
-def test_classify_quota_exceed():
-    """'quota exceed' is classified as quota_exceeded."""
-    assert classify_api_error(RuntimeError("quota exceed")) == ERROR_CLASS_QUOTA_EXCEEDED
-
-
-def test_classify_usage_quota():
-    """'usage quota' is classified as quota_exceeded."""
-    assert classify_api_error(RuntimeError("usage quota exceeded")) == ERROR_CLASS_QUOTA_EXCEEDED
-
-
-def test_quota_exceeded_takes_precedence_over_transient():
-    """A 429 with AccountQuotaExceeded is quota_exceeded, not transient."""
-    error = RuntimeError(
-        '429 {"error":{"code":"AccountQuotaExceeded","message":"TooManyRequests"}}'
-    )
-    assert classify_api_error(error) == ERROR_CLASS_QUOTA_EXCEEDED
-
-
-def test_auth_takes_precedence_over_quota():
-    """Auth errors (e.g. 403) take precedence over the quota substring."""
-    assert classify_api_error(RuntimeError("403 AccountQuotaExceeded")) == ERROR_CLASS_AUTH
-
-
-# --- permanent vs auth split (400 vs 401/403) ---
-
-
-def test_classify_400_is_permanent():
-    """A 400 parameter error is request-level permanent (fail-fast)."""
-    error = RuntimeError("Error code: 400 - invalid parameter `model`")
-    assert classify_api_error(error) == ERROR_CLASS_PERMANENT
-
-
-def test_classify_401_is_auth():
-    """A 401 is a credential-level auth error (advances in multi-credential mode)."""
-    assert classify_api_error(RuntimeError("Error code: 401 - Incorrect API key")) == (
-        ERROR_CLASS_AUTH
+def _rate_limit_error() -> ModelError:
+    return ModelError(
+        ModelErrorKind.RATE_LIMIT_ERROR,
+        "Error code: 429 - Rate limit reached for requests",
+        status_code=429,
     )
 
 
-def test_classify_403_is_auth():
-    """A 403 forbidden is a credential-level auth error."""
-    assert classify_api_error(RuntimeError("403 forbidden")) == ERROR_CLASS_AUTH
+def test_retry_sync_uses_rate_limit_backoff_for_rate_limit_errors(monkeypatch):
+    delays: list[float] = []
+    attempts: list[int] = []
+    monkeypatch.setattr(
+        "openviking.utils.model_retry.time.sleep", lambda delay: delays.append(delay)
+    )
+    monkeypatch.setattr(
+        "openviking.utils.model_retry.rate_limit_retry_delay",
+        lambda attempt: attempts.append(attempt) or float(attempt),
+    )
+    error = _rate_limit_error()
+
+    @model_error_boundary
+    def _call():
+        raise error
+
+    with pytest.raises(ModelError) as raised:
+        retry_sync(_call, max_retries=3)
+
+    assert raised.value is error
+    assert attempts == [1, 2, 3]
+    assert delays == [1.0, 2.0, 3.0]
 
 
-def test_classify_unauthorized_is_auth():
-    assert classify_api_error(RuntimeError("Unauthorized")) == ERROR_CLASS_AUTH
+@pytest.mark.asyncio
+async def test_retry_async_uses_rate_limit_backoff_for_rate_limit_errors(monkeypatch):
+    delays: list[float] = []
+    attempts: list[int] = []
+
+    async def _sleep(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr("openviking.utils.model_retry.asyncio.sleep", _sleep)
+    monkeypatch.setattr(
+        "openviking.utils.model_retry.rate_limit_retry_delay",
+        lambda attempt: attempts.append(attempt) or float(attempt),
+    )
+    error = _rate_limit_error()
+
+    @model_error_boundary
+    async def _call():
+        raise error
+
+    with pytest.raises(ModelError) as raised:
+        await retry_async(_call, max_retries=3)
+
+    assert raised.value is error
+    assert attempts == [1, 2, 3]
+    assert delays == [1.0, 2.0, 3.0]
 
 
-def test_classify_account_overdue_is_auth():
-    assert classify_api_error(RuntimeError("AccountOverdue")) == ERROR_CLASS_AUTH
-
-
-# --- content safety classification ---
-
-
-def test_classify_content_filter_is_content_safety():
-    assert classify_api_error(RuntimeError("content_filter triggered")) == (
-        ERROR_CLASS_CONTENT_SAFETY
+def test_retry_sync_keeps_generic_backoff_for_other_transient_errors(monkeypatch):
+    delays: list[float] = []
+    monkeypatch.setattr(
+        "openviking.utils.model_retry.time.sleep", lambda delay: delays.append(delay)
     )
 
+    def _fail():
+        raise TimeoutError("timed out")
 
-def test_classify_content_policy_is_content_safety():
-    error = RuntimeError("The response was rejected by the content policy")
-    assert classify_api_error(error) == ERROR_CLASS_CONTENT_SAFETY
+    with pytest.raises(TimeoutError):
+        retry_sync(_fail, max_retries=3, base_delay=0.5, max_delay=8.0, jitter=False)
 
-
-def test_content_safety_takes_precedence_over_400():
-    """A moderation rejection containing '400' is content_safety, not permanent."""
-    error = RuntimeError("Error code: 400 - content_filter: sensitive content detected")
-    assert classify_api_error(error) == ERROR_CLASS_CONTENT_SAFETY
+    assert delays == [0.5, 1.0, 2.0]
 
 
 @pytest.mark.parametrize("code", ["insufficient_quota", "credit_balance_exhausted"])
@@ -348,91 +262,53 @@ async def test_retry_async_does_not_retry_quota_exceeded():
 
     async def _call():
         attempts["count"] += 1
-        raise RuntimeError("AccountQuotaExceeded")
+        raise ModelError(ModelErrorKind.QUOTA_EXHAUSTED, "AccountQuotaExceeded", status_code=429)
 
-    with pytest.raises(RuntimeError, match="AccountQuotaExceeded"):
+    with pytest.raises(ModelError, match="AccountQuotaExceeded"):
         await retry_async(_call, max_retries=5)
 
     assert attempts["count"] == 1
 
 
-def test_quota_exceeded_case_insensitive():
-    """Quota detection is case-insensitive."""
-    assert classify_api_error(RuntimeError("QUOTA LIMIT")) == ERROR_CLASS_QUOTA_EXCEEDED
-    assert classify_api_error(RuntimeError("Quota Exceed")) == ERROR_CLASS_QUOTA_EXCEEDED
-
-
 @pytest.mark.parametrize(
-    "message",
+    ("status_code", "sdk_cls", "body"),
     [
-        "BadRequestError: 400 maximum context length is 8192 tokens",
         (
-            "Error code: 400 - InvalidParameter: Total tokens of multi-modal content "
-            "and text exceed max message tokens."
+            500,
+            openai.InternalServerError,
+            {"error": {"code": "context_length_exceeded", "message": "Maximum context length"}},
         ),
-        "Error code: 413 - Payload Too Large",
         (
-            "Error code: 500 - {'error': {'code': 500, 'message': "
-            "'input (8525 tokens) is too large to process. increase the physical batch size "
-            "(current batch size: 2048)', 'type': 'server_error'}}"
+            500,
+            openai.InternalServerError,
+            {
+                "error": {
+                    "code": 500,
+                    "type": "server_error",
+                    "message": (
+                        "input (8525 tokens) is too large to process. "
+                        "increase the physical batch size (current batch size: 2048)"
+                    ),
+                }
+            },
         ),
-        # SiliconFlow generic 400 with structured code 20015, dict-repr form (#4676)
         (
-            "Error code: 400 - {'code': 20015, 'message': "
-            "'The parameter is invalid. Please check again.', 'data': None}"
+            400,
+            openai.BadRequestError,
+            {"code": 20015, "message": "The parameter is invalid.", "data": None},
         ),
-        # JSON string form
-        'Error code: 400 - {"code": 20015, "message": "The parameter is invalid."}',
     ],
 )
-def test_classify_input_too_large_errors(message):
-    assert classify_api_error(RuntimeError(message)) == ERROR_CLASS_INPUT_TOO_LARGE
-
-
-def test_other_siliconflow_400_codes_stay_permanent():
-    """Only code 20015 is reclassified; other SiliconFlow parameter errors
-    (e.g. a bad model name) must remain permanent request-level failures."""
-    error = RuntimeError(
-        "Error code: 400 - {'code': 20012, 'message': 'Model not exists', 'data': None}"
-    )
-    assert classify_api_error(error) == ERROR_CLASS_PERMANENT
-
-
-def test_20015_inside_request_id_is_not_input_too_large():
-    """A rate-limit error whose request ID happens to contain 20015 must not
-    be misclassified as INPUT_TOO_LARGE."""
-    error = RuntimeError(
-        "Error code: 429 - {'error': {'code': 'TooManyRequests', "
-        "'message': 'RPM limit exceeded', "
-        "'request_id': '0217801248873024200158fe53d7c9130f34413480585e683685bc95'}}"
-    )
-    assert classify_api_error(error) == ERROR_CLASS_TRANSIENT
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        {"code": "context_length_exceeded", "message": "Maximum context length exceeded"},
-        {
-            "code": 500,
-            "type": "server_error",
-            "message": (
-                "input (8525 tokens) is too large to process. increase the physical batch size "
-                "(current batch size: 2048)"
-            ),
-        },
-    ],
-)
-def test_input_too_large_does_not_retry_or_trip_breaker(body, monkeypatch):
+def test_input_too_large_does_not_retry_or_trip_breaker(status_code, sdk_cls, body, monkeypatch):
     from openviking.utils.circuit_breaker import CircuitBreaker
 
     breaker = CircuitBreaker()
     attempts = {"count": 0}
     monkeypatch.setattr("openviking.utils.model_retry.time.sleep", lambda _delay: None)
-    sdk_error = openai.InternalServerError(
+    sdk_error = sdk_cls(
         "Input rejected",
-        response=httpx.Response(500, request=httpx.Request("POST", "https://example.test")),
-        body={"error": body},
+        response=httpx.Response(status_code, request=httpx.Request("POST", "https://example.test")),
+        body=body,
     )
 
     @model_error_boundary
@@ -449,43 +325,3 @@ def test_input_too_large_does_not_retry_or_trip_breaker(body, monkeypatch):
 
     assert attempts["count"] == 5
     breaker.check()
-
-
-# --- numeric pattern word-boundary tests ---
-
-
-def test_429_with_request_id_containing_413_is_transient():
-    """A 429 error whose request ID happens to contain '413' must NOT be
-    misclassified as INPUT_TOO_LARGE (the original bug)."""
-    error = RuntimeError(
-        "Volcengine hybrid embedding failed: Error code: 429 - "
-        "{'error': {'code': 'ModelAccountRpmRateLimitExceeded', "
-        "'message': 'RPM limit exceeded', 'param': '', "
-        "'type': 'TooManyRequests'}, "
-        "'request_id': '0217801248873024288fe53d7c9130f34413480585e683685bc95'}"
-    )
-    assert classify_api_error(error) == ERROR_CLASS_TRANSIENT
-
-
-def test_429_with_hyphenated_request_id_containing_413_is_transient():
-    """Numeric status codes must not match hyphen-delimited request ID fragments."""
-    error = RuntimeError(
-        "Volcengine hybrid embedding failed: Error code: 429 - "
-        "{'error': {'code': 'ModelAccountRpmRateLimitExceeded', "
-        "'message': 'RPM limit exceeded', 'type': 'TooManyRequests'}, "
-        "'request_id': 'req-413-abcd'}"
-    )
-    assert classify_api_error(error) == ERROR_CLASS_TRANSIENT
-
-
-def test_numeric_status_code_inside_longer_number_is_not_matched():
-    """Status code patterns must not match inside longer numbers
-    (e.g. '400' must not match '1400')."""
-    assert classify_api_error(RuntimeError("status: 1400 OK")) == "unknown"
-    assert classify_api_error(RuntimeError("status: 5020 OK")) == "unknown"
-
-
-def test_numeric_status_code_with_compact_error_code_context_still_matches():
-    assert classify_api_error(RuntimeError("Error code:413-Payload Too Large")) == (
-        ERROR_CLASS_INPUT_TOO_LARGE
-    )
