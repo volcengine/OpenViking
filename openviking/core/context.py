@@ -7,7 +7,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
-from openviking.core.namespace import context_type_for_uri, owner_fields_for_uri
+from openviking.core.namespace import classify_uri, context_type_for_uri, owner_fields_for_uri
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.uri import VikingURI
@@ -119,19 +119,19 @@ class Context:
         self.vectorize = Vectorize(abstract)
 
     def _derive_category(self) -> str:
-        """Derive category from URI using substring matching."""
-        if "/patterns" in self.uri:
-            return "patterns"
-        elif "/cases" in self.uri:
-            return "cases"
-        elif "/profile" in self.uri:
-            return "profile"
-        elif "/preferences" in self.uri:
-            return "preferences"
-        elif "/entities" in self.uri:
-            return "entities"
-        elif "/events" in self.uri:
-            return "events"
+        """Derive a category from the first segment inside a memory namespace."""
+        if self.context_type != ContextType.MEMORY:
+            return ""
+
+        namespace = classify_uri(self.uri)
+        if not namespace.is_memory or namespace.content_index is None:
+            return ""
+
+        category_index = namespace.content_index + 1
+        if category_index < len(namespace.parts):
+            category = namespace.parts[category_index]
+            if category in {"patterns", "cases", "profile", "preferences", "entities", "events"}:
+                return category
         return ""
 
     def get_context_type(self) -> str:

@@ -5,6 +5,8 @@
 
 from datetime import datetime, timezone
 
+import pytest
+
 from openviking.core.context import (
     Context,
     ContextLevel,
@@ -204,37 +206,37 @@ class TestContextDeriveCategory:
 
     def test_derive_patterns(self):
         """Test deriving patterns category."""
-        ctx = Context(uri="viking://memories/patterns/test.md")
+        ctx = Context(uri="viking://user/test/memories/patterns/test.md")
 
         assert ctx.category == "patterns"
 
     def test_derive_cases(self):
         """Test deriving cases category."""
-        ctx = Context(uri="viking://memories/cases/test.md")
+        ctx = Context(uri="viking://user/test/memories/cases/test.md")
 
         assert ctx.category == "cases"
 
     def test_derive_profile(self):
         """Test deriving profile category."""
-        ctx = Context(uri="viking://memories/profile/test.md")
+        ctx = Context(uri="viking://user/test/memories/profile/test.md")
 
         assert ctx.category == "profile"
 
     def test_derive_preferences(self):
         """Test deriving preferences category."""
-        ctx = Context(uri="viking://memories/preferences/test.md")
+        ctx = Context(uri="viking://user/test/memories/preferences/test.md")
 
         assert ctx.category == "preferences"
 
     def test_derive_entities(self):
         """Test deriving entities category."""
-        ctx = Context(uri="viking://memories/entities/test.md")
+        ctx = Context(uri="viking://user/test/memories/entities/test.md")
 
         assert ctx.category == "entities"
 
     def test_derive_events(self):
         """Test deriving events category."""
-        ctx = Context(uri="viking://memories/events/test.md")
+        ctx = Context(uri="viking://user/test/memories/events/test.md")
 
         assert ctx.category == "events"
 
@@ -243,6 +245,27 @@ class TestContextDeriveCategory:
         ctx = Context(uri="viking://resources/docs/test.md")
 
         assert ctx.category == ""
+
+    @pytest.mark.parametrize(
+        ("uri", "context_type", "category"),
+        [
+            ("viking://resources/events/guide.md", "resource", ""),
+            ("viking://resources/backup/memories/events/log.md", "resource", ""),
+            ("viking://user/alice/skills/profile/demo/SKILL.md", "skill", ""),
+            ("viking://user/alice/memories/events_archive/item.md", "memory", ""),
+            ("viking://user/alice/memories/profiles/item.md", "memory", ""),
+            ("viking://user/alice/memories/custom/cases/item.md", "memory", ""),
+            ("viking://user/alice/memories/events/2026-12-03.md", "memory", "events"),
+            ("viking://user/alice/memories/events", "memory", "events"),
+            ("viking://user/alice/peers/demo/memories/events/patterns/log.md", "memory", "events"),
+        ],
+    )
+    def test_derive_category_from_memory_namespace(self, uri, context_type, category):
+        ctx = Context(uri=uri)
+
+        assert ctx.context_type == context_type
+        assert ctx.category == category
+        assert ctx.to_dict()["category"] == category
 
     def test_explicit_category_overrides(self):
         """Test explicit category overrides derivation."""
