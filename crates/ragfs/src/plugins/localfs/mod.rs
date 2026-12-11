@@ -382,7 +382,7 @@ impl LocalFileSystem {
 
     /// Map local file failures into stable filesystem error categories.
     fn map_error(path: &str, error: std::io::Error) -> Error {
-        if error.kind() == std::io::ErrorKind::NotFound {
+        if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
             return Error::NotFound(path.to_string());
         }
         if error.kind() == ErrorKind::IsADirectory {
@@ -1593,6 +1593,7 @@ mod tests {
             Err(Error::NotFound(path)) if path == "/missing"
         ));
         write_file(dir.path(), "file", "content");
+        assert!(matches!(fs.read("/file/.path.ovlock", 0, 0).await, Err(Error::NotFound(_))));
         assert!(matches!(
             fs.read_dir("/file", None, None, None, None).await,
             Err(Error::NotADirectory(path)) if path == "/file"
