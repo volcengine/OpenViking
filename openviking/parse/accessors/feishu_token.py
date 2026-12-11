@@ -9,14 +9,15 @@ import threading
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Generator
+from typing import TYPE_CHECKING, Generator
 
-from lark_oapi.core.cache import ICache
+if TYPE_CHECKING:
+    from lark_oapi.core.cache import ICache
 
 _SDK_TOKEN_MANAGER_LOCK = threading.RLock()
 
 
-class InMemoryFeishuTokenCache(ICache):
+class InMemoryFeishuTokenCache:
     """Thread-safe default storage for namespaced tenant tokens."""
 
     def __init__(self) -> None:
@@ -39,7 +40,7 @@ class InMemoryFeishuTokenCache(ICache):
             self._entries[key] = (value, expire)
 
 
-class FeishuTenantTokenCache(ICache):
+class FeishuTenantTokenCache:
     """lark-oapi ``ICache`` adapter with credential-scoped keys.
 
     lark-oapi only passes ``self_tenant_token:{app_id}`` to ``ICache`` and

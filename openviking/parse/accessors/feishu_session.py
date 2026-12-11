@@ -5,12 +5,13 @@
 import os
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from typing import Any, Generator, Optional
+from typing import TYPE_CHECKING, Any, Generator, Optional
 from urllib.parse import urlparse
 
-from lark_oapi.core.cache import ICache
-
 from openviking_cli.utils.config.parser_config import FeishuConfig
+
+if TYPE_CHECKING:
+    from lark_oapi.core.cache import ICache
 
 from .feishu_token import (
     resolve_feishu_tenant_token_cache,
@@ -72,7 +73,7 @@ class FeishuApiSession:
         self,
         context: FeishuAccessContext,
         *,
-        tenant_token_cache: ICache | None = None,
+        tenant_token_cache: Optional["ICache"] = None,
         tenant_access_token: Optional[str] = None,
     ):
         self.context = context
