@@ -19,9 +19,9 @@ OpenViking 基于 `mcp.server.auth` 提供原生 OAuth 2.1 授权，支持 RFC 8
    }
    ```
 4. 在 Compose 的 `.env`（或服务端环境变量）中设置 `OPENVIKING_PUBLIC_BASE_URL=https://ov.your-domain.com`，并执行 `docker compose up -d` 使环境变量生效（仅执行 `docker compose restart` 不会重载 `.env`）。
-5. 在客户端输入 `https://ov.your-domain.com/mcp`，按提示在 Studio 中粘贴 User/Admin API Key 登录，并在 `/studio/oauth/consent` 点击 **Authorize**。
+5. 在客户端输入 `https://ov.your-domain.com/mcp`，按提示在 Studio 中粘贴 User/Admin API Key 登录，并在 `/studio/oauth/consent` 点击**授权**（英文界面为 **Authorize**）。
 
-> 注意：拆分部署 `server.roles` 时，启用 OAuth 要求所有角色同进程运行，以保证删除 Account/User 时同步清理 OAuth 状态。
+> 注意：拆分部署 `server.roles` 时，启用 OAuth 要求所有角色同进程运行，以保证删除账号或用户时同步清理 OAuth 状态。
 
 ## 授权流程
 
@@ -35,7 +35,7 @@ OpenViking 基于 `mcp.server.auth` 提供原生 OAuth 2.1 授权，支持 RFC 8
 5.  MCP 客户端  GET  /authorize?...                          (浏览器重定向)
 6.  服务端      ->   /studio/oauth/consent?pending=<id>
                      (请求 /api/v1/auth/oauth/pending/<id> 展示 client_name/redirect_host/scopes)
-7.  用户        在 Studio 中点击 Authorize（或通过 IdentityPicker 临时换用其他 API Key）
+7.  用户        在 Studio 中点击“授权”（Authorize），或通过 IdentityPicker 临时换用其他 API Key
 8.  Studio      POST /api/v1/auth/oauth-verify               (Authorization: Bearer <api-key>)
                 服务端将调用方的 (account_id, user_id, role) 绑定至 pending 请求。
 9.  Studio      轮询 /oauth/authorize/page/status            -> 携带 code 跳回客户端 redirect_uri
@@ -43,7 +43,7 @@ OpenViking 基于 `mcp.server.auth` 提供原生 OAuth 2.1 授权，支持 RFC 8
 11. MCP 客户端  POST /mcp (Authorization: Bearer ovat_...)   -> 调用 MCP 工具
 ```
 
-**跨设备授权回退：** 若当前设备无法打开 Studio（如无浏览器 CLI 客户端），点击授权页的 **Use another device** 进入 `/oauth/authorize/page` 获取 6 位大写 `display_code`，再到另一台已登录 Studio 的设备访问 `/studio/oauth/verify`（或点击侧边栏底部**OAuth 验证**）输入确认。
+**跨设备授权回退：** 若当前设备无法打开 Studio（如无浏览器 CLI 客户端），点击授权页的**在另一台设备上授权**（英文界面为 **Use another device**）进入 `/oauth/authorize/page` 获取 6 位大写 `display_code`，再到另一台已登录 Studio 的设备访问 `/studio/oauth/verify`（或点击侧边栏底部的 **OAuth 验证**）输入确认。
 
 ## 本地联调（HTTP，仅限 `127.0.0.1`）
 
@@ -51,11 +51,11 @@ MCP SDK 允许 `http://127.0.0.1` 与 `http://localhost` 免 HTTPS 联调，适�
 
 1. 保持 API Key 模式（不要用无认证 `dev` 模式完成授权），并在 `ov.conf` 添加 `{"oauth": {"enabled": true}}`。
 2. 启动 `openviking-server`（或 `docker compose up -d`）。
-3. 访问 `http://127.0.0.1:1933/studio`，在**连接与身份**中保存 User/Admin API Key，再用 MCP Inspector 连接 `http://127.0.0.1:1933/mcp`。
+3. 访问 `http://127.0.0.1:1933/studio`，在**连接设置**（英文界面为 **Connection & Identity**）中保存 User/Admin API Key，再用 MCP Inspector 连接 `http://127.0.0.1:1933/mcp`。
 
 ## 接入常见客户端
 
-- **Claude.ai（Web）与 Claude Desktop：** Settings → Connectors → **Add connector** → 填写 `https://my.ov/mcp` → 如未登录 Studio 则先粘贴 API Key → 核对 `client_name`/`redirect_host` → 点击 **Authorize**。
+- **Claude.ai（Web）与 Claude Desktop：** Settings → Connectors → **Add connector** → 填写 `https://my.ov/mcp` → 如未登录 Studio 则先粘贴 API Key → 核对 `client_name`/`redirect_host` → 点击**授权**（Authorize）。
 - **Claude Code：** 支持相同 OAuth 流程，也可直接使用 API Key 注册：
   ```bash
   claude mcp add --transport http openviking https://my.ov/mcp \
@@ -138,7 +138,7 @@ curl -fsS "$OV_OAUTH_ORIGIN/mcp" \
 
 - 所有 token 均为**不透明令牌**（无需 JWT 签名密钥），每次请求按 SHA-256 查库校验。
 - 每个 token 绑定授权时的 `(account_id, user_id, role)`，并记录授权 Key 的指纹 `sha256(stored_key_value)`（明文 Key 或 Argon2id 哈希）。一旦轮换（`regenerate_key`）或删除用户（`remove_user`），该用户名下所有 OAuth access/refresh token 在下次请求立即失效（`401`）。
-- 后续提升用户角色不会升级已签发 token，角色降级检查会拒绝旧 token；OAuth token 也不能用来批准新的 OAuth 客户端。
+- 后续提升用户角色不会升级已签发 token，用户角色降级后，旧 token 会被拒绝；OAuth token 也不能用来批准新的 OAuth 客户端。
 - `ROOT` Key 与 `trusted` 模式身份无法签发 OAuth 授权（`/api/v1/auth/oauth-verify` 返回 `400`）。
 
 ## 故障排查

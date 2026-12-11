@@ -28,7 +28,7 @@ OpenViking 用文件系统组织 Agent 的资源、记忆和技能，支持按�
 | 组织上下文 | 通过 `viking://` 路径统一管理资源、记忆与技能 |
 | 检索内容 | 在目录与权限范围内执行向量检索，可选意图分析与 Rerank |
 | 控制读取量 | 先读目录摘要（L0）或概览（L1），再按需加载全文（L2） |
-| 复用会话经验 | 提交会话后按记忆策略抽取并更新长期记忆 |
+| 复用会话经验 | 提交会话后按记忆策略提取并更新长期记忆 |
 | 排查检索问题 | 通过日志、Operation Telemetry 与指标追踪检索链路 |
 
 若应用只需对已有向量做相似度查询，应先评估现有向量库是否已够用；建议用真实业务数据与代表性问题对比召回质量、读取量、延迟与成本后再选型。
@@ -43,7 +43,7 @@ Agent 先读取简短摘要定位目标，再按需加载正文，减少无关�
 | L1 | 目录概览（`.overview.md`） | 4,000 字符 | 导航与精排 |
 | L2 | 原始文件或解析正文 | 无统一上限 | 按需读取细节 |
 
-L0/L1 为目录级侧边文件，是否可用取决于处理状态和配置。资源目录的 L1 开头为生成摘要（按 `semantic.overview_max_chars` 截断），末尾为导航指引；自动生成的 L0 尽量从 L1 取完整句子直至 `semantic.abstract_max_chars`（首句超限时保留完整首句）。详见[上下文模型](../../concepts/context-model.md)。
+L0/L1 为目录级伴随文件，是否可用取决于处理状态和配置。资源目录的 L1 开头为生成摘要（按 `semantic.overview_max_chars` 截断），末尾为导航指引；自动生成的 L0 尽量从 L1 取完整句子直至 `semantic.abstract_max_chars`（首句超限时保留完整首句）。详见[上下文模型](../../concepts/context-model.md)。
 
 ### Viking URI 是什么？
 
@@ -73,14 +73,15 @@ viking://
 - **Python**：3.10 及以上
 - **编译工具**（仅从源码安装或无预编译包平台需要）：Rust/Cargo、GCC 9+ 或 Clang 11+
 - **必需模型**：Embedding 提供方（火山引擎 Doubao、OpenAI、VikingDB、Jina 或本地 Ollama）
-- **可选模型**：VLM（多模态解析、摘要与记忆抽取）和 Rerank（提升检索精度）
+- **可选模型**：VLM（多模态解析、摘要与记忆提取）和 Rerank（提升检索精度）
 
 ### OpenViking 如何访问 AGFS/RAGFS 文件系统？
 
 OpenViking 通过 Rust 绑定（`ragfs_python` / `RAGFSBindingClient`）在 Python 进程内直接执行 RAGFS 逻辑，共享库随预编译 wheel 分发（使用远程存储后端时仍会发起网络请求）。
 
-> [!WARNING]
-> OpenViking 已移除废弃的 AGFS HTTP 客户端模式。服务端文件系统访问仅通过进程内 Rust 绑定完成；这不影响 OpenViking Server HTTP API、`ov` CLI 或 `SyncHTTPClient` / `AsyncHTTPClient`。
+::: warning 注意
+OpenViking 已移除废弃的 AGFS HTTP 客户端模式。服务端文件系统访问仅通过进程内 Rust 绑定完成；这不影响 OpenViking Server HTTP API、`ov` CLI 或 `SyncHTTPClient` / `AsyncHTTPClient`。
+:::
 
 ### 遇到 `"AGFS binding library not found"` 怎么办？
 
@@ -122,9 +123,9 @@ OpenViking 通过 Rust 绑定（`ragfs_python` / `RAGFSBindingClient`）在 Pyth
 }
 ```
 
-### 支持哪些 Embedding Provider 和文件格式？
+### 支持哪些 Embedding 提供方和文件格式？
 
-- **Embedding Provider**（支持 Dense、Sparse、Hybrid 模式）：`volcengine`、`openai`、`vikingdb`、`jina`、`ollama`（本地 OpenAI 兼容服务，无需 API Key）。
+- **Embedding 提供方**（支持 Dense、Sparse、Hybrid 模式）：`volcengine`、`openai`、`vikingdb`、`jina`、`ollama`（本地 OpenAI 兼容服务，无需 API Key）。
 - **文件格式**：文本（`.txt`、`.md`、`.json`、`.yaml`）、代码（`.py`、`.js`、`.ts`、`.go`、`.java`、`.cpp` 等）、文档（`.pdf`、`.docx`）、图片（`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`）、视频（`.mp4`、`.mov`、`.avi`）与音频（`.mp3`、`.wav`、`.m4a`）。
 
 ## 使用指南
@@ -166,7 +167,7 @@ session.commit()
 | 维度 | `to` | `parent` |
 | --- | --- | --- |
 | 传入内容 | 完整最终 URI，**含叶子名** | **已存在的父目录**，叶子名由来源推导 |
-| 撞名行为 | 原地同步目标目录（删除新来源中不存在的可见条目；保留 `.abstract.md`、`.overview.md`、`.search_tags.json` 等点号元数据） | 不覆盖，自动退避为 `name_1`、`name_2`…… 并返回 warning |
+| 同名冲突处理 | 原地同步目标目录（删除新来源中不存在的可见条目；保留 `.abstract.md`、`.overview.md`、`.search_tags.json` 等以点号开头的隐藏元数据文件） | 不覆盖，自动重命名为 `name_1`、`name_2`…… 并返回 warning |
 | 适用场景 | 路径名确定或原地更新已有资源 | 叶子名由服务端派生（URL/仓库/大文件切分）或不可触碰目标已有内容 |
 
 同时传 `to` 和 `parent` 会报错；两者都留空时行为同 `parent`。`to` 指向 `viking://resources` 等命名空间根时按父目录处理（其他不存在的父目录可传 `options={"create_parent": True}`）。注意 `processing_mode="vectors_only"` 会跳过语义处理，导致保留下来的 `.abstract.md`/`.overview.md` 仍描述旧内容；需同步更新摘要时使用默认 `semantic_and_vectors`。
@@ -193,7 +194,7 @@ session.commit()
 4. **匹配 Embedding 模态：** 多模态内容使用 `input: "multimodal"`。
 5. **评估 Rerank：** 对比启用前后的排序结果（支持 VikingDB、Jev / TypeSafe System One 等，见[服务端配置参考](../../reference/config/server.md)）。
 
-**分数与全局检索机制：** 未启用 Rerank 时直接按向量分数排序并返回最多 `limit` 条（访问频次、更新时间与父目录分数不额外加权）。启用可用 Rerank 时，THINKING 模式在目录、权限与 level 过滤内执行一次全局检索召回最多 `2 × limit` 条候选，统一精排后返回最多 `limit` 条（Rerank 失败则回退向量分数）；不会逐层递归目录，也不在精排后发起二次召回。
+**分数与全局检索机制：** 未启用 Rerank 时直接按向量分数排序并返回最多 `limit` 条（访问频次、更新时间与父目录分数不额外加权）。启用可用 Rerank 时，THINKING 模式在目录、权限与 level 过滤条件下执行一次全局检索召回最多 `2 × limit` 条候选，统一精排后返回最多 `limit` 条（Rerank 失败则回退向量分数）；不会逐层递归目录，也不在精排后发起二次召回。
 
 ## 故障排查
 
@@ -227,5 +228,5 @@ session.commit()
 ## 相关文档
 
 - [产品概览](../../getting-started/overview.md) 与 [快速开始](../../getting-started/quickstart.md)
-- [架构设计](../../concepts/architecture.md) 与 [抽取与检索](../../concepts/extraction-and-retrieval.md)
+- [架构设计](../../concepts/architecture.md) 与 [提取与检索](../../concepts/extraction-and-retrieval.md)
 - [监控与排障](monitoring.md) 与 [服务端配置参考](../../reference/config/server.md)

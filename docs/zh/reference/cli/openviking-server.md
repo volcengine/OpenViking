@@ -31,7 +31,7 @@ openviking-server [选项]
 | 参数 | 类型 / 可选值 | 默认值 | 说明 |
 |---|---|---|---|
 | `--config` | `<path>` | 四级查找链 | 指定 `ov.conf` 路径（同步设置 `OPENVIKING_CONFIG_FILE`） |
-| `--host` | `<host>` | `ov.conf` `server.host`（`127.0.0.1`） | 监听地址（传 `all` 清除主机覆盖） |
+| `--host` | `<host>` | `ov.conf` `server.host`（`127.0.0.1`） | 监听地址（传 `all` 取消监听地址覆盖） |
 | `--port` | `<int>` | `ov.conf` `server.port`（`1933`） | 监听端口 |
 | `--workers` | `<int>`（`>= 1`） | `ov.conf` `server.workers`（`1`） | Uvicorn worker 进程数，各 worker 加载相同角色 |
 | `--roles` | `api`、`queue_worker`、`scheduler` 的逗号分隔组合 | `ov.conf` `server.roles`（全部三个） | 可组合的服务角色（覆盖 `server.roles`） |
@@ -62,7 +62,7 @@ openviking-server --config /etc/openviking/ov.conf --roles scheduler
 |---|---|
 | `api` | 业务 HTTP/MCP 路由；按配置挂载 Studio、OAuth 与内嵌网关 |
 | `queue_worker` | QueueFS 队列任务消费与分布式到期回调 |
-| `scheduler` | Watch、Compile、Session 空闲与归档规则清理扫描；启用 Redis 到期时托管独立 Expiry publisher |
+| `scheduler` | Watch、Compile、Session 空闲与归档规则清理扫描；启用 Redis 到期时托管独立到期发布进程（Expiry publisher） |
 
 所有节点均暴露 `/health`、`/ready` 及需鉴权的 `/api/v1/system/{status,wait,consistency}`（`/metrics` 按配置开启）。OAuth 和内嵌网关要求三个角色同进程运行；使用内置 VikingBot 的 Skill Compile 要求 `api` 与 `queue_worker` 同进程（除非配置 `compile_api.base_url` 指向共享 Compile Runtime）。完整生命周期与排空顺序见[服务端配置](../config/server.md)。
 
@@ -106,7 +106,7 @@ openviking-server doctor [--config /path/to/ov.conf]
 
 ## 对话日志导入（`openviking-server ingest`）
 
-客户端侧命令，将本地 Agent 宿主的对话日志按游标增量回放到 OpenViking 服务端，游标默认存于 `~/.openviking/ingest`（或 `ov.conf` 的 `ingest.state_dir`）。宿主配置见[日志导入指南](../../guides/agents/log-ingestion.md)。
+客户端命令，将本地 Agent 宿主的对话日志按游标增量回放到 OpenViking 服务端，游标默认存于 `~/.openviking/ingest`（或 `ov.conf` 的 `ingest.state_dir`）。宿主配置见[日志导入指南](../../guides/agents/log-ingestion.md)。
 
 ```bash
 openviking-server ingest <子命令> [选项]
@@ -153,7 +153,7 @@ openviking-gateway [--config /path/to/gateway.conf]
 
 `ov.conf` 中的 `${NAME}` 占位符会在加载时展开为对应环境变量值；若变量未设置，服务会列出变量名与配置键路径并中止启动。
 
-## 相关页面
+## 相关文档
 
 - [服务端配置（`ov.conf`）](../config/server.md)
 - [网关配置](../config/gateway.md)

@@ -4,7 +4,7 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 
 # 在 Studio 中管理 OpenViking 网关
 
-用你的 OpenViking API 密钥打开 Studio（本地 dev 模式免密钥），在侧边栏选择 **OpenViking 网关**；独立部署的网关在自身的 `/studio/` 下提供仅含网关与连接页面的 Studio。同一 OpenViking 账号内，**上游**和**上下文配置**由账号共享，**密钥**和**请求日志**归属各自用户（账号管理员和 `root` 可查看整个账号）。
+用你的 OpenViking API Key 打开 Studio（本地 dev 模式免密钥），在侧边栏选择 **OpenViking 网关**；独立部署的网关在自身的 `/studio/` 下提供仅含网关与连接页面的 Studio。同一 OpenViking 账号内，**上游**和**上下文配置**由账号共享，**密钥**和**请求日志**归属各自用户（账号管理员和 `root` 可查看整个账号）。
 
 > **注意**：配置 `management_api: false` 后，网关管理能力关闭，独立网关不再提供 Studio，嵌入部署的 Studio 网关页因 `/gateway/admin/access` 返回 `404` 而无法管理。
 
@@ -19,7 +19,7 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 | **请求日志** | 最近 1,000 条请求记录，含记忆、Token、保存状态、异常详情与重新同步。 | 本人（管理员/root：整账号） |
 | **接入** | 网关地址与各客户端可直接复制的配置片段。 | 所有人相同 |
 
-### 谁能修改什么与解锁编辑 {#who-can-change-what}
+### 编辑权限与管理密钥解锁 {#who-can-change-what}
 
 能否编辑**上游**和**上下文配置**取决于部署是否设置了[网关管理密钥](operations.md#gateway-management-key)（`ovgm_…`）：
 
@@ -28,7 +28,7 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 | 查看上游/配置并在签发密钥时选用 | 账号内所有登录用户 | 所有登录用户（隐藏密钥和请求头） |
 | 添加、修改、删除、测试上游/配置 | 账号内所有登录用户 | 必须先解锁（含管理员与 `root`） |
 | 导入 OpenViking VLM 配置（仅嵌入） | 仅 `root`（及本地 dev 模式） | 必须先解锁 |
-| 签发网关密钥 | 用户给自己；管理员给本账号用户；`root` 先切换账号 | 同左（管理密钥不额外赋权） |
+| 签发网关密钥 | 普通用户仅可为自己签发；账号管理员可为本账号用户签发；`root` 需先切换账号后签发 | 同左（管理密钥不额外赋予签发权限） |
 
 标签页只读时，点击**输入网关管理密钥**，粘贴 `ovgm_…` 密钥后点**解锁**。解锁状态仅保留在当前浏览器标签页，点击**锁定**、关闭标签页或服务端更换密钥后恢复只读。完整权限矩阵见[网关管理 API](../../reference/api/gateway.md)。
 
@@ -53,7 +53,7 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 
 ### 添加与配置上游 {#add-an-upstream}
 
-在**上游 → 添加上游**依次填写**接口**、**凭证**、**模型**、**价格**与**路由**：
+在**上游 → 添加上游**依次填写**接口**、**凭据**、**模型**、**价格**与**路由**：
 
 | 预设服务商 | 支持协议 | 默认 Base URL | 差异化行为 |
 | --- | --- | --- | --- |
@@ -70,7 +70,7 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 - 常见非预设地址：Azure OpenAI v1（`https://RES.openai.azure.com/openai/v1`）、Microsoft Foundry Claude（`https://RES.services.ai.azure.com/anthropic`）、Gemini OpenAI 兼容（`https://generativelanguage.googleapis.com/v1beta/openai`）、智谱（`https://open.bigmodel.cn/api/paas/v4` Chat / `…/api/v1` Responses）、方舟 Coding Plan（`…/api/coding/v3` 或 `…/api/coding`）。
 - **完整请求地址**：当 Base URL 已是完整接口 URL（如传统 Azure OpenAI `…/deployments/DEPLOYMENT/chat/completions?api-version=…` 配 `api-key` 头）时关闭**拼接协议接口路径**；此类上游不参与模型列表及其他非本协议路径路由。
 
-**凭证与 Coding Plan 密钥**：
+**凭据与 Coding Plan 密钥**：
 - **由网关保管 API Key**（默认）只写不读（编辑时留空保持原值）；**每个客户端自带 API Key** 要求每请求带 `X-OpenViking-Upstream-Key`。
 - 若服务商要求密钥放进 URL，在 Base URL 中写 `{api_key}`（如 `?key={api_key}`），切勿明文写入 Base URL（所有可查看上游的用户都能看到 Base URL）。
 - **额外请求头**只写不读并覆盖客户端同名头（禁止 `Host`、`Content-Length`、`Transfer-Encoding`、`Connection`）。**修改 Base URL 会清除已存的 API Key 和请求头取值。**
@@ -81,7 +81,7 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 - **模型**：留空表示接受任意模型名（不出现在 `/gateway/v1/models`）。对已保存、存有密钥且开启路径拼接的上游，可点**拉取模型**从服务商合并模型 ID（单页、最大 1 MiB，需点保存生效）。
 - **模型别名**：将客户端模型名（如 Claude Code 模型名）映射到上游实际模型 ID。
 - **上下文窗口**：按别名映射后的上游模型名填写 Token 窗口（≥ 1,024），见[设置模型的上下文窗口](connect-clients.md#context-window)。
-- **价格**（可选，每百万 Token）：输入/输出价必填，缓存读写价可选（默认同输入价）；**币种**为最多 16 字符的自由标签（不做汇率换算）。查找顺序：`upstream_calls[].model` → 别名目标 → 客户端原模型名。读取时动态计算 `api_key` 鉴权的主调用、工具续调与压缩摘要费用（`未缓存输入 = 总输入 - 缓存读取 - 缓存写入`，自动归一化 Anthropic 与 OpenAI 缓存口径）。CPA 等订阅中转上游应留空价格。保存 `prices`、`currency` 或 `failover` 前须先升级所有网关副本。
+- **价格**（可选，每百万 Token）：输入/输出价必填，缓存读写价可选（默认同输入价）；**币种**为最多 16 字符的自由标签（不做汇率换算）。查找顺序：`upstream_calls[].model` → 别名目标 → 客户端原模型名。读取时动态计算 `api_key` 鉴权的主调用、工具调用后的续写请求与压缩摘要费用（`未缓存输入 = 总输入 - 缓存读取 - 缓存写入`，自动归一化 Anthropic 与 OpenAI 缓存口径）。CLIProxyAPI 等订阅中转上游应留空价格。保存 `prices`、`currency` 或 `failover` 前须先升级所有网关副本。
 
 ### 路由、故障转移与 X-OpenViking-Upstream-URL {#routing}
 
@@ -105,13 +105,13 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 ### 测试、从 OpenViking 导入与自定义上游 {#import-and-custom-upstreams}
 
 - **测试与删除**：**测试**使用已保存配置依次验证连通性（**连接可用**）并发起小额计费生成请求（**模型可用**；无写权限或无已存密钥时不显示）。被密钥绑定的上游无法删除，需先停用或吊销密钥。
-- **从 OpenViking 导入**（仅嵌入部署）：将 `ov.conf` 中的 VLM 凭证导入为上游（路径含 `coding`/`plan` 的标为 Coding Plan 待确认；Azure OpenAI 导入为完整请求地址）。重复导入会刷新地址/凭证/协议/请求头，并保留名称、启用状态、顺序、模型、别名、上下文窗口、套餐放行和故障转移设置。
-- **部署默认上游（`default_upstreams`）**：账号无已存上游时供直接使用 OpenViking API 密钥的客户端路由（不在 Studio 显示；保持对象 ID 稳定；密钥用 `"api_key": "$VAR"` 从环境变量注入）。
+- **从 OpenViking 导入**（仅嵌入部署）：将 `ov.conf` 中的 VLM 凭据导入为上游（路径含 `coding`/`plan` 的标为 Coding Plan 待确认；Azure OpenAI 导入为完整请求地址）。重复导入会刷新地址/凭据/协议/请求头，并保留名称、启用状态、顺序、模型、别名、上下文窗口、套餐放行和故障转移设置。
+- **部署默认上游（`default_upstreams`）**：账号无已存上游时供直接使用 OpenViking API Key 的客户端路由（不在 Studio 显示；保持对象 ID 稳定；密钥用 `"api_key": "$VAR"` 从环境变量注入）。
 - **自定义上游**：可将 LiteLLM、new-api（计费/配额/负载均衡）或 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（Codex ChatGPT 订阅）添加为*通用*上游。
 
 ## 上下文配置 {#context-profiles}
 
-上下文配置包含四个核心分区（**召回记忆**、**保存对话**、**长对话**、**OpenViking 工具**），以及**允许客户端覆盖设置**与**封存密钥**。直接使用 OpenViking API 密钥的客户端沿用账号中 ID 为 `default` 的配置（无则用部署 `default_profile`）。在**上下文配置**页可使用**使用推荐设置创建**、**复制一份**和**恢复推荐设置**；被密钥引用的配置无法删除。
+上下文配置包含四个核心分区（**召回记忆**、**保存对话**、**长对话**、**OpenViking 工具**），以及**允许客户端覆盖设置**与**封存密钥**。直接使用 OpenViking API Key 的客户端沿用账号中 ID 为 `default` 的配置（无则用部署 `default_profile`）。在**上下文配置**页可使用**使用推荐设置创建**、**复制一份**和**恢复推荐设置**；被密钥引用的配置无法删除。
 
 ### 召回记忆与召回摘要 {#recall-memory}
 
@@ -140,7 +140,7 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 | **提交阈值** | `100,000` Token | 轮末未提交内容达到该值时立即提交。 |
 | **保留最近消息** | `10` 条 | 按**提交阈值**提交时保留在会话中的最近消息条数（空闲提交归档全部消息）。 |
 
-- **默认（网关托管提交）**：兼容所有 OpenViking Server。空闲提交到期时间与密钥记录 ID 持久化在网关存储中，任意副本每分钟补扫（重启不丢；瞬时失败每分钟重试，遇到 HTTP 401/403/404 或密钥已吊销/过期则放弃）。
+- **默认（网关托管提交）**：兼容所有 OpenViking Server。空闲提交到期时间与密钥记录 ID 持久化在网关存储中，任意副本每分钟定时扫描处理（重启不丢；瞬时失败每分钟重试，遇到 HTTP 401/403/404 或密钥已吊销/过期则放弃）。
 - **交由 OpenViking 自动提交（`openviking_auto_commit: true`）**：将三项设置写入会话 `auto_commit_policy`。空闲提交要求服务端开启 `memory.session_auto_commit.enabled: true`（0.4.x 为 `idle_enabled`），最低 300 秒；使用 `idle_backend: local` 时最多滞后一个 `check_interval_seconds`（默认 600 秒）。
 - **记忆类型策略**：OpenViking 0.5.0+ 默认继承用户记忆策略（网关提交传 `enable_working_memory=false`）。如需按配置指定提取类型，可通过管理 API 或 `X-OpenViking-Context` 设置 `capture_memory_types`（如 `["preferences","events"]`，`[]` 表示只保存不提取），Studio 保存时保留原值。
 
@@ -148,8 +148,8 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 
 ### 客户端覆盖设置与密钥封存 {#client-overrides}
 
-- **允许客户端覆盖设置**（`client_overrides`，默认开）：允许客户端在对话首个请求通过 `X-OpenViking-Context: {"recall":false,"max_tokens":800}` 按[网关配置参考](../../reference/config/gateway.md)的 API 字段名覆盖设置。禁止修改 `name`、`client_overrides`、`seal_secrets`、`enroll_tool_secrets`，且工具权限只能收窄。关闭时带头返回 `403 context_override_not_allowed`，字段非法或越界返回 `400 context_override_invalid`。需要锁定的配置请关闭该开关。
-- **封存密钥**（`seal_secrets`）与**同时登记工具输出中的密钥**（`enroll_tool_secrets`）：默认关闭，即时生效且失败即拒绝，详见[密钥封存](overview.md#seal-secrets)。
+- **允许客户端覆盖设置**（`client_overrides`，默认开）：允许客户端在对话首个请求通过 `X-OpenViking-Context: {"recall":false,"max_tokens":800}` 按[网关配置参考](../../reference/config/gateway.md)的 API 字段名覆盖设置。禁止修改 `name`、`client_overrides`、`seal_secrets`、`enroll_tool_secrets`，且工具权限只能收窄。关闭该开关后，携带该请求头会返回 `403 context_override_not_allowed`，字段非法或越界返回 `400 context_override_invalid`。需要锁定的配置请关闭该开关。
+- **封存密钥**（`seal_secrets`）与**同时登记工具输出中的密钥**（`enroll_tool_secrets`）：默认关闭，即时生效且采用异常拦截（Fail-Closed）策略，详见[密钥封存](overview.md#seal-secrets)。
 
 ## 网关密钥 {#gateway-keys}
 
@@ -160,15 +160,15 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 3. 点**签发密钥**并立即复制完整 `ovgw_…` 密钥——仅展示这一次（网关只存哈希与前缀）。
 
 密钥管理要点：
-- **签发范围**：普通用户仅给自己签发；账号管理员可给本账号任意用户签发；`root` 须先在侧边栏切换账号（root 密钥本身不可绑定，本地 dev `default/default` 除外）。服务端开启密钥哈希（`encryption.api_key_hashing.enabled`）时，需手动粘贴目标用户的 API 密钥。
+- **签发范围**：普通用户仅给自己签发；账号管理员可给本账号任意用户签发；`root` 须先在侧边栏切换账号（root 密钥本身不可绑定，本地 dev `default/default` 除外）。服务端开启密钥哈希（`encryption.api_key_hashing.enabled`）时，需手动粘贴目标用户的 API Key。
 - **默认 Peer**：通过[网关管理 API](../../reference/api/gateway.md) 签发时可传 `default_peer_id`（Studio 暂未展示该字段）。
 - **每人一把密钥**：共用密钥即共享绑定用户的记忆。
 - **不可编辑与对话归属用户**：更改配置/上游/模型须签发新密钥并吊销旧密钥；同一用户的新密钥带相同会话 ID 可无缝续接原对话。
-- **吊销与 OpenViking 密钥轮换**：吊销后立即失效并取消待执行的网关空闲提交，但历史状态和日志保留至删除或过期。用户的 OpenViking API 密钥重新生成或用户被删除后，网关会在后续请求约 30 秒内察觉并自动删除绑定的网关密钥（OpenViking 暂时不可达不会删密钥）。
+- **吊销与 OpenViking 密钥轮换**：吊销后立即失效并取消待执行的网关空闲提交，但历史状态和日志保留至删除或过期。用户的 OpenViking API Key 重新生成或用户被删除后，网关会在后续请求约 30 秒内检测到变更并自动删除绑定的网关密钥（OpenViking 暂时不可达不会删密钥）。
 
-### 直接使用 OpenViking API 密钥 {#openviking-keys}
+### 直接使用 OpenViking API Key {#openviking-keys}
 
-部署开启 `openviking_keys: true`（默认关）后，客户端可直接传入非 `ovgw_` 开头的用户/管理员 OpenViking API 密钥（不接受 root 密钥），默认绑定账号 `default` 配置、全部已启用上游与全部模型，按 `session_ttl_seconds` 缓存并在过期后重新验证；吊销需在 OpenViking 中重新生成密钥。
+部署开启 `openviking_keys: true`（默认关）后，客户端可直接传入非 `ovgw_` 开头的用户/管理员 OpenViking API Key（不接受 root 密钥），默认绑定账号 `default` 配置、全部已启用上游与全部模型，按 `session_ttl_seconds` 缓存并在过期后重新验证；吊销需在 OpenViking 中重新生成密钥。
 
 开启 `tenancy: key`（需同时配置 `management_api: false`、`default_upstreams` 与 `default_profile`）后，每把 OpenViking 密钥独占一个隔离分区（`"k_" + sha256("openviking\0" + key)`），轮换密钥即开启新分区。
 
@@ -193,15 +193,15 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 
 **请求日志**展示最近 1,000 条记录（首页每 30 秒自动刷新），涵盖密钥确认后的所有模型请求及网关自身拒绝。支持按**全部**、**新消息**、**工具步骤**、**异常**（降级、保存失败、HTTP ≥ 400、封存错误）或**请求类型**筛选，并按模型、对话 ID（浏览器本地哈希，需 HTTPS 或 localhost）、请求 ID、密钥名称/前缀或上游名搜索。
 
-**记忆**列符号：`+3`（召回 3 条 + 耗时）、`↺ 4`（放回 4 条历史消息的记忆）或**召回失败**。展开单行可查看对话 ID、上游与故障转移链、Token 明细、估算费用、召回结果、上下文窗口与压缩、保存会话、OpenViking 工具与跳过原因、密钥封存计数，以及 `X-OpenViking-Context` 覆盖的字段名。
+**记忆**列符号：`+3`（召回 3 条 + 耗时）、`↺ 4`（原样回填 4 条历史消息的记忆）或**召回失败**。展开单行可查看对话 ID、上游与故障转移链、Token 明细、估算费用、召回结果、上下文窗口与压缩、保存会话、OpenViking 工具与跳过原因、密钥封存计数，以及 `X-OpenViking-Context` 覆盖的字段名。
 
 | 请求类型 | 召回与回放 | 是否保存 |
 | --- | --- | --- |
-| **新消息** | 检索一次 + 放回之前记忆 | 轮末回复结束后保存 |
-| **工具步骤** | 放回之前记忆 | 结束整轮时一并保存 |
-| **辅助请求** | 放回之前记忆（标题/摘要/压缩/自定义客户端规则） | 否（Claude Code/Codex 轮中压缩前的历史除外） |
-| **子 Agent** | 放回之前记忆 | 否 |
-| **Token 计数** | 放回之前记忆（`/gateway/v1/messages/count_tokens`） | 否 |
+| **新消息** | 检索一次 + 原样回填之前记忆 | 轮末回复结束后保存 |
+| **工具步骤** | 原样回填之前记忆 | 结束整轮时一并保存 |
+| **辅助请求** | 原样回填之前记忆（标题/摘要/压缩/自定义客户端规则） | 否（Claude Code/Codex 轮中压缩前的历史除外） |
+| **子 Agent** | 原样回填之前记忆 | 否 |
+| **Token 计数** | 原样回填之前记忆（`/gateway/v1/messages/count_tokens`） | 否 |
 | **直接转发** | 无（非模型路径、有状态 Responses、压缩或无法解析请求体） | 否 |
 
 ### 保存状态与重新同步对话 {#saving-status}

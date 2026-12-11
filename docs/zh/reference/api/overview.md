@@ -12,12 +12,12 @@ OpenViking 客户端通过 HTTP 连接 OpenViking Server。
 
 | 模式 | 适用场景 | 说明 |
 |------|----------|------|
-| **HTTP** | 连接 OpenViking 服务器 | 通过 HTTP API 连接远程服务器 |
-| **CLI** | Shell 脚本、Agent 工具使用 | 通过 CLI 命令连接服务器 |
+| **HTTP** | 连接 OpenViking 服务端 | 通过 HTTP API 连接远程服务端 |
+| **CLI** | Shell 脚本、Agent 工具使用 | 通过 CLI 命令连接服务端 |
 
 ### Client-Server 模式
 
-Client-Server 模式通过 HTTP API 连接 OpenViking 服务器，支持多租户、远程访问等特性。OpenViking 的服务器启动方式请参见相关部署文档。
+Client-Server 模式通过 HTTP API 连接 OpenViking 服务端，支持多租户、远程访问等特性。OpenViking 服务端启动方式请参见相关部署文档。
 
 #### Python SDK 客户端
 
@@ -92,7 +92,7 @@ const results = await client.search("部署文档", {
 });
 ```
 
-它与 Python、Go HTTP Client 使用相同的身份请求头和响应信封。更多示例见
+它与 Python、Go HTTP Client 使用相同的身份请求头和标准响应格式。更多示例见
 [`sdk/typescript/README_CN.md`](https://github.com/volcengine/OpenViking/blob/main/sdk/typescript/README_CN.md)。
 
 #### 请求关联
@@ -131,12 +131,12 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 |------|------|--------|
 | `url` | 服务端地址 | （必填） |
 | `api_key` | API Key | `null`（无认证） |
-| `account` | 账户请求头；trusted 和 dev 模式使用，api_key 模式忽略 | `null` |
+| `account` | 账号请求头；trusted 和 dev 模式使用，api_key 模式忽略 | `null` |
 | `user` | 用户请求头；trusted 和 dev 模式使用，api_key 模式忽略 | `null` |
 | `timeout` | HTTP 请求超时时间（秒） | `60.0` |
 | `output` | 默认输出格式：`"table"` 或 `"json"` | `"table"` |
 
-详细内容请参见 [配置指南](../config/server.md)。
+详细内容请参见 [客户端配置](../config/client.md)。
 
 #### 完全不依赖配置文件使用 Python SDK 客户端
 
@@ -169,7 +169,7 @@ client.initialize()
 - 裸 HTTP 如果导入本地目录，需要先自行打成 `.zip` 再通过上述方法上传；服务端不接受直接传宿主机目录路径。
 - `POST /api/v1/resources` 可以直接接收远端 URL，但不接受 `./doc.md`、`/tmp/doc.md` 这类宿主机本地路径。
 
-直接 HTTP（curl）调用示例如下
+直接 HTTP（curl）调用示例如下：
 
 ```bash
 curl http://localhost:1933/api/v1/fs/ls?uri=viking:// \
@@ -193,7 +193,7 @@ client.close()
 
 CLI 则直接通过命令行调用，需要先配置 ovcli.conf 文件，无需额外初始化客户端：
 
-```
+```bash
 ov -o json ls viking://resources/
 ```
 
@@ -233,11 +233,11 @@ ov -o json ls viking://resources/
 }
 ```
 
-HTTP 错误始终使用顶层错误 envelope。资源解析、同步 reindex 等同步处理失败会返回非 2xx 响应，顶层为 `status="error"`，并包含 `error` 对象。客户端不应通过 `result.status="error"` 判断请求失败。
+HTTP 错误始终使用顶层错误响应结构。资源解析、同步 reindex 等同步处理失败会返回非 2xx 响应，顶层为 `status="error"`，并包含 `error` 对象。客户端不应通过 `result.status="error"` 判断请求失败。
 
 请求校验失败，包括 JSON 格式错误、缺少必填字段和参数值非法，统一返回 HTTP `400`，并使用 `error.code="INVALID_ARGUMENT"`。响应不会使用 FastAPI 原生的 `{"detail": ...}` 错误格式；当存在字段级校验信息时，会通过 `error.details.validation_errors` 返回。
 
-Python HTTP SDK（`SyncHTTPClient` 和 `AsyncHTTPClient`）会把该 envelope 映射为对应的 `OpenVikingError` 子类。例如 `PROCESSING_ERROR` 会抛出 `ProcessingError`。
+Python HTTP SDK（`SyncHTTPClient` 和 `AsyncHTTPClient`）会把该错误响应结构映射为对应的 `OpenVikingError` 子类。例如 `PROCESSING_ERROR` 会抛出 `ProcessingError`。
 
 ## CLI 参考
 
@@ -260,7 +260,7 @@ Python HTTP SDK（`SyncHTTPClient` 和 `AsyncHTTPClient`）会把该 envelope �
 | `DEADLINE_EXCEEDED` | 504 | 操作超时 |
 | `UNAVAILABLE` | 503 | 服务不可用 |
 | `PROCESSING_ERROR` | 500 | 资源或语义处理失败 |
-| `INTERNAL` | 500 | 内部服务器错误 |
+| `INTERNAL` | 500 | 服务端内部错误 |
 | `UNIMPLEMENTED` | 501 | 功能未实现 |
 | `EMBEDDING_FAILED` | 500 | Embedding 生成失败 |
 | `VLM_FAILED` | 500 | VLM 调用失败 |
@@ -381,8 +381,6 @@ Python HTTP SDK（`SyncHTTPClient` 和 `AsyncHTTPClient`）会把该 envelope �
 | POST | `/api/v1/sessions/{session_id}/messages` | 添加单条消息 |
 | POST | `/api/v1/sessions/{session_id}/messages/batch` | 批量添加消息 |
 | POST | `/api/v1/search/recall` | 已弃用：search 接口 `mode="context"` 之上的轻量预设 |
-| POST | `/api/v1/rules/compile` | 异步编译用户规则 |
-| POST | `/api/v1/rules/search` | 检索适用于当前任务的完整规则 |
 | GET | `/api/v1/agent-evolution/experiences/trajectories` | 分页查询应用过指定 Experience 的 Trajectory |
 | GET | `/api/v1/agent-evolution/experiences/outcomes` | 聚合应用过指定 Experience 的 Trajectory 结果分布 |
 
@@ -436,10 +434,6 @@ Python HTTP SDK（`SyncHTTPClient` 和 `AsyncHTTPClient`）会把该 envelope �
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/v1/compile/create` | 创建持久配置并标记输出目录 |
-| POST | `/api/v1/compile` | 创建由 OV 托管的 Compile 任务 |
-| GET | `/api/v1/compile/capabilities` | 检查 Compile 可用性 |
-| GET | `/api/v1/compile/submissions/{key}` | 按提交键查询任务 |
 | GET | `/api/v1/tasks/{task_id}` | 获取后台任务 |
 | POST | `/api/v1/tasks/{task_id}/cancel` | 取消后台任务 |
 | GET | `/api/v1/tasks` | 列出后台任务 |
@@ -457,12 +451,12 @@ Python HTTP SDK（`SyncHTTPClient` 和 `AsyncHTTPClient`）会把该 envelope �
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/v1/admin/metric-inventory` | 流式导出供离线报表使用的元数据清单（仅 ROOT） |
-| GET | `/api/v1/admin/configuration` | 获取 Cluster 层显式运行时配置 |
-| PATCH | `/api/v1/admin/configuration` | 更新 Cluster 层运行时配置 |
+| GET | `/api/v1/admin/configuration` | 获取集群层显式运行时配置 |
+| PATCH | `/api/v1/admin/configuration` | 更新集群层运行时配置 |
 | POST | `/api/v1/admin/configuration/test-model` | 测试草稿模型或 Embedding 连接，不保存配置 |
 | POST | `/api/v1/admin/restart` | 请求支持该能力的服务进程优雅重启（仅 ROOT） |
-| GET | `/api/v1/admin/accounts/{account_id}/configuration` | 获取 Account 配置及生效的 Agent 进化开关 |
-| PATCH | `/api/v1/admin/accounts/{account_id}/configuration` | 更新 Account 层运行时配置 |
+| GET | `/api/v1/admin/accounts/{account_id}/configuration` | 获取账号配置及生效的 Agent 进化开关 |
+| PATCH | `/api/v1/admin/accounts/{account_id}/configuration` | 更新账号层运行时配置 |
 | GET | `/api/v1/admin/agent-evolution` | 获取 Agent 进化状态（deprecated） |
 | PUT | `/api/v1/admin/agent-evolution` | 更新 Agent 进化状态（deprecated） |
 | GET | `/api/v1/admin/accounts/{account_id}/settings` | 获取存量账号配置（deprecated） |
@@ -515,7 +509,7 @@ Python HTTP SDK（`SyncHTTPClient` 和 `AsyncHTTPClient`）会把该 envelope �
 
 ### [OpenViking 网关管理](gateway.md)
 
-网关在 Server 内运行时，从 Server 端口访问；独立运行时，从网关自己的端口访问。OpenViking API 密钥决定调用方能访问哪个账号；部署者设置了网关管理密钥时，修改上游和上下文配置还需要这把密钥。每个用户都能给自己签发网关密钥。权限矩阵和错误原因见[网关管理 API](gateway.md)。
+网关在 Server 内运行时，从 Server 端口访问；独立运行时，从网关自己的端口访问。OpenViking API Key 决定调用方能访问哪个账号；部署者设置了网关管理密钥时，修改上游和上下文配置还需要这把密钥。每个用户都能给自己签发网关密钥。权限矩阵和错误原因见[网关管理 API](gateway.md)。
 
 | 方法 | 路径 | 说明 |
 |------|------|------|

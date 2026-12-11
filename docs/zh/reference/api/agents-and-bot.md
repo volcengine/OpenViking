@@ -14,7 +14,7 @@ OpenViking 管理 Compile 配置、执行任务、快照和恢复。配置的 Ag
 
 ### Compile 配置与执行
 
-`compile_name` 由调用者提供，标识持久配置及其成功增量基线。名称由汉字、ASCII 字母、数字、下划线或连字符组成，纯 ASCII 名称最多 64 个字符，含汉字的名称总长最多 32 个字符，首字符不能是连字符，区分大小写，在同一 account 的同一用户内唯一；不同用户或不同 account 可以使用相同名称。空白字符直接拒绝，不会自动去除。`task_id` 标识一次已受理的执行，使用 `cmp_` 前缀。同一个配置可以多次执行；多个配置可以指向同一个 `to`，各自维护独立基线和历史。
+`compile_name` 由调用者提供，标识持久配置及其成功增量基线。名称由汉字、ASCII 字母、数字、下划线或连字符组成，纯 ASCII 名称最多 64 个字符，含汉字的名称总长最多 32 个字符，首字符不能是连字符，区分大小写，在同一账号的同一用户内唯一；不同用户或不同账号可以使用相同名称。空白字符直接拒绝，不会自动去除。`task_id` 标识一次已受理的执行，使用 `cmp_` 前缀。同一个配置可以多次执行；多个配置可以指向同一个 `to`，各自维护独立基线和历史。
 
 普通 Compile 在创建或更新配置、手动或定时提交新执行时，统一校验规范化后的目录 URI：
 
@@ -61,9 +61,9 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 {"status":"ok","result":{"compile_name":"research-summary"}}
 ```
 
-缺少 `compile_name` 或名称非法时直接报错，服务端不会生成备用名称。同一 account 的同一用户重名创建（包括并发创建）返回冲突，不覆盖配置或增量基线；不同用户可以创建同名配置。配置名称不支持修改。
+缺少 `compile_name` 或名称非法时直接报错，服务端不会生成备用名称。同一账号的同一用户重名创建（包括并发创建）返回冲突，不覆盖配置或增量基线；不同用户可以创建同名配置。配置名称不支持修改。
 
-`args.owner_user_id` 用于选择当前 account 内的归属用户，省略时使用当前认证用户。仅 GLOBAL 调用者可用，普通用户必须省略，否则返回 403。创建、更新、按名称执行和一次性执行都使用该参数；一次性执行时它决定任务归属用户。它不改变文件访问权限，也不改变执行时使用的 Runtime 凭据，且不进入保存的 Runtime 参数。委托的一次性任务仅对归属用户可见并可取消，提交方看不到该任务。`args.owner_id` 不再用于选择配置归属用户。
+`args.owner_user_id` 用于选择当前账号内的归属用户，省略时使用当前认证用户。仅 GLOBAL 调用者可用，普通用户必须省略，否则返回 403。创建、更新、按名称执行和一次性执行都使用该参数；一次性执行时它决定任务归属用户。它不改变文件访问权限，也不改变执行时使用的 Runtime 凭据，且不进入保存的 Runtime 参数。委托的一次性任务仅对归属用户可见并可取消，提交方看不到该任务。`args.owner_id` 不再用于选择配置归属用户。
 
 创建接口校验输入和权限，必要时创建 `to`，无需等待目标标签可查询。创建配置不会执行 Compile，也不会产生运行记录。
 
@@ -104,7 +104,7 @@ POST /api/v1/compile
 
 传完整输入时始终执行一次性全量编译，即使同一输出目录已有配置，也不会修改配置或写入该配置的运行历史。`skill="memory"` 保留不传 `from` 的独立就地整理行为，不支持通过创建接口保存配置或开启定时执行。
 
-两种普通执行形式都会校验目标，必要时创建目录。受理成功不代表目标标签已经可查询。补标独立进行，失败不会使 Compile 失败。
+两种普通执行形式都会校验目标，必要时创建目录。受理成功不代表目标标签已经可查询。补写标签独立异步执行，失败不会使 Compile 失败。
 
 执行接口拒绝调度控制。`args.mode`、`last_compile_time`、`changes` 和 `operation_id` 不是公开执行参数；执行计划由 OpenViking 生成。
 
@@ -186,7 +186,7 @@ Python 示例使用 `SyncHTTPClient`；使用 `AsyncHTTPClient` 时添加 `await
 | `POST /api/v1/compile/config/update` | 按请求体 `compile_name` 替换配置 |
 | `GET /api/v1/compile/configs` | `configs` 和 `next_cursor`；按配置名称的字典序划分页，每页内部按 `last_run_time` 倒序排列（null 置后） |
 | `GET /api/v1/compile/runs?compile_name={compile_name}` | `runs` 和 `next_cursor`，按 `created_at`、`task_id` 从新到旧排序 |
-| `GET /api/v1/compile/runs/{task_id}?compile_name={compile_name}` | 本次执行冻结的 run |
+| `GET /api/v1/compile/runs/{task_id}?compile_name={compile_name}` | 本次执行冻结的运行记录 |
 | `GET /api/v1/compile/runs/{task_id}/outputs?compile_name={compile_name}` | 由本次快照推导的变更产出，包含 `outputs` 和 `next_cursor` |
 
 配置列表默认使用 `scope=user`。账号管理员可以指定 `scope=account`，查看当前账号内各用户的配置。可传 `compile_name` 按名称筛选。
@@ -214,7 +214,7 @@ Python 示例使用 `SyncHTTPClient`；使用 `AsyncHTTPClient` 时添加 `await
 
 手动与定时提交均更新 `last_run_time`。`last_triggered_slot`、`next_triggered_slot` 仅用于调度，手动执行不推进 slot。
 
-run 冻结保存 `task_id`、`actor`、`status`、`created_at`、`started_at`、`finished_at`、`params`、`result`、`error`、`meta`。`params` 是本次受理时的完整公开输入及调度配置；`result` 包含 `created`、`updated`、`deleted` 数量，未执行时还包含 `completion_status: "noop"`。`meta` 仅包含：
+冻结的运行记录保存 `task_id`、`actor`、`status`、`created_at`、`started_at`、`finished_at`、`params`、`result`、`error`、`meta`。`params` 是本次受理时的完整公开输入及调度配置；`result` 包含 `created`、`updated`、`deleted` 数量，未执行时还包含 `completion_status: "noop"`。`meta` 仅包含：
 
 | 字段 | 含义 |
 |------|------|
@@ -255,7 +255,7 @@ GET /api/v1/compile/capabilities
 | `can_create` | 当前认证上下文是否允许向该端点提交任务 |
 | `reason_code` | 未配置端点时为 `NOT_CONFIGURED`；远程端点需要可转发的 OV API Key 时为 `API_KEY_REQUIRED`；其他情况为 `null` |
 
-配置不可用时，在结果中返回 `can_create: false`，不会因此返回 HTTP 错误。此接口仅检查配置和凭证，不探测执行后端的健康状态，也不校验具体 Compile 请求。
+配置不可用时，在结果中返回 `can_create: false`，不会因此返回 HTTP 错误。此接口仅检查配置和凭据，不探测执行后端的健康状态，也不校验具体 Compile 请求。
 
 #### Compile 路由向量
 
@@ -312,7 +312,7 @@ ov task cancel cmp_01abc
 
 运行中的 Compile 任务进入 `cancelling`，直到执行停止并完成必要清理。恢复使用冻结的目标开始快照，只影响 `to`，不恢复来源目录。发布或回滚完成后才能收敛终态；失败或取消不推进成功增量基线。重复取消已经取消的任务是幂等的。
 
-| Status | 常见 Stage |
+| 状态（Status） | 常见阶段（Stage） |
 |--------|------------|
 | `pending` | `queued` |
 | `running` | 执行端返回的执行 Stage，例如 `agent`、`writing` |
@@ -358,7 +358,7 @@ Idempotency-Key: <OV task_id>
 
 `task_type` 和 `payload` 均必填。当前只支持 `task_type="compile"`；`payload` 始终包含解析后的 `from`、`to`、`skill`，可选的 `instruction`、Runtime `args`，以及服务端生成的执行计划。Runtime 不解析 `compile_name`，也不接收调度控制；一次性全量计划不要求来源快照。不支持的类型或无效的 payload 返回 `4xx`，不创建执行任务。
 
-OV 通过 `X-API-Key` 传递当前用户的 OV API Key；配置 `compile_api.gateway_token` 时还会发送 `X-Gateway-Token`。这些凭证不能出现在公开任务结果中。
+OV 通过 `X-API-Key` 传递当前用户的 OV API Key；配置 `compile_api.gateway_token` 时还会发送 `X-Gateway-Token`。这些凭据不能出现在公开任务结果中。
 
 接受请求后返回 `202 Accepted`，响应包含执行端标识：
 
@@ -411,7 +411,7 @@ Compile 的 Runtime session 进入 `completed`、`failed` 或 `cancelled` 时，
 
 OpenViking Server 启用 `--with-bot` 后，会在 `/bot/v1` 下代理 VikingBot 的核心交互接口。未启用 Bot 时，这些端点返回 `503`。
 
-#### health()
+### health()
 
 检查 Bot Gateway 是否可用。
 
@@ -431,7 +431,7 @@ curl http://localhost:1933/bot/v1/health
 }
 ```
 
-#### chat()
+### chat()
 
 发送文本和/或图片并等待完整回复。`session_id` 可省略；省略时 Gateway 会创建新会话。
 
@@ -494,7 +494,7 @@ curl -X POST http://localhost:1933/bot/v1/chat \
 }
 ```
 
-#### chat_stream()
+### chat_stream()
 
 以 Server-Sent Events 返回推理、工具调用、增量内容和最终响应事件。请求字段与 `chat()` 相同；Gateway 会自动启用流式模式。
 
@@ -507,7 +507,7 @@ curl -N -X POST http://localhost:1933/bot/v1/chat/stream \
   -d '{"message":"分析当前知识库"}'
 ```
 
-#### feedback()
+### feedback()
 
 对已经生成的回复提交显式反馈。
 
@@ -549,10 +549,9 @@ curl -X POST http://localhost:1933/bot/v1/feedback \
 
 目标回复不存在时返回 `404`；`rating` 缺少 `feedback_score` 时返回请求校验错误。
 
-#### interrupt_session()
+### interrupt_session()
 
-中断活跃或排队中的 Bot 会话。OpenViking 会把已认证的 Account 和 User
-身份转发给本地 VikingBot Gateway。
+中断活跃或排队中的 Bot 会话。OpenViking 会把已认证的账号和用户身份转发给本地 VikingBot Gateway。
 
 ```http
 POST /bot/v1/sessions/{session_id}/interrupt
@@ -575,7 +574,7 @@ curl -X POST http://localhost:1933/bot/v1/sessions/session-id/interrupt \
 }
 ```
 
-#### steer_session()
+### steer_session()
 
 向活跃的流式 Bot 会话追加用户输入。OpenViking 会丢弃客户端提交的
 `openviking_connection`，并在转发前附加已认证的 OpenViking 连接信息。

@@ -17,7 +17,7 @@ OpenViking 将快速向量检索（`find`）、会话感知检索（`search`）�
 | `search`（`mode="context"`） | 支持结合会话上下文 | 仅当服务端 `retrieval.apply_rerank_to_context=true`（默认 `false`）时启用 | 按 Token 预算组装 | 直接注入模型的上下文块及可选服务端召回摘要 |
 | `grep` / `glob` | 否 | 否 | 路径/正则扫描 | 精确标识符、正则匹配与文件路径通配 |
 
-分数阈值按路径生效：未显式传 `score_threshold` 时，走重排的路径默认使用 `rerank.threshold`（`0.1`），纯向量路径（`find` 或重排回退）默认为 `0`。
+分数阈值因检索方式而异：未显式传 `score_threshold` 时，走重排的路径默认使用 `rerank.threshold`（`0.1`），纯向量路径（`find` 或重排回退）默认为 `0`。
 
 ## 限定范围的检索用法
 
@@ -52,7 +52,7 @@ ov grep "authentication" --uri viking://resources/docs --uri viking://resources/
 
 在调整配置或升级模型前，用你熟悉的小任务做可复现的基线对照。下载[评估表 CSV](/quickstart/evaluation-v1.csv)记录首次体验、调参和升级后的变化。
 
-文档中的 v1 样例已在隔离本机服务中基于 OpenViking、CLI 与 VikingBot 0.5.2 验证，模型、执行范围与已知注意点见[样例验证记录](/quickstart/verification-v1.txt)。
+文档中的 v1 样例已在独立本机测试服务中基于 OpenViking、CLI 与 VikingBot 0.5.2 验证，模型、执行范围与已知注意点见[样例验证记录](/quickstart/verification-v1.txt)。
 
 ### 1. 固定评估条件
 
@@ -75,7 +75,7 @@ ov grep "authentication" --uri viking://resources/docs --uri viking://resources/
 | M1 | 新会话需要既有约定 | 无需重复说明即可召回并应用约定 |
 | M2 | 新会话提出无关问题 | 回答聚焦当前问题，不被无关记忆干扰 |
 
-如需扩展评估覆盖，可按[技能管理](./skills.md)用两组输入比对输出结构，按[上下文编译](./context-compilation.md)打开至少一篇编译正文核对来源，并按[快照与版本恢复](./snapshots.md)、[OVPack 导入导出](./ovpack.md)验证恢复与迁移结果。
+如需扩展评估覆盖，可按[技能管理](./skills.md)用两组输入比对输出结构，按[上下文编译](./context-compilation.md)打开至少一篇编译正文核对来源，并按[快照与版本管理](./snapshots.md)、[OVPack 导入导出](./ovpack.md)验证恢复与迁移结果。
 
 ### 3. 填写记录并逐级定位
 
@@ -130,7 +130,7 @@ export OPENVIKING_RECALL_COMPRESS=off
 | `auto` | 有本地压缩器时优先本地，否则请求服务端压缩 |
 
 兼容与优先级说明：
-- 服务端压缩支持 Claude Code、Codex、OpenCode、DSH、pi、Cursor、TRAE、TRAE CN、ZCode、OpenClaw 和 Hermes 外部插件（要求服务端支持 context-search rewrite）；Hermes 内置 provider 不支持召回摘要。
+- 服务端压缩支持 Claude Code、Codex、OpenCode、DSH、pi、Cursor、TRAE、TRAE CN、ZCode、OpenClaw 和 Hermes 外部插件（要求服务端支持上下文检索摘要改写）；Hermes 旧版内置提供方不支持召回摘要。
 - 以上配置仅控制 **Hook 自动召回**；模型主动调用 MCP `search` 时遵循该次调用参数。
 - 共享插件读取 `ovcli.conf` 的 `plugin` 段，`plugin.<harness>` 可覆盖单个客户端；环境变量优先级更高，旧变量 `OPENVIKING_RECALL_REWRITE` 仍作为 `OPENVIKING_RECALL_COMPRESS` 的别名生效。
 - 这些均为插件客户端配置，无需修改服务端 `ov.conf`；修改后重启对应 Agent 使 Hook 重新加载。详见[客户端配置](../../reference/config/client.md)与[共享插件文档](https://github.com/volcengine/OpenViking/blob/main/examples/memory-plugin-shared/README.md#cloud-recall-compression)。
@@ -139,7 +139,7 @@ export OPENVIKING_RECALL_COMPRESS=off
 
 查询扩展、检索与摘要重写按顺序执行。服务端默认超时为：查询扩展 `5` 秒（`retrieval.recall_intent_timeout_s`），摘要重写 `30` 秒（`retrieval.recall_rewrite_timeout_s`）。
 
-可通过 `OPENVIKING_RECALL_CONTEXT_TIMEOUT_MS` 或 `plugin.recallContextTimeoutMs` 设置客户端等待整个 context 请求的超时上限。未设置时沿用插件普通超时，但在带会话且开启查询扩展（非 `off`）时自动不低于 `15` 秒，请求摘要时不低于 `45` 秒。自定义上限应大于该次请求在服务端可能消耗的超时之和，同时低于宿主 Agent 的 Hook 超时；客户端提前超时会丢弃整份响应。
+可通过 `OPENVIKING_RECALL_CONTEXT_TIMEOUT_MS` 或 `plugin.recallContextTimeoutMs` 设置客户端等待整个 context 请求的超时上限。未设置时沿用插件普通超时，但在带会话且开启查询扩展（非 `off`）时自动不低于 `15` 秒，请求摘要时不低于 `45` 秒。自定义上限应大于该次请求在服务端可能消耗的超时之和，同时低于对应 Agent 客户端的 Hook 超时；客户端提前超时会丢弃整份响应。
 
 ## 相关文档
 

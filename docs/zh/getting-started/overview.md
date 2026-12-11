@@ -14,9 +14,9 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆�
 | --- | --- | --- |
 | 基于项目文档或代码回答问题 | 导入资料、检索相关片段并回溯原文 | [资料管理](../guides/features/resources.md) |
 | 让新会话延续已有背景 | 记录会话、抽取结构化记忆并在后续任务中召回 | [记忆与会话](../guides/features/memory-and-sessions.md) |
-| 复用成熟的工作方法 | 存储与检索 Skill，引导 Agent 按规范执行 | [技能管理](../guides/features/skills.md) |
-| 按规范约束检查任务与行动 | 将政策编译为 Rule，按任务召回适用条款 | [规则（Beta）](../guides/features/rules.md) |
-| 将原始资料整理成可读知识 | 按 Skill 将资料编译为 Wiki 等结构化产物 | [上下文编译](../guides/features/context-compilation.md) |
+| 复用成熟的工作方法 | 存储与检索技能（Skill），引导 Agent 按规范执行 | [技能管理](../guides/features/skills.md) |
+| 按规范约束检查任务与行动 | 将规范或策略编译为规则（Rule），按任务召回适用条款 | [规则（Beta）](../guides/features/rules.md) |
+| 将原始资料整理成结构化知识 | 按技能（Skill）将资料编译为 Wiki 等结构化产物 | [上下文编译](../guides/features/context-compilation.md) |
 
 ## 上下文类型
 
@@ -25,7 +25,7 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆�
 | **资料（Resource）** | 文档、网页、代码仓库等外部资料 | 回答中的关键结论能够直接回到原文核对 |
 | **记忆（Memory）** | 从会话提取的用户偏好、背景与任务经验 | 新会话无需重复交代即可应用历史背景 |
 | **技能（Skill）** | 工作流指令与配套文件 | Agent 读取 Skill 后输出符合要求的产物 |
-| **规则（Rule，Beta）** | 特定条件下必须遵守的义务、禁止项和例外 | Agent 结合任务证据核对召回规则并调整行动或回答 |
+| **规则（Rule，Beta）** | 特定条件下必须遵守的义务、禁止项和例外 | Agent 结合当前任务上下文核对召回规则，并调整行动或回答 |
 
 所有内容均通过 `viking://` URI 定位。已知路径时可直接读取；未知位置时先检索，再按目录摘要、概览到正文的顺序按需展开。底层设计见[上下文模型](../concepts/context-model.md)与 [Viking URI](../concepts/viking-uri.md)。
 
@@ -38,7 +38,7 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆�
 | **CLI 与 Studio** | 通过终端命令（`ov`）操作上下文，或在 Studio 中可视化浏览文件、查看检索结果与监控任务。见 [CLI 与 Studio](cli-and-studio.md)。 |
 | **已有 Agent** | 为日常编程工具或 Agent 框架接入共享上下文与记忆。不同插件的捕获、提交和召回能力各有差异，见 [Agent 接入引导](agent-onboarding.md)与 [Agent 集成概览](../guides/agents/overview.md)。 |
 | **VikingBot** | OpenViking 内置 Agent，用于开箱即用的问答与工具任务，[快速开始](quickstart.md)默认走这条路线。 |
-| **网关（Gateway）** | 代理兼容 API Key 客户端的模型请求，无需开发插件即可获得记忆与 OpenViking 工具能力。见[网关概览](../guides/gateway/overview.md)。 |
+| **网关（Gateway）** | 为支持 API Key 接入的客户端代理模型请求，无需开发插件即可获得记忆与 OpenViking 工具能力。见[网关概览](../guides/gateway/overview.md)。 |
 | **SDK / HTTP** | 在自有应用中精细控制导入、检索、会话与管理流程。见 [API 概览](../reference/api/overview.md)。 |
 
 ## 部署模式

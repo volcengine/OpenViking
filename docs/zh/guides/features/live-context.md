@@ -4,12 +4,12 @@ description: 注册 Streamable HTTP MCP Server、将远程工具挂载为 viking
 
 # 实时上下文
 
-**实时上下文（Live Context）**将远程 MCP Tool 与固定参数绑定为 `viking://resources/...` 下可检索的 Markdown 节点。Agent 像查找普通资料一样检索并完整读取该节点时，OpenViking 会自动解析凭证、调用上游 MCP Tool，并返回节点定义及 `## Live Result` 下的实时结果。
+**实时上下文（Live Context）**将远程 MCP Tool 与固定参数绑定为 `viking://resources/...` 下可检索的 Markdown 节点。Agent 像查找普通资料一样检索并完整读取该节点时，OpenViking 会自动解析凭据、调用上游 MCP Tool，并返回节点定义及 `## Live Result` 下的实时结果。
 
-- **高频、参数稳定的查询**（项目进度、待处理队列、服务指标）适合预先挂载为实时节点，Agent 无需关心上游地址、凭证和参数格式。
+- **高频、参数稳定的查询**（项目进度、待处理队列、服务指标）适合预先挂载为实时节点，Agent 无需关心上游地址、凭据和参数格式。
 - **低频、参数随问题变化的查询**或写操作工具，适合通过 `find_mcp_tools` 和 `invoke_mcp_tool` 动态发现并调用。
 
-完整 REST 接口、SDK 方法与公共 MCP 凭证提取机制见[实时上下文与 MCP API](../../reference/api/live-context-and-mcp.md)；将外部 MCP 客户端接入 OpenViking 见 [MCP 客户端](../agents/mcp.md)。
+完整 REST 接口、SDK 方法与公共 MCP 凭据提取机制见[实时上下文与 MCP API](../../reference/api/live-context-and-mcp.md)；将外部 MCP 客户端接入 OpenViking 见 [MCP 客户端](../agents/mcp.md)。
 
 ## 核心模型与安全边界
 
@@ -24,16 +24,16 @@ Tool Catalog：viking://~/tools/<server>/<tool>.json
 实时节点：viking://resources/<project>/<node>.md
         |  完整读取（offset=0, limit=-1）
         v
-OpenViking 解析凭证 -> 调用上游 Tool -> 在 ## Live Result 下追加原生结果
+OpenViking 解析凭据 -> 调用上游 Tool -> 在 ## Live Result 下追加原生结果
 ```
 
 前提与安全边界：
-- **仅支持 Streamable HTTP**：仅接入 Streamable HTTP MCP Server；明文 HTTP 不加密传输，需自行评估凭证与工具数据暴露风险。
+- **仅支持 Streamable HTTP**：仅接入 Streamable HTTP MCP Server；明文 HTTP 不加密传输，需自行评估凭据与工具数据暴露风险。
 - **命名约束**：Server 名称仅允许字母、数字、`_`、`-`（最长 64 字符）；Tool 名称须为合法 OpenViking 文件名。
 - **受管目录**：`viking://~/tools`（用户私有）与 `viking://agent/tools`（账号共享）为受管目录，禁止使用普通 `mkdir`、`rm`、`cp`、`mv` 修改。
-- **凭证隔离**：Header 与 URL 查询参数中的凭证会自动提取至调用者 Privacy 空间；公共 MCP 的每位调用者需配置各自凭证。始终通过环境变量传入密钥，切勿提交到仓库。
+- **凭据隔离**：Header 与 URL 查询参数中的凭据会自动提取至调用者 Privacy 空间；公共 MCP 的每位调用者需配置各自凭据。始终通过环境变量传入密钥，切勿提交到仓库。
 - **不自动重试**：实时读取与 `invoke` 可能产生外部副作用，结果未知时不会自动重试（描述文件中的 `retry` 块为预留元数据）。
-- **Schema 校验与受管状态**：挂载参数按 `inputSchema` 校验；挂载关系同时记录在账号级 `_system/live_context_nodes.dat` 中，请勿手工编辑挂载 Markdown 文件。
+- **Schema 校验与受管状态**：挂载参数按 `inputSchema` 校验；挂载关系同时记录在账号级 `_system/live_context_nodes.dat` 中，请勿手工编辑已挂载节点的 Markdown 文件。
 
 ## 本地样例快速上手
 
@@ -65,14 +65,14 @@ ov mcps mount \
   viking://~/tools/onboarding-live-v1/project_status.json \
   viking://resources/onboarding-live-context-v1/status.md \
   --title "Lighthouse 待处理反馈" \
-  --description "查询 Lighthouse 演示项目当前的待处理反馈数量。" \
+  --description "查询灯塔（Lighthouse）演示项目当前的待处理反馈数量。" \
   --args '{"project":"Lighthouse"}' \
   --wait
 
 ov mcps mounts --mcp onboarding-live-v1
 ```
 
-### 2. 检索、读取、修改数据源并复读
+### 2. 检索、读取、修改数据源并再次读取
 
 ```bash
 # 按业务问题检索，无需知道上游工具名
@@ -137,7 +137,7 @@ ov mcps mounts --status REVIEW,INVALID,REMOVED,UNKNOWN
 实时调用**仅在完整读取时触发**（REST/CLI 的 `offset=0, limit=-1` 或 MCP 默认 `read`）：
 
 - **无副作用浏览**：`find`、`search`、`list`、`tree`、分页读取以及原始读取（`read?raw=true` / `read(raw=true)`）只返回描述文件，**不会**调用上游工具。
-- **只读保护**：未声明 annotations 的工具默认按只读处理；声明 `readOnlyHint: false` 或 `destructiveHint: true` 的工具不能通过 `read` 执行（错误中返回挂载 URI 和参数供显式调用）。
+- **只读保护**：未声明 `annotations` 的工具默认按只读处理；声明 `readOnlyHint: false` 或 `destructiveHint: true` 的工具不能通过 `read` 执行（错误中返回挂载 URI 和参数供显式调用）。
 - **动态发现与调用**：CLI 提供 `ov mcps find "<查询>"` 与 `ov mcps invoke <tool-uri> --args '{...}'`；OpenViking MCP 端点向 Agent 暴露 `find_mcp_tools(query, limit=10)` 和 `invoke_mcp_tool(tool_uri, arguments={}, timeout_seconds=None)`（默认超时 60 秒），不暴露注册、同步或挂载等控制面操作。
 
 ## 声明式编排：Context as Code 与 Studio
@@ -181,16 +181,16 @@ python arrange.py apply --prune --wait
 ```
 
 `ContextArranger` 规则：
-- `plan` 计算 `CREATE`、`UPDATE`、`DELETE`、`UNCHANGED`（加 `--show-unchanged` 展示）和 `CONFLICT`（目标存在但不归当前 arrangement 管理）。
-- `apply` 默认只创建与更新，将待删节点标为 `PENDING DELETE`；显式传 `--prune` 才会删除归属当前 arrangement（由 `ov-cac-owner`、`ov-cac-kind` 与指纹标签标识）的多余节点。
-- `root_uri` 支持账号共享的 `viking://resources` 或规范化的用户私有 `viking://user/<user_id>/resources`。请勿让两个声明不同的 arrangement 在重叠目录下使用相同名称。
+- `plan` 计算 `CREATE`、`UPDATE`、`DELETE`、`UNCHANGED`（加 `--show-unchanged` 展示）和 `CONFLICT`（目标存在但不归当前编排实例（arrangement）管理）。
+- `apply` 默认只创建与更新，将待删节点标为 `PENDING DELETE`；显式传 `--prune` 才会删除归属当前编排实例（由 `ov-cac-owner`、`ov-cac-kind` 与指纹标签标识）的多余节点。
+- `root_uri` 支持账号共享的 `viking://resources` 或规范化的用户私有 `viking://user/<user_id>/resources`。请勿让两个声明不同的编排实例在重叠目录下使用相同名称。
 
 ### Studio Arranger
 
 OpenViking Studio 的 **Arranger** 页面复用同一套 API 与挂载库：
 - 浏览并语义检索已同步工具，按 `inputSchema` 填参数、维护节点，并在上下文图中查看 Tool 与节点映射。
 - 变更前预检目标路径，按连接和身份缓存最近 20 个路径；重命名、移动或复制目录时自动同步其下实时节点挂载。
-- 基于本地 Tool Catalog 按状态着色（绿正常、黄复核、红失效/移除、灰未知），每 15 秒自动刷新目录与挂载状态（实时工具结果需手动刷新）。
+- 基于本地 Tool Catalog 按状态着色（绿色表示正常、黄色表示待复核、红色表示失效或已移除、灰色表示未知），每 15 秒自动刷新目录与挂载状态（实时工具结果需手动刷新）。
 
 ## 常见问题
 
@@ -200,11 +200,11 @@ OpenViking Studio 的 **Arranger** 页面复用同一套 API 与挂载库：
 | `ov find` 查不到挂载节点 | 后台索引尚未完成或 `--uri` 范围不匹配 | 用 `ov mcps mounts` 核对挂载，等待索引（`--wait`）并核对查询范围 |
 | `ov read` 只返回描述文件 | 使用了分页参数或 `raw=true` | 改用不带分页的完整 `ov read <uri>` |
 | `ov read` 报工具非只读 | 工具声明了 `readOnlyHint: false` 或 `destructiveHint: true` | 改用 `ov mcps invoke` 或 MCP `invoke_mcp_tool` 显式调用 |
-| CaC 报 `CONFLICT` 或未删除节点 | 目标非当前 arrangement 托管，或未传 `--prune` | 更换 URI / 显式迁移；核对 `PENDING DELETE` 后执行 `apply --prune` |
+| CaC 报 `CONFLICT` 或未删除节点 | 目标非当前编排实例（arrangement）托管，或未传 `--prune` | 更换 URI / 显式迁移；核对 `PENDING DELETE` 后执行 `apply --prune` |
 
 ## 相关文档
 
-- [实时上下文与 MCP API](../../reference/api/live-context-and-mcp.md) — 完整 REST 接口、SDK 方法与凭证机制
+- [实时上下文与 MCP API](../../reference/api/live-context-and-mcp.md) — 完整 REST 接口、SDK 方法与凭据机制
 - [MCP 客户端](../agents/mcp.md) — 将外部 Agent 连接到 OpenViking MCP 端点
 - [Agent 接入](../../getting-started/agent-onboarding.md) — 让 Agent 自动检索并读取实时节点
 - [CLI 与 Studio](../../getting-started/cli-and-studio.md) — 安装 `ov` CLI 与使用 Studio

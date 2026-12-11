@@ -37,18 +37,18 @@ openviking-server --config /path/to/ov.conf
 OpenViking 将配置分为两层：
 
 - **启动配置（`ov.conf`）**：定义进程基线和运行时配置源。运行时管理接口永远不会改写 `ov.conf`。
-- **运行时配置**：按 Cluster 和 Account 作用域独立持久化，通过 `GET/PATCH /api/v1/admin/configuration` 和 `GET/PATCH /api/v1/admin/accounts/{account_id}/configuration` 读写。
+- **运行时配置**：按集群（Cluster）和账号（Account）作用域独立持久化，通过 `GET/PATCH /api/v1/admin/configuration` 和 `GET/PATCH /api/v1/admin/accounts/{account_id}/configuration` 读写。
 
 | 作用域 | 配置项 | 生命周期 | 生效行为 |
 |---|---|---|---|
-| Cluster | `agent_evolution` | 动态 | 仅 ROOT 可更新，用作集群默认值。 |
-| Account | `feishu`、`agent_evolution` | 动态 | ROOT 或本 Account ADMIN 可更新。Account 未配 `feishu` 时使用集群配置；已配时仅 `domain` 回退集群。 |
-| Account | `github`、`acl` | 动态 | ROOT 或本 Account ADMIN 可更新，无集群回退。 |
-| Account | `output_language_override`、`memory.extraction_enabled` | 动态 | ROOT 或本 Account ADMIN 可更新。未设或 `null` 使用集群默认；语言显式设为 `""` 表示强制自动检测。 |
-| Account | `vlm`、`query_planner` | 动态 | 仅 ROOT 可读写。需提供 `model` 与非空 `credentials`，`timeout` 可选。Query Planner 解析顺序：Account `query_planner` → Account `vlm` → Cluster `query_planner` → Cluster `vlm`。 |
-| Account | `parser_api.api_key` | 动态 | 仅 ROOT 可读写。配置后外部解析仅使用该 Account 凭据，远端鉴权失败时不回退集群密钥。 |
-| Account | `embedding` | 混合 | 仅 ROOT 可操作。凭据、重试、并发、回切和熔断支持动态更新；模型身份、向量空间字段、`text_source` 和 `max_input_tokens` 仅建账时指定。 |
-| Account | `vectordb` | 仅创建时 | 仅 ROOT 可在创建 Account 时设置，且仅支持远端后端 `http`、`volcengine`、`vikingdb`；远端集合与索引需提前预建。 |
+| 集群 | `agent_evolution` | 动态 | 仅 ROOT 可更新，用作集群默认值。 |
+| 账号 | `feishu`、`agent_evolution` | 动态 | ROOT 或本账号 ADMIN 可更新。账号未配 `feishu` 时使用集群配置；已配时仅 `domain` 回退集群。 |
+| 账号 | `github`、`acl` | 动态 | ROOT 或本账号 ADMIN 可更新，无集群回退。 |
+| 账号 | `output_language_override`、`memory.extraction_enabled` | 动态 | ROOT 或本账号 ADMIN 可更新。未设或 `null` 使用集群默认；语言显式设为 `""` 表示强制自动检测。 |
+| 账号 | `vlm`、`query_planner` | 动态 | 仅 ROOT 可读写。需提供 `model` 与非空 `credentials`，`timeout` 可选。Query Planner 解析顺序：账号 `query_planner` → 账号 `vlm` → 集群 `query_planner` → 集群 `vlm`。 |
+| 账号 | `parser_api.api_key` | 动态 | 仅 ROOT 可读写。配置后外部解析仅使用该账号凭据，远端鉴权失败时不回退集群密钥。 |
+| 账号 | `embedding` | 混合 | 仅 ROOT 可操作。凭据、重试、并发、回切和熔断支持动态更新；模型身份、向量空间字段、`text_source` 和 `max_input_tokens` 仅创建账号时指定。 |
+| 账号 | `vectordb` | 仅创建时 | 仅 ROOT 可在创建账号时设置，且仅支持远端后端 `http`、`volcengine`、`vikingdb`；远端集合与索引需提前预建。 |
 
 PATCH 请求将变更包在 `{"settings": {...}}` 中，采用三态语义：省略字段保持不变、具体值写入或替换、`null` 清除该作用域的覆盖。对象递归合并，数组整体替换。接口契约见 [管理与访问控制 API](../api/admin-and-acl.md)。
 
@@ -84,7 +84,7 @@ PATCH 请求将变更包在 `{"settings": {...}}` 中，采用三态语义：省
 }
 ```
 
-下文各节的示例均为配置片段，应合并到同一份 `ov.conf` 中，不要整文件覆盖。为兼容版本升级，`ov.conf` 和账户持久化配置会忽略未知字段并在启动时输出 WARNING 列出未被采用的字段；**`gateway` 段除外**，该段出现未知字段会直接校验失败。
+下文各节的示例均为配置片段，应合并到同一份 `ov.conf` 中，不要整文件覆盖。为兼容版本升级，`ov.conf` 和账号持久化配置会忽略未知字段并在启动时输出 WARNING 列出未被采用的字段；**`gateway` 段除外**，该段出现未知字段会直接校验失败。
 
 ## 顶层配置
 
@@ -93,7 +93,7 @@ PATCH 请求将变更包在 `{"settings": {...}}` 中，采用三态语义：省
 | `service_name` | string | `"openviking-server"` | 部署名称，隔离协调状态、关系型表数据和 Redis 命名空间；OTel 未单独配置时继承该值 |
 | `default_account` | string | `"default"` | 服务上下文默认账号 |
 | `default_user` | string | `"default"` | 服务上下文默认用户 |
-| `enable_default_resources` | boolean | `true` | 补齐缺省本地 Embedding/VectorDB 并预置默认 Account 目录。关闭后 `api_key` 模式可在无集群资源时启动（`dev` 与 `trusted` 仍要求集群模型和向量库有效） |
+| `enable_default_resources` | boolean | `true` | 补齐缺省本地 Embedding/VectorDB 并预置默认账号目录。关闭后 `api_key` 模式可在无集群资源时启动（`dev` 与 `trusted` 仍要求集群模型和向量库有效） |
 | `output_language_override` | string | `""` | 强制摘要与记忆输出语言；空字符串表示自动识别 |
 | `allow_private_networks` | boolean | `false` | 允许抓取私网 URL（回环、链路本地、组播、保留地址和云元数据地址始终拒绝） |
 | `embedding` | object | 内置 `local` Dense 模型 | 向量化配置，默认使用 `local` / `bge-small-zh-v1.5-f16` |
@@ -124,7 +124,7 @@ PATCH 请求将变更包在 `{"settings": {...}}` 中，采用三态语义：省
 | `gateway` | object | 未启用 | 内嵌 OpenViking 网关；未知字段会报错，见[网关配置](./gateway.md) |
 | `prompts` | object | 内置模板 | 自定义 Prompt 模板目录；见[Prompt 定制](../../guides/features/prompts.md) |
 | `ingest` | object | 内置默认值 | 本地对话日志导入；见[日志导入](../../guides/agents/log-ingestion.md) |
-| `runtime_config` | object | `{"source":"file"}` | 动态 Cluster/Account 配置的持久化源 |
+| `runtime_config` | object | `{"source":"file"}` | 动态集群与账号配置的持久化源 |
 
 `auto_generate_l0`、`auto_generate_l1`、`default_search_mode` 和 `default_search_limit` 为已弃用的兼容字段，加载时不报错但无运行时效果。
 
@@ -395,7 +395,7 @@ API 型 `embedding`、`vlm`、`query_planner` 和 `rerank` 复用部分字段名
 | `max_concurrent` | integer | `32` | 语义 LLM 调用最大并发数 |
 | `max_retries` | integer | `3` | 瞬态错误最大重试次数（`0` 关闭） |
 | `timeout` | float（`> 0`，秒） | `600.0` | 单次 HTTP 请求超时 |
-| `keepalive_expiry` | float（`>= 0`，秒） | SDK 默认 | OpenAI 兼容客户端空闲连接寿命（`0` 关闭复用） |
+| `keepalive_expiry` | float（`>= 0`，秒） | SDK 默认 | OpenAI 兼容客户端空闲连接保活时间（`0` 关闭复用） |
 | `extra_headers` | object | `{}` | 自定义请求头（如 OpenRouter `HTTP-Referer`、OpenCode Go `x-opencode-session`） |
 | `extra_request_body` | object | `{}` | 附加 JSON 请求体字段（如 Ollama `{"think": false}`）；Anthropic LiteLLM 路由会拒绝控制类与调用方自有字段 |
 | `credentials` | array | `[]` | 有序主备凭据列表（可覆盖 `provider`、`model`、`api_key`、`api_base`、`api_version`、`extra_headers`、`extra_request_body`、`reasoning_effort`、`keepalive_expiry`） |
@@ -521,7 +521,7 @@ API 型 `embedding`、`vlm`、`query_planner` 和 `rerank` 复用部分字段名
 
 ### `query_planner`
 
-可选轻量模型，用于 `search()` 意图分析、查询扩展和召回摘要改写。配置结构与 `vlm` 相同（支持 `credentials` 且 `temperature` 默认 `null`）。未配置或为空时回退至 `vlm`；`auto` 模式的召回改写需要配置集群级 `query_planner` 或 Account 级 `query_planner`/`vlm` 覆盖。
+可选轻量模型，用于 `search()` 意图分析、查询扩展和召回摘要改写。配置结构与 `vlm` 相同（支持 `credentials` 且 `temperature` 默认 `null`）。未配置或为空时回退至 `vlm`；`auto` 模式的召回改写需要配置集群级 `query_planner` 或账号级 `query_planner`/`vlm` 覆盖。
 
 使用本地 Ollama 模型（`ollama pull guoxuter/ov_intent_analysis_sft:v7_q8`，亦兼容 `v4_q8`）时，OpenViking 会自动匹配内置专用 Prompt，无需手动覆盖 `prompts.templates_dir`：
 
@@ -580,7 +580,7 @@ Compiled Rule（Beta）的专用模型与生命周期配置，详见 [规则（B
 | 字段 | 类型 / 可选值 | 默认值 | 作用 |
 |---|---|---|---|
 | `jev_rule_matcher` | object / `null` | `null` | 用于 Scenario 过滤和 Rule 适用性判断的 Jev System One Noul 模型（独立于 `rerank`） |
-| `compiler` | VLM 配置 / `null` | `null` | 专用 Rule Compiler，未设时回退账户 VLM；编译强制以 `thinking=true` 调用，需模型支持思考模式 |
+| `compiler` | VLM 配置 / `null` | `null` | 专用 Rule Compiler，未设时回退账号 VLM；编译强制以 `thinking=true` 调用，需模型支持思考模式 |
 | `compiler_context_window` | `0` 或 integer `>= 2048` | `0` | Compiler 上下文窗口（`0` 自动探测） |
 | `scenario_irrelevance_threshold` | number（`0.5`–`1.0`） | `0.9` | Scenario 无关概率达到该值时跳过 |
 | `archived_retention_days` | integer（`>= 1`） | `30` | 已归档 Rule 物理删除前的保留天数 |
@@ -685,7 +685,7 @@ VikingDB/Volcengine 全文 Grep 写入 `content` 文本字段用于 BM25 召回�
 | `vectordb` | object | 本地存储 | 向量数据库后端 |
 | `task_store` | object | `{"provider":"file"}` | 持久化 Task/Work 存储（`file`、`sqlite`、`mysql`、`postgres`） |
 | `compile_store` | object | `{"provider":"file"}` | Compile 配置与运行历史存储（`file`、`sqlite`、`mysql`、`postgres`） |
-| `watch_store` | object | `{"provider":"file"}` | Watch 元数据与运行占用存储（`file`、`sqlite`、`mysql`、`postgres`） |
+| `watch_store` | object | `{"provider":"file"}` | Watch 元数据与运行租约状态存储（`file`、`sqlite`、`mysql`、`postgres`） |
 
 ### `storage.agfs`（RAGFS）
 
@@ -814,10 +814,10 @@ openviking-server --config ov.conf --roles scheduler
 
 - **通用路由**：所有节点均注册 `/health`、`/ready` 及需鉴权的 `/api/v1/system/status`、`/api/v1/system/wait`、`/api/v1/system/consistency`（`/metrics` 按配置开启）。其余业务路由、MCP 与 `--with-bot` 均要求 `api` 角色。
 - **同进程约束**：
-  - 启用 OAuth 或内嵌网关（`gateway.enabled: true`）时，要求**三个角色同进程部署**，以保证 Account/User 删除完整。
+  - 启用 OAuth 或内嵌网关（`gateway.enabled: true`）时，要求**三个角色同进程部署**，以保证账号与用户删除完整。
   - 使用内置 VikingBot 运行 Skill Compile 要求 `api` 与 `queue_worker` 同进程；拆分角色时，两端需配置 `compile_api.base_url` 指向共享 Compile Runtime。
   - 多进程部署要求使用共享存储；本地存储带独占进程锁。`scheduler` 按模块独立协调，无全局统一 leader。
-- **启停顺序**：启动依次准备存储与账户能力、恢复任务、激活角色。收到 `SIGINT`/`SIGTERM` 时先停生产者、排空消费者和写入、再关闭依赖（排空失败会保留依赖，退出脚本须等待清理完成）。嵌入式 Core 按 `initialize()` → 依赖接线 → `recover()` → `start_background()` 执行，lifespan 启停须在同一 task 内完成。
+- **启停顺序**：启动依次准备存储与账号能力、恢复任务、激活角色。收到 `SIGINT`/`SIGTERM` 时先停生产者、排空消费者和写入、再关闭依赖（排空失败会保留依赖，退出脚本须等待清理完成）。嵌入式 Core 按 `initialize()` → 依赖装配 → `recover()` → `start_background()` 执行，lifespan 启停须在同一 task 内完成。
 
 ### `server.account_store`
 
@@ -852,7 +852,7 @@ MySQL 和 PostgreSQL 账号存储默认使用 `credential_storage: "hash"`（带
 
 ### `runtime_config`
 
-顶层段（与 `server` 并列），决定动态 Cluster/Account 设置的持久化源：
+顶层段（与 `server` 并列），决定动态集群与账号配置的持久化源：
 
 | 字段 | 默认值 | 作用 |
 |---|---|---|
@@ -860,7 +860,7 @@ MySQL 和 PostgreSQL 账号存储默认使用 `credential_storage: "hash"`（带
 | `module` | `null` | 用于注册自定义配置源的可选 Python 模块名 |
 | `params` | `{}` | 传给自定义源工厂的参数 |
 
-配置管理器每 30 秒轮询 Cluster 与已缓存 Account 配置，24 小时未访问的 Account 会从缓存逐出。
+配置管理器每 30 秒轮询集群与已缓存账号配置，24 小时未访问的账号会从缓存逐出。
 
 ## 记忆、自动提交与分布式到期
 
@@ -902,7 +902,7 @@ MySQL 和 PostgreSQL 账号存储默认使用 `credential_storage: "hash"`（带
 | `shard_count` | integer（`1`–`512`） | `128` | 逻辑分片数，同命名空间所有节点必须一致 |
 | `session_consumer_concurrency` | integer（`>= 1`） | `8` | 每个 `queue_worker` 的会话到期回调并发数 |
 | `request_budget_seconds` | number | `5` | 单次到期存储操作总预算（须短于 owner 续租间隔） |
-| `max_inflight_requests` | integer | `128` | 到期存储最大在途并发请求数 |
+| `max_inflight_requests` | integer | `128` | 到期存储最大并发进行中请求数 |
 
 ## 队列 Worker、解析器与外部服务
 
@@ -932,7 +932,7 @@ MySQL 和 PostgreSQL 账号存储默认使用 `credential_storage: "hash"`（带
 
 ### `parser_api`、`compile_api` 与 `bot.compile`
 
-- **`parser_api`**（外部 Understanding 解析 API）：`enable`（`false`）、`extensions`（`[]`，小写无前导点）、`host`（启用时必填）、`api_key`（集群回退密钥；多租户部署请为各 Account 配置 `settings.parser_api.api_key`）、`enable_feishu_url`（`false`）、`enable_resumable_upload`（`false`）、`upload_simple_max_bytes`（`536870912`）、`upload_part_size_bytes`（`8388608`）、`http_timeout_seconds`（`10.0`）、`response_timeout_seconds`（`1800`）、`poll_interval_ms`（`3000`）。配置 `OV_RESOURCE_ID`（或 `server.ttl_adapter.config.resource_id`）时附带 `X-OpenViking-Resource-Id`。
+- **`parser_api`**（外部 Understanding 解析 API）：`enable`（`false`）、`extensions`（`[]`，小写无前导点）、`host`（启用时必填）、`api_key`（集群回退密钥；多租户部署请为各账号配置 `settings.parser_api.api_key`）、`enable_feishu_url`（`false`）、`enable_resumable_upload`（`false`）、`upload_simple_max_bytes`（`536870912`）、`upload_part_size_bytes`（`8388608`）、`http_timeout_seconds`（`10.0`）、`response_timeout_seconds`（`1800`）、`poll_interval_ms`（`3000`）。配置 `OV_RESOURCE_ID`（或 `server.ttl_adapter.config.resource_id`）时附带 `X-OpenViking-Resource-Id`。
 - **`compile_api`**（外部 Compile 服务）：`base_url`（`""`，非空即启用）、`gateway_token`（`""`，配置后发送 `X-Gateway-Token`）、`http_timeout_seconds`（`10`）、`poll_interval_ms`（`30000`）。
 - **`bot.compile`**（内置 VikingBot 资源编译并发）：`map_concurrency`、`shuffle_concurrency`、`reduce_concurrency`（默认继承 `vlm.max_concurrent`，正整数）、`shuffle_batch_size`（默认 `4`，正整数且不可为 `null`）。所有编译任务共享 `vlm.max_concurrent` 上限。
 
@@ -989,13 +989,13 @@ MySQL 和 PostgreSQL 账号存储默认使用 `credential_storage: "hash"`（带
 
 | 现象 | 排查项 |
 |---|---|
-| `Invalid API key` | 核对 `api_key`、`api_base`、账户权限及 `${NAME}` 环境变量是否已导出 |
+| `Invalid API key` | 核对 `api_key`、`api_base`、账号权限及 `${NAME}` 环境变量是否已导出 |
 | `Vector dimension mismatch` | 确保 `embedding.*.dimension`、`storage.vectordb.dimension` 与模型输出及已有集合一致 |
 | `VLM request timeout` | 检查网络连通性，调高 `vlm.timeout`、适度增加 `vlm.max_retries`，或批量导入时降低 `vlm.max_concurrent` |
 | `Rate limit exceeded`（`429`） | 先降低 `embedding.max_concurrent` / `vlm.max_concurrent`，保留较小 `max_retries`（或设 `0` 快速失败），必要时提升配额 |
 | PostgreSQL PathLock 异常 | 检查 native binding（`ragfs/postgres`）、各节点是否导出 `postgres_dsn_env`、UTF8 编码、角色权限与一致的 `service_name` |
 
-## 相关页面
+## 相关文档
 
 - [客户端配置（`ovcli.conf`）](./client.md)
 - [网关配置](./gateway.md)

@@ -86,10 +86,10 @@ client.close()
 
 局部提交沿用分支上一次快照作为基础，范围外文件保持原版本。删除文件后，必须在下次 `paths` 中包含被删除 URI 或其父目录——从 `paths` 中省去该 URI 会漏记删除。
 
-非 ROOT 的显式路径提交按运行时 PathLock Provider 选择锁模式：
+非 ROOT 的显式路径提交按运行时 PathLock 提供方（Provider）选择锁模式：
 - **现存文件 / 目录**：申请 `Exact` 或 `Tree` 锁。
-- **缺失路径**：Filesystem PathLock 跳过该目标加锁（避免为存锁文件而创建业务目录），逻辑路径 Provider（Redis / SQLite / PostgreSQL / memory）申请 `Tree` 锁。
-- 快照并非任意并发 I/O 的全局原子视图——如需确定性检查点，先完成目标范围内的写入再提交。详见[可靠性与事务](../../concepts/reliability.md)及[服务端配置](../../reference/config/server.md)。
+- **缺失路径**：Filesystem PathLock 跳过该目标加锁（避免为存锁文件而创建业务目录），逻辑路径提供方（Redis / SQLite / PostgreSQL / memory）申请 `Tree` 锁。
+- 快照并非任意并发 I/O 的全局原子视图——如需内容一致的快照检查点，先完成目标范围内的写入再提交。详见[可靠性与事务](../../concepts/reliability.md)及[服务端配置](../../reference/config/server.md)。
 
 ### 正向提交恢复（Forward-Commit Restore）
 
@@ -101,7 +101,7 @@ client.close()
 
 ## 使用 `.ovgitignore` 排除文件
 
-账号根目录下的 `.ovgitignore`（UTF-8 文本，上限 64 KiB）用于按账号相对路径（如 `*.log`、`build/`、`/cache/**`）排除无需纳入 `commit` 快照的文件，并与系统内置剪枝（`_system`、`tasks`、向量索引派生文件等）叠加生效。
+账号根目录下的 `.ovgitignore`（UTF-8 文本，上限 64 KiB）用于按账号相对路径（如 `*.log`、`build/`、`/cache/**`）排除无需纳入 `commit` 快照的文件，并与系统内置排除规则（`_system`、`tasks`、向量索引派生文件等）叠加生效。
 
 规则与限制：
 - `.ovgitignore` 自身**永远不会被排除**（确保规则变更可追溯），也不会进入向量索引。
@@ -132,13 +132,13 @@ Python SDK 对应方法为 `client.snapshot.set_gitignore(content=...)`、`get_g
 
 - `git.snapshot.gc.enabled` 默认为 `true`，宽限期 `grace_seconds` 默认 `3600`（最低 `600`）。
 - 使用 S3 时，物理回收要求存储桶**从未启用版本控制**（启动时通过 `GetBucketVersioning` 探测）。写入节点会刷新超过 300 秒的复用对象，因此在开启版本控制的桶上即使关闭本地 GC 仍可能产生新版本。
-- 多实例共享对象存储时，可使用 `git.snapshot.gc.scheduler: "expiry"`，要求各实例时钟同步、宽限期与 expiry 命名空间/共享缓存一致，且需先升级所有 expiry publisher 和 queue worker。
+- 多实例共享对象存储时，可使用 `git.snapshot.gc.scheduler: "expiry"`，要求各实例时钟同步、宽限期与 expiry 命名空间/共享缓存一致，且需先升级所有过期事件发布节点（expiry publisher）与队列工作节点（queue worker）。
 
 ### 按路径查询的日志索引（`git.snapshot.log`）
 
 `git.snapshot.log` 用于加速 `snapshot/log?paths=...` 查询，不影响快照提交内容或响应结构：
 
-| Provider | 适用场景 | 配置要点 |
+| 提供方（Provider） | 适用场景 | 配置要点 |
 | --- | --- | --- |
 | `sqlite` | 单机（默认） | 默认存于 `{storage.workspace}/_system/snapshot/log/snapshot_log.db`，可用绝对路径 `sqlite.path` 覆盖 |
 | `mysql` | 多实例 | 先执行 `openviking/service/sql/snapshot_log_mysql_init.sql` 建表，授予 `snapshot_log`、`snapshot_commit`、`snapshot_log_generation` 权限并配置 `OPENVIKING_SNAPSHOT_LOG_DSN` |
@@ -169,7 +169,7 @@ PostgreSQL 路径索引配置示例（`ov.conf`）：
 多实例运行注意点：
 - 索引记录与追加锁均按顶层 `service_name`（1–64 个 ASCII 字母/数字/`.`/`_`/`-`）隔离，多个部署可安全共享同一数据库。
 - 服务启动时不自动建表或迁移；若数据库不可用或缺少表，该实例会禁用索引并回退到最多 1,000 个候选提交的扫描（恢复数据库后需重启实例）。
-- PostgreSQL 驱动内建于 Rust binding，无需额外 PG 扩展或 Python extra；`operation_timeout_ms` 同时配置 `statement_timeout`/`lock_timeout`，索引支持最长 128 字节分支名与 2,048 字节路径，追加超时会触发后台尽力回填。
+- PostgreSQL 驱动已内置于 Rust 扩展绑定中，无需额外安装 PostgreSQL 扩展或 Python 可选依赖；`operation_timeout_ms` 会同时配置 `statement_timeout` 与 `lock_timeout`；索引支持最长 128 字节的分支名与 2,048 字节的路径，追加索引超时后会转入后台异步回填。
 
 ## 相关文档
 

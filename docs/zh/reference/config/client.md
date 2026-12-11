@@ -8,7 +8,7 @@ description: 客户端配置文件（ovcli.conf）、Agent 记忆插件配置、
 
 采用共享配置加载器的 Agent 记忆插件也会读取 `ovcli.conf` 中的 `plugin` 段、仓库级工作区配置文件以及 `OPENVIKING_*` 环境变量，以控制召回、会话捕获和诊断。各宿主支持范围见[Agent 集成](../../guides/agents/overview.md)。
 
-可使用 `ov config` 管理 CLI 连接配置，使用 `ov config show` 查看脱敏后的当前配置。编辑或重命名配置时会保留 `plugin` 等额外顶层字段；切换配置时，若目标配置未定义 `plugin`，则保留当前 active 文件中已有的插件配置。多环境管理与环境变量优先级详见[CLI 配置与多环境管理](../cli/cli-config.md)。
+可使用 `ov config` 管理 CLI 连接配置，使用 `ov config show` 查看脱敏后的当前配置。编辑或重命名配置时会保留 `plugin` 等额外顶层字段；切换配置时，若目标配置未定义 `plugin`，则保留当前生效文件中已有的插件配置。多环境管理与环境变量优先级详见[CLI 配置与多环境管理](../cli/cli-config.md)。
 
 默认路径：
 
@@ -65,7 +65,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 | `actor_peer_id` | string / `null` | `null` | 默认 Actor Peer 标识头（`X-OpenViking-Actor-Peer`） |
 | `agent_id` | string / `null` | `null` | 旧版兼容别名；新配置请用 `actor_peer_id`，不可同时设置 |
 | `extra_headers` | object / `null` | `null` | 每个请求附加的自定义 HTTP 请求头（兼容旧别名 `extra_header`） |
-| `gateway_token` | string / `null` | `null` | 网关挑战重试时发送的 `X-Gateway-Token` |
+| `gateway_token` | string / `null` | `null` | 网关鉴权挑战重试时发送的 `X-Gateway-Token` |
 | `auth_mode` | `"api_key"`、`"ldap"`、`"oidc"` / `null` | `null` | 可选客户端认证模式 |
 | `ldap_username` | string / `null` | `null` | LDAP 认证用户名 |
 | `ldap_password` | string / `null` | `null` | LDAP 认证密码 |
@@ -80,7 +80,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 | 同时配置 `api_key` 和 `root_api_key` | 使用 `api_key` | 使用 `root_api_key` |
 | 均未配置 | 仅适用于未鉴权的本地 `dev` 服务 | 不可用 |
 
-[服务端配置](./server.md) 中的 `server.root_api_key` 是服务端校验的根凭证；CLI 管理该服务时，`ovcli.conf` 中的 `root_api_key` 须与之保持一致。
+[服务端配置](./server.md) 中的 `server.root_api_key` 是服务端校验的根凭据；CLI 管理该服务时，`ovcli.conf` 中的 `root_api_key` 须与之保持一致。
 
 ## 命令行为
 
@@ -177,7 +177,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 | `ov.conf` 宿主段 | 旧部署兼容层 |
 | 内置默认值 | 兜底默认 |
 
-高层标量覆盖低层；列表跨层取并集，若首元素为 `"!reset"` 则清空低层贡献（例如 `["!reset", "*/scratch/*"]`）。注册表文件不通过命令写入，可按 `ov-memory-doctor` 打印的路径手工创建，使用相同 schema（`version: 1`）。
+高层标量覆盖低层；列表跨层取并集，若首元素为 `"!reset"` 则清空低层配置项（例如 `["!reset", "*/scratch/*"]`）。注册表文件不通过命令写入，可按 `ov-memory-doctor` 打印的路径手工创建，使用相同 schema（`version: 1`）。
 
 ### Schema
 
@@ -208,7 +208,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 | `usage.view` / `usage.output` | string | Codex OV-Usage 摘要栏：`summary` / `expanded` / `off` 及 `auto` / `terminal` / `desktop` |
 | `labels` | object | 供人阅读的元数据，插件不读取 |
 
-越界数值会被夹紧至最近边界并告警，无法识别的枚举值与未知键会被忽略。
+越界数值会被限制到最近边界并告警，无法识别的枚举值与未知键会被忽略。
 
 ### 工作区 Peer
 
@@ -226,7 +226,7 @@ peer 是用户空间下的路径前缀——`viking://user/<you>/peers/<peer>/me
 {"version": 1, "peer": {"id": "my-project"}}
 ```
 
-若无更高优先级的 peer 设置或嵌套工作区覆盖，无论该目录是否为 Git 仓库，其下及子目录捕获的记忆均写入 peer `my-project`。该 ID 与路径无关，移动目录、改名或换机后仍保持一致；连接同一服务端、同一账户和用户的多个目录填写相同 `peer.id` 即可有意共享记忆。
+若无更高优先级的 peer 设置或嵌套工作区覆盖，无论该目录是否为 Git 仓库，其下及子目录捕获的记忆均写入 peer `my-project`。该 ID 与路径无关，移动目录、改名或换机后仍保持一致；连接同一服务端、同一账号和用户的多个目录填写相同 `peer.id` 即可有意共享记忆。
 
 其他设置方式（优先级从高到低）：
 
@@ -242,15 +242,15 @@ peer 是用户空间下的路径前缀——`viking://user/<you>/peers/<peer>/me
 | `"git"` | 默认值。归一化后的 `origin` URL，否则取仓库根路径，等价于 `["{git_remote}", "{git_root}"]`。仓库外不发送任何 peer，也不加前缀。 |
 | `"cwd"` | 工作目录中所有非字母数字字符替换为 `-`，与早期版本逐字节一致 |
 | `"none"` | 不发送任何 peer（等同于 `OPENVIKING_WORKSPACE_PEER=0`） |
-| 模板 / 模板列表 | 如 `"git-{git_remote}"` 或 `["{git_remote}", "team-{dir}"]`，按顺序尝试，变量为空时落向下一项 |
+| 模板 / 模板列表 | 如 `"git-{git_remote}"` 或 `["{git_remote}", "team-{dir}"]`，按顺序尝试，变量为空时顺延至下一项 |
 
 | 变量 | 取值 | 何时为空 |
 |---|---|---|
 | `{git_remote}` | 归一化后的 `origin`，形如 `github.com-org-repo` | 不在 Git 仓库中，或仓库没有 `origin` |
 | `{git_root}` | 仓库根路径，所有非字母数字字符替换为 `-` | 不在 Git 仓库中（子目录放 `.openviking/config.json` 仍保持仓库根路径） |
-| `{cwd}` | 工作目录路径，所有非字母数字字符替换为 `-` | 从不为空——且不在任何默认链中，仅显式要求时使用 |
+| `{cwd}` | 工作目录路径，所有非字母数字字符替换为 `-` | 不会为空，但不在任何默认推导链中，仅显式指定时使用 |
 | `{dir}` | 工作区根目录名（仓库根或包含 `.openviking/config.json` 的目录） | 目录不是工作区 |
-| `{harness}` | 当前 Agent 名称（`claude-code`、`codebuddy`、`codex`、`dsh`、`opencode`、`pi`、`cursor`、`trae`、`trae-cn`、`zcode`、`qoder`、`copilot`、`antigravity`） | 从不为空——但 MCP 代理不参与推导，纯代理读路径无法解析该变量 |
+| `{harness}` | 当前 Agent 名称（`claude-code`、`codebuddy`、`codex`、`dsh`、`opencode`、`pi`、`cursor`、`trae`、`trae-cn`、`zcode`、`qoder`、`copilot`、`antigravity`） | 不会为空，但 MCP 代理不参与推导，纯代理读路径无法解析该变量 |
 
 推导过程直接读取 Git 元数据文件（不依赖 `PATH` 中的 `git` 命令），将同一仓库的 SSH 与 HTTPS 地址归一化为同一标识，且不会把 URL 中的内嵌 token 带入 peer ID。
 

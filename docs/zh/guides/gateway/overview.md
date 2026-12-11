@@ -21,7 +21,7 @@ OpenViking 网关是一个模型 API 代理：只要客户端允许修改 Base U
 ## 适合谁 {#who-it-is-for}
 
 - **适合**：无法安装插件或 MCP 的客户端（聊天应用、SDK 脚本、低代码平台、自研应用），以及希望在 Studio 集中管理服务商、密钥与记忆策略的团队。
-- **不适用**：直接用订阅账号登录的客户端（可改用[订阅反代上游](studio-management.md#import-and-custom-upstreams)，例如 Codex 通过 [CLIProxyAPI](connect-clients.md#codex-cli) 使用 ChatGPT 订阅），以及 Cursor、TRAE 这类由厂商服务器发起模型请求的客户端。
+- **不适用**：直接用订阅账号登录的客户端（可改用[订阅反向代理上游](studio-management.md#import-and-custom-upstreams)，例如 Codex 通过 [CLIProxyAPI](connect-clients.md#codex-cli) 使用 ChatGPT 订阅），以及 Cursor、TRAE 这类由厂商服务器发起模型请求的客户端。
 
 网关支持三种模型 API：**Anthropic Messages**、**OpenAI Chat Completions** 和 **OpenAI Responses**（要求每次请求携带完整历史，见[客户端要求](connect-clients.md#client-requirements)）。请求以何种 API 进来，就以同一种 API 转发，不做协议转换。
 
@@ -31,10 +31,10 @@ OpenViking 网关是一个模型 API 代理：只要客户端允许修改 Base U
 
 | 术语 | 含义 |
 | --- | --- |
-| **上游** | 网关转发请求的模型服务地址及凭证；每个上游只使用三种 API 中的一种。见[上游](studio-management.md#upstreams)。 |
+| **上游** | 网关转发请求的模型服务地址及凭据；每个上游只使用三种 API 中的一种。见[上游](studio-management.md#upstreams)。 |
 | **上下文配置** | 命名的记忆策略（召回预算、保存与提交规则、压缩、OpenViking 工具、密钥封存）；每把网关密钥绑定一份。见[上下文配置](studio-management.md#context-profiles)。 |
-| **网关密钥** | 代替服务商 API Key 的客户端凭证（`ovgw_…`），绑定一位 OpenViking 用户、一份上下文配置和一组上游。见[网关密钥](studio-management.md#gateway-keys)。 |
-| **OpenViking API 密钥** | 你的 OpenViking 用户密钥，用于登录 Studio 并决定读写记忆时的账号与用户身份。 |
+| **网关密钥** | 代替服务商 API Key 的客户端凭据（`ovgw_…`），绑定一位 OpenViking 用户、一份上下文配置和一组上游。见[网关密钥](studio-management.md#gateway-keys)。 |
+| **OpenViking API Key** | 你的 OpenViking 用户密钥，用于登录 Studio 并决定读写记忆时的账号与用户身份。 |
 | **网关管理密钥** | 可选的部署级密钥（`ovgm_…`）；设置后，只有携带它的请求才能修改上游与上下文配置。见[网关管理密钥](operations.md#gateway-management-key)。 |
 | **对话** | 网关视为同一次聊天的请求序列；沿用初始上下文配置和上游，轮次持续写入同一个 OpenViking 会话，直到手动重新同步。 |
 | **召回** | 用新用户消息检索 OpenViking 并将相关记忆附加到该消息末尾。 |
@@ -47,23 +47,23 @@ OpenViking 网关是一个模型 API 代理：只要客户端允许修改 Base U
 ![OpenViking 网关的嵌入与独立两种架构](/gateway/architecture.zh.svg)
 
 - **运行形态**：既可**嵌入** `openviking-server` 同端口运行（默认 `http://127.0.0.1:1933/gateway`），也可通过 `openviking-gateway` **独立**运行（默认 `http://127.0.0.1:1935/gateway`），对接任意开源或 OpenViking Cloud 服务。两种形态所有路径均位于 `/gateway` 下。
-- **与 OpenViking 的关系**：仅通过用户本人的 OpenViking API 密钥调用 OpenViking 公开 HTTP 接口，向量化与记忆提取在 OpenViking 中完成。
+- **与 OpenViking 的关系**：仅通过用户本人的 OpenViking API Key 调用 OpenViking 公开 HTTP 接口，向量化与记忆提取在 OpenViking 中完成。
 - **数据存放**：会话和记忆正本在 OpenViking；网关配置、回放状态与日志默认存在本地两个 SQLite 文件，多副本部署改用共享 Redis。
 - **故障表现**：OpenViking 不可用时，模型调用照常转发（不带记忆），漏保存的轮次在恢复后的下一轮结束时补写；网关本身不可用时，经由它的模型请求全部失败。
 
 模型 API 无状态，客户端每轮重发完整历史。网关按固定五步处理每个请求：
 
-![一轮对话经由 OpenViking 网关的处理流程：识别、原样放回、召回、转发、保存](/gateway/one-turn.zh.svg)
+![一轮对话经由 OpenViking 网关的处理流程：识别、原样回填、召回、转发、保存](/gateway/one-turn.zh.svg)
 
 | 步骤 | 网关做什么 |
 | --- | --- |
 | **识别** | 通过会话请求头或历史回复匹配所属对话，并区分请求类型（新消息、工具步骤、辅助请求、子 Agent、Token 计数、直接转发）。 |
-| **原样放回** | 将先前轮次注入的记忆块和 OpenViking 工具往返逐字节放回原消息位置。 |
-| **召回** | 仅对新用户消息检索 OpenViking 并附加结果；新对话同时附带开头上下文。 |
+| **原样回填** | 将先前轮次注入的记忆块和 OpenViking 工具调用与结果逐字节原样回填到原消息位置。 |
+| **召回** | 仅对新用户消息检索 OpenViking 并附加结果；新对话同时附带会话初始上下文。 |
 | **转发** | 按原协议转发至匹配的上游。 |
 | **保存** | 结束本轮的回复完成后，立即将本轮写入对话对应的 OpenViking 会话（`gateway-…`）。 |
 
-### 召回与对话开头内容 {#recall-and-opening-context}
+### 召回与会话初始上下文 {#recall-and-opening-context}
 
 收到新用户消息时，网关检索 OpenViking 并在该消息末尾附加 `<openviking-context source="gateway-recall">` 块：
 
@@ -86,11 +86,11 @@ Relevant memory from OpenViking. It is this user's own saved history (past conve
 - **用户画像**（`profile.md`）与**记忆/技能目录**（启用 `openviking_read` 时提供）：受**开头内容预算**（默认 4,000 Token，技能最多占 1/4）限制。
 - **网关说明**：告知模型启用的网关能力以及数据所属的 OpenViking 服务地址、账号与用户，方便模型在调用本地 `ov` CLI 前先用 `ov status` 和 `ov health` 核对目标库一致。
 
-开头内容在每段对话仅加载一次（客户端自行压缩历史时会重新加载；网关压缩则保留原开头）。
+会话初始上下文在每段对话仅加载一次（客户端自行压缩历史时会重新加载；网关压缩则保留原有会话初始上下文）。
 
-### 原样放回与提示词缓存 {#replay}
+### 原样回填与提示词缓存 {#replay}
 
-客户端历史不含网关注入内容，因此网关记录每次补充的原文并在后续请求逐字节放回。这样做既能保住**服务商提示词缓存前缀**（记忆放在最新用户消息末尾而不改写系统提示词），也能维持 **Claude 思考签名**有效。可在 Studio **概览**页观察**首次调用缓存命中率**验证回放效果。
+客户端历史不含网关注入内容，因此网关记录每次补充的原文并在后续请求逐字节原样回填。这样做既能保住**服务商提示词缓存前缀**（记忆放在最新用户消息末尾而不改写系统提示词），也能维持 **Claude 思考签名**有效。可在 Studio **概览**页观察**首次调用缓存命中率**验证回放效果。
 
 ### 保存与提交对话 {#saving-conversations}
 
@@ -107,7 +107,7 @@ Relevant memory from OpenViking. It is this user's own saved history (past conve
 
 - **召回超时**：每条新用户消息最多等待配置的**超时时间**（默认 2 秒），超时或失败则不带记忆直接转发。
 - **配置改动仅对新对话生效**：进行中的对话固定沿用启动时的上下文配置与上游，以防破坏提示词缓存。
-- **一钥一人**：共用同一把网关密钥的人共享其背后 OpenViking 用户的记忆。请一人一钥；[Peer 请求头](connect-clients.md#peer)只区分同一用户的不同交互对象，不构成访问隔离。
+- **每人一把密钥**：共用同一把网关密钥的人共享其背后 OpenViking 用户的记忆。请确保每人一把密钥；[Peer 请求头](connect-clients.md#peer)只区分同一用户的不同交互对象，不构成访问隔离。
 - **超长会话体积**：网关压缩后客户端仍会发送完整历史，超过 `max_body_bytes`（默认 256 MiB）返回 HTTP 413。
 - **其他接口直通**：非模型接口（如 embeddings）不带记忆，转发至首个匹配的已启用上游（需开启路径拼接）。
 
@@ -118,7 +118,7 @@ OpenViking 也提供原生 [Agent 插件](../agents/overview.md)（Claude Code�
 | 维度 | OpenViking 网关 | Agent 插件 |
 | --- | --- | --- |
 | 适用范围 | 共享代理，支持所有可改 Base URL 和 API Key 的客户端（聊天应用、SDK、编程 Agent）；不支持 Cursor/TRAE。 | 安装在单个 Agent 内，支持 Cursor/TRAE 及厂商订阅登录。 |
-| 模型凭证 | 需要服务商 API Key（或借助 CLIProxyAPI 代理 Codex 的 ChatGPT 订阅）。 | 保留 Agent 原生登录方式，含订阅账号。 |
+| 模型凭据 | 需要服务商 API Key（或借助 CLIProxyAPI 代理 Codex 的 ChatGPT 订阅）。 | 保留 Agent 原生登录方式，含订阅账号。 |
 | 工具与权限 | 网关代为执行 `openviking_*` 工具并展示单行提示，不经客户端逐次审批。 | 由 Agent 执行，展示完整参数/结果并走 Agent 权限确认。 |
 | 项目隔离 | 看不到本地工作目录，需用不同 OpenViking 用户/密钥隔离项目。 | 自动按当前代码仓库标记记忆。 |
 | 团队运维 | 在 Studio 集中管理上游、配置和个人密钥；模型链路多一跳。 | 每台机器分别安装升级；模型调用不依赖 OpenViking 可用性。 |
@@ -127,7 +127,7 @@ OpenViking 也提供原生 [Agent 插件](../agents/overview.md)（Claude Code�
 
 ### 两者同时使用时 {#when-both-are-in-use}
 
-一旦请求包含插件注入块（`<openviking-context>`、`<relevant-memories>`、`<memory-context>`、`<relevant-memory>`）或 `X-OpenViking-Plugin` 请求头，网关会在该对话自动让路——仅转发请求，不再召回、保存或提供工具，避免重复处理；请求日志会标为**检测到 OpenViking 插件**。仅接入 OpenViking MCP（未装插件）的客户端仍享受网关召回与保存，网关只隐藏重复工具。
+一旦请求包含插件注入块（`<openviking-context>`、`<relevant-memories>`、`<memory-context>`、`<relevant-memory>`）或 `X-OpenViking-Plugin` 请求头，网关会在该对话自动退让（直通转发）——仅转发请求，不再召回、保存或提供工具，避免重复处理；请求日志会标为**检测到 OpenViking 插件**。仅接入 OpenViking MCP（未装插件）的客户端仍享受网关召回与保存，网关只隐藏重复工具。
 
 ## 快速上手 {#quickstart}
 
@@ -135,18 +135,18 @@ OpenViking 也提供原生 [Agent 插件](../agents/overview.md)（Claude Code�
 
 ### 本地服务（dev 模式） {#local-server}
 
-本地 dev 模式（绑定 `127.0.0.1`、无 `root_api_key`）免填 OpenViking API 密钥，默认以 `default` 用户运行。
+本地 dev 模式（绑定 `127.0.0.1`、无 `root_api_key`）免填 OpenViking API Key，默认以 `default` 用户运行。
 
 1. 执行 `openviking-server init`，在 **Enable OpenViking Gateway on the same port?** 选 yes（已有配置时选 **Update gateway**，或手动将 `{"gateway": {"enabled": true}}` 合并入 `ov.conf`）。
 2. 启动或重启 `openviking-server`，网关地址为 `http://127.0.0.1:1933/gateway`。
 3. 打开 <http://127.0.0.1:1933/studio/> → **OpenViking 网关**。默认账号尚无上游时，启动会自动导入 `ov.conf` 中可用的 VLM 配置并创建 `default` 上下文配置（导入的 Coding Plan 上游需手动放行）。
 4. 在**概览**页**快速模式**卡片点**一键生成密钥**（或在**密钥**页点**签发密钥**），立即复制 `ovgw_…` 密钥（仅展示一次）。
 
-### 远程服务（API 密钥模式） {#remote-server}
+### 远程服务（API Key 模式） {#remote-server}
 
 1. 在服务端执行 `openviking-server init`，绑定 **Remote (0.0.0.0)** 并开启网关；询问是否允许用户自行配置上游时选 **no** 会生成 `ovgm_…` [网关管理密钥](operations.md#gateway-management-key)并写入 `gateway.management_key`，请妥善保存。（也可由 root 登录 Studio 点**开启网关**。）
 2. 重启服务，网关地址为 `https://ov.example.com/gateway`。
-3. 使用 OpenViking API 密钥（见[认证](../../operate/security/authentication.md)）登录 `https://ov.example.com/studio/`，打开 **OpenViking 网关**。
+3. 使用 OpenViking API Key（见[认证](../../operate/security/authentication.md)）登录 `https://ov.example.com/studio/`，打开 **OpenViking 网关**。
 4. 在**上游**页点**添加上游**（只读时先用管理密钥解锁），选择服务商和协议（下方测试使用 Chat Completions），填入服务商 API Key，保存后点**测试**。
 5. 在**上下文配置**页点**使用推荐设置创建**。
 6. 在**密钥**页签发密钥，绑定配置和上游并复制 `ovgw_…` 密钥。
@@ -176,28 +176,28 @@ curl -s "$GATEWAY_URL/v1/chat/completions" \
 
 ## 安全与数据 {#security-and-data}
 
-每把网关密钥均使用其绑定用户的 OpenViking API 密钥执行检索、保存与工具调用，权限不超出用户本人。开启 `tenancy: key` 时，即便账号和用户 ID 相同，不同 OpenViking 密钥也按独立分区隔离。
+每把网关密钥均使用其绑定用户的 OpenViking API Key 执行检索、保存与工具调用，权限不超出用户本人。开启 `tenancy: key` 时，即便账号和用户 ID 相同，不同 OpenViking 密钥也按独立分区隔离。
 
 ### 网关存储什么 {#what-the-gateway-stores}
 
-默认保存在 `storage_path`（独立默认 `~/.openviking/gateway`，嵌入默认 `<storage.workspace>/gateway`）下的两个 SQLite 数据库，两个存储端口均可改用 Redis（见[网关配置参考](../../reference/config/gateway.md)）：
+默认保存在 `storage_path`（独立默认 `~/.openviking/gateway`，嵌入默认 `<storage.workspace>/gateway`）下的两个 SQLite 数据库，kernel 和 management 两套存储后端均可改用 Redis（见[网关配置参考](../../reference/config/gateway.md)）：
 
 | 存储 | 内容 | 敏感性 |
 | --- | --- | --- |
-| `management.sqlite3`（或 Redis management） | 上游、上下文配置、网关密钥（仅存哈希和短前缀）、存储型请求日志、Responses 路由映射。 | 包含上游 API Key、额外请求头和绑定的 OpenViking API 密钥。 |
-| `kernel.sqlite3`（或 Redis kernel） | 对话回放状态：逐字保存的召回记忆原文、OpenViking 工具往返记录、压缩摘要、恢复的推理内容、保存进度游标、Peer 哈希及空闲提交到期时间与密钥记录 ID（不存原始密钥和待保存对话文本）。 | 包含逐字召回记忆原文，用于精确回放。 |
+| `management.sqlite3`（或 Redis management） | 上游、上下文配置、网关密钥（仅存哈希和短前缀）、存储型请求日志、Responses 路由映射。 | 包含上游 API Key、额外请求头和绑定的 OpenViking API Key。 |
+| `kernel.sqlite3`（或 Redis kernel） | 对话回放状态：逐字保存的召回记忆原文、OpenViking 工具调用与结果记录、压缩摘要、恢复的推理内容、保存进度游标、Peer 哈希及空闲提交到期时间与密钥记录 ID（不存原始密钥和待保存对话文本）。 | 包含逐字召回记忆原文，用于精确回放。 |
 
-请开启 [OpenViking 加密](operations.md#encryption)保护 SQLite 或 Redis 中存储的凭证与状态（使用 Redis 时还应开启 TLS 与 ACL，因索引成员包含原始标识）。
+请开启 [OpenViking 加密](operations.md#encryption)保护 SQLite 或 Redis 中存储的凭据与状态（使用 Redis 时还应开启 TLS 与 ACL，因索引成员包含原始标识）。
 
 ### 请求日志、服务商可见范围与访问控制 {#access-and-logs}
 
 - **仅含元数据的请求日志**：记录请求类型、模型、状态码、上游、对话 ID 哈希、Token/记忆计数、耗时、逐次上游调用元数据、保存状态与异常，**绝不**记录消息正文、记忆原文、工具参数/结果或任何密钥。注意 `stdout` 输出为明文 JSON（含账号与用户 ID），不受存储加密保护。
-- **服务商可见内容**：上游收到完整模型输入，包括网关补充的记忆与 OpenViking 工具结果（除非开启[密钥封存](#seal-secrets)）。转发前会剥离所有 `X-OpenViking-*` 请求头、客户端凭证和 Cookie；响应中的 `X-OpenViking-*` 头也不会透传给客户端。
+- **服务商可见内容**：上游收到完整模型输入，包括网关补充的记忆与 OpenViking 工具结果（除非开启[密钥封存](#seal-secrets)）。转发前会剥离所有 `X-OpenViking-*` 请求头、客户端凭据和 Cookie；响应中的 `X-OpenViking-*` 头也不会透传给客户端。
 - **访问边界**：
   - 账号管理员可为本账号任意用户签发密钥，实质上等同于拥有读取这些用户记忆的权限；当 OpenViking 仅存密钥哈希时，须由用户本人提供其 OpenViking 密钥。
   - 网关管理密钥仅控制上游与上下文配置的修改权限，不能读记忆、查日志或签发密钥。
   - `/gateway/uploads` 和 `/gateway/downloads` 使用查询字符串中的一次性令牌鉴权，反向代理日志应过滤查询字符串。
-  - 仅在网络策略确保只有可信宿主能访问网关、且宿主覆盖请求头时，才开启 `trusted_host_headers: true`（`X-OpenViking-Resource-Id`、`X-OpenViking-Request-Source`）。
+  - 仅在网络策略确保只有可信前置服务能访问网关、且前置服务覆盖请求头时，才开启 `trusted_host_headers: true`（`X-OpenViking-Resource-Id`、`X-OpenViking-Request-Source`）。
 
 完整权限规则见 [网关管理 API](../../reference/api/gateway.md)。
 
@@ -236,19 +236,19 @@ SQLite 每小时清理过期数据，Redis 依靠键 TTL 过期：
 | 用户消息（每轮） | 是 | 仅最新一条用户消息，并附模型提示 |
 | 工具结果与附件块 | 是 | 仅当 `enroll_tool_secrets` 开启时（不附提示） |
 | 助手正文、系统提示词、工具定义 | 是 | 否 |
-| 网关注入的记忆、压缩摘要、OpenViking 工具轮次 | 出站前终扫替换 | 否 |
+| 网关注入的记忆、压缩摘要、OpenViking 工具轮次 | 发往上游前执行最终扫描替换 | 否 |
 | 非 JSON 请求体（上传）、ID、带签名推理、短于 6 字符、`never_mask`、JSON 转义值 | 保持原样 | 否 |
 
 ### 新 Token、工具调用与流式输出 {#new-tokens-and-tools}
 
 - **自动登记**：探测到的新 Token 会以自动名称（如 `github-k3j2m8`）存入 Privacy 的 `auto` 分类（单次封存调用上限 1,024 个新值），网关会提醒模型用 `privacy_upsert` 将非一次性密钥改存到 `credential`（同时删除 `auto` 条目）。撤销误报可执行 `ov privacy delete auto <target> --yes` 并将值加入 `never_mask`（见[安全与隐私](../../concepts/security-and-privacy.md)）。
-- **工具调用启封**：客户端工具参数中的引用在返回客户端前替换为真值；助手正文、网关自身记录、名称包含 `openviking` 的工具以及 `ov privacy` 命令保留引用不启封。已失效的引用保持原样，不报错。
+- **工具调用还原真值（启封）**：客户端工具参数中的引用在返回客户端前替换为真值；助手正文、网关自身记录、名称包含 `openviking` 的工具以及 `ov privacy` 命令保留引用不还原真值。已失效的引用保持原样，不报错。
 - **流式输出**：工具参数不再逐段流式输出，收齐完整参数后再下发；普通正文照常流式返回。
 - **请求日志计数**：仅记录 `secrets_sealed`、`secrets_enrolled`、`secrets_unsealed`、`seal_calls`、`seal_cache_hits`、`seal_ms`，不记录真值或引用。封存结果仅缓存在网关进程内存（每进程上限 64 MiB），单次调用超时 10 秒。
 
-### 失败拒绝与覆盖边界 {#sealing-errors}
+### 异常拦截（Fail-Closed）与覆盖边界 {#sealing-errors}
 
-封存遵循 **Fail-Closed（宁可拒绝、绝不裸发）** 原则：
+密钥封存遵循**异常拦截（Fail-Closed，宁可阻断请求、绝不明文外发）**原则：
 
 | 错误 | 原因与处理 |
 | --- | --- |
@@ -256,7 +256,7 @@ SQLite 每小时清理过期数据，Redis 依靠键 TTL 过期：
 | 400 `secret_seal_invalid_request` | 单段文本超限、压缩或非法 JSON 请求体、旧版 `functions`、不支持的工具接口，或带 `background: true` 的 Responses 请求。 |
 | 502 `secret_unseal_failed` | 回复中工具调用的引用无法解析（流式已开始时作为流错误事件结束）。 |
 
-覆盖边界：用于防止日常使用中密钥意外外发，不能防范恶意模型或不可信本机环境；客户端本地聊天记录仍保留用户输入与启封后的工具参数；无固定格式的值（如自定义数据库密码）需先手动登记一次才会封存。
+覆盖边界：用于防止日常使用中密钥意外外发，不能防范恶意模型或不可信本机环境；客户端本地聊天记录仍保留用户输入与还原真值后的工具参数；无固定格式的值（如自定义数据库密码）需先手动登记一次才会封存。
 
 ## 下一步 {#next-steps}
 

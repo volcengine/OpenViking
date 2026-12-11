@@ -1,12 +1,12 @@
 ---
-description: 查询 OpenViking 网关的配置字段、环境变量、存储后端、上下文配置设置与上游设置。
+description: 查询 OpenViking 网关的配置字段、环境变量、存储后端、上下文配置项与上游设置。
 ---
 
 # OpenViking 网关配置
 
 本参考涵盖嵌入模式（`ov.conf` 中的 `gateway` 段）与独立模式（`gateway.conf`）的全部网关字段、环境变量覆盖规则、上下文配置字段与上游设置。概念说明和 Studio 操作见[网关概览](../../guides/gateway/overview.md)、[Studio 网关管理](../../guides/gateway/studio-management.md)与[网关运维](../../guides/gateway/operations.md)。
 
-## 配置放在哪里 {#configuration-reference}
+## 配置文件与位置 {#configuration-reference}
 
 嵌入网关与独立网关共用绝大部分字段，区别仅在文件位置和初始化命令。仅适用于单一形态的字段在[网关字段](#gateway-fields)的「适用于」列中标明。
 
@@ -40,9 +40,9 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
 | `openviking_keys` | 两者 | `false` | `true`、`false` | 允许客户端直接使用 OpenViking 用户 API Key 访问网关，沿用账号默认上下文配置和全部已启用上游 |
 | `tenancy` | 两者 | `"account"` | `"account"`、`"key"` | 按账号或按密钥隔离 OpenViking 密钥请求；`"key"` 要求 `management_api: false` |
 | `default_upstreams` | 两者 | `{}` | 稳定 ID → [上游设置](#upstream-settings) | 账号尚未存储上游时供 OpenViking 密钥使用的默认上游 |
-| `default_profile` | 两者 | 内置默认值 | [上下文配置设置](#context-profile-settings) | 账号无 `default` 配置时使用；也是嵌入 `dev` 模式初始化写入的配置 |
+| `default_profile` | 两者 | 内置默认值 | [上下文配置项](#context-profile-settings) | 账号无 `default` 配置时使用；也是嵌入 `dev` 模式初始化写入的配置 |
 | `min_server_version` | 两者 | `"0.4.16"` | 版本号 | 独立网关要求的最低 OpenViking Server 版本 |
-| `session_ttl_seconds` | 两者 | `86400`（1 天） | `>= 3600` | 对话闲置过期秒数，亦决定缓存的 OpenViking 密钥与用户记录固定寿命 |
+| `session_ttl_seconds` | 两者 | `86400`（1 天） | `>= 3600` | 对话闲置过期秒数，亦决定缓存的 OpenViking 密钥与用户记录缓存有效期 |
 | `response_ttl_seconds` | 两者 | `2592000`（30 天） | `>= 60` | Responses 响应 ID 与上游映射的保留秒数 |
 | `request_log_sink` | 两者 | `"store"` | `"store"`、`"stdout"`、`"file"` | 请求日志写入存储、逐行刷新 JSON 到 stdout，或写入 `request_log_path` 轮转文件（`"file"` 要求单 worker） |
 | `request_log_path` | 两者 | 空 | 文件路径 | `request_log_sink: "file"` 的目标文件（使用 `"file"` 时必填） |
@@ -54,7 +54,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
 | `log_retention_days` | 两者 | `30` | `>= 1` | 存储中请求日志保留天数（stdout/file 保留由日志采集器管理） |
 | `max_body_bytes` | 两者 | `268435456`（256 MiB） | `>= 1024` | 请求体与上传大小字节上限 |
 | `upstream_timeout_seconds` | 两者 | `600` | `> 0` | 等待上游首包及后续分块的秒数；超时返回 HTTP `504 upstream_timeout` 或流末错误事件 |
-| `prepare_timeout_seconds` | 两者 | `0` | `>= 0` | 补充记忆（会话查询、召回、画像、工具）最长耗时，超时后不带记忆转发并标记 `prepare_timeout`（不计压缩摘要；`0` 不限） |
+| `prepare_timeout_seconds` | 两者 | `0` | `>= 0` | 上下文准备（会话查询、召回、画像、工具）最长耗时，超时后不带记忆转发并标记 `prepare_timeout`（不计压缩摘要；`0` 不限） |
 | `summary_timeout_seconds` | 两者 | `0` | `>= 0` | 单次压缩摘要调用总超时（`0` 沿用 `upstream_timeout_seconds`） |
 | `openviking_budget_seconds` | 两者 | `0` | `>= 0` | 单请求内密钥检查、召回、画像和工具列表的共享截止时间（`0` 各调用用自身超时） |
 | `openviking_breaker_failures` | 两者 | `0` | `>= 0` | 单账号 OpenViking 调用连续无应答达到此次数后熔断（`0` 关闭） |
@@ -176,7 +176,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 
 `add` 追加到内置列表，`remove` 按精确原文删除（未匹配项警告并忽略）。噪声正则建议锚定整条消息（JSON 写作 `"\\A...\\Z"`）以免误裁正文。修改需重启生效。
 
-## 上下文配置设置 {#context-profile-settings}
+## 上下文配置项 {#context-profile-settings}
 
 在 Studio 中：**上下文配置** → 打开配置（管理 API 中称为 `policies`）。**名称**（`name`，默认 `"Default"`）为显示名；**允许客户端覆盖设置**（`client_overrides`，默认 `true`）允许客户端通过 `X-OpenViking-Context` 请求头为新对话覆盖其余设置，但[密钥封存](#profile-seal-secrets)除外。
 
@@ -205,7 +205,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | 超时时间 | `recall_timeout` | `2`（秒） | `(0, 30]` | 召回最长等待时间，超时后不带记忆继续发送 |
 | 检索文本长度 | `query_max_chars` | `8000` | `3`–`32000` | 截取多少字符作为检索查询 |
 | Peer 范围 | `recall_peer_scope` | `"all"` | `"all"`、`"actor"` | `"all"` 优先当前 Peer 且可召回其他 Peer；`"actor"` 仅限用户级记忆与当前请求 Peer |
-| 按分类限量 | `quotas` | `{}`（关闭） | 键：`events`、`entities`、`preferences`、`experiences`、`resources`、`skills` | 各分类最多命中条数（仅检索大于 `0` 的分类；出现未知键会导致 OpenViking 拒绝所有召回） |
+| 分类配额 | `quotas` | `{}`（关闭） | 键：`events`、`entities`、`preferences`、`experiences`、`resources`、`skills` | 各分类最多命中条数（仅检索大于 `0` 的分类；出现未知键会导致 OpenViking 拒绝所有召回） |
 
 ### 保存对话 {#profile-saving}
 
@@ -214,7 +214,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | Studio 名称 | API 名称 | 默认值 | 取值范围 | 含义 |
 | --- | --- | --- | --- | --- |
 | 保存对话 | `capture` | `true` | boolean | 将已完成轮次保存到 OpenViking |
-| 空闲提交时间 | `idle_seconds` | `1800`（秒） | `>= 1`（开启 `openviking_auto_commit` 时夹紧至 `300`–`604800`） | 最后一轮结束后的空闲提交时长（开启 `openviking_auto_commit` 时需服务端启用 `memory.session_auto_commit.enabled: true`） |
+| 空闲提交时间 | `idle_seconds` | `1800`（秒） | `>= 1`（开启 `openviking_auto_commit` 时限制在 `300`–`604800`） | 最后一轮结束后的空闲提交时长（开启 `openviking_auto_commit` 时需服务端启用 `memory.session_auto_commit.enabled: true`） |
 | 提交阈值 | `commit_tokens` | `100000` | `>= 1`（开启 `openviking_auto_commit` 时上限 `1000000`） | 达到该待提交 token 数时立即提交 |
 | 保留最近消息 | `keep_recent_messages` | `10` | `0`–`1000` | 按 token 阈值提交时保留的最近消息数 |
 | （仅 API） | `capture_memory_types` | `null`（`0.5.0+` 继承用户策略） | 记忆类型名数组，`[]` 不提取 | 从保存对话中提取的记忆类型（`cases` 和 `trajectories` 须随 `experiences` 一同列出；未知或停用类型会导致新对话报错 `openviking_http_400`） |
@@ -300,13 +300,13 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | Studio 名称 | API 名称 | 默认值 | 可选值 | 含义 |
 | --- | --- | --- | --- | --- |
 | 列表位置 | `priority` | `0` | integer | 数值越大新对话越优先（相同时按上游 ID 升序） |
-| 失败时切换下一上游 | `failover` | `false` | boolean | 客户端响应开始前遇符合条件的故障允许转移 |
+| 失败时切换下一上游 | `failover` | `false` | boolean | 客户端开始接收响应前遇可重试故障时，自动切换到下一上游 |
 | 启用 | `enabled` | `true` | boolean | 停用后不接收流量 |
 | 允许 OpenViking 工具 | `allow_gateway_tools` | `true` | boolean | 是否允许经此上游提供 OpenViking 工具 |
 | 补全推理内容回传 | `replay_reasoning` | `null`（跟随服务商） | `null`、`true`、`false` | `null` 时对 `deepseek`、`ark`、`byteplus` 开启，其余关闭 |
-| 最小可缓存长度 | `cache_min_tokens` | `1024` | `>= 0` | 火山方舟与 BytePlus ModelArk 的缓存资格阈值 |
+| 最小可缓存长度 | `cache_min_tokens` | `1024` | `>= 0` | 火山方舟与 BytePlus ModelArk 触发缓存的最小 token 数 |
 
-## 下一步 {#next-steps}
+## 相关文档 {#next-steps}
 
 - [网关运维](../../guides/gateway/operations.md)：独立部署、嵌入启用、Redis 内存策略与监控。
 - [Studio 网关管理](../../guides/gateway/studio-management.md)：在 Studio 中配置上游、上下文配置与网关密钥。

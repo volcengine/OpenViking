@@ -78,7 +78,7 @@ ov chat --session lighthouse-resources-v1 -m "请只使用 viking://resources/on
 - 新增来源优先使用 `parent` 指定父目录；同步固定来源或需要直接指定目录名时再使用精确 `to`。
 - 预期父目录尚不存在时，CLI 传 `--parent-auto-create`，SDK/API 传 `create_parent=true`（MCP 的 `parent` 会自动建目录）。
 - `reason` 说明添加意图与用途；`tags` 仅在请求或策略明确要求时传入。
-- Account 管理员可通过 `user_config_defaults.add_targets.resource_uri` 配置默认写入目录，身份级 `add_targets.resource_uri` 可覆盖默认值；显式传入的 `to` 或 `parent` 始终优先。
+- 账号管理员可通过 `user_config_defaults.add_targets.resource_uri` 配置默认写入目录，身份级 `add_targets.resource_uri` 可覆盖默认值；显式传入的 `to` 或 `parent` 始终优先。
 
 ## 组织 Resource 目录
 
@@ -88,7 +88,7 @@ ov chat --session lighthouse-resources-v1 -m "请只使用 viking://resources/on
 
 | 位置 | 可见范围 | 用途 |
 | --- | --- | --- |
-| `viking://resources/` | 当前 account 共享 | 多个身份共同使用的资料，细粒度权限由 ACL 控制 |
+| `viking://resources/` | 当前账号共享 | 多个身份共同使用的资料，细粒度权限由 ACL 控制 |
 | `viking://~/resources/` | 当前认证身份私有 | 个人或单个 Agent 独立使用的资料 |
 | `viking://~/peers/<peer>/resources/` | 当前身份下的指定 peer | 与稳定交互对象关联的资料 |
 
@@ -96,7 +96,7 @@ OpenViking 中的 `user` 是经过认证的上下文所有者（人、Agent、�
 
 ### 常用目录约定
 
-按需创建以下分类目录即可，既可直接放在 Resource 根目录下，也可放在可选协作容器 `projects/<project>/` 下（仅在项目名稳定且多身份共享时使用，不替代 account/ACL 权限控制）。统一命名可防止不同 Agent 建出 `doc`、`docs`、`documents`、`pdfs` 等同义目录：
+按需创建以下分类目录即可，既可直接放在 Resource 根目录下，也可放在可选协作容器 `projects/<project>/` 下（仅在项目名稳定且多身份共享时使用，不替代账号或 ACL 权限控制）。统一命名可防止不同 Agent 建出 `doc`、`docs`、`documents`、`pdfs` 等同义目录：
 
 | 目录 | 内容 | 边界 |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ OpenViking 中的 `user` 是经过认证的上下文所有者（人、Agent、�
 | `media/` | 供直接观看或收听的图片、音频、视频成品 | 可编辑源文件和工程产物放 `artifacts/` |
 | `artifacts/` | 非文档工程产物（图纸、CAD、3D 模型、场景、模板、品牌素材） | 暂未支持的格式可通过对象存储 Connector 保存 |
 | `items/` | 按商品、产品、SKU 等业务对象组织的实体集合 | 批量表格放 `datasets/` |
-| `people/` | 按人物、客户、联系人组织的实体集合 | 可见性与敏感信息仍由 user 空间、account 和 ACL 控制 |
+| `people/` | 按人物、客户、联系人组织的实体集合 | 可见性与敏感信息仍由 user 空间、账号和 ACL 控制 |
 | `inbox/` | 当前身份尚未归类的 Resource | 仅建议放在 `viking://~/resources/` |
 | `projects/<project>/` | 项目协作容器 | 可选，在其下继续复用上述分类目录 |
 
@@ -142,12 +142,12 @@ ov add-resource https://github.com/volcengine/OpenViking \
 
 > 实验性功能：`openviking-assets/1` 协议与命令行选项后续可能调整。
 
-**OpenViking Assets** 用可 review 的 YAML 声明知识库的资源构成。它不替代 `add_resource` 和 Watch，而是在其上增加声明、校验和逐项编排层：
+**OpenViking Assets** 用便于代码评审的 YAML 声明知识库的资源构成。它不替代 `add_resource` 和 Watch，而是在其上增加声明、校验和逐项编排层：
 
 | 能力 | 适用场景 |
 | --- | --- |
 | `ov add-resource <source>` | 单次命令式添加或更新一个资源 |
-| OpenViking Assets | 声明一组资源的预期构成，便于 review、共享和重复同步 |
+| OpenViking Assets | 声明一组资源的预期构成，便于评审、共享和重复同步 |
 | [OVPack](./ovpack.md) | 导出/导入已生成的数据快照（内容与可选索引） |
 
 核心包含三个对象：
@@ -192,7 +192,7 @@ assets: [openviking] # 可选；省略时执行 catalog 中全部资产
 关键协议规则：
 - `params.branch` 与 `params.commit`（完整 40 位十六进制 SHA）互斥；固定版本时设 `params.commit` 并配 `watch_interval: 0`。
 - `to` 指定精确目标 URI，若该资产已有 State 映射则必须一致；本次选中的多个资产不能共用同一目标。
-- `asset_id` 由 `connector + 规范化定位符 + ref` 计算，重命名 `name` 保持原映射，变更仓库/分支/commit 会生成新身份。
+- `asset_id` 由 `connector + 规范化仓库地址（locator） + ref` 计算，重命名 `name` 保持原映射，变更仓库/分支/commit 会生成新身份。
 - 服务端严格校验：未知字段、重名、不支持的连接器、非空 `include` 或不安全的 clone URL（`-` 开头、含控制字符或 `ext::`/`fd::` remote-helper）都会令整次解析失败。
 
 ### 预检与应用
@@ -211,7 +211,7 @@ ov add-resource --manifest manifest.yaml --wait
 - `--watch-interval <分钟>` 统一覆盖更新周期（优先级：CLI `--watch-interval` > 单资产 `watch_interval` > `defaults.git.watch_interval` > `0`）。
 - `--wait` 等待每个资产后台处理完成。
 
-任一仓库权限预检失败都会立即以原始错误码（如 `PERMISSION_DENIED`）退出，不提交任何资产、不写 State（`skip_failed` 不跳过预检）。进入逐资产执行后默认 fail-fast；传入 `skip_failed:true` 会继续处理后续资产，但存在失败时仍以非零状态退出。
+任一仓库权限预检失败都会立即以原始错误码（如 `PERMISSION_DENIED`）退出，不提交任何资产、不写 State（`skip_failed` 不跳过预检）。进入逐资产执行后默认遇错即停（fail-fast）；传入 `skip_failed:true` 会继续处理后续资产，但存在失败时仍以非零状态退出。
 
 ### 凭据与 State 规则
 
@@ -225,8 +225,8 @@ credentials:
 ```
 
 - 原生 Git 凭据别名仅支持扁平的 `username` 与 `token`。若服务端已配置 SSH key 或其他访问权限，可省略 `auth_ref`。
-- `watch_interval > 0` 时，服务端会将绑定仓库的 HTTPS token 写入私有 Watch 状态（`viking://resources/.watch_tasks.json`）。生产环境应启用 TLS 与 VikingFS 静态加密、关闭请求体诊断 dump，并在 PAT 过期后重建 Watch。
-- 从 `assets:` 中移除的资产会被报告为 **orphan**，不会自动删除对应资源或 State 条目；新身份声明的 `to` 若匹配唯一既有 State 条目，将接管该目标并按新身份同步。
+- `watch_interval > 0` 时，服务端会将绑定仓库的 HTTPS token 写入私有 Watch 状态（`viking://resources/.watch_tasks.json`）。生产环境应启用 TLS 与 VikingFS 静态加密、关闭请求体诊断转储（dump），并在 PAT 过期后重建 Watch。
+- 从 `assets:` 中移除的资产会被报告为 **孤立资产（orphan）**，不会自动删除对应资源或 State 条目；新身份声明的 `to` 若匹配唯一既有 State 条目，将接管该目标并按新身份同步。
 
 完整共享 Catalog 示例见仓库 [`examples/openviking-assets`](https://github.com/volcengine/OpenViking/tree/main/examples/openviking-assets)。
 

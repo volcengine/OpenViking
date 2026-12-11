@@ -8,9 +8,9 @@ description: 管理网关上游模型、上下文配置、网关密钥、概览�
 
 模型客户端不调用这组接口。它们用网关密钥访问 `/gateway/v1/*`、`/gateway/api/v3/*` 或 `/gateway/api/compatible/v1/*`，见[OpenViking 网关](../../guides/gateway/connect-clients.md)。
 
-## 凭证和账号范围 {#credentials-and-account-scope}
+## 凭据和账号范围 {#credentials-and-account-scope}
 
-每个管理请求都要带 OpenViking API 密钥，放在 `X-API-Key` 或 `Authorization: Bearer` 中。网关向 OpenViking 确认这把密钥属于哪个账号、哪个用户、什么角色，确认结果最多缓存 30 秒。本地 dev 模式不需要密钥，调用方固定为 root 身份 `default/default`。网关不支持 trusted 认证。
+每个管理请求都要带 OpenViking API Key，放在 `X-API-Key` 或 `Authorization: Bearer` 中。网关向 OpenViking 确认这把密钥属于哪个账号、哪个用户、什么角色，确认结果最多缓存 30 秒。本地 dev 模式不需要密钥，调用方固定为 root 身份 `default/default`。网关不支持 trusted 认证。
 
 上游和上下文配置（API 中叫 `policies`）属于账号，同一账号的用户共用。请求默认作用于调用方所在的账号；root 可以用 query 参数 `account_id` 指定其他账号，admin 和 user 只能访问自己的账号。
 
@@ -26,7 +26,7 @@ description: 管理网关上游模型、上下文配置、网关密钥、概览�
 | 删除某个用户的网关数据 | 本账号的 admin，或 root | 同左 |
 | 删除整个账号的网关数据 | root | 同左 |
 
-管理密钥可以不带 OpenViking API 密钥单独使用，适合自动化脚本：它能读写上游和上下文配置、调用 `/access`，用 `account_id` 指定账号（省略时为 `default`）。签发密钥、读取日志和概览始终需要 OpenViking 身份；两种凭证同时提供，也不会让这些操作获得更高的权限。设置、更换或去掉管理密钥都不影响已签发的网关密钥。
+管理密钥可以不带 OpenViking API Key 单独使用，适合自动化脚本：它能读写上游和上下文配置、调用 `/access`，用 `account_id` 指定账号（省略时为 `default`）。签发密钥、读取日志和概览始终需要 OpenViking 身份；两种凭据同时提供，也不会让这些操作获得更高的权限。设置、更换或去掉管理密钥都不影响已签发的网关密钥。
 
 只读视图不返回上游的 API Key、请求头的值和请求头名称，只保留 `has_api_key` 和 `auth_mode`。
 
@@ -35,7 +35,7 @@ description: 管理网关上游模型、上下文配置、网关密钥、概览�
 | 方法 | 路径 | 返回 |
 | --- | --- | --- |
 | GET | `/gateway/admin/access` | 调用方的权限：`managed`、`can_write_objects`、`can_import_vlm`、`can_issue_for_others`、`role`、`account_id`、`user_id`、`warnings` |
-| GET | `/gateway/admin/overview` | 汇总可见日志，最多 `request_log_limit` 条（默认 10,000）：用量、缓存命中、召回、保存异常、OpenViking 状态、日志保留期和估算费用。可选 `today_start`：浏览者本地当天零点的 Unix 时间戳（秒），见[费用估算](#cost-estimates)。 |
+| GET | `/gateway/admin/overview` | 汇总可见日志，最多 `request_log_limit` 条（默认 10,000）：用量、缓存命中、召回、保存异常、OpenViking 状态、日志保留期和估算费用。可选 `today_start`：调用方本地当天零点的 Unix 时间戳（秒），见[费用估算](#cost-estimates)。 |
 | GET | `/gateway/admin/logs` | 调用方可见的最新日志，以 JSON 数组返回，最新的在前；`limit` 默认 200，取值 1–1000。字段见[日志记录](#log-records)。 |
 | GET | `/gateway/admin/guides` | 客户端接入地址 `base_url`，以及 `public_url_configured`；`base_url` 是 `public_url` 加 `/gateway`，未设置 `public_url` 时取请求的来源地址加 `/gateway` |
 | GET | `/gateway/admin/tools` | 调用方能用的 OpenViking 工具：名称、描述和 annotations，用调用方自己的 OpenViking 密钥读取（OpenViking 拒绝 root 访问 `/mcp`，所以 root 改用本账号已签发网关密钥对应的 OpenViking 密钥，没有时返回上次读到的目录） |
@@ -60,11 +60,11 @@ curl "$SERVER_URL/gateway/admin/access" \
 }
 ```
 
-OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
+OpenViking 拒绝 API Key 时，返回 401 `openviking_http_401`。
 
 ### 日志记录 {#log-records}
 
-日志只记元数据，不含消息内容、密钥和错误信息。发往模型路由的每个请求（`.../models` 除外）无论怎样结束都恰好写一条记录：正常回复、被网关拒绝、服务商失败、流式回复中途断开，或者客户端提前离开。使用默认的 `request_log_sink: store` 时，密钥确认之前就失败的请求没有账户，不会保存；`stdout` 和 `file` 输出会照常写出，`account` 和 `user_id` 为 `null`。字段不适用时省略。
+日志只记元数据，不含消息内容、密钥和错误信息。发往模型路由的每个请求（`.../models` 除外）无论怎样结束都恰好写一条记录：正常回复、被网关拒绝、服务商失败、流式回复中途断开，或者客户端提前离开。使用默认的 `request_log_sink: store` 时，密钥确认之前就失败的请求没有账号，不会保存；`stdout` 和 `file` 输出会照常写出，`account` 和 `user_id` 为 `null`。字段不适用时省略。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -79,13 +79,12 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 | `error_reason`、`error_origin`、`error_class` | 任何失败（包括已返回 `200` 后中断的流）的[原因](#model-route-errors)、来源（`gateway`、`openviking`、`upstream` 或 `client`）和大类（`api_key_invalid`、`quota_or_order`、`openviking_unavailable`、`config_error`、`gateway_internal`、`timeout`、`model_error` 或 `client_cancelled`）。网关原样转发的服务商错误为 `upstream_error` |
 | `upstream_error_code` | 服务商错误响应体或其流中错误事件的 `code`（没有时取 `type`），仅当它是简短标识符时记录；从不记录错误信息 |
 | `stream_error`、`client_disconnected` | 已开始的响应体没有正常结束的原因（`upstream_timeout`、`upstream_disconnected`、服务商发送了错误事件时为 `upstream_event`、`client_disconnected`、某个 `tool_*` 原因或 `internal_error`）；客户端离开时后者为 `true` |
-| `upstream_id`、`credential_id`、`openviking_account` | 处理请求的上游、发出请求的网关密钥，以及密钥背后的 OpenViking 账户 |
-| `failover` | 仅在发生转移时存在：按顺序列出离开的上游，格式为 `{upstream_id, status, reason}` 数组。`status` 是失败时的 HTTP 状态码，未收到响应时为 `null`；`reason` 为 `upstream_error`、`upstream_unreachable` 或 `upstream_disconnected`。压缩摘要期间的转移还带有 `kind: "summary"`，主请求的转移省略 `kind`。顶层 `upstream_id` 为最终上游。 |
-| `upstream_calls` | 每次模型和压缩摘要调用分别保留计费依据，包括失败的尝试。失败的尝试记录状态码和错误，不含用量。 |
+| `upstream_id`、`credential_id`、`openviking_account` | 处理请求的上游、发出请求的网关密钥，以及密钥背后的 OpenViking 账号 |
+| `failover` | 仅在发生转移时存在：按顺序列出切出的原上游，格式为 `{upstream_id, status, reason}` 数组。`status` 是失败时的 HTTP 状态码，未收到响应时为 `null`；`reason` 为 `upstream_error`、`upstream_unreachable` 或 `upstream_disconnected`。压缩摘要期间的转移还带有 `kind: "summary"`，主请求的转移省略 `kind`。顶层 `upstream_id` 为最终上游。 |
 | `session`、`protocol` | 对话及其协议，[重置保存](#gateway-keys)时要用 |
 | `peer` | 请求的 [Peer](../../guides/gateway/connect-clients.md)，来自 `X-OpenViking-Actor-Peer` 或密钥的默认 Peer |
 | `degradation` | 异常代码，见[降级请求的异常](../../guides/gateway/operations.md) |
-| `degradations` | 请求的全部异常，按发生顺序。还可能含 `recall_failed`：记忆检索没有得到 OpenViking 的应答（原因见 `recall_reason`），它不会写入 `degradation`；以及 `prepare_timeout`：补充记忆超过了 `prepare_timeout_seconds` |
+| `degradations` | 请求的全部异常，按发生顺序。还可能含 `recall_failed`：记忆检索没有得到 OpenViking 的应答（原因见 `recall_reason`），它不会写入 `degradation`；以及 `prepare_timeout`：上下文准备超过了 `prepare_timeout_seconds` |
 | `revocation_reason` | 出现 `revocation_check_unavailable` 时，OpenViking 无法确认密钥的原因 |
 | `session_source` | 对话是怎样确定的：`header`（`X-OpenViking-Session`）、`reply_match`（历史延续了某个对话的回复）或 `new` |
 | `recall_reason`、`recall_count`、`recall_ms` | 记忆检索的结果代码、补充的条数和检索耗时，见[没有补充记忆](../../guides/gateway/operations.md) |
@@ -97,7 +96,7 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 | `compaction_failed` | 压缩失败的原因（`still_over_threshold` 时摘要已保留；`backoff` 表示上次失败不到 60 秒，这次跳过了压缩），见[长对话超出上下文长度](../../guides/gateway/operations.md) |
 | `context_tokens`、`context_window` | 估算的上下文大小，以及用来比较的上下文窗口 |
 | `input_tokens`、`output_tokens`、`cached_tokens`、`cache_write_tokens` | 本次请求所有服务商调用（含 OpenViking 工具轮次）的 token 用量合计。`input_tokens` 已包含缓存命中和缓存写入的 token。 |
-| `upstream_calls` | 逐次调用元数据，包括 `kind`（`model`、`tool_continuation`、`summary`）、`upstream_id`、`model`、`auth_mode`、服务商原始 `usage`、状态及错误标识。用量保留服务商细分字段，包括缓存计数，不含消息文本或凭证。 |
+| `upstream_calls` | 逐次模型与压缩摘要调用的元数据（含失败尝试），包括 `kind`（`model`、`tool_continuation`、`summary`）、`upstream_id`、`model`、`auth_mode`、服务商原始 `usage`、状态及错误标识。失败尝试仅记录状态码和错误、不含用量；用量保留服务商细分字段及缓存计数，不含消息文本或凭据。 |
 | `estimated_cost` | 有上游配置价格时，由 `/logs` 添加；对象含 `totals`、`partial`、`includes_summary`，本行无法估算时为 `null`。不写入原始日志，见[费用估算](#cost-estimates)。 |
 | `duration_ms` | 从把请求发给服务商到回复结束的耗时 |
 | `read_ms`、`auth_ms`、`route_ms`、`prepare_ms` | 读取请求体、检查密钥（含向 OpenViking 确认）、选择上游、准备记忆（含检索和压缩）的耗时 |
@@ -111,7 +110,7 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 
 ### 费用估算 {#cost-estimates}
 
-配置可选上游字段 [`prices`、`currency`](../config/gateway.md)，即可按已记录的 token 用量估算费用。`/logs` 和 `/overview` 每次读取都使用当前价格，可见账号和用户范围与日志一致。不同币种标签分开统计，不做汇率换算。估算覆盖有可用证据的 API Key 调用，包括主调用、工具后续调用和摘要，见[计算与排除规则](../../guides/gateway/studio-management.md)。
+配置可选上游字段 [`prices`、`currency`](../config/gateway.md)，即可按已记录的 token 用量估算费用。`/logs` 和 `/overview` 每次读取都使用当前价格，可见账号和用户范围与日志一致。不同币种标签分开统计，不做汇率换算。估算覆盖有用量记录的 API Key 调用，包括主调用、工具后续调用和摘要，见[计算与排除规则](../../guides/gateway/studio-management.md)。
 
 没有任何上游配置价格时，`/logs` 省略 `estimated_cost`。配置价格后，无法估算的记录返回 `estimated_cost: null`。能够估算的记录形态如下；同一请求的调用使用不同币种时分别合计：
 
@@ -125,7 +124,7 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 }
 ```
 
-`partial` 表示至少一次应计价调用缺少价格或用量。失败调用未上报用量时贡献为零，不导致部分估算；有用量则估算。`includes_summary` 表示金额计入了可计价的摘要调用，即使主请求随后失败也可以计入。调用缺少 `upstream_id` 时使用请求的上游 ID，两者都无法找到可用上游时，该调用不能计价。逐次调用用量证据出现之前写入的记录没有 `upstream_calls`，返回 `estimated_cost: null`。
+`partial` 表示至少一次应计价调用缺少价格或用量。失败调用未上报用量时贡献为零，不导致部分估算；有用量则估算。`includes_summary` 表示金额计入了可计价的摘要调用，即使主请求随后失败也可以计入。调用缺少 `upstream_id` 时使用请求的上游 ID，两者都无法找到可用上游时，该调用不能计价。逐次调用用量明细上线之前写入的记录没有 `upstream_calls`，返回 `estimated_cost: null`。
 
 `/overview` 新增 `cost`。没有配置价格或没有已加载记录时为 `null`，否则形态如下：
 
@@ -145,18 +144,18 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 
 | 字段 | 含义 |
 | --- | --- |
-| `scope`、`since` | 提供有限数值的 `today_start` 查询参数后，只有已加载的最早记录不晚于该时间时才为 `today`，只计入该时间以来的记录，`since` 也为该时间。否则为 `recent`，`since` 是最早已加载记录的 Unix 时间戳（秒）。省略 `today_start` 时使用 `recent`。 |
+| `scope`、`since` | 提供有效时间戳的 `today_start` 查询参数后，只有已加载的最早记录不晚于该时间时才为 `today`，只计入该时间以来的记录，`since` 也为该时间。否则为 `recent`，`since` 是最早已加载记录的 Unix 时间戳（秒）。省略 `today_start` 时使用 `recent`。 |
 | `request_count` | 费用统计范围内的请求数，包括无法估算的请求。 |
 | `totals` | `{currency, amount}` 合计数组；范围内没有调用能计价时为空数组。 |
 | `models` | `{model, currency, amount}` 明细数组，`model` 为实际匹配到价格的模型名，可能来自别名回退。 |
 | `usage_eligible` | HTTP 成功（2xx）的 Messages、Chat Completions、Responses 请求数，且最终主调用记录为 API Key 鉴权。 |
 | `usage_reported` | 符合条件的请求中，主调用上报 token 计数的数量。只有摘要用量不计入；这个指标衡量用量可得性，不是价格覆盖率。 |
 
-服务端不推断浏览者时区，Studio 将本地零点作为 `today_start` 传入。费用范围不会改变其他概览汇总值。缺少 `endpoint` 的历史记录不进入用量覆盖率。Chat 流式用量缺失、模型未填价、日志保留期限和样本条数限制，都可能使金额低于实际账单。SQLite 在读取概览时应用 `request_log_limit`，Redis 还将其用于账号级保留上限。
+服务端不推断调用方时区，Studio 将本地零点作为 `today_start` 传入。费用范围不会改变其他概览汇总值。缺少 `endpoint` 的历史记录不进入用量覆盖率。Chat 流式用量缺失、模型未填价、日志保留期限和样本条数限制，都可能使金额低于实际账单。SQLite 在读取概览时应用 `request_log_limit`，Redis 还将其用于账号级保留上限。
 
 ### 状态行 {#status-line}
 
-`snapshot_interval_seconds` 大于零时，每个网关进程按这个间隔写一行 JSON；写到哪里见[状态行](../../guides/gateway/operations.md)。使用 `store` 输出时，由 `openviking_gateway.snapshot` logger 以 INFO 级别输出，宿主没有配置日志 handler 时写到 stderr。计数覆盖同一进程距上一行的这段时间。状态行从不包含账户、用户、会话、模型或请求 ID。
+`snapshot_interval_seconds` 大于零时，每个网关进程按这个间隔写一行 JSON；输出位置见[状态行](../../guides/gateway/operations.md)。使用 `store` 输出时，由 `openviking_gateway.snapshot` logger 以 INFO 级别输出，宿主没有配置日志 handler 时写到 stderr。计数覆盖同一进程距上一行的这段时间。状态行从不包含账号、用户、会话、模型或请求 ID。
 
 ```json
 {"event": "snapshot", "schema": 1, "time": 1794787200.0, "interval_s": 60.0,
@@ -179,7 +178,7 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 | `requests` | 这段时间写出的请求记录数 |
 | `errors`、`degradations`、`stream_errors` | 这些记录按 `error_reason`、按 `degradations` 的每一项、按 `stream_error` 的计数 |
 | `rejected_overload` | 进程达到 `max_inflight_requests` 而以 `gateway_overloaded` 拒绝的请求 |
-| `records_unlogged` | 因请求没有账户而未被 `store` 输出保存的记录 |
+| `records_unlogged` | 因请求没有账号而未被 `store` 输出保存的记录 |
 | `records_failed`、`records_dropped` | 输出写入失败的记录，以及 `file` 输出因队列已满而丢弃的记录 |
 | `store_errors` | 因状态存储出错而失败或失去记忆的请求（`store_unavailable`，或异常 `memory_store_failure`） |
 | `openviking.state`、`openviking.reason` | 网关最近一次 OpenViking 状态检查的结果：`ok`、`degraded` 或 `starting`，降级时附原因 |
@@ -205,12 +204,12 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 
 ID 由调用方指定。`PUT` 提交完整对象，未知字段会导致校验失败。上游 `PUT` 省略 `priority` 时沿用已存储的值，新建上游则使用 `0`；显式提交 `priority` 才会修改它，因此其他编辑操作会保留在 Studio 中设置的[路由顺序](../../guides/gateway/studio-management.md)。各字段的含义、默认值和取值范围见[配置参考](../config/gateway.md)。
 
-上游接受 `failover: true`，用于开启从这个上游离开的[故障转移](../../guides/gateway/studio-management.md)，默认值为 `false`；`default_upstreams` 也支持这个字段。每次转移都检查被离开的上游的设置。所有网关实例升级完成后再发送这个字段（包括 `false`），因为旧实例会拒绝它。
+上游接受 `failover: true`，用于开启从该上游切出的[故障转移](../../guides/gateway/studio-management.md)，默认值为 `false`；`default_upstreams` 也支持这个字段。每次转移都检查故障切离的原上游的设置。所有网关实例升级完成后再发送这个字段（包括 `false`），因为旧实例会拒绝它。
 
 上游的 `api_key` 和 `headers` 只写不读：
 
 - `base_url` 不变时，`api_key` 留空或省略就保留已存的密钥；省略 `headers` 保留全部已存请求头；提交 `headers` 对象则替换整个集合，其中值为空的项沿用这个名称已存的值。
-- **修改 `base_url` 会清除已存的 API Key 和全部请求头值。** 新地址需要的凭证要随这次请求重新提交，这样已存的密钥不会被发往另一个地址。
+- **修改 `base_url` 会清除已存的 API Key 和全部请求头值。** 新地址需要的凭据要随这次请求重新提交，这样已存的密钥不会被发往另一个地址。
 - 可编辑视图返回 `has_api_key` 和 `header_names`，不返回值。
 
 ```bash
@@ -224,11 +223,11 @@ curl -X PUT "$SERVER_URL/gateway/admin/upstreams/openai?account_id=team" \
 
 ### 上游测试 {#upstream-tests}
 
-`POST /gateway/admin/upstreams/{identifier}/test` 支持两种模式：空请求体 `{}` 通过 `GET /v1/models` 检查连接；`{"model":"<模型名>"}` 使用已存的凭证和请求头发送一次很小的非流式生成请求。模型名会先经过上游的别名映射。模型请求使用已配置的 Chat Completions、Responses 或 Anthropic Messages 接口；关闭路径拼接时，也会遵循配置的完整接口 URL。上游允许 OpenViking 工具时，请求会带上当前账号的 OpenViking 工具，并按默认上下文配置筛选；工具目录暂时不可用时，降级为不带工具继续测试。模型测试不设置 reasoning effort，由模型使用默认值。
+`POST /gateway/admin/upstreams/{identifier}/test` 支持两种模式：空请求体 `{}` 通过 `GET /v1/models` 检查连接；`{"model":"<模型名>"}` 使用已存的凭据和请求头发送一次很小的非流式生成请求。模型名会先经过上游的别名映射。模型请求使用已配置的 Chat Completions、Responses 或 Anthropic Messages 接口；关闭路径拼接时，也会遵循配置的完整接口 URL。上游允许 OpenViking 工具时，请求会带上当前账号的 OpenViking 工具，并按默认上下文配置筛选；工具目录暂时不可用时，降级为不带工具继续测试。模型测试不设置 reasoning effort，由模型使用默认值。
 
 响应包含 `{ok, kind, status, reason, url}`，其中 `kind` 为 `connection` 或 `model`。测试失败时还会在 `response` 中返回完整的上游 HTTP 响应，包括 `http_version`、`status`、`reason`、`headers`、`body` 和可选的 `truncated` 标记。响应体最多 16 KiB；没有收到响应时不含 `status`。超时时间取已配置上游超时与 60 秒中的较小值。两种测试都需要写权限；模型测试会真实请求服务商并可能产生少量费用。
 
-Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密钥；上游请求头未设置 `anthropic-version` 时，默认使用 `2023-06-01`。Chat Completions 和 Responses 测试只发送 Bearer 鉴权。`key_header` 不是 `authorization`，或者 `base_url` 含 `{api_key}` 时，按[凭证](../../guides/gateway/studio-management.md)中的规则发送；返回的 `url` 保留 `{api_key}` 占位符。
+Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密钥；上游请求头未设置 `anthropic-version` 时，默认使用 `2023-06-01`。Chat Completions 和 Responses 测试只发送 Bearer 鉴权。`key_header` 不是 `authorization`，或者 `base_url` 含 `{api_key}` 时，按[凭据](../../guides/gateway/studio-management.md)中的规则发送；返回的 `url` 保留 `{api_key}` 占位符。
 
 两种测试对服务商响应的判断不同：
 
@@ -250,11 +249,11 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 两者 | 401 或 403 | `upstream_key_rejected` | `false` |
 | 两者 | 网络错误、超时、重定向、5xx 或其他状态码 | `upstream_unavailable` | `false` |
 
-连接测试返回 `passed`，说明地址可达，已存凭证也有效。`models_unavailable` 和 `rate_limited` 只能说明地址可达，Studio 显示为中性色的 **连接可用**；要验证 API Key，请再做一次模型测试。Coding Plan 授权只拦截模型测试，未授权的 Coding Plan 上游照样可以做连接测试。模型测试通过说明所选模型完成了本次请求，不代表其他模型也可用，也不会授权使用 Coding Plan。
+连接测试返回 `passed`，说明地址可达，已存凭据也有效。`models_unavailable` 和 `rate_limited` 只能说明地址可达，Studio 显示为中性色的 **连接可用**；要验证 API Key，请再做一次模型测试。Coding Plan 授权只拦截模型测试，未授权的 Coding Plan 上游照样可以做连接测试。模型测试通过说明所选模型完成了本次请求，不代表其他模型也可用，也不会授权使用 Coding Plan。
 
 ### 拉取上游模型 {#fetch-upstream-models}
 
-`POST /gateway/admin/upstreams/{identifier}/models` 需要写权限和已存在的上游，无需请求体。网关使用已保存的 URL、凭证和请求头发送一次 `GET /v1/models`，按[常规路径规则](../../guides/gateway/studio-management.md)拼接 Base URL：Chat Completions 和 Responses 上游追加 `/models`，Anthropic 上游追加 `/v1/models`。Anthropic 请求还会加 `limit=1000`；已存请求头未设置 `anthropic-version` 时，默认使用 `2023-06-01`。已存 Base URL 中的查询参数值优先。超时时间取已配置上游超时与 60 秒中的较小值，不继续请求后续分页。例如 `https://api.openai.com/v1` 拼为 `https://api.openai.com/v1/models`，Anthropic Base URL `https://api.anthropic.com` 拼为 `https://api.anthropic.com/v1/models?limit=1000`。
+`POST /gateway/admin/upstreams/{identifier}/models` 需要写权限和已存在的上游，无需请求体。网关使用已保存的 URL、凭据和请求头发送一次 `GET /v1/models`，按[常规路径规则](../../guides/gateway/studio-management.md)拼接 Base URL：Chat Completions 和 Responses 上游追加 `/models`，Anthropic 上游追加 `/v1/models`。Anthropic 请求还会加 `limit=1000`；已存请求头未设置 `anthropic-version` 时，默认使用 `2023-06-01`。已存 Base URL 中的查询参数值优先。超时时间取已配置上游超时与 60 秒中的较小值，不继续请求后续分页。例如 `https://api.openai.com/v1` 拼为 `https://api.openai.com/v1/models`，Anthropic Base URL `https://api.anthropic.com` 拼为 `https://api.anthropic.com/v1/models?limit=1000`。
 
 返回 `{ok, reason, url, kind: "models", models, status?, truncated?}`。`models` 提取 `data[].id` 中的字符串，按响应顺序去重，忽略没有字符串 ID 的条目。`status` 是服务商的 HTTP 状态码，没有收到响应时省略；`url` 保留 `{api_key}` 占位符。拉取不会修改已存上游，需通过 `PUT` 保存选中的 ID 才会生效。Studio 会先把选中的名称并入表单已有模型，再由用户保存。
 
@@ -262,7 +261,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | --- | --- | --- |
 | 2xx，响应为包含 `data` 列表的 JSON 对象，空列表也有效 | `passed` | `true` |
 | 完整接口地址（`append_endpoint_path: false`）；不发请求，`url` 返回配置的生成接口 URL | `exact_endpoint_untestable` | `false` |
-| 没有存储 API Key，或由客户端自带凭证；不发请求 | `upstream_key_missing` | `false` |
+| 没有存储 API Key，或由客户端自带凭据；不发请求 | `upstream_key_missing` | `false` |
 | 404 或 405；请手动填写模型名 | `models_unavailable` | `false` |
 | 401 或 403 | `upstream_key_rejected` | `false` |
 | 429 | `rate_limited` | `false` |
@@ -275,7 +274,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 
 ### 导入 VLM 配置 {#import-vlm-settings}
 
-`POST /gateway/admin/upstreams/import-vlm` 把 OpenViking Server 的 VLM 凭证导入为所选账号的上游，只在嵌入部署中可用；独立网关返回 404 `vlm_import_unavailable`。
+`POST /gateway/admin/upstreams/import-vlm` 把 OpenViking Server 的 VLM 凭据导入为所选账号的上游，只在嵌入部署中可用；独立网关返回 404 `vlm_import_unavailable`。
 
 每个导入的上游 ID 固定为 `vlm-<credential id>`，重复导入不会产生重复的上游。再次导入时，来自服务端的字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`）按服务端配置刷新，其他字段保留在网关里改过的值，包括 `name`、`enabled`、`priority`、`models`、`aliases`、`context_windows`、`allow_coding_plan`、`failover`、`prices` 和 `currency`。路径中含 `coding` 或 `plan` 段的上游会被标为 Coding Plan，在设置 `allow_coding_plan` 之前归入 `needs_confirmation`。
 
@@ -290,9 +289,9 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 跳过原因 `reason` | 说明 |
 | --- | --- |
 | `openai_codex` | Codex OAuth 令牌会定期刷新，网关无法长期使用。 |
-| `litellm_no_api_base` | LiteLLM 凭证没有 `api_base`。在 OpenViking 配置中补上后重新导入。 |
+| `litellm_no_api_base` | LiteLLM 凭据没有 `api_base`。在 OpenViking 配置中补上后重新导入。 |
 | `litellm_unsupported_route` | LiteLLM 路由不使用 OpenAI Chat Completions API，例如 `gemini/`、`bedrock/` 或 `vertex_ai/`。请手动把这个服务商添加为上游。 |
-| `invalid_configuration` | 凭证构不成有效的上游，例如 base URL 无效。 |
+| `invalid_configuration` | 凭据构不成有效的上游，例如 base URL 无效。 |
 
 ## 网关密钥 {#gateway-keys}
 
@@ -315,15 +314,15 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | `upstream_ids` | 是 | 可用的上游，至少一个。 |
 | `models` | 否 | 允许的模型名（客户端发送的名称，包括别名）；空列表表示不限。 |
 | `user_id` | 否 | 密钥归属的 OpenViking 用户，默认是调用方自己。root 不是账号里的用户，必须指定用户（或提供 `openviking_key`）。user 只能填自己。 |
-| `openviking_key` | 否 | 该用户的 OpenViking API 密钥。通常不用填，见下文。 |
+| `openviking_key` | 否 | 该用户的 OpenViking API Key。通常不用填，见下文。 |
 | `default_peer_id` | 否 | 请求没带 `X-OpenViking-Actor-Peer` 请求头时使用的 Peer，见[按 Peer 区分记忆](../../guides/gateway/connect-clients.md)。规则与消息的 `peer_id` 相同；空白表示不设置。 |
 
-网关需要拿到目标用户的 OpenViking API 密钥，之后以这个用户的身份检索和保存记忆：
+网关需要拿到目标用户的 OpenViking API Key，之后以这个用户的身份检索和保存记忆：
 
 - 给自己签发时，直接使用调用方的密钥（user 或 admin）。
-- admin 或 root 给别人签发时，网关用调用方的凭证向 OpenViking 读取该用户的密钥。OpenViking 只保存密钥哈希时读不出来，返回 409 `user_key_unreadable`，这时要在 `openviking_key` 中提供该用户的密钥。
+- admin 或 root 给别人签发时，网关用调用方的凭据向 OpenViking 读取该用户的密钥。OpenViking 只保存密钥哈希时无法读取明文，返回 409 `user_key_unreadable`，这时要在 `openviking_key` 中提供该用户的密钥。
 - 网关会向 OpenViking 核实这把密钥：它必须属于所选账号；提供了 `user_id` 时，还必须属于这个用户。
-- root API 密钥不能绑定到网关密钥，本地 dev 的 `default/default` 例外。
+- root API Key 不能绑定到网关密钥，本地 dev 的 `default/default` 例外。
 
 ```bash
 curl -X POST "$SERVER_URL/gateway/admin/keys?account_id=team" \
@@ -348,7 +347,7 @@ curl -X POST "$SERVER_URL/gateway/admin/keys?account_id=team" \
 
 立即保存响应中的 `key`，网关只保留它的哈希。`GET` 返回同样的字段，但没有 `key`。网关密钥不能修改，没有对应的 `PUT`；要换上下文配置、上游、模型、默认 Peer 或用户，就签发新密钥，再吊销旧的。
 
-用户的 OpenViking API 密钥重新生成或用户被删除后，绑定它的网关密钥会失效并被删除，用户数据保留，见[网关密钥](../../guides/gateway/studio-management.md)。
+用户的 OpenViking API Key 重新生成或用户被删除后，绑定它的网关密钥会失效并被删除，用户数据保留，见[网关密钥](../../guides/gateway/studio-management.md)。
 
 **重置保存。** 请求体为 `{"session":"<会话请求头的值或日志中的 session>","protocol":"chat"}`，`protocol` 取 `chat`、`anthropic` 或 `responses`。成功返回 `{"status":"ready","message":"…"}`，这段对话下一轮结束时，网关把完整历史写入一个新的 OpenViking 会话。找不到这段对话时返回 404 `not_found`。
 
@@ -368,18 +367,18 @@ curl -X POST "$SERVER_URL/gateway/admin/keys?account_id=team" \
 | --- | --- | --- |
 | 401 | `management_key_invalid` | 管理密钥不正确。向部署者确认当前的管理密钥，或者见[忘记网关管理密钥](../../guides/gateway/operations.md)。 |
 | 403 | `management_key_required` | 已设置管理密钥，修改上游或上下文配置时必须带上它。 |
-| 401 | `openviking_http_401` | OpenViking 拒绝了 API 密钥。换用当前有效的密钥。 |
+| 401 | `openviking_http_401` | OpenViking 拒绝了 API Key。换用当前有效的密钥。 |
 | 401 | `openviking_identity_missing` | OpenViking 没有返回这把密钥对应的用户。 |
 | 403 | `trusted_mode_unsupported` | OpenViking 使用 trusted 认证。改用 `api_key` 认证。 |
 | 403 | `other_account` | 密钥或请求的账号不在调用方的权限范围内。 |
 | 403 | `forbidden` | 操作超出调用方的角色或用户范围。 |
-| 403 | `root_key_not_allowed` | root API 密钥不能绑定到网关密钥。改用某个用户的 API 密钥。 |
+| 403 | `root_key_not_allowed` | root API Key 不能绑定到网关密钥。改用某个用户的 API Key。 |
 | 409 | `user_key_unreadable` | OpenViking 只保存了该用户密钥的哈希。在 `openviking_key` 中提供该用户的密钥。 |
 | 409 | `in_use` | 还有 `key_count` 个网关密钥在用这个对象。 |
 | 400 | `unknown_user`、`unknown_policy`、`unknown_upstream` | 指定的用户、上下文配置或上游不存在。 |
 | 400 | `user_required` | root 签发密钥时没有提供 `user_id` 或 `openviking_key`。指定密钥归属的用户。 |
 | 404 | `not_found` | 对象不存在，或者调用方看不到它。 |
-| 422 | `invalid_configuration` | 请求体或 Base URL 不合法。错误信息不会回显提交的凭证。 |
+| 422 | `invalid_configuration` | 请求体或 Base URL 不合法。错误信息不会回显提交的凭据。 |
 | 403 | `vlm_import_forbidden` | 调用方没有导入权限，以 `/access` 的 `can_import_vlm` 为准。 |
 | 404 | `vlm_import_unavailable` | 独立网关读不到服务端的模型配置，请手动添加上游。 |
 | 503 | `openviking_unavailable`、`openviking_unreachable`、`openviking_timeout` | 网关连不上 OpenViking，或它没有及时应答。检查 OpenViking 是否运行；独立网关还要检查 `openviking_url`（`gateway.conf` 或 `OPENVIKING_GATEWAY_OPENVIKING_URL`）。 |
@@ -394,7 +393,7 @@ OpenViking 返回的其他 HTTP 错误记为 `openviking_http_<status>`；网关
 | 状态码 | 原因 | 来源 | 含义 |
 | --- | --- | --- | --- |
 | 401 | `gateway_key_invalid` | gateway | 网关密钥缺失、错误或已吊销。 |
-| 401 | `openviking_key_invalid` | openviking | OpenViking 拒绝了客户端发送的 OpenViking API 密钥，或网关密钥背后的 OpenViking 密钥。 |
+| 401 | `openviking_key_invalid` | openviking | OpenViking 拒绝了客户端发送的 OpenViking API Key，或网关密钥背后的 OpenViking 密钥。 |
 | 401 | `openviking_identity_missing` | openviking | OpenViking 没有返回这把密钥的身份。 |
 | 402 | `openviking_not_ordered` | openviking | 这把密钥未订购 OpenViking 服务。 |
 | 403 | `openviking_forbidden` | openviking | OpenViking 拒绝了这把密钥。 |
@@ -427,9 +426,9 @@ OpenViking 返回的其他 HTTP 错误记为 `openviking_http_<status>`；网关
 | 502 | `tool_upstream_invalid`、`tool_upstream_incomplete`、`tool_upstream_stream_error`、`tool_call_invalid` | upstream | OpenViking 工具轮次中，服务商的回复无法使用、不完整或是错误，或者模型调用了不允许的工具。 |
 | 502 | `tool_loop_limit` | gateway | OpenViking 工具轮次达到上限。 |
 | 504 | `tool_loop_timeout` | gateway | OpenViking 工具轮次超时。 |
-| 503 | `secret_seal_failed` | openviking | 打开了**封存密钥**，而 OpenViking 没能封存这个请求，或者版本过低无法封存；见[无法封存时](../../guides/gateway/overview.md)。 |
+| 503 | `secret_seal_failed` | openviking | 打开了**封存密钥**，而 OpenViking 未能封存这个请求，或者版本过低无法封存；见[无法封存时](../../guides/gateway/overview.md)。 |
 | 400 | `secret_seal_invalid_request` | gateway | 打开了**封存密钥**，而请求本身无法封存，detail 写明原因。见[无法封存时](../../guides/gateway/overview.md)。 |
-| 502 | `secret_unseal_failed` | openviking | 打开了**封存密钥**，而回复中的工具调用无法启封；已经开始流式输出的回复以它作为错误事件结束。见[无法封存时](../../guides/gateway/overview.md)。 |
+| 502 | `secret_unseal_failed` | openviking | 打开了**封存密钥**，而回复中的工具调用无法还原真值；已经开始流式输出的回复以它作为错误事件结束。见[无法封存时](../../guides/gateway/overview.md)。 |
 
 对 Responses 路由发起的 WebSocket 请求仍然收到空的 426，记录里写 `websocket_unsupported`。模型路由上出现 `gateway_http_<status>` 原因，表示网关还没有归类的错误。
 

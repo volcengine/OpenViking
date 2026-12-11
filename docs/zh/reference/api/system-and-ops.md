@@ -10,12 +10,11 @@ description: 健康检查、系统状态、后台任务查询与取消、运行�
 
 ## 系统状态
 
-OpenViking 系统 API 提供健康检查、就绪检查、一致性检查和后台处理状态。
-组件级观测和 Prometheus 指标分别提供独立文档。
+OpenViking 系统 API 提供健康检查、就绪检查、一致性检查和后台处理状态。本页涵盖系统状态、后台任务、组件级运行观测与 Prometheus 指标。
 
-#### health
+### health
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 基础存活检查，无需认证。返回版本号、健康状态和认证模式。提供凭据后会尝试解析身份，成功时补充身份字段；凭据无效时返回认证错误。
 
@@ -23,7 +22,7 @@ Trusted 模式下，完整的 `X-OpenViking-Account` 和 `X-OpenViking-User` 请
 必须携带匹配的 root API key，localhost 也不例外。Trusted 模式的 `root_api_key_required`
 始终为 `true`，解析得到的 `role` 表示调用者权限。匿名健康探测返回基础存活信息，不包含身份字段。
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
@@ -45,7 +44,7 @@ Trusted 模式下，完整的 `X-OpenViking-Account` 和 `X-OpenViking-User` 请
 - `percall`（第二列）: `cumtime / primitive calls`，即按原始调用计算的平均累计耗时。
 - `filename:lineno(function)`: 函数定义位置。普通 Python 代码会显示为裁剪后的模块路径；`~:0(...)` 这类条目通常表示 builtin 或 C 扩展调用。
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -124,24 +123,24 @@ fmt.Println(healthy)
 
 ---
 
-#### ready
+### ready
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 部署环境使用的就绪探针。检查 AGFS、VectorDB、APIKeyManager、Embedding 和 Ollama（如配置）的状态。当所有配置的子系统都准备完成时返回 200，否则返回 503。无需认证（专为 Kubernetes 探针设计）。
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 无参数。
 
 **检查项说明**:
 - `agfs`: 包含文件系统访问和主备同步状态的嵌套检查结果
 - `vectordb`: 向量数据库是否健康
-- `api_key_manager`: API 密钥管理器是否已加载
+- `api_key_manager`: API Key 管理器是否已加载
 - `embedding`: 启动时 Embedding provider 是否已初始化；不发起模型请求
 - `ollama`: Ollama 服务是否可达（仅当配置时）
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -170,17 +169,17 @@ curl -X GET http://localhost:1933/ready
 
 ---
 
-#### status
+### status
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
-获取系统状态，包括初始化状态和当前认证用户信息。`result.user` 是认证请求的 `user_id`（来自 API 密钥或请求头），而非进程级服务默认值，客户端可用于解析多租户路径。
+获取系统状态，包括初始化状态和当前认证用户信息。`result.user` 是认证请求的 `user_id`（来自 API Key 或请求头），而非进程级服务默认值，客户端可用于解析多租户路径。
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 无参数。
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -193,7 +192,7 @@ curl -X GET http://localhost:1933/api/v1/system/status \
   -H "X-API-Key: your-key"
 ```
 
-公开 SDK 的 `get_status()` / `getStatus()` / `GetStatus()` 返回 Observer 汇总状态，不是本接口的身份信息。访问本接口使用 HTTP；这些 SDK 方法见[运行观测](./system-and-ops.md)。
+公开 SDK 的 `get_status()` / `getStatus()` / `GetStatus()` 返回 Observer 汇总状态，不是本接口的身份信息。访问本接口使用 HTTP；这些 SDK 方法见[运行观测](#运行观测)。
 
 **响应示例**
 
@@ -209,21 +208,21 @@ curl -X GET http://localhost:1933/api/v1/system/status \
 
 ---
 
-#### consistency
+### consistency
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 检查指定 URI 子树的文件系统内容和向量索引是否一致，用于调试索引缺失、向量快照导出失败等问题。该能力是通用数据一致性检查，不属于 OVPack 私有接口；`ov export --include-vectors` 和 `ov backup --include-vectors` 会复用同一检查。
 
 响应只返回摘要和缺失项，不返回完整 expected 列表。`missing_records` 最多返回前 20 条；如果还有更多缺失项，`missing_records_truncated` 为 `true`。
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | uri | string | 是 | - | 要检查的 Viking URI 子树 |
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -287,13 +286,13 @@ fmt.Println(report["ok"])
 
 ---
 
-#### wait_processed
+### wait_processed
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
-等待处理队列排空。该检查不限定为调用方刚提交的请求，也不覆盖所有异步 API。需检查返回的 `error_count` 和 `errors`，队列排空不代表所有操作成功。确认某次导入或 commit 的结果，应查询它的[任务 ID](./system-and-ops.md)。
+等待处理队列排空。该检查不限定为调用方刚提交的请求，也不覆盖所有异步 API。需检查返回的 `error_count` 和 `errors`，队列排空不代表所有操作成功。确认某次导入或 commit 的结果，应查询它的[任务 ID](#后台任务)。
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**
 
@@ -301,7 +300,7 @@ fmt.Println(report["ok"])
 
 可选 `scope`：`"account"` 等待当前鉴权账号的未完成非 `Inline` Work；省略或传 `"runtime"` 沿用队列排空行为。
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -363,19 +362,15 @@ fmt.Println(status)
 
 ---
 
-<a id="reindex"></a><a id="observer-api"></a>
-
----
-
 ## 后台任务
 
 任务 API 用于跟踪资源导入、会话提交、索引维护和快照恢复等异步操作。
 
 推荐先提交操作、保存返回的 `task_id`，再通过独立请求查询状态。收到任务 ID 只表示任务已提交；状态为 `completed` 才表示处理成功。`pending`、`running`、`cancelling` 都不是终态。停止轮询不会取消后台任务。
 
-#### get_task()
+### get_task()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 查询返回 `task_id` 的后台任务状态，例如 session commit、`add_resource` 和 admin reindex。
 
@@ -394,7 +389,7 @@ fmt.Println(status)
 
 任务记录会持久化到 AGFS，服务重启后仍可查询，但仍受任务保留清理策略影响。
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**
 
@@ -403,7 +398,7 @@ fmt.Println(status)
 | task_id | str | 是 | - | 后台 API 返回的任务 ID |
 | include_events | bool | 否 | false | 在 HTTP 响应中包含持久化的执行事件 |
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -517,7 +512,7 @@ if task != nil {
 
 扩展执行事件时，在 `openviking/service/task_events.py` 注册事件类型、补充 Studio 翻译，然后在实际执行点调用 `await tracker.record_event(task_id, kind, account_id=..., user_id=..., operation=...)`。这个内部接口不修改任务状态或阶段，只接受有长度限制的操作标识，不接受任意日志内容。现有生命周期方法会自动记录它们接受的状态变化。
 
-持久化任务文件新增 `execution_events` 字段。回滚目标需要具备未知任务字段的保留能力（提交 `a5166386` 或之后的版本）；更早的读取实现可能拒绝这些文件。回滚期间也会停止上报事件，因此跨降级执行的任务历史可能不完整。
+持久化任务文件新增 `execution_events` 字段。回滚目标需要具备未知任务字段的保留能力（较新版本）；更早的读取实现可能拒绝这些文件。回滚期间也会停止上报事件，因此跨降级执行的任务历史可能不完整。
 
 :::
 
@@ -562,9 +557,9 @@ if task != nil {
 
 ---
 
-#### cancel_task()
+### cancel_task()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 请求协作式取消后台任务。接口会立即阻止该任务产生新的 QueueFS work，并取消仍在运行的进程内工作；已经完成的写入不会回滚。当任务仍有待处理的持久化消息或进程内工作时，接口先返回 `cancelling`，全部收敛后任务才进入 `cancelled`。
 
@@ -578,7 +573,7 @@ if task != nil {
 - `admin_reindex`
 - `snapshot_restore_reindex`
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
@@ -586,7 +581,7 @@ if task != nil {
 
 只有任务所属的当前用户可以取消任务。ROOT 身份不能执行取消操作。
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **Python SDK**
 
@@ -649,13 +644,13 @@ curl -X POST http://localhost:1933/api/v1/tasks/uuid-xxx/cancel \
 
 ---
 
-#### list_tasks()
+### list_tasks()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 列出当前调用方可见的后台任务，支持按类型、状态、资源过滤。
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**
 
@@ -674,7 +669,7 @@ curl -X POST http://localhost:1933/api/v1/tasks/uuid-xxx/cancel \
 
 默认仅返回用户可见任务；可传 `include_internal=true` 查看 Connector 导入产生的内部 `add_resource` 任务，以及 Compile 产生的内部 `ensure_directory_index` 任务。
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -750,15 +745,13 @@ for _, task := range tasks {
 
 ---
 
----
-
 ## 运行观测
 
 Observer API 提供队列、向量库、模型、锁、检索和文件系统等组件的即时状态。
 
 ### Observer API
 
-queue、lock、retrieval、system HTTP 接口支持 `scope=account`，账号取当前鉴权身份；省略 scope 或传 `scope=runtime` 沿用原行为，其他值无效。账号 queue 的 `pending` / `in_progress` 按该账号所有用户的非 Inline Work 的 pending / running 状态统计，包含尚未取出的工作。Work 完成后即退出计数，即使 ACK 失败；runtime 计数仍来自 QueueFS。账号 queue 累计计数、锁和检索统计来自本地内存。models/vikingdb 已按账号选择 provider；system 的健康和错误汇总这五个账号组件，filesystem 保留在回包中但不参与健康和错误汇总。响应字段、格式、reset 和 metrics 导出保持不变。
+queue、lock、retrieval、system HTTP 接口支持 `scope=account`，账号取当前鉴权身份；省略 scope 或传 `scope=runtime` 沿用原行为，其他值无效。账号 queue 的 `pending` / `in_progress` 按该账号所有用户的非 Inline Work 的 pending / running 状态统计，包含尚未取出的工作。Work 完成后即退出计数，即使 ACK 失败；runtime 计数仍来自 QueueFS。账号 queue 累计计数、锁和检索统计来自本地内存。models/vikingdb 已按账号选择 provider；system 的健康和错误汇总这五个账号组件，filesystem 保留在响应中但不参与健康和错误汇总。响应字段、格式、reset 和 metrics 导出保持不变。
 
 以下 Python 示例使用 `SyncHTTPClient`。Observer 接口是返回字典的属性，使用 `client.observer.queue`，不加括号。每次访问都会请求服务端；需要读取多个字段时，先保存返回值。
 
@@ -906,7 +899,7 @@ fmt.Println(status["is_healthy"])
 
 ##### 1. 用途与说明
 
-获取当前账号的 VLM、Embedding 配置和 token 用量信息。观察器解析账号模型信息时未发生错误，`is_healthy` 才为 true；它不会逐一探测提供者是否可达。Embedding 连通性可查看 `/ready`，其他模型应结合实际请求错误排查。
+获取当前账号的 VLM、Embedding 配置和 token 用量信息。Observer 解析账号模型信息时未发生错误，`is_healthy` 才为 true；它不会逐一探测提供者是否可达。Embedding 连通性可查看 `/ready`，其他模型应结合实际请求错误排查。
 
 ##### 2. 接口和参数说明
 
@@ -1183,15 +1176,13 @@ fmt.Println(status["is_healthy"])
 
 ---
 
----
-
-## 指标与 Metrics
+## Prometheus 指标
 
 OpenViking 提供 `/metrics` 端点，用于向 Prometheus、Grafana Agent 等监控系统导出运行时指标。
 
 该端点返回供监控系统定时抓取的 Prometheus 文本，内容是系统运行状态和服务质量信号，不用于业务分析。需要组件状态的 JSON 快照时，使用 `/api/v1/observer/*`。
 
-#### metrics()
+### metrics()
 
 导出当前进程内的 Prometheus 指标文本。
 
@@ -1258,7 +1249,7 @@ scrape_configs:
 - `/metrics` 适合高频抓取，因此其中的指标应保持低基数、低成本。
 - `/metrics` 返回的是 Prometheus 文本，不是标准 OpenViking API 的 `{status, result}` JSON 结构。
 - 人工查看组件瞬时状态更适合使用 `/api/v1/observer/*`。
-- `/metrics` 现在也包含 VikingBot feedback observability 指标，这些指标来自对持久化 session 数据的 scrape-time 聚合；具体指标族与示例可参见 Metrics 概念文档中的 feedback 章节。
+- `/metrics` 同样包含 VikingBot 反馈可观测指标（在 Prometheus 抓取时对持久化会话数据聚合生成），完整指标族与示例见[监控与可观测](../../operate/observability/monitoring.md)。
 
 ---
 

@@ -4,7 +4,7 @@ description: 添加、检索、读取、更新和删除 Agent 技能（Skills）
 
 # 技能 API
 
-技能是供智能体读取的任务指令与配套资源。OpenViking 负责存储、检索和管理技能；读取后的激活、工具权限与执行由使用它的 Agent/Harness 负责。本文以当前仓库的 HTTP API、SDK 和 `ov` CLI 实现为准。
+技能是供 Agent 读取的任务指令与配套资源。OpenViking 负责存储、检索和管理技能；读取后的激活、工具权限与执行由使用它的 Agent/Harness 负责。本文以当前仓库的 HTTP API、SDK 和 `ov` CLI 实现为准。
 
 ## 核心概念
 
@@ -19,9 +19,9 @@ OpenViking 支持多种技能定义格式：
 
 ### 技能存储结构
 
-技能支持当前用户私有根 `viking://user/{user_id}/skills/` 和账户内共享根 `viking://agent/skills/`。新增时的目标优先级为：请求 `target_uri` → 用户 `add_targets.skill_uri` → 服务端 `user_config_defaults.add_targets.skill_uri` → 当前用户私有根。所有访问仍受当前身份和权限约束。
+技能支持当前用户私有根 `viking://user/{user_id}/skills/` 和账号内共享根 `viking://agent/skills/`。新增时的目标优先级为：请求 `target_uri` → 用户 `add_targets.skill_uri` → 服务端 `user_config_defaults.add_targets.skill_uri` → 当前用户私有根。所有访问仍受当前身份和权限约束。
 
-家目录别名 `viking://~/skills/` 始终按认证身份展开为当前用户的私有根，不随默认新增目标改变。无 uid 的 `viking://user/skills/` 和 peer-scoped skills 均不支持。私有根的包结构如下；共享根使用相同结构：
+个人目录别名 `viking://~/skills/` 始终按认证身份展开为当前用户的私有根，不随默认新增目标改变。无 uid 的 `viking://user/skills/` 和 peer-scoped skills 均不支持。私有根的包结构如下；共享根使用相同结构：
 
 ```
 viking://user/{user_id}/skills/
@@ -171,7 +171,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
 1. 接收技能数据或上传的临时文件
 2. 检测数据格式（结构化数据、SKILL.md 内容、MCP 格式）
 3. 解析技能定义
-4. 将包存储到选定的用户私有或账户共享 skills 根
+4. 将包存储到选定的用户私有或账号共享 skills 根
 5. 默认返回 `task_id`，用于查询后台向量化任务
 
 #### 2. 接口和参数说明
@@ -208,7 +208,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
 - **目标规则**：
   - 新增使用 `target_uri` 指定 skills 根，不接受 `to`、`parent` 或 `root_uri` 作为 HTTP 请求字段。CLI 的 `-p/--parent-auto-create` 映射到 `target_uri`。
   - 不支持 peer-scoped skill 根；actor peer 过滤只作用于 peer memories/resources，不作用于 peer skills。
-  - 列出、读取、删除或搜索技能时，使用家目录别名 `viking://~/skills/...` 访问自己的技能；无 uid 的 `viking://user/skills/...` 写法会报错并提示正确写法。
+  - 列出、读取、删除或搜索技能时，使用个人目录别名 `viking://~/skills/...` 访问自己的技能；无 uid 的 `viking://user/skills/...` 写法会报错并提示正确写法。
 
 - **支持的数据格式**：
   1. **字典（技能格式）**：包含 `name`、`description`、`content` 等字段
@@ -402,7 +402,7 @@ fmt.Println(result["task_id"])
 
 **同步处理错误**：
 
-如果 skill 解析或处理同步失败，裸 HTTP 会返回标准错误 envelope，并使用非 2xx HTTP 状态码：
+如果 skill 解析或处理同步失败，裸 HTTP 会返回标准错误响应结构，并使用非 2xx HTTP 状态码：
 
 ```json
 {
@@ -551,7 +551,7 @@ HTTP 对应查询为 `GET /api/v1/skills/search-web?include_content=true&include
 |----------|------|
 | `content_sha256` | 返回的 SKILL.md 正文的 SHA-256；只要返回 `content` 就有该字段，不要求开启完整性模式 |
 | `revision` | 根据排序后的包清单（路径、目录标记、文件大小与哈希）计算的版本标识，不是 Git commit 或 metadata.version |
-| `files[].name/path/uri` | 条目名称、包内相对路径、canonical URI |
+| `files[].name/path/uri` | 条目名称、包内相对路径、规范 URI |
 | `files[].is_dir/kind` | 目录标记；kind 为 `definition`、`summary`、`auxiliary` 或 `directory` |
 | `files[].size/sha256` | 完整性模式下非目录文件的字节数与 SHA-256；普通清单不包含这些字段 |
 
@@ -652,7 +652,7 @@ curl -X POST http://localhost:1933/api/v1/skills/find \
 
 必须提供新内容/上传包，或设 `from_source=true`。新内容的名称必须与 URL 中的 `skill_name` 一致；更新不是重命名或局部 patch。先解析并检查新包，再直接替换旧包，不创建整包备份。清理旧辅助文件和索引时保留 `SKILL.md` 与 `.source.json`，待写入新内容时原位覆盖，便于失败后重试。需保留的辅助文件应随新包一起提交。
 
-更新的文件、隐私配置和任务准备完成后才启动后台。更新失败或等待期间被取消时，取消本次摘要和索引任务，确认已开始的写入退出后返回错误；已写入的文件、索引和隐私配置保留当时的状态，不回滚到旧版本。`wait=false` 已成功返回后的后台失败同样不回滚。
+仅在待更新的文件、隐私配置和任务均准备就绪后才启动后台处理。若更新失败或在等待期间被取消，系统会取消本次摘要和索引任务，待已开始的写入退出后再返回错误；已写入的文件、索引和隐私配置保留当前状态，不会回滚到旧版本。`wait=false` 已成功返回后的后台失败同样不回滚。
 
 **Python SDK**：
 
@@ -801,7 +801,7 @@ curl -X DELETE "http://localhost:1933/api/v1/skills/old-skill" \
 
 读取单个技能时，`result` 返回上述技能元数据，并按 `level` 与 `include_*` 参数补充 `abstract`、`overview`、`content`、`files` 和 `source`。
 
-校验返回 `valid`、`strict`、规范化后的元数据、`body_lines`、`errors` 和 `warnings`。校验不通过时仍返回成功响应包，但 `valid=false`：
+校验返回 `valid`、`strict`、规范化后的元数据、`body_lines`、`errors` 和 `warnings`。校验不通过时仍返回标准响应格式（`status="ok"`），但 `valid=false`：
 
 ```json
 {

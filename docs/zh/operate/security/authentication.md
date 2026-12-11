@@ -1,5 +1,5 @@
 ---
-description: 配置 OpenViking 认证模式（API Key、OIDC、LDAP、Trusted、Dev），管理 Account、User、角色与 Peer 范围，或注册自定义认证插件。
+description: 配置 OpenViking 认证模式（API Key、OIDC、LDAP、Trusted、Dev），管理账号、用户、角色与 Peer 作用域，或注册自定义认证插件。
 ---
 
 # 身份认证与租户管理
@@ -24,16 +24,16 @@ OpenViking Server 负责验证调用方凭据，并将每个请求解析为租�
 
 | 概念 | 作用域 | 隔离方式与能力 |
 | --- | --- | --- |
-| **Account** | 团队或租户空间 | 严格逻辑隔离；不同 Account 可使用相同的 `viking://resources/...` 路径而互不可见 |
-| **User** | Account 内的数据所有者 | 个人空间位于 `viking://user/<user>/`（别名 `viking://~/`），含 `memories/`、`resources/`、`skills/`、`peers/`、`sessions/` |
-| **Peer** | 当前用户下的稳定交互对象 | 位于 `viking://user/<user>/peers/<peer_id>/`，不会创建独立 User 或签发凭据 |
+| **账号（Account）** | 团队或租户空间 | 严格逻辑隔离；不同账号可使用相同的 `viking://resources/...` 路径而互不可见 |
+| **用户（User）** | 账号内的数据所有者 | 个人空间位于 `viking://user/<user>/`（别名 `viking://~/`），含 `memories/`、`resources/`、`skills/`、`peers/`、`sessions/` |
+| **Peer** | 当前用户下的稳定交互对象 | 位于 `viking://user/<user>/peers/<peer_id>/`，不会创建独立用户或签发凭据 |
 
 | 角色 | 范围 | 权限 |
 | --- | --- | --- |
 | `ROOT` | 平台级 | 账号管理与部分系统操作；`api_key` 模式下不可访问租户数据 API |
-| `ADMIN` | 所属 Account | 个人空间、本 Account 成员与用户组管理、共享目录 `viking://resources/` 隐式管理权 |
-| `USER` | 所属 Account | 个人空间与经 ACL 授权的共享资料 |
-| `GLOBAL` | 所属 Account | 仅由 `ROOT` 创建、轮换和销毁的账号级数据面身份（不可与其他角色互转） |
+| `ADMIN` | 所属账号 | 个人空间、本账号成员与用户组管理、共享目录 `viking://resources/` 隐式管理权 |
+| `USER` | 所属账号 | 个人空间与经 ACL 授权的共享资料 |
+| `GLOBAL` | 所属账号 | 仅由 `ROOT` 创建、轮换和销毁的账号级数据面身份（不可与其他角色互转） |
 
 完整多租户模型与 ACL 继承规则见[多租户与访问控制概念](../../concepts/multi-tenant-and-access.md)。
 
@@ -57,11 +57,11 @@ python3 -c 'import secrets; print("ovrk_" + secrets.token_hex(32))'
 }
 ```
 
-重启 `openviking-server`。User/Admin Key 固定为三段式 `base64url(account).base64url(user).base64url(secret)`（格式不符一律返回 `401 Invalid API key`）。通过 Admin API 创建时可传入可选 `seed`，按 `sha256(user_id + "\0" + seed)` 派生可预测密钥（服务端仍与已存密钥或哈希比对校验）。
+重启 `openviking-server`。User/Admin Key 固定为三段式 `base64url(account).base64url(user).base64url(secret)`（格式不符一律返回 `401 Invalid API key`）。通过 Admin API 创建时可传入可选 `seed`，按 `sha256(user_id + "\0" + seed)` 派生确定性密钥（服务端仍与已存密钥或哈希比对校验）。
 
-### 2. 创建 Account 与用户
+### 2. 创建账号与用户
 
-平台管理员用 Root Key 创建 Account 及首个 `ADMIN`，随后由团队管理员注册普通用户（用户组、角色变更与密钥轮换见[管理与 ACL API](../../reference/api/admin-and-acl.md)）：
+平台管理员用 Root Key 创建账号及首个 `ADMIN`，随后由团队管理员注册普通用户（用户组、角色变更与密钥轮换见[管理与 ACL API](../../reference/api/admin-and-acl.md)）：
 
 ```bash
 export OV_URL="http://127.0.0.1:1933"
@@ -84,11 +84,11 @@ ov admin register-user acme alice --role user
 ov admin register-user acme bob --role user
 ```
 
-将各自的 `user_key` 交付对应成员。在 `api_key` 模式下，服务端严格从 Key 解析 `account`、`user` 和 `role`——不接受 `X-OpenViking-Account` / `X-OpenViking-User` 覆盖身份，`ADMIN` 的日常数据访问也以其自身 User 身份执行。ACL 用户组成员由服务端在每次请求时从组注册表解析到 `RequestContext.group_ids`，调整成员无需重签 Key。
+将各自的 `user_key` 交付对应成员。在 `api_key` 模式下，服务端严格从 Key 解析 `account`、`user` 和 `role`——会直接拒绝携带 `X-OpenViking-Account` 或 `X-OpenViking-User` 请求头的请求，`ADMIN` 的日常数据访问也以其自身 User 身份执行。ACL 用户组成员由服务端在每次请求时从组注册表解析到 `RequestContext.group_ids`，调整成员无需重签 Key。
 
 ### 3. 客户端调用与 `--sudo`
 
-支持通过 `X-API-Key: <user-key>` 或 `Authorization: Bearer <user-key>` 传参，或在 `~/.openviking/ovcli.conf` 中同时配置普通 Key 与 Root Key：
+支持通过 `X-API-Key: <user-key>` 或 `Authorization: Bearer <user-key>` 传递凭据，或在 `~/.openviking/ovcli.conf` 中同时配置普通 Key 与 Root Key：
 
 ```json
 {
@@ -113,9 +113,9 @@ ov ls viking://~/                         # 解析到 viking://user/alice/
 ov --sudo admin list-accounts             # 使用 root_api_key（仅支持 admin、system、reindex）
 ```
 
-Alice 无法读取 `viking://user/bob/...`，其他 Account（如 `beta`）也无法访问 `acme` 的 `viking://resources/...`。
+Alice 无法读取 `viking://user/bob/...`，其他账号（如 `beta`）也无法访问 `acme` 的 `viking://resources/...`。
 
-## 用户下的 Peer 范围隔离
+## 用户下的 Peer 作用域隔离
 
 Peer 用于在同一用户空间内组织特定协作对象（如 `review-agent`）的资料与记忆（`viking://user/alice/peers/review-agent/`）。`peer_id` 应保持为不含 `/` 的稳定单段标识。
 
@@ -136,7 +136,7 @@ Peer 用于在同一用户空间内组织特定协作对象（如 `review-agent`
   ov session commit peer-review-a
   ```
 
-面向外部参与者时，应由可信入口强制注入 `actor_peer_id`——持有 Alice 完整 User Key 的客户端可以省略或改写该参数；需要硬权限边界时应使用独立 User。
+面向外部参与者时，应由可信入口强制注入 `actor_peer_id`——持有 Alice 完整 User Key 的客户端可以省略或改写该参数；需要严格的权限隔离时应使用独立用户。
 
 ## OIDC 认证
 
@@ -190,7 +190,7 @@ uv pip install "openviking[auth]"
 
 ### 身份映射与严格 ID 校验
 
-- `account_id.mode` 支持 `"organization"`（共享同一账号）或 `"team"`（按团队隔离）。高级来源支持 `"composite"`（拼接多个 claim 与字面量）、`"regex"` + `"regex_group"` 正则提取、以及 `"claims": ["username", "email", "sub"]` 多字段回退。切勿在 `user_id` 全部缺失时回退到共用用户。
+- `account_id.mode` 支持 `"organization"`（共享同一账号）或 `"team"`（按团队隔离）。`source` 字段还支持以下进阶模式：`"composite"`（通过 `parts` 拼接多个 claim 与字面量）、`"regex"` + `"regex_group"` 正则提取，以及 `"claims": ["username", "email", "sub"]` 多字段回退。切勿在 `user_id` 全部缺失时回退到共用用户。
 - OpenViking 对映射结果**原样校验，不再自动替换非法字符**：ID 须非空、仅含 `a-zA-Z0-9_.@-`、不得为 `.` 或 `..`、最多含一个 `@`，且 `account_id` 不得以 `_` 开头；不符合规则返回 `401 UNAUTHENTICATED`。
 - 若身份源的 `sub` 含特殊字符（如 Auth0 的 `auth0|123`），需让登录系统签发不可由用户编辑的专用 claim（如 `openviking_user_id: "u_1001"`）并映射该字段。变更映射结果会改变数据命名空间，系统不会自动迁移旧数据。
 
@@ -272,7 +272,7 @@ Trusted 模式行为规则：
 
 - 创建账号或用户**不会**生成个人 API Key；调用重置个人密钥返回 HTTP `412 FAILED_PRECONDITION`。
 - 租户数据请求必须同时提供 `X-API-Key: <root_api_key>`、`X-OpenViking-Account` 和 `X-OpenViking-User`。
-- 角色优先采用上游断言的 `X-OpenViking-Role: user|admin`（禁止 `root`），否则查询已注册用户的角色（未注册时默认为 `USER`）。
+- 角色优先采用上游传入的 `X-OpenViking-Role: user|admin`（禁止 `root`），否则查询已注册用户的角色（未注册时默认为 `USER`）。
 - `/api/v1/admin/*` 校验 `root_api_key` 后按 `ROOT` 授权；若同时携带 `X-OpenViking-Account` / `X-OpenViking-User`，必须与目标 URL 匹配。
 - 数据面请求中出现的身份默认每 5 分钟异步批量注册到账号目录（不生成 Key、不覆盖现有角色与用户组）；设 `server.trusted_identity_flush_interval_seconds: 0` 可关闭。
 
@@ -320,7 +320,7 @@ class CustomAuthPlugin(AuthPlugin):
         pass
 ```
 
-插件还可实现 `get_request_context_checks(path, identity)` 与 `can_skip_api_key_for_bot_proxy()`。动态注册自定义角色时通过显式允许表控制 token 降权（已不再按数值 rank 继承 `ADMIN` 权限）：
+插件还可实现 `get_request_context_checks(path, identity)` 与 `can_skip_api_key_for_bot_proxy()`。动态注册自定义角色时，通过显式角色白名单控制令牌可用角色（不再按数值等级 rank 隐式继承 `ADMIN` 权限）：
 
 ```python
 Role.register("reviewer")

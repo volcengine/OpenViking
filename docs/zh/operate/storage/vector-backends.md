@@ -9,10 +9,10 @@ OpenViking 默认使用本地嵌入式向量存储（`storage.vectordb.backend: 
 | 后端 | `storage.vectordb.backend` | 支持多副本共享 | 适用场景 |
 | --- | --- | --- | --- |
 | Local（默认） | `local` | 否（独占 workspace 锁） | 单机开发与轻量自建 |
-| PostgreSQL + pgvector | `pgvector` | 是（Cluster 级） | 复用既有 PostgreSQL 基础设施、事务级批量写入 |
+| PostgreSQL + pgvector | `pgvector` | 是（集群级） | 复用既有 PostgreSQL 基础设施、事务级批量写入 |
 | NVIDIA cuVS | `cuvs`（或 `local` + `auto_enable`） | 否（本地持久化 + GPU 索引） | 单机 GPU 加速稠密向量检索 |
-| 火山引擎 / BytePlus VikingDB | `volcengine` / `vikingdb` | 是（Cluster 或 Account 级） | 云托管向量数据库 |
-| 远程 HTTP | `http` | 是（Cluster 或 Account 级） | 外部独立向量服务 |
+| 火山引擎 / BytePlus VikingDB | `volcengine` / `vikingdb` | 是（集群级或账号级） | 云托管向量数据库 |
+| 远程 HTTP | `http` | 是（集群级或账号级） | 外部独立向量服务 |
 
 > 切换向量后端**不会**自动迁移已有本地向量。请在新集合中重建索引（或通过 [OVPack 备份与恢复](backup-and-restore.md)迁移）并验收后再下线旧存储。
 
@@ -20,7 +20,7 @@ OpenViking 默认使用本地嵌入式向量存储（`storage.vectordb.backend: 
 
 ## PostgreSQL + pgvector
 
-通过有上限的 `psycopg2` 连接池将 collection 元数据、稠密向量、标量字段和稀疏倒排记录存入 PostgreSQL。
+通过有界的 `psycopg2` 连接池将 collection 元数据、稠密向量、标量字段和稀疏倒排记录存入 PostgreSQL。
 
 ### 安装与配置
 
@@ -37,7 +37,7 @@ OpenViking 默认使用本地嵌入式向量存储（`storage.vectordb.backend: 
    ```bash
    export OV_POSTGRES_DSN='host=127.0.0.1 port=5432 dbname=openviking user=ov password=CHANGE_ME'
    ```
-3. 合并到 `ov.conf`（仅支持 Cluster 级；Account 级独立 `vectordb` 当前仅接受 `http`、`volcengine`、`vikingdb`）：
+3. 合并到 `ov.conf`（仅支持集群级；账号级独立 `vectordb` 当前仅接受 `http`、`volcengine`、`vikingdb`）：
 
 ```json
 {
@@ -71,7 +71,7 @@ OpenViking 默认使用本地嵌入式向量存储（`storage.vectordb.backend: 
 | `m` | `16` | HNSW 每层连接数（`2`–`100`） |
 | `ef_construction` | `64` | HNSW 构建候选列表（`4`–`1000`，至少 `2 * m`） |
 | `ef_search` | `100` | HNSW 检索候选列表（`1`–`1000`，重连即生效无需重建） |
-| `candidate_limit` | `1000` | sparse/hybrid/时间衰减每路候选预算（`1`–`10000`） |
+| `candidate_limit` | `1000` | sparse/hybrid/时间衰减每路候选数上限（`1`–`10000`） |
 
 关键限制：
 
@@ -82,7 +82,7 @@ OpenViking 默认使用本地嵌入式向量存储（`storage.vectordb.backend: 
 
 ### 原生与增强检索实现
 
-`pgvector.search_implementation` 仅接受 `"native"`（默认社区 pgvector SQL）和 `"enhanced"`（字节增强 `ov_filtered_knn` envelope-v1，支持 PostgreSQL 17 及 ≤2000 维全精度 HNSW）。旧配置 `filtered_knn` 和 `unfiltered_use_native` 已移除。
+`pgvector.search_implementation` 仅接受 `"native"`（默认社区 pgvector SQL）和 `"enhanced"`（字节跳动增强版 `ov_filtered_knn` envelope-v1，支持 PostgreSQL 17 及 ≤2000 维全精度 HNSW）。旧配置 `filtered_knn` 和 `unfiltered_use_native` 已移除。
 
 - `enhanced` 在 `_connect()` 时校验扩展能力且不自动回退；升级扩展或切换模式后须重启服务。
 - 稠密分页使用 `candidate_k = limit + offset` 与 `search_width = max(配置值, candidate_k)`，硬上限为 `100000`（超限抛出 `ValueError` / SQLSTATE `22023`）。
@@ -193,9 +193,9 @@ pip install cuvs-cu13 'cupy-cuda13x[ctk]' --extra-index-url=https://pypi.nvidia.
 }
 ```
 
-开启 `auto_background_rebuild` 后，连续写入会按 `auto_rebuild_debounce_ms` 合并为后台异步重建，期间查询走原生 CPU 索引不排队。内部 Python 批量导入方也可用 `async with backend.bulk_ingest(ctx=ctx):` 延迟至退出块时触发一次重建。
+开启 `auto_background_rebuild` 后，连续写入会按 `auto_rebuild_debounce_ms` 合并为后台异步重建，期间查询走原生 CPU 索引不排队。内部 Python 批量导入方也可用 `async with backend.bulk_ingest(ctx=ctx):` 延迟至退出 `with` 上下文块时触发一次重建。
 
-### 请求微批处理、显存估算与边界
+### 请求微批处理、显存估算与使用限制
 
 - **请求微批处理（仅支持 `brute_force` 且 `max_concurrent_gpu_searches: 1`）：** 开启 `micro_batching_enabled: true`，设置 `micro_batching_max_batch_size`（`1`–`8`）与 `micro_batching_max_wait_ms`（`0`–`100`），可将同快照、同过滤器和同 top-k 的并发请求合批为一次 GPU 矩阵检索。
 - **显存估算：** 常驻向量占用为 `N * D * 4` 字节（`float32`）或 `* 2`（显式 `float16`）；CAGRA 另需约 `N * graph_degree * 4` 字节（构建期需 `N * intermediate_graph_degree * 4`），每条缓存 filter bitset 约 `ceil(N / 32) * 4` 字节，另加约 327 MiB CUDA 上下文基线（如 100 万 × 1024 维 brute-force 常驻约 3.9 GiB）。
@@ -206,7 +206,7 @@ pip install cuvs-cu13 'cupy-cuda13x[ctk]' --extra-index-url=https://pypi.nvidia.
 
 ## BytePlus VikingDB（自建服务端接入）
 
-自建开源 OpenViking 服务端连接亚太（柔佛 `ap-southeast-1`）BytePlus VikingDB 时，使用 `backend: "volcengine"` 并**同时**配置不含协议与路径的 `console_host` 和 `data_host`（省略任一字段会落到火山引擎柔佛端点；已有 `host` 仅用于 API Key 数据面，不覆盖 AK/SK 端点）：
+自建开源 OpenViking 服务端连接亚太（柔佛 `ap-southeast-1`）BytePlus VikingDB 时，使用 `backend: "volcengine"` 并**同时**配置不含协议与路径的 `console_host` 和 `data_host`（省略任一字段会回退到火山引擎柔佛端点；已有 `host` 仅用于 API Key 数据面，不覆盖 AK/SK 端点）：
 
 | 用途 | 主机名 |
 | --- | --- |
@@ -248,7 +248,7 @@ pip install cuvs-cu13 'cupy-cuda13x[ctk]' --extra-index-url=https://pypi.nvidia.
 }
 ```
 
-仅在使用临时 STS 凭证时于两处同时填写 `session_token`（长期凭证省略；过期时须同步替换 AK、SK 与 Token，OpenViking 不会自动刷新 STS）。请分别验证管理面、Embedding 与数据面权限，并单独配置 `vlm` 以支持摘要与记忆提取。最新模型与端点见 [BytePlus VikingDB SDK 文档](https://docs.byteplus.com/en/docs/VikingDB/sdk_installation_and_initializationv2)。
+仅在使用临时 STS 凭据时于两处同时填写 `session_token`（长期凭据省略；过期时须同步替换 AK、SK 与 Token，OpenViking 不会自动刷新 STS）。请分别验证管理面、Embedding 与数据面权限，并单独配置 `vlm` 以支持摘要与记忆提取。最新模型与端点见 [BytePlus VikingDB SDK 文档](https://docs.byteplus.com/en/docs/VikingDB/sdk_installation_and_initializationv2)。
 
 ## 相关文档
 

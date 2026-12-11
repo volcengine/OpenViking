@@ -4,10 +4,10 @@ description: 将 Claude Code、Codex、聊天应用与 SDK 接入 OpenViking 网
 
 # 接入客户端与内置工具
 
-任何客户端接入 OpenViking 网关都需要三样东西：**网关地址**（`<server>/gateway`）、**网关密钥**（`ovgw_…`，开启 `openviking_keys: true` 时也可用用户的 OpenViking API 密钥），以及绑定到该密钥、匹配协议与模型的已启用**上游**。
+任何客户端接入 OpenViking 网关都需要三项配置：**网关地址**（`<server>/gateway`）、**网关密钥**（`ovgw_…`，开启 `openviking_keys: true` 时也可用用户的 OpenViking API Key），以及绑定到该密钥、匹配协议与模型的已启用**上游**。
 
 所有客户端均须满足两条前提：
-- 不能直接使用订阅账号登录，须配置服务商 API Key 上游或订阅反代（如 Codex 通过 [CLIProxyAPI](#codex-cli) 使用 ChatGPT 订阅）。
+- 不能直接使用订阅账号登录，须配置服务商 API Key 上游或订阅反向代理（如 Codex 通过 [CLIProxyAPI](#codex-cli) 使用 ChatGPT 订阅）。
 - OpenAI **Responses** 客户端每轮必须发送完整历史并设置 `store: false`。
 
 ## 客户端设置一览 {#client-settings}
@@ -67,7 +67,7 @@ export CLAUDE_CODE_GATEWAY_HINT_HEADERS=1
 - 不要在地址末尾加 `/v1`，Claude Code 会自行拼接。
 - `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` 标记子 Agent、压缩和后台请求，避免网关对其召回或保存。
 - 上游需接受 Claude Code 请求的模型名（模型列表留空、显式列出或配置别名）；Claude 订阅令牌会被拒绝。
-- 若同时装了 OpenViking Claude Code 插件，网关会[自动让路](overview.md#when-both-are-in-use)；仅接入 OpenViking MCP 时，网关照常召回与保存并隐藏重复工具。
+- 若同时装了 OpenViking Claude Code 插件，网关会[自动退让](overview.md#when-both-are-in-use)；仅接入 OpenViking MCP 时，网关照常召回与保存并隐藏重复工具。
 
 ### Codex CLI {#codex-cli}
 
@@ -110,7 +110,7 @@ print(reply.choices[0].message.content)
 
 - 流式调用 Chat Completions 时请附带 `"stream_options": {"include_usage": true}`，以便 Studio 展示用量并让压缩准确评估窗口。
 - Anthropic SDK 指向 `https://ov.example.com/gateway`；Responses SDK 指向 `https://ov.example.com/gateway/v1`，每轮发送完整历史并设置 `store: false`。
-- 若服务商在流式中途停发（超过 `upstream_timeout_seconds` 或断连），网关会追加协议原生错误事件（`error` 或 `response.failed`）并正常关闭流（此时 HTTP 状态码已是 `200`）。
+- 若服务商在流式中途中断或无响应（超过 `upstream_timeout_seconds` 或断连），网关会追加协议原生错误事件（`error` 或 `response.failed`）并正常关闭流（此时 HTTP 状态码已是 `200`）。
 
 ### Open WebUI {#open-webui}
 
@@ -199,7 +199,7 @@ providers:
     session_affinity_header: X-OpenViking-Session
 ```
 
-Hermes 请务必使用 `session_affinity_header: X-OpenViking-Session`（不要在 `extra_headers` 写死会话 ID，`extra_headers` 仅用于 `X-OpenViking-Actor-Peer` 等静态头）。网关会自动跳过它们的心跳、记忆刷写、技能复盘、定时任务和子 Agent 唤醒请求。
+Hermes 请务必使用 `session_affinity_header: X-OpenViking-Session`（不要在 `extra_headers` 写死会话 ID，`extra_headers` 仅用于 `X-OpenViking-Actor-Peer` 等静态头）。网关会自动跳过它们的心跳、记忆刷盘、技能复盘、定时任务和子 Agent 唤醒请求。
 
 ### 火山方舟与 BytePlus 方舟 SDK {#ark-sdks}
 
@@ -237,9 +237,9 @@ client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway
 
 上下文配置开启 **OpenViking 工具**且上游开启**允许 OpenViking 工具**（两者默认开启）后，模型可在回答过程中主动检索、读取、写入和导入 OpenViking 资料——即使客户端本身完全不支持工具或 MCP。
 
-![网关在单条回复内循环执行 OpenViking 工具并在下一轮原样放回](/gateway/tool-loop.zh.svg)
+![网关在单条回复内循环执行 OpenViking 工具并在下一轮原样回填](/gateway/tool-loop.zh.svg)
 
-网关拦截 `openviking_*` 调用，用用户本人的 OpenViking API 密钥执行并将结果回传模型直至回复完成，随后在下一轮原样放回工具往返以维持提示词缓存。客户端自有工具（如 Bash）原样交由客户端执行。
+网关拦截 `openviking_*` 调用，用用户本人的 OpenViking API Key 执行并将结果回传模型直至回复完成，随后在下一轮原样回填工具调用与结果以维持提示词缓存。客户端自有工具（如 Bash）原样交由客户端执行。
 
 ### 可用工具、提示行与风控 {#choose-tools}
 
@@ -252,7 +252,7 @@ client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway
 
 > **警告**：勾选的工具**不经过客户端权限确认**即直接执行，含写入与删除工具（`forget`、`set_acl`）。新建配置默认全选（约占 3,500 输入 Token），请在**上下文配置 → OpenViking 工具**中取消不需要或高风险的工具（聊天应用建议至少取消 `forget` 与 `set_acl`）。需要逐次审批时请改用 [Agent 插件](../agents/overview.md)或 [MCP](../agents/mcp.md)。
 
-root 在 Studio 查看说明：OpenViking 不允许 root 密钥拉取工具列表，请先在该账号签发一把网关密钥（或以用户/账号管理员登录）以加载工具清单。
+root 用户在 Studio 查看工具说明：OpenViking 不允许 root 密钥拉取工具列表，请先在该账号签发一把网关密钥（或以用户/账号管理员登录）以加载工具清单。
 
 开启**显示工具调用**（默认开启）时，用户在回复中会看到单行提示（模型不可见、也不保存至 OpenViking），结尾标注 `done`、`failed` 或 `skipped`：
 
@@ -299,7 +299,7 @@ root 在 Studio 查看说明：OpenViking 不允许 root 密钥拉取工具列�
 
 ## 长对话与压缩 {#long-conversations}
 
-压缩（**上下文配置 → 长对话**，默认开启）会在新用户消息或工具步骤的估算用量（上轮服务商上报用量 + 新增消息）达到**压缩时机**（窗口的 `0.9`）时摘要较早历史。辅助请求、子 Agent、Token 计数和单次请求内的 OpenViking 工具往返不触发压缩。
+压缩（**上下文配置 → 长对话**，默认开启）会在新用户消息或工具步骤的估算用量（上轮服务商上报用量 + 新增消息）达到**压缩时机**（窗口的 `0.9`）时摘要较早历史。辅助请求、子 Agent、Token 计数和单次请求内的 OpenViking 工具调用与结果不触发压缩。
 
 | 设置 | 默认值 | 作用 |
 | --- | --- | --- |
@@ -315,7 +315,7 @@ root 在 Studio 查看说明：OpenViking 不允许 root 密钥拉取工具列�
 
 ### 压缩如何工作与查找被压缩内容 {#how-compaction-works}
 
-网关向同一上游和模型额外发一次非流式摘要请求（保持系统提示词、工具和思考设置以命中提示词缓存；超时为 `summary_timeout_seconds`，默认 `600` 秒）。新用户消息截断点在该消息之前，工具步骤在最新工具结果之后。**截断点前原文不保留**（保护 Claude 思考签名），而对话开头的网关说明、soul 与用户画像随摘要保留。每次压缩多一次计费调用和一次缓存未命中。
+网关向同一上游和模型额外发一次非流式摘要请求（保持系统提示词、工具和思考设置以命中提示词缓存；超时为 `summary_timeout_seconds`，默认 `600` 秒）。新用户消息截断点在该消息之前，工具步骤在最新工具结果之后。**截断点前原文不保留**（保护 Claude 思考签名），而会话初始上下文中的网关说明、soul 与用户画像随摘要保留。每次压缩多一次计费调用和一次缓存未命中。
 
 开启**保存对话**时，轮中截断前的历史会立即写入 OpenViking，摘要末尾附带回查指引：
 - **有 `openviking_session_history`**：按原文检索本段对话会话（不传 `session` 时自动覆盖当前会话及至多 5 个历史会话），若截断前有未保存消息则追加提醒。单窗口查询结果上限为 `max(窗口的 20%, 8,000 Token)`。升级带 `session_history` 的 OpenViking Server 前请先升级网关（或暂在配置中取消勾选 `session_history`）。
@@ -333,10 +333,10 @@ root 在 Studio 查看说明：OpenViking 不允许 root 密钥拉取工具列�
 ### 实验性：Agent 自管上下文窗口 {#agent-managed-context-windows}
 
 在**上下文配置 → 长对话**开启 **Agent 自管上下文窗口**（需启用 OpenViking 工具），让模型使用两个额外工具自行管理窗口：
-- `openviking_new_context(reason, notes, next_steps)`：以交接窗口头替换已有历史（须单独一轮调用；立即保存之前历史；造成一次缓存未命中，无额外摘要调用）。
+- `openviking_new_context(reason, notes, next_steps)`：以含交接摘要的新窗口头部信息替换已有历史（须单独一轮调用；立即保存之前历史；造成一次缓存未命中，无额外摘要调用）。
 - `openviking_context_remaining()`：返回窗口号、估算已用/剩余 Token、轮数、间隔时长及建议。
 
-网关会在用户消息后追加 `[context-status]` 状态行，在**软提醒时机**（`0.7`）提醒一次，在**硬提醒时机**（`0.85`）每步催促；若开启普通压缩则仍作为兜底。
+网关会在用户消息后追加 `[context-status]` 状态行，在**软提醒时机**（`0.7`）提醒一次，在**硬提醒时机**（`0.85`）每步持续提醒；若开启普通压缩则仍作为兜底。
 
 ## 下一步 {#next-steps}
 

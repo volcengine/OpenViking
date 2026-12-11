@@ -13,7 +13,7 @@ OpenViking 是面向 AI Agent 的上下文数据库，将资源、记忆、技�
 <ArchitectureDiagram />
 
 <details>
-<summary>文本版本</summary>
+<summary>纯文本架构图</summary>
 
 ```text
 CLI / SDK / HTTP client
@@ -46,8 +46,8 @@ Service 层将业务逻辑与 HTTP 传输解耦：
 | Service / 模块 | 职责 | 关键能力 |
 | --- | --- | --- |
 | **FSService** | 文件系统操作 | `ls`、`mkdir`、`rm`、`mv`、`tree`、`stat`、`read`、`abstract`、`overview`、`grep`、`glob` |
-| **SearchService / Retrieve** | 上下文检索 | 意图分析（`IntentAnalyzer`）、目录范围全局检索（`HierarchicalRetriever`）、可选精排（Rerank） |
-| **SessionService / Memory** | 会话与记忆 | 消息记录、使用追踪、会话归档、按 `MemoryType` Schema 提取记忆（`ExtractLoop`）并以 patch 合并写回（`MemoryUpdater`），由 `SessionCompressorV3` 编排 |
+| **SearchService / Retrieve** | 上下文检索 | 意图分析（`IntentAnalyzer`）、目录范围全局检索（`HierarchicalRetriever`）、可选重排（Rerank） |
+| **SessionService / Memory** | 会话与记忆 | 消息记录、使用追踪、会话归档、按 `MemoryType` Schema 提取记忆（`ExtractLoop`）并以增量补丁合并写回（`MemoryUpdater`），由 `SessionCompressorV3` 编排 |
 | **ResourceService / Parse** | 上下文提取 | 文档解析（PDF/Markdown/HTML/代码）、目录树构建（`TreeBuilder`）、异步 L0/L1 语义生成 |
 | **PackService** | 迁移与备份 | `export_ovpack`、`import_ovpack`、`backup_ovpack`、`restore_ovpack` |
 | **DebugService** | 运行诊断 | 通过 `ObserverService` 查看队列、存储和模型状态 |
@@ -61,15 +61,15 @@ Service 层将业务逻辑与 HTTP 传输解耦：
 输入 → Parser → TreeBuilder → ResourceProcessor → RAGFS → SemanticQueue → 向量库
 ```
 
-Parser 将原始资料解析为文件与目录树（是否调用模型取决于所选 Parser），`TreeBuilder` 确定目标 URI，`ResourceProcessor` 将文件写入 RAGFS 并入队语义任务，`SemanticQueue` 异步自底向上生成 L0/L1 摘要并建立向量索引。
+Parser 将原始资源解析为文件与目录树（是否调用模型取决于所选 Parser），`TreeBuilder` 确定目标 URI，`ResourceProcessor` 将文件写入 RAGFS 并将语义处理任务加入队列，`SemanticQueue` 随后异步自底向上生成 L0/L1 摘要并建立向量索引。
 
 ### 2. 上下文检索
 
 ```text
-查询 → 意图分析 → 全局检索 → 可选 Rerank → 排序结果
+查询 → 意图分析 → 全局检索 → 可选重排（Rerank）→ 排序结果
 ```
 
-`search` 通过意图分析生成 0–5 条类型化查询（`find` 直接执行检索），在权限允许的范围内执行向量搜索，按需对召回候选统一精排一次，最终按相关性返回上下文。
+`search` 通过意图分析生成 0–5 条带上下文类型的查询（`TypedQuery`；`find` 直接执行检索），在权限允许的范围内执行向量搜索，按需对召回候选统一执行一次重排（Rerank），最终按相关性返回上下文。
 
 ### 3. 会话提交
 
@@ -90,7 +90,7 @@ OpenViking 将完整文件内容与语义检索索引分离，使文件读取和
 | **RAGFS**（AGFS 的 Rust 重写实现） | 内容存储 | L0/L1/L2 文件（`.abstract.md`、`.overview.md`、源文件）及多媒体资产 |
 | **向量库** | 语义与标量索引 | URI、父目录 URI、密集/稀疏向量、元数据及检索文本（摘要；记忆记录的正文存入 `abstract` 字段，上限 50,000 字节） |
 
-双层分离后，文件 API 直接从 RAGFS 读取完整原文，检索接口则可直接返回索引中的摘要文本而无需逐一回读源文件。备份与访问控制需同时覆盖两层存储。
+双层分离后，文件 API 直接从 RAGFS 读取完整原文，检索接口则可直接返回索引中的摘要文本，无需逐一读取源文件。备份与访问控制需同时覆盖两层存储。
 
 ### VikingFS 虚拟文件系统
 
@@ -121,30 +121,30 @@ RAGFS 提供 POSIX 风格接口并支持多种底层存储：
 - `s3fs`：S3 兼容对象存储（`bucket`、`endpoint`）
 - `memory`：内存存储（测试用）
 
-默认采用单后端模式。配置 `storage.agfs.backups` 后进入**主备多写模式**：顶层 `storage.agfs.backend` 仍是唯一直接读取来源并独占分区 V2 元数据，`storage.agfs.backups.items[]` 在后台异步同步写入，客户端接口保持不变。详见[存储与缓存](../operate/storage/storage-and-cache.md)。
+默认采用单后端模式。配置 `storage.agfs.backups` 后进入**主备多写模式**：顶层 `storage.agfs.backend` 仍是唯一直接读取来源并独占分区 V2 元数据，`storage.agfs.backups.items[]` 在后台异步备份写入，客户端接口保持不变。详见[存储与缓存](../operate/storage/storage-and-cache.md)。
 
 ### 向量库后端与本地记录格式
 
 支持的向量后端包括 `local`（本地持久化）、`http`（远程服务）、`volcengine`（火山引擎 VikingDB）与 PostgreSQL `pgvector`（见[向量后端](../operate/storage/vector-backends.md)）。每条上下文记录包含 `id`、`uri`、`parent_uri`、`context_type`、`is_leaf`、`vector`、`sparse_vector`、`abstract`、`name`、`description`、`created_at` 与 `active_count`。
 
-**本地记录格式兼容性**：本地向量后端将非向量字段打包为 JSON，新写入的记录和 Delta 日志以带 32 位长度前缀的 `text` 存储该 JSON，解除了原有 65,535 字节上限且不再截断内容。历史无版本记录仍可直接读取并在更新时渐进升级，无需全库重写或重新计算 Embedding。但该兼容为**单向兼容**：旧版程序无法读取新格式记录，如需降级必须恢复首次写入新格式前的备份。
+**本地记录格式兼容性**：本地向量后端会将非向量字段打包为 JSON。当前写入的记录和 Delta 日志改用带 32 位长度前缀的 `text` 字段存储该 JSON，解除了原有 65,535 字节上限，不再截断内容。历史未分版本记录仍可直接读取，并在后续更新时按需升级，无需全库重写或重新计算向量（Embedding）。但该格式仅为**单向兼容**：旧版 OpenViking 无法读取新版记录，如需降级，必须恢复首次写入新格式之前的备份。
 
 ## 设计原则与边界
 
-- **存储层纯粹**：存储层只负责 RAGFS 读写与基础向量/标量过滤，意图分析与 Rerank 位于检索层。
+- **存储层职责单一**：存储层只负责 RAGFS 读写与基础向量/标量过滤，意图分析与重排（Rerank）均位于检索层。
 - **渐进式加载**：借助 L0/L1/L2 分层，Agent 可先筛选目录再按需加载 L2 原文。
-- **异步一致性边界**：摘要生成与主备同步均为异步流程，在判断新导入内容已完全可检索前应检查任务完成状态。
+- **异步一致性边界**：摘要生成与主备备份写入均为异步流程，在判断新导入内容已完全可检索前应检查任务完成状态。
 
 ## 概念阅读地图
 
 | 主题 | 核心内容 |
 | --- | --- |
 | [上下文模型](context-model.md) | 四类上下文（资源、记忆、技能、规则）与 L0/L1/L2 分层加载 |
-| [Viking URI](viking-uri.md) | URI 寻址规范、空间划分（`resources`、`user`、`agent`、`session`、`temp`）与解析规则 |
+| [Viking URI](viking-uri.md) | URI 寻址规范、空间划分（`resources`、`user`、`agent` 及内部作用域）与解析规则 |
 | [提取与检索](extraction-and-retrieval.md) | 文档解析与异步语义流水线、`find` 与 `search` 区别及目录范围检索 |
 | [会话与记忆](sessions-and-memory.md) | 会话生命周期、归档边界与结构化记忆提取/去重机制 |
 | [可靠性与恢复](reliability.md) | 路径锁、崩溃恢复、队列状态与任务完成语义 |
-| [多租户与访问控制](multi-tenant-and-access.md) | Account / User / Peer 隔离模型与层次化资源 ACL |
-| [安全与隐私](security-and-privacy.md) | 静态信封加密、密钥层次与隐私自动脱敏/还原 |
+| [多租户与访问控制](multi-tenant-and-access.md) | 账号（Account）、用户（User）、Peer 隔离模型与层次化资源 ACL |
+| [安全与隐私](security-and-privacy.md) | 基于信封加密的静态数据加密、密钥层次与隐私自动脱敏/还原 |
 | [监控与观测](../operate/observability/monitoring.md) | Prometheus `/metrics`、遥测与队列/存储观测 |
 | [规则（Beta）](../guides/features/rules.md) 与 [VikingBot](../guides/vikingbot.md) | 编译式强约束规则与内置多渠道 Agent |

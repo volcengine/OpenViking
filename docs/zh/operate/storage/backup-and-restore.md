@@ -6,16 +6,16 @@ description: 面向维护窗口的 OVPack v3 账号备份、校验下载与隔�
 
 本手册用于在维护窗口内通过 OVPack v3 备份单个 OpenViking 账号，并在隔离目标中演练恢复。包内容范围、manifest 字段与 API 契约见 [OVPack 导入导出](../../guides/features/ovpack.md)与[快照与 OVPack API](../../reference/api/snapshots-and-ovpack.md)。
 
-**标准顺序：** 停止新写入 → 排空已接纳工作 → 源数据一致性检查 → 服务端生成归档 → 恢复源写入 → 下载并校验哈希 → 隔离目标演练恢复。只有排空和归档生成阶段需要停写。
+**标准顺序：** 停止新写入 → 排空已受理的在途任务 → 源数据一致性检查 → 服务端生成归档 → 恢复源写入 → 下载并校验哈希 → 隔离目标演练恢复。只有排空和归档生成阶段需要停写。
 
 ## 1. 准备维护窗口
 
-记录源账号、全部服务端/worker 实例、操作人、服务端与 CLI 版本、embedding 配置、本地备份路径、排空截止时间及停写/恢复步骤，并指定操作人掉线时的接管人。
+记录源账号、全部服务端/worker 实例、操作人、服务端与 CLI 版本、embedding 配置、本地备份路径、排空截止时间及停写/恢复步骤，并指定操作人连接中断时的接管人。
 
 - **操作身份：** 使用源账号的 `ADMIN` 密钥（API Key 模式下 `ROOT` 不可调用租户 pack API），且下载阶段须保持同一提交身份。
 - **工具与容量：** 确认 `ov backup --help`、`ov task status --help`、`ov restore --help`、`curl`、`jq`、`shasum` 可用；预留服务端临时磁盘和本地备份空间（`256MB` 分片参数不是内存上限，单个大文件可能产出更大分片）。
 - **备份范围：** OVPack 涵盖受支持的 resources、用户内容（含 session）与 agent 内容，**不包含**账号注册表、API Key 注册表、`ov.conf` 及外部基础设施，需另行备份。即使开启了存储加密，导出包内容仍为**明文**。
-- **目录规划：** 本地使用空目录存放分片，操作证据保存在包目录之外，严禁记录任何凭据。
+- **目录规划：** 本地使用空目录存放分片，操作留痕保存在包目录之外，严禁记录任何凭据。
 
 ```bash
 export OV_BASE_URL=http://localhost:1933
@@ -23,9 +23,9 @@ export OV_BASE_URL=http://localhost:1933
 mkdir -p ./backup-evidence ./backups/openviking
 ```
 
-## 2. 停止新写入并排空已有工作
+## 2. 停止新写入并排空已受理的在途任务
 
-通过部署维护开关在**所有实例**暂停写入任务（watch/connector 生产者、定时 reindex、session commit、import/restore、直连 SDK/CLI 写入及读触发的标量/计数更新）。保留 worker 运行以消化已接纳的语义、embedding 派生任务与延迟重试——切勿先停 worker。
+通过部署维护开关在**所有实例**暂停写入任务（watch/connector 生产者、定时 reindex、session commit、import/restore、直连 SDK/CLI 写入及读触发的标量/计数更新）。保留 worker 运行以排空已受理的语义处理、embedding 派生任务与延迟重试——切勿先停 worker。
 
 OVPack 无内置账号冻结命令；若无法仅隔离单账号写入方，请在窗口内暂停全部相关写入方，同时保留可用的 API 实例响应备份请求。
 
@@ -50,7 +50,7 @@ curl -fsS "$OV_BASE_URL/api/v1/observer/queue?scope=account&format=json" \
 jq '.result.status | {summary, queues}' ./backup-evidence/queue-before.json
 ```
 
-队列等待不覆盖同步/Inline 写入和全部内部任务，请结合[系统与运维 API](../../reference/api/system-and-ops.md)核查并向各 worker 负责人确认。仅当账号队列 pending/in-progress 均为零、无延迟重试与未解决失败时继续；超过排空截止时间应中止并恢复业务，切勿带脏状态备份。
+队列等待不覆盖同步/内联写入和全部内部任务，请结合[系统与运维 API](../../reference/api/system-and-ops.md)核查并向各 worker 负责人确认。仅当账号队列 pending/in-progress 均为零、无延迟重试与未处理的失败任务时继续；超过排空截止时间应中止并恢复业务，切勿带脏状态备份。
 
 ## 3. 备份前检查源数据一致性
 
@@ -69,7 +69,7 @@ OPENVIKING_CLI_CONFIG_FILE=./source-alice.ovcli.conf \
 ov reindex viking://resources/my-project --mode vectors_only --force
 ```
 
-注意：`ok=true` 仅检测缺失记录、不验证向量来源新鲜度，且 OVPack v3 仅导出可迁移标量白名单。若验收要求严格校验向量来源或备份白名单外的自定义字段，请额外执行经验证的审计或导出流程。
+注意：`ok=true` 仅检测缺失记录、不验证向量是否与最新原文内容一致，且 OVPack v3 仅导出可迁移标量白名单。若验收要求严格校验向量与原文的一致性或备份白名单外的自定义字段，请额外执行经验证的审计或导出流程。
 
 ## 4. 生成服务端归档
 
@@ -155,7 +155,7 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 恢复完成后：
 
 1. **按源 `user_id` 重新注册目标用户**（恢复出的用户目录不会自动创建账号注册信息，也不会恢复原 API Key）。
-2. **校验内容与索引：** 核对文件与侧边文件字节、manifest 计数、可迁移标量/标签、已知查询检索结果，并切换对应用户新密钥运行 `ov system consistency`：
+2. **校验内容与索引：** 核对正文与伴随文件的字节大小、manifest 计数、可迁移标量/标签、已知查询检索结果，并切换对应用户新密钥运行 `ov system consistency`：
    ```bash
    OPENVIKING_CLI_CONFIG_FILE=./target-alice.ovcli.conf \
      ov system consistency viking://user/alice/memories
@@ -170,10 +170,10 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
 | 排空超时或存在未完成任务 | 不启动备份；处理积压或恢复业务后另约维护窗口 |
 | 索引缺失、向量不兼容或缺少自定义标量 | 修复或安排独立导出，切勿静默跳过必需数据 |
 | 归档期间源数据被修改 | 废弃该归档，重新停写并从第 2 步重跑 |
-| 归档失败、取消或操作人掉线 | 恢复前查任务状态；通过任务接口中止活跃导出并确认停止（`ROOT` 无法取消租户任务） |
+| 归档失败、取消或操作人连接中断 | 恢复前查任务状态；通过任务接口中止活跃导出并确认停止（`ROOT` 无法取消租户任务） |
 | 下载返回 `412` | 任务尚未完成，继续检查任务状态 |
 | 下载返回 `404` | 核对提交身份或是否超出 24 小时保留期；过期需重新备份 |
 | 下载中断或 SHA-256 不匹配 | 保留期内重试同一归档，丢弃未校验通过的本地文件 |
 | 隔离恢复超时或失败 | 保持目标离线；确认服务端停止后再清空/重建演练目标重试 |
 
-交接材料应包含账号/版本/配置标识、停写确认、排空证据、task ID 与完成元数据、校验和、备份路径、恢复验证结果、各阶段耗时、峰值 RSS 及临时磁盘用量，并剔除所有凭据。
+交接材料应包含账号/版本/配置标识、停写确认、排空检查记录、task ID 与完成元数据、校验和、备份路径、恢复验证结果、各阶段耗时、峰值 RSS 及临时磁盘用量，并剔除所有凭据。

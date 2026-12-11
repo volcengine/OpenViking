@@ -145,7 +145,7 @@ Root/Admin keys are optional management credentials; everyday browsing and retri
 
 ![Home: context data volume, token usage, and retrieval calls](/quickstart/studio/home-en.jpg)
 
-Open **Filesystem** to expand `resources` (shared/project documents), `user` (user memories), and `agent` (skills and experience). Select any file to preview or inspect raw source, copy its `viking://` URI, upload new files via **Add resource**, or access [Snapshots](../guides/features/snapshots.md) and [OVPack](../guides/features/ovpack.md) from the toolbar:
+Open **Filesystem** to expand `resources` (shared/project documents), `user` (user memories), and `agent` (shared skills and tools). Select any file to preview or inspect raw source, copy its `viking://` URI, upload new files via **Add resource**, or access [Snapshots](../guides/features/snapshots.md) and [OVPack](../guides/features/ovpack.md) from the toolbar:
 
 ![Filesystem: reading the Lighthouse project resource](/quickstart/studio/files-en.jpg)
 

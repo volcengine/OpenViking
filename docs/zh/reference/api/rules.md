@@ -7,7 +7,7 @@ status: beta
 
 规则 API 将用户提供的强约束编译为持久 Rule，并按任务上下文召回适用规则。当前提供 Python HTTP SDK 和 HTTP 接口；没有对应的专用 CLI、TypeScript SDK 或 Go SDK 方法。VikingBot 提供[规则搜索工具（Beta）](../../guides/vikingbot.md)。
 
-编译和搜索使用当前认证用户的规则库 `viking://user/<user_id>/memories/rules/`。规则概念见[规则（Beta）](../../guides/features/rules.md)，完整操作流程见[规则校验（Beta）](../../guides/features/rules.md)。
+编译和搜索使用当前认证用户的规则库 `viking://user/<user_id>/memories/rules/`。规则概念与完整操作流程见[规则（Beta）](../../guides/features/rules.md)。
 
 ## API 参考
 
@@ -40,7 +40,7 @@ POST /api/v1/rules/compile
 
 Python SDK 还支持来源字符串：本地文件或目录路径、URL、`viking://` 资源 URI；会自动上传本地来源并转换为 HTTP 对象。
 
-编译器生成变更计划，调用者不直接提交 Mutation：
+编译器生成变更计划，调用者不直接提交变更操作：
 
 | 操作 | 行为 |
 | --- | --- |
@@ -201,7 +201,7 @@ curl -X POST http://localhost:1933/api/v1/rules/search \
 
 #### 4. 响应契约与错误处理
 
-HTTP 返回 **200 OK** 和结果包；Python SDK 直接返回外层 `result`。
+HTTP 返回 **200 OK** 和标准响应结构；Python SDK 直接返回外层 `result`。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -238,6 +238,5 @@ Jev 未配置或判断失败时，受影响候选放行。Rule 判断失败返�
 ## 相关文档
 
 - [规则（Beta）](../../guides/features/rules.md)
-- [规则校验（Beta）](../../guides/features/rules.md)
 - [后台任务](system-and-ops.md)
 - [服务端 Rules 配置](../config/server.md)

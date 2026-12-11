@@ -143,7 +143,7 @@ Configuration field description:
 | `timeout` | HTTP request timeout in seconds | `60.0` |
 | `output` | Default output format: `"table"` or `"json"` | `"table"` |
 
-See the [Configuration Guide](../config/server.md) for details.
+See the [Client Configuration](../config/client.md) for details.
 
 #### Using Python SDK Client Without Configuration File
 

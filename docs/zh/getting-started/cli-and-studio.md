@@ -21,7 +21,7 @@ ov language zh-CN
 ov --version
 ```
 
-在脚本或 Agent 环境中，也可以通过环境变量 `OPENVIKING_LANG=zh-CN` 或 `OPENVIKING_LANG=en` 跳过语言文件初始化；已保存的语言设置优先于环境变量。
+在脚本或 Agent 环境中，也可以通过环境变量 `OPENVIKING_LANG=zh-CN` 或 `OPENVIKING_LANG=en` 指定语言，无需预先保存语言配置；若本地已保存语言设置，则优先于环境变量生效。
 
 ### 连接服务
 
@@ -50,7 +50,7 @@ ov health
 
 ### 浏览、读取与检索
 
-列出共享资源、展开目录树并读取源文件：
+列出资源目录、查看目录树并读取原文：
 
 ```bash
 ov ls viking://resources
@@ -77,7 +77,7 @@ ov config show
 ov health
 ```
 
-资料保留在各自所属的服务端；跨实例迁移数据请参考 [OVPack](../guides/features/ovpack.md)。
+各环境导入的资料各自保存在对应服务端中；如需跨实例迁移数据，请参考 [OVPack](../guides/features/ovpack.md)。
 
 客户端与服务端配置分别由两个文件维护（详见[客户端配置](../reference/config/client.md)）：
 
@@ -111,7 +111,7 @@ ov health
 
 根据我提供的目标，查看 ov config list -o json，复用匹配的命名连接；
 新建连接前查看 ov config add ov-service --help 或 ov config add custom --help。
-使用明确的 --name 保存连接，并将已确认的目标设为当前配置。
+使用明确的 --name 保存连接，并将已确认的目标设为当前激活连接。
 如果服务类型、URL 或凭据来源缺失，请向我询问缺失项。
 遇到同名但内容不同的配置，先说明差异，再询问是否替换。
 
@@ -121,7 +121,7 @@ API Key 使用 --api-key-env 从已有环境变量读取，或通过 --api-key-s
 
 完成后运行 ov config validate 和 ov health，检查实际返回结果。
 告诉我当前连接的服务地址、检查结果，以及仍需处理的问题。
-本次任务完成安装和连接，资料导入由后续任务指定。
+本次任务只负责安装与连接配置，资料导入将在后续任务中另行指定。
 ```
 
 </AgentPrompt>
@@ -135,7 +135,7 @@ OpenViking Studio 由 `openviking-server` 直接在 `/studio/` 路径提供（�
 1. 确认 OpenViking 服务正在运行（本地执行 `openviking-server`，或准备远程服务地址）。
 2. 在浏览器访问 `<服务地址>/studio/`。
 3. 在连接向导中选择**开源服务**，填入服务地址（如 `http://127.0.0.1:1933`）与界面语言。
-4. 在身份页面填写 User/Admin API Key（本地未开认证可留空），点击**验证连接**，核对 Account 和 User 后进入 Studio。
+4. 在身份页面填写 User/Admin API Key（本地未开认证可留空），点击**验证连接**，核对账号（Account）和用户（User）信息后进入 Studio。
 
 Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范围执行。后续可随时通过左上角连接菜单或**连接设置**切换环境。
 
@@ -145,7 +145,7 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 
 ![首页：上下文数据量、Token 用量和检索次数](/quickstart/studio/home-zh.jpg)
 
-进入**文件系统**可展开 `resources`（共享与项目资料）、`user`（用户记忆）和 `agent`（技能与经验）。选中文件可切换预览或源码、复制完整 `viking://` URI、点击**添加资源**导入新资料，或在工具栏使用[版本快照](../guides/features/snapshots.md)与 [OVPack](../guides/features/ovpack.md)：
+进入**文件系统**可展开 `resources`（共享与项目资料）、`user`（用户记忆）和 `agent`（共享技能与工具）。选中文件可切换预览或源码、复制完整 `viking://` URI、点击**添加资源**导入新资料，或在工具栏使用[版本快照](../guides/features/snapshots.md)与 [OVPack](../guides/features/ovpack.md)：
 
 ![文件系统：展开灯塔项目目录并阅读资料原文](/quickstart/studio/files-zh.jpg)
 
@@ -164,9 +164,9 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 
 每条结果都会展示 URI、摘要描述、上下文层级与相关度；点击即可查看原文核对事实。
 
-进入**任务中心**可跟踪资料导入、会话提交与索引重建等异步任务的工序进度、耗时和执行日志：
+进入**任务中心**可跟踪资料导入、会话提交与索引重建等异步任务的处理阶段进度、耗时和执行日志：
 
-![任务详情：资料处理完成，并显示解析、语义处理和嵌入向量进度](/quickstart/studio/task-zh.jpg)
+![任务详情：资料处理完成，并显示解析、语义处理和向量化进度](/quickstart/studio/task-zh.jpg)
 
 ### 其他常用页面
 
@@ -174,11 +174,11 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 | --- | --- | --- |
 | **会话** | 浏览对话记录并查看会话提交带来的记忆更新 | [记忆与会话](../guides/features/memory-and-sessions.md) |
 | **VikingBot** | 与内置 Agent 对话并调用资料工具（需启用 `--with-bot`） | [VikingBot](../guides/vikingbot.md) |
-| **技能** | 浏览与管理可供 Agent 复用的 Skills | [技能管理](../guides/features/skills.md) |
+| **技能** | 浏览与管理可供 Agent 复用的技能（Skill） | [技能管理](../guides/features/skills.md) |
 | **编译** | 将资料整理为 Wiki 等产物（需配置 Compile Runtime） | [上下文编译](../guides/features/context-compilation.md) |
 | **定时同步** | 管理周期性资源同步任务 | [资源与内容 API](../reference/api/resources-and-content.md) |
 | **请求日志 / 监控** | 排查调用失败、查看队列、模型和存储状态 | [监控与观测](../operate/observability/monitoring.md) |
-| **网关** | 管理模型上游、上下文策略与网关密钥 | [网关概览](../guides/gateway/overview.md) |
+| **网关** | 管理上游模型、上下文策略与网关密钥 | [网关概览](../guides/gateway/overview.md) |
 
 页面可见功能与数据范围受服务端配置和身份权限控制，详见[访问控制](../operate/security/access-control.md)。
 

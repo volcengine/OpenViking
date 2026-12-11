@@ -10,14 +10,14 @@ OpenViking 默认采用本地嵌入式存储与 SQLite QueueFS。当需要主备
 
 ## 第一部分：V2 主备多写存储
 
-V2 多写以一个 primary 后端作为唯一业务真相，并在后台将文件变更异步复制到一个或多个 backup 后端。
+V2 多写以一个主后端作为唯一权威数据源，并在后台将文件变更异步复制到一个或多个备后端。
 
 ### 读写与一致性语义
 
-- **所有读只走 primary：** 业务直接读取始终访问 primary，backup 不承接读流量。
-- **primary 成功即返回：** 写入成功立即返回，不等待 metadata 持久化或 backup 应用。模型为最终一致——若进程在 primary 写入成功与事件持久化之间崩溃，可能丢失该次复制事件，需要从 primary 重建受影响的 backup。
-- **分区元数据仅存于 primary：** 每个 account 在首次创建时固定分配 `initial_partitions`（默认 `16`）个 metadata partition，已有 account 不随配置修改而变更，当前不支持扩缩容。
-- **观测方式：** V2 不提供同步状态或手工重试 API/CLI，请通过 Prometheus 多写指标监控队列深度、worker 失败、backup lag 与协议状态（见[监控与排障](../observability/monitoring.md)）。
+- **所有读只走主后端：** 业务直接读取始终访问主后端，备后端不承接读流量。
+- **主后端成功即返回：** 写入主后端成功即立即返回，不等待 metadata 持久化或备端完成复制应用。模型为最终一致——若进程在主后端写入成功与事件持久化之间崩溃，可能丢失该次复制事件，需要从主后端重建受影响的备后端。
+- **分区元数据仅存于主后端：** 每个账号在首次创建时固定分配 `initial_partitions`（默认 `16`）个 metadata partition，已有账号不随配置修改而变更，当前不支持扩缩容。
+- **观测方式：** V2 不提供同步状态或手工重试 API/CLI，请通过 Prometheus 多写指标监控队列深度、worker 失败、备端复制延迟（backup lag）与协议状态（见[监控与排障](../observability/monitoring.md)）。
 
 ### 配置示例
 
@@ -49,18 +49,18 @@ V2 多写以一个 primary 后端作为唯一业务真相，并在后台将文�
 
 | 字段（`backups.*`） | 默认值 | 含义 |
 | --- | --- | --- |
-| `initial_partitions` | `16` | Account 初始化时创建的 metadata partition 数量 |
+| `initial_partitions` | `16` | 账号初始化时创建的 metadata partition 数量 |
 | `checkpoint_interval_secs` | `86400` | Checkpoint 扫描间隔（最小 `60`） |
-| `reconcile_existing_data` | `false` | 首次启用时扫描 primary 存量文件并写入 V2 metadata |
-| `provider` | `"filesystem"` | Metadata segment provider：`filesystem` 或 `cache` |
+| `reconcile_existing_data` | `false` | 首次启用时扫描主后端存量文件并写入 V2 metadata |
+| `provider` | `"filesystem"` | 元数据段提供方（Metadata segment provider）：`filesystem` 或 `cache` |
 | `instance` | `"default"` | `provider` 为 `cache` 时选择的顶层 `cache.instances.<name>` |
 
 每个 `items[]` 需提供唯一 `name`（不得为 `"primary"`）、`backend`、对应 `params` 及可选的独立 `encryption`（见[加密与公网访问](../security/encryption-and-proxy.md)）。旧 V1 的 sync/ack/retry/exclude/redirect 字段会打印警告并忽略。
 
-### 首次启用、变更 Backup 与回滚
+### 首次启用、变更备后端与回滚
 
-- **首次启用：** `.multiwrite.json` 不存在时，启动会创建 `V2/migrating`、开启前台 V2 事件提交，若 `reconcile_existing_data: true` 则扫描存量 primary 文件对账，完成后切至 `stable`（不会删除 backup 上多余旧文件）。启用前及回滚二进制前必须先完成完整备份。
-- **增删或更名 Backup：** 当配置的 backup 名称集合与持久化 `backend_states` 不一致时，启动会重置 V2 metadata 并全量扫描 primary 现有文件。该操作会抬升存储 IOPS 且不保留历史删除/移动记录，务必在停写维护窗口内执行。
+- **首次启用：** `.multiwrite.json` 不存在时，启动会创建 `V2/migrating`、开启前台 V2 事件提交，若 `reconcile_existing_data: true` 则扫描存量主后端文件对账，完成后切至 `stable`（不会删除备后端上多余旧文件）。启用前及回滚二进制前必须先完成完整备份。
+- **增删或更名备后端：** 当配置的备后端名称集合与持久化 `backend_states` 不一致时，启动会重置 V2 metadata 并全量扫描主后端现有文件。该操作会抬升存储 IOPS 且不保留历史删除/移动记录，务必在停写维护窗口内执行。
 
 ---
 
@@ -144,7 +144,7 @@ OpenViking -> RAGFS / MountableFS
 
 ### 失效机制、请求合并与容错
 
-查询结果按 `{<service_name>}:ov:cache:v1:<path_key>:<op>` 分桶并登记在 ZSET 索引 `{<service_name>}:ov:cacheidx:v1` 中，配合 `__epoch` 令牌与完整请求信封比对防止回写陈旧数据。写操作通过 Lua 原子执行 `UNLINK` + `ZREM` 并用 `ZSCAN` 清理后代桶；进程内并发 miss 通过 inflight 表合并。内部 PathLock 文件（`.path.ovlock`、`.exact.ovlock.*`）不进入缓存。任何缓存读写异常均回源底层存储，不影响正确性。
+查询结果按 `{<service_name>}:ov:cache:v1:<path_key>:<op>` 分桶并登记在 ZSET 索引 `{<service_name>}:ov:cacheidx:v1` 中，配合 `__epoch` 令牌与完整请求参数校验防止回写陈旧数据。写操作通过 Lua 原子执行 `UNLINK` + `ZREM` 并用 `ZSCAN` 清理后代桶；进程内并发 miss 通过 inflight 表合并。内部 PathLock 文件（`.path.ovlock`、`.exact.ovlock.*`）不进入缓存。任何缓存读写异常均回源底层存储，不影响正确性。
 
 ---
 
@@ -190,11 +190,11 @@ PostgreSQL QueueFS 将队列、消息和消费者租约持久化到 PostgreSQL�
 
 - **持久化与领取：** `enqueue` 在 `synchronous_commit=on` 提交后返回（数据库需开启 `fsync`）。`dequeue` 通过队列级 advisory lock + `FOR UPDATE SKIP LOCKED` 领取，完整支持 `serial_key` 串行顺序与 `group_key` 单消费者归属。
 - **至少一次投递与心跳：** 每个实例使用两条连接（建连与语句超时 5 秒，锁超时 1 秒），每 `floor(postgres_lease_seconds / 3)` 秒续约一次，支持超过租约时长的长任务。ACK 与 retry 均校验原领取实例的存活租约与归属；由于是至少一次投递，业务消费侧应按消息 ID 保证幂等。
-- **故障恢复与清理：** 每次 `dequeue` 会自动回收 owner 缺失或租约过期的 processing 消息（不会重置存活节点的任务；租约过期实例无法复活，必须重启）。崩溃较多时可按需清理过期 worker 记录：
+- **故障恢复与清理：** 每次 `dequeue` 会自动回收所属节点缺失或租约已过期的处理中（`processing`）消息（不会影响存活节点正在执行的任务；租约过期的实例无法自动恢复，必须重启）。崩溃较多时可按需清理过期 worker 记录：
   ```sql
   DELETE FROM public.ov_queuefs_workers WHERE lease_expires_at <= clock_timestamp();
   ```
-- **安全与验证：** `service_name`（1–256 UTF-8 字节）为协作实例间的逻辑命名空间（要求普通 logged 表且禁用 RLS），对抗性隔离请使用独立库与账号。可通过临时库脚本验证全部契约：`PG_BIN=/path/to/pg/bin python3 scripts/test_postgres_queuefs.py`。
+- **安全与验证：** `service_name`（1–256 UTF-8 字节）为协作实例间的逻辑命名空间（要求使用普通持久化表（logged table）且禁用 RLS）；如需互不信任租户间的强隔离，请使用独立的数据库与账号。可通过临时库脚本验证全部契约：`PG_BIN=/path/to/pg/bin python3 scripts/test_postgres_queuefs.py`。
 
 ## 相关文档
 

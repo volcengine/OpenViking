@@ -4,7 +4,7 @@ description: 将可复用的工作流打包为 Skill 供 Agent 跨会话调用�
 
 # 技能管理与 Agent 演进
 
-**技能（Skill）**把一项重复任务的操作步骤、输出格式、约束和配套文件封装为可复用说明，使 Agent 在面对新输入时能够按一致标准执行。OpenViking 负责技能的存储、索引与检索；具体激活、工具权限约束与执行由消费该技能的 Agent 或 Harness 负责。
+**技能（Skill）**把一项重复任务的操作步骤、输出格式、约束和配套文件封装为可复用说明，使 Agent 在面对新输入时能够按一致标准执行。OpenViking 负责技能的存储、索引与检索；具体激活、工具权限约束与执行由使用该技能的 Agent 或运行时负责。
 
 完整技能格式、更新选项与 MCP 自动转换规则见[技能 API](../../reference/api/skills.md)；会话提交与 Agent Evolution 接口见[会话与记忆 API](../../reference/api/sessions-and-memory.md)。
 
@@ -15,7 +15,7 @@ description: 将可复用的工作流打包为 Skill 供 Agent 跨会话调用�
 | 范围 | URI | 可见性 |
 | --- | --- | --- |
 | 用户私有 | `viking://~/skills/`（`viking://user/{user_id}/skills/`） | 仅当前认证身份可见 |
-| Account 共享 | `viking://agent/skills/` | 当前 Account 内共享（受 ACL 控制） |
+| 账号共享 | `viking://agent/skills/` | 当前账号内共享（受 ACL 控制） |
 
 添加技能时若未指定目标 URI，按以下顺序解析目标路径：请求 `target_uri` → 用户 `add_targets.skill_uri` → 服务端 `user_config_defaults.add_targets.skill_uri` → 当前用户私有根目录。不支持省略用户 ID 的 `viking://user/skills/`，也不支持 Peer 级技能。
 
@@ -94,7 +94,7 @@ metadata:
 3. 显式列出尚未确定的事项。
 ```
 
-编写与消费注意点：
+编写与使用注意点：
 - `SKILL.md` Frontmatter 中必须使用连字符 **`allowed-tools`**（解析后的 API 摘要返回 `allowed_tools`）。由于摘要中的 `allowed_tools: []` 无法区分“未声明”和“显式置空”，执行前应读取完整 `SKILL.md`。
 - `metadata`（例如 `metadata.vikingbot.requires`）会原样保留，但 OpenViking 不会自动安装外部依赖。
 - 升级前已导入的旧技能不会自动补建辅助文件摘要；如需补全，请执行 `semantic_and_vectors` 重建索引。
@@ -109,7 +109,7 @@ OpenViking 提供 HTTP 版 Agent Evolution 接口（参数详见[会话与记忆
 - `GET /api/v1/agent-evolution/experiences/outcomes?experience_uri=...`：按 `success`、`failure`、`partial`、`unknown`、`unfinished` 五类统计结果分布。
 
 关键边界：
-- 仅当插件通过会话 `add message` 记录了一次成功的 OpenViking `read`，且该次 `session commit` 产出轨迹时才会建立关联；Hook 自动召回**不计入**显式读取。
+- 仅当插件通过会话 `add-message` 记录了一次成功的 OpenViking `read`，且该次 `session commit` 产出轨迹时才会建立关联；Hook 自动召回**不计入**显式读取。
 - 读取关联只表示轨迹曾读过该经验，并不证明 Agent 一定遵循了它或结果由它导致。
 - 旧版本创建且尚未重建索引的轨迹不含结果标签，不会计入结果分布统计。
 

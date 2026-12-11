@@ -12,19 +12,15 @@ description: 浏览、读写、移动、删除 viking:// 虚拟文件系统目�
 
 OpenViking 提供类 Unix 的文件系统操作来管理上下文。
 
-<a id="webdav"></a><a id="webdav-phase-1"></a>
-
-读取或写入文件正文见[内容 API](resources-and-content.md)。通过 WebDAV 客户端访问文件见 [WebDAV](./filesystem.md)。
+读取或写入文件正文见[内容 API](resources-and-content.md)。通过 WebDAV 客户端访问文件见本页下文的 [WebDAV](#webdav)。
 
 `viking://system` 的文件系统和内容 API 对所有角色开放读取。
 服务自动同步内置记忆模板、`viking://system/semantic/templates/builtin/` 中的目录 L0 和 L1 模板，
-以及 `viking://system/compile/example-skills/` 中的官方示例。这些资产对账户角色只读，包括账户管理员（ADMIN）。
-服务 ROOT 角色可以管理系统命名空间。账户管理员可以在
+以及 `viking://system/compile/example-skills/` 中的官方示例。这些资产对账号角色只读，包括账号管理员（ADMIN）。
+服务 ROOT 角色可以管理系统命名空间。账号管理员可以在
 `viking://system/memory/memory_templates/custom/` 下发布自定义记忆模板，也可以通过[模板管理 API](admin-and-acl.md)发布。
 
-<a id="abstract"></a><a id="overview"></a><a id="read"></a><a id="write"></a>
-
-#### ls()
+### ls()
 
 列出目录的子节点；URI 指向文件时，将文件自身作为一条记录返回。目录列表不包含请求的目录自身。
 
@@ -242,7 +238,7 @@ curl -G "http://localhost:1933/api/v1/fs/ls" \
 
 ---
 
-#### tree()
+### tree()
 
 获取目录的后代节点；URI 指向文件时，将该文件作为单节点树返回。
 响应仍是扁平节点数组。文件的 `rel_path` 为文件名（如 `readme.md`），
@@ -369,7 +365,7 @@ curl -G "http://localhost:1933/api/v1/fs/tree" \
 
 ---
 
-#### stat()
+### stat()
 
 获取文件或目录的状态信息。对于目录，会返回目录下的项目计数。
 
@@ -470,7 +466,7 @@ curl -X GET "http://localhost:1933/api/v1/fs/stat?uri=viking://resources/docs/ap
 
 ---
 
-#### attrs()
+### attrs()
 
 获取文件或目录的逻辑扩展属性。
 
@@ -565,7 +561,7 @@ curl -X POST "http://localhost:1933/api/v1/fs/attrs/set_tags" \
 
 ---
 
-#### mkdir()
+### mkdir()
 
 创建目录。
 
@@ -632,7 +628,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mkdir \
 
 ---
 
-#### rm()
+### rm()
 
 删除文件或目录。递归删除按 URI 范围清理向量记录，并向存储后端发起一次递归删除请求，无需在 Python 层遍历文件子树。
 
@@ -722,7 +718,7 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 
 ---
 
-#### cp()
+### cp()
 
 把文件或目录复制到新的 Viking URI，源内容保持不变。源 URI 下已有的向量记录会同步复制并改写为目标 URI，因此无需重新解析复制内容，也无需重新执行文件级 VLM 或 embedding。
 
@@ -800,7 +796,7 @@ curl -X POST http://localhost:1933/api/v1/fs/cp \
 
 ---
 
-#### mv()
+### mv()
 
 移动文件或目录。目标文件存在时覆盖，目标目录存在时递归合并并保留目标独有内容；`to_uri` 为实际目标位置，不追加源目录名。文件与目录类型冲突、源目标相同或互相包含时拒绝。
 
@@ -869,10 +865,6 @@ curl -X POST http://localhost:1933/api/v1/fs/mv \
 
 在大小写不敏感的 `localfs` 上，`from_uri` 和 `to_uri` 都可能受大小写别名影响。例如 `ov mv viking://resources/BOB-PRIVATE/private.md viking://resources/archive/private.md` 可能移动真实的 `bob-private/private.md`；`to_uri` 仅大小写不同也可能覆盖或合并已有目标。大小写敏感系统上，大小写不同的源不存在时返回 `NOT_FOUND`，大小写不同的目标按独立路径处理。
 
-<a id="grep"></a><a id="glob"></a>
-
-<a id="export_ovpack"></a><a id="import_ovpack"></a><a id="backup_ovpack"></a><a id="restore_ovpack"></a>
-
 ---
 
 ## WebDAV
@@ -892,15 +884,15 @@ OpenViking Server 也提供了一个面向资源文件的精简 WebDAV 适配层
 - 仅开放 `resources` 命名空间，不暴露 memories、skills、sessions 等其他空间。
 - 以文本写入为主，当前 `PUT` 只接受 UTF-8 文本内容。
 - 只实现一小部分 WebDAV 方法：`OPTIONS`、`PROPFIND`、`GET`、`HEAD`、`PUT`、`DELETE`、`MKCOL`、`MOVE`。
-- 语义侧边文件和系统内部文件保持内部可见。`.abstract.md`、`.overview.md`、`.path.ovlock` 和多写 metadata 不会出现在 WebDAV 列表中，也不能被直接访问。
+- 伴随语义文件和系统内部文件保持内部可见。`.abstract.md`、`.overview.md`、`.path.ovlock` 和多写 metadata 不会出现在 WebDAV 列表中，也不能被直接访问。
 
 行为说明：
 
 - 通过 WebDAV 新建文件时，会对该文件路径触发 OpenViking 的语义生成。
 - 通过 WebDAV 覆盖已有文件时，会像 `write()` 一样刷新相关语义和向量。
 - `PUT` 不会自动创建父目录。缺失的目录需要先用 `MKCOL` 创建。
-- 用户自己创建的点目录或点文件仍然可见，只有上面列出的保留内部文件名会被隐藏。
-- 启用多写时，WebDAV 读取只访问 primary，backup 在后台异步复制。
+- 用户自己创建的以 `.` 开头的隐藏目录或文件仍然可见，只有上面列出的保留内部文件名会被隐藏。
+- 启用多写时，WebDAV 读取只访问主存储（primary），备份存储（backup）在后台异步复制。
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
@@ -1002,7 +994,7 @@ curl -X DELETE http://localhost:1933/webdav/resources/archive \
 | `MOVE` | `201` 新目标；`204` 覆盖 | `400` 缺少目标；`409` 目标父目录不存在；`412` 禁止覆盖 |
 | `DELETE` | `204` | `404` 不存在；`405` 尝试删除根目录 |
 
-WebDAV 是协议入口，不对应 OpenViking SDK 或 `ov` CLI 方法，因此本页只展示 HTTP Tab。需要 SDK/CLI 文件操作时使用[文件系统](./filesystem.md)。
+WebDAV 是协议入口，不对应 OpenViking SDK 或 `ov` CLI 方法，因此本页只展示 HTTP Tab。需要 SDK/CLI 文件操作时见本页上文的[文件系统](#文件系统)。
 
 ---
 

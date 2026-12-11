@@ -29,7 +29,7 @@ openclaw openviking setup --base-url https://openviking.example.com --api-key sk
 openclaw gateway restart
 ```
 
-ClawHub 不可用时可使用 npm 辅助器：`npm install -g openclaw-openviking-setup-helper && ov-install --base-url https://openviking.example.com`（支持 `--workdir`、`--plugin-version`、`--api-key`、`--peer-role`、`--uninstall`，完整参数见 [INSTALL.md](https://github.com/volcengine/OpenViking/blob/main/examples/openclaw-plugin/INSTALL.md)）。
+ClawHub 不可用时可使用 npm 安装助手：`npm install -g openclaw-openviking-setup-helper && ov-install --base-url https://openviking.example.com`（支持 `--workdir`、`--plugin-version`、`--api-key`、`--peer-role`、`--uninstall`，完整参数见 [INSTALL.md](https://github.com/volcengine/OpenViking/blob/main/examples/openclaw-plugin/INSTALL.md)）。
 
 验证插件注册、服务连通性与 `contextEngine` 接管状态：
 
@@ -52,7 +52,7 @@ openclaw config get plugins.slots.contextEngine   # 预期输出：openviking
 
 关键运行机制：
 
-- **上下文组装（`assemble()`）**：用 `latest_archive_overview` 构造 `[Session History Summary]` 并拼接活跃消息，将 Session Context Guide 和用户画像放入 `systemPromptAddition`。若具备 `plugins.entries.openviking.hooks.allowConversationAccess` 授权（`setup` 自动写入），`before_prompt_build` 每轮以 `prependContext` 召回一次，保持提示词前缀缓存稳定；未授权时则附加到 `systemPromptAddition`。服务不可用时回退至宿主消息。
+- **上下文组装（`assemble()`）**：用 `latest_archive_overview` 构造 `[Session History Summary]` 并拼接活跃消息，将 Session Context Guide 和用户画像放入 `systemPromptAddition`。若具备 `plugins.entries.openviking.hooks.allowConversationAccess` 授权（`setup` 自动写入），`before_prompt_build` 每轮以 `prependContext` 召回一次，保持提示词前缀缓存稳定；未授权时则附加到 `systemPromptAddition`。服务不可用时回退至客户端原生消息。
 - **捕获与压缩**：`ingest()` / `ingestBatch()` 为空操作；完整轮次由 `afterTurn`（OpenClaw >= 2026.9.3 同时支持 `commitTurn`）捕获。`pending_tokens >= tokenBudget * commitTokenThresholdRatio`（默认 `0.5`，保留最近 `10` 条消息）时触发异步提交。`ownsCompaction: true` 接管压缩，`compact()` 以 `wait=true` 且保留数 `0` 提交并返回归档概览。会话提交不同于资源[快照提交](../features/snapshots.md)。
 - **常用配置**（`plugins.entries.openviking.config`）：`baseUrl`（默认 `http://127.0.0.1:1933`）、`apiKey`、`peer_role`（`none`）、`peer_prefix`、`autoRecallTimeoutMs`（默认 `5000`，范围 `1000–300000`）。旧版 `agentExperience` 字段仅为兼容保留，当前组装路径不消费它们，统一走 `searchContext` 与通用召回参数。
 
@@ -64,7 +64,7 @@ openclaw config get plugins.slots.contextEngine   # 预期输出：openviking
 
 ### 安装与配置
 
-在目标 Hermes profile 中执行（若当前 Hermes 版本仍内置 OpenViking provider，可跳过 `hermes plugins install`，内置副本不含 Quick Local）：
+在目标 Hermes profile 中执行（若当前 Hermes 版本仍内置 OpenViking 记忆提供方（provider），可跳过 `hermes plugins install`，内置副本不含 Quick Local）：
 
 ```bash
 hermes plugins install openviking --enable
@@ -105,12 +105,12 @@ curl -fsSL https://openviking.ai/install | bash
 
 启动 `pi` 后底栏应显示 `OV ✓`。使用 `/viking` 查看状态与注册工具数，`/viking commit` 立即提交，排障运行 `node ~/.pi/agent/extensions/openviking/scripts/ov-memory-doctor.mjs`。
 
-### 宿主特性与封存密钥
+### 客户端特性与密钥封存
 
 - **原生 MCP 工具**：将 `/mcp` `tools/list` 返回的全部工具以 `openviking_` 前缀注册为原生工具（0.3.x 从 `viking_*` 更名且无别名过渡，请更新 `--tools` / `--exclude-tools`）。`mcpEnabled: false` 关闭工具与内置 skill 但保留召回捕获；单次工具调用超时 15 秒（`OPENVIKING_TIMEOUT_MS`）。
 - **事件与 URI 防护**：`turn_end` 捕获，`session_before_compact` 与 `session_shutdown`（3 秒预算）提交。拦截 `read`/`grep`/`find`/`ls`/`write`/`edit` 对 `viking://` 的调用并对 `bash` 附带提示。支持 `bypassSessionPatterns`。
-- **压缩接管**（`takeoverEnabled` / `OPENVIKING_TAKEOVER`，默认关闭）：在 pi 的 `context` hook 中按 token 压力（约 30,000 tokens，保留最近 3 轮用户输入）将边界前历史替换为单条 `[OpenViking Session Context]` 归档概览（上限 3,000 tokens），兼顾提示词缓存；失败时自动放行，退回 pi 完整历史或原生压缩。
-- **封存密钥**：要求 OpenViking 服务端 >= 0.5.7。开启 `sealSecrets`（`OPENVIKING_SEAL_SECRETS`，默认 `false`）可遮蔽用户输入与工具结果中的已知密钥；开启 `enrollToolSecrets`（`OPENVIKING_ENROLL_TOOL_SECRETS`，默认 `false`）同时登记工具结果中的新密钥。两项均禁止写入工作区配置文件，异常时 fail-closed 拦停，且不覆盖系统提示词、skill/模板文本、召回块、压缩摘要与开启前历史。
+- **压缩接管**（`takeoverEnabled` / `OPENVIKING_TAKEOVER`，默认关闭）：在 pi 的 `context` hook 中按 token 压力（约 30,000 tokens，保留最近 3 轮用户输入）将边界前历史替换为单条 `[OpenViking Session Context]` 归档概览（上限 3,000 tokens），兼顾提示词缓存；失败时自动降级，回退至 pi 完整历史或原生压缩。
+- **密钥封存**：要求 OpenViking 服务端 >= 0.5.7。开启 `sealSecrets`（`OPENVIKING_SEAL_SECRETS`，默认 `false`）可遮蔽用户输入与工具结果中的已知密钥；开启 `enrollToolSecrets`（`OPENVIKING_ENROLL_TOOL_SECRETS`，默认 `false`）同时登记工具结果中的新密钥。两项均禁止写入工作区配置文件，异常时阻断请求（Fail-Closed），且不覆盖系统提示词、skill/模板文本、召回块、压缩摘要与开启前历史。
 
 ## LangChain / LangGraph {#langchain-langgraph}
 
@@ -196,7 +196,7 @@ recorder.close()
 ### 异步、Peer 隔离与运行时要点
 
 - **异步与资源释放**：全部适配器提供原生异步接口（`ainvoke`、`aget_messages`、`arecord`、`aflush`、`aclose`）。基于 `url` 创建的适配器按事件循环维护内部客户端，使用 `await adapter.aclose()` 释放（不可在活跃事件循环内或异步写入后调用同步 `close()`）。调用方注入的 `AsyncHTTPClient` 绑定到初始化所在事件循环且由调用方负责关闭。`arecord()` 发生取消或超时时，可用 `get_openviking_cancellation_progress()` 查询已确认写入进度。
-- **Peer 身份**：`actor_peer_id` 限定文件系统和检索范围，`peer_id` 标识捕获消息的发言者。在 `OpenVikingContextMiddleware` 中，`actor_peer_resolver`（以及用于消息归属的 `peer_id_resolver`）只能从服务端已认证的运行时字段解析，绝不可信任模型状态或客户端可控字段；账户与用户身份始终绑定 API Key。使用请求级 peer 的自定义客户端须设置 `supports_request_actor_peer = True`。
+- **Peer 身份**：`actor_peer_id` 限定文件系统和检索范围，`peer_id` 标识捕获消息的发言者。在 `OpenVikingContextMiddleware` 中，`actor_peer_resolver`（以及用于消息归属的 `peer_id_resolver`）只能从服务端已认证的运行时字段解析，绝不可信任模型状态或客户端可控字段；账号与用户身份始终绑定 API Key。使用请求级 peer 的自定义客户端须设置 `supports_request_actor_peer = True`。
 - **中间件缓存稳定性**：召回块附加在当前用户消息副本前，并在图状态中通过 checkpointer 记录（每个 session/peer 最多 500 条），重放历史时保持提示词前缀稳定。
 - **可运行示例**：见 [`integrations/frameworks/langchain/examples/`](https://github.com/volcengine/OpenViking/tree/main/integrations/frameworks/langchain/examples)（含免模型凭据的内存演示 `quick_app.py` 与完整 `live_app.py`）。
 
@@ -214,7 +214,7 @@ recorder.close()
 
 ### Open WebUI Tool Server
 
-[Open WebUI](https://github.com/open-webui/open-webui) 集成位于 [`examples/openwebui-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/openwebui-plugin)：独立 FastAPI 服务（`python -m openviking_openwebui`），以 OpenAPI 工具暴露精选端点（`ov_search`、`ov_rule_search`、`ov_recall_memories`、`ov_add_memory`、`ov_list_memories`、`ov_read_resource`、`ov_add_resource`、`ov_session_status`，不含删除工具）。
+[Open WebUI](https://github.com/open-webui/open-webui) 集成位于 [`examples/openwebui-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/openwebui-plugin)：独立 FastAPI 服务（`python -m openviking_openwebui`），以 OpenAPI 工具暴露常用接口（`ov_search`、`ov_rule_search`、`ov_recall_memories`、`ov_add_memory`、`ov_list_memories`、`ov_read_resource`、`ov_add_resource`、`ov_session_status`，不含删除工具）。
 
 ### 更多示例
 

@@ -48,14 +48,14 @@ viking://user/<user_id>/memories/rules/
 
 搜索：Agent 提交任务目标、审查对象、计划动作与已读事实
   -> 语义召回候选 Scenario
-  -> Jev 过滤高置信度无关的 Scenario
+  -> 相关性判定服务 Jev 过滤高置信度无关的 Scenario
   -> 判定 active 规则的 applies_when 与 exception
   -> 返回结构化规则与完整 rendered 文本供 Agent 核验
 ```
 
 关键判定与安全语义：
-- **适用阈值**：默认返回适用分达到 `0.65` 的规则（公开接口不设固定 Top-K）。非空 `applies_when` 下，仅当例外分数达到阈值**且严格高于**适用分数时才否决；空 `applies_when` 下，例外达到阈值即否决。
-- **Jev 降级放行**：若 Jev 未配置、不可用或返回无效结果，受影响候选会以 `judge="pass"`、`probability=1.0` 和 `warning` 放行。此处的 `1.0` 仅表示放行而非已确认概率，Agent 仍须核验条件与例外。
+- **适用阈值**：默认返回适用性评分达到 `0.65` 的规则（公开接口不设固定 Top-K）。非空 `applies_when` 下，仅当例外评分达到阈值**且严格高于**适用性评分时才判定不适用（排除）；空 `applies_when` 下，例外评分达到阈值即判定不适用（排除）。
+- **Jev 降级放行**：若 Jev 未配置、不可用或返回无效结果，受影响的候选规则会以 `judge="pass"`、`probability=1.0` 和 `warning` 放行。此处的 `1.0` 仅表示放行而非已确认概率，Agent 仍须核验条件与例外。
 - **适用性 vs 合规性**：搜索只判定规则**是否适用**；是否**已满足**、**违反**或**证据不足**由 Agent 对照材料判定。空结果不能证明规则库无相关约束，`delivery.complete` 也只表示命中规则已完整交付。
 
 ### 生命周期
@@ -107,7 +107,7 @@ def wait_for_task(task_id: str, timeout: int = 300) -> dict:
 
 
 task = client.rule_compile(
-    instruction="检查 Lighthouse 演示项目的发布说明时，发布说明必须包含回滚步骤。",
+    instruction="检查灯塔（Lighthouse）演示项目的发布说明时，发布说明必须包含回滚步骤。",
 )
 result = wait_for_task(task["task_id"])["result"]
 print("Operations:", result["operations"])
@@ -131,7 +131,7 @@ for uri in result["written_uris"]:
 ```python
 matches = client.rule_search(
     task_context=(
-        "检查 Lighthouse 演示项目的发布说明。"
+        "检查灯塔（Lighthouse）演示项目的发布说明。"
         "已读取发布说明全文：本次发布新增导出进度提示。"
         "计划核对发布要求，并列出需要补充的内容。"
     ),
@@ -146,7 +146,7 @@ print("Scenario selection:", matches.get("scenario_selection"))
 将完整的 `rendered` 文本与待审查内容一起交给 Agent：
 
 ```text
-请依据附后的规则，分别检查 Lighthouse 演示项目的两份发布说明。
+请依据附后的规则，分别检查灯塔（Lighthouse）演示项目的两份发布说明。
 
 版本 A 全文：本次发布新增导出进度提示。
 版本 B 全文：本次发布新增导出进度提示。回滚步骤：停止新版本服务，

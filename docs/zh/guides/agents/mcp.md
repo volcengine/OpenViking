@@ -92,6 +92,8 @@ HTTPS 反向代理模板与完整流程见 [OAuth 2.1](../../operate/security/oa
 
 直连 MCP 不会自动召回或保存。仅在**未安装任何 OpenViking 插件**的客户端中，将下方说明加入系统提示词、自定义指令或规则文件（`AGENTS.md`、`CLAUDE.md`、Cursor rules），避免与插件重复保存。要求服务端 >= 0.4.16（支持 `search(mode="context")` 与 `viking://~`）。加载 [Agent Plugins 1.0 插件包](./plugin-development.md#agent-plugins)的客户端已通过内置 `openviking-memory` skill 具备同等规则。
 
+> 以下提示词有意保留英文原文，以确保在不同模型与多语言对话中保持稳定的指令遵循效果，可直接复制使用。
+
 ```markdown
 ## OpenViking
 
@@ -120,7 +122,7 @@ Save — you are the only thing that saves
 |---|---|---|
 | `find_mcp_tools` | 按意图语义检索已注册的上游 MCP 工具，返回 `uri`、`score` 及完整 `tool` 定义（含 `inputSchema` 与 annotations），可直接传给 `invoke_mcp_tool` | `query`, `limit`（默认 10） |
 | `invoke_mcp_tool` | 执行 `find_mcp_tools` 选出的上游工具，透传 `content`、`structuredContent` 与 `isError`，不自动重试 | `tool_uri`, `arguments`, `timeout_seconds`（默认 60） |
-| `find` | 无会话上下文的快速语义检索；仅传 `context_type="skill"` 时按包去重并返回 `SKILL.md` URI，覆盖个人与账户共享（`viking://agent/skills`）技能 | `query`, `target_uri`, `limit`, `min_score`, `level`, `context_type`, `tags`（`k=v`）, `read_content`, `events_time_decay_protection` |
+| `find` | 无会话上下文的快速语义检索；仅传 `context_type="skill"` 时按包去重并返回 `SKILL.md` URI，覆盖个人与账号共享（`viking://agent/skills`）技能 | `query`, `target_uri`, `limit`, `min_score`, `level`, `context_type`, `tags`（`k=v`）, `read_content`, `events_time_decay_protection` |
 | `search` | 深度语义检索；`mode="context"` 组装可直接注入的上下文（替代原 `recall`）；`list` 模式在 `limit` 后按 skill 包合并 | `query`, `mode`（`list`/`context`）, `target_uri`（list）, `session_id`, `limit`, `min_score`, `level`（list）, `context_type`, `tags`, `events_time_decay_protection`；context 模式另含 `quotas`, `purpose`, `max_tokens`, `detail`/`detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, `other_peer_penalty`/`other_peer_penalties`, `rewrite`（`off`/`auto`） |
 | `rule_search` | 检索适用于当前任务上下文的已启用 Rule（调用方仍需核对 `applies_when` 与 `exception`） | `task_context`, `rule_probability_threshold`（默认 `0.65`） |
 | `read` | 读取一个或多个 `viking://` URI；PNG/JPEG/GIF/WebP 返回原生图片块，WAV/MP3/FLAC/OGG/M4A 返回原生音频块；视频或原始字节请用 `download` | `uri` 或 `uris`, `offset`, `limit`（行数）, `raw` |
@@ -131,7 +133,7 @@ Save — you are the only thing that saves
 | `write` | 在 `viking://resources`、`viking://user` 或 `viking://agent` 下创建/覆盖/追加文本（维护 skill 请用 `add_skill`，用户 `skills/` 子树拒绝写入） | `uri`, `content`, `mode`（`replace`/`append`/`create`）, `wait`, `acl` |
 | `edit` | 对已有 `viking://` 文件执行精确字符串替换（未找到或歧义时保持原文件不变） | `uri`, `old_string`, `new_string`, `replace_all`, `wait` |
 | `add_resource` | 直接导入远程 URL，或为本地文件返回单次签名上传 URL | `path`, `temp_file_id`, `description`, `watch_interval`（分钟）, `processing_mode`（`semantic_and_vectors` 或 `vectors_only`）, `to`, `parent`, `tags`/`tag_mode`, `args`（如 `parse_mode`、飞书 token）, `acl` |
-| `add_skill` | 从 `SKILL.md` 文本、Git/GitHub tree URL 或本地文件/目录/zip 新建、安装或替换 skill | `data` 或 `path`, `skills`, `target_uri`（`viking://agent/skills` 为账户共享）, `list_only` |
+| `add_skill` | 从 `SKILL.md` 文本、Git/GitHub tree URL 或本地文件/目录/zip 新建、安装或替换 skill | `data` 或 `path`, `skills`, `target_uri`（`viking://agent/skills` 为账号共享）, `list_only` |
 | `list_watches` | 列出当前 Agent 可见的自动刷新 watch 任务 | 无 |
 | `cancel_watch` | 按目标 URI 删除 watch 任务（暂停/恢复/更新请使用 REST `/api/v1/watches/*` 或 `ov task watch`） | `to_uri` |
 | `grep` | 在 `viking://` 文件中执行正则搜索 | `uri`, `pattern`（字符串或数组）, `case_insensitive`, `node_limit`, `tags`, `include_tags` |
@@ -142,15 +144,15 @@ Save — you are the only thing that saves
 | `privacy_tree` | 盘点已保存凭据的字段元数据与引用，不含明文 | `category` |
 | `privacy_resolve` | 将完整的 <code v-pre>{{ov_privacy:...}}</code> 占位符（或字段级 Privacy URI）解析为当前生效的明文值 | `reference` |
 | `privacy_upsert` | 原子创建或合并用户提供的凭据字段，仅返回元数据与引用 | `category`, `target_key`, `values` |
-| `list_users` | 查询当前账户下的用户 ID（默认不返回凭据；`include_credentials=true` 按角色控制可见性） | `query`, `limit`（100）, `page`（1）, `include_credentials`（`false`） |
-| `list_groups` | 查询当前账户下的组 ID，不返回成员名单 | 无 |
+| `list_users` | 查询当前账号下的用户 ID（默认不返回凭据；`include_credentials=true` 按角色控制可见性） | `query`, `limit`（100）, `page`（1）, `include_credentials`（`false`） |
+| `list_groups` | 查询当前账号下的组 ID，不返回成员名单 | 无 |
 | `get_acl` | 查看直接、继承与有效 ACL（要求节点 `manage` 权限或账号 `ADMIN`） | `uri` |
 | `set_acl` | 设置共享资源 ACL（`inherit` 或 `restricted`） | `uri`, `acl` |
 
 </div>
 
 **URI 与导入要点：**
-- 访问个人空间请使用家目录别名 `viking://~`（自动展开为 `viking://user/<当前用户>`）；无 uid 写法 `viking://user/memories/...` 已被拒绝，详见 [Viking URI](../../concepts/viking-uri.md)。
+- 访问个人空间请使用个人目录简写 `viking://~`（自动展开为 `viking://user/<当前用户>`）；无 uid 写法 `viking://user/memories/...` 已被拒绝，详见 [Viking URI](../../concepts/viking-uri.md)。
 - `processing_mode="vectors_only"` 跳过 VLM 语义理解（不生成/刷新 `.abstract.md` 与 `.overview.md`），仅向量化当前文件。
 - 飞书/Lark 用户 token 一次性导入传 `args.feishu_access_token`；持续 watch 还须传入 `args.feishu_refresh_token`（以及可选的 `feishu_app_id` / `feishu_app_secret`）。
 
@@ -169,11 +171,11 @@ Save — you are the only thing that saves
 }
 ```
 
-解析仅读取当前激活版本，并拒绝跨属主引用（管理员同样受限）。保存用户新提供的 token 请调用 `privacy_upsert(category="credential", target_key="github", values={"pat": "..."})`。文档与记忆中应保留占位引用，切勿在对话中回显解析出的明文。
+解析仅读取当前激活版本，并拒绝跨用户引用（禁止读取他人凭据，管理员同样受限）。保存用户新提供的 token 请调用 `privacy_upsert(category="credential", target_key="github", values={"pat": "..."})`。文档与记忆中应保留占位引用，切勿在对话中回显解析出的明文。
 
 ### 权限与共享（`list_users`、`get_acl`、`set_acl`）
 
-`list_users` 与 `list_groups` 仅作用于当前账户。传入 `include_credentials=true` 时：`ROOT` 可见可用明文 Key，`ADMIN` 可见自身明文 Key 与其余用户的脱敏 `key_prefix`，使用个人 API Key 的 `USER` 仅见自身 Key/前缀，OAuth 与 trusted 认证模式禁止返回凭据。
+`list_users` 与 `list_groups` 仅作用于当前账号。传入 `include_credentials=true` 时：`ROOT` 可见可用明文 Key，`ADMIN` 可见自身明文 Key 与其余用户的脱敏 `key_prefix`，使用个人 API Key 的 `USER` 仅见自身 Key/前缀，OAuth 与 trusted 认证模式禁止返回凭据。
 
 `get_acl` 与 `set_acl` 要求节点 `manage` 权限或账号 `ADMIN`；`write` 与 `add_resource` 也支持可选 `acl` 参数：
 
@@ -214,5 +216,5 @@ services:
 | 现象 | 原因与解决方法 |
 |---|---|
 | 连接被拒绝 | 确认 `openviking-server` 正常运行：`curl http://localhost:1933/health`（应返回 `{"status": "ok"}`）。 |
-| 401 / 403 认证错误 | 使用目标账户的有效 User 或 Admin Key（`root` Key 不可访问 `/mcp` 数据接口），见[身份认证](../../operate/security/authentication.md)。 |
+| 401 / 403 认证错误 | 使用目标账号的有效 User 或 Admin Key（`root` Key 不可访问 `/mcp` 数据接口），见[身份认证](../../operate/security/authentication.md)。 |
 | 上传或下载链接指向 `0.0.0.0` 或内网地址 | 配置 `OPENVIKING_PUBLIC_BASE_URL`（或[服务端配置](../../reference/config/server.md)中的 `server.public_base_url`），并在代理层放行 `/api/v1/*`。 |

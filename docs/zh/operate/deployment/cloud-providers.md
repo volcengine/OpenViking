@@ -4,7 +4,7 @@ description: 接入 BytePlus 或火山引擎托管 OpenViking 服务，或在自
 
 # 云服务接入
 
-OpenViking 与云平台的配合方式分为两种：直接将客户端连接到**云托管 OpenViking 服务**（无需运行本地服务端），或在自建服务端中接入**火山方舟（Volcano Ark）**作为 VLM 与 Embedding 模型提供方。
+OpenViking 与云平台的配合方式分为两种：直接将客户端连接到**云托管 OpenViking 服务**（无需运行本地服务端），或在自建服务端中接入**火山方舟（Volcengine Ark）**作为 VLM 与 Embedding 模型提供方。
 
 ## 云托管 OpenViking 服务
 
@@ -41,7 +41,7 @@ curl -fsSL https://openviking.ai/install | bash
 
 ## 火山方舟模型接入（自建服务）
 
-自建 OpenViking 需要 VLM（内容理解、摘要、记忆抽取）与 Embedding 模型（向量化与语义检索）。配置前请在[火山方舟控制台](https://console.volcengine.com/ark/region:ark+cn-beijing/model)开通模型并创建 API Key（开通步骤与计费规则见[火山方舟 API 文档](https://www.volcengine.com/docs/82379)和[方舟价格说明](https://www.volcengine.com/product/ark)）。
+自建 OpenViking 需要 VLM（内容理解、摘要、记忆提取）与 Embedding 模型（向量化与语义检索）。配置前请在[火山方舟控制台](https://console.volcengine.com/ark/region:ark+cn-beijing/model)开通模型并创建 API Key（开通步骤与计费规则见[火山方舟 API 文档](https://www.volcengine.com/docs/82379)和[方舟价格说明](https://www.volcengine.com/product/ark)）。
 
 ### 方式一：通过 `openviking-server init` 浏览器授权配置
 
@@ -53,9 +53,9 @@ openviking-server init
 openviking-server init --config /tmp/openviking-volcengine-test/ov.conf
 ```
 
-在交互菜单选择 **VolcEngine account setup (火山账号授权配置)** 并选定接入方式。向导会打开火山官方设备码授权页，自动获取项目（默认 `default`）下匹配的 API Key，并提供模型选择及可选的在线连通性验证。
+在交互菜单选择 **VolcEngine account setup（火山账号授权配置）** 并选定接入方式。向导会打开火山官方设备码授权页，自动获取项目（默认 `default`）下匹配的 API Key，并提供模型选择及可选的在线连通性验证。
 
-| 接入方式 | 凭据来源 | API 路径 | 默认嵌入模型 | 默认 VLM 模型 |
+| 接入方式 | 凭据来源 | API 路径 | 默认 Embedding 模型 | 默认 VLM 模型 |
 | --- | --- | --- | --- | --- |
 | Agent Plan 个人版 | 个人套餐专属 Key | `/api/plan/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
 | Coding Plan 个人版 | 普通方舟 Key | `/api/coding/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
@@ -69,7 +69,7 @@ openviking-server init --config /tmp/openviking-volcengine-test/ov.conf
 
 ### 方式二：手动配置 `ov.conf`
 
-将 `vlm` 与 `embedding` 段落合并到 `~/.openviking/ov.conf`（保留原有的 `server`、`storage` 等配置）。此处的方舟 API Key 仅用于调用上游模型，与连接 OpenViking Server 的 User/Admin Key 相互独立。
+将 `vlm` 与 `embedding` 配置段合并到 `~/.openviking/ov.conf`（保留原有的 `server`、`storage` 等配置）。此处的方舟 API Key 仅用于调用上游模型，与连接 OpenViking Server 的 User/Admin Key 相互独立。
 
 ```json
 {
@@ -108,7 +108,7 @@ openviking-server doctor
 openviking-server
 ```
 
-另开终端执行导入与语义检索（请求被接受不代表模型正常，必须等待任务完成）：
+另开终端执行导入与语义检索（接口受理请求并不代表模型配置可用，必须等待后台任务执行完成）：
 
 ```bash
 ov add-resource ./quickstart.md --to viking://resources/model-check --wait

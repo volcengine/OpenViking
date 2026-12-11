@@ -149,7 +149,7 @@ curl -X POST "http://localhost:1933/api/v1/snapshot/commit" \
 | branch | str | 否 | `main` | 回溯起点，可传分支或提交 ID |
 | limit | int | 否 | 20 | 最多返回的提交数量。HTTP 接口限制范围为 1–500 |
 | offset | int | 否 | 0 | 跳过前多少条匹配的提交，必须为非负整数。例如每页 10 条，第二页传 `offset=10` |
-| paths | List[str] | 否 | null | 只返回修改了任一指定 `viking://` URI 的提交；USER/ADMIN 必须显式传入。本地 ROOT 模式可省略以查询全局历史。最多接受 32 条路径，每条 account-relative 路径最多包含 64 个层级。HTTP 接口通过重复 `paths` 查询参数传入多个 URI |
+| paths | List[str] | 否 | null | 只返回修改了任一指定 `viking://` URI 的提交；USER/ADMIN 必须显式传入。本地 ROOT 模式可省略以查询全局历史。最多接受 32 条路径，每条账号相对路径最多包含 64 个层级。HTTP 接口通过重复 `paths` 查询参数传入多个 URI |
 
 对于 `paths` 中的每个 URI，服务端比较当前提交树和 `parents[0]` 提交树中该精确路径的条目。合并提交也只与首个父提交比较。没有父提交时与空树比较。
 
@@ -606,9 +606,9 @@ curl -X POST "http://localhost:1933/api/v1/snapshot/restore" \
   }'
 ```
 
-响应包含 `uri`、`snapshot_id` 和 `result`（`created`、`noop` 或 `dry_run`）。内容变化会生成新的 forward snapshot，并执行正常索引维护；内容相同时可返回已有快照和 `noop`。dry run 不写内容、不创建快照。省略 `current_commit_id` 时，dry run 返回的 `snapshot_id` 为 null。
+响应包含 `uri`、`snapshot_id` 和 `result`（`created`、`noop` 或 `dry_run`）。内容变化会生成新的正向快照，并执行正常索引维护；内容相同时可返回已有快照和 `noop`。dry run 不写内容、不创建快照。省略 `current_commit_id` 时，dry run 返回的 `snapshot_id` 为 null。
 
-传入 `current_commit_id` 时，恢复前校验文件最新 commit，在内容写锁内再次校验。存在未提交编辑时也返回 `409`；省略 `current_commit_id` 可直接恢复。过期请求返回 `409`，缺失历史或路径返回 `404`。保留 ACL 和索引维护，按同一路径恢复，不自动追踪重命名。文件及目录回滚都不写 Compile state/run；目录回滚已经产生 forward commit，不额外重复提交。
+传入 `current_commit_id` 时，恢复前校验文件最新 commit，在内容写锁内再次校验。存在未提交编辑时也返回 `409`；省略 `current_commit_id` 可直接恢复。过期请求返回 `409`，缺失历史或路径返回 `404`。保留 ACL 和索引维护，按同一路径恢复，不自动追踪重命名。文件及目录回滚都不写 Compile state/run；目录回滚已经产生正向提交，不额外重复提交。
 
 ---
 
@@ -914,7 +914,7 @@ fmt.Println(outPath)
 
 **响应示例**
 
-此接口直接返回文件流（`Content-Type: application/zip`），不返回 JSON 包装体。
+此接口直接返回文件流（`Content-Type: application/zip`），不使用标准响应格式。
 
 ---
 
@@ -959,7 +959,7 @@ fmt.Println(outPath)
 - 默认拒绝没有 manifest 的包，因为这类包无法提供内容完整性校验。
 - 带 manifest entries 的包如果缺少内容文件或目录、混入额外文件或目录、文件大小不同、单文件 `sha256` 不同，或整体 `content_sha256` 缺失/不匹配，都会被拒绝导入。
 - manifest `format_version` 不是当前支持版本（`3`）的包会被拒绝。
-- `.abstract.md` 和 `.overview.md` 会作为语义侧边文件恢复；`.relations.json` 和 OVPack 内部文件会被排除。
+- `.abstract.md` 和 `.overview.md` 会作为伴随语义文件恢复；`.relations.json` 和 OVPack 内部文件会被排除。
 - manifest index 标量中的 `context_type` 如果存在，必须和最终导入路径语义一致。
 - `viking://resources` 和 `viking://agent` 等顶级目录包必须导入到 `viking://`。覆盖已存在的 `resources` 或 `agent` 根需要 ROOT 权限。
 - OVPack 不额外设置导入包大小、文件数量或目录深度上限；实际可处理规模由 ZIP、存储后端和运行环境决定。
@@ -1124,7 +1124,7 @@ ov backup ./backups/openviking.ovpack --include-vectors
 
 **响应**
 
-HTTP 成功时返回 `application/zip` 字节流，不使用标准 JSON 响应包：
+HTTP 成功时返回 `application/zip` 字节流，不使用标准响应格式：
 
 ```http
 HTTP/1.1 200 OK
@@ -1146,7 +1146,7 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 
 `on_conflict=overwrite` 使用合并覆盖：包内缺失于目标的路径会创建，同路径会覆盖，目标独有路径
 会保留；不会删除整个 `viking://resources`、`viking://user` 或 `viking://agent`。向量只更新包内新增或覆盖的
-内容。`skip` 仍是 scope root 级跳过，但返回前也会完整校验 manifest、内容 checksum 和向量元数据。
+内容。`skip` 仍是作用域根目录级跳过，但返回前也会完整校验 manifest、内容 checksum 和向量元数据。
 损坏的备份不会因为 `skip` 而返回成功。
 
 OVPack 不创建用户账号或恢复 API Key。新环境恢复后，需要使用包内相同的 `user_id` 创建用户，
@@ -1215,7 +1215,7 @@ ov restore ./backups/openviking.ovpack --on-conflict overwrite --vector-mode req
 }
 ```
 
-`uri` 是备份恢复到的公开 scope root。
+`uri` 是备份恢复到的公开作用域根目录。
 
 ---
 
@@ -1236,8 +1236,6 @@ curl -f http://localhost:1933/api/v1/pack/download/ceee086a-542a-4e03-90d7-3381d
 ```
 
 单文件任务使用 `GET /api/v1/pack/download/{task_id}` 流式下载 `application/zip`。多文件分片任务（传了 `max_part_size`）在结果中返回 `manifest.download_path`（`/manifest`）和 `parts[].download_path`（`/parts/{part_index}`）及各自的 `sha256`，供客户端逐片流式下载并校验。任务尚未完成时返回 `412`。任务不存在、属于其他身份或产物已过期时返回 `404`。
-
----
 
 ---
 

@@ -4,7 +4,7 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 
 # 插件架构与开发规范
 
-本页汇总 OpenViking Agent 集成的共享能力基线、可移植的 [Agent Plugins 1.0](#agent-plugins) 插件包，以及新增和维护 Hook + MCP 插件的工程规范。
+本页汇总 OpenViking Agent 集成的共享能力基线、可移植的 [Agent Plugins 1.0](#agent-plugins) 插件包，以及新增和维护 Hook + MCP 插件的工程规范。下文中涉及插件契约时，将接入 OpenViking 插件的编程 Agent 统称为**宿主（Agent 客户端）**。
 
 ## 共享能力基线 {#capability-baseline}
 
@@ -45,15 +45,15 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 | pi |  |  |  |  |  |
 <!-- host-deltas:end -->
 
-表格补充说明：Codex 的 `SessionEnd` 需 ≥ 0.145；Cursor 的 `sessionEnd` 仅在关窗停跑 Hook 后触发；CodeBuddy 的 headless `-p` 不触发 `SessionEnd`；Copilot `--acp` 每次提问后都触发 `sessionEnd`；仅 Claude Code、OpenCode 和 DSH 捕获子 Agent（可用 `skipSubagentSessions` 关闭）。无会话结束提交的宿主由服务端空闲提交（`memory.session_auto_commit.enabled=true`）兜底。
+表格补充说明：Codex 的 `SessionEnd` 需 ≥ 0.145；Cursor 的 `sessionEnd` 仅在关闭窗口且停止执行 Hook 后触发；CodeBuddy 的 headless `-p` 不触发 `SessionEnd`；Copilot `--acp` 每次提问后都触发 `sessionEnd`；仅 Claude Code、OpenCode 和 DSH 捕获子 Agent（可用 `skipSubagentSessions` 关闭）。无会话结束提交的宿主由服务端空闲提交（`memory.session_auto_commit.enabled=true`）兜底。
 
 ### 非共享流程集成一览
 
-| 集成 | 工具 | 召回与开场上下文 | 提交与宿主压缩 |
+| 集成 | 工具 | 召回与会话初始上下文 | 提交与客户端压缩 |
 |---|---|---|---|
 | [OpenClaw](./frameworks.md#openclaw) | 16 个原生工具（默认启用 15 个，含 `ov_rule_search`） | 每轮召回（`before_prompt_build` 或 system prompt）；每轮放入 profile | 达到 `tokenBudget * 0.5`（默认 64k）、`/new`、`/reset`；插件接管压缩（`compact()` 最长等待 5 分钟）；无离线队列 |
 | [Hermes](./frameworks.md#hermes) | 外部插件 7 个 `viking_*` 工具（旧内置版 6 个） | 每次模型调用前（4 秒预算）；加载 profile 与记忆索引 | 会话边界提交；外部插件另在 20,000 待提交 tokens 时提交 |
-| [OpenViking 网关](../gateway/overview.md) | 服务端 MCP 工具（`openviking_<tool>`） | 每条新消息（2 秒预算）；开场注入 soul 与 profile | 100k tokens 或空闲 30 分钟；上下文达 90% 时由网关摘要压缩 |
+| [OpenViking 网关](../gateway/overview.md) | 服务端 MCP 工具（`openviking_<tool>`） | 每条新消息（2 秒预算）；会话开始注入 soul 与 profile | 100k tokens 或空闲 30 分钟；上下文达 90% 时由网关摘要压缩 |
 | [LangChain / LangGraph](./frameworks.md#langchain-langgraph) | 12 个 `viking_*` 工具（`viking_forget` 需显式开启） | `OpenVikingContextMiddleware` 在模型调用前注入 | 由 `CommitPolicy` 控制（默认 `never`）；部分写入抛 `OpenVikingPartialWriteError` |
 | [MCP 客户端](./mcp.md) / [Agent Plugins](#agent-plugins) | 服务端 MCP 工具 | 仅模型主动调用 | 仅 `remember` 一次性会话 |
 | [ov CLI](../../reference/cli/ov.md) | 显式子命令 | 无 | `ov session commit` / `ov add-memory` |
@@ -61,7 +61,7 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 ### 核心行为契约
 
 - **召回降级与摘要压缩**：共享流程依次尝试 `POST /api/v1/search/search`（`mode="context"`、`purpose="coding"`，默认 1,600 tokens 预算）、`/api/v1/search/recall`，最后回退到 `viking://~/memories` 与 `viking://~/skills` 上的 `find`。`recallCompress`（`OPENVIKING_RECALL_COMPRESS`，默认 `off`）支持 `off`、`server`（`rewrite: true`）、`client`（Claude Code、Codex、DSH 本地压缩）或 `auto`。服务端返回 `no_relevant` 时本轮不注入。详见[检索与召回调优](../features/retrieval.md)。
-- **超时与锁**：共享 HTTP 超时 15 秒（开启查询扩展至少 15 秒，开启摘要改写至少 45 秒）。同一事件内所有请求共享 `budgets` 总截止时间（Claude Code 20 秒、Codex 125 秒、pi 25 秒、其余 Hook 宿主 17 秒）。单会话文件锁等待 5 秒（60 秒判旧）。`sessionStartMaxBytes` 限制开场块大小（Claude Code/Codex 为 9,500 字节，ZCode 为 20,000 字节）。所有 Hook 异常时均 fail-open，不阻塞主对话。
+- **超时与锁**：共享 HTTP 超时 15 秒（开启查询扩展至少 15 秒，开启摘要改写至少 45 秒）。同一事件内所有请求共享 `budgets` 总截止时间（Claude Code 20 秒、Codex 125 秒、pi 25 秒、其余 Hook 宿主 17 秒）。单会话文件锁等待 5 秒（超过 60 秒视为过期锁）。`sessionStartMaxBytes` 限制会话初始上下文大小（Claude Code/Codex 为 9,500 字节，ZCode 为 20,000 字节）。所有 Hook 异常时均采用失败放行（fail-open）策略，不阻塞主对话。
 - **读写、删除与规则边界**：`write`/`edit` 仅限 `viking://resources`、`viking://user`、`viking://agent` 下的文本扩展名（`.md`、`.txt`、`.json`、`.yaml`、`.yml`、`.toml`、`.py`、`.js`、`.ts`），禁止直写用户只读子树（`skills/`、`peers/`、`privacy/`、`sessions/`）。技能统一用 `add_skill` 与 `DELETE /api/v1/skills/{name}` 维护。服务端保护根命名空间，客户端各自约束删除范围；`rule_search` 为只读按需查询（见 [MCP 集成](./mcp.md#available-mcp-tools)）。
 
 ## Agent Plugins 1.0 插件包 {#agent-plugins}
@@ -88,7 +88,7 @@ agent-plugins/
 
 ## Hook + MCP 插件架构与宿主契约 {#host-contract}
 
-### 使用 VibeCoding 开发插件
+### 使用 AI 编程助手开发插件
 
 使用 AI 编程助手新增、修复或重构插件时，务必先让它通读本页并核验宿主契约：
 
@@ -114,10 +114,10 @@ fixtures、安装脚本、版本号与中英文文档。
 
 1. **同一行为只保留一个权威实现**：各阶段决策全部在 `lib/flow/` 完成，宿主只提供事实。
 2. **在执行路径中复用**：配置与凭据通过共享加载器解析，禁止复制默认值表。
-3. **清单尽量派生**：配置键派生自 `config-schema.mjs`，同步文件派生自导入闭包（`sync.mjs`），宿主表派生自 `host-table.mjs`。
-4. **差异表达为数据**：缺失事件、严格输出校验或紧退出预算通过 `events`、`facts`、`budgets`、`emit` 声明，共享代码禁止按宿主 ID 分支。
+3. **清单尽量自动生成**：配置键派生自 `config-schema.mjs`，同步文件由模块导入依赖自动推导（`sync.mjs`），宿主表派生自 `host-table.mjs`。
+4. **差异表达为数据**：缺失事件、严格输出校验或极短的退出超时预算通过 `events`、`facts`、`budgets`、`emit` 声明，共享代码禁止按宿主 ID 分支。
 5. **分发形态决定生成时机**：仓库直装插件提交生成的 `shared/` 副本；发包类插件在打包阶段生成。
-6. **控制维护面**：只有当前契约无法表达的已核实宿主事实，才允许扩展 `host.d.mts`。
+6. **控制维护范围**：只有当前契约无法表达的已核实宿主事实，才允许扩展 `host.d.mts`。
 
 | 宿主条件 | 推荐形态 | 参考实现 |
 |---|---|---|
@@ -233,5 +233,5 @@ bash .github/scripts/check-plugin-version-bumps.sh origin/main
 - [ ] 真实载荷 fixtures 通过 `hosts.test.mjs`，且 `mcp-hook-parity.test.mjs` 已覆盖该代理。
 - [ ] 配置项集中声明在 `config-schema.mjs`，开关实际生效，且实测 Hook 与 MCP 身份一致。
 - [ ] 中英文文档中的 `host-deltas` 与 `host-table` 区块与 `host-table.mjs` 输出完全一致。
-- [ ] `sync.mjs`、安装卸载、市场归档校验（`stage-memory-plugin-marketplace.sh` / `check-marketplace-archive.mjs`）及版本号递增检查均通过。
+- [ ] `sync.mjs`、安装卸载、插件市场归档包校验（`stage-memory-plugin-marketplace.sh` / `check-marketplace-archive.mjs`）及版本号递增检查均通过。
 - [ ] 中英文文档同步更新并如实说明未测平台。

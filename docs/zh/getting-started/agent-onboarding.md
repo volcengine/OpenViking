@@ -4,7 +4,7 @@ description: 用一条提示词将主流编程 Agent 一键接入 OpenViking，�
 
 # Agent 接入引导
 
-只需一条提示词，即可将 OpenViking 接入你正在使用的编程 Agent（Claude Code、Codex、Cursor、OpenCode、TRAE 等）。Agent 会为本机检测到的受支持工具安装上下文插件、校验连接、按需导入近期工作，并指导你重启使自动召回与记忆沉淀生效。
+只需一条提示词，即可将 OpenViking 接入你正在使用的编程 Agent（Claude Code、Codex、Cursor、OpenCode、TRAE 等）。Agent 会为本机检测到的受支持工具安装上下文插件、校验连接、按需导入近期会话记录，并指导你重启使自动召回与记忆沉淀生效。
 
 接入引导以纯 Markdown 发布，任何 Agent 都能直接拉取：
 
@@ -47,11 +47,11 @@ API key 是我在 OpenViking 控制台或工作台拿到的我自己的 key，�
 
 安装器会同时安装 `ov` 命令，并为本机检测到的所有受支持 Agent 安装插件。若只想装给指定工具，可附加 `--harness` 参数（例如 `--harness claude,cli`，详见[插件开发指南](../guides/agents/plugin-development.md)）。
 
-> **关于 API Key 安全**：在提示词中传入 `--api-key` 会使密钥出现在当前对话记录和 Agent 本地日志中。在 Codex（个人版）和团队版流程中，重启后回到安装对话也会将该会话同步到你自己的 OpenViking 账号（记忆提取依赖服务端隐私脱敏）。如果不希望密钥进入聊天记录，可先在本地终端手动运行 `curl -fsSL https://openviking.ai/install | bash`，再使用下方[已经装好](#已经装好)的提示词。
+> **关于 API Key 安全**：在提示词中传入 `--api-key` 会使密钥出现在当前对话记录和 Agent 本地日志中。在 Codex（个人版）和团队版流程中，重启后回到安装对话也会将该会话同步到你自己的 OpenViking 账号（记忆提取依赖服务端隐私脱敏）。如果不希望密钥进入聊天记录，可先在本地终端手动运行 `curl -fsSL https://openviking.ai/install | bash`，再使用下方[插件已安装](#插件已安装)的提示词。
 
-### 已经装好
+### 插件已安装
 
-如果插件已经装好，在 Agent 中开启新会话并发送对应版本的指令：
+如果插件已安装，在 Agent 中开启新会话并发送对应版本的指令：
 
 ::: code-group
 
@@ -69,19 +69,19 @@ API key 是我在 OpenViking 控制台或工作台拿到的我自己的 key，�
 
 1. **核验安装结果**：检查安装器输出并执行 `ov health`，确认连接可用以及哪些 Agent 已共享同一份上下文。
 2. **说明自动机制**：每次提问前插件自动召回相关记忆、资料和技能；每轮对话结束后自动保存消息，服务端在后台提取长期记忆。
-3. **询问是否导入近期工作**：默认扫描当前项目最近 14 天的历史会话（也可按主题筛选）。上传前展示清单与体量、自动去重已导入会话、剔除工具调用输出与 API Key，并在导入后立即读回摘要。
+3. **询问是否导入近期会话记录**：默认扫描当前项目最近 14 天的历史会话（也可按主题筛选）。上传前展示待导入清单与数据量、自动去重已导入会话、剔除工具调用输出与 API Key，并在导入后立即读取并展示摘要。
 4. **提议用户级协作规则**：经你同意后，在用户级规则文件（如 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`）中通过 `<!-- openviking:start -->` / `<!-- openviking:end -->` 标记写入协作约定（绝不改动项目文件），规范项目笔记与产出的沉淀位置。
 5. **引导重启与首次验证**：给出当前工具的准确重启步骤（如 Codex 执行 `/hooks` 信任钩子并用 `codex resume --last` 续接；Claude Code 等直接开新会话），并在第一个问题中展示召回来源。
 
-**团队版**压缩为三轮对话、两次确认：先明确个人空间与团队共享目录（`viking://resources/`、`viking://agent/skills/`）的边界并确认团队文件夹名（`常用名(用户名)`）；再选定导入范围（大批量任务在后台运行、压缩包由服务端解压、跳过超过 20 MB 文件及音视频），最后重启并回读个人与团队内容。
+**团队版**压缩为三轮对话、两次确认：先明确个人空间与团队共享目录（`viking://resources/`、`viking://agent/skills/`）的边界并确认团队文件夹名（`常用名(用户名)`）；再选定导入范围（大批量任务在后台运行、压缩包由服务端解压、自动跳过超过 20 MB 的文件及音视频），最后重启并验证个人与团队内容的召回效果。
 
 ## 让 Agent 部署 OpenViking 服务端
 
-如果需要编程 Agent 协助安装、配置、自检并启动自建 `openviking-server`，可按以下 SOP 执行（仅配置客户端 `ov` 请看 [CLI 与 Studio](cli-and-studio.md)）：
+如果需要编程 Agent 协助安装、配置、自检并启动自建 `openviking-server`，可让 Agent 按以下标准流程执行（仅配置客户端 `ov` 请看 [CLI 与 Studio](cli-and-studio.md)）：
 
 ### 执行原则
 
-- 默认使用预编译包（`pip`/`uv` wheel 或官方 Docker 镜像）；除非当前平台无可用 wheel 或用户明确要求源码编译，否则不要引入 Rust 1.91.1+、C++ 和 CMake。
+- 默认使用预编译包（`pip`/`uv` wheel 或官方 Docker 镜像）；除非当前平台无可用 wheel 或用户明确要求源码编译，否则不要要求安装 Rust 1.91.1+、C++ 和 CMake。
 - 先读取已有 `~/.openviking/ov.conf` 和环境变量，保留无关字段；不要替用户猜测 `provider`、`model`、`api_base`、`api_key` 或 `storage.workspace`。
 - 不要写入假密钥或未确认的路径；引导用户在本地配置 API Key 或使用已有凭据机制，避免直接贴进聊天。
 
@@ -97,12 +97,12 @@ API key 是我在 OpenViking 控制台或工作台拿到的我自己的 key，�
 
 Docker 与 Windows 关键细节：
 
-- **Docker 初始化与校验**：尚未生成 `ov.conf` 时，可用一次性容器初始化挂载目录：`docker run --rm -it -v ~/.openviking:/app/.openviking ghcr.io/volcengine/openviking:latest openviking-server init`（或通过 `OPENVIKING_CONF_CONTENT` 注入已确认的完整 JSON）。缺配置的容器 `/health` 会返回 `503 pending_initialization`，启动后务必同时检查 `curl http://localhost:1933/health` 与 `curl http://localhost:1933/ready`。
+- **Docker 初始化与校验**：尚未生成 `ov.conf` 时，可用一次性容器初始化挂载目录：`docker run --rm -it -v ~/.openviking:/app/.openviking ghcr.io/volcengine/openviking:latest openviking-server init`（或通过 `OPENVIKING_CONF_CONTENT` 注入已确认的完整 JSON）。在完成配置前，容器的 `/health` 会返回 `503 pending_initialization`，因此启动后务必同时检查 `curl http://localhost:1933/health` 与 `curl http://localhost:1933/ready`。
 - **Windows 环境变量**：PowerShell 使用 `$env:OPENVIKING_CONFIG_FILE = "$HOME/.openviking/ov.conf"`；`cmd.exe` 使用 `set "OPENVIKING_CONFIG_FILE=%USERPROFILE%\.openviking\ov.conf"`（CLI 配置对应 `OPENVIKING_CLI_CONFIG_FILE`）。
 
 ### 最小 `ov.conf` 结构
 
-与用户确认模型提供商（`openai`、`azure`、`volcengine`、`openai-codex` 仅用于 VLM 需另配 Embedding，或 `ollama`）、模型名、Endpoint 和 `storage.workspace` 后，再写入 `~/.openviking/ov.conf`：
+与用户确认模型提供方（`openai`、`azure`、`volcengine`、`openai-codex` 仅用于 VLM 需另配 Embedding，或 `ollama`）、模型名、Endpoint 和 `storage.workspace` 后，再写入 `~/.openviking/ov.conf`：
 
 ```json
 {
@@ -126,9 +126,9 @@ Docker 与 Windows 关键细节：
 }
 ```
 
-仅在提供商必需（如 Azure 的 `api_version`: `2025-01-01-preview`）或用户明确要求时，再补充可选字段（`dimension`、`api_version`、`max_concurrent`、`temperature`、`max_retries`）。
+仅在提供方要求（如 Azure 的 `api_version`: `2025-01-01-preview`）或用户明确指定时，再补充可选字段（`dimension`、`api_version`、`max_concurrent`、`temperature`、`max_retries`）。
 
-### 失败排查顺序
+### 故障排查顺序
 
 1. **配置缺失或 JSON 无效**：核对 `~/.openviking/ov.conf` 路径、`OPENVIKING_CONFIG_FILE` 与 JSON 语法，重新运行 `openviking-server doctor`。
 2. **模型配置不全或不可达**：确认 `embedding.dense` 与 `vlm` 均已填写（`openai-codex` 仅覆盖 VLM 且需通过 `openviking-server init` 完成 OAuth），核对 `api_base`/鉴权或确认 Ollama 已运行，再重跑 `openviking-server doctor`。

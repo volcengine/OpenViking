@@ -119,7 +119,7 @@ ov config
 | --- | --- | --- |
 | BytePlus 云服务 | OpenViking 托管服务 → BytePlus | 输入 API Key |
 | 火山引擎云服务 | OpenViking 托管服务 → Volcengine | 保留向导提供的服务地址，输入控制台 API Key |
-| 本地服务 | **自定义（Custom）** | URL 填 `http://127.0.0.1:1933`；默认无鉴权模式下密钥留空 |
+| 本地服务 | 自定义（Custom） | URL 填 `http://127.0.0.1:1933`；默认无鉴权模式下密钥留空 |
 
 若本地服务已启用认证，填入对应的 User/Admin Key（见[身份认证](../operate/security/authentication.md)）。测试当前连接：
 

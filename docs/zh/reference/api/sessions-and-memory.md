@@ -21,12 +21,12 @@ description: 管理对话会话、提交归档、增删查记忆及 Agent 经验
 viking://user/{user_id}/sessions/{session_id}
 ```
 
-Session API 按认证用户作用域访问会话，并返回 canonical user session URI。
+Session API 按认证用户作用域访问会话，并返回规范用户会话 URI。
 基于 URI 的 API 可以使用 `viking://~/sessions/{session_id}` 表示当前用户的会话。
 
-#### create_session()
+### create_session()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 创建新会话。会话是对话的容器，用于存储消息、跟踪上下文使用情况，并支持提交以提取长期记忆。
 
@@ -36,7 +36,7 @@ Session API 按认证用户作用域访问会话，并返回 canonical user sess
 3. 在存储中创建会话目录结构
 4. 返回会话信息
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**
 
@@ -44,7 +44,7 @@ Session API 按认证用户作用域访问会话，并返回 canonical user sess
 |------|------|------|--------|------|
 | session_id | str | 否 | None | 会话 ID。如果为 None，则创建一个自动生成 ID 的新会话 |
 | memory_policy | object | 否 | None | 会话默认的记忆抽取策略。可选的 `self` 和 `peer` 开关控制写入目标；`working_memory.enabled` 默认 `false`，不生成归档摘要和 checkpoint 摘要，显式设为 `true` 才会生成；可选的顶层 `memory_types` 将抽取限制为指定的 enabled memory schema。包含 `experiences` 时会自动激活 `cases` 和 `trajectories`；不包含 `experiences` 时，显式传入的 `cases` 和 `trajectories` 会被忽略。所有 `enabled` 值都应使用 JSON 布尔值。旧版 boolean-like 值暂时仍兼容（字符串 `"false"` 会正确解析为 false），但会产生弃用警告。`memory_types` 未传或为 `null` 时允许所有 enabled memory schema。非法结构或未知 memory type 会以 `InvalidArgumentError` 拒绝。 |
-| auto_commit_policy | object | 否 | None | 可选的自动 commit 策略（见下表）。传入的字段会被校验并 clamp 到取值范围，然后合并到默认值之上；最终生效的策略会在响应的 `result.auto_commit_policy` 中返回，并持久化到 session meta。省略时，新 Session 先继承 `server.user_config_defaults.auto_commit_policy`，再沿用现有 `memory.session_auto_commit.enabled` 行为。之后可通过 `update_session_config()` 部分更新或禁用该策略。 |
+| auto_commit_policy | object | 否 | None | 可选的自动 commit 策略（见下表）。传入的字段会被校验并限制在有效范围内，然后合并到默认值之上；最终生效的策略会在响应的 `result.auto_commit_policy` 中返回，并持久化到 session meta。省略时，新 Session 先继承 `server.user_config_defaults.auto_commit_policy`，再沿用现有 `memory.session_auto_commit.enabled` 行为。之后可通过 `update_session_config()` 部分更新或禁用该策略。 |
 
 `auto_commit_policy` 字段（均为可选；存在 policy 时，未传字段回退到默认值）：
 
@@ -56,9 +56,9 @@ Session API 按认证用户作用域访问会话，并返回 canonical user sess
 | `keep_recent_count` | int | 0 | 0 | 500 | 阈值触发的自动 commit 后保留（不归档）的最近 live message 数量。idle 超时触发的 commit 会忽略该值并归档所有消息。 |
 | `min_commit_interval_seconds` | int | 0 | 0 | 604800 | 两次自动 commit 之间的最小间隔秒数（节流）。 |
 
-新传入的 `idle_timeout_seconds` 必须为 `0`（关闭）或不小于 `300`，超过 `604800` 时会被 clamp 到该上限；为兼容存量数据，已经保存的小于 300 的正值仍按原值读取。其他字段最小值为 `0`，并会被 clamp 到各自范围。未知字段会以 `InvalidArgumentError` 拒绝。idle 超时还要求服务端开启 `memory.session_auto_commit.enabled`；仅设置 `idle_timeout_seconds` 不会启动扫描器。
+新传入的 `idle_timeout_seconds` 必须为 `0`（关闭）或不小于 `300`，超过 `604800` 时会被限制到该上限；为兼容存量数据，已经保存的小于 300 的正值仍按原值读取。其他字段最小值为 `0`，并会被限制在各自有效范围内。未知字段会以 `InvalidArgumentError` 拒绝。idle 超时还要求服务端开启 `memory.session_auto_commit.enabled`；仅设置 `idle_timeout_seconds` 不会启动扫描器。
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -163,19 +163,19 @@ fmt.Println(session["session_id"])
 
 ---
 
-#### list_sessions()
+### list_sessions()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 列出当前用户的所有会话。返回会话 ID 和 URI 信息，用于进一步操作会话。
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**
 
 无参数。
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -241,9 +241,9 @@ for _, session := range sessions {
 
 ---
 
-#### get_session()
+### get_session()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 获取会话详情，包括元数据、消息统计、提交历史等。支持在会话不存在时自动创建。
 
@@ -255,7 +255,7 @@ for _, session := range sessions {
 - `last_commit_at`: 最后一次提交的时间
 - `auto_commit_policy`: 填充默认值后的生效自动 commit 策略；未启用时为 `null`
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**
 
@@ -264,7 +264,7 @@ for _, session := range sessions {
 | session_id | str | 是 | - | 会话 ID |
 | auto_create | bool | 否 | False | 会话不存在时是否自动创建 |
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -373,9 +373,9 @@ fmt.Println(info["session_id"])
 
 ---
 
-#### update_session_config()
+### update_session_config()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 部分更新已有 session 的可变配置。修改会在后续消息写入、idle 扫描和 commit
 中生效。保存 `auto_commit_policy` 时，服务端还会立即按阈值检查已有的未提交消息，
@@ -383,19 +383,19 @@ fmt.Println(info["session_id"])
 `/api/v1/sessions/{session_id}/config` 子路径接受 `PATCH`；基础
 `/api/v1/sessions/{session_id}` 端点不支持该方法。
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | session_id | string | 是 | - | URL 路径中的 session ID |
 | memory_extraction_config | object | 否 | 未传 | 可变的抽取配置。目前支持 `events.tags`，其值为严格 `key=value` 字符串数组。省略时保留现有 tags；传 `events.tags=[]` 时清空。系统会 trim、转为小写并去重。 |
-| auto_commit_policy | object 或 null | 否 | 未传 | object 只把已提供的策略字段合并到现有策略中，并沿用 `create_session()` 记录的校验、clamp、默认值和上限。传 `null` 禁用自动 commit；省略该字段则保持策略不变。策略内部的单个字段不能为 `null`。 |
+| auto_commit_policy | object 或 null | 否 | 未传 | object 只把已提供的策略字段合并到现有策略中，并沿用 `create_session()` 记录的校验、边界限制、默认值和上限。传 `null` 禁用自动 commit；省略该字段则保持策略不变。策略内部的单个字段不能为 `null`。 |
 | telemetry | boolean 或 object | 否 | `false` | 传 `true` 或 `{"summary": true}` 时在响应中包含本次操作的 telemetry summary；`false` 时省略。 |
 
 空请求对象是合法的 no-op，并会返回当前生效配置。未知请求字段会被拒绝。
 响应始终返回补齐默认值后的生效策略；自动 commit 已禁用时返回 `null`。
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -493,7 +493,7 @@ result, err := client.UpdateSessionConfig(ctx, "a1b2c3d4", &openviking.UpdateSes
 
 ---
 
-#### list_tool_results()
+### list_tool_results()
 
 列出会话中因体积较大而外置保存的工具结果。
 
@@ -538,7 +538,7 @@ curl --get http://localhost:1933/api/v1/sessions/session-id/tool-results \
 }
 ```
 
-#### read_tool_result()
+### read_tool_result()
 
 按 Unicode 字符范围读取一个外置工具结果。 此 API 返回的内容中可能含有敏感信息的占位符，若需还原，使用[内容 API](resources-and-content.md) 读取对应文件。
 
@@ -587,7 +587,7 @@ curl --get http://localhost:1933/api/v1/sessions/session-id/tool-results/tool-re
 
 `include_metadata=false` 时省略 `metadata`。继续读取时，将下一次请求的 `offset` 设为当前 `offset` 加上 `content` 的 Unicode 字符数。
 
-#### search_tool_result()
+### search_tool_result()
 
 在一个外置工具结果中搜索文本，并返回命中位置附近的上下文。
 
@@ -632,9 +632,9 @@ curl --get http://localhost:1933/api/v1/sessions/session-id/tool-results/tool-re
 
 ---
 
-#### get_session_context()
+### get_session_context()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 获取供上下文组装使用的会话上下文。该接口返回最新的归档摘要和当前活跃消息，用于 LLM 上下文构建。
 
@@ -650,7 +650,7 @@ curl --get http://localhost:1933/api/v1/sessions/session-id/tool-results/tool-re
 2. 剩余预算优先给最新归档的 overview
 3. pre_archive_abstracts 目前不返回
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**
 
@@ -659,7 +659,7 @@ curl --get http://localhost:1933/api/v1/sessions/session-id/tool-results/tool-re
 | session_id | str | 是 | - | 会话 ID |
 | token_budget | int | 否 | 128000 | 整个返回上下文的非负 token 预算；先为消息分配，再用剩余预算容纳归档概览 |
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -742,15 +742,15 @@ fmt.Println(contextPayload["latest_archive_overview"])
 
 ---
 
-#### get_session_archive()
+### get_session_archive()
 
-`status` 为 `completed`、`failed` 或 `pending`。正常完成的无 WM 归档仍返回 `messages` 原文，`abstract` 和 `overview` 为空字符串，读取时不会补生成摘要。failed 和 pending 归档同样返回 `messages` 原文（存在失败标记时附带 `failure`），便于在 `retry_archive()` 前检查。`messages_sha256` 是服务端写入归档时为 `messages.jsonl` 记录的 SHA-256（旧归档按当前字节计算），可原样作为 `expected_messages_sha256` 传回。缺少必需 overview 的已完成归档、不存在或损坏归档仍遵循原有错误契约。此接口主动展开单个归档，不改变 `/context` 的历史边界。
+`status` 为 `completed`、`failed` 或 `pending`。正常完成且未启用 Working Memory（WM）的归档仍返回 `messages` 原文，`abstract` 和 `overview` 为空字符串，读取时不会补生成摘要。failed 和 pending 归档同样返回 `messages` 原文（存在失败标记时附带 `failure`），便于在 `retry_archive()` 前检查。`messages_sha256` 是服务端写入归档时为 `messages.jsonl` 记录的 SHA-256（旧归档按当前字节计算），可原样作为 `expected_messages_sha256` 传回。缺少必需 overview 的已完成归档、不存在或损坏归档仍遵循原有错误契约。此接口主动展开单个归档，不改变 `/context` 的历史边界。
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 获取某次归档的完整内容。该接口通常配合 `get_session_context()` 使用，当需要查看更早的归档详情时调用。
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**
 
@@ -759,7 +759,7 @@ fmt.Println(contextPayload["latest_archive_overview"])
 | session_id | str | 是 | - | 会话 ID |
 | archive_id | str | 是 | - | 归档 ID，例如 `archive_002` |
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -854,9 +854,9 @@ fmt.Println(archive["archive_id"])
 
 ---
 
-#### session_history()
+### session_history()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 只读地查找一个会话保存下来的全部内容：所有带 `messages.jsonl` 的归档（pending、completed、failed 都算），再加上 live 尾部，按消息 ID 去重。外置的工具输出会从 tool-result 存储中补全，因此 search 和 read 看到的是完整输出，而不是存储的预览。返回的是给模型看的文本；MCP 工具 `session_history` 使用同一个服务。
 
@@ -864,13 +864,13 @@ fmt.Println(archive["archive_id"])
 - **渲染**：text part 原样输出；工具调用输出为 `[tool <name>] input: <json>`，再加 `[tool <name>] output (<N> chars):` 和输出内容（非成功状态会标出）；context part 输出一行；图片输出 `[image]`。read 中每个条目以 `[<id>] <role> · <time>` 标题开头，存储内容的每一行都加 `| ` 前缀。偏移量指的是这份渲染文本中的字符位置。
 - **search**：在渲染文本上做字面量、不区分大小写的子串搜索；工具名也在文本里，普通查询就能找到（渲染标签的其余部分不参与匹配）。每个匹配所在的行原样输出（行指 `read` 所显示文本中两个换行之间的内容），并以 `[<id> @<offset>]` 标注：offset 是输出文本在条目中的起始位置，用同样的 id 和 offset 调用 `read` 会正好从这段文本开始。条目的第一行还带有 `<role> · <time>`。同一行有多个匹配时只输出一次；超过约 400 个字符的行只输出匹配处前后各约 200 个字符，并在标注中写明 `part of a <N>-char line`；同一行里落在这段之外的匹配各自再输出一段，按一行计数。每个条目最多输出 5 行，之后说明该条目还有多少匹配行以及下一行的偏移。结果按时间从旧到新：先归档，再 live 尾部；多个会话时先输出较早的会话（即 `session` 中靠后的）。`limit` 限制输出的行数；被它或响应大小截断时，省略的是最新的行，并说明省略了多少行、从哪个 ID 和偏移开始。多个词组成的短语没有命中时，输出同时包含所有词的条目中含这些词的行，并在结果中说明。名称以 `session_history` 结尾的工具调用会被跳过。每次调用从旧到新最多扫描约 32 MB 文本，并说明扫描停在哪里。
 - **read**：返回一个条目的精确范围：从 `offset`（默认 0）开始，最多 `limit` 个字符，同时受响应上限约束。只显示了条目的一部分时，条目标题末尾写明 `chars <start>–<end> of <total>`；从 `<end>` 再读即可接着往下读。`before`/`after` 各可加最多 20 个相邻条目（默认 0），每个最多显示约 400 token。
-- **截断位置**：回答会写明在哪里截断（read 的字符范围、被省略的 search 行从哪里开始、扫描停在哪里），不替调用方写出下一次调用。
+- **截断提示**：返回文本会标明截断位置（`read` 的字符范围、`search` 省略行的起始偏移、扫描停止位置），由调用方自行构造下一次请求。
 - **参数上限**：`query` 最多 500 个字符，`id`/`from_id`/`to_id` 140，`session` 2,000；超长的值以及不是整数的数字参数以一行 `Bad arguments` 回答。文本参数按原样使用（形如 `{"detail":"Not Found"}` 的 JSON 文本仍是文本），null 表示未提供，其他 JSON 值按紧凑 JSON 文本使用，`session` 传字符串列表时以逗号连接。HTTP 路由与 MCP 工具接受同样的参数，忽略工具未声明的参数名，返回的文本也与 MCP 工具相同。
 - **overview**：每个归档一行（ID 范围、时间范围、第一条用户消息），live 尾部的范围，以及子代理会话（`<session_id>__subagent-…`）。
-- 响应上限约 4,000 token。问题都在 `text` 中以状态 200 回答：未指定会话时只说明需要传入会话，不列出其他会话；指定的会话对该调用方没有任何保存内容时如实说明；无法解析的存储行保留原位置，显示为不可读条目（文件没有结尾换行且最后一行无法解析时，视为仍在写入而跳过）；某个会话的文件无法读取时，该会话不显示任何内容（否则 ID 会错位），其他会话照常返回。查找永远不会创建会话。
+- 单次响应上限约 4,000 token。业务提示均在 `text` 中以 HTTP 200 返回：未指定会话时提示需传入会话 ID（不枚举其他会话）；指定会话无已保存内容时如实说明；无法解析的存储行保留原位并标记为不可读（若文件缺少末尾换行且末行无法解析，则视为仍在写入而跳过）；某个会话文件无法读取时跳过该会话以避免条目 ID 错位，其余会话正常返回。此查询不会创建会话。
 - 读取按调用方身份和权限检查进行，所有文本（live 与归档的 `messages.jsonl`、tool-result 的 `output.txt`）都经过与 `read` 相同的读取时隐私处理：存储之后才登记的值也会显示为 <code v-pre>{{ov_privacy:…}}</code> 占位符，占位符永远不会被还原。该处理按整行 JSONL 分组进行，因此大文件不会被拒绝；单条消息大到无法检查时显示为不可读，工具输出大到无法检查时改为显示存储的预览。会话不建索引，搜索是线性扫描。
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**（JSON 请求体，即 MCP 工具 `session_history` 的参数）
 
@@ -888,7 +888,7 @@ fmt.Println(archive["archive_id"])
 
 响应的 `result` 包含 `text`、`ids`（展示的条目的 ID）和 `has_more`。
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -918,13 +918,13 @@ curl -X POST "http://localhost:1933/api/v1/sessions/history" \
 
 ---
 
-#### delete_session()
+### delete_session()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 删除该会话目录，包括消息、归档历史和会话内的审计记录。已经抽取到用户或 Peer 记忆目录的长期记忆不会随之删除；需要删除这些记忆时，单独定位并删除对应 URI。此接口不提供自动撤销。对应的 Privacy 配置（`category=session`、`target_key=session_id`）会保留。
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**
 
@@ -932,7 +932,7 @@ curl -X POST "http://localhost:1933/api/v1/sessions/history" \
 |------|------|------|--------|------|
 | session_id | str | 是 | - | 要删除的会话 ID |
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -984,9 +984,9 @@ if err := client.DeleteSession(ctx, "a1b2c3d4"); err != nil {
 
 ---
 
-#### add_message()
+### add_message()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 向会话中添加消息。支持两种模式：简单文本模式和 Parts 模式（支持文本、上下文引用、工具调用等）。
 
@@ -996,7 +996,7 @@ if err := client.DeleteSession(ctx, "a1b2c3d4"); err != nil {
 - `ContextPart`: 上下文引用，指向资源或记忆
 - `ToolPart`: 工具调用和结果
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**
 
@@ -1045,7 +1045,7 @@ ToolPart(
 
 如果需要与 HTTP、Go 或 TypeScript 代码复用同一 payload 结构，也可以传等价的字典。
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -1182,9 +1182,9 @@ fmt.Println(result["message_count"])
 
 ---
 
-#### batch_add_messages()
+### batch_add_messages()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 在一次请求中向会话添加多条消息，适合导入历史对话。与逐条调用 `add_message()` 相比，批量提交可减少请求次数。
 
@@ -1192,7 +1192,7 @@ fmt.Println(result["message_count"])
 - `add_message()`：单次请求添加 1 条消息
 - `batch_add_messages()`：单次请求添加多条消息（上限 100 条），减少网络往返和文件 I/O
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**
 
@@ -1204,7 +1204,7 @@ fmt.Println(result["message_count"])
 
 > **注意**：每条消息的格式与 `add_message()` 完全一致，支持 `content`（简单模式）和 `parts`（Parts 模式）。超过 100 条需分批调用。
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -1284,9 +1284,9 @@ fmt.Println(result["added"], result["message_count"])
 
 ---
 
-#### commit()
+### commit()
 
-##### 1. 用途与说明
+#### 1. 用途与说明
 
 提交会话。归档消息（Phase 1）在响应返回前完成；有消息被归档时，摘要生成和记忆提取（Phase 2）在后台异步执行。产生归档的 commit 返回 `status: "accepted"` 和 `task_id`；没有可归档内容的 no-op commit 返回 `status: "skipped"` 和 `task_id: null`。
 
@@ -1303,7 +1303,7 @@ fmt.Println(result["added"], result["message_count"])
 - 如果更早的 archive 已失败且没有 `.done`，后续 commit 会直接返回错误，直到该失败被处理
 - 如果提交的消息中包含带 `viking://resources/...` 的长期事实、评价、偏好或事件，记忆抽取会把资源保留为 markdown 链接，并写入 `MEMORY_FIELDS.resource_refs`
 
-##### 2. 接口和参数说明
+#### 2. 接口和参数说明
 
 **参数**
 
@@ -1319,7 +1319,7 @@ fmt.Println(result["added"], result["message_count"])
 有效策略按 Session `.meta.json`、最新 `settings/user_config.json`、内核默认值的
 顺序解析。Phase 2 开始前会将完整有效策略固化到异步任务。
 
-##### 3. 使用示例
+#### 3. 使用示例
 
 **HTTP API**
 
@@ -1418,8 +1418,6 @@ if taskID != "" {
 }
 ```
 
-<a id="get_task"></a><a id="list_tasks"></a>
-
 ### 会话属性
 
 | 属性 | 类型 | 说明 |
@@ -1448,13 +1446,13 @@ viking://user/{user_id}/sessions/{session_id}/
     │   ├── .abstract.md      # Phase 2 写入（后台）
     │   ├── .overview.md      # Phase 2 写入（后台）
     │   ├── .meta.json        # 归档元数据
-    │   ├── memory_diff.json  # 长记忆抽取完成时写入
+    │   ├── memory_diff.json  # 长期记忆提取完成时写入
     │   ├── .done             # Phase 2 完成标记
     │   └── .failed.json      # Phase 2 失败标记
     └── archive_002/
 ```
 
-#### retry_archive()
+### retry_archive()
 
 为单个归档重新排队 Phase 2：归档已失败，或 Phase 1 已就绪但没有排队或运行中的任务持有它。仅 HTTP。
 请求必须携带归档原始 `messages.jsonl` 字节的 SHA-256，归档变化后，此前的审计结果不能被重放。
@@ -1510,9 +1508,9 @@ curl -X POST http://localhost:1933/api/v1/sessions/session-id/archives/archive_0
 
 用任务 API 跟踪 `task_id`。`status: "skipped"` 时 `reason` 为 `already_covered`、`archive_owned` 或 `session_busy`。
 
-#### memory_diff.json 数据结构
+### memory_diff.json 数据结构
 
-长记忆抽取成功运行时，会在归档目录写入 `memory_diff.json`，记录所有记忆变更，便于审计和回溯：
+长期记忆提取成功运行时，会在归档目录写入 `memory_diff.json`，记录所有记忆变更，便于审计和回溯：
 
 ```json
 {
@@ -1572,9 +1570,7 @@ curl -X POST http://localhost:1933/api/v1/sessions/session-id/archives/archive_0
 | `summary.total_deletes` | int | 删除记忆数 |
 | `summary.total_skipped` | int | 策略性跳过的操作数 |
 
-如果长记忆抽取已运行但没有产生实际变更或策略性跳过，也会写入空结构的 `memory_diff.json`（所有计数为零）。
-
-<a id="内置记忆类型"></a>
+如果长期记忆提取已运行但没有产生实际变更或策略性跳过，也会写入空结构的 `memory_diff.json`（所有计数为零）。
 
 ### 完整示例
 
@@ -1703,8 +1699,6 @@ results = client.search(query=query, session_id=session_id)
 
 ---
 
----
-
 ## 记忆
 
 记忆由会话提交或显式提取生成，存储在用户记忆命名空间中，并可通过内容、文件系统和检索 API 使用。
@@ -1723,7 +1717,7 @@ results = client.search(query=query, session_id=session_id)
 | tools | `viking://user/{user_id}/memories/tools/` | 工具使用经验与最佳实践 |
 | skills | `viking://user/{user_id}/memories/skills/` | 技能执行经验与工作流策略 |
 
-以上是随部署提供的内置类型，`tools` 和 `skills` 默认关闭；实际抽取还取决于生效的记忆策略和 Agent 进化设置。表中为 Self 路径，支持 Peer 的类型也可存放在 `viking://user/{user_id}/peers/{peer_id}/memories/` 下。部署模板可以扩展或覆盖 Registry；Account 模板 API 只允许修改其列出的字段和类型。
+以上是随部署提供的内置类型，`tools` 和 `skills` 默认关闭；实际抽取还取决于生效的记忆策略和 Agent 进化设置。表中为 Self 路径，支持 Peer 的类型也可存放在 `viking://user/{user_id}/peers/{peer_id}/memories/` 下。部署模板可以扩展或覆盖 Registry；账号模板 API 只允许修改其列出的字段和类型。
 
 `memories/soul.md` 是静态 Agent 指令文件，创建用户工作区时按原 Soul 的默认正文初始化。可通过文件接口编辑，不参与 session commit 的自动提取或合并。已有用户在初始化或下次提取 Self 记忆时，若缺少 `soul.md` 则按默认内容补齐；已有 `soul.md` 和 `identity.md` 均保持原样。
 
@@ -1805,7 +1799,7 @@ Agent Evolution API 用于查询与某条 Experience 成功读取记录关联的
 
 关联要求：插件通过 `add message` 将成功的 OpenViking `read` 工具记录写入 Session，再由包含该记录的 `session commit` 提取出 Trajectory。`viking://~/memories/experiences/...` 按 Session 所属用户解析。自动召回或 hook 注入不等于显式读取；没有生成 Trajectory 的提交也不会增加应用轨迹数量。因此 `total` 表示关联的轨迹数，而非 `read` 调用次数。
 
-#### 查询 Experience 应用轨迹
+### 查询 Experience 应用轨迹
 
 分页返回成功读取过指定 Experience 的 Trajectory。查询仅匹配当前调用用户空间内的 Experience 和 Trajectory。
 
@@ -1858,7 +1852,7 @@ curl -X GET "http://localhost:1933/api/v1/agent-evolution/experiences/trajectori
 
 ---
 
-#### 查询 Experience 应用结果分布
+### 查询 Experience 应用结果分布
 
 统计与指定 Experience 读取记录关联的 Trajectory 在五种结果状态下的数量。该查询使用精确标量标签聚合，不读取全部 Trajectory 文件。
 

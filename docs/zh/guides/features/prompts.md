@@ -143,11 +143,11 @@ overview_template: |-
 抽取阶段（不含文件初始化），路径、正文、向量与概览模板还可使用 `extract_context`：
 - `read_message_ranges(ranges)`：按范围读取结构化原始消息。
 - `get_first_message_time_from_ranges(ranges)`、`get_first_message_time_with_weekday_from_ranges(ranges)`：首条源消息日期（可选星期，无源时间时可能为空）。
-- `get_year(ranges)`、`get_month(ranges)`、`get_day(ranges)`、`get_timestamp_from_ranges(ranges)`：日期部分或紧凑时间戳（缺失时回退当前时间）。
+- `get_year(ranges)`、`get_month(ranges)`、`get_day(ranges)`、`get_timestamp_from_ranges(ranges)`：年/月/日字段或紧凑时间戳（缺失时回退当前时间）。
 - `get_session_timestamp()`、`get_source_archive_suffix()`：会话时间戳及归档/范围稳定后缀。
 - `get_event_content(ranges, summary[, ratio_threshold])`、`get_resource_event_content(ranges, summary)`：组装事件正文或资源添加事件文本。
 
-错误行为：`description` / `fields[].description` 引用未声明变量会报 `unknown_variable` 并中止该批抽取；写入 URI 中缺失简单占位符会被拒绝；embedding 或正文渲染异常回退为纯摘要/正文；概览渲染失败保留原 `.overview.md`。账号级模板覆盖与白名单规则见[管理与 ACL API](../../reference/api/admin-and-acl.md)。
+错误行为：`description` / `fields[].description` 引用未声明变量会报 `unknown_variable` 并中止该批抽取；写入 URI 中缺少必要占位符变量会被拒绝；embedding 或正文渲染异常回退为纯摘要/正文；概览渲染失败保留原 `.overview.md`。账号级模板覆盖与白名单规则见[管理与 ACL API](../../reference/api/admin-and-acl.md)。
 
 ## 模板清单
 
@@ -186,7 +186,7 @@ overview_template: |-
 | `events` | 启用 | `event_name`、`goal`、`summary`、`ranges` |
 | `cases` | 启用 | `case_name`、`task_signature`、`input`、`rubric`、`evidence` |
 | `experiences` | 启用 | `experience_name`、`content`、`supersedes`（可选） |
-| `trajectories` | 启用（`stage: agent`，add-only） | `trajectory_name`、`outcome`、`retrieval_anchor`、`content` |
+| `trajectories` | 启用（`stage: agent`，仅追加（add-only）） | `trajectory_name`、`outcome`、`retrieval_anchor`、`content` |
 | `skills` | **默认关闭**（`enabled: false`） | `skill_name`、`total_executions`、`success_count`、`fail_count`、`best_for`、`recommended_flow` |
 | `tools` | **默认关闭**（`enabled: false`） | `tool_name`、`static_desc`、`call_count`、`success_time`、`when_to_use`、`optimal_params` |
 

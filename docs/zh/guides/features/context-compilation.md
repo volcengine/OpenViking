@@ -47,7 +47,7 @@ ov task cancel <cmp_task_id>
 
 关键运行机制：
 - **增量基线**：首次执行全量编译，后续成功运行推进手动与定时共享的增量基线；定时计划通过 `/api/v1/compile/create` 的 `args` 配置。
-- **命名规则**：`compile_name` 必填、区分大小写、在同一 account 的当前用户内唯一，支持汉字、ASCII 字母、数字、`_` 和 `-`（纯 ASCII 最长 64 字符，含汉字最长 32 字符，首字符不能为 `-`）。直接传 `--from/--to/--skill` 的一次性写法已弃用，仍执行单次全量编译。
+- **命名规则**：`compile_name` 必填、区分大小写、在同一账号的当前用户内唯一，支持汉字、ASCII 字母、数字、`_` 和 `-`（纯 ASCII 最长 64 字符，含汉字最长 32 字符，首字符不能为 `-`）。直接传 `--from/--to/--skill` 的一次性写法已弃用，仍执行单次全量编译。
 - **图片来源限制**：送给模型的临时图长边上限 2,048 px、内联大小上限 3.75 MiB（大图按需缩放/压缩，引用仍指原 URI）；下载预检上限 20 MiB，超过 2,400 万像素的图片在解码前拒绝。
 - **Studio 与幂等重试**：Web Studio 提供 `/compile`、`/compile/new` 与 `/compile/tasks/<task_id>`。列表游标由进程内密钥签名（重启失效，跨副本不可复用）。HTTP 重试复用相同 `Idempotency-Key` 与参数（参数变化返回 `409`；完成/取消记录保留 24 小时，失败记录保留 7 天）。更换 Compile 存储后端见[服务端配置](../../reference/config/server.md)。
 
@@ -83,7 +83,7 @@ ov task cancel <cmp_task_id>
 }
 ```
 
-## 典型场景配方
+## 常用编译场景
 
 ### 1. LLM Wiki
 
@@ -196,7 +196,7 @@ ov tree viking://resources/finance-insights
 
 ### 5. 记忆整理（`ov compile memory`）
 
-在 OpenViking 进程内就地对**已有记忆**去重、合并、拆分与精简（无需 VikingBot）。`compile create` 拒绝 `skill="memory"`——该模式仅支持一次性执行，且不接受 `--from`。
+在 OpenViking 进程内就地对**已有记忆**去重、合并、拆分与精简（无需 VikingBot）。`compile create` 不支持 `skill="memory"`——该模式仅支持一次性执行，且不接受 `--from`。
 
 ```bash
 # 整理当前用户 memories 根目录下全部已启用类型（--to 默认 viking://~/memories）
@@ -212,7 +212,7 @@ ov compile memory \
 关键行为与安全边界：
 - **范围**：`--to` 接受 memories 根目录（存在时包含 `profile.md`）或单个记忆类型目录（如 `.../memories/entities`）。`soul.md`、禁用/未注册类型以及 `peers/*/memories` 默认不纳入（整理 peer 记忆需显式指定其根目录）。
 - **严格写入边界**：所有显式新建、更新、改名、删除、替换和显式链接都必须在 `--to` 内，越界将在落盘前整批拒绝（为维护引用完整性自动更新相邻类型的 links/backlinks 仍被允许）。
-- **保守合并与保留事实**：不凭空新增事实，仅合并明显同一身份的对象；模型无法自行推断的别名需通过 `--instruction` 点破。改名会先写新 URI、迁移 links/backlinks 再删旧 URI（体现为 `adds` + `deletes`）；目标已存在时报冲突而不覆盖。
+- **保守合并与保留事实**：不凭空新增事实，仅合并明显同一身份的对象；模型无法自行推断的别名需通过 `--instruction` 明确指出。改名会先写新 URI、迁移 links/backlinks 再删旧 URI（体现为 `adds` + `deletes`）；目标已存在时报冲突而不覆盖。
 - **依赖原始消息的类型**：整理过程没有原始会话消息，因此不能新建依赖消息的记忆类型（包括内置 `events`、`trajectories`），但允许在有合法替换时删除既有条目。
 - **检查结果**：返回文件 URI 变更清单（`adds`/`updates`/`deletes`）、计数、`memory_types`、`trace_id` 与 `errors`。部分成功仍会标记为 `completed` 并将失败记录在 `errors` 中，调用方务必同时检查 `errors`。
 
@@ -234,10 +234,10 @@ ov compile memory \
 
 | 现象 | 排查方向 |
 | --- | --- |
-| Compile Runtime 不可用 | 确认已安装 `openviking[bot]` 并启用 `--with-bot` / 编译执行端配置 |
+| Compile Runtime 不可用 | 确认已安装 `openviking[bot]` 并启用 `--with-bot` / Compile Runtime 配置 |
 | 找不到来源或 Skill | 检查 URI 拼写、读权限及前置导入任务是否已完成 |
 | Skill 脚本无法执行 | 检查 `ov.conf` 中的 `allow_compile_exec`（Direct）或 Docker 与容器工具（`opensandbox`） |
-| 正文缺少引用或遗漏要点 | 检查读取记录，在 `--instruction` 中明确引用要求后换新目标重跑 |
+| 正文缺少引用或遗漏要点 | 检查读取记录，在 `--instruction` 中明确引用要求，更换输出目录（`--to`）后重跑 |
 
 ## 相关文档
 

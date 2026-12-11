@@ -1,46 +1,46 @@
 ---
-description: Account/User/Peer 多租户管理、资源 ACL 访问控制与隐私配置的 HTTP API 参考。
+description: 账号（Account）、用户（User）与 Peer 多租户管理、资源 ACL 访问控制与隐私配置的 HTTP API 参考。
 ---
 
 # 多租户管理、ACL 与隐私 API
 
-Account/User/Peer 多租户管理、资源 ACL 访问控制与隐私配置的 HTTP API 参考。
+账号（Account）、用户（User）与 Peer 多租户管理、资源 ACL 访问控制与隐私配置的 HTTP API 参考。
 
 ---
 
 ## 多租户
 
-Admin API 用于多租户环境下的账户、用户和用户组管理。包括工作区（account）的创建与删除、用户注册与移除、用户组成员、角色变更、API Key 重新生成。
+Admin API 用于多租户环境下的账号、用户和用户组管理，包括账号（Account）的创建与删除、用户注册与移除、用户组成员、角色变更、API Key 重新生成。
 
 该 API 适用于 `api_key` 和 `trusted` 两种模式下的管理链路：
 - 在 `api_key` 模式下，角色始终从 API Key 推导。
 - 在 `trusted` 模式下，普通请求仍然不依赖 user key 注册流程；当请求 `/api/v1/admin/*` 并携带已配置的 `root_api_key` 时，受信上游会按 ROOT 授权。
 
-对于 `/api/v1/admin/*`，`trusted` 模式允许不携带显式身份头；也允许携带与 URL 中 account/user 匹配的目标身份头。只要部署级 `root_api_key` 校验通过，这类请求都会按 ROOT 处理。普通 trusted 数据 API 的身份和角色仍然来自 `X-OpenViking-Account` + `X-OpenViking-User`。
+对于 `/api/v1/admin/*`，`trusted` 模式允许不携带显式身份头；也允许携带与 URL 中账号/用户匹配的目标身份头。只要部署级 `root_api_key` 校验通过，这类请求都会按 ROOT 处理。普通 trusted 数据 API 的身份和角色仍然来自 `X-OpenViking-Account` + `X-OpenViking-User`。
 
 ### 角色与权限
 
 | 角色 | 说明 |
 |------|------|
 | ROOT | 系统管理员，拥有全部权限 |
-| ADMIN | 工作区管理员，管理本 account 内的用户 |
+| ADMIN | 账号管理员，管理本账号内的用户 |
 | USER | 普通用户 |
-| GLOBAL | Account 范围的专用数据面身份，通常由 agent 使用；只能由 ROOT 创建、销毁和修改，其他角色只能感知其存在 |
+| GLOBAL | 账号范围的专用数据面身份，通常由 Agent 使用；只能由 ROOT 创建、销毁和修改，其他角色只能感知其存在 |
 
 | 操作 | ROOT | ADMIN | USER | GLOBAL |
 |------|------|-------|------|--------|
-| 创建/删除工作区 | Y | N | N | N |
-| 列出工作区 | Y | N | N | N |
-| 列出用户 | Y | Y（本 account） | Y（本 account） | N |
-| 注册/移除用户 | Y | Y（本 account） | N | N |
+| 创建/删除账号 | Y | N | N | N |
+| 列出账号 | Y | N | N | N |
+| 列出用户 | Y | Y（本账号） | Y（本账号） | N |
+| 注册/移除用户 | Y | Y（本账号） | N | N |
 | 创建 GLOBAL 身份 | Y | N | N | N |
-| 查看 GLOBAL 身份存在 | Y | Y（本 account） | Y（本 account） | Y（自身） |
+| 查看 GLOBAL 身份存在 | Y | Y（本账号） | Y（本账号） | Y（自身） |
 | 销毁/轮换 GLOBAL、变更其用户组 | Y | N | N | N |
 | 将现有角色与 GLOBAL 相互转换 | N | N | N | N |
-| 管理用户组和成员 | Y | Y（本 account） | N | N |
-| 读取/修改 User settings | Y | Y（本 account，非 GLOBAL） | Y（自身） | N |
-| 重新生成 User Key（仅 API Key 模式） | Y | Y（本 account） | Y（自身密钥） | N |
-| 在 USER 与 ADMIN 之间变更用户角色 | Y | Y（本 account） | N | N |
+| 管理用户组和成员 | Y | Y（本账号） | N | N |
+| 读取/修改 User settings | Y | Y（本账号，非 GLOBAL） | Y（自身） | N |
+| 重新生成 User Key（仅 API Key 模式） | Y | Y（本账号） | Y（自身密钥） | N |
+| 在 USER 与 ADMIN 之间变更用户角色 | Y | Y（本账号） | N | N |
 
 ### CLI `--sudo` 选项
 
@@ -60,7 +60,7 @@ Admin API 用于多租户环境下的账户、用户和用户组管理。包括�
 
 #### 支持 `--sudo` 的命令
 
-- `ov --sudo admin` - 账户和用户管理
+- `ov --sudo admin` - 账号和用户管理
 - `ov --sudo system` - 系统工具命令
 - `ov --sudo reindex` - 重建索引
 - `ov --sudo task status/list` - 查询 root/system 后台任务，例如账号删除任务
@@ -72,7 +72,7 @@ Admin API 用于多租户环境下的账户、用户和用户组管理。包括�
 
 ### 账号内冻结列表
 
-管理员可以为本 account 的普通 USER（包括以 USER 身份运行的 agent）维护独立的冻结文件列表，每个 user 最多十条。配置按 user 持久保存，读写和配额校验只处理目标 user 的列表。操作只读写授权元信息，不读取目标文件，也不授予管理员读取该 user 数据的权限。
+管理员可以为本账号的普通 USER（包括以 USER 身份运行的 Agent）维护独立的冻结文件列表，每个 user 最多十条。配置按 user 持久保存，读写和配额校验只处理目标 user 的列表。操作只读写授权元信息，不读取目标文件，也不授予管理员读取该 user 数据的权限。
 
 ```bash
 ov admin freeze-file acme agent-a skills/example/SKILL.md
@@ -82,7 +82,7 @@ ov admin unfreeze-file acme agent-a skills/example/SKILL.md
 
 这三个 CLI 命令也接受 `viking://user/agent-a/skills/example/SKILL.md` 这样的完整 user URI，自动转换为相对路径。URI 中的 user 必须与命令的 `user-id` 一致，否则 CLI 会报错。转换保留原始路径，不解码转义或消除 `..`；服务端继续校验相对路径。
 
-ROOT 可以使用 `--sudo` 管理指定 account。普通 USER 和 GLOBAL 无权管理冻结列表；新增冻结只允许 USER 目标。服务端接收的路径相对于目标 user 根目录，采用 GLOBAL 的严格字面路径语法：不支持通配符、URI、编码转义、`..` 或内部存储文件名，单段不得超过 255 字节。匹配、状态查询和解冻均区分大小写：`a.md` 和 `A.md` 是独立条目。
+ROOT 可以使用 `--sudo` 管理指定账号。普通 USER 和 GLOBAL 无权管理冻结列表；新增冻结只允许 USER 目标。服务端接收的路径相对于目标 user 根目录，采用 GLOBAL 的严格字面路径语法：不支持通配符、URI、编码转义、`..` 或内部存储文件名，单段不得超过 255 字节。匹配、状态查询和解冻均区分大小写：`a.md` 和 `A.md` 是独立条目。
 
 冻结路径可以尚不存在。状态仅表示路径是否在目标 user 的冻结列表中，不暴露文件存在性、内容、大小或摘要。重复冻结、解冻是幂等的；目标 user 变更角色后仍可解冻；删除 user 时一并清除其冻结配置。
 
@@ -101,9 +101,9 @@ MySQL/PostgreSQL 部署需在升级运行时启动前执行一次 `openviking/se
 
 ### 用户组
 
-用户组属于单个 account，用于通过一个 ACL principal 授权多个用户。`group_id` 由调用者创建时指定，使用与 `user_id` 相同的标识符规则，是 account 内唯一且稳定的标识；不存在单独的组名。组内只能加入当前 account 已存在的用户，不支持嵌套组。
+用户组属于单个账号，用于通过一个 ACL principal 授权多个用户。`group_id` 由调用者创建时指定，使用与 `user_id` 相同的标识符规则，是账号内唯一且稳定的标识；不存在单独的组名。组内只能加入当前账号已存在的用户，不支持嵌套组。
 
-成员关系由服务端加入每次请求的 `RequestContext.group_ids`。添加或移除成员从下一次请求开始生效，不重写资源 ACL 或 context 记录。用户被删除时会自动退出所有组。无论组是否为空，都可以直接删除；删除组会移除该组的全部成员关系，保留用户及其凭证，也不重写资源 ACL 或 context 记录。
+成员关系由服务端加入每次请求的 `RequestContext.group_ids`。添加或移除成员从下一次请求开始生效，不重写资源 ACL 或 context 记录。用户被删除时会自动退出所有组。无论组是否为空，都可以直接删除；删除组会移除该组的全部成员关系，保留用户及其凭据，也不重写资源 ACL 或 context 记录。
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
@@ -138,7 +138,7 @@ Python SDK 提供对应的 `admin_create_group`、`admin_list_groups`、`admin_l
 
 #### metric_inventory
 
-流式导出供离线报表使用的元数据清单。即使只扫描一个账号，也要求 **ROOT** 认证。清单包含账号作用域、用户标识与角色、文件元数据、技能元数据及向量记录元数据；不包含文件正文、向量值或凭证。
+流式导出供离线报表使用的元数据清单。即使只扫描一个账号，也要求 **ROOT** 认证。清单包含账号作用域、用户标识与角色、文件元数据、技能元数据及向量记录元数据；不包含文件正文、向量值或凭据。
 
 **HTTP API**
 
@@ -174,17 +174,17 @@ curl --no-buffer 'http://localhost:1933/api/v1/admin/metric-inventory?account_id
 
 以上标记仅为示例。导出描述一个扫描时间窗口，不是原子快照；`row_count` 为最终标记之前已输出的行数。扫描失败（包括指定的 `account_id` 不存在）时，最终标记的 `status` 为 `"failed"`，且没有 `consistency` 字段。开始流式响应后，仅有 HTTP 成功状态不足以证明扫描完整；消费方必须收到最终 `complete` 标记，才能替换现有清单。缺失最终标记或收到失败标记均表示导出不完整。
 
-#### account / user 存在性查询
+#### 账号 / 用户存在性查询
 
-创建 Account/User 前可用两个精确判存接口替代“列出后本地比对”。二者都命中内存注册表，时间复杂度 O(1)，且只返回无凭据信息；开启 `server.api_key_watch_enabled` 时直接读内存，关闭时会回退读取持久化的注册表。
+创建账号或用户前可用两个精确判存接口替代“列出后本地比对”。二者都命中内存注册表，时间复杂度 O(1)，且只返回无凭据信息；开启 `server.api_key_watch_enabled` 时直接读内存，关闭时会回退读取持久化的注册表。
 
-**查询单个 Account（仅 ROOT）**
+**查询单个账号（仅 ROOT）**
 
 ```
 GET /api/v1/admin/accounts/{account_id}
 ```
 
-命中返回该 Account 的无凭据元数据；不存在返回 404。
+命中返回该账号的无凭据元数据；不存在返回 404。
 
 ```bash
 curl "http://localhost:1933/api/v1/admin/accounts/team-a" \
@@ -205,7 +205,7 @@ curl "http://localhost:1933/api/v1/admin/accounts/team-a" \
 
 `status` 为 `deleting` 时附带 `task_id`。响应不包含 `api_key`、`user_key`、`key_prefix` 或 `seed`。
 
-**查询单个 User 的成员信息（ROOT 或本 Account 的 ADMIN）**
+**查询单个用户的成员信息（ROOT 或本账号的 ADMIN）**
 
 ```
 GET /api/v1/admin/accounts/{account_id}/users/{user_id}
@@ -222,12 +222,11 @@ curl "http://localhost:1933/api/v1/admin/accounts/team-a/users/alice" \
 { "status": "ok", "result": { "user_id": "alice", "role": "admin" } }
 ```
 
-返回仅含 `user_id` 与 `role`，**不包含** `api_key` 或 `key_prefix`。用户不存在返回 404。ADMIN 只能查询自己所属的 Account，跨 Account 返回 403。创建前的判重可据此进行；并发唯一性仍由创建时的写入冲突（`ALREADY_EXISTS`）兜底。
+返回仅含 `user_id` 与 `role`，**不包含** `api_key` 或 `key_prefix`。用户不存在返回 404。ADMIN 只能查询自己所属的账号，跨账号返回 403。创建前的判重可据此进行；并发唯一性仍由创建时的写入冲突（`ALREADY_EXISTS`）兜底。
 
 #### get_agent_evolution_status
 
-返回调用方所属 account 的 Agent 进化实时状态。ROOT 操作已配置的默认
-account，ADMIN 仅操作自己所属的 account。
+返回调用方所属账号的 Agent 进化实时状态。ROOT 操作已配置的默认账号，ADMIN 仅操作自己所属的账号。
 
 **HTTP API**
 
@@ -252,11 +251,11 @@ curl http://localhost:1933/api/v1/admin/agent-evolution \
 }
 ```
 
-`enabled` 依次解析 Account 运行时覆盖、Cluster 运行时覆盖，以及
+`enabled` 依次解析账号运行时覆盖、集群运行时覆盖，以及
 `server.agent_evolution.enabled` 提供的启动值。
 
 现有接口本版本继续作为 deprecated 兼容适配器保留，计划下个版本移除。
-新调用使用 Account configuration；SDK 不再提供该旧接口的方法。
+新调用使用账号运行时配置接口；SDK 不再提供该旧接口的方法。
 
 ```http
 PUT /api/v1/admin/agent-evolution
@@ -268,7 +267,7 @@ Content-Type: application/json
 #### account_settings
 
 该接口已 deprecated，本版本继续兼容，计划下个版本移除。
-ROOT 可管理任意 account，ADMIN 仅可管理自己所属的 account。
+ROOT 可管理任意账号，ADMIN 仅可管理自己所属的账号。
 接口保留原有 ACL 与 Agent Evolution 请求和响应语义：
 
 ```http
@@ -289,7 +288,7 @@ Content-Type: application/json
 鉴权。开启后，账号内新增共享资源会写入 ACL，并对带 ACL 的共享资源执行鉴权；
 已有且未设置 ACL 的内容不会迁移或改权。重新关闭后，已有 ACL 也不再参与访问判断。
 
-CLI 已改为调用 Account configuration：
+CLI 已改为调用账号运行时配置接口：
 
 ```bash
 ov --sudo admin set-account-settings acme --acl-enabled true
@@ -300,8 +299,8 @@ ov --sudo admin set-account-settings acme --acl-enabled true
 
 #### account_memory_templates
 
-ROOT 可管理任意 Account；ADMIN 仅可管理自己 Account 的模板；普通 User 无权调用。
-权限按管理员角色判断，不按 User 是否叫 `default` 判断。
+ROOT 可管理任意账号；ADMIN 仅可管理自己账号的模板；普通用户无权调用。
+权限按管理员角色判断，不按用户 ID 是否为 `default` 判断。
 
 | 方法 | 路径 | 用途 |
 |------|------|------|
@@ -352,7 +351,7 @@ curl -X PUT "$OV_ENDPOINT/api/v1/admin/accounts/acme/memory-templates/profile" \
   -d '{"description":"只记住业务相关事实，用简洁的中文描述。"}'
 ```
 
-PUT 从**部署默认模板**补齐未传入的配置，不从上一次 Account 自定义值补齐，最终保存
+PUT 从**部署默认模板**补齐未传入的配置，不从上一次账号自定义值补齐，最终保存
 **完整 YAML 模板**。`fields` 按已有字段名合并，只覆盖白名单允许的说明文字，
 未传入的字段和属性全部保留默认值；不能新增、删除或重命名字段，提交空列表不会删除字段。
 完整 GET `effective` 对象可以回传：锁定字段值与默认值相同则接受，任何锁定值变更、
@@ -372,7 +371,7 @@ DELETE 始终移除该类型的覆盖；重复 PUT 默认配置或 DELETE 都是
 
 ::: details 发布、存储与并发抽取的处理方式
 
-按 Account、按模板独立存储：
+按账号、按模板独立存储：
 
 ```text
 viking://system/memory/memory_templates/custom/
@@ -386,8 +385,8 @@ viking://system/memory/memory_templates/custom/
 不再使用集中式 `memory_templates.json`。更新和重置不生成可见备份，并会清理旧版本遗留的
 `{type}.yaml.backup`。
 读写经过 AGFS，沿用当前部署的加密和存储配置，不能直接编辑加密后的底层文件。
-不修改 Account 的 `setting.json` 或 User 的 `user_config.json`。
-个人版使用默认 Account；企业版使用指定 Account，内核不区分两套文件结构。
+不修改账号的 `setting.json` 或用户的 `user_config.json`。
+个人版使用默认账号；企业版使用指定账号，内核不区分两套文件结构。
 
 读取优先使用上述新路径；仅当新文件不存在时，才兼容读取旧路径
 `/local/{account_id}/_system/memory_templates/{type}.yaml`。读取不会迁移或改写文件。
@@ -407,7 +406,7 @@ PUT 只发布到新路径，确认发布成功后再删除旧文件；DELETE 先
 取消等待锁的请求会停止重试；已下发的 native 操作不能强行中断，会完成收尾并释放锁后再传播取消。
 因此取消已开始发布的请求不保证撤销发布。进程异常退出或清理失败可能留下 `.tmp` 文件，但读取不会使用它们。
 
-普通 Session 记忆抽取在筛选 Schema 和初始化记忆文件之前读取 Account 模板。
+普通 Session 记忆抽取在筛选 Schema 和初始化记忆文件之前读取账号模板。
 同一份 Registry 快照贯穿模型抽取、补丁合并和记忆文件更新；发布新模板不改变已开始
 抽取的快照。流式更新直接比较当前记忆类型的 Schema 值（含渲染模式），不比较整个
 Registry；无关类型变更不会触发拆批。不同 Schema 分开合并、渲染；若这些组在补丁
@@ -415,14 +414,14 @@ Registry；无关类型变更不会触发拆批。不同 Schema 分开合并、�
 此时需按当前模板和文件内容重新抽取后再重试，不能直接重放旧 patch。
 这是冲突提前报错，不是自动 rebase，也不是整个 Commit 的原子事务；其他记忆类型
 或 append-only 路径可能已经完成写入。排队任务按**抽取开始时**取值，
-不是按 HTTP Commit 受理时间取值。同一 Account 下符合记忆策略的 User/Peer 共用模板，
-不同 Account 不串用，也不修改共享的部署 Registry。发布或恢复默认不会主动重写历史
+不是按 HTTP Commit 受理时间取值。同一账号下符合记忆策略的用户/Peer 共用模板，
+不同账号不串用，也不修改共享的部署 Registry。发布或恢复默认不会主动重写历史
 记忆，后续 Commit 可按生效规则更新已有记忆。
 
 :::
 
 白名单内提交的说明和正文模板必须是非空字符串；单文件序列化后不超过 1 MiB。
-`description`（类型说明及 `fields[].description`）统一支持受限 Jinja，不因来自部署默认值或账户覆盖而改变规则，不再记录或检查说明来源标志。
+`description`（类型说明及 `fields[].description`）统一支持受限 Jinja，不因来自部署默认值或账号覆盖而改变规则，不再记录或检查说明来源标志。
 仅开放已有上下文中的 `language`，不开放正文变量、`extract_context` 或任意对象。语法复用下节受限正文的条件、局部变量、有界字面量循环、安全字符串方法、白名单字符串过滤器及测试；不支持任意调用。
 例如已有 Schema 渲染上下文提供 `language=en` 时，<code v-pre>请使用 {{ language.upper() }}。</code> 会展开为 `请使用 EN。`，用户修改文字不会让变量停止展开。
 渲染使用调用路径传入的语言，Python 和 JSON 协议均使用该上下文渲染字段说明。缺失语言时保留原来的 undefined/空字符串行为，可用 `language or '中文'` 提供回退；上下文值中的 Jinja 不会被递归执行。
@@ -433,14 +432,14 @@ Registry；无关类型变更不会触发拆批。不同 Schema 分开合并、�
 
 ##### content_template 的编辑与执行边界
 
-以下受限规则仅用于与当前部署默认正文不同的账户自定义正文。发布和抽取加载时，
-服务器将完整 `content_template` 字符串与自己加载的部署默认值比较；完全相同时，
+以下受限规则仅用于与当前部署默认正文不同的账号自定义正文。发布和抽取加载时，
+服务端将完整 `content_template` 字符串与自己加载的部署默认值比较；完全相同时，
 沿用原部署渲染器及其过滤器、helper，不采信客户端或持久化文件中的“可信”标记。
 因此，仅改 description、空 PUT、正文未变的 GET `effective` → PUT 都不要求迁移默认正文。
-账户覆盖仍可显示 `status=custom`，但正文走继承路径。内置 Events YAML 及其原有日期表达式不变。
+账号覆盖仍可显示 `status=custom`，但正文走继承路径。内置 Events YAML 及其原有日期表达式不变。
 
 比较是精确字符串比较，包含空白字符；修改过的正文即使以默认模板为基础，也必须通过受限校验。
-部署默认值后续变更时，下次抽取加载会重新比较，旧账户文件不会永久保留信任。
+部署默认值后续变更时，下次抽取加载会重新比较，旧账号文件不会永久保留信任。
 不再匹配且超出白名单的正文需重新发布或恢复默认后才能参与提取；已开始的提取仍保留原快照。
 
 正文模板用于将已抽取/合并的字段组织为 Markdown，不是抽取 Prompt。
@@ -454,7 +453,7 @@ Events 的默认 embedding 模板引用正文，因此正文变化也可能影�
 | events | event_name、goal、summary、ranges |
 
 `language` 属于说明模板的变量，不属于上述正文变量。
-正文不要引用其他 Account/User、请求上下文或任意 Python 对象。
+正文不要引用其他账号/用户、请求上下文或任意 Python 对象。
 仅 Events 可调用以下 `extract_context` 只读方法（位置参数）：
 
 - `get_resource_event_content(ranges, summary)`：资源添加事件正文；非资源事件为空。
@@ -475,7 +474,7 @@ Events 的默认 embedding 模板引用正文，因此正文变化也可能影�
 - `if/elif/else`、比较/布尔条件、`set` 局部变量（不能覆盖内置字段、extract_context、loop）。
 - `for` 遍历模板中显式写出的列表/元组，最多 32 项；支持标题/字段二元组和 `loop.index/index0/first/last/length`。不支持嵌套/递归循环、range() 或遍历消息/长字符串。
 - 字符串方法：`.upper()`、`.lower()`、`.strip()`，均不接受位置参数或关键字参数。可用于字符串字段、局部变量、字面量、Events 白名单方法返回的字符串，并支持链式调用，例如 `summary.strip().upper()`。
-- 方法语法与部署模板一致，但账户正文只开放上述少数方法；读取属性前先检查接收者必须是普通字符串，其他对象（包括字符串子类）的同名方法/属性不能借此被调用。也不允许只取出方法引用、保存后再调用。
+- 方法语法与部署模板一致，但账号正文只开放上述少数方法；读取属性前先检查接收者必须是普通字符串，其他对象（包括字符串子类）的同名方法/属性不能借此被调用。也不允许只取出方法引用、保存后再调用。
 - 字符串过滤器：`| upper`、`| lower`、`| trim`，分别等价于 `.upper()`、`.lower()`、`.strip()`。同样只接受普通字符串，不接受位置参数或关键字参数。支持链式调用及与方法混用，例如 `summary | trim | upper` 或 `summary.strip() | upper`。
 - `default` 过滤器：支持无参数或一个字符串字面量，例如 `| default` / `| default()` / `| default('N/A')`。只替换未定义值，不替换空字符串或 `None`，与内置 Events 模板保持一致。接收者仅允许普通字符串、`None` 或未定义值，不转换任意对象；不支持第二个布尔参数、关键字参数或展开／动态参数。空值回退使用 `summary or '待补充'` 或条件表达式。
 - 其他过滤器仍不支持，包括 `| length`、`| d(...)`、`| attr(...)`。
@@ -483,11 +482,11 @@ Events 的默认 embedding 模板引用正文，因此正文变化也可能影�
 - 不支持模板导入/继承、宏、任意函数/对象属性访问、下标访问、算术或字符串倍增/拼接。不能注入系统保留的 `<!-- MEMORY_FIELDS ... -->` 元数据。
 
 模板 UTF-8 大小 ≤ 64 KiB，AST 节点 ≤ 2048，渲染正文 ≤ 1 MiB（不含系统追加元数据）。
-与部署默认值不同的 Account 正文在发布时和抽取加载时验证，运行时使用受限 Jinja 环境，只提供白名单字段/方法。
+与部署默认值不同的账号正文在发布时和抽取加载时验证，运行时使用受限 Jinja 环境，只提供白名单字段/方法。
 内置 Events 正文也满足受限语法；仅修改标题、末尾换行或 CRLF 换行后仍可校验发布。这些改动不会绕过校验，也不会被标记为部署原样正文。
 受限路径渲染失败会报告错误并停止该次文件写入，不走旧的空正文 fallback。
 原样继承的正文继续使用部署渲染器，包括原有错误/fallback 语义，不受上述受限渲染器的源码、AST、正文输出上限约束；
-完整账户 YAML 仍受 1 MiB 上限约束。
+完整账号 YAML 仍受 1 MiB 上限约束。
 这些保护不代替 Worker 的 CPU/内存配额，也不评估记忆效果或做前端 Markdown/HTML 安全过滤。
 说明与受限正文复用语法沙箱，但可用变量及源码大小限制不同。
 
@@ -501,9 +500,9 @@ Events 的默认 embedding 模板引用正文，因此正文变化也可能影�
 {"content_template": "# {{ event_name.strip() }}\n\n## 事件摘要\n{{ summary.strip() or '待补充' }}"}
 ```
 
-#### Runtime Configuration
+#### 运行时配置
 
-ROOT 可管理 Cluster 配置和任意 Account 配置；ADMIN 只能管理所属账号的 Account 层。
+ROOT 可管理集群配置和任意账号配置；ADMIN 只能管理所属账号的配置层。
 
 ```http
 GET /api/v1/admin/configuration
@@ -516,44 +515,44 @@ Content-Type: application/json
 {"settings": {"agent_evolution": {"enabled": true}}}
 ```
 
-Cluster 的 `settings` 返回显式运行时设置。Account 的 GET/PATCH 响应在显式
-设置之外，始终包含 `settings.agent_evolution.enabled`，其值按 Account 覆盖、
-Cluster 运行时覆盖、启动默认值解析。其他字段不补全默认值；读取不会写入配置。
+集群的 `settings` 返回显式运行时设置。账号的 GET/PATCH 响应在显式
+设置之外，始终包含 `settings.agent_evolution.enabled`，其值按账号覆盖、
+集群运行时覆盖、启动默认值解析。其他字段不补全默认值；读取不会写入配置。
 PATCH 为三态语义：字段缺失表示不修改，`null` 表示删除当前层配置，具体值表示更新。
-删除 Account 的 `agent_evolution` 覆盖后，响应立即返回重新解析出的生效开关值。
+删除账号的 `agent_evolution` 覆盖后，响应立即返回重新解析出的生效开关值。
 
-当前 Cluster 运行时配置面仅包含 `agent_evolution`。Account 配置面包含
+当前集群运行时配置面仅包含 `agent_evolution`。账号配置面包含
 `output_language_override`、`memory`、`feishu`、`parser_api`、`agent_evolution`、`github`、`acl`、`vlm` 和 `query_planner`，
-这些配置均可动态修改。Account 的
+这些配置均可动态修改。账号的
 `vlm`、`query_planner`、`embedding`、`vectordb` 和 `parser_api` 仅 ROOT 可读写，ADMIN 的读取
 响应过滤这些配置，写入请求在读取配置前拒绝。每段已配置的 `vlm` 或
 `query_planner` 都必须包含 `model` 和非空 `credentials` 数组，`timeout` 可选。
-Account `memory` 仅开放 `extraction_enabled`。
-Account `parser_api` 必须包含非空白 `api_key`；ADMIN 修改该段（包括 `null`）均被拒绝。
-`vectordb` 只能随 Account 创建时的 `settings` 提交，创建后包括 ROOT 在内均不可
-新增、修改或重置。Cluster 的 `embedding`、`vlm`、`query_planner`、
+账号 `memory` 仅开放 `extraction_enabled`。
+账号 `parser_api` 必须包含非空白 `api_key`；ADMIN 修改该段（包括 `null`）均被拒绝。
+`vectordb` 只能随账号创建时的 `settings` 提交，创建后包括 ROOT 在内均不可
+新增、修改或重置。集群的 `embedding`、`vlm`、`query_planner`、
 `memory`、`feishu`、存储、解析器和检索配置没有声明为运行时字段，因此仍然只能
 在启动配置中修改。
 
-Account `embedding` 和 `vectordb` 使用独立白名单模型。Account 与 Cluster
-配置分别发布，向量配置解析器按业务规则应用 Cluster 默认值。模型服务的连接字段
-只允许出现在 `credentials` 中，数组整体替换完整服务绑定，不能拼接 Cluster
-连接或鉴权字段。每组凭证必须独立提供 `provider` 和必需的连接、鉴权参数；
-凭证未设置 `model` 时可以使用有效外层 `model`。VectorDB 不开放本地路径、
+账号 `embedding` 和 `vectordb` 使用独立白名单模型。账号与集群
+配置分别发布，向量配置解析器按业务规则应用集群默认值。模型服务的连接字段
+只允许出现在 `credentials` 中，数组整体替换完整服务绑定，不能拼接集群
+连接或鉴权字段。每组凭据必须独立提供 `provider` 和必需的连接、鉴权参数；
+凭据未设置 `model` 时可以使用有效外层 `model`。VectorDB 不开放本地路径、
 cuVS 调优和自定义适配器参数。
 
-存量 Account 可 PATCH 完整的模型凭证与部署绑定、重试、并发、故障回切和熔断参数。
-将 `max_retries` 等可选运行参数设为 `null`，会从 Account 配置删除该值，
-随后由向量配置解析器应用 Cluster 默认值；已配置模型模式中的必需凭证不能删除。
+存量账号可 PATCH 完整的模型凭据与部署绑定、重试、并发、故障回切和熔断参数。
+将 `max_retries` 等可选运行参数设为 `null`，会从账号配置删除该值，
+随后由向量配置解析器应用集群默认值；已配置模型模式中的必需凭据不能删除。
 外层模型身份、模式、`dimension`、`input`、`query_param`、`document_param`、
 `version`、`text_source` 和 `max_input_tokens` 为创建期字段。
 `credentials` 之外的 provider 字段、`batch_size`、`encoding_format`、`extra_body`、
-本地模型路径、融合/视频参数和 `allow_metadata_override` 不在 Account API 范围内。
+本地模型路径、融合/视频参数和 `allow_metadata_override` 不在账号 API 范围内。
 每次更新都在持久化前联合校验有效 Embedding 和 VectorDB，失败保留原配置。
 
-显式 `embedding: {}` 表示未声明 Account 模型模式或运行策略。
-作为 PATCH 提交时，`{}` 会与现有配置合并，不会清空已有值。未配置 Account
-模型模式时使用 Cluster 模型绑定。显式 Account VectorDB 配置会替换 Cluster
+显式 `embedding: {}` 表示未声明账号模型模式或运行策略。
+作为 PATCH 提交时，`{}` 会与现有配置合并，不会清空已有值。未配置账号
+模型模式时使用集群模型绑定。显式账号 VectorDB 配置会替换集群
 的连接与鉴权字段，即使后端类型相同也不会拼接；仅支持 `http`、`volcengine`、
 `vikingdb` 远端后端。
 
@@ -561,24 +560,24 @@ cuVS 调优和自定义适配器参数。
 {"settings":{"embedding":{"dense":{"credentials":[{"provider":"openai","model":"compatible-deployment","api_base":"https://embedding.example/v1","api_key":"account-key"}]}}}}
 ```
 
-查询、队列写入、Reindex 和 OVPack 都使用目标 Account 配置，ROOT 也遵守此规则。
+查询、队列写入、Reindex 和 OVPack 都使用目标账号配置，ROOT 也遵守此规则。
 服务端点更新作用于后续 Embedding 调用，在途调用安全完成。调用方负责保证模型空间兼容：
 维度相同不能证明权重相同，本功能不会自动重建历史向量。远端集合、索引和授权由
-外部控制面创建，运行失败不会切换到其他 Account 或 Cluster 向量库。
+外部控制面创建，运行失败不会切换到其他账号或集群向量库。
 
-Account 与 Cluster 配置分别存储。Agent Evolution 仅为兼容旧行为保留已废弃的
-Cluster 整段回退。Feishu 默认值由 Feishu 业务代码解析：Account 未设置
-Feishu 时使用完整 Cluster 配置；一旦设置，`app_id`、`app_secret`、
+账号与集群配置分别存储。Agent Evolution 仅为兼容旧行为保留已废弃的
+集群整段回退。Feishu 默认值由 Feishu 业务代码解析：账号未设置
+Feishu 时使用完整集群配置；一旦设置，`app_id`、`app_secret`、
 `max_rows_per_sheet`、`max_records_per_table`、`download_images` 和
-`request_timeout` 来自 Account 配置或 Feishu 默认值，只有 `domain` 仍由
-Cluster 管理。GitHub 和 ACL 不回退到 Cluster。
+`request_timeout` 来自账号配置或 Feishu 默认值，只有 `domain` 仍由
+集群管理。GitHub 和 ACL 不回退到集群。
 
-Account 未配置 VLM 时使用 Cluster VLM。Account 已配置时，
-模型身份、服务端点和凭证仅来自 Account，部分运行参数按业务规则使用 Cluster
-配置。Account 设置 `timeout` 时覆盖 Cluster 的值，未设置或重置后使用 Cluster
-的值。清除 Account VLM 时，Cluster VLM 必须有效。
-Query Planner 的选择顺序为 Account `query_planner`、Account `vlm`、
-Cluster `query_planner`、Cluster `vlm`；这是 VLM 业务规则，不是配置框架的隐式继承。
+账号未配置 VLM 时使用集群 VLM。账号已配置时，
+模型身份、服务端点和凭据仅来自账号，部分运行参数按业务规则使用集群
+配置。账号设置 `timeout` 时覆盖集群的值，未设置或重置后使用集群
+的值。清除账号 VLM 时，集群 VLM 必须有效。
+Query Planner 的选择顺序为账号 `query_planner`、账号 `vlm`、
+集群 `query_planner`、集群 `vlm`；这是 VLM 业务规则，不是配置框架的隐式继承。
 
 PATCH 会先做结构校验，再构造合并后的配置：未知路径和运行时配置面之外的字段会被拒绝。
 对象递归合并，数组整体替换；嵌套 null 只删除对应叶子。删除整个对象覆盖需要在父路径
@@ -592,7 +591,7 @@ PATCH 会先做结构校验，再构造合并后的配置：未知路径和运�
 草稿预览（`source=file&dry_run=true`）可附带 VLM/Embedding 表单 `settings`；
 其他配置节通过完整文件编辑。
 
-文件含美元符号、Windows `%VAR%` 引用或转义的美元/百分号时，读取和预览返回 `form_readonly: true`，不返回模型表单数据，并拒绝表单修改。请使用文件模式编辑原文，包括带引号和未带引号的环境变量引用。验证沿用启动时对原文展开环境变量的流程，保存不会重新序列化文档。文件校验会应用 CLI 启动参数覆盖，与重启时的处理一致。
+文件含 `$` 符号、Windows `%VAR%` 引用或转义的 `$` / `%` 字符时，读取和预览返回 `form_readonly: true`，不返回模型表单数据，并拒绝表单修改。请使用文件模式编辑原文，包括带引号和未带引号的环境变量引用。验证沿用启动时对原文展开环境变量的流程，保存不会重新序列化文档。文件校验会应用 CLI 启动参数覆盖，与重启时的处理一致。
 
 ##### 草稿模型连接测试
 
@@ -609,7 +608,7 @@ X-API-Key: <root-api-key>
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | `kind` | string | 是 | - | `vlm` 或 `embedding` |
-| `config` | object | 是 | - | 待测试的草稿 provider 凭证或端点字段 |
+| `config` | object | 是 | - | 待测试的草稿 provider 凭据或端点字段 |
 | `fallback` | object | 否 | `{}` | 现有生效配置，用于补齐未提交的非敏感字段 |
 | `thinking` | boolean | 否 | `null` | 本次 VLM 探测的 thinking 模式覆盖 |
 | `mode` | string | 否 | `dense` | Embedding 模式：`dense`、`sparse` 或 `hybrid` |
@@ -684,7 +683,7 @@ X-API-Key: <root-api-key>
 CLI 等待现有请求结束，停止其管理的 Bot，再使用原解释器、启动参数、环境变量和
 工作目录替换当前进程。接受重启后拒绝文件保存请求。HTTP 202 只表示请求已接受，
 不代表服务已恢复；应轮询文件配置读取接口，直到 `instance_id` 改变且
-`restarting` 为 false。外部依赖仍可能阻止启动。如果地址、端口或 ROOT 凭证发生
+`restarting` 为 false。外部依赖仍可能阻止启动。如果地址、端口或 ROOT 凭据发生
 变化，需要先更新客户端连接设置再轮询。详见[服务端配置](../config/server.md)。
 
 CLI 在接受重启前保存当前进程启动时实际加载的文件原文，作为独立的私有恢复备份
@@ -697,30 +696,30 @@ CLI 在接受重启前保存当前进程启动时实际加载的文件原文，�
 恢复备份与每次保存生成的 `.studio.bak` 不同：后者仅保留上一次保存前的文件，
 未必曾成功启动。自动恢复只回滚配置文件，不撤销存储或外部系统中的副作用，
 也不处理启动卡死、进程被强制终止或机器故障。若重启后文件被外部修改，拒绝覆盖；
-若恢复后的配置仍无法启动，不再重试，需要管理员在服务器上恢复服务。
+若恢复后的配置仍无法启动，不再重试，需要管理员在宿主机上恢复服务。
 
-##### Account Configuration 接口参考
+##### 账号配置接口参考
 
-Account 配置通过创建接口的 `settings` 初始化，并通过 configuration 接口读取和更新：
+账号配置通过创建接口的 `settings` 初始化，并通过 configuration 接口读取和更新：
 
 | 方法 | 路径 | 权限 | 返回值 |
 | --- | --- | --- | --- |
-| `POST` | `/api/v1/admin/accounts` | ROOT | 新 Account；可接受创建期 `settings` |
-| `GET` | `/api/v1/admin/accounts/{account_id}/configuration` | ROOT；或目标 Account 的 ADMIN | Account 显式设置及生效的 `agent_evolution.enabled` |
-| `PATCH` | `/api/v1/admin/accounts/{account_id}/configuration` | ROOT；或目标 Account 的 ADMIN | 更新后的设置及生效的 `agent_evolution.enabled` |
+| `POST` | `/api/v1/admin/accounts` | ROOT | 新账号；可接受创建期 `settings` |
+| `GET` | `/api/v1/admin/accounts/{account_id}/configuration` | ROOT；或目标账号的 ADMIN | 账号显式设置及生效的 `agent_evolution.enabled` |
+| `PATCH` | `/api/v1/admin/accounts/{account_id}/configuration` | ROOT；或目标账号的 ADMIN | 更新后的设置及生效的 `agent_evolution.enabled` |
 
 `vlm`、`query_planner`、`embedding`、`vectordb` 和 `parser_api` 是敏感基础设施配置：只有 ROOT
-可以创建、读取或修改。ADMIN 对自己的 Account 调用 GET 时，响应会移除这些段；若
+可以创建、读取或修改。ADMIN 对自己的账号调用 GET 时，响应会移除这些段；若
 PATCH body 包含其中任一段，立即返回 `403 PERMISSION_DENIED`。ADMIN 也不能管理
-其他 Account。所有结构或业务校验错误返回 `400 INVALID_ARGUMENT`，不存在的 Account
+其他账号。所有结构或业务校验错误返回 `400 INVALID_ARGUMENT`，不存在的账号
 返回 `404 NOT_FOUND`。
 
 创建期字段只能随 `POST /api/v1/admin/accounts` 的 `settings` 写入。创建后 PATCH
 触及这些字段，包括把父对象设为 `null`，都会返回 `400 INVALID_ARGUMENT`，且不会
 持久化任何部分更新。创建请求会在创建账号目录前校验 `settings`；后续 PATCH 则先合并
-当前 Account 显式值，再校验完整有效配置。
+当前账号显式值，再校验完整有效配置。
 
-**Account 解析凭证**
+**账号解析凭据**
 
 `settings.parser_api` 可动态修改，仅包含必填且非空白的 `api_key`。
 只有 ROOT 可以读取、修改或重置：
@@ -729,36 +728,36 @@ PATCH body 包含其中任一段，立即返回 `403 PERMISSION_DENIED`。ADMIN 
 {"settings": {"parser_api": {"api_key": "<account-parser-key>"}}}
 ```
 
-外部解析的上传、提交、轮询和恢复使用任务所属 Account 的 Key，运行参数仍由
-Cluster `parser_api` 维护。Account 未配置该段时保留旧 Cluster Key 兼容路径。
-队列保存 owner 和远端 ID，不保存凭证。一次执行保持已取得的 Key，下次执行或恢复
-读取最新 Key。轮换必须保持同一远端身份并可访问已有 ID；远端失败不触发凭证回退
+外部解析的上传、提交、轮询和恢复使用任务所属账号的 Key，运行参数仍由
+集群 `parser_api` 维护。账号未配置该段时保留旧集群 Key 兼容路径。
+队列保存 owner 和远端 ID，不保存凭据。一次执行保持已取得的 Key，下次执行或恢复
+读取最新 Key。轮换必须保持同一远端身份并可访问已有 ID；远端失败不触发凭据回退
 或重新提交。配置沿用现有配置源，开启 AGFS 文件加密时加密存储；这不加密 `ov.conf`。
 
-**其他 Account 配置段**
+**其他账号配置段**
 
-除模型、向量和解析配置外，以下 `settings` object 均为动态字段，ROOT 和目标 Account 的 ADMIN
+除模型、向量和解析配置外，以下 `settings` object 均为动态字段，ROOT 和目标账号的 ADMIN
 都可读写：
 
 | 路径 | 类型和约束 | 含义 |
 | --- | --- | --- |
-| `acl.enabled` | boolean，默认 `false` | 是否启用该 Account 的 ACL |
-| `output_language_override` | string，可选 | 生成内容的语言；缺省或 `null` 使用 Cluster，`""` 启用自动判断 |
-| `memory.extraction_enabled` | boolean，section 内默认 `true` | SessionCommit 长期记忆抽取开关；`memory` 整段缺省或 `null` 使用 Cluster，显式空 section 使用 `true` |
-| `agent_evolution.enabled` | boolean，默认 `false` | 是否启用 Agent Evolution；Account 未设置整个 section 时，为兼容旧行为使用完整 Cluster `agent_evolution` section |
-| `github.token` | string，默认空字符串 | GitHub 访问 token；空字符串表示该 Account 未提供 token |
-| `feishu.app_id` | string，可选 | Account Feishu App ID |
-| `feishu.app_secret` | string，可选 | Account Feishu App Secret |
+| `acl.enabled` | boolean，默认 `false` | 是否启用该账号的 ACL |
+| `output_language_override` | string，可选 | 生成内容的语言；缺省或 `null` 使用集群配置，`""` 启用自动判断 |
+| `memory.extraction_enabled` | boolean，section 内默认 `true` | SessionCommit 长期记忆抽取开关；`memory` 整段缺省或 `null` 使用集群配置，显式空 section 使用 `true` |
+| `agent_evolution.enabled` | boolean，默认 `false` | 是否启用 Agent Evolution；账号未设置整个 section 时，为兼容旧行为使用完整集群 `agent_evolution` section |
+| `github.token` | string，默认空字符串 | GitHub 访问 token；空字符串表示该账号未提供 token |
+| `feishu.app_id` | string，可选 | 账号 Feishu App ID |
+| `feishu.app_secret` | string，可选 | 账号 Feishu App Secret |
 | `feishu.max_rows_per_sheet` | integer，`> 0`，可选 | 单个 Sheet 读取的最大行数 |
 | `feishu.max_records_per_table` | integer，`> 0`，可选 | 单个多维表格读取的最大记录数 |
 | `feishu.download_images` | boolean，可选 | 是否下载 Feishu 文档中的图片 |
 | `feishu.request_timeout` | number，`> 0`，可选 | Feishu 请求超时秒数 |
 
-`feishu.domain` 不在 Account API；它始终由 Cluster 管理。Account 未设置整个 `feishu`
-section 时使用完整 Cluster Feishu 配置；一旦设置，以上 Account 字段使用显式值或 Feishu
-默认值，只有 `domain` 仍来自 Cluster。`github` 和 `acl` 不回退到 Cluster。
+`feishu.domain` 不在账号 API；它始终由集群管理。账号未设置整个 `feishu`
+section 时使用完整集群 Feishu 配置；一旦设置，以上账号字段使用显式值或 Feishu
+默认值，只有 `domain` 仍来自集群。`github` 和 `acl` 不回退到集群。
 
-**读取 Account 配置**
+**读取账号配置**
 
 ```bash
 curl http://localhost:1933/api/v1/admin/accounts/acme/configuration \
@@ -782,12 +781,12 @@ curl http://localhost:1933/api/v1/admin/accounts/acme/configuration \
 }
 ```
 
-除 Agent Evolution 开关外，响应不会展开 Cluster 值、默认值或最终生效的 Embedding/VectorDB 组合。例如上例没有
-Account 模型 binding 时，实际调用仍会使用 Cluster 模型 binding。
+除 Agent Evolution 开关外，响应不会展开集群值、默认值或最终生效的 Embedding/VectorDB 组合。例如上例没有
+账号模型 binding 时，实际调用仍会使用集群模型 binding。
 
-**修改动态 Account 配置**
+**修改动态账号配置**
 
-以下示例假定 Account 已在创建时声明了包含 `model` 与 `dimension` 的 `dense`
+以下示例假定账号已在创建时声明了包含 `model` 与 `dimension` 的 `dense`
 binding；PATCH 只轮换其 credentials 并更新动态运行参数。
 
 ```bash
@@ -838,11 +837,11 @@ curl -X PATCH http://localhost:1933/api/v1/admin/accounts/acme/configuration \
 ```
 
 对象递归合并，数组整体替换。因此上例会替换 `dense.credentials` 的全部 failover
-链，而不是按 `id` 合并。动态叶子设为 `null` 会删除该 Account 值，例如
-`{"settings":{"embedding":{"max_retries":null}}}`；之后由向量解析器采用 Cluster
+链，而不是按 `id` 合并。动态叶子设为 `null` 会删除该账号值，例如
+`{"settings":{"embedding":{"max_retries":null}}}`；之后由向量解析器采用集群
 对应值。空对象不会清空已有对象。
 
-**Account VLM 与 Query Planner 字段**
+**账号 VLM 与 Query Planner 字段**
 
 `vlm` 和 `query_planner` 使用相同 schema，均为动态段：
 
@@ -850,7 +849,7 @@ curl -X PATCH http://localhost:1933/api/v1/admin/accounts/acme/configuration \
 | --- | --- | --- |
 | `*.model` | 非空 string，必填 | 默认模型名 |
 | `*.credentials` | 非空 array，必填，整体替换 | 按数组顺序使用的 provider/failover binding |
-| `*.timeout` | number，`> 0`，可选 | Account 请求超时秒数；删除后使用 Cluster timeout |
+| `*.timeout` | number，`> 0`，可选 | 账号请求超时秒数；删除后使用集群 timeout |
 | `*.credentials[].id` | string，可选 | credential 标识 |
 | `*.credentials[].provider` | string，必填 | `volcengine`、`openai`、`azure`、`kimi`、`glm`、`litellm` 或 `openai-codex` |
 | `*.credentials[].model` | string，可选 | 覆盖外层 `model`，可用于 endpoint/deployment ID |
@@ -864,26 +863,26 @@ curl -X PATCH http://localhost:1933/api/v1/admin/accounts/acme/configuration \
 | `*.credentials[].keepalive_expiry` | number，`>= 0`，可选 | HTTP 空闲连接存活秒数 |
 | `*.credentials[].max_tokens` | integer，`> 0`，可选 | 覆盖外层输出 token 上限 |
 
-Account 未配置 `vlm` 时使用 Cluster VLM。配置 Account `vlm` 后，模型、provider、
-endpoint 与凭据只取 Account 值；Cluster 仅提供未归属 Account 的通用运行行为。
-Query Planner 优先级为 Account `query_planner`、Account `vlm`、Cluster
-`query_planner`、Cluster `vlm`。
+账号未配置 `vlm` 时使用集群 VLM。配置账号 `vlm` 后，模型、provider、
+endpoint 与凭据只取账号值；集群仅提供未归属账号的通用运行行为。
+Query Planner 优先级为账号 `query_planner`、账号 `vlm`、集群
+`query_planner`、集群 `vlm`。
 
 `extra_headers` 与 `extra_request_body` 的 key 不由 OpenViking 枚举，必须遵循目标
-provider 的 API 契约。它们仅属于该 credential，不会与 Cluster 同名 object 或其他
+provider 的 API 契约。它们仅属于该 credential，不会与集群同名 object 或其他
 credential 合并；不能用 `extra_request_body` 设置 `stream`，因为 OpenViking VLM 接口
 只返回完整响应。
 
-**Account Embedding 字段**
+**账号 Embedding 字段**
 
-未设置的字段不写入 Account；向量解析器在运行时按需使用 Cluster 的相应值。若 Account
-创建时声明 `dense`、`sparse` 或 `hybrid`，该 mode 必须是完整的 Account binding。
+未设置的字段不写入账号；向量解析器在运行时按需使用集群的相应值。若账号
+创建时声明 `dense`、`sparse` 或 `hybrid`，该 mode 必须是完整的账号 binding。
 `hybrid` 不能与 `dense` 或 `sparse` 同时出现。
 
 | 路径 | 生命周期 | 类型和约束 | 含义 |
 | --- | --- | --- | --- |
 | `embedding.dense` / `sparse` / `hybrid` | mode 存在性创建期 | object/null | 三种模型输出模式；创建后不能新增、删除或切换 |
-| `embedding.max_concurrent` | 动态 | integer，`>= 1` | 该 Account 的入库文档 Embedding 调用并发上限；检索查询的 Embedding 请求不受此限制 |
+| `embedding.max_concurrent` | 动态 | integer，`>= 1` | 该账号的入库文档 Embedding 调用并发上限；检索查询的 Embedding 请求不受此限制 |
 | `embedding.max_retries` | 动态 | integer，`>= 0` | 瞬时 provider 错误重试次数 |
 | `embedding.circuit_breaker.failure_threshold` | 动态 | integer，`>= 1` | 熔断前的连续失败次数 |
 | `embedding.circuit_breaker.reset_timeout` | 动态 | number，`> 0` | 熔断恢复基础等待秒数 |
@@ -895,7 +894,7 @@ credential 合并；不能用 `extra_request_body` 设置 `stream`，因为 Open
 | `embedding.*.input` | 创建期 | `text` / `multimodal`，可选 | 输入模式 |
 | `embedding.*.query_param` / `document_param` | 创建期 | string，可选 | 非对称检索的 query/document 参数 |
 | `embedding.*.version` | 创建期 | string，可选 | 模型版本 |
-| `embedding.*.credentials` | 动态 | 非空 array，整体替换 | Account provider/failover binding |
+| `embedding.*.credentials` | 动态 | 非空 array，整体替换 | 账号 provider/failover binding |
 | `embedding.*.failback_timeout_seconds` | 动态 | number，`> 0` | 回切主 credential 前的等待秒数 |
 | `embedding.*.failback_request_count` | 动态 | integer，`>= 1` | 使用备用 credential 后尝试回切的请求数 |
 
@@ -916,7 +915,7 @@ credential。每个元素的 schema 如下：
 | `host` | string，可选 | provider endpoint 或路由 host |
 | `extra_headers` | `map<string, string>`，可选 | 发往 provider 的附加 HTTP headers |
 
-每个 credential 都必须独立完成 provider 所需的连接与鉴权，不能从 Cluster 或同一数组
+每个 credential 都必须独立完成 provider 所需的连接与鉴权，不能从集群或同一数组
 的其他 credential 借用字段：
 
 | provider | 必填或可替代字段 | 说明 |
@@ -928,24 +927,24 @@ credential。每个元素的 schema 如下：
 | `ollama`、`litellm`、`local` | 无强制鉴权字段 | 仍必须有外层或 credential `model`；实际 endpoint、环境变量或本地模型要求由对应 provider 处理 |
 
 credential 的 `model` 可以省略并使用该 mode 的外层 `model`。凭据数组一旦提供，不会
-拼接 Cluster 的 provider、endpoint、鉴权或 provider-specific 字段。`batch_size`、
+拼接集群的 provider、endpoint、鉴权或 provider-specific 字段。`batch_size`、
 `encoding_format`、`extra_body`、`model_path`、`cache_dir`、融合/视频参数、
-`allow_metadata_override` 及 credentials 外层 provider/auth 字段均不在 Account API
+`allow_metadata_override` 及 credentials 外层 provider/auth 字段均不在账号 API
 范围内。
 
-存量 Account 可以更新动态运行参数；但不能借 PATCH 首次创建 model mode，因为 `model`、
-`dimension` 和 mode 组合都是创建期契约。`embedding: {}` 合法，表示没有 Account
+存量账号可以更新动态运行参数；但不能借 PATCH 首次创建 model mode，因为 `model`、
+`dimension` 和 mode 组合都是创建期契约。`embedding: {}` 合法，表示没有账号
 Embedding 覆盖；作为 PATCH 提交时只会合并，不会清空已有设置。
 
-**Account VectorDB 字段**
+**账号 VectorDB 字段**
 
-`vectordb` 只能作为 Account 创建请求的 `settings.vectordb` 提交，所有字段均为创建期。
-未提交时该 Account 使用 Cluster VectorDB；已提交时 Account 连接与鉴权完整替换 Cluster
+`vectordb` 只能作为账号创建请求的 `settings.vectordb` 提交，所有字段均为创建期。
+未提交时该账号使用集群 VectorDB；已提交时账号连接与鉴权完整替换集群
 连接与鉴权，即使 backend 类型相同也不会合并。
 
 | 路径 | 类型和约束 | 含义 |
 | --- | --- | --- |
-| `vectordb.backend` | 必填：`http`、`volcengine`、`vikingdb` | Account 仅支持远端 backend |
+| `vectordb.backend` | 必填：`http`、`volcengine`、`vikingdb` | 账号仅支持远端 backend |
 | `vectordb.name` | 非空 string，必填 | collection 名 |
 | `vectordb.url` | string；`http` 时必填 | HTTP backend endpoint |
 | `vectordb.project` | 非空 string，默认 `default` | project 名；`project_name` 为内部字段名 |
@@ -967,22 +966,22 @@ VectorDB 子对象也全部为创建期字段：
 | `vectordb.vikingdb.host` | 非空 string；`vikingdb` 时必填 | 私有部署 VikingDB endpoint |
 | `vectordb.vikingdb.headers` | `map<string, string>`，可选 | 私有部署请求 headers；map key 为 header 名，value 为 header 值 |
 
-不支持 Account `local`、`cuvs`、`path`、cuVS 调优或 `custom_params`。远端 collection、
+不支持账号 `local`、`cuvs`、`path`、cuVS 调优或 `custom_params`。远端 collection、
 index、schema 和授权由外部控制面预先创建；接口只做本地配置与 Embedding/VectorDB 联合
 校验，不探测远端资源。配置有效后，查询、导入、队列写入、Reindex 和 OVPack 都按目标
-Account 路由，ROOT 代表某个 Account 执行业务时也遵守这一规则。
+账号路由，ROOT 代表某个账号执行业务时也遵守这一规则。
 
 每次 Embedding 创建或更新都会校验有效 Embedding/VectorDB pair，包括向量维度、输出
 模式、稀疏权重、distance metric、provider 配置与鉴权完整性。校验失败不会发布新配置；
-运行时连接、鉴权、collection/index 不存在或 schema 漂移只会使当前 Account 操作失败，
-不会回退到其他 Account 或 Cluster VectorDB。凭据或 endpoint 动态更新仅影响后续调用，
+运行时连接、鉴权、collection/index 不存在或 schema 漂移只会使当前账号操作失败，
+不会回退到其他账号或集群 VectorDB。凭据或 endpoint 动态更新仅影响后续调用，
 在途调用会完成；系统不会自动迁移或重建历史向量，调用方必须保证模型语义兼容。
 
 #### user_settings
 
-ROOT 可读写任意 User 的配置，ADMIN 可读写所属 account 内非 GLOBAL User 的配置，
+ROOT 可读写任意用户的配置，ADMIN 可读写所属账号内非 GLOBAL 用户的配置，
 USER 仅可读写自己的配置：URL 中的 `account_id` 和 `user_id` 必须同时匹配认证身份。
-User 配置接口支持 `add_targets`、`memory_policy`、`ttl` 和 `privacy`。顶层统一的 `memory_types` 控制允许抽取的记忆类型。
+用户配置接口支持 `add_targets`、`memory_policy`、`ttl` 和 `privacy`。顶层统一的 `memory_types` 控制允许抽取的记忆类型。
 用户记忆根据每条 Message 的 `peer_id` 自动写入 Self 或 Peer；Agent 记忆始终只写入
 Self。
 
@@ -998,9 +997,9 @@ Content-Type: application/json
 }
 ```
 
-响应直接返回 User 级 `memory_policy`，并展开默认记忆类型和 Agent 记忆依赖；配置
+响应直接返回用户级 `memory_policy`，并展开默认记忆类型和 Agent 记忆依赖；配置
 `experiences` 时会展开为 `cases`、`trajectories`、`experiences`；
-该结果不受 account 级 Agent 进化开关影响，Account 开关通过 Account configuration 管理。
+该结果不受账号级 Agent 进化开关影响，账号开关通过账号运行时配置管理。
 更新前会备份到该 User 的 `settings/user_config.backup.json`。未显式配置策略的
 Session 在 commit 时读取该 User 最新策略；User 未覆盖时，依次回退到
 `server.user_config_defaults.memory_policy` 和内核默认策略。若要清除已持久化的
@@ -1049,15 +1048,15 @@ DELETE /api/v1/user-settings/add-locations
 
 ##### 1. 用途与说明
 
-创建新工作区及其首个管理员用户。
+创建新账号及其首个管理员用户。
 
 **处理流程：**
 1. 验证请求者具有 ROOT 权限
-2. 使用 API Key Manager 创建账户和初始管理员用户
-3. 初始化账户级目录结构
+2. 使用 API Key Manager 创建账号和初始管理员用户
+3. 初始化账号级目录结构
 4. 初始化管理员用户的个人目录
 5. 写入可选的初始管理员用户配置
-6. 返回账户信息和用户密钥（非 trusted 模式下）
+6. 返回账号信息和用户密钥（非 trusted 模式下）
 
 ##### 2. 接口和参数说明
 
@@ -1065,19 +1064,19 @@ DELETE /api/v1/user-settings/add-locations
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| account_id | str | 是 | - | 工作区 ID；新建文件存储账户不超过 255 个 UTF-8 字节 |
+| account_id | str | 是 | - | 账号 ID；新建文件存储账号不超过 255 个 UTF-8 字节 |
 | admin_user_id | str | 是 | - | 首个管理员用户 ID |
 | seed | str | 否 | `null` | 可选的确定性 API Key seed。传入后，key secret 为 `sha256(user_id + "\0" + seed)` |
 | user_config | object | 否 | `null` | 首个管理员用户的初始配置。支持 `add_targets.resource_uri`、`add_targets.skill_uri`、`memory_policy` 和 `privacy` |
-| settings | object | 否 | `null` | Account 运行时初始配置。仅 ROOT 可提交；支持 `feishu`、`github`、`acl`、`agent_evolution`、`vlm`、`query_planner`、`embedding` 和 `vectordb`。其中 `vectordb` 及 Embedding 创建期字段只能在这里设置 |
+| settings | object | 否 | `null` | 账号运行时初始配置。仅 ROOT 可提交；支持 `feishu`、`github`、`acl`、`agent_evolution`、`vlm`、`query_planner`、`embedding` 和 `vectordb`。其中 `vectordb` 及 Embedding 创建期字段只能在这里设置 |
 
 **说明：**
-- 文件存储账户创建时，超过 255 个 UTF-8 字节的 `account_id` 会在写入账户注册表前返回 `INVALID_ARGUMENT`。新持久化的 user ID 在所有账户存储 Provider 中最多 255 个字符。trusted 模式会在加入自动注册队列前拒绝超长的新 user ID 和新建的超长账户，避免无效身份阻塞其他身份注册；已有的超长 File user 和 account 仍可读取。
+- 文件存储账号创建时，超过 255 个 UTF-8 字节的 `account_id` 会在写入账号注册表前返回 `INVALID_ARGUMENT`。新持久化的 user ID 在所有账号存储 Provider 中最多 255 个字符。trusted 模式会在加入自动注册队列前拒绝超长的新 user ID 和新建的超长账号，避免无效身份阻塞其他身份注册；已有的超长 File user 和账号仍可读取。
 - 在 `trusted` 模式下，只创建身份和角色，不生成个人密钥、密钥哈希或密钥索引；响应不包含 `user_key`，`seed` 不参与处理。
 - 省略 `seed` 时随机生成 API Key。运行确定性示例前，将 `OV_KEY_SEED` 设为安全生成的秘密值；Go 示例还需导入 `os`。不要使用短字符串或可预测内容作为 seed。
-- 创建要求 Account 配置或 Cluster 回退后有效的 VLM、Embedding、VectorDB。校验不发送模型请求或申请远端资源，失败不会留下 Account、用户或配置文件。
-- Account `vlm`、`query_planner`、`embedding` 和 `vectordb` 是 ROOT-only 配置；字段 schema、生命周期和校验见上文 [Account Configuration 接口参考](#account-configuration-接口参考)。当前 Python SDK、CLI 及其他 SDK 的创建账号封装尚未暴露 `settings` 参数，使用此能力请直接调用 HTTP API。
-- 不再支持 account 级 namespace 隔离配置。用户记忆使用 user-scoped namespace，一对多外部参与者通过 `peer_id` 表达。
+- 创建要求账号配置或集群回退后有效的 VLM、Embedding、VectorDB。校验不发送模型请求或申请远端资源，失败不会留下账号、用户或配置文件。
+- 账号 `vlm`、`query_planner`、`embedding` 和 `vectordb` 是仅 ROOT 可操作的配置；字段 schema、生命周期和校验见上文 [账号配置接口参考](#账号配置接口参考)。当前 Python SDK、CLI 及其他 SDK 的创建账号封装尚未暴露 `settings` 参数，使用此能力请直接调用 HTTP API。
+- 不再支持账号级 namespace 隔离配置。用户记忆使用 user-scoped namespace，一对多外部参与者通过 `peer_id` 表达。
 - `user_config.add_targets.resource_uri` 必须是资源目录 URI：`viking://resources` 或 `viking://resources/...`、`viking://~/resources` 或 `viking://~/resources/...`、`viking://~/peers/{peer_id}/resources` 或 `viking://~/peers/{peer_id}/resources/...`。
 - `user_config.add_targets.skill_uri` 只能是 `viking://~/skills` 或 `viking://agent/skills`。
 
@@ -1099,7 +1098,7 @@ curl -X POST http://localhost:1933/api/v1/admin/accounts \
   }'
 ```
 
-创建独立 Embedding 与 VectorDB 的 Account：
+创建独立 Embedding 与 VectorDB 的账号：
 
 ```bash
 curl -X POST http://localhost:1933/api/v1/admin/accounts \
@@ -1220,23 +1219,23 @@ result, err = client.AdminCreateAccountWithOptions(ctx, "acme-private", "alice",
 
 ##### 1. 用途与说明
 
-列出所有工作区（仅 ROOT）。
+列出所有账号（仅 ROOT）。
 
 **处理流程：**
 1. 验证请求者具有 ROOT 权限
-2. 调用 API Key Manager 获取所有账户列表（按创建顺序排列）
+2. 调用 API Key Manager 获取所有账号列表（按创建顺序排列）
 3. 应用可选的 `name` 过滤
 4. 应用可选的 `limit`/`page` 分页
-5. 返回包含账户 ID、创建时间和用户数量的列表
+5. 返回包含账号 ID、创建时间和用户数量的列表
 
 ##### 2. 接口和参数说明
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| name | str | 否 | null | 按账户 ID 过滤（通配符 `*` 和 `?` 匹配） |
+| name | str | 否 | null | 按账号 ID 过滤（通配符 `*` 和 `?` 匹配） |
 | limit | int | 否 | null | 每页数量（≥1）。省略则返回所有匹配项 |
 | page | int | 否 | 1 | 从 1 开始的页码；仅在设置了 `limit` 时生效 |
-| query | str | 否 | null | 对账户 ID 做不区分大小写的子串匹配 |
+| query | str | 否 | null | 对账号 ID 做不区分大小写的子串匹配 |
 
 结果按创建顺序返回。
 
@@ -1249,7 +1248,7 @@ GET /api/v1/admin/accounts
 ```
 
 ```bash
-# 列出所有账户
+# 列出所有账号
 curl -X GET http://localhost:1933/api/v1/admin/accounts \
   -H "X-API-Key: <root-key>"
 
@@ -1313,7 +1312,7 @@ fmt.Println(accounts)
 
 ##### 1. 用途与说明
 
-异步删除工作区及其所有关联用户和数据（仅 ROOT）。接口返回 HTTP `202` 和 `task_id`，不等待数据清理完成。
+异步删除账号及其所有关联用户和数据（仅 ROOT）。接口返回 HTTP `202` 和 `task_id`，不等待数据清理完成。
 
 **处理流程：**
 1. 验证 ROOT 权限，持久化账号删除标记，立即拒绝账号密钥和普通请求；创建系统作用域的 `account_delete` Task 并持久化入队，返回 `status=deleting` 和 `task_id`
@@ -1328,10 +1327,10 @@ fmt.Println(accounts)
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| account_id | str | 是 | - | 要删除的工作区 ID |
+| account_id | str | 是 | - | 要删除的账号 ID |
 
 **说明：**
-- 删除操作是不可逆的，会级联删除该账户下的所有数据
+- 删除操作是不可逆的，会级联删除该账号下的所有数据
 - 清理失败时，Task 标记为 `failed` 并记录错误原因；账号保持 `deleting`
 - 正在删除时重复请求返回同一个 Task；失败后再次请求会创建重试 Task，处理剩余数据
 - 服务重启后恢复未完成任务；删除期间不能重建同名账号，也不能恢复账号使用
@@ -1400,10 +1399,10 @@ fmt.Println(result["task_id"])
 
 ##### 1. 用途与说明
 
-在工作区中注册新用户。
+在账号中注册新用户。
 
 **处理流程：**
-1. 验证请求者具有 ROOT 权限，或为本账户的 ADMIN
+1. 验证请求者具有 ROOT 权限，或为本账号的 ADMIN
 2. 调用 API Key Manager 注册新用户
 3. 初始化新用户的个人目录
 4. 写入可选的初始用户配置
@@ -1415,16 +1414,16 @@ fmt.Println(result["task_id"])
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| account_id | str | 是 | - | 工作区 ID |
+| account_id | str | 是 | - | 账号 ID |
 | user_id | str | 是 | - | 用户 ID |
-| role | str | 否 | "user" | 要分配的角色。`ROOT` 和同 account 的 `ADMIN` 可直接注册 `"user"` 或 `"admin"`；只有 `ROOT` 可以注册 `"global"`。ROOT 身份只来自 `server.root_api_key`。 |
+| role | str | 否 | "user" | 要分配的角色。`ROOT` 和同账号的 `ADMIN` 可直接注册 `"user"` 或 `"admin"`；只有 `ROOT` 可以注册 `"global"`。ROOT 身份只来自 `server.root_api_key`。 |
 | seed | str | 否 | `null` | 可选的确定性 API Key seed。传入后，key secret 为 `sha256(user_id + "\0" + seed)` |
 | user_config | object | 否 | `null` | 新用户的初始配置。支持 `add_targets.resource_uri`、`add_targets.skill_uri`、`memory_policy` 和 `privacy` |
 
 **说明：**
 - 在 `trusted` 模式下，只创建身份和角色，不生成个人密钥、密钥哈希或密钥索引；响应不包含 `user_key`，`seed` 不参与处理。
 - 省略 `seed` 时随机生成 API Key。运行确定性示例前，将 `OV_KEY_SEED` 设为安全生成的秘密值；Go 示例还需导入 `os`。不要使用短字符串或可预测内容作为 seed。
-- ADMIN 只能在自己所属的 account 中注册用户
+- ADMIN 只能在自己所属的账号中注册用户
 - `"global"` 仅用于创建。只有 ROOT 可以创建、销毁、轮换或修改 GLOBAL 身份的用户组；任何身份（包括 ROOT）都不能将现有角色与 GLOBAL 相互转换，需要销毁后重建。ADMIN 和 USER 可以在用户列表中感知 GLOBAL 身份的存在，但不会获得其凭据或管理入口。
 - 无法通过用户注册接口直接创建 `"root"` 角色
 - `user_config.add_targets.resource_uri` 必须是资源目录 URI：`viking://resources` 或 `viking://resources/...`、`viking://~/resources` 或 `viking://~/resources/...`、`viking://~/peers/{peer_id}/resources` 或 `viking://~/peers/{peer_id}/resources/...`。
@@ -1515,10 +1514,10 @@ result, err = client.AdminRegisterUserWithOptions(ctx, "acme", "bob-private", "u
 
 ##### 1. 用途与说明
 
-列出工作区中的活跃用户。正在删除中的用户不会返回。
+列出账号中的活跃用户。正在删除中的用户不会返回。
 
 **处理流程：**
-1. 验证请求者具有 ROOT 权限，或为本账户的 ADMIN/USER
+1. 验证请求者具有 ROOT 权限，或为本账号的 ADMIN/USER
 2. 调用 API Key Manager 获取活跃用户列表（按创建顺序排列）
 3. 应用可选的过滤条件（name、role）
 4. 应用可选的 `limit`/`page` 分页
@@ -1530,7 +1529,7 @@ result, err = client.AdminRegisterUserWithOptions(ctx, "acme", "bob-private", "u
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| account_id | str | 是 | - | 工作区 ID |
+| account_id | str | 是 | - | 账号 ID |
 | name | str | 否 | null | 按用户 ID 过滤（通配符 `*` 和 `?` 匹配） |
 | role | str | 否 | null | 按角色过滤 |
 | query | str | 否 | null | 仅 HTTP，按用户 ID 做不区分大小写的字面包含匹配 |
@@ -1541,8 +1540,8 @@ result, err = client.AdminRegisterUserWithOptions(ctx, "acme", "bob-private", "u
 
 **说明：**
 - 结果按创建顺序返回
-- ADMIN 和 USER 只能列出自己所属 account 中的用户。
-- ROOT 可通过 `api_key` 获取全部已存储的明文密钥。ADMIN 获取自身明文及他人的打码 `key_prefix`；GLOBAL 身份的凭据只由 ROOT 可见，ADMIN 只能看到 `api_key_available`，不返回 `api_key` 或 `key_prefix`。使用个人 API Key 认证的 USER 仅获取自身已存储密钥，其他行不包含 `api_key` 或 `key_prefix`。OAuth 等其他认证方式不授予 USER 查看已存储凭据的权限。自身匹配是严格匹配：列表 account、行内 user ID 以及三段式 key 内嵌的 account/user 段必须全部等于调用方认证身份；不匹配的 key 对 ADMIN 打码，对 USER 隐藏。
+- ADMIN 和 USER 只能列出自己所属账号中的用户。
+- ROOT 可通过 `api_key` 获取全部已存储的明文密钥。ADMIN 获取自身明文及他人的打码 `key_prefix`；GLOBAL 身份的凭据只由 ROOT 可见，ADMIN 只能看到 `api_key_available`，不返回 `api_key` 或 `key_prefix`。使用个人 API Key 认证的 USER 仅获取自身已存储密钥，其他行不包含 `api_key` 或 `key_prefix`。OAuth 等其他认证方式不授予 USER 查看已存储凭据的权限。自身匹配是严格匹配：列表所属账号、行内 user ID 以及三段式 key 内嵌的 account/user 段必须全部等于调用方认证身份；不匹配的 key 对 ADMIN 打码，对 USER 隐藏。
 - ADMIN 打码保留密钥前两段和 secret 的最后 4 个字符，secret 中其余每个字符均替换为 `*`；secret 不超过 4 个字符或密钥格式无效时完全隐藏。仅存哈希的凭据无法恢复明文，其已有前缀仅 ROOT/ADMIN 及凭据所属 USER 可见。
 - 打码在服务端执行，同时覆盖 HTTP 和 MCP 的 `list_users(include_credentials=true)`，因此 CLI/SDK 的 JSON 输出也受保护。客户端只能将 `key_prefix` 用于展示，切换身份时需要另行提供可用密钥。
 - `ov admin list-users` 默认还会在 CLI 侧对明文 `api_key` 行使用相同格式打码，table 和 JSON 输出保持一致，并在 stderr 打印提示。传入 `--reveal-api-keys` 可输出明文：ROOT 会显示全部密钥，ADMIN/USER 仍只能看到自身密钥；其他行对 ADMIN 打码，对 USER 完全隐藏密钥和前缀。该 flag 只影响 CLI 渲染，不改变服务端响应。table 输出会把服务端的 `api_key`（明文或 CLI 打码值）与 `key_prefix` 合并为同一个 `api_key` 列；JSON 输出保留服务端的字段名。
@@ -1627,11 +1626,11 @@ fmt.Println(users)
 
 ##### 1. 用途与说明
 
-从工作区中移除用户。用户 API Key 会立即失效，其拥有的数据清理异步执行。
+从账号中移除用户。用户 API Key 会立即失效，其拥有的数据清理异步执行。
 
 **处理流程：**
-1. 验证请求者具有 ROOT 权限，或为本账户的 ADMIN
-2. 写入删除 fence，并使用户 API Key 失效
+1. 验证请求者具有 ROOT 权限，或为本账号的 ADMIN
+2. 写入删除屏障，并使用户 API Key 失效
 3. 提交一个持久化清理任务，删除该用户拥有的数据
 4. 返回删除任务 ID
 
@@ -1641,12 +1640,12 @@ fmt.Println(users)
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| account_id | str | 是 | - | 工作区 ID |
+| account_id | str | 是 | - | 账号 ID |
 | user_id | str | 是 | - | 要移除的用户 ID |
 
 **说明：**
-- ADMIN 只能移除自己所属的 account 中的用户
-- 不能删除账户的最后一个 admin 用户
+- ADMIN 只能移除自己所属账号中的用户
+- 不能删除账号的最后一个 admin 用户
 - 删除开始后，用户 key 立即失效，list_users 不再返回该用户
 - 该用户拥有的 Compile 配置和运行历史也会被清理，适用于所有 `compile_store` provider
 - 向量删除以删除接口成功为准，不等待远程索引同步；Task 完成后，Count 或查询结果仍可能短暂滞后
@@ -1712,10 +1711,10 @@ fmt.Println(result["task_id"])
 
 ##### 1. 用途与说明
 
-在 USER 与 ADMIN 之间变更账户用户角色，支持提升和降级。该接口仅用于身份管理变更操作。ROOT 可以操作任意账户；ADMIN 只能操作自己的账户。
+在 USER 与 ADMIN 之间变更账号用户角色，支持提升和降级。该接口仅用于身份管理变更操作。ROOT 可以操作任意账号；ADMIN 只能操作自己的账号。
 
 **处理流程：**
-1. 验证请求者具有 ROOT 或 ADMIN 权限，并限制 ADMIN 只能操作自己的账户
+1. 验证请求者具有 ROOT 或 ADMIN 权限，并限制 ADMIN 只能操作自己的账号
 2. 调用 API Key Manager 更新用户角色
 3. 返回更新后的用户信息
 
@@ -1725,12 +1724,12 @@ fmt.Println(result["task_id"])
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| account_id | str | 是 | - | 工作区 ID |
+| account_id | str | 是 | - | 账号 ID |
 | user_id | str | 是 | - | 用户 ID |
 | role | str | 是 | - | 新角色："admin" 或 "user"，不区分大小写 |
 
 **说明：**
-- ROOT 和 ADMIN 可以将用户提升为 ADMIN 或降级为 USER；ADMIN 只能操作自己的账户
+- ROOT 和 ADMIN 可以将用户提升为 ADMIN 或降级为 USER；ADMIN 只能操作自己的账号
 - 该接口仅接受 "user" 和 "admin"；ROOT 身份只来自 `server.root_api_key`
 - 角色输入不区分大小写：`user`/`User`/`USER` 等价，`admin`/`Admin`/`ADMIN` 等价；存储值和响应值统一为小写。
 
@@ -1796,10 +1795,10 @@ fmt.Println(result["role"])
 
 ##### 1. 用途与说明
 
-生成并保存用户的 API Key。默认随机生成时，更新成功后旧 Key 失效。同一 account、user 和 seed 会生成相同的 Key；轮换密钥时应使用新 seed，或省略 seed。
+生成并保存用户的 API Key。默认随机生成时，更新成功后旧 Key 失效。同一账号、用户和 seed 会生成相同的 Key；轮换密钥时应使用新 seed，或省略 seed。
 
 **处理流程：**
-1. 验证请求者具有 ROOT 权限、为本账户的 ADMIN，或为使用个人 API Key 认证的目标 USER
+1. 验证请求者具有 ROOT 权限、为本账号的 ADMIN，或为使用个人 API Key 认证的目标 USER
 2. 调用 API Key Manager 重新生成用户密钥
 3. 随机生成或使用新 seed 时，旧密钥立即失效
 4. 返回新的用户密钥
@@ -1810,14 +1809,14 @@ fmt.Println(result["role"])
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| account_id | str | 是 | - | 工作区 ID |
+| account_id | str | 是 | - | 账号 ID |
 | user_id | str | 是 | - | 用户 ID |
 | seed | str | 否 | `null` | JSON request body 中可选的确定性 API Key seed。传入后，key secret 为 `sha256(user_id + "\0" + seed)` |
 
 **说明：**
 - `trusted` 模式下，ROOT/ADMIN 请求返回 HTTP 412（`FAILED_PRECONDITION`），USER 自助轮换返回 HTTP 403，均不生成或修改密钥。
-- ADMIN 只能为自己所属的 account 中的用户重新生成密钥
-- USER 仅能使用个人 API Key 认证，轮换本 account 下的自身密钥。OAuth、trusted、OIDC 和 LDAP 身份不能使用 USER 自助轮换。
+- ADMIN 只能为自己所属账号中的用户重新生成密钥
+- USER 仅能使用个人 API Key 认证，轮换本账号下的自身密钥。OAuth、trusted、OIDC 和 LDAP 身份不能使用 USER 自助轮换。
 - 随机生成或使用新 seed 时，旧密钥立即失效，需要更新使用该密钥的客户端
 - 省略 `seed` 时随机生成新密钥。确定性示例使用 `OV_KEY_SEED` 或 `OV_NEW_KEY_SEED`，运行前需将其设为安全生成的秘密值；Go 示例需导入 `os`。不要把示例变量名直接当作 seed。
 
@@ -1904,16 +1903,14 @@ curl -X POST http://localhost:1933/api/v1/admin/migrate \
 
 ---
 
-<a id="用户添加位置设置"></a>
-
 ### 完整示例
 
 #### 典型管理流程
 
-示例包含删除用户和工作区的步骤，只应在测试工作区完整执行；为真实用户开通账号时跳过删除步骤。
+示例包含删除用户和账号的步骤，只应在测试账号中完整执行；为真实用户开通账号时请跳过删除步骤。
 
 ```bash
-# 步骤 1：ROOT 创建工作区，指定 alice 为首个 admin（需要 --sudo）
+# 步骤 1：ROOT 创建账号，指定 alice 为首个 admin（需要 --sudo）
 ov --sudo admin create-account acme --admin alice
 # 返回 alice 的 user_key
 
@@ -1922,7 +1919,7 @@ ov --sudo admin create-account acme --admin alice
 ov admin register-user acme bob --role user
 # 返回 bob 的 user_key
 
-# 步骤 3：查看账户下所有用户
+# 步骤 3：查看账号下所有用户
 ov admin list-users acme
 
 # 步骤 4：ROOT 将 bob 提升为 admin（需要 --sudo）
@@ -1935,14 +1932,14 @@ ov admin regenerate-key acme bob
 # 步骤 6：移除用户
 ov admin remove-user acme bob
 
-# 步骤 7：删除整个工作区（需要 --sudo）
+# 步骤 7：删除整个账号（需要 --sudo）
 ov --sudo admin delete-account acme
 ```
 
 #### HTTP API 等效流程
 
 ```bash
-# 步骤 1：创建工作区
+# 步骤 1：创建账号
 curl -X POST http://localhost:1933/api/v1/admin/accounts \
   -H "Content-Type: application/json" \
   -H "X-API-Key: <root-key>" \
@@ -1973,12 +1970,10 @@ curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/users/bob/key \
 curl -X DELETE http://localhost:1933/api/v1/admin/accounts/acme/users/bob \
   -H "X-API-Key: <alice-key>"
 
-# 步骤 7：删除工作区
+# 步骤 7：删除账号
 curl -X DELETE http://localhost:1933/api/v1/admin/accounts/acme \
   -H "X-API-Key: <root-key>"
 ```
-
----
 
 ---
 
@@ -2275,7 +2270,7 @@ POST /api/v1/privacy-configs/seal
 | `result.texts[i].text` | 值已换成引用的文本 |
 | `result.texts[i].replaced[].start`、`end` | 原文中的 Unicode 码点偏移，`end` 不含 |
 | `result.texts[i].replaced[].reference` | 替换该片段的规范引用 |
-| `result.texts[i].replaced[].temporary` | 当且仅当引用位于 `auto` 分类时为 true，即该值尚未以正式名字保存。它只取决于返回的 `revision` 时刻的保险库内容，调用方可以按该 revision 缓存 |
+| `result.texts[i].replaced[].temporary` | 当且仅当引用位于 `auto` 分类时为 true，即该值尚未以正式名字保存。它只取决于返回的 `revision` 时刻的隐私配置内容，调用方可以按该 revision 缓存 |
 | `result.texts[i].replaced[].created` | 本次调用新登记的值，在请求内任何文本中的每次出现都为 true。它只是关于本次调用的统计，不要缓存它，也不要据此做决定 |
 
 **匹配哪些值**
@@ -2378,7 +2373,7 @@ curl "http://localhost:1933/api/v1/privacy-configs/tree?category=credential" \
 ```
 
 值为 `null` 或空字符串时，`configured` 为 false；其他值（包括 `false` 和 `0`）均为已配置。
-API 始终返回绑定当前 owner 的 reference。CLI 的表格输出仅在设置 `--references`
+API 始终返回绑定归属者的引用。CLI 的表格输出仅在设置 `--references`
 时展示引用；JSON 输出保留全部元数据。
 
 ---
@@ -2455,7 +2450,7 @@ curl -X GET "http://localhost:1933/api/v1/privacy-configs/skill/byted-viking-sea
 
 #### list_privacy_fields()
 
-列出当前生效字段的名称、配置状态和 owner-bound reference，不返回任何明文值。CLI 在 `reference` 或 `resolve` 的 category 形式省略字段时使用该接口：仅当 target 恰好有一个字段时自动推断；存在多个字段时列出可选项并要求显式指定。
+列出当前生效字段的名称、配置状态和绑定归属者的引用，不返回任何明文值。CLI 在 `reference` 或 `resolve` 的 category 形式省略字段时使用该接口：仅当 target 恰好有一个字段时自动推断；存在多个字段时列出可选项并要求显式指定。
 
 ```text
 GET /api/v1/privacy-configs/{category}/{target_key}/fields
@@ -2484,7 +2479,7 @@ GET /api/v1/privacy-configs/{category}/{target_key}/fields
 
 #### get_privacy_field()
 
-获取当前生效版本中的单个字段。默认只返回带 owner 的引用和配置状态，不返回实际值；`reveal=true` 是供立即使用场景显式读取单字段的接口。
+获取当前生效版本中的单个字段。默认只返回绑定归属者的引用和配置状态，不返回实际值；`reveal=true` 是供立即使用场景显式读取单字段的接口。
 
 **HTTP API**
 
@@ -2511,7 +2506,7 @@ GET /api/v1/privacy-configs/{category}/{target_key}/field?field={field}&reveal=f
 
 传入 `reveal=true` 时，响应额外包含该字段的 `value`。接口不会返回同一 target 的其他字段。target 或 field 不存在时返回 `NOT_FOUND`。
 
-也可以将 owner-bound reference 或字段 URI 传给统一解析接口：
+也可以将绑定归属者的引用或字段 URI 传给统一解析接口：
 
 ```text
 POST /api/v1/privacy-configs/resolve
@@ -2523,7 +2518,7 @@ POST /api/v1/privacy-configs/resolve
 
 字段 URI 支持 `viking://~/privacy/...#/values/...` 和显式 `viking://user/{user_id}/privacy/...#/values/...`。显式 owner 与当前身份不一致时返回 `PERMISSION_DENIED`。
 
-OpenViking 生成、保存和返回的 canonical reference 始终不带空格。解析器兼容双左花括号后和双右花括号前的空格或 Tab，例如 <code>&#123;&#123; ov_privacy:alice:... &#125;&#125;</code>，解析后仍规范化为 <code>&#123;&#123;ov_privacy:alice:...&#125;&#125;</code>；owner、URI 和路径字段内部不允许插入空白。
+OpenViking 生成、保存和返回的规范引用始终不带空格。解析器兼容双左花括号后和双右花括号前的空格或 Tab，例如 <code>&#123;&#123; ov_privacy:alice:... &#125;&#125;</code>，解析后仍规范化为 <code>&#123;&#123;ov_privacy:alice:...&#125;&#125;</code>；owner、URI 和路径字段内部不允许插入空白。
 
 ---
 
@@ -2595,7 +2590,7 @@ curl -X POST "http://localhost:1933/api/v1/privacy-configs/skill/byted-viking-se
 
 #### patch_privacy_config()
 
-在服务端 target 锁内将 `values` 合并到当前配置。target 不存在时以空对象为基础创建版本 1；target 已存在时保留未涉及的字段并创建新版本。读取、合并和写入在同一把锁内完成，并发更新不同字段不会因客户端 read-modify-write 丢失。
+在服务端 target 锁内将 `values` 合并到当前配置。target 不存在时以空对象为基础创建版本 1；target 已存在时保留未涉及的字段并创建新版本。读取、合并和写入在同一把锁内完成，并发更新不同字段不会因客户端读改写丢失。
 
 ```text
 PATCH /api/v1/privacy-configs/{category}/{target_key}
@@ -2647,7 +2642,7 @@ DELETE /api/v1/privacy-configs/{category}/{target_key}
 DELETE /api/v1/privacy-configs/{category}/{target_key}/field?field={field}
 ```
 
-target URI、字段 URI 和 owner-bound reference 也可以通过以下接口删除：
+target URI、字段 URI 和绑定归属者的引用也可以通过以下接口删除：
 
 ```text
 DELETE /api/v1/privacy-configs/selector
@@ -2784,7 +2779,7 @@ ov privacy tree --output json
 ov privacy get skill byted-viking-search-knowledgebase
 ov privacy skill byted-viking-search-knowledgebase
 
-# 默认只取得 owner 绑定引用，不返回实际值；仅有一个字段时可省略 field
+# 默认只取得绑定归属者的引用，不返回实际值；仅有一个字段时可省略 field
 ov privacy reference credential github-prod
 ov privacy reference credential github-prod api_key
 
@@ -2845,8 +2840,6 @@ ov privacy run --env GITHUB_TOKEN='{{ov_privacy:alice:viking://~/privacy/credent
 ```
 
 > 在上面的示例 3 和 4 中，敏感值最终都会进入 `curl` 的进程参数（示例 3 由 `ov privacy run` 替换参数中的引用，示例 4 由 `sh` 展开 `$GITHUB_TOKEN`），可能会被本机其他进程、其他容器或宿主机看到。因此，建议优先使用 `--env` / `--env-file` 让目标程序直接读取环境变量（如示例 1、2），也可以设置 `OPENVIKING_PRIVACY_RUN_STRICT=1` 禁止在 `ov privacy run` 的命令参数中使用引用。
-
----
 
 ---
 

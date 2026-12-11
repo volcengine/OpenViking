@@ -4,7 +4,7 @@ description: 使用 OVPack v3 导出与导入子目录或全账号数据、跨 O
 
 # OVPack 导入导出
 
-**OVPack**（v3）是 OpenViking 用于迁移或备份 `viking://` 内容树的可恢复归档格式。`.ovpack` ZIP 包包含业务文件、语义侧边文件（`.abstract.md`、`.overview.md`）、可迁移索引标量以及可选的稠密（dense）向量快照，并通过带校验和的 manifest 防止内容偏离。
+**OVPack**（v3）是 OpenViking 用于迁移或备份 `viking://` 内容树的可恢复归档格式。`.ovpack` ZIP 包包含业务文件、伴随语义文件（`.abstract.md`、`.overview.md`）、可迁移索引标量以及可选的稠密（dense）向量快照，并通过带校验和的 manifest 防止内容不一致或损坏。
 
 生产维护窗口停写、异步打包下载与隔离恢复演练步骤见[备份与恢复运维手册](../../operate/storage/backup-and-restore.md)；HTTP、Python 与 Go SDK 完整签名见[快照、OVPack 与 Assets API](../../reference/api/snapshots-and-ovpack.md)。
 
@@ -17,11 +17,11 @@ OVPack 导入导出要求服务端启用 API Key 认证（`server.auth_mode: "ap
 | 流程 | 允许调用方 | 范围 |
 | --- | --- | --- |
 | `export` / `import` | User 或 Admin（需源目录读权限、目标父目录写权限） | 单个包根：`viking://resources/...`、`viking://user/...` 或 `viking://agent/...` |
-| `backup` / `restore` | 仅 `ROOT` 或 `ADMIN`（按 account 隔离） | 组合打包：`viking://resources`、当前账号下所有 `viking://user/{user_id}`（含 sessions）及 `viking://agent` |
+| `backup` / `restore` | 仅 `ROOT` 或 `ADMIN`（按账号隔离） | 组合打包：`viking://resources`、当前账号下所有 `viking://user/{user_id}`（含 sessions）及 `viking://agent` |
 
 范围边界：
 - Session 随 `viking://user/{user_id}/sessions/{session_id}` 迁移（不支持 `viking://session/...` 别名），导入时仅恢复文件状态，不触发向量化。
-- 运行态内部文件（`temp`、`queue`、`upload`、锁文件、watch 控制文件、`.relations.json`）以及用户账号、API Key 注册表不在包内。用户文件（含可能存有外部凭证的 privacy 配置）**在包内**，请妥善保管归档。
+- 运行态内部文件（`temp`、`queue`、`upload`、锁文件、watch 控制文件、`.relations.json`）以及用户账号、API Key 注册表不在包内。用户文件（含可能存有外部凭据的 privacy 配置）**在包内**，请妥善保管归档。
 - 当前仅接受 **OVPack v3**；旧版无 manifest 包和 v2 包需先在可信旧环境导入后重新导出为 v3。
 - 主备存储从 V1 升级到 V2 前需停服所有实例并执行完整备份，导入开始后不支持原地回滚（见[存储与缓存](../../operate/storage/storage-and-cache.md)）。
 
@@ -113,7 +113,7 @@ ov import ./my-project.ovpack viking://resources/imported/ --vector-mode auto
 ov system consistency viking://resources/my-project
 ```
 
-## 全账号备份、多片分卷与下载限速
+## 全账号备份、分片打包与下载限速
 
 全量迁移不要用 `ov export viking://`，应使用 `ov backup` / `ov restore`（普通 `ov import` 会拒绝备份包）：
 
@@ -130,9 +130,9 @@ ov restore ./backups/openviking --on-conflict overwrite
 ```
 
 运维要点：
-- **下载限速**：`export` 与 `backup` 默认限速 **20 MB/s**（`1 MB = 1,000,000` 字节），传 `--max-download-mbps 0` 取消限速。该参数仅通过 CLI 控制，作用于单次操作的全部片与重试，主动限速等待不计入网络读超时。
+- **下载限速**：`export` 与 `backup` 默认限速 **20 MB/s**（`1 MB = 1,000,000` 字节），传 `--max-download-mbps 0` 取消限速。该参数仅通过 CLI 控制，作用于单次操作的所有分片与重试，主动限速等待不计入网络读超时。
 - **在线读取一致性**：`ov backup` 逐文件读取在线数据，不是原子时间点快照；要求严格一致时需在备份窗口暂停写入。
-- **向全新 API Key 目标恢复**：root key 不能直接调用租户 pack 接口。先用 `OPENVIKING_ROOT_API_KEY` 创建目标 account 及一个不在备份包中的管理员用户，将返回的 `user_key` 写入独立 CLI 配置，确认目标仅有初始空目录后执行 `ov restore --on-conflict overwrite`（因建 account 已生成空 scope 目录，`fail` 会拒绝新账号）。恢复完成后，再按相同 `user_id` 注册其余用户（目标会生成新 API Key，不恢复源 key）。
+- **恢复到全新的 API Key 认证服务**：Root Key 不能直接调用租户级 pack 接口。请先用 `OPENVIKING_ROOT_API_KEY` 创建目标账号以及一个不在备份包内的管理员用户，将返回的 `user_key` 写入独立 CLI 配置文件；确认目标账号只有初始空目录后，执行 `ov restore --on-conflict overwrite`（创建账号时会自动生成空的 scope 目录，因此默认的 `fail` 策略会拒绝恢复）。恢复完成后，再按相同 `user_id` 注册其余用户（目标服务会签发新的 API Key，不会复用源服务的密钥）。
 
 ```bash
 curl -f -X POST http://localhost:1933/api/v1/admin/accounts \

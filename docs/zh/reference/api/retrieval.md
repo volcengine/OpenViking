@@ -48,7 +48,7 @@ HTTP、SDK 和 MCP 的 `find` 或列表模式 `search` 传 `search_as_item=true`
 
 Item 模式下，每个 tag 可以命中正文的检索标签或本组 Item 根上的属性，多个 tag 同时满足才返回该 Item。根属性用写入时的 `key=value` 原文匹配。VikingDB 的纯过滤已支持根属性，向量和 BM25 的根属性匹配依赖平台分组支持。
 
-VikingDB 集合需按 `account_id` 分片，`uri` 为 path 类型。两个 Item 字段均为 `list<string>`，`item_uuids` 按 `uri` 以 `union` 模式继承，`item_attrs` 仅存根。首次以 Item 导入需用 `semantic_and_vectors` 构建 L0。显式传 `filter` 的 `item_attrs` 条件时，值用 `key=value`。VikingDB 检查候选记录，按根属性筛选时可能漏掉命中的 L2 文件。
+VikingDB 集合需按 `account_id` 分片，`uri` 为 path 类型。两个 Item 字段均为 `list<string>`，`item_uuids` 按 `uri` 以 `union` 模式继承，`item_attrs` 仅保存在根节点。首次以 Item 导入需用 `semantic_and_vectors` 构建 L0。显式传 `filter` 的 `item_attrs` 条件时，值用 `key=value`。VikingDB 检查候选记录，按根属性筛选时可能漏掉命中的 L2 文件。
 
 VikingDB 纯过滤 Item 检索会分页扫描所有匹配成员，`limit` 只限制最终返回的 Item 数。即使 `limit=1`，匹配成员跨越更多页时，请求数也会增加。
 
@@ -109,7 +109,7 @@ VikingDB 纯过滤 Item 检索会分页扫描所有匹配成员，`limit` 只限
 **目标解析说明**：
 - `target_uri` 为空时，非 ROOT 检索默认搜索当前用户根 `viking://user/{user}` 和公共 `viking://resources`。
 - 如需在文件系统和检索操作中把当前用户的 peer 集合过滤到某一个 peer，发送 `X-OpenViking-Actor-Peer: <peer_id>`，或用 SDK/CLI client 的 `actor_peer_id` 初始化。见 [多租户：Peer 集合过滤](../../concepts/multi-tenant-and-access.md)。
-- `viking://~/memories`、`viking://~/resources`、`viking://~/skills` 等家目录别名 target URI 会按认证请求身份展开为 canonical 路径。无 uid 的写法 `viking://user/memories`（以及 `resources`、`skills`、`peers`、`privacy`、`sessions` 的同类写法）会被拒绝，并提示改用 `viking://~/...`。
+- `viking://~/memories`、`viking://~/resources`、`viking://~/skills` 等个人目录别名 target URI 会按认证请求身份展开为规范路径。无 uid 的写法 `viking://user/memories`（以及 `resources`、`skills`、`peers`、`privacy`、`sessions` 的同类写法）会被拒绝，并提示改用 `viking://~/...`。
 
 **图片搜索说明**：
 - 图片查询会以图片向量作为 query，默认检索目标范围内的 L2 resource 叶子节点；结果不限于图片文件，图片与文本/图片资源的相似度由 multimodal embedding 模型决定。
@@ -624,7 +624,7 @@ Agent 插件每轮注入上下文时，过去需要按类型逐个检索、再�
 **处理流程**：
 1. **L1 查询理解**：可选，结合 Session 最近消息做有界意图扩展（最多 3 条查询，超时熔断，失败回退原查询）
 2. **L0 检索**：按 `quotas` 分桶独立检索，或不设配额时全域检索一次。命中使用与 `find()` 相同的向量分数；服务端开启 `retrieval.apply_rerank_to_context` 且 `rerank` 配置可用时，合并后的候选会在配额和预算之前用原始查询及其扩展查询统一重排一次（见下文）
-3. **L2 组装**：token 预算内填充档位（全员先落到各自类别的默认档，再用剩余预算按分数序加深），超限退档不截断
+3. **L2 组装**：在 token 预算内分配内容档位（先将所有条目设为各自类别的默认档，再按相关度从高到低利用剩余预算逐步展开更深层级），超出预算时降级档位而不截断正文
 4. **L3 重写**：可选，把组装结果压成带 URI 引用的 digest（超时熔断，失败仍返回未重写的 `rendered`；精确返回 `NO_RELEVANT_MEMORY` 时记为 `stats.rewrite="no_relevant"`，Coding Agent 客户端不会再回退注入 `rendered`）
 
 #### 2. 接口和参数说明
@@ -649,7 +649,7 @@ Agent 插件每轮注入上下文时，过去需要按类型逐个检索、再�
 | `quotas` | object | None | 各桶首轮条数上限，总和即候选上限；某个桶用不满的名额会让给其他桶剩余的最佳命中，`0` 表示关闭该桶。键取 `events`/`entities`/`preferences`/`experiences`/`resources`/`skills`。显式传入后忽略 `limit` |
 | `purpose` | `chat` \| `coding` | None | 按下表的分类配额启用六域分桶采样；仅在未显式传 `quotas` 时生效 |
 | `detail` | `abstract` \| `overview` \| `full` \| object | None | 为每条结果请求同一个起始档和最高档；请求档不可用或装不进预算时仍逐档退档而不截断。省略时按类别取默认档（见下）。也可传按类别的对象，如 `{"events":"overview","preferences":"abstract"}`，未列出的类别仍取默认档。`"auto"` 是已废弃的写法，等价于省略 |
-| `dedup_turns` | int | 0 | 跨轮冷却轮数，需要 `session_id`；账本存在 `{session_uri}/.recall_log.json` |
+| `dedup_turns` | int | 0 | 跨轮冷却轮数，需要 `session_id`；去重记录保存在 `{session_uri}/.recall_log.json` |
 | `exclude_uris` | string[] | [] | 无状态去重兜底，最多 200 条，与 `dedup_turns` 取并集。目录 URI 会排除整棵子树；只想排除已返回的目录节点本身时，回传它的 `.abstract.md` 和 `.overview.md` URI；`dedup_turns` 只冷却原样返回过的 URI |
 | `peer_scope` | `actor` \| `all` | `all` | `actor` 排除其他 peer，但仍保留全局、User 自有和当前 Actor Peer 内容 |
 | `other_peer_penalty` | number \| object | 按类型默认值 | 对其他 peer 结果施加的分数折损 |
@@ -674,7 +674,7 @@ Agent 插件每轮注入上下文时，过去需要按类型逐个检索、再�
   | `memories` | 摘要档 | 摘要档 | 四个具名类型之外的内置记忆类型——`cases`、`patterns`、`tools`、`trajectories`、技能使用记忆。只有 quota-free 检索会命中它们；它们没有自己的检索桶，`quotas` 不能指定，但 `detail` 和 `other_peer_penalty` 可以 |
   | 目录命中 | 概览档 | 概览档 | 目录条目读取 `.overview.md`，不展开整个子树。skill 包命中除外：它们归一到 `<包根>/SKILL.md`，按上面的文件档位处理 |
 
-- **Skill 包**：一个包的每个文件、每层目录各存一条向量记录，它们在配额生效之前先合并成一条——不管命中的是包里哪个文件，每个包只出一条 entry、只占一个名额。这条 entry 的 `uri` 是 `<包根>/SKILL.md`，和 `/skills/find` 返回的 `skill_md_uri` 是同一条路径，正文是包自己的摘要；包的摘要还没生成时退成裸 `uri`，不拿命中的那个文件的摘要顶替。因此 `dedup_turns` 是按包冷却的：某个包以摘要档或更深的档位注入过之后，冷却窗口内命中包里任何文件都会被排除
+- **Skill 包**：一个包的每个文件、每层目录各存一条向量记录，它们在配额生效之前先合并成一条——不管命中的是包里哪个文件，每个包只出一条 entry、只占一个名额。这条 entry 的 `uri` 是 `<包根>/SKILL.md`，和 `/skills/find` 返回的 `skill_md_uri` 是同一条路径，正文是包自己的摘要；包的摘要还没生成时退成裸 `uri`，不拿命中的那个文件的摘要替代。因此 `dedup_turns` 是按包冷却的：某个包以摘要档或更深的档位注入过之后，冷却窗口内命中包里任何文件都会被排除
 - **保底**：每条结果至少给出 `uri`。记忆类摘要缺失或超出单条上限时回落到概览档：写入侧把整篇正文存进了摘要标量，所以对记忆类别而言概览档在内容阶梯上位于摘要档*之下*，这次替换披露得更少。而 `resources` / `skills` 的摘要是语义处理生成的短摘要，同样的替换会去读调用方没有请求的正文，因此这两类直接退成裸 `uri`，不向上加深
 - **显式 `detail`**：把该档作为全部结果请求的起点和上限；装不下的条目仍逐档退档而不截断。上述记忆类概览档替换是实际档位唯一可能高于指定档的情况，且仅因为它比指定档携带的内容更少
 - **概览档按来源取骨架**：记忆文件取开头的 `# Summary` 段，代码文件取函数与类签名（复用 `code_outline`），长文档取标题树加首段
@@ -769,11 +769,11 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 | `entries[].text` | string | 该档位的正文；`uri` 档为空 |
 | `rendered` | string | 扁平 XML 上下文块，可直接注入；重写返回 `no_relevant` 时为空 |
 | `digest` | string | 重写成功时的摘要；失败或压缩器判定无相关记忆时为空字符串 |
-| `stats` | object | 预算用量、档位分布、扩展与重写状态（`off`、`ok`、`no_relevant`、`failed` 或 `timeout`）、去重账本状态；某个检索域失败时附带 `retrieval_errors`，用于区分「检索坏了」和「确实没有相关记忆」；请求应用了 context Rerank 时附带 `rerank` |
+| `stats` | object | 预算用量、档位分布、扩展与重写状态（`off`、`ok`、`no_relevant`、`failed` 或 `timeout`）、去重记录状态；某个检索域失败时附带 `retrieval_errors`，用于区分「检索坏了」和「确实没有相关记忆」；请求应用了 context Rerank 时附带 `rerank` |
 
 当 `stats.rewrite` 为 `no_relevant` 时，响应仍保留 `entries` 供检查，但 `digest` 和
 `rendered` 都为空字符串。这样即使客户端尚未识别新状态，也不会回退注入原文。本轮
-没有交付任何内容，因此这些 URI 也不会进入 `dedup_turns` 账本，之后真正相关的那一轮
+没有交付任何内容，因此这些 URI 也不会进入 `dedup_turns` 去重记录，之后真正相关的那一轮
 仍能召回它们。
 
 **校验规则**
@@ -826,7 +826,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 
 原生文件系统 grep 在 ACL 权限过滤前应用 `node_limit`，并返回布尔字段 `limit_reached`。该字段为 true 时，即使 `matches` 少于 `node_limit` 条或为空，结果仍可能不完整。该标记不保证还存在更多可见匹配；可提高 `node_limit` 或缩小范围、调整模式后重试。返回的匹配及其数量仍经过权限过滤。其他 grep 实现及旧版服务可能省略该字段；字段缺失不代表结果完整。
 
-grep 使用 BM25 召回文件再执行正则匹配时，候选返回数量达到本次请求的上限会返回 `candidate_limit_reached: true`。即使 `matches` 为空，仍可能有文件未进入正则扫描。可缩小 URI 范围或直接读取有希望的文件核验证据。
+grep 使用 BM25 召回文件再执行正则匹配时，候选返回数量达到本次请求的上限会返回 `candidate_limit_reached: true`。即使 `matches` 为空，仍可能有文件未进入正则扫描。可缩小 URI 范围或直接读取可能相关的文件进行核验。
 
 #### 3. 使用示例
 

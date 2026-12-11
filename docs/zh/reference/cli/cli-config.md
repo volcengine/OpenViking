@@ -87,7 +87,7 @@ description: ovcli.conf 文件查找顺序、ov config 多环境管理、凭据�
 
 - `ov config switch <name>` 会把 `ovcli.conf.<name>` 复制覆盖到**当前生效文件**（包括 `OPENVIKING_CLI_CONFIG_FILE` 指向的路径）。如需切换默认 `~/.openviking/ovcli.conf`，请先取消该环境变量。
 - 当 `OPENVIKING_CLI_CONFIG_FILE` 直接指向某个命名文件 `ovcli.conf.<name>` 时，该配置会显示为当前激活项，选中期间无法删除或重命名。
-- 编辑或重命名配置会保留 `plugin` 等额外顶层键；切换配置时，若新配置省略 `plugin`，则保留当前 active 文件中已有的 `plugin` 段；若新配置显式包含 `plugin`，则以新配置为准。
+- 编辑或重命名配置会保留 `plugin` 等额外顶层键；切换配置时，若新配置省略 `plugin`，则保留当前生效文件中已有的 `plugin` 段；若新配置显式包含 `plugin`，则以新配置为准。
 - 新的 `ov` 命令立即读取变更后的文件；已在运行的 Agent 记忆插件需重启后才会重新加载。
 
 ### 脚本化配置示例
@@ -133,7 +133,7 @@ printf '%s' "$MY_SECRET_KEY" | ov config add custom \
 | `X-OpenViking-Account` | `--account` 参数 → `ovcli.conf` `account` |
 | `X-OpenViking-User` | `--user` 参数 → `ovcli.conf` `user` |
 | `X-OpenViking-Actor-Peer` | `--actor-peer-id` 参数 → `ovcli.conf` `actor_peer_id` → 旧字段 `agent_id`（文件中不可同时配置两者） |
-| `X-Gateway-Token` | `ovcli.conf` `gateway_token` → `ovcli.conf` `extra_headers["X-Gateway-Token"]`（大小写不敏感；会从常规附加头中剥离，专用于网关挑战重试） |
+| `X-Gateway-Token` | `ovcli.conf` `gateway_token` → `ovcli.conf` `extra_headers["X-Gateway-Token"]`（大小写不敏感；会从常规附加头中剥离，专用于网关鉴权挑战重试） |
 | 输出格式 | `-o` / `--output` 参数 → `ovcli.conf` `output` → `"table"` |
 | 性能分析 / 上传交互 | `--profile`、`--progress` / `--no-progress`、`-v` / `--verbose` → `ovcli.conf` 对应布尔项 |
 | 上传过滤（`add-resource`） | 命令行 `--ignore-dirs`、`--include`、`--exclude` 与 `ovcli.conf` `upload.*` 及 `.gitignore` **累加合并** |
@@ -161,7 +161,7 @@ printf '%s' "$MY_SECRET_KEY" | ov config add custom \
 | `VIKINGBOT_API_KEY` | `ov chat` | `ov chat` 可选 API Key 覆盖 |
 | `OPENVIKING_API_KEY`（或自定义 `<ENV>`） | Agent 插件、SDK 脚本、`ov config add/edit --api-key-env` | 普通 `ov` 命令不会隐式读取该变量；可通过 `--api-key-env OPENVIKING_API_KEY` 写入配置，或直接供记忆插件使用 |
 
-## 相关页面
+## 相关文档
 
 - [`ov` CLI 命令参考](./ov.md)
 - [客户端配置（`ovcli.conf`）](../config/client.md)

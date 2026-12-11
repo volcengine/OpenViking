@@ -24,7 +24,7 @@ description: 选择部署路径、核对部署前检查单，并通过 Python、
 | 项目 | 部署前应明确的内容 | 参考 |
 | --- | --- | --- |
 | 工作负载 | 文档规模、向量维度、并发量、导入频率与保留周期 | [监控与排障](../observability/monitoring.md) |
-| 模型服务 | Provider、模型名、API Base、密钥、输出维度、限流、超时及运行网络连通性 | [服务端配置](../../reference/config/server.md) |
+| 模型服务 | 模型提供方、模型名、API Base、密钥、输出维度、限流、超时及运行网络连通性 | [服务端配置](../../reference/config/server.md) |
 | 存储 | 持久化 workspace 路径、容量、权限、备份目标与恢复流程 | [架构设计](../../concepts/architecture.md)、[备份与恢复](../storage/backup-and-restore.md) |
 | 网络与身份 | 客户端入口、TLS、DNS、反向代理、Root 与业务用户 API Key | [身份认证](../security/authentication.md)、[加密与公网访问](../security/encryption-and-proxy.md) |
 | 运维分工 | 告警接收、升级变更、凭据轮换与故障恢复负责人 | [监控与排障](../observability/monitoring.md)、[升级与迁移](upgrade.md) |
@@ -33,7 +33,7 @@ description: 选择部署路径、核对部署前检查单，并通过 Python、
 
 - Embedding 模型必须返回固定维度的稠密向量。核对模型实际输出、`embedding.dense.dimension` 和向量库维度完全一致。
 - 确认 `api_base` 是否包含 `/v1` 或 `/api/v3`。文本与多模态 Embedding 的路径和请求体可能不同，不能仅凭“OpenAI 兼容”判断可用。
-- VLM / LLM 负责内容理解、摘要和记忆抽取。图片任务需验证图片输入，启用工具调用的 Agent 需验证 tool calls。
+- VLM / LLM 负责内容理解、摘要和记忆提取。图片任务需验证图片输入，启用工具调用的 Agent 需验证 tool calls。
 - 从实际服务端或 Pod 网络验证鉴权、DNS、TLS 证书与超时；本机能通不代表运行环境能通。
 - 更换 Embedding 模型会改变向量语义（即使维度相同），切换存量数据集前必须规划索引重建。
 
@@ -41,7 +41,7 @@ description: 选择部署路径、核对部署前检查单，并通过 Python、
 
 ## 快速开始
 
-先按[快速开始](../../getting-started/quickstart.md)安装服务端。Python 3.14 下使用火山引擎 Ark 时，上游 SDK 可能打印 Pydantic V1 兼容性警告，可改用 Python 3.13 避免。
+先按[快速开始](../../getting-started/quickstart.md)安装服务端。Python 3.14 下使用火山方舟时，上游 SDK 可能打印 Pydantic V1 兼容性警告，可改用 Python 3.13 避免。
 
 ```bash
 # 交互式创建或刷新 ~/.openviking/ov.conf
@@ -72,7 +72,7 @@ ov health
 
 ### 最小服务端配置片段
 
-将以下监听、鉴权与本地嵌入存储配置合并到你的 `ov.conf`（需保留 VLM 与 Embedding 配置）。全量字段与环境变量覆盖见[服务端配置](../../reference/config/server.md)，客户端 `ovcli.conf` 见[客户端配置](../../reference/config/client.md)。
+将以下监听、鉴权与本地嵌入式存储配置合并到你的 `ov.conf`（需保留 VLM 与 Embedding 配置）。全量字段与环境变量覆盖见[服务端配置](../../reference/config/server.md)，客户端 `ovcli.conf` 见[客户端配置](../../reference/config/client.md)。
 
 ```json
 {
@@ -178,7 +178,7 @@ docker build --build-arg OPENVIKING_VERSION=0.4.9 -t openviking:latest .
   ```
 - **交互式初始化：** 在容器等待期间执行 `docker exec -it openviking openviking-server init`，写完配置后 entrypoint 自动继续启动。
 
-### Docker Compose
+### 使用 Docker Compose
 
 使用仓库根目录的 `docker-compose.yml`：
 
@@ -189,7 +189,7 @@ docker compose up -d
 启动后可访问：
 - API 服务：`http://localhost:1933`
 - Web Studio：`http://localhost:1933/studio`
-- 历史 Caddy 入口：`http://localhost:1934`（全部转发至 `1933`）
+- 旧版 Caddy 入口：`http://localhost:1934`（全部转发至 `1933`）
 - 内嵌 Gateway（启用时）：`http://localhost:1933/gateway/v1`（见[网关运维](../../guides/gateway/operations.md)）
 
 ### 部署到 Railway
@@ -206,7 +206,7 @@ Railway 模板拉取 `ghcr.io/volcengine/openviking:latest`（端口 `1933`，�
 
 ## Kubernetes + Helm（开源版）
 
-开源 Helm Chart 位于 `deploy/helm/openviking/`（与企业私有交付的 `ovadmin`/Operator 流程相互独立）。参数详见 [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md)，火山引擎 TOS + VikingDB + 方舟云上部署示例见 [Cloud Deployment Guide](https://github.com/volcengine/OpenViking/blob/main/examples/cloud/GUIDE.md)。
+开源 Helm Chart 位于 `deploy/helm/openviking/`（与企业私有交付的 `ovadmin`/Operator 流程相互独立）。参数详见 [Helm README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md)，火山引擎 TOS + VikingDB + 火山方舟云上部署示例见[云上部署示例指南](https://github.com/volcengine/OpenViking/blob/main/examples/cloud/GUIDE.md)。
 
 ```bash
 helm install openviking ./deploy/helm/openviking \
@@ -217,7 +217,7 @@ helm install openviking ./deploy/helm/openviking \
 
 ## 服务角色、启停生命周期与多实例部署
 
-### 可组合服务角色
+### 按角色拆分服务
 
 `server.roles` 支持 `api`、`queue_worker`、`scheduler` 的任意非空组合（默认全部启用），可通过 `--roles` 覆盖：
 
@@ -231,27 +231,27 @@ openviking-server --config ov.conf --roles scheduler
 | --- | --- |
 | `api` | 业务 HTTP 与 MCP 路由；按配置启用 Studio、OAuth、Gateway |
 | `queue_worker` | 异步队列任务消费与到期清理 |
-| `scheduler` | Watch、Compile、Session idle、归档规则清理扫描与到期任务发布 |
+| `scheduler` | Watch、Compile、会话空闲检查、规则清理扫描与到期任务发布 |
 
 角色组合约束：
 
 - 所有节点均注册 `/health`、`/ready`、需鉴权的 `/api/v1/system/status`、`/api/v1/system/wait`、`/api/v1/system/consistency` 及按配置开启的 `/metrics`。其他路由、MCP 和 `--with-bot` 均要求包含 `api`。
-- 启用 OAuth 或内嵌 Gateway（`gateway.enabled: true`）时，要求所有角色同进程运行，以保证 Account/User 删除完整。
+- 启用 OAuth 或内嵌 Gateway（`gateway.enabled: true`）时，要求所有角色同进程运行，以保证账号与用户删除时状态清理完整。
 - 使用内置 VikingBot 执行 Skill Compile 时，要求 `api` 与 `queue_worker` 同进程运行；拆分部署时，两侧均需配置 `compile_api.base_url` 指向共享 Compile Runtime。
-- 含 `scheduler` 且启用 Redis 到期能力时，父进程默认托管独立 Expiry publisher；设 `expiry.publisher_separate_process=false` 可改为进程内运行。
+- 包含 `scheduler` 且启用 Redis 过期调度时，父进程默认托管独立的到期发布进程（Expiry publisher）；设置 `expiry.publisher_separate_process=false` 可改为进程内运行。
 - Scheduler 按模块独立协调，不设跨模块的单一全局 leader。
 
-### 启停与嵌入 Core 生命周期
+### 启停与嵌入式 Core 生命周期
 
-启动时依次准备存储与账户能力、恢复挂起任务、再激活角色。收到 `SIGINT` / `SIGTERM` 后，先停止生产者、排空消费者和写入，再关闭依赖；若排空失败则保留依赖，退出脚本须等待清理完成。
+启动时依次准备存储与账号能力、恢复挂起任务、再激活角色。收到 `SIGINT` / `SIGTERM` 后，先停止生产者、排空消费者和写入，再关闭依赖；若排空失败则保留依赖，退出脚本须等待清理完成。
 
-嵌入 Core 遵循 `initialize()` → 依赖接线 → `recover()` → `start_background()`；`create_app(service=...)` 接收未启动的服务实例，存储由调用方管理，同一服务仅支持一次宿主 lifespan 且启动与关闭必须在同一 task 内完成。
+嵌入式 Core 集成遵循 `initialize()` → 依赖装配 → `recover()` → `start_background()` 的启动顺序；`create_app(service=...)` 接收尚未启动的服务实例，底层存储由调用方自行管理。同一服务实例仅支持绑定一次宿主应用的生命周期（lifespan），且启动与关闭必须在同一个异步任务（task）内完成。
 
 ### 多实例部署注意事项
 
 - **本地向量后端（`local`、`cuvs`）** 默认通过操作系统文件锁（`.openviking.lock`）独占 `storage.workspace`。退出后锁文件仍留在磁盘上，切勿手动删除运行中服务的锁文件。把本地向量库放到 NAS 上并不能实现多进程并发安全，`storage.skip_process_lock` 也只是关闭启动保护。从旧版 `.openviking.pid` 升级时，必须先停止所有旧进程。
 - **远程向量后端（`http`、`volcengine`、`vikingdb`、`pgvector`）** 不申请 workspace 锁，支持多副本共享部署。
-- 多实例部署时，将 `server.temp_upload.default_mode` 设为 `"shared"`，使用共享向量后端（见[向量后端](../storage/vector-backends.md)），并为各实例的 QueueFS 和 usage audit 指定本地独立 SQLite 路径（或改用 [PostgreSQL QueueFS](../storage/storage-and-cache.md) 及[服务端配置](../../reference/config/server.md)中的 PostgreSQL PathLock）：
+- 多实例部署时，将 `server.temp_upload.default_mode` 设为 `"shared"`，使用共享向量后端（见[向量后端](../storage/vector-backends.md)），并为各实例的 QueueFS 和用量审计（`usage_audit`）指定本地独立 SQLite 路径（或改用 [PostgreSQL QueueFS](../storage/storage-and-cache.md) 及[服务端配置](../../reference/config/server.md)中的 PostgreSQL PathLock）：
 
 ```json
 {

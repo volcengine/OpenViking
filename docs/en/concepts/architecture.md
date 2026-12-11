@@ -140,7 +140,7 @@ Supported vector backends include `local` (local persistence), `http` (remote ve
 | Topic | What It Covers |
 | --- | --- |
 | [Context Model](context-model.md) | Context types (Resource, Memory, Skill, Rule) and L0/L1/L2 layers |
-| [Viking URI](viking-uri.md) | URI addressing, scopes (`resources`, `user`, `agent`, `session`, `temp`), and resolution |
+| [Viking URI](viking-uri.md) | URI addressing, scopes (`resources`, `user`, `agent`, and internal scopes), and resolution |
 | [Extraction & Retrieval](extraction-and-retrieval.md) | Parsing pipeline, async semantic queue, `find` vs. `search`, and directory-scoped retrieval |
 | [Sessions & Memory](sessions-and-memory.md) | Session lifecycle, archiving, and structured memory extraction/deduplication |
 | [Reliability & Recovery](reliability.md) | Path locks, crash recovery, queue states, and task completion semantics |

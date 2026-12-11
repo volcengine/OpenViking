@@ -18,15 +18,15 @@ description: 使用 ovadmin 与 Operator 在自有 Kubernetes 集群中部署、
 | --- | --- | --- |
 | OS / CPU | Linux，默认 `x86_64` | `arm64` 需配套镜像与二进制 |
 | Kubernetes | 1.24+ | 实际版本、CRD、CNI、CSI 与 RBAC |
-| Helm / kubectl | Helm 3.x（不支持 Helm 4）；`kubectl` 与集群相差不超过 1 个 minor | 部署机本地工具版本 |
+| Helm / kubectl | Helm 3.x（不支持 Helm 4）；`kubectl` 与集群相差不超过 1 个次版本号（minor） | 部署机本地工具版本 |
 | Profile | `standalone` 用于演示/复现；`cluster` 用于集群验收 | 核对副本数、调度和故障恢复 |
-| 交付组合 | `ovadmin`、VikingDB、OpenViking runtime、Operator 属于同一交付套 | 记录 `ovadmin version --output json`；包版本号 ≠ runtime 版本号 |
+| 交付组合 | `ovadmin`、VikingDB、OpenViking runtime、Operator 属于同一交付组合 | 记录 `ovadmin version --output json`；包版本号 ≠ runtime 版本号 |
 
 随包 `cluster` 规划参考为至少 3 台节点（每台 32 核、256 GiB 内存、2 TiB 本地盘），仅作为评估或 POC 起点，既非开源 OpenViking 的最低要求，也不构成容量承诺。`cluster` 默认资源按大规格节点生成（例如 `viking` 默认 2 副本 × 16 CPU / 128 GiB），部署前须将 `vdb.yaml` 中所有组件的 `replicas × requests` 汇总并与节点池可分配容量对比——`setup apply --dry-run` 不校验集群容量。OpenViking workspace 默认 requests/limits 均为 2 CPU / 4 GiB。
 
 ### 集群独占与外部依赖
 
-- **单集群独占：** CRD 为集群级资源，VikingDB Operator 监听所有 namespace，授权 webhook 名称固定为 `vikingdb-license-guard.openviking.ai`，授权固定位于 `viking-system`。多套环境必须使用独立集群。
+- **单集群独占：** CRD 为集群级资源，VikingDB Operator 监听所有 namespace，License 校验 webhook 名称固定为 `vikingdb-license-guard.openviking.ai`，License 资源固定位于 `viking-system`。多套环境必须使用独立集群。
 - **共享集群影响：** `managed-workload.openviking.ai` 会校验集群内**所有**带 `app.kubernetes.io/managed-by=Helm` 标签的 Deployment、StatefulSet、Job 的更新与删除（`failurePolicy: Fail`）。VikingDB Operator 不可用时，集群内其他 Helm 应用的升级与删除也会被拒绝。
 - **外部基础组件（`cluster` profile）：**
 
@@ -128,7 +128,7 @@ ovadmin -c "${CONFIG_DIR}/ovadmin.conf" check
 ovadmin -c "${CONFIG_DIR}/ovadmin.conf" init secret --all-namespaces
 ```
 
-## 3. 部署 VikingDB 与激活授权
+## 3. 部署 VikingDB 与激活 License
 
 ```bash
 ovadmin -c "${CONFIG_DIR}/ovadmin.conf" setup apply \
@@ -138,17 +138,17 @@ ovadmin -c "${CONFIG_DIR}/ovadmin.conf" setup apply \
   --module vikingdb --dir "${CONFIG_DIR}" --yes
 ```
 
-启用授权时，首次 apply 会创建 `VikingDbCluster` 并可能因等待授权 Active 而退出。待 Operator 完成首次状态同步后，按离线或在线方式二选一激活（不可混用），再以相同配置重跑 `setup apply`：
+启用 License 时，首次 apply 会创建 `VikingDbCluster`，并可能因等待 License 进入 Active 状态而退出。待 Operator 完成首次状态同步后，按离线或在线方式二选一激活 License（不可混用），再以相同配置重跑 `setup apply`：
 
 ```bash
-# 方式 A：离线授权（.vlic 必须由当前集群 fingerprint.json 签发）
+# 方式 A：离线 License（.vlic 必须由当前集群 fingerprint.json 签发）
 ovadmin -c "${CONFIG_DIR}/ovadmin.conf" license fingerprint \
   --system-namespace viking-system --out fingerprint.json
 ovadmin -c "${CONFIG_DIR}/ovadmin.conf" license import \
   --system-namespace viking-system --file '<license.vlic>'
 ovadmin -c "${CONFIG_DIR}/ovadmin.conf" license status
 
-# 方式 B：在线授权（一次性激活码，切勿写入文件或日志）
+# 方式 B：在线 License（一次性激活码，切勿写入文件或日志）
 ovadmin -c "${CONFIG_DIR}/ovadmin.conf" license activate \
   --system-namespace viking-system \
   --code '<activation-code>' \
@@ -157,9 +157,9 @@ ovadmin -c "${CONFIG_DIR}/ovadmin.conf" license activate \
 ovadmin -c "${CONFIG_DIR}/ovadmin.conf" license status vikingdb
 ```
 
-等待授权期间 CR 原因文案固定为 `provide offline .vlic via import secret`（在线授权同理）。在线激活后，Operator 通过 `viking-system/viking-license-renewal` 自动处理续期与遥测。
+等待 License 激活期间，CR 的 `reason` 字段固定显示为 `provide offline .vlic via import secret`（在线 License 同样如此）。在线激活后，Operator 通过 `viking-system/viking-license-renewal` 自动处理续期与遥测。
 
-确认 VikingDB Ready 并通过 P0 冒烟（会写入测试对象）：
+确认 VikingDB 已就绪（Ready）并通过 P0 冒烟测试（会写入测试对象）：
 
 ```bash
 ovadmin -c "${CONFIG_DIR}/ovadmin.conf" cluster get vikingdb
@@ -242,8 +242,8 @@ ov admin register-user default '<user-id>' --sudo
 全部满足后方可视为部署完成：
 - 所有节点 `Ready`，无业务 Pod 处于 `Pending`、`ImagePullBackOff` 或持续重启。
 - `check-registry` 无缺失镜像，运行版本与交付清单一致。
-- `VikingDbCluster`（及 `OpenVikingWorkspace`）当前 generation 为 `Ready`。
-- 启用授权时，`license status vikingdb` 为 `Active`，业务 namespace 存在 `viking-license-verdict` Secret。
+- `VikingDbCluster`（及 `OpenVikingWorkspace`）当前版本（generation）均处于 Ready 状态。
+- 启用 License 时，`license status vikingdb` 为 `Active`，业务 namespace 存在 `viking-license-verdict` Secret。
 - `doctor`、VikingDB P0 与 OpenViking P0 均通过，业务客户端可通过实际入口完成鉴权、导入、读取与检索。
 
 ## 配置更新与升级
@@ -258,10 +258,10 @@ ov admin register-user default '<user-id>' --sudo
 ### 升级步骤
 
 1. **记录基线：** 保存配置目录、`ovadmin version --output json`、`ovadmin version --cluster`、CR 状态、workspace 清单与 License 状态，先修复异常项。
-2. **确认备份与恢复：** 备份 workspace 数据、外部数据库/HDFS、配置、密钥与授权文件。[快照](../../guides/features/snapshots.md)不能代替外部基础设施备份。
+2. **确认备份与恢复：** 备份 workspace 数据、外部数据库/HDFS、配置、密钥与 License 文件。[快照](../../guides/features/snapshots.md)不能代替外部基础设施备份。
 3. **在新目录生成候选配置：** 用新版 `ovadmin init config` 生成到新目录，迁入 namespace、Registry、Secret、StorageClass、调度与已验收的资源规格（勿退回 2 CPU / 4 GiB 默认值，也勿跨交付组合混搭镜像）。
 4. **预览、执行与验收：** 执行 `check` 与 `setup apply --dry-run`，按随包 `viking-docs/Viking升级说明.md` 顺序升级，完成后重复 CR Ready、License、`doctor` 与 P0 验收。
-5. **回滚原则：** 升级失败立即中止并保留现场事件。**镜像降级不保证数据兼容**，必要时结合数据备份恢复，切勿绕开 Operator 手动修改受管子资源。
+5. **回滚原则：** 升级失败立即中止并保留故障现场与集群事件。**镜像降级不保证数据兼容**，必要时结合数据备份恢复，切勿绕开 Operator 手动修改受管子资源。
 
 ## 常见故障排查
 
@@ -283,11 +283,11 @@ kubectl -n vikingdb get events --sort-by=.lastTimestamp
 | Pod 或 PVC `Pending` | 节点标签、污点、资源 requests、StorageClass、RBAC | 根据事件区分调度与存储问题，勿盲目删 PVC |
 | `tbase-api` / `tbase-scan` `Pending` | 节点污点（`spec.tbase` 不渲染 `tolerations`） | 用 `spec.tbase.nodeSelector` 调度至无污点节点 |
 | `namespaces "viking-infra" not found` | `spec.observability.oneAgent.enabled` | 未安装配套观测栈时设为 `false` |
-| License 非 Active / `checksum mismatch` | fingerprint 一致性、`.vlic` 未改动、有效期、集群到授权端网络 | 用本集群 fingerprint 重新签发 `.vlic`；在线模式可执行 `license renew <集群名> --yes` |
+| License 非 Active / `checksum mismatch` | fingerprint 一致性、`.vlic` 未改动、有效期、集群到 License 服务端的网络 | 用本集群 fingerprint 重新签发 `.vlic`；在线模式可执行 `license renew <集群名> --yes` |
 | VikingDB Ready 但索引停在 `INIT`（`VectorDBReady=False`） | fermat `/var/log/tiger/hdfs_upload.log` 中 `Permission denied: user=root` | 给 `root` 授予 HDFS `/home/vikingdb_data` 写权限 |
 | 修改 Deployment 被 webhook 拒绝 | 是否直接编辑了受管工作负载 | 改 `vdb.yaml` 并执行 `setup apply --module vikingdb` |
 | `open /tmp/openviking-operator-install.yaml: permission denied` | 宿主机 `/tmp` 残留其他用户的同名文件 | 指定 `TMPDIR=<自有目录>` 重新执行 |
 | Root Key 数据访问失败 | 密钥类型 | 改用 User/Admin Key |
 | 修改模型配置未生效 | 是否改在源模板并重启 | 修改模板后执行 `workspace restart` |
 
-向支持人员反馈时，提供交付版本、时间点、CR 条件、事件、`doctor`/P0 失败阶段及脱敏配置差异，切勿附带 kubeconfig 凭据、API Key、License 文件、原始 Secret 或带签名下载链接。VictoriaMetrics / Grafana 监控栈需按交付方案单独准备，离线授权环境需按策略安排续期与遥测回传。
+向支持人员反馈时，提供交付版本、时间点、CR 条件、事件、`doctor`/P0 失败阶段及脱敏配置差异，切勿附带 kubeconfig 凭据、API Key、License 文件、原始 Secret 或带签名下载链接。VictoriaMetrics / Grafana 监控栈需按交付方案单独准备，离线 License 环境需按策略安排续期与遥测回传。

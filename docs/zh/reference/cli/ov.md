@@ -137,7 +137,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 | `ov session add-message` | `ov session add-message <session-id> --role <role> --content <text> [--peer-id <id>]` | 追加单条消息 |
 | `ov session add-messages` | `ov session add-messages <session-id> <messages-json>` | 批量追加 `{"role","content"}` JSON 数组 |
 | `ov session config set` | `ov session config set <session-id> [--event-tags k=v,... \| --no-event-tags] [--auto-commit-policy-json <json> \| --no-auto-commit]` | 更新可变会话配置 |
-| `ov session commit` | `ov session commit <session-id> [--event-tags k=v,... \| --no-event-tags]` | 归档消息并触发长期记忆抽取 |
+| `ov session commit` | `ov session commit <session-id> [--event-tags k=v,... \| --no-event-tags]` | 归档消息并触发长期记忆提取 |
 | `ov session delete` | `ov session delete <session-id>` | 删除会话 |
 | `ov add-memory` | `ov add-memory <content>` | 一次性创建会话、写入消息并提交（支持纯文本、单条 JSON 消息对象或消息数组） |
 
@@ -188,13 +188,13 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 
 | 命令 | 语法与主要选项 | 用途 |
 |---|---|---|
-| `ov snapshot commit` | `ov snapshot commit -m <msg> [--paths <uri,...>] [--branch main] [--author-name <name>] [--author-email <email>]` | 创建快照提交（USER/ADMIN 必须传 `--paths`；仅本地 ROOT 可省略以提交整账户树） |
+| `ov snapshot commit` | `ov snapshot commit -m <msg> [--paths <uri,...>] [--branch main] [--author-name <name>] [--author-email <email>]` | 创建快照提交（USER/ADMIN 必须传 `--paths`；仅本地 ROOT 可省略以提交整账号目录树） |
 | `ov snapshot restore` | `ov snapshot restore <source-commit> [project-dir] [--file <uri> [--current-commit-id <oid>]] [--branch main] [--dry-run] [-m <msg>] [--author-name <name>] [--author-email <email>]` | 恢复单文件（`--file` 需 40 位完整提交 ID）、目录或整棵树 |
 | `ov snapshot show` | `ov snapshot show <ref> [--path <uri>] [--out-file <file>]` | 查看提交元信息或导出单个文件快照 |
 | `ov snapshot log` | `ov snapshot log [--branch main] [--limit 20] [--offset 0] [--paths <uri,...>]` | 按时间倒序查看提交历史 |
 | `ov snapshot diff` | `ov snapshot diff <uri> [--from <ref>] --to <ref>` | 对比单文件在两个快照间的差异 |
 | `ov snapshot diff-paths` | `ov snapshot diff-paths --paths <dir-uri,...> [--from <ref>] --to <ref> [--offset 0] [--limit 100]` | 列出目录下两快照间变更的源文件（`limit` `1`–`1000`） |
-| `ov snapshot ignore-get` / `ignore-set` / `ignore-delete` | `ov snapshot ignore-get`<br>`ov snapshot ignore-set (--content <text> \| --file <path>)`<br>`ov snapshot ignore-delete` | 管理账户 `.ovgitignore` 规则 |
+| `ov snapshot ignore-get` / `ignore-set` / `ignore-delete` | `ov snapshot ignore-get`<br>`ov snapshot ignore-set (--content <text> \| --file <path>)`<br>`ov snapshot ignore-delete` | 管理账号 `.ovgitignore` 规则 |
 
 ### `ov export`、`ov backup`、`ov import` 与 `ov restore`
 
@@ -239,16 +239,16 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 | `ov privacy tree` | `ov privacy tree [--category <cat>] [--references]` | 树形展示当前目标与字段名（不暴露值） |
 | `ov privacy get` | `ov privacy get <category> <target-key>` | 查看当前生效目标元数据 |
 | `ov privacy reference` | `ov privacy reference <category> <target-key> [field]` | 输出绑定归属者的 <code v-pre>{{ov_privacy:...}}</code> 引用（不暴露值） |
-| `ov privacy resolve` | `ov privacy resolve (<reference\|uri> \| <category> <target-key> <field>)` | 解出单个生效字段的真实值供即时使用 |
-| `ov privacy run` | `ov privacy run [--env NAME=ref]... [--env-file <path>]... -- <command> [args...]` | 解析 <code v-pre>{{ov_privacy:...}}</code> 注入子进程并遮蔽 stdout/stderr（设 `OPENVIKING_PRIVACY_RUN_STRICT=1` 禁用参数展开） |
+| `ov privacy resolve` | `ov privacy resolve (<reference\|uri> \| <category> <target-key> <field>)` | 解析并返回单个生效字段的值供即时使用 |
+| `ov privacy run` | `ov privacy run [--env NAME=ref]... [--env-file <path>]... -- <command> [args...]` | 解析 <code v-pre>{{ov_privacy:...}}</code> 注入子进程并脱敏 stdout/stderr（设 `OPENVIKING_PRIVACY_RUN_STRICT=1` 禁用参数展开） |
 | `ov privacy upsert` | `ov privacy upsert <category> <target-key> (--values-json <json> \| --values-file <path> \| --field k=v...) [--change-reason <text>] [--labels-json <json>]` | 新增或更新带版本的隐私目标（`--key` 为 `--field` 兼容别名） |
 | `ov privacy versions` / `version` / `activate` | `ov privacy versions <cat> <key>`<br>`ov privacy version\|activate <cat> <key> <ver>` | 列出版本、查看指定版本或激活历史版本 |
-| `ov privacy delete` | `ov privacy delete (<ref\|uri> \| <cat> <key> [field]) [--yes]` | 删除目标或停用单个活跃字段 |
+| `ov privacy delete` | `ov privacy delete (<ref\|uri> \| <cat> <key> [field]) [--yes]` | 删除目标或删除单个当前生效字段 |
 | `ov privacy scan` | `ov privacy scan --uri <uri> [--fix] [--node-limit 1000]` | 扫描已持久化内容中的已登记隐私值（`--fix` 改写无歧义命中） |
 
 ### `ov admin`
 
-按权限要求使用 ROOT（`ov --sudo admin ...`）或本 Account ADMIN 凭据。
+按权限要求使用 ROOT（`ov --sudo admin ...`）或本账号 ADMIN 凭据。
 
 | 分组 | 命令 |
 |---|---|
@@ -266,7 +266,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 | `ov system` | `ov system health \| status \| wait`<br>`ov system consistency <uri>`<br>`ov system crypto init-key [-f/--output-file ~/.openviking/master.key]` | 系统状态、文件系统与向量库一致性校验、本地 32 字节加密根密钥初始化（支持 `--sudo`） |
 | `ov observer` | `ov observer queue \| vikingdb \| models \| retrieval \| filesystem (fs) \| system` | 查看队列、向量库、模型、检索、文件系统与系统运行指标 |
 
-## 相关页面
+## 相关文档
 
 - [CLI 配置与多环境管理](./cli-config.md)
 - [`openviking-server` CLI 参考](./openviking-server.md)

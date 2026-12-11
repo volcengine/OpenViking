@@ -24,7 +24,7 @@ description: 运行 OpenViking 内置多渠道 AI Agent（VikingBot）：支持�
 - **主动任务**：**Cron**（一次性、固定间隔或 cron 表达式）与 **Heartbeat**（周期读取工作区 `HEARTBEAT.md`）。
 - **OpenViking 上下文增强**：召回 Resource、Peer Profile（基于可信 `actor_peer_id`）、`events`/`entities`/`preferences` 与可复用 Experience，并将本地会话增量同步至 OpenViking Session 提取长期记忆。注意：`actor_peer_id` 仅限制同一用户下的 peer 集合，真正的多用户隔离需要独立的 OpenViking 用户身份。
 
-> **两个 Gateway 的区别**：**VikingBot Gateway** 承接 Bot 对话与聊天渠道；为 OpenAI/Anthropic 兼容客户端提供带上下文的模型请求代理见 [OpenViking Gateway](./gateway/overview.md)。
+> **两个 Gateway 的区别**：**VikingBot Gateway** 承接 Bot 对话与聊天渠道；为 OpenAI/Anthropic 兼容客户端提供带上下文的模型请求代理见 [OpenViking 网关](./gateway/overview.md)。
 
 ## 安装与共享配置
 
@@ -55,8 +55,8 @@ VikingBot 与 OpenViking 共用 `~/.openviking/ov.conf`（可通过 `export OPEN
 | 模式 | 适用场景 | 启动命令 | OpenViking 连接 |
 | --- | --- | --- | --- |
 | **A. 服务 + Bot 一体启动** | 本地完整体验（同时提供 Compile Runtime） | `openviking-server --with-bot` | 固定连接当前启动的 Server |
-| **B. 本地调试 Agent** | 快速试用、开发 Tool 或 Skill | `vikingbot chat` | 可选（未配置时可降级 standalone） |
-| **C. 独立 Gateway** | 长期服务、远程访问或接入聊天平台 | `vikingbot gateway` | 连接已有 Server 或 standalone 运行 |
+| **B. 本地调试 Agent** | 快速试用、开发 Tool 或 Skill | `vikingbot chat` | 可选（未配置时可降级为独立模式（standalone）） |
+| **C. 独立 Gateway** | 长期服务、远程访问或接入聊天平台 | `vikingbot gateway` | 连接已有 Server 或以独立模式（standalone）运行 |
 
 ### 模式 A：随 OpenViking Server 一体启动
 
@@ -98,8 +98,8 @@ vikingbot chat --session my-session
 ```
 
 `ov.conf` 中的模型优先级：
-- `bot.agents.model` 与 `bot.agents.credentials` 均省略时，完整继承根级 `vlm`（含主备 failover/failback 配置）。
-- 任一非空时仅使用 Bot 自身配置（两条 credentials 链不会混用）。仅配 `credentials` 而省略外层 `model` 时，每项 credential 必须声明自己的 `model`；credential 级 `max_tokens` 覆盖 `bot.agents.max_tokens`。
+- 当 `bot.agents.model` 与 `bot.agents.credentials` 均未配置时，完整继承根级 `vlm` 配置（包含主备故障转移与自动恢复策略）。
+- 只要配置了其中任意一项，就仅使用 Bot 自身的模型配置（不会与根级 `vlm` 的凭据链混用）。如果只配置 `credentials` 列表而省略外层 `model`，列表中的每条凭据都必须显式声明 `model`；凭据级别的 `max_tokens` 会覆盖 `bot.agents.max_tokens`。
 
 ```json
 {
@@ -128,7 +128,7 @@ vikingbot chat --session my-session
 }
 ```
 
-未显式设置 `bot.ov_server.server_url` 时，继承的服务不可达会降级为 standalone（保留本地文件、Shell、Web 与 Skill，禁用 OpenViking 检索与长期记忆）；显式配置的服务不可达、认证模式不匹配或鉴权失败都会中止启动。
+未显式设置 `bot.ov_server.server_url` 时，继承的服务不可达会降级为独立模式（standalone）（保留本地文件、Shell、Web 与 Skill，禁用 OpenViking 检索与长期记忆）；显式配置的服务不可达、认证模式不匹配或鉴权失败都会中止启动。
 
 ### 模式 C：运行独立 Gateway（`vikingbot gateway`）
 
@@ -171,15 +171,15 @@ vikingbot chat --session my-session
 
 ## 通过 Web Studio 管理飞书连接
 
-打开 Studio 的 `/vikingbot` 页面可在网页对话或管理 Server 受管 Bot 的飞书连接。渠道管理与飞书历史仅允许 **ROOT** 访问（按所选 account 隔离，Account ADMIN Key 无权操作）。
+打开 Studio 的 `/vikingbot` 页面可在网页对话或管理由 Server 托管的 Bot 的飞书连接。渠道管理与飞书历史仅允许 **ROOT** 访问（按所选账号隔离，账号 ADMIN Key 无权操作）。
 
 飞书扫码接入三步：
-1. 选择同 account 下的普通用户作为连接运行身份（服务端绑定凭证，浏览器不接触该用户 API Key）。
-2. 扫码创建飞书应用、配置权限与事件并提交发布（已有应用可改用手动凭证）。
+1. 选择同账号下的普通用户作为连接运行身份（服务端绑定凭据，浏览器不接触该用户 API Key）。
+2. 扫码创建飞书应用、配置权限与事件并提交发布（已有应用可改用手动配置凭据）。
 3. 将机器人拉入群聊并验证收发消息（API 接受回复不代表群内可见，须在群内确认）。
 
 运维注意点：
-- 连接信息与捕获消息存于 Bot 数据目录的 `studio.sqlite3`（权限 `0600`），含应用与绑定用户凭证，备份请参照 `ov.conf` 妥善保护。
+- 连接信息与捕获消息存于 Bot 数据目录的 `studio.sqlite3`（权限 `0600`），含应用与绑定用户凭据，备份请参照 `ov.conf` 妥善保护。
 - Studio 管理的飞书会话**仅开放**绑定身份允许的 OpenViking 查询与记忆工具，禁用 Shell、本地文件、定时任务与未批准 MCP 工具。
 - 暂停连接保留历史与上下文；删除连接仅移除本地记录（不删飞书应用或群消息）；删除重建会生成新上下文。既有 `ov.conf` 渠道不会自动迁入。
 

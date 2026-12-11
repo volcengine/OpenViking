@@ -22,7 +22,7 @@ OpenViking 会话用于记录对话消息，并在提交（commit）后提取值
 
 ## 会话生命周期：记录、提交、查看与召回
 
-下面以虚构的“海岬项目”走完 **创建会话 → 写入消息 → 提交 → 查看生成记忆 → 新会话召回** 闭环。
+下面以虚构的“Cape 演示项目”走完 **创建会话 → 写入消息 → 提交 → 查看生成记忆 → 新会话召回** 闭环。
 
 ### 1. 记录并提交会话
 
@@ -31,7 +31,7 @@ OpenViking 会话用于记录对话消息，并在提交（commit）后提取值
 ```bash
 ov session new --session-id cape-docs-a --no-auto-commit
 
-ov session add-message cape-docs-a --role user --content "这是虚构的海岬项目。我们每次评审只讨论两项风险，摘要使用中文三条要点，交付文件统一命名为 cape-review.csv。以后准备海岬评审时请遵循这些约定。"
+ov session add-message cape-docs-a --role user --content "这是虚构的 Cape 演示项目。我们每次评审只讨论两项风险，摘要使用中文三条要点，交付文件统一命名为 cape-review.csv。以后准备 Cape 演示项目评审时请遵循这些约定。"
 
 ov session commit cape-docs-a
 ```
@@ -60,7 +60,7 @@ ov read "<记忆 URI>"
 使用同一身份开启新会话，只提供项目名与任务，不再重复约定：
 
 ```bash
-ov chat --session cape-docs-b -m "请检索已保存的海岬项目记忆，按项目约定准备下一次评审提纲，并说明建议的交付文件名。请引用使用的记忆 URI。"
+ov chat --session cape-docs-b -m "请检索已保存的 Cape 演示项目记忆，按项目约定准备下一次评审提纲，并说明建议的交付文件名。请引用使用的记忆 URI。"
 ```
 
 结合工具调用输出或 Bot 日志逐段核对：
@@ -71,7 +71,7 @@ ov chat --session cape-docs-b -m "请检索已保存的海岬项目记忆，按�
 | 召回 | 检索工具返回了对应记忆 URI 与内容 |
 | 使用 | 提纲留出两项风险、三条中文摘要要点和 `cape-review.csv`，并引用召回 URI |
 
-再开启一个无关会话，检查无关任务不会混入海岬项目格式：
+再开启一个无关会话，检查无关任务不会混入 Cape 演示项目格式：
 
 ```bash
 ov chat --session cape-docs-c -m "17 加 25 等于多少？"
@@ -93,7 +93,7 @@ ov chat --session cape-docs-c -m "17 加 25 等于多少？"
 
 ## Working Memory（默认关闭，按需开启）
 
-OpenViking 默认设置 `working_memory.enabled=false`。在此默认值下，commit **仍会保存原始消息并调度长期记忆抽取**——该开关**不影响**长期记忆、recall、profile 或工具。关闭 Working Memory（WM）仅跳过生成归档 `overview` 和保留 checkpoint 摘要，除非显式开启。
+OpenViking 默认设置 `working_memory.enabled=false`。在此默认值下，commit **仍会保存原始消息并调度长期记忆抽取**——该开关**不影响**长期记忆、召回、用户画像或工具。关闭 Working Memory（WM）仅跳过生成归档 `overview` 和保留 checkpoint 摘要，除非显式开启。
 
 ### 开启方式
 
@@ -103,27 +103,27 @@ OpenViking 默认设置 `working_memory.enabled=false`。在此默认值下，co
 
 ### 各集成默认行为与显式开启
 
-升级 OpenViking Python 包**不会**更新各 Agent 宿主中已安装的插件副本。请逐个更新插件并重启宿主，再将依赖 OV 历史的会话切换到宿主原生历史。旧版接管（takeover）插件不兼容新默认值。
+升级 OpenViking Python 包**不会**更新各 Agent 客户端中已安装的插件副本。请逐个更新插件并重启对应客户端，再将依赖 OpenViking 历史的会话切换到客户端原生历史。旧版接管（takeover）插件不兼容新默认值。
 
 | 集成 | 新默认行为 | 显式开启方式 |
 | --- | --- | --- |
-| Claude Code、Codex / TraeCode CLI、OpenCode | 以宿主历史为准，resume/compact 时不自动注入归档 | `resumeArchiveInject: true` 开启补充归档注入（不触发摘要生成） |
-| Pi 官方扩展 | 使用 Pi 原生 compaction，不接管也不自动注入 | `takeoverEnabled: true`（commit 显式请求 WM） |
-| OpenClaw | `contextManagementMode: "native"`（由宿主管理历史与压缩） | `contextManagementMode: "openviking"`（commit 显式请求 WM） |
-| VikingBot | `session_context_enabled: true`（例外：继续由 OV 管理历史与压缩，commit 显式传 `enable_working_memory: true`） | 设为 `session_context_enabled: false` 使用 VikingBot 本地模式 |
-| LangChain / LangGraph | 中间件默认 `include_session_context=False`，只做捕获和 recall | 旧版 OV 历史适配器需开启 WM 并由应用显式决定 |
+| Claude Code、Codex / TraeCode CLI、OpenCode | 以客户端原生历史为准，恢复或压缩会话时不自动注入归档 | `resumeArchiveInject: true` 开启补充归档注入（不触发摘要生成） |
+| pi 官方扩展 | 使用 pi 原生上下文压缩，不接管也不自动注入 | `takeoverEnabled: true`（commit 显式请求 WM） |
+| OpenClaw | `contextManagementMode: "native"`（由客户端管理历史与压缩） | `contextManagementMode: "openviking"`（commit 显式请求 WM） |
+| VikingBot | `session_context_enabled: true`（例外：继续由 OpenViking 管理历史与压缩，commit 显式传 `enable_working_memory: true`） | 设为 `session_context_enabled: false` 使用 VikingBot 本地模式 |
+| LangChain / LangGraph | 中间件默认 `include_session_context=False`，只做捕获和召回 | 旧版 OpenViking 历史适配器需开启 WM 并由应用显式决定 |
 
-宿主与应用注意事项：
-- 已有的显式插件配置和环境变量仍优先于默认值，安装器不会覆盖。Hermes、WorkBuddy、AstrBot 等捕获/recall 集成沿用服务端默认值，宿主历史不受影响。Pi 实验性上下文管理扩展不在 WM-off 适配范围内。
-- 更新后的接管类集成（如 Pi、OpenClaw）在依赖摘要前要求收到服务端 `effective_enable_working_memory: true` 确认，否则回退到宿主原生历史。
-- **LangChain / LangGraph** 推荐使用 `with_openviking_memory(..., history_factory=...)` 配合宿主历史提供者，并将中间件放在原生 summarization 中间件之前，确保原始消息在被框架替换前完成捕获（见[原生历史示例](https://github.com/volcengine/OpenViking/blob/main/integrations/frameworks/langchain/examples/langgraph/middleware/native_history.py)）。
+Agent 客户端与应用注意事项：
+- 已有的显式插件配置和环境变量仍优先于默认值，安装器不会覆盖。Hermes、WorkBuddy、AstrBot 等捕获/召回集成沿用服务端默认值，客户端原生历史不受影响。pi 实验性上下文管理扩展不在关闭 Working Memory 的适配范围内。
+- 更新后的接管类集成（如 pi、OpenClaw）在依赖摘要前要求收到服务端 `effective_enable_working_memory: true` 确认，否则回退到客户端原生历史。
+- **LangChain / LangGraph** 推荐使用 `with_openviking_memory(..., history_factory=...)` 配合应用原生历史提供方，并将中间件放在框架内置的摘要压缩中间件之前，确保原始消息在被框架替换前完成捕获（见[原生历史示例](https://github.com/volcengine/OpenViking/blob/main/integrations/frameworks/langchain/examples/langgraph/middleware/native_history.py)）。
 - **VikingBot** 即使面对已关闭 WM 的旧会话也会在 commit 时显式发送 `enable_working_memory: true`；若服务端未确认 WM 生成，本次 commit 视为失败并保留本地历史以待重试。
 
 ### 历史 API 行为、迁移与回滚
 
-- `GET /sessions/{id}/context` 返回有边界的 prompt 视图而非完整对话记录。关闭 WM 后，已有的合格摘要仍可读；但当新的 WM-off 归档完成时，视图会在该边界截断（`overview` 为空，仅保留 retained/active 消息和更新的待处理原始消息）。WM-off 正常完成不算归档失败。
-- `GET /sessions/{id}/archives/{archive_id}` 对已完成的 WM-off 归档返回原始 `messages`，其中 `overview: ""`、`abstract: ""`。Recall 内部仍可使用更早的合格摘要，关闭生成不会删除已有历史。
-- 对于宿主已无完整对话记录的旧 OV 托管会话，请先停止写入，并用[历史导出工具](https://github.com/volcengine/OpenViking/blob/main/examples/session-history-export/README.md)为新宿主会话准备输入（导出不会修改宿主私有记录或删除源数据）。
+- `GET /sessions/{id}/context` 返回有边界的 prompt 视图而非完整对话记录。关闭 Working Memory 后，符合条件的已有摘要仍可读；但当新的关闭 Working Memory 归档完成时，视图会在该边界截断（`overview` 为空，仅保留留存/活跃消息以及之后新增的待处理原始消息）。关闭 Working Memory 模式下正常完成归档不算归档失败。
+- `GET /sessions/{id}/archives/{archive_id}` 对关闭 Working Memory 模式下已完成的归档返回原始 `messages`，其中 `overview: ""`、`abstract: ""`。召回内部仍可使用更早的符合条件的已有摘要，关闭生成不会删除已有历史。
+- 对于客户端已无完整对话记录的旧 OpenViking 托管会话，请先停止写入，并用[历史导出工具](https://github.com/volcengine/OpenViking/blob/main/examples/session-history-export/README.md)为新的客户端会话准备输入（导出不会修改客户端私有记录或删除源数据）。
 - 重新开启 WM **仅对后续 commit 生效**，不会为之前的归档补建摘要；回滚服务端时请保留原始备份和更新后的插件。
 
 ## 相关文档

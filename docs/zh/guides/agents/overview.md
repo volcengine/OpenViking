@@ -6,7 +6,7 @@ description: 对比 OpenViking 各类 Agent 接入方案，涵盖编程 Agent、
 
 OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上下文后端（记忆、资源与技能）。接入有两条路径：
 
-1. **安装 Agent 插件或扩展**：由宿主生命周期自动完成开场注入、每轮召回、对话捕获和提交，同时暴露 OpenViking 工具。
+1. **安装 Agent 插件或扩展**：由编程 Agent 生命周期自动完成会话初始上下文注入、每轮召回、对话捕获和提交，同时暴露 OpenViking 工具。
 2. **零插件接入**：通过 [OpenViking 网关](../gateway/overview.md)、直连 [MCP](./mcp.md) 或[本地日志导入](./log-ingestion.md)接入，无需改动客户端。
 
 所有集成都需要连接一个正在运行的 OpenViking 服务。如果尚未部署，请先参考[快速开始](../../getting-started/quickstart.md)。本地默认端点为 `http://localhost:1933`，远程部署需要 API Key（见[身份认证](../../operate/security/authentication.md)）。
@@ -25,8 +25,8 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 | **TRAE / TRAE CN** | [TRAE](./coding-agents.md#trae) | 同一安装器同时支持国际版与国内版 |
 | **OpenCode** | [OpenCode](./coding-agents.md#opencode) | OpenCode 2 进程内 npm 插件 |
 | **DeepSeek Harness（`dsh` / Desktop）** | [DeepSeek Harness](./coding-agents.md#dsh) | CLI 与桌面端共用的进程内 Cordis 插件 |
-| **CodeBuddy Code** | [CodeBuddy Code](./coding-agents.md#codebuddy) | 原生本地市场插件 |
-| **Qoder CLI（`qodercli` / `qoderclicn`）** | [Qoder CLI](./coding-agents.md#qoder) | 原生本地市场插件，同时覆盖国内版 |
+| **CodeBuddy Code** | [CodeBuddy Code](./coding-agents.md#codebuddy) | 原生本地插件市场插件 |
+| **Qoder CLI（`qodercli` / `qoderclicn`）** | [Qoder CLI](./coding-agents.md#qoder) | 原生本地插件市场插件，同时覆盖国内版 |
 | **GitHub Copilot** | [GitHub Copilot](./coding-agents.md#copilot) | 写入 `$COPILOT_HOME` 下的用户 Hook、MCP 配置与 skills |
 | **ZCode** | [ZCode](./coding-agents.md#zcode) | 合并写入 `~/.zcode/cli/config.json` |
 | **Kimi Code** | [Kimi Code](./coding-agents.md#kimicode) | `$KIMI_CODE_HOME` 下的原生托管插件 |
@@ -37,7 +37,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 | 你在用… | 对应文档 | 核心特性 |
 |---|---|---|
 | **OpenClaw** | [OpenClaw](./frameworks.md#openclaw) | 接管上下文压缩与 peer 作用域的 context-engine 插件 |
-| **Hermes Agent** | [Hermes](./frameworks.md#hermes) | memory provider 插件（旧版 Hermes 使用内置提供方） |
+| **Hermes Agent** | [Hermes](./frameworks.md#hermes) | 记忆提供方（memory provider）插件（旧版 Hermes 使用内置提供方） |
 | **pi** | [pi](./frameworks.md#pi) | 原生扩展，支持 `/viking`、可选压缩接管与密钥封存 |
 | **LangChain / LangGraph** | [LangChain / LangGraph](./frameworks.md#langchain-langgraph) | `langchain-openviking` 检索器、工具、Store、中间件与会话记录器 |
 | **VikingBot** | [VikingBot](../vikingbot.md) | OpenViking 内置 Agent，提供 `openviking_rule_search` 等工具 |
@@ -57,7 +57,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 
 ## 集成机制与对比
 
-共享流程的编程 Agent 共用一套核心流水线：开场上下文、每轮召回、对话捕获、服务端自动提交、离线重试队列以及 `viking://` URI 防护都实现在共享层，各宿主只负责桥接自身事件。宿主间差异仅来源于宿主的事件能力边界（例如是否支持 `SessionEnd`）。完整能力基线、宿主差异矩阵与插件开发规范见[插件架构与开发规范](./plugin-development.md#capability-baseline)。
+共享流程的编程 Agent 共用一套核心流水线：会话初始上下文、每轮召回、对话捕获、服务端自动提交、离线重试队列以及 `viking://` URI 防护都实现在共享层，各 Agent 客户端只负责桥接自身事件。客户端间的差异仅来源于各自的事件能力边界（例如是否支持 `SessionEnd`）。完整能力基线、客户端差异矩阵与插件开发规范见[插件架构与开发规范](./plugin-development.md#capability-baseline)。
 
 完成接入并验证后，可在[检索与召回调优](../features/retrieval.md)中进一步配置查询扩展、结果压缩与超时策略。
 
@@ -65,7 +65,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 
 OpenViking Helper（Beta）是面向本地编程 Agent 的桌面控制台，支持 macOS 与 Windows x64。它不会替代 Claude Code、Codex、Cursor、TRAE 或 OpenCode 的原生集成，而是复用同一份 `~/.openviking/ovcli.conf` 配置，提供可视化接入、状态诊断、会话轨迹回放以及本地记忆与技能同步。
 
-应用界面支持中文与 English，可在 **设置 → 通用 → 界面语言** 随时切换。
+应用界面支持中文与英文，可在 **设置 → 通用 → 界面语言** 随时切换。
 
 ### 下载安装
 

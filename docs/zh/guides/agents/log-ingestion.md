@@ -12,7 +12,7 @@ description: 使用 openviking-server ingest 离线回填或持续监听本地 A
 
 ## 默认关闭
 
-该功能默认双重关闭，必须显式开启：
+该功能默认关闭（总开关与各 harness 开关均为 `false`），必须显式开启：
 
 - 总开关 `ingest.enabled` 默认为 `false`。
 - 每个 harness 的 `enabled` 默认为 `false`，未列出的 harness 不会被扫描。
@@ -24,14 +24,14 @@ description: 使用 openviking-server ingest 离线回填或持续监听本地 A
 
 | Harness | 状态 | 默认日志路径 | 说明 |
 |---|---|---|---|
-| `claude_code` | 支持 | `~/.claude/projects/*/*.jsonl` | append-only JSONL，字节偏移游标 |
-| `codex` | 支持 | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | append-only JSONL |
-| `workbuddy` | 支持 | `~/.workbuddy/projects/*/*.jsonl` | append-only JSONL；剥离注入的系统提醒，仅保留 `<user_query>` |
+| `claude_code` | 支持 | `~/.claude/projects/*/*.jsonl` | 仅追加写入的（append-only）JSONL，字节偏移游标 |
+| `codex` | 支持 | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | 仅追加写入的 JSONL |
+| `workbuddy` | 支持 | `~/.workbuddy/projects/*/*.jsonl` | 仅追加写入的 JSONL；剥离注入的系统提醒，仅保留 `<user_query>` |
 | `hermes` | 支持 | `~/.hermes/sessions/*.jsonl` | 群聊 Agent，user peer 取原始用户名 |
 | `openclaw` | 支持 | `~/.openclaw/agents/*/sessions/*.jsonl` | 群聊 Agent，user peer 取原始用户名 |
 | `opencode` | 实验性 | `~/.local/share/opencode/opencode.db` | SQLite 按 `(time, id)` 轮询；不支持旧版文件存储 |
 | `mimo` | 实验性 | `~/.local/share/mimocode/mimocode.db` | SQLite 按 `(time, id)` 轮询；跳过 `part.synthetic` 文本与 `agent_id != main` |
-| `cursor` | 暂缓 | `~/Library/Application Support/Cursor/User/**/state.vscdb` | 无文档且随版本漂移的 KV blob，暂未实现 |
+| `cursor` | 暂缓 | `~/Library/Application Support/Cursor/User/**/state.vscdb` | 无文档且随版本频繁变动的 KV 二进制数据，暂未实现 |
 
 ## 在 `ov.conf` 中启用
 
@@ -79,7 +79,7 @@ export OPENVIKING_API_KEY=""  # 仅用于本地 dev；认证部署请填写 User
 # 查看已注册 harness 及其生效配置
 openviking-server ingest list-sources
 
-# 先干跑：仅统计将回填的会话和消息数，不写入
+# 先预演（dry-run）：仅统计将回填的会话和消息数，不写入
 openviking-server ingest backfill --dry-run
 
 # 仅回填指定 harness 在某日期之后启动的会话
@@ -104,17 +104,17 @@ openviking-server ingest status
 
 每条导入消息都附带 `peer_id`，用于分别建立人类与模型画像：
 
-- **assistant 轮次**：`{harness}/{model}`（provider 有意义时为 `{harness}/{provider}/{model}`），如 `claude_code/claude-opus-4-8`。
+- **assistant 轮次**：`{harness}/{model}`（provider 有效（非空且非默认值）时为 `{harness}/{provider}/{model}`），如 `claude_code/claude-opus-4-8`。
 - **user 轮次**：单用户开发型 harness（`claude_code`、`codex`、`opencode`）取会话工作目录所在 Git 仓库的 `user.email` / `user.name`，无 Git 仓库时回退为 `ingest.user`；群聊 harness（`hermes`、`openclaw`）取 `user_field` 指定的原始用户名。
 
-包含非 ASCII 字符（如中文或混合文字）的标识会编码为无碰撞的 `ext-<base64>` 形式；`ext-` 命名空间为编码身份保留，清理后落入 `ext-` 前缀的 ASCII 标识也会被编码。OpenViking 不会为旧版可能混叠的目录自动建立别名，迁移存量数据前需由运维人员确认归属。
+包含非 ASCII 字符（如中文或混合文字）的标识会编码为无碰撞的 `ext-<base64>` 形式；`ext-` 命名空间为编码身份保留，清理后规范化为 `ext-` 前缀的 ASCII 标识也会被编码。OpenViking 不会为旧版可能存在命名冲突的目录自动建立别名，迁移存量数据前需由运维人员确认归属。
 
 ## 工作原理
 
 每个 harness 适配器将原始日志规范化为标准消息，由重放器执行 `ensure_session → 批量追加（每批 ≤ 100 条）→ commit`。会话 ID 确定且幂等：`import__{harness}__{native_session_id}`。记忆抽取仅在服务端收到 **commit** 时触发。
 
 - **Backfill**：枚举全部会话，从游标读至末尾后逐会话提交一次。
-- **Watch**：采用定时轮询与持久化游标（`~/.openviking/ingest/state.db`），JSONL 使用字节偏移游标（兼容半行、截断与轮转），SQLite 使用只读且兼容 WAL 的 `(time, id)` 游标，在休眠或重启后自动续传自愈。
+- **Watch**：采用定时轮询与持久化游标（`~/.openviking/ingest/state.db`），JSONL 使用字节偏移游标（兼容半行、截断与轮转），SQLite 使用只读且兼容 WAL 的 `(time, id)` 游标，在休眠或重启后自动续传与恢复。
 
 ## 成本与隐私
 
@@ -122,7 +122,7 @@ openviking-server ingest status
 - 本地日志可能包含凭据或敏感文件内容，导入前请确认 `server_url` 指向受信任的部署。
 - 默认导入仅保留 user/assistant 文本，不保留工具调用输入输出。如需实时召回与结构化工具捕获，请改用运行时插件（[编程 Agent 集成](./coding-agents.md)或[Agent 框架与扩展](./frameworks.md)）。
 
-## 参见
+## 相关文档
 
 - [选择 Agent 接入方式](./overview.md)
 - [插件架构与开发规范](./plugin-development.md)

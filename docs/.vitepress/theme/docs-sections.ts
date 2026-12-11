@@ -29,7 +29,7 @@ export const sections: DocSection[] = [
   {
     id: 'concepts', en: 'Concepts', zh: '核心概念',
     enNote: 'Understand the context model, processing pipeline, reliability and governance.',
-    zhNote: '理解上下文模型、处理检索机制、可靠性与权限模型。',
+    zhNote: '理解上下文模型、处理与检索流程、可靠性及权限模型。',
     entry: 'concepts/architecture', aliases: [],
     groups: [
       g('Core model', '基础模型', [
@@ -37,7 +37,7 @@ export const sections: DocSection[] = [
         p('concepts/context-model'),
         p('concepts/viking-uri')
       ]),
-      g('Processing and reliability', '处理与可靠性', [
+      g('Processing and reliability', '处理流程与可靠性', [
         p('concepts/extraction-and-retrieval'),
         p('concepts/sessions-and-memory'),
         p('concepts/reliability')
@@ -103,7 +103,7 @@ export const sections: DocSection[] = [
         p('operate/security/oauth'),
         p('operate/security/encryption-and-proxy')
       ]),
-      g('Storage and backup', '存储与灾备', [
+      g('Storage and backup', '存储与备份', [
         p('operate/storage/vector-backends'),
         p('operate/storage/storage-and-cache'),
         p('operate/storage/backup-and-restore')
@@ -140,7 +140,7 @@ export const sections: DocSection[] = [
         p('reference/cli/openviking-server'),
         p('reference/cli/cli-config')
       ]),
-      g('Configuration', '配置字段', [
+      g('Configuration', '配置参考', [
         p('reference/config/server'),
         p('reference/config/client'),
         p('reference/config/gateway')

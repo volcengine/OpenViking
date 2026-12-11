@@ -8,9 +8,9 @@ description: 配置 Local、HashiCorp Vault 或火山引擎 KMS 静态加密、A
 
 ## 第一部分：静态数据加密与 API Key 哈希
 
-OpenViking 在 RAGFS 层按 Account 使用独立 AES-GCM 密钥透明加密新写入文件，同时向后兼容读取历史明文文件。
+OpenViking 在 RAGFS 层按账号使用独立 AES-GCM 密钥透明加密新写入文件，同时向后兼容读取历史明文文件。
 
-在[主备存储](../storage/storage-and-cache.md)中：开启全局 `encryption.enabled: true` 时主后端必须加密，各备后端可独立控制自身的 `encryption.enabled`，V2 多写元数据存放在裸主后端且不经过 `EncryptionWrappedFS`。
+在[主备存储](../storage/storage-and-cache.md)中：开启全局 `encryption.enabled: true` 时主后端必须加密，各备后端可独立控制自身的 `encryption.enabled`，V2 多写元数据存放在底层主后端且不经过 `EncryptionWrappedFS`。
 
 ### 文件加密与 API Key 哈希对比
 
@@ -23,9 +23,9 @@ OpenViking 在 RAGFS 层按 Account 使用独立 AES-GCM 密钥透明加密新�
 
 启用 `encryption.api_key_hashing.enabled: true` 后，服务端不再保存明文 Key（`ov admin list-users` 仅显示 `key_prefix`，完整 Key 仅在创建用户或轮换时展示一次）；未启用时可通过 `ov admin list-users --reveal-api-keys` 查看完整 Key。
 
-### 选择密钥提供程序
+### 选择密钥提供方
 
-| 提供程序 | 适用场景 | 说明 |
+| 提供方 | 适用场景 | 说明 |
 | --- | --- | --- |
 | `local` | 开发环境 / 单节点 | 简单直接；需自行管理 `0600` 权限与异地备份 |
 | `vault` | 生产环境 / 多云 | HashiCorp Vault Transit + KV（服务端需安装 Python 包 `hvac`） |
@@ -33,7 +33,7 @@ OpenViking 在 RAGFS 层按 Account 使用独立 AES-GCM 密钥透明加密新�
 
 #### Local 模式
 
-生成根密钥文件（设置 `chmod 600` 并做好代码库外备份）：
+生成根密钥文件（设置 `chmod 600` 并在代码仓库之外妥善备份）：
 
 ```bash
 ov system crypto init-key --output-file ~/.openviking/master.key
@@ -126,9 +126,9 @@ hexdump -C ./data/agfs/your-file | head -1
 
 随后重启服务并通过 API 读回同一文件，确认服务重启后可正常重载密钥并解密。
 
-**存量明文加密或切换密钥提供程序：** 就地开启加密或更换 provider 不会重加密旧文件。正确流程为：停止写入 → `ov backup` 导出逻辑备份 → 启动指向**全新空存储**的加密环境并创建账号 → 确认目标无业务数据后执行 `ov restore <file.ovpack> --on-conflict overwrite`（详见[备份与恢复](../storage/backup-and-restore.md)）。
+**存量明文加密或切换密钥提供方：** 就地开启加密或更换密钥提供方不会重加密旧文件。正确流程为：停止写入 → `ov backup` 导出逻辑备份 → 启动指向**全新空存储**的加密环境并创建账号 → 确认目标无业务数据后执行 `ov restore <file.ovpack> --on-conflict overwrite`（详见[备份与恢复](../storage/backup-and-restore.md)）。
 
-**切勿通过生成新根密钥修复无法读取的旧密文**——务必保留原始根密钥、provider 配置、Vault Transit + KV 条目，或 KMS 密钥与本地 `key_file`。
+**切勿通过生成新根密钥修复无法读取的旧密文**——务必保留原始根密钥、提供方配置、Vault Transit + KV 条目，或 KMS 密钥与本地 `key_file`。
 
 ---
 
@@ -138,7 +138,7 @@ OpenViking 在 1933 端口统一提供 REST API、MCP、OAuth、`.well-known/*`�
 
 ### 1. 先启用认证，再开放反代
 
-TLS 与 `OPENVIKING_PUBLIC_BASE_URL` **不会**替代认证。切勿把 `dev` 模式挂到公网反代后，勿让反代自动注入 `root_api_key`，也勿向不受信任的调用方暴露 `trusted` 后端。对外开放前在公网域名上验证拦截效果：
+TLS 与 `OPENVIKING_PUBLIC_BASE_URL` **不会**替代认证。切勿把 `dev` 模式挂到公网反代后，勿让反代自动注入 `root_api_key`，也勿向不受信任的调用方暴露 `trusted` 后端。对外开放前在公网域名上验证访问控制是否生效：
 
 ```bash
 # 预期返回 401（绝不能返回 200）
@@ -201,19 +201,19 @@ server {
 }
 ```
 
-使用 Cloudflare 或其他 CDN 时，应配置校验证书的 HTTPS 源站或私有源站隧道、限制源站只接受代理访问、设置 `OPENVIKING_PUBLIC_BASE_URL`，并确认放行流式响应、长请求超时与文件上传体积。
+使用 Cloudflare 或其他 CDN 时，应配置校验证书的 HTTPS 源站或私有源站隧道、限制源站只接受代理访问、设置 `OPENVIKING_PUBLIC_BASE_URL`，并确认已放行流式响应，且配置了足够的长请求超时与文件上传体积上限。
 
-### 4. 公网 URL 解析顺序与历史 `:1934` 端口
+### 4. 公网 URL 解析顺序与旧版 `:1934` 端口
 
 反向代理后统一在服务端环境（Compose 写在 `.env` 并 `docker compose up -d`）配置 `OPENVIKING_PUBLIC_BASE_URL="https://ov.your-domain.com"`：
 
-- **OAuth origin / `WWW-Authenticate`：** `OPENVIKING_PUBLIC_BASE_URL` → `oauth.issuer` → `X-Forwarded-Proto` + `X-Forwarded-Host` → `Host`。（授权服务 issuer 在启动时按 环境变量 → `oauth.issuer` → `http://127.0.0.1:1933` 固定；若同时配置 `oauth.issuer` 请保持一致。）
+- **OAuth origin / `WWW-Authenticate`：** `OPENVIKING_PUBLIC_BASE_URL` → `oauth.issuer` → `X-Forwarded-Proto` + `X-Forwarded-Host` → `Host`。（授权服务 issuer 在启动时按“环境变量 → `oauth.issuer` → `http://127.0.0.1:1933`”顺序确定；若同时配置 `oauth.issuer` 请保持一致。）
 - **MCP 上传 URL：** `OPENVIKING_PUBLIC_BASE_URL` → `server.public_base_url` → 转发头 → `Host` → 监听地址。
 - **旧端口 `:1934`：** 仅用于兼容早期 Compose 入口；1933 端口现已承载含 `/gateway` 在内的所有接口，新部署可直接移除 `1934` 映射。
 
 ### 5. TLS 算法与后量子（PQC）检查
 
-TLS 由入口反代/CDN 终结，建议定期核对两项演进节点：
+TLS 由入口反代/CDN 终结，建议定期核对两项 TLS 生态演进要求：
 
 - **2027-03-15 前淘汰 ECDSA P-256 CA 链：** Chrome 与 Edge 将停止信任证书链中任意一层含 P-256 CA 密钥的站点。站点证书推荐使用 P-384（`key_type p384`）或 RSA-3072，并检查完整证书链：
   ```bash
