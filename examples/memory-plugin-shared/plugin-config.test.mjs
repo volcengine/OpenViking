@@ -1,3 +1,5 @@
+// First: the modules below read the home as they load.
+import "./testing/temp-home.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

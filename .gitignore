@@ -251,8 +251,12 @@ examples/opencode-plugin/lib/shared/
 examples/dsh-memory-plugin/shared/
 examples/magpie-memory-plugin/shared/
 examples/pi-coding-agent-extension/shared/
+examples/openclaw-plugin/shared/
+examples/hermes-plugin/node/shared/
 examples/opencode-plugin/skills/
 examples/dsh-memory-plugin/skills/
 examples/pi-coding-agent-extension/skills/
+# The Hermes plugin pins its one npm dependency exactly; a local npm install must not commit a lock.
+examples/hermes-plugin/package-lock.json
 /.local/
 /benchmark/ark4-0/

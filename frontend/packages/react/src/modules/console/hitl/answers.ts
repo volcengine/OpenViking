@@ -60,7 +60,7 @@ export function formatAnswers(
     answers: group.cards.map((card, index) => ({
       card_type: card.cardType,
       title: card.title,
-      value: wireValue(card, answers[index]!),
+      value: wireValue(card, answers[index]),
     })),
   });
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { markWikiBodyEnd } from '@openviking/react/modules/file-browser/wiki-metadata';
 import { metadataFixture } from './helpers/content-metadata-fixture.mjs';
 
 const root = 'viking://user/alice';
@@ -13,11 +14,13 @@ async function assertProjection(uri, content, expected = content) {
   try {
     assert.equal(f.tab.source.content, expected);
     assert.equal(await f.tab.editing.loadContent(), expected);
-    await f.tab.editing.save(expected);
-    assert.equal(
-      f.fetch.calls.find((call) => call.body).body.content,
-      expected,
-    );
+    const edited = `${expected}\nReviewed.\n`;
+    await f.tab.editing.save(edited);
+    const saved =
+      uri.includes('/handbook/') && expected !== content
+        ? markWikiBodyEnd(edited)
+        : edited;
+    assert.equal(f.fetch.calls.find((call) => call.body).body.content, saved);
   } finally {
     await f.view.unmount();
   }

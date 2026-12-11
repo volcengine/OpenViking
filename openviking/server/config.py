@@ -415,10 +415,9 @@ class TraceDumpBodyConfig(BaseModel):
 
 
 class EventReportingConfig(BaseModel):
-    """Optional business-event exporter configured in ov.conf."""
+    """Dashboard JSONL reporting configuration."""
 
     enabled: bool = False
-    kafka: Dict[str, Any] = Field(default_factory=dict)
     file_log: Dict[str, Any] = Field(default_factory=dict)
     telemetry: Dict[str, Any] = Field(default_factory=dict)
 
@@ -645,6 +644,20 @@ def _inherit_otel_service_names(server_data: Dict[str, Any], service_name: str) 
         exporters["otel"]["service_name"] = service_name
 
 
+def _load_event_reporting(reporting: Any) -> EventReportingConfig:
+    if not isinstance(reporting, dict) or reporting.get("enabled") is not True:
+        return EventReportingConfig()
+    try:
+        return EventReportingConfig(
+            enabled=True,
+            file_log=reporting.get("file_log", {}),
+            telemetry=reporting.get("telemetry", {}),
+        )
+    except ValidationError:
+        logger.error("Invalid Dashboard reporting metadata")
+        return EventReportingConfig()
+
+
 def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
     """Load server configuration from ov.conf.
 
@@ -683,6 +696,11 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
     if not isinstance(server_data, dict):
         raise ValueError(f"Invalid server config in {path}: 'server' section must be an object")
     server_data = dict(server_data)
+    reporting = None
+    if isinstance(server_data.get("observability"), dict):
+        observability = dict(server_data["observability"])
+        reporting = observability.pop("reporting", None)
+        server_data["observability"] = observability
     service_name = normalize_service_name(data.get("service_name", DEFAULT_SERVICE_NAME))
     _inherit_otel_service_names(server_data, service_name)
 
@@ -735,6 +753,9 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
         update={
             "encryption_enabled": encryption_enabled,
             "api_key_hashing_enabled": api_key_hashing_enabled,
+            "observability": config.observability.model_copy(
+                update={"reporting": _load_event_reporting(reporting)}
+            ),
         }
     )
 

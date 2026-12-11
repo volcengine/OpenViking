@@ -1,4 +1,5 @@
-import { notificationError, toastContent } from './helpers/feedback-dom.mjs';
+import { initI18n } from '@openviking/react/i18n';
+import { notificationError } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -52,9 +53,13 @@ test('import uploads multipart, retains the selected File after failure and reup
     );
     await submit();
     assert.ok(notificationError());
-    assert.equal(Boolean(workflow().querySelector('[role="alert"]')), false);
+    assert.equal(
+      Boolean(workflow().querySelector('form [role="alert"]')),
+      false,
+    );
     assert.equal(input.files[0], file);
     const count = fetch.calls.length;
+    await act(() => initI18n('zh'));
     await view.render(tree(fetch, target, { locale: 'zh-CN' }));
     assert.equal(fetch.calls.length, count);
     assert.equal(input.files[0], file);
@@ -90,6 +95,7 @@ test('import uploads multipart, retains the selected File after failure and reup
     assert.equal(Boolean(notificationError()), false);
   } finally {
     await view.unmount();
+    await initI18n('en');
   }
 });
 
@@ -143,12 +149,15 @@ test('OVPack dialog rejects other extensions and invalid archive headers before 
   try {
     await openAction('Import .ovpack');
     const input = workflow().querySelector('input[type="file"]');
-    let previousToast;
+    const warnings = () => [
+      ...document.querySelectorAll('.arco-message-content'),
+    ];
     for (const file of [
       new File(['video'], 'sample.mp4'),
       new File(['text'], 'sample.txt'),
       new File(['not a ZIP'], 'renamed.ovpack'),
     ]) {
+      const previousWarnings = warnings();
       Object.defineProperty(input, 'files', {
         configurable: true,
         value: [file],
@@ -156,15 +165,20 @@ test('OVPack dialog rejects other extensions and invalid archive headers before 
       await act(async () =>
         input.dispatchEvent(new window.Event('change', { bubbles: true })),
       );
-      const notice = toastContent();
+      const notice = warnings().find(
+        (warning) => !previousWarnings.includes(warning),
+      );
       assert.match(notice?.textContent, /valid .ovpack/);
-      assert.notEqual(notice, previousToast);
-      previousToast = notice;
       assert.equal(button('Import', workflow()).disabled, true);
       await submit();
     }
+    await act(() => initI18n('zh'));
     await view.render(tree(fetch, target, { locale: 'zh-CN' }));
-    assert.match(toastContent()?.textContent, /请选择有效的 \.ovpack 文件/);
+    assert.ok(
+      warnings().some((notice) =>
+        /请选择有效的 \.ovpack 文件/.test(notice.textContent),
+      ),
+    );
     const uploads = fetch.calls.filter(({ path }) =>
       /(?:temp_upload|pack\/import)$/.test(path),
     );

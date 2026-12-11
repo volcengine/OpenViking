@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::types::{GrepContextLine, GrepMatch, GrepResult};
 
@@ -101,5 +102,102 @@ impl<'a> GrepLineCollector<'a> {
 
     pub(crate) fn limit_reached(&self) -> bool {
         self.result.count >= self.limit && self.pending_after.is_empty()
+    }
+}
+
+/// Default concurrency window for parallel grep implementations.
+///
+/// Shared by the s3fs sliding-window file streams and the localfs parallel
+/// directory walk (enabled for NAS-backed mounts). Derived from available
+/// parallelism (cores * 2) and clamped to a range that behaves well on both
+/// small and large hosts.
+pub(crate) fn default_grep_concurrency() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| (n.get() * 2).clamp(16, 80))
+        .unwrap_or(16)
+}
+
+/// Tier thresholds for the process-wide OS-thread budget of parallel greps.
+///
+/// Below `GREP_THREADS_NORMAL` a new walk keeps its full per-request window;
+/// between the two tiers it is halved; at or above `GREP_THREADS_HARD` it is
+/// quartered. This keeps a burst of concurrent greps from each multiplying
+/// their own window into unbounded thread fan-out.
+const GREP_THREADS_NORMAL: usize = 512;
+const GREP_THREADS_HARD: usize = 1024;
+
+/// OS threads currently reserved by in-flight parallel grep walks.
+static ACTIVE_GREP_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+/// Thread count a new walk may use given the threads already reserved.
+fn scale_grep_threads(active: usize, requested: usize) -> usize {
+    if active < GREP_THREADS_NORMAL {
+        requested
+    } else if active < GREP_THREADS_HARD {
+        (requested / 2).max(1)
+    } else {
+        (requested / 4).max(1)
+    }
+}
+
+/// RAII reservation of OS threads for one parallel grep walk.
+///
+/// `acquire` atomically reads the process-wide in-flight thread total and adds
+/// the (possibly reduced) window, so concurrent greps are serialized against
+/// the tier thresholds instead of all observing the same stale count. Dropping
+/// the guard releases the reservation when the walk finishes.
+pub(crate) struct GrepThreadReservation {
+    threads: usize,
+}
+
+impl GrepThreadReservation {
+    pub(crate) fn acquire(requested: usize) -> Self {
+        let requested = requested.max(1);
+        loop {
+            let active = ACTIVE_GREP_THREADS.load(Ordering::Acquire);
+            let threads = scale_grep_threads(active, requested);
+            if ACTIVE_GREP_THREADS
+                .compare_exchange_weak(
+                    active,
+                    active + threads,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
+                .is_ok()
+            {
+                return Self { threads };
+            }
+        }
+    }
+
+    pub(crate) fn threads(&self) -> usize {
+        self.threads
+    }
+}
+
+impl Drop for GrepThreadReservation {
+    fn drop(&mut self) {
+        ACTIVE_GREP_THREADS.fetch_sub(self.threads, Ordering::AcqRel);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scale_grep_threads;
+
+    #[test]
+    fn test_scale_grep_threads_tiers() {
+        // Below the normal tier the full window is kept.
+        assert_eq!(scale_grep_threads(0, 80), 80);
+        assert_eq!(scale_grep_threads(511, 80), 80);
+        // Between the tiers the window is halved.
+        assert_eq!(scale_grep_threads(512, 80), 40);
+        assert_eq!(scale_grep_threads(1023, 80), 40);
+        // At or above the hard tier it is quartered.
+        assert_eq!(scale_grep_threads(1024, 80), 20);
+        assert_eq!(scale_grep_threads(10_000, 80), 20);
+        // Small windows never collapse to zero.
+        assert_eq!(scale_grep_threads(512, 1), 1);
+        assert_eq!(scale_grep_threads(1024, 3), 1);
     }
 }

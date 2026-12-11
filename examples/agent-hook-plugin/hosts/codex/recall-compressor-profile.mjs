@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
+import { writeFileAtomic } from "../../lib/atomic-write.mjs";
+import { userHome } from "../../lib/home.mjs";
 import { normalizeRewriteMode } from "../../lib/plugin-config.mjs";
 import { getStateDir } from "./state-dir.mjs";
 
 const DEFAULT_PRIMARY = { model: "gpt-6-luna", thinking: "low", source: "default_primary" };
 const DEFAULT_FALLBACK = { model: "gpt-5.6-luna", thinking: "low", source: "default_fallback" };
 const PROFILE_SCHEMA_VERSION = 4;
-const DEFAULT_CODEX_HOME = join(homedir(), ".codex");
+const DEFAULT_CODEX_HOME = join(userHome(), ".codex");
 const COMPRESSOR_PROVIDER = "openviking_compressor";
 const BUILTIN_PROVIDERS = new Set(["openai", "oss", "ollama", "lmstudio"]);
 
@@ -208,15 +209,12 @@ export async function loadCachedRecallCompressorProfile(cfg) {
 
 async function saveRecallCompressorProfile(cfg, profile) {
   await mkdir(getStateDir(), { recursive: true });
-  const final = profilePath();
-  const tmp = `${final}.tmp`;
-  await writeFile(tmp, JSON.stringify({
+  await writeFileAtomic(profilePath(), JSON.stringify({
     schemaVersion: PROFILE_SCHEMA_VERSION,
     checkedAt: Date.now(),
     configKey: configKey(cfg),
     profile,
   }));
-  await rename(tmp, final);
 }
 
 /**

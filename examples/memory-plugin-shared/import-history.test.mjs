@@ -36,6 +36,7 @@ import { resolveConnection as libConnection } from "../agent-hook-plugin/lib/cre
 import { buildPluginConfig } from "../agent-hook-plugin/lib/plugin-config.mjs";
 import { deriveHarnessSessionId } from "../agent-hook-plugin/lib/session-model.mjs";
 import { resolveEffectivePeerId } from "../agent-hook-plugin/lib/workspace-peer.mjs";
+import { homeEnv } from "./test-home.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "import-history.mjs");
 const NOW = Date.parse("2026-10-13T12:00:00Z");
@@ -43,7 +44,8 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 function tempRoot(t) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "ov-import-history-")));
+  // Native: the long form of an 8.3 temp dir on Windows, as the plugins see a cwd.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "ov-import-history-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -189,7 +191,7 @@ test("secrets are redacted before anything is sent", () => {
 
 function isolatedEnv(root, extra = {}) {
   return {
-    HOME: join(root, "home"),
+    ...homeEnv(join(root, "home")),
     OPENVIKING_HOME: join(root, "home", ".openviking"),
     OPENVIKING_STATE_DIR: join(root, "state"),
     OPENVIKING_CLI_CONFIG_FILE: join(root, "ovcli.conf"),
@@ -385,7 +387,7 @@ test("dry run reports the plan and writes nothing; --yes imports; a re-run is a 
   const server = await fakeServer(t);
   const { home, repo } = fixtureHome(root, server.url);
   server.sessions.set("cc-s-live", { messages: [{}], commits: 1 });
-  const env = { HOME: home };
+  const env = homeEnv(home);
 
   const dry = await runMain(["--harness", "claude", "--cwd", repo, "--json"], env);
   assert.equal(dry.code, 0, dry.err);
@@ -441,12 +443,13 @@ test("dry run reports the plan and writes nothing; --yes imports; a re-run is a 
   assert.ok(server.calls.slice(writes).every((c) => c.method === "GET"), "a re-run writes nothing");
 });
 
+// Paths are shown with the OS's separator (~\src on Windows).
 test("--list shows each session's id, state and a preview, and only reads", async (t) => {
   const root = tempRoot(t);
   const server = await fakeServer(t);
   const { home, repo } = fixtureHome(root, server.url);
   server.sessions.set("cc-s-live", { messages: [{}], commits: 1 });
-  const env = { HOME: home };
+  const env = homeEnv(home);
 
   const listed = await runMain(["--harness", "claude", "--cwd", repo, "--list", "--json"], env);
   assert.equal(listed.code, 0, listed.err);
@@ -465,7 +468,7 @@ test("--list shows each session's id, state and a preview, and only reads", asyn
   const text = await runMain(["--harness", "claude", "--cwd", repo, "--list"], env);
   assert.match(text.out, /session list, no conversation content was sent/);
   assert.match(text.out, /listed:\s+3 sessions, 2 not yet in OpenViking/);
-  assert.match(text.out, /^ {4}s-2 {2}\S+ \S+Z {2}4 msgs {2}new {2}~\/src\/app\/src$/m);
+  assert.match(text.out, /^ {4}s-2 {2}\S+ \S+Z {2}4 msgs {2}new {2}~[\\/]src[\\/]app[\\/]src$/m);
   assert.match(text.out, /first: "Why is CI red\?"/);
   assert.match(text.out, /last: {2}"Fix it"/);
   assert.match(text.out, /captured by the plugin/);
@@ -495,7 +498,7 @@ test("--session imports just the picked sessions, whatever their age or project"
   const root = tempRoot(t);
   const server = await fakeServer(t);
   const { home, repo, other } = fixtureHome(root, server.url);
-  const env = { HOME: home };
+  const env = homeEnv(home);
   const projects = join(home, ".claude", "projects");
   const slug = (dir) => dir.replace(/[^A-Za-z0-9]/g, "-");
   for (const [id, words] of [["abcdef12-0000-4000-8000-000000000000", "first uuid"], ["abcdef12-1111-4000-8000-000000000000", "second uuid"]]) {
@@ -558,7 +561,7 @@ test("--session: an exact id wins over a prefix of a longer one (input ids, Code
   gitRepo(repo, "git@github.com:acme/app.git");
   mkdirSync(join(home, ".openviking"), { recursive: true });
   writeFileSync(join(home, ".openviking", "ovcli.conf"), JSON.stringify({ url: server.url, api_key: "k-123456" }));
-  const env = { HOME: home };
+  const env = homeEnv(home);
 
   const input = join(root, "sessions.jsonl");
   const at = iso(NOW - 3 * DAY);
@@ -593,7 +596,7 @@ test("a run that stopped before its commit is finished, not repeated", async (t)
   server.sessions.set("import__claude_code__s-2", { messages: [{ role: "user" }, { role: "assistant" }], commits: 0 });
 
   // The newest two: s-live (not captured on this server) and s-2.
-  const run = await runMain(["--harness", "claude", "--cwd", repo, "--yes", "--max-sessions", "2", "--json"], { HOME: home });
+  const run = await runMain(["--harness", "claude", "--cwd", repo, "--yes", "--max-sessions", "2", "--json"], homeEnv(home));
   assert.equal(run.code, 0, run.err);
   const s2 = server.sessions.get("import__claude_code__s-2");
   assert.equal(s2.messages.length, 4);
@@ -605,7 +608,7 @@ test("--all-projects, --peer and --since widen or pin the scope", async (t) => {
   const root = tempRoot(t);
   const server = await fakeServer(t);
   const { home, repo } = fixtureHome(root, server.url);
-  const env = { HOME: home };
+  const env = homeEnv(home);
 
   const all = JSON.parse((await runMain(["--harness", "claude", "--all-projects", "--since", "60d", "--json"], env)).out);
   assert.equal(all.project, null);
@@ -622,13 +625,13 @@ test("a rejected key stops the import with a hint and nothing written", async (t
   const server = await fakeServer(t, { failAuth: true });
   const { home, repo } = fixtureHome(root, server.url);
 
-  const run = await runMain(["--harness", "claude", "--cwd", repo, "--yes"], { HOME: home });
+  const run = await runMain(["--harness", "claude", "--cwd", repo, "--yes"], homeEnv(home));
   assert.equal(run.code, 1);
-  assert.match(run.err, /rejected the API key \(HTTP 401\); check the key in ~\/\.openviking\/ovcli\.conf\. Nothing was imported/);
+  assert.match(run.err, /rejected the API key \(HTTP 401\); check the key in ~[\\/]\.openviking[\\/]ovcli\.conf\. Nothing was imported/);
   assert.ok(server.calls.every((c) => c.method === "GET"));
 
   // A dry run still reports what it found locally.
-  const dry = await runMain(["--harness", "claude", "--cwd", repo], { HOME: home });
+  const dry = await runMain(["--harness", "claude", "--cwd", repo], homeEnv(home));
   assert.equal(dry.code, 0);
   assert.match(dry.out, /could not check the server/);
 });
@@ -646,7 +649,7 @@ test("Codex history imports under the codex ids", async (t) => {
   writeJsonl(join(home, ".codex", "sessions", "2026", "10", "11", `rollout-2026-10-11T12-00-00-${id}.jsonl`),
     codexRollout(id, repo, start, [{ user: "Use bazelisk", assistant: "Will do." }]), start + 10 * 60_000);
 
-  const run = await runMain(["--harness", "codex", "--cwd", repo, "--yes", "--json"], { HOME: home });
+  const run = await runMain(["--harness", "codex", "--cwd", repo, "--yes", "--json"], homeEnv(home));
   assert.equal(run.code, 0, run.err);
   const session = server.sessions.get(`import__codex__${id}`);
   assert.deepEqual(session.messages.map((m) => [m.role, m.parts[0].text, m.peer_id]), [
@@ -657,12 +660,12 @@ test("Codex history imports under the codex ids", async (t) => {
 });
 
 test("other agents get a clear not-supported answer; bad input a usage error", async () => {
-  const unsupported = await runMain(["--harness", "cursor"], { HOME: "/nonexistent" });
+  const unsupported = await runMain(["--harness", "cursor"], homeEnv("/nonexistent"));
   assert.equal(unsupported.code, 0);
   assert.match(unsupported.out, /History import for cursor is not supported yet/);
 
   assert.equal((await runMain([], {})).code, 2);
-  assert.equal((await runMain(["--harness", "claude", "--since", "soon"], { HOME: "/nonexistent" })).code, 2);
+  assert.equal((await runMain(["--harness", "claude", "--since", "soon"], homeEnv("/nonexistent"))).code, 2);
   assert.equal(parseSince("14d", NOW), NOW - 14 * DAY);
   assert.equal(parseSince("all", NOW), 0);
 });
@@ -728,7 +731,7 @@ test("--input: a malformed file is refused whole, with line numbers, and nothing
     { id: "tool-object", cwd: repo, messages: [{ role: "tool", text: { k: 1 } }] },
   ]);
 
-  const run = await runMain(["--harness", "opencode", "--input", input, "--cwd", repo, "--yes"], { HOME: home });
+  const run = await runMain(["--harness", "opencode", "--input", input, "--cwd", repo, "--yes"], homeEnv(home));
   assert.equal(run.code, 1);
   for (const expected of [
     /line 3: not valid JSON/,
@@ -747,16 +750,16 @@ test("--input: a malformed file is refused whole, with line numbers, and nothing
 
   // At most ten are listed; --json carries them all.
   const many = writeInput(join(home, "many.jsonl"), Array.from({ length: 14 }, () => "nope"));
-  const json = await runMain(["--harness", "pi", "--input", many, "--json"], { HOME: home });
+  const json = await runMain(["--harness", "pi", "--input", many, "--json"], homeEnv(home));
   assert.equal(json.code, 1);
   assert.match(json.err, /line 10: not valid JSON\n {2}\.\.\. and 4 more/);
   assert.doesNotMatch(json.err, /line 11:/);
   assert.equal(JSON.parse(json.out).problems.length, 14);
 
-  const missing = await runMain(["--harness", "pi", "--input", join(home, "absent.jsonl")], { HOME: home });
+  const missing = await runMain(["--harness", "pi", "--input", join(home, "absent.jsonl")], homeEnv(home));
   assert.equal(missing.code, 1);
   assert.match(missing.err, /cannot read --input .*absent\.jsonl \(ENOENT\)/);
-  const missingJson = await runMain(["--harness", "pi", "--input", join(home, "absent.jsonl"), "--json"], { HOME: home });
+  const missingJson = await runMain(["--harness", "pi", "--input", join(home, "absent.jsonl"), "--json"], homeEnv(home));
   assert.match(JSON.parse(missingJson.out).message, /cannot read --input .*absent\.jsonl \(ENOENT\)/);
   assert.equal(server.calls.length, 0);
 });
@@ -788,7 +791,7 @@ test("--input runs the same pipeline: filters, roles, dates, redaction, dedupe",
     { id: "ses_nocwd", messages: exchange(NOW - DAY, [["somewhere", "anywhere"]]) },
     { id: "ses_empty", cwd: repo, messages: [{ role: "tool", text: "x" }] },
   ]);
-  const env = { HOME: home };
+  const env = homeEnv(home);
   const args = ["--harness", "opencode", "--input", input, "--cwd", repo];
 
   const dry = await runMain([...args, "--json"], env);
@@ -813,7 +816,7 @@ test("--input runs the same pipeline: filters, roles, dates, redaction, dedupe",
   assert.ok(server.calls.some((c) => c.url === "/api/v1/sessions/oc-ses_new"), "checks for the plugin's own capture");
 
   const text = await runMain(args, env);
-  assert.match(text.out, /harness: {4}OpenCode \(~\/sessions\.jsonl\)/);
+  assert.match(text.out, /harness: {4}OpenCode \(~[\\/]sessions\.jsonl\)/);
   assert.match(text.out, /1 undated \(no time on any message\)/);
   assert.match(text.out, /dropped: {4}3 messages in the input with a role other than user or assistant/);
   assert.doesNotMatch(text.out, /the-real-key-123|system prompt|tool output|sub-agent/);
@@ -926,7 +929,7 @@ test("--input end to end for opencode, pi and kimicode: ids, the plugin's captur
       { id: `${id}-captured`, cwd: repo, messages: exchange(NOW - DAY, [["captured live", "yes"]]) },
     ]);
     server.sessions.set(`${live}-captured`, { messages: [{}], commits: 1 });
-    const run = await runMain(["--harness", harness, "--input", input, "--cwd", repo, "--yes", "--json"], { HOME: home });
+    const run = await runMain(["--harness", harness, "--input", input, "--cwd", repo, "--yes", "--json"], homeEnv(home));
     assert.equal(run.code, 0, run.err);
     const result = JSON.parse(run.out);
     const own = sessionId(harness, id);
@@ -942,27 +945,27 @@ test("--input for OpenClaw and Hermes derives no peer; other hosts point at --in
   const server = await fakeServer(t);
   const { home, repo } = inputHome(root, server.url);
   const input = writeInput(join(home, "claw.jsonl"), [{ id: "0199AAAA-bbbb-7ccc-8ddd-eeeeeeeeeeee", cwd: repo, messages: exchange(NOW - DAY, [["hi", "hello"]]) }]);
-  const dry = await runMain(["--harness", "openclaw", "--input", input, "--cwd", repo, "--json"], { HOME: home });
+  const dry = await runMain(["--harness", "openclaw", "--input", input, "--cwd", repo, "--json"], homeEnv(home));
   assert.equal(dry.code, 0, dry.err);
   const plan = JSON.parse(dry.out);
   assert.equal(plan.projectPeer, null);
   assert.match(plan.peerNote, /OpenClaw names its peers after the agent/);
   assert.deepEqual(plan.sessions.map((s) => [s.id, s.peer]), [["import__openclaw__0199AAAA-bbbb-7ccc-8ddd-eeeeeeeeeeee", null]]);
   assert.ok(server.calls.some((c) => c.url === "/api/v1/sessions/0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"));
-  const text = await runMain(["--harness", "hermes", "--input", input, "--cwd", repo], { HOME: home });
+  const text = await runMain(["--harness", "hermes", "--input", input, "--cwd", repo], homeEnv(home));
   assert.match(text.out, /peer: {7}Hermes names its peers after the agent/);
 
   for (const harness of ["kimicode", "trae-cn", "openclaw"]) {
-    const run = await runMain(["--harness", harness], { HOME: "/nonexistent" });
+    const run = await runMain(["--harness", harness], homeEnv("/nonexistent"));
     assert.equal(run.code, 0);
     assert.match(run.out, new RegExp(`History import for ${harness} is not supported yet\\..*\\n.*--input <file\\.jsonl>.*see --help`));
   }
   for (const name of ["constructor", "__proto__", "toString"]) {
-    const run = await runMain(["--harness", name, "--input", input], { HOME: home });
+    const run = await runMain(["--harness", name, "--input", input], homeEnv(home));
     assert.equal(run.code, 2);
     assert.match(run.err, /unknown harness/);
   }
-  assert.equal((await runMain(["--harness", "pi", "--input", input, "--history-dir", home], { HOME: home })).code, 2);
+  assert.equal((await runMain(["--harness", "pi", "--input", input, "--history-dir", home], homeEnv(home))).code, 2);
 
   const help = spawnSync(process.execPath, [SCRIPT, "--help"], { encoding: "utf8" });
   assert.match(help.stdout, /--input <file\.jsonl>/);

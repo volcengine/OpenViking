@@ -93,6 +93,7 @@ test('flattening keeps only expanded branches and appends paging rows', () => {
     collapsed.map((row) => row.kind),
     ['entry', 'entry', 'load-more'],
   );
+  assert.equal(collapsed[0].hasChildren, true);
 
   const opened = flattenTree(
     'viking://root',
@@ -185,36 +186,5 @@ test('an expanded directory still loading gets a loading row, not an empty one',
   );
   assert.equal(rows[1].parentId, 'viking://root/slow');
   assert.equal(rows[1].depth, 1);
-});
-
-test('an expanded directory with no children gets an empty row', () => {
-  const dirs = {
-    'viking://root': {
-      entries: [{ uri: 'viking://root/empty-dir', isDir: true }],
-      hasMore: false,
-      loading: false,
-      error: null,
-    },
-    'viking://root/empty-dir': {
-      entries: [],
-      hasMore: false,
-      loading: false,
-      error: null,
-    },
-  };
-
-  const rows = flattenTree(
-    'viking://root',
-    0,
-    dirs,
-    new Set(['viking://root', 'viking://root/empty-dir']),
-  );
-
-  assert.deepEqual(
-    rows.map((row) => row.kind),
-    ['entry', 'empty'],
-  );
-  // 空态行挂在被展开的那个目录下，缩进比它深一级。
-  assert.equal(rows[1].parentId, 'viking://root/empty-dir');
-  assert.equal(rows[1].depth, 1);
+  assert.equal(rows[0].hasChildren, undefined);
 });

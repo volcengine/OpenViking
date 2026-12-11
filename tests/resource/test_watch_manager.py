@@ -54,8 +54,9 @@ class TestWatchManager:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("failure", ["deletion", "identity-query"])
+    @pytest.mark.parametrize("connector", [False, True])
     async def test_create_withdraws_a_watch_when_acceptance_fails(
-        self, watch_manager: WatchManager, watch_vfs, failure
+        self, watch_manager: WatchManager, watch_vfs, failure, connector
     ):
         # The deletion fences the identity and removes its Watches between the
         # check and the insert, so only the creator can still remove this one.
@@ -64,7 +65,11 @@ class TestWatchManager:
             AsyncMock(side_effect=[False, error if failure == "identity-query" else True])
         )
         with pytest.raises(FailedPreconditionError if failure == "deletion" else OSError) as raised:
-            await _create(watch_manager, initial_run_id="first-run")
+            await _create(
+                watch_manager,
+                initial_run_id="first-run",
+                auth_state=dict(_CONNECTOR_AUTH) if connector else None,
+            )
         if failure != "deletion":
             assert raised.value is error
 
@@ -79,8 +84,9 @@ class TestWatchManager:
         assert await _create(watch_manager)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("connector", [False, True])
     async def test_cancel_during_creation_leaves_no_watch_or_run(
-        self, watch_manager, watch_vfs, monkeypatch
+        self, watch_manager, watch_vfs, monkeypatch, connector
     ):
         entered, resume = asyncio.Event(), asyncio.Event()
 
@@ -92,7 +98,13 @@ class TestWatchManager:
             await resume.wait()
 
         monkeypatch.setattr(watch_manager.store, "create_task", create_then_pause)
-        running = asyncio.create_task(_create(watch_manager, initial_run_id="first-run"))
+        running = asyncio.create_task(
+            _create(
+                watch_manager,
+                initial_run_id="first-run",
+                auth_state=dict(_CONNECTOR_AUTH) if connector else None,
+            )
+        )
         try:
             await asyncio.wait_for(entered.wait(), 1)
             running.cancel()
@@ -286,7 +298,7 @@ class TestTargetMoves:
 
 
 class TestSharedConnectorTargets:
-    """Connector watches may share a target; native watches are exclusive."""
+    """Connector watches share targets freely; only native watches are exclusive."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

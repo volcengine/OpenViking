@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -18,7 +19,7 @@ from uuid import uuid4
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import and_, bindparam, case, delete, func, select, update
+from sqlalchemy import and_, bindparam, case, delete, func, insert, or_, select, update
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import (
@@ -32,16 +33,22 @@ from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH
 from openviking.observability.reporting.facts import report_registry_change
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
+    AccountStateExport,
     AccountSummary,
+    AccountUserState,
     AuthSnapshot,
     DeletionRecord,
+    GroupCreate,
     GroupSummary,
     TrustedAuthSnapshot,
+    UserCreate,
+    UserRoleChange,
     UsersPage,
     UserSummary,
     frozen_file_uri,
     update_frozen_files,
     validate_frozen_files,
+    validate_write_batch,
 )
 from openviking.server.account_stores.sql_schema import (
     Account,
@@ -51,8 +58,6 @@ from openviking.server.account_stores.sql_schema import (
     User,
 )
 from openviking.server.identity import (
-    ACCOUNT_USER_ASSIGNABLE_ROLES,
-    ACCOUNT_USER_CREATION_ROLES,
     Role,
 )
 from openviking.storage.sql_runtime import (
@@ -72,7 +77,6 @@ from openviking_cli.exceptions import (
 )
 from openviking_cli.session.user_id import (
     validate_account_id,
-    validate_identifier_part,
     validate_user_id,
 )
 from openviking_cli.utils.config.config_utils import normalize_service_name
@@ -95,23 +99,6 @@ def _validate(value: str, validator, name: str, max_length: int = 64) -> None:
         raise InvalidArgumentError(error)
     if len(value) > max_length:
         raise InvalidArgumentError(f"{name} must not exceed {max_length} characters.")
-
-
-def _validate_role(role: str) -> Role:
-    if role == Role.ROOT:
-        raise PermissionDeniedError("Account users cannot be assigned ROOT")
-    if role not in ACCOUNT_USER_ASSIGNABLE_ROLES:
-        raise InvalidArgumentError("Account user role must be user or admin.")
-    return Role(role)
-
-
-def _validate_creation_role(role: str) -> Role:
-    """Role accepted when creating an account user; GLOBAL is creation-only."""
-    if role == Role.ROOT:
-        raise PermissionDeniedError("Account users cannot be assigned ROOT")
-    if role not in ACCOUNT_USER_CREATION_ROLES:
-        raise InvalidArgumentError("Account user role must be user, admin, or global.")
-    return Role(role)
 
 
 def _like_pattern(pattern: str) -> str:
@@ -234,6 +221,15 @@ class SQLAccountStore(AccountStore):
         bootstrap_default_account: bool = True,
     ) -> None:
         values = dict(params or {})
+        self._maintenance_batch_size = values.pop("maintenance_batch_size", 1000)
+        self._maintenance_concurrency = values.pop("maintenance_concurrency", 1)
+        for name, value in (
+            ("maintenance_batch_size", self._maintenance_batch_size),
+            ("maintenance_concurrency", self._maintenance_concurrency),
+        ):
+            if type(value) is not int or value < 1:
+                raise InvalidArgumentError(f"{name} must be a positive integer")
+        self._maintenance_semaphore = None
         self._bootstrap_default_account = bootstrap_default_account
         try:
             self._service_name = normalize_service_name(service_name)
@@ -464,7 +460,11 @@ class SQLAccountStore(AccountStore):
     async def _protect_last_admin(self, session: AsyncSession, account, user) -> None:
         if user.role != Role.ADMIN or user.deletion_task_id:
             return
-        count = await session.scalar(
+        if await self._count_active_admins(session, account) <= 1:
+            raise FailedPreconditionError("Cannot remove the last active account admin")
+
+    async def _count_active_admins(self, session: AsyncSession, account) -> int:
+        return await session.scalar(
             select(func.count())
             .select_from(User)
             .where(
@@ -474,8 +474,6 @@ class SQLAccountStore(AccountStore):
                 User.deletion_task_id.is_(None),
             )
         )
-        if count <= 1:
-            raise FailedPreconditionError("Cannot remove the last active account admin")
 
     @staticmethod
     def _account_summary(account, user_count: int) -> AccountSummary:
@@ -507,6 +505,143 @@ class SQLAccountStore(AccountStore):
                 )
             ).one_or_none()
         return self._account_summary(*row) if row else None
+
+    @asynccontextmanager
+    async def _maintenance_read(self):
+        """Admit scans on the SQL loop, before taking a pooled connection."""
+        loop = asyncio.get_running_loop()
+        semaphore = self._maintenance_semaphore
+        if semaphore is None or semaphore[0] is not loop:
+            semaphore = (loop, asyncio.Semaphore(self._maintenance_concurrency))
+            self._maintenance_semaphore = semaphore
+        async with semaphore[1]:
+            yield
+
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        """Export one account under one admission gate, paging without credentials."""
+        async with self._maintenance_read():
+            async with self._session_factory() as session:
+                row = (
+                    await session.execute(
+                        select(Account.account_pk, Account.deletion_task_id).where(
+                            Account.service_name == self._service_name,
+                            Account.account_id == account_id,
+                        )
+                    )
+                ).one_or_none()
+            if row is None:
+                return None
+            account_pk, deletion_task_id = row
+            if deletion_task_id is not None:
+                return AccountStateExport(status="deleting", users={}, groups={})
+            states = {}
+            statement = (
+                select(
+                    User.user_id,
+                    User.role,
+                    User.frozen_files,
+                    User.deletion_task_id.is_not(None),
+                )
+                .where(User.service_name == self._service_name, User.account_pk == account_pk)
+                .order_by(User.user_id)
+                .limit(self._maintenance_batch_size)
+            )
+            cursor = None
+            while True:
+                page = statement if cursor is None else statement.where(User.user_id > cursor)
+                async with self._session_factory() as session:
+                    rows = (await session.execute(page)).all()
+                for user_id, role, value, deleting in rows:
+                    states[user_id] = AccountUserState(
+                        role=role,
+                        frozen_files=validate_frozen_files(
+                            json.loads(value) if value is not None else [], user_id
+                        ),
+                        deleting=bool(deleting),
+                    )
+                if len(rows) < self._maintenance_batch_size:
+                    break
+                cursor = rows[-1][0]
+                await asyncio.sleep(0)
+            groups: dict[str, list[str]] = {}
+            group_statement = (
+                select(Group.group_id)
+                .where(
+                    Group.service_name == self._service_name,
+                    Group.account_pk == account_pk,
+                )
+                .order_by(Group.group_id)
+                .limit(self._maintenance_batch_size)
+            )
+            group_cursor = None
+            while True:
+                page = group_statement
+                if group_cursor is not None:
+                    page = page.where(Group.group_id > group_cursor)
+                async with self._session_factory() as session:
+                    rows = (await session.execute(page)).all()
+                for (group_id,) in rows:
+                    groups[group_id] = []
+                if len(rows) < self._maintenance_batch_size:
+                    break
+                group_cursor = rows[-1][0]
+                await asyncio.sleep(0)
+            # Driving this query from GroupMember lets the composite primary key
+            # provide the cursor order without sorting the entire joined account.
+            statement = (
+                select(GroupMember.group_pk, GroupMember.user_pk, Group.group_id, User.user_id)
+                .select_from(GroupMember)
+                .join(
+                    Group,
+                    and_(
+                        Group.service_name == GroupMember.service_name,
+                        Group.account_pk == GroupMember.account_pk,
+                        Group.group_pk == GroupMember.group_pk,
+                    ),
+                )
+                .join(
+                    User,
+                    and_(
+                        User.service_name == GroupMember.service_name,
+                        User.account_pk == GroupMember.account_pk,
+                        User.user_pk == GroupMember.user_pk,
+                    ),
+                )
+                .where(
+                    GroupMember.service_name == self._service_name,
+                    GroupMember.account_pk == account_pk,
+                )
+                .order_by(GroupMember.group_pk, GroupMember.user_pk)
+                .limit(self._maintenance_batch_size)
+            )
+            cursor = None
+            while True:
+                page = statement
+                if cursor is not None:
+                    # Expand the lexicographic comparison so MySQL can range-scan
+                    # every part of the composite primary key.
+                    page = page.where(
+                        or_(
+                            GroupMember.group_pk > cursor[0],
+                            and_(
+                                GroupMember.group_pk == cursor[0],
+                                GroupMember.user_pk > cursor[1],
+                            ),
+                        )
+                    )
+                async with self._session_factory() as session:
+                    rows = (await session.execute(page)).all()
+                for _, _, group_id, user_id in rows:
+                    groups.setdefault(group_id, []).append(user_id)
+                if len(rows) < self._maintenance_batch_size:
+                    break
+                cursor = rows[-1][:2]
+                await asyncio.sleep(0)
+            for members in groups.values():
+                members.sort()
+            return AccountStateExport(
+                status="active", users=states, groups=dict(sorted(groups.items()))
+            )
 
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         async with self._session_factory() as session:
@@ -661,24 +796,132 @@ class SQLAccountStore(AccountStore):
         except IntegrityError as exc:
             raise AlreadyExistsError(account_id, "account") from exc
 
-    async def create_user(self, account_id: str, user_id: str, role: str) -> None:
-        _validate(user_id, validate_user_id, "user_id")
-        role = _validate_creation_role(role)
+    def _user_values(self, account, record: UserCreate) -> dict:
+        return {
+            "service_name": self._service_name,
+            "account_pk": account.account_pk,
+            "user_id": record.user_id,
+            "role": record.role,
+        }
+
+    async def _find_create_conflict(
+        self, session: AsyncSession, account_pk: int, model, identifiers: list[str]
+    ) -> str | None:
+        """Diagnose a rolled-back INSERT with a tenant-scoped, non-locking read."""
+        identifier = model.user_id if model is User else model.group_id
+        existing = set(
+            (
+                await session.scalars(
+                    select(identifier).where(
+                        model.service_name == self._service_name,
+                        model.account_pk == account_pk,
+                        identifier.in_(identifiers),
+                    )
+                )
+            ).all()
+        )
+        return next((identifier for identifier in identifiers if identifier in existing), None)
+
+    async def create_users(self, account_id: str, users: list[UserCreate]) -> None:
+        validate_write_batch(users, UserCreate)
+        if not users:
+            return
+        identifiers = [record.user_id for record in users]
+        account_pk = None
         try:
             async with self._transaction() as session:
                 account = await self._lock_account(session, account_id)
                 self._require_active(account)
-                session.add(
-                    User(
-                        service_name=self._service_name,
-                        account_pk=account.account_pk,
-                        user_id=user_id,
-                        role=role,
-                    )
+                account_pk = account.account_pk
+                await session.execute(
+                    insert(User.__table__), [self._user_values(account, record) for record in users]
                 )
-                await session.flush()
         except IntegrityError as exc:
-            raise AlreadyExistsError(user_id, "user") from exc
+            # Unique constraints reject conflicts atomically without a precheck.
+            # Save the PK before rollback expires ORM state; diagnose without taking locks.
+            if account_pk is None:
+                raise
+            async with self._session_factory() as session:
+                conflict = await self._find_create_conflict(session, account_pk, User, identifiers)
+            if conflict is None:
+                raise
+            raise AlreadyExistsError(conflict, "user") from exc
+
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        validate_write_batch(changes, UserRoleChange, user_id_max_length=_SQL_IDENTIFIER_MAX_LENGTH)
+        if not changes:
+            return
+        async with self._transaction() as session:
+            # In MySQL RR, acquire this lock before any non-locking read establishes
+            # the transaction snapshot, so the admin count sees the previous writer's commit.
+            account = await self._lock_account(session, account_id)
+            self._require_active(account)
+            users = {
+                user.user_id: user
+                for user in (
+                    await session.scalars(
+                        select(User)
+                        .where(
+                            User.service_name == self._service_name,
+                            User.account_pk == account.account_pk,
+                            User.user_id.in_([record.user_id for record in changes]),
+                        )
+                        .order_by(User.user_pk)
+                        .with_for_update()
+                    )
+                ).all()
+            }
+            delta = 0
+            for record in changes:
+                user = users.get(record.user_id)
+                if user is None:
+                    raise NotFoundError(record.user_id, "user")
+                self._require_active(user)
+                if user.role == Role.GLOBAL:
+                    raise InvalidArgumentError(
+                        "GLOBAL identities cannot change roles; delete and recreate instead."
+                    )
+                delta += int(record.role == Role.ADMIN) - int(user.role == Role.ADMIN)
+            # Keep COUNT after the account lock and locking user reads above; moving
+            # a consistent read before the lock can invalidate last-admin protection.
+            if delta < 0 and await self._count_active_admins(session, account) + delta <= 0:
+                raise FailedPreconditionError("Cannot demote the last active account admin")
+            for record in changes:
+                users[record.user_id].role = record.role
+
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        validate_write_batch(groups, GroupCreate)
+        if not groups:
+            return
+        identifiers = [record.group_id for record in groups]
+        account_pk = None
+        try:
+            async with self._transaction() as session:
+                account = await self._lock_account(session, account_id)
+                self._require_active(account)
+                account_pk = account.account_pk
+                await session.execute(
+                    insert(Group.__table__),
+                    [
+                        {
+                            "service_name": self._service_name,
+                            "account_pk": account.account_pk,
+                            "group_id": record.group_id,
+                        }
+                        for record in groups
+                    ],
+                )
+        except IntegrityError as exc:
+            if account_pk is None:
+                raise
+            async with self._session_factory() as session:
+                conflict = await self._find_create_conflict(session, account_pk, Group, identifiers)
+            if conflict is None:
+                raise
+            raise AlreadyExistsError(conflict, "group") from exc
+
+    async def create_user(self, account_id: str, user_id: str, role: str) -> None:
+        await self.create_users(account_id, [UserCreate(user_id, role)])
 
     async def create_user_with_api_key(
         self,
@@ -687,18 +930,13 @@ class SQLAccountStore(AccountStore):
         role: str,
         api_key: str,
     ) -> None:
-        _validate(user_id, validate_user_id, "user_id")
-        role = _validate_creation_role(role)
+        record = UserCreate(user_id, role)
+        validate_write_batch([record], UserCreate)
         try:
             async with self._transaction() as session:
                 account = await self._lock_account(session, account_id)
                 self._require_active(account)
-                user = User(
-                    service_name=self._service_name,
-                    account_pk=account.account_pk,
-                    user_id=user_id,
-                    role=role,
-                )
+                user = User(**self._user_values(account, record))
                 session.add(user)
                 await session.flush()
                 session.add(
@@ -843,19 +1081,7 @@ class SQLAccountStore(AccountStore):
         }
 
     async def set_role(self, account_id: str, user_id: str, role: str) -> None:
-        role = _validate_role(role)
-        async with self._transaction() as session:
-            account = await self._lock_account(session, account_id)
-            self._require_active(account)
-            user = await self._lock_user(session, account, user_id)
-            self._require_active(user)
-            if user.role == Role.GLOBAL:
-                raise InvalidArgumentError(
-                    "GLOBAL identities cannot change roles; delete and recreate instead."
-                )
-            if role != Role.ADMIN:
-                await self._protect_last_admin(session, account, user)
-            user.role = role
+        await self.set_roles(account_id, [UserRoleChange(user_id, role)])
 
     async def ensure_trusted_identities(self, identities: dict[str, set[str]]) -> dict[str, int]:
         for account_id, user_ids in identities.items():
@@ -1082,26 +1308,7 @@ class SQLAccountStore(AccountStore):
         ]
 
     async def create_group(self, account_id: str, group_id: str) -> GroupSummary:
-        _validate(
-            group_id,
-            lambda value: validate_identifier_part(value, "group_id"),
-            "group_id",
-            _SQL_IDENTIFIER_MAX_LENGTH,
-        )
-        try:
-            async with self._transaction() as session:
-                account = await self._lock_account(session, account_id)
-                self._require_active(account)
-                session.add(
-                    Group(
-                        service_name=self._service_name,
-                        account_pk=account.account_pk,
-                        group_id=group_id,
-                    )
-                )
-                await session.flush()
-        except IntegrityError as exc:
-            raise AlreadyExistsError(group_id, "group") from exc
+        await self.create_groups(account_id, [GroupCreate(group_id)])
         return GroupSummary(group_id=group_id, member_count=0)
 
     async def _account_for_read(self, session: AsyncSession, account_id: str):

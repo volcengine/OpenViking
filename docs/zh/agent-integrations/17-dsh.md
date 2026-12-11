@@ -6,7 +6,7 @@
 
 ## 安装
 
-前置条件：DSH 0.1.7-rc.2 或更新版本。
+前置条件：DSH 0.1.7-rc.2 或更新版本；使用 `dsh` CLI 时 `PATH` 中还需有 [pnpm](https://pnpm.io/installation)，`dsh plugin add` 通过它安装插件。没有的话，先运行 `npm install -g pnpm`。
 
 > **从 DSH 0.1.5 或更早版本升级：** 当前 bundle 需要 DSH 0.1.7-rc.2 或更新版本，请升级 DSH。继续使用旧版 DSH 的用户可以保留 `@openviking/dsh-memory-plugin@0`，该版本不再获得修复。
 
@@ -15,12 +15,21 @@
 - **火山引擎：** 输入服务 API key，URL 由安装器填写。
 - **BytePlus：** 输入 API key。见 [BytePlus 接入指南](../guides/27-byteplus-setup.md)。
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 
-安装器会把插件装到 `web` profile。要装到其他 profile，用 `--dsh-profile <name>` 指定：`curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`。使用桌面应用？见 [DeepSeek Harness Desktop](#deepseek-harness-desktop)。
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
+
+:::
+
+安装器会把插件装到 `web` profile。要装到其他 profile，在安装命令后加上 `--dsh-profile <name>`，例如 `curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`；Windows 上为 `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --dsh-profile <name>`。使用桌面应用？见 [DeepSeek Harness Desktop](#deepseek-harness-desktop)。
 
 <details>
 <summary><b>手动安装</b></summary>
@@ -43,13 +52,13 @@ curl -fsSL https://openviking.ai/install | bash
 
 bundle 也能在 macOS 和 Windows 上的桌面应用中运行。Desktop 把插件放在自己的 `desktop` profile（`~/.dsh/profiles/desktop`），与 CLI 的 `web` profile 分开；两者读取同一个 `~/.openviking/ovcli.conf`。
 
-### 用安装器安装（macOS） {#desktop-installer}
+### 用安装器安装 {#desktop-installer}
 
-1. 先打开一次 Desktop 让它创建 profile，然后用 ⌘Q 退出（关闭窗口只是隐藏）。
-2. 运行安装器并选择 **DeepSeek Harness Desktop**（`dsh-desktop`）。把命令末尾的 `bash` 换成 `bash -s -- --harness dsh-desktop` 只安装 Desktop。
+1. 先打开一次 Desktop 让它创建 profile，然后退出：macOS 上用 ⌘Q，Windows 上从托盘图标退出。关闭窗口只会把它隐藏起来。
+2. 运行安装器并选择 **DeepSeek Harness Desktop**（`dsh-desktop`）。在安装命令后加上 `--harness dsh-desktop`，就只安装 Desktop。
 3. 重新打开 Desktop，开始新对话。
 
-安装器需要 Node.js 18 或更新版本，Desktop 不自带；没有 Node.js，或找不到 Desktop 的 `dsh` 命令时，安装器会打印手动步骤。
+安装器需要 Node.js，Desktop 不自带。在 macOS 上，没有 Node.js 18 或更新版本，或找不到 Desktop 的 `dsh` 命令时，安装器会改为打印手动步骤。
 
 ### 手动安装 {#desktop-plugins-page}
 
@@ -69,8 +78,11 @@ bundle 也能在 macOS 和 Windows 上的桌面应用中运行。Desktop 把插�
 ## DSH 上的不同之处
 
 - **版本：** DSH 0.1.7-rc.2 及以后。
-- **Cordis patch：** 除 `ovcli.conf`（`plugin.dsh` 覆盖 `plugin`）外，行为键也可以写在 profile 的 `cordis.patch.yml` 中 `openviking-memory-runtime` 条目的 `config` 下；`ovcli.conf` 和环境变量优先于 patch。
+- **Cordis patch：** 除 `ovcli.conf`（`plugin.dsh` 覆盖 `plugin`）外，行为键也可以写在 profile 的 `cordis.patch.yml` 中 `openviking-memory-runtime` 条目的 `config` 下；`ovcli.conf` 和环境变量优先于 patch。凭据相反：patch 中写明的凭据优先于其他所有来源。
 - **事件：** 在 `agent/pre-step` 召回，在 `session/event` 捕获，在 `compaction/start` 和 `session/dispose` 时提交，`session/dispose` 的预算为 3 秒。压缩把 session-start 块摘要掉后，下一步会重新发送。
+- **注入方式：** 注入的上下文是一条插件消息：会话开始时是指引，step 之前是召回。Agent 忙碌时，会话开始的上下文随下一个 step 发送。
+- **默认捕获工具结果**（`captureToolResults: true`），所以 `ov-experience-memory` 能完整运行；关闭后只能检索和应用 Experience。
+- **`mcpEnabled: false`**（写在 `ovcli.conf` 的 `plugin` 或 `plugin.dsh` 中，或写在 Cordis patch 中）既不挂载 MCP 工具，也不挂载内置 skill。
 - **子 agent** 被标记为子会话；`skipSubagentSessions` 可跳过。
 - **工具** 通过共享 MCP 代理以 `mcp__openviking__*` 发布，该代理每个 profile 运行一份。
 - **客户端召回压缩：** `recallCompress: "client"`（放在 `plugin.dsh` 下）用 DSH 自己配置的模型、通过一次不带工具的调用压缩召回结果，而不是交给服务端；`recallCompressModel` 选择同一 provider 下的其他模型，`recallCompressThinking` 设置推理强度。`auto` 在可用时使用它，否则使用服务端 rewrite。压缩默认关闭。

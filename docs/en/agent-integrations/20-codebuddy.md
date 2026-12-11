@@ -4,7 +4,7 @@ Give CodeBuddy Code OpenViking context across projects and sessions. After insta
 
 ## Install
 
-Prerequisites: macOS or Linux, Node.js 18+, and CodeBuddy Code with its `codebuddy` CLI on `PATH`. The installer guides you through the OpenViking connection settings; select **CodeBuddy Code** when it asks which agents to set up.
+Prerequisites: Node.js 18+ (22+ on Windows), and CodeBuddy Code with its `codebuddy` CLI on `PATH`. The installer guides you through the OpenViking connection settings; select **CodeBuddy Code** when it asks which agents to set up.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
@@ -15,10 +15,19 @@ Older installers use **Custom URL** for BytePlus.
 
 Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 Start a new CodeBuddy session after installation; `/reload-plugins` applies it to a running one.
 
@@ -53,9 +62,17 @@ The verified host contract and transcript format are recorded in [`hosts/codebud
 
 Re-run the install command to upgrade. To uninstall, run:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness codebuddy
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness codebuddy
+```
+
+:::
 
 Uninstall removes the plugin, its local marketplace, the copy CodeBuddy caches, and the runtime files. Other configuration is preserved.
 

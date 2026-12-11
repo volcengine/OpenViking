@@ -1,9 +1,10 @@
+import { Button } from '@arco-design/web-react';
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import '@openviking/react/modules/file-browser/style.css';
-import { Button } from '#demo-controls';
+
 import { usePreviewControls } from '#file-browser-preview-controls';
 import { MEMORIES } from '#file-browser-basic-data';
 

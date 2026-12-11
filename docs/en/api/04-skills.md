@@ -188,6 +188,7 @@ This endpoint stores Skill instructions and supporting files, then generates sum
 |-----------|------|----------|---------|-------------|
 | data | Any | No | - | Inline SKILL.md, structured/MCP data, or Git URL; choose this or `temp_file_id` |
 | temp_file_id | str | No | - | Temporary upload file ID (from `temp_upload`); choose this or `data` |
+| as_item | bool | No | False | Declare the Skill directory as an [Item](06-retrieval.md#item-search-preview) on first install; off by default |
 | wait | bool | No | False | Wait for skill processing to complete |
 | timeout | float | No | None | Deprecated: accepted for compatibility and ignored; configure HTTP timeouts on the client |
 | telemetry | TelemetryRequest | No | False | Whether to return telemetry data |

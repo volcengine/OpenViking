@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, click } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { mount } from './helpers/console-activation-dom.mjs';
 
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 10)));
 function deferred() {
@@ -27,7 +27,6 @@ for (const [outcome, ownsFocus] of [
     let retrying = false;
     const unexpected = async () => assert.fail('Unexpected network or start');
     const host = await mount(unexpected, {
-      locale: 'en-US',
       defaultMode: 'conversation',
       conversation: { messages: [], composer: false },
       chatOptions: {
@@ -64,6 +63,7 @@ for (const [outcome, ownsFocus] of [
         await act(() => pending.reject(new Error('Still unavailable')));
       else await act(() => pending.resolve(outcome === 'ready'));
       await tick();
+      await host.waitForCommandPanel();
 
       if (outcome === 'disabled') {
         assert.equal(panel.isConnected, false);

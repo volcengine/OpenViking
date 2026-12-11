@@ -26,23 +26,39 @@ export async function loadHistory(options: {
     status: 'loading',
     historyKey: {},
     responseComplete: undefined,
+    restoredResponseComplete: undefined,
     error: undefined,
   });
   try {
     await options.pending;
     signal.throwIfAborted();
-    const messages = await scopeService(service, operation?.span).loadMessages(
-      sessionId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (current()) {
+    const scoped = scopeService(service, operation?.span);
+    const apply = (
+      patch: Pick<
+        VikingBotChatState,
+        'messages' | 'status' | 'responseComplete' | 'restoredResponseComplete'
+      >,
+    ) => {
+      signal.throwIfAborted();
+      if (!current()) {
+        return false;
+      }
+      update(patch, operation?.span);
+      if (patch.status === 'idle') {
+        operation?.ready({ messageCount: patch.messages.length });
+      }
+      return true;
+    };
+    if (scoped.watchMessages) {
+      for await (const snapshot of scoped.watchMessages(sessionId, signal)) {
+        if (!apply(snapshot)) {
+          return;
+        }
+      }
+    } else {
+      const messages = await scoped.loadMessages(sessionId, signal);
       // Persisted messages do not prove that the generating stream completed normally.
-      update(
-        { messages, status: 'idle', responseComplete: undefined },
-        operation?.span,
-      );
-      operation?.ready({ messageCount: messages.length });
+      apply({ messages, status: 'idle', responseComplete: undefined });
     }
   } catch (error) {
     operation?.fail(
@@ -50,7 +66,7 @@ export async function loadHistory(options: {
       isNativeService(service) ? 'protocol' : 'host-service',
       signal,
     );
-    if (current())
+    if (current()) {
       update({
         status: signal.aborted ? 'idle' : 'error',
         error: signal.aborted
@@ -59,6 +75,7 @@ export async function loadHistory(options: {
             ? error
             : new Error(String(error)),
       });
+    }
   }
 }
 
@@ -69,6 +86,7 @@ export function resetChatSession(
   return {
     sessionId,
     responseComplete: undefined,
+    restoredResponseComplete: undefined,
     messages: [],
     streaming: undefined,
     status: active && sessionId ? 'loading' : 'idle',

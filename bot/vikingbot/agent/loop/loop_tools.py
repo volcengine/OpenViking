@@ -276,6 +276,7 @@ class LoopToolMixin:
                         session_key=session_key,
                         content=f"{tool_call.name}({args_str})",
                         event_type=OutboundEventType.TOOL_CALL,
+                        tool_call_id=tool_call.id,
                     )
                 )
 
@@ -356,6 +357,7 @@ class LoopToolMixin:
                         session_key=session_key,
                         content=str(model_result),
                         event_type=OutboundEventType.TOOL_RESULT,
+                        tool_call_id=tool_call.id,
                     )
                 )
             if isinstance(result, MultimodalToolResult):

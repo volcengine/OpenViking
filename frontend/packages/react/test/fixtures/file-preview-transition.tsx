@@ -1,7 +1,10 @@
 import { FilePreview } from '@openviking/react/components/file-preview';
+import { initI18n } from '@openviking/react/i18n';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+
+void initI18n('en');
 
 const level = (key: string, content: string) => ({
   key,

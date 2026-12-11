@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
+import { i18next } from '../../i18n/instance.js';
 import type { Locale } from '../../shared/locale.js';
-import { useToast } from '../../shared/primitives/toast/use-toast.js';
+
+import { useMessage } from '../../shared/feedback/use-message.js';
 import type { FileBrowserApi } from './file-browser-state-types.js';
 import type { useFileBrowserAcl } from './use-file-browser-acl.js';
 
@@ -14,7 +16,6 @@ export function useWikiDirectoryRepair({
   browser,
   checkWrite,
   scope,
-  locale,
   enabled,
 }: {
   browser: FileBrowserApi;
@@ -25,7 +26,7 @@ export function useWikiDirectoryRepair({
 }) {
   const pending = useRef<RepairRequest | undefined>(undefined);
   const checking = useRef<AbortController | undefined>(undefined);
-  const [toast, toastHolder] = useToast({ locale });
+  const [showMessage, toastHolder] = useMessage();
   const selection = browser.currentUri
     ? browser.identifyUri(browser.currentUri)
     : undefined;
@@ -75,11 +76,11 @@ export function useWikiDirectoryRepair({
         return;
       }
       if (!writable) {
-        toast.warning({
-          content:
-            locale === 'zh-CN'
-              ? '没有此文件的编辑权限。'
-              : 'You cannot edit this file.',
+        showMessage('warning', {
+          content: i18next.t(
+            'file_browser_wiki_repair_denied',
+            '没有此文件的编辑权限。',
+          ),
         });
         return;
       }
@@ -91,7 +92,7 @@ export function useWikiDirectoryRepair({
         pending.current = undefined;
       }
       if (!signal.aborted) {
-        toast.error({
+        showMessage('error', {
           content: error instanceof Error ? error.message : String(error),
         });
       }

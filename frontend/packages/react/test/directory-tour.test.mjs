@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import { renderMarkup } from './helpers/csr-render.mjs';
 import {
   DirectoryTour,
@@ -8,18 +9,8 @@ import {
   openVikingDirectoryTourSteps,
 } from '@openviking/react/components/directory-tour';
 
-test('unsupported runtime locales fall back to the English preset', () => {
-  for (const locale of ['en-GB', 'toString', 'constructor', '__proto__']) {
-    assert.equal(
-      getOpenVikingDirectoryTourSteps(locale),
-      openVikingDirectoryTourSteps,
-      locale,
-    );
-  }
-});
-
-test('preset preserves six semantic targets and separates private/shared resources', () => {
-  assert.equal(getOpenVikingDirectoryTourSteps(), openVikingDirectoryTourSteps);
+test('preset preserves six semantic targets and follows the shared language', async () => {
+  await initI18n();
   assert.deepEqual(
     openVikingDirectoryTourSteps.map((step) => step.target),
     [
@@ -40,13 +31,15 @@ test('preset preserves six semantic targets and separates private/shared resourc
       (step) => step.title && step.description,
     ),
   );
-  const localized = getOpenVikingDirectoryTourSteps('zh-CN');
+  const chinese = getOpenVikingDirectoryTourSteps();
+  assert.equal(chinese[1].title, '轨迹记录（sessions）');
+  await getI18n().changeLanguage('en');
+  const english = getOpenVikingDirectoryTourSteps();
   assert.deepEqual(
-    localized.map(({ id, target }) => ({ id, target })),
-    openVikingDirectoryTourSteps.map(({ id, target }) => ({ id, target })),
+    english.map(({ id, target }) => ({ id, target })),
+    chinese.map(({ id, target }) => ({ id, target })),
   );
-  assert.equal(localized[1].title, '轨迹记录（sessions）');
-  assert.ok(localized.every((step) => step.title && step.description));
+  assert.equal(english[1].title, 'Session records (sessions)');
 });
 
 test('empty and out-of-range controlled tours render no browser surface', () => {
