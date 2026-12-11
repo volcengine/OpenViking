@@ -25,8 +25,40 @@ export const codexContext = (message, protocol) => protocol === "responses" && m
   && Array.isArray(message.content) && message.content.length > 0
   && message.content.every((part) => part?.type === "input_text" && typeof part.text === "string" && codexFragment(part.text));
 
+// Agent harnesses (such as DeepSeek Harness) append synthetic user-role
+// runtime context messages (<system-reminder> instructions/skills/session info
+// and turn/step clock metadata) alongside a real user prompt. Match only whole
+// synthetic blocks so human messages quoting these tags stay ordinary turns.
+const SYSTEM_REMINDER_BLOCK = /<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>/gi;
+const TIME_SAMPLE_HEAD = /^Time sampled while preparing turn \d+,\s*step \d+:\s*\d{4}-\d{2}-\d{2}T/i;
+const TIME_SAMPLE_LINE = /^(?:Time sampled while preparing turn \d+,\s*step \d+:|Browser time zone for this request:|Elapsed since the preceding model-visible message:)/i;
+
+export function harnessContextText(text) {
+  const trimmed = typeof text === "string" ? text.trim() : "";
+  if (!trimmed) return false;
+  if (/^<system-reminder\b[^>]*>[\s\S]*<\/system-reminder>$/i.test(trimmed)) {
+    return !trimmed.replace(SYSTEM_REMINDER_BLOCK, "").trim();
+  }
+  if (TIME_SAMPLE_HEAD.test(trimmed)) {
+    const lines = trimmed.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    return lines.every((line) => TIME_SAMPLE_LINE.test(line));
+  }
+  return false;
+}
+
+export function harnessContext(message, protocol) {
+  if (!["chat", "anthropic", "responses"].includes(protocol) || !object(message) || message.role !== "user") return false;
+  const content = message.content;
+  if (typeof content === "string") return harnessContextText(content);
+  if (!Array.isArray(content) || !content.length) return false;
+  return content.every((part) => ["text", "input_text"].includes(part?.type)
+    && typeof part.text === "string" && harnessContextText(part.text));
+}
+
+export const clientContext = (message, protocol) => codexContext(message, protocol) || harnessContext(message, protocol);
+
 export const ordinaryUser = (message, protocol) => {
-  if (!object(message) || message.role !== "user" || codexContext(message, protocol)) return false;
+  if (!object(message) || message.role !== "user" || clientContext(message, protocol)) return false;
   const content = protocol === "gemini" ? message.parts : message.content;
   if (typeof content === "string") return Boolean(content.trim());
   if (!Array.isArray(content)) return false;
@@ -54,6 +86,15 @@ function textParts(value) {
   if (typeof value === "string") return [value];
   if (Array.isArray(value)) return value.flatMap((part) => typeof part?.text === "string" ? [part.text] : []);
   return value?.parts ? textParts(value.parts) : [];
+}
+
+export function recallQuery(conversation, protocol, ctxQuery) {
+  const raw = typeof ctxQuery === "string" ? ctxQuery : "";
+  if (!raw.trim() || !harnessContextText(raw)) return raw;
+  const latest = conversation?.messages?.[conversation.latest];
+  if (!latest) return raw;
+  const field = protocol === "gemini" ? latest.parts : latest.content;
+  return textParts(field).map((part) => part.trim()).filter(Boolean).join("\n").trim() || raw;
 }
 
 export function isAuxiliaryRequest(body, ctx) {
@@ -190,10 +231,11 @@ export function describeConversation(body, protocol, { allowNativeContext = fals
   const users = exchanges.filter((exchange) => !exchange.auxiliary).map((exchange) => exchange.start);
   if (!users.length) return null;
   const latest = users.at(-1);
-  // A Responses settings item, or Codex context recorded after the accepted
-  // prompt (selected skills, changed environment), leaves the turn fresh.
+  // A Responses settings item, or client runtime context recorded after the
+  // accepted prompt (selected skills, changed environment, clock metadata),
+  // leaves the turn fresh.
   const fresh = messages.slice(latest + 1).every((m) => ["system", "developer"].includes(m.role)
-    || m.type === "configuration_update" || codexContext(m, protocol));
+    || m.type === "configuration_update" || clientContext(m, protocol));
   const prefix = { system: body.system, instructions: body.instructions, systemInstruction: body.systemInstruction };
   return { field, messages, users, latest, fresh, anchors: conversationAnchors(messages, prefix, protocol, exchanges) };
 }
