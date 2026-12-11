@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
-import { dshWorkerCommand, dshWorkerReader } from './dsh-worker.mjs';
+import { DshWorkerPool, dshWorkerCommand, dshWorkerConcurrency, dshWorkerReader } from './dsh-worker.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
@@ -466,8 +466,21 @@ export class WorkerExecutor {
   // a model of its own follows on the router's runtime (tasks from before
   // workers had settings of their own). preferences(task): the owner's and
   // the requester's preferences for the turn's policy (daemon.mjs), or null.
-  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null }) {
+  // dshClient: the instance's shared DSH session client (SPEC §5.3); a DSH
+  // worker turn is a lease on it, and without it the old per-turn host stands
+  // in until the composition root is switched over.
+  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, dshClient = null }) {
     Object.assign(this, { config, logger, settings, spawn, preferences });
+    this.dshWorkerLimit = dshWorkerConcurrency(config);
+    this.dshPool = dshClient
+      ? new DshWorkerPool({ client: dshClient, config, limit: this.dshWorkerLimit, logger })
+      : null;
+  }
+
+  // Stop the shared-client sessions a worker kept: the leases are sealed, so
+  // later turns of those tasks restore their sessions on a fresh client.
+  async close() {
+    await this.dshPool?.close();
   }
 
   // Read for every turn, so a preference changed while the task works counts
@@ -524,6 +537,7 @@ export class WorkerExecutor {
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
     let stopped = false;
+    let stopTurn = null;
     const done = (async () => {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
@@ -546,17 +560,28 @@ export class WorkerExecutor {
       const turnPrompt = [prompt, preferences].filter(Boolean).join('\n\n');
       fs.writeFileSync(policyFile, policy, { mode: 0o600 });
       const { model, effort } = this.modelFor(task);
-      const { command, args, env } = await definition.command({
-        config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
-      });
-      if (stopped) return { text: '', error: 'stopped' };
-      const reader = definition.reader();
       let reportedSession = task.native_session || null;
       const notifySession = (sessionId) => {
         if (!sessionId || sessionId === reportedSession) return;
         reportedSession = sessionId;
         try { onSession?.(sessionId); } catch { /* best-effort live visibility */ }
       };
+      // A DSH turn is a lease on the instance's one process, not a CLI run:
+      // the pool caps how many run at once (D5) and keeps each task's session.
+      if (task.runtime === 'dsh' && this.dshPool) {
+        const turn = this.dshPool.start({ task, prompt: turnPrompt, authority, policy, model, effort, onSession: notifySession });
+        stopTurn = () => turn.stop();
+        if (stopped) { turn.stop(); return { text: '', error: 'stopped' }; }
+        const result = await turn.done;
+        const failed = Boolean(result.error) && !stopped;
+        return { ...result,
+          transient: Boolean(failed && (result.connectionLost || TRANSIENT.test(result.error) || classifyModelError(result.failure).retryable)) };
+      }
+      const { command, args, env } = await definition.command({
+        config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
+      });
+      if (stopped) return { text: '', error: 'stopped' };
+      const reader = definition.reader();
       if (!task.native_session && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) {
         notifySession(task.session_id);
       }
@@ -585,6 +610,7 @@ export class WorkerExecutor {
       done,
       stop: () => {
         stopped = true;
+        stopTurn?.();
         if (child && child.exitCode === null) terminateProcessTree(child, 'SIGTERM');
       },
     };

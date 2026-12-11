@@ -1,0 +1,398 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+// A DSH worker turn is a lease on the instance's shared session client (SPEC
+// §5.3), not a per-turn process. These tests drive the executor and the pool
+// through the lease interface R3 owns: bind spec, create/resume, session
+// events, seal, connection loss, and D5's concurrency cap. The client itself
+// is tested beside it (dsh-client*), so this file stands in for it.
+
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { DshWorkerPool, dshWorkerConcurrency, DSH_WORKER_MAX_CONCURRENCY } from '../src/dsh-worker.mjs';
+import { WorkerExecutor } from '../src/worker-executor.mjs';
+import { assembleWorkerPolicy } from '../src/conversation-policy.mjs';
+import { localSocketPath } from '../src/platform/index.mjs';
+
+function lostError(message = 'dsh exited (code 1, signal null)') {
+  const error = new Error(message);
+  error.code = 'DSH_CONNECTION_LOST';
+  error.name = 'DshConnectionLostError';
+  return error;
+}
+
+// The lease surface the daemon's client exposes (SPEC §5.3), with a scripted
+// DSH side: what a prompt makes the session emit, and when `session/wait`
+// answers.
+function fakeClient({ prompt = null, wait = null } = {}) {
+  const client = {
+    running: true,
+    handshake: { provider: 'deepseek-official', model: 'deepseek-flash' },
+    timeouts: { startTimeoutMs: 1_000, controlTimeoutMs: 1_000, releaseTimeoutMs: 1_000 },
+    leases: [],
+    lostHandlers: new Set(),
+    failOpen: null,
+    failResume: null,
+    prompt: prompt ?? ((lease) => {
+      lease.emit({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'finished' }] },
+        usage: { inputTokens: 10, cacheReadTokens: 4, outputTokens: 2, reasoningTokens: 1 } } });
+      lease.emit({ type: 'turn/end', data: { reason: { kind: 'completed' } } });
+    }),
+    wait: wait ?? (() => Promise.resolve()),
+    lease(spec) {
+      const lease = {
+        spec,
+        sessionId: randomUUID(),
+        state: 'new',
+        calls: [],
+        notifications: new Set(),
+        releases: 0,
+        failOpen: () => client.failOpen,
+        failResume: () => client.failResume,
+        async open() {
+          if (client.failOpen) { lease.state = 'failed'; throw client.failOpen; }
+          lease.state = 'open';
+          return { sessionId: lease.sessionId, cwd: spec.cwd };
+        },
+        async resume(sessionId) {
+          lease.sessionId = sessionId;
+          if (client.failResume) { lease.state = 'failed'; throw client.failResume; }
+          lease.state = 'open';
+          return { sessionId };
+        },
+        request(method, params) {
+          lease.calls.push({ method, params });
+          if (method === 'session/prompt') {
+            client.prompt(lease, params);
+            return Promise.resolve({ messageId: randomUUID() });
+          }
+          if (method === 'session/wait') return client.wait(lease);
+          if (method === 'session/cancel') {
+            lease.cancelled = (lease.cancelled ?? 0) + 1;
+            return Promise.resolve({ cancelled: true });
+          }
+          return Promise.resolve({});
+        },
+        onNotification(fn) {
+          lease.notifications.add(fn);
+          return () => lease.notifications.delete(fn);
+        },
+        async release() {
+          lease.state = 'sealed';
+          lease.releases += 1;
+        },
+        emit(event) {
+          const params = { sessionId: lease.sessionId, event };
+          for (const fn of lease.notifications) fn({ method: 'session.event', params });
+        },
+        lose(error) {
+          lease.state = 'lost';
+          if (lease.rejectWait) lease.rejectWait(error);
+        },
+      };
+      client.leases.push(lease);
+      return lease;
+    },
+    onConnectionLost(fn) {
+      client.lostHandlers.add(fn);
+      return () => client.lostHandlers.delete(fn);
+    },
+    lose(message) {
+      const error = lostError(message);
+      client.running = false;
+      for (const lease of client.leases) lease.lose(error);
+      for (const fn of client.lostHandlers) fn(error);
+      return error;
+    },
+  };
+  return client;
+}
+
+function setup(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-worker-lease-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const config = {
+    dataDir: path.join(dir, 'data'), workspace: path.join(dir, 'workspace'), sendTimeoutMs: 30_000,
+    actionSocketPath: localSocketPath(path.join(dir, 'data')), actionMcpPath: '/core/actions/mcp.mjs',
+    agentName: 'Vika', profile: 'test-profile', dshSkillRoots: [],
+  };
+  const task = (fields = {}) => ({
+    id: 't1', runtime: 'dsh', session_id: '6d0f2a51-0000-4000-8000-000000000001',
+    native_session: null, workdir: path.join(dir, 'workspace', 'tasks', 't1'), turns: 1, ...fields,
+  });
+  const cachePolicy = (current) => {
+    const file = path.join(config.dataDir, 'workers', current.id, 'worker-policy.md');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, assembleWorkerPolicy(config, { runtime: 'dsh' }));
+  };
+  return { dir, config, task, cachePolicy };
+}
+
+const calls = (lease, method) => lease.calls.filter((call) => call.method === method);
+
+describe('DshWorkerPool', () => {
+  it('runs a turn as one worker lease: bind, prompt, wait, and no release', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient();
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const sessions = [];
+    const handle = pool.start({ task: task(), prompt: 'do the work', authority: 'tok-1',
+      policy: 'POLICY', model: null, effort: null, onSession: (id) => sessions.push(id) });
+    const result = await handle.done;
+    assert.equal(result.error, null);
+    assert.equal(result.text, 'finished');
+    assert.deepEqual(result.usage, { inputTokens: 14, cachedInputTokens: 4, outputTokens: 2, reasoningTokens: 1 });
+    const lease = client.leases[0];
+    assert.equal(client.leases.length, 1);
+    assert.equal(result.nativeSession, lease.sessionId);
+    assert.deepEqual(sessions, [lease.sessionId]);
+    assert.equal(lease.spec.role, 'worker');
+    assert.equal(lease.spec.owner, 'task:t1');
+    assert.equal(lease.spec.cwd, task().workdir);
+    assert.equal(lease.spec.policy, 'POLICY');
+    assert.equal(lease.spec.socketPath, config.actionSocketPath);
+    assert.equal(lease.spec.authority, 'tok-1');
+    assert.ok(Array.isArray(lease.spec.skillDirs));
+    assert.deepEqual(calls(lease, 'session/prompt').map((call) => call.params.contentBlocks),
+      [[{ type: 'text', text: 'do the work' }]]);
+    assert.equal(calls(lease, 'session/wait').length, 1);
+    assert.equal(calls(lease, 'session/steer').length, 0);
+    // The session stays open for the task's next turn: DSH cannot resume a
+    // sealed session.
+    assert.equal(lease.releases, 0);
+    assert.equal(lease.state, 'open');
+  });
+
+  it('selects the task’s model and effort on the session before its first input', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient();
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const result = await pool.start({ task: task(), prompt: 'work', authority: 'tok', policy: 'P',
+      model: 'local/fake-model', effort: 'high' }).done;
+    assert.equal(result.error, null);
+    const methods = client.leases[0].calls.map((call) => call.method);
+    assert.deepEqual(methods, ['superagent/session/model/select', 'session/prompt', 'session/wait']);
+    assert.deepEqual(calls(client.leases[0], 'superagent/session/model/select')[0].params,
+      { provider: 'local', model: 'fake-model', reasoningEffort: 'high' });
+    // An effort without a task model follows the process handshake's route.
+    const second = await pool.start({ task: task({ id: 't2' }), prompt: 'more', authority: 'tok',
+      policy: 'P', model: null, effort: 'low' }).done;
+    assert.equal(second.error, null);
+    assert.deepEqual(calls(client.leases[1], 'superagent/session/model/select')[0].params,
+      { provider: client.handshake.provider, model: client.handshake.model, reasoningEffort: 'low' });
+  });
+
+  it('reuses the task’s session lease instead of opening or resuming again', async (t) => {
+    const { config, task, cachePolicy } = setup(t);
+    const client = fakeClient();
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const first = await pool.start({ task: task(), prompt: 'one', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    const session = first.nativeSession;
+    cachePolicy(task());
+    const second = await pool.start({ task: task({ native_session: session, turns: 2 }), prompt: 'two',
+      authority: 'tok', policy: 'P', model: null, effort: null }).done;
+    assert.equal(second.error, null);
+    assert.equal(client.leases.length, 1);
+    assert.equal(calls(client.leases[0], 'session/prompt').length, 2);
+    assert.equal(client.leases[0].releases, 0);
+    assert.equal(second.nativeSession, session);
+  });
+
+  it('drops the lease of a failed turn so the next turn opens a new session', async (t) => {
+    const { config, task } = setup(t);
+    let failing = true;
+    const client = fakeClient({
+      prompt: (lease) => {
+        if (failing) {
+          lease.emit({ type: 'turn/end', data: { reason: { kind: 'error',
+            error: { message: 'rate limited', code: 'RATE_LIMIT', status: 429 } } } });
+          return;
+        }
+        lease.emit({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'recovered' }] } } });
+        lease.emit({ type: 'turn/end', data: { reason: { kind: 'completed' } } });
+      },
+    });
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const failed = await pool.start({ task: task(), prompt: 'one', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    assert.equal(failed.error, 'rate limited');
+    assert.deepEqual(failed.failure, { status: 429, code: 'RATE_LIMIT' });
+    // The task records no session after a failed turn, and its lease is sealed
+    // rather than left open to be reused by mistake.
+    assert.equal(client.leases[0].releases, 1);
+    failing = false;
+    const next = await pool.start({ task: task({ turns: 2 }), prompt: 'two', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    assert.equal(next.error, null);
+    assert.equal(client.leases.length, 2);
+    assert.equal(client.leases[1].state, 'open');
+    assert.equal(client.leases[1].sessionId === client.leases[0].sessionId, false);
+  });
+
+  it('restores a recorded session instead of opening one', async (t) => {
+    const { config, task, cachePolicy } = setup(t);
+    const client = fakeClient();
+    const current = task({ native_session: 'stored-session', turns: 2 });
+    cachePolicy(current);
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const result = await pool.start({ task: current, prompt: 'again', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    assert.equal(result.error, null);
+    assert.equal(result.nativeSession, 'stored-session');
+    assert.equal(client.leases[0].sessionId, 'stored-session');
+    assert.equal(client.leases[0].state, 'open');
+    assert.deepEqual(calls(client.leases[0], 'session/prompt').map((call) => call.params.contentBlocks),
+      [[{ type: 'text', text: 'again' }]]);
+  });
+
+  it('turns a swept session into a fresh start rather than a failed task', async (t) => {
+    const { config, task, cachePolicy } = setup(t);
+    const client = fakeClient();
+    client.failResume = new Error('session "gone" does not exist');
+    const current = task({ native_session: 'gone', turns: 2 });
+    cachePolicy(current);
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const result = await pool.start({ task: current, prompt: 'again', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    assert.equal(result.sessionLost, true);
+    assert.match(result.error, /does not exist/);
+    assert.equal(client.leases[0].releases, 1);
+    assert.equal(pool.sessions.size, 0);
+  });
+
+  it('classifies a lost connection mid-turn as a transient failure and keeps the task resumable', async (t) => {
+    const { config, task } = setup(t);
+    let hold = true;
+    const client = fakeClient({ wait: (lease) => (hold
+      ? new Promise((_resolve, reject) => { lease.rejectWait = reject; })
+      : Promise.resolve()) });
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const handle = pool.start({ task: task(), prompt: 'long', authority: 'tok', policy: 'P',
+      model: null, effort: null });
+    await new Promise((resolve) => setImmediate(resolve));
+    const session = client.leases[0].sessionId;
+    client.lose();
+    const result = await handle.done;
+    assert.match(result.error, /dsh connection lost/);
+    assert.equal(result.connectionLost, true);
+    assert.equal(result.nativeSession, session);
+    // The daemon restarts the client after a loss; the task's recorded session
+    // is restored on the new process.
+    client.running = true;
+    client.stateName = 'running';
+    hold = false;
+    const next = await pool.start({ task: task({ native_session: session, turns: 2 }), prompt: 'two',
+      authority: 'tok', policy: 'P', model: null, effort: null }).done;
+    assert.equal(next.error, null);
+    assert.equal(client.leases.length, 2);
+    assert.equal(client.leases[1].sessionId, session);
+  });
+
+  it('stops a turn by cancelling it, and reports it as stopped', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient({ wait: (lease) => new Promise((_resolve, reject) => { lease.rejectWait = reject; }) });
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const handle = pool.start({ task: task(), prompt: 'long', authority: 'tok', policy: 'P',
+      model: null, effort: null });
+    await new Promise((resolve) => setImmediate(resolve));
+    handle.stop();
+    const result = await handle.done;
+    assert.equal(result.error, 'stopped');
+    assert.equal(client.leases[0].cancelled, 1);
+    assert.equal(client.leases[0].releases, 0);
+  });
+
+  it('caps turns at D5’s default and hard ceiling', async (t) => {
+    assert.equal(dshWorkerConcurrency({}), 6);
+    assert.equal(dshWorkerConcurrency({ dshWorkerConcurrency: 4 }), 4);
+    assert.equal(dshWorkerConcurrency({ dshWorkerConcurrency: 99 }), DSH_WORKER_MAX_CONCURRENCY);
+    assert.equal(dshWorkerConcurrency({ dshWorkerConcurrency: 0 }), 6);
+    const { config, task } = setup(t);
+    const gates = [];
+    const client = fakeClient({
+      prompt: (lease) => lease.emit({ type: 'turn/end', data: { reason: { kind: 'completed' } } }),
+      wait: (lease) => new Promise((resolve) => { gates.push({ lease, resolve }); }),
+    });
+    const pool = new DshWorkerPool({ client, config, limit: 2 });
+    t.after(() => pool.close());
+    const handles = [1, 2, 3, 4, 5].map((n) => pool.start({ task: task({ id: `t${n}` }), prompt: `p${n}`,
+      authority: 'tok', policy: 'P', model: null, effort: null }));
+    const tick = () => new Promise((resolve) => setImmediate(resolve));
+    await tick(); await tick();
+    assert.equal(pool.running, 2);
+    assert.equal(pool.queued, 3);
+    assert.equal(client.leases.length, 2);
+    gates[0].resolve();
+    await tick(); await tick();
+    assert.equal(client.leases.length, 3);
+    while (gates.length) { gates.shift().resolve(); await tick(); await tick(); }
+    await Promise.all(handles.map((handle) => handle.done));
+    assert.equal(pool.running, 0);
+    assert.equal(pool.queued, 0);
+    assert.equal(client.leases.length, 5);
+  });
+});
+
+describe('WorkerExecutor over the shared DSH client', () => {
+  it('sends a DSH task to the lease pool and keeps its session id in the result', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient();
+    const executor = new WorkerExecutor({ config, dshClient: client });
+    t.after(() => executor.close());
+    const seen = [];
+    const handle = executor.start({ task: task(), prompt: 'work', authority: 'tok',
+      onSession: (id) => seen.push(id) });
+    const result = await handle.done;
+    assert.equal(result.error, null);
+    assert.equal(result.text, 'finished');
+    assert.equal(client.leases.length, 1);
+    assert.equal(result.nativeSession, client.leases[0].sessionId);
+    assert.deepEqual(seen, [result.nativeSession]);
+    assert.equal(executor.dshWorkerLimit, 6);
+  });
+
+  it('marks a lost shared connection transient, so the turn runs again', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient({ wait: (lease) => new Promise((_resolve, reject) => { lease.rejectWait = reject; }) });
+    const executor = new WorkerExecutor({ config, dshClient: client });
+    t.after(() => executor.close());
+    const handle = executor.start({ task: task(), prompt: 'work', authority: 'tok' });
+    await new Promise((resolve) => setImmediate(resolve));
+    client.lose('dsh connection lost: dsh exited (code 1, signal null)');
+    const result = await handle.done;
+    assert.equal(result.transient, true);
+    assert.match(result.error, /connection lost/);
+  });
+
+  it('retries a turn the scheduler admits while the shared client is down', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient();
+    client.running = false;
+    client.stateName = 'stopped';
+    const executor = new WorkerExecutor({ config, dshClient: client });
+    t.after(() => executor.close());
+    const result = await executor.start({ task: task(), prompt: 'work', authority: 'tok' }).done;
+    assert.equal(result.transient, true);
+    assert.match(result.error, /dsh client is stopped/);
+    assert.equal(client.leases.length, 0);
+  });
+
+  it('keeps the old per-turn host when no shared client is handed over yet', () => {
+    const executor = new WorkerExecutor({ config: {} });
+    assert.equal(executor.dshPool, null);
+    assert.equal(executor.dshWorkerLimit, 6);
+  });
+});
