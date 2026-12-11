@@ -189,6 +189,12 @@ class ExtractLoop:
         self._last_llm_failure_kind: Optional[str] = None
         self._last_llm_failure_content: str = ""
         self._last_parse_error: Optional[str] = None
+        # Sanitized diagnostics for the completed extraction call. These contain
+        # sizes and failure categories only, never the prompt or response body.
+        self.prompt_chars = 0
+        self.response_chars = 0
+        self.parse_error_kind: Optional[str] = None
+        self.llm_calls = 0
 
         # Schema 生成器（在 run() 中初始化）
         self.schema_model_generator = None
@@ -1685,14 +1691,20 @@ class ExtractLoop:
         if not self._disable_tools_for_iteration and self._tool_schemas:
             tools = self._tool_schemas
             tool_choice = "auto"
-        with bind_telemetry_stage("memory_extract"):
-            response = await self.vlm.get_completion_async(
-                messages=messages,
-                tools=tools,
-                tool_choice=tool_choice,
-                thinking=self.thinking,
-                max_tokens=self._effective_max_output_tokens,
-            )
+        self.llm_calls += 1
+        self.prompt_chars += sum(len(str(message.get("content", "") or "")) for message in messages)
+        try:
+            with bind_telemetry_stage("memory_extract"):
+                response = await self.vlm.get_completion_async(
+                    messages=messages,
+                    tools=tools,
+                    tool_choice=tool_choice,
+                    thinking=self.thinking,
+                    max_tokens=self._effective_max_output_tokens,
+                )
+        except Exception:
+            self.parse_error_kind = "llm_exception"
+            raise
         self._last_llm_failure_kind = None
         self._last_llm_failure_content = ""
         self._last_parse_error = None
@@ -1730,7 +1742,9 @@ class ExtractLoop:
         # run() treats budget_exhausted as terminal, without a format retry.
         if getattr(response, "finish_reason", None) == "length":
             content = getattr(response, "content", None) or ""
+            self.response_chars += len(content)
             self._last_llm_failure_kind = "budget_exhausted"
+            self.parse_error_kind = self._last_llm_failure_kind
             self._last_llm_failure_content = content
             self._last_parse_error = self._budget_exhausted_error(response, content)
             tracer.set("memory.extraction.parse_error", self._last_parse_error)
@@ -1746,6 +1760,13 @@ class ExtractLoop:
         # Case 1: LLM returned tool calls
         elif response.has_tool_calls:
             # Format tool calls nicely for debug logging
+            self.response_chars += len(
+                json.dumps(
+                    [(tc.name, tc.arguments) for tc in response.tool_calls],
+                    ensure_ascii=False,
+                    default=str,
+                )
+            )
             for tc in response.tool_calls:
                 tracer.info(f"[assistant tool_call] (id={tc.id}, name={tc.name})")
                 tracer.info(f"  {json.dumps(tc.arguments, indent=2, ensure_ascii=False)}")
@@ -1756,6 +1777,7 @@ class ExtractLoop:
 
         # No tool calls (Case 0 & 2): strip reasoning tags in the text before parsing.
         content = VLMBase._clean_response(content)
+        self.response_chars += len(content)
 
         # Parse operations from content
         if content:
@@ -1770,6 +1792,7 @@ class ExtractLoop:
                         "refusal_text" if _looks_like_canned_refusal(content) else "parse_error"
                     )
                     self._last_llm_failure_kind = failure_kind
+                    self.parse_error_kind = failure_kind
                     self._last_llm_failure_content = content
                     self._last_parse_error = error
                     tracer.set("memory.extraction.parse_error", error)
@@ -1784,6 +1807,7 @@ class ExtractLoop:
                 return (None, operations)
             except Exception as e:
                 self._last_parse_error = str(e)
+                self.parse_error_kind = "parse_exception"
                 tracer.set("memory.extraction.parse_error", self._last_parse_error)
                 logger.debug(
                     "memory operations parse failed error_type=%s",
@@ -1793,6 +1817,7 @@ class ExtractLoop:
 
         # Case 3: No tool calls and no parsable operations
         self._last_llm_failure_kind = "empty_response" if not content else "parse_error"
+        self.parse_error_kind = self._last_llm_failure_kind
         self._last_llm_failure_content = content or ""
         if not content:
             empty_error = self._output_protocol.describe_empty_response()

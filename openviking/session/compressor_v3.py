@@ -806,7 +806,20 @@ class SessionCompressorV3:
             context_provider=context_provider,
             vlm_config=vlm_config,
         )
-        operations, _tools_used = await orchestrator.run()
+        extraction_scope = _extraction_scope_name(allowed_memory_types)
+        try:
+            operations, _tools_used = await orchestrator.run()
+        except Exception:
+            _log_extraction_diagnostics(
+                orchestrator, None, scope=extraction_scope, outcome="failed"
+            )
+            raise
+        _log_extraction_diagnostics(
+            orchestrator,
+            operations,
+            scope=extraction_scope,
+            outcome="completed" if operations is not None else "empty",
+        )
         if operations is None:
             tracer.info("[v3_patch_merge] No memory operations generated")
             return _V3ExtractionResult()
@@ -1540,6 +1553,64 @@ def _allowed_agent_memory_types(allowed_memory_types: Optional[set[str]]) -> set
     if allowed_memory_types is None:
         return set(_AGENT_MEMORY_TYPES)
     return set(allowed_memory_types) & _AGENT_MEMORY_TYPES
+
+
+def _extraction_scope_name(allowed_memory_types: Optional[set[str]]) -> str:
+    """Return the commit step that owns this user-memory extraction call."""
+    if allowed_memory_types is None:
+        return "long_term"
+    memory_types = set(allowed_memory_types)
+    if memory_types and memory_types <= set(AGENT_EVOLUTION_MEMORY_TYPES):
+        return "long_term_agent"
+    if memory_types & set(AGENT_EVOLUTION_MEMORY_TYPES):
+        return "long_term"
+    return "long_term_user"
+
+
+def _operation_count(operations: Optional[ResolvedOperations]) -> int:
+    """Count proposed memory operations without inspecting their contents."""
+    if operations is None:
+        return 0
+    return (
+        len(operations.upsert_operations)
+        + len(operations.delete_file_contents)
+        + len(operations.directory_merges)
+    )
+
+
+def _log_extraction_diagnostics(
+    orchestrator: ExtractLoop,
+    operations: Optional[ResolvedOperations],
+    *,
+    scope: str,
+    outcome: str,
+) -> None:
+    """Log content-free extraction diagnostics for empty or failed commits."""
+    operation_count = _operation_count(operations)
+    prompt_chars = int(getattr(orchestrator, "prompt_chars", 0) or 0)
+    response_chars = int(getattr(orchestrator, "response_chars", 0) or 0)
+    parse_error_kind = getattr(orchestrator, "parse_error_kind", None) or "none"
+    llm_calls = int(getattr(orchestrator, "llm_calls", 0) or 0)
+    logger.info(
+        "v3 memory extraction finished step=%s outcome=%s operation_count=%d "
+        "prompt_chars=%d response_chars=%d parse_error_kind=%s llm_calls=%d",
+        scope,
+        outcome,
+        operation_count,
+        prompt_chars,
+        response_chars,
+        parse_error_kind,
+        llm_calls,
+        extra={
+            "memory_scope": scope,
+            "outcome": outcome,
+            "operation_count": operation_count,
+            "prompt_chars": prompt_chars,
+            "response_chars": response_chars,
+            "parse_error_kind": parse_error_kind,
+            "llm_calls": llm_calls,
+        },
+    )
 
 
 def _training_case_spec_payload_from_message(message: Message) -> dict[str, Any] | None:
