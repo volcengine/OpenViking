@@ -4201,7 +4201,8 @@ async def test_trusted_mode_admin_api_uses_trusted_gateway_identity(
     )
     assert create_resp.status_code == 200
 
-    # Change alice to USER role
+    # Keep an active account admin while testing alice's gateway identity.
+    await manager.register_user(acct, "backup-admin", "admin")
     await manager.set_role(acct, "alice", "user")
 
     resp = await trusted_admin_client.post(

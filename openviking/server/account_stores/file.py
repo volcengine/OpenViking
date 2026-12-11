@@ -1758,7 +1758,7 @@ class FileStore(AccountStore):
             await self._write_user_changes(
                 account_id,
                 roles=records,
-                protect_last_admin=False,
+                protect_last_admin=True,
             )
 
     async def begin_deletion(
