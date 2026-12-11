@@ -48,13 +48,13 @@ export type UploadSource = string;
 /** Options shared by OVPack export and backup operations. */
 export interface ExportPackOptions extends RequestOptions {
   maxPartSize?: number;
-  /** full is reserved and currently returns UNIMPLEMENTED. */
+  /** Backup only; export rejects this option. full is reserved and rejected locally. */
   type?: "data" | "account" | "full";
 }
 
 /** Options shared by OVPack import and restore operations. */
 export interface ImportPackOptions {
-  /** full is reserved and currently returns UNIMPLEMENTED. */
+  /** Restore only; import rejects this option. full is reserved and rejected locally. */
   type?: "data" | "account" | "full";
   onConflict?: PackConflictPolicy;
   vectorMode?: PackVectorMode;

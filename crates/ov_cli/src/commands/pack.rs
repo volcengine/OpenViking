@@ -56,11 +56,6 @@ pub async fn backup(
     format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    if backup_type == "account" && include_vectors == Some(true) {
-        return Err(Error::Client(
-            "--include-vectors is not valid for --type account".into(),
-        ));
-    }
     let to = output_path(to, wait)?;
     let mut result = client
         .backup_ovpack(

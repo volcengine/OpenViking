@@ -56,6 +56,14 @@ fn pattern_search_scope(uris: &[String]) -> Value {
     }
 }
 
+fn validate_pack_type(pack_type: Option<&str>) -> Result<()> {
+    match pack_type {
+        None | Some("data" | "account") => Ok(()),
+        Some("full") => Err(Error::Client("OVPack type full is not implemented".into())),
+        Some(value) => Err(Error::Client(format!("Invalid OVPack type: {value}"))),
+    }
+}
+
 fn add_resource_tag_fields(body: &mut Value, tags: &[String], tag_mode: &str) {
     if tags.is_empty() && tag_mode != "clear" {
         return;
@@ -2105,8 +2113,11 @@ impl HttpClient {
         max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
-        if backup_type == "full" {
-            return Err(Error::Client("OVPack type full is not implemented".into()));
+        validate_pack_type(Some(backup_type))?;
+        if backup_type == "account" && include_vectors == Some(true) {
+            return Err(Error::Client(
+                "--include-vectors is not valid for --type account".into(),
+            ));
         }
         let mut body = serde_json::json!({});
         if backup_type != "data" {
@@ -2235,9 +2246,7 @@ impl HttpClient {
         wait: bool,
         show_progress: bool,
     ) -> Result<serde_json::Value> {
-        if backup_type == Some("full") {
-            return Err(Error::Client("OVPack type full is not implemented".into()));
-        }
+        validate_pack_type(backup_type)?;
         if backup_type == Some("account") && (on_conflict.is_some() || vector_mode.is_some()) {
             return Err(Error::Client(
                 "--on-conflict and --vector-mode are not valid for --type account".into(),

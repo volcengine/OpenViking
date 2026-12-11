@@ -1214,6 +1214,78 @@ describe("OpenVikingClient", () => {
       expect(restore).toEqual({
         temp_file_id: "upload",
       });
+      for (const [type, vectors, expected] of [
+        [undefined, undefined, {}],
+        ["data", undefined, {}],
+        ["data", true, { include_vectors: true }],
+        ["data", false, { include_vectors: false }],
+        ["account", false, { type: "account", include_vectors: false }],
+      ] as const) {
+        fetcher.mockResolvedValueOnce(new Response("snapshot"));
+        await client.backupOVPack(
+          path,
+          vectors,
+          type === undefined ? {} : { type },
+        );
+        expect(JSON.parse(String(fetcher.mock.lastCall?.[1]?.body))).toEqual(
+          expected,
+        );
+      }
+      for (const type of ["data", "account"] as const) {
+        fetcher
+          .mockResolvedValueOnce(ok({ temp_file_id: "upload" }))
+          .mockResolvedValueOnce(ok({ uri: "viking://" }));
+        await client.restoreOVPack(path, { type });
+        expect(JSON.parse(String(fetcher.mock.lastCall?.[1]?.body))).toEqual({
+          temp_file_id: "upload",
+          type,
+        });
+      }
+      fetcher.mockClear();
+      const output = join(directory, "new-directory", "backup.ovpack");
+      for (const type of [
+        "data",
+        "account",
+        "full",
+        "unknown" as never,
+      ] as const) {
+        await expect(
+          client.exportOVPack("resources", output, false, { type }),
+        ).rejects.toThrow("not export");
+        await expect(
+          client.importOVPack("missing.ovpack", "resources", { type }),
+        ).rejects.toThrow("not import");
+      }
+      for (const maxPartSize of [undefined, 10]) {
+        for (const [type, vectors, message] of [
+          ["account", true, "not valid for type account"],
+          ["full", undefined, "full is not implemented"],
+          ["unknown" as never, undefined, "invalid OVPack type"],
+        ] as const) {
+          await expect(
+            client.backupOVPack(output, vectors, {
+              type,
+              ...(maxPartSize === undefined ? {} : { maxPartSize }),
+            }),
+          ).rejects.toThrow(message);
+        }
+      }
+      for (const options of [
+        { type: "account", onConflict: "fail" },
+        { type: "account", onConflict: "overwrite" },
+        { type: "account", onConflict: "skip" },
+        { type: "account", vectorMode: "auto" },
+        { type: "account", vectorMode: "recompute" },
+        { type: "account", vectorMode: "require" },
+        { type: "full" },
+        { type: "unknown" as never },
+      ] as const) {
+        await expect(
+          client.restoreOVPack("missing.ovpack", options),
+        ).rejects.toThrow("type");
+      }
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(await readdir(directory)).toEqual(["openviking-backup.ovpack"]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

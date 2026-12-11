@@ -1188,6 +1188,57 @@ async def test_unified_account_transport(tmp_path):
         await client.restore_ovpack(str(tmp_path / "missing.ovpack"))
     assert client._upload_temp_file.await_count == 1
 
+    for vectors in (None, False):
+        await client.backup_ovpack(str(tmp_path), type="account", include_vectors=vectors)
+        expected = {"type": "account"}
+        if vectors is not None:
+            expected["include_vectors"] = vectors
+        assert client._stream_to_file.call_args.kwargs["json"] == expected
+    for domain in ("data", "account"):
+        await client.restore_ovpack(str(path), type=domain)
+        assert client._request.call_args.kwargs["json"] == {
+            "temp_file_id": "upload",
+            "type": domain,
+        }
+
+    client._stream_to_file.reset_mock()
+    client._upload_temp_file.reset_mock()
+    client._request.reset_mock()
+    client._export_pack_bundle = AsyncMock()
+    output = tmp_path / "new-directory" / "backup.ovpack"
+    for max_part_size in (None, 10):
+        for domain, vectors, message in (
+            ("account", True, "not valid for type account"),
+            ("full", None, "full is not implemented"),
+            ("unknown", None, "Invalid OVPack type"),
+            ("", None, "Invalid OVPack type"),
+        ):
+            with pytest.raises(ValueError, match=message):
+                await client.backup_ovpack(
+                    str(output),
+                    type=domain,
+                    include_vectors=vectors,
+                    max_part_size=max_part_size,
+                )
+    for options in (
+        {"type": "account", "on_conflict": "fail"},
+        {"type": "account", "on_conflict": "overwrite"},
+        {"type": "account", "on_conflict": "skip"},
+        {"type": "account", "vector_mode": "auto"},
+        {"type": "account", "vector_mode": "recompute"},
+        {"type": "account", "vector_mode": "require"},
+        {"type": "full"},
+        {"type": "unknown"},
+        {"type": ""},
+    ):
+        with pytest.raises(ValueError, match="type"):
+            await client.restore_ovpack(str(tmp_path / "missing.ovpack"), **options)
+    assert not output.parent.exists()
+    client._stream_to_file.assert_not_awaited()
+    client._export_pack_bundle.assert_not_awaited()
+    client._upload_temp_file.assert_not_awaited()
+    client._request.assert_not_awaited()
+
 
 def test_sync_account_methods_delegate(tmp_path):
     client = SyncHTTPClient(url="http://localhost:1933")

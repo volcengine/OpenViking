@@ -579,7 +579,8 @@ type ListTasksOptions struct {
 
 // PackOptions controls ovpack export/backup.
 type PackOptions struct {
-	// Type selects data or account; full is reserved and returns UNIMPLEMENTED.
+	// Type selects data or account for backup only; export rejects a nonempty Type.
+	// full is reserved and rejected locally.
 	Type           string
 	IncludeVectors bool
 	// IncludeVectorsSet distinguishes an explicitly supplied false from omission.
@@ -589,7 +590,8 @@ type PackOptions struct {
 
 // ImportPackOptions controls ovpack import/restore.
 type ImportPackOptions struct {
-	// Type selects data or account; full is reserved and returns UNIMPLEMENTED.
+	// Type selects data or account for restore only; import rejects a nonempty Type.
+	// full is reserved and rejected locally.
 	Type       string
 	OnConflict string
 	VectorMode string

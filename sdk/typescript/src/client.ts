@@ -71,6 +71,12 @@ const compact = (value: JsonObject): JsonObject =>
       ([, item]) => item !== undefined && item !== null,
     ),
   );
+const validatePackType = (type: string | undefined): void => {
+  if (type === "full")
+    throw new TypeError("OpenViking: OVPack type full is not implemented");
+  if (type !== undefined && type !== "data" && type !== "account")
+    throw new TypeError(`OpenViking: invalid OVPack type ${type}`);
+};
 const mergeExtra = (
   body: JsonObject,
   extra: JsonObject | undefined,
@@ -1356,6 +1362,10 @@ export class OpenVikingClient {
     includeVectors = false,
     options: ExportPackOptions = {},
   ): Promise<string> {
+    if (options.type !== undefined)
+      throw new TypeError(
+        "OpenViking: type is only valid for backup/restore, not export",
+      );
     if (options.maxPartSize !== undefined) {
       return this.downloadPackBundle(
         "/api/v1/pack/export",
@@ -1379,9 +1389,14 @@ export class OpenVikingClient {
     includeVectors?: boolean,
     options: ExportPackOptions = {},
   ): Promise<string> {
+    validatePackType(options.type);
+    if (options.type === "account" && includeVectors === true)
+      throw new TypeError(
+        "OpenViking: include_vectors is not valid for type account",
+      );
     const body = compact({
       include_vectors: includeVectors,
-      type: options.type,
+      type: options.type === "data" ? undefined : options.type,
     });
     if (options.maxPartSize !== undefined) {
       return this.downloadPackBundle(
@@ -1406,6 +1421,10 @@ export class OpenVikingClient {
     parent: string,
     options: ImportPackOptions = {},
   ): Promise<string> {
+    if (options.type !== undefined)
+      throw new TypeError(
+        "OpenViking: type is only valid for backup/restore, not import",
+      );
     const bundle = await detectNodePackBundle(source);
     let uploadFields: JsonObject;
     if (bundle) {
@@ -1449,6 +1468,14 @@ export class OpenVikingClient {
     source: string,
     options: ImportPackOptions = {},
   ): Promise<string> {
+    validatePackType(options.type);
+    if (
+      options.type === "account" &&
+      (options.onConflict !== undefined || options.vectorMode !== undefined)
+    )
+      throw new TypeError(
+        "OpenViking: on_conflict and vector_mode are not valid for type account",
+      );
     const bundle = await detectNodePackBundle(source);
     let uploadFields: JsonObject;
     if (bundle) {

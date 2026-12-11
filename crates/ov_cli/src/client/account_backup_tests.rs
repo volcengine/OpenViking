@@ -110,6 +110,16 @@ async fn full_is_unimplemented_before_download_or_upload() {
     assert!(
         matches!(restore, Err(Error::Client(message)) if message.contains("full is not implemented"))
     );
+    for domain in ["", "unknown"] {
+        assert!(matches!(
+            client.backup_ovpack(Some("missing.ovpack"), None, domain, Some(10), false).await,
+            Err(Error::Client(message)) if message.contains("Invalid OVPack type")
+        ));
+        assert!(matches!(
+            client.restore_ovpack("missing.ovpack", Some(domain), None, None, true, false).await,
+            Err(Error::Client(message)) if message.contains("Invalid OVPack type")
+        ));
+    }
 }
 
 #[tokio::test]
@@ -128,11 +138,22 @@ async fn account_rejects_explicit_vector_options_before_http() {
         matches!(pack::backup(&client, Some("a.ovpack"), Some(true), "account", None, true, OutputFormat::Json, false).await,
         Err(Error::Client(message)) if message.contains("--include-vectors"))
     );
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("new-directory").join("backup.ovpack");
+    for max_part_size in [None, Some(10)] {
+        assert!(matches!(
+            client.backup_ovpack(output.to_str(), Some(true), "account", max_part_size, false).await,
+            Err(Error::Client(message)) if message.contains("--include-vectors")
+        ));
+        assert!(!output.parent().unwrap().exists());
+    }
     for (conflict, vectors) in [
         (Some("fail"), None),
         (Some("overwrite"), None),
         (Some("skip"), None),
         (None, Some("auto")),
+        (None, Some("recompute")),
+        (None, Some("require")),
     ] {
         assert!(matches!(
             client.restore_ovpack("missing.ovpack", Some("account"), conflict, vectors, true, false).await,

@@ -1345,6 +1345,8 @@ func TestBackupOVPackDoesNotPublishInterruptedDownload(t *testing.T) {
 }
 
 func TestUnifiedAccountSnapshot(t *testing.T) {
+	wantBackup := map[string]any{"type": "account"}
+	wantRestore := map[string]any{"temp_file_id": "upload"}
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/resources/temp_upload" {
 			writeOK(t, w, map[string]any{"temp_file_id": "upload"})
@@ -1356,7 +1358,7 @@ func TestUnifiedAccountSnapshot(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Fatal(err)
 			}
-			if len(body) != 1 || body["type"] != "account" {
+			if !reflect.DeepEqual(body, wantBackup) {
 				t.Fatalf("unexpected backup body: %v", body)
 			}
 			_, _ = w.Write([]byte("snapshot"))
@@ -1365,7 +1367,7 @@ func TestUnifiedAccountSnapshot(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Fatal(err)
 			}
-			if len(body) != 1 || body["temp_file_id"] != "upload" {
+			if !reflect.DeepEqual(body, wantRestore) {
 				t.Fatalf("unexpected restore body: %v", body)
 			}
 			writeOK(t, w, map[string]any{"uri": "viking://"})
@@ -1388,6 +1390,66 @@ func TestUnifiedAccountSnapshot(t *testing.T) {
 	}
 	if result != "viking://" {
 		t.Fatalf("unexpected restore result: %+v", result)
+	}
+	for _, opts := range []*PackOptions{
+		nil, {Type: "data"}, {Type: "data", IncludeVectors: true},
+		{IncludeVectorsSet: true}, {Type: "account", IncludeVectorsSet: true},
+	} {
+		wantBackup = map[string]any{}
+		if opts != nil {
+			if opts.Type == "account" {
+				wantBackup["type"] = "account"
+			}
+			if opts.IncludeVectors || opts.IncludeVectorsSet {
+				wantBackup["include_vectors"] = opts.IncludeVectors
+			}
+		}
+		if _, err := client.BackupOVPack(context.Background(), path, opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, domain := range []string{"data", "account"} {
+		wantRestore["type"] = domain
+		if _, err := client.RestoreOVPack(context.Background(), path, &ImportPackOptions{Type: domain}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	invalidClient, closeInvalidServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("invalid options sent HTTP request: %s", r.URL.Path)
+	}))
+	defer closeInvalidServer()
+	output := filepath.Join(directory, "new-directory", "backup.ovpack")
+	for _, domain := range []string{"data", "account", "full", "unknown"} {
+		if _, err := invalidClient.ExportOVPack(context.Background(), "resources", output, &PackOptions{Type: domain}); err == nil || !strings.Contains(err.Error(), "not export") {
+			t.Fatalf("export type %q error = %v", domain, err)
+		}
+		if _, err := invalidClient.ImportOVPack(context.Background(), "missing.ovpack", "resources", &ImportPackOptions{Type: domain}); err == nil || !strings.Contains(err.Error(), "not import") {
+			t.Fatalf("import type %q error = %v", domain, err)
+		}
+	}
+	for _, maxPartSize := range []int64{0, 10} {
+		for _, opts := range []*PackOptions{
+			{Type: "account", IncludeVectors: true, MaxPartSize: maxPartSize},
+			{Type: "full", MaxPartSize: maxPartSize},
+			{Type: "unknown", MaxPartSize: maxPartSize},
+		} {
+			if _, err := invalidClient.BackupOVPack(context.Background(), output, opts); err == nil {
+				t.Fatalf("backup options %+v accepted", opts)
+			}
+		}
+	}
+	for _, opts := range []*ImportPackOptions{
+		{Type: "account", OnConflict: "fail"}, {Type: "account", OnConflict: "overwrite"},
+		{Type: "account", OnConflict: "skip"}, {Type: "account", VectorMode: "auto"},
+		{Type: "account", VectorMode: "recompute"}, {Type: "account", VectorMode: "require"},
+		{Type: "full"}, {Type: "unknown"},
+	} {
+		if _, err := invalidClient.RestoreOVPack(context.Background(), "missing.ovpack", opts); err == nil || (!strings.Contains(err.Error(), "type account") && !strings.Contains(err.Error(), "OVPack type")) {
+			t.Fatalf("restore options %+v error = %v", opts, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Dir(output)); !os.IsNotExist(err) {
+		t.Fatalf("invalid backup created output directory: %v", err)
 	}
 }
 
