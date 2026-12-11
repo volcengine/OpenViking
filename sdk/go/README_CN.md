@@ -95,6 +95,8 @@ _, _, _ = imageResults, storedImageResults, similarPosters
 | 系统和 observer | `Health`, `CheckConsistency`, `GetStatus`, `IsHealthy`, `QueueStatus`, `VikingDBStatus`, `ModelsStatus` |
 | 管理接口 | `AdminCreateAccount`, `AdminCreateAccountWithOptions`, `AdminListAccounts`, `AdminGetAccount`, `AdminDeleteAccount`, `AdminRegisterUser`, `AdminRegisterUserWithOptions`, `AdminListUsers`, `AdminGetUser`, `AdminRemoveUser`, `AdminSetRole`, `AdminRegenerateKey`, `AdminRegenerateKeyWithOptions` |
 
+`Grep` 和 `GrepMulti` 保留每条命中的 `size`，表示解密后完整文件的字节数。返回 map 中的 JSON 数字解码为 `float64`；大小未知时为 `nil`，旧版服务可能省略字段。
+
 ## 暂未实现接口
 
 Go SDK v1 的边界是对齐当前 Python HTTP client，不覆盖所有 server 路由。

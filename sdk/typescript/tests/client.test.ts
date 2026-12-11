@@ -27,6 +27,26 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it.each([16384, 0, null])("grep preserves file size %s", async (size) => {
+    const result = {
+      matches: [
+        { uri: "viking://resources/a.md", line: 1, content: "needle", size },
+      ],
+      count: 1,
+    };
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok(result));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+
+    expect(await client.grep("viking://resources", "needle")).toEqual(result);
+    expect(String(fetcher.mock.calls[0]![0])).toBe(
+      "https://example.com/api/v1/search/grep",
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

@@ -590,7 +590,27 @@ async def test_find_rejects_events_telemetry_request(client_with_resource):
     assert "events" in body["error"]["message"]
 
 
-async def test_grep(client_with_resource):
+@pytest.mark.parametrize("size", [16384, 0, None])
+async def test_grep_preserves_file_size(client, service, monkeypatch, size):
+    result = {
+        "matches": [
+            {"uri": "viking://resources/a.md", "line": 1, "content": "needle", "size": size}
+        ],
+        "count": 1,
+    }
+    grep = AsyncMock(return_value=result)
+    monkeypatch.setattr(service.fs, "grep", grep)
+
+    response = await client.post(
+        "/api/v1/search/grep", json={"uri": "viking://resources", "pattern": "needle"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["result"] == result
+    grep.assert_awaited_once()
+
+
+async def test_grep(client_with_resource, service):
     client, uri = client_with_resource
     parent_uri = "/".join(uri.split("/")[:-1]) + "/"
     resp = await client.post(
@@ -606,6 +626,11 @@ async def test_grep(client_with_resource):
     body = resp.json()
     assert body["status"] == "ok"
     match = body["result"]["matches"][0]
+    content = await service.viking_fs.read(
+        match["uri"],
+        ctx=RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT),
+    )
+    assert match["size"] == len(content)
     assert match["before_context"] == [{"line": 2, "content": ""}]
     assert match["after_context"] == [
         {"line": 4, "content": "This is a sample markdown document for server testing."}

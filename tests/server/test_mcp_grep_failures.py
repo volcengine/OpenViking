@@ -95,6 +95,21 @@ async def test_a_clean_multi_pattern_search_is_unchanged():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("size", [16384, 0, None])
+async def test_grep_displays_file_size_once_across_patterns(size):
+    async def grep(uri, pattern, **kwargs):
+        return {"matches": [{"uri": f"{URI}/a.md", "line": 1, "content": pattern, "size": size}]}
+
+    _install(grep)
+    out = await mcp_endpoint.grep(uri=URI, pattern=["x", "y"])
+
+    label = f"{size} bytes" if size is not None else "unknown"
+    assert out.count(f"{URI}/a.md (size={label})") == 1
+    assert "L1 [x]: x" in out
+    assert "L1 [y]: y" in out
+
+
+@pytest.mark.asyncio
 async def test_grep_names_only_patterns_that_reach_the_limit():
     async def grep(uri, pattern, **kwargs):
         assert kwargs["node_limit"] == 2
