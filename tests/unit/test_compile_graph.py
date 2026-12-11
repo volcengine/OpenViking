@@ -267,7 +267,7 @@ async def test_every_node_session_receives_its_own_manifest_and_output(staged):
 
 
 @pytest.mark.asyncio
-async def test_a_failed_node_is_retried_once_and_then_fails_the_graph(staged):
+async def test_a_failed_node_is_retried_twice_and_then_fails_the_graph(staged):
     fs, store = staged, MemoryStore()
 
     class CrashingRuntime(FakeRuntime):
@@ -285,7 +285,7 @@ async def test_a_failed_node_is_retried_once_and_then_fails_the_graph(staged):
     with pytest.raises(compile_graph.GraphFailed, match="leaf"):
         await drive(graph, runtime)
     leaf = next(node for node in store.nodes if node["kind"] == "leaf")
-    assert leaf["attempt"] == 2 and leaf["status"] == "failed"
+    assert leaf["attempt"] == 3 and leaf["status"] == "failed"
     assert "sandbox crashed" in leaf["payload"]["error"]
     # The finished nodes are kept: a resume starts after them, not from the plan again.
     assert [node["status"] for node in store.nodes if node["kind"] == "plan"] == ["done"]
@@ -482,3 +482,67 @@ async def test_a_failed_graph_drops_its_staging_unless_the_deployment_keeps_it(s
     await service._finish_graph(compile_graph.graph_handle(TASK), task, ExternalTaskSnapshot(status="failed"))
     assert not any(name.startswith(ROOT) for name in fs.files)
     assert store.nodes == []  # nothing of the graph is left behind
+
+BROKEN_LINK = "[Missing](<concept/Nope.md>)"
+
+
+@pytest.mark.asyncio
+async def test_rejected_pages_go_to_a_repair_node_before_the_compile_fails(staged):
+    fs, store = staged, MemoryStore()
+    broken = {"done": False}
+
+    async def write_then_fix(payload):
+        await act(fs, payload)
+        node = node_of(fs, payload)
+        if node["kind"] == "leaf" and not broken["done"]:
+            page = f"{node['output_dir']}/extractions/{node['shard']}/pages/concept/cart.md"
+            if page in fs.files:
+                broken["done"] = True
+                fs.files[page] = fs.files[page].replace(b"products.", b"products. See " + BROKEN_LINK.encode() + b".")
+
+    async def repair(payload):
+        node = node_of(fs, payload)
+        assert node["kind"] == "repair"
+        problems = fs.files[f"{node['input_dir']}/problems.md"].decode("utf-8")
+        assert "LINK_BROKEN" in problems and "concept/Nope.md" in problems
+        fixed = 0
+        for uri, content in list(fs.files.items()):
+            if uri.startswith(node["input_dir"] + "/") and uri.endswith(".md") and BROKEN_LINK.encode() in content:
+                rel = uri[len(node["input_dir"]):].strip("/")
+                fs.files[f"{node['output_dir']}/{rel}"] = content.replace(b" See " + BROKEN_LINK.encode() + b".", b".")
+                fixed += 1
+        assert fixed == 1  # only the page the problem names is handed over among the pages
+
+    runtime = FakeRuntime(fs, lambda payload: repair(payload) if node_of(fs, payload)["kind"] == "repair" else write_then_fix(payload))
+    graph = make_graph(fs, store)
+    await graph.start()
+    snapshot = await drive(graph, runtime)
+    assert broken["done"], "the fixture did not produce a rejected page"
+    assert snapshot["status"] == "completed", snapshot
+    kinds = [request["payload"]["args"]["compile_node"]["kind"] for request in runtime.requests]
+    assert kinds.count("repair") == 1 and kinds.index("repair") > kinds.index("global")
+    assert b"Nope.md" not in fs.files[f"{TO}/concept/Cart.md"]
+
+
+@pytest.mark.asyncio
+async def test_a_compile_fails_only_after_its_repair_rounds_are_used(staged):
+    fs, store = staged, MemoryStore()
+
+    async def stubborn(payload):
+        node = node_of(fs, payload)
+        if node["kind"] == "repair":
+            return  # hands nothing back: the pages stay as they were
+        await act(fs, payload)
+        if node["kind"] == "leaf":
+            page = f"{node['output_dir']}/extractions/{node['shard']}/pages/concept/cart.md"
+            if page in fs.files:
+                fs.files[page] = fs.files[page].replace(b"products.", b"products. See " + BROKEN_LINK.encode() + b".")
+
+    runtime = FakeRuntime(fs, stubborn)
+    graph = make_graph(fs, store)
+    await graph.start()
+    with pytest.raises(compile_graph.GraphFailed, match="2 repair rounds"):
+        await drive(graph, runtime)
+    repairs = [node for node in store.nodes if node["kind"] == "repair"]
+    assert [node["status"] for node in repairs] == ["done", "done"]
+    assert not fs.batches  # nothing was written to the Wiki

@@ -13,6 +13,10 @@ expands the next stage, and dispatches the nodes that became ready.
     group   one node decides which drafts belong on one page
     module  one node merges a batch of drafts and compares claims across shards
     global  one node links the modules and records conflicts between them
+    repair  one node fixes the pages the final render or gate rejected
+
+After the last of these the kernel runs the Skill's render and gate scripts itself and
+writes the pages they accept. Pages they reject go to a repair node, at most twice.
 
 A node reads its inputs under ``viking://temp/<user>/compile/<task>/nodes/<node>/in`` and
 writes only under ``.../out``. That scope is internal: a user can write it, a root
@@ -45,7 +49,7 @@ logger = get_logger(__name__)
 
 GRAPH_HANDLE = "graph:"
 PACKAGED_SKILL = "viking://system/compile/example-skills/llm-wiki-v2"
-NODE_ATTEMPTS = 2
+NODE_ATTEMPTS = 3
 GROUPING_SKIP_PAGES = 3
 MERGE_BATCH_BYTES = 18 * 1024
 IO_CONCURRENCY = 8
@@ -162,6 +166,48 @@ def chunks_by_reference(ledger: dict) -> dict:
     for number, unit in enumerate(ledger.get("logical_docs") or sources, 1):
         index[str(number)] = [item for item in sources if item.get("doc_id") == unit["id"]]
     return index
+
+
+REPAIR_ROUNDS = 2           # how many repair nodes a compile gets before rejected pages fail it
+REPAIR_PROBLEM_CHARS = 60000  # what one repair node is told; beyond this the list is cut and says so
+
+
+def repair_files(workspace: Path, problems: str, drafts: list) -> list:
+    """The workspace files a repair node is given: those the problems name, every result
+    file, and the sources that conflict claims quote.
+
+    A check names a file by its path in the workspace (absolute, or ``extractions/...``), by
+    the path a page has once staged (``concept/Refunds.md``), by ``<shard>/result.json``, or
+    by a directory. A staged page is the copy under ``consolidated/pages`` when consolidation
+    ran, and otherwise the draft a node wrote.
+    """
+    wanted: set = set()
+    written = {page["rel"]: f"extractions/{page['shard']}/pages/{page['draft_rel']}" for page in drafts}
+    prefix = workspace.as_posix() + "/"
+
+    def under(directory: Path) -> list:
+        return sorted(path.relative_to(workspace).as_posix() for path in directory.rglob("*") if path.is_file()) if directory.is_dir() else []
+
+    for line in problems.splitlines():
+        parts = [part for part in line.strip().split("  ") if part]
+        if len(parts) < 2:
+            continue
+        where = parts[1].split(":", 1)[0].rstrip("/")
+        if where.startswith(prefix):
+            where = where[len(prefix):]
+        if where.startswith(("extractions/", "consolidated/", "consolidation/")):
+            path = workspace / where
+            wanted.update(under(path) if path.is_dir() else [where])
+        elif where.endswith("/result.json") and "/" in where:
+            wanted.add(f"extractions/{where}")
+        elif (workspace / "consolidated" / "pages" / where).is_file():
+            wanted.add(f"consolidated/pages/{where}")
+        elif where in written:
+            wanted.add(written[where])
+    wanted.update(path.relative_to(workspace).as_posix() for path in (workspace / "extractions").glob("*/result.json"))
+    wanted.update(path.relative_to(workspace).as_posix() for path in (workspace / "consolidation").glob("merge_result_*.json"))
+    wanted.update(under(workspace / "raw_from"))
+    return sorted(wanted)
 
 
 class CompileGraph:
@@ -308,9 +354,14 @@ class CompileGraph:
                     except Exception as exc:
                         logger.info("Compile node session archive failed error_type=%s", type(exc).__name__, extra={"degraded": True})
                 nodes[index] = settled
+        # What the poll settled is kept before the stages run, so a failure there does not
+        # make the next poll ask a finished session again.
+        settled = json.dumps(nodes, sort_keys=True, default=str)
+        if settled != before:
+            await self._nodes.save(nodes)
         await self._expand(nodes)
         await self._dispatch(nodes, create_session)
-        if json.dumps(nodes, sort_keys=True, default=str) != before:
+        if json.dumps(nodes, sort_keys=True, default=str) != settled:
             await self._nodes.save(nodes)
 
         failed = [node for node in nodes if node["status"] == "failed" and node["kind"] != "graph"]
@@ -469,8 +520,12 @@ class CompileGraph:
             set_stage(nodes, "global")
             stage = "global"
         if stage == "global" and self._all_done(nodes, "global"):
-            result = await self._finalize(nodes)
-            set_stage(nodes, "finished", result=result)
+            set_stage(nodes, "finalize")
+            stage = "finalize"
+        if stage == "finalize" and all(node["status"] in ("done", "failed") for node in kind_nodes(nodes, "repair")):
+            # A repair node that is waiting or running keeps the stage paused: the pages it
+            # hands back are laid over the workspace before the next attempt.
+            await self._finalize(nodes)
 
     @staticmethod
     def _all_done(nodes: list[dict], kind: str) -> bool:
@@ -729,22 +784,98 @@ class CompileGraph:
 
     # ---- finalize --------------------------------------------------------------------------------
 
-    async def _finalize(self, nodes: list[dict]) -> dict:
-        """Rebuild the standalone workspace from the nodes' output, run the Skill's stages, write the Wiki."""
+    async def _finalize(self, nodes: list[dict]) -> None:
+        """Rebuild the standalone workspace from the nodes' output, run the Skill's stages, write the Wiki.
+
+        A page the stages reject goes to a repair node instead of failing the compile, which by
+        then has already run every other node. When the repair rounds are used up, the problems
+        that remain are the failure.
+        """
         ledger, _ = await self._plan_ledger(nodes)
         drafts, _ = await self._collect_drafts(nodes)
         with tempfile.TemporaryDirectory(prefix="ov-compile-final-") as directory:
             workspace = Path(directory)
             await self._assemble(nodes, ledger, drafts, workspace)
-            for script in ("render_staging.py", "gate_check.py"):
-                run = subprocess.run(
-                    [sys.executable, str(self._scripts_dir / script), "--workspace", str(workspace)],
-                    capture_output=True, text=True, check=False,
-                )
-                if run.returncode != 0:
-                    raise GraphFailed(f"{script} rejected the compiled pages: {(run.stderr or run.stdout).strip()[:400]}")
+            await self._lay_repairs_over(nodes, workspace)
+            problems = self._check(workspace)
+            if problems:
+                if len(kind_nodes(nodes, "repair")) >= REPAIR_ROUNDS:
+                    raise GraphFailed(f"the compiled pages still fail the checks after {REPAIR_ROUNDS} repair rounds: {problems[:400]}")
+                await self._open_repair(nodes, workspace, problems, drafts)
+                return
             manifest = await self._apply_manifest(json.loads((workspace / "write_manifest.json").read_text(encoding="utf-8")))
-        return {**self._progress(nodes)["nodes"], **manifest}
+        set_stage(nodes, "finished", result={**self._progress(nodes)["nodes"], **manifest})
+
+    def _check(self, workspace: Path) -> str:
+        """Run the Skill's render and gate stages; return what they reject, or '' when they accept."""
+        for script in ("render_staging.py", "gate_check.py"):
+            run = subprocess.run(
+                [sys.executable, str(self._scripts_dir / script), "--workspace", str(workspace)],
+                capture_output=True, text=True, check=False,
+            )
+            if run.returncode == 0:
+                continue
+            text = (run.stderr or run.stdout).strip()
+            # The output ends with a traceback when a script itself breaks; that is not a
+            # page problem and is reported whole.
+            if "Traceback" in text:
+                raise GraphFailed(f"{script} failed on the compiled pages: {text[-400:]}")
+            if len(text) > REPAIR_PROBLEM_CHARS:
+                dropped = text.count("\n", 0, REPAIR_PROBLEM_CHARS)
+                text = text[:REPAIR_PROBLEM_CHARS] + f"\n(... {dropped} problems listed; more of the same kind may follow)"
+            return f"{script} rejected the compiled pages:\n{text}"
+        return ""
+
+    async def _open_repair(self, nodes: list[dict], workspace: Path, problems: str, drafts: list) -> None:
+        """Hand the rejected pages to a repair node with what it takes to fix them."""
+        producers = [node["node_id"] for node in nodes if node["kind"] in ("leaf", "module", "global")]
+        node = self._new_node(nodes, "repair", "finalize", producers)
+        nodes.append(node)
+        input_dir = self.node_uri(node["node_id"], "in")
+        files = repair_files(workspace, problems, drafts)
+        manifest = {
+            "task_id": self._task_id, "node_id": node["node_id"], "kind": "repair", "input_dir": input_dir,
+            "output_dir": node["output_uri"], "sources": [], "baseline_pages": [], "deleted_diffs": [],
+            "inputs": ["task.md", "problems.md"] + files,
+        }
+        node["payload"] = {"problems": problems.count("\n") + 1, "files": len(files)}
+        writes = [
+            self._write(self._join(input_dir, "problems.md"), problems.rstrip() + "\n"),
+            self._write(self._join(input_dir, "task.md"), self._repair_task(node)),
+            self._write(node["manifest_uri"], json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"),
+        ] + [self._write(self._join(input_dir, rel), (workspace / rel).read_bytes()) for rel in files]
+        await asyncio.gather(*writes)
+
+    def _repair_task(self, node: dict) -> str:
+        return self._node_task(
+            node,
+            "`./node/in/problems.md` lists what the compile's checks rejected, one `CODE  where  detail` per line;\n"
+            "the codes are explained in the Skill's `references/03_quality_gate_spec.md`. The files the problems\n"
+            "name are under `./node/in/` at the paths they have in the compile, together with every `result.json`\n"
+            "and the sources that conflict claims quote.\n\n"
+            "1. Read `problems.md` and fix only the files its problems name. Keep every conflict anchor, every\n"
+            "   citation and every human-protected sentence that is valid; copy quotes verbatim from the sources\n"
+            "   under `./node/in/raw_from/`; do not rewrite a page that has no problem. When many pages share one\n"
+            "   mistake, a script that fixes them all is fine.\n"
+            "2. Copy each file you changed to `./node/out/` under the same relative path as in `./node/in/`\n"
+            "   (for example `./node/out/consolidated/pages/concept/Refunds.md`). Upload only changed files; a\n"
+            "   file you do not hand back stays as it was.\n",
+        )
+
+    async def _lay_repairs_over(self, nodes: list[dict], workspace: Path) -> None:
+        """Replace the workspace files each finished repair node handed back."""
+        for node in kind_nodes(nodes, "repair"):
+            if node["status"] != "done":
+                continue
+            out = node["output_uri"]
+            for uri in await self._list(out):
+                rel = uri[len(out):].strip("/")
+                parts = Path(rel).parts
+                if not rel or ".." in parts or rel.startswith("/"):
+                    raise GraphFailed(f"Node {node['node_id']} handed back a path outside the workspace: {rel}")
+                target = workspace / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(await self._read(uri))
 
     async def _assemble(self, nodes: list[dict], ledger: dict, drafts: list[dict], workspace: Path) -> None:
         """Lay the nodes' output out as the standalone workspace the Skill's stages expect."""
