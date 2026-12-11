@@ -217,9 +217,11 @@ export async function apply(ctx) {
   }
 
   // The native server mounts the registry default before this hook runs, so a
-  // router arrives as `ovsa-worker` and moves onto its own preset here. A
-  // resumed session keeps the preset its log records: it must already match,
-  // and selecting one is never how a resume is repaired (SPEC §5.6).
+  // fresh router arrives as `ovsa-worker` and moves onto its own preset here. A
+  // resumed session keeps the preset its log records: it must already match.
+  // A resume is never repaired by selecting a preset — no record or a
+  // mismatched one is refused, and the daemon reopens the session fresh with
+  // catch-up instead (SPEC §5.6, §5.9).
   ctx.on('agent/created', async ({ agent, source }) => {
     const header = agent.session.header;
     const rec = binds.get(agent.id);
@@ -239,8 +241,11 @@ export async function apply(ctx) {
     const expected = DSH_PRESET_IDS[rec.spec.role];
     const recorded = ctx.agentPresets.presetForSession(agent.session);
     if (source === 'resume') {
+      if (recorded == null) {
+        throw new Error(`OVSA: session ${agent.id} has no stored preset; open it fresh instead of resuming`);
+      }
       if (recorded !== expected) {
-        throw new Error(`OVSA: stored preset ${recorded ?? 'none'} is not ${expected}`);
+        throw new Error(`OVSA: stored preset ${recorded} is not ${expected}`);
       }
     } else if (recorded !== expected) {
       await ctx.agentPresets.select(agent, expected);

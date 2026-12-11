@@ -147,12 +147,24 @@ test('a fresh router moves onto its preset; a fresh worker stays on the default'
   assert.deepEqual(h.selections, [['router', 'ovsa-router']], 'a worker needs no select');
 });
 
-test('resume never selects: a mismatched recorded preset is refused', async t => {
+test('resume never selects: a missing or mismatched recorded preset is refused', async t => {
   const h = await harness(t);
+  h.sessions.bind({ sessionId: 'missing-router', spec: h.spec('router') });
+  h.sessions.bind({ sessionId: 'missing-worker', spec: h.spec('worker') });
   h.sessions.bind({ sessionId: 'mismatch', spec: h.spec('worker') });
   h.sessions.bind({ sessionId: 'match', spec: h.spec('router') });
   h.recorded.set('mismatch', 'ovsa-router');
   h.recorded.set('match', 'ovsa-router');
+
+  // A session without a preset record is never adopted onto the ledger role.
+  for (const id of ['missing-router', 'missing-worker']) {
+    await assert.rejects(
+      h.dispatch('agent/created', { agent: makeAgent({ id }).agent, source: 'resume' }),
+      /has no stored preset/,
+    );
+    assert.equal(h.sessions.get(id).agent, null);
+  }
+  assert.deepEqual(h.selections, [], 'no-record resume refuses before any select');
 
   await assert.rejects(
     h.dispatch('agent/created', { agent: makeAgent({ id: 'mismatch' }).agent, source: 'resume' }),
