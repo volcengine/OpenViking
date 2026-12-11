@@ -6,7 +6,7 @@ import asyncio
 import json
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Any, Generic, TypeVar
+from typing import Any
 
 import httpx
 from async_timeout import timeout
@@ -22,17 +22,11 @@ from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.field_encryption import FieldCipher
 from openviking_cli.utils.config.http_store_config import HTTPStoreConfig
 
-T = TypeVar("T")
-
 
 class WireModel(BaseModel):
     model_config = ConfigDict(
         extra="forbid", frozen=True, allow_inf_nan=False, hide_input_in_errors=True
     )
-
-
-class ResultEnvelope(WireModel, Generic[T]):
-    result: T
 
 
 class ServiceError(WireModel):

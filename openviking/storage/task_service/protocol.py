@@ -84,25 +84,13 @@ class TasksCreateRequest(WireModel):
     reject_if_active: bool = False
 
 
-class TasksWithdrawUnacceptedRequest(WireModel):
+class ScopedTaskRequest(WireModel):
     task_id: str
     account_id: str
     user_id: str
 
 
-class TasksGetTaskRequest(WireModel):
-    task_id: str
-    account_id: Optional[str] = None
-    user_id: Optional[str] = None
-
-
-class TasksGetDurableTaskRequest(WireModel):
-    task_id: str
-    account_id: str
-    user_id: str
-
-
-class TasksGetTaskWithEventsRequest(WireModel):
+class TaskLookupRequest(WireModel):
     task_id: str
     account_id: Optional[str] = None
     user_id: Optional[str] = None
@@ -178,26 +166,13 @@ class TasksRequestCancellationRequest(WireModel):
     user_id: str
 
 
-class TasksAddWorkRequest(WireModel):
+class ScopedWorkRecordRequest(WireModel):
     work: WorkRecord
     account_id: str
     user_id: str
 
 
-class TasksReconcileDeliveryRequest(WireModel):
-    work: WorkRecord
-    account_id: str
-    user_id: str
-
-
-class TasksDiscardWorkRequest(WireModel):
-    task_id: str
-    work_id: str
-    account_id: str
-    user_id: str
-
-
-class TasksGetWorkRequest(WireModel):
+class ScopedWorkRequest(WireModel):
     task_id: str
     work_id: str
     account_id: str
@@ -246,13 +221,6 @@ class TasksRecordWorkErrorRequest(WireModel):
     user_id: str
 
 
-class TasksSettleWorkRequest(WireModel):
-    task_id: str
-    work_id: str
-    account_id: str
-    user_id: str
-
-
 class TasksHasOpenWorkRequest(WireModel):
     task_id: Optional[str]
     exclude_work_id: Optional[str]
@@ -278,13 +246,7 @@ class TasksFilterCancellationRequestedRequest(WireModel):
     user_id: str
 
 
-class TasksGetTaskStatusRequest(WireModel):
-    task_id: str
-    account_id: str
-    user_id: str
-
-
-class WatchesGetStateRequest(WireModel):
+class WatchTaskIdRequest(WireModel):
     task_id: str
 
 
@@ -327,10 +289,6 @@ class WatchesDeleteTaskRequest(WireModel):
 class WatchesDeleteTasksRequest(WireModel):
     account_id: str
     user_id: Optional[str] = None
-
-
-class WatchesGetCandidateRequest(WireModel):
-    task_id: str
 
 
 class WatchesDueCandidatesRequest(WireModel):
@@ -423,25 +381,25 @@ OPERATIONS: dict[tuple[str, str], Route] = {
     ),
     ("tasks", "withdraw_unaccepted"): Route(
         f"{BASE_PATH}/withdraw-unaccepted",
-        TasksWithdrawUnacceptedRequest,
+        ScopedTaskRequest,
         StoreOperationResult,
         mutating=True,
     ),
     ("tasks", "get_task"): Route(
         f"{BASE_PATH}/get",
-        TasksGetTaskRequest,
+        TaskLookupRequest,
         Optional[TaskRecordDTO],
         response_secrets=_task_secrets(),
     ),
     ("tasks", "get_durable_task"): Route(
         f"{BASE_PATH}/get-durable",
-        TasksGetDurableTaskRequest,
+        ScopedTaskRequest,
         Optional[TaskRecordDTO],
         response_secrets=_task_secrets(),
     ),
     ("tasks", "get_task_with_events"): Route(
         f"{BASE_PATH}/get-with-events",
-        TasksGetTaskWithEventsRequest,
+        TaskLookupRequest,
         Optional[TaskRecordDTO],
         response_secrets=_task_secrets(),
     ),
@@ -487,20 +445,18 @@ OPERATIONS: dict[tuple[str, str], Route] = {
         f"{BASE_PATH}/cancel", TasksRequestCancellationRequest, StoreOperationResult, mutating=True
     ),
     ("tasks", "add_work"): Route(
-        f"{BASE_PATH}/work/add", TasksAddWorkRequest, StoreOperationResult, mutating=True
+        f"{BASE_PATH}/work/add", ScopedWorkRecordRequest, StoreOperationResult, mutating=True
     ),
     ("tasks", "reconcile_delivery"): Route(
         f"{BASE_PATH}/work/reconcile-delivery",
-        TasksReconcileDeliveryRequest,
+        ScopedWorkRecordRequest,
         StoreOperationResult,
         mutating=True,
     ),
     ("tasks", "discard_work"): Route(
-        f"{BASE_PATH}/work/discard", TasksDiscardWorkRequest, StoreOperationResult, mutating=True
+        f"{BASE_PATH}/work/discard", ScopedWorkRequest, StoreOperationResult, mutating=True
     ),
-    ("tasks", "get_work"): Route(
-        f"{BASE_PATH}/work/get", TasksGetWorkRequest, Optional[WorkRecord]
-    ),
+    ("tasks", "get_work"): Route(f"{BASE_PATH}/work/get", ScopedWorkRequest, Optional[WorkRecord]),
     ("tasks", "get_works"): Route(
         f"{BASE_PATH}/work/batch-get", TasksGetWorksRequest, Dict[str, WorkRecord]
     ),
@@ -520,7 +476,7 @@ OPERATIONS: dict[tuple[str, str], Route] = {
         mutating=True,
     ),
     ("tasks", "settle_work"): Route(
-        f"{BASE_PATH}/work/settle", TasksSettleWorkRequest, StoreOperationResult, mutating=True
+        f"{BASE_PATH}/work/settle", ScopedWorkRequest, StoreOperationResult, mutating=True
     ),
     ("tasks", "has_open_work"): Route(f"{BASE_PATH}/work/has-open", TasksHasOpenWorkRequest, bool),
     ("tasks", "get_queue_work_counts"): Route(
@@ -535,11 +491,11 @@ OPERATIONS: dict[tuple[str, str], Route] = {
         set[str],
     ),
     ("tasks", "get_task_status"): Route(
-        f"{BASE_PATH}/get-status", TasksGetTaskStatusRequest, Optional[TaskStatus]
+        f"{BASE_PATH}/get-status", ScopedTaskRequest, Optional[TaskStatus]
     ),
     ("watches", "get_state"): Route(
         f"{BASE_PATH}/watch/get-state",
-        WatchesGetStateRequest,
+        WatchTaskIdRequest,
         Optional[WatchState],
         response_secrets=_watch_secrets("task."),
     ),
@@ -587,7 +543,7 @@ OPERATIONS: dict[tuple[str, str], Route] = {
         response_secrets=_watch_secrets("*.task."),
     ),
     ("watches", "get_candidate"): Route(
-        f"{BASE_PATH}/watch/get-candidate", WatchesGetCandidateRequest, Optional[WatchCandidate]
+        f"{BASE_PATH}/watch/get-candidate", WatchTaskIdRequest, Optional[WatchCandidate]
     ),
     ("watches", "due_candidates"): Route(
         f"{BASE_PATH}/watch/list-due", WatchesDueCandidatesRequest, list[WatchCandidate]

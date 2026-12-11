@@ -8,6 +8,11 @@ from typing import Any, Literal
 import httpx
 from pydantic import SecretStr, ValidationError, field_validator, model_validator
 
+from openviking.core.identifiers import (
+    MAX_IDENTIFIER_LENGTH,
+    validate_identifier_part,
+    validate_user_id,
+)
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.credential_codec import (
     DIGEST_CREDENTIAL_PREFIX,
@@ -15,14 +20,22 @@ from openviking.server.account_stores.credential_codec import (
 )
 from openviking.server.account_stores.credential_codec import credential_digest as lookup_digest
 from openviking.server.account_stores.models import (
+    AccountStateExport,
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
+    FrozenFileChange,
+    GroupCreate,
     GroupSummary,
+    TrustedAuthSnapshot,
+    UserCreate,
+    UserRoleChange,
     UsersPage,
     UserSummary,
-    frozen_file_uri,
+    _FrozenFilePolicy,
+    validate_frozen_file_changes,
     validate_frozen_files,
+    validate_write_batch,
 )
 from openviking.server.identity import Role
 from openviking.storage.account_service import protocol as wire
@@ -144,9 +157,9 @@ class HTTPAccountStore(AccountStore):
         return result
 
     @staticmethod
-    def _frozen(paths: tuple[str, ...], *, mutating: bool = False) -> tuple[str, ...]:
+    def _frozen(paths: tuple[str, ...], user_id: str, *, mutating: bool = False) -> tuple[str, ...]:
         try:
-            return validate_frozen_files(paths)
+            return validate_frozen_files(paths, user_id)
         except InvalidArgumentError:
             raise InternalServiceError("invalid_response", 200, mutating) from None
 
@@ -158,22 +171,79 @@ class HTTPAccountStore(AccountStore):
             raise InternalServiceError("invalid_response", 200, False)
         return row.model_dump(exclude_none=True)
 
-    async def get_frozen_files(self, account_id: str) -> tuple[str, ...]:
-        return self._frozen(
-            await self._call("get_frozen_files", wire.AccountRequest(account_id=account_id))
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        row = await self._call("export_account_state", wire.AccountRequest(account_id=account_id))
+        if row is None:
+            return None
+        if row.account_id != account_id or (row.status == "deleting" and (row.users or row.groups)):
+            raise InternalServiceError("invalid_response", 200, False)
+        try:
+            for user_id, state in row.users.items():
+                if validate_user_id(user_id) or Role.parse(state.role) == Role.ROOT:
+                    raise ValueError("Invalid account identity")
+            for group_id, members in row.groups.items():
+                if validate_identifier_part(group_id, "group_id") or any(
+                    user_id not in row.users for user_id in members
+                ):
+                    raise ValueError("Invalid account group")
+        except ValueError:
+            raise InternalServiceError("invalid_response", 200, False) from None
+        return AccountStateExport(
+            status=row.status,
+            users={
+                user_id: {
+                    "role": state.role,
+                    "frozen_files": self._frozen(state.frozen_files, user_id),
+                    "deleting": state.deleting,
+                }
+                for user_id, state in row.users.items()
+            },
+            groups=row.groups,
         )
+
+    async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
+        return self._frozen(
+            await self._call(
+                "get_frozen_files", wire.UserRequest(account_id=account_id, user_id=user_id)
+            ),
+            user_id,
+        )
+
+    async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
+        rows = await self._call("list_frozen_files", wire.AccountRequest(account_id=account_id))
+        return {user_id: self._frozen(paths, user_id) for user_id, paths in rows.items()}
 
     async def set_frozen_file(
         self, account_id: str, user_id: str, path: str, frozen: bool
     ) -> tuple[str, ...]:
-        frozen_file_uri(user_id, path)
+        validate_frozen_file_changes([FrozenFileChange(user_id, path, frozen)])
         result = await self._call(
             "set_frozen_file",
             wire.FrozenFileRequest(
                 account_id=account_id, user_id=user_id, path=path, frozen=frozen
             ),
         )
-        return self._frozen(result, mutating=True)
+        return self._frozen(result, user_id, mutating=True)
+
+    async def set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
+    ) -> None:
+        validate_frozen_file_changes(changes)
+        if not isinstance(_policy, _FrozenFilePolicy):
+            raise InvalidArgumentError("Invalid frozen file policy")
+        if changes:
+            await self._call(
+                "set_frozen_files",
+                wire.SetFrozenFilesRequest(
+                    account_id=account_id,
+                    changes=changes,
+                    policy=_policy.value,
+                ),
+            )
 
     async def create_account(
         self, account_id: str, admin_user_id: str, *, lease_ref: object | None = None
@@ -222,13 +292,23 @@ class HTTPAccountStore(AccountStore):
         return self._user(account_id, row)
 
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
+        validate_write_batch([UserCreate(user_id, role)], UserCreate)
         await self._call(
             "create_user", wire.CreateUserRequest(account_id=account_id, user_id=user_id, role=role)
         )
 
+    async def create_users(self, account_id: str, users: list[UserCreate]) -> None:
+        validate_write_batch(users, UserCreate)
+        if users:
+            await self._call(
+                "create_users",
+                wire.CreateUsersRequest(account_id=account_id, users=users),
+            )
+
     async def create_user_with_api_key(
         self, account_id: str, user_id: str, role: str, api_key: str
     ) -> None:
+        validate_write_batch([UserCreate(user_id, role)], UserCreate)
         await self._call(
             "create_user",
             wire.CreateUserRequest(
@@ -270,17 +350,39 @@ class HTTPAccountStore(AccountStore):
         )
 
     async def set_role(self, account_id: str, user_id: str, role: str) -> None:
+        validate_write_batch(
+            [UserRoleChange(user_id, role)],
+            UserRoleChange,
+            user_id_max_length=MAX_IDENTIFIER_LENGTH,
+        )
         await self._call(
             "set_role", wire.SetRoleRequest(account_id=account_id, user_id=user_id, role=role)
         )
 
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        validate_write_batch(changes, UserRoleChange, user_id_max_length=MAX_IDENTIFIER_LENGTH)
+        if changes:
+            await self._call(
+                "set_roles",
+                wire.SetRolesRequest(account_id=account_id, changes=changes),
+            )
+
     async def create_group(self, account_id: str, group_id: str) -> GroupSummary:
+        validate_write_batch([GroupCreate(group_id)], GroupCreate)
         row = await self._call(
             "create_group", wire.GroupRequest(account_id=account_id, group_id=group_id)
         )
         if row.group_id != group_id:
             raise InternalServiceError("invalid_response", 200, True)
         return row.model_dump()
+
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        validate_write_batch(groups, GroupCreate)
+        if groups:
+            await self._call(
+                "create_groups",
+                wire.CreateGroupsRequest(account_id=account_id, groups=groups),
+            )
 
     async def get_groups(self, account_id: str) -> list[GroupSummary]:
         return [
@@ -389,6 +491,30 @@ class HTTPAccountStore(AccountStore):
             (row.account_id, row.user_id, row.deletion.model_dump())
             for row in await self._call("iter_deletions", wire.EmptyRequest())
         ]
+
+    async def get_trusted_auth_snapshot(self, account_id: str, user_id: str) -> TrustedAuthSnapshot:
+        row = await self._call(
+            "get_trusted_auth_snapshot", wire.UserRequest(account_id=account_id, user_id=user_id)
+        )
+        if (
+            row.account_id != account_id
+            or row.user_id != user_id
+            or (row.user is not None and row.user.user_id != user_id)
+        ):
+            raise InternalServiceError("invalid_response", 200, False)
+        if row.user is not None:
+            try:
+                if Role.parse(row.user.role) == Role.ROOT:
+                    raise ValueError("ROOT cannot be an account role")
+            except ValueError:
+                raise InternalServiceError("invalid_response", 200, False) from None
+        return TrustedAuthSnapshot(
+            account_id=account_id,
+            user_id=user_id,
+            user=row.user.model_dump() if row.user is not None else None,
+            group_ids=row.group_ids,
+            deletion=row.deletion.model_dump() if row.deletion is not None else None,
+        )
 
     async def get_auth_snapshot(
         self, api_key: str, *, account_id_hint: str | None = None, user_id_hint: str | None = None
