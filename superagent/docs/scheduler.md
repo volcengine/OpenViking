@@ -72,6 +72,12 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   a stale send or reply in the same thread can quote each newer replyable
   message with its own message and event IDs. The Router can use the newest
   event for freshness and choose which message, if any, to reply to.
+  When at least two newer messages and the original input are all visible and
+  fit in the refusal as replyable text, the daemon can offer `review_new_inputs`.
+  The Router classifies each row and can send one thread reply, selecting the
+  request it answers and where it lands independently. The daemon credits only
+  that request, records silence separately, and leaves deferred inputs open.
+  A change to the accepted inputs invalidates the review.
 - **Decisions.** An input counts as consumed when it is delivered, by a wake,
   `message_check` or a held delivery, exactly as a steered input does. Inputs
   never delivered are never nudged.

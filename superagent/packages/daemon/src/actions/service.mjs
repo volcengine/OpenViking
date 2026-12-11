@@ -22,6 +22,7 @@ import {
   parseApprovalReply, settledApprovalCard,
 } from './approval.mjs';
 import { resolveContent } from './content.mjs';
+import { InputReviews } from './input-reviews.mjs';
 import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
@@ -50,6 +51,7 @@ const HANDLERS = {
   react_to_message: 'reactToMessage',
   retract_message: 'retractMessage',
   stay_silent: 'staySilent',
+  review_new_inputs: 'reviewNewInputs',
   message_check: 'messageCheck',
   task_create: 'taskCreate',
   task_route: 'taskRoute',
@@ -221,6 +223,7 @@ export class ActionService {
       config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
       onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
+    this.inputReviews = new InputReviews();
     // Loop guard: no-progress outcomes in the current turn, cleared
     // by resetLoopGuard() at every turn end.
     this.noProgressCounts = new Map();
@@ -590,10 +593,10 @@ export class ActionService {
   // error with a `code`. Each call logs one `agent_tool` line whose seqs and
   // outbox id line up with connector_events/outbox; a blocked delivery is also
   // kept as a delivery.blocked activity.
-  async call(name, input = {}, { authority = null, via = null } = {}) {
+  async call(name, input = {}, { authority = null, via = null, beforeReserve = null } = {}) {
     const startedAt = Date.now();
     const trace = { tool: name, via };
-    const caller = { authority, trace };
+    const caller = { authority, trace, beforeReserve };
     const tool = TOOLS.find((candidate) => candidate.name === name);
     // A refused stay_silent is shown like a blocked delivery.
     const silence = name === 'stay_silent';
@@ -1099,6 +1102,7 @@ export class ActionService {
       for (const row of new Map([decision, ...(caller.covers ?? [])].map((row) => [row.seq, row])).values()) {
         this.staleDecision(row);
       }
+      if (next.review) throw blocked('stale_decision', next.review.text, next.review.quote);
       const coverHint = caller.quoteReplyTargets ? '' : ' Reconsider it and list this input in covers if the new decision settles it too.';
       throw blocked('stale_decision', `Delivery blocked: a newer authenticated input arrived in the same chat/thread, or about the same subject.${coverHint} ${next.text}`, next.quote);
     }
@@ -1134,16 +1138,17 @@ export class ActionService {
     }
     const { rows, total } = this.store.newerAccepted(scopeKey, seq, QUOTE_INPUTS);
     if (rows.length === 0) return { text: 'Decide on an input from there.' };
+    let wasDelivered;
     if (caller.checkInputDelivery) {
       // Ingress can still be preparing a line before it shows up in the inbox.
       // The current turn or the session's accepted journal can confirm delivery.
       const { epoch, syncedThroughSeq } = this.store.getGlobalSession();
-      const waitingForDelivery = rows.some(({ seq: inboundSeq }) => {
-        if (this.hasTurnInput(inboundSeq)) return false;
+      wasDelivered = ({ seq: inboundSeq }) => {
+        if (this.hasTurnInput(inboundSeq)) return true;
         const journalSeq = this.store.cognitionJournalSeqForInbound(inboundSeq, epoch);
-        return journalSeq === 0 || journalSeq > syncedThroughSeq;
-      });
-      if (waitingForDelivery) return { text: 'Wait for the newer input before deciding what to do.' };
+        return journalSeq > 0 && journalSeq <= syncedThroughSeq;
+      };
+      if (!rows.every(wasDelivered)) return { text: 'Wait for the newer input before deciding what to do.' };
     }
     const replyable = event => event?.source === 'lark' && event.chatType === 'group'
       && ['message.created', 'message.edited'].includes(event.kind) && Boolean(event.messageId)
@@ -1151,6 +1156,18 @@ export class ActionService {
     const lineFor = (event, display = event) => formatInboundLine(display, null, {
       owner: this.isOwnerEvent(event), mention: this.connectors.mentionTarget?.(event), replyTo: resolveReplyTarget(this.store, event),
     });
+    if (caller.quoteReplyTargets && caller.authority && !caller.task && !caller.taskIds.length
+      && rows.length >= 2 && rows.length === total) {
+      const original = this.store.inboundBySeq(seq);
+      const batch = [original, ...rows];
+      if (original && wasDelivered(original)
+        && batch.every(row => replyable(row) && !row.attachments?.length && row.threadId
+          && row.scopeKey === scopeKey && row.connectorInstance === original.connectorInstance)
+        && new Set(batch.map(row => row.messageId)).size === batch.length) {
+        const review = this.inputReviews.offer(caller.authority, batch, batch.map(row => lineFor(row)), this.clock());
+        if (review) return { review };
+      }
+    }
     const quote = (event) => {
       const chars = [...oneLine([event.title, event.content, ...(event.attachments ?? [])
         .map((item) => `[${item.type || 'attachment'}]`)].filter(Boolean).join(' '))];
@@ -1171,6 +1188,10 @@ export class ActionService {
       text: `Reconsider with what was said there, quoted below oldest first${total > rows.length ? ` (the last ${rows.length} of ${total})` : ''}, then use the newest event= as decision_id if the action still fits.`,
       quote: rows.map(quote).join('\n'),
     };
+  }
+
+  reviewNewInputs(input, caller) {
+    return this.inputReviews.execute(input, caller, this);
   }
 
   // A safety fuse, not a rule the agent works by: whether to answer a bot is
@@ -1398,6 +1419,7 @@ export class ActionService {
         this.assertNoBotLoop(fence, action, scope, caller);
       }
     }
+    caller.beforeReserve?.();
     if (this.config.dryRun) {
       this.settleDecision(caller, fence, final);
       return { dry_run: true };

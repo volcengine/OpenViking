@@ -140,6 +140,9 @@ starts a fresh store. The default budget is six model responses, with medium
 reasoning and up to 3,500 tokens per response. Override the step budget with
 `REPLAY_MAX_STEPS`. The model is opt-in and runs outside the default CI suite.
 
+When a refusal contains `review_id=`, the model can call `review_new_inputs`.
+The scorer uses the final outbox and decision ledger for either recovery path.
+
 | Scenario | Behavior to check |
 | --- | --- |
 | `historyUnavailable` | Synthetic reconstruction of PR #6926. Two history reads fail and there is no newer input. A same-group send is refused with the original message ID, and the Router should recover by replying in its thread. |

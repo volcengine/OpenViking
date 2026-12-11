@@ -67,6 +67,7 @@ for (const activeInput of ['queue-next-turn', 'steer']) {
         ? call('reply_message', { ...draft, message_id: a.messageId })
         : call('send_message', { ...draft, chat_id: chatId });
       function assertPrivate(text) {
+        assert.doesNotMatch(text, /\breview_id=/);
         for (const row of [b, c]) {
           for (const field of ['eventId', 'messageId', 'content']) {
             assert.ok(!text.includes(row[field]), `a yet unread row exposed ${field}`);
@@ -106,7 +107,8 @@ for (const activeInput of ['queue-next-turn', 'steer']) {
       }
       await assert.rejects(attempt(), error => {
         assert.equal(error.code, 'stale_decision');
-        for (const row of [b, c]) {
+        assert.match(error.message, /\breview_id=[\w-]+/);
+        for (const row of [a, b, c]) {
           const line = error.detail.split('\n').find(text => text.endsWith(row.content));
           assert.ok(line?.includes(`message_id=${row.messageId} event=${row.eventId}`));
         }
@@ -129,6 +131,7 @@ test('a reply interrupted during preparation quotes the new target before reserv
     decision_id: old.eventId, message_id: old.messageId, markdown: 'Original draft.',
   }), error => {
     assert.equal(error.code, 'stale_decision');
+    assert.doesNotMatch(error.message, /\breview_id=/);
     assert.ok(error.detail.includes(`message_id=${newer.messageId} event=${newer.eventId}`));
     return true;
   });
