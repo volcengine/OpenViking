@@ -2490,11 +2490,7 @@ class AsyncHTTPClient:
         to: str,
         max_part_size: int,
     ) -> str:
-        if (
-            isinstance(max_part_size, bool)
-            or not isinstance(max_part_size, int)
-            or max_part_size <= 0
-        ):
+        if isinstance(max_part_size, bool) or not isinstance(max_part_size, int) or max_part_size <= 0:
             raise ValueError("max_part_size must be a positive integer")
         out_dir = Path(to)
         if out_dir.is_file():
@@ -2596,7 +2592,7 @@ class AsyncHTTPClient:
         to: str,
         include_vectors: Optional[bool] = None,
         max_part_size: Optional[int] = None,
-        type: str = "data",
+        type: Optional[str] = "data",
     ) -> str:
         """Back up data or account metadata; reject unsupported types before download."""
         _validate_pack_type(type)
@@ -4132,7 +4128,7 @@ class SyncHTTPClient:
         to: str,
         include_vectors: Optional[bool] = None,
         max_part_size: Optional[int] = None,
-        type: str = "data",
+        type: Optional[str] = "data",
     ) -> str:
         return run_async(
             self._async_client.backup_ovpack(

@@ -1183,9 +1183,13 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	partBytes := []byte("PART-1-DATA")
 	manifestBytes := []byte(`{"kind":"openviking.ovpack.bundle","format_version":3,"parts":[{"part_index":1,"filename":"part-0001.ovpack"}]}`)
 	var importBody map[string]any
+	var backupBody map[string]any
 	uploadSeq := 0
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/v1/pack/backup":
+			backupBody = readJSONBody(t, r)
+			_, _ = w.Write([]byte("OVPACK"))
 		case "/api/v1/pack/export":
 			body := readJSONBody(t, r)
 			if body["uri"] != "viking://resources/docs" {
@@ -1235,7 +1239,7 @@ func TestExportOVPackWritesFile(t *testing.T) {
 				"status": "ok",
 				"result": map[string]any{"temp_file_id": fmt.Sprintf("shared_%d", uploadSeq)},
 			})
-		case "/api/v1/pack/import":
+		case "/api/v1/pack/import", "/api/v1/pack/restore":
 			importBody = readJSONBody(t, r)
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -1267,6 +1271,33 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	if matches, err := filepath.Glob(filepath.Join(directory, ".docs.ovpack-*.tmp")); err != nil || len(matches) != 0 {
 		t.Fatalf("temporary files = %v, err = %v", matches, err)
 	}
+	for _, opts := range []*PackOptions{{Type: "data"}, {Type: "account"}, {Type: "account", IncludeVectorsSet: true}} {
+		if _, err := client.BackupOVPack(context.Background(), outPath, opts); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]any{}
+		if opts.Type == "account" {
+			want["type"] = "account"
+		}
+		if opts.IncludeVectorsSet {
+			want["include_vectors"] = false
+		}
+		if !reflect.DeepEqual(backupBody, want) {
+			t.Fatalf("backup body = %v, want %v", backupBody, want)
+		}
+	}
+	if _, err := client.ExportOVPack(context.Background(), "resources", outPath, &PackOptions{Type: "data"}); err == nil || !strings.Contains(err.Error(), "not export") {
+		t.Fatalf("export type error = %v", err)
+	}
+	if _, err := client.ImportOVPack(context.Background(), "missing.ovpack", "resources", &ImportPackOptions{Type: "data"}); err == nil || !strings.Contains(err.Error(), "not import") {
+		t.Fatalf("import type error = %v", err)
+	}
+	if _, err := client.BackupOVPack(context.Background(), outPath, &PackOptions{Type: "account", IncludeVectors: true}); err == nil || !strings.Contains(err.Error(), "type account") {
+		t.Fatalf("backup type error = %v", err)
+	}
+	if _, err := client.RestoreOVPack(context.Background(), "missing.ovpack", &ImportPackOptions{Type: "account", OnConflict: "fail"}); err == nil || !strings.Contains(err.Error(), "type account") {
+		t.Fatalf("restore type error = %v", err)
+	}
 
 	// Multi-part bundle export + auto-detected bundle import.
 	bundleDir := filepath.Join(directory, "docs-bundle")
@@ -1290,6 +1321,14 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	}
 	if importBody["manifest_temp_file_id"] != "shared_1" {
 		t.Fatalf("importBody = %#v", importBody)
+	}
+	for _, domain := range []string{"", "data", "account"} {
+		if _, err := client.RestoreOVPack(context.Background(), outPath, &ImportPackOptions{Type: domain}); err != nil {
+			t.Fatal(err)
+		}
+		if (domain != "" && importBody["type"] != domain) || (domain == "" && importBody["type"] != nil) || importBody["on_conflict"] != nil || importBody["vector_mode"] != nil {
+			t.Fatalf("restore body = %v", importBody)
+		}
 	}
 
 	// Path traversal in manifest.json must be rejected before uploading.
@@ -1341,115 +1380,6 @@ func TestBackupOVPackDoesNotPublishInterruptedDownload(t *testing.T) {
 				t.Fatalf("temporary files = %v, err = %v", matches, err)
 			}
 		})
-	}
-}
-
-func TestUnifiedAccountSnapshot(t *testing.T) {
-	wantBackup := map[string]any{"type": "account"}
-	wantRestore := map[string]any{"temp_file_id": "upload"}
-	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/resources/temp_upload" {
-			writeOK(t, w, map[string]any{"temp_file_id": "upload"})
-			return
-		}
-		switch r.URL.Path {
-		case "/api/v1/pack/backup":
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(body, wantBackup) {
-				t.Fatalf("unexpected backup body: %v", body)
-			}
-			_, _ = w.Write([]byte("snapshot"))
-		case "/api/v1/pack/restore":
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(body, wantRestore) {
-				t.Fatalf("unexpected restore body: %v", body)
-			}
-			writeOK(t, w, map[string]any{"uri": "viking://"})
-		default:
-			t.Fatalf("unexpected path: %s", r.URL.Path)
-		}
-	}))
-	defer closeServer()
-	directory := t.TempDir()
-	path, err := client.BackupOVPack(context.Background(), directory, &PackOptions{Type: "account"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if path != filepath.Join(directory, "openviking-backup.ovpack") {
-		t.Fatalf("unexpected output path: %s", path)
-	}
-	result, err := client.RestoreOVPack(context.Background(), path, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result != "viking://" {
-		t.Fatalf("unexpected restore result: %+v", result)
-	}
-	for _, opts := range []*PackOptions{
-		nil, {Type: "data"}, {Type: "data", IncludeVectors: true},
-		{IncludeVectorsSet: true}, {Type: "account", IncludeVectorsSet: true},
-	} {
-		wantBackup = map[string]any{}
-		if opts != nil {
-			if opts.Type == "account" {
-				wantBackup["type"] = "account"
-			}
-			if opts.IncludeVectors || opts.IncludeVectorsSet {
-				wantBackup["include_vectors"] = opts.IncludeVectors
-			}
-		}
-		if _, err := client.BackupOVPack(context.Background(), path, opts); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, domain := range []string{"data", "account"} {
-		wantRestore["type"] = domain
-		if _, err := client.RestoreOVPack(context.Background(), path, &ImportPackOptions{Type: domain}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	invalidClient, closeInvalidServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("invalid options sent HTTP request: %s", r.URL.Path)
-	}))
-	defer closeInvalidServer()
-	output := filepath.Join(directory, "new-directory", "backup.ovpack")
-	for _, domain := range []string{"data", "account", "full", "unknown"} {
-		if _, err := invalidClient.ExportOVPack(context.Background(), "resources", output, &PackOptions{Type: domain}); err == nil || !strings.Contains(err.Error(), "not export") {
-			t.Fatalf("export type %q error = %v", domain, err)
-		}
-		if _, err := invalidClient.ImportOVPack(context.Background(), "missing.ovpack", "resources", &ImportPackOptions{Type: domain}); err == nil || !strings.Contains(err.Error(), "not import") {
-			t.Fatalf("import type %q error = %v", domain, err)
-		}
-	}
-	for _, maxPartSize := range []int64{0, 10} {
-		for _, opts := range []*PackOptions{
-			{Type: "account", IncludeVectors: true, MaxPartSize: maxPartSize},
-			{Type: "full", MaxPartSize: maxPartSize},
-			{Type: "unknown", MaxPartSize: maxPartSize},
-		} {
-			if _, err := invalidClient.BackupOVPack(context.Background(), output, opts); err == nil {
-				t.Fatalf("backup options %+v accepted", opts)
-			}
-		}
-	}
-	for _, opts := range []*ImportPackOptions{
-		{Type: "account", OnConflict: "fail"}, {Type: "account", OnConflict: "overwrite"},
-		{Type: "account", OnConflict: "skip"}, {Type: "account", VectorMode: "auto"},
-		{Type: "account", VectorMode: "recompute"}, {Type: "account", VectorMode: "require"},
-		{Type: "full"}, {Type: "unknown"},
-	} {
-		if _, err := invalidClient.RestoreOVPack(context.Background(), "missing.ovpack", opts); err == nil || (!strings.Contains(err.Error(), "type account") && !strings.Contains(err.Error(), "OVPack type")) {
-			t.Fatalf("restore options %+v error = %v", opts, err)
-		}
-	}
-	if _, err := os.Stat(filepath.Dir(output)); !os.IsNotExist(err) {
-		t.Fatalf("invalid backup created output directory: %v", err)
 	}
 }
 

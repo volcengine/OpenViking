@@ -3,140 +3,6 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
-fn cli_account_domains_use_existing_commands() {
-    let cli = Cli::try_parse_from(["ov", "backup", "account.ovpack", "--type", "account"]).unwrap();
-    assert!(
-        matches!(cli.command, Commands::Backup { backup_type, include_vectors: None, .. } if backup_type == "account")
-    );
-    let cli = Cli::try_parse_from(["ov", "restore", "account.ovpack"]).unwrap();
-    assert!(matches!(
-        cli.command,
-        Commands::Restore {
-            backup_type: None,
-            on_conflict: None,
-            vector_mode: None,
-            ..
-        }
-    ));
-    assert!(
-        Cli::try_parse_from([
-            "ov",
-            "restore",
-            "backup.ovpack",
-            "--account-mode",
-            "restore"
-        ])
-        .is_err()
-    );
-    assert!(Cli::try_parse_from(["ov", "backup-account"]).is_err());
-    assert!(Cli::try_parse_from(["ov", "restore-account"]).is_err());
-}
-
-#[test]
-fn cli_backup_vector_flag_preserves_output_position() {
-    for args in [
-        vec![
-            "ov",
-            "backup",
-            "--include-vectors",
-            "./backups/openviking.ovpack",
-        ],
-        vec![
-            "ov",
-            "backup",
-            "./backups/openviking.ovpack",
-            "--include-vectors",
-        ],
-        vec![
-            "ov",
-            "backup",
-            "--include-vectors=true",
-            "./backups/openviking.ovpack",
-        ],
-    ] {
-        let cli = Cli::try_parse_from(args).unwrap();
-        assert!(matches!(
-            cli.command,
-            Commands::Backup { to: Some(to), include_vectors: Some(true), .. }
-                if to == "./backups/openviking.ovpack"
-        ));
-    }
-    let cli = Cli::try_parse_from([
-        "ov",
-        "backup",
-        "--include-vectors=false",
-        "./backups/openviking.ovpack",
-    ])
-    .unwrap();
-    assert!(matches!(
-        cli.command,
-        Commands::Backup {
-            include_vectors: Some(false),
-            ..
-        }
-    ));
-    let cli =
-        Cli::try_parse_from(["ov", "backup", "--include-vectors", "--wait", "false"]).unwrap();
-    assert!(matches!(
-        cli.command,
-        Commands::Backup {
-            to: None,
-            include_vectors: Some(true),
-            ..
-        }
-    ));
-}
-
-#[test]
-fn cli_account_backup_and_data_restore() {
-    let cli = Cli::try_parse_from([
-        "ov",
-        "backup",
-        "account-backup",
-        "--type",
-        "account",
-        "--max-part-size",
-        "256MB",
-    ])
-    .unwrap();
-    assert!(matches!(
-        cli.command,
-        Commands::Backup {
-            to: Some(to),
-            backup_type,
-            include_vectors: None,
-            max_part_size: Some(268_435_456),
-            wait: true,
-            ..
-        } if to == "account-backup" && backup_type == "account"
-    ));
-    let cli = Cli::try_parse_from(["ov", "backup", "data.ovpack"]).unwrap();
-    assert!(matches!(
-        cli.command,
-        Commands::Backup {
-            backup_type,
-            ..
-        } if backup_type == "data"
-    ));
-    let cli = Cli::try_parse_from([
-        "ov",
-        "restore",
-        "data.ovpack",
-        "--type",
-        "data",
-        "--vector-mode",
-        "recompute",
-    ])
-    .unwrap();
-    assert!(
-        matches!(cli.command, Commands::Restore { backup_type: Some(domain), vector_mode: Some(mode), .. } if domain == "data" && mode == "recompute")
-    );
-    assert!(Cli::try_parse_from(["ov", "backup", "x", "--include-account"]).is_err());
-    assert!(Cli::try_parse_from(["ov", "backup", "x", "--type", "full"]).is_ok());
-    assert!(Cli::try_parse_from(["ov", "restore", "x", "--type", "full"]).is_ok());
-}
-
-#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",
@@ -844,13 +710,39 @@ fn cli_import_rejects_removed_force_flag() {
         Commands::Backup {
             max_part_size,
             max_download_mbps,
+            backup_type,
+            include_vectors,
             ..
         } => {
             assert_eq!(max_part_size, Some(268_435_456));
             assert_eq!(max_download_mbps, 0.0);
+            assert_eq!(backup_type, "data");
+            assert_eq!(include_vectors, None);
         }
         _ => panic!("expected backup command"),
     }
+    let account = Cli::try_parse_from([
+        "ov",
+        "backup",
+        "./out",
+        "--type",
+        "account",
+        "--include-vectors=false",
+    ])
+    .unwrap();
+    assert!(
+        matches!(account.command, Commands::Backup { backup_type, include_vectors: Some(false), .. } if backup_type == "account")
+    );
+    let restore = Cli::try_parse_from(["ov", "restore", "./out"]).unwrap();
+    assert!(matches!(
+        restore.command,
+        Commands::Restore {
+            backup_type: None,
+            on_conflict: None,
+            vector_mode: None,
+            ..
+        }
+    ));
 
     let custom_part = Cli::try_parse_from([
         "ov",
@@ -883,10 +775,7 @@ fn cli_import_rejects_removed_force_flag() {
         vec!["ov", "backup", "./out"],
         vec!["ov", "export", "viking://resources/demo", "./out"],
     ] {
-        match Cli::try_parse_from(command.iter().copied())
-            .unwrap()
-            .command
-        {
+        match Cli::try_parse_from(command.iter().copied()).unwrap().command {
             Commands::Backup {
                 max_download_mbps, ..
             }

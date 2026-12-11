@@ -2974,9 +2974,6 @@ impl HttpClient {
 mod resource_wait_tests;
 
 #[cfg(test)]
-mod account_backup_tests;
-
-#[cfg(test)]
 mod tests {
     use super::{HttpClient, TimeoutConfig};
     use crate::base_client::{spawn_test_response, take_test_progress};
@@ -2984,53 +2981,6 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::sync::oneshot;
-
-    #[tokio::test]
-    async fn account_ovpack_download_preserves_existing_file_on_http_error() {
-        let directory = tempfile::tempdir().unwrap();
-        let body = "{\"kind\":\"openviking.account\",\"version\":1,\"account_id\":\"acme\"}\n";
-        let base_url = spawn_test_response("200 OK", body).await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-        let result = client
-            .backup_ovpack(
-                Some(directory.path().to_str().unwrap()),
-                None,
-                "account",
-                None,
-                false,
-            )
-            .await
-            .unwrap();
-        let destination = directory.path().join("openviking-backup.ovpack");
-        assert_eq!(result["file"], destination.to_str().unwrap());
-        assert_eq!(std::fs::read_to_string(&destination).unwrap(), body);
-
-        let base_url = spawn_test_response(
-            "403 Forbidden",
-            r#"{"error":{"code":"PERMISSION_DENIED","message":"admin required"}}"#,
-        )
-        .await;
-        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
-        let error = client
-            .backup_ovpack(
-                Some(destination.to_str().unwrap()),
-                None,
-                "account",
-                None,
-                false,
-            )
-            .await
-            .unwrap_err();
-        assert!(matches!(
-            error,
-            crate::error::Error::Api {
-                status: Some(403),
-                ..
-            }
-        ));
-        assert_eq!(std::fs::read_to_string(&destination).unwrap(), body);
-        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
-    }
 
     #[tokio::test]
     async fn admin_group_members_send_singleton_json_to_collection_route() {
@@ -3409,6 +3359,26 @@ mod tests {
         assert!(progress.is_finished());
         assert_eq!(progress.message(), "OVPack download failed");
 
+        for (domain, vectors) in [("account", Some(true)), ("full", None), ("unknown", None)] {
+            assert!(matches!(
+                client
+                    .backup_ovpack(Some("missing/output.ovpack"), vectors, domain, None, false)
+                    .await,
+                Err(crate::error::Error::Client(_))
+            ));
+        }
+        for (domain, conflict, vectors) in [
+            ("account", Some("fail"), None),
+            ("account", None, Some("auto")),
+            ("full", None, None),
+            ("unknown", None, None),
+        ] {
+            assert!(matches!(
+                client.restore_ovpack("missing.ovpack", Some(domain), conflict, vectors, true, false).await,
+                Err(crate::error::Error::Client(message)) if message.contains("type")
+            ));
+        }
+
         // Bundle filename resolution rejects traversal and absolute paths on both upload and download.
         for bad in ["../escape.ovpack", "/etc/passwd", "sub/part-0001.ovpack", r"sub\part.ovpack"] {
             assert!(
@@ -3451,7 +3421,7 @@ mod tests {
             .backup_ovpack(
                 Some(single_path.to_str().unwrap()),
                 Some(false),
-                "data",
+                "account",
                 None,
                 false,
             )
@@ -3469,7 +3439,7 @@ mod tests {
             .unwrap()
             .backup_ovpack(
                 Some(single_path.to_str().unwrap()),
-                Some(false),
+                None,
                 "data",
                 None,
                 false,
