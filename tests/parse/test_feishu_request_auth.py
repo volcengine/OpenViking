@@ -28,9 +28,10 @@ def binding(identity="cn:ByteDance:service.test"):
     return feishu_auth.FeishuClientAssertionBinding(provider, identity)
 
 
-def test_app_id_only_uses_injected_provider_without_default_secret():
+def test_app_id_only_does_not_borrow_configured_or_environment_secret(monkeypatch):
     selected = binding()
     feishu_auth.set_feishu_client_assertion_provider_factory(lambda app_id: selected)
+    monkeypatch.setenv("FEISHU_APP_SECRET", "environment-secret")
     config = FeishuConfig(app_id="default-app", app_secret="default-secret")
     credentials = load_feishu_app_credentials(config=config, app_id="request-app")
     assert credentials.app_id == "request-app"
@@ -43,13 +44,6 @@ def test_app_id_only_uses_injected_provider_without_default_secret():
 def test_core_app_id_only_requires_a_provider():
     with pytest.raises(ValueError, match="Client Assertion provider"):
         load_feishu_app_credentials(config=FeishuConfig(), app_id="request-app")
-
-
-def test_request_app_id_does_not_use_environment_secret(monkeypatch):
-    monkeypatch.setenv("FEISHU_APP_SECRET", "unrelated-secret")
-    feishu_auth.set_feishu_client_assertion_provider_factory(lambda app_id: binding())
-    credentials = load_feishu_app_credentials(config=FeishuConfig(), app_id="request-app")
-    assert credentials.app_secret == ""
 
 
 def test_sdk_assertion_token_cache_isolated_single_flight_and_expires(monkeypatch):

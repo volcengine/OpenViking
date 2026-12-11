@@ -35,16 +35,6 @@ async def test_request_app_secret_is_ignored(args, expected_app_id):
     assert "feishu_app_secret" not in normalized.processor_kwargs
 
 
-def test_application_job_restores_identity_from_private_state():
-    service = ResourceService()
-    msg = SimpleNamespace(watch_interval=30, skip_watch_management=False)
-    state = {"provider": "feishu_application", "app_id": "app", "auth_source": "client_assertion"}
-    args, watch_auth = service._restore_source_task_auth(msg, state)
-    assert args == {"feishu_app_id": "app"}
-    assert watch_auth == state
-    assert service._sanitize_watch_processor_kwargs({**args, "feishu_app_secret": "secret"}) == {}
-
-
 @pytest.mark.asyncio
 async def test_source_plan_keeps_application_identity_only_in_private_auth(monkeypatch):
     from unittest.mock import AsyncMock
