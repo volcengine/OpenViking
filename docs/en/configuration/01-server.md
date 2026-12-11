@@ -246,15 +246,17 @@ discard source restrictions. Empty does not mean unknown or inapplicable.
 
 | Field | Type / values | Default | Purpose |
 |---|---|---|---|
-| `provider` | `vikingdb`, `cohere`, `openai`, `litellm`, `jev` / `null` | `null` | Rerank service; inferred from credentials when omitted |
-| `api_url` | string / `null` | `null` | Jev only: complete request URL, used unchanged and taking precedence over `api_base`; `null` retains the existing suffix behavior |
-| `model` | string / `null` | `null` | OpenAI-compatible, LiteLLM, or Jev rerank model |
-| `mode` | `noul`, `choice`, or `null` | `noul` | Jev rerank mode; `null` also uses `noul` |
+| `provider` | `vikingdb`, `cohere`, `openai`, `litellm`, `jev`, `google` / `null` | `null` | Rerank service; inferred from credentials when omitted |
+| `api_url` | string / `null` | `null` | Jev and Google only: complete request URL, used unchanged and taking precedence over `api_base`; `null` retains the existing suffix behavior |
+| `model` | string / `null` | `null` | OpenAI-compatible, LiteLLM, Jev, or Google rerank model |
+| `mode` | `noul`, `choice`, or `null` | `noul` | Jev and Google rerank mode; `null` also uses `noul` |
 | `threshold` | number | `0.1` | Minimum rerank score considered relevant; filters only model rerank scores, never vector scores, and a request `score_threshold` overrides it |
 | `max_input_tokens` | integer; `0` or `>= 128` | `0` | Maximum estimated tokens per query-document pair; `0` disables truncation |
 | `log_payloads` | boolean | `false` | Jev only: log safe request and response summaries when `log.level=DEBUG`; query, document and response content are omitted |
 
 Rerank has no separate `enabled` field. It becomes available when the required provider credentials are configured.
+
+`google` targets Google's official Gemini Decisions API at `https://generativelanguage.googleapis.com/v1beta/decisions` with model `gemini-decision-1`, using `input` instead of `state` and the `x-goog-api-key` header. Its default `noul` mode and optional `choice` mode behave like `jev`. `api_base` may be the service root or a base ending in `/v1beta`; `/v1beta/decisions` is appended when the path is absent.
 
 `jev` supports direct TypeSafe access (`https://api.typesafe.ai/v1/systemone`, model `jev-latest`) and Vercel AI Gateway's TypeSafe-compatible endpoint (`https://ai-gateway.vercel.sh/typesafe/v1/systemone`, model `typesafe-ai/jev`) through the existing `api_base` and `model` fields; both speak the same protocol. For rerank, `api_base` may be either the service root or the complete System One URL; `/v1/systemone` is appended when absent. Its default `noul` mode scores each candidate independently. The optional `choice` mode compares all candidates and returns relative probabilities; set `threshold` to `0` when using it. Setting `provider` explicitly requires the credentials that provider needs: `ak` and `sk` for `vikingdb`, `api_key` for `cohere` and `jev`, `api_key` and `api_base` for `openai`, `model` for `litellm`. An incomplete block is rejected when the configuration loads.
 

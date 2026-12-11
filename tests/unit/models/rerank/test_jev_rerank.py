@@ -703,3 +703,71 @@ class TestJevDispatch:
             cfg = RerankConfig(provider="jev", api_key="key", api_base=api_base, api_url=api_url)
             target_url, target_model, headers = resolve_jev_target(cfg)
             assert (target_url, target_model, headers) == (expected_url, expected_model, {})
+
+
+class TestGoogleDecisionsRerank:
+    GOOGLE_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
+
+    @patch("openviking.models.rerank.jev_rerank.httpx.Client")
+    def test_google_endpoint_uses_input_and_api_key_header(self, mock_client_class):
+        mock_client = MagicMock()
+        mock_client_class.return_value = mock_client
+        mock_client.post.return_value = _mock_response(
+            {
+                "answers": {"relevance_0": {"type": "noul", "noul": 0.93}},
+                "usage": {"total_input_tokens": 12, "total_output_tokens": 0},
+            }
+        )
+
+        client = JevRerankClient(
+            api_key="google-key",
+            model_name="gemini-decision-1",
+            api_url=self.GOOGLE_URL,
+        )
+
+        assert client.rerank_batch("query", ["candidate"]) == [0.93]
+        headers = mock_client_class.call_args.kwargs["headers"]
+        assert headers["x-goog-api-key"] == "google-key"
+        assert "Authorization" not in headers
+        body = mock_client.post.call_args.kwargs["json"]
+        assert body["input"] == json.dumps({"query": "query"}, ensure_ascii=False)
+        assert "state" not in body
+        assert body["questions"]["relevance_0"]["criteria"] == {
+            "true_description": ("The candidate directly answers or is relevant to the query"),
+            "false_description": ("The candidate does not answer and is not relevant to the query"),
+        }
+
+    @patch("openviking.models.rerank.jev_rerank.httpx.Client")
+    def test_google_provider_choice_mode(self, mock_client_class):
+        mock_client = MagicMock()
+        mock_client_class.return_value = mock_client
+        mock_client.post.return_value = _mock_response(
+            {
+                "answers": {
+                    "relevance": {
+                        "type": MODE_CHOICE,
+                        "probabilities": {"candidate_0": 0.1, "candidate_1": 0.9},
+                    }
+                }
+            }
+        )
+        config = RerankConfig(provider="google", api_key="google-key", mode=MODE_CHOICE)
+
+        client = RerankClient.from_config(config)
+
+        assert isinstance(client, JevRerankClient)
+        assert client.provider == "google"
+        assert client.model_name == "gemini-decision-1"
+        assert client.rerank_batch("query", ["first", "second"]) == [0.1, 0.9]
+        mock_client.post.assert_called_once()
+        assert mock_client.post.call_args.args[0] == self.GOOGLE_URL
+        body = mock_client.post.call_args.kwargs["json"]
+        assert "state" not in body
+        assert body["input"] == json.dumps(
+            {"query": "query", "candidate_documents": ["first", "second"]},
+            ensure_ascii=False,
+        )
+
+    def test_google_provider_requires_api_key(self):
+        with pytest.raises(ValueError, match="Google"):
+            RerankConfig(provider="google")
