@@ -48,11 +48,9 @@ from openviking.utils.network_guard import build_httpx_request_validation_hooks
 from openviking_cli.utils.logger import get_logger
 
 from .base import DataAccessor, LocalResource, SourceType
-from .http_accessor import HTTPAccessor
+from .http_accessor import resolve_http_user_agent
 
 logger = get_logger(__name__)
-
-_USER_AGENT = HTTPAccessor.DEFAULT_USER_AGENT
 
 # kwargs keys that explicitly force / forbid whole-site ingestion (args={"site": ...}).
 _OVERRIDE_KEYS = ("site", "sitemap", "feed", "as_site")
@@ -401,7 +399,7 @@ class WebFeedAccessor(DataAccessor):
 
     # -- discovery ---------------------------------------------------------- #
     async def _fetch_bytes(self, url: str, client) -> bytes:
-        response = await client.get(url, headers={"User-Agent": _USER_AGENT})
+        response = await client.get(url, headers={"User-Agent": resolve_http_user_agent()})
         response.raise_for_status()
         return response.content
 
@@ -623,14 +621,15 @@ class WebFeedAccessor(DataAccessor):
         if not cfg["respect_robots"]:
             return entries
         try:
+            user_agent = resolve_http_user_agent()
             parsed = urlparse(feed_url)
             robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
-            response = await client.get(robots_url, headers={"User-Agent": _USER_AGENT})
+            response = await client.get(robots_url, headers={"User-Agent": user_agent})
             if response.status_code >= 400:
                 return entries
             rp = RobotFileParser()
             rp.parse(response.text.splitlines())
-            return [e for e in entries if rp.can_fetch(_USER_AGENT, e.url)]
+            return [e for e in entries if rp.can_fetch(user_agent, e.url)]
         except Exception as e:
             logger.info(
                 "Robots check unavailable; continuing without filtering source=%s error_type=%s",
@@ -652,6 +651,7 @@ class WebFeedAccessor(DataAccessor):
             planned.append((entry, relpath))
 
         sem = asyncio.Semaphore(cfg["max_concurrency"])
+        user_agent = resolve_http_user_agent()
 
         async def mirror_one(entry: FeedEntry, relpath: str) -> bool:
             async with sem:
@@ -665,7 +665,7 @@ class WebFeedAccessor(DataAccessor):
                     await asyncio.to_thread(dest.write_text, document, encoding="utf-8")
                     return True
 
-                response = await client.get(entry.url, headers={"User-Agent": _USER_AGENT})
+                response = await client.get(entry.url, headers={"User-Agent": user_agent})
                 response.raise_for_status()
                 content_type = response.headers.get("content-type", "").lower()
                 if content_type and not any(
@@ -794,7 +794,9 @@ async def _gather_feed_candidates(client, page_url: str, page_content: bytes) ->
     candidates: List[str] = []
     # 1. robots.txt Sitemap: directives
     try:
-        response = await client.get(origin + "/robots.txt", headers={"User-Agent": _USER_AGENT})
+        response = await client.get(
+            origin + "/robots.txt", headers={"User-Agent": resolve_http_user_agent()}
+        )
         if response.status_code < 400:
             rp = RobotFileParser()
             rp.parse(response.text.splitlines())
@@ -841,10 +843,11 @@ async def _discover_feed_hint(url: str, request_validator) -> Optional[str]:
         **client_kwargs,
     )
     async with client as active_client:
+        user_agent = resolve_http_user_agent()
         # Fetch the page once for <link> autodiscovery (best-effort).
         page_content = b""
         try:
-            response = await active_client.get(url, headers={"User-Agent": _USER_AGENT})
+            response = await active_client.get(url, headers={"User-Agent": user_agent})
             if (
                 response.status_code < 400
                 and "html" in response.headers.get("content-type", "").lower()
@@ -855,7 +858,7 @@ async def _discover_feed_hint(url: str, request_validator) -> Optional[str]:
 
         for candidate in await _gather_feed_candidates(active_client, url, page_content):
             try:
-                response = await active_client.get(candidate, headers={"User-Agent": _USER_AGENT})
+                response = await active_client.get(candidate, headers={"User-Agent": user_agent})
                 if response.status_code >= 400:
                     continue
                 info = _classify_and_count(response.content)
