@@ -42,7 +42,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
 | `default_upstreams` | 两者 | `{}` | 稳定 ID → [上游设置](#upstream-settings) | 账号尚未存储上游时供 OpenViking 密钥使用的默认上游 |
 | `default_profile` | 两者 | 内置默认值 | [上下文配置项](#context-profile-settings) | 账号无 `default` 配置时使用；也是嵌入 `dev` 模式初始化写入的配置 |
 | `min_server_version` | 两者 | `"0.4.16"` | 版本号 | 独立网关要求的最低 OpenViking Server 版本 |
-| `session_ttl_seconds` | 两者 | `86400`（1 天） | `>= 3600` | 对话闲置过期秒数，亦决定缓存的 OpenViking 密钥与用户记录缓存有效期 |
+| `session_ttl_seconds` | 两者 | `86400`（1 天） | `>= 3600` | 对话闲置过期秒数，亦决定 OpenViking 密钥记录与用户记录的有效期（密钥使用期间自动续期） |
 | `response_ttl_seconds` | 两者 | `2592000`（30 天） | `>= 60` | Responses 响应 ID 与上游映射的保留秒数 |
 | `request_log_sink` | 两者 | `"store"` | `"store"`、`"stdout"`、`"file"` | 请求日志写入存储、逐行刷新 JSON 到 stdout，或写入 `request_log_path` 轮转文件（`"file"` 要求单 worker） |
 | `request_log_path` | 两者 | 空 | 文件路径 | `request_log_sink: "file"` 的目标文件（使用 `"file"` 时必填） |
@@ -60,7 +60,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
 | `openviking_breaker_failures` | 两者 | `0` | `>= 0` | 单账号 OpenViking 调用连续无应答达到此次数后熔断（`0` 关闭） |
 | `openviking_breaker_seconds` | 两者 | `30` | `> 0` | 触发熔断后跳过 OpenViking 调用的冷却秒数，期满发一次试探调用 |
 | `health_interval_seconds` | 两者 | `60` | `>= 1` | OpenViking 健康检查间隔秒数 |
-| `openviking_auto_commit` | 两者 | `false` | `true`、`false` | 将保存对话的提交交给 OpenViking 会话自动提交（空闲提交需服务端开启 `memory.session_auto_commit.enabled: true`） |
+| `openviking_auto_commit` | 两者 | `false` | `true`、`false` | 将保存对话的提交交给 OpenViking 会话自动提交（空闲提交需服务端开启 `memory.session_auto_commit.enabled: true`）。开启时，直接使用的 OpenViking 密钥记录不存密钥。见[保存对话](../../guides/gateway/studio-management.md#save-conversations) |
 | `max_inflight_requests` | 两者 | `0` | `>= 0` | 单进程并发模型请求上限，超出返回 HTTP `503 gateway_overloaded`（`0` 不限） |
 | `client_rules` | 两者 | `{}`（仅内置规则） | 见[客户端规则](#client-rules) | 在内置辅助请求、噪声文本与插件检测规则上增删条目 |
 

@@ -23,22 +23,48 @@ description: 通过统一安装器为 Claude Code、Codex、Cursor、TRAE、Open
 | [Kimi Code](#kimicode) | `kc-` | `plugin.kimicode` | `~/.openviking/logs/kimicode-hooks.log` |
 | [Antigravity](#antigravity) | `ag-` | `plugin.antigravity` | `~/.openviking/logs/antigravity-hooks.log` |
 
-## 安装
+## 安装 {#install}
 
-**前置条件**：macOS 或 Linux（DeepSeek Harness Desktop 同时支持 Windows）、Node.js 18+（Codex 需要 Node.js 22+），以及可用的 OpenViking 服务（托管或自建）。
+**前置条件**：macOS、Linux 或 Windows（Beta）；macOS / Linux 需 Node.js 18+（Windows 及 Codex 需 Node.js 22+）；以及可用的 OpenViking 服务（托管或自建）。
 
 运行统一安装脚本并勾选要接入的 Agent；重复运行安全且幂等：
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
+
+:::
+
 若 `~/.openviking/ovcli.conf` 已保存连接信息，可直接静默安装指定编程 Agent：
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness <name>
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --harness <name>
+```
+
+:::
+
+### Windows（Beta）说明
+
+Windows 安装器接受与 macOS / Linux 相同的选项并支持同样的 Agent，直接使用系统自带的 PowerShell 即可运行，无需 WSL、Git for Windows 或管理员权限。几处差异如下：
+
+- **个人目录简写（`~`）**：文档中的 `~` 对应 `%USERPROFILE%`（连接配置位于 `%USERPROFILE%\.openviking\ovcli.conf`）。在 PowerShell 命令中请将 `~` 写作 `$HOME`（例如 `node $HOME/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs`）。
+- **Node.js 22+**：缺失或版本低于 22 时，交互式安装器会提出为当前用户安装最新 LTS 到 `%LOCALAPPDATA%\OpenViking\node`。使用 `--yes` 或无终端运行时，需附加 `--install-node`。装好 Node.js 后，先关闭并重新打开终端与编辑器再重启 Agent，使其能找到 `node`。
+- **传入参数**：直接执行 `irm ... | iex` 无法传参，可改用上方 `& ([scriptblock]::Create(...))` 形式，或先设置环境变量（`OPENVIKING_YES=1`、`OPENVIKING_HARNESS`、`OPENVIKING_URL`、`OPENVIKING_API_KEY`、`OPENVIKING_LANG`、`OPENVIKING_INSTALL_NODE=1`）。
+- **权限、文件占用与 Arm64**：Windows 无 `0600` 权限位（写入文件沿用用户目录权限，其他用户无法访问）。若正在运行的 Agent 占用了插件文件，按提示退出该 Agent 后重跑安装器即可。Windows on Arm 暂无 `ov` CLI 构建，安装器会自动跳过，不影响各 Agent 使用。
 
 ### 选择连接凭据
 
@@ -64,9 +90,17 @@ Hook 与 MCP 代理统一读取 `~/.openviking/ovcli.conf`。环境变量 `OPENV
 4. **升级**：重跑安装脚本即可（Claude Code 2.1.224+ 与 Codex 也支持通过插件市场更新）。
 5. **卸载**：仅移除 OpenViking 管理的 Hook、MCP、skill 与运行时文件，不改动其他配置或服务端数据：
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness <name>
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness <name>
+```
+
+:::
 
 `--uninstall` 支持 `cursor`、`trae`、`trae-cn`、`codebuddy`、`qoder`、`copilot`、`zcode`、`kimicode` 与 `antigravity`。Claude Code、Codex、TraeCode CLI 2.0、OpenCode 与 DSH 请使用下方各自插件管理器的卸载命令。
 
@@ -94,13 +128,15 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 - **客户端特性**：具备全部生命周期事件、子 Agent 捕获（`cc-<id>__subagent-<agent_id>`）与状态行指示器（[STATUSLINE.md](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/claude-code/STATUSLINE.md)）。`viking://` 防护不受插件开关影响；`skillExperience`（`PostToolUse:Read`）默认关闭。
 - **来源卡片**：Claude Code >= 2.1.286 且启用插件 hooks 模块时，每条回答下方展示默认折叠的来源摘要（`OV · … [Expand]`），可用 `/openviking-usage expand` 与 `/openviking-usage collapse` 切换。
 - **密钥封存**：要求 OpenViking 服务端 >= 0.5.7 且加载插件 hooks 模块。开启 `sealSecrets`（`OPENVIKING_SEAL_SECRETS`，默认 `false`）后，提示词、工具结果与附带文件/提醒中的已知密钥会被替换为 <code v-pre>{{ov_privacy:…}}</code>，工具执行前再还原真值；开启 `enrollToolSecrets`（`OPENVIKING_ENROLL_TOOL_SECRETS`，默认 `false`）时一并登记工具输出中的新密钥。无法封存或还原时默认采用异常拦截（Fail-Closed）策略；不覆盖系统提示词、斜杠命令参数、skill 正文及开启前历史。
-- **排查**：插件未生效时检查 `ovcli.conf` / `ov.conf`，或设置 `OPENVIKING_MEMORY_ENABLED=1` 及 `OPENVIKING_URL`、`OPENVIKING_API_KEY`。
+- **排查**：
+  - *插件未生效*：检查 `ovcli.conf` / `ov.conf`，或设置 `OPENVIKING_MEMORY_ENABLED=1` 及 `OPENVIKING_URL`、`OPENVIKING_API_KEY`。
+  - *Windows 上每会话提示一次找不到 Git Bash、Hook 改在 PowerShell 中运行*：未安装 Git for Windows 时 Claude Code 会改用 PowerShell 执行 Hook。无需处理，OpenViking Hook 已正常运行；安装 [Git for Windows](https://gitforwindows.org/) 即可消除提示。
 
 ### Codex {#codex}
 
 同时覆盖 **Codex** 与 **TraeCode CLI 2.0**（`trae-cli`，安装时勾选 **TraeCode CLI 2.0** 或传 `--harness trae-cli`）。
 
-- **安装与 Hook 信任**：要求 Node.js >= 22、Codex >= 0.130.0，并在 `~/.codex/config.toml` 的 `[features]` 下启用 `plugin_hooks = true`。手动安装：
+- **安装与 Hook 信任**：要求 Node.js >= 22、Codex >= 0.130.0，并在 `~/.codex/config.toml` 的 `[features]` 下启用 `plugin_hooks = true`。Codex 默认从随版本发布的 git 仓库安装并保留远程更新能力；在没有 Git 的 Windows 上会改从下载的安装包安装（重跑安装器即可更新）。手动安装：
   ```bash
   codex plugin marketplace add volcengine/OpenViking
   codex plugin add openviking-memory@openviking
@@ -117,6 +153,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 - **排查**：
   - *日志有召回但回答未使用*：升级到最新稳定版 Cursor，旧版可能不支持 `beforeSubmitPrompt.additional_context`。
   - *同一事件重复触发 Hook*：Cursor 可能导入了旧版 Claude Code 插件，按安装器提示移除旧插件 ID 后重启。
+  - *Windows 上所有 Hook 均被拒绝*：Cursor 通过 Git Bash 执行了 Hook 导致失败。在编辑器中将默认终端配置设为 PowerShell；启动 `cursor-agent` 时也请从 PowerShell 而非 Git Bash 启动。
 
 ### TRAE {#trae}
 
@@ -128,16 +165,16 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 
 ### OpenCode {#opencode}
 
-- **安装**：要求 OpenCode >= 2.0.15 与 Node.js 18+（OpenCode 1.x 请固定 `@openviking/opencode-plugin@2026.11.26`）。安装器向 `~/.config/opencode/plugins/` 复制本地插件并在 `~/.config/opencode/opencode.json` 写入 `openviking` MCP。手动 npm 安装请将 `"@openviking/opencode-plugin"` 合并到 `~/.config/opencode/opencode.json` 的 `plugin` 数组（勿覆盖原配置）。源码安装前需运行 `node examples/memory-plugin-shared/sync.mjs`。
+- **安装**：要求 OpenCode >= 2.0.15 与 Node.js 18+（Windows 上为 22+；OpenCode 1.x 请固定 `@openviking/opencode-plugin@2026.11.26`）。安装器向 `~/.config/opencode/plugins/` 复制本地插件并在 `~/.config/opencode/opencode.json` 写入 `openviking` MCP。手动 npm 安装请将 `"@openviking/opencode-plugin"` 合并到 `~/.config/opencode/opencode.json` 的 `plugin` 数组（勿覆盖原配置）。源码安装前需运行 `node examples/memory-plugin-shared/sync.mjs`。
 - **验证**：确认出现 `openviking_*` 工具；异常时执行 `node ~/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs`。
 - **客户端特性**：会话初始上下文随首次提问注入。每轮召回结果保存在用户消息元数据中并在工具循环内复用，保持提示词缓存稳定。`viking://` 防护拦截 `read`、`glob`、`grep`。MCP 工具以 `openviking_*` 暴露且设置 `codemode: false`。子 Agent 捕获至 `oc-<parent>__subagent-<child>`（可用 `skipSubagentSessions` 关闭）。在 `execution.ended` 直接读取进程内消息（无对话记录文件），在压缩前与 `session.deleted` 提交。内置 skill 通过 `skill.transform` 注册，禁用 MCP 时不挂载。
 
 ### DeepSeek Harness {#dsh}
 
-覆盖 **DeepSeek Harness CLI**（`dsh` >= 0.1.7-rc.2；<= 0.1.5 留在不再维护的 `@openviking/dsh-memory-plugin@0`）与 **DeepSeek Harness Desktop**（macOS / Windows）。
+覆盖 **DeepSeek Harness CLI**（`dsh` >= 0.1.7-rc.2 且 `PATH` 中包含 [pnpm](https://pnpm.io/installation)，缺失时请先运行 `npm install -g pnpm`；<= 0.1.5 留在不再维护的 `@openviking/dsh-memory-plugin@0`）与 **DeepSeek Harness Desktop**（macOS / Windows）。
 
 - **CLI 安装**：安装器默认写入 `web` profile（可用 `--dsh-profile <name>` 指定）。手动命令：`dsh plugin --profile web add @openviking/dsh-memory-plugin`，用 `dsh --profile web --dump-config` 验证 `openviking-memory-runtime`，卸载用 `rm`。诊断：`node ~/.dsh/profiles/web/node_modules/@openviking/dsh-memory-plugin/scripts/ov-memory-doctor.mjs`。
-- **Desktop 安装**：使用独立的 `desktop` profile（`~/.dsh/profiles/desktop`）。macOS 先启动一次 Desktop 再按 `⌘Q` 完全退出，运行安装器并传 `--harness dsh-desktop`（需本机 Node.js 18+）；或在桌面端 **Plugins → Add plugin** 安装 `@openviking/dsh-memory-plugin`。验证请检查 `~/.dsh/profiles/desktop/package.json` 中的 `dsh.profile.bundles`（`desktop` 不支持 `--dump-config`）。行为配置请写在 `~/.openviking/ovcli.conf`（`plugin.dsh`），因为恢复向导会移除或备份 `cordis.patch.yml`；Desktop 仅在启动时读取登录 shell（macOS）或用户环境变量（Windows）。
+- **Desktop 安装**：使用独立的 `desktop` profile（`~/.dsh/profiles/desktop`）。先打开一次 Desktop 生成 profile，再完全退出（macOS 按 `⌘Q`，Windows 从系统托盘图标退出；仅关闭窗口只会隐藏），随后运行安装器并选择 **DeepSeek Harness Desktop**（`--harness dsh-desktop`）；或在桌面端 **Plugins → Add plugin** 安装 `@openviking/dsh-memory-plugin`。在 macOS 上，若缺少 Node.js 18+ 或找不到 Desktop 的 `dsh` 命令，安装器会改为打印手动步骤。验证请检查 `~/.dsh/profiles/desktop/package.json` 中的 `dsh.profile.bundles`（`desktop` 不支持 `--dump-config`）。行为配置请写在 `~/.openviking/ovcli.conf`（`plugin.dsh`），因为恢复向导会移除或备份 `cordis.patch.yml`；Desktop 仅在启动时读取登录 shell（macOS）或用户环境变量（Windows）。
 - **客户端特性**：进程内 Cordis 插件，在 `agent/pre-step` 召回、`session/event` 捕获、`compaction/start` 与 `session/dispose`（3 秒预算）提交。默认捕获工具结果（`captureToolResults: true`），支持子 Agent 捕获（`skipSubagentSessions` 可关闭），工具名为 `mcp__openviking__*`（`mcpEnabled: false` 同时关闭工具与 skill）。在 `cordis.patch.yml` 中，行为键会被 `ovcli.conf`/环境变量覆盖，但 patch 中的凭据优先级最高。支持使用 DSH 自身模型进行客户端召回压缩（`recallCompressModel`、`recallCompressThinking`）：
 
 ```json
@@ -159,12 +196,12 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 
 ### Qoder CLI {#qoder}
 
-- **安装与验证**：自动为 `PATH` 上的全部构建安装本地插件市场，包括 `qodercli`（`~/.qoder` / `QODER_CONFIG_DIR`）与国内版 `qoderclicn`（`~/.qoder-cn` / `QODERCN_CONFIG_DIR`），并替换旧版 GitHub Claude Code `openviking` 插件市场以防重复捕获。用 `qodercli plugins list` 验证（避免用 `qoder`，部分参数会拉起 IDE）。
+- **安装与验证**：自动为 `PATH` 上的全部构建安装本地插件市场，包括 `qodercli`（`~/.qoder` / `QODER_CONFIG_DIR`）与国内版 `qoderclicn`（`~/.qoder-cn` / `QODERCN_CONFIG_DIR`），并替换旧版 GitHub Claude Code `openviking` 插件市场以防重复捕获。Windows 上请使用 Qoder CLI 1.1.88 或更新版本，插件 Hook 才不依赖 Git Bash。用 `qodercli plugins list` 验证（避免用 `qoder`，部分参数会拉起 IDE）。
 - **客户端特性**：`UserPromptSubmit` 与 `SessionEnd` 在 TUI 和 `-p` 均触发。MCP 工具通过 `mcp_call` 懒加载（`-p` 默认权限模式下需配置权限规则或宽松模式）。`PreToolUse` 覆盖 `Read|Write|Edit|Glob|Grep|Bash` 并为 `mcp_call` 中的 `session_history` 自动补全 `session`。对话记录文件（transcript）将注入附件与对话记录分离，不会被重复捕获回流。不捕获子 Agent。实现细节见 [`hosts/qoder/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/qoder/DESIGN.md)。
 
 ### GitHub Copilot {#copilot}
 
-- **安装与验证**：已在 Linux 上基于 Copilot CLI 1.0.119 验证（暂不支持 Windows，因安装器为 bash 且 Copilot 在 Windows 下用 PowerShell 运行 Hook）。写入 `$COPILOT_HOME`（默认 `~/.copilot`）：`hooks/openviking-copilot.json`（免信任提示）、`mcp-config.json`（工具名为 `openviking-<tool>`）和 `skills/`，运行时位于 `~/.openviking/agent-integrations/copilot/`。运行 `node ~/.openviking/agent-integrations/copilot/scripts/ov-memory-doctor.mjs` 验证。
+- **安装与验证**：已在 Linux 上基于 Copilot CLI 1.0.119 验证。写入 `$COPILOT_HOME`（默认 `~/.copilot`）：`hooks/openviking-copilot.json`（免信任提示）、`mcp-config.json`（工具名为 `openviking-<tool>`）和 `skills/`，运行时位于 `~/.openviking/agent-integrations/copilot/`。运行 `node ~/.openviking/agent-integrations/copilot/scripts/ov-memory-doctor.mjs` 验证。
 - **客户端特性**：`agentStop` 只捕获不提交；`preCompact` 与 `sessionEnd` 在分离进程中捕获并提交（`sessionEnd` 在 `/exit`、`-p` 结束及 `--acp` 每轮提问后触发，读取 `$COPILOT_HOME/session-state/<id>/events.jsonl`）。`--resume`/`--continue` 会重发会话初始上下文。模型需自行传 `session` 给 `session_history`。`preToolUse` 覆盖 `view|create|edit|grep|glob|bash|powershell`——**Hook 脚本异常时 Copilot 采用异常拦截（Fail-Closed）策略，会拒绝全部 7 个工具**。不对子 Agent 召回或捕获。实现细节见 [`hosts/copilot/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/copilot/DESIGN.md)。
 - **排查**：
   - *全部 7 个文件/Shell 工具被拒*：运行 doctor 并重跑安装器修复运行时。
@@ -190,4 +227,5 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 - **排查**：
   - *安装器因插件目录已存在而停止*：`~/.gemini/config/plugins/openviking-memory` 非 OpenViking 创建，请移除或备份后重跑安装器。
   - *工具重复出现*：重跑安装器，自动移除插件自带的重复 `mcp_config.json`。
+  - *Windows 上安装器提示 Hook 需要更新版本的 `agy`*：Node.js 不在 `PATH` 中，Hook 改用完整路径启动 `node.exe`，需要 `agy` >= 1.5.8 或 Antigravity 应用 >= 2.33.0。升级 `agy` 或将 Node.js 加入 `PATH` 后重跑安装器。
   - *调试日志*：以 `OPENVIKING_DEBUG=1` 启动 `agy`（从 Dock 启动的桌面应用不继承终端环境变量）。

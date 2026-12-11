@@ -10,6 +10,7 @@ import zipfile
 from dataclasses import dataclass
 from typing import Any, Iterator
 
+from openviking.storage.ovpack.domains import ACCOUNT_PATH, normalize_backup_type
 from openviking.storage.ovpack.format import (
     OVPACK_DENSE_PATH,
     OVPACK_INDEX_RECORDS_PATH,
@@ -392,18 +393,35 @@ def _validate_internal_members(
     base_name: str,
     manifest: dict[str, Any],
 ) -> None:
+    records_info = manifest_index_records_info(manifest)
     expected_files = {
         internal_zip_path(base_name, OVPACK_MANIFEST_ZIP_LEAF),
         internal_zip_path(base_name, OVPACK_INDEX_RECORDS_PATH),
     }
     if manifest_dense_info(manifest) is not None:
         expected_files.add(internal_zip_path(base_name, OVPACK_DENSE_PATH))
+    package_type = normalize_backup_type(manifest.get("type", "data"))
+    if package_type == "account" and "account" not in manifest:
+        raise InvalidArgumentError("Account packages require account metadata")
+    if "account" in manifest:
+        if package_type == "data":
+            raise InvalidArgumentError("Data packages cannot contain account metadata")
+        expected_files.add(internal_zip_path(base_name, ACCOUNT_PATH))
+    if package_type == "account" and (
+        manifest.get("scopes")
+        or len(manifest.get("entries", [])) > 1
+        or manifest_dense_info(manifest) is not None
+        or records_info["count"] != 0
+    ):
+        raise InvalidArgumentError("Account packages cannot contain data or vectors")
 
     actual_files: set[str] = set()
     for info in infolist:
         safe_zip_path = validate_ovpack_member_path(info.filename, base_name)
         if not is_internal_zip_path(safe_zip_path, base_name) or safe_zip_path.endswith("/"):
             continue
+        if safe_zip_path in actual_files:
+            raise InvalidArgumentError("Duplicate ovpack internal entry")
         actual_files.add(safe_zip_path)
 
     missing = sorted(expected_files - actual_files)
@@ -442,6 +460,20 @@ def validate_manifest_content(
     zip_files = _zip_file_members_by_path(infolist, base_name)
     zip_directories = _zip_directory_members_by_path(infolist, base_name)
     _validate_internal_members(infolist, base_name, manifest)
+    if "account" in manifest:
+        metadata = manifest["account"]
+        if not isinstance(metadata, dict) or set(metadata) != {"size", "sha256"}:
+            raise InvalidArgumentError("Invalid ovpack account metadata")
+        if type(metadata["size"]) is not int or metadata["size"] <= 0:
+            raise InvalidArgumentError("Invalid ovpack account size: must be a positive integer")
+        size, digest = _hash_zip_member(zf, internal_zip_path(base_name, ACCOUNT_PATH))
+        if metadata["size"] != size:
+            raise InvalidArgumentError("ovpack account size does not match")
+        if (
+            normalize_sha256(metadata["sha256"], field="account.sha256", path=ACCOUNT_PATH)
+            != digest
+        ):
+            raise InvalidArgumentError("ovpack account checksum does not match")
 
     missing_files = sorted(set(manifest_files) - set(zip_files))
     unexpected_files = sorted(set(zip_files) - set(manifest_files))

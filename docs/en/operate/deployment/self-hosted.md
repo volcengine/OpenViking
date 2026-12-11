@@ -4,18 +4,18 @@ description: Choose a deployment path, complete pre-deployment checks, and run s
 
 # Self-Hosted Deployment
 
-If you already have a service URL and API key, skip directly to [CLI & Studio](../../getting-started/cli-and-studio.md) or [Agent Integrations](../../guides/agents/overview.md). This guide covers choosing a deployment path, preparing infrastructure, and running OpenViking yourself.
+If you already have a service URL and API key, skip directly to [CLI & Studio](../../getting-started/cli-and-studio.md) or [Agent Integrations](../../guides/agents/overview.md). This guide is for teams choosing a service option or deploying and operating self-hosted OpenViking.
 
 ## Choose a Deployment Path
 
 | Goal | Deployment option | Next step |
 | --- | --- | --- |
 | Try locally | Local Python or CLI | [Quickstart](../../getting-started/quickstart.md) |
-| Managed cloud service | [BytePlus](cloud-providers.md) or [Volcengine hosted OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment) | [Cloud Providers](cloud-providers.md) |
+| Managed cloud service | [BytePlus](cloud-providers.md) or [Volcengine hosted OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) | [Quickstart](../../getting-started/quickstart.md#set-up-the-service) → [CLI & Studio](../../getting-started/cli-and-studio.md) (verify with `ov health`) |
 | Self-hosted shared server | Python, systemd, Docker, or open-source Helm chart | Continue below, then configure [Authentication](../security/authentication.md) and [Encryption & Public Access](../security/encryption-and-proxy.md) |
 | Enterprise private delivery | Kubernetes, Operators, and `ovadmin` | [Enterprise Private Deployment](private-deployment.md) |
 
-For Volcengine managed service plans and limits, see the [official Volcengine service documentation](https://docs.volcengine.com/docs/84313/2374478).
+[Volcengine hosted OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) is a public cloud managed service built on the open-source OpenViking kernel, providing a structured, traceable context database for AI agents. Activate the service and obtain an API key to connect the CLI or agents without deploying a server or configuring models yourself. See the [official Volcengine service documentation](https://docs.volcengine.com/docs/84313/2374478) for plans, quotas, and regions (and [Cloud Providers](cloud-providers.md) for BytePlus and cloud model setup).
 
 ## Pre-Deployment Checklist
 
@@ -251,6 +251,7 @@ Embedded Core integrations follow `initialize()` → dependency wiring → `reco
 
 - **Embedded vector backends (`local`, `cuvs`)** hold an exclusive OS file lock (`.openviking.lock`) on `storage.workspace`. The lock file stays on disk after exit—never delete a running server's lock file. Putting an embedded vector database on NAS does not make it safe for multi-process access, and `storage.skip_process_lock` only disables the startup guard without adding concurrency safety. When upgrading from older `.openviking.pid` versions, stop all old processes first.
 - **Remote vector backends (`http`, `volcengine`, `vikingdb`, `pgvector`)** do not acquire the workspace lock and support multi-replica deployments.
+- **NAS-backed AGFS volumes**: When storing AGFS files on a locally-mounted NAS volume (paired with a remote vector backend), set `storage.agfs.backend` to `"local_to_nas"` to mount the same local directory as `"local"` while enabling parallel directory walks for grep (see [Server Configuration](../../reference/config/server.md)).
 - For multi-replica setups, set `server.temp_upload.default_mode` to `"shared"`, use a shared vector backend (see [Vector Backends](../storage/vector-backends.md)), and give each replica its own local SQLite path for QueueFS and usage audit (or use [PostgreSQL QueueFS](../storage/storage-and-cache.md) and PostgreSQL PathLock in [Server Configuration](../../reference/config/server.md)):
 
 ```json

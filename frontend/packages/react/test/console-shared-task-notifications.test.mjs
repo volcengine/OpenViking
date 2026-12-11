@@ -62,9 +62,7 @@ for (const first of ['tool', 'command']) {
       assert.equal(host.records[0].dataset.status, 'pending');
       assert.equal(document.querySelectorAll('.ov-task-notice-card').length, 1);
       assert.ok(
-        document.querySelector(
-          '.ov-task-notice-card.arco-notification-info:has(.arco-icon-loading)',
-        ),
+        document.querySelector('.ov-task-notice-card.ov-notification--loading'),
       );
       await act(() =>
         pending[0].resolve({ id: 'shared', status: 'completed' }),
@@ -72,9 +70,7 @@ for (const first of ['tool', 'command']) {
       assert.equal(host.records[0].dataset.status, 'success');
       assert.equal(document.querySelectorAll('.ov-task-notice-card').length, 1);
       assert.ok(
-        document.querySelector(
-          '.ov-task-notice-card.arco-notification-success',
-        ),
+        document.querySelector('.ov-task-notice-card.ov-notification--success'),
       );
       assert.equal(pending.length, 1);
     } finally {

@@ -4,55 +4,69 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 
 # 插件架构与开发规范
 
-本页汇总 OpenViking Agent 集成的共享能力基线、可移植的 [Agent Plugins 1.0](#agent-plugins) 插件包，以及新增和维护 Hook + MCP 插件的工程规范。下文中涉及插件契约时，将接入 OpenViking 插件的编程 Agent 统称为**宿主（Agent 客户端）**。
+本页汇总 OpenViking Agent 集成的共享能力基线、可移植的 [Agent Plugins 1.0](#agent-plugins) 插件包，以及新增和维护 Hook + MCP 插件的工程规范。下文中涉及插件契约时，将接入 OpenViking 插件的 Agent 客户端统称为**宿主（Agent 客户端）**。
 
 ## 共享能力基线 {#capability-baseline}
 
-所有共享流程的编程 Agent（Claude Code、Codex、Cursor、TRAE、OpenCode、DSH、CodeBuddy Code、Qoder CLI、GitHub Copilot、ZCode、Kimi Code、Antigravity 与 pi）均运行 `examples/agent-hook-plugin/lib/flow/` 中的同一套流水线：
+`examples/agent-hook-plugin/lib/flow/` 中的同一套 OpenViking 流水线统一处理召回、画像、捕获、提交与离线重试，覆盖全部编码宿主（Claude Code、Codex、Cursor、TRAE、OpenCode、DSH、CodeBuddy Code、Qoder CLI、GitHub Copilot、ZCode、Kimi Code、Antigravity 与 pi），以及 [OpenClaw](./frameworks.md#openclaw)、[Hermes 目录插件](./frameworks.md#hermes)与 [magpie](#magpie)（三者保留各自的安装方式、身份归属与工具连接；旧版 Hermes 内置提供方维持原有行为）：
 
 | 生命周期阶段 | 共享行为 | 默认值 |
 |---|---|---|
 | 会话开始 | 注入 `<openviking-context>`（用户画像、`preferences/` 与 `entities/` 索引、`<available-skills>` 目录）并重放离线队列 | 开启（`profileTokenBudget` 10,000；`skillCatalogTokenBudget` 1,200） |
 | 每次提问 | 触发 context 模式召回并随提问注入（捕获前剥离，防止回流） | 开启；`dedup_turns=5`（服务端默认 `0`） |
 | 每轮结束 | 按游标增量批量捕获新轮次（每批 ≤ 100 条消息） | 开启 |
-| 会话进行中 | 首次写入后注册一次服务端自动提交策略（需服务端 ≥ 0.4.14） | 待提交 100,000 tokens 或空闲 1,800 秒（空闲提交需服务端开启 `memory.session_auto_commit.enabled=true`） |
+| 会话进行中 | 首次写入后注册一次服务端自动提交策略（需服务端 ≥ 0.4.14） | 待提交 100,000 tokens（Hermes 为 20,000）或空闲 1,800 秒（空闲提交需服务端开启 `memory.session_auto_commit.enabled=true`） |
 | 压缩前 | 捕获并提交；压缩或恢复后注入 `session_history` 提示 | 开启（`autoCommitOnCompact`） |
 | 会话结束 | 捕获并提交 | 开启（宿主支持会话结束事件时） |
-| 写入失败 | 将可重试失败（`408`/`429`/`5xx`/网络异常）写入 `~/.openviking/pending`，下次会话启动重放 | 保留 7 天（每次启动最多 50 条，Kimi Code 为 2 条；单条最多重试 3 次） |
-| 文件/Shell 访问 `viking://` | 拦截本地文件工具并引导改用 OpenViking 工具；Shell 命令附带提示放行 | 开启 |
-| 工具与诊断 | 透传服务端 `tools/list` 全部 MCP 工具 + 5 个内置 skill + `ov-memory-doctor` | 共享 `ovcli.conf` |
+| 写入失败 | 将可重试失败（`408`/`429`/`5xx`/网络异常）写入本地离线队列（编码宿主默认 `~/.openviking/pending`；OpenClaw、Hermes、magpie 使用独立目录），下次会话启动重放（至少一次投递） | 保留 7 天（每次启动最多 50 条，Kimi Code 为 2 条；单条最多重试 3 次） |
+| 文件/Shell 访问 `viking://` | 拦截本地文件工具并引导改用 OpenViking 工具；Shell 命令附带提示放行 | 开启（工具 Hook 支持时） |
+| 工具与 skill | 服务端 MCP 工具；可用范围、随插件安装的 skill 和配置因宿主而异 | 见下文 |
 
 ### 宿主差异 {#host-differences}
 
 空白表示与基线相同。本表由各宿主模块及其 hook 清单生成（`node examples/memory-plugin-shared/host-table.mjs --deltas --lang zh`）：
 
 <!-- host-deltas:start -->
-| 宿主 | 会话结束时提交 | 压缩前提交 | profile 注入 | `session_history` | `viking://` 防护 |
-| --- | --- | --- | --- | --- | --- |
-| Claude Code |  |  |  |  |  |
-| Codex |  |  |  |  | 无 |
-| Cursor | 实际不触发 |  |  |  | 仅拦读取 |
-| TRAE | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 | 不拦写入 |
-| TRAE CN | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 | 不拦写入 |
-| Antigravity | 无结束事件 | 无压缩事件 |  |  | 无 shell 提示 |
-| ZCode | 无结束事件 | 无压缩事件 |  |  | 仅拦读取 |
-| Kimi Code |  |  | 首次提问时 | 需指定会话 | 仅拦读取 |
-| CodeBuddy Code |  |  |  |  | 无 shell 提示 |
-| Qoder CLI |  |  |  |  |  |
-| GitHub Copilot |  |  |  | 需指定会话 |  |
-| OpenCode |  |  | 首次提问时 |  | 不拦写入 |
-| DSH |  |  |  |  |  |
-| pi |  |  |  |  |  |
+| 宿主 | 会话结束时提交 | 压缩前提交 | profile 注入 | `session_history` | Peer | `viking://` 防护 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code |  |  |  |  |  |  |
+| Codex |  |  |  |  |  | 无 |
+| Cursor | 实际不触发 |  |  |  |  | 仅拦读取 |
+| TRAE | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 |  | 不拦写入 |
+| TRAE CN | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 |  | 不拦写入 |
+| Antigravity | 无结束事件 | 无压缩事件 |  |  |  | 无 shell 提示 |
+| ZCode | 无结束事件 | 无压缩事件 |  |  |  | 仅拦读取 |
+| Kimi Code |  |  | 首次提问时 | 需指定会话 |  | 仅拦读取 |
+| CodeBuddy Code |  |  |  |  |  | 无 shell 提示 |
+| Qoder CLI |  |  |  |  |  |  |
+| GitHub Copilot |  |  |  | 需指定会话 |  |  |
+| OpenCode |  |  | 首次提问时 |  |  | 不拦写入 |
+| DSH |  |  |  |  |  |  |
+| pi |  |  |  |  |  |  |
+| Magpie | 无结束事件 | 无压缩事件 | 首次提问时 | 需指定会话 |  | 无 |
+| OpenClaw |  |  | 首次提问时 | 需指定会话 | 对话对象 | 无 |
+| Hermes |  |  | 首次提问时 | 需指定会话 | 对话对象 | 无 |
 <!-- host-deltas:end -->
 
-表格补充说明：Codex 的 `SessionEnd` 需 ≥ 0.145；Cursor 的 `sessionEnd` 仅在关闭窗口且停止执行 Hook 后触发；CodeBuddy 的 headless `-p` 不触发 `SessionEnd`；Copilot `--acp` 每次提问后都触发 `sessionEnd`；仅 Claude Code、OpenCode 和 DSH 捕获子 Agent（可用 `skipSubagentSessions` 关闭）。无会话结束提交的宿主由服务端空闲提交（`memory.session_auto_commit.enabled=true`）兜底。
+表格补充说明：
+
+- **编码宿主**：Codex 的 `SessionEnd` 需 ≥ 0.145；Cursor 的 `sessionEnd` 仅在关闭窗口且停止执行 Hook 后触发；CodeBuddy 的无界面模式（headless `-p`）不触发 `SessionEnd`；Copilot `--acp` 每次提问后都触发 `sessionEnd`；OpenCode 关闭插件自带 MCP 服务时，`session_history` 也需指定会话。
+- **OpenClaw**：召回需要对话访问授权（`allowConversationAccess`）；工具需要带发送者的请求者，且 CLI 后端不可用。
+- **Hermes**：自动召回与采集需要 Node.js（HTTP MCP 工具无需 Node.js）；服务端提交阈值默认 20,000 tokens。
+- **magpie**：没有会话结束与压缩事件；工具在插件加载时发现，发现失败后需重载插件。
+- **子代理**：仅 Claude Code、OpenCode 和 DSH 捕获子 Agent（可用 `skipSubagentSessions` 关闭）；Hermes 的定时任务、子代理与 flush 上下文可召回并使用 MCP 工具（含写入），但跳过自动采集、提交与原生镜像；OpenClaw 按独立会话 ID 维护独立 flow 状态（可用 `bypassSessionPatterns` 排除），无发送者的运行没有 MCP 工具。无会话结束提交的宿主由服务端空闲提交（`memory.session_auto_commit.enabled=true`）兜底。
+
+### magpie {#magpie}
+
+[`examples/magpie-memory-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/magpie-memory-plugin) 在 Magpie 模型请求链路（`onRequest`）中运行共享流程的召回与采集，并保留位置账本以在原位置重放先前上下文。工作区 peer 来自可用的客户端目录；工具无法获取客户端目录，仅使用显式配置的 peer。
+
+- **工具**：**默认开启**，在插件加载时通过服务端 MCP 发现（`status`、`ls` 改为 `health`、`list`，参数和新增写入工具均来自服务端）；发现失败不影响 Hook，但需重载插件才能恢复工具。工具列表在加载时固定——若某 Agent 同时装有原生 OpenViking 插件或 MCP 连接，应在 **Magpie Library** 中为它关闭重复工具（见[两者同时使用时](../gateway/overview.md#when-both-are-in-use)）。
+- **提交与共存**：不再每轮提交，改设服务端 token/空闲策略（短对话需开启 `memory.session_auto_commit.enabled=true`）。检测到原生插件上下文块或命中 `nativeAgents` 名单时暂停该会话的召回与采集（仅挂载 MCP 工具不触发避让；Magpie 不透传请求头，无法使用 `X-OpenViking-Plugin` 信号）。投递为至少一次，在默认 1 秒网关 Hook 预算内将 `minRequestMs` 调低至 100 ms。
 
 ### 非共享流程集成一览
 
 | 集成 | 工具 | 召回与会话初始上下文 | 提交与客户端压缩 |
 |---|---|---|---|
-| [OpenClaw](./frameworks.md#openclaw) | 16 个原生工具（默认启用 15 个，含 `ov_rule_search`） | 每轮召回（`before_prompt_build` 或 system prompt）；每轮放入 profile | 达到 `tokenBudget * 0.5`（默认 64k）、`/new`、`/reset`；插件接管压缩（`compact()` 最长等待 5 分钟）；无离线队列 |
-| [Hermes](./frameworks.md#hermes) | 外部插件 7 个 `viking_*` 工具（旧内置版 6 个） | 每次模型调用前（4 秒预算）；加载 profile 与记忆索引 | 会话边界提交；外部插件另在 20,000 待提交 tokens 时提交 |
 | [OpenViking 网关](../gateway/overview.md) | 服务端 MCP 工具（`openviking_<tool>`） | 每条新消息（2 秒预算）；会话开始注入 soul 与 profile | 100k tokens 或空闲 30 分钟；上下文达 90% 时由网关摘要压缩 |
 | [LangChain / LangGraph](./frameworks.md#langchain-langgraph) | 12 个 `viking_*` 工具（`viking_forget` 需显式开启） | `OpenVikingContextMiddleware` 在模型调用前注入 | 由 `CommitPolicy` 控制（默认 `never`）；部分写入抛 `OpenVikingPartialWriteError` |
 | [MCP 客户端](./mcp.md) / [Agent Plugins](#agent-plugins) | 服务端 MCP 工具 | 仅模型主动调用 | 仅 `remember` 一次性会话 |
@@ -60,13 +74,14 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 
 ### 核心行为契约
 
-- **召回降级与摘要压缩**：共享流程依次尝试 `POST /api/v1/search/search`（`mode="context"`、`purpose="coding"`，默认 1,600 tokens 预算）、`/api/v1/search/recall`，最后回退到 `viking://~/memories` 与 `viking://~/skills` 上的 `find`。`recallCompress`（`OPENVIKING_RECALL_COMPRESS`，默认 `off`）支持 `off`、`server`（`rewrite: true`）、`client`（Claude Code、Codex、DSH 本地压缩）或 `auto`。服务端返回 `no_relevant` 时本轮不注入。详见[检索与召回调优](../features/retrieval.md)。
-- **超时与锁**：共享 HTTP 超时 15 秒（开启查询扩展至少 15 秒，开启摘要改写至少 45 秒）。同一事件内所有请求共享 `budgets` 总截止时间（Claude Code 20 秒、Codex 125 秒、pi 25 秒、其余 Hook 宿主 17 秒）。单会话文件锁等待 5 秒（超过 60 秒视为过期锁）。`sessionStartMaxBytes` 限制会话初始上下文大小（Claude Code/Codex 为 9,500 字节，ZCode 为 20,000 字节）。所有 Hook 异常时均采用失败放行（fail-open）策略，不阻塞主对话。
-- **读写、删除与规则边界**：`write`/`edit` 仅限 `viking://resources`、`viking://user`、`viking://agent` 下的文本扩展名（`.md`、`.txt`、`.json`、`.yaml`、`.yml`、`.toml`、`.py`、`.js`、`.ts`），禁止直写用户只读子树（`skills/`、`peers/`、`privacy/`、`sessions/`）。技能统一用 `add_skill` 与 `DELETE /api/v1/skills/{name}` 维护。服务端保护根命名空间，客户端各自约束删除范围；`rule_search` 为只读按需查询（见 [MCP 集成](./mcp.md#available-mcp-tools)）。
+- **召回降级、去重与摘要压缩**：共享流程依次尝试 `POST /api/v1/search/search`（`mode="context"`、`purpose="coding"`，默认 1,600 tokens 预算）、`/api/v1/search/recall`，最后回退到 `viking://~/memories` 与 `viking://~/skills` 上的 `find`。**对话对象类宿主（OpenClaw、Hermes）**按 actor 限定的召回失败时（400/422/404/5xx/超时）直接返回空上下文，不回退到更宽范围。跨轮去重窗口 `dedup_turns`（共享流程默认 `5`，服务端默认 `0`）**按该会话的召回次数而非消息条数计算**，与每轮消息数及是否开启捕获无关（`OPENVIKING_RECALL_DEDUP_TURNS=0` 可关闭）；对话对象类宿主将当前 peer 纳入召回缓存与重复提问键。`recallCompress`（`OPENVIKING_RECALL_COMPRESS`，默认 `off`）支持 `off`、`server`（`rewrite: true`）、`client`（Claude Code、Codex、DSH 本地压缩）或 `auto`，OpenClaw、Hermes 目录插件与 magpie 在服务端与宿主预算允许时均支持服务端摘要；返回 `no_relevant` 时本轮不注入。详见[检索与召回调优](../features/retrieval.md)。
+- **画像注入、采集与压缩**：对话对象类宿主共享用户根目录上下文，每个 peer 首次出现时补充其画像（压缩后重置）；画像与召回请求并发执行。`keep_recent_count` 在所有共享流程宿主（含 OpenClaw、Hermes、magpie）均默认为 `0`，仅 pi takeover 发送最近 3 轮用户消息数。共享采集会自动剥离注入包装标签；OpenClaw 额外清洗发送者信封与压缩器消息，Hermes 现已采集自身工具调用与结果。OpenClaw 与 Hermes 均将压缩交由宿主原生处理，仅 pi 保留可选归档接管。
+- **超时、锁与投递语义**：共享 HTTP 超时默认 15 秒（最低 1 秒；宿主可调低 `minRequestMs`，如 magpie 为 100 ms；查询扩展/摘要改写会自动延长）。同一事件内所有请求共享 `budgets` 总截止时间（Claude Code 20 秒、Codex 125 秒、pi 25 秒、其余 Hook 宿主 17 秒；OpenClaw 映射 `autoRecallTimeoutMs` [默认 15 秒]，Hermes 在宿主 8 秒 prefetch 上限内维持 4 秒召回，magpie 默认 1 秒）。单会话文件锁等待 5 秒（60 秒过期），采集拿不到锁或 transcript 不可用时通过 `Outcome.error` 上报（OpenClaw 遇错误或挂起采集时拒绝确认 `commitTurn`，让宿主重试）。离线重放保证**至少一次**（确认丢失可能造成重复；稳定 `turn_id` 仅为元数据，不提供服务端幂等）。`sessionStartMaxBytes` 限制会话初始上下文大小（Claude Code/Codex 为 9,500 字节，ZCode 为 20,000 字节）。
+- **读写、删除与规则边界**：`write`/`edit` 仅限 `viking://resources`、`viking://user`、`viking://agent` 下的文本扩展名（`.md`、`.txt`、`.json`、`.yaml`、`.yml`、`.toml`、`.py`、`.js`、`.ts`），禁止直写用户只读子树（`skills/`、`peers/`、`privacy/`、`sessions/`）。技能统一用 `add_skill` 与 `DELETE /api/v1/skills/{name}` 维护。OpenClaw（`openviking__<tool>`）与 Hermes（`mcp__openviking__<tool>`）现已直连服务端 MCP 工具（含 `forget` 与 `rule_search`；旧客户端删除限制与 `add_resource` 本地打包均已移除，遵循宿主工具权限与服务端 ACL）。magpie 按安装方式前缀桥接服务端 `rule_search`。详见 [MCP 集成](./mcp.md#available-mcp-tools)。
 
 ## Agent Plugins 1.0 插件包 {#agent-plugins}
 
-[Agent Plugins 1.0](https://agent-plugins.org/specification) 是跨厂商的标准插件打包格式（`plugin.json` + `skills/` + `mcp.json`），仓库位于 [`agent-plugins/`](https://github.com/volcengine/OpenViking/tree/main/agent-plugins)，零 npm 依赖（需 Node.js 18+）：
+[Agent Plugins 1.0](https://agent-plugins.org/specification) 是跨厂商的标准插件打包格式（`plugin.json` + `skills/` + `mcp.json`），仓库位于 [`agent-plugins/`](https://github.com/volcengine/OpenViking/tree/main/agent-plugins)，零 npm 依赖（需 Node.js 18+，Windows 上为 22+）：
 
 ```text
 agent-plugins/
@@ -122,7 +137,7 @@ fixtures、安装脚本、版本号与中英文文档。
 | 宿主条件 | 推荐形态 | 参考实现 |
 |---|---|---|
 | Hook 通过配置文件执行命令 | `examples/agent-hook-plugin/hosts/<id>/` 子目录 | [`examples/agent-hook-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) |
-| 宿主提供进程内 SDK 回调 | 独立扩展包，内置 `host.mjs` 调用 `runStage()` | OpenCode、DSH、pi |
+| 宿主提供进程内 SDK 回调 | 独立扩展包，内置 `host.mjs` 调用 `runStage()` | OpenCode、DSH、pi、OpenClaw、magpie |
 | 仅支持原生工具、无 MCP 客户端 | 使用官方 MCP 客户端将 `tools/list` 注册为 `openviking_*` | [`examples/pi-coding-agent-extension`](https://github.com/volcengine/OpenViking/tree/main/examples/pi-coding-agent-extension) |
 | 仅支持 MCP、无可用 Hook | 可移植插件包并明示边界 | [`agent-plugins/`](https://github.com/volcengine/OpenViking/tree/main/agent-plugins) |
 
@@ -133,15 +148,17 @@ examples/agent-hook-plugin/
 ├── .claude-plugin/plugin.json   # Claude Code 清单及默认 hooks/commands/statusline
 ├── .codex-plugin/plugin.json    # Codex 清单 -> hosts/codex/{hooks.json,.mcp.json}
 ├── lib/                         # 共享配置、凭据、HTTP、召回、队列与 MCP 核心
-├── lib/flow/                    # host.d.mts、index.mjs（runStage）与各阶段模块
+├── lib/flow/                    # host.d.mts、index.mjs（runStage）、entry.mjs（runHookProcess）与各阶段模块
 ├── scripts/{hook.mjs,uri-guard.mjs}  # 唯一 Hook 入口与 URI 防护入口
 ├── servers/mcp-proxy.mjs        # 唯一 stdio-to-HTTP MCP 代理
 ├── skills/                      # Hook 宿主共享技能副本
 └── hosts/{index.mjs,<host>/}    # host.mjs、decode.mjs、注册文件与 fixtures/
-examples/memory-plugin-shared/   # install.sh、sync.mjs、host-table.mjs、发布脚本与测试
+examples/memory-plugin-shared/   # installer/（由 install.sh 与 install.ps1 运行）、sync.mjs、host-table.mjs、发布脚本与测试
 ```
 
-`hook.mjs <event> <host>` 通过 `hosts/index.mjs` 加载宿主模块、解析配置、调用 `runStage(host, event, payload, { detached, cfg, outcome })` 并打印 `host.emit(...)`。进程内插件（OpenCode、DSH、pi）直接从生成的 `shared/` 调用 `runStage`。
+`hook.mjs <event> <host>` 加载宿主后，将进程处理交给 `lib/flow/entry.mjs` 中的 `runHookProcess(host)`（事件名位于 `argv[2]`，载荷来自 stdin，输出经 `host.emit(...)`）；Hermes 的 Node.js 桥接程序调用同一入口且不脱离写进程。进程入口与 `flow/index.mjs` 分离，确保进程内宿主（OpenCode、DSH、pi、OpenClaw 和 magpie）直接从生成的 `shared/` 调用 `runStage(host, event, payload, { cfg, outcome })` 时不引入子进程处理逻辑。
+
+对 `counterpart` 宿主，`Turn.peer` 是消息归属的唯一来源，`EventRead.peer` 是读取身份的唯一来源（缺失时不得回退到工作目录或配置）；按 actor 限定的召回失败时返回空上下文而不放宽查询范围；画像注入与召回缓存按 peer 独立追踪。宿主可通过 `cfg`（含 `cfg.stateDir`）隔离状态、队列与召回缓存目录（OpenClaw、Hermes 与 magpie 均采用此机制）。`Outcome.error` 上报 flow 未能接收的工作（如采集锁失败或 transcript 不可用）；OpenClaw 仅在无错误且无挂起采集时确认 `commitTurn`。
 
 [`lib/flow/host.d.mts`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/lib/flow/host.d.mts) 核心字段：
 
@@ -149,9 +166,9 @@ examples/memory-plugin-shared/   # install.sh、sync.mjs、host-table.mjs、发�
 |---|---|
 | `id`、`sessionPrefix` | 客户端 ID 与会话前缀（数据兼容契约；变更前缀须配合 `legacyCursor`） |
 | `events` | 将宿主事件映射到阶段：`start`、`prompt`、`turnEnd`、`compactSoon`、`end`、`compacted`、`toolCall`、`toolResult` |
-| `budgets`、`canDetach`、`syncEvents`、`detachEvents` | 单事件总预算（毫秒）以及同步执行或分离进程写入规则 |
-| `facts`、`config`、`toolHints` | 声明式事实（`profileAt`、`compactionDropsProfile`、`resumeDropsStart`、`historySession`、`transcript`、`replayLimit`）、日志文件名与 URI 防护提示 |
-| `read(event, payload, io)`、`locate(ref)`、`decode(input)` | 纯函数载荷与 transcript 解析器（仅通过 `io.text` 读文件，零网络/队列/状态 I/O） |
+| `budgets`、`minRequestMs`、`canDetach`、`syncEvents`、`detachEvents` | 单事件总预算（毫秒）、单次请求最低剩余时间（默认 1,000 ms，magpie 调低至 100 ms）以及同步或分离进程写入规则 |
+| `facts`、`config`、`toolHints` | 声明式事实（`peer` [`"workspace"` \| `"counterpart"`]、`profileAt`、`compactionDropsProfile`、`resumeDropsStart`、`historySession`、`transcript`、`replayLimit`）、日志文件名与 URI 防护提示 |
+| `read(event, payload, io)`、`locate(ref)`、`decode(input)` | 纯函数载荷与 transcript 解析器（`cwd: null` 表示无工作区；`read` 可返回读取 `peer`，`decode` 可逐条附带 `peer`；仅经 `io.text` 读文件，零网络/队列/状态 I/O） |
 | `emit(event, output, payload)` | 按宿主格式封装 `{ context }`、`{ deny }`、`{ notice }`、`{ input }` 或空输出 |
 | `tool`、`mcpSession`、`compress`、`observe` | 工具载荷结构、`_meta` 会话提取、可选本地压缩器与仅限 UI 的副作用（如状态行） |
 
@@ -160,27 +177,30 @@ examples/memory-plugin-shared/   # install.sh、sync.mjs、host-table.mjs、发�
 本表由各宿主模块生成（`node examples/memory-plugin-shared/host-table.mjs --lang zh`）：
 
 <!-- host-table:start -->
-| 宿主 | 会话开始 | 提问 | 轮次结束 | 压缩前 | 会话结束 | 工具调用 | 写入可脱离进程 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| claude-code | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd`, `SubagentStop` | `PreToolUse` | 是 |
-| codex | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd` | — | 是 |
-| cursor | `sessionStart` | `beforeSubmitPrompt` | `stop` | `preCompact` | `sessionEnd` | `beforeReadFile` | 否 |
-| trae | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | `PreToolUse` | 否 |
-| trae-cn | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | `PreToolUse` | 否 |
-| antigravity | `session-start` | `pre-invocation` | `stop` | — | — | `PreToolUse` | 是 |
-| zcode | `session-start` | `user-prompt-submit` | `stop` | — | — | `PreToolUse` | 是 |
-| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | `PreToolUse` | 是 |
-| codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 是 |
-| qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 是 |
-| copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | 是 |
-| opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | 进程内 |
-| dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | 进程内 |
-| pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | 进程内 |
+| 宿主 | 会话开始 | 提问 | 轮次结束 | 压缩前 | 会话结束 | 工具调用 | Peer | 写入可脱离进程 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| claude-code | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd`, `SubagentStop` | `PreToolUse` | 工作区 | 是 |
+| codex | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd` | — | 工作区 | 是 |
+| cursor | `sessionStart` | `beforeSubmitPrompt` | `stop` | `preCompact` | `sessionEnd` | `beforeReadFile` | 工作区 | 否 |
+| trae | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | `PreToolUse` | 工作区 | 否 |
+| trae-cn | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | `PreToolUse` | 工作区 | 否 |
+| antigravity | `session-start` | `pre-invocation` | `stop` | — | — | `PreToolUse` | 工作区 | 是 |
+| zcode | `session-start` | `user-prompt-submit` | `stop` | — | — | `PreToolUse` | 工作区 | 是 |
+| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | `PreToolUse` | 工作区 | 是 |
+| codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
+| qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
+| copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | 工作区 | 是 |
+| opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | 工作区 | 进程内 |
+| dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | 工作区 | 进程内 |
+| pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | 工作区 | 进程内 |
+| magpie | `open` | `prompt` | `reply` | — | — | — | 工作区 | 进程内 |
+| openclaw | `session_start` | `before_prompt_build` | `commitTurn`, `afterTurn` | `before_compaction` | `before_reset`, `session_end` | — | 对话对象 | 进程内 |
+| hermes | `start` | `prompt` | `turnEnd` | `compactSoon` | `end` | — | 对话对象 | 否 |
 <!-- host-table:end -->
 
 ## 配置、凭据与 MCP 一致性
 
-- **单一配置声明（`config-schema.mjs`）**：所有行为开关集中声明类型、默认值、范围、环境变量及 `sendOnlyWhenConfigured` 语义，并在 `HARNESS_KEYS` 注册宿主 ID。通过 `buildPluginConfig()` / `loadAgentHookConfig()` 按以下 8 层优先级解析（从高到低）：(1) `OPENVIKING_*` 环境变量、(2) 本机工作区注册表、(3) `.openviking/config.local.json`、(4) `.openviking/config.json`、(5) `ovcli.conf` `plugin.<harness>`、(6) `ovcli.conf` `plugin`、(7) 旧版 `ov.conf` 宿主段、(8) schema 默认值。
+- **单一配置声明（`config-schema.mjs`）**：所有行为开关集中声明类型、默认值、范围、环境变量及 `sendOnlyWhenConfigured` 语义，并在 `HARNESS_KEYS` 注册编码宿主 ID。编码宿主通过 `buildPluginConfig()` / `loadAgentHookConfig()` 按以下 8 层优先级解析（从高到低）：(1) `OPENVIKING_*` 环境变量、(2) 本机工作区注册表、(3) `.openviking/config.local.json`、(4) `.openviking/config.json`、(5) `ovcli.conf` `plugin.<harness>`、(6) `ovcli.conf` `plugin`、(7) 旧版 `ov.conf` 宿主段、(8) schema 默认值。OpenClaw（`openclaw.json`）、Hermes（profile `.env` 与 `config.yaml`）及 magpie 将各自宿主配置映射到 flow，不读取 `ovcli.conf` 的 plugin 层或工作区文件。
 
 ```json
 {
@@ -193,7 +213,7 @@ examples/memory-plugin-shared/   # install.sh、sync.mjs、host-table.mjs、发�
 }
 ```
 
-- **凭据与 MCP 对齐**：统一经 `credentials.mjs` 的 `resolveConnection()` 解析连接、经 `buildOvHeaders()` 构造请求头（仅发送 `Authorization: Bearer`；仅在 `sendIdentityHeaders` 为真时发租户头）。所有 MCP 代理须导出 `readProxyConfig(env)`、经 `toMcpProxyConfig()` 转换、放行 `MCP_PROXY_ENV_VARS`（或用 `forwardConnectionEnv()` 透传），并在 `mcp-hook-parity.test.mjs` 登记。工作区文件禁止写入 URL 与密钥（由 `workspace-config.mjs` 强制拦截），安装器禁止把明文密钥写入 `.mcp.json`。常驻代理通过 `resolveMcpActorPeerId()` 解析 peer。
+- **凭据与 MCP 对齐**：编码宿主统一经 `credentials.mjs` 的 `resolveConnection()` 解析连接、经 `buildOvHeaders()` 构造请求头（仅发送 `Authorization: Bearer`；仅在 `sendIdentityHeaders` 为真时发租户头）。OpenClaw 与 Hermes 使用宿主管理的 HTTP MCP 连接，magpie 在加载时将服务端工具列表桥接为 Magpie 工具；stdio MCP 宿主统一使用 `servers/mcp-proxy.mjs`，须导出 `readProxyConfig(env)`、经 `toMcpProxyConfig()` 转换、放行 `MCP_PROXY_ENV_VARS`（或用 `forwardConnectionEnv()` 透传），并在 `mcp-hook-parity.test.mjs` 登记。工作区宿主通常保持 Hook 与 MCP 身份一致；对话对象类宿主须明确说明工具身份与采集、召回身份的差异。工作区文件禁止写入 URL 与密钥（由 `workspace-config.mjs` 强制拦截），安装器禁止把明文密钥写入 `.mcp.json`。常驻代理通过 `resolveMcpActorPeerId()` 解析 peer。
 - **URI 防护、技能与诊断**：复用 `scripts/uri-guard.mjs`（`isSkillUri()` 将技能写入引导至 `add_skill`）。共享技能仅修改 `examples/skills/`，再经 `sync.mjs` 的 `SKILL_TARGETS` 分发。宿主 doctor 基于 `doctor-core.mjs` 的 `runDoctor(hostSpec)` 实现，默认禁止打印 API Key 或完整对话记录。
 
 ## 新增宿主、测试与发布
@@ -202,10 +222,10 @@ examples/memory-plugin-shared/   # install.sh、sync.mjs、host-table.mjs、发�
 
 1. **固化宿主契约**：在 `hosts/<id>/DESIGN.md` 记录实测版本、安装目录、事件可用性、输入输出格式、超时上限、transcript 格式、MCP 与恢复语义；绝不注册宿主不发出的事件。
 2. **实现与测试夹具**：编写 `hosts/<id>/host.mjs`、`decode.mjs`、Hook/MCP 注册文件以及来自真实载荷的 `fixtures/`（`read`、`decode`、`emit`、`tool`、`mcp` JSON 用例）。
-3. **注册与同步**：接入 `hosts/index.mjs`、`install.sh`（幂等合并、`.bak` 备份、原子 `0600` 写入、精准卸载）、`sync.mjs`、`host-table.mjs`、版本检查脚本与中英文文档（[编程 Agent 集成](./coding-agents.md)与上方宿主表）。执行：
+3. **注册与同步**：接入 `hosts/index.mjs`、`examples/memory-plugin-shared/installer/` 中的 Node.js 安装器（由 macOS/Linux 的 `install.sh` 与 Windows 的 `install.ps1` 运行；新增 Agent 在 `installer/hosts/` 下添加模块，JSON/JSONC 合并逻辑保留在 `lib/install/`，需满足幂等合并、`.bak` 备份、原子写入与精准卸载）、`sync.mjs`、`host-table.mjs`、版本检查脚本与中英文文档（[编程 Agent 集成](./coding-agents.md)与上方宿主表）。执行：
 
 ```bash
-# 同步生成的 shared/ 与 skills（仓库直装插件 committed: true；发包插件在打包时生成）
+# 同步生成的 shared/ 与 skills（Agent Plugins 为 committed: true；OpenCode、DSH、pi、OpenClaw 与 Hermes Node 桥接程序在打包时生成）
 node examples/memory-plugin-shared/sync.mjs
 
 # 运行共享流程测试与单宿主 fixtures 测试

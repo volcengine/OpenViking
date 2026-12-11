@@ -618,10 +618,24 @@ Server-side only; cannot be overridden per request.
 
 | Field | Type / Values | Default | Purpose |
 |---|---|---|---|
-| `engine` | `"auto"` / `"fs"` | `"auto"` | `"auto"` uses VikingDB BM25 recall when available and falls back to filesystem scan; `"fs"` forces local scan |
-| `switch_to_remote_threshold` | integer (`>= 0`) | `10000` | L2 file count threshold to switch to VikingDB BM25 (`0` always uses remote when available) |
+| `engine` | `"auto"`, `"fulltext"`, `"fs"` | `"auto"` | `"fs"` uses filesystem search. `"auto"` uses available full-text recall when the scoped record count reaches `switch_to_remote_threshold`. `"fulltext"` tries available full-text recall without checking the record count. Both `"auto"` and `"fulltext"` fall back to filesystem search when full-text capability is unavailable or recall fails |
+| `switch_to_remote_threshold` | integer (`>= 0`) | `10000` | Record-count threshold for `"auto"`, scoped to the current account and search URI subtree (without restricting records to L2). Counts at or above the threshold select available full-text recall; `0` skips counting; ignored in `"fs"` and `"fulltext"` |
 
-VikingDB/Volcengine FullText grep stores a `content` text field truncated to **1 MB** at the vector-store adapter boundary (source files remain intact). SQL backends (`opengauss`, `pgvector`) also store `content`; `pgvector` grep uses filesystem fallback.
+To try full-text recall even for small search scopes:
+
+```json
+{
+  "grep": {
+    "engine": "fulltext"
+  }
+}
+```
+
+Session searches, projected content, and delegated data-access scopes still use filesystem search. Full-text recall only selects candidate files; grep still matches the original file content with the regex.
+
+Custom `CollectionAdapter` implementations can opt in with `supports_fulltext_grep = True`. Set `USE_CONTENT_FIELD = True` when the adapter should store `content` on writes (content storage and full-text read capability are independent). The optional `fulltext_available()` hook returns `True` or `False` for serving readiness (default `None` uses existing collection metadata checks and cache). `fulltext_candidate_limit` bounds candidate recall for the account-bound adapter (default `100000`), setting `candidate_limit_reached` in the grep result when reached. `prepare_content_for_write()` prepares content at the vector-store write boundary while grep continues matching the original file.
+
+For VikingDB / Volcengine FullText grep, OpenViking stores a `content` text field truncated to **1 MB** at the final adapter boundary (source files remain intact). SQL backends (`opengauss`, `pgvector`) also store `content`; `pgvector` grep uses filesystem fallback. `local`, `cuvs`, and `http` do not write `content`.
 
 ### `glob`
 
@@ -693,7 +707,7 @@ AGFS runs through the in-process Rust binding (`RAGFSBindingClient`); legacy AGF
 
 | Sub-section / Field | Type / Values | Default | Purpose |
 |---|---|---|---|
-| `backend` | `"local"`, `"s3"`, `"memory"` | `"local"` | Primary file and metadata backend |
+| `backend` | `"local"`, `"local_to_nas"`, `"s3"`, `"memory"` | `"local"` | Primary file and metadata backend; `"local_to_nas"` mounts the same local directory as `"local"` and enables a parallel directory walk for grep (intended for locally-mounted NAS volumes where per-file I/O latency dominates) |
 | `timeout` | float (seconds) | `10.0` | Operation timeout |
 | `cachefs.backend` | `"local"` / `"cache"` | `"local"` | Enable CacheFS wrapper; see [Storage and Cache](../../operate/storage/storage-and-cache.md) |
 | `cachefs.instance` | string | `"default"` | Named `cache.instances` runtime |
@@ -705,7 +719,7 @@ AGFS runs through the in-process Rust binding (`RAGFSBindingClient`); legacy AGF
 | `pathlock.postgres_dsn_env` | env var name / `null` | `null` | Required for `postgres`; env var containing PostgreSQL URL or key/value DSN |
 | `pathlock.lock_expire_secs` | float (`>= 1.0`) | `30.0` | Stale lock lease expiry (`lock_timeout_secs` is deprecated and ignored) |
 | `queuefs.mode` | `"shared"` / `"worker"` | `"shared"` | `/queue` global namespace vs `/queue/worker-<index\|pid>` |
-| `queuefs.backend` | `"memory"`, `"sqlite"`, `"sqlite3"`, `"cache"`, `"postgres"` | `"sqlite"` | QueueFS storage backend (changing PathLock alone does not switch QueueFS off SQLite) |
+| `queuefs.backend` | `"memory"`, `"sqlite"`, `"sqlite3"`, `"cache"`, `"postgres"` | `"sqlite"` | QueueFS storage backend (defaults to `sqlite` even when `agfs.backend` is `local`, `local_to_nas`, `s3`, or `memory`; changing PathLock alone does not switch QueueFS off SQLite) |
 | `queuefs.instance` | string | `"default"` | Redis `cache.instances` entry for `backend="cache"` |
 | `queuefs.db_path` | path / `null` | `{workspace}/_system/queue/queue.db` | SQLite queue DB path (overrides legacy `storage.agfs.queue_db_path`) |
 | `queuefs.recover_stale_sec` | integer | `0` | SQLite only: recover stale `processing` messages older than N seconds on startup (`0` recovers all) |
@@ -753,6 +767,8 @@ AGFS runs through the in-process Rust binding (`RAGFSBindingClient`); legacy AGF
 | `sparse_weight` | float | `0.0` | Sparse score weight for hybrid index (`> 0` activates sparse signals) |
 | `enable_path_glob` | boolean / `null` | backend default | Enable remote `path_glob` (`null` enables on `vikingdb`/`volcengine`, disables on other built-in backends) |
 | `volcengine` / `vikingdb` / `cuvs` / `pgvector` | object | — | Backend-specific connection and index parameters |
+
+The `volcengine` backend supports two managed VikingDB services using the same backend type and configuration fields: **Volcengine VikingDB** (Mainland China service) and **BytePlus VikingDB** (Global service — set `console_host` and `data_host` to the BytePlus hosts, such as `vikingdb.ap-southeast-1.byteplusapi.com` and `api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com`; see [Vector Backends](../../operate/storage/vector-backends.md) for full BytePlus configuration including embeddings).
 
 For remote collections (such as Volcengine VikingDB), pre-provision ACL scalar fields (`acl_mode` string, `acl_direct_grants` and `acl_inherited_grants` as scalar-indexed `list<string>` defaulting to `["none"]`) before startup; local backends add and index them automatically.
 

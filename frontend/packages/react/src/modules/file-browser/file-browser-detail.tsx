@@ -3,7 +3,10 @@ import {
   type FilePreviewTab,
 } from '../../components/file-preview/index.js';
 import { useCallback, useEffect, useRef } from 'react';
-import { FilePreviewEditContext } from '../../components/file-preview/file-preview-edit-context.js';
+import {
+  FilePreviewEditContext,
+  type FilePreviewPanelActions,
+} from '../../components/file-preview/file-preview-edit-context.js';
 import { dashboardKey } from './dashboard-model.js';
 import { isEditableText } from './preview-policy.js';
 import { decorateTabs } from './decorate-preview-tabs.js';
@@ -27,6 +30,7 @@ export function FileBrowserDetail({
   canEditConflict,
   repairFile,
   takeDirectoryRepair,
+  locateDirectoryRepair,
   onActiveKeyChange,
   onEditingStateChange,
   onOpenUri,
@@ -45,23 +49,33 @@ export function FileBrowserDetail({
   currentTabs.current = tabs;
   const returnDashboard = useRef<string | null>(null);
   const onFileReady = useCallback(
-    (key: string, startEditing?: (matchText?: string) => void) => {
+    (
+      key: string,
+      startEditing?: FilePreviewPanelActions['startEditingAtAnnotation'],
+    ) => {
       const pending = pendingEdit.current;
       if (pending?.key === key && startEditing) {
         pendingEdit.current = null;
         if (canEditConflict) {
           const tab = currentTabs.current.find((item) => item.key === key);
-          const editing: FileBrowserEditing | undefined =
-            tab?.kind === 'file' ? tab.editing : undefined;
+          const editing =
+            tab?.kind === 'file'
+              ? (tab.editing as FileBrowserEditing | undefined)
+              : undefined;
           editing?.selectConflict?.(pending.record, pending.snapshotContent);
           startEditing(pending.matchText);
         }
       } else if (canEditConflict && startEditing && takeDirectoryRepair?.()) {
+        const tab = currentTabs.current.find((item) => item.key === key);
+        if (tab?.kind === 'file')
+          (
+            tab.editing as FileBrowserEditing | undefined
+          )?.prepareDirectoryRepair?.();
         returnDashboard.current = key;
-        startEditing();
+        startEditing({ first: true, locate: locateDirectoryRepair });
       }
     },
-    [canEditConflict, takeDirectoryRepair],
+    [canEditConflict, locateDirectoryRepair, takeDirectoryRepair],
   );
   const detailRef = useRef<HTMLDivElement>(null);
   // The target body arrives in two stages: the file read finishes, then the lazily loaded

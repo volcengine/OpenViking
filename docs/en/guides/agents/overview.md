@@ -15,7 +15,7 @@ Every integration connects to a running OpenViking server. If you do not have on
 
 ### Coding Agents (Shared Flow)
 
-These coding agents share one OpenViking plugin flow and unified installer (`curl -fsSL https://openviking.ai/install | bash`). Once installed, each recalls, captures, and commits automatically, and exposes the server's MCP tools and bundled skills.
+These coding agents share one OpenViking plugin flow and [unified installer](#install-the-plugins). Once installed, each recalls, captures, and commits automatically, and exposes the server's MCP tools and bundled skills.
 
 | If you use… | Integration | Highlights |
 |---|---|---|
@@ -36,8 +36,8 @@ These coding agents share one OpenViking plugin flow and unified installer (`cur
 
 | If you use… | Integration | Highlights |
 |---|---|---|
-| **OpenClaw** | [OpenClaw](./frameworks.md#openclaw) | Context-engine plugin that owns compaction and peer scoping |
-| **Hermes Agent** | [Hermes](./frameworks.md#hermes) | Memory provider plugin (or built-in provider on older releases) |
+| **OpenClaw** | [OpenClaw](./frameworks.md#openclaw) | Shared-flow context with native OpenClaw history and compaction |
+| **Hermes Agent** | [Hermes](./frameworks.md#hermes) | Shared-flow provider with HTTP MCP tools and Quick Local (older releases include a built-in provider) |
 | **pi** | [pi](./frameworks.md#pi) | Native extension with `/viking`, optional compaction takeover, and secret sealing |
 | **LangChain / LangGraph** | [LangChain / LangGraph](./frameworks.md#langchain-langgraph) | `langchain-openviking` retriever, tools, store, middleware, and session recorder |
 | **VikingBot** | [VikingBot](../vikingbot.md) | OpenViking's built-in agent runtime, including `openviking_rule_search` |
@@ -57,13 +57,31 @@ Agents that support plugins can also connect through OpenViking Gateway instead;
 
 ## How the Integrations Work
 
-Shared-flow coding agents run one common pipeline: session-start context, per-prompt recall, turn capture, server-managed commits, offline retries, and the `viking://` URI guard live in shared code, and each host only wires in its native events. Behavior differs only where a host lacks an event (for example, no `SessionEnd` hook). See [Plugin Architecture & Development](./plugin-development.md#capability-baseline) for the full capability baseline, host delta matrix, and plugin development standard.
+The coding agents above, plus [OpenClaw](./frameworks.md#openclaw), [Hermes](./frameworks.md#hermes), [pi](./frameworks.md#pi), and [magpie](./plugin-development.md#magpie), share one OpenViking plugin flow for recall, session-start context, capture, commits, and offline retries. Each host connects its own events and uses the shared `viking://` URI guard when its tool hooks support it. Installation, identity, tools, and available lifecycle events still differ by host—see [Plugin Architecture & Development](./plugin-development.md#capability-baseline) and [Host Differences](./plugin-development.md#host-differences).
 
 After verifying your integration, tune query expansion, result compression, and timeouts in [Retrieval & Recall Tuning](../features/retrieval.md).
 
+## Install the Plugins {#install-the-plugins}
+
+One installer sets up Claude Code, Codex, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, DeepSeek Harness, OpenCode, pi, ZCode, Kimi Code, and Antigravity. It detects installed agents on your machine, prompts for your OpenViking connection, and lists every change before making one:
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+```
+
+:::
+
+On Windows (Beta), it runs in the PowerShell that ships with Windows—without WSL or Git for Windows—and offers to install Node.js 22+ if missing. See [Coding Agents](./coding-agents.md#install) for installer flags, uninstall commands, and Windows notes.
+
 ## OpenViking Helper {#openviking-helper}
 
-OpenViking Helper (Beta) is a desktop console for managing local coding agents on macOS and Windows x64. It does not replace the Claude Code, Codex, Cursor, TRAE, or OpenCode integrations—it uses the same `~/.openviking/ovcli.conf` configuration to install them, verify status, inspect session timelines, and sync local memories and skills.
+OpenViking Helper (Beta) is a desktop console for managing local coding agents on macOS and Windows x64. It does not replace the Claude Code, Codex, Cursor, TRAE, or OpenCode integrations—it uses the same `~/.openviking/ovcli.conf` configuration to install them, verify status, inspect session timelines, and sync local memories and skills. To set up the same integrations from a terminal on macOS, Linux, or Windows instead, use the [unified installer](#install-the-plugins).
 
 Switch the UI between English and Chinese anytime under **Settings → General → Display Language**.
 

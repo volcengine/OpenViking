@@ -141,7 +141,7 @@ Example output when **Show recall summary** is enabled:
 | **Keep recent messages** | `10` | Recent individual messages kept in the session on a **Commit after** commit (idle commits archive everything). |
 
 - **Default (gateway-managed commit)**: works on any OpenViking server. Idle commit deadlines and key record IDs are persisted in gateway storage and scanned every minute by any replica (surviving restarts; retries every minute on transient failure, drops on HTTP 401/403/404 or if the key was revoked/expired).
-- **OpenViking auto-commit (`openviking_auto_commit: true`)**: writes the three settings into `auto_commit_policy`. Requires `memory.session_auto_commit.enabled: true` (`idle_enabled` on 0.4.x) on the server for idle commits, enforces a 300 s minimum, and with `idle_backend: local` may lag up to `check_interval_seconds` (default 600 s).
+- **OpenViking auto-commit (`openviking_auto_commit: true`)**: writes the three settings into `auto_commit_policy`. Requires `memory.session_auto_commit.enabled: true` (`idle_enabled` on 0.4.x) on the server for idle commits, enforces a 300 s minimum, and with `idle_backend: local` may lag up to `check_interval_seconds` (default 600 s). Right after enabling it, idle commits that were already waiting are still made by the gateway (because OpenViking does not commit those sessions until another turn is saved) **only while their key record still holds the key**: in this mode the record of an OpenViking key used directly stores no key and loses it at its next renewal, and any commit whose record has no key is dropped.
 - **Memory types**: on OpenViking 0.5.0+, sessions inherit the user's memory policy (with `enable_working_memory=false` on gateway commits). To restrict extracted types per profile, set `capture_memory_types` (e.g. `["preferences","events"]`, or `[]` to save without extracting) via the management API or `X-OpenViking-Context`; Studio preserves it on save.
 
 For **Long conversations** and **OpenViking tools** sections, see [Connect clients & built-in tools](connect-clients.md#openviking-tools) and [Long conversations](connect-clients.md#long-conversations).
@@ -168,7 +168,7 @@ Key behavior and lifecycle:
 
 ### Use OpenViking API keys directly {#openviking-keys}
 
-When `openviking_keys: true` is configured (off by default), clients can pass any non-`ovgw_` user/admin OpenViking API key directly (root keys rejected). It uses the account's `default` profile, all enabled upstreams, and all models, and is stored like an issued key (expires after `session_ttl_seconds`, then re-verified on next request; revoke by regenerating the key in OpenViking).
+When `openviking_keys: true` is configured (off by default), clients can pass any non-`ovgw_` user/admin OpenViking API key directly (root keys rejected). It uses the account's `default` profile, all enabled upstreams, and all models, and its record is renewed while in use for `session_ttl_seconds` (re-verified on the next request if expired; stores no key when `openviking_auto_commit: true`; revoke by regenerating the key in OpenViking).
 
 With `tenancy: key` (requires `management_api: false`, `default_upstreams`, and `default_profile`), each OpenViking key receives an isolated partition (`"k_" + sha256("openviking\0" + key)`), even when account/user IDs match; rotating the key starts a fresh partition.
 

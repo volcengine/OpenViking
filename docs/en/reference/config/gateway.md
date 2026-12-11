@@ -42,7 +42,7 @@ Embedded and standalone gateways share most fields; they differ in which file ho
 | `default_upstreams` | Both | `{}` | Map of stable ID → [upstream settings](#upstream-settings) | Upstreams used for OpenViking keys when the account stores none |
 | `default_profile` | Both | Built-in defaults | [Context profile settings](#context-profile-settings) | Fallback profile when the account has no `default` profile; also seeded in embedded `dev` mode |
 | `min_server_version` | Both | `"0.4.16"` | Version string | Minimum OpenViking Server version accepted by a standalone gateway |
-| `session_ttl_seconds` | Both | `86400` (1 day) | `>= 3600` | Inactivity TTL before a conversation expires; also the fixed TTL of cached OpenViking keys and user records |
+| `session_ttl_seconds` | Both | `86400` (1 day) | `>= 3600` | Inactivity TTL before a conversation expires; also the TTL of OpenViking key records and user records (extended while in use) |
 | `response_ttl_seconds` | Both | `2592000` (30 days) | `>= 60` | Retention for mapping Responses IDs to upstreams |
 | `request_log_sink` | Both | `"store"` | `"store"`, `"stdout"`, `"file"` | Write request logs to storage, flushed JSON lines on stdout, or rotating file at `request_log_path` (`"file"` requires a single worker process) |
 | `request_log_path` | Both | empty | File path | Target file for `request_log_sink: "file"` (required when `"file"`) |
@@ -60,7 +60,7 @@ Embedded and standalone gateways share most fields; they differ in which file ho
 | `openviking_breaker_failures` | Both | `0` | `>= 0` | Consecutive unanswered OpenViking calls per account before tripping circuit breaker (`0` disables) |
 | `openviking_breaker_seconds` | Both | `30` | `> 0` | Duration OpenViking calls are skipped for a tripped account before a trial call |
 | `health_interval_seconds` | Both | `60` | `>= 1` | Interval between OpenViking health checks |
-| `openviking_auto_commit` | Both | `false` | `true`, `false` | Delegate committing saved conversations to OpenViking's session auto-commit (idle commit requires `memory.session_auto_commit.enabled: true` on the server) |
+| `openviking_auto_commit` | Both | `false` | `true`, `false` | Delegate committing saved conversations to OpenViking's session auto-commit (idle commit requires `memory.session_auto_commit.enabled: true` on the server). With it on, the records of OpenViking keys used directly store no key. See [Save conversations](../../guides/gateway/studio-management.md#save-conversations) |
 | `max_inflight_requests` | Both | `0` | `>= 0` | Concurrent model request cap per process; excess requests get HTTP `503 gateway_overloaded` (`0` = unlimited) |
 | `client_rules` | Both | `{}` (packaged rules only) | See [Client rules](#client-rules) | Additions/removals to housekeeping, noise, and plugin detection rules |
 

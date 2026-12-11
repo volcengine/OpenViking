@@ -8,9 +8,9 @@ This guide covers agent frameworks and standalone extensions that have their own
 
 ## OpenClaw {#openclaw}
 
-> **Alternative:** You can connect OpenClaw through [OpenViking Gateway](../gateway/overview.md) with no plugin installed—turn the plugin off, point the model Base URL at the gateway, and supply a gateway key (requires a provider API key on the upstream; subscription logins cannot use the gateway). See [Connect Clients](../gateway/connect-clients.md).
+> **Alternative:** You can connect OpenClaw through [OpenViking Gateway](../gateway/overview.md) with no plugin installed—turn the plugin off, point the model Base URL at the gateway, and supply a gateway key so the gateway recalls context and saves conversations (requires a provider API key on the upstream; subscription logins cannot use the gateway). See [Connect Clients](../gateway/connect-clients.md).
 
-Source: [`examples/openclaw-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin). Requires Node.js >= 22, OpenClaw >= 2026.5.27, and a running OpenViking server (see [Self-Hosted Deployment](../../operate/deployment/self-hosted.md)).
+Source: [`examples/openclaw-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin). Requires Node.js >= 22, OpenClaw >= 2026.8.1, and a running OpenViking server (see [Self-Hosted Deployment](../../operate/deployment/self-hosted.md)).
 
 ### Install and Verify
 
@@ -29,9 +29,7 @@ openclaw openviking setup --base-url https://openviking.example.com --api-key sk
 openclaw gateway restart
 ```
 
-If ClawHub is unavailable, install via npm helper: `npm install -g openclaw-openviking-setup-helper && ov-install --base-url https://openviking.example.com` (supports `--workdir`, `--plugin-version`, `--api-key`, `--peer-role`, `--uninstall`; see [INSTALL.md](https://github.com/volcengine/OpenViking/blob/main/examples/openclaw-plugin/INSTALL.md)).
-
-Verify registration, server connectivity, and `contextEngine` ownership:
+Verify registration, server connectivity, and `contextEngine` registration:
 
 ```bash
 openclaw openviking status --json
@@ -40,31 +38,35 @@ openclaw config get plugins.slots.contextEngine   # expect: openviking
 
 Uninstall using [`uninstall-openclaw-plugin.sh`](https://github.com/volcengine/OpenViking/blob/main/examples/openclaw-plugin/upgrade_scripts/uninstall-openclaw-plugin.sh).
 
-### Memory Scope (`peer_role`) and Context Engine
+### Context Scope (`peer_role`), Shared Flow, and Tools
 
-Set `--peer-role` during setup (or under `plugins.entries.openviking.config`):
+`peer_role` organizes context within one authenticated OpenViking user (it is not an authorization boundary between users). Set `--peer-role` during setup or under `plugins.entries.openviking.config`:
 
-| `peer_role` | Memory Layout | Use Case |
+| `peer_role` | Context Layout | Behavior |
 |---|---|---|
-| `none` (default) | `viking://user/<user_id>/memories/...` | All conversations share user-level memory |
-| `assistant` | `viking://user/<user_id>/peers/<assistant_id>/memories/...` | Human as OpenViking user; separate memory per assistant (`main`, `research`, …) |
-| `sender` | `viking://user/<user_id>/peers/<sender_id>/memories/...` | Agent as OpenViking user; separate memory per human sender (legacy `person` maps to `sender`) |
+| `sender` (default) | `viking://user/<user_id>/peers/<sender_id>/memories/...` | User messages (including the owner) carry their sender's peer; assistant/tool messages carry none. Recall and tools use the current sender; cross-channel IDs stay separate, and recall always includes the shared user root. |
+| `assistant` | `viking://user/<user_id>/peers/<assistant_id>/memories/...` | Assistant messages and automatic recall use the agent peer. MCP tools carry no agent peer because OpenClaw's connection resolver does not provide the agent ID. |
+| `none` | `viking://user/<user_id>/memories/...` | No peer is attached; explicitly configured `none` is preserved on upgrade. |
 
-Key lifecycle details:
+Legacy `person` remains an alias for `sender`. `peer_prefix` applies only when `peer_role` is `assistant` (sender IDs are never prefixed). Changing scope does not move existing context.
 
-- **Context assembly (`assemble()`)**: Builds `[Session History Summary]` from `latest_archive_overview` plus active OV messages, with Session Context Guide and user profile in `systemPromptAddition`. When granted `plugins.entries.openviking.hooks.allowConversationAccess` (written by `setup`), `before_prompt_build` recalls once per turn as `prependContext` so prompt-cache prefixes remain stable; without it, recall appends to `systemPromptAddition`. Falls back to host messages if OV is unavailable.
-- **Capture & compaction**: `ingest()` / `ingestBatch()` are no-ops; completed turns are captured in `afterTurn` (and `commitTurn` on OpenClaw >= 2026.9.3). Async commit triggers when `pending_tokens >= tokenBudget * commitTokenThresholdRatio` (default `0.5`, retaining the latest `10` messages). With `ownsCompaction: true`, `compact()` commits with `wait=true` and retention `0`, then returns the archive overview as the summary. Note that a session commit is distinct from a resource [snapshot commit](../features/snapshots.md).
-- **Config keys** (`plugins.entries.openviking.config`): `baseUrl` (`http://127.0.0.1:1933`), `apiKey`, `peer_role` (`none`), `peer_prefix`, and `autoRecallTimeoutMs` (`5000`, clamped `1000–300000`). Legacy `agentExperience` schema fields remain accepted for compatibility but are not consumed by the active recall path, which uses `searchContext` and general `autoRecall` / `recallLimit` settings.
+OpenClaw runs the **shared OpenViking flow** while keeping OpenClaw's native conversation history and compaction:
+
+- **Automatic recall & capture**: `before_prompt_build` injects `<openviking-context>` via `prependContext` (first prompt includes user profile + catalog; each peer's first appearance adds its profile; reused on prompt retries; profile can re-inject after compaction). Requires `plugins.entries.openviking.hooks.allowConversationAccess` (written by `setup`; there is no `assemble()` fallback). Completed turns arrive through `commitTurn` (standalone runners can use `afterTurn`), acknowledged only after server acceptance or durable queuing—otherwise OpenClaw keeps them in its outbox and retries (at-least-once delivery; lost acknowledgements can cause duplicates even with stable turn IDs). Standalone `afterTurn` writes queue in the plugin's offline queue and replay at session start.
+- **Commits & `contextEngine` slot**: The server enforces the session token/idle commit policy (idle commits require `memory.session_auto_commit.enabled=true`); the plugin also commits before compaction, on reset, and at session end. The plugin keeps the `contextEngine` slot solely for reliable turn delivery—`assemble()` passes host messages through and `compact()` delegates to OpenClaw (read saved history via `openviking__session_history`).
+- **Tools**: Connects directly to `/mcp` (`openviking__search`, `openviking__read`, `openviking__remember`, `openviking__add_skill`, `openviking__session_history`, etc., including write/delete tools; restrict via OpenClaw's `tools.deny` or `mcp.servers.openviking.toolFilter`). Tools require a requester with a sender ID—cron jobs, heartbeats, sender-less subagents, and CLI backends have no OpenViking MCP tools (automatic recall/capture still follow lifecycle settings). Client-local file/directory packaging for `add_resource` is removed; use remote URLs or the server upload flow.
+- **Config keys** (`plugins.entries.openviking.config`): `baseUrl` (`http://127.0.0.1:1933`), `apiKey`, `peer_role` (`sender`), `peer_prefix` (`assistant` only), and `autoRecallTimeoutMs` (`15000`, clamped `1000–300000`).
+- **Upgrade notes**: Upgrade OpenClaw to **>= 2026.8.1** first. Unset `peer_role` now defaults to `sender` (explicit `none` is preserved). Replace old tool names in prompts/skills with server MCP names (`openviking__*`); old native tools and `/add-resource`, `/add-skill`, `/ov-search`, `/ov-recall-trace`, `/ov-query-config`, `ov_recall_trace`, and `/api/openviking/recall-traces*` are removed. `contextManagementMode=openviking` runs with native history/compaction and logs a migration notice; retired keys (`commitTokenThresholdRatio`, `commitRetentionMode`, `commitKeepRecentCount`, `enabledTools`, `disabledTools`, `enableAddResourceTool`, `recallTargetTypes`, `recallResources`, `recallMaxInjectedChars`, `ingestReplyAssist*`, `agentExperience`, `traceRecall*`, `runtimeQueryConfigPath`, `targetUri`, `logFindRequests`) remain accepted with notices (use `debug` logs for diagnostics). The resolver takes over any existing `mcp.servers.openviking` entry. Existing session IDs and pending outbox turns are preserved.
 
 ## Hermes {#hermes}
 
 > **Alternative:** You can also connect Hermes through [OpenViking Gateway](../gateway/overview.md) instead of installing the plugin; see [Connect Clients](../gateway/connect-clients.md).
 
-Use OpenViking for long-term memory in [Hermes Agent](https://hermes-agent.nousresearch.com/).
+Use OpenViking for persistent context in [Hermes Agent](https://hermes-agent.nousresearch.com/).
 
 ### Install and Setup
 
-Run inside the target Hermes profile (skip `hermes plugins install` if your Hermes release still ships the built-in OpenViking provider, which omits Quick Local):
+Run inside the target Hermes profile and accept both Python and Node.js dependency prompts (skip `hermes plugins install` if your Hermes release still ships the built-in provider, which omits Quick Local and the 3.0 shared-flow behavior below):
 
 ```bash
 hermes plugins install openviking --enable
@@ -74,20 +76,26 @@ hermes
 
 During setup:
 
-1. **Memory mode**: Choose **Personal Agent** (recalls common memory plus the current sender's memory) or **Shared Agent** (shares conversation history per group/thread and recalls all senders under the same OpenViking user).
+1. **Context mode**: Choose **Personal Agent** (recalls shared context plus the current sender's context) or **Shared Agent** (shares conversation history per group/thread and recalls all senders under the same OpenViking user; asks for confirmation).
 2. **Connection**:
-   - **OpenViking Managed Service**: choose **Volcengine** or **BytePlus** and enter your API key (see [Cloud Providers](../../operate/deployment/cloud-providers.md); older plugin releases use **Custom** for BytePlus).
-   - **Custom**: enter your self-hosted URL and credentials, or link an existing `ovcli.conf`.
-   - **Quick Local**: installs a local OpenViking server and embedding model while reusing your supported Hermes LLM for memory extraction. The local server stays running after Hermes exits.
+   - **OpenViking Managed Service**: choose **Volcengine** or **BytePlus** and enter your API key (see [Cloud Providers](../../operate/deployment/cloud-providers.md); older plugin releases use **OpenViking Service (VolcEngine Cloud)** and **Custom** for BytePlus).
+   - **Custom**: enter your self-hosted URL and credentials, or reuse a saved `ovcli.conf`.
+   - **Quick Local**: installs a local OpenViking server and embedding model while reusing your supported Hermes LLM for context extraction. Keeps the server running after Hermes exits and stores `OPENVIKING_QUICK_LOCAL_API_KEY` in the profile's `.env`.
 
-The external plugin requests commits at 20,000 pending tokens by default, at session end, and on session switch. Check status and update with:
+Setup also writes an HTTP MCP connection under `mcp_servers.openviking` in the profile's `config.yaml` (asking before replacing an existing entry; API keys are referenced from the profile's `.env` rather than copied into YAML). Automatic recall and capture run through a Node.js bridge (`@openviking/hermes-plugin`, matched to the plugin version) installed by Hermes/setup and never downloaded at runtime; without it, the plugin warns once and skips automatic operations while HTTP MCP tools remain usable.
 
-```bash
-hermes memory status              # "available" confirms configuration, not server health
-hermes plugins update openviking  # restart Hermes/gateway afterward
-```
+### Shared Flow, Tools, and 3.0 Migration
 
-See the [Hermes OpenViking plugin guide](https://hermes-agent.nousresearch.com/docs/plugins/openviking) for Quick Local runtime controls and model support.
+- **Automatic context & identity**: `prefetch` injects `<openviking-context>` before model calls (first prompt adds user profile; each sender's first appearance adds its peer profile) and `sync_turn` captures turns. Hermes retains conversation history and compression; the plugin mirrors Hermes's native context additions, replacements, and removals. Platform user messages use `<platform>.<sender>` as peer, assistant messages use the configured agent peer, and CLI turns carry no peer (`recall_scope: peer` recalls shared + current sender; `shared` or unset searches across peers).
+- **Commits, offline queue & non-main contexts**: The server commits at **20,000 pending tokens** by default plus its idle policy (`memory.session_auto_commit.enabled=true`); the plugin also commits before compression and at session end (reset/branch/resume end the old session). Retryable writes enter a profile-specific offline queue under `$HERMES_HOME/openviking/` (at-least-once delivery). Cron, subagent, and flush contexts can recall and invoke MCP tools (including writes) while skipping automatic capture, commits, and native context mirroring.
+- **Tools & Quick Local**: The server provides all tools over HTTP MCP (`mcp__openviking__search`, `mcp__openviking__remember`, `mcp__openviking__add_skill`, `mcp__openviking__session_history`, etc.) using the configured agent peer across platforms; client-side delete restrictions and local file/directory packaging are removed. For Quick Local, startup writes queue for the next session; run `/reload-mcp` if a CLI session opens before the server is ready, and rerun setup if the local port changes. See the [Hermes OpenViking plugin guide](https://hermes-agent.nousresearch.com/docs/plugins/openviking) for model support and server controls.
+- **Check status & migrate to 3.0**:
+  ```bash
+  hermes memory status              # "available" confirms configuration, not server health
+  hermes plugins update openviking
+  hermes memory setup openviking    # required once after upgrading to 3.0 (including Quick Local)
+  ```
+  **Rerun setup once after upgrading** (including Quick Local) to write `mcp_servers.openviking`, then restart Hermes or the gateway; otherwise OpenViking tools are unavailable and a setup notice is injected. Replace `viking_*` tool names with `mcp__openviking__*`. Automatic capture now includes the plugin's own tool calls/results, and commit thresholds are enforced server-side. `recall_full_read_limit`, `recall_resources`, `recall_request_timeout_seconds`, `recall_max_injected_chars`, and the legacy leaf score boost are retired; automatic recall draws on events, entities, preferences, experiences, resources, and skills (case/trajectory memories are no longer auto-injected, though `search` still finds them). An unset `recall_scope` now defaults to `shared`, and legacy pending-commit markers are recovered for one migration version.
 
 ## pi {#pi}
 
@@ -97,9 +105,19 @@ Native extension for [pi](https://github.com/earendil-works/pi) (`examples/pi-co
 
 Install with the unified installer (writes to pi's auto-discovery root `~/.pi/agent/extensions/openviking` and configures `~/.openviking/ovcli.conf`; do **not** also run `pi install` on that path or the extension loads twice):
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 Manual source install requires generating `shared/` via `node examples/memory-plugin-shared/sync.mjs`, copying `examples/pi-coding-agent-extension/` to `~/.pi/agent/extensions/openviking/`, and running `npm ci --prefix ~/.pi/agent/extensions/openviking --omit=dev --ignore-scripts`. Settings under `plugin.pi` in `ovcli.conf` override shared `plugin` keys.
 
@@ -201,8 +219,6 @@ recorder.close()
 - **Runnable examples**: See [`integrations/frameworks/langchain/examples/`](https://github.com/volcengine/OpenViking/tree/main/integrations/frameworks/langchain/examples) (includes credential-free in-memory `quick_app.py` demos and `live_app.py`).
 
 ## Community Plugins {#community-plugins}
-
-> **Note:** **ZCode**, **Kimi Code**, and **Antigravity** are now officially maintained under [Coding Agents](./coding-agents.md) ([ZCode](./coding-agents.md#zcode), [Kimi Code](./coding-agents.md#kimicode), [Antigravity](./coding-agents.md#antigravity)).
 
 ### AstrBot Plugin
 

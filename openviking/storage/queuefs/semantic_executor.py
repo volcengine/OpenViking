@@ -1129,8 +1129,8 @@ class SemanticTreeExecutor:
         if not target_path:
             return True
         try:
-            current_stat = await self._viking_fs.stat(file_path, ctx=self._ctx, skip_count=True)
-            target_stat = await self._viking_fs.stat(target_path, ctx=self._ctx, skip_count=True)
+            current_stat = await self._viking_fs.stat_raw(file_path, ctx=self._ctx)
+            target_stat = await self._viking_fs.stat_raw(target_path, ctx=self._ctx)
             current_size = current_stat.get("size") if isinstance(current_stat, dict) else None
             target_size = target_stat.get("size") if isinstance(target_stat, dict) else None
             if current_size is not None and target_size is not None and current_size != target_size:
@@ -1495,6 +1495,14 @@ class SemanticTreeExecutor:
         source_root = self._semantic_resource_root or self._root_uri
         if dir_uri == source_root and self._source and "kind" in self._source:
             metadata["source"] = self._source
+        abstract_source = (
+            self._source
+            if self._source
+            and self._source.get("scope") == "document"
+            and source_root
+            and dir_uri.startswith(source_root + "/")
+            else None
+        )
         if preset_abstract:
             metadata["maintenance"] = "manual"
         if existing_raw is None and self._source_raw_contents is not None:
@@ -1516,6 +1524,7 @@ class SemanticTreeExecutor:
                 lock=self._lock,
                 log_prefix="[SemanticTree]",
                 existing_raw=existing_raw,
+                abstract_source=abstract_source,
             )
         )
         if not wrote.wrote:

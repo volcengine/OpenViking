@@ -36,6 +36,7 @@ test("--json describes every host with a stable shape", async () => {
     compaction: ["afterOnly", "none"],
     profileAt: ["firstPrompt"],
     historySession: ["explicit"],
+    peer: ["counterpart"],
     guard: ["none", "readOnly", "noWrite", "noShellNotice"],
     writes: ["inHook", "inProcess"],
   };
@@ -60,5 +61,10 @@ test("--json describes every host with a stable shape", async () => {
   assert.equal(byId.codex.guard.level, "none");
   // Cursor maps sessionEnd, but the event never runs a hook: the table must not read as baseline.
   assert.equal(byId.cursor.deltas.sessionEnd, "neverRuns");
+  assert.equal(byId.hermes.runs, "hook");
+  assert.equal(byId.hermes.deltas.writes, "inHook");
+  assert.equal(byId.hermes.deltas.peer, "counterpart");
+  assert.equal(byId.openclaw.deltas.peer, "counterpart");
+  assert.equal(byId.magpie.deltas.peer, undefined);
   assert.deepEqual(JSON.parse(JSON.stringify(summaries)), summaries);
 });

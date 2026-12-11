@@ -104,69 +104,71 @@ export function ScheduleInput({
           </div>
         )}
       </InteractionField>
-      {value.mode === 'weekly' ? (
-        <InteractionField
-          id={`${id}-weekday`}
-          label={labels.scheduleWeekday}
-          config={fields?.weekday}
-          value={value.weekday}
-          onChange={(weekday) => change({ ...value, weekday })}
-          disabled={disabled}
-          error={
-            invalid === 'weekdayRequired'
-              ? labels.weekdayRequired
-              : fieldErrors?.weekday
-          }
-        >
-          {(field) => (
-            <Select
-              {...field}
-              value={[value.weekday]}
-              onChange={(selected) =>
-                change({
-                  ...value,
-                  weekday: selected[0] as 1 | 2 | 3 | 4 | 5 | 6 | 7,
-                })
-              }
-              disabled={disabled}
-              locale={locale}
-            >
-              {weekdays.map((option) => (
-                <SelectOption key={option.value} value={option.value}>
-                  {option.label}
-                </SelectOption>
-              ))}
-            </Select>
-          )}
-        </InteractionField>
-      ) : null}
-      {value.mode !== 'none' ? (
-        <InteractionField
-          id={`${id}-time`}
-          label={labels.scheduleTime}
-          config={fields?.time}
-          value={value.time}
-          onChange={(time) => change({ ...value, time })}
-          disabled={disabled}
-          error={
-            invalid === 'timeInvalid' ? labels.timeInvalid : fieldErrors?.time
-          }
-        >
-          {(field) => (
-            <ScheduleTimeInput
-              controlProps={field}
-              id={field.id}
-              value={value.time}
-              disabled={disabled}
-              labels={labels}
-              timezone={request.timezone}
-              invalid={Boolean(field['aria-invalid'])}
-              errorId={field['aria-describedby']}
-              onChange={(time) => change({ ...value, time })}
-            />
-          )}
-        </InteractionField>
-      ) : null}
+      <div className="ov-viking-bot__schedule-time-controls">
+        {value.mode === 'weekly' ? (
+          <InteractionField
+            id={`${id}-weekday`}
+            label={labels.scheduleWeekday}
+            config={fields?.weekday}
+            value={value.weekday}
+            onChange={(weekday) => change({ ...value, weekday })}
+            disabled={disabled}
+            error={
+              invalid === 'weekdayRequired'
+                ? labels.weekdayRequired
+                : fieldErrors?.weekday
+            }
+          >
+            {(field) => (
+              <Select
+                {...field}
+                value={[value.weekday]}
+                onChange={(selected) =>
+                  change({
+                    ...value,
+                    weekday: selected[0],
+                  })
+                }
+                disabled={disabled}
+                locale={locale}
+              >
+                {weekdays.map((option) => (
+                  <SelectOption key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectOption>
+                ))}
+              </Select>
+            )}
+          </InteractionField>
+        ) : null}
+        {value.mode !== 'none' ? (
+          <InteractionField
+            id={`${id}-time`}
+            label={labels.scheduleTime}
+            config={fields?.time}
+            value={value.time}
+            onChange={(time) => change({ ...value, time })}
+            disabled={disabled}
+            error={
+              invalid === 'timeInvalid' ? labels.timeInvalid : fieldErrors?.time
+            }
+          >
+            {(field) => (
+              <ScheduleTimeInput
+                controlProps={field}
+                id={field.id}
+                value={value.time}
+                disabled={disabled}
+                labels={labels}
+                timezone={request.timezone}
+                invalid={Boolean(field['aria-invalid'])}
+                errorId={field['aria-describedby']}
+                onChange={(time) => change({ ...value, time })}
+              />
+            )}
+          </InteractionField>
+        ) : null}
+      </div>
     </div>
   );
 }

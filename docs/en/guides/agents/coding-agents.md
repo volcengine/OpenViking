@@ -23,22 +23,48 @@ Source: [`examples/agent-hook-plugin`](https://github.com/volcengine/OpenViking/
 | [Kimi Code](#kimicode) | `kc-` | `plugin.kimicode` | `~/.openviking/logs/kimicode-hooks.log` |
 | [Antigravity](#antigravity) | `ag-` | `plugin.antigravity` | `~/.openviking/logs/antigravity-hooks.log` |
 
-## Install
+## Install {#install}
 
-**Prerequisites:** macOS or Linux (DeepSeek Harness Desktop also supports Windows), Node.js 18+ (Codex requires Node.js 22+), and a running OpenViking server (managed or self-hosted).
+**Prerequisites:** macOS, Linux, or Windows (Beta); Node.js 18+ on macOS/Linux (22+ on Windows and for Codex); and a running OpenViking server (managed or self-hosted).
 
 Run the unified installer and select one or more agents; re-running it is safe and idempotent:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
+
 If `~/.openviking/ovcli.conf` already holds a saved connection, you can install non-interactively:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness <name>
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --harness <name>
+```
+
+:::
+
+### Windows (Beta) Notes
+
+The Windows installer takes the same flags, configures the same agents, and runs in built-in Windows PowerShell without WSL, Git for Windows, or administrator rights. Key differences:
+
+- **Home directory shorthand (`~`)**: `~` on these pages means `%USERPROFILE%` (connection config is `%USERPROFILE%\.openviking\ovcli.conf`). In PowerShell commands, write `$HOME` where a page shows `~` (for example, `node $HOME/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs`).
+- **Node.js 22+**: If missing or older than 22, the interactive installer offers to install current LTS per-user under `%LOCALAPPDATA%\OpenViking\node`. With `--yes` or without a terminal, add `--install-node`. Close and reopen terminals and editors before restarting your agents so they can find `node`.
+- **Passing options**: Plain `irm ... | iex` takes no CLI flags—use the `& ([scriptblock]::Create(...))` form above or set environment variables first (`OPENVIKING_YES=1`, `OPENVIKING_HARNESS`, `OPENVIKING_URL`, `OPENVIKING_API_KEY`, `OPENVIKING_LANG`, `OPENVIKING_INSTALL_NODE=1`).
+- **Permissions, locks & Arm64**: Windows has no `0600` mode (written files keep user-profile permissions excluding other users). If an open agent locks plugin files, quit it and re-run the installer. On Windows on Arm, the `ov` CLI is skipped (no Arm64 build yet); the agents work without it.
 
 ### Choose Connection Credentials
 
@@ -64,9 +90,17 @@ Memories are filed under a peer derived from the repository you work in (see [Cl
 4. **Upgrade**: re-run the install command (Claude Code 2.1.224+ and Codex also support marketplace updates).
 5. **Uninstall**: removes OpenViking-managed hooks, MCP entries, skills, and runtime files without touching other settings or stored server data:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness <name>
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness <name>
+```
+
+:::
 
 `--uninstall` supports `cursor`, `trae`, `trae-cn`, `codebuddy`, `qoder`, `copilot`, `zcode`, `kimicode`, and `antigravity`. For Claude Code, Codex, TraeCode CLI 2.0, OpenCode, and DSH, uninstall via the host's plugin command listed below.
 
@@ -94,13 +128,15 @@ Only behavior that differs from the shared baseline is listed per host. Deep con
 - **Host specifics**: Supports all lifecycle events, subagent capture (`cc-<id>__subagent-<agent_id>`), and a statusline indicator ([STATUSLINE.md](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/claude-code/STATUSLINE.md)). The `viking://` guard runs even when the plugin switch is off; `skillExperience` (`PostToolUse:Read`) is off by default.
 - **Source cards**: On Claude Code >= 2.1.286 with plugin hooks modules enabled, each answer shows a collapsed one-line source summary (`OV · … [Expand]`). Toggle all cards with `/openviking-usage expand` or `/openviking-usage collapse`.
 - **Seal secrets**: Requires OpenViking server >= 0.5.7 and the same hooks-module requirement as source cards. Set `sealSecrets` (`OPENVIKING_SEAL_SECRETS`, default `false`) to replace known secrets with <code v-pre>{{ov_privacy:…}}</code> in prompts, tool results, and attached files/reminders while restoring real values for tool execution; set `enrollToolSecrets` (`OPENVIKING_ENROLL_TOOL_SECRETS`, default `false`) to also enroll new secrets from tool results. Fails closed if the server cannot seal/resolve. Does not cover system prompts, slash-command arguments, skill bodies, or prior history.
-- **Troubleshooting**: If the plugin never activates, verify `ovcli.conf` / `ov.conf` exists or set `OPENVIKING_MEMORY_ENABLED=1` with `OPENVIKING_URL` and `OPENVIKING_API_KEY`.
+- **Troubleshooting**:
+  - *Plugin never activates*: verify `ovcli.conf` / `ov.conf` exists or set `OPENVIKING_MEMORY_ENABLED=1` with `OPENVIKING_URL` and `OPENVIKING_API_KEY`.
+  - *Windows: once per session Claude Code says Git Bash wasn't found and a hook ran in PowerShell*: Git for Windows is not installed, so Claude Code ran hooks in PowerShell. Nothing to fix—OpenViking hooks ran correctly; install [Git for Windows](https://gitforwindows.org/) to silence the notice.
 
 ### Codex {#codex}
 
 Covers both **Codex** and **TraeCode CLI 2.0** (`trae-cli`, select **TraeCode CLI 2.0** or pass `--harness trae-cli`).
 
-- **Install & hook trust**: Requires Node.js >= 22, Codex >= 0.130.0, and `[features]` `plugin_hooks = true` in `~/.codex/config.toml`. Manual install:
+- **Install & hook trust**: Requires Node.js >= 22, Codex >= 0.130.0, and `[features]` `plugin_hooks = true` in `~/.codex/config.toml`. Codex installs from a release git repository with remote update support; on Windows without Git, it installs from the downloaded bundle instead (re-run the installer to update). Manual install:
   ```bash
   codex plugin marketplace add volcengine/OpenViking
   codex plugin add openviking-memory@openviking
@@ -117,6 +153,7 @@ Covers both **Codex** and **TraeCode CLI 2.0** (`trae-cli`, select **TraeCode CL
 - **Troubleshooting**:
   - *Recall runs in logs but does not reach answers*: upgrade Cursor so `beforeSubmitPrompt.additional_context` is supported.
   - *Duplicate hook invocations*: remove legacy Claude Code OpenViking plugin IDs imported by Cursor, then restart.
+  - *Every hook is denied on Windows*: Cursor ran hooks through Git Bash, where they fail. In the editor, set the default terminal profile to PowerShell; launch `cursor-agent` from PowerShell rather than Git Bash.
 
 ### TRAE {#trae}
 
@@ -128,16 +165,16 @@ Covers **TRAE** (`~/.trae/skills`, prefix `tr-`), **TRAE CN** (`~/.trae-cn/skill
 
 ### OpenCode {#opencode}
 
-- **Install**: Requires OpenCode >= 2.0.15 and Node.js 18+ (OpenCode 1.x users must pin `@openviking/opencode-plugin@2026.11.26`). The installer copies a local plugin into `~/.config/opencode/plugins/` and adds `openviking` to `~/.config/opencode/opencode.json`. For npm installation, merge `"@openviking/opencode-plugin"` into the `plugin` array in `~/.config/opencode/opencode.json` (do not overwrite existing config). Source installs require running `node examples/memory-plugin-shared/sync.mjs` before copying.
+- **Install**: Requires OpenCode >= 2.0.15 and Node.js 18+ (22+ on Windows; OpenCode 1.x users must pin `@openviking/opencode-plugin@2026.11.26`). The installer copies a local plugin into `~/.config/opencode/plugins/` and adds `openviking` to `~/.config/opencode/opencode.json`. For npm installation, merge `"@openviking/opencode-plugin"` into the `plugin` array in `~/.config/opencode/opencode.json` (do not overwrite existing config). Source installs require running `node examples/memory-plugin-shared/sync.mjs` before copying.
 - **Verify**: Confirm `openviking_*` tools appear; run `node ~/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs` if needed.
 - **Host specifics**: Session-start context is delivered with the first prompt. Per-prompt recall is cached in user message metadata to keep prompt caching stable across tool steps. `viking://` guard denies `read`, `glob`, and `grep`. MCP tools are exposed as `openviking_*` with `codemode: false`. Subagents capture to `oc-<parent>__subagent-<child>` (`skipSubagentSessions` disables). Captures at `execution.ended` from in-memory messages (no transcript file) and commits before compaction and at `session.deleted`. Bundled skills register via `skill.transform` only while the OpenViking MCP server is enabled.
 
 ### DeepSeek Harness {#dsh}
 
-Covers **DeepSeek Harness CLI** (`dsh` >= 0.1.7-rc.2; <= 0.1.5 stays on unmaintained `@openviking/dsh-memory-plugin@0`) and **DeepSeek Harness Desktop** (macOS/Windows).
+Covers **DeepSeek Harness CLI** (`dsh` >= 0.1.7-rc.2 with [pnpm](https://pnpm.io/installation) on `PATH`—run `npm install -g pnpm` if missing; <= 0.1.5 stays on unmaintained `@openviking/dsh-memory-plugin@0`) and **DeepSeek Harness Desktop** (macOS/Windows).
 
 - **CLI install**: The installer targets the `web` profile (override with `--dsh-profile <name>`). Manual commands: `dsh plugin --profile web add @openviking/dsh-memory-plugin`, verify `openviking-memory-runtime` via `dsh --profile web --dump-config`, remove with `rm`. Doctor: `node ~/.dsh/profiles/web/node_modules/@openviking/dsh-memory-plugin/scripts/ov-memory-doctor.mjs`.
-- **Desktop install**: Uses the dedicated `desktop` profile (`~/.dsh/profiles/desktop`). On macOS, launch Desktop once, quit with `⌘Q`, then run the installer with `--harness dsh-desktop` (requires Node.js 18+); or install `@openviking/dsh-memory-plugin` in Desktop under **Plugins → Add plugin**. Verify under `dsh.profile.bundles` in `~/.dsh/profiles/desktop/package.json` (`--dump-config` does not work for `desktop`). Put settings in `~/.openviking/ovcli.conf` (`plugin.dsh`) because Desktop recovery moves `cordis.patch.yml` aside; Desktop reads login-shell (macOS) or user (Windows) env vars only at app start.
+- **Desktop install**: Uses the dedicated `desktop` profile (`~/.dsh/profiles/desktop`). Launch Desktop once so it creates its profile, quit it completely (`⌘Q` on macOS, or from its tray icon on Windows—closing the window only hides it), then run the installer selecting **DeepSeek Harness Desktop** (`--harness dsh-desktop`); or install `@openviking/dsh-memory-plugin` in Desktop under **Plugins → Add plugin**. On macOS, without Node.js 18+ or if Desktop's `dsh` command cannot be found, the installer prints manual steps instead. Verify under `dsh.profile.bundles` in `~/.dsh/profiles/desktop/package.json` (`--dump-config` does not work for `desktop`). Put settings in `~/.openviking/ovcli.conf` (`plugin.dsh`) because Desktop recovery moves `cordis.patch.yml` aside; Desktop reads login-shell (macOS) or user (Windows) env vars only at app start.
 - **Host specifics**: In-process Cordis plugin: recall at `agent/pre-step`, capture at `session/event`, commit at `compaction/start` and `session/dispose` (3s budget). Captures tool results by default (`captureToolResults: true`), captures subagents (`skipSubagentSessions` disables), and exposes `mcp__openviking__*` tools (`mcpEnabled: false` disables both tools and skills). In `cordis.patch.yml`, `ovcli.conf`/env override behavior keys, while credentials named in the patch override all other sources. Supports client-side recall compression using DSH's configured model (`recallCompressModel`, `recallCompressThinking`):
 
 ```json
@@ -159,12 +196,12 @@ Covers **DeepSeek Harness CLI** (`dsh` >= 0.1.7-rc.2; <= 0.1.5 stays on unmainta
 
 ### Qoder CLI {#qoder}
 
-- **Install & verify**: Installs a local marketplace for every build on `PATH`: `qodercli` (`~/.qoder` / `QODER_CONFIG_DIR`) and CN build `qoderclicn` (`~/.qoder-cn` / `QODERCN_CONFIG_DIR`), replacing any older GitHub Claude Code `openviking` marketplace so sessions are not double-captured. Verify with `qodercli plugins list` (avoid `qoder`, which can launch the IDE).
+- **Install & verify**: Installs a local marketplace for every build on `PATH`: `qodercli` (`~/.qoder` / `QODER_CONFIG_DIR`) and CN build `qoderclicn` (`~/.qoder-cn` / `QODERCN_CONFIG_DIR`), replacing any older GitHub Claude Code `openviking` marketplace so sessions are not double-captured. On Windows, use Qoder CLI >= 1.1.88 so hooks run without Git Bash. Verify with `qodercli plugins list` (avoid `qoder`, which can launch the IDE).
 - **Host specifics**: `UserPromptSubmit` and `SessionEnd` fire in both TUI and `-p` runs. Qoder loads MCP tools lazily via `mcp_call` (headless `-p` requires a permission rule or permissive mode for MCP tools). `PreToolUse` guards `Read|Write|Edit|Glob|Grep|Bash` and fills `session` for `session_history` calls through `mcp_call`. Transcript separates injected attachments from conversation records. No subagent capture. Internals: [`hosts/qoder/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/qoder/DESIGN.md).
 
 ### GitHub Copilot {#copilot}
 
-- **Install & verify**: Verified with Copilot CLI 1.0.119 on Linux (Windows is not supported by the bash installer or PowerShell hooks). Writes `$COPILOT_HOME` (default `~/.copilot`): `hooks/openviking-copilot.json` (loaded without trust prompt), `mcp-config.json` (tools appear as `openviking-<tool>`), and `skills/`, backed by `~/.openviking/agent-integrations/copilot/`. Verify with `node ~/.openviking/agent-integrations/copilot/scripts/ov-memory-doctor.mjs`.
+- **Install & verify**: Verified with Copilot CLI 1.0.119 on Linux. Writes `$COPILOT_HOME` (default `~/.copilot`): `hooks/openviking-copilot.json` (loaded without trust prompt), `mcp-config.json` (tools appear as `openviking-<tool>`), and `skills/`, backed by `~/.openviking/agent-integrations/copilot/`. Verify with `node ~/.openviking/agent-integrations/copilot/scripts/ov-memory-doctor.mjs`.
 - **Host specifics**: `agentStop` captures without committing; `preCompact` and `sessionEnd` capture and commit in a detached worker (`sessionEnd` fires on `/exit`, headless `-p` completion, and after every prompt under `--acp`; reads `$COPILOT_HOME/session-state/<id>/events.jsonl`). On `--resume`/`--continue`, session-start context is re-sent. Model must pass `session` to `session_history`. `preToolUse` guards `view|create|edit|grep|glob|bash|powershell`—**Copilot fails closed on hook crashes**, denying all seven tools if the hook script fails. No subagent recall or capture. Internals: [`hosts/copilot/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/copilot/DESIGN.md).
 - **Troubleshooting**:
   - *All seven file/shell tools denied*: run doctor and re-run the installer to repair the runtime.
@@ -190,4 +227,5 @@ Covers **DeepSeek Harness CLI** (`dsh` >= 0.1.7-rc.2; <= 0.1.5 stays on unmainta
 - **Troubleshooting**:
   - *Installer stops at existing plugin directory*: `~/.gemini/config/plugins/openviking-memory` is unmanaged; move it aside and re-run.
   - *Duplicate OpenViking tools*: re-run the installer so it drops the plugin's duplicate `mcp_config.json`.
+  - *Windows installer warns hooks need a newer `agy`*: Node.js is not on `PATH`, so hooks start `node.exe` by full path, which requires `agy` >= 1.5.8 or Antigravity app >= 2.33.0. Update `agy`, or add Node.js to `PATH`, then re-run the installer.
   - *Debug logging*: launch `agy` with `OPENVIKING_DEBUG=1` (desktop app launched from the Dock does not inherit shell env vars).

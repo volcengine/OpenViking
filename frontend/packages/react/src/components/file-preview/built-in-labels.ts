@@ -10,7 +10,7 @@ export const getBuiltInLabels = localizedCopy(() => ({
   videoTranscript: i18next.t('file_preview_video_transcript', '转录文稿'),
   videoFrames: (count: number) =>
     count
-      ? i18next.t('file_preview_video_frames_detail', '抽帧图片 ({{count}})', {
+      ? i18next.t('file_preview_video_frames_detail', '抽帧图片 ({count})', {
           count,
         })
       : i18next.t('file_preview_video_frames', '抽帧图片'),
@@ -87,13 +87,13 @@ export const getJsonPreviewLabels = localizedCopy(() => ({
   collapseLine: (lineNumber: number) =>
     i18next.t(
       'file_preview_json_preview_labels_collapse_line',
-      '折叠第 {{lineNumber}} 行',
+      '折叠第 {lineNumber} 行',
       { lineNumber },
     ),
   expandLine: (lineNumber: number) =>
     i18next.t(
       'file_preview_json_preview_labels_expand_line',
-      '展开第 {{lineNumber}} 行',
+      '展开第 {lineNumber} 行',
       { lineNumber },
     ),
 }));

@@ -141,7 +141,7 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 | **保留最近消息** | `10` 条 | 按**提交阈值**提交时保留在会话中的最近消息条数（空闲提交归档全部消息）。 |
 
 - **默认（网关托管提交）**：兼容所有 OpenViking Server。空闲提交到期时间与密钥记录 ID 持久化在网关存储中，任意副本每分钟定时扫描处理（重启不丢；瞬时失败每分钟重试，遇到 HTTP 401/403/404 或密钥已吊销/过期则放弃）。
-- **交由 OpenViking 自动提交（`openviking_auto_commit: true`）**：将三项设置写入会话 `auto_commit_policy`。空闲提交要求服务端开启 `memory.session_auto_commit.enabled: true`（0.4.x 为 `idle_enabled`），最低 300 秒；使用 `idle_backend: local` 时最多滞后一个 `check_interval_seconds`（默认 600 秒）。
+- **交由 OpenViking 自动提交（`openviking_auto_commit: true`）**：将三项设置写入会话 `auto_commit_policy`。空闲提交要求服务端开启 `memory.session_auto_commit.enabled: true`（0.4.x 为 `idle_enabled`），最低 300 秒；使用 `idle_backend: local` 时最多滞后一个 `check_interval_seconds`（默认 600 秒）。刚开启该设置时，先前已在等待的空闲提交仍由网关执行（这些会话需再保存一轮后才由 OpenViking 自动提交），但**仅在对应密钥记录仍存有密钥时执行**：该模式下直接使用的 OpenViking API Key 记录不存密钥，原有记录会在下次续期时去掉密钥，记录无密钥的提交不再执行。
 - **记忆类型策略**：OpenViking 0.5.0+ 默认继承用户记忆策略（网关提交传 `enable_working_memory=false`）。如需按配置指定提取类型，可通过管理 API 或 `X-OpenViking-Context` 设置 `capture_memory_types`（如 `["preferences","events"]`，`[]` 表示只保存不提取），Studio 保存时保留原值。
 
 **长对话**与 **OpenViking 工具**分区详解见[内置 OpenViking 工具](connect-clients.md#openviking-tools)与[长对话与压缩](connect-clients.md#long-conversations)。
@@ -168,7 +168,7 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 
 ### 直接使用 OpenViking API Key {#openviking-keys}
 
-部署开启 `openviking_keys: true`（默认关）后，客户端可直接传入非 `ovgw_` 开头的用户/管理员 OpenViking API Key（不接受 root 密钥），默认绑定账号 `default` 配置、全部已启用上游与全部模型，按 `session_ttl_seconds` 缓存并在过期后重新验证；吊销需在 OpenViking 中重新生成密钥。
+部署开启 `openviking_keys: true`（默认关）后，客户端可直接传入非 `ovgw_` 开头的用户/管理员 OpenViking API Key（不接受 root 密钥），默认绑定账号 `default` 配置、全部已启用上游与全部模型；其密钥记录按 `session_ttl_seconds` 在使用期间自动续期，过期后于下次请求重新验证（开启 `openviking_auto_commit: true` 时记录不存密钥；吊销需在 OpenViking 中重新生成密钥）。
 
 开启 `tenancy: key`（需同时配置 `management_api: false`、`default_upstreams` 与 `default_profile`）后，每把 OpenViking 密钥独占一个隔离分区（`"k_" + sha256("openviking\0" + key)`），轮换密钥即开启新分区。
 

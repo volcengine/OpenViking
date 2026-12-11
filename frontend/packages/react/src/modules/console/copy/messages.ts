@@ -41,7 +41,7 @@ export const getMessagesCopy = localizedCopy(() => ({
     unavailableCommand: (value?: string) =>
       i18next.t(
         'console_messages_unavailable_command',
-        '当前工作台不支持命令：{{value}}',
+        '当前工作台不支持命令：{value}',
         { value },
       ),
     invalidOvpack: () =>
@@ -69,33 +69,33 @@ export const getMessagesCopy = localizedCopy(() => ({
     templatePlaceholder: (value: string) =>
       i18next.t(
         'console_messages_template_placeholder',
-        '请将占位符 {{value}} 替换为实际参数值。',
+        '请将占位符 {value} 替换为实际参数值。',
         { value },
       ),
     unclosedQuote: () =>
       i18next.t('console_messages_unclosed_quote', '引号或转义未闭合。'),
     unexpectedArgument: (value: string) =>
-      i18next.t('console_messages_unexpected_argument', '未知参数：{{value}}', {
+      i18next.t('console_messages_unexpected_argument', '未知参数：{value}', {
         value,
       }),
     duplicateArgument: (value: string) =>
-      i18next.t('console_messages_duplicate_argument', '重复参数：{{value}}', {
+      i18next.t('console_messages_duplicate_argument', '重复参数：{value}', {
         value,
       }),
     missingValue: (value: string) =>
-      i18next.t('console_messages_missing_value', '参数缺少值：{{value}}', {
+      i18next.t('console_messages_missing_value', '参数缺少值：{value}', {
         value,
       }),
     expectedUri: (value: string) =>
-      i18next.t('console_messages_expected_uri', '需要 Viking URI：{{value}}', {
+      i18next.t('console_messages_expected_uri', '需要 Viking URI：{value}', {
         value,
       }),
     invalidArgument: (value: string) =>
-      i18next.t('console_messages_invalid_argument', '无效参数 {{value}}', {
+      i18next.t('console_messages_invalid_argument', '无效参数 {value}', {
         value,
       }),
     missingArgument: (value: string) =>
-      i18next.t('console_messages_missing_argument', '缺少参数 {{value}}', {
+      i18next.t('console_messages_missing_argument', '缺少参数 {value}', {
         value,
       }),
     compileNamedRunInputs: () =>

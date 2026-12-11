@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from 'react';
+import { markWikiBodyEnd } from '@openviking/react/modules/file-browser/wiki-metadata';
 import { metadataFixture } from './helpers/content-metadata-fixture.mjs';
 import { deferred, ok, settle } from './helpers/module-dom.mjs';
 
@@ -51,7 +52,7 @@ for (const kinds of [undefined, []]) {
         f.fetch.calls.find((call) => call.path.endsWith('/write')).body,
         {
           uri: 'viking://~/resources/handbook/policy.md',
-          content: `${body}Updated.\n`,
+          content: markWikiBodyEnd(`${body}Updated.\n`),
           mode: 'replace',
           resolve_conflicts: true,
           use_snapshot: true,

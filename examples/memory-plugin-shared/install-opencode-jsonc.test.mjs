@@ -70,6 +70,20 @@ test("a trailing comma is not doubled", () => {
   assert.deepEqual(Object.keys(parse(next).mcp), ["other", "openviking"]);
 });
 
+test("a trailing comma followed by a comment is not doubled", () => {
+  const next = updateOpencodeConfig([
+    "{",
+    '  "mcp": {',
+    '    "other": { "type": "local", "command": ["node", "other.js"] }, // keep this server',
+    "  }",
+    "}",
+    "",
+  ].join("\n"), { pluginSpec: "", mcpProxy: PROXY });
+
+  assert.deepEqual(parse(next).mcp.other, { type: "local", command: ["node", "other.js"] });
+  assert.equal(parse(next).mcp.openviking.command[1], PROXY);
+});
+
 // A single quote makes the whole file unparseable, so this is the one case the
 // editor gets through on the text walk alone: nothing tells it where "mcp" is
 // except the scan, and the brace and the `//` inside the string would end the

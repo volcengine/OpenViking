@@ -59,7 +59,7 @@ Audio/video parsers validate and store the original files. Content understanding
 
 | Type | Description |
 |------|-------------|
-| Feishu/Lark | URL-based, supports doc/docx, wiki, sheets, bitable, mindnote/mindnotes, slides, Drive files, and directory collections. Wiki imports include only the entry document by default; set `args.feishu_recursive=true` to include child nodes. By default uses app credentials from FEISHU_APP_ID and FEISHU_APP_SECRET; user-token imports can pass `args.feishu_access_token`, and user-token watches also pass `args.feishu_refresh_token` plus an optional `args.feishu_app_id` / `args.feishu_app_secret` pair. Mindnote and wiki-wrapped Mindnote require `mindnote:node:read` on the token used for import |
+| Feishu/Lark | URL-based, supports doc/docx, wiki, sheets, bitable, mindnote/mindnotes, slides, Drive files, and directory collections. Wiki imports include only the entry document by default; set `args.feishu_recursive=true` to include child nodes. By default uses server-side app credentials from FEISHU_APP_ID and FEISHU_APP_SECRET; request-scoped application imports pass only `args.feishu_app_id` and require a Client Assertion provider. User-token imports can pass `args.feishu_access_token`, and user-token watches also pass `args.feishu_refresh_token`. Mindnote and wiki-wrapped Mindnote require `mindnote:node:read` on the token used for import |
 
 **Web Pages (recursive web crawler)**
 
@@ -139,8 +139,8 @@ Resource incremental updates are implemented via the **Watch Task** mechanism:
 
 ##### Target Ownership
 
-- Within an account, a native Watch exclusively owns its resolved target, even while paused. A new native Watch requires an unoccupied target; a Connector Watch cannot share with a native Watch.
-- Multiple Connector Watches may share a target. Repeating the same source and target creates another independent Watch; imports do not update or reactivate an existing Watch. The same source imported into different targets also gets separate Watches.
+- Within an account, only one native Watch may own a resolved target, even while paused. Connector Watches do not participate in this target exclusivity.
+- Connector Watches may share a target with any Watch. Repeating the same source and target creates another independent Watch; imports do not update or reactivate an existing Watch. The same source imported into different targets also gets separate Watches.
 - Connector Watches are created before the initial import and held by the scheduler until that import records its result.
 
 ##### Task Scheduling & Execution
@@ -214,6 +214,9 @@ This endpoint is the core entry point for resource management. It supports vario
 - `args.parse_mode` accepts `default` (existing splitting behavior) or `no_split` (parse and convert each source document to one Markdown body).
 - `args.site=true/false` forces/opts out of whole-site (sitemap/RSS) ingestion, `args.max_pages` etc. override the `webfeed` config; the recursive web crawler accepts `args.depth`, `args.max_pages`, `args.include_paths`, `args.exclude_paths`, `args.allow_external_links`, `args.skip_download_links`.
 - Feishu user-token imports pass `args.feishu_access_token`.
+- Application imports accept only `args.feishu_app_id`. It requires a host-injected provider registered with `set_feishu_client_assertion_provider_factory`; standalone Core reports missing credentials if no provider is available. A request App ID never borrows an Account default Secret.
+- Explicit tenant tokens use `args.lark_file={"tenant_access_token":"..."}` for direct native document fetching. User and tenant tokens are mutually exclusive. Tenant tokens support one-time ingestion only; use application credentials for directories and Watches.
+- `feishu.oauth_base_url` selects the OAuth endpoint; Public domains use the SDK OAuth defaults; custom domains require an explicit OAuth base URL. Async jobs and Watches preserve application identity in private auth state and reacquire tokens when restored.
 - Core `add_resource` fields such as `path`, `to`, `watch_interval`, and `include` are not allowed inside `args`. Native imports also reject `args.exclude`; TOS Connector imports accept it with `args.tos_prefix`.
 
 **Additional Notes**:
@@ -240,9 +243,9 @@ This endpoint is the core entry point for resource management. It supports vario
 - Feishu/Lark Mindnote URLs may use `/mindnote/{token}` or `/mindnotes/{token}`. Wiki URLs that resolve to `obj_type=mindnote` use the same reader. Mindnote uses the same authentication selection as other Feishu imports: `args.feishu_access_token` selects a user token, otherwise OpenViking falls back to the configured app/tenant token. The selected token must have `mindnote:node:read`.
 - Mindnote node images use Feishu's Drive media API and the same token type as the Mindnote import. User-token imports forward the user token to media download; app-token imports use the configured app credentials. The selected token must allow `docs:document.media:download`. If media download is unavailable, the text import still succeeds and keeps the original image reference.
 - Feishu/Lark one-time user-token imports pass `args={"feishu_access_token": "u-..."}` with `watch_interval <= 0`. OpenViking uses that user token only for the current import and does not store it.
-- Feishu/Lark user-token watches pass `args={"feishu_access_token": "u-...", "feishu_refresh_token": "r-..."}` with `watch_interval > 0`. They may also pass `feishu_app_id` and `feishu_app_secret` together; OpenViking stores the pair in the private watch task state and uses it to refresh that watch's user token.
-- If the request omits the app pair, user-token watches use `FEISHU_APP_ID` and `FEISHU_APP_SECRET`, or `feishu.app_id` and `feishu.app_secret` in `ov.conf`. Feishu refresh tokens are bound to their issuing app, so whichever app credentials are used must match the supplied user token.
-- Watch task token state and request-supplied app credentials are stored in the internal `viking://resources/.watch_tasks.json` control file and hidden from watch API/MCP/CLI responses. If VikingFS file encryption is enabled, this control file is encrypted at rest; otherwise the server-side control file contains this private state in plaintext.
+- Feishu/Lark user-token watches pass `args={"feishu_access_token": "u-...", "feishu_refresh_token": "r-..."}` with `watch_interval > 0`; server-side application credentials refresh the user token.
+- User-token watches use `FEISHU_APP_ID` and `FEISHU_APP_SECRET`, or `feishu.app_id` and `feishu.app_secret` in `ov.conf`. Feishu refresh tokens are bound to their issuing app, so the server-side credentials must match the supplied user token.
+- Watch task token state and private application identity are stored in the internal `viking://resources/.watch_tasks.json` control file and hidden from watch API/MCP/CLI responses. If VikingFS file encryption is enabled, this control file is encrypted at rest; otherwise the server-side control file contains this private state in plaintext.
 - For local directory inputs, scanning respects `.gitignore` files (root and nested) with standard Git semantics; `ignore_dirs`, `include`, and `exclude` further refine what is ingested.
 - First native directory ingestion is best-effort in non-strict mode only when at least one selected file succeeds: failed files are reported in `meta.failed_files` while successful files are committed. Leaf failures from nested ZIP files are reported with archive-qualified paths such as `bundle.zip/path/to/file` and retain their remote task IDs. If no file succeeds, or the filters select no processable files, the task fails and no empty resource directory is retained.
 - `args.parse_mode=no_split` still invokes the normal format Parser. PDF, Word, PowerPoint, HTML, and other supported documents are converted to Markdown, but heading-, paragraph-, and size-based splitting is skipped. A directory import applies this independently to each supported document and continues to honor `.gitignore`, filters, and `preserve_structure`. Directory files configured for Understanding fall back to their native Parser in this mode; a file type without native parsing support is recorded in `meta.failed_files` without preventing other selected files from succeeding.
@@ -762,13 +765,15 @@ The Content API reads L0/L1/L2 content, writes text, and maintains semantic and 
 
 #### abstract()
 
-Read the L0 abstract, excluding the OKF header. Directory abstracts have a default limit of 256 characters; this is not a token count.
+Read the target object's abstract: directories return the L0 summary from `.abstract.md`, excluding the OKF header; files return the stored `abstract` from their L2 vector record without reading the body or generating a summary on demand. Directory abstracts have a default limit of 256 characters; this is not a token count.
+
+File URIs return the file's own abstract instead of falling back to the parent directory. An empty or unset abstract in an existing record returns an empty string; a missing file or L2 index record returns `NOT_FOUND`. A file's abstract may lag behind its current body.
 
 **Parameters**
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| uri | str | Yes | - | Viking URI (must be a directory) |
+| uri | str | Yes | - | File or directory Viking URI |
 
 **Python SDK**
 
@@ -884,12 +889,14 @@ Read the complete text of an L0, L1, or L2 file.
 | uri | str | Yes | - | Viking URI (e.g. `viking://resources/docs/api.md`) or a 32-character hex vector record `id` (returned by `stat()`) |
 | offset | int | No | 0 | Starting line number (0-indexed) |
 | limit | int | No | -1 | Number of lines to read, `-1` means read to end |
+| with_meta | bool | No | false | Read stored metadata including `timestamp_version`; Python uses `with_meta`, TypeScript uses `withMeta`, Go uses `ReadMeta()`, CLI uses `--with-meta` |
 | raw | bool | No | false | Skip default sanitization and MEMORY_FIELDS cleanup, and restore Skill/Session placeholders according to Privacy settings. Live Context nodes return only their stored definition without tool execution. In Python, use `client.read_raw(uri)`. |
 
 **Notes**
 
 - A complete Live Context read (`raw=false`, `offset=0`, `limit=-1`) returns the node definition and body guidance followed by the evaluated tool result under `## Live Result`. Paginated reads do not execute the tool.
 - `read()` accepts file URIs only. Passing an existing directory URI returns `INVALID_ARGUMENT` (`400`), not `NOT_FOUND`. This error carries a structured `details` payload — `details.expected` is `"file"`, `details.actual` is `"directory"`, and `details.resource` is the offending URI (present on the HTTP path) — so clients can detect a file-vs-directory mismatch programmatically (for example, fall back to `list`) instead of string-matching the message.
+- `read()` (including `raw=true`) rejects known binary file types (images, audio, video, PDFs, Office documents, archives, executables, etc.) with `INVALID_ARGUMENT` (`400`) and `details: {"resource": "<uri>", "expected": "text", "actual": "binary"}`, pointing callers to `GET /api/v1/content/download` and `ov get`. Text formats such as `.svg` and `.ts` remain readable.
 - Instead of a Viking URI, you may pass the 32-character hex `id` returned by `stat()` for a file. The server looks up the URI via the vector index and applies the same permission checks. Because indexing is asynchronous, a newly returned ID might not be resolvable immediately; lookup also fails if the corresponding vector record has been deleted. In both cases, the server returns `NOT_FOUND` and indicates that the data may not have been indexed yet or may have been deleted.
 - Public URI parameters accept `resources`, `user`, and `agent` scopes. For session files, use `viking://user/{user_id}/sessions/{session_id}/messages.jsonl` or the current user's `viking://~/sessions/{session_id}/messages.jsonl` home alias. The old `viking://session/...` scope and internal scopes such as `temp` and `queue` return `INVALID_URI`.
 - Sensitive information handling: normal reads (`raw=false`) preserve existing placeholders and replace matching registered values with placeholders when enabled by `privacy.mode`. For files outside Skills and Sessions, automatic replacement is enabled only in `auto_strict` mode. Use `raw=true` to skip automatic replacement; Skill and Session placeholders are then restored if `privacy.restore=true`. Restoration affects only the returned content, not the stored file; see [Privacy Configs](../../concepts/security-and-privacy.md).
@@ -938,6 +945,10 @@ curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/do
 }
 ```
 
+The HTTP envelope adds `meta` (`null` by default). With `with_meta=true`, it contains `{"timestamp_version":1796601600123}` from a fresh stat before reading; ordinary reads add no version stat. Line slicing and Privacy projections retain this version; live MCP output and unavailable versions return `null`.
+Python/TypeScript `read()` keep returning strings by default; `with_meta=True` / `withMeta: true` returns `{content, meta}` (Python `meta["timestamp_version"]`, TypeScript `meta.timestampVersion`). Go uses `ReadMeta()` with `Meta.TimestampVersion`.
+Versions derive from the stored modification time in Unix milliseconds; `modTime` is unchanged. S3 retains second precision, and reads do not lock writers: versions are not unique revisions and metadata/body are not an atomic snapshot. Use `expected_sha256` as well when byte identity is required.
+
 ---
 
 #### write()
@@ -958,11 +969,15 @@ Write a file and automatically refresh related semantics and vectors.
 | tags | string[] | No | Unset | Explicit retrieval tags for the written file, for example `["team=search", "env=prod"]` |
 | tag_mode | string | No | `replace` | Tag update mode: `replace` overwrites tags, `append` merges by key, and `clear` removes existing tags without requiring `tags` |
 | resolve_conflicts | bool | No | false | Resolve conflicts |
+| expected_timestamp_version | integer | No | None | Require the observed timestamp version from a versioned read to match before writing |
 
 **Notes**
 
+- `expected_timestamp_version` is checked with a fresh backend stat under the write lock. A changed version or missing file returns `CONFLICT` (HTTP 409) before content, snapshots, or indexing tasks are written. Omitted or `null` preserves the existing behavior; `0` is a valid version. Empty strings, numeric strings, booleans, floats, and negative values are rejected.
+- Timestamp CAS errors include `details.conflict_type="timestamp_version_mismatch"`, `expected_timestamp_version`, and `actual_timestamp_version` (null when the target is missing or its version is unavailable). Batch `conflicts` preserves these details.
+- CacheFS query metadata retains milliseconds in the `v2` cache namespace. During rolling upgrades, bypass query caching until all writers use `v2`, because old writers only invalidate `v1`. Old entries expire when a TTL is configured; non-expiring entries and the old index require separate cleanup after the upgrade.
 - Use the Skill API to edit an installed Skill, including files inside its `resources/` and `memories/` directories. This applies to every combination of `wait` and `defer_processing`.
-- `replace`, `append`, and the `create` compatibility alias create a missing target file. `append` uses the supplied content as the initial file content in that case; `create` otherwise behaves exactly like `replace`. Directories are always rejected.
+- `replace`, `append`, and the `create` compatibility alias create a missing target file. `append` uses the supplied content as the initial file content in that case; `create` otherwise behaves exactly like `replace`. Directory targets return `INVALID_ARGUMENT` (HTTP 400) before timestamp comparison.
 - Creating a missing file with any mode only accepts text-writable extensions: `.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.py`, `.js`, `.ts`. Parent directories are created automatically for every write mode.
 - Existing `.abstract.md` and `.overview.md` bodies may be updated, but public APIs cannot create them. A body-only request preserves stored OKF metadata; a full-OKF request must match the stored metadata. Unknown metadata fields are silently dropped. A sidecar body write rebuilds only the directory's existing L0/L1 vectors and does not regenerate semantics.
 - A single write creates a persistent content-write task only when both flags are false. In that case it returns a `task_id` after saving the file.
@@ -1081,7 +1096,8 @@ Each operation contains:
 | `content_base64` | string | Conditional | Base64-encoded bytes; not supported for Memory targets |
 | `mode` | string | No | `replace` (default), `append`, `create`, or `upsert` |
 | `expected_sha256` | string | No | Require the existing bytes to match this lowercase SHA-256 digest |
-| `if_absent` | boolean | No | Create only when the target does not exist; incompatible with `expected_sha256` and `append` |
+| `expected_timestamp_version` | integer | No | Check the file timestamp version under the batch locks before any writes; omitted or `null` disables the check; must otherwise be a nonnegative integer |
+| `if_absent` | boolean | No | Create only when the target does not exist; incompatible with `expected_sha256`, `expected_timestamp_version`, and `append` |
 | `resolve_conflicts` | boolean | No | Treat this replacement as manual conflict resolution for an existing Resource Markdown file |
 | `tags` | string[] | No | - | Explicit retrieval tags for this file |
 | `tag_mode` | string | No | `replace` | Tag write mode for this file: `replace`, `append`, or `clear` |
@@ -1096,6 +1112,8 @@ Each operation contains:
 - `processing_mode` applies to the whole batch; operations cannot mix semantic modes. `vectors_only` maintains changed-file vectors without refreshing parent semantics.
 - `tags`, `tag_mode`, and `acl` apply per operation. Tags travel with the file's first vector upsert; `clear` does not require `tags` and ignores supplied tag values.
 - `expected_sha256` and `if_absent` are checked while all target locks are held. With `skip_conflicts=true`, failed guards are returned in `conflicts` without overwriting those targets; permission, transport, and write failures remain errors.
+- `expected_timestamp_version` follows the same conflict handling. Every operation is checked before any writes; it may be combined with `expected_sha256` to require both guards to pass.
+- Directory targets are classified before timestamp comparison: they return `INVALID_ARGUMENT` unless `skip_conflicts=true`, which records a directory conflict and skips that operation.
 - `resolve_conflicts=true` compares the previous and edited Markdown, preserves conflict history, and updates `has_conflict` and `conflict_num` tags. It applies to `replace` and its `create` compatibility alias, requires text content, and cannot be combined with `defer_processing`; non-existing, non-Resource, non-Markdown, `append`, and `upsert` targets keep ordinary write behavior.
 - The batch acquires exact locks for all targets before validating and writing. Disjoint files can be written concurrently. Overlapping writes and parent-directory moves or deletions still conflict. File locks protect the batch and its associated work. Parent refresh runs independently.
 - Batch writes submit changes once per direct parent directory. Parent refreshes run independently under the same rules as `write()`.
@@ -1645,7 +1663,21 @@ List, inspect, update, and trigger watch tasks created via [`add_resource`](#add
 
 ##### 1. Overview
 
-Locate a task by `task_id`, or use `to_uri` when exactly one accessible task matches. Multiple Connector Watches can share a target; URI lookup then returns `409 Conflict` and requires a `task_id`. If both keys are supplied, they must identify the same task or the request returns `400`.
+Locate a task by `task_id`, or use `to_uri` when exactly one accessible task matches. Connector Watches can share a target with any Watch; URI lookup then returns `409 Conflict` when multiple accessible Watches match and requires a `task_id`. If both keys are supplied, they must identify the same task or the request returns `400`.
+
+For Connector Watches, `to` is the import destination and may be a shared parent directory.
+Connector Watches do not participate in target exclusivity; only two native Watches
+with the same target in one account conflict.
+Registration, manual triggers, and periodic runs do not acquire a data-directory lock
+on `to`, and running Connector Watches do not block `mkdir`, `rm`, `mv`, or `cp`.
+Each Watch still permits only one run at a time. File operations retain their own
+PathLocks. Public `mkdir` still checks native Watch running occupancy: when the
+creation path equals, contains, or lies under a running native Watch's target, it
+waits and reports busy on timeout. The Watch coordination paths for `rm`, `mv`,
+and `cp` also retain native Watch running protection. This protection continues
+while a native Watch is paused or deleted until its current run settles. Removing or moving
+an import directory does not cancel a running Connector; it may continue writing
+to the destination submitted for that run.
 
 **Operations**:
 - **List** (`GET /api/v1/watches`) — returns `{tasks, total}`; pass `?active_only=true` to filter, `?limit=100` for pagination, or `?to_uri=...` for a single-task lookup
@@ -1690,7 +1722,8 @@ the snapshot. Exact totals still require counting matching rows.
 | instruction | string | Update semantic processing instruction. |
 
 Automatic scheduling reads current parameters and reserves each selected Watch
-under its target lock before returning from due selection. Edits after reservation
+before returning from due selection; native Watches also hold their target lock
+during reservation. Edits after reservation
 apply to the next run. Pausing prevents future automatic selection; a selected or running job
 continues, and manual triggering remains available while paused.
 

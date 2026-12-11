@@ -4,18 +4,18 @@ description: 选择部署路径、核对部署前检查单，并通过 Python、
 
 # 自建服务部署
 
-如果你已拿到服务地址和 API Key，直接前往 [CLI 与 Web Studio](../../getting-started/cli-and-studio.md) 或 [Agent 集成概览](../../guides/agents/overview.md)。本页面向需要规划、部署和运维 OpenViking 服务端的用户。
+如果你已拿到服务地址和 API Key，直接前往 [CLI 与 Web Studio](../../getting-started/cli-and-studio.md) 或 [Agent 集成概览](../../guides/agents/overview.md)。本页面向需要选择服务方式或负责部署运维 OpenViking 服务端的人员。
 
 ## 选择部署路径
 
 | 部署目标 | 部署方式 | 下一步 |
 | --- | --- | --- |
 | 本地体验 | 本机 Python 或 CLI | [快速开始](../../getting-started/quickstart.md) |
-| 云托管服务 | [BytePlus](cloud-providers.md) 或[火山引擎托管 OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment) | [云服务接入](cloud-providers.md) |
+| 云托管服务 | [BytePlus](cloud-providers.md) 或[火山引擎托管 OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) | [开通云服务](../../getting-started/quickstart.md#开通或启动服务) → [连接 CLI](../../getting-started/cli-and-studio.md)（通过 `ov health` 验证连接） |
 | 自建共享服务 | Python、systemd、Docker 或开源 Helm Chart | 继续阅读本页，随后完成[身份认证](../security/authentication.md)与[加密与公网访问](../security/encryption-and-proxy.md) |
 | 企业私有化交付 | Kubernetes、Operator 与 `ovadmin` | [企业私有化部署](private-deployment.md) |
 
-火山引擎托管服务的可用范围、套餐与额度见[官方服务文档](https://docs.volcengine.com/docs/84313/2374478)。
+[火山引擎托管 OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) 是火山引擎基于开源 OpenViking 内核提供的公有云托管服务，面向 AI Agent 提供结构化、可追溯的上下文数据库。你只需开通服务并获取 API Key，即可连接 CLI 或接入 Agent，无需自行部署服务端或配置模型。套餐、额度与可用区域见[官方服务说明](https://docs.volcengine.com/docs/84313/2374478)（BytePlus 与云上模型开通见[云服务接入](cloud-providers.md)）。
 
 ## 部署前检查单
 
@@ -251,6 +251,7 @@ openviking-server --config ov.conf --roles scheduler
 
 - **本地向量后端（`local`、`cuvs`）** 默认通过操作系统文件锁（`.openviking.lock`）独占 `storage.workspace`。退出后锁文件仍留在磁盘上，切勿手动删除运行中服务的锁文件。把本地向量库放到 NAS 上并不能实现多进程并发安全，`storage.skip_process_lock` 也只是关闭启动保护。从旧版 `.openviking.pid` 升级时，必须先停止所有旧进程。
 - **远程向量后端（`http`、`volcengine`、`vikingdb`、`pgvector`）** 不申请 workspace 锁，支持多副本共享部署。
+- **NAS 挂载卷上的 AGFS 存储**：当配合远程向量后端并将 AGFS 文件存放于本地挂载的 NAS 卷时，可将 `storage.agfs.backend` 设为 `"local_to_nas"`，其挂载方式与 `"local"` 相同，同时为 grep 启用并行目录遍历（见[服务端配置](../../reference/config/server.md)）。
 - 多实例部署时，将 `server.temp_upload.default_mode` 设为 `"shared"`，使用共享向量后端（见[向量后端](../storage/vector-backends.md)），并为各实例的 QueueFS 和用量审计（`usage_audit`）指定本地独立 SQLite 路径（或改用 [PostgreSQL QueueFS](../storage/storage-and-cache.md) 及[服务端配置](../../reference/config/server.md)中的 PostgreSQL PathLock）：
 
 ```json

@@ -618,10 +618,24 @@ Compiled Rule（Beta）的专用模型与生命周期配置，详见 [规则（B
 
 | 字段 | 类型 / 可选值 | 默认值 | 作用 |
 |---|---|---|---|
-| `engine` | `"auto"` / `"fs"` | `"auto"` | `"auto"` 在可用时使用 VikingDB BM25 召回并回退文件系统扫描；`"fs"` 仅使用本地文件系统扫描 |
-| `switch_to_remote_threshold` | integer（`>= 0`） | `10000` | 切换至 VikingDB BM25 的 L2 文件数阈值（`0` 表示始终优先远端） |
+| `engine` | `"auto"`、`"fulltext"`、`"fs"` | `"auto"` | `"fs"` 使用文件系统搜索；`"auto"` 在范围内记录数达到 `switch_to_remote_threshold` 且全文检索可用时使用全文候选；`"fulltext"` 跳过记录数判断，优先尝试可用的全文检索。`"auto"` 和 `"fulltext"` 在全文能力不可用或召回失败时均回退文件系统搜索 |
+| `switch_to_remote_threshold` | integer（`>= 0`） | `10000` | `"auto"` 模式的记录数阈值，统计当前账号、搜索 URI 及其子树范围内的记录（不限定 L2）。计数达到或超过阈值时选择可用的全文检索；设为 `0` 跳过计数；在 `"fs"` 和 `"fulltext"` 模式下不生效 |
 
-VikingDB/Volcengine 全文 Grep 写入 `content` 文本字段用于 BM25 召回，在写入向量库适配器边界处截断为 **1 MB**（源文件正文不受影响）。SQL 后端（`opengauss`、`pgvector`）同样保存 `content`，其中 `pgvector` Grep 走文件系统回退。
+希望小范围搜索也优先尝试全文检索时，可配置：
+
+```json
+{
+  "grep": {
+    "engine": "fulltext"
+  }
+}
+```
+
+Session 搜索、需要内容投影或受委托数据访问范围约束的请求仍走文件系统搜索。全文检索仅提供候选文件，grep 最终仍对文件原文执行正则匹配。
+
+自定义 `CollectionAdapter` 可通过 `supports_fulltext_grep = True` 启用该路径。需要在写入时存储 `content` 的 Adapter 可设置 `USE_CONTENT_FIELD = True`（内容存储与全文读取能力相互独立）。可选的 `fulltext_available()` 钩子返回 `True` 或 `False` 表示服务是否就绪（默认 `None` 沿用现有集合元数据检查和缓存）。`fulltext_candidate_limit` 限制当前账号 Adapter 的候选召回数量（默认 `100000`），达到实际预算时 grep 结果包含 `candidate_limit_reached`。`prepare_content_for_write()` 在写入向量库边界准备内容，grep 仍对文件原文匹配。
+
+对于 VikingDB / Volcengine 全文 Grep，OpenViking 会写入 `content` 文本字段用于 BM25 召回，源文件保留完整内容，仅在最终写入向量库 Adapter 载荷时将该字段截断至 **1 MB**。SQL 后端（`opengauss`、`pgvector`）同样保存 `content`，其中 `pgvector` Grep 走文件系统回退；`local`、`cuvs`、`http` 不写入该字段。
 
 ### `glob`
 
@@ -693,7 +707,7 @@ AGFS 通过进程内 Rust 绑定（`RAGFSBindingClient`）访问文件系统，�
 
 | 子段 / 字段 | 类型 / 可选值 | 默认值 | 作用 |
 |---|---|---|---|
-| `backend` | `"local"`、`"s3"`、`"memory"` | `"local"` | 主文件与元数据存储后端 |
+| `backend` | `"local"`、`"local_to_nas"`、`"s3"`、`"memory"` | `"local"` | 主文件与元数据存储后端；`"local_to_nas"` 挂载与 `"local"` 相同的本地目录，并为 grep 额外启用并行目录遍历（适用于单文件 I/O 延迟占主导的本地挂载 NAS 卷） |
 | `timeout` | float（秒） | `10.0` | 操作超时 |
 | `cachefs.backend` | `"local"` / `"cache"` | `"local"` | 是否启用 CacheFS 封装；见[存储与缓存](../../operate/storage/storage-and-cache.md) |
 | `cachefs.instance` | string | `"default"` | `cache.instances` 实例名 |
@@ -705,7 +719,7 @@ AGFS 通过进程内 Rust 绑定（`RAGFSBindingClient`）访问文件系统，�
 | `pathlock.postgres_dsn_env` | 环境变量名 / `null` | `null` | `postgres` 必填，指向包含 PostgreSQL URL 或 key/value DSN 的环境变量名 |
 | `pathlock.lock_expire_secs` | float（`>= 1.0`） | `30.0` | 过期锁租约时长（`lock_timeout_secs` 已弃用并忽略） |
 | `queuefs.mode` | `"shared"` / `"worker"` | `"shared"` | `/queue` 共享队列或 `/queue/worker-<index\|pid>` 隔离队列 |
-| `queuefs.backend` | `"memory"`、`"sqlite"`、`"sqlite3"`、`"cache"`、`"postgres"` | `"sqlite"` | QueueFS 后端（单独修改 PathLock 不会改变默认 SQLite 队列） |
+| `queuefs.backend` | `"memory"`、`"sqlite"`、`"sqlite3"`、`"cache"`、`"postgres"` | `"sqlite"` | QueueFS 后端（即使主 AGFS 后端为 `local`、`local_to_nas`、`s3` 或 `memory`，QueueFS 默认仍为 `sqlite`；单独修改 PathLock 不会改变默认 SQLite 队列） |
 | `queuefs.instance` | string | `"default"` | `backend="cache"` 时选择的 Redis 实例 |
 | `queuefs.db_path` | path / `null` | `{workspace}/_system/queue/queue.db` | SQLite 队列库路径（优先于旧字段 `storage.agfs.queue_db_path`） |
 | `queuefs.recover_stale_sec` | integer | `0` | 仅 SQLite：启动时恢复滞留超过 N 秒的 `processing` 消息（`0` 恢复全部） |
@@ -753,6 +767,8 @@ AGFS 通过进程内 Rust 绑定（`RAGFSBindingClient`）访问文件系统，�
 | `sparse_weight` | float | `0.0` | 混合索引稀疏权重（`> 0` 生效） |
 | `enable_path_glob` | boolean / `null` | 后端默认 | 是否启用远端 `path_glob`（`null` 时 `vikingdb`/`volcengine` 开启，其余内置后端关闭） |
 | `volcengine` / `vikingdb` / `cuvs` / `pgvector` | object | — | 各后端专属连接与索引配置 |
+
+`volcengine` 后端可连接两种托管 VikingDB 服务，使用相同的后端类型和配置字段：**火山引擎 VikingDB**（中国大陆服务）与 **BytePlus VikingDB**（全球服务；连接 BytePlus 时需将 `console_host` 与 `data_host` 设置为 BytePlus 主机名，例如 `vikingdb.ap-southeast-1.byteplusapi.com` 与 `api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com`，含 Embedding 的完整配置见[向量后端](../../operate/storage/vector-backends.md)）。
 
 对于远端集合（如火山引擎 VikingDB），需在启动前预建 ACL 标量字段（`acl_mode` 字符串，以及带标量索引的 `list<string>` 字段 `acl_direct_grants`、`acl_inherited_grants`，默认值 `["none"]`）；本地后端会在启动时自动补齐并重建索引。
 

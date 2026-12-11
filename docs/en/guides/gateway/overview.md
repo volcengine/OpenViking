@@ -119,15 +119,25 @@ OpenViking also provides native [agent plugins](../agents/overview.md) (Claude C
 | --- | --- | --- |
 | Scope & clients | Shared proxy for any client with a custom base URL and API key (chat apps, SDKs, coding agents). Not Cursor/TRAE. | Installed per agent; reaches Cursor/TRAE and supports vendor subscription logins directly. |
 | Model credentials | Requires provider API keys (or a proxy like CLIProxyAPI for Codex ChatGPT subscriptions). | Keeps the agent's native login, including subscriptions. |
+| Recall, caching & compaction | Recalls memories, resources, and skills per new user message (2 s default timeout), replays blocks byte-for-byte to preserve prompt caching, and compacts long chats automatically for any client. | Shared-flow plugins send session IDs and recall stored context, resource summaries, and skills. OpenClaw attaches context at `before_prompt_build` (reused on prompt rebuild) and uses native host compaction; pi can optionally replace the agent's summary with OpenViking's. |
 | Tools & permissions | Runs `openviking_*` tools inside the proxy with one-line notices, skipping client approval prompts. | Runs tools inside the agent with transcript visibility and per-call approval. |
-| Project tagging | No access to local working directory; isolate projects with separate OpenViking users/keys. | Automatically tags memories with the active repository. |
+| Project tagging | No access to local working directory; isolate projects with separate OpenViking users/keys. | Coding-host plugins tag context with the active repository; OpenClaw and Hermes use conversation identities; magpie can use the client directory. |
 | Operations & teams | Central provider, profile, and per-user key management in Studio; adds one network hop. | Installed and updated per machine; model calls never depend on OpenViking availability. |
 
 Choose **Gateway** for clients without plugins, central team management, or built-in compaction and memory tools. Choose a **plugin** for subscription logins (such as Claude Code subscriptions), Cursor/TRAE, automatic repository tagging, or per-call tool approval.
 
 ### When both are in use {#when-both-are-in-use}
 
-If a request carries plugin memory blocks (`<openviking-context>`, `<relevant-memories>`, `<memory-context>`, `<relevant-memory>`) or the `X-OpenViking-Plugin` header, the gateway automatically steps aside for that conversation — it forwards requests without recall, saving, or gateway tools, preventing duplicates. Studio flags those requests as **OpenViking plugin in use**. Clients that only attach OpenViking MCP tools (no plugin) still receive gateway recall and saving, while the gateway suppresses its own duplicate tools.
+When a request shows signs of an OpenViking plugin, the gateway steps aside for that conversation — stopping recall, turn saving, and gateway tools, and only forwarding requests. It recognizes:
+
+- plugin context blocks such as `<openviking-context>` (used by shared-flow hosts including current OpenClaw and Hermes), plus legacy `<relevant-memories>`, `<memory-context>`, and `<relevant-memory>` blocks;
+- an explicit `X-OpenViking-Plugin` request header sent by plugin or app authors.
+
+The decision lasts for that conversation (start a new conversation without the plugin to use gateway context again), and Studio's request log marks it **OpenViking plugin in use**. OpenViking MCP tools alone do not trigger this bypass: the gateway keeps recalling and saving, and withholds only its own duplicate tools (**Not offered: The client already has OpenViking tools**).
+
+The [magpie plugin](../agents/plugin-development.md) follows the same distinction between native plugins and MCP-only clients: a native plugin's context block or configured `nativeAgents` list stops magpie recall and capture for the whole session (tool names alone do not). Magpie does not expose request headers to plugins (so it cannot use `X-OpenViking-Plugin`) and ignores its own injected blocks and tags quoted as code. Because magpie's tool list is fixed at load time, disable magpie's duplicate tools in **Magpie Library** for any agent that also has an OpenViking plugin or MCP connection (recall and capture still work for MCP-only clients).
+
+Both the gateway and magpie have a detection gap before a native plugin emits its first context block (for example, when a new user's profile and recall are empty), so both integrations can capture those initial turns. Sending `X-OpenViking-Plugin` to the gateway or configuring magpie's `nativeAgents` avoids relying on that first block.
 
 ## Quickstart {#quickstart}
 
@@ -187,6 +197,8 @@ By default, state lives in two SQLite files in `storage_path` (standalone defaul
 | `management.sqlite3` (or Redis management) | Upstreams, context profiles, gateway keys (stored as hash + short prefix), stored request logs, Responses routing map. | Holds upstream API keys, header values, and bound OpenViking API keys. |
 | `kernel.sqlite3` (or Redis kernel) | Per-conversation replay state: verbatim injected memory text, OpenViking tool rounds/results, compaction summaries, restored reasoning, saving cursors, peer hashes, and idle-commit due times + key record IDs (never raw keys or pending conversation text). | Holds verbatim recalled memory text for byte-exact replay. |
 
+By default the gateway performs [idle commits](studio-management.md#save-conversations) with the OpenViking key from the stored record of the key that saved the conversation's last turn (dropped if revoked or expired by then). With `openviking_auto_commit: true`, the gateway makes no idle commits, so the record of an OpenViking key used directly stores **no key** — each request uses the key it presented in memory only.
+
 Enable [OpenViking encryption](operations.md#encryption) so stored credentials and conversation state are encrypted at rest in both SQLite and Redis (in Redis, also enable TLS and ACLs because index members keep original identifiers).
 
 ### Request logs, providers, and access control {#access-and-logs}
@@ -207,11 +219,12 @@ SQLite runs hourly cleanup; Redis expires keys by TTL:
 
 | Data | Default retention | Config field |
 | --- | --- | --- |
-| Conversation state & cached OpenViking key records | 1 day (86,400 s) | `session_ttl_seconds` (keep > **Commit when idle for**) |
+| Conversation state | 1 day after last use (86,400 s) | `session_ttl_seconds` (keep > **Commit when idle for**) |
+| OpenViking key records and their user records | 1 day, extended while the key is in use | `session_ttl_seconds` |
 | Stored request logs | 30 days (Redis caps at `request_log_limit`, default 10,000/account) | `log_retention_days` |
 | Responses upstream routing map | 30 days | `response_ttl_seconds` |
 
-If `storage.kernel: redis` evicts conversation state, replay takes a cache miss and a lost saving cursor causes the next finished turn to write the full history into a new OpenViking session.
+An OpenViking key record is extended for a full `session_ttl_seconds` when a request arrives with less than half of the TTL remaining (and recreated on the next request if expired or evicted by Redis `volatile-lru`). With `openviking_auto_commit: true`, the record holds no key; a record saved earlier with a key drops it at its next renewal, or else expires with it. If `storage.kernel: redis` evicts conversation state, replay takes a cache miss and a lost saving cursor causes the next finished turn to write the full history into a new OpenViking session.
 
 Revoking a key does **not** delete user data. To delete gateway data (without touching OpenViking memories/sessions):
 

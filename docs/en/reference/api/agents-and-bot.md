@@ -14,7 +14,7 @@ OpenViking owns Compile configuration, task submission, snapshots and recovery. 
 
 ### Compile configuration and execution
 
-A caller-provided `compile_name` identifies saved configuration and its successful incremental baseline. Names contain Han characters, ASCII letters, digits, underscores, or hyphens, are case-sensitive, and are unique for each user within an account. Whitespace is rejected rather than trimmed. ASCII-only names allow up to 64 characters. A name containing any Han character allows up to 32 characters in total. The first character cannot be a hyphen. Different users or accounts can use the same name. A `task_id` identifies one accepted execution and uses the `cmp_` prefix. Multiple configurations can share the same `to`; each configuration keeps its own history and baseline.
+A caller-provided `compile_name` identifies saved configuration and its successful incremental baseline. Names contain Han characters, ASCII letters, digits, underscores, or hyphens, are case-sensitive, and are unique for each user within an account. Spaces and full-width spaces are converted to underscores; other whitespace such as newlines and tabs is rejected. ASCII-only names allow up to 64 characters. A name containing any Han character allows up to 32 characters in total. The first character cannot be a hyphen. Different users or accounts can use the same name. A `task_id` identifies one accepted execution and uses the `cmp_` prefix. Multiple configurations can share the same `to`; each configuration keeps its own history and baseline.
 
 Ordinary Compile validates normalized directory URIs when creating or updating configuration and when submitting a new manual or scheduled execution:
 
@@ -32,7 +32,7 @@ POST /api/v1/compile/create
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `compile_name` | string | Yes | Caller-selected configuration name; returned unchanged |
+| `compile_name` | string | Yes | Caller-selected configuration name; spaces become underscores and the normalized name is returned |
 | `from` | string[] | Yes | 1 to 100 distinct source directories, counted after URI resolution |
 | `to` | string | Yes | Output directory, writable by the caller and disjoint from the sources |
 | `skill` | string | Yes | Readable Skill directory or its `SKILL.md` URI |
@@ -516,6 +516,22 @@ curl -N -X POST http://localhost:1933/bot/v1/chat/stream \
   -H "X-API-Key: your-key" \
   -d '{"message":"Analyze the current knowledge base"}'
 ```
+
+**SSE Response Example**
+
+Each message uses `data: <json>` format. The `X-VikingBot-Session-ID` response header contains the session ID.
+
+```text
+data: {"event":"reasoning_delta","data":"Inspecting the knowledge base…","timestamp":"2026-07-24T09:00:00"}
+
+data: {"event":"content_delta","data":"The knowledge base contains","timestamp":"2026-07-24T09:00:01"}
+
+data: {"event":"response","data":{"content":"The knowledge base contains…","response_id":"response-id"},"timestamp":"2026-07-24T09:00:02"}
+```
+
+`event` can be `reasoning`, `reasoning_delta`, `tool_call`, `tool_result`, `content_delta`, `iteration`, or `response`.
+
+`tool_call_id` is an optional top-level field on `tool_call` and `tool_result` events. When present, it carries VikingBot's existing tool call ID, shared by the call and its result. Use it to pair events within an `iteration`. IDs may repeat across iterations, for example when the provider omits an ID and VikingBot falls back to the tool's index in the model response. The `data` field remains a string. This also applies to `/bot/v1/chat/channel/stream`.
 
 #### feedback()
 

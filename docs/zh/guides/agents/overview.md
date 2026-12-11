@@ -15,7 +15,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 
 ### 编程 Agent（共享流程）
 
-以下编程 Agent 运行同一套 OpenViking 插件流程，并由统一安装器（`curl -fsSL https://openviking.ai/install | bash`）部署。装好后自动召回、捕获与提交，并提供服务端 MCP 工具和内置 skill。
+以下编程 Agent 运行同一套 OpenViking 插件流程，并由[统一安装器](#install-the-plugins)部署。装好后自动召回、捕获与提交，并提供服务端 MCP 工具和内置 skill。
 
 | 你在用… | 对应文档 | 核心特性 |
 |---|---|---|
@@ -36,8 +36,8 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 
 | 你在用… | 对应文档 | 核心特性 |
 |---|---|---|
-| **OpenClaw** | [OpenClaw](./frameworks.md#openclaw) | 接管上下文压缩与 peer 作用域的 context-engine 插件 |
-| **Hermes Agent** | [Hermes](./frameworks.md#hermes) | 记忆提供方（memory provider）插件（旧版 Hermes 使用内置提供方） |
+| **OpenClaw** | [OpenClaw](./frameworks.md#openclaw) | 共享流程上下文，历史与压缩由 OpenClaw 原生管理 |
+| **Hermes Agent** | [Hermes](./frameworks.md#hermes) | 共享流程提供方，支持 HTTP MCP 工具与 Quick Local（旧版含内置提供方） |
 | **pi** | [pi](./frameworks.md#pi) | 原生扩展，支持 `/viking`、可选压缩接管与密钥封存 |
 | **LangChain / LangGraph** | [LangChain / LangGraph](./frameworks.md#langchain-langgraph) | `langchain-openviking` 检索器、工具、Store、中间件与会话记录器 |
 | **VikingBot** | [VikingBot](../vikingbot.md) | OpenViking 内置 Agent，提供 `openviking_rule_search` 等工具 |
@@ -57,13 +57,31 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 
 ## 集成机制与对比
 
-共享流程的编程 Agent 共用一套核心流水线：会话初始上下文、每轮召回、对话捕获、服务端自动提交、离线重试队列以及 `viking://` URI 防护都实现在共享层，各 Agent 客户端只负责桥接自身事件。客户端间的差异仅来源于各自的事件能力边界（例如是否支持 `SessionEnd`）。完整能力基线、客户端差异矩阵与插件开发规范见[插件架构与开发规范](./plugin-development.md#capability-baseline)。
+上述编程 Agent 以及 [OpenClaw](./frameworks.md#openclaw)、[Hermes](./frameworks.md#hermes)、[pi](./frameworks.md#pi) 与 [magpie](./plugin-development.md#magpie) 共用同一套 OpenViking 插件流程，统一处理召回、会话初始上下文、捕获、提交和离线重试。各 Agent 客户端只负责桥接自身事件，并在工具 Hook 支持时启用共享的 `viking://` URI 防护。安装方式、身份归属、工具形态与可用生命周期事件仍因客户端而异，完整基线与差异见[插件架构与开发规范](./plugin-development.md#capability-baseline)及[宿主差异](./plugin-development.md#host-differences)。
 
 完成接入并验证后，可在[检索与召回调优](../features/retrieval.md)中进一步配置查询扩展、结果压缩与超时策略。
 
+## 安装插件 {#install-the-plugins}
+
+一个安装器即可接入 Claude Code、Codex、Cursor、TRAE、CodeBuddy Code、Qoder CLI、GitHub Copilot、DeepSeek Harness、OpenCode、pi、ZCode、Kimi Code 和 Antigravity。它会自动检测本机已有的 Agent，引导配置 OpenViking 连接信息，并在修改前列出每一项改动：
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+```
+
+:::
+
+Windows（Beta）上直接使用系统自带的 PowerShell 即可运行，无需 WSL 或 Git for Windows；缺少 Node.js 22+ 时会主动提示安装。参数选项、卸载命令与 Windows 注意事项见[编程 Agent 集成](./coding-agents.md#install)。
+
 ## OpenViking Helper {#openviking-helper}
 
-OpenViking Helper（Beta）是面向本地编程 Agent 的桌面控制台，支持 macOS 与 Windows x64。它不会替代 Claude Code、Codex、Cursor、TRAE 或 OpenCode 的原生集成，而是复用同一份 `~/.openviking/ovcli.conf` 配置，提供可视化接入、状态诊断、会话轨迹回放以及本地记忆与技能同步。
+OpenViking Helper（Beta）是面向本地编程 Agent 的桌面控制台，支持 macOS 与 Windows x64。它不会替代 Claude Code、Codex、Cursor、TRAE 或 OpenCode 的原生集成，而是复用同一份 `~/.openviking/ovcli.conf` 配置，提供可视化接入、状态诊断、会话轨迹回放以及本地记忆与技能同步。如果更习惯在终端操作，也可以在 macOS、Linux 或 Windows 上使用[统一安装器](#install-the-plugins)完成同样的接入。
 
 应用界面支持中文与英文，可在 **设置 → 通用 → 界面语言** 随时切换。
 

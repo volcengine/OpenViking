@@ -13,9 +13,14 @@ function viaMcpCall(example) {
   return match ? `mcp_call(toolName="mcp__openviking__${match[1]}", arguments={${match[2]}})` : example;
 }
 
+// Qoder's tools by the shared hint they map to. Without Git Bash, Qoder on
+// Windows offers a PowerShell tool in place of Bash, and the installer's
+// matcher names it, so it gets the shell notice too.
 const toolHints = Object.fromEntries(
-  ["read", "glob", "grep", "edit", "write", "bash"].map((name) => {
-    const { tool, example } = DEFAULT_TOOL_HINTS[name];
+  Object.entries({
+    read: "read", glob: "glob", grep: "grep", edit: "edit", write: "write", bash: "bash", powershell: "bash",
+  }).map(([name, base]) => {
+    const { tool, example } = DEFAULT_TOOL_HINTS[base];
     return [name, { tool, example: (uri, input) => viaMcpCall(example(uri, input)) }];
   }),
 );

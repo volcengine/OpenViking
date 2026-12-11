@@ -26,6 +26,8 @@ Install the OpenViking context plugin and help me start using it. OpenViking is 
 
 1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   On Windows, run this in PowerShell instead:
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
 2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
    https://docs.openviking.ai/agents/en/onboarding.md
 
@@ -37,6 +39,8 @@ Install the OpenViking context plugin and help me start using it. OpenViking is 
 
 1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   On Windows, run this in PowerShell instead:
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
 2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
    https://docs.openviking.ai/agents/en/onboarding-team.md
 
@@ -45,9 +49,9 @@ The API key is my own, from the OpenViking console or workbench; the installer s
 
 </AgentPrompt>
 
-The installer configures every supported agent it detects along with the `ov` CLI. To limit installation to specific tools, pass `--harness` with a comma-separated list (for example `--harness claude,cli`; see [Plugin Development](../guides/agents/plugin-development.md)).
+On Windows (Beta), the agent runs the PowerShell command in step 1, where `--install-node` lets the installer install Node.js 22+ if it is missing or older than 22. The installer configures every supported agent it detects along with the `ov` CLI (each detected agent needs its own restart). To limit installation to specific tools, pass `--harness` with a comma-separated list (for example `--harness claude,cli`; see [Coding Agents](../guides/agents/coding-agents.md#install)).
 
-> **Handling your API key**: Passing `--api-key` in a prompt places the key in the chat transcript and local agent logs. In Codex (personal edition) and Team edition, resuming the install conversation after restart also saves that transcript to your own OpenViking account (relying on server-side privacy masking during memory extraction). To avoid putting your key in chat at all, run `curl -fsSL https://openviking.ai/install | bash` directly in a terminal, then use the prompt in [Already Installed](#already-installed).
+> **Handling your API key**: Passing `--api-key` in a prompt places the key in the chat transcript and local agent logs. In Codex (personal edition) and Team edition, resuming the install conversation after restart also saves that transcript to your own OpenViking account (relying on server-side privacy masking during memory extraction). To avoid putting your key in chat at all, run `curl -fsSL https://openviking.ai/install | bash` directly in a terminal (on Windows, `irm https://openviking.ai/install.ps1 | iex` in PowerShell), then use the prompt in [Already Installed](#already-installed).
 
 ### Already Installed
 

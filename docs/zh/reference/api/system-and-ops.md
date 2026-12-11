@@ -134,7 +134,7 @@ fmt.Println(healthy)
 无参数。
 
 **检查项说明**:
-- `agfs`: 包含文件系统访问和主备同步状态的嵌套检查结果
+- `agfs`: 包含文件系统访问状态的嵌套检查结果
 - `vectordb`: 向量数据库是否健康
 - `api_key_manager`: API Key 管理器是否已加载
 - `embedding`: 启动时 Embedding provider 是否已初始化；不发起模型请求
@@ -158,7 +158,7 @@ curl -X GET http://localhost:1933/ready
 {
   "status": "ready",
   "checks": {
-    "agfs": {"status": "ok", "checks": {"filesystem": "ok", "multiwrite_sync": "not_supported"}},
+    "agfs": {"status": "ok", "checks": {"filesystem": "ok"}},
     "vectordb": "ok",
     "api_key_manager": "ok",
     "embedding": "ok",

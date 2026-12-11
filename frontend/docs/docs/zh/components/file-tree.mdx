@@ -48,7 +48,7 @@ import '@openviking/react/components/file-tree/style.css';
 | selectedIds             | 受控多选行 id，优先于 selectedId                                                          | `readonly string[]`                                    | -                           |
 | renderRowLeading        | 展开箭头与图标之间的内容                                                                  | `(row: FileTreeEntryRow) => ReactNode`                 | -                           |
 | rootOrder               | 根目录顺序，`'context'` 按 `user`、`session`、`agent`、`resources` 排列，其他目录在后     | `'input' \| 'context'`                                 | `'input'`                   |
-| rowTrailingPosition     | 行尾插槽的位置，吸附可视区域右侧或随完整行横向滚动                                        | `'row-end' \| 'viewport-end'`                          | `'viewport-end'`            |
+| rowTrailingPosition     | 行尾插槽的位置及长名称的横向滚动方式                                                      | `'row-end' \| 'viewport-end' \| 'viewport-end-scroll'` | `'viewport-end'`            |
 | isReady                 | 首次加载是否完成，为 `false` 时显示 `loadingFallback` 而不是行                            | `boolean`                                              | `true`                      |
 | loadingFallback         | 首次加载期间显示的内容，省略时显示 `labels.loading`                                       | `ReactNode`                                            | -                           |
 | errorFallback           | 整树加载失败时显示的内容，通常包含标题和重试入口，省略时显示错误行的 `message`            | `ReactNode`                                            | -                           |
@@ -341,6 +341,7 @@ treeRef.current?.scrollToRow('resources', { block: 'center' });
 - 树的根元素高度为 `100%`，内容在树内部滚动，需要给外层容器设置高度。
 - 面板和行尾吸附区域共用 `--ov-ui-color-bg-1`，浅色、深色底色自动保持一致；悬停和选中时，吸附区域跟随整行背景。
 - 默认行宽跟随可视区域，长名称在行尾图标前省略，悬停展示全文。`rowTrailingPosition="row-end"` 时名称完整显示，容器横向滚动。
+- `rowTrailingPosition="viewport-end-scroll"` 时，长名称可横向滚动，行尾插槽固定在树的可视区右侧。文字延伸到固定区下方时，交界处渐隐。
 - 说明文字最宽 200px，超出省略，避免长说明撑宽整行。
 - Chromium 浏览器在各平台使用统一的滚动条样式：内容溢出时占用 12px 空间，滑块宽 8px，颜色采用 macOS 原生滚动条的浅色与暗色配色。悬停滚动条时显示轨道和边线，滑块在浅色下悬停加深、暗色下悬停变亮。
 - `rowTrailingPosition` 默认为 `'viewport-end'`，`renderRowTrailing` 的内容在横向滚动时吸附可视区域右侧；设置为 `'row-end'` 时，它位于完整行末尾，跟在层级等标记之后并随内容滚动。

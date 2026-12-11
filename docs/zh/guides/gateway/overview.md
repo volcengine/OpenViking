@@ -119,15 +119,25 @@ OpenViking 也提供原生 [Agent 插件](../agents/overview.md)（Claude Code�
 | --- | --- | --- |
 | 适用范围 | 共享代理，支持所有可改 Base URL 和 API Key 的客户端（聊天应用、SDK、编程 Agent）；不支持 Cursor/TRAE。 | 安装在单个 Agent 内，支持 Cursor/TRAE 及厂商订阅登录。 |
 | 模型凭据 | 需要服务商 API Key（或借助 CLIProxyAPI 代理 Codex 的 ChatGPT 订阅）。 | 保留 Agent 原生登录方式，含订阅账号。 |
+| 召回、缓存与压缩 | 每条新用户消息召回记忆、资源与技能（默认超时 2 秒），逐字节回填以保持提示词缓存，并为任意客户端自动压缩长对话。 | 共享 flow 插件带上会话 ID 召回已存上下文、资源摘要与技能；OpenClaw 在 `before_prompt_build` 附加上下文（重建本轮提示词时复用）并使用宿主原生压缩；pi 可选择用 OpenViking 摘要替换 Agent 摘要。 |
 | 工具与权限 | 网关代为执行 `openviking_*` 工具并展示单行提示，不经客户端逐次审批。 | 由 Agent 执行，展示完整参数/结果并走 Agent 权限确认。 |
-| 项目隔离 | 看不到本地工作目录，需用不同 OpenViking 用户/密钥隔离项目。 | 自动按当前代码仓库标记记忆。 |
+| 项目隔离 | 看不到本地工作目录，需用不同 OpenViking 用户/密钥隔离项目。 | 编码宿主插件按当前仓库标记上下文；OpenClaw 与 Hermes 使用对话身份；magpie 可使用客户端目录。 |
 | 团队运维 | 在 Studio 集中管理上游、配置和个人密钥；模型链路多一跳。 | 每台机器分别安装升级；模型调用不依赖 OpenViking 可用性。 |
 
 客户端无插件、需要集中团队管理或补齐压缩与记忆工具时选**网关**；需要订阅登录（如 Claude Code 订阅）、Cursor/TRAE、自动仓库标记或工具逐次确认时选**插件**。
 
 ### 两者同时使用时 {#when-both-are-in-use}
 
-一旦请求包含插件注入块（`<openviking-context>`、`<relevant-memories>`、`<memory-context>`、`<relevant-memory>`）或 `X-OpenViking-Plugin` 请求头，网关会在该对话自动退让（直通转发）——仅转发请求，不再召回、保存或提供工具，避免重复处理；请求日志会标为**检测到 OpenViking 插件**。仅接入 OpenViking MCP（未装插件）的客户端仍享受网关召回与保存，网关只隐藏重复工具。
+请求中出现 OpenViking 插件信号时，网关会在该段对话自动退让——停止补充上下文、保存轮次和提供网关工具，仅做透传转发。网关识别以下两类信号：
+
+- 插件上下文块，如共享 flow 宿主（含当前 OpenClaw 和 Hermes）使用的 `<openviking-context>`，以及旧版 `<relevant-memories>`、`<memory-context>`、`<relevant-memory>`；
+- 插件或应用作者显式发送的 `X-OpenViking-Plugin` 请求头。
+
+判断对整段对话有效（重新使用网关上下文需不带插件开启新对话），Studio 请求日志会标为**检测到 OpenViking 插件**。仅接入 OpenViking MCP 工具不会触发整段退让：网关继续召回和保存，仅隐藏自身重复工具（日志显示**未提供：客户端已接入 OpenViking 工具**）。
+
+[magpie 插件](../agents/plugin-development.md) 同样区分原生插件与仅 MCP 客户端：原生插件上下文块或配置的 `nativeAgents` 名单会让 magpie 在整段会话停止召回和采集，仅工具名不会。Magpie 不向插件暴露请求头（无法使用 `X-OpenViking-Plugin`），并忽略自身注入块和代码引用中的标签。由于 magpie 工具列表在插件加载时固定、无法按 Agent 自动隐藏，当某个 Agent 同时有原生 OpenViking 插件或 MCP 连接时，请在 **Magpie Library** 中为其关闭重复工具（仅 MCP 客户端仍可使用 magpie 的召回和采集）。
+
+网关与 magpie 在原生插件尚未注入首个上下文块之前存在识别空窗（例如新用户画像与召回均为空时），两边可能同时采集最初的轮次。向网关发送 `X-OpenViking-Plugin` 或在 magpie 中配置 `nativeAgents` 可避免依赖首个上下文块。
 
 ## 快速上手 {#quickstart}
 
@@ -187,6 +197,8 @@ curl -s "$GATEWAY_URL/v1/chat/completions" \
 | `management.sqlite3`（或 Redis management） | 上游、上下文配置、网关密钥（仅存哈希和短前缀）、存储型请求日志、Responses 路由映射。 | 包含上游 API Key、额外请求头和绑定的 OpenViking API Key。 |
 | `kernel.sqlite3`（或 Redis kernel） | 对话回放状态：逐字保存的召回记忆原文、OpenViking 工具调用与结果记录、压缩摘要、恢复的推理内容、保存进度游标、Peer 哈希及空闲提交到期时间与密钥记录 ID（不存原始密钥和待保存对话文本）。 | 包含逐字召回记忆原文，用于精确回放。 |
 
+默认由网关执行[空闲提交](studio-management.md#save-conversations)，提交时按对话状态中记录的 ID 从对应密钥记录取出 OpenViking API Key（若密钥已吊销或记录已过期则放弃提交）。开启 `openviking_auto_commit: true` 后网关不再执行空闲提交，因此直接使用的 OpenViking API Key 记录**不保存密钥**，请求仅在内存中使用本次出示的密钥。
+
 请开启 [OpenViking 加密](operations.md#encryption)保护 SQLite 或 Redis 中存储的凭据与状态（使用 Redis 时还应开启 TLS 与 ACL，因索引成员包含原始标识）。
 
 ### 请求日志、服务商可见范围与访问控制 {#access-and-logs}
@@ -207,11 +219,12 @@ SQLite 每小时清理过期数据，Redis 依靠键 TTL 过期：
 
 | 数据 | 默认保留期 | 配置字段 |
 | --- | --- | --- |
-| 对话状态与缓存的 OpenViking 密钥记录 | 1 天（86,400 秒） | `session_ttl_seconds`（须大于**空闲提交时间**） |
+| 对话状态 | 最后一次使用后 1 天（86,400 秒） | `session_ttl_seconds`（须大于**空闲提交时间**） |
+| OpenViking 密钥记录及其用户记录 | 1 天，密钥使用期间自动续期 | `session_ttl_seconds` |
 | 存储型请求日志 | 30 天（Redis 每账号上限 `request_log_limit`，默认 10,000 条） | `log_retention_days` |
 | Responses 上游路由映射 | 30 天 | `response_ttl_seconds` |
 
-若 `storage.kernel: redis` 发生驱逐，回放会出现一次缓存未命中；保存进度丢失会导致下一轮把完整历史重新写入新会话。
+OpenViking 密钥记录在使用期间剩余时间不足 `session_ttl_seconds` 一半时自动续期（过期或被 Redis `volatile-lru` 驱逐后，下次请求重新验证并重建记录）。开启 `openviking_auto_commit: true` 时记录不存密钥；先前存有密钥的记录会在下次续期时去掉密钥，不再续期的则随记录过期。若 `storage.kernel: redis` 发生驱逐，回放会出现一次缓存未命中；保存进度丢失会导致下一轮把完整历史重新写入新会话。
 
 吊销密钥**不会**删除用户数据。删除网关数据（不影响已存入 OpenViking 的记忆与会话）：
 

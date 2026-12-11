@@ -14,7 +14,7 @@ OpenViking 管理 Compile 配置、执行任务、快照和恢复。配置的 Ag
 
 ### Compile 配置与执行
 
-`compile_name` 由调用者提供，标识持久配置及其成功增量基线。名称由汉字、ASCII 字母、数字、下划线或连字符组成，纯 ASCII 名称最多 64 个字符，含汉字的名称总长最多 32 个字符，首字符不能是连字符，区分大小写，在同一账号的同一用户内唯一；不同用户或不同账号可以使用相同名称。空白字符直接拒绝，不会自动去除。`task_id` 标识一次已受理的执行，使用 `cmp_` 前缀。同一个配置可以多次执行；多个配置可以指向同一个 `to`，各自维护独立基线和历史。
+`compile_name` 由调用者提供，标识持久配置及其成功增量基线。名称由汉字、ASCII 字母、数字、下划线或连字符组成，纯 ASCII 名称最多 64 个字符，含汉字的名称总长最多 32 个字符，首字符不能是连字符，区分大小写，在同一账号的同一用户内唯一；不同用户或不同账号可以使用相同名称。普通空格和全角空格会转换为下划线；换行、制表符等其他空白字符直接拒绝。`task_id` 标识一次已受理的执行，使用 `cmp_` 前缀。同一个配置可以多次执行；多个配置可以指向同一个 `to`，各自维护独立基线和历史。
 
 普通 Compile 在创建或更新配置、手动或定时提交新执行时，统一校验规范化后的目录 URI：
 
@@ -32,7 +32,7 @@ POST /api/v1/compile/create
 
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| `compile_name` | string | 是 | 调用者指定的配置名称，原样返回 |
+| `compile_name` | string | 是 | 调用者指定的配置名称；空格会转换为下划线，返回规范化后的名称 |
 | `from` | string[] | 是 | 1 至 100 个来源目录，按 URI 解析后去重计数 |
 | `to` | string | 是 | 调用者可写、与来源不重叠的输出目录 |
 | `skill` | string | 是 | 可读的 Skill 目录或其 `SKILL.md` URI |
@@ -506,6 +506,22 @@ curl -N -X POST http://localhost:1933/bot/v1/chat/stream \
   -H "X-API-Key: your-key" \
   -d '{"message":"分析当前知识库"}'
 ```
+
+**SSE 响应示例**
+
+每条消息使用 `data: <json>` 格式，响应头 `X-VikingBot-Session-ID` 包含本次会话 ID。
+
+```text
+data: {"event":"reasoning_delta","data":"正在检查知识库…","timestamp":"2026-07-24T09:00:00"}
+
+data: {"event":"content_delta","data":"当前知识库包含","timestamp":"2026-07-24T09:00:01"}
+
+data: {"event":"response","data":{"content":"当前知识库包含……","response_id":"response-id"},"timestamp":"2026-07-24T09:00:02"}
+```
+
+`event` 可能为 `reasoning`、`reasoning_delta`、`tool_call`、`tool_result`、`content_delta`、`iteration` 或 `response`。
+
+`tool_call_id` 是 `tool_call` 和 `tool_result` 事件的可选顶层字段。该字段存在时，调用与结果使用同一个 VikingBot 已有的工具调用 ID。客户端可在同一轮 `iteration` 内按 ID 配对。ID 在不同轮次间可能重复，例如模型接口未返回 ID 时，VikingBot 会按该轮响应中的工具下标补值。`data` 仍为字符串。`/bot/v1/chat/channel/stream` 也遵循此约定。
 
 ### feedback()
 

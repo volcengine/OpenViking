@@ -8,9 +8,9 @@ description: 将 OpenViking 接入 OpenClaw、Hermes Agent、pi、LangChain / La
 
 ## OpenClaw {#openclaw}
 
-> **替代方案**：也可免装插件直接通过 [OpenViking 网关](../gateway/overview.md) 接入 OpenClaw——关闭下方插件，将模型 Base URL 指向网关并替换为网关密钥（上游需使用服务商 API Key，不支持订阅登录）。配置见[连接客户端](../gateway/connect-clients.md)。
+> **替代方案**：也可免装插件直接通过 [OpenViking 网关](../gateway/overview.md) 接入 OpenClaw——关闭下方插件，将模型 Base URL 指向网关并替换为网关密钥，由网关召回上下文并保存对话（上游需自带服务商 API Key，不支持订阅登录）。配置见[连接客户端](../gateway/connect-clients.md)。
 
-源码：[`examples/openclaw-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin)。要求 Node.js >= 22、OpenClaw >= 2026.5.27，以及运行中的 OpenViking 服务（见[自建部署](../../operate/deployment/self-hosted.md)）。
+源码：[`examples/openclaw-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin)。要求 Node.js >= 22、OpenClaw >= 2026.8.1，以及运行中的 OpenViking 服务（见[自建部署](../../operate/deployment/self-hosted.md)）。
 
 ### 安装与验证
 
@@ -29,9 +29,7 @@ openclaw openviking setup --base-url https://openviking.example.com --api-key sk
 openclaw gateway restart
 ```
 
-ClawHub 不可用时可使用 npm 安装助手：`npm install -g openclaw-openviking-setup-helper && ov-install --base-url https://openviking.example.com`（支持 `--workdir`、`--plugin-version`、`--api-key`、`--peer-role`、`--uninstall`，完整参数见 [INSTALL.md](https://github.com/volcengine/OpenViking/blob/main/examples/openclaw-plugin/INSTALL.md)）。
-
-验证插件注册、服务连通性与 `contextEngine` 接管状态：
+验证插件注册、服务连通性与 `contextEngine` 槽位状态：
 
 ```bash
 openclaw openviking status --json
@@ -40,31 +38,35 @@ openclaw config get plugins.slots.contextEngine   # 预期输出：openviking
 
 卸载脚本见 [`uninstall-openclaw-plugin.sh`](https://github.com/volcengine/OpenViking/blob/main/examples/openclaw-plugin/upgrade_scripts/uninstall-openclaw-plugin.sh)。
 
-### 记忆作用域（`peer_role`）与上下文引擎
+### 上下文归属（`peer_role`）、共享流程与工具
 
-在初始化时通过 `--peer-role`（或 `plugins.entries.openviking.config`）选择作用域：
+`peer_role` 用于在同一已认证 OpenViking 用户内组织上下文（并非不同用户之间的授权边界）。在初始化时通过 `--peer-role`（或 `plugins.entries.openviking.config`）配置：
 
-| `peer_role` | 记忆路径 | 适用场景 |
+| `peer_role` | 上下文路径 | 行为 |
 |---|---|---|
-| `none`（默认） | `viking://user/<user_id>/memories/...` | 同一 OpenViking 用户下的对话共享用户级记忆 |
-| `assistant` | `viking://user/<user_id>/peers/<assistant_id>/memories/...` | 人类作为 OpenViking 用户，按助手（`main`、`research` 等）隔离 peer 记忆 |
-| `sender` | `viking://user/<user_id>/peers/<sender_id>/memories/...` | Agent 作为 OpenViking 用户，按人类发送者隔离 peer 记忆（旧值 `person` 等同 `sender`） |
+| `sender`（默认） | `viking://user/<user_id>/peers/<sender_id>/memories/...` | 用户消息（含主人）带发送者 peer，助手和工具消息不带；召回与工具使用当前发送者身份。不同渠道的发送者 ID 保持分离，召回始终包含用户共享根目录。 |
+| `assistant` | `viking://user/<user_id>/peers/<assistant_id>/memories/...` | 助手消息与自动召回使用 agent peer。OpenClaw 的连接解析器不提供 agent ID，因此 MCP 工具不带 agent peer。 |
+| `none` | `viking://user/<user_id>/memories/...` | 不附加 peer；升级保留显式配置的 `none`。 |
 
-关键运行机制：
+旧值 `person` 仍作为 `sender` 的别名兼容；`peer_prefix` 仅在 `peer_role` 为 `assistant` 时生效（sender 的 peer ID 不加前缀）；切换归属不会搬迁已有上下文。
 
-- **上下文组装（`assemble()`）**：用 `latest_archive_overview` 构造 `[Session History Summary]` 并拼接活跃消息，将 Session Context Guide 和用户画像放入 `systemPromptAddition`。若具备 `plugins.entries.openviking.hooks.allowConversationAccess` 授权（`setup` 自动写入），`before_prompt_build` 每轮以 `prependContext` 召回一次，保持提示词前缀缓存稳定；未授权时则附加到 `systemPromptAddition`。服务不可用时回退至客户端原生消息。
-- **捕获与压缩**：`ingest()` / `ingestBatch()` 为空操作；完整轮次由 `afterTurn`（OpenClaw >= 2026.9.3 同时支持 `commitTurn`）捕获。`pending_tokens >= tokenBudget * commitTokenThresholdRatio`（默认 `0.5`，保留最近 `10` 条消息）时触发异步提交。`ownsCompaction: true` 接管压缩，`compact()` 以 `wait=true` 且保留数 `0` 提交并返回归档概览。会话提交不同于资源[快照提交](../features/snapshots.md)。
-- **常用配置**（`plugins.entries.openviking.config`）：`baseUrl`（默认 `http://127.0.0.1:1933`）、`apiKey`、`peer_role`（`none`）、`peer_prefix`、`autoRecallTimeoutMs`（默认 `5000`，范围 `1000–300000`）。旧版 `agentExperience` 字段仅为兼容保留，当前组装路径不消费它们，统一走 `searchContext` 与通用召回参数。
+OpenClaw 现已运行**共享 OpenViking 流程**，对话历史与压缩继续由 OpenClaw 原生管理：
+
+- **自动召回与采集**：`before_prompt_build` 通过 `prependContext` 注入 `<openviking-context>`（首次提问包含用户画像与目录，某个 peer 首次出现时补充其画像；本轮重试复用同一块，压缩后可重新注入画像）。自动召回依赖 `plugins.entries.openviking.hooks.allowConversationAccess`（由 `setup` 写入，`assemble()` 不再提供回退路径）。受支持的宿主通过 `commitTurn` 投递已结束轮次（独立 runner 仍可用 `afterTurn`），仅在服务端接收或持久化入队后确认，否则留在 OpenClaw 的 outbox 中重试（投递为至少一次，确认丢失可能导致重复，即便轮次 ID 稳定）；独立 runner 的 `afterTurn` 写入进入插件离线队列并在会话开始时重放。
+- **提交与 `contextEngine` 槽位**：会话中按服务端 token 与空闲策略提交（空闲提交需服务端开启 `memory.session_auto_commit.enabled=true`），插件也在压缩前、重置与会话结束时提交。插件保留 `contextEngine` 槽位仅用于接收可靠轮次投递——`assemble()` 原样透传宿主消息，`compact()` 委托 OpenClaw 执行（已保存的会话历史通过 `openviking__session_history` 读取）。
+- **工具**：直连服务端 `/mcp`（如 `openviking__search`、`openviking__read`、`openviking__remember`、`openviking__add_skill`、`openviking__session_history`，含写入与删除工具；通过 OpenClaw 的 `tools.deny` 或 `mcp.servers.openviking.toolFilter` 裁剪）。仅在 OpenClaw 提供带发送者 ID 的请求者时可用——定时任务、心跳、无发送者的子代理以及 CLI 后端没有 OpenViking MCP 工具（自动召回与采集仍按生命周期配置运行）。`add_resource` 的客户端本地文件/目录打包已移除，请改用远程 URL 或服务端上传流程。
+- **常用配置**（`plugins.entries.openviking.config`）：`baseUrl`（默认 `http://127.0.0.1:1933`）、`apiKey`、`peer_role`（默认 `sender`）、`peer_prefix`（仅 `assistant` 生效）、`autoRecallTimeoutMs`（默认 `15000`，范围 `1000–300000`）。
+- **升级说明**：更新插件前先升级到 **OpenClaw 2026.8.1+**。新装和未设置的 `peer_role` 默认变为 `sender`（显式 `none` 不变）。请将提示词与 skill 中的旧工具名改为服务端 MCP 名称（`openviking__*`）；旧原生工具及 `/add-resource`、`/add-skill`、`/ov-search`、`/ov-recall-trace`、`/ov-query-config`、`ov_recall_trace` 与 `/api/openviking/recall-traces*` 已删除。`contextManagementMode=openviking` 仍可解析但按原生历史与压缩运行并给出迁移提示；已退役键（`commitTokenThresholdRatio`、`commitRetentionMode`、`commitKeepRecentCount`、`enabledTools`、`disabledTools`、`enableAddResourceTool`、`recallTargetTypes`、`recallResources`、`recallMaxInjectedChars`、`ingestReplyAssist*`、`agentExperience`、`traceRecall*`、`runtimeQueryConfigPath`、`targetUri`、`logFindRequests`）保留解析并提示（排查改用 `debug` 日志）。解析器会接管已有同名 `mcp.servers.openviking`。已有会话 ID 与 outbox 中待投递轮次保持兼容。
 
 ## Hermes {#hermes}
 
-> **替代方案**：同样推荐通过 [OpenViking 网关](../gateway/overview.md)免插件接入 Hermes，配置见[连接客户端](../gateway/connect-clients.md)。
+> **替代方案**：同样推荐通过 [OpenViking 网关](../gateway/overview.md)免插件接入 Hermes，由网关召回上下文并保存对话，配置见[连接客户端](../gateway/connect-clients.md)。
 
-为 [Hermes Agent](https://hermes-agent.nousresearch.com/) 接入 OpenViking 长期记忆。
+为 [Hermes Agent](https://hermes-agent.nousresearch.com/) 接入 OpenViking 持久上下文。
 
 ### 安装与配置
 
-在目标 Hermes profile 中执行（若当前 Hermes 版本仍内置 OpenViking 记忆提供方（provider），可跳过 `hermes plugins install`，内置副本不含 Quick Local）：
+在目标 Hermes profile 中执行，并在安装提示时接受 Python 与 Node.js 两项依赖安装（若当前 Hermes 版本仍内置 OpenViking 提供方，可跳过 `hermes plugins install`，但内置副本不含 Quick Local 及下方 3.0 共享流程能力）：
 
 ```bash
 hermes plugins install openviking --enable
@@ -74,20 +76,26 @@ hermes
 
 配置向导包含两步选择：
 
-1. **记忆模式**：**Personal Agent** 召回公共记忆与当前发送者记忆；**Shared Agent** 在群组/话题内共享对话历史并召回同一 OpenViking 用户下所有发送者的记忆。
+1. **上下文模式**：**Personal Agent** 召回共享上下文与当前发送者的上下文；**Shared Agent** 在群组/话题内共享对话历史并召回同一 OpenViking 用户下所有发送者的上下文（会要求确认）。
 2. **服务连接**：
-   - **OpenViking Managed Service**：选择 **Volcengine** 或 **BytePlus** 并填入 API Key（见[云服务商接入](../../operate/deployment/cloud-providers.md)；旧版插件连 BytePlus 需选 **Custom**）。
-   - **Custom**：填写自建服务地址与凭据，或关联已有 `ovcli.conf`。
-   - **Quick Local**：在本地部署 OpenViking 服务与 embedding 模型，复用受支持的 Hermes LLM 做记忆抽取；Hermes 退出后本地服务继续运行。
+   - **OpenViking Managed Service**：选择 **Volcengine** 或 **BytePlus** 并填入 API Key（见[云服务商接入](../../operate/deployment/cloud-providers.md)；旧版插件连 Volcengine 使用 **OpenViking Service (VolcEngine Cloud)**，连 BytePlus 选 **Custom**）。
+   - **Custom**：填写自建服务地址与凭据，或复用已保存的 `ovcli.conf`。
+   - **Quick Local**：在本地部署 OpenViking 服务与 embedding 模型，复用受支持的 Hermes LLM 抽取上下文；Hermes 退出后服务继续运行，并将专用 `OPENVIKING_QUICK_LOCAL_API_KEY` 写入 profile `.env`。
 
-外部插件默认在待提交内容达 20,000 tokens、会话结束或切换会话时提交。状态检查与更新：
+向导还会在 profile 的 `config.yaml` 中写入 HTTP MCP 连接 `mcp_servers.openviking`（覆盖已有同名条目前会询问；API Key 通过 profile `.env` 引用而不以明文写入 YAML）。自动召回与采集由与插件同版本的 Node.js 桥接包 `@openviking/hermes-plugin` 执行，由安装/向导步骤安装、运行时不自动下载；缺失时插件提示一次并跳过自动操作，HTTP MCP 工具仍可正常使用。
 
-```bash
-hermes memory status              # 输出 available 仅代表已配置，不代表服务健康
-hermes plugins update openviking  # 更新后重启 Hermes 或 gateway
-```
+### 共享流程、工具与 3.0 迁移
 
-Quick Local 服务控制与支持模型见 [Hermes OpenViking 插件指南](https://hermes-agent.nousresearch.com/docs/plugins/openviking)。
+- **自动上下文与身份**：`prefetch` 在模型调用前注入 `<openviking-context>`（首次提问包含用户画像，某个发送者首次出现时补充其 peer 画像），`sync_turn` 采集本轮。Hermes 继续管理对话历史与压缩，插件同步镜像 Hermes 原生上下文的新增、替换与删除。聊天平台用户消息以 `<平台>.<发送者>` 作为 peer，助手消息使用配置的 agent peer，CLI 轮次不带 peer（`recall_scope: peer` 召回共享与当前发送者上下文；`shared` 或未设置时跨 peer 检索）。
+- **提交、离线队列与非主上下文**：服务端默认在 **20,000 待提交 token** 及空闲策略（需开启 `memory.session_auto_commit.enabled=true`）时提交；插件也在压缩前和会话结束时主动提交（重置、分支与恢复会结束旧会话）。可重试写入进入 `$HERMES_HOME/openviking/` 下按 profile 隔离的离线队列（至少一次投递）。定时任务、子代理与 flush 上下文可召回并使用 MCP 工具（含写入），但跳过自动采集、提交与原生上下文镜像。
+- **工具与 Quick Local**：服务端经 HTTP MCP 提供完整工具集（`mcp__openviking__search`、`mcp__openviking__remember`、`mcp__openviking__add_skill`、`mcp__openviking__session_history` 等），各平台工具调用使用配置的 agent peer；旧客户端删除限制与本地文件/目录打包已移除。Quick Local 启动期间的写入会排队至下次会话重放；若 CLI 在服务就绪前启动导致无工具，请运行 `/reload-mcp`；本地端口变化时需重跑向导更新 MCP URL。支持模型与服务控制见 [Hermes OpenViking 插件指南](https://hermes-agent.nousresearch.com/docs/plugins/openviking)。
+- **状态检查与升级迁移至 3.0**：
+  ```bash
+  hermes memory status              # 输出 available 仅代表已配置，不代表服务健康
+  hermes plugins update openviking
+  hermes memory setup openviking    # 升级至 3.0 后务必重跑一次向导（含 Quick Local）
+  ```
+  **升级后必须重跑一次向导**（含 Quick Local）以创建 `mcp_servers.openviking`，随后重启 Hermes 或 gateway；否则插件无可用工具并会在上下文中提示运行向导。请将提示词与 skill 中的 `viking_*` 工具名改为 `mcp__openviking__*`。自动采集现已包含插件自身工具调用与结果，提交阈值改由服务端执行。`recall_full_read_limit`、`recall_resources`、`recall_request_timeout_seconds`、`recall_max_injected_chars` 与旧叶子加分已退役；自动召回覆盖 events、entities、preferences、experiences、resources 和 skills（case 与 trajectory 记忆不再自动注入，仍可通过 `search` 检索）。未设置的 `recall_scope` 现等同于 `shared`；旧待提交标记会在迁移版本中按连接恢复一次后清理。
 
 ## pi {#pi}
 
@@ -97,9 +105,19 @@ Quick Local 服务控制与支持模型见 [Hermes OpenViking 插件指南](http
 
 通过统一安装器安装到 pi 自动发现目录 `~/.pi/agent/extensions/openviking` 并配置 `~/.openviking/ovcli.conf`（切勿对该路径再执行 `pi install`，否则扩展会加载两次）：
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
+
+:::
 
 从源码手动安装时，先运行 `node examples/memory-plugin-shared/sync.mjs` 生成 `shared/`，复制到 `~/.pi/agent/extensions/openviking/` 后执行 `npm ci --prefix ~/.pi/agent/extensions/openviking --omit=dev --ignore-scripts`。`ovcli.conf` 中 `plugin.pi` 覆盖共享 `plugin` 键。
 
@@ -110,7 +128,7 @@ curl -fsSL https://openviking.ai/install | bash
 - **原生 MCP 工具**：将 `/mcp` `tools/list` 返回的全部工具以 `openviking_` 前缀注册为原生工具（0.3.x 从 `viking_*` 更名且无别名过渡，请更新 `--tools` / `--exclude-tools`）。`mcpEnabled: false` 关闭工具与内置 skill 但保留召回捕获；单次工具调用超时 15 秒（`OPENVIKING_TIMEOUT_MS`）。
 - **事件与 URI 防护**：`turn_end` 捕获，`session_before_compact` 与 `session_shutdown`（3 秒预算）提交。拦截 `read`/`grep`/`find`/`ls`/`write`/`edit` 对 `viking://` 的调用并对 `bash` 附带提示。支持 `bypassSessionPatterns`。
 - **压缩接管**（`takeoverEnabled` / `OPENVIKING_TAKEOVER`，默认关闭）：在 pi 的 `context` hook 中按 token 压力（约 30,000 tokens，保留最近 3 轮用户输入）将边界前历史替换为单条 `[OpenViking Session Context]` 归档概览（上限 3,000 tokens），兼顾提示词缓存；失败时自动降级，回退至 pi 完整历史或原生压缩。
-- **密钥封存**：要求 OpenViking 服务端 >= 0.5.7。开启 `sealSecrets`（`OPENVIKING_SEAL_SECRETS`，默认 `false`）可遮蔽用户输入与工具结果中的已知密钥；开启 `enrollToolSecrets`（`OPENVIKING_ENROLL_TOOL_SECRETS`，默认 `false`）同时登记工具结果中的新密钥。两项均禁止写入工作区配置文件，异常时阻断请求（Fail-Closed），且不覆盖系统提示词、skill/模板文本、召回块、压缩摘要与开启前历史。
+- **密钥封存**：要求 OpenViking 服务端 >= 0.5.7。开启 `sealSecrets`（`OPENVIKING_SEAL_SECRETS`，默认 `false`）可遮蔽用户输入与工具结果中的已知密钥；开启 `enrollToolSecrets`（`OPENVIKING_ENROLL_TOOL_SECRETS`，默认 `false`）同时登记工具结果中的新密钥。两项均禁止写入工作区配置文件，异常时采用异常拦截（Fail-Closed）策略，且不覆盖系统提示词、skill/模板文本、召回块、压缩摘要与开启前历史。
 
 ## LangChain / LangGraph {#langchain-langgraph}
 
@@ -201,8 +219,6 @@ recorder.close()
 - **可运行示例**：见 [`integrations/frameworks/langchain/examples/`](https://github.com/volcengine/OpenViking/tree/main/integrations/frameworks/langchain/examples)（含免模型凭据的内存演示 `quick_app.py` 与完整 `live_app.py`）。
 
 ## 社区插件 {#community-plugins}
-
-> **说明**：**ZCode**、**Kimi Code** 与 **Antigravity** 已由 OpenViking 官方维护并迁至[编程 Agent 集成](./coding-agents.md)（[ZCode](./coding-agents.md#zcode)、[Kimi Code](./coding-agents.md#kimicode)、[Antigravity](./coding-agents.md#antigravity)）。
 
 ### AstrBot 插件
 

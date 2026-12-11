@@ -125,7 +125,7 @@ RAGFS 提供 POSIX 风格接口并支持多种底层存储：
 
 ### 向量库后端与本地记录格式
 
-支持的向量后端包括 `local`（本地持久化）、`http`（远程服务）、`volcengine`（火山引擎 VikingDB）与 PostgreSQL `pgvector`（见[向量后端](../operate/storage/vector-backends.md)）。每条上下文记录包含 `id`、`uri`、`parent_uri`、`context_type`、`is_leaf`、`vector`、`sparse_vector`、`abstract`、`name`、`description`、`created_at` 与 `active_count`。
+支持的向量后端包括 `local`（本地持久化）、`http`（远程服务）、`volcengine`（支持中国大陆服务的火山引擎 VikingDB 与全球服务的 BytePlus VikingDB；连接 BytePlus 时需将 `console_host` 与 `data_host` 设置为 BytePlus 主机名）与 PostgreSQL `pgvector`（见[向量后端](../operate/storage/vector-backends.md)）。每条上下文记录包含 `id`、`uri`、`parent_uri`、`context_type`、`is_leaf`、`vector`、`sparse_vector`、`abstract`、`name`、`description`、`created_at` 与 `active_count`。
 
 **本地记录格式兼容性**：本地向量后端会将非向量字段打包为 JSON。当前写入的记录和 Delta 日志改用带 32 位长度前缀的 `text` 字段存储该 JSON，解除了原有 65,535 字节上限，不再截断内容。历史未分版本记录仍可直接读取，并在后续更新时按需升级，无需全库重写或重新计算向量（Embedding）。但该格式仅为**单向兼容**：旧版 OpenViking 无法读取新版记录，如需降级，必须恢复首次写入新格式之前的备份。
 

@@ -33,6 +33,10 @@ if [[ "$REBUILD" == "false" ]]; then
   echo "删除旧插件目录..."
   rm -rf "$OPENCLAW_PLUGIN_DIR"
 
+  # shared/ 不在 git 中，复制前先生成
+  echo "生成共享运行时副本..."
+  node "$OPENCLAW_PLUGIN_SOURCE/../memory-plugin-shared/sync.mjs"
+
   # 复制源文件到插件目录
   echo "复制源文件..."
   cp -r "$OPENCLAW_PLUGIN_SOURCE" "$OPENCLAW_PLUGIN_DIR"

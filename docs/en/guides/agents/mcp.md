@@ -6,6 +6,8 @@ description: Connect Streamable HTTP or OAuth 2.1 MCP clients to OpenViking's /m
 
 OpenViking Server includes a built-in [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) Streamable HTTP endpoint at `http://<server>:1933/mcp`, sharing the same process and port as the REST API. Clients that only support stdio can use the proxy in the [Agent Plugins 1.0 package](./plugin-development.md#agent-plugins).
 
+The endpoint supports MCP `2026-07-28` and the legacy `2024-11-05`, `2025-03-26`, `2025-06-18`, and `2025-11-25` revisions through Python SDK v2. Legacy clients keep using the initialization handshake; `2026-07-28` requests are stateless and do not require it.
+
 > **Connecting an external MCP server into OpenViking?** See [Live Context](../features/live-context.md) for `ov mcps`, the Tool Catalog, and Context as Code.
 
 ## Prerequisites and Authentication
@@ -16,6 +18,12 @@ You need a running OpenViking server (see [Quickstart](../../getting-started/qui
 - `X-Api-Key: <your-key>`
 
 Only `dev` mode disables authentication; binding to `localhost` alone does not. Remote connectors such as Claude.ai, Claude Desktop, and ChatGPT can use OpenViking's native OAuth 2.1 flow. See [Authentication](../../operate/security/authentication.md).
+
+### Forwarding Peer to Upstream MCP Servers
+
+Clients can identify the current interaction partner with the request header `X-OpenViking-Actor-Peer: alice`. When executing a registered MCP tool, OpenViking sends the Peer from the request context to the upstream MCP server as the same HTTP header; tool calls triggered by live context reads follow the same rule. This overrides any case-insensitive matching header in the registration configuration, and the header is omitted when the request has no Peer.
+
+Peer does not change the authenticated OpenViking user and is not automatically inferred from session messages. If the upstream MCP server uses this header for authorization, a trusted Bot backend should set the Peer from the actual caller, and the upstream server should authenticate OpenViking's service identity.
 
 ## Client Configuration
 
@@ -123,7 +131,7 @@ The connected server's `tools/list` response is authoritative. On commercial Vik
 | `find` | Fast semantic search without session context. `context_type="skill"` alone returns one package-level hit pointing to `SKILL.md` across user and account (`viking://agent/skills`) skills | `query`, `target_uri`, `limit`, `min_score`, `level`, `context_type`, `tags` (`k=v`), `read_content`, `events_time_decay_protection` |
 | `search` | Deep semantic search. `mode="context"` assembles injection-ready context (replaces `recall`); `list` mode also merges skill packages after `limit` | `query`, `mode` (`list`/`context`), `target_uri` (list), `session_id`, `limit`, `min_score`, `level` (list), `context_type`, `tags`, `events_time_decay_protection`, plus context-mode `quotas`, `purpose`, `max_tokens`, `detail` / `detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, `other_peer_penalty` / `other_peer_penalties`, `rewrite` (`off`/`auto`) |
 | `rule_search` | Retrieve active Rules for a concrete task context (caller still evaluates `applies_when` and `exception`) | `task_context`, `rule_probability_threshold` (default `0.65`) |
-| `read` | Read one or more `viking://` URIs. Returns native MCP image blocks (PNG/JPEG/GIF/WebP) and audio blocks (WAV/MP3/FLAC/OGG/M4A); use `download` for video or raw bytes | `uri` or `uris`, `offset`, `limit` (lines), `raw` |
+| `read` | Read one or more `viking://` URIs. Returns native MCP image blocks (PNG/JPEG/GIF/WebP) and audio blocks (WAV/MP3/FLAC/OGG/M4A); videos and other known binary file types (such as PDFs, Office documents, or archives) are rejected with a hint to use `download` or `ov get` | `uri` or `uris`, `offset`, `limit` (lines), `raw` |
 | `download` | Return a short-lived single-use `curl` URL for the original bytes of a single file (any type; directories unsupported) | `uri` |
 | `list` | List directory entries with available summaries (up to 256 chars) | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`, `tags`, `include_tags` |
 | `tree` | Indented recursive directory tree (use `list` for one level, `glob` for patterns) | `uri`, `level_limit` (3), `node_limit` (1000), `offset`, `limit`, `include_abstract`, `tags`, `include_tags` |
@@ -152,7 +160,7 @@ The connected server's `tools/list` response is authoritative. On commercial Vik
 **URI & ingestion notes:**
 - Use the home alias `viking://~` (expands to `viking://user/<current-user>`). Legacy uid-less paths like `viking://user/memories/...` are rejected; see [Viking URI](../../concepts/viking-uri.md).
 - `processing_mode="vectors_only"` skips VLM semantic generation (`.abstract.md` / `.overview.md`) and only vectorizes current files.
-- For Feishu/Lark user-token imports, pass `args.feishu_access_token` (one-time) plus `args.feishu_refresh_token` (and optional `feishu_app_id` / `feishu_app_secret`) for watches.
+- Feishu/Lark imports without `args.feishu_access_token` keep the app/tenant-token behavior and support watches. One-time user-token imports pass only `args.feishu_access_token`; user-token watches must also pass `args.feishu_refresh_token` and use server-side application credentials (the configured app must match the issuer of the user token).
 
 ## Key Tool Workflows
 
@@ -197,7 +205,7 @@ Reset inheritance with `{"acl_mode": "inherit", "entries": []}`. Failed calls re
 ### Local File Upload, Download, and `OPENVIKING_PUBLIC_BASE_URL`
 
 - **Single-step upload (`add_resource` / `add_skill`)**: Remote URLs (`http(s)://`, `git@`, `ssh://`, `git://`) ingest directly. Local file paths return a plain-prose upload instruction containing a `temp_upload` URL with a one-shot token (10-minute default TTL, no API key required). POST the file as `multipart/form-data` (`file` field) to that URL; ingestion starts automatically without calling `add_resource` again. Because the one-shot token is stored in-process, route the upload POST to the same worker in multi-worker setups.
-- **Original file download (`download`)**: Returns a `curl -fL -o <local path> <url>` command targeting `GET /api/v1/content/download` with a one-shot, identity- and file-bound token (access and role are re-checked on fetch). Ensure reverse proxies forward `/api/v1/*`, not just `/mcp`.
+- **Original file download (`download`)**: `read` returns text or native image/audio blocks for small media files, and rejects other known binary files (such as PDFs, Office documents, archives, or videos) with a download hint. To fetch the original bytes of any file, call `download`: it returns a `curl -fL -o <local path> <url>` command targeting `GET /api/v1/content/download` with a one-shot, identity- and file-bound token (access and role are re-checked on fetch). Ensure reverse proxies forward `/api/v1/*`, not just `/mcp`.
 - **Public base URL resolution**: Server resolves upload/download base URLs in order: (1) `OPENVIKING_PUBLIC_BASE_URL`, (2) `server.public_base_url` in `ov.conf`, (3) `X-Forwarded-Host` / `X-Forwarded-Proto`, (4) `Host` header, (5) listen address `http://{host}:{port}`. Always set `OPENVIKING_PUBLIC_BASE_URL` behind a reverse proxy, load balancer, or `0.0.0.0` bind:
 
 ```yaml

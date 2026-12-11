@@ -6,6 +6,8 @@ description: 将支持 Streamable HTTP 或 OAuth 2.1 的 MCP 客户端接入 Ope
 
 OpenViking Server 内置 [Model Context Protocol（MCP）](https://modelcontextprotocol.io/) Streamable HTTP 端点 `http://<server>:1933/mcp`，与 REST API 共享同一进程和端口。仅支持 stdio 的客户端可使用 [Agent Plugins 1.0 插件包](./plugin-development.md#agent-plugins)中的代理。
 
+该端点通过 Python SDK v2 支持 MCP `2026-07-28`，并兼容 `2024-11-05`、`2025-03-26`、`2025-06-18` 和 `2025-11-25`。旧客户端继续使用初始化握手；`2026-07-28` 请求无状态，不需要初始化握手。
+
 > **需要把外部 MCP Server 接入 OpenViking？** 请参阅[实时上下文（Live Context）](../features/live-context.md)了解 `ov mcps`、工具目录与 Context as Code。
 
 ## 前置条件与认证
@@ -16,6 +18,12 @@ OpenViking Server 内置 [Model Context Protocol（MCP）](https://modelcontextp
 - `X-Api-Key: <your-key>`
 
 只有 `dev` 模式会关闭认证，仅绑定 `localhost` 不会跳过鉴权。Claude.ai、Claude Desktop 与 ChatGPT 等远程连接器可使用 OpenViking 原生 OAuth 2.1 授权流程。详见[身份认证](../../operate/security/authentication.md)。
+
+### 向上游 MCP 传递 Peer
+
+客户端可通过请求头 `X-OpenViking-Actor-Peer: alice` 指定当前交互对象。执行已注册的 MCP 工具时，OpenViking 会将请求上下文中的 Peer 作为同名 HTTP Header 发送给上游 MCP 服务端；读取实时上下文触发的工具调用也遵循此规则。注册配置中的同名 Header（不区分大小写）会被覆盖；请求未指定 Peer 时不发送该 Header。
+
+Peer 不改变 OpenViking 的认证用户，也不会自动从会话消息推导。若上游 MCP 服务端使用该 Header 判断权限，应由可信 Bot 后端根据实际调用者设置 Peer，并由上游验证 OpenViking 的服务身份。
 
 ## 客户端配置
 
@@ -125,7 +133,7 @@ Save — you are the only thing that saves
 | `find` | 无会话上下文的快速语义检索；仅传 `context_type="skill"` 时按包去重并返回 `SKILL.md` URI，覆盖个人与账号共享（`viking://agent/skills`）技能 | `query`, `target_uri`, `limit`, `min_score`, `level`, `context_type`, `tags`（`k=v`）, `read_content`, `events_time_decay_protection` |
 | `search` | 深度语义检索；`mode="context"` 组装可直接注入的上下文（替代原 `recall`）；`list` 模式在 `limit` 后按 skill 包合并 | `query`, `mode`（`list`/`context`）, `target_uri`（list）, `session_id`, `limit`, `min_score`, `level`（list）, `context_type`, `tags`, `events_time_decay_protection`；context 模式另含 `quotas`, `purpose`, `max_tokens`, `detail`/`detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, `other_peer_penalty`/`other_peer_penalties`, `rewrite`（`off`/`auto`） |
 | `rule_search` | 检索适用于当前任务上下文的已启用 Rule（调用方仍需核对 `applies_when` 与 `exception`） | `task_context`, `rule_probability_threshold`（默认 `0.65`） |
-| `read` | 读取一个或多个 `viking://` URI；PNG/JPEG/GIF/WebP 返回原生图片块，WAV/MP3/FLAC/OGG/M4A 返回原生音频块；视频或原始字节请用 `download` | `uri` 或 `uris`, `offset`, `limit`（行数）, `raw` |
+| `read` | 读取一个或多个 `viking://` URI；PNG/JPEG/GIF/WebP 返回原生图片块，WAV/MP3/FLAC/OGG/M4A 返回原生音频块；视频及其他常见二进制文件（如 PDF、Office 文档、压缩包）会被拦截并提示改用 `download` 或 `ov get` | `uri` 或 `uris`, `offset`, `limit`（行数）, `raw` |
 | `download` | 返回单文件的短时单次 `curl` 下载链接（支持任意文件类型，不支持目录） | `uri` |
 | `list` | 列出目录条目并附带已有摘要（每条最多 256 字符） | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`, `tags`, `include_tags` |
 | `tree` | 缩进展示递归目录树（单层列表用 `list`，按名匹配用 `glob`） | `uri`, `level_limit`（3）, `node_limit`（1000）, `offset`, `limit`, `include_abstract`, `tags`, `include_tags` |
@@ -154,7 +162,7 @@ Save — you are the only thing that saves
 **URI 与导入要点：**
 - 访问个人空间请使用个人目录简写 `viking://~`（自动展开为 `viking://user/<当前用户>`）；无 uid 写法 `viking://user/memories/...` 已被拒绝，详见 [Viking URI](../../concepts/viking-uri.md)。
 - `processing_mode="vectors_only"` 跳过 VLM 语义理解（不生成/刷新 `.abstract.md` 与 `.overview.md`），仅向量化当前文件。
-- 飞书/Lark 用户 token 一次性导入传 `args.feishu_access_token`；持续 watch 还须传入 `args.feishu_refresh_token`（以及可选的 `feishu_app_id` / `feishu_app_secret`）。
+- 飞书/Lark 未传 `args.feishu_access_token` 时保持应用/tenant token 行为并支持 watch；一次性用户 token 导入只传 `args.feishu_access_token`；用户 token watch 还须传入 `args.feishu_refresh_token`，并使用服务端应用凭据（配置的应用必须与用户 token 的签发应用一致）。
 
 ## 关键工具工作流
 
@@ -199,7 +207,7 @@ Save — you are the only thing that saves
 ### 本地文件上传、下载与 `OPENVIKING_PUBLIC_BASE_URL`
 
 - **单步上传（`add_resource` / `add_skill`）**：远程 URL（`http(s)://`、`git@`、`ssh://`、`git://`）直接拉取导入；本地路径返回一段上传指引，其中 `temp_upload` URL 内嵌单次有效令牌（默认 TTL 10 分钟，无需 API Key）。客户端以 `multipart/form-data`（字段名 `file`）POST 文件后即自动入库，无需再次调用 `add_resource`。令牌存放在进程内存中，多 worker 部署须确保上传请求路由到同一 worker。
-- **原始文件下载（`download`）**：返回指向 `GET /api/v1/content/download` 的 `curl -fL -o <本地路径> <url>` 命令，内嵌绑定调用者身份与单文件的单次令牌，拉取时会再次校验权限与角色。反向代理须同时转发 `/api/v1/*`，不能只转发 `/mcp`。
+- **原始文件下载（`download`）**：`read` 返回文本以及小体积图片/音频的原生内容块，其余常见二进制文件（如 PDF、Office 文档、压缩包、视频）会被拦截并提示改用下载接口。获取任意文件的原始字节请调用 `download`，工具返回指向 `GET /api/v1/content/download` 的 `curl -fL -o <本地路径> <url>` 命令，内嵌绑定调用者身份与单文件的单次令牌，拉取时会再次校验权限与角色。反向代理须同时转发 `/api/v1/*`，不能只转发 `/mcp`。
 - **公网地址解析顺序**：服务端按 (1) 环境变量 `OPENVIKING_PUBLIC_BASE_URL`、(2) `ov.conf` 中的 `server.public_base_url`、(3) `X-Forwarded-Host` / `X-Forwarded-Proto`、(4) `Host` 请求头、(5) 监听地址 `http://{host}:{port}` 解析上传与下载 URL。位于反向代理、负载均衡后或监听 `0.0.0.0` 时务必显式配置 `OPENVIKING_PUBLIC_BASE_URL`：
 
 ```yaml

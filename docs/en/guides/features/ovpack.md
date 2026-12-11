@@ -132,7 +132,7 @@ ov restore ./backups/openviking --on-conflict overwrite
 Key operational notes:
 - **Download throttling**: `export` and `backup` default to **20 MB/s** (`1 MB = 1,000,000 bytes`). Pass `--max-download-mbps 0` for unlimited download speed. This is a CLI-only flag covering all parts/retries per operation; intentional pacing does not trigger network read timeouts.
 - **Live-read consistency**: `ov backup` reads live files and is not an atomic snapshot — pause writes during the backup window if strict point-in-time consistency is needed.
-- **Restoring into a new API-key target**: The root key cannot call tenant pack endpoints directly. First create the account with an admin operator whose user ID is not in the backup, put the returned `user_key` into a dedicated CLI config, confirm the account contains only its initial empty scope directories, and run `ov restore --on-conflict overwrite` (`fail` rejects even a fresh account because account creation creates empty scope directories). Afterward, register the remaining users with the same `user_id` values (the target generates new API keys; source keys are never restored).
+- **Restoring into an API-key target**: The root key cannot call tenant pack endpoints directly. For a new account, create it with an admin operator whose user ID is not in the backup, put the returned `user_key` into a dedicated CLI config, confirm only initial empty scope directories exist, and run `ov restore --on-conflict overwrite` (`fail` rejects even a fresh account because account creation creates empty scope directories). For an existing account containing business data, use its admin key (do not recreate the account), pause writes, back up the target first, and review package paths against target content before deciding what may be overwritten or deleted — or restore into a clean target. Afterward, register remaining users with the same `user_id` values (the target generates new API keys; source keys are never restored).
 
 ```bash
 curl -f -X POST http://localhost:1933/api/v1/admin/accounts \
@@ -141,15 +141,24 @@ curl -f -X POST http://localhost:1933/api/v1/admin/accounts \
   -d '{"account_id": "acme", "admin_user_id": "restore-operator"}'
 ```
 
-## Conflict Policies and Package Validation
+## Conflict Policies, Replacement Behavior, and Validation
 
 | `--on-conflict` | Regular `import` | Full `restore` |
 | --- | --- | --- |
 | `fail` (default) | Returns `409 CONFLICT` if target root exists | Rejects if scope roots exist |
-| `overwrite` | Deletes existing root, writes package, rebuilds index | Merge-upsert: creates missing paths, overwrites matching paths, preserves target-only paths (except on file/dir type conflict, which replaces the conflicting subtree); never deletes entire scope roots |
-| `skip` | Root-level skip (returns existing URI without writing) | Skips the whole restore if scope exists |
+| `overwrite` | Replaces existing root with package content and rebuilds index state; retry with `overwrite` if interrupted | Replaces matching paths and **deletes target-only paths** within the backup's declared scopes (other scopes and excluded runtime/control files remain; never writes aggregate `viking://user`) |
+| `skip` | Root-level skip (returns existing URI without writing; no file-level merge) | Skips the whole restore if scope exists |
 
-Validation always runs **before any write** — even with `--on-conflict skip`. Import checks the package root structure (no absolute paths, backslashes, or `..`), `<root>/_ovpack/manifest.json` (`kind: "openviking.ovpack"`, `format_version: 3`), exact file/directory inventory, per-file `size`/`sha256`, `content_sha256`, `_ovpack/index_records.jsonl`, and optional `_ovpack/dense.f32` (little-endian float32 array indexed by float offset).
+**Pre-write validation and multi-part staging:**
+- Single-file and multi-part `import`/`restore` validate package integrity and vector compatibility **before mutating the target** — even with `--on-conflict skip`, a corrupt package fails. Validation checks the package root structure (no absolute paths, backslashes, or `..`), `<root>/_ovpack/manifest.json` (`kind: "openviking.ovpack"`, `format_version: 3`), exact file/directory inventory, per-file `size`/`sha256`, `content_sha256`, `_ovpack/index_records.jsonl`, and optional `_ovpack/dense.f32` (little-endian float32 array indexed by float offset).
+- Multi-part validation also checks every part, cross-part paths, and bundle counts. Validated local parts stay on disk until application finishes (requiring temporary disk space for the uploaded bundle), with only one ZIP reader open at a time. Multi-part vector recomputation is submitted only after every part's files have been applied.
+
+**Overwrite mechanics and retry without rollback:**
+- `overwrite` prepares file metadata and vector IDs without copying old files or exporting old vectors (metadata and vector IDs still consume memory proportional to target size). Preparation failures leave target content unchanged.
+- On unencrypted storage, matching files check sizes before reading plaintext to compare checksums; on encrypted storage, plaintext is compared directly without relying on ciphertext sizes. Identical files skip writes; files without checksums are written directly.
+- Old vectors are cleared before replacement; file/directory type conflicts remove the conflicting path and its descendants first; target-only files are removed after all package files and synchronous vectors are applied. Explicit target ACL rules are retained in index metadata while semantic vectors are replaced, and their placeholder embeddings are rebuilt during index restoration or recomputation.
+- **No automatic rollback**: There is no rollback option. Before replacing valuable data, run `ov backup` yourself or restore into a clean target. Failure to record the initial writing state aborts before any mutation. A failure, cancellation, or crash after writing starts may leave partial content or indexes — submit a fresh `ov import` or `ov restore --on-conflict overwrite` with the same package to finish replacement. Tasks retain `target_may_be_partial: true` until terminal success including background indexing (`files_written: true` alone does not establish index completion).
+- **Concurrency boundary**: Pack task locks serialize `import`/`restore` tasks only; they do not provide a maintenance mode blocking ordinary business reads/writes or task cancellation. Pause business writes externally during restore windows and verify task completion and index consistency.
 
 Portable scalar fields (`type`, `context_type`, `level`, `name`, `description`, `tags`, `abstract`) are preserved; runtime fields (`id`, `uri`, `account_id`, `owner_user_id`, `owner_space`, `created_at`, `updated_at`, `active_count`) are regenerated on the target.
 

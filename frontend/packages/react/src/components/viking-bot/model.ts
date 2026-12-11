@@ -17,6 +17,8 @@ export interface VikingBotTextPart {
   type: 'text';
   /** 文本内容。Text content. */
   text: string;
+  /** 展示与复制使用的文本；原始 text 保留供请求与持久化使用。 */
+  displayText?: string;
   /**
    * 文本格式，缺省为 `markdown`。逐字展示时显式传 `plain`。
    * Text format, `markdown` by default. Pass `plain` for literal text.
@@ -163,6 +165,8 @@ export type VikingBotMessagePart =
 
 /** 一条消息。A single message. */
 export interface VikingBotMessage {
+  /** Selected resources shown above the user query; original parts are retained. */
+  references?: readonly VikingBotReference[];
   /** Readable submitted answers; original parts remain available for persistence. */
   answerSummary?: readonly { label: string; value: string }[];
   /** 消息唯一标识。Unique message key. */

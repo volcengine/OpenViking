@@ -59,7 +59,9 @@ async def test_content_write_processor_recovers_checkpoint(monkeypatch, operatio
     )
     monkeypatch.setattr(fs_module, "_DIRECTORY_INDEX_VISIBILITY_POLL_SECONDS", 0)
     processor = ContentWriteProcessor(
-        SimpleNamespace(_async_agfs=SimpleNamespace(), stat=AsyncMock(return_value={"isDir": True}))
+        SimpleNamespace(
+            _async_agfs=SimpleNamespace(), stat_raw=AsyncMock(return_value={"isDir": True})
+        )
     )
     processor._execute_refresh = AsyncMock(
         return_value={"overview_status": "queued", "vector_status": "skipped"}
@@ -124,7 +126,7 @@ async def test_compile_tag_requeues_and_reacquires_stale_lease(monkeypatch):
     agfs.pathlock_adopt.side_effect = [{"lease_ref": "old"}, stale]
     agfs.pathlock_to_handoff.side_effect = stale
     agfs.pathlock_reacquire_batch.return_value = {"lease_ref": "fresh"}
-    vfs = SimpleNamespace(_async_agfs=agfs, stat=AsyncMock(return_value={"isDir": True}))
+    vfs = SimpleNamespace(_async_agfs=agfs, stat_raw=AsyncMock(return_value={"isDir": True}))
     fs = SimpleNamespace(
         _ensure_initialized=lambda: vfs,
         _compile_target_lock_scope=lambda uri, ctx: (scope, "owner"),

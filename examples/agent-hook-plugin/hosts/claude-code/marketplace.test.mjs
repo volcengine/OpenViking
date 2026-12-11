@@ -39,10 +39,22 @@ test(".mcp.json starts the shared stdio proxy as the claude-code host", () => {
 
 test("the tool hooks keep their matchers", () => {
   const { PreToolUse, PostToolUse } = hooks();
-  assert.equal(PreToolUse.find((e) => e.matcher === "Read|Glob|Grep|Edit|Write|Bash")?.hooks[0].command,
+  // PowerShell is Claude Code's shell tool on Windows, so the matcher routes it
+  // to the guard; the test below checks the guard answers it.
+  assert.equal(PreToolUse.find((e) => e.matcher === "Read|Glob|Grep|Edit|Write|Bash|PowerShell")?.hooks[0].command,
     'node "${CLAUDE_PLUGIN_ROOT}/scripts/uri-guard.mjs" claude-code');
   assert.equal(PostToolUse.find((e) => e.matcher === "Read")?.hooks[0].command,
     'node "${CLAUDE_PLUGIN_ROOT}/hosts/claude-code/skill-experience.mjs"');
+});
+
+test("the guard gives Claude Code's PowerShell tool the same viking:// notice as Bash", () => {
+  const guard = (tool) => execFileSync(process.execPath, [join(pluginDir, "scripts", "uri-guard.mjs"), "claude-code"], {
+    input: JSON.stringify({ tool_name: tool, tool_input: { command: "cat viking://resources/a.md" } }),
+    encoding: "utf-8",
+  });
+  const bash = guard("Bash");
+  assert.match(JSON.parse(bash).hookSpecificOutput.additionalContext, /viking:\/\/resources\/a\.md/);
+  assert.equal(guard("PowerShell"), bash);
 });
 
 test("the doctor skill names the doctor entry, which hands over to Claude Code's doctor", () => {
@@ -54,7 +66,10 @@ test("the doctor skill names the doctor entry, which hands over to Claude Code's
 });
 
 test("hook commands run from plugin roots containing spaces", {
-  skip: process.platform === "win32",
+  // sh -c and a directory symlink: POSIX. On Windows registrations-replay.test.mjs
+  // runs these hooks from a profile with a space, an apostrophe and CJK through
+  // PowerShell, and through Git Bash in the job that keeps Git for Windows.
+  skip: process.platform === "win32" && "runs the hooks with sh -c; the Windows replay covers them",
 }, async (t) => {
   const home = mkdtempSync(join(tmpdir(), "ov-claude-hooks-"));
   const pluginRoot = join(home, "Application Support [plugin]");

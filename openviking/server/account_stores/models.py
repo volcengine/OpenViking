@@ -2,14 +2,86 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Data structures returned by account storage operations."""
 
-from typing import TypedDict
+from dataclasses import dataclass
+from typing import Literal, TypedDict
 
 from openviking.core.global_policy import GlobalPolicyError, validate_global_policy_path
-from openviking.core.identifiers import validate_user_id
+from openviking.core.identifiers import (
+    validate_identifier_length,
+    validate_identifier_part,
+    validate_user_id,
+)
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking_cli.exceptions import InvalidArgumentError
 
 MAX_FROZEN_FILES = 10
+ACCOUNT_WRITE_BATCH_SIZE = 100
+
+
+@dataclass(frozen=True)
+class UserCreate:
+    """A new credential-free account identity."""
+
+    user_id: str
+    role: str
+
+
+@dataclass(frozen=True)
+class UserRoleChange:
+    user_id: str
+    role: str
+
+
+@dataclass(frozen=True)
+class GroupCreate:
+    group_id: str
+
+
+def validate_write_batch(
+    records: list, record_type: type, *, user_id_max_length: int | None = None
+) -> None:
+    """Validate the whole typed batch before any persistence or cache changes."""
+    from openviking.server.api_keys.models import (
+        validate_account_user_creation_role,
+        validate_account_user_role,
+    )
+
+    if not isinstance(records, list) or len(records) > ACCOUNT_WRITE_BATCH_SIZE:
+        raise InvalidArgumentError("Account write batches must contain at most 100 records")
+    identifiers = set()
+    for record in records:
+        if type(record) is not record_type:
+            raise InvalidArgumentError("Invalid account write batch record")
+        identifier = record.group_id if record_type is GroupCreate else record.user_id
+        if not isinstance(identifier, str):
+            raise InvalidArgumentError("Account identifiers must be strings")
+        validator = (
+            (lambda value: validate_identifier_part(value, "group_id"))
+            if record_type is GroupCreate
+            else validate_user_id
+        )
+        if error := validator(identifier):
+            raise InvalidArgumentError(error)
+        if record_type is UserCreate and len(identifier) > 64:
+            raise InvalidArgumentError("user_id must not exceed 64 characters.")
+        if record_type is UserRoleChange and user_id_max_length is not None:
+            if len(identifier) > user_id_max_length:
+                raise InvalidArgumentError(
+                    f"user_id must not exceed {user_id_max_length} characters."
+                )
+        if record_type is GroupCreate:
+            if error := validate_identifier_length(identifier, "group_id"):
+                raise InvalidArgumentError(error)
+        if identifier in identifiers:
+            raise InvalidArgumentError("Duplicate identifier in account write batch")
+        identifiers.add(identifier)
+        try:
+            if record_type is UserCreate:
+                validate_account_user_creation_role(record.role)
+            elif record_type is UserRoleChange:
+                validate_account_user_role(record.role)
+        except (ValueError, TypeError) as exc:
+            raise InvalidArgumentError("Invalid account user role") from exc
 
 
 def frozen_file_uri(user_id: str, path: str) -> str:
@@ -69,6 +141,22 @@ class UserSummary(TypedDict, total=False):
     role: str
     api_key: str
     key_prefix: str
+
+
+class AccountUserState(TypedDict):
+    """Credential-free maintenance state, including users pending deletion."""
+
+    role: str
+    frozen_files: tuple[str, ...]
+    deleting: bool
+
+
+class AccountStateExport(TypedDict):
+    """Credential-free account state from authoritative storage."""
+
+    status: Literal["active", "deleting"]
+    users: dict[str, AccountUserState]
+    groups: dict[str, list[str]]
 
 
 class UsersPage(TypedDict):

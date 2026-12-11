@@ -12,6 +12,8 @@ import pytest
 from openviking.config.binding import manager_over_source
 from openviking.config.parser_api import get_effective_parser_api_config
 from openviking.config.source import MemoryConfigSource
+from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
+from openviking.observability.reporting import runtime
 from openviking.parse.accessors.base import LocalResource, SourceType
 from openviking.parse.output import LocalParseOutputStore
 from openviking.parse.parser_router import ParserRouter
@@ -20,8 +22,9 @@ from openviking.parse.understanding_api import (
     UnderstandingAPI,
     UnderstandingAPIError,
 )
-from openviking.server.config import ServerConfig, TTLAdapterConfig
+from openviking.server.config import EventReportingConfig, ServerConfig, TTLAdapterConfig
 from openviking.server.identity import RequestContext, Role
+from openviking.service.task_work_index import bind_task_context
 from openviking.utils.media_processor import UnifiedResourceProcessor
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError
@@ -350,6 +353,64 @@ def _api_with_transport(monkeypatch, handler):
         lambda **kwargs: client_class(transport=httpx.MockTransport(handler), **kwargs),
     )
     return api
+
+
+@pytest.mark.asyncio
+async def test_completed_understanding_usage_is_reported_separately_from_calls(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv("OV_RESOURCE_ID", "library")
+    response = {
+        "id": "response-1",
+        "status": "completed",
+        "updated_at": 1796745600,
+        "usage": {"status": "complete", "total_tokens": 6584},
+    }
+    requests = []
+
+    def handle(request):
+        requests.append(request.method)
+        body = {"id": response["id"]} if request.method == "POST" else response
+        return httpx.Response(200, json=body)
+
+    parser = _api_with_transport(monkeypatch, handle)
+    log = tmp_path / "dashboard.jsonl"
+    config = EventReportingConfig(
+        enabled=True,
+        file_log={"path": str(log)},
+        telemetry={
+            "deployment": {"account_id": "cloud", "resource_id": "library", "region": "test"}
+        },
+    )
+    assert await runtime.start_reporting(config) is not None
+    shared_events = []
+    register_event_subscriber("understanding-test-audit", shared_events.append)
+    try:
+        with bind_task_context("task-1", "space", "member", task_type="add_resource"):
+            assert await parser._create_response_for_file(file_id="file-1") == {"id": "response-1"}
+            assert await parser._poll_response(response_id="response-1") == response
+            assert await parser._poll_response(response_id="response-1") == response
+    finally:
+        unregister_event_subscriber("understanding-test-audit")
+        await runtime.stop_reporting()
+
+    assert requests == ["POST", "GET", "GET"]
+    assert [event.event_name for event in shared_events] == ["understanding_call"]
+    call, usage, replay = [json.loads(line) for line in log.read_text().splitlines()]
+    assert call["event_name"] == "understanding_call"
+    assert call["call_count"] == 1
+    assert "total_tokens" not in call
+    assert usage == replay
+    assert usage["event_name"] == "understanding_parse_usage"
+    assert usage["response_id"] == "response-1"
+    assert usage["timestamp"] == 1796745600000
+    assert usage["total_tokens"] == 6584
+    assert (usage["ov_account_id"], usage["ov_user_id"], usage["task_id"]) == (
+        "space",
+        "member",
+        "task-1",
+    )
+    assert "call_count" not in usage
 
 
 @pytest.mark.asyncio

@@ -125,7 +125,7 @@ By default RAGFS uses a single backend. Configuring `storage.agfs.backups` enabl
 
 ### Vector Index Backends & Record Format
 
-Supported vector backends include `local` (local persistence), `http` (remote vector service), `volcengine` (VikingDB), and PostgreSQL `pgvector` (see [Vector Backends](../operate/storage/vector-backends.md)). Each context record stores `id`, `uri`, `parent_uri`, `context_type`, `is_leaf`, `vector`, `sparse_vector`, `abstract`, `name`, `description`, `created_at`, and `active_count`.
+Supported vector backends include `local` (local persistence), `http` (remote vector service), `volcengine` (Volcengine VikingDB for Mainland China and BytePlus VikingDB for Global; set `console_host` and `data_host` for BytePlus), and PostgreSQL `pgvector` (see [Vector Backends](../operate/storage/vector-backends.md)). Each context record stores `id`, `uri`, `parent_uri`, `context_type`, `is_leaf`, `vector`, `sparse_vector`, `abstract`, `name`, `description`, `created_at`, and `active_count`.
 
 **Local record format compatibility**: The local vector backend packs non-vector fields into a JSON payload stored as a 32-bit length-prefixed `text` field in current records and delta logs, lifting the legacy 65,535-byte JSON limit without truncating payloads. Existing unversioned records remain readable and upgrade lazily on write—no full rewrite or re-embedding is required. However, compatibility is **one-way**: older OpenViking releases cannot read the new versioned record format, so downgrading requires restoring a backup taken prior to the first write under the new format.
 

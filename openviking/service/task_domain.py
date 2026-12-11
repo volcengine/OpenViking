@@ -481,6 +481,24 @@ def resolve_queue_status_error_code(
     return resolve_work_errors_code(collected, default=default) if collected else default
 
 
+def resolve_task_error_code(
+    task: TaskRecord,
+    *,
+    result: Optional[Dict[str, Any]] = None,
+    default: str = "PROCESSING_ERROR",
+) -> str:
+    """Resolve the canonical error code for a failed Task."""
+    effective_result = (
+        result
+        if isinstance(result, dict)
+        else (task.result if isinstance(task.result, dict) else {})
+    )
+    raw_code = effective_result.get("code")
+    if isinstance(raw_code, str) and raw_code:
+        return raw_code
+    return resolve_queue_status_error_code(effective_result.get("queue_status"), default=default)
+
+
 def task_failure_to_error(
     task: TaskRecord,
     *,
@@ -494,14 +512,7 @@ def task_failure_to_error(
         if isinstance(result, dict)
         else (task.result if isinstance(task.result, dict) else {})
     )
-    raw_code = effective_result.get("code")
-    code = (
-        raw_code
-        if isinstance(raw_code, str) and raw_code
-        else resolve_queue_status_error_code(
-            effective_result.get("queue_status"), default=default_code
-        )
-    )
+    code = resolve_task_error_code(task, result=effective_result, default=default_code)
     details: Dict[str, Any] = {"task_id": task.task_id}
     if isinstance(effective_result.get("details"), dict):
         details.update(effective_result["details"])
@@ -542,6 +553,11 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
             task.error = "Task operation interrupted before its result was persisted"
             task.status = TaskStatus.FAILED
     if isinstance(task.result, dict):
+        if (
+            task.task_type in {"pack_import", "pack_restore"}
+            and task.status == TaskStatus.COMPLETED
+        ):
+            task.result.pop("target_may_be_partial", None)
         summary = summarize_works(works)
         projected = {
             queue_name: queue_result(summary.queues.get(queue_name))
