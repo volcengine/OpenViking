@@ -25,7 +25,7 @@ export function chatEvent(fields = {}) {
     id: fields.eventId ?? `message:${messageId}`,
     kind: fields.kind ?? 'message.created', occurred_at: fields.createTimeMs ?? Date.now(),
     subject: { type: 'conversation', id: chatId },
-    actor: { type: fields.senderType ?? 'user', id: fields.senderId ?? 'ou-user' },
+    actor: { type: fields.senderType ?? 'user', id: fields.senderId ?? 'ou-user', ...(fields.senderName ? { name: fields.senderName } : {}) },
     content: { text: fields.content ?? 'hello' },
     conversation: { id: chatId, type: fields.chatType ?? 'p2p',
       tenant_id: fields.tenantKey ?? 'tenant', thread_id: fields.threadId ?? null },

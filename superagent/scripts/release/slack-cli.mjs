@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertSha256, download } from '../../packages/updater/src/artifacts.mjs';
+import { assertSha256, download } from '../../packages/console/src/artifacts.mjs';
 import { SLACK_CLI_VERSION } from '../../packages/daemon/src/slack/cli.mjs';
 
 // Digests published by slackapi/slack-cli for the pinned v4.10.0 release.

@@ -91,7 +91,7 @@ describe('live dsh applies a model switch on the next turn without restarting', 
     dsh = await startLiveDsh({
       root,
       env: hermeticDshEnv({ root, apiKey: API_KEY, baseURL: provider.baseURL }),
-      policy: 'ov-superagent dsh model switch e2e',
+      policy: 'ovsa dsh model switch e2e',
     });
     await dsh.initialize();
     sessionId = randomUUID();

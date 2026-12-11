@@ -1,6 +1,11 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+// The closing line of a turn whose agent loop failed: agy reports nothing
+// else, neither over ACP (runtime/drivers/agy.mjs) nor in a worker's one-shot
+// run (worker-executor.mjs).
+export const AGENT_TERMINATED = '⚠ Agent execution terminated due to error.';
+
 // What an `agy acp` initialize answer must show before OpenViking SuperAgent drives it: the
 // adapter delivers the conversation policy through the appended system prompt,
 // so an agent without it would run with no policy at all. Shared with setup's

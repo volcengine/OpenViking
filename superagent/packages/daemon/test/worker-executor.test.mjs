@@ -10,6 +10,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { FORK_MAX_BYTES, WorkerExecutor } from '../src/worker-executor.mjs';
 import { PI_MCP_EXTENSION } from '../src/pi-runtime.mjs';
+import { rolePresetText, assembleWorkerPolicy, workerPreferencesContext } from '../src/conversation-policy.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
 import { installNodeCommand } from './fake-executable.mjs';
 
@@ -28,10 +29,18 @@ ${code ? `process.stderr.write('upstream said HTTP 429'); process.exit(${code});
   return file;
 }
 
+const turnInput = (prompt, preferences = null) => `${prompt}\n\n${workerPreferencesContext(preferences)}`;
+
 const calls = (dir, name) => fs.readFileSync(path.join(dir, `${name}.calls`), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
 
+function cachePolicy(config, id, runtime) {
+  const file = path.join(config.dataDir, 'workers', id, 'worker-policy.md');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, assembleWorkerPolicy(config, { runtime }));
+}
+
 function setup(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-exec-'));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'worker-exec-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const previous = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = path.join(dir, 'pi-agent');
@@ -41,8 +50,16 @@ function setup(t) {
     actionSocketPath: localSocketPath(path.join(dir, 'data')), actionMcpPath: '/core/actions/mcp.mjs',
     agentName: 'Vika', profile: 'test-profile',
   };
-  const task = (fields = {}) => ({ id: 't1', runtime: 'pi', session_id: '6d0f2a51-0000-4000-8000-000000000001', native_session: null,
-    workdir: path.join(dir, 'workspace', 'tasks', 't1'), turns: 1, ...fields });
+  const task = (fields = {}) => {
+    const current = { id: 't1', runtime: 'pi', session_id: '6d0f2a51-0000-4000-8000-000000000001', native_session: null,
+      workdir: path.join(dir, 'workspace', 'tasks', 't1'), turns: 1, ...fields };
+    // A resumed fixture uses the current policy unless a test removes or
+    // overwrites its cache to model a legacy or changed native session.
+    if (current.native_session && !fs.existsSync(path.join(config.dataDir, 'workers', current.id, 'worker-policy.md'))) {
+      cachePolicy(config, current.id, current.runtime);
+    }
+    return current;
+  };
   return { dir, config, task };
 }
 
@@ -108,6 +125,7 @@ describe('WorkerExecutor', () => {
   });
   it('runs a Pi worker turn in json print mode in its own session, with the worker authority and policy', async (t) => {
     const { dir, config, task } = setup(t);
+    config.soulText = rolePresetText('colleague');
     config.piBin = fakeCli(dir, 'pi', [
       { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'looking' }], usage: { input: 100, output: 5, cacheRead: 50 } } },
       { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '原因是 A' }], usage: { input: 200, output: 20, cacheRead: 150 } } },
@@ -118,7 +136,7 @@ describe('WorkerExecutor', () => {
     assert.deepEqual(result, { text: '原因是 A', usage: { inputTokens: 300, cachedInputTokens: 200, outputTokens: 25 }, error: null, transient: false });
     const [call] = calls(dir, 'pi');
     assert.deepEqual(call.argv.slice(0, 3), ['--mode', 'json', '-p']);
-    assert.equal(call.argv.at(-1), '[task t1] 查一下');
+    assert.equal(call.argv.at(-1), turnInput('[task t1] 查一下'));
     const arg = (flag) => call.argv[call.argv.indexOf(flag) + 1];
     assert.equal(arg('--session-id'), '6d0f2a51-0000-4000-8000-000000000001');
     assert.equal(arg('--session-dir'), path.join(config.dataDir, 'workers', 't1'));
@@ -132,31 +150,67 @@ describe('WorkerExecutor', () => {
     // but a command that never ends cannot hold the task, and the policy says so.
     assert.deepEqual([call.shellDefault, call.shellMax], ['300', '3600']);
     const policy = fs.readFileSync(arg('--append-system-prompt'), 'utf8');
-    assert.match(policy, /\n## Shell\n\n- Search file contents with .*rg.* rather than `grep -r`/);
+    assert.match(policy, /\n## Shell execution[\s\S]*- Search file contents with .*rg.* rather than `grep -r`/);
     assert.match(policy, /A shell command without a `timeout` of its own is stopped after 5 minutes, and none runs longer than 60/);
   });
 
-  it('reads the owner\'s and the requester\'s preferences for every turn into its policy, and runs on without them', async (t) => {
+  it('keeps Soul out of Worker and rebuilds a native session when the fixed local policy changes', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.promptDir = path.join(dir, 'agent');
+    fs.cpSync(path.resolve(import.meta.dirname, '../agent'), config.promptDir, { recursive: true });
+    config.piBin = fakeCli(dir, 'pi', [{ type: 'agent_settled' }]);
+    config.soulText = 'SOUL_SENTINEL_FIRST';
+    config.soulUri = '/unreadable/SOUL.md';
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'pi', model: null, effort: null }) });
+    const firstTask = task();
+    await executor.start({ task: firstTask, prompt: 'Work', authority: 'worker-token' }).done;
+    const file = path.join(config.dataDir, 'workers', 't1', 'worker-policy.md');
+    const fixed = fs.readFileSync(file, 'utf8');
+    config.soulText = 'SOUL_SENTINEL_SECOND';
+    await executor.start({ task: task({ native_session: firstTask.session_id, turns: 2 }), prompt: 'Continue', authority: 'worker-token' }).done;
+    assert.equal(fs.readFileSync(file, 'utf8'), fixed);
+    fs.appendFileSync(path.join(config.promptDir, 'worker.md'), '\nLOCAL_POLICY_REVISION\n');
+    const changed = await executor.start({ task: task({ native_session: firstTask.session_id, turns: 3 }), prompt: 'Continue', authority: 'worker-token' }).done;
+    assert.equal(changed.sessionLost, true);
+    assert.equal(changed.policyChanged, true);
+    assert.equal(calls(dir, 'pi').length, 2, 'never resumes the stale policy');
+    await executor.start({ task: task({ turns: 4 }), prompt: 'Rebuilt task context', authority: 'worker-token' }).done;
+    assert.match(fs.readFileSync(file, 'utf8'), /LOCAL_POLICY_REVISION/);
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /SOUL_SENTINEL|## Role/);
+  });
+
+  it('does not resume a legacy session with no cached fixed policy', async (t) => {
+    const { config, task } = setup(t);
+    const current = task({ native_session: 'legacy-session' });
+    fs.rmSync(path.join(config.dataDir, 'workers', 't1', 'worker-policy.md'));
+    const executor = new WorkerExecutor({ config, spawn: () => { throw new Error('must not launch a stale session'); } });
+    const result = await executor.start({ task: current, prompt: 'Continue', authority: 'token' }).done;
+    assert.equal(result.sessionLost, true);
+    assert.equal(result.policyChanged, true);
+  });
+
+  it('refreshes preferences in each turn input while reusing the unchanged fixed policy and native session', async (t) => {
     const { dir, config, task } = setup(t);
     config.piBin = fakeCli(dir, 'pi', [{ type: 'agent_settled' }]);
     const asked = [];
-    let preferences = { owner: '## 例子\n- 解释技术概念时举一个例子', requester: '## 称呼\n- 叫我老刘' };
-    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'pi', model: null, effort: null }),
-      preferences: async (current) => { asked.push(current.id); if (preferences instanceof Error) throw preferences; return preferences; } });
-    const policyOf = (index) => {
-      const call = calls(dir, 'pi')[index];
-      return fs.readFileSync(call.argv[call.argv.indexOf('--append-system-prompt') + 1], 'utf8');
-    };
-    await executor.start({ task: task(), prompt: '[task t1] 解释下 BM25', authority: 'worker-token' }).done;
-    assert.match(policyOf(0), /\n## Standing preferences\n[\s\S]*<memory who="owner" type="preferences">\n### 例子\n- 解释技术概念时举一个例子\n<\/memory>\n<memory who="requester" type="preferences">\n### 称呼\n- 叫我老刘\n<\/memory>/);
+    let preferences = { owner: '## 例子\n- 举例', requester: '## 称呼\n- 叫我老刘' };
+    const executor = new WorkerExecutor({ config, preferences: async (current) => {
+      asked.push(current.id); if (preferences instanceof Error) throw preferences; return preferences;
+    } });
+    const firstTask = task();
+    await executor.start({ task: firstTask, prompt: 'Explain BM25', authority: 'worker-token' }).done;
+    const file = path.join(config.dataDir, 'workers', 't1', 'worker-policy.md');
+    const fixed = fs.readFileSync(file, 'utf8');
+    assert.match(calls(dir, 'pi')[0].argv.at(-1), /Explain BM25[\s\S]*## Standing preferences[\s\S]*叫我老刘/);
     preferences = { owner: '## 例子\n- 例子要能跑', requester: null };
-    await executor.start({ task: task({ turns: 2 }), prompt: 'Continue', authority: 'worker-token' }).done;
-    assert.match(policyOf(1), /- 例子要能跑/);
-    assert.doesNotMatch(policyOf(1), /叫我老刘|who="requester"/);
+    await executor.start({ task: task({ native_session: firstTask.session_id, turns: 2 }), prompt: 'Continue', authority: 'worker-token' }).done;
+    const second = calls(dir, 'pi')[1].argv.at(-1);
+    assert.match(second, /例子要能跑/); assert.doesNotMatch(second, /叫我老刘|who="requester"/);
     preferences = new Error('OpenViking down');
-    const result = await executor.start({ task: task({ turns: 3 }), prompt: 'Continue', authority: 'worker-token' }).done;
-    assert.equal(result.error, null);
-    assert.doesNotMatch(policyOf(2), /## Standing preferences/);
+    await executor.start({ task: task({ native_session: firstTask.session_id, turns: 3 }), prompt: 'Continue', authority: 'worker-token' }).done;
+    assert.match(calls(dir, 'pi')[2].argv.at(-1), /No owner preferences were supplied for this turn/);
+    assert.equal(fs.readFileSync(file, 'utf8'), fixed);
+    assert.doesNotMatch(fixed, /## Standing preferences/);
     assert.deepEqual(asked, ['t1', 't1', 't1']);
   });
 
@@ -168,14 +222,18 @@ describe('WorkerExecutor', () => {
     fs.mkdirSync(parentDir, { recursive: true });
     const parentFile = path.join(parentDir, '2026-11-16T09-00-00-000Z_aaaaaaaa-0000-4000-8000-000000000003.jsonl');
     fs.writeFileSync(parentFile, '{"type":"session"}\n');
+    cachePolicy(config, 't3', 'pi');
     const fork = { taskId: 't3', runtime: 'pi', sessionId: 'aaaaaaaa-0000-4000-8000-000000000003' };
     await executor.start({ task: task(), prompt: 'p', authority: 'x', fork }).done;
     await executor.start({ task: task({ native_session: '6d0f2a51-0000-4000-8000-000000000001', turns: 2 }), prompt: 'p', authority: 'x', fork }).done;
     await executor.start({ task: task(), prompt: 'p', authority: 'x', fork: { ...fork, sessionId: 'missing' } }).done;
     fs.writeFileSync(parentFile, Buffer.alloc(FORK_MAX_BYTES + 1));
     await executor.start({ task: task(), prompt: 'p', authority: 'x', fork }).done;
+    fs.writeFileSync(parentFile, '{}\n');
+    fs.rmSync(path.join(parentDir, 'worker-policy.md'));
+    await executor.start({ task: task(), prompt: 'p', authority: 'x', fork }).done;
     const forks = calls(dir, 'pi').map((call) => (call.argv.includes('--fork') ? call.argv[call.argv.indexOf('--fork') + 1] : null));
-    assert.deepEqual(forks, [parentFile, null, null, null], 'first turn only, and only a session that is there and not too large');
+    assert.deepEqual(forks, [parentFile, null, null, null, null], 'first turn only, and only a session that is there and not too large');
     const [first] = calls(dir, 'pi');
     assert.equal(first.argv[first.argv.indexOf('--session-id') + 1], '6d0f2a51-0000-4000-8000-000000000001', 'under the new task\'s own id');
   });
@@ -243,6 +301,7 @@ describe('WorkerExecutor', () => {
     config.codexBin = fakeCli(dir, 'codex', [{ type: 'thread.started', thread_id: 'th_child' }]);
     const executor = new WorkerExecutor({ config, settings: () => ({ runtime: null, model: null, effort: null }) });
     const run = async (runtime, fields = {}, fork = { taskId: 't3', runtime, sessionId: parent }) => {
+      cachePolicy(config, 't3', runtime);
       await executor.start({ task: task({ runtime, turns: 0, ...fields }), prompt: 'p', authority: 'x', fork }).done;
     };
     await run('claude');
@@ -319,6 +378,7 @@ describe('WorkerExecutor', () => {
 
   it('runs Codex with exec --json, resuming the thread it named on the first turn', async (t) => {
     const { dir, config, task } = setup(t);
+    config.soulText = rolePresetText('colleague');
     config.codexBin = fakeCli(dir, 'codex', [
       { type: 'thread.started', thread_id: 'th_123' },
       { type: 'item.completed', item: { type: 'agent_message', text: 'done it' } },
@@ -333,11 +393,11 @@ describe('WorkerExecutor', () => {
     assert.deepEqual(one.argv.slice(0, 3), ['exec', '--json', '--skip-git-repo-check']);
     assert.ok(!one.argv.includes('resume'));
     assert.match(one.argv.join(' '), /developer_instructions="## Worker/);
-    assert.match(one.argv.join(' '), /## Shell\\n\\n- Search file contents with /);
+    assert.match(one.argv.join(' '), /## Shell execution[\s\S]*- Search file contents with /);
     assert.doesNotMatch(one.argv.join(' '), /stopped after 5 minutes/, 'Pi\'s timeout rule is Pi\'s');
     assert.equal(one.shellDefault, null);
     assert.match(one.argv.join(' '), /mcp_servers\.personal_agent\.args=\[.*"--authority","tok"\]/);
-    assert.deepEqual(two.argv.slice(-3), ['resume', 'th_123', 'second']);
+    assert.deepEqual(two.argv.slice(-3), ['resume', 'th_123', turnInput('second')]);
     assert.ok(!one.argv.includes('--shell-tool-timeout'), 'Codex returns a long command\'s output and lets it run');
     assert.ok(two.argv.includes('gpt-6-astra'));
     // New task inputs reach the running worker through this run's own hooks.
@@ -366,6 +426,7 @@ describe('WorkerExecutor', () => {
     const first = await executor.start({ task: task({ runtime: 'traex', turns: 0 }), prompt: 'first', authority: 'tok' }).done;
     assert.deepEqual([first.nativeSession, first.text, first.usage], ['th_traex', '做完了', { inputTokens: 10, cachedInputTokens: 8, outputTokens: 2 }]);
     await executor.start({ task: task({ runtime: 'traex', native_session: 'th_traex', turns: 1 }), prompt: 'second', authority: 'tok' }).done;
+    cachePolicy(config, 't3', 'traex');
     const fork = { taskId: 't3', runtime: 'traex', sessionId: parent };
     await executor.start({ task: task({ runtime: 'traex', turns: 0 }), prompt: 'third', authority: 'tok', fork }).done;
     await executor.start({ task: task({ runtime: 'traex', turns: 0 }), prompt: 'fourth', authority: 'tok', fork: { ...fork, sessionId: 'gone' } }).done;
@@ -377,8 +438,8 @@ describe('WorkerExecutor', () => {
     assert.ok(one.argv.includes('--dangerously-bypass-hook-trust') && one.argv.some((arg) => /^hooks\.Stop=/.test(arg)), 'new task inputs reach it through hooks');
     assert.equal(one.argv[one.argv.indexOf('--shell-tool-timeout') + 1], '3600s', 'a command that never ends cannot hold the task');
     assert.deepEqual([one.argv[one.argv.indexOf('-m') + 1], one.argv.find((arg) => arg.startsWith('model_reasoning_effort='))], ['DeepSeek-V4.1-Flash', 'model_reasoning_effort="low"']);
-    assert.deepEqual(two.argv.slice(-3), ['resume', 'th_traex', 'second']);
-    assert.deepEqual(three.argv.slice(-3), ['fork', parent, 'third']);
+    assert.deepEqual(two.argv.slice(-3), ['resume', 'th_traex', turnInput('second')]);
+    assert.deepEqual(three.argv.slice(-3), ['fork', parent, turnInput('third')]);
     assert.ok(!four.argv.includes('fork'), 'no fork of a thread that is gone');
   });
 
@@ -412,7 +473,153 @@ describe('WorkerExecutor', () => {
     const [call] = calls(dir, 'claude');
     assert.ok(!call.argv.includes('--resume'));
     assert.equal(call.argv[call.argv.indexOf('--session-id') + 1], task().session_id);
-    assert.equal(call.argv.at(-1), 'replayed original');
+    assert.equal(call.argv.at(-1), turnInput('replayed original'));
+  });
+
+  it('runs Qoder with --print, resuming its own session after the first turn, isolated to this turn\'s tools', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.qoderMcpConfig = path.join(dir, 'router-only-do-not-read.json');
+    config.qoderBin = fakeCli(dir, 'qoderclicn', [
+      { type: 'system', subtype: 'init', session_id: task().session_id, mcp_servers: [{ name: 'personal_agent', status: 'connected' }], plugins: [] },
+      { type: 'assistant', message: { content: [{ type: 'text', text: 'thinking aloud' }] } },
+      { type: 'result', subtype: 'success', result: '结果是 A', is_error: false,
+        usage: { input_tokens: 7, cache_read_input_tokens: 3, output_tokens: 1 } },
+    ]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'qoder', model: 'auto', effort: null }) });
+    assert.ok(executor.supports('qoder'));
+    const first = await executor.start({ task: task({ runtime: 'qoder', turns: 0 }), prompt: 'one', authority: 'tok' }).done;
+    assert.deepEqual(first, {
+      text: '结果是 A', usage: { inputTokens: 10, cachedInputTokens: 3, outputTokens: 1 },
+      error: null, nativeSession: task().session_id, transient: false,
+    });
+    // A fork never applies: the CLI resumes only a session of the current
+    // working directory, and another task's session is not there.
+    await executor.start({ task: task({ runtime: 'qoder', turns: 0 }), prompt: 'fresh', authority: 'tok',
+      fork: { taskId: 't3', runtime: 'qoder', sessionId: 'parent' } }).done;
+    await executor.start({ task: task({ runtime: 'qoder', native_session: task().session_id, turns: 1 }), prompt: 'two', authority: 'tok' }).done;
+    const [one, fresh, two] = calls(dir, 'qoderclicn');
+    const arg = (call, flag) => call.argv[call.argv.indexOf(flag) + 1];
+    assert.deepEqual(one.argv.slice(0, 3), ['--print', '--output-format', 'stream-json']);
+    assert.ok(one.argv.includes('--dangerously-skip-permissions'));
+    assert.equal(arg(one, '--disallowed-tools'), 'AskUserQuestion');
+    assert.equal(arg(one, '--setting-sources'), '', 'no owner plugin, skill or MCP server');
+    assert.ok(one.argv.includes('--strict-mcp-config'), 'only the server this turn configures');
+    assert.ok(one.argv.includes('--disable-builtin-skills'));
+    assert.equal(arg(one, '--session-id'), task().session_id);
+    assert.equal(arg(one, '--model'), 'auto');
+    const mcp = JSON.parse(fs.readFileSync(arg(one, '--mcp-config'), 'utf8'));
+    assert.deepEqual(Object.keys(mcp.mcpServers), ['personal_agent']);
+    assert.deepEqual(mcp.mcpServers.personal_agent.args.slice(-2), ['--authority', 'tok']);
+    assert.match(fs.readFileSync(arg(one, '--append-system-prompt-file'), 'utf8'), /^## Worker\n\nYou are a worker for Vika\./);
+    assert.equal(one.cwd, task().workdir);
+    assert.equal(one.authority, 'tok');
+    assert.equal(arg(fresh, '--session-id'), task().session_id);
+    assert.ok(!fresh.argv.includes('--resume'), 'no fork of a session another task\'s directory keeps');
+    assert.equal(arg(two, '--resume'), task().session_id);
+    assert.ok(!two.argv.includes('--session-id'), 'the session keeps the id its first turn was given');
+  });
+
+  it('keeps a Global Qoder worker on the Global CLI and config home', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.qoderSite = 'global';
+    config.qoderConfigDir = path.join(dir, 'global-config');
+    const saved = Object.fromEntries(['PATH', 'QODERCLI_PATH', 'NODE_OPTIONS', 'QODER_PERSONAL_ACCESS_TOKEN',
+      'QODERCN_PERSONAL_ACCESS_TOKEN'].map(key => [key, process.env[key]]));
+    process.env.PATH = dir; // No CLI installed: exercise the launch fallback.
+    delete process.env.QODERCLI_PATH;
+    delete process.env.QODER_PERSONAL_ACCESS_TOKEN;
+    process.env.QODERCN_PERSONAL_ACCESS_TOKEN = 'test-fallback-token';
+    process.env.NODE_OPTIONS = '--require /host-only-module.cjs';
+    t.after(() => {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    });
+    let launched;
+    const spawn = (command, args, options) => {
+      launched = { command, args, env: options.env };
+      const child = new EventEmitter();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      setImmediate(() => {
+        child.stdout.end(JSON.stringify({ type: 'result', result: 'ok', is_error: false }) + '\n');
+        child.stderr.end();
+        child.emit('close', 0, null);
+      });
+      return child;
+    };
+    const result = await new WorkerExecutor({ config, spawn }).start({
+      task: task({ runtime: 'qoder' }), prompt: 'p', authority: 'tok',
+    }).done;
+    assert.equal(result.error, null);
+    assert.equal(launched.command, 'qodercli');
+    assert.equal(launched.env.QODER_CONFIG_DIR, config.qoderConfigDir);
+    assert.equal(launched.env.QODER_PERSONAL_ACCESS_TOKEN, 'test-fallback-token');
+    assert.equal(launched.env.NODE_OPTIONS, undefined);
+  });
+
+  it('finds Qoder task transcripts in the selected home for resume and handover', (t) => {
+    const { dir, config, task } = setup(t);
+    config.qoderSite = 'global';
+    config.qoderConfigDir = path.join(dir, 'global-config');
+    const file = path.join(config.qoderConfigDir, 'projects', 'encoded-task-dir', `${task().session_id}.jsonl`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{}\n');
+    const executor = new WorkerExecutor({ config });
+    const mine = task({ runtime: 'qoder', native_session: task().session_id });
+    assert.equal(executor.transcriptFile('qoder', mine.id, mine.native_session), fs.realpathSync(file));
+    assert.equal(executor.sessionState(mine), 'kept');
+    assert.equal(executor.sessionState(mine, { maxBytes: 1 }), 'large');
+    fs.unlinkSync(file);
+    assert.equal(executor.sessionState(mine), 'deleted');
+    assert.equal(executor.transcriptFile('qoder', mine.id, mine.native_session), null);
+  });
+
+  it('reports Qoder missing sessions, structured outages and incomplete or failed results', async (t) => {
+    const { dir, config, task } = setup(t);
+    const executor = new WorkerExecutor({ config });
+    config.qoderBin = fakeCli(dir, 'qoder-lost', [
+      { type: 'result', subtype: 'error_during_execution', result: 'No conversation found with session ID abc' },
+    ]);
+    const lost = await executor.start({ task: task({ runtime: 'qoder', native_session: 'abc' }), prompt: 'p', authority: 'tok' }).done;
+    assert.equal(lost.sessionLost, true);
+    assert.equal(lost.transient, false);
+    for (const [name, events, expected, transient] of [
+      ['status', [{ type: 'result', is_error: true, result: 'upstream rejected the request', status_code: 429 }], 'upstream rejected the request', true],
+      ['notice', [{ type: 'error_notification', error_details: { status_code: 503 } }, { type: 'result', is_error: true, result: 'request failed' }], 'request failed', true],
+      ['notice-kept', [{ type: 'error_notification', status_code: 429 }, { type: 'error_notification' },
+        { type: 'result', is_error: true, result: 'request failed' }], 'request failed', true],
+      ['recovered', [{ type: 'error_notification', status_code: 429 }, { type: 'result', subtype: 'success', result: 'ok' }], null, false],
+      ['subtype', [{ type: 'result', subtype: 'error_max_turns', is_error: false }], 'qoder turn ended: error_max_turns', false],
+      ['incomplete', [{ type: 'system', subtype: 'init', session_id: 'abc' }], 'qoder exited without a result', false],
+    ]) {
+      config.qoderBin = fakeCli(dir, `qoder-${name}`, events);
+      const result = await executor.start({ task: task({ runtime: 'qoder' }), prompt: 'p', authority: 'tok' }).done;
+      assert.equal(result.error, expected, name);
+      assert.equal(result.transient, transient, name);
+    }
+  });
+
+  it('stops a running Qoder process and does not launch one stopped while reading preferences', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.qoderBin = installNodeCommand(dir, 'slow-qoder', { commonjs: true,
+      body: '#!/usr/bin/env node\nsetTimeout(() => {}, 60_000);\n' });
+    let launched;
+    const spawned = new Promise(resolve => { launched = resolve; });
+    const { spawn: nodeSpawn } = await import('../src/platform/index.mjs');
+    const executor = new WorkerExecutor({ config, spawn: (...args) => { const child = nodeSpawn(...args); launched(); return child; } });
+    const handle = executor.start({ task: task({ runtime: 'qoder' }), prompt: 'p', authority: 'tok' });
+    await spawned;
+    handle.stop();
+    assert.equal((await handle.done).error, 'stopped');
+    let finishPreferences;
+    const waiting = new WorkerExecutor({ config, preferences: () => new Promise(resolve => { finishPreferences = resolve; }),
+      spawn: () => { assert.fail('stopped turn must not spawn'); } });
+    const stopped = waiting.start({ task: task({ runtime: 'qoder' }), prompt: 'p', authority: 'tok' });
+    stopped.stop();
+    finishPreferences(null);
+    assert.equal((await stopped.done).error, 'stopped');
   });
 
   it('runs agy in print mode from a config home of its own, resuming the conversation it named on the first turn', async (t) => {
@@ -437,7 +644,7 @@ describe('WorkerExecutor', () => {
     const home = path.join(config.dataDir, 'workers', 't1', 'gemini');
     const [one] = calls(dir, 'agy');
     assert.deepEqual(one.argv, [`--gemini_dir=${home}`, '--output-format', 'stream-json', '--dangerously-skip-permissions',
-      '--model', 'gemini-4-hydrogen-low', '-p', '[task t1] 查一下'], 'no effort apart from the model id');
+      '--model', 'gemini-4-hydrogen-low', '-p', turnInput('[task t1] 查一下')], 'no effort apart from the model id');
     assert.equal(one.authority, 'tok');
     const mcpConfig = path.join(home, 'config', 'mcp_config.json');
     const { mcpServers } = JSON.parse(fs.readFileSync(mcpConfig, 'utf8'));
@@ -453,7 +660,7 @@ describe('WorkerExecutor', () => {
     await executor.start({ task: task({ runtime: 'agy', native_session: CONVERSATION, turns: 1 }), prompt: 'second', authority: 'tok2' }).done;
     const [, two] = calls(dir, 'agy');
     assert.deepEqual(two.argv, [`--gemini_dir=${home}`, '--output-format', 'stream-json', '--dangerously-skip-permissions',
-      '--conversation', CONVERSATION, '-p', 'second'], 'no --model when none is set');
+      '--conversation', CONVERSATION, '-p', turnInput('second')], 'no --model when none is set');
     assert.deepEqual(JSON.parse(fs.readFileSync(mcpConfig, 'utf8')).mcpServers.superagent_worker.args.slice(-2), ['--authority', 'tok2'], 'built again for each turn');
   });
 
@@ -461,14 +668,18 @@ describe('WorkerExecutor', () => {
     const { dir, config, task } = setup(t);
     agyHome(t, dir);
     config.agyBin = fakeCli(dir, 'agy', AGY_TURN);
+    config.promptDir = path.join(dir, 'large-policy');
+    fs.cpSync(path.resolve(import.meta.dirname, '../agent'), config.promptDir, { recursive: true });
     // The most of the owner's and the requester's preferences a turn reads, in Chinese.
     const zh = (chars) => '回复用中文，先给结论再给细节。'.repeat(chars / 15);
+    fs.appendFileSync(path.join(config.promptDir, 'worker.md'), `\n## Extended policy\n\n${zh(6000)}\n`);
     const executor = new WorkerExecutor({ config, preferences: async () => ({ owner: `## 回复\n${zh(3000)}`, requester: `## 语气\n${zh(1500)}` }) });
     await executor.start({ task: task({ runtime: 'agy', turns: 0 }), prompt: 'p', authority: 'x' }).done;
     const scratch = path.join(config.dataDir, 'workers', 't1');
     const rules = path.join(scratch, 'gemini', 'config', 'rules');
     const names = fs.readdirSync(rules).sort();
-    assert.deepEqual(names, ['superagent-worker-1.md', 'superagent-worker-2.md']);
+    assert.ok(names.length >= 2, 'a policy over the byte limit must span multiple files');
+    assert.deepEqual(names, names.map((_, index) => `superagent-worker-${index + 1}.md`));
     const front = '---\ntrigger: always_on\n---\n\n';
     const parts = names.map((name) => fs.readFileSync(path.join(rules, name), 'utf8'));
     for (const part of parts) {
@@ -476,7 +687,8 @@ describe('WorkerExecutor', () => {
       assert.ok(part.startsWith(`${front}## `));
     }
     const policy = fs.readFileSync(path.join(scratch, 'worker-policy.md'), 'utf8');
-    assert.ok(Buffer.byteLength(policy) > 24_000);
+    assert.doesNotMatch(policy, /## Standing preferences/);
+    assert.match(calls(dir, 'agy')[0].argv.at(-1), /## Standing preferences/);
     assert.equal(parts.map((part) => part.slice(front.length, -1)).join('\n'), policy);
   });
 
@@ -505,9 +717,9 @@ describe('WorkerExecutor', () => {
   it('runs only on the runtimes it knows, and a stopped turn ends as stopped', async (t) => {
     const { dir, config, task } = setup(t);
     const executor = new WorkerExecutor({ config });
-    assert.deepEqual(['pi', 'codex', 'claude', 'agy', 'durable', 'opencode', 'volc'].map((id) => executor.supports(id)),
-      [true, true, true, true, false, false, false]);
-    assert.throws(() => executor.start({ task: task({ runtime: 'durable' }), prompt: 'p', authority: 'x' }), /workers do not run on durable/);
+    assert.deepEqual(['pi', 'codex', 'claude', 'agy', 'dsh', 'opencode'].map((id) => executor.supports(id)),
+      [true, true, true, true, true, false]);
+    assert.throws(() => executor.start({ task: task({ runtime: 'opencode' }), prompt: 'p', authority: 'x' }), /workers do not run on opencode/);
     const slow = installNodeCommand(dir, 'slow-pi', { commonjs: true, body: '#!/usr/bin/env node\nsetTimeout(() => {}, 60_000);\n' });
     config.piBin = slow;
     const handle = executor.start({ task: task(), prompt: 'p', authority: 'x' });

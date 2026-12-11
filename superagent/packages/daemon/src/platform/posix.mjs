@@ -75,5 +75,5 @@ export const environmentCaseSensitive = true;
 // The `type` fs.symlink takes for a link to a directory. POSIX ignores it.
 export const directoryLinkType = 'dir';
 
-// Native command tool used by the managed Durable runtime.
+// Native command tool used by the managed Pi runtime.
 export const codingShell = 'bash';

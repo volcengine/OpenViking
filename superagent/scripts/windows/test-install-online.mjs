@@ -14,6 +14,7 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-online-test-'));
 const quote = value => `'${value.replaceAll("'", "''")}'`;
 // Match the published HTTP entry: UTF-8 without BOM (offline .ps1 keeps BOM).
 const installer = fs.readFileSync(fileURLToPath(new URL('install-preview.ps1', import.meta.url)), 'utf8').replace(/^\uFEFF/, '');
+const bootstrap = fs.readFileSync(fileURLToPath(new URL('bootstrap.ps1', import.meta.url)), 'utf8');
 const version = '0.4.0-windows-preview-online';
 const name = `superagent-${version}-win32-x64.zip`;
 const root = path.join(work, 'fixture');
@@ -42,44 +43,102 @@ try {
   const hash = createHash('sha256').update(zip).digest('hex');
   let mode = 'ok';
   const requests = [];
+  const agents = [];
+  // Dual-source scenarios: what the TOS bucket (/) and GitHub Releases (/gh/) do.
+  const DUAL = {
+    'github-wins': { tosLatestDelay: 3000 },
+    'tos-down': { tosDown: true },
+    'github-corrupt': { tosLatestDelay: 1000, githubCorrupt: true },
+    'github-missing': { tosLatestDelay: 1000, githubMissing: true },
+    preferred: { source: 'github' },
+    'both-down': { tosDown: true, githubDown: true },
+    bootstrap: { tosDown: true },
+  };
   server = http.createServer((req, res) => {
-    requests.push(req.url);
+    const url = decodeURIComponent(req.url);
+    requests.push(url);
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    if (req.url === '/install.ps1') return res.end(installer);
+    const dual = DUAL[mode];
+    if (url === '/bootstrap.ps1') return res.end(bootstrap);
+    if (url.startsWith('/gh/')) {
+      // GitHub serves its assets as application/octet-stream.
+      res.setHeader('Content-Type', 'application/octet-stream');
+      if (!dual || dual.githubDown) { res.statusCode = 502; return res.end('down'); }
+      if (url === '/gh/openviking-superagent-latest/install.ps1') return res.end(installer);
+      if (url === '/gh/openviking-superagent-latest/windows-preview-version') return res.end(`${version}\n`);
+      if (dual.githubMissing) { res.statusCode = 404; return res.end('missing'); }
+      if (url === `/gh/openviking-superagent-windows@${version}/${name}.sha256`) return res.end(`${dual.githubCorrupt ? '0'.repeat(64) : hash}  ${name}\n`);
+      if (url === `/gh/openviking-superagent-windows@${version}/${name}`) return res.end(zip);
+      res.statusCode = 404; return res.end('not found');
+    }
+    // The scenarios fetch install.ps1 from / directly; only the bootstrap races for it.
+    if (dual?.tosDown && url !== '/resolve' && (url !== '/install.ps1' || mode === 'bootstrap')) { res.statusCode = 502; return res.end('down'); }
+    if (url === '/install.ps1') return res.end(installer);
+    if (dual?.tosLatestDelay && url === '/windows-preview/latest/version') {
+      const timer = setTimeout(() => res.end(version), dual.tosLatestDelay);
+      return res.on('close', () => clearTimeout(timer));
+    }
+    // The version query: an older answer while latest/version is readable,
+    // the real one when it is not, and nothing usable when both fail.
+    if (url === '/resolve') {
+      agents.push(req.headers['user-agent']);
+      if (['unresolved', 'both-down'].includes(mode)) { res.statusCode = 500; return res.end('down'); }
+      res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify({ harness: 'superagent', schema: 1, version: '0.4.0', windows_version: mode === 'resolved' ? version : '0.3.0-windows-preview-older' }) + '\n');
+    }
     const servedVersion = mode === 'mismatch' ? '0.4.0-windows-preview-other' : version;
     const servedName = `superagent-${servedVersion}-win32-x64.zip`;
-    if (req.url === '/windows-preview/latest/version') return res.end(mode === 'unsafe' ? '../escape' : servedVersion);
-    if (req.url === `/windows-preview/${servedVersion}/${servedName}.sha256`) {
+    if (url === '/windows-preview/latest/version') {
+      if (['resolved', 'unresolved'].includes(mode)) { res.statusCode = 404; return res.end('missing'); }
+      return res.end(mode === 'unsafe' ? '../escape' : servedVersion);
+    }
+    if (url === `/windows-preview/${servedVersion}/${servedName}.sha256`) {
       if (mode === 'missing') { res.statusCode = 404; return res.end('missing'); }
       return res.end(`${mode === 'corrupt' ? '0'.repeat(64) : hash}  ${servedName}\n`);
     }
-    if (req.url === `/windows-preview/${servedVersion}/${servedName}`) return res.end(zip);
+    if (url === `/windows-preview/${servedVersion}/${servedName}`) return res.end(zip);
     res.statusCode = 404; res.end('not found');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  for (const scenario of ['ok', 'pinned', 'missing', 'corrupt', 'unsafe', 'mismatch']) {
+  for (const scenario of ['ok', 'pinned', 'resolved', 'untracked', 'missing', 'corrupt', 'unsafe', 'mismatch', 'unresolved', ...Object.keys(DUAL)]) {
     mode = scenario;
     requests.length = 0;
+    agents.length = 0;
     const home = path.join(work, scenario);
     fs.mkdirSync(home);
+    const dual = DUAL[scenario];
     const command = scenario === 'pinned'
       ? `& ([scriptblock]::Create((irm ${quote(`${base}/install.ps1`)}))) -Version ${quote(version)} -NoSetup`
-      : `irm ${quote(`${base}/install.ps1`)} | iex`;
+      // The bootstrap names its source to the installer and then restores the variable.
+      : scenario === 'bootstrap' ? `irm ${quote(`${base}/bootstrap.ps1`)} | iex; if ($env:OV_SUPERAGENT_SOURCE) { throw 'OV_SUPERAGENT_SOURCE leaked' }`
+        : `irm ${quote(`${base}/install.ps1`)} | iex`;
     const result = await run(`$ErrorActionPreference = 'Stop'; try { ${command}; 'INSTALL-RETURNED' } catch { Write-Output $_; exit 1 }`, {
       OV_SUPERAGENT_DOWNLOAD_BASE: base, OV_SUPERAGENT_HOME: home, TMPDIR: home, TMP: home, TEMP: home,
-      OV_SUPERAGENT_VERSION: '',
+      OV_SUPERAGENT_VERSION: '', OV_SUPERAGENT_RESOLVE_URL: `${base}/resolve`, DO_NOT_TRACK: scenario === 'untracked' ? '1' : '',
+      ...(dual ? { OV_SUPERAGENT_GITHUB_BASE: `${base}/gh/`, OV_SUPERAGENT_SOURCE: dual.source || '' } : {}),
     });
-    if (['ok', 'pinned'].includes(scenario)) {
+    if (scenario === 'untracked') assert.deepEqual(agents, []);
+    else assert.match(agents.join('\n'), new RegExp(`^superagent-installer/${scenario === 'pinned' ? version : 'latest'} \\(windows; (x86_64|aarch64)\\)$`));
+    if (['ok', 'pinned', 'resolved', 'untracked'].includes(scenario) || (dual && scenario !== 'both-down')) {
       assert.equal(result.code, 0, result.output);
       assert.match(result.output, /INSTALL-RETURNED/);
       assert.ok(fs.existsSync(path.join(home, 'releases', version, 'windows-preview.json')));
       assert.ok(fs.existsSync(path.join(home, 'bin/ov-superagent.cmd')));
       if (scenario === 'pinned') assert.ok(!requests.includes('/windows-preview/latest/version'));
+      // Checksum and package always come from one source: the one that answered
+      // first, or the other when that one's download failed.
+      const zips = requests.filter(url => url.endsWith('.zip') || url.endsWith('.zip.sha256'));
+      const fromGitHub = ['github-wins', 'tos-down', 'preferred', 'bootstrap'].includes(scenario);
+      const served = zips.filter(url => url.startsWith('/gh/') === fromGitHub);
+      assert.equal(served.length, 2, `${scenario}: ${zips.join(', ')}`);
+      if (['github-corrupt', 'github-missing'].includes(scenario)) assert.ok(zips.some(url => url.startsWith('/gh/')), 'GitHub was tried first');
+      if (scenario === 'preferred') assert.ok(!requests.includes('/windows-preview/latest/version'), 'the named source is asked alone');
+      if (scenario === 'github-corrupt') assert.match(result.output, /SHA-256 mismatch\); trying the other download source/);
     } else {
       assert.notEqual(result.code, 0, result.output);
       assert.ok(!fs.existsSync(path.join(home, 'current')));
-      assert.match(result.output, scenario === 'unsafe' ? /Invalid release version/ : scenario === 'corrupt' ? /SHA-256 mismatch/ : scenario === 'mismatch' ? /does not match requested version/ : /missing|404/);
+      assert.match(result.output, scenario === 'unsafe' ? /Invalid release version/ : scenario === 'corrupt' ? /SHA-256 mismatch/ : scenario === 'mismatch' ? /does not match requested version/ : scenario === 'both-down' ? /cannot read the latest version: .*502.*502/s : /missing|404/);
       if (scenario === 'missing' || scenario === 'unsafe') assert.ok(!requests.some(url => url.endsWith('.zip')));
     }
     assert.ok(!fs.existsSync(path.join(home, 'deploy.lock')));

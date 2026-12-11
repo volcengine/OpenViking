@@ -374,14 +374,36 @@ export class TimerRepository {
     return this.get(timerId);
   }
 
-  cancel(timerId) {
+  // A due occurrence (and all its retry events) authorizes one deferral.
+  // Keep its result on the check even after the one-shot follow-up fires.
+  defer(occurrenceId, input) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const check = this.getOccurrenceCheck(occurrenceId);
+      if (!check || check.status === 'completed') throw new Error('The reminder occurrence is no longer pending.');
+      const previous = check.event.data.timer.deferred_timer;
+      const timer = previous ?? this.create(input);
+      if (!previous) {
+        check.event.data.timer.deferred_timer = timer;
+        this.db.prepare('UPDATE timer_occurrence_checks SET event_json = ? WHERE occurrence_id = ?')
+          .run(JSON.stringify(check.event), occurrenceId);
+      }
+      this.db.exec('COMMIT');
+      return { timer, duplicate: Boolean(previous) };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  cancel(timerId, keepOccurrence = null) {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const removed = number(this.deleteTimer.run(timerId).changes);
       const prefix = `${timerId}:`;
       const checks = number(this.db.prepare(`
-        DELETE FROM timer_occurrence_checks WHERE substr(occurrence_id, 1, ?) = ?
-      `).run(prefix.length, prefix).changes);
+        DELETE FROM timer_occurrence_checks WHERE substr(occurrence_id, 1, ?) = ? AND occurrence_id IS NOT ?
+      `).run(prefix.length, prefix, keepOccurrence).changes);
       this.db.exec('COMMIT');
       return removed + checks > 0;
     } catch (error) {
@@ -433,7 +455,23 @@ function deliveryText(delivery) {
 }
 
 function completionReceiptText(occurrenceId) {
-  return `Finish this occurrence using finish_timer_occurrence with occurrence_id=${occurrenceId}. For a final result, include delivery with the existing delivery tool and its input; the daemon sends before marking completion. If no message is needed under the task's conditions, omit delivery and provide reason. For a question awaiting the owner, use an ordinary delivery tool and do not finish yet.`;
+  return `If the task needs a written record, use openviking_write with mode replace at ${timerRecordUri(occurrenceId)}. Finish this occurrence using finish_timer_occurrence with occurrence_id=${occurrenceId}. For a final result, include delivery with the existing delivery tool and its input; the daemon sends before marking completion. If no message is needed under the task's conditions, omit delivery and provide reason. For a question awaiting the owner, use an ordinary delivery tool and do not finish yet.`;
+}
+
+// Older pending checks contain the original task followed by the generated
+// delivery and completion hints. Preserve just the task when deferring one.
+export function deferredTaskText(event) {
+  if (event.data.timer.task_text != null) return event.data.timer.task_text;
+  const text = event.content.text;
+  const end = text.lastIndexOf('\n\n' + deliveryText(event.data.timer.delivery) + '\n\n');
+  return end < 0 ? text : text.slice(0, end);
+}
+
+export function timerRecordUri(occurrenceId) {
+  // One replaceable record per occurrence also makes write retries idempotent.
+  const [id, time] = occurrenceId.split(':');
+  if (!/^tm_[A-Za-z0-9_-]+$/.test(id) || !/^\d+$/.test(time)) throw new Error('Invalid timer occurrence');
+  return `viking://~/resources/reminders/${id}/${time}.md`;
 }
 
 function eventForTimer(timer, nowMs) {
@@ -461,6 +499,7 @@ function eventForTimer(timer, nowMs) {
     data: {
       timer: {
         id: timer.timerId,
+        task_text: timer.text,
         schedule: timer.schedule,
         max_runs: timer.maxRuns,
         run_count: runCount,

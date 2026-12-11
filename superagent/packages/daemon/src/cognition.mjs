@@ -18,7 +18,7 @@ export function formatCognitionJournalLine(item) {
   if (item.kind === 'inbound') {
     if (item.metadata?.event) return formatInboundLine(normalizeEvent(item.metadata.event));
     const from = lookupMemberName(item.chatId, item.actor) ?? shortenId(item.actor);
-    return `[chat=${chatTag(item.chatId, item.threadId)} source=${item.metadata?.source || 'lark'} msg=${item.messageId}`
+    return `[chat=${chatTag(item.chatId, item.threadId)} source=${item.metadata?.source || 'lark'} message_id=${item.messageId}`
       + ` time=${isoMinute(item.atMs)} from=${from}] ${oneLine(item.text)}`;
   }
   if (item.kind === 'outbound') {

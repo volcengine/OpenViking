@@ -4,18 +4,45 @@ name: OpenViking SuperAgent Release
 # the way its installer and updater read it:
 #   <prefix>/releases/<version>/  superagent-<version>-<platform>.tar.gz (+ .sha256),
 #                                 install.sh, and release.json, uploaded last
-#   <prefix>/install.sh, <prefix>/latest  written last, only for an
-#                                         openviking-superagent@ tag newer than
-#                                         latest (pre-releases until a stable one)
+#   <prefix>/install.sh, <prefix>/bootstrap.sh, <prefix>/latest
+#                                 written last (latest last of all), only for an
+#                                 openviking-superagent@ tag newer than latest
+#                                 (pre-releases until a stable one)
+#   <prefix>/windows-preview/<windows version>/  the Windows ZIP (+ .sha256),
+#                                 install.ps1, install-preview.ps1, README.md,
+#                                 release.json
+#   <prefix>/windows-preview/latest/, <prefix>/install.ps1, <prefix>/bootstrap.ps1
+#                                 rewritten by every Windows publish, with
+#                                 windows-preview/latest/version last
 # A pull request that touches superagent/ tests and builds linux-x64 and publishes
 # nothing. A manual run publishes the chosen branch as <version>-<commit>, a
 # preview that `latest` never points to.
+#
+# A tag push also publishes to GitHub Releases, so clients can download from
+# either source (https://github.com/<repo>/releases/download/<tag>/<file>):
+#   openviking-superagent@<version>/  the POSIX archives (+ .sha256), install.sh
+#                                     and release.json; a pre-release when the
+#                                     version has a "-"
+#   openviking-superagent-windows@<windows version>/  a pre-release with the
+#                                     files of windows-preview/<windows version>/
+#   openviking-superagent-latest/     rolling pre-release: latest, install.sh and
+#                                     bootstrap.sh when TOS latest moves;
+#                                     windows-preview-version, install.ps1 and
+#                                     bootstrap.ps1 on each tag's Windows publish.
+#                                     Each platform's version file goes up last,
+#                                     after its TOS upload and versioned Release.
+# None of them is marked as the repository's latest release, which stays
+# OpenViking's. Manual runs create no GitHub Release. A failed GitHub upload
+# fails the run but leaves TOS as published; re-running the job finishes it.
 #
 # The tag must not start with v: v*.*.* pushes and releases of v* tags run the
 # main package workflows (docker image, PyPI, TOS release assets).
 
 on:
   push:
+    # Only the release tag. The tags this workflow creates itself,
+    # openviking-superagent-latest and openviking-superagent-windows@<version>,
+    # must not match it (and tags created with GITHUB_TOKEN start no run anyway).
     tags: ["openviking-superagent@*"]
   workflow_dispatch:
     inputs:
@@ -90,6 +117,8 @@ jobs:
           if [ -n "$RELEASE_TAG" ]; then set -- "$@" --version "${RELEASE_TAG#openviking-superagent@}"; fi
           node scripts/build-release.mjs "$@" --download-base "$OV_SUPERAGENT_DOWNLOAD_BASE" --out "$DIST"
           sed "s|__OV_SUPERAGENT_DOWNLOAD_BASE__|$OV_SUPERAGENT_DOWNLOAD_BASE|" scripts/install.sh > "$DIST/install.sh"
+          # Published unchanged next to install.sh; it reads the same base itself.
+          cp scripts/bootstrap.sh "$DIST/bootstrap.sh"
 
       # What the updater checks before it switches a machine to a release: the
       # bundled Node starts here and the bundled Pi is the pinned version.
@@ -145,6 +174,7 @@ jobs:
           aws configure set default.s3.addressing_style virtual
 
       - name: Upload to TOS
+        id: tos
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.TOS_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.TOS_SECRET_KEY }}
@@ -252,8 +282,11 @@ jobs:
           if [ "${MOVE_LATEST}" = true ]; then
             printf '%s\n' "${VERSION}" > latest
             upload dist/install.sh "${OV_SUPERAGENT_TOS_PREFIX}/install.sh" "${TEXT}" "${NO_CACHE}"
+            upload dist/bootstrap.sh "${OV_SUPERAGENT_TOS_PREFIX}/bootstrap.sh" "${TEXT}" "${NO_CACHE}"
             upload latest "${OV_SUPERAGENT_TOS_PREFIX}/latest" "${TEXT}" "${NO_CACHE}"
           fi
+          # The rolling GitHub release follows TOS latest.
+          echo "move-latest=${MOVE_LATEST}" >> "$GITHUB_OUTPUT"
 
           {
             echo "## OpenViking SuperAgent ${VERSION}"
@@ -276,6 +309,7 @@ jobs:
 
       # Not marked as the repository's latest release, which stays OpenViking's.
       # A re-run completes the assets of a release an earlier attempt created.
+      # install.sh is the same file as TOS releases/<version>/install.sh.
       - name: Create GitHub Release
         if: github.event_name == 'push'
         env:
@@ -283,7 +317,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" dist/*.tar.gz dist/*.sha256 dist/release.json \
+            gh release upload "${TAG}" dist/*.tar.gz dist/*.sha256 dist/install.sh dist/release.json \
               --repo "${GITHUB_REPOSITORY}" --clobber
             exit 0
           fi
@@ -303,13 +337,39 @@ jobs:
             echo
             echo "[Installation and setup guide](https://github.com/${GITHUB_REPOSITORY}/blob/feat/vika/superagent/install.md)"
           } > "${RUNNER_TEMP}/superagent-release-notes.md"
-          gh release create "${TAG}" dist/*.tar.gz dist/*.sha256 dist/release.json \
+          gh release create "${TAG}" dist/*.tar.gz dist/*.sha256 dist/install.sh dist/release.json \
             --repo "${GITHUB_REPOSITORY}" \
             --verify-tag \
             --latest=false \
             ${PRERELEASE[@]+"${PRERELEASE[@]}"} \
             --title "OpenViking SuperAgent ${VERSION}" \
             --notes-file "${RUNNER_TEMP}/superagent-release-notes.md"
+
+      # The GitHub mirror of TOS install.sh, bootstrap.sh and latest, moved only
+      # when TOS latest moved, after both TOS and the versioned Release are
+      # complete. latest goes up last; a re-run moves the same version again.
+      - name: Update rolling GitHub release
+        if: github.event_name == 'push' && steps.tos.outputs.move-latest == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLLING_TAG: openviking-superagent-latest
+        run: |
+          set -euo pipefail
+          # Created only when missing (another publish job may create it at the
+          # same time); never the repository's latest release.
+          gh release view "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 \
+            || gh release create "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" --prerelease --latest=false \
+              --title "OpenViking SuperAgent latest" \
+              --notes "Rolling pointers to the newest OpenViking SuperAgent release, mirroring ${OV_SUPERAGENT_DOWNLOAD_BASE}. Updated by the OpenViking SuperAgent Release workflow." \
+            || gh release view "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null
+          mkdir -p "${RUNNER_TEMP}/rolling"
+          jq -r .version dist/release.json > "${RUNNER_TEMP}/rolling/latest"
+          gh release upload "${ROLLING_TAG}" dist/install.sh dist/bootstrap.sh \
+            --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "${ROLLING_TAG}" "${RUNNER_TEMP}/rolling/latest" \
+            --repo "${GITHUB_REPOSITORY}" --clobber
+          echo "Updated ${ROLLING_TAG} to $(cat "${RUNNER_TEMP}/rolling/latest")"
 
   windows-preview:
     name: Windows x64 preview
@@ -362,7 +422,7 @@ jobs:
           $node = Join-Path $destination 'runtime/node.exe'
           Push-Location $destination
           try {
-            & $node --test packages/daemon/test/durable-coding-tools.test.mjs packages/daemon/test/windows-process.test.mjs packages/daemon/test/windows-action-api.test.mjs packages/updater/test/windows-artifacts.test.mjs packages/updater/test/windows-installer.test.mjs packages/updater/test/windows-upgrade.test.mjs
+            & $node --test packages/daemon/test/windows-process.test.mjs packages/daemon/test/windows-action-api.test.mjs packages/console/test/windows-artifacts.test.mjs packages/console/test/windows-installer.test.mjs packages/console/test/windows-upgrade.test.mjs
             if ($LASTEXITCODE -ne 0) { throw 'Windows regression tests failed' }
           } finally { Pop-Location }
       - uses: actions/upload-artifact@v7
@@ -397,6 +457,9 @@ jobs:
     # GitHub runner reaches the Beijing bucket at roughly 1 Mbps.
     timeout-minutes: 60
     environment: vika-release
+    # A tag push also publishes the GitHub pre-release and rolling assets.
+    permissions:
+      contents: write
     concurrency:
       group: superagent-windows-preview-publish
       queue: max
@@ -405,6 +468,15 @@ jobs:
         with:
           name: superagent-windows-preview-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist
+
+      # bootstrap.ps1 is published as committed (ASCII, no BOM), checked out
+      # here on Linux so no line-ending conversion touches it.
+      - uses: actions/checkout@v6
+        with:
+          path: src
+          persist-credentials: false
+          sparse-checkout: superagent/scripts/windows/bootstrap.ps1
+          sparse-checkout-cone-mode: false
 
       - uses: actions/setup-python@v6
         with:
@@ -416,6 +488,7 @@ jobs:
           aws configure set default.s3.addressing_style virtual
 
       - name: Upload Windows preview
+        id: tos
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.TOS_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.TOS_SECRET_KEY }}
@@ -487,7 +560,12 @@ jobs:
           upload README.md "${PREFIX}/latest/README.md" "text/markdown; charset=utf-8" "${NO_CACHE}"
           upload install.ps1 "${PREFIX}/latest/install.ps1" "${TEXT}" "${NO_CACHE}"
           upload install.ps1 "${OV_SUPERAGENT_TOS_PREFIX}/install.ps1" "${TEXT}" "${NO_CACHE}"
+          upload ../src/superagent/scripts/windows/bootstrap.ps1 "${OV_SUPERAGENT_TOS_PREFIX}/bootstrap.ps1" "${TEXT}" "${NO_CACHE}"
           upload latest "${PREFIX}/latest/version" "${TEXT}" "${NO_CACHE}"
+          {
+            echo "version=${VERSION}"
+            echo "zip=${ZIP}"
+          } >> "$GITHUB_OUTPUT"
 
           {
             echo "## Windows x64 preview on TOS"
@@ -499,3 +577,69 @@ jobs:
             echo "- This build: ${OV_SUPERAGENT_DOWNLOAD_BASE}/windows-preview/${VERSION}/${ZIP}"
             echo "Stable \`latest\` for macOS/Linux is unchanged."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Tag pushes only: a manual preview gets no GitHub Release. The files are
+      # those of TOS windows-preview/<version>/. A re-run replaces the assets
+      # of a pre-release an earlier attempt created.
+      - name: Create Windows GitHub pre-release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.tos.outputs.version }}
+          ZIP: ${{ steps.tos.outputs.zip }}
+        run: |
+          set -euo pipefail
+          TAG="openviking-superagent-windows@${VERSION}"
+          FILES=("dist/${ZIP}" "dist/${ZIP}.sha256" dist/install.ps1 dist/install-preview.ps1 dist/README.md dist/release.json)
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${FILES[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
+            exit 0
+          fi
+          {
+            echo "Windows x64 preview of OpenViking SuperAgent, built for \`${RELEASE_TAG}\` from ${GITHUB_SHA}."
+            echo
+            echo 'Install the current Windows preview:'
+            echo
+            echo '```powershell'
+            echo "irm ${OV_SUPERAGENT_DOWNLOAD_BASE}/install.ps1 | iex"
+            echo '```'
+            echo
+            echo "To install this ZIP by hand, see README.md below. macOS / Linux packages are in the \`${RELEASE_TAG}\` release."
+            echo
+            echo "[Installation and setup guide](https://github.com/${GITHUB_REPOSITORY}/blob/feat/vika/superagent/install.md)"
+          } > "${RUNNER_TEMP}/superagent-windows-release-notes.md"
+          gh release create "${TAG}" "${FILES[@]}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${GITHUB_SHA}" \
+            --prerelease \
+            --latest=false \
+            --title "OpenViking SuperAgent Windows preview ${VERSION}" \
+            --notes-file "${RUNNER_TEMP}/superagent-windows-release-notes.md"
+
+      # The GitHub mirror of TOS install.ps1, bootstrap.ps1 and
+      # windows-preview/latest/version, after both TOS and the pre-release are
+      # complete; the version file goes up last.
+      - name: Update rolling GitHub release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLLING_TAG: openviking-superagent-latest
+          VERSION: ${{ steps.tos.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Created only when missing (the POSIX publish job may create it at
+          # the same time); never the repository's latest release.
+          gh release view "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 \
+            || gh release create "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" --prerelease --latest=false \
+              --title "OpenViking SuperAgent latest" \
+              --notes "Rolling pointers to the newest OpenViking SuperAgent release, mirroring ${OV_SUPERAGENT_DOWNLOAD_BASE}. Updated by the OpenViking SuperAgent Release workflow." \
+            || gh release view "${ROLLING_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null
+          mkdir -p "${RUNNER_TEMP}/rolling"
+          printf '%s\n' "${VERSION}" > "${RUNNER_TEMP}/rolling/windows-preview-version"
+          gh release upload "${ROLLING_TAG}" dist/install.ps1 src/superagent/scripts/windows/bootstrap.ps1 \
+            --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "${ROLLING_TAG}" "${RUNNER_TEMP}/rolling/windows-preview-version" \
+            --repo "${GITHUB_REPOSITORY}" --clobber
+          echo "Updated ${ROLLING_TAG} to Windows preview ${VERSION}"

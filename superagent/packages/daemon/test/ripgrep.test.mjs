@@ -8,7 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { PLATFORMS } from '../../updater/src/artifacts.mjs';
+import { PLATFORMS } from '../../console/src/artifacts.mjs';
 import { binName, findExecutable, hostPlatformId } from '../src/platform/index.mjs';
 import { bundledRipgrep, RIPGREP_VERSION } from '../src/ripgrep-bin.mjs';
 import { extractRipgrepBinary, installRipgrepBinary, RIPGREP_ASSETS } from '../../../scripts/release/ripgrep.mjs';

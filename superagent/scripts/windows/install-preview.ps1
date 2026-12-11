@@ -13,14 +13,22 @@
 # changes nothing else, which is what side-by-side testing and CI use.
 #
 # With no -File, download from the Windows preview channel (checksum required).
+#   irm https://openviking.ai/superagent/install.ps1 | iex
 #   irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
+# The channel is published to the TOS bucket and to GitHub Releases: both are
+# asked for the latest version at once, the first to answer serves the package,
+# and the other serves the same version when that download fails.
 # Options: -File <zip>, -Version <version>, -DownloadBase <url>,
 # -Destination <dir>, -Lang <zh|en>, -NoSetup.
 # OV_SUPERAGENT_VERSION and OV_SUPERAGENT_DOWNLOAD_BASE also work with irm | iex.
 # OpenViking SuperAgent's home is HOME when it is set, otherwise the profile, as ov-superagent itself
 # resolves it; bin\ov-superagent.cmd finds its .ov-superagent directory instead of guessing one.
 # Environment: OV_SUPERAGENT_LANG picks the language, NO_COLOR turns the colours off,
-# OV_SUPERAGENT_HOME overrides the installer destination for tests only.
+# OV_SUPERAGENT_HOME overrides the installer destination for tests only,
+# OV_SUPERAGENT_GITHUB_BASE overrides the GitHub Releases location,
+# OV_SUPERAGENT_SOURCE (tos or github) names the source to try first,
+# OV_SUPERAGENT_RESOLVE_URL overrides the version query that counts the install
+# (empty skips it); DO_NOT_TRACK (any value but empty or 0) skips it too.
 [CmdletBinding()]
 param(
     [string]$File,
@@ -130,6 +138,7 @@ $InstallerState = @{}
 $InstallerState.DownloadDir = ''
 $InstallerState.Stage = ''
 $InstallerState.Lock = ''
+$InstallerState.Lease = $null
 $InstallerState.Finished = $false
 function Cleanup {
     if ($InstallerState.Finished) { return }
@@ -138,6 +147,7 @@ function Cleanup {
     if ($PreviousEncoding) { try { [Console]::OutputEncoding = $PreviousEncoding } catch { } }
     if ($InstallerState.DownloadDir -and (Test-Path -LiteralPath $InstallerState.DownloadDir)) { Remove-Item -LiteralPath $InstallerState.DownloadDir -Recurse -Force -ErrorAction SilentlyContinue }
     if ($InstallerState.Stage -and (Test-Path -LiteralPath $InstallerState.Stage)) { Remove-Item -LiteralPath $InstallerState.Stage -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($InstallerState.Lease) { try { Stop-Job -Job $InstallerState.Lease; Remove-Job -Job $InstallerState.Lease -Force } catch { } }
     if ($InstallerState.Lock -and [IO.Directory]::Exists($InstallerState.Lock)) { try { [IO.Directory]::Delete($InstallerState.Lock) } catch { } }
 }
 function Die([string]$message) {
@@ -608,6 +618,8 @@ function Write-Launcher([string]$nodeRelative, [string]$mjsRelative) {
     ) -join "`r`n"
     $text = $text.Replace('__NODE__', $nodeRelative).Replace('__MJS__', $mjsRelative)
     [IO.File]::WriteAllText((Join-Path $binDir 'ov-superagent.cmd'), $text + "`r`n")
+    # `ovsa` is the short name users type; `ov-superagent` stays as an alias.
+    [IO.File]::WriteAllText((Join-Path $binDir 'ovsa.cmd'), $text + "`r`n")
     return $binDir
 }
 
@@ -620,41 +632,183 @@ function Add-ToPath([string]$binDir) {
     $parts = @($env:PATH -split [regex]::Escape($separator) | Where-Object { $_ })
     if ($parts -notcontains $binDir) { $env:PATH = (@($binDir) + $parts) -join $separator }
     Set-Alias -Name 'ov-superagent' -Value (Join-Path $binDir 'ov-superagent.cmd') -Scope Global -Force -ErrorAction Stop
+    Set-Alias -Name 'ovsa' -Value (Join-Path $binDir 'ovsa.cmd') -Scope Global -Force -ErrorAction Stop
     if (-not $PersistPath) { return }
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     $persistent = @($userPath -split [regex]::Escape($separator) | Where-Object { $_ })
     if ($persistent -contains $binDir) { return }
     try {
         [Environment]::SetEnvironmentVariable('Path', (@($binDir) + $persistent) -join $separator, 'User')
-        Ok ("$(M '命令' 'Command ')  ${GRAY}$(M "$(Short $binDir) 已写入用户 PATH：新开的终端可以直接用 ov-superagent；当前终端请用 $(Short (Join-Path $binDir 'ov-superagent.cmd'))" "$(Short $binDir) is saved in the user PATH: new terminals know ov-superagent; in this terminal use $(Short (Join-Path $binDir 'ov-superagent.cmd'))")${RESET}")
+        Ok ("$(M '命令' 'Command ')  ${GRAY}$(M "$(Short $binDir) 已写入用户 PATH：新开的终端可以直接用 ovsa；当前终端请用 $(Short (Join-Path $binDir 'ovsa.cmd'))" "$(Short $binDir) is saved in the user PATH: new terminals know ovsa; in this terminal use $(Short (Join-Path $binDir 'ovsa.cmd'))")${RESET}")
     } catch {
-        Warn (M "写不了用户 PATH；OpenViking SuperAgent 已安装完成，请直接用 $(Join-Path $binDir 'ov-superagent.cmd')" "Could not write the user PATH; OpenViking SuperAgent is installed: run $(Join-Path $binDir 'ov-superagent.cmd') directly")
+        Warn (M "写不了用户 PATH；OpenViking SuperAgent 已安装完成，请直接用 $(Join-Path $binDir 'ovsa.cmd')" "Could not write the user PATH; OpenViking SuperAgent is installed: run $(Join-Path $binDir 'ovsa.cmd') directly")
     }
+}
+
+# The OpenViking install resolver counts the install from this query, as for
+# the OpenViking installer. It runs beside the latest-version reads; any source's
+# answer is authoritative, and its windows_version is used only when they all fail.
+function Start-VersionQuery([string]$requested) {
+    $url = if (Test-Path Env:OV_SUPERAGENT_RESOLVE_URL) { $env:OV_SUPERAGENT_RESOLVE_URL } else { 'https://openviking.net/install/v1/superagent.json' }
+    if (-not $url -or ($env:DO_NOT_TRACK -and $env:DO_NOT_TRACK -ne '0')) { return $null }
+    try {
+        Add-Type -AssemblyName System.Net.Http
+        # What uname -m says, as the POSIX installers report it.
+        $cpu = switch ("$env:PROCESSOR_ARCHITECTURE") { 'AMD64' { 'x86_64' } 'ARM64' { 'aarch64' } default { "$env:PROCESSOR_ARCHITECTURE".ToLowerInvariant() } }
+        $label = if ($requested) { $requested } else { 'latest' }
+        $client = New-Object System.Net.Http.HttpClient
+        $client.Timeout = [TimeSpan]::FromSeconds(3)
+        [void]$client.DefaultRequestHeaders.TryAddWithoutValidation('User-Agent', "superagent-installer/$label (windows; $cpu)")
+        return @{ Client = $client; Task = $client.GetStringAsync($url) }
+    } catch { return $null }
+}
+# Waits for the query; its valid windows_version, else ''.
+function Complete-VersionQuery($query) {
+    if (-not $query) { return '' }
+    try {
+        $answer = [string](ConvertFrom-Json $query.Task.GetAwaiter().GetResult()).windows_version
+        Assert-Version $answer
+        return $answer
+    } catch { return '' } finally { $query.Client.Dispose() }
+}
+
+# Where packages are published: the TOS bucket (<base>/windows-preview/latest/version,
+# <base>/windows-preview/<version>/<file>) and GitHub Releases
+# (<github>/openviking-superagent-latest/windows-preview-version,
+# <github>/openviking-superagent-windows@<version>/<file>). -DownloadBase or
+# OV_SUPERAGENT_DOWNLOAD_BASE replaces the bucket and then is the only source,
+# unless OV_SUPERAGENT_GITHUB_BASE names GitHub as well. OV_SUPERAGENT_SOURCE
+# (tos or github, set by the bootstrap) names the source to try first.
+function Assert-DownloadBase([string]$value, [string]$what) {
+    $uri = [uri]$value
+    if (-not $uri.IsAbsoluteUri -or ($uri.Scheme -ne 'https' -and -not ($uri.Scheme -eq 'http' -and $uri.IsLoopback))) {
+        throw "$what must use HTTPS (HTTP is allowed only for loopback tests)"
+    }
+}
+function Get-DownloadSources {
+    $tos = $DownloadBase
+    $explicit = [bool]$tos
+    if (-not $tos) { $tos = '__OV_SUPERAGENT_DOWNLOAD_BASE__' }
+    if ($tos.StartsWith('__OV_SUPERAGENT_')) { $tos = 'https://ovrelease.tos-cn-beijing.volces.com/superagent' }
+    $tos = $tos.TrimEnd('/')
+    Assert-DownloadBase $tos 'DownloadBase'
+    $github = if (Test-Path Env:OV_SUPERAGENT_GITHUB_BASE) { $env:OV_SUPERAGENT_GITHUB_BASE } elseif ($explicit) { '' } else { 'https://github.com/volcengine/OpenViking/releases/download' }
+    $sources = @(@{ Name = 'tos'; Latest = "$tos/windows-preview/latest/version"; Prefix = "$tos/windows-preview/" })
+    if ($github) {
+        $github = $github.TrimEnd('/')
+        Assert-DownloadBase $github 'OV_SUPERAGENT_GITHUB_BASE'
+        $entry = @{ Name = 'github'; Latest = "$github/openviking-superagent-latest/windows-preview-version"; Prefix = "$github/openviking-superagent-windows@" }
+        $sources = if ($env:OV_SUPERAGENT_SOURCE -eq 'github') { @($entry) + $sources } else { $sources + @($entry) }
+    }
+    return ,$sources
+}
+# Asks the sources for the latest version at once. The first valid answer wins
+# and the others are cancelled; returns @{ Version; Source }, or the errors and
+# an invalid answer if one came.
+function Read-LatestVersion($sources) {
+    Add-Type -AssemblyName System.Net.Http
+    $client = New-Object System.Net.Http.HttpClient
+    $client.Timeout = [TimeSpan]::FromSeconds(60)
+    $tasks = New-Object System.Collections.Generic.List[System.Threading.Tasks.Task]
+    $owners = New-Object System.Collections.Generic.List[object]
+    $errors = @()
+    $invalid = $null
+    try {
+        foreach ($source in $sources) {
+            try { $tasks.Add($client.GetStringAsync($source.Latest)); $owners.Add($source) }
+            catch { $errors += "$($source.Latest): $($_.Exception.Message)" }
+        }
+        while ($tasks.Count -gt 0) {
+            # Short waits, so Ctrl+C is not held up behind a slow source.
+            $index = [System.Threading.Tasks.Task]::WaitAny($tasks.ToArray(), 250)
+            if ($index -lt 0) { continue }
+            $task = $tasks[$index]
+            $source = $owners[$index]
+            $tasks.RemoveAt($index)
+            $owners.RemoveAt($index)
+            try {
+                if ($task.Status -ne [System.Threading.Tasks.TaskStatus]::RanToCompletion) { throw $task.Exception.GetBaseException() }
+                $answer = ([string]$task.Result).Trim()
+            } catch { $errors += "$($source.Latest): $($_.Exception.Message)"; continue }
+            try { Assert-Version $answer } catch { $invalid = $answer; continue }
+            return @{ Version = $answer; Source = $source }
+        }
+    } finally { $client.Dispose() }
+    return @{ Errors = $errors; Invalid = $invalid }
+}
+# The package's checksum file is readable, names it, and matches it.
+function Test-Checksum([string]$archive) {
+    $line = (Get-Content -LiteralPath "$archive.sha256" -Raw).Trim()
+    if ($line -notmatch '^([a-fA-F0-9]{64})(\s+(\S+))?$') { return $false }
+    $expected = $Matches[1]
+    $named = $Matches[3]
+    if ($named -and ($named -cne [IO.Path]::GetFileName($archive))) { return $false }
+    return ((Get-Sha256 $archive) -ieq $expected)
 }
 
 # Resolve a version once, then use its versioned objects, never the mutable ZIP
 # alias. A missing checksum is fatal for downloads, optional only for local files.
+# The checksum and the package always come from one source; when either fails
+# (missing, network, mismatch) the same version is fetched from the next source.
 function Download-Package {
-    if (-not $DownloadBase) { $DownloadBase = '__OV_SUPERAGENT_DOWNLOAD_BASE__' }
-    if ($DownloadBase.StartsWith('__OV_SUPERAGENT_')) { $DownloadBase = 'https://ovrelease.tos-cn-beijing.volces.com/superagent' }
-    $DownloadBase = $DownloadBase.TrimEnd('/')
-    $uri = [uri]$DownloadBase
-    if (-not $uri.IsAbsoluteUri -or ($uri.Scheme -ne 'https' -and -not ($uri.Scheme -eq 'http' -and $uri.IsLoopback))) {
-        throw 'DownloadBase must use HTTPS (HTTP is allowed only for loopback tests)'
-    }
+    $sources = Get-DownloadSources
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    if (-not $Version) { $Version = ([string](Invoke-RestMethod -Uri "$DownloadBase/windows-preview/latest/version")).Trim() }
+    $query = Start-VersionQuery $Version
+    if (-not $Version) {
+        # A source the bootstrap named is asked alone first; otherwise all race.
+        $failures = @()
+        $invalid = $null
+        if ($sources.Count -gt 1 -and $sources[0].Name -eq $env:OV_SUPERAGENT_SOURCE) {
+            $latest = Read-LatestVersion @($sources[0])
+            if (-not $latest.Version) {
+                $failures += $latest.Errors
+                $invalid = $latest.Invalid
+                $latest = Read-LatestVersion @($sources | Select-Object -Skip 1)
+            }
+        } else {
+            $latest = Read-LatestVersion $sources
+        }
+        if ($latest.Version) {
+            $Version = $latest.Version
+            # The source that answered first serves the download.
+            $sources = @($latest.Source) + @($sources | Where-Object { $_.Name -ne $latest.Source.Name })
+        } elseif ($latest.Invalid -or $invalid) {
+            # A source answered, but not with a version: refused, as before.
+            $Version = if ($latest.Invalid) { $latest.Invalid } else { $invalid }
+        } else {
+            # No source answered: the version query's answer, if it has one.
+            $failures += $latest.Errors
+            $Version = Complete-VersionQuery $query
+            $query = $null
+            if (-not $Version) { throw ((M '读不到最新版本：' 'cannot read the latest version: ') + ($failures -join '; ')) }
+        }
+    }
+    [void](Complete-VersionQuery $query)
     Assert-Version $Version
     $InstallerState.RequestedVersion = $Version
     $name = "superagent-$Version-win32-x64.zip"
-    $base = "$DownloadBase/windows-preview/$Version"
     $InstallerState.DownloadDir = Join-Path ([IO.Path]::GetTempPath()) ('superagent-download-' + [guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($InstallerState.DownloadDir)
     $target = Join-Path $InstallerState.DownloadDir $name
     Note (M "下载 OpenViking SuperAgent $Version" "Downloading OpenViking SuperAgent $Version")
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/$name.sha256" -OutFile "$target.sha256"
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/$name" -OutFile $target
-    return $target
+    for ($i = 0; $i -lt $sources.Count; $i++) {
+        $base = $sources[$i].Prefix + $Version
+        $last = $i -eq $sources.Count - 1
+        $sourceHost = ([uri]$base).Authority
+        foreach ($stale in @($target, "$target.sha256")) { if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale -Force } }
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "$base/$name.sha256" -OutFile "$target.sha256"
+            Invoke-WebRequest -UseBasicParsing -Uri "$base/$name" -OutFile $target
+        } catch {
+            if ($last) { throw }
+            Note (M "${sourceHost}：$($_.Exception.Message)；改从另一个下载源获取" "${sourceHost}: $($_.Exception.Message); trying the other download source")
+            continue
+        }
+        # The last source's package goes on to the usual verification, which
+        # names the problem; an earlier one that fails it gives way to the next.
+        if ($last -or (Test-Checksum $target)) { return $target }
+        Note (M "${sourceHost}：安装包校验失败（SHA-256 不一致）；改从另一个下载源获取" "${sourceHost}: the package failed verification (SHA-256 mismatch); trying the other download source")
+    }
 }
 
 # ---- Main ----------------------------------------------------------------
@@ -719,14 +873,47 @@ if ($Isolated) {
         [void][IO.Directory]::CreateDirectory($InstallerState.Stage)
     } catch { Die (M "写不了 $Place：$($_.Exception.Message)" "cannot write $Place`: $($_.Exception.Message)") }
 } else {
-    # The updater takes the same lock while it upgrades.
+    # The console takes the same lock while it upgrades.
     $deadlock = Join-Path $SuperAgentHome 'deploy.lock'
     try {
         [void][IO.Directory]::CreateDirectory($SuperAgentHome)
         [void][IO.Directory]::CreateDirectory((Join-Path $SuperAgentHome 'releases'))
+        # A lock not renewed for 5 minutes was left by a deploy that died: take it over.
+        # It is moved aside and checked again before it goes, so a lock another
+        # deploy took in its place meanwhile is put back, never removed
+        # (deploy-lock.mjs and install.sh do the same).
+        $staleBefore = [DateTime]::UtcNow.AddMinutes(-5)
+        if ((Test-Path -LiteralPath $deadlock) -and ((Get-Item -LiteralPath $deadlock -Force).LastWriteTimeUtc -lt $staleBefore)) {
+            $aside = "$deadlock.stale-$PID"
+            try {
+                if (Test-Path -LiteralPath $aside) { Remove-Item -LiteralPath $aside -Recurse -Force }
+                [IO.Directory]::Move($deadlock, $aside)
+                if (((Get-Item -LiteralPath $aside -Force).LastWriteTimeUtc -lt $staleBefore) -or (Test-Path -LiteralPath $deadlock)) {
+                    Remove-Item -LiteralPath $aside -Recurse -Force
+                } else {
+                    [IO.Directory]::Move($aside, $deadlock)
+                }
+            } catch { }
+        }
         New-Item -ItemType Directory -Path $deadlock -ErrorAction Stop | Out-Null
         $InstallerState.Lock = $deadlock
     } catch { Die (M "另一个安装或升级正在进行（$(Short $deadlock)）" "another install or upgrade is running ($(Short $deadlock))") }
+    # Renew the 5 minute lease every minute while this installer holds the
+    # lock: unpacking a release (some 24k entries) can take longer than that.
+    # A job runs in its own process, so a long step here never holds it up; it
+    # stops when this installer exits, even one killed before Cleanup, and it
+    # never recreates a lock that is gone.
+    try {
+        $InstallerState.Lease = Start-Job -ArgumentList $deadlock, $PID -ScriptBlock {
+            param($lock, $owner)
+            while ($true) {
+                Start-Sleep -Seconds 60
+                if (-not (Get-Process -Id $owner -ErrorAction SilentlyContinue)) { break }
+                if (-not [IO.Directory]::Exists($lock)) { break }
+                try { [IO.Directory]::SetLastWriteTimeUtc($lock, [DateTime]::UtcNow) } catch { break }
+            }
+        }
+    } catch { $InstallerState.Lease = $null }
     try {
         $InstallerState.Stage = Join-Path (Join-Path $SuperAgentHome 'releases') ".pending-$PID"
         [void][IO.Directory]::CreateDirectory($InstallerState.Stage)
@@ -790,7 +977,7 @@ if ($Isolated) {
     catch { $detail = $_.Exception.Message; Die (M "装不到 $(Short $SuperAgentHome)：$detail" "cannot install to $(Short $SuperAgentHome)`: $detail") }
     $changed = $result.Changed
     $previous = $result.Previous
-    # -Lang is kept, as `ov-superagent --lang` keeps it.
+    # -Lang is kept, as `ovsa --lang` keeps it.
     if ($Lang) { Set-Content -LiteralPath (Join-Path $SuperAgentHome 'language') -Value $Lang -Encoding ascii }
     if ($nodeRelative) {
         $binDir = Write-Launcher $nodeRelative ([IO.Path]::Combine('packages', 'cli', 'bin', 'ov-superagent.mjs'))
@@ -803,25 +990,25 @@ Cleanup
 $configFile = if ($env:OV_SUPERAGENT_CONFIG) { $env:OV_SUPERAGENT_CONFIG } else { Join-Path $SuperAgentHome 'config.json' }
 # Only the next step differs from install.sh: an isolated copy is not reachable by
 # `ov-superagent`, so it names its own start command. A default install is managed
-# by `ov-superagent`, whose updater runs this same installer with -NoSetup.
+# by `ov-superagent`, whose console runs this same installer with -NoSetup.
 if ($Isolated) {
     $isolatedStart = Short (Join-Path $Place 'superagent-preview.ps1')
     Note (M "下一步：按 docs\windows-preview.md 写好 manifest，然后运行 $isolatedStart -Action start" "next: write the manifest as docs\windows-preview.md describes, then run $isolatedStart -Action start")
 } elseif (Test-Path -LiteralPath $configFile) {
     if ($changed -and $previous) {
-        Note (M "运行中的实例还在旧版本上：执行 ov-superagent restart 换到 $version" "running instances are on the old release: ov-superagent restart moves them to $version")
+        Note (M "运行中的实例还在旧版本上：执行 ovsa restart 换到 $version" "running instances are on the old release: ovsa restart moves them to $version")
     }
 } elseif ($setupNext) {
     # As install.sh does: the first install goes straight into setup, in the
-    # terminal that ran the installer, which now knows ov-superagent.
+    # terminal that ran the installer, which now knows ovsa.
     & (Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup
     # The release is installed by now. A setup the owner cancelled, or one that
     # did not get through, is not an install failure: name what is left to do
     # instead of throwing a stack trace over the advice.
     if ($LASTEXITCODE) {
-        Note (M "安装已完成，setup 没有跑完（退出码 $LASTEXITCODE）：之后运行 $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup 继续；新开的终端里可以直接用 ov-superagent setup" "Installed; setup did not finish (exit $LASTEXITCODE). Run $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup later to continue; a new terminal can use ov-superagent setup")
+        Note (M "安装已完成，setup 没有跑完（退出码 $LASTEXITCODE）：之后运行 $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ovsa.cmd') setup 继续；新开的终端里可以直接用 ovsa setup" "Installed; setup did not finish (exit $LASTEXITCODE). Run $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ovsa.cmd') setup later to continue; a new terminal can use ovsa setup")
     }
 } else {
-    Note (M "下一步：运行 $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup（新开的终端里可以简写为 ov-superagent setup）" "next: run $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup (a new terminal can use ov-superagent setup)")
+    Note (M "下一步：运行 $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ovsa.cmd') setup（新开的终端里可以简写为 ovsa setup）" "next: run $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ovsa.cmd') setup (a new terminal can use ovsa setup)")
 }
 } finally { Cleanup }

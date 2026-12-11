@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { installLarkCliBinary } from './release/lark-cli.mjs';
-import { hostPlatform } from '../packages/updater/src/artifacts.mjs';
+import { hostPlatform } from '../packages/console/src/artifacts.mjs';
 
 // `npm run setup` for a source checkout: put the pinned lark-cli binary for
 // this machine where the daemon looks for it.

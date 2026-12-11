@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { Prompter, PromptAborted } from '../src/prompt.mjs';
-import { stripAnsi } from '../src/ui.mjs';
+import { stripAnsi, width } from '../src/ui.mjs';
 
 function piped(lines) {
   const input = new PassThrough();
@@ -107,6 +107,64 @@ test('terminal: a multiselect needs at least one tick before enter is accepted',
   assert.deepEqual(await prompter.multiselect('IM', [
     { label: '飞书', value: 'lark' }, { label: '微信', value: 'weixin' },
   ], { initial: [0] }), ['lark', 'weixin']);
+});
+
+// The highlighted bars a drawn list showed, in order, without their colours.
+const bars = (shown) => [...shown.matchAll(/\x1b\[7m([^]*?)\x1b\[27m/g)].map((match) => stripAnsi(match[1]));
+
+test('drawn select: the cursor row is one highlighted bar, every mark is a square, and there is no pointer', async () => {
+  const { prompter, type, shown } = drawnTerminal();
+  assert.equal(prompter.fancy, true, 'the drawn branch is the one under test');
+  type(DOWN, '\r');
+  assert.equal(await prompter.select('要做什么', [
+    { label: '新建一个实例', value: 'new' },
+    { label: '修改 aaw (asd)', value: 'asd', hint: '飞书 · 微信' },
+    { label: '删除一个实例', value: 'remove' },
+  ]), 'asd');
+  const drawn = bars(shown());
+  assert.equal(drawn.length, 2, 'one bar when asked, one after the move');
+  assert.match(drawn[0], /^ ◼ 新建一个实例 +$/);
+  assert.match(drawn[1], /^ ◼ 修改 aaw \(asd\) +飞书 · 微信 $/);
+  // Every row's bar is as wide as the widest row, so the cursor reads as a bar.
+  assert.equal(width(drawn[0]), width(drawn[1]));
+  assert.match(stripAnsi(shown()), / {3}◻ 删除一个实例/);
+  assert.doesNotMatch(shown(), /[❯●○]/);
+});
+
+test('drawn multiselect: the squares say what is ticked, the bar says where the cursor is', async () => {
+  const { prompter, type, shown } = drawnTerminal();
+  type(DOWN, ' ', '\r');
+  assert.deepEqual(await prompter.multiselect('IM', [
+    { label: '飞书', value: 'lark' }, { label: '微信', value: 'weixin' },
+  ], { initial: [0] }), ['lark', 'weixin']);
+  assert.deepEqual(bars(shown()).map((bar) => bar.trim()), ['◼ 飞书', '◻ 微信', '◼ 微信']);
+  assert.doesNotMatch(shown(), /[❯●○]/);
+});
+
+test('a select footer sits under the rows; a drawn one links the address it names and goes with the answer', async () => {
+  const footer = '开通：https://example.com/ov/';
+  const drawnOne = drawnTerminal();
+  drawnOne.type(DOWN, '\r');
+  assert.equal(await drawnOne.prompter.select('连接', [
+    { label: 'A', value: 'a' }, { label: 'B', value: 'b' },
+  ], { footer }), 'b');
+  const drawn = drawnOne.shown();
+  assert.match(stripAnsi(drawn), /◼ B \n {3}开通：https:\/\/example\.com\/ov\/\n/);
+  assert.match(drawn, /\x1b\]8;;https:\/\/example\.com\/ov\/\x07https:\/\/example\.com\/ov\/\x1b\]8;;\x07/);
+  // Answered, the question folds into one line: the footer is not left behind
+  // (question, two rows and the footer are the four rows cleared).
+  assert.ok(drawn.includes('\r\x1b[4A\x1b[J'), JSON.stringify(drawn.slice(-120)));
+  assert.match(stripAnsi(drawn.slice(drawn.lastIndexOf('\x1b[J'))), /^[^\n]*连接[^\n]*B\n$/);
+
+  const plain = plainTerminal();
+  plain.type(DOWN, '\r');
+  assert.equal(await plain.prompter.select('连接', [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }], { footer }), 'b');
+  assert.match(plain.shown(), /B\n {2}开通：https:\/\/example\.com\/ov\/\n/);
+  assert.doesNotMatch(plain.shown(), /\x1b\]8;/);
+
+  const piped1 = piped(['2']);
+  assert.equal(await piped1.prompter.select('连接', [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }], { footer }), 'b');
+  assert.match(piped1.written(), /2\) B\n {2}开通：https:\/\/example\.com\/ov\/\n/);
 });
 
 test('terminal: typed text, backspace, and ctrl-c', async () => {

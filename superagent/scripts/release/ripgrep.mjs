@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertSha256, download, platform } from '../../packages/updater/src/artifacts.mjs';
+import { assertSha256, download, platform } from '../../packages/console/src/artifacts.mjs';
 import { RIPGREP_VERSION } from '../../packages/daemon/src/ripgrep-bin.mjs';
 
 // Digests published by BurntSushi/ripgrep (<asset>.sha256) for the pinned

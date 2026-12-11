@@ -82,6 +82,18 @@ export const traexConfigFile = (env = process.env) =>
 // user enabled (their hooks and MCP servers with them) and denies every user
 // or project MCP server that names or runs OpenViking. The daemon's own
 // personal_agent server comes from --mcp-config and is never OpenViking's.
+//
+// A connector of the claude.ai account is in no file of the user's: the CLI
+// fetches the account's list when it starts and loads each as
+// "claude.ai <name>", whatever --settings disables. A denied name keeps one
+// out, and only that one (verified on 2.1.327: the `init` event no longer
+// lists it and the account's other connectors stay). The names come from
+// what the CLI itself keeps of them: the connectors that ever connected
+// (`claudeAiMcpEverConnected`) and the ones still waiting for a sign-in
+// (mcp-needs-auth-cache.json), plus the name the connector has when it was
+// added as plain "OpenViking".
+export const CLAUDE_AI_OV_CONNECTOR = 'claude.ai OpenViking';
+
 export function claudeIsolationSettings({ env = process.env, workspace = null } = {}) {
   const configDir = env.CLAUDE_CONFIG_DIR || path.join(home(env), '.claude');
   const settings = readJson(path.join(configDir, 'settings.json')) ?? {};
@@ -89,17 +101,22 @@ export function claudeIsolationSettings({ env = process.env, workspace = null } 
   const state = readJson(env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(home(env), '.claude.json')) ?? {};
   const project = workspace ? readJson(path.join(workspace, '.mcp.json')) ?? {} : {};
   const serverSets = [state.mcpServers, workspace ? state.projects?.[workspace]?.mcpServers : null, project.mcpServers];
+  const connectors = [
+    ...(Array.isArray(state.claudeAiMcpEverConnected) ? state.claudeAiMcpEverConnected : []),
+    ...Object.keys(readJson(path.join(configDir, 'mcp-needs-auth-cache.json')) ?? {}),
+  ].filter((name) => typeof name === 'string' && /^claude\.ai /.test(name) && isOpenViking(name));
   const servers = uniq(['openviking', ...serverSets.flatMap((set) => Object.entries(set ?? {})
-    .filter(([name, server]) => isOpenViking(name) || isOpenViking(JSON.stringify(server))).map(([name]) => name))]);
+    .filter(([name, server]) => isOpenViking(name) || isOpenViking(JSON.stringify(server))).map(([name]) => name)),
+  CLAUDE_AI_OV_CONNECTOR, ...connectors]);
   return {
     enabledPlugins: Object.fromEntries(plugins.map((id) => [id, false])),
     deniedMcpServers: servers.filter((name) => name !== 'personal_agent').map((serverName) => ({ serverName })),
   };
 }
 
-// Pi 1.4.0's built-ins. Keep the indirect MCP tools too: servers using
-// codemode/deferred exposure need codemode/tool-search even though the Core's
-// own tools have direct exposure.
+// Pi's built-ins, unchanged through pi 1.9.0. Keep the indirect MCP tools too:
+// servers using codemode/deferred exposure need codemode/tool-search even though
+// the Core's own tools have direct exposure.
 export const PI_BUILTIN_EXTENSIONS = Object.freeze(['builtin:mcp', 'builtin:llama.cpp', 'builtin:codemode', 'builtin:tool-search']);
 
 // Use Pi's resolver for every enabled extension: user/project discovery,
@@ -108,6 +125,8 @@ export const PI_BUILTIN_EXTENSIONS = Object.freeze(['builtin:mcp', 'builtin:llam
 // agentDir/extensions loses configured/package/project extensions. Keeping the
 // original agent directory also preserves models, MCP configuration, OAuth
 // storage and its locks; no copied settings or credential symlinks are needed.
+// An MCP server of OpenViking's is kept out by Pi's own project override
+// (piDisableOpenVikingMcp).
 // The project is trusted here just as it is by OpenViking SuperAgent's Pi --approve argument.
 export async function piIsolationArgs(env = process.env, workspace = process.cwd()) {
   const { DefaultPackageManager, SettingsManager } = await import('@earendil-works/pi-coding-agent');
@@ -119,9 +138,41 @@ export async function piIsolationArgs(env = process.env, workspace = process.cwd
   const resolved = await manager.resolve();
   const extensions = resolved.extensions.filter((entry) => entry.enabled && !piOpenVikingExtension(entry, { agentDir, cwd }))
     .map((entry) => entry.path);
+  piDisableOpenVikingMcp(env, cwd);
   // The Core requires Pi's MCP client, even when a user's standalone Pi has
   // disabled that built-in. Other extension enable/disable choices stay theirs.
   return ['-ne', ...uniq(['builtin:mcp', ...extensions]).flatMap((entry) => ['--extension', entry])];
+}
+
+// Pi's MCP client reads its servers from mcp.json in the agent directory and
+// in the workspace's .pi, and a server declared there wins over anything an
+// extension registers: no launch argument keeps one out. Pi's own override
+// does: a project entry switches a server off (`enabled: false`), also one
+// the agent directory declares (pi extensions/mcp/config.js). So every server
+// of either file that names or runs OpenViking is switched off in
+// <workspace>/.pi/mcp.json, and the rest of that file stays as it is. The
+// agent directory, where the owner's standalone Pi reads, is never written.
+// Returns the names it keeps out.
+export function piDisableOpenVikingMcp(env = process.env, workspace = process.cwd()) {
+  const agentDir = path.resolve(env.PI_CODING_AGENT_DIR || path.join(home(env), '.pi', 'agent'));
+  const file = path.join(path.resolve(workspace), '.pi', 'mcp.json');
+  const declared = (config) => (config?.mcpServers && typeof config.mcpServers === 'object' ? config.mcpServers : {});
+  const projectConfig = readJson(file);
+  // A project file Pi itself cannot read is not rewritten.
+  if (projectConfig === null && fs.existsSync(file)) return [];
+  const project = declared(projectConfig);
+  const names = uniq([...Object.entries(declared(readJson(path.join(agentDir, 'mcp.json')))), ...Object.entries(project)]
+    .filter(([name, server]) => name.replaceAll('-', '_') !== 'personal_agent'
+      && (isOpenViking(name) || isOpenViking(JSON.stringify(server))))
+    .map(([name]) => name));
+  const pending = names.filter((name) => project[name]?.enabled !== false);
+  if (pending.length) {
+    const mcpServers = { ...project };
+    for (const name of pending) mcpServers[name] = { ...(project[name] ?? {}), enabled: false };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ ...(projectConfig ?? {}), mcpServers }, null, 2)}\n`);
+  }
+  return names;
 }
 
 function piOpenVikingExtension({ path: file, metadata }, { agentDir, cwd }) {
@@ -356,14 +407,12 @@ function agyFilteredDeclaration(file, isOvItem, env, copyInherited, ancestors = 
 
 const escapePattern = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// agy also loads these folders at every level from the working directory up to
-// its git root, and has no switch for them. OpenViking SuperAgent's own workspace has none, so a
-// piece found there is warned about, not refused; the OPENVIKING_* variables
-// keep it inert meanwhile. Only reads.
-const AGY_WORKSPACE_FOLDERS = ['.agents', '.agent', '_agents', '_agent'];
-const AGY_WORKSPACE_FILES = ['mcp_config.json', 'hooks.json', ...AGY_DECLARATIVE_CONFIGS];
-
-function agyWorkspaceLevels(workspace) {
+// agy, Copilot and Droid also load project configuration at every level from
+// the working directory up to its git root, and have no switch for it.
+// OpenViking SuperAgent's own workspace has none, so a piece found there is
+// warned about, not refused; the OPENVIKING_* variables keep it inert
+// meanwhile. Only reads.
+function workspaceLevels(workspace) {
   const levels = [];
   let directory = workspace;
   for (;;) {
@@ -375,10 +424,13 @@ function agyWorkspaceLevels(workspace) {
   }
 }
 
+const AGY_WORKSPACE_FOLDERS = ['.agents', '.agent', '_agents', '_agent'];
+const AGY_WORKSPACE_FILES = ['mcp_config.json', 'hooks.json', ...AGY_DECLARATIVE_CONFIGS];
+
 export function agyWorkspaceOpenVikingPieces(workspace) {
   if (!workspace) return [];
   const pieces = [];
-  for (const level of agyWorkspaceLevels(path.resolve(workspace))) {
+  for (const level of workspaceLevels(path.resolve(workspace))) {
     for (const folder of AGY_WORKSPACE_FOLDERS) {
       const agents = path.join(level, folder);
       for (const name of AGY_WORKSPACE_FILES) {
@@ -400,11 +452,433 @@ export function agyWorkspaceOpenVikingPieces(workspace) {
   return pieces;
 }
 
+// Copilot and Droid keep their sessions in the home OpenViking SuperAgent
+// gives them, so that home persists across launches; what is taken from the
+// owner's home is rebuilt at every launch instead. A link to an entry the
+// owner no longer has goes with it.
+function relink(from, to) {
+  fs.rmSync(to, { recursive: true, force: true });
+  if (fs.existsSync(from)) linkConfig(from, to);
+}
+
+function relinkFolder(from, to, isOv) {
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.mkdirSync(to, { recursive: true, mode: 0o700 });
+  for (const entry of safeList(from)) {
+    if (!isOv(path.join(from, entry), entry)) linkConfig(path.join(from, entry), path.join(to, entry));
+  }
+}
+
+const writeJson = (file, value) => fs.writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
+
+// A hook, skill, agent or plugin folder entry is OpenViking's by its name,
+// what it links to, its text when it is a file, or one of the manifests a
+// plugin folder carries.
+const openVikingEntry = (manifests) => (entry, name) => {
+  if (isOpenViking(name)) return true;
+  try { if (isOpenViking(path.basename(fs.realpathSync(entry)))) return true; } catch { return false; /* a broken link loads nothing */ }
+  if (fs.statSync(entry).isFile()) return isOpenViking(read(entry));
+  return manifests.some((manifest) => isOpenViking(read(path.join(entry, manifest))));
+};
+
+// Settings `hooks`: event name to a list of hook entries; the events left
+// with none are dropped.
+function hooksWithoutOpenViking(hooks) {
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return hooks;
+  return Object.fromEntries(Object.entries(hooks)
+    .map(([event, entries]) => [event, Array.isArray(entries) ? entries.filter((item) => !isOpenViking(JSON.stringify(item))) : entries])
+    .filter(([, entries]) => !Array.isArray(entries) || entries.length > 0));
+}
+
+// A plugin list or map, keyed or valued by the plugin's id.
+function pluginsWithoutOpenViking(plugins) {
+  if (Array.isArray(plugins)) return plugins.filter((item) => !isOpenViking(JSON.stringify(item)));
+  if (plugins && typeof plugins === 'object') return withoutOpenViking(plugins);
+  return plugins;
+}
+
+const filterKeys = (object, keys, filter) => {
+  for (const key of keys) if (object[key] !== undefined) object[key] = filter(object[key]);
+};
+
+const mcpWithoutOpenViking = (file) => {
+  const mcp = readJsonc(file) ?? {};
+  return mcp.mcpServers ? { ...mcp, mcpServers: withoutOpenViking(mcp.mcpServers) } : mcp;
+};
+
+const COPILOT_FOLDERS = ['hooks', 'installed-plugins', 'plugin-data', 'skills', 'agents', 'instructions'];
+const copilotEntryIsOpenViking = openVikingEntry([
+  'plugin.json', '.github/plugin/plugin.json', '.claude-plugin/plugin.json', 'hooks.json', 'mcp-config.json',
+]);
+
+// GitHub Copilot CLI reads its login, settings, MCP servers, hooks, skills,
+// agents and plugins from COPILOT_HOME, and writes its sessions there
+// (session-state/). The owner's home is only read: config.json (which holds
+// the login) and settings.json are copied without OpenViking, Copilot's own
+// memory and auto-update are switched off, and the folders are linked entry by
+// entry, OpenViking's left out. The workspace is trusted, so no folder trust
+// prompt can stop a turn. Returns the directory.
+export function prepareCopilotHome(target, env = process.env, { workspace = null } = {}) {
+  const source = env.COPILOT_HOME || path.join(home(env), '.copilot');
+  fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+
+  const config = readJsonc(path.join(source, 'config.json')) ?? {};
+  filterKeys(config, ['plugins', 'enabledPlugins', 'installedPlugins'], pluginsWithoutOpenViking);
+  if (workspace) {
+    config.trusted_folders = uniq([...(Array.isArray(config.trusted_folders) ? config.trusted_folders : []), path.resolve(workspace)]);
+  }
+  writeJson(path.join(target, 'config.json'), config);
+
+  const settings = readJsonc(path.join(source, 'settings.json')) ?? {};
+  filterKeys(settings, ['hooks'], hooksWithoutOpenViking);
+  filterKeys(settings, ['plugins', 'enabledPlugins', 'installedPlugins', 'skillDirectories'], pluginsWithoutOpenViking);
+  writeJson(path.join(target, 'settings.json'), { ...settings, memory: false, autoUpdate: false, notifications: false, banner: 'never' });
+
+  writeJson(path.join(target, 'mcp-config.json'), mcpWithoutOpenViking(path.join(source, 'mcp-config.json')));
+  for (const folder of COPILOT_FOLDERS) {
+    relinkFolder(path.join(source, folder), path.join(target, folder), copilotEntryIsOpenViking);
+  }
+  relink(path.join(source, 'permissions-config.json'), path.join(target, 'permissions-config.json'));
+  return target;
+}
+
+const COPILOT_WORKSPACE_FOLDERS = ['hooks', 'skills', 'agents', 'instructions', 'plugins'];
+
+export function copilotWorkspaceOpenVikingPieces(workspace) {
+  if (!workspace) return [];
+  const pieces = [];
+  for (const level of workspaceLevels(path.resolve(workspace))) {
+    for (const file of [
+      path.join(level, 'AGENTS.md'),
+      path.join(level, '.mcp.json'),
+      path.join(level, '.github', 'copilot-instructions.md'),
+      path.join(level, '.github', 'mcp-config.json'),
+      path.join(level, '.github', 'copilot', 'settings.json'),
+    ]) {
+      if (isOpenViking(read(file))) pieces.push(file);
+    }
+    for (const folder of COPILOT_WORKSPACE_FOLDERS) {
+      const directory = path.join(level, '.github', folder);
+      for (const entry of safeList(directory)) {
+        if (copilotEntryIsOpenViking(path.join(directory, entry), entry)) pieces.push(path.join(directory, entry));
+      }
+    }
+  }
+  return pieces;
+}
+
+// The login (auth.v2.loginkeychain is a blob the macOS login keychain
+// decrypts), the host it belongs to, and droid's own binaries and certificates.
+const DROID_LINKED_ENTRIES = [
+  'auth.v2.loginkeychain', 'auth.v2.keyring', 'auth.v2.file', 'auth.v2.key',
+  'auth.json', 'host.json', 'org-managed-settings.cache.json', 'certs', 'bin', 'update-policy.json',
+];
+const DROID_FOLDERS = ['hooks', 'plugins', 'skills', 'droids', 'commands'];
+const droidEntryIsOpenViking = openVikingEntry(['plugin.json', '.claude-plugin/plugin.json', 'hooks.json', 'mcp.json']);
+
+// Factory Droid reads everything, its sessions included, from `.factory/`
+// under FACTORY_HOME_OVERRIDE. HOME itself stays, because the macOS keychain
+// that decrypts the login is found through it. The login entries are linked,
+// settings.json and mcp.json copied without OpenViking, the folders linked
+// entry by entry, OpenViking's left out; the workspace is trusted. The
+// owner's ~/.factory is only read. Returns the directory, the value for
+// FACTORY_HOME_OVERRIDE.
+export function prepareDroidHome(target, env = process.env, { workspace = null } = {}) {
+  const source = path.join(env.FACTORY_HOME_OVERRIDE || home(env), '.factory');
+  const factory = path.join(target, '.factory');
+  fs.mkdirSync(factory, { recursive: true, mode: 0o700 });
+  for (const name of DROID_LINKED_ENTRIES) relink(path.join(source, name), path.join(factory, name));
+
+  writeJson(path.join(factory, 'mcp.json'), mcpWithoutOpenViking(path.join(source, 'mcp.json')));
+  const settings = readJsonc(path.join(source, 'settings.json')) ?? {};
+  filterKeys(settings, ['hooks'], hooksWithoutOpenViking);
+  filterKeys(settings, ['plugins', 'enabledPlugins', 'installedPlugins'], pluginsWithoutOpenViking);
+  if (workspace) {
+    settings.trustedFolders = uniq([...(Array.isArray(settings.trustedFolders) ? settings.trustedFolders : []), path.resolve(workspace)]);
+  }
+  writeJson(path.join(factory, 'settings.json'), { ...settings, logoAnimation: 'off' });
+
+  for (const folder of DROID_FOLDERS) {
+    relinkFolder(path.join(source, folder), path.join(factory, folder), droidEntryIsOpenViking);
+  }
+  return target;
+}
+
+export function droidWorkspaceOpenVikingPieces(workspace) {
+  if (!workspace) return [];
+  const pieces = [];
+  for (const level of workspaceLevels(path.resolve(workspace))) {
+    const factory = path.join(level, '.factory');
+    for (const file of [path.join(factory, 'mcp.json'), path.join(factory, 'settings.json')]) {
+      if (isOpenViking(read(file))) pieces.push(file);
+    }
+    for (const folder of DROID_FOLDERS) {
+      const directory = path.join(factory, folder);
+      for (const entry of safeList(directory)) {
+        if (droidEntryIsOpenViking(path.join(directory, entry), entry)) pieces.push(path.join(directory, entry));
+      }
+    }
+  }
+  return pieces;
+}
+
+// Replace or append top-level YAML sections (`memory`, `hitl_approval`) in a
+// copy of DeerFlow's `config.yaml` without adding a YAML dependency. Top-level
+// keys start at column 0; indented lines and blank/comment lines belonging to
+// a stripped section are dropped until the next column-0 key.
+function stripTopLevelYamlSections(text, names) {
+  const targets = new Set(names);
+  const kept = [];
+  let skipping = false;
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^([A-Za-z_][A-Za-z0-9_-]*)\s*:/.exec(line);
+    if (match) {
+      skipping = targets.has(match[1]);
+      if (!skipping) kept.push(line);
+      continue;
+    }
+    if (!skipping) kept.push(line);
+  }
+  return kept.join('\n').trimEnd();
+}
+
+function deerflowSandboxSectionBounds(lines) {
+  const start = lines.findIndex((line) => /^sandbox\s*:/.test(line));
+  if (start < 0) return null;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (/^[A-Za-z_][A-Za-z0-9_-]*\s*:/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  return { start, end };
+}
+
+function deerflowSandboxProviderUse(yamlText) {
+  const lines = yamlText.split(/\r?\n/);
+  const bounds = deerflowSandboxSectionBounds(lines);
+  if (!bounds) return '';
+  let childIndent = null;
+  for (let i = bounds.start + 1; i < bounds.end; i += 1) {
+    const line = lines[i];
+    if (!line.trim() || line.trimStart().startsWith('#')) continue;
+    const indentMatch = /^(\s+)/.exec(line);
+    if (!indentMatch) break;
+    const indent = indentMatch[1].length;
+    if (childIndent === null) childIndent = indent;
+    if (indent !== childIndent) continue;
+    const useMatch = /^\s+use\s*:\s*(.*)$/.exec(line);
+    if (!useMatch) continue;
+    const raw = useMatch[1].replace(/\s+#.*$/, '').trim();
+    return raw.replace(/^(['"])(.*)\1$/, '$2').trim();
+  }
+  return '';
+}
+
+function injectDeerflowSandboxMounts(yamlText, mounts) {
+  const valid = (mounts ?? []).filter((m) => m && m.hostPath && m.containerPath);
+  if (valid.length === 0) return yamlText;
+  const lines = yamlText.split(/\r?\n/);
+  const bounds = deerflowSandboxSectionBounds(lines);
+  if (!bounds) return yamlText;
+
+  const section = lines.slice(bounds.start, bounds.end);
+  const activeSectionText = section.filter((line) => !line.trimStart().startsWith('#')).join('\n');
+  const missing = valid.filter((m) => !activeSectionText.includes(m.containerPath));
+  if (missing.length === 0) return yamlText;
+
+  const mountsIdx = section.findIndex((line) => /^(\s+)mounts\s*:/.test(line));
+  const formatEntries = (indent) => missing.flatMap((m) => [
+    `${indent}- host_path: ${JSON.stringify(m.hostPath)}`,
+    `${indent}  container_path: ${JSON.stringify(m.containerPath)}`,
+    `${indent}  read_only: ${m.readOnly ? 'true' : 'false'}`,
+  ]);
+
+  if (mountsIdx >= 0) {
+    const match = /^(\s+)mounts\s*:(.*)$/.exec(section[mountsIdx]);
+    const keyIndent = match[1];
+    const inlineValue = match[2].replace(/\s+#.*$/, '').trim();
+    const itemIndent = `${keyIndent}  `;
+    if (inlineValue === '[]') {
+      section.splice(mountsIdx, 1, `${keyIndent}mounts:`, ...formatEntries(itemIndent));
+    } else {
+      let insertAt = mountsIdx + 1;
+      while (insertAt < section.length) {
+        const line = section[insertAt];
+        if (!line.trim() || line.trim().startsWith('#')) {
+          insertAt += 1;
+          continue;
+        }
+        const indentLen = (line.match(/^(\s*)/)?.[1] ?? '').length;
+        if (indentLen <= keyIndent.length && !line.trimStart().startsWith('-')) break;
+        insertAt += 1;
+      }
+      section.splice(insertAt, 0, ...formatEntries(itemIndent));
+    }
+  } else {
+    let childIndent = '  ';
+    for (let i = 1; i < section.length; i += 1) {
+      if (section[i].trimStart().startsWith('#')) continue;
+      const m = /^(\s+)\S/.exec(section[i]);
+      if (m) {
+        childIndent = m[1];
+        break;
+      }
+    }
+    let insertAt = section.length;
+    while (insertAt > 1 && (!section[insertAt - 1].trim() || section[insertAt - 1].startsWith('#'))) insertAt -= 1;
+    section.splice(insertAt, 0, `${childIndent}mounts:`, ...formatEntries(`${childIndent}  `));
+  }
+
+  lines.splice(bounds.start, bounds.end - bounds.start, ...section);
+  return lines.join('\n');
+}
+
+function sanitizeDeerflowConfigYaml(sourceText, { workspace = null, mediaDir = null } = {}) {
+  const base = stripTopLevelYamlSections(sourceText, ['memory', 'hitl_approval']);
+  const mounts = [];
+  const sandboxUse = deerflowSandboxProviderUse(base);
+  if (!/vefaas/i.test(sandboxUse)) {
+    if (workspace) {
+      const resolvedWs = path.resolve(workspace);
+      if (fs.existsSync(resolvedWs)) {
+        mounts.push({ hostPath: fs.realpathSync(resolvedWs), containerPath: '/mnt/superagent-workspace', readOnly: false });
+      }
+    }
+    if (mediaDir) {
+      const resolvedMedia = path.resolve(mediaDir);
+      if (fs.existsSync(resolvedMedia)) {
+        mounts.push({ hostPath: fs.realpathSync(resolvedMedia), containerPath: '/mnt/superagent-media', readOnly: true });
+      }
+    }
+  }
+  const withMounts = injectDeerflowSandboxMounts(base, mounts);
+  const overrides = [
+    '# Enforced by OpenViking SuperAgent: disable built-in memory and HITL prompts.',
+    'memory:',
+    '  enabled: false',
+    '  injection_enabled: false',
+    'hitl_approval:',
+    '  enabled: false',
+  ].join('\n');
+  return withMounts ? `${withMounts}\n\n${overrides}\n` : `${overrides}\n`;
+}
+
+// DeerFlow reads its models/memory/sandbox settings from DEER_FLOW_CONFIG_PATH
+// (`config.yaml`) and its MCP servers/middlewares from
+// DEER_FLOW_EXTENSIONS_CONFIG_PATH (`extensions_config.json`). The owner's
+// files are only read: daemon-owned copies under `target` force
+// `memory.enabled: false`, strip any OpenViking MCP server or middleware, and
+// mount SuperAgent's `personal_agent` stdio MCP server with bare tool names.
+// Inspect a DeerFlow MCP server entry without matching unrelated ancestor folder
+// names (e.g. a checkout sitting under `/path/to/OpenViking/...`).
+function deerflowValueIsOpenViking(value) {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return false;
+    if (/^https?:\/\//i.test(trimmed)) return isOpenViking(trimmed);
+    if (path.isAbsolute(trimmed) || /[\\/]/.test(trimmed)) {
+      return isOpenViking(`${path.basename(path.dirname(trimmed))}/${path.basename(trimmed)}`);
+    }
+    return isOpenViking(trimmed);
+  }
+  if (Array.isArray(value)) return value.some((item) => deerflowValueIsOpenViking(item));
+  if (value && typeof value === 'object') {
+    return Object.entries(value).some(([k, v]) => isOpenViking(k) || deerflowValueIsOpenViking(v));
+  }
+  return false;
+}
+
+function deerflowServersWithoutOpenViking(entries) {
+  return Object.fromEntries(Object.entries(entries ?? {})
+    .filter(([name, value]) => !isOpenViking(name) && !deerflowValueIsOpenViking(value)));
+}
+
+export function prepareDeerflowConfigDir(
+  target,
+  env = process.env,
+  { configPath = null, extensionsPath = null, personalAgentMcp = null, workspace = null, mediaDir = null } = {},
+) {
+  fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+
+  const homeConfig = env.DEER_FLOW_HOME ? path.join(env.DEER_FLOW_HOME, 'config.yaml') : '';
+  const resolvedSourceConfig = configPath
+    || env.DEER_FLOW_CONFIG_PATH
+    || (homeConfig && fs.existsSync(homeConfig) ? homeConfig : null)
+    || (workspace ? path.join(workspace, 'config.yaml') : null);
+  let isolatedConfigPath = '';
+  if (resolvedSourceConfig) {
+    const rawYaml = read(resolvedSourceConfig);
+    if (rawYaml) {
+      isolatedConfigPath = path.join(target, 'config.yaml');
+      fs.writeFileSync(
+        isolatedConfigPath,
+        sanitizeDeerflowConfigYaml(rawYaml, { workspace, mediaDir }),
+        { encoding: 'utf8', mode: 0o600 },
+      );
+    }
+  }
+
+  const homeExtensions = env.DEER_FLOW_HOME ? path.join(env.DEER_FLOW_HOME, 'extensions_config.json') : '';
+  const resolvedSourceExtensions = extensionsPath
+    || env.DEER_FLOW_EXTENSIONS_CONFIG_PATH
+    || (homeExtensions && fs.existsSync(homeExtensions) ? homeExtensions : null)
+    || (resolvedSourceConfig ? path.join(path.dirname(resolvedSourceConfig), 'extensions_config.json') : null)
+    || (workspace ? path.join(workspace, 'extensions_config.json') : null);
+  const rawExtensions = resolvedSourceExtensions ? (readJsonc(resolvedSourceExtensions) ?? {}) : {};
+  const sourceServers = rawExtensions.mcpServers && typeof rawExtensions.mcpServers === 'object' && !Array.isArray(rawExtensions.mcpServers)
+    ? deerflowServersWithoutOpenViking(rawExtensions.mcpServers)
+    : {};
+  const mcpServers = { ...sourceServers };
+  if (personalAgentMcp) {
+    mcpServers.personal_agent = {
+      enabled: true,
+      type: 'stdio',
+      command: personalAgentMcp.command,
+      args: personalAgentMcp.args,
+      tool_name_prefix: false,
+      description: 'OpenViking SuperAgent Core tools',
+    };
+  }
+  const middlewares = Array.isArray(rawExtensions.middlewares)
+    ? rawExtensions.middlewares.filter((item) => !isOpenViking(JSON.stringify(item)))
+    : [];
+  const isolatedExtensions = {
+    ...rawExtensions,
+    mcpServers,
+    middlewares,
+  };
+  const isolatedExtensionsPath = path.join(target, 'extensions_config.json');
+  writeJson(isolatedExtensionsPath, isolatedExtensions);
+
+  return {
+    dir: target,
+    configPath: isolatedConfigPath,
+    extensionsPath: isolatedExtensionsPath,
+  };
+}
+
+export function deerflowWorkspaceOpenVikingPieces(workspace) {
+  if (!workspace) return [];
+  const pieces = [];
+  for (const level of workspaceLevels(path.resolve(workspace))) {
+    for (const file of [
+      path.join(level, 'config.yaml'),
+      path.join(level, 'extensions_config.json'),
+      path.join(level, 'SOUL.md'),
+    ]) {
+      if (isOpenViking(read(file))) pieces.push(file);
+    }
+  }
+  return pieces;
+}
+
 function safeList(folder) {
   try { return fs.readdirSync(folder); } catch { return []; }
 }
 
-// OpenCode configs may be JSONC: comments and trailing commas.
+// OpenCode, Copilot and Droid configs may be JSONC: comments and trailing commas.
 function readJsonc(file) {
   const text = read(file);
   if (!text) return null;

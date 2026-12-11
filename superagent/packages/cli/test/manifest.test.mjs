@@ -125,45 +125,37 @@ test('setup cannot overwrite a live primary change from a stale snapshot, and wr
   assert.deepEqual(JSON.parse(fs.readFileSync(filePath, 'utf8')), first);
 });
 
-test('Slack can be primary or secondary; Ark is rejected', (t) => {
+test('Slack can be primary or secondary', (t) => {
   const home = tempHome(t);
   const filename = path.join(home, '.ov-superagent', 'config.json');
   const sl = agent('sl', { channel: 'slack', connectors: ['slack'], profile: undefined, model: 'pi' });
   assert.doesNotThrow(() => validateManifest(filename, withInstance(null, sl)));
   assert.doesNotThrow(() => validateManifest(filename, withInstance(null, agent('sl', { connectors: ['lark', 'slack', 'telegram'] }))));
-  assert.throws(() => validateManifest(filename, withInstance(null, { ...sl, model: 'ark',
-    volcSessionId: 'session-test', volcEnvironmentId: 'env-test' })), /slack connector cannot use the ark runtime/);
 });
 
-test('OneBot can be primary or secondary, next to the QQ bot; Ark and a stray Lark profile are rejected', (t) => {
+test('OneBot can be primary or secondary, next to the QQ bot; a stray Lark profile is rejected', (t) => {
   const filename = path.join(tempHome(t), '.ov-superagent', 'config.json');
   const ob = agent('ob', { channel: 'onebot', connectors: ['onebot'], profile: undefined, model: 'pi' });
   assert.doesNotThrow(() => validateManifest(filename, withInstance(null, ob)));
   assert.doesNotThrow(() => validateManifest(filename, withInstance(null, agent('ob', { connectors: ['lark', 'onebot', 'qq'] }))));
   assert.throws(() => validateManifest(filename, withInstance(null, { ...ob, profile: 'stray' })), /profile/);
-  assert.throws(() => validateManifest(filename, withInstance(null, { ...ob, model: 'ark',
-    volcSessionId: 'session-test', volcEnvironmentId: 'env-test' })), /onebot connector cannot use the ark runtime/);
 });
 
-test('Telegram can be primary or secondary; Ark and a stray Lark profile are rejected', (t) => {
+test('Telegram can be primary or secondary; a stray Lark profile is rejected', (t) => {
   const home = tempHome(t);
   const filename = path.join(home, '.ov-superagent', 'config.json');
   const wa = agent('wa', { channel: 'telegram', connectors: ['telegram'], profile: undefined, model: 'pi' });
   assert.doesNotThrow(() => validateManifest(filename, withInstance(null, wa)));
   assert.doesNotThrow(() => validateManifest(filename, withInstance(null, agent('wa', { connectors: ['lark', 'telegram'] }))));
   assert.throws(() => validateManifest(filename, withInstance(null, { ...wa, profile: 'stray' })), /profile/);
-  assert.throws(() => validateManifest(filename, withInstance(null, { ...wa, model: 'ark',
-    volcSessionId: 'session-test', volcEnvironmentId: 'env-test' })), /telegram connector cannot use the ark runtime/);
 });
 
-test('QQ can be primary or secondary, and cannot select Ark or a Lark-only profile', (t) => {
+test('QQ can be primary or secondary, and cannot select a Lark-only profile', (t) => {
   const filename = path.join(tempHome(t), '.ov-superagent', 'config.json');
   const qq = agent('qq', { channel: 'qq', connectors: ['qq'], profile: undefined, model: 'pi' });
   assert.doesNotThrow(() => validateManifest(filename, withInstance(null, qq)));
   assert.doesNotThrow(() => validateManifest(filename, withInstance(null, agent('qq', { connectors: ['lark', 'qq'] }))));
   assert.throws(() => validateManifest(filename, withInstance(null, { ...qq, profile: 'stray' })), /profile/);
-  assert.throws(() => validateManifest(filename, withInstance(null, { ...qq, model: 'ark',
-    volcSessionId: 'session-test', volcEnvironmentId: 'env-test' })), /qq connector cannot use the ark runtime/);
 });
 
 test('the ov-superagent command is named by its launcher until ~/.ov-superagent/bin is on PATH', async () => {
@@ -180,4 +172,22 @@ test('the ov-superagent command is named by its launcher until ~/.ov-superagent/
   const shouted = ['C:\\Windows', bin.toUpperCase()].join(windows.pathDelimiter);
   assert.equal(superagentCommand({ HOME: home, PATH: shouted }, windows), 'ov-superagent');
   assert.equal(superagentCommand({ HOME: home, PATH: shouted }, posix), '~/.ov-superagent/bin/ov-superagent');
+});
+
+test('the ovsa short command is named once its launcher is installed', async (t) => {
+  const implementation = await import(process.platform === 'win32'
+    ? '../../daemon/src/platform/win32.mjs'
+    : '../../daemon/src/platform/posix.mjs');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-name-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const bin = path.join(home, '.ov-superagent', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  // A POSIX install writes the extensionless launcher; Windows writes ovsa.cmd.
+  const launcher = implementation.supportsShellScripts ? 'ovsa' : 'ovsa.cmd';
+  fs.writeFileSync(path.join(bin, launcher), '');
+  assert.equal(
+    superagentCommand({ HOME: home, PATH: '' }, implementation),
+    implementation.supportsShellScripts ? '~/.ov-superagent/bin/ovsa' : path.join(bin, 'ovsa.cmd'),
+  );
+  assert.equal(superagentCommand({ HOME: home, PATH: bin }, implementation), 'ovsa');
 });

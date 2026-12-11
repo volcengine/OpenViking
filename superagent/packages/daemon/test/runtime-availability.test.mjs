@@ -7,14 +7,14 @@ import { describe, it } from 'node:test';
 import { RUNTIME_IDS } from '../src/runtime-catalog.mjs';
 import { runtimeAvailability } from '../src/runtime-availability.mjs';
 
-// The bundled runtimes are absolute paths inside the install (Pi's bundle entry,
-// Durable's host script), so the stub matches them by file name; the rest are bare
+// The bundled runtime is an absolute path inside the install (Pi's bundle entry),
+// so the stub matches it by file name; the rest are bare
 // commands resolved on PATH, as the platform launcher does.
-const BUNDLED = ['cli.js', 'durable-host.mjs'];
+const BUNDLED = ['cli.js'];
 
-function machine({ commands = ['dsh'], bundled = BUNDLED, key = '', env = {} } = {}) {
+function machine({ commands = ['dsh'], bundled = BUNDLED, env = {} } = {}) {
   return {
-    env: { PATH: '/usr/bin', ...(key ? { ARK_API_KEY: key } : {}), ...env },
+    env: { PATH: '/usr/bin', ...env },
     findExecutable: (name) => (commands.includes(name) ? `/opt/bin/${name}` : null),
     exists: (file) => bundled.includes(path.basename(file)),
   };
@@ -24,9 +24,7 @@ describe('runtime availability', () => {
   it('offers the runtimes that ship with the release on a machine with no agent CLIs', () => {
     const availability = runtimeAvailability({}, machine());
 
-    assert.deepEqual(RUNTIME_IDS.filter((id) => availability[id].available), ['pi', 'durable', 'dsh']);
-    // Ark is remote: the question is its key, not a command.
-    assert.equal(availability.volc.available, false);
+    assert.deepEqual(RUNTIME_IDS.filter((id) => availability[id].available), ['pi', 'dsh']);
     // Every runtime in the catalogue is answered for, so a caller never has to guess.
     assert.deepEqual(Object.keys(availability), [...RUNTIME_IDS]);
   });
@@ -40,11 +38,6 @@ describe('runtime availability', () => {
     assert.equal(availability.traex.available, false);
   });
 
-  it('offers Ark once its key is configured', () => {
-    assert.equal(runtimeAvailability({ volcApiKey: 'sk-ark' }, machine()).volc.available, true);
-    assert.equal(runtimeAvailability({}, machine({ key: 'sk-ark' })).volc.available, true);
-  });
-
   it('uses the configured command, and does not trust one that is not there', () => {
     // A *_BIN the operator pinned is what the daemon spawns, so it decides.
     assert.equal(runtimeAvailability({ codexBin: 'codex-nightly' }, machine({ commands: ['codex-nightly'] })).codex.available, true);
@@ -54,10 +47,9 @@ describe('runtime availability', () => {
   });
 
   it('answers unavailable for a bundled runtime the install cannot resolve', () => {
-    // A tree without its dependencies resolves neither Pi's entry point nor Durable's
-    // host script; the probe says so instead of failing the whole card.
+    // A tree without its dependencies does not resolve Pi's entry point;
+    // the probe says so instead of failing the whole card.
     const availability = runtimeAvailability({}, machine({ bundled: [] }));
     assert.equal(availability.pi.available, false);
-    assert.equal(availability.durable.available, false);
   });
 });

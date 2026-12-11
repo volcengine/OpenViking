@@ -18,8 +18,7 @@ import {
   parseChat, parseMessageId, privateChat,
 } from '../src/onebot/events.mjs';
 import { outboundSegments, plainText, TEXT_LIMIT } from '../src/onebot/format.mjs';
-import { admitted, classify, EMPTY_POLICY, groupMode, parsePolicy, PolicyFile } from '../src/onebot/policy.mjs';
-import { CONTEXT_AGE_MS, CONTEXT_LINES, MAX_HOLD_MS, ReleaseGate, TURN_GRACE_MS } from '../src/onebot/gate.mjs';
+import { admitted, classify, EMPTY_POLICY, parsePolicy, PolicyFile } from '../src/onebot/policy.mjs';
 import { OneBotClient } from '../src/onebot/client.mjs';
 import { getConnectorManifest } from '../src/connectors/catalog.mjs';
 import { ConnectorProcess } from '../src/connectors/process.mjs';
@@ -266,7 +265,7 @@ test('a rejected token is fatal and never retried, in the NapCat and the LLOneBo
     const error = await running.catch((e) => e);
     assert.ok(error instanceof OneBotError, name);
     assert.equal(error.auth, true, name);
-    assert.match(error.message, /rejected the access token; run ov-superagent login onebot/);
+    assert.match(error.message, /rejected the access token; run ovsa login onebot/);
     assert.ok(!error.message.includes(TOKEN));
     await delay(10);
     assert.equal(ws.opened.length, 1, name);
@@ -408,7 +407,7 @@ test('oversize, binary and non-JSON frames are dropped without logging their con
   await thrower.running;
 });
 
-test('state keeps its modes, the pending order and context bounds, and another account clears what belonged to the old one', (t) => {
+test('state keeps its modes and the queue order, and another account clears what belonged to the old one', (t) => {
   const { dir, state } = fixture(t);
   if (supportsFileModes) assert.equal(fs.statSync(state.directory).mode & 0o777, 0o700);
   if (supportsFileModes) assert.equal(fs.statSync(state.databasePath).mode & 0o777, 0o600);
@@ -437,32 +436,19 @@ test('state keeps its modes, the pending order and context bounds, and another a
   assert.equal(state.isSent('group:123456', '-5'), true);
   assert.equal(state.isSent('group:123456', '5'), false);
 
-  const at = 1_000;
-  const seqs = ['context', 'ambient', 'context', 'direct'].map((cls, i) => state.stage({ chat: 'group:123456', cls, at: at + i, envelope: { n: i } }));
-  state.stage({ chat: 'private:20002', cls: 'direct', at, envelope: { n: 'p' } });
-  assert.throws(() => state.stage({ chat: 'group:1', cls: 'drop', at, envelope: {} }), /Invalid OneBot pending line/);
-  assert.deepEqual(state.pendingChats(), [{ chat: 'group:123456', classes: new Set(['context', 'ambient', 'direct']) },
-    { chat: 'private:20002', classes: new Set(['direct']) }]);
-  assert.deepEqual(state.pending('group:123456').map((row) => [row.seq, row.cls, row.at, row.envelope.n]),
-    seqs.map((seq, i) => [seq, ['context', 'ambient', 'context', 'direct'][i], at + i, i]));
+  const seqs = ['group:123456', 'private:20002', 'group:123456'].map((chat, n) => state.enqueue({ chat, envelope: { n } }));
+  assert.deepEqual(state.pending(), seqs.map((seq, n) => ({ seq, chat: ['group:123456', 'private:20002', 'group:123456'][n], envelope: { n } })));
   state.delivered(seqs[1]);
-  assert.deepEqual(state.pending('group:123456').map((row) => row.envelope.n), [0, 2, 3]);
-
-  // Only context lines are bounded: by age and by count, newest kept.
-  for (let i = 0; i < 5; i += 1) state.stage({ chat: 'group:123456', cls: 'context', at: 2_000 + i, envelope: { n: `c${i}` } });
-  state.pruneContext('group:123456', { maxLines: 3, before: 0 });
-  assert.deepEqual(state.pending('group:123456').map((row) => row.envelope.n), [3, 'c2', 'c3', 'c4']);
-  state.pruneContext('group:123456', { maxLines: 30, before: 2_004 });
-  assert.deepEqual(state.pending('group:123456').map((row) => row.envelope.n), [3, 'c4']);
+  assert.deepEqual(state.pending().map((row) => row.envelope.n), [0, 2]);
 
   // The same account again keeps everything; another account starts clean.
   state.saveAccount({ ...account, ownerId: '40004' });
-  assert.ok(state.route('ob:group:123456:-5') && state.pending('group:123456').length === 2);
+  assert.ok(state.route('ob:group:123456:-5') && state.pending().length === 2);
   state.saveAccount({ ...account, selfId: '10002' });
   assert.equal(state.route('ob:group:123456:-5'), null);
   assert.deepEqual(state.people('group:123456'), []);
   assert.equal(state.isSent('group:123456', '-5'), false);
-  assert.deepEqual(state.pendingChats(), []);
+  assert.deepEqual(state.pending(), []);
 
   state.recordRoute('ob:private:20002:7', { chat: 'private:20002', mid: 7 });
   const old = path.join(state.mediaDirectory, 'old.jpg');
@@ -471,6 +457,21 @@ test('state keeps its modes, the pending order and context bounds, and another a
   state.prune(Date.now() + 1000);
   assert.equal(state.route('ob:private:20002:7'), null);
   assert.equal(fs.existsSync(old), false);
+});
+
+test('state keeps the lines a database from before the Core classified them still waits on', (t) => {
+  const { dir, state } = fixture(t);
+  state.db.exec(`DROP TABLE pending; CREATE TABLE pending (seq INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL,
+    class TEXT NOT NULL, at INTEGER NOT NULL, envelope_json TEXT NOT NULL);
+    INSERT INTO pending (chat, class, at, envelope_json) VALUES ('group:1', 'ambient', 1, '{"n":1}'),
+      ('group:1', 'context', 2, '{"n":2,"data":{}}')`);
+  state.close();
+  const reopened = new OneBotState(dir);
+  t.after(() => reopened.close());
+  assert.deepEqual(reopened.db.prepare('PRAGMA table_info(pending)').all().map((column) => column.name), ['seq', 'chat', 'envelope_json']);
+  assert.deepEqual(reopened.pending(), [{ seq: 1, chat: 'group:1', envelope: { n: 1 } },
+    { seq: 2, chat: 'group:1', envelope: { n: 2, data: {} } }]);
+  assert.equal(reopened.enqueue({ chat: 'group:1', envelope: { n: 3 } }), 3);
 });
 
 function bindingServer({ self = { user_id: Number(SELF), nickname: 'Vika\u0000Bot' }, groups } = {}) {
@@ -645,8 +646,7 @@ test('onebot group message renders mentions, quotes, media and markers into a ca
   assert.equal(event.userId, '30003');
   assert.equal(event.id, 'ob:group:123456789:-1234567');
   assert.equal(event.self, false);
-  assert.equal(event.atSelf, true);
-  assert.equal(event.replyTo, 'ob:group:123456789:-55');
+  assert.equal(event.envelope.message.parent_id, 'ob:group:123456789:-55');
   assert.equal(event.text, '@Vika look @Bob@Carol and @全体成员[动画表情][狗头][开心][forwarded chat]'
     + '[card] [QQ小程序]哔哩哔哩 哔哩哔哩 https://b23.tv/abc[face][voice message][dice][unsupported]');
   assert.equal(event.bareText, event.text.slice('@Vika '.length));
@@ -742,8 +742,7 @@ test('onebot bounds text and reads a CQ-code string without leaking its media UR
   const cq = normalize(group(`[CQ:reply,id=9][CQ:at,qq=${SELF}] gs &#91;1&#93;[CQ:image,file=a.png,url=https://h/d?rkey=SECRET&amp;x=1]`));
   assert.equal(cq.text, '@Vika gs [1]');
   assert.equal(cq.bareText, 'gs [1]');
-  assert.equal(cq.atSelf, true);
-  assert.equal(cq.replyTo, 'ob:group:123456789:9');
+  assert.equal(cq.envelope.message.parent_id, 'ob:group:123456789:9');
   assert.equal(cq.files[0].url, 'https://h/d?rkey=SECRET&x=1');
   assert.doesNotMatch(JSON.stringify(cq.envelope), /rkey/);
 });
@@ -753,10 +752,6 @@ test('onebot bare text skips the quote and @self that address the account', () =
   assert.equal(event.bareText, 'gs 签到');
   assert.equal(normalize(group([at('40004'), text(' gs')])).bareText, '@40004 gs');
   assert.equal(normalize(group([text('hey '), at(SELF)])).bareText, 'hey @Vika');
-  // Spoken text leaves out every @, so a name inside someone's @ is not something typed.
-  const named = normalize(group([at('40004'), text(' hi '), at(SELF), text(' vika'), at('all')]), new Map([['40004', 'Vikander']]));
-  assert.equal(named.text, '@Vikander hi @Vika vika@全体成员');
-  assert.equal(named.spokenText, 'hi  vika');
 });
 
 test('onebot keeps at most 100 mentions, its own among them, and still shows every @', () => {
@@ -823,50 +818,40 @@ test('onebot outbound segments place resolved mentions and never @everyone', () 
 });
 
 test('onebot policy validates the owner file strictly', () => {
-  const policy = parsePolicy(JSON.stringify({ groups: { 123456789: 'ambient', 987654321: 'mention' },
-    commandPrefixes: ['gs', '/rss', 'gs'], names: ['Vika'], settleMs: 1500 }));
-  assert.deepEqual([...policy.groups], [['123456789', 'ambient'], ['987654321', 'mention']]);
-  assert.equal(policy.otherGroups, 'ambient', 'a group not named is ambient');
+  const policy = parsePolicy(JSON.stringify({ groups: { 123456789: 'on', 987654321: 'off' }, commandPrefixes: ['gs', '/rss', 'gs'] }));
+  assert.deepEqual([...policy.groups], [['123456789', 'on'], ['987654321', 'off']]);
+  assert.equal(policy.otherGroups, 'on', 'a group not named is on');
   assert.deepEqual(policy.commandPrefixes, ['gs', '/rss']);
-  assert.deepEqual(policy.names, ['Vika']);
-  assert.equal(policy.settleMs, 1500);
   assert.ok(Object.isFrozen(policy) && Object.isFrozen(policy.commandPrefixes));
   assert.equal(EMPTY_POLICY.groups.size, 0);
-  assert.equal(EMPTY_POLICY.otherGroups, 'ambient');
-  assert.equal(EMPTY_POLICY.settleMs, 3000);
+  assert.equal(EMPTY_POLICY.otherGroups, 'on');
   assert.equal(EMPTY_POLICY.private, 'owner');
   assert.equal(parsePolicy('{"private": "friends"}').private, 'friends');
-  // "*" sets the groups not named and is not a group itself; "off" is a mode like the others.
-  const starred = parsePolicy('{"groups": {"*": "off", "123456789": "ambient", "987654321": "off"}}');
+  // "*" sets the groups not named and is not a group itself.
+  const starred = parsePolicy('{"groups": {"*": "off", "123456789": "on", "987654321": "off"}}');
   assert.equal(starred.otherGroups, 'off');
-  assert.deepEqual([...starred.groups], [['123456789', 'ambient'], ['987654321', 'off']]);
-  assert.equal(parsePolicy('{"groups": {"*": "mention"}}').otherGroups, 'mention');
+  assert.deepEqual([...starred.groups], [['123456789', 'on'], ['987654321', 'off']]);
   const invalid = [
     ['{"private": "all"}', /private must be "owner" or "friends"/],
     ['{"private": null}', /private must be "owner" or "friends"/],
     ['{"group": {}}', /key "group" is unknown/],
-    ['{"groups": {"1": "all"}}', /"ambient", "mention" or "off"/],
-    ['{"groups": {"1": "unlisted"}}', /"ambient", "mention" or "off"/],
-    ['{"groups": {"1": null}}', /"ambient", "mention" or "off"/],
-    ['{"groups": {"*": "on"}}', /group \* must be "ambient", "mention" or "off"/],
-    ['{"groups": {"*": "off", "*": "ambient"}}', /duplicate JSON key: \*/],
+    ['{"groups": {"1": "all"}}', /group 1 must be "on" or "off"/],
+    ['{"groups": {"1": null}}', /group 1 must be "on" or "off"/],
+    ['{"groups": {"*": "off", "*": "on"}}', /duplicate JSON key: \*/],
     ['{"groups": {"**": "off"}}', /group id "\*\*" must be a group number or "\*"/],
     ['{"groups": {"all": "off"}}', /group id "all" must be a group number or "\*"/],
-    ['{"groups": {"default": "ambient"}}', /must be a group number or "\*"/],
-    ['{"groups": {"01": "ambient"}}', /group number/],
+    ['{"groups": {"01": "on"}}', /group number/],
     ['{"groups": []}', /groups must be an object/],
     ['{"groups": null}', /groups must be an object/],
-    ['{"groups": {"1": "ambient", "1": "mention"}}', /duplicate JSON key: 1/],
+    ['{"groups": {"1": "on", "1": "off"}}', /duplicate JSON key: 1/],
     ['[]', /must be a JSON object/],
     ['{"commandPrefixes": "gs"}', /at most 50/],
     [JSON.stringify({ commandPrefixes: Array.from({ length: 51 }, (_, i) => `p${i}`) }), /at most 50/],
     ['{"commandPrefixes": [""]}', /1–32 characters/],
     ['{"commandPrefixes": [" gs"]}', /not starting with a space/],
-    [JSON.stringify({ names: ['x'.repeat(33)] }), /1–32 characters/],
-    [JSON.stringify({ names: Array.from({ length: 11 }, (_, i) => `n${i}`) }), /at most 10/],
-    ['{"settleMs": 60001}', /0 to 60000/],
-    ['{"settleMs": 1.5}', /0 to 60000/],
-    ['{"settleMs": null}', /0 to 60000/],
+    // What moved to the Core is migrated at daemon start; written by hand later it is an ordinary error.
+    ['{"groups": {"1": "ambient"}}', /group 1 must be "on" or "off"/],
+    ['{"names": ["Vika"]}', /key "names" is unknown/],
   ];
   for (const [input, error] of invalid) assert.throws(() => parsePolicy(input), error, input);
   // A syntax error does not echo the file back.
@@ -888,452 +873,107 @@ test('onebot policy file reloads on change and keeps the last good policy', (t) 
     stamp += 10;
     fs.utimesSync(file.path, stamp, stamp);
   };
-  write('{"groups": {"1": "ambient"}}');
+  const on = (policy, group) => admitted(policy, account, `group:${group}`);
+  write('{"groups": {"*": "off", "1": "on"}}');
   const first = file.current();
-  assert.equal(groupMode(first, 'group:1'), 'ambient');
+  assert.equal(on(first, 1), true);
   assert.equal(file.current(), first, 'unchanged file is not parsed again');
-  write('{"groups": {"1": "mention"}}');
-  assert.equal(groupMode(file.current(), 'group:1'), 'mention');
+  write('{"groups": {"*": "off", "1": "off"}}');
+  assert.equal(on(file.current(), 1), false);
   const good = file.current();
-  write('{"groups": {"1": "mentoin"}}');
+  write('{"groups": {"1": "of"}}');
   assert.equal(file.current(), good);
   assert.equal(file.current(), good);
   assert.equal(warnings.length, 1, 'one warning per changed file');
   assert.equal(warnings[0][0], 'onebot_policy_invalid');
-  write('{"groups": {"2": "ambient"}}');
-  assert.equal(groupMode(file.current(), 'group:2'), 'ambient');
-  // A mode or a key the file does not know keeps the last good policy, here
+  // A value or a key the file does not know keeps the last good policy, here
   // the one that turned group 1 off; it does not fall back to the default.
-  write('{"groups": {"*": "mention", "1": "off"}}');
-  const off = file.current();
-  assert.equal(groupMode(off, 'group:1'), null);
-  assert.equal(groupMode(off, 'group:2'), 'mention');
-  write('{"groups": {"*": "mention", "1": "of"}}');
-  assert.equal(file.current(), off);
-  write('{"groups": {"*": "mention", "1": "off", "others": "off"}}');
-  assert.equal(file.current(), off);
+  write('{"groups": {"1": "off", "others": "off"}}');
+  assert.equal(file.current(), good);
+  write('{"groups": {"1": "ambient"}}');
+  assert.equal(file.current(), good);
   assert.equal(warnings.length, 3);
   // A fresh reader (a restart, preflight) with an invalid file is an error that names the file.
   write('{"groups": {"1": "x"}, "token": "hunter2"}');
   const fresh = new PolicyFile(dataDir);
   assert.throws(() => fresh.current(), (error) => error.message.includes(file.path) && !error.message.includes('hunter2'));
-  write('{"groups": {"3": "mention"}}');
-  assert.equal(groupMode(fresh.current(), 'group:3'), 'mention');
+  write('{"groups": {"3": "off"}}');
+  assert.equal(on(fresh.current(), 3), false);
   fs.rmSync(file.path);
   assert.equal(fresh.current(), EMPTY_POLICY);
   assert.throws(() => new PolicyFile('relative'), /absolute/);
 });
 
 test('onebot admission covers the owner chat, or every friend with private friends, and every group that is not off', () => {
-  const friends = parsePolicy('{"groups": {"123456789": "ambient"}, "private": "friends"}');
+  const friends = parsePolicy('{"private": "friends"}');
   assert.equal(admitted(friends, account, 'private:30003'), true);
   assert.equal(admitted(friends, account, `private:${OWNER}`), true);
   assert.equal(admitted(friends, account, 'group:555555555'), true);
-  // Without a policy file: every group, as ambient, and the owner's private chat only.
+  // Without a policy file: every group and the owner's private chat only.
   assert.equal(admitted(EMPTY_POLICY, account, 'group:555555555'), true);
-  assert.equal(groupMode(EMPTY_POLICY, 'group:555555555'), 'ambient');
   assert.equal(admitted(EMPTY_POLICY, account, `private:${OWNER}`), true);
   assert.equal(admitted(EMPTY_POLICY, account, 'private:30003'), false);
-  const policy = parsePolicy('{"groups": {"123456789": "ambient", "987654321": "mention", "555555555": "off"}}');
-  assert.equal(admitted(policy, account, `private:${OWNER}`), true);
-  assert.equal(admitted(policy, account, 'private:30003'), false);
+  const policy = parsePolicy('{"groups": {"123456789": "on", "555555555": "off"}}');
   assert.equal(admitted(policy, account, 'group:123456789'), true);
-  assert.equal(admitted(policy, account, 'group:987654321'), true);
   assert.equal(admitted(policy, account, 'group:555555555'), false, 'named off');
-  assert.equal(admitted(policy, account, 'group:666666666'), true, 'not named: ambient');
-  assert.equal(groupMode(policy, 'group:666666666'), 'ambient');
-  assert.equal(groupMode(policy, 'group:555555555'), null);
-  // "*" for the groups not named: "mention", or "off", the opt-in of a policy that names every group it wants.
-  const mention = parsePolicy('{"groups": {"*": "mention", "123456789": "ambient", "555555555": "off"}}');
-  assert.equal(groupMode(mention, 'group:666666666'), 'mention');
-  assert.equal(groupMode(mention, 'group:123456789'), 'ambient');
-  assert.equal(admitted(mention, account, 'group:555555555'), false);
-  const optIn = parsePolicy('{"groups": {"*": "off", "123456789": "ambient", "987654321": "mention"}}');
+  assert.equal(admitted(policy, account, 'group:666666666'), true, 'not named: on');
+  // "*": "off" is the opt-in of a policy that names every group it wants.
+  const optIn = parsePolicy('{"groups": {"*": "off", "123456789": "on"}}');
   assert.equal(admitted(optIn, account, 'group:666666666'), false);
-  assert.equal(groupMode(optIn, 'group:123456789'), 'ambient');
-  assert.equal(groupMode(optIn, 'group:987654321'), 'mention');
+  assert.equal(admitted(optIn, account, 'group:123456789'), true);
   assert.equal(admitted(optIn, account, `private:${OWNER}`), true);
   assert.equal(admitted(policy, null, `private:${OWNER}`), false);
-  assert.equal(admitted(policy, account, 'garbage'), false);
-  for (const chat of ['group:0', 'group:0123', 'group:99999999999999999', 'group:', `private:${OWNER}`, null]) {
-    assert.equal(groupMode(EMPTY_POLICY, chat), null, String(chat));
+  for (const chat of ['garbage', 'group:0', 'group:0123', 'group:99999999999999999', 'group:', null]) {
+    assert.equal(admitted(EMPTY_POLICY, account, chat), false, String(chat));
   }
-  assert.equal(admitted(EMPTY_POLICY, account, 'group:0123'), false);
 });
 
-test('onebot classification follows every row of the table', () => {
-  const policy = parsePolicy('{"groups": {"1": "ambient", "2": "mention", "3": "off"}, "commandPrefixes": ["gs", "/rss"], "names": ["Vika"]}');
-  // `spoken` is the text without @mentions; unless a row says otherwise there are none.
-  const line = (fields) => classify({ kind: 'group', chat: 'group:1', self: false, own: false, fromOwner: false,
-    text: 'hello', atSelf: false, replyToOwn: false, ...fields, spoken: fields.spoken ?? fields.text ?? 'hello' }, policy);
-  const owner = (fields) => line({ kind: 'private', chat: `private:${OWNER}`, fromOwner: true, ...fields });
+test('onebot classification drops what never reaches the Core and marks what only adds context', () => {
+  const policy = parsePolicy('{"commandPrefixes": ["gs", "/rss"]}');
+  const line = (fields) => classify({ kind: 'group', self: false, own: false, fromOwner: false, text: 'hello', ...fields }, policy);
+  const owner = (fields) => line({ kind: 'private', fromOwner: true, ...fields });
   // self and own: the echo of what the agent sent.
   assert.equal(line({ self: true, own: true }), 'drop');
   assert.equal(owner({ self: true, own: true, fromOwner: false }), 'drop');
   // self, not own: another client on the account. Context in a group, never shown in a private chat,
   // where it would cost a turn of its own and a leading / would run as a daemon command.
-  assert.equal(line({ self: true, text: 'gs ok', atSelf: true }), 'context');
+  assert.equal(line({ self: true, text: 'gs ok' }), 'context');
   assert.equal(line({ self: true, text: '/new' }), 'context');
-  assert.equal(line({ chat: 'group:2', self: true }), 'context');
   assert.equal(owner({ self: true, fromOwner: false }), 'drop');
   assert.equal(owner({ self: true, fromOwner: false, text: '/new' }), 'drop');
   assert.equal(owner({ self: true, fromOwner: false, text: '  /model x' }), 'drop');
   // private from the owner, with and without a command prefix.
   assert.equal(owner({ text: 'gs bind 123456' }), 'drop');
   assert.equal(owner({ text: '  /rss add x' }), 'drop');
-  assert.equal(owner({ text: 'hello' }), 'direct');
-  assert.equal(owner({ text: 'GS is case-sensitive' }), 'direct');
+  assert.equal(owner({ text: 'hello' }), 'event');
+  assert.equal(owner({ text: 'GS is case-sensitive' }), 'event');
   assert.equal(owner({ fromOwner: false }), 'drop');
   // A leading / is a daemon command in the Core: the owner's goes through.
-  assert.equal(owner({ text: '/new' }), 'direct');
+  assert.equal(owner({ text: '/new' }), 'event');
   // private from a friend under "private": "friends": like the owner's, but never a / command.
   const friends = parsePolicy('{"private": "friends", "commandPrefixes": ["gs"]}');
-  const friend = (fields) => classify({ kind: 'private', chat: 'private:30003', self: false, own: false, fromOwner: false,
-    text: 'hello', atSelf: false, replyToOwn: false, ...fields }, friends);
-  assert.equal(friend({}), 'direct');
+  const friend = (fields) => classify({ kind: 'private', self: false, own: false, fromOwner: false, text: 'hello', ...fields }, friends);
+  assert.equal(friend({}), 'event');
   assert.equal(friend({ self: true, text: '/new' }), 'drop');
   assert.equal(friend({ self: true, text: 'see you' }), 'drop');
   assert.equal(friend({ text: 'gs bind' }), 'drop');
   assert.equal(friend({ text: '/new' }), 'drop');
   assert.equal(friend({ text: ' /model x' }), 'drop');
-  assert.equal(friend({ text: 'a/b' }), 'direct');
-  assert.equal(friend({ fromOwner: true, text: '/new' }), 'direct');
-  // group with a command prefix, even when it also addresses the agent.
-  assert.equal(line({ text: 'gs 签到', atSelf: true }), 'context');
-  assert.equal(line({ chat: 'group:2', text: '/rss list' }), 'context');
-  // group addressed to the agent.
-  assert.equal(line({ atSelf: true }), 'direct');
-  assert.equal(line({ replyToOwn: true }), 'direct');
-  assert.equal(line({ text: 'what does vika think?' }), 'direct');
-  assert.equal(line({ chat: 'group:2', atSelf: true }), 'direct');
-  // A name inside someone else's @ does not address the agent; the same name typed does.
-  assert.equal(line({ chat: 'group:2', text: '@Vikander hi', spoken: 'hi' }), 'context');
-  assert.equal(line({ chat: 'group:2', text: '@Vikander ask vika', spoken: 'ask vika' }), 'direct');
-  // unaddressed group lines by mode.
-  assert.equal(line({}), 'ambient');
-  assert.equal(line({ chat: 'group:2' }), 'context');
-  assert.equal(line({ chat: 'group:3' }), 'drop', 'a group that is off');
-  assert.equal(line({ chat: 'group:3', atSelf: true }), 'drop', 'a group that is off');
-  assert.equal(line({ chat: 'group:4' }), 'ambient', 'a group not named');
-  // A group not named classifies by "*".
-  const others = (mode, fields) => classify({ kind: 'group', chat: 'group:4', self: false, own: false, fromOwner: false,
-    text: 'hello', spoken: 'hello', atSelf: false, replyToOwn: false, ...fields }, parsePolicy(JSON.stringify({ groups: { '*': mode } })));
-  assert.equal(others('mention', {}), 'context');
-  assert.equal(others('mention', { atSelf: true }), 'direct');
-  assert.equal(others('off', { atSelf: true }), 'drop');
-  // A full-text line still classifies: only the typed start counts as a command.
-  assert.equal(line({ text: 'I said gs yesterday' }), 'ambient');
-});
-
-// A clock and timer table the gate runs on, advanced by hand.
-function fakeTime(start = 1_000_000) {
-  let now = start;
-  let next = 0;
-  const timers = new Map();
-  const cleared = [];
-  return {
-    timers, cleared,
-    now: () => now,
-    setTimer: (fn, ms) => { timers.set(++next, { at: now + ms, fn }); return next; },
-    clearTimer: (id) => { cleared.push(id); timers.delete(id); },
-    advance(ms) {
-      const end = now + ms;
-      for (;;) {
-        const [id, timer] = [...timers].sort((a, b) => a[1].at - b[1].at)[0] ?? [];
-        if (!timer || timer.at > end) break;
-        timers.delete(id);
-        now = timer.at;
-        timer.fn();
-      }
-      now = end;
-    },
-  };
-}
-
-function gate(time, { settle = 3000, onRelease = () => {} } = {}) {
-  const released = [];
-  const lines = new Map();
-  const value = { settle };
-  const instance = new ReleaseGate({
-    settleMs: () => value.settle, now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer,
-    release: (chat) => {
-      released.push([chat, time.now(), lines.get(chat) ?? []]);
-      lines.delete(chat);
-      onRelease(chat);
-    },
-  });
-  // Staging as the client does it: the line goes to state, then to the gate.
-  const stage = (chat, cls, label = cls) => {
-    lines.set(chat, [...(lines.get(chat) ?? []), label]);
-    instance.staged(chat, cls, time.now());
-  };
-  return { gate: instance, released, stage, value };
-}
-
-test('onebot gate releases a direct line at once and waits for quiet on ambient lines', () => {
-  const time = fakeTime();
-  const { released, stage } = gate(time);
-  const t0 = time.now();
-  stage('group:1', 'direct', 'd1');
-  assert.deepEqual(released, [['group:1', t0, ['d1']]]);
-  assert.equal(time.timers.size, 0);
-  const other = gate(time);
-  other.stage('group:2', 'ambient', 'a1');
-  time.advance(2000);
-  other.stage('group:2', 'ambient', 'a2');
-  time.advance(2999);
-  assert.deepEqual(other.released, []);
-  time.advance(1);
-  assert.deepEqual(other.released, [['group:2', t0 + 5000, ['a1', 'a2']]]);
-});
-
-test('onebot gate: context never releases alone, extends the wait and rides the next release in order', () => {
-  const time = fakeTime();
-  const { released, stage } = gate(time);
-  const t0 = time.now();
-  stage('group:1', 'context', 'c1');
-  time.advance(10 * 60_000);
-  assert.deepEqual(released, []);
-  assert.equal(time.timers.size, 0, 'no timer for context alone');
-  const t1 = time.now();
-  stage('group:1', 'ambient', 'a1');
-  time.advance(2500);
-  stage('group:1', 'context', 'c2');
-  time.advance(2999);
-  assert.deepEqual(released, [], 'a context line arriving while ambient waits is activity');
-  time.advance(1);
-  assert.deepEqual(released, [['group:1', t1 + 5500, ['c1', 'a1', 'c2']]]);
-  stage('group:1', 'context', 'c3');
-  stage('group:1', 'direct', 'd1');
-  assert.deepEqual(released.at(-1), ['group:1', t1 + 5500, ['c3', 'd1']]);
-  assert.ok(t0 < t1);
-});
-
-test('onebot gate caps the wait at MAX_HOLD from the first waiting ambient line', () => {
-  const time = fakeTime();
-  const { released, stage } = gate(time);
-  const t0 = time.now();
-  stage('group:1', 'ambient');
-  for (let elapsed = 2000; elapsed < MAX_HOLD_MS + 10_000; elapsed += 2000) {
-    time.advance(2000);
-    if (released.length) break;
-    stage('group:1', elapsed % 4000 ? 'context' : 'ambient');
-  }
-  assert.equal(released.length, 1);
-  assert.equal(released[0][1], t0 + MAX_HOLD_MS);
-  // The next ambient line waits out the grace of that release, not a cap
-  // left over from the lines already delivered.
-  stage('group:1', 'ambient');
-  time.advance(released[0][1] + TURN_GRACE_MS - 1 - time.now());
-  assert.equal(released.length, 1);
-  time.advance(1);
-  assert.equal(released.length, 2);
-  assert.equal(released[1][1], t0 + MAX_HOLD_MS + TURN_GRACE_MS);
-  // Under endless chatter the cap counts from the first line waiting since then.
-  const t1 = time.now() + 1000;
-  for (let elapsed = 0; elapsed < MAX_HOLD_MS + 10_000 && released.length === 2; elapsed += 1000) {
-    time.advance(1000);
-    if (released.length === 2) stage('group:1', 'ambient');
-  }
-  assert.equal(released[2][1], t1 + MAX_HOLD_MS);
-});
-
-test('onebot gate holds ambient lines through the grace after a release until the agent sends', () => {
-  const time = fakeTime();
-  const { gate: g, released, stage } = gate(time);
-  const t0 = time.now();
-  stage('group:1', 'direct');
-  time.advance(1000);
-  stage('group:1', 'ambient');
-  time.advance(TURN_GRACE_MS - 1001);
-  assert.equal(released.length, 1, 'still inside the grace');
-  time.advance(1);
-  assert.equal(released.length, 2);
-  assert.equal(released[1][1], t0 + TURN_GRACE_MS);
-
-  // The agent answers: the grace ends early, but the chat must then be quiet
-  // for settleMs after that send.
-  const t1 = time.now();
-  time.advance(1000);
-  stage('group:1', 'ambient');
-  time.advance(4000);
-  g.sent('group:1');
-  const sentAt = time.now();
-  time.advance(2999);
-  assert.equal(released.length, 2);
-  time.advance(1);
-  assert.deepEqual(released.map(([, when]) => when), [t0, t0 + TURN_GRACE_MS, sentAt + 3000]);
-  assert.ok(sentAt + 3000 < t1 + TURN_GRACE_MS);
-
-  // Only the first send after a release ends its grace; a later release opens a new one.
-  time.advance(500);
-  stage('group:1', 'ambient');
-  const t2 = time.now();
-  time.advance(5000);
-  assert.equal(released.length, 3, 'a new grace started with the last release');
-  time.advance(TURN_GRACE_MS);
-  assert.equal(released.length, 4);
-  assert.equal(released[3][1], t2 - 500 + TURN_GRACE_MS);
-});
-
-test('onebot gate: a send written before the latest release does not end its grace', () => {
-  const time = fakeTime();
-  const { gate: g, released, stage } = gate(time);
-  stage('group:1', 'direct');
-  const answering = time.now();
-  time.advance(1000);
-  stage('group:1', 'direct');
-  const second = time.now();
-  stage('group:1', 'ambient');
-  // The answer to the first batch comes back after the second release.
-  time.advance(500);
-  g.sent('group:1', answering);
-  time.advance(3000);
-  assert.equal(released.length, 2, 'the second release is still unanswered');
-  // A send written since then answers it.
-  g.sent('group:1', time.now());
-  time.advance(2999);
-  assert.equal(released.length, 2);
-  time.advance(1);
-  assert.equal(released.length, 3);
-  assert.ok(released[2][1] < second + TURN_GRACE_MS);
-});
-
-test('onebot gate runs on a monotonic clock, so a wall clock stepped back holds nothing', async () => {
-  const released = [];
-  const wall = Date.now;
-  let back = 0;
-  Date.now = () => wall() - back;
-  const g = new ReleaseGate({ settleMs: () => 20, release: (chat) => released.push(chat) });
-  try {
-    g.staged('group:1', 'ambient');
-    back = 3_600_000;
-    await delay(100);
-    assert.deepEqual(released, ['group:1']);
-  } finally {
-    Date.now = wall;
-    g.stop();
-  }
-});
-
-test('onebot gate: sends while nothing waits release nothing and still count as activity', () => {
-  const time = fakeTime();
-  const { gate: g, released, stage } = gate(time);
-  g.sent('group:1');
-  assert.equal(time.timers.size, 0);
-  time.advance(1000);
-  stage('group:1', 'ambient');
-  time.advance(2999);
-  assert.equal(released.length, 0);
-  time.advance(1);
-  assert.equal(released.length, 1);
-});
-
-test('onebot gate keeps one timer for the nearest due chat and reads settleMs live', () => {
-  const time = fakeTime();
-  const { released, stage, value } = gate(time);
-  const t0 = time.now();
-  value.settle = 10_000;
-  stage('group:1', 'ambient');
-  assert.equal(time.timers.size, 1);
-  value.settle = 2000;
-  stage('group:2', 'ambient');
-  assert.equal(time.timers.size, 1);
-  assert.equal([...time.timers.values()][0].at, t0 + 2000);
-  time.advance(2000);
-  // group:1 was staged under 10 s, but the policy now says 2 s.
-  assert.deepEqual(released.map(([chat, when]) => [chat, when]), [['group:1', t0 + 2000], ['group:2', t0 + 2000]]);
-  assert.equal(time.timers.size, 0);
-});
-
-test('onebot gate resumes waiting chats after a restart and stop cancels everything', () => {
-  const time = fakeTime();
-  const { gate: g, released, stage } = gate(time);
-  g.resume('group:1', new Set(['context']));
-  assert.deepEqual(released, []);
-  g.resume('group:2', new Set(['context', 'ambient']));
-  g.resume(`private:${OWNER}`, new Set(['direct']));
-  assert.deepEqual(released.map(([chat]) => chat), ['group:2', `private:${OWNER}`]);
-  stage('group:1', 'ambient');
-  assert.equal(time.timers.size, 1);
-  g.stop();
-  assert.equal(time.timers.size, 0);
-  assert.equal(time.cleared.length, 1);
-  time.advance(MAX_HOLD_MS * 2);
-  assert.equal(released.length, 2);
-});
-
-test('onebot gate does not re-enter a release that stages more lines or stops the gate', () => {
-  const time = fakeTime();
-  let depth = 0;
-  let maxDepth = 0;
-  let restaged = false;
-  const harness = gate(time, {
-    onRelease: (chat) => {
-      depth++;
-      maxDepth = Math.max(maxDepth, depth);
-      if (chat === 'group:1' && !restaged) {
-        restaged = true;
-        harness.stage('group:1', 'direct', 'late');
-        harness.stage('group:2', 'ambient', 'other');
-      }
-      depth--;
-    },
-  });
-  harness.stage('group:1', 'direct', 'first');
-  assert.equal(maxDepth, 1);
-  assert.deepEqual(harness.released.map(([chat, , lines]) => [chat, lines]), [['group:1', ['first']], ['group:1', ['late']]]);
-  assert.equal(time.timers.size, 1, 'the other chat waits on the timer');
-  time.advance(3000);
-  assert.deepEqual(harness.released.at(-1).slice(0, 1), ['group:2']);
-
-  const stopping = gate(time, { onRelease: () => stopping.gate.stop() });
-  stopping.gate.resume('group:1', new Set(['ambient']));
-  stopping.gate.resume('group:2', new Set(['ambient']));
-  assert.equal(stopping.released.length, 2, 'resume releases each chat as it is resumed');
-  stopping.stage('group:3', 'ambient');
-  stopping.stage('group:4', 'direct');
-  assert.equal(stopping.released.length, 3);
-  time.advance(MAX_HOLD_MS);
-  assert.equal(stopping.released.length, 3, 'stop inside a release cancels the waiting chat');
-});
-
-test('onebot gate: a demoted chat no longer waits on its ambient lines, and a direct line still releases it', () => {
-  const time = fakeTime();
-  const { gate: g, released, stage, value } = gate(time);
-  stage('group:1', 'ambient', 'a1');
-  stage('group:2', 'ambient', 'a2');
-  g.demoted('group:1');
-  g.demoted('group:9');
-  assert.equal(time.timers.size, 1);
-  time.advance(MAX_HOLD_MS * 2);
-  assert.deepEqual(released.map(([chat]) => chat), ['group:2']);
-  stage('group:1', 'direct', 'd1');
-  assert.deepEqual([released.at(-1)[0], released.at(-1)[2]], ['group:1', ['a1', 'd1']]);
-
-  // A reload noticed while the gate reads settleMs demotes before any chat is released.
-  stage('group:3', 'ambient', 'a3');
-  let reloaded = false;
-  Object.defineProperty(value, 'settle', { get() {
-    if (!reloaded && time.timers.size === 0) { reloaded = true; g.demoted('group:3'); }
-    return 3000;
-  } });
-  time.advance(3000);
-  assert.equal(reloaded, true);
-  assert.deepEqual(released.map(([chat]) => chat), ['group:2', 'group:1']);
-});
-
-test('onebot gate exports its bounds', () => {
-  assert.equal(MAX_HOLD_MS, 45_000);
-  assert.equal(TURN_GRACE_MS, 20_000);
-  assert.equal(CONTEXT_LINES, 30);
-  assert.equal(CONTEXT_AGE_MS, 6 * 60 * 60 * 1000);
+  assert.equal(friend({ text: 'a/b' }), 'event');
+  assert.equal(friend({ fromOwner: true, text: '/new' }), 'event');
+  // A group line with a command prefix is context, whoever it addresses; every other group line is an event.
+  assert.equal(line({ text: 'gs 签到' }), 'context');
+  assert.equal(line({ text: '/rss list' }), 'context');
+  assert.equal(line({}), 'event');
+  assert.equal(line({ fromOwner: true, text: '/new' }), 'event');
+  // Only the typed start counts as a command.
+  assert.equal(line({ text: 'I said gs yesterday' }), 'event');
 });
 
 const quietLogger = { info() {}, warn() {}, error() {}, debug() {}, child() { return this; } };
 const GROUP = '123456789';
 const QUIET_GROUP = '987654321';
-const POLICY = { groups: { [GROUP]: 'ambient', [QUIET_GROUP]: 'mention' }, commandPrefixes: ['gs'], names: ['Vika'] };
+const POLICY = { groups: { [GROUP]: 'on', [QUIET_GROUP]: 'on' }, commandPrefixes: ['gs'] };
 const fresh = () => Math.floor(Date.now() / 1000);
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
@@ -1379,7 +1019,7 @@ test('client preflight reports the account, owner and self, and refuses a change
   state.close();
   const empty = new OneBotClient({ dataDir: dir, retentionMs: 1 }, null, quietLogger, { WebSocketImpl: sockets().Socket });
   t.after(() => empty.stop());
-  await assert.rejects(empty.preflight(), /OneBot is not connected; run ov-superagent login onebot <instance> first/);
+  await assert.rejects(empty.preflight(), /OneBot is not connected; run ovsa login onebot <instance> first/);
 
   // A rejected token while running fails the worker; before start it fails start.
   const rejected = await client(t);
@@ -1462,7 +1102,7 @@ test('client: a reconnect that never confirms the account is asked once, fails s
   assert.deepEqual(socket.sent.map((request) => request.action), ['get_login_info']);
   await c.inbound;
   assert.equal(lines.length, 0);
-  assert.deepEqual(c.state.pendingChats(), []);
+  assert.deepEqual(c.state.pending(), []);
   // The next connection is checked as usual; the lines of the closed one never arrive.
   answer(() => ok({ user_id: Number(SELF), nickname: 'Vika' }));
   await until(() => ws.opened[2]?.sent.length === 1, 3000);
@@ -1488,10 +1128,9 @@ test('client: stop cancels at once the actions and lines waiting for a reconnect
   assert.equal(lines.length, 0);
 });
 
-test('client drops its own echo even when message_sent precedes the send answer, and shows another client as sender=bot context', async (t) => {
-  const time = clock();
+test('client drops its own echo even when message_sent precedes the send answer, and marks another client\'s lines and commands as context', async (t) => {
   let echo = null;
-  const { c, dir, lines, start, push, sent } = await client(t, { time, actions: {
+  const { c, dir, lines, start, push, sent } = await client(t, { actions: {
     // The echo goes out well before the answer, as NapCat may do.
     send_group_msg: async (_params, socket) => {
       socket.frame(echo);
@@ -1506,59 +1145,35 @@ test('client drops its own echo even when message_sent precedes the send answer,
   assert.deepEqual(result, { message_id: `ob:group:${GROUP}:-9001`, chat_id: `group:${GROUP}` });
   assert.deepEqual(sent('send_group_msg')[0].params, { group_id: Number(GROUP), message: [text('on it')] });
   await c.inbound;
-  assert.deepEqual(c.state.pendingChats(), [], 'the echo is not staged');
+  assert.deepEqual(lines, [], 'the echo is not an event');
 
-  // Another program on the account, then a person: one batch once the chat is quiet.
+  // Another program on the account, a command to it, then a person: each at once, in order.
   await push(group([text('gs 签到成功')], { post_type: 'message_sent', message_id: 31, user_id: Number(SELF), time: fresh(),
     sender: { user_id: Number(SELF), nickname: 'Vika' } }));
-  await push(group([text('nice')], { message_id: 32, time: fresh() }));
-  assert.equal(lines.length, 0);
-  time.advance(2999);
-  assert.equal(lines.length, 0);
-  time.advance(1);
-  assert.deepEqual(lines.map((line) => [line.actor.type, line.content.text]), [['bot', 'gs 签到成功'], ['user', 'nice']]);
+  await push(group([at(SELF), text(' gs list')], { message_id: 32, time: fresh() }));
+  await push(group([text('nice')], { message_id: 33, time: fresh() }));
+  assert.deepEqual(lines.map((line) => [line.actor.type, line.content.text, line.data]),
+    [['bot', 'gs 签到成功', { context_only: true }], ['user', '@Vika gs list', { context_only: true }], ['user', 'nice', {}]]);
   assert.deepEqual(lines[0].actor, { id: SELF, type: 'bot', name: 'Vika' });
   assert.match(formatInboundLine(normalizeEvent(lines[0])), / from=Vika sender=bot\] gs 签到成功$/);
-  assert.deepEqual(c.state.pendingChats(), []);
-
-  // After a release the chat gets time to be answered; the agent's send ends it early.
-  await push(group([text('more')], { message_id: 30, time: fresh() }));
-  time.advance(3000);
-  assert.equal(lines.length, 2);
-  await c.sendMessage({ chat_id: `group:${GROUP}`, content: { type: 'markdown', text: 'ok' } });
-  time.advance(2999);
-  assert.equal(lines.length, 2);
-  time.advance(1);
-  assert.equal(lines.at(-1).content.text, 'more');
-
-  // An @, a quote of an own message or a name releases at once; the owner's private line too.
-  await push(group([{ type: 'reply', data: { id: '-9001' } }, text('why?')], { message_id: 33, time: fresh() }));
-  assert.equal(lines.at(-1).content.text, 'why?');
-  await push(direct([text('hello')], { message_id: 34, time: fresh() }));
-  assert.equal(lines.at(-1).conversation.id, `private:${OWNER}`);
-  // A line in a mention group waits for the next release there.
-  await push(group([text('chatter')], { group_id: Number(QUIET_GROUP), message_id: 35, time: fresh() }));
-  time.advance(60_000);
-  assert.equal(lines.length, 5);
-  await push(group([text('Vika, ping')], { group_id: Number(QUIET_GROUP), message_id: 36, time: fresh() }));
-  assert.deepEqual(lines.slice(5).map((line) => line.content.text), ['chatter', 'Vika, ping']);
   // Lines to another program on the account stay out of the owner's chat.
   await push(direct([text('gs bind 123456')], { message_id: 37, time: fresh() }));
-  assert.equal(lines.length, 7);
+  assert.equal(lines.length, 3);
+  assert.deepEqual(c.state.pending(), []);
 
-  // Paused, nothing is emitted, lines are staged and released on the next
-  // start; a group the policy has since turned off loses its waiting lines.
+  // Paused, nothing is emitted, lines are queued and delivered on the next
+  // start; a group the policy has since turned off loses its lines.
   await c.stopSubscription();
   await push(group([text('later')], { message_id: 38, time: fresh() }));
   await push(group([text('Vika?')], { group_id: Number(QUIET_GROUP), message_id: 39, time: fresh() }));
-  time.advance(60_000);
-  assert.equal(lines.length, 7);
+  assert.equal(lines.length, 3);
+  assert.equal(c.state.pending().length, 2);
   const policyPath = path.join(dir, 'onebot', 'config.json');
-  fs.writeFileSync(policyPath, JSON.stringify({ groups: { [GROUP]: 'ambient', [QUIET_GROUP]: 'off' } }));
+  fs.writeFileSync(policyPath, JSON.stringify({ groups: { [GROUP]: 'on', [QUIET_GROUP]: 'off' } }));
   fs.utimesSync(policyPath, 1_700_000_000, 1_700_000_000);
   start();
-  assert.deepEqual(lines.slice(7).map((line) => line.content.text), ['later']);
-  assert.deepEqual(c.state.pendingChats(), []);
+  assert.deepEqual(lines.slice(3).map((line) => line.content.text), ['later']);
+  assert.deepEqual(c.state.pending(), []);
 });
 
 test('client: a self line waits only for the send on the socket, and a chat\'s pace holds back only that chat', async (t) => {
@@ -1590,7 +1205,7 @@ test('client: a self line waits only for the send on the socket, and a chat\'s p
   assert.ok(written.slice(1).every((at, i) => at - written[i] >= 395), 'the group\'s sends are paced');
   // Every echo was recognised as the agent's own.
   await c.inbound;
-  assert.deepEqual(c.state.pendingChats(), []);
+  assert.deepEqual(c.state.pending(), []);
   assert.deepEqual(lines.map((line) => line.content.text), ['stop, wrong chat']);
 });
 
@@ -1609,60 +1224,8 @@ test('client: pause and stop return at once while a send waits for its answer', 
   assert.equal((await sending).message, 'OneBot send_group_msg was cancelled before it was answered; the outcome is uncertain');
 });
 
-test('client: a send ends only the grace of a release it answers', async (t) => {
-  const time = clock();
-  let answer;
-  const { c, lines, start, push, sent } = await client(t, { time, actions: {
-    send_group_msg: () => new Promise((resolve) => { answer = () => resolve(ok({ message_id: 601 })); }),
-  } });
-  start();
-  const chat = `group:${GROUP}`;
-  await push(group([at(SELF), text(' first')], { message_id: 1, time: fresh() }));
-  assert.equal(lines.length, 1);
-  const reply = c.sendMessage({ chat_id: chat, content: { type: 'markdown', text: 'about the first' } });
-  await until(() => sent('send_group_msg').length === 1);
-  time.advance(1000);
-  // A second release while the answer to the first is on its way.
-  await push(group([at(SELF), text(' second')], { message_id: 2, time: fresh() }));
-  await push(group([text('chatter')], { message_id: 3, time: fresh() }));
-  assert.equal(lines.length, 2);
-  answer();
-  await reply;
-  time.advance(3000);
-  assert.equal(lines.length, 2, 'the second release keeps its grace');
-  time.advance(TURN_GRACE_MS);
-  assert.deepEqual(lines.map((line) => line.content.text), ['@Vika first', '@Vika second', 'chatter']);
-});
-
-test('client: a released batch carries the newest 30 context lines, none older than 6 h, then the direct line', async (t) => {
-  const { c, lines, start, push } = await client(t);
-  start();
-  const chat = `group:${QUIET_GROUP}`;
-  for (let i = 0; i < 35; i += 1) await push(group([text(`c${i}`)], { group_id: Number(QUIET_GROUP), message_id: 100 + i, time: fresh() }));
-  assert.equal(lines.length, 0);
-  // Staged before a restart, at a wall-clock time more than 6 h ago, and newer than the rest by order.
-  const stale = normalize(group([text('stale')], { group_id: Number(QUIET_GROUP), message_id: 200, time: fresh() })).envelope;
-  c.state.stage({ chat, cls: 'context', at: Date.now() - CONTEXT_AGE_MS - 1000, envelope: stale });
-  await push(group([at(SELF), text(' now')], { group_id: Number(QUIET_GROUP), message_id: 300, time: fresh() }));
-  assert.deepEqual(lines.map((line) => line.content.text),
-    [...Array.from({ length: CONTEXT_LINES }, (_, i) => `c${35 - CONTEXT_LINES + i}`), '@Vika now']);
-  assert.deepEqual(c.state.pendingChats(), []);
-});
-
-test('client: a name inside someone else\'s @ does not address the agent', async (t) => {
-  const { lines, start, push } = await client(t, { actions: {
-    get_group_member_info: ({ user_id: id }) => ok({ user_id: id, card: 'Vikander', nickname: 'v' }),
-  } });
-  start();
-  const quiet = { group_id: Number(QUIET_GROUP), time: fresh() };
-  await push(group([at('60006'), text(' hi')], { message_id: 1, ...quiet }));
-  assert.equal(lines.length, 0);
-  await push(group([text('vika, look')], { message_id: 2, ...quiet }));
-  assert.deepEqual(lines.map((line) => line.content.text), ['@Vikander hi', 'vika, look']);
-});
-
 test('client looks up a few names per line and keeps a bounded memory of failed lookups', async (t) => {
-  const { c, start, push, sent } = await client(t, { actions: {
+  const { c, lines, start, push, sent } = await client(t, { actions: {
     get_group_member_info: () => ({ status: 'failed', retcode: 1200, data: null, message: '用户不存在' }),
   } });
   start();
@@ -1670,7 +1233,7 @@ test('client looks up a few names per line and keeps a bounded memory of failed 
   const ids = Array.from({ length: 8 }, (_, i) => String(60_001 + i));
   await push(group([text('hi '), ...ids.map((id) => at(id))], { message_id: 1, time: fresh() }));
   assert.equal(sent('get_group_member_info').length, 5);
-  assert.equal(c.state.pending(chat)[0].envelope.content.text, `hi ${ids.map((id) => `@${id}`).join('')}`);
+  assert.equal(lines[0].content.text, `hi ${ids.map((id) => `@${id}`).join('')}`);
   // Expired entries are dropped when one is added, and the oldest once 1000 are held.
   c.failedNames.clear();
   c.failedNames.set('expired', Date.now() - 1);
@@ -1686,7 +1249,7 @@ test('client looks up a few names per line and keeps a bounded memory of failed 
 test('client: lookups that are never answered hold a burst of lines back by one budget, not one per line', async (t) => {
   const time = clock();
   // get_group_member_info has no handler: the implementation never answers it.
-  const { c, ws, lines, start, sent } = await client(t, { time });
+  const { ws, lines, start, sent } = await client(t, { time });
   start();
   const socket = ws.opened.at(-1);
   for (let i = 0; i < 30; i += 1) socket.frame(group([text(`m${i} `), at(String(60_001 + i))], { message_id: 100 + i, time: fresh() }));
@@ -1696,11 +1259,9 @@ test('client: lookups that are never answered hold a burst of lines back by one 
   assert.equal(sent('get_group_member_info').length, 5, 'no more than 5 lookups at once');
   assert.equal(lines.length, 0);
   time.advance(2000);
-  await until(() => lines.length === 1);
-  assert.equal(lines[0].content.text, 'hello');
+  await until(() => lines.length === 31);
   // In arrival order, every name still a QQ number.
-  assert.deepEqual(c.state.pending(`group:${GROUP}`).map(({ envelope }) => envelope.content.text),
-    Array.from({ length: 30 }, (_, i) => `m${i} @${60_001 + i}`));
+  assert.deepEqual(lines.map((line) => line.content.text), [...Array.from({ length: 30 }, (_, i) => `m${i} @${60_001 + i}`), 'hello']);
   assert.equal(sent('get_group_member_info').length, 5);
 });
 
@@ -1712,7 +1273,7 @@ test('client neither stages nor answers chats that are not connected, and with p
   await push(direct([text('hello')], { user_id: 30003, target_id: undefined, message_id: 2, time: fresh(),
     sender: { user_id: 30003, nickname: 'Stranger' } }));
   assert.equal(lines.length, 0);
-  assert.deepEqual(c.state.pendingChats(), []);
+  assert.deepEqual(c.state.pending(), []);
   assert.equal(c.state.route('ob:group:111:1'), null);
   assert.deepEqual(sent('get_group_member_info'), [], 'nothing is looked up for a chat that is not connected');
   const markdown = { type: 'markdown', text: 'hi' };
@@ -1746,11 +1307,11 @@ test('client neither stages nor answers chats that are not connected, and with p
   await friends.push(own([text('see you')], { message_id: 8 }));
   await friends.push(own([text('/model x')], { message_id: 9, target_id: Number(OWNER) }));
   await friends.push(own([text('plugin reply')], { message_id: 12, target_id: Number(OWNER) }));
-  assert.deepEqual(friends.c.state.pendingChats(), [], 'not even staged');
+  assert.equal(friends.lines.length, 2);
+  assert.deepEqual(friends.c.state.pending(), [], 'not even queued');
   await friends.push(friend([text('bye')], { message_id: 10 }));
   await friends.push(direct([text('hello')], { message_id: 11, time: fresh() }));
   assert.deepEqual(friends.lines.slice(2).map((line) => [line.actor.type, line.content.text]), [['user', 'bye'], ['user', 'hello']]);
-  assert.deepEqual(friends.c.state.pendingChats(), []);
   await friends.c.sendMessage({ chat_id: 'private:30003', content: markdown });
   assert.equal(friends.sent('send_private_msg')[0].params.user_id, 30003);
   await assert.rejects(friends.c.sendMessage({ chat_id: 'private:40004', content: markdown }), /not connected to private:40004/);
@@ -1792,11 +1353,11 @@ test('client: a friend without a display name can be answered, and a group membe
   await push(group([text('hello')], { message_id: 3, time: fresh(), user_id: 60006, sender: { user_id: 60006 } }));
   await push(group([at('60006'), text(' look')], { message_id: 4, time: fresh() }));
   assert.deepEqual(sent('get_group_member_info').map((request) => request.params.user_id), [60006]);
-  assert.equal(c.state.pending(`group:${GROUP}`).at(-1).envelope.content.text, '@Carol look');
+  assert.equal(lines.at(-1).content.text, '@Carol look');
 });
 
 test('client mentions only people seen in the chat, quotes the target of a reply and sends files as base64', async (t) => {
-  const { c, dir, start, push, sent } = await client(t, { actions: {
+  const { c, dir, lines, start, push, sent } = await client(t, { actions: {
     get_group_member_info: ({ user_id: id }) => (id === 60006 ? ok({ user_id: id, card: '', nickname: 'Dave' })
       : { status: 'failed', retcode: 1200, data: null, message: '用户不存在' }),
   } });
@@ -1811,7 +1372,7 @@ test('client mentions only people seen in the chat, quotes the target of a reply
   await push(group([at('60006'), at('70007')], { message_id: 5, ...erin }));
   assert.deepEqual(sent('get_group_member_info').map((request) => request.params),
     [{ group_id: Number(GROUP), user_id: 60006 }, { group_id: Number(GROUP), user_id: 70007 }]);
-  assert.deepEqual(c.state.pending(chat).slice(-2).map((row) => row.envelope.content.text), ['ask @Dave@70007@Alice Smith', '@Dave@70007']);
+  assert.deepEqual(lines.slice(-2).map((line) => line.content.text), ['ask @Dave@70007@Alice Smith', '@Dave@70007']);
   await c.replyMessage({ message_id: `ob:${chat}:1`, content: { type: 'markdown', text: 'thanks @Alice Smith', mentions: [{ name: 'alice_smith' }] } });
   assert.deepEqual(sent('send_group_msg')[0].params.message,
     [{ type: 'reply', data: { id: '1' } }, text('thanks '), at('30003')]);
@@ -2089,7 +1650,7 @@ test('client: private history leaves out what live lines leave out there, with i
   assert.deepEqual((await c.listChatMessages({ chat_id: `group:${GROUP}` })).messages.map((message) => message.content), ['gs bind SECRET']);
 });
 
-test('client follows every group without a policy file, and "*" or a named mode changes it', async (t) => {
+test('client follows every group without a policy file, and "*" or a group named "off" turns groups off', async (t) => {
   const time = clock();
   const OTHER = 555555555;
   let groups = [{ group_id: Number(GROUP), group_name: 'Friends' }, { group_id: OTHER, group_name: 'Other' }];
@@ -2099,10 +1660,8 @@ test('client follows every group without a policy file, and "*" or a named mode 
     set_msg_emoji_like: () => ok(null),
   } });
   start();
-  // No policy file: a group nobody named is ambient, the owner's private chat is connected and nobody else's.
+  // No policy file: a group nobody named is on, the owner's private chat is connected and nobody else's.
   await push(group([text('hi all')], { group_id: OTHER, message_id: 1, time: fresh() }));
-  assert.equal(lines.length, 0);
-  time.advance(3000);
   assert.deepEqual(lines.map((line) => [line.conversation.id, line.content.text]), [[`group:${OTHER}`, 'hi all']]);
   await push(direct([text('hello')], { user_id: 30003, target_id: undefined, message_id: 2, time: fresh(),
     sender: { user_id: 30003, nickname: 'Stranger' } }));
@@ -2122,20 +1681,11 @@ test('client follows every group without a policy file, and "*" or a named mode 
     stamp += 10;
     fs.utimesSync(policyPath, stamp, stamp);
   };
-  // "*": "mention": the group not named waits for an address; a named one keeps its own mode.
-  write({ groups: { '*': 'mention', [GROUP]: 'ambient' } });
-  await push(group([text('chatter')], { group_id: OTHER, message_id: 3, time: fresh() }));
-  await push(group([text('ambient here')], { message_id: 4, time: fresh() }));
-  time.advance(60_000);
-  assert.deepEqual(lines.slice(1).map((line) => line.content.text), ['ambient here']);
-  await push(group([at(SELF), text(' ping')], { group_id: OTHER, message_id: 5, time: fresh() }));
-  assert.deepEqual(lines.slice(2).map((line) => line.content.text), ['chatter', '@Vika ping']);
-
-  // "*": "off" with one group named "ambient": the old opt-in.
-  write({ groups: { '*': 'off', [GROUP]: 'ambient' } });
+  // "*": "off" with one group named "on": the opt-in.
+  write({ groups: { '*': 'off', [GROUP]: 'on' } });
   await push(group([at(SELF), text(' anyone?')], { group_id: OTHER, message_id: 6, time: fresh() }));
   await push(group([at(SELF), text(' here')], { message_id: 7, time: fresh() }));
-  assert.deepEqual(lines.slice(4).map((line) => line.content.text), ['@Vika here']);
+  assert.deepEqual(lines.slice(1).map((line) => line.content.text), ['@Vika here']);
   assert.equal(c.state.route(`ob:group:${OTHER}:6`), null, 'nothing is stored for a group that is off');
   for (const attempt of [
     () => c.sendMessage({ chat_id: `group:${OTHER}`, content: markdown }),
@@ -2151,7 +1701,7 @@ test('client follows every group without a policy file, and "*" or a named mode 
   write({ groups: { [GROUP]: 'off' } });
   await push(group([at(SELF), text(' back')], { group_id: OTHER, message_id: 8, time: fresh() }));
   await push(group([at(SELF), text(' muted')], { message_id: 9, time: fresh() }));
-  assert.deepEqual(lines.slice(5).map((line) => line.content.text), ['@Vika back']);
+  assert.deepEqual(lines.slice(2).map((line) => line.content.text), ['@Vika back']);
   await assert.rejects(c.sendMessage({ chat_id: `group:${GROUP}`, content: markdown }), /not connected to group:123456789/);
   assert.deepEqual((await c.listChats()).chats.map((item) => item.chat_id), [`group:${OTHER}`]);
 
@@ -2166,51 +1716,12 @@ test('client follows every group without a policy file, and "*" or a named mode 
   assert.equal(sent('get_group_list').length, asked + 1);
 });
 
-test('client: a policy that turns a group off drops the lines waiting there, now and after it is turned on again', async (t) => {
-  const time = clock();
-  const OTHER = 555555555;
-  const { c, dir, lines, start, push } = await client(t, { time });
-  start();
-  const policyPath = path.join(dir, 'onebot', 'config.json');
-  let stamp = 1_700_000_000;
-  const write = (policy) => {
-    fs.writeFileSync(policyPath, JSON.stringify(policy));
-    stamp += 10;
-    fs.utimesSync(policyPath, stamp, stamp);
-  };
-  // Waiting: ambient lines in a named group and in one that is not named, context in a mention group.
-  await push(group([text('named ambient')], { message_id: 1, time: fresh() }));
-  await push(group([text('default ambient')], { group_id: OTHER, message_id: 2, time: fresh() }));
-  await push(group([text('quiet context')], { group_id: Number(QUIET_GROUP), message_id: 3, time: fresh() }));
-  assert.equal(c.state.pendingChats().length, 3);
-  // The named group off, the mention group off, and "*" off for the one not named.
-  write({ ...POLICY, groups: { '*': 'off', [GROUP]: 'off', [QUIET_GROUP]: 'off' } });
-  time.advance(60_000);
-  assert.deepEqual(lines, [], 'nothing waiting is delivered');
-  assert.deepEqual(c.state.pendingChats(), []);
-  // On again: only what arrives from now on is delivered.
-  write(POLICY);
-  await push(group([at(SELF), text(' named')], { message_id: 4, time: fresh() }));
-  await push(group([at(SELF), text(' default')], { group_id: OTHER, message_id: 5, time: fresh() }));
-  await push(group([text('Vika, quiet')], { group_id: Number(QUIET_GROUP), message_id: 6, time: fresh() }));
-  assert.deepEqual(lines.map((line) => line.content.text), ['@Vika named', '@Vika default', 'Vika, quiet']);
-
-  // Also while paused: the lines staged then are dropped at the next start, not released.
-  await c.stopSubscription();
-  await push(group([text('while paused')], { group_id: OTHER, message_id: 7, time: fresh() }));
-  await push(group([text('kept')], { message_id: 8, time: fresh() }));
-  write({ ...POLICY, groups: { ...POLICY.groups, '*': 'off' } });
-  start();
-  assert.deepEqual(lines.slice(3).map((line) => line.content.text), ['kept']);
-  assert.deepEqual(c.state.pendingChats(), []);
-});
-
-test('client: restart drops the lines waiting in a group the policy turned off meanwhile', async (t) => {
+test('client: after a restart, the queued lines of a group the policy turned off meanwhile are dropped', async (t) => {
   const OTHER = 555555555;
   const { c, dir, push } = await client(t);
   await push(group([text('before the restart')], { group_id: OTHER, message_id: 1, time: fresh() }));
   await push(group([text('still on')], { message_id: 2, time: fresh() }));
-  assert.equal(c.state.pendingChats().length, 2);
+  assert.equal(c.state.pending().length, 2);
   const policyPath = path.join(dir, 'onebot', 'config.json');
   fs.writeFileSync(policyPath, JSON.stringify({ ...POLICY, groups: { ...POLICY.groups, [OTHER]: 'off' } }));
   fs.utimesSync(policyPath, 1_700_000_000, 1_700_000_000);
@@ -2219,61 +1730,10 @@ test('client: restart drops the lines waiting in a group the policy turned off m
   const next = new OneBotClient({ dataDir: dir, retentionMs: 86400_000, instance: 'onebot' }, null, quietLogger, { WebSocketImpl: ws.Socket });
   t.after(() => next.stop());
   await next.preflight();
-  assert.deepEqual(next.state.pendingChats().map((item) => item.chat), [`group:${GROUP}`]);
   const lines = [];
   next.startSubscription((line) => lines.push(JSON.parse(line)), () => {});
   assert.deepEqual(lines.map((line) => line.content.text), ['still on']);
-});
-
-// The policy file with a fresh mtime each time, so a rewrite of the same size is noticed.
-function policyWriter(dir) {
-  const policyPath = path.join(dir, 'onebot', 'config.json');
-  let stamp = 1_700_000_000;
-  return (policy) => {
-    fs.writeFileSync(policyPath, JSON.stringify(policy));
-    stamp += 10;
-    fs.utimesSync(policyPath, stamp, stamp);
-  };
-}
-
-for (const [how, OTHER, mention] of [
-  ['through "*"', 555555555, { ...POLICY, groups: { ...POLICY.groups, '*': 'mention' } }],
-  ['by its own entry', Number(GROUP), { ...POLICY, groups: { ...POLICY.groups, [GROUP]: 'mention' } }],
-]) test(`client: a group set to "mention" ${how} turns its waiting chatter into context`, async (t) => {
-  const time = clock();
-  const { c, dir, lines, start, push } = await client(t, { time });
-  start();
-  const write = policyWriter(dir);
-  await push(group([text('waiting chatter')], { group_id: OTHER, message_id: 1, time: fresh() }));
-  assert.deepEqual(c.state.pendingChats(), [{ chat: `group:${OTHER}`, classes: new Set(['ambient']) }]);
-  write(mention);
-  time.advance(MAX_HOLD_MS * 2);
-  assert.deepEqual(lines, [], 'neither settleMs nor MAX_HOLD releases it');
-  assert.deepEqual(c.state.pendingChats(), [{ chat: `group:${OTHER}`, classes: new Set(['context']) }]);
-  await push(group([at(SELF), text(' now')], { group_id: OTHER, message_id: 2, time: fresh() }));
-  assert.deepEqual(lines.map((line) => line.content.text), ['waiting chatter', '@Vika now']);
-  assert.deepEqual(c.state.pendingChats(), []);
-});
-
-test('client notices a policy change without traffic: lines in a group turned off and on again stay deleted', async (t) => {
-  const time = clock();
-  const { c, dir, lines, start, push, ws } = await client(t, { time });
-  start();
-  const write = policyWriter(dir);
-  await push(group([text('before off')], { group_id: Number(QUIET_GROUP), message_id: 1, time: fresh() }));
-  assert.deepEqual(c.state.pendingChats().map((item) => item.chat), [`group:${QUIET_GROUP}`]);
-  const frames = ws.opened.at(-1).sent.length;
-  write({ ...POLICY, groups: { ...POLICY.groups, [QUIET_GROUP]: 'off' } });
-  // Only the poll runs: no line arrives, nothing is sent or listed.
-  time.advance(2000);
-  assert.equal(ws.opened.at(-1).sent.length, frames);
-  assert.deepEqual(c.state.pendingChats(), []);
-  write(POLICY);
-  await push(group([at(SELF), text(' back')], { group_id: Number(QUIET_GROUP), message_id: 2, time: fresh() }));
-  assert.deepEqual(lines.map((line) => line.content.text), ['@Vika back']);
-  // The poll ends with the subscription.
-  await c.stopSubscription();
-  assert.equal(c.poll, null);
+  assert.deepEqual(next.state.pending(), []);
 });
 
 test('Harness delivers OneBot lines and the outbox keeps one reply per decision', async (t) => {
@@ -2298,7 +1758,7 @@ test('Harness delivers OneBot lines and the outbox keeps one reply per decision'
   harness.handleConnectorEvent(normalizeMessage(direct([text('/help')], { time: fresh(), message_id: 42 }), { account, instance: 'onebot' }).envelope);
   await harness.ingressBarrier;
   assert.equal(delivered.length, 1);
-  assert.match(delivered[0].text, /^\[chat=private:20002 source=onebot msg=ob:private:20002:41 .* from=Owner\] hi$/);
+  assert.match(delivered[0].text, /^\[chat=private:20002 source=onebot chat_type=p2p message_id=ob:private:20002:41 .* from=Owner\] hi$/);
   assert.equal(commands.length, 1, 'the owner reaches the daemon commands');
   // The Core refuses text QQ cannot take before it reserves the outbox, so the decision stays open.
   await assert.rejects(actions.call('reply_message', { message_id: message.id, markdown: 'x'.repeat(4001), decision_id: message.envelope.id },
@@ -2310,15 +1770,14 @@ test('Harness delivers OneBot lines and the outbox keeps one reply per decision'
   assert.deepEqual(sent('send_private_msg')[0].params.message, [{ type: 'reply', data: { id: '41' } }, text('你好')]);
 });
 
-test('real OneBot worker supports spec/check/start, batches a chat, drops its own echo, replies after pause and stops', { timeout: 15_000 }, async (t) => {
+test('real OneBot worker supports spec/check/start, emits lines at once, drops its own echo, replies after pause and stops', { timeout: 15_000 }, async (t) => {
   const { dir, state } = fixture(t);
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   t.after(() => server.close());
   await new Promise((resolve) => server.once('listening', resolve));
   const url = `ws://127.0.0.1:${server.address().port}/`;
   state.saveAccount({ url, token: TOKEN, selfId: SELF, selfName: 'Vika', ownerId: OWNER, activatedAt: 0 });
-  // A short settle keeps the test fast.
-  fs.writeFileSync(path.join(dir, 'onebot', 'config.json'), JSON.stringify({ ...POLICY, settleMs: 50 }));
+  fs.writeFileSync(path.join(dir, 'onebot', 'config.json'), JSON.stringify(POLICY));
   let peer = null;
   const requests = [];
   const event = (raw) => peer.send(JSON.stringify(raw));
@@ -2349,12 +1808,13 @@ test('real OneBot worker supports spec/check/start, batches a chat, drops its ow
   const received = [];
   await worker.startSubscription((message) => received.push(message), () => assert.fail('unexpected worker exit'));
 
-  // Another program's line rides along with the next release of its chat.
+  // Another program's line reaches the Core as context, then a person's line.
   event(group([text('gs 签到成功')], { post_type: 'message_sent', message_id: 31, user_id: Number(SELF), time: fresh(),
     sender: { user_id: Number(SELF), nickname: 'Vika' } }));
   event(group([text('nice weather')], { message_id: 32, time: fresh() }));
   await until(() => received.length === 2, 3000);
-  assert.deepEqual(received.map((message) => [message.actor.type, message.content.text]), [['bot', 'gs 签到成功'], ['user', 'nice weather']]);
+  assert.deepEqual(received.map((message) => [message.actor.type, message.content.text, message.data]),
+    [['bot', 'gs 签到成功', { context_only: true }], ['user', 'nice weather', {}]]);
 
   const sent = await worker.invoke('message.reply', { message_id: received[1].message.id, content: { type: 'markdown', text: 'reply' } });
   assert.equal(sent.message_id, `ob:group:${GROUP}:9001`);
@@ -2373,8 +1833,6 @@ test('real OneBot worker supports spec/check/start, batches a chat, drops its ow
   assert.equal(received.length, 3);
   await worker.stop();
   const after = new OneBotState(dir);
-  assert.deepEqual(after.pending(`private:${OWNER}`).map((row) => row.envelope.content.text), ['after pause']);
-  // Had the echo of 'reply' not been dropped, it would wait here as context.
-  assert.deepEqual(after.pending(`group:${GROUP}`), []);
+  assert.deepEqual(after.pending().map((row) => row.envelope.content.text), ['after pause']);
   after.close();
 });

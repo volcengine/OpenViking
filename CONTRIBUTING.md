@@ -93,7 +93,8 @@ only the contacts relevant to the change.
 | Integration | VikingBot and agent compilation | `bot`, `ov compile` | `@yeshion23333`, `@fujiajie666` |
 | Client | SDKs, CLI, and LangChain | `sdk`, `crates/ov_cli`, `integrations/frameworks/langchain` | `@zhoujh01`, `@t0saki`, `@ehz0ah` |
 | Product | Web Studio | `web-studio` | `@yufeng201`, `@ZaynJarvis` |
-| Product | OpenViking SuperAgent personal agent | `superagent` | `@krsish` |
+| Product | OpenViking SuperAgent | `superagent` | `@krsish`, `@ZaynJarvis`, `@t0saki` |
+| Product | OpenViking SuperAgent Console | `superagent/packages/console` | `@yufeng201` |
 | Project | Documentation, CI, and plugin releases | `docs`, `.github/workflows` | `@yufeng201`, `@ZaynJarvis` |
 
 For cross-module changes or areas without a clear owner, identify the primary affected

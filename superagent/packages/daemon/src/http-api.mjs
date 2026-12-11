@@ -3,10 +3,11 @@
 
 import http from 'node:http';
 import { safeError } from './logger.mjs';
+import { CONSOLE_ROUTER_PATH, CONSOLE_TASK_STOP } from './console-router.mjs';
 
 // Local-only observation surface: /api/activity JSON feed plus health probes.
-// GET only, loopback only, same-origin only. Sits beside the harness — nothing
-// here can reach the inbound pipe or the model.
+// Observation routes are GET-only and same-origin. Router controls are a
+// separate loopback route authenticated by a per-daemon token.
 
 const SECURITY_HEADERS = Object.freeze({
   'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; worker-src 'none'; manifest-src 'none'; media-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
@@ -55,15 +56,11 @@ function send(response, status, contentType, body, extraHeaders = {}) {
 
 // serviceSnapshot: ({ includeState }) => { healthy, ready, body } — owned by
 // the daemon, which holds the subscriber/runtime state this surface reports.
-export async function startHttpApi({ config, store, logger, serviceSnapshot }) {
-  const server = http.createServer((request, response) => {
+export async function startHttpApi({ config, store, logger, serviceSnapshot, consoleRouter }) {
+  const server = http.createServer(async (request, response) => {
     try {
       if (!requestIsSameOrigin(request)) {
         send(response, 403, 'application/json; charset=utf-8', { error: 'forbidden' });
-        return;
-      }
-      if (request.method !== 'GET') {
-        send(response, 405, 'application/json; charset=utf-8', { error: 'method_not_allowed' }, { allow: 'GET' });
         return;
       }
       if (!request.url || request.url.length > 2048) {
@@ -79,6 +76,16 @@ export async function startHttpApi({ config, store, logger, serviceSnapshot }) {
         url = new URL(request.url, 'http://localhost');
       } catch {
         send(response, 400, 'application/json; charset=utf-8', { error: 'invalid_request_target' });
+        return;
+      }
+
+      if (consoleRouter && (url.pathname === CONSOLE_ROUTER_PATH || CONSOLE_TASK_STOP.test(url.pathname)) && !url.searchParams.size) {
+        const { status, body } = await consoleRouter(request, url);
+        send(response, status, 'application/json; charset=utf-8', body);
+        return;
+      }
+      if (request.method !== 'GET') {
+        send(response, 405, 'application/json; charset=utf-8', { error: 'method_not_allowed' }, { allow: 'GET' });
         return;
       }
 

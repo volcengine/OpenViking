@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { dshInvocation } from '../../../managed-dsh.cjs';
+
+import { dshRolePatch } from './dsh-presets.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +15,7 @@ import { DSH_HOME_SHARED, dshAgentsHomePath, dshHomePath, dshHostHome } from './
 
 const RUNTIME = getRuntimeDefinition('dsh');
 export const DSH_BRIDGE_PATH = fileURLToPath(new URL('./dsh-bridge.mjs', import.meta.url));
-const DSH_SUPPORTED = Object.freeze({ min: '0.2.2-rc.1', belowMajorMinor: '0.3' });
+const DSH_SUPPORTED = Object.freeze(['0.2.2-rc.5', '0.2.3-alpha.4']);
 // The full set DSH understands for a route (`llm-pi-ai/src/catalog.ts`); which
 // of them a model offers is answered per model by `superagent/llm/model/info`.
 export const DSH_EFFORTS = RUNTIME?.efforts
@@ -189,9 +192,8 @@ export function compareDshVersions(left, right) {
 
 export function assertSupportedDshVersion(value) {
   const version = parseDshVersion(value);
-  if (compareDshVersions(version, DSH_SUPPORTED.min) < 0
-    || version.major !== 0 || version.minor !== 2) {
-    throw new Error(`unsupported DSH version ${version.raw}; requires >=${DSH_SUPPORTED.min} <${DSH_SUPPORTED.belowMajorMinor}.0`);
+  if (!DSH_SUPPORTED.includes(version.raw)) {
+    throw new Error(`unsupported DSH version ${version.raw}; tested versions: ${DSH_SUPPORTED.join(', ')}`);
   }
   return version.raw;
 }
@@ -253,7 +255,7 @@ export function escapeDshTemplate(text) {
 
 export function dshCommand({ bin = 'dsh', patchPath }) {
   if (!patchPath) throw new Error('dsh patchPath is required');
-  return { command: bin, args: ['--profile', 'sdk', '--patch', patchPath] };
+  return dshInvocation(bin, ['--profile', 'sdk', '--patch', patchPath]);
 }
 
 // JSON is a YAML subset. Keeping this file generated and private prevents a
@@ -266,7 +268,7 @@ export function dshCommand({ bin = 'dsh', patchPath }) {
 // be editing a document nothing reads.
 export function buildDshPatch({
   policy = '', bridgePath = DSH_BRIDGE_PATH, mcp = null,
-  skillDirs = [], includeDefaultSkillRoots = true,
+  skillDirs = [], includeDefaultSkillRoots = true, role = 'router', surface = 'sdk',
 } = {}) {
   const insert = [];
   const patch = [];
@@ -299,20 +301,18 @@ export function buildDshPatch({
     } });
   }
   patch.push({ id: 'system-prompt', config: { personaPrefix: escapeDshTemplate(policy) } });
-  for (const id of ['tool-ask-user', 'schedule', 'tool-schedule', 'tool-plugin-manager', 'present', 'tool-subagent-fork']) {
-    patch.push({ id, disabled: true });
-  }
+  patch.push(...dshRolePatch(role, surface));
   return patch;
 }
 
 export function writeDshPatch({
   dataDir, policy = '', bridgePath = DSH_BRIDGE_PATH, mcp = null,
   skillDirs = [], includeDefaultSkillRoots = true,
-  dshHomeMode = 'isolated', homeDir,
+  dshHomeMode = 'isolated', homeDir, role = 'router', runDir,
 } = {}) {
   const { run } = prepareDshEnvironment(dataDir, { dshHomeMode, homeDir });
-  const patch = buildDshPatch({ policy, bridgePath, mcp, skillDirs, includeDefaultSkillRoots });
-  const patchPath = path.join(run, 'patch.yml');
+  const patch = buildDshPatch({ policy, bridgePath, mcp, skillDirs, includeDefaultSkillRoots, role });
+  const patchPath = path.join(runDir ? preparePrivateDirectory(runDir) : run, 'patch.yml');
   const temporary = `${patchPath}.${process.pid}.tmp`;
   const content = `${JSON.stringify(patch, null, 2)}\n`;
   fs.writeFileSync(temporary, content, { encoding: 'utf8', mode: 0o600 });

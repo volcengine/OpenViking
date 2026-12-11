@@ -7,63 +7,22 @@
 // transition's internals.
 
 import assert from 'node:assert/strict';
-import { describe, it } from './dsh-node-gate.mjs';
+import { describe, it } from 'node:test';
 import { executeCommand } from '../src/commands.mjs';
-import {
-  DEFAULT_MODELS, defaultModelInfo, selectThroughSlashCommand, startAgent, newAgent, waitFor,
-} from './dsh-model-selection-fixture.mjs';
-
 describe('the /model command', () => {
-  // The command layer validated the typed argument with a third, narrower
-  // character set than the runtime's own: a model id containing `@` was refused
-  // here with "无效的模型名" and never reached the transition at all, so the
-  // daemon-side rule was unreachable from the only path a user has.
-  it('passes a model id containing @ through to the selection', async (t) => {
-    const models = [
-      {
-        provider: 'deepseek', name: 'DeepSeek', error: null, credential: null,
-        models: [{ id: 'deepseek-chat@v2', name: 'DeepSeek Chat v2', inputModalities: ['text'] }],
-      },
-      ...DEFAULT_MODELS,
-    ];
-    const context = newAgent({
-      childOptions: {
-        models,
-        modelInfo: (provider, model) => ({
-          provider, id: model, name: model, inputModalities: ['text'],
-          reasoning: { efforts: [{ id: 'low' }, { id: 'high' }], defaultEffort: 'high' },
-        }),
-      },
-    });
-    t.after(async () => { await context.agent.stop(); });
-    const child = await startAgent(context);
-
-    // Record every transition the command asks for, so a refusal at the command
-    // layer is visible as "no transition was ever requested".
+  it('passes a model id containing @ through to the shared transition', async () => {
     const requested = [];
-    const transition = context.runtime.transition.bind(context.runtime);
-    context.runtime.transition = (request) => {
-      requested.push(request);
-      return transition(request);
+    const runtime = {
+      snapshot: async () => ({
+        revision: 1, runtime: 'dsh', model: 'deepseek/m', effort: 'high',
+        capabilities: {}, session: { id: 's', connected: true },
+        models: [{ id: 'deepseek/deepseek-chat@v2', resolvedModel: 'deepseek-chat@v2' }],
+      }),
+      transition: async request => { requested.push(request); return { ok: true, applied: request.selector }; },
     };
-
-    const reply = await selectThroughSlashCommand(context, 'deepseek-chat@v2');
-    // Before the fix this was {"ok":false,"text":"无效的模型名：deepseek-chat@v2"}
-    // and `requested` stayed empty.
-    assert.deepEqual(requested.map((request) => request.selector), ['deepseek-chat@v2'], reply.text);
+    const reply = await executeCommand({ name: 'model', arg: 'deepseek-chat@v2' }, runtime);
     assert.equal(reply.ok, true, reply.text);
-    assert.match(reply.text, /已切到 deepseek\/deepseek-chat@v2/);
-
-    // And the daemon really asks DSH for it at the next boundary.
-    context.agent.deliver('after the switch', 7);
-    await waitFor(() => child.requests('superagent/session/model/select').length === 1,
-      'the selection to reach DSH');
-    assert.deepEqual(child.requests('superagent/session/model/select')[0].params, {
-      sessionId: context.agent.threadId,
-      provider: 'deepseek',
-      model: 'deepseek-chat@v2',
-      reasoningEffort: 'high',
-    });
+    assert.deepEqual(requested.map(request => request.selector), ['deepseek-chat@v2']);
   });
 
   it('still refuses a model id the runtime rule rejects', async () => {

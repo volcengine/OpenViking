@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertSha256, checksumFor, download, platform } from '../../packages/updater/src/artifacts.mjs';
+import { assertSha256, checksumFor, download, platform } from '../../packages/console/src/artifacts.mjs';
 
 // @larksuite/cli is a thin npm wrapper around a Go binary that its postinstall
 // downloads for the machine running npm. A release needs the binary for its

@@ -19,11 +19,16 @@ describe('/runtime in the middle of a turn', { skip: process.platform === 'win32
     const env = await startMockEnv({ codex: { behavior: 'switch' } });
     try {
       env.receive(textMessage({ messageId: 'om-hold', text: 'HOLD: summarize the release notes' }));
-      await env.waitFor(() => env.codexInput().some((entry) => entry.method === 'turn/start' && /msg=om-hold/.test(entry.text)));
+      await env.waitFor(() => env.codexInput().some((entry) => entry.method === 'turn/start' && /message_id=om-hold/.test(entry.text)));
       const codexPid = env.codexInput().find((entry) => entry.method === 'turn/start').pid;
 
       env.receive(textMessage({ messageId: 'om-switch', text: '/runtime traex' }));
-      await env.waitForReply(/已切换 Runtime：traex/);
+      await env.waitForReply(/Runtime 已切换/);
+      const commandReply = env.replies().find((args) => args.includes('om-switch'));
+      const card = JSON.parse(commandReply[commandReply.indexOf('--content') + 1]);
+      assert.equal(card.header.title.content, 'Runtime 已切换');
+      assert.equal(card.header.template, 'green');
+      assert.deepEqual(card.body.elements[0].columns.map((column) => column.elements[0].content), ["<font color='grey'>Runtime</font>\n**traex**"]);
       await env.waitForReply(/mock reply/);
 
       const replies = env.replies().map((args) => args.join(' '));
@@ -40,8 +45,8 @@ describe('/runtime in the middle of a turn', { skip: process.platform === 'win32
       // The handed-on turn: notice, then the request, once (the history in
       // front of it ends before it).
       assert.match(second.text, /\[daemon notice\] \/runtime switched from codex to you while codex was working\./);
-      assert.equal(count(second.text, /msg=om-hold/g), 1);
-      assert.ok(second.text.indexOf('[daemon notice]') < second.text.indexOf('msg=om-hold'));
+      assert.equal(count(second.text, /message_id=om-hold/g), 1);
+      assert.ok(second.text.indexOf('[daemon notice]') < second.text.indexOf('message_id=om-hold'));
       assert.doesNotMatch(second.text, /om-switch/, 'the command itself is not model input');
     } finally {
       await env.stop();

@@ -164,9 +164,19 @@ workflow 会把 tag 中的版本写入平台包和 wrapper 包。如果 npm 上�
 OpenViking SuperAgent（`superagent/`）按平台发布自包含的安装包：linux-x64、linux-arm64、darwin-x64、darwin-arm64，每个都自带 Node 和依赖。`OpenViking SuperAgent Release` workflow（`superagent-release.yml`）负责测试、构建并上传到 TOS 发布桶的 `superagent/` 下：
 
 - `superagent/releases/<版本>/`：安装包及其 `.sha256`、`install.sh`，以及最后上传的 `release.json`。每个版本只发布一次：同一版本的另一份构建已经上传时，workflow 直接停止；重跑失败的发布 job 会把同一份构建发布完。发布 job 依次执行，不会并行。
-- `superagent/install.sh` 和 `superagent/latest`：最后写入，只有比当前 `superagent/latest` 更新的正式版才会更新。用户用 `curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh` 安装，`ov-superagent upgrade` 按 `superagent/latest` 升级。版本更旧的 tag（例如旧版本线上的热修复）或带 `-` 的 tag（例如 `openviking-superagent@0.6.0-rc.1`）只发布自己的版本目录；带 `-` 的版本在 GitHub 上标记为预发布。
+- `superagent/install.sh`、`superagent/bootstrap.sh` 和 `superagent/latest`：最后写入（`latest` 最后一个），只有比当前 `superagent/latest` 更新的正式版才会更新。用户用 `curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh` 安装，`ov-superagent upgrade` 按 `superagent/latest` 升级。版本更旧的 tag（例如旧版本线上的热修复）或带 `-` 的 tag（例如 `openviking-superagent@0.6.0-rc.1`）只发布自己的版本目录；带 `-` 的版本在 GitHub 上标记为预发布。
 
-正式发版：在 `superagent/package.json` 中设定版本并合入，然后推送与之一致的 `openviking-superagent@X.Y.Z` tag。tag 不能以 `v` 开头：推送 `v*.*.*` tag、为 `v*` tag 发布 Release 都会触发主包的 workflow。workflow 同时为该 tag 创建 GitHub Release，不会将其标记为仓库的最新 Release。
+- `superagent/windows-preview/<Windows 版本>/` 和 `superagent/windows-preview/latest/`：Windows x64 预览版，版本为 `<package 版本>-windows-preview-<commit>`，每次推送 tag 或手动运行都会发布。它同时覆盖 `superagent/install.ps1` 和 `superagent/bootstrap.ps1`，最后写入 `superagent/windows-preview/latest/version`。
+
+正式发版：在 `superagent/package.json` 中设定版本并合入，然后推送与之一致的 `openviking-superagent@X.Y.Z` tag。tag 不能以 `v` 开头：推送 `v*.*.*` tag、为 `v*` tag 发布 Release 都会触发主包的 workflow。
+
+推送 tag 时还会发布到 GitHub Releases，客户端可以从任一来源下载。这些 Release 都不会标记为仓库的最新 Release：
+
+- `openviking-superagent@X.Y.Z`：POSIX 安装包及其 `.sha256`、`install.sh`（与 `superagent/releases/<版本>/install.sh` 是同一个文件）和 `release.json`。
+- `openviking-superagent-windows@<Windows 版本>`：预发布，文件与 `superagent/windows-preview/<Windows 版本>/` 相同。手动运行不创建 GitHub Release。
+- `openviking-superagent-latest`：滚动预发布，镜像 TOS 上的指针。POSIX job 在 `superagent/latest` 移动时依次替换 `install.sh`、`bootstrap.sh`，最后是 `latest`；Windows job 在每次推送 tag 时依次替换 `install.ps1`、`bootstrap.ps1`，最后是 `windows-preview-version`。两者都在该平台的 TOS 上传和带版本的 Release 完成之后才执行。该 Release 不存在时由 workflow 创建。
+
+文件下载地址为 `https://github.com/volcengine/OpenViking/releases/download/<tag>/<文件>`。GitHub 上传失败会让运行失败，但不会撤销 TOS 上传；重跑失败的 job 即可补完。这些 tag 都不匹配 workflow 的 `openviking-superagent@*` 触发条件。
 
 分支预览：在该分支上运行 workflow，可以在 Actions 页面操作，也可以执行 `gh workflow run superagent-release.yml --ref <分支>`。它发布 `<package 版本>-<commit>`，不改动 `superagent/latest`，运行摘要里给出安装命令。发布需要 TOS secrets，所以只能预览本仓库内的分支。
 

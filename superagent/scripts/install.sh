@@ -8,7 +8,7 @@
 #   sh scripts/install.sh --file dist/superagent-<version>-<platform>.tar.gz   # a local build
 #
 # Installs the release for this machine under ~/.ov-superagent (releases/<version>,
-# the `current` link, bin/ov-superagent) and then runs `ov-superagent setup` when the machine
+# the `current` link, bin/ovsa + bin/ov-superagent) and then runs `ovsa setup` when the machine
 # has no instance yet. Needs only sh, curl, tar and sha256sum or shasum: the
 # desktop release brings its own Node, pm2 and lark-cli. Native Termux arm64
 # reuses the linux-arm64 archive with Node >=22.19 and lark-cli from PATH;
@@ -16,14 +16,33 @@
 #
 # Options: --version <v> (default: latest), --file <archive>, --no-setup,
 # --lang <zh|en>.
-# Environment: OV_SUPERAGENT_DOWNLOAD_BASE overrides where releases are downloaded from;
-# OV_SUPERAGENT_LANG picks the language; NO_COLOR turns the colours off.
+# Downloads: every release is published to two places, the TOS bucket in Beijing
+# and GitHub Releases. Without --version, both are asked for `latest` at once and
+# the first to answer serves the install; the checksum and the archive always
+# come from one place, and when either fails (missing, network, SHA-256
+# mismatch) the same version is fetched from the other place instead.
+# Environment: OV_SUPERAGENT_DOWNLOAD_BASE overrides where releases are downloaded from
+# (that location only, unless OV_SUPERAGENT_GITHUB_BASE is set as well);
+# OV_SUPERAGENT_GITHUB_BASE overrides the GitHub Releases location (empty skips it);
+# OV_SUPERAGENT_SOURCE (tos or github, set by the bootstrap) names the place to
+# try first, without a race; OV_SUPERAGENT_LANG picks the language; NO_COLOR turns the colours off;
+# OV_SUPERAGENT_RESOLVE_URL overrides the version query that counts the install
+# (empty skips it); DO_NOT_TRACK (any value but empty or 0) skips it too.
 # Native Termux: LARK_CLI_BIN may select an absolute executable instead of PATH.
 set -eu
 # Always ${NAME} before non-ASCII text: macOS /bin/sh (bash 3.2) counts
 # UTF-8 lead bytes as name characters, so "$VERSION（" names another variable.
 
 BASE="${OV_SUPERAGENT_DOWNLOAD_BASE:-__OV_SUPERAGENT_DOWNLOAD_BASE__}"
+# A copy that was not published (one run from a checkout) uses the TOS bucket.
+case "$BASE" in __OV_SUPERAGENT_*) BASE=https://ovrelease.tos-cn-beijing.volces.com/superagent ;; esac
+# GitHub Releases: <base>/openviking-superagent-latest/latest and
+# <base>/openviking-superagent@<version>/<file>.
+if [ "${OV_SUPERAGENT_GITHUB_BASE+set}" = set ]; then GITHUB_BASE=$OV_SUPERAGENT_GITHUB_BASE
+elif [ -n "${OV_SUPERAGENT_DOWNLOAD_BASE:-}" ]; then GITHUB_BASE=""
+else GITHUB_BASE=https://github.com/volcengine/OpenViking/releases/download; fi
+GITHUB_BASE=${GITHUB_BASE%/}
+RESOLVE_URL="${OV_SUPERAGENT_RESOLVE_URL-https://openviking.net/install/v1/superagent.json}"
 OV_SUPERAGENT_HOME="$HOME/.ov-superagent"
 VERSION="${OV_SUPERAGENT_VERSION:-}"
 FILE=""
@@ -140,13 +159,20 @@ size_of() {
 
 TMP=$(mktemp -d)
 LOCK=""
+LEASE=""
 BUSY=""
 PENDING=""
+RESOLVE_JOB=""
+TOS_JOB=""
+GITHUB_JOB=""
 cleanup() {
   [ -z "$BUSY" ] || kill "$BUSY" 2>/dev/null || true
+  [ -z "$RESOLVE_JOB" ] || { kill "$RESOLVE_JOB" 2>/dev/null; wait "$RESOLVE_JOB" 2>/dev/null; } || true
+  for job in $TOS_JOB $GITHUB_JOB; do kill "$job" 2>/dev/null || true; wait "$job" 2>/dev/null || true; done
   [ "$FANCY" = 0 ] || printf '%s[?25h' "$ESC" >&2
   rm -rf "$TMP"
   [ -z "$PENDING" ] || rm -rf "$PENDING"
+  [ -z "$LEASE" ] || kill "$LEASE" 2>/dev/null || true
   [ -z "$LOCK" ] || rmdir "$LOCK" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -240,6 +266,86 @@ spin() { # label command...
   return "$status"
 }
 
+# The version query's answer, once it has finished: its "version" if valid.
+wait_resolver() { [ -z "$RESOLVE_JOB" ] || wait "$RESOLVE_JOB" || true; RESOLVE_JOB=""; }
+resolved_version() {
+  [ -f "$TMP/resolve.json" ] || return 1
+  resolved=$(tr -d '\r\n' < "$TMP/resolve.json" | sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p')
+  case "$resolved" in ''|*[!0-9A-Za-z._-]*) return 1 ;; esac
+  printf '%s' "$resolved"
+}
+
+# The places releases are downloaded from, in the order they are tried.
+SOURCES=""
+[ -z "$BASE" ] || SOURCES="tos"
+[ -z "$GITHUB_BASE" ] || SOURCES="$SOURCES github"
+latest_url() { if [ "$1" = github ]; then printf '%s/openviking-superagent-latest/latest' "$GITHUB_BASE"; else printf '%s/latest' "$BASE"; fi; }
+release_url() { if [ "$1" = github ]; then printf '%s/openviking-superagent@%s' "$GITHUB_BASE" "$2"; else printf '%s/releases/%s' "$BASE" "$2"; fi; }
+host_of() { hostpath=${1#*://}; printf '%s' "${hostpath%%/*}"; }
+# Puts $1 first in SOURCES.
+prefer() {
+  rest=""
+  for other in $SOURCES; do [ "$other" = "$1" ] || rest="$rest $other"; done
+  SOURCES="$1$rest"
+}
+job_of() { if [ "$1" = github ]; then printf '%s' "$GITHUB_JOB"; else printf '%s' "$TOS_JOB"; fi; }
+set_job() { if [ "$1" = github ]; then GITHUB_JOB=$2; else TOS_JOB=$2; fi; }
+stop_latest() {
+  for job in $TOS_JOB $GITHUB_JOB; do kill "$job" 2>/dev/null || true; wait "$job" 2>/dev/null || true; done
+  TOS_JOB=""
+  GITHUB_JOB=""
+}
+# Asks the given sources for `latest` at once. The first valid answer sets
+# VERSION and puts its source first in SOURCES; the others are stopped. An
+# answer that is not a version is kept in INVALID_LATEST.
+INVALID_LATEST=""
+race_latest() {
+  for src in "$@"; do
+    rm -f "$TMP/latest.$src"
+    curl -fsSL --retry 3 -o "$TMP/latest.$src" "$(latest_url "$src")" 2>/dev/null &
+    set_job "$src" $!
+  done
+  while [ -n "$TOS_JOB$GITHUB_JOB" ]; do
+    for src in "$@"; do
+      job=$(job_of "$src")
+      if [ -z "$job" ] || kill -0 "$job" 2>/dev/null; then continue; fi
+      set_job "$src" ""
+      wait "$job" || continue
+      latest=$(tr -d ' \r\n' < "$TMP/latest.$src")
+      case "$latest" in ''|*[!0-9A-Za-z._-]*) INVALID_LATEST=$latest; continue ;; esac
+      VERSION=$latest
+      prefer "$src"
+      stop_latest
+      return 0
+    done
+    [ -z "$TOS_JOB$GITHUB_JOB" ] || sleep 0.1
+  done
+  return 1
+}
+# Fetches the checksum and the archive of $VERSION from one source and checks
+# one against the other. On failure FAILED says what went wrong.
+VERIFIED=0
+from_source() {
+  dir=$(release_url "$1" "$VERSION")
+  rm -f "$TMP/sha256" "$TMP/$NAME"
+  if ! fetch "$dir/$NAME.sha256" "$TMP/sha256"; then
+    FAILED=$(m "这个版本没有 ${PLATFORM} 的安装包" "this version has no package for ${PLATFORM}")
+    return 1
+  fi
+  EXPECTED=$(cut -d' ' -f1 < "$TMP/sha256")
+  STARTED=$(date +%s)
+  if ! download "$dir/$NAME" "$TMP/$NAME"; then
+    FAILED=$(m "下载失败：${NAME}" "download failed: ${NAME}")
+    return 1
+  fi
+  ok "$(m '下载' 'Download')  ${GRAY}$(mb "$(wc -c < "$TMP/$NAME" | tr -d ' ')") MB · $(($(date +%s) - STARTED))s · $(host_of "$dir")${RESET}"
+  if [ "$(sha256 "$TMP/$NAME")" != "$EXPECTED" ]; then
+    FAILED=$(m '安装包校验失败（SHA-256 不一致）' 'the package failed verification (SHA-256 mismatch)')
+    return 1
+  fi
+  VERIFIED=1
+}
+
 header() {
   if [ "$FANCY" = 1 ]; then
     say ""
@@ -258,22 +364,50 @@ if [ -n "$FILE" ]; then
 else
   command -v curl >/dev/null 2>&1 || die "$(m '需要 curl' 'curl is needed')"
   case "$BASE" in http://*|https://*) ;; *) die "$(m '没有下载地址：设置 OV_SUPERAGENT_DOWNLOAD_BASE' 'no download address: set OV_SUPERAGENT_DOWNLOAD_BASE')" ;; esac
-  if [ -z "$VERSION" ]; then
-    fetch "$BASE/latest" "$TMP/latest" || die "$(m "读不到最新版本：${BASE}/latest" "cannot read the latest version: ${BASE}/latest")"
-    VERSION=$(tr -d ' \r\n' < "$TMP/latest")
+  case "$GITHUB_BASE" in ''|http://*|https://*) ;; *) die "$(m "下载地址无效：OV_SUPERAGENT_GITHUB_BASE=${GITHUB_BASE}" "invalid download address: OV_SUPERAGENT_GITHUB_BASE=${GITHUB_BASE}")" ;; esac
+  # The bootstrap names the source its copy of this script came from: it
+  # answered first, so it is tried first, and the other one still backs it up.
+  PREFERRED=""
+  case "${OV_SUPERAGENT_SOURCE:-}" in tos|github) case " $SOURCES " in *" $OV_SUPERAGENT_SOURCE "*) PREFERRED=$OV_SUPERAGENT_SOURCE; prefer "$PREFERRED" ;; esac ;; esac
+  # The OpenViking install resolver counts the install from this query, as for
+  # the OpenViking installer. It runs beside the `latest` reads; any source's
+  # `latest` is authoritative, and its version is used only when they all fail.
+  case "${DO_NOT_TRACK:-0}" in 0) ;; *) RESOLVE_URL="" ;; esac
+  if [ -n "$RESOLVE_URL" ]; then
+    curl -fsS -m 3 -o "$TMP/resolve.json" -A "superagent-installer/${VERSION:-latest} (${os}; $(uname -m))" "$RESOLVE_URL" >/dev/null 2>&1 &
+    RESOLVE_JOB=$!
   fi
+  if [ -z "$VERSION" ]; then
+    # shellcheck disable=SC2086 # SOURCES is a list of words
+    if [ -n "$PREFERRED" ]; then set -- $SOURCES; else set -- "" $SOURCES; fi
+    # A preferred source is asked alone first; the rest are raced.
+    if { [ -n "$1" ] && race_latest "$1"; } || { shift; [ $# -gt 0 ] && race_latest "$@"; }; then
+      :
+    elif [ -n "$INVALID_LATEST" ]; then
+      # A source answered, but not with a version: refused below, as before.
+      VERSION=$INVALID_LATEST
+    else
+      wait_resolver
+      urls=""
+      for src in $SOURCES; do urls="${urls:+$urls, }$(latest_url "$src")"; done
+      VERSION=$(resolved_version) || die "$(m "读不到最新版本：${urls}" "cannot read the latest version: ${urls}")"
+    fi
+  fi
+  wait_resolver
   case "$VERSION" in ''|*[!0-9A-Za-z._-]*) die "$(m "版本号无效：${VERSION}" "invalid version: ${VERSION}")" ;; esac
   NAME="superagent-$VERSION-$PLATFORM.tar.gz"
   header "$VERSION"
-  fetch "$BASE/releases/$VERSION/$NAME.sha256" "$TMP/sha256" || die "$(m "这个版本没有 ${PLATFORM} 的安装包" "this version has no package for ${PLATFORM}")"
-  EXPECTED=$(cut -d' ' -f1 < "$TMP/sha256")
-  STARTED=$(date +%s)
-  download "$BASE/releases/$VERSION/$NAME" "$TMP/$NAME" || die "$(m "下载失败：${NAME}" "download failed: ${NAME}")"
-  ok "$(m '下载' 'Download')  ${GRAY}$(mb "$(wc -c < "$TMP/$NAME" | tr -d ' ')") MB · $(($(date +%s) - STARTED))s${RESET}"
+  FAILED=""
+  for src in $SOURCES; do
+    FAILED=""
+    from_source "$src" && break
+    [ "$src" = "${SOURCES##* }" ] || note "$(m "$(host_of "$(release_url "$src" "$VERSION")")：${FAILED}；改从另一个下载源获取" "$(host_of "$(release_url "$src" "$VERSION")"): ${FAILED}; trying the other download source")"
+  done
+  [ -z "$FAILED" ] || die "$FAILED"
   ARCHIVE="$TMP/$NAME"
 fi
 if [ -n "$EXPECTED" ]; then
-  [ "$(sha256 "$ARCHIVE")" = "$EXPECTED" ] || die "$(m '安装包校验失败（SHA-256 不一致）' 'the package failed verification (SHA-256 mismatch)')"
+  [ "$VERIFIED" = 1 ] || [ "$(sha256 "$ARCHIVE")" = "$EXPECTED" ] || die "$(m '安装包校验失败（SHA-256 不一致）' 'the package failed verification (SHA-256 mismatch)')"
   ok "$(m '校验' 'Verify  ')  ${GRAY}$(m 'SHA-256 一致' 'SHA-256 matches')${RESET}"
 else
   note "$(m "注意：${FILE} 旁边没有 .sha256，跳过校验" "note: there is no .sha256 next to ${FILE}, so it is not verified")"
@@ -344,9 +478,30 @@ stop_legacy_instances() {
 }
 
 mkdir -p "$OV_SUPERAGENT_HOME/releases"
-# The updater takes the same lock while it upgrades.
+# The console takes the same lock while it upgrades.
+# A lock not renewed for 5 minutes was left by a deploy that died: take it over.
+# It is moved aside and checked again before it goes, so a lock another deploy
+# took in its place meanwhile is put back, never removed (deploy-lock.mjs does
+# the same). A plain file left there by an older installer's lease goes too.
+stale_lock() { [ -n "$(find "$1" -maxdepth 0 -mmin +5 2>/dev/null)" ]; }
+if stale_lock "$OV_SUPERAGENT_HOME/deploy.lock"; then
+  STALE="$OV_SUPERAGENT_HOME/deploy.lock.stale-$$"
+  rm -rf "$STALE"
+  if mv "$OV_SUPERAGENT_HOME/deploy.lock" "$STALE" 2>/dev/null; then
+    if stale_lock "$STALE" || [ -e "$OV_SUPERAGENT_HOME/deploy.lock" ]; then
+      rm -rf "$STALE"
+    else
+      mv "$STALE" "$OV_SUPERAGENT_HOME/deploy.lock" 2>/dev/null || rm -rf "$STALE"
+    fi
+  fi
+fi
 mkdir "$OV_SUPERAGENT_HOME/deploy.lock" 2>/dev/null || die "$(m "另一个安装或升级正在进行（${OV_SUPERAGENT_HOME}/deploy.lock）" "another install or upgrade is running (${OV_SUPERAGENT_HOME}/deploy.lock)")"
 LOCK="$OV_SUPERAGENT_HOME/deploy.lock"
+# Renew the 5 minute lease while this installer runs. `touch -c` never creates
+# a lock that is gone, and the loop ends with the installer even when it is
+# killed before its cleanup can stop the loop.
+( while sleep 60 && kill -0 $$ 2>/dev/null; do touch -c "$LOCK" 2>/dev/null || exit 0; done ) </dev/null >/dev/null 2>&1 &
+LEASE=$!
 
 PENDING="$OV_SUPERAGENT_HOME/releases/.pending-$$"
 rm -rf "$PENDING"
@@ -386,7 +541,7 @@ if [ "$NATIVE_TERMUX" = 1 ]; then
   # Exercise the actual pinned runtimes on Bionic before current/rollback or
   # launchers change. Missing check scripts also fail closed. No npm or package
   # download hooks are run; the archive must already contain the dependencies.
-  for check in check-pi.mjs check-durable.mjs; do
+  for check in check-pi.mjs; do
     if ! (cd "$PENDING/$DIR" && "$NATIVE_NODE" "packages/daemon/scripts/$check"); then
       die "Native Termux $check failed; the installed release was not changed"
     fi
@@ -413,7 +568,7 @@ fi
 # and we own the deployment lock. A refused install must leave it running.
 stop_legacy_instances
 
-# Physical paths: /home may be a symlink, and the updater links real paths.
+# Physical paths: /home may be a symlink, and the console links real paths.
 physical() { (cd "$1" 2>/dev/null && pwd -P) || true; }
 TARGET="$OV_SUPERAGENT_HOME/releases/$VERSION"
 PREVIOUS=$(physical "$OV_SUPERAGENT_HOME/current")
@@ -431,7 +586,7 @@ else
   CHANGED=1
 fi
 
-# --lang is kept, as `ov-superagent --lang` keeps it.
+# --lang is kept, as `ovsa --lang` keeps it.
 if [ -n "$LANG_FLAG" ]; then printf '%s\n' "$LANG_FLAG" > "$OV_SUPERAGENT_HOME/language"; fi
 
 mkdir -p "$OV_SUPERAGENT_HOME/bin"
@@ -448,6 +603,9 @@ cat >> "$OV_SUPERAGENT_HOME/bin/ov-superagent" <<'LAUNCHER'
 exec "$HOME/.ov-superagent/current/node/bin/node" "$HOME/.ov-superagent/current/packages/cli/bin/ov-superagent.mjs" "$@"
 LAUNCHER
 chmod 755 "$OV_SUPERAGENT_HOME/bin/ov-superagent"
+# `ovsa` is the short name users type; `ov-superagent` stays as an alias.
+cp -f "$OV_SUPERAGENT_HOME/bin/ov-superagent" "$OV_SUPERAGENT_HOME/bin/ovsa"
+chmod 755 "$OV_SUPERAGENT_HOME/bin/ovsa"
 
 case ":$PATH:" in
   *":$OV_SUPERAGENT_HOME/bin:"*) ;;
@@ -459,21 +617,23 @@ case ":$PATH:" in
     esac
     if ! grep -q '/.ov-superagent/bin' "$RC" 2>/dev/null; then
       if { printf '\n# ov-superagent\nexport PATH="$HOME/.ov-superagent/bin:$PATH"\n' >> "$RC"; } 2>/dev/null; then
-        ok "$(m '命令' 'Command ')  ${GRAY}$(m "~/.ov-superagent/bin 已加进 $(short "$RC")，新开的终端里可以直接用 ov-superagent" "~/.ov-superagent/bin is added to $(short "$RC"); new terminals know ov-superagent")${RESET}"
+        ok "$(m '命令' 'Command ')  ${GRAY}$(m "~/.ov-superagent/bin 已加进 $(short "$RC")，新开的终端里可以直接用 ovsa" "~/.ov-superagent/bin is added to $(short "$RC"); new terminals know ovsa")${RESET}"
       else
-        warn "$(m "写不了 $(short "$RC")；OpenViking SuperAgent 已安装完成。新终端要直接用 ov-superagent，请手动加入：export PATH=\"\$HOME/.ov-superagent/bin:\$PATH\"" "Could not write $(short "$RC"); OpenViking SuperAgent is installed. To use ov-superagent directly in new terminals, add this yourself: export PATH=\"\$HOME/.ov-superagent/bin:\$PATH\"")"
+        warn "$(m "写不了 $(short "$RC")；OpenViking SuperAgent 已安装完成。新终端要直接用 ovsa，请手动加入：export PATH=\"\$HOME/.ov-superagent/bin:\$PATH\"" "Could not write $(short "$RC"); OpenViking SuperAgent is installed. To use ovsa directly in new terminals, add this yourself: export PATH=\"\$HOME/.ov-superagent/bin:\$PATH\"")"
       fi
     fi
     ;;
 esac
 
+kill "$LEASE" 2>/dev/null || true
+LEASE=""
 rmdir "$LOCK" 2>/dev/null || true
 LOCK=""
 # Instances live in the config; without one this machine still needs setup,
 # however often the installer has run.
 if [ -f "$CONFIG_FILE" ]; then
   if [ "$CHANGED" = 1 ] && [ -n "$PREVIOUS" ]; then
-    note "$(m "运行中的实例还在旧版本上：执行 ${BOLD}ov-superagent restart${RESET} 换到 ${VERSION}" "running instances are on the old release: ${BOLD}ov-superagent restart${RESET} moves them to ${VERSION}")"
+    note "$(m "运行中的实例还在旧版本上：执行 ${BOLD}ovsa restart${RESET} 换到 ${VERSION}" "running instances are on the old release: ${BOLD}ovsa restart${RESET} moves them to ${VERSION}")"
   fi
 elif [ "$SETUP_NEXT" = 1 ]; then
   cleanup
@@ -481,5 +641,5 @@ elif [ "$SETUP_NEXT" = 1 ]; then
   if [ -n "$LANG_FLAG" ]; then exec "$OV_SUPERAGENT_HOME/bin/ov-superagent" setup --lang "$LANG_FLAG" </dev/tty; fi
   exec "$OV_SUPERAGENT_HOME/bin/ov-superagent" setup </dev/tty
 else
-  note "$(m '下一步：运行' 'next: run') $(short "$OV_SUPERAGENT_HOME/bin/ov-superagent") setup"
+  note "$(m '下一步：运行' 'next: run') $(short "$OV_SUPERAGENT_HOME/bin/ovsa") setup"
 fi

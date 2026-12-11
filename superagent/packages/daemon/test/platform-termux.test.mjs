@@ -12,7 +12,7 @@ import { bundledLarkCli } from '../src/lark-cli-bin.mjs';
 import { bundledRipgrep } from '../src/ripgrep-bin.mjs';
 import { bundledSlackCli } from '../src/slack/cli.mjs';
 import { sanitizeAgentChildEnv } from '../src/process-utils.mjs';
-import { allowedPm2Environment } from '../../updater/src/pm2-platform.mjs';
+import { allowedPm2Environment } from '../../console/src/pm2-platform.mjs';
 
 const runtimeEnv = { PREFIX: '/termux/usr', TMPDIR: '/termux/usr/tmp',
   LD_PRELOAD: '/termux/usr/lib/libtermux-exec.so', LD_LIBRARY_PATH: '/termux/usr/lib' };
@@ -59,7 +59,7 @@ test('Android selects the Termux facade before config loads and preserves explic
     assert.equal(platform.hostPlatformId, 'termux-' + process.arch);
     assert.equal(platform.loginService, 'runit');
     assert.equal(platform.urlOpenCommand(), 'termux-open-url');
-    assert.equal(capabilitiesFor(platform).updater, false);
+    assert.equal(capabilitiesFor(platform).upgrade, false);
     assert.equal(capabilitiesFor(platform).autostart, true);
     const { getConfig } = await import(${JSON.stringify(moduleUrl('../src/config.mjs'))});
     process.env.LARK_CLI_BIN = '/custom tools/native-lark';

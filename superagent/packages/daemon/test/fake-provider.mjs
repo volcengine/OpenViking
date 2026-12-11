@@ -44,6 +44,7 @@ async function readBody(request) {
  *   protocol instead of a stream.
  * @param options.models - ids the `/v1/models` listing advertises.
  * @param options.hold - keep each stream open until `release()` is called.
+ * @param options.toolCall - optional Messages-route callback returning one scripted tool call.
  * @param options.finishReason - finish_reason of the final content frame;
  *   `length` answers `max_tokens` on the Messages route and `length` on the
  *   completions route.
@@ -59,6 +60,7 @@ export async function startFakeProvider({
   models = ['fake-model'],
   hold = false,
   finishReason = 'stop',
+  toolCall = null,
 } = {}) {
   const requests = [];
   const sockets = new Set();
@@ -121,8 +123,16 @@ export async function startFakeProvider({
           stop_reason: null, stop_sequence: null, usage: { input_tokens: 7, output_tokens: 0 },
         },
       });
+      const call = toolCall?.(body);
+      if (call) {
+        write({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: call.id || 'call-test', name: call.name, input: {} } });
+        write({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(call.input || {}) } });
+        write({ type: 'content_block_stop', index: 0 });
+        write({ type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 5 } });
+        write({ type: 'message_stop' }); response.end(); return;
+      }
       write({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
-      if (hold) {
+      if (typeof hold === 'function' ? hold(body) : hold) {
         // Same hold contract as the completions stream: the test decides when
         // the reply ends, so a cancel can race a live turn without a sleep.
         await new Promise((resolve) => held.push(resolve));
@@ -165,7 +175,7 @@ export async function startFakeProvider({
     const chunks = Array.isArray(deltas) ? [...deltas] : splitReply(reply);
     if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
     write({ id: completionId, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] });
-    if (hold) {
+    if (typeof hold === 'function' ? hold(body) : hold) {
       // A response object ends the stream only once the test says so, which is
       // how a cancel test keeps a turn live without a network sleep.
       await new Promise((resolve) => held.push(resolve));
