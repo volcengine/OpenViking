@@ -853,6 +853,20 @@ The long form of `-p` is `--uri` for `list/find/show` and `--parent-auto-create`
 
 Without names, `ov skills update` attempts all installed Skills and reports unsuccessful entries in `skipped`. `remove` without names opens interactive selection; only `--all` selects everything. Update and remove require confirmation; use `--yes` explicitly in scripts.
 
+### Sync into a Local Runtime
+
+Skills live in the account, while local runtimes (Pi / OpenViking SuperAgent, Claude Code, ...) only scan a local directory. Sharing one set does not need a second import - that would vectorize and summarize everything again. Mirror the installed Skills into the directory the runtime scans with `ov skills sync`; the account copy stays the source of truth:
+
+```bash
+ov skills sync --dir ~/.pi/agent/skills --dry-run
+ov skills sync --dir ~/.pi/agent/skills
+ov skills sync --dir ~/.pi/agent/skills lark-card-v2
+```
+
+`--dir` is required and expands `~`. Without names every installed Skill is synced; with names only those. Repeated runs write only what changed: a file whose local size matches the recorded size is not downloaded again, and identical content is not rewritten. The target directory gets `.ov-skills-sync.json` recording the Skills and file sizes this mirror owns; an existing same-named directory the mirror does not own is skipped unless `--force` is passed. `--prune` removes mirrored Skills that are no longer installed and files deleted upstream. `--dry-run` reports the plan without writing. Files OpenViking generates itself (`.abstract.md`, `.overview.md`, `.source.json`) are never mirrored.
+
+`ov skills update` refreshes the account copy only; run `sync` afterwards to bring the local mirror up to date.
+
 ### Skill Management Responses
 
 List and search return a `skills` array and `total`. Without `target_uri`, `root_uris` identifies the private user and shared Agent roots; with a target, the response contains a single `root_uri`. The following search response uses an L0 hit. A list response uses the package URI and does not include search scores.

@@ -154,6 +154,7 @@ fn pre_parse_config_gate_covers_known_group_server_commands() {
         &["ov", "skills", "find"],
         &["ov", "skills", "show"],
         &["ov", "skills", "update"],
+        &["ov", "skills", "sync"],
         &["ov", "skills", "remove"],
         &["ov", "skills", "rm"],
         &["ov", "skills", "delete"],
