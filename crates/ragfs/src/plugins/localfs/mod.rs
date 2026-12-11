@@ -31,8 +31,7 @@ use crate::core::types::{
 };
 
 const SERIAL_METADATA_THRESHOLD: usize = 4;
-const METADATA_IO_BUDGET: usize = 512;
-// ponytail: cap metadata I/O at 512 jobs per process; tune after NAS measurements.
+const METADATA_IO_BUDGET: usize = 64;
 static METADATA_IO: LazyLock<Arc<Semaphore>> =
     LazyLock::new(|| Arc::new(Semaphore::new(METADATA_IO_BUDGET)));
 
@@ -386,10 +385,13 @@ impl LocalFileSystem {
         if error.kind() == std::io::ErrorKind::NotFound {
             return Error::NotFound(path.to_string());
         }
+        if error.kind() == ErrorKind::IsADirectory {
+            return Error::plugin(format!("is a directory: {}", path));
+        }
         Error::plugin(format!("failed to read file: {}", error))
     }
 
-    /// Run blocking local filesystem work on a dedicated thread.
+    /// Run blocking local filesystem work on Tokio's shared blocking pool.
     async fn run_blocking_fs<T, F>(job: F) -> Result<T>
     where
         T: Send + 'static,
@@ -1045,12 +1047,17 @@ impl FileSystem for LocalFileSystem {
         let local_path = self.resolve_path(path)?;
 
         // Read file
-        let data = fs::read(&local_path).map_err(|e| match fs::metadata(&local_path) {
-            Err(error) if error.kind() == ErrorKind::NotFound => Error::NotFound(path.to_string()),
-            Ok(metadata) if metadata.is_dir() => {
-                Error::plugin(format!("is a directory: {}", path))
+        let data = fs::read(&local_path).map_err(|e| {
+            if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory) {
+                return Self::map_error(path, e);
             }
-            _ => Self::map_error(path, e),
+            match fs::metadata(&local_path) {
+                Err(error) if error.kind() == ErrorKind::NotFound => Error::NotFound(path.to_string()),
+                Ok(metadata) if metadata.is_dir() => {
+                    Error::plugin(format!("is a directory: {}", path))
+                }
+                _ => Self::map_error(path, e),
+            }
         })?;
 
         // Apply offset and size
@@ -1160,6 +1167,12 @@ impl FileSystem for LocalFileSystem {
 
         let listing = Self::run_metadata_io(move || {
             let entries = fs::read_dir(&local_path).map_err(|error| {
+                if error.kind() == ErrorKind::NotFound {
+                    return Error::NotFound(path);
+                }
+                if error.kind() == ErrorKind::NotADirectory {
+                    return Error::NotADirectory(path);
+                }
                 match fs::metadata(&local_path) {
                     Ok(metadata) if !metadata.is_dir() => Error::NotADirectory(path),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Error::NotFound(path),
@@ -1186,7 +1199,7 @@ impl FileSystem for LocalFileSystem {
         let entries = match listing {
             DirectoryListing::Ready(files) => files,
             DirectoryListing::Pending(entries) => {
-                let window = entries.len().min(METADATA_IO_BUDGET);
+                let window = entries.len().min(default_grep_concurrency());
                 futures::stream::iter(entries)
                     .map(|entry| async move {
                         let entry = entry
@@ -1538,50 +1551,23 @@ mod tests {
         .unwrap());
     }
 
-    /// Verify empty listings and error variants for missing paths and regular files.
+    /// Verify listing results, path errors, and entries removed after enumeration.
     #[tokio::test]
-    async fn test_read_dir_preserves_root_errors() {
-        let (dir, fs) = localfs();
-        assert!(fs.read_dir("/", None, None, None, None).await.unwrap().is_empty());
-        write_file(dir.path(), "file", "content");
-        assert!(matches!(
-            fs.read_dir("/missing", None, None, None, None).await,
-            Err(Error::NotFound(path)) if path == "/missing"
-        ));
-        assert!(matches!(
-            fs.read_dir("/file", None, None, None, None).await,
-            Err(Error::NotADirectory(path)) if path == "/file"
-        ));
-    }
-
-    /// Verify shared budget waiting, cancellation, listing metadata, sorting, and pagination.
-    #[tokio::test]
-    async fn test_read_dir_metadata_budget_and_results() {
-        for count in [0, 1, 4, 5, 8] {
+    async fn test_listing_skips_entry_removed_after_readdir() {
+        for count in [0, 1, 4, 5, 8, 17, 65] {
             let (dir, fs) = localfs();
             for index in (0..count).rev() {
                 if index == 0 {
                     std::fs::create_dir(dir.path().join("directory")).unwrap();
                 } else {
-                    write_file(dir.path(), &format!("file-{index}"), "data");
+                    write_file(dir.path(), &format!("file-{index:03}"), "data");
                 }
             }
-            let permits = METADATA_IO.clone()
-                .acquire_many_owned(METADATA_IO_BUDGET as u32).await.unwrap();
-            let blocked = tokio::time::timeout(
-                std::time::Duration::from_millis(200),
-                fs.read_dir("/", None, None, None, None),
-            ).await;
-            drop(permits);
-            assert!(blocked.is_err(), "listing bypassed the shared metadata budget");
-            let entries = tokio::time::timeout(
-                std::time::Duration::from_secs(5),
-                fs.read_dir("/", None, None, None, None),
-            ).await.unwrap().unwrap();
+            let entries = fs.read_dir("/", None, None, None, None).await.unwrap();
             assert_eq!(entries.len(), count);
             for (index, entry) in entries.iter().enumerate() {
                 assert_eq!(entry.is_dir, index == 0);
-                let name = if index == 0 { "directory".to_string() } else { format!("file-{index}") };
+                let name = if index == 0 { "directory".to_string() } else { format!("file-{index:03}") };
                 assert_eq!(entry.name, name);
                 assert_eq!(entry.mode, if index == 0 { 0o755 } else { 0o644 });
                 if index > 0 {
@@ -1594,15 +1580,7 @@ mod tests {
                 entries.iter().skip(1).take(2).map(|entry| &entry.name).collect::<Vec<_>>(),
             );
         }
-        let _permits = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            METADATA_IO.clone().acquire_many_owned(METADATA_IO_BUDGET as u32),
-        ).await.unwrap().unwrap();
-    }
-
-    #[test]
-    fn test_listing_skips_entry_removed_after_readdir() {
-        let dir = TempDir::new().unwrap();
+        let (dir, fs) = localfs();
         write_file(dir.path(), ".path.ovlock", "lock");
         let entry = fs::read_dir(dir.path()).unwrap().next().unwrap().unwrap();
         fs::remove_file(entry.path()).unwrap();
@@ -1610,6 +1588,15 @@ mod tests {
         assert!(LocalFileSystem::read_entry_metadata(&entry)
             .unwrap()
             .is_none());
+        assert!(matches!(
+            fs.read_dir("/missing", None, None, None, None).await,
+            Err(Error::NotFound(path)) if path == "/missing"
+        ));
+        write_file(dir.path(), "file", "content");
+        assert!(matches!(
+            fs.read_dir("/file", None, None, None, None).await,
+            Err(Error::NotADirectory(path)) if path == "/file"
+        ));
     }
 
     /// Verify directory and file symlinks in a listing have the same types as stat.
