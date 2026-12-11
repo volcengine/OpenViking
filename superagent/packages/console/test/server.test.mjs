@@ -656,6 +656,54 @@ async function jobServer(t, options) {
   return upgradeServer;
 }
 
+test('a console without automatic upgrades rejects every upgrade entry point and still restarts', { skip: process.platform === 'win32' }, async t => {
+  let restarts = 0;
+  const server = await jobServer(t, {
+    upgradeAvailable: false,
+    upgrade: async () => assert.fail('must not upgrade'),
+    updateSelf: async () => assert.fail('must not publish'),
+    restart: async () => { restarts += 1; return {}; },
+  });
+  assert.equal(server.jobs.upgradeAvailable, false);
+  assert.deepEqual(server.jobs.start('upgrade', 'all'), { refused: 'upgrade_unavailable' });
+  for (const [url, body] of [
+    ['/v1/jobs', { action: 'upgrade', target: 'all' }],
+    ['/v1/upgrade', { target: 'all' }],
+    ['/v1/updater', { upgrade: true }],
+  ]) {
+    assert.deepEqual(await post(server.socketPath, body, {}, url), { status: 403, body: { error: 'upgrade_unavailable' } });
+    assert.equal(server.jobs.busy(), null);
+  }
+  assert.equal((await post(server.socketPath, { action: 'restart', target: 'alpha' })).status, 202);
+  await server.idle();
+  assert.equal(restarts, 1);
+});
+
+test('without automatic upgrades the console can explicitly restart or follow a manually installed release', { skip: process.platform === 'win32' }, async t => {
+  for (const moved of [false, true]) {
+    let release;
+    const restarts = [];
+    const server = await jobServer(t, {
+      upgradeAvailable: false,
+      updateSelf: async ({ upgrade }) => {
+        assert.equal(upgrade, false);
+        return { release };
+      },
+      restartSelf: ({ release }) => restarts.push(release),
+    });
+    release = path.dirname(server.socketPath);
+    const request = body => post(server.socketPath, body, {}, '/v1/updater');
+    assert.equal((await request({ upgrade: false })).body.restarting, false);
+    assert.deepEqual(restarts, []);
+
+    if (moved) release = path.join(release, 'manual-install');
+    const result = await request({ upgrade: false, restart: !moved });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.restarting, true);
+    assert.deepEqual(restarts, [release]);
+  }
+});
+
 test('a job is accepted at once and polled until it ends', { skip: process.platform === 'win32' }, async (t) => {
   const calls = [];
   let finish;

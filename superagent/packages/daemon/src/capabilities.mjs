@@ -13,6 +13,7 @@ export function capabilitiesFor(implementation) {
   const upgrade = artifact?.upgrade === 'installer'
     || (artifact?.upgrade === 'release' && implementation.supportsShellScripts === true);
   return Object.freeze({
+    console: Boolean(artifact),
     upgrade,
     autostart: implementation.loginService !== null,
     connectors: Object.freeze({ email: true }),
