@@ -25,8 +25,9 @@ from openviking.session.checkpoints import (
 )
 from openviking.session.memory.constants import AGENT_EVOLUTION_MEMORY_TYPES
 from openviking.session.session import Session, _ArchiveSummaryResult
+from openviking.storage.queuefs import QueueManager, get_queue_manager
 from openviking.storage.viking_fs import VikingFS
-from openviking_cli.exceptions import InternalError, UnavailableError
+from openviking_cli.exceptions import FailedPreconditionError, InternalError, UnavailableError
 
 
 async def _write_archive(
@@ -1753,10 +1754,10 @@ async def test_add_waits_for_commit_root_rewrite_and_remains_live(
     allow_commit_rewrite = asyncio.Event()
     original_write = committing._write_to_agfs_async
 
-    async def delayed_root_write(messages, *, lease_ref=None):
+    async def delayed_root_write(messages, **kwargs):
         commit_inside_rewrite.set()
         await allow_commit_rewrite.wait()
-        await original_write(messages, lease_ref=lease_ref)
+        await original_write(messages, **kwargs)
 
     class CapturingQueueManager:
         async def enqueue(self, *_args, **_kwargs):
@@ -1833,6 +1834,82 @@ async def test_queue_enqueue_failure_keeps_published_archive_and_fails_task(
     )
 
 
+@pytest.mark.parametrize(
+    "failed_files",
+    [
+        (".overview.md",),
+        (".abstract.md",),
+        (".abstract.md", ".overview.md"),
+        ("messages.jsonl",),
+        ("messages.jsonl", ".abstract.md", ".overview.md"),
+    ],
+    ids=["overview", "abstract", "both-previews", "messages", "all-root-files"],
+)
+async def test_phase1_root_write_controls_archive_publication(client, monkeypatch, failed_files):
+    session = client(session_id="phase1_root_write_test")
+    await session.ensure_exists()
+    messages = [
+        session.add_message("user", [TextPart("archive this question")]),
+        session.add_message("assistant", [TextPart("archive this answer")]),
+    ]
+    message_ids = [message.id for message in messages]
+    fs = session._viking_fs
+    root_messages_uri = f"{session.uri}/messages.jsonl"
+    original_root = await fs.read_file(root_messages_uri, ctx=session.ctx)
+    failures = {
+        f"{session.uri}/{name}": AGFSIoError(f"write failed: {name}") for name in failed_files
+    }
+    original_write = fs.write_file
+
+    async def fail_root_files(uri, *args, **kwargs):
+        if uri in failures:
+            raise failures[uri]
+        return await original_write(uri, *args, **kwargs)
+
+    enqueue = AsyncMock()
+    monkeypatch.setattr(fs, "write_file", fail_root_files)
+    monkeypatch.setattr(get_queue_manager(), "enqueue", enqueue)
+
+    archive_id = "archive_001"
+    archive_uri = f"{session.uri}/history/{archive_id}"
+    if root_messages_uri in failures:
+        with pytest.raises(AGFSIoError) as exc:
+            await session.commit_async(keep_recent_count=0)
+        assert exc.value is failures[root_messages_uri]
+        assert await fs.read_file(root_messages_uri, ctx=session.ctx) == original_root
+        archive = await session.get_session_archive(archive_id)
+        with pytest.raises(FailedPreconditionError, match="Archive Phase 1 is not ready"):
+            await session.retry_archive(
+                archive_id, expected_messages_sha256=archive["messages_sha256"]
+            )
+        enqueue.assert_not_awaited()
+        return
+
+    result = await session.commit_async(keep_recent_count=0)
+    assert result["status"] == "accepted"
+    assert result["task_id"]
+    assert result["archive_uri"] == archive_uri
+    enqueue.assert_awaited_once()
+    queue_name, work = enqueue.await_args_list[0].args
+    assert queue_name == QueueManager.SESSION_COMMIT
+    assert work["archive_uri"] == archive_uri
+    assert work["task_id"] == result["task_id"]
+
+    fresh = client(session_id=session.session_id)
+    await fresh.load()
+    assert fresh.messages == []
+    archive = await fresh.get_session_archive(archive_id)
+    archived_messages = archive["messages"]
+    assert [message["id"] for message in archived_messages] == message_ids
+    assert [message["parts"][0]["text"] for message in archived_messages] == [
+        message.content for message in messages
+    ]
+    assert (await fresh._read_phase1_meta(archive_uri))["status"] == "ready"
+    assert not await fs.exists(f"{archive_uri}/.failed.json", ctx=session.ctx)
+    context = await fresh.get_session_context()
+    assert context["messages"] == archived_messages
+
+
 async def test_phase1_root_rewrite_failure_marks_orphan_archive_failed(
     client,
     monkeypatch,
@@ -1843,8 +1920,8 @@ async def test_phase1_root_rewrite_failure_marks_orphan_archive_failed(
     session.add_message("assistant", [TextPart("retained tail")])
     original_write = session._write_to_agfs_async
 
-    async def write_then_fail(messages, *, lease_ref=None):
-        await original_write(messages, lease_ref=lease_ref)
+    async def write_then_fail(messages, **kwargs):
+        await original_write(messages, **kwargs)
         raise RuntimeError("synthetic root rewrite failure")
 
     monkeypatch.setattr(session, "_write_to_agfs_async", write_then_fail)
