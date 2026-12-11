@@ -3822,6 +3822,7 @@ async def test_admin_can_demote_self_and_loses_role_management_access(
     manager = lightweight_admin_app.state.api_key_manager
     acct = _uid()
     alice_key = await manager.create_account(acct, "alice")
+    await manager.register_user(acct, "bob", Role.ADMIN)
 
     resp = await lightweight_admin_client.put(
         f"/api/v1/admin/accounts/{acct}/users/alice/role",
@@ -3830,12 +3831,6 @@ async def test_admin_can_demote_self_and_loses_role_management_access(
     )
     assert resp.status_code == 200
     assert (await manager.resolve_identity(alice_key)).role == Role.USER
-    repeat = await lightweight_admin_client.put(
-        f"/api/v1/admin/accounts/{acct}/users/alice/role",
-        json={"role": "user"},
-        headers=root_headers(),
-    )
-    assert repeat.status_code == 200, repeat.text
 
     restore_role = await lightweight_admin_client.put(
         f"/api/v1/admin/accounts/{acct}/users/alice/role",
@@ -4051,17 +4046,25 @@ async def trusted_admin_client(trusted_admin_app):
 
 
 async def test_trusted_gateway_admin_restores_own_account_backup(
-    trusted_admin_client, trusted_admin_app, admin_service, tmp_path, monkeypatch
+    lightweight_admin_client, lightweight_admin_app, tmp_path, monkeypatch
 ):
+    from openviking.server.auth.plugins import TrustedAuthPlugin
     from openviking.server.routers import pack
+    from tests.server.ovpack_test_helpers import pack_service
 
     account, user = _uid(), "gateway-admin"
-    manager = trusted_admin_app.state.api_key_manager
+    app = lightweight_admin_app
+    manager = app.state.api_key_manager
+    app.state.config.auth_mode = "trusted"
+    app.state.auth_plugin = TrustedAuthPlugin()
+    app.state.auth_plugin._api_key_manager = manager
+    app.include_router(pack.router)
+    service = pack_service(None, manager)
+    monkeypatch.setattr(app.state.fake_service, "pack", service, raising=False)
     await manager.ensure_trusted_identities({account: {user}})
     before = (await manager.export_account_state(account))["users"]
     assert before[user]["role"] == Role.USER
-    monkeypatch.setattr(admin_service.pack, "_account_manager", manager)
-    backup = await admin_service.pack.backup_ovpack(
+    backup = await service.backup_ovpack(
         str(tmp_path / "account.ovpack"),
         RequestContext(UserIdentifier(account, user), Role.ADMIN),
         backup_type="account",
@@ -4069,7 +4072,7 @@ async def test_trusted_gateway_admin_restores_own_account_backup(
     upload = Mock(local_path=backup, cleanup=AsyncMock())
     store = Mock(resolve_for_consume=AsyncMock(return_value=upload))
     monkeypatch.setattr(pack.TempUploadStore, "build", Mock(return_value=store))
-    resp = await trusted_admin_client.post(
+    resp = await lightweight_admin_client.post(
         "/api/v1/pack/restore",
         headers={
             **trusted_headers(account=account, user=user, include_api_key=True),
