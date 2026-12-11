@@ -4,4 +4,3 @@ description: "Durable context for Hermes with shared capture, recall, native mem
 pip_dependencies:
   - httpx
 requires_env: []
-hooks: []
