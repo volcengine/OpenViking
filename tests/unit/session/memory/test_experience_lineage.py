@@ -108,6 +108,26 @@ def test_collect_read_experience_uris_supports_generic_openviking_reads():
     assert collect_read_experience_uris(messages, ctx=_ctx()) == [uri, opencode_uri]
 
 
+def test_collect_read_experience_uris_accepts_completed_result_without_call_part():
+    uri = "viking://user/alice/memories/experiences/result-only.md"
+    messages = [
+        Message(
+            id="result",
+            role="user",
+            parts=[
+                ToolPart(
+                    tool_id="read-1",
+                    tool_name="mcp__openviking__read",
+                    tool_input={"uris": [uri]},
+                    tool_status="completed",
+                )
+            ],
+        )
+    ]
+
+    assert collect_read_experience_uris(messages, ctx=_ctx()) == [uri]
+
+
 @pytest.mark.parametrize(
     "tool_name",
     [

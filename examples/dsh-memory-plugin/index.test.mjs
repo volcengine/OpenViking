@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { createToolResultMessage } from "@deepseek-ai/dsh-llm";
 import { apply } from "./index.mjs";
 
 const INPUT = { endpoint: "http://127.0.0.1:1933", workspacePeer: false };
@@ -86,6 +87,21 @@ test("a session runs through the flow: profile at startup, recall per prompt, or
   onEvent(agent.session, { type: "user/message", data: message("third") });
   await Promise.all(agent.ctx.disposers.map(dispose => dispose()));
   assert.equal(requests.filter(r => r.path === "/api/v1/sessions/dsh-s1/commit").length, 2);
+});
+
+test("a tool result captures the call input needed for experience lineage", async t => {
+  const { handlers, requests } = setup(t);
+  const agent = agentFor("tool-session");
+  const uri = "viking://user/default/memories/experiences/example.md";
+  const onEvent = handlers.get("session/event");
+  onEvent(agent.session, { type: "tool/call", data: { callId: "read-1", name: "mcp__openviking__read", arguments: { uris: [uri] } } });
+  onEvent(agent.session, { type: "tool/result", data: { message: createToolResultMessage({ callId: "read-1", content: [{ type: "text", text: "Experience body" }], isError: false }) } });
+  await handlers.get("session/flush")(agent.session);
+  const batches = requests.filter(r => r.method === "POST" && r.path.endsWith("/messages/batch"));
+  const parts = batches.flatMap(r => r.body.messages.flatMap(message => message.parts || []));
+  const tool = parts.find(part => part.type === "tool" && part.tool_id === "read-1");
+  assert.equal(tool.tool_status, "completed");
+  assert.deepEqual(tool.tool_input, { uris: [uri] });
 });
 
 test("an older DSH gets one unsupported line and nothing else", async t => {

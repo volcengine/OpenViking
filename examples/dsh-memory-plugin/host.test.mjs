@@ -24,11 +24,12 @@ test("a user message event is one turn; injected context from any producer is no
   }
 });
 
-test("a tool call keeps its name in the cursor for the result that follows", () => {
-  const call = decodeEvent({ type: "tool/call", data: { callId: "c1", name: "bash" } });
+test("a tool call keeps its name and input in the cursor for the result that follows", () => {
+  const uri = "viking://user/default/memories/experiences/example.md";
+  const call = decodeEvent({ type: "tool/call", data: { callId: "c1", name: "bash", arguments: { uris: [uri] } } });
   assert.deepEqual(sent(call), [null]);
   const cursor = call.cursorAfter(1);
-  assert.deepEqual(cursor, { toolNames: { c1: "bash" } });
+  assert.deepEqual(cursor, { toolNames: { c1: "bash" }, toolInputs: { c1: { uris: [uri] } } });
 
   const event = {
     type: "tool/result",
@@ -38,6 +39,7 @@ test("a tool call keeps its name in the cursor for the result that follows", () 
   const [message] = sent(result);
   assert.equal(message.parts[0].tool_name, "bash");
   assert.equal(message.parts[0].tool_status, "error");
+  assert.deepEqual(message.parts[0].tool_input, { uris: [uri] });
   assert.deepEqual(result.cursorAfter(1), { toolNames: {} });
 
   const userOnly = { ...CFG, captureAssistantTurns: false };
