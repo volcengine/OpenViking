@@ -849,21 +849,26 @@ export class SessionRuntime {
     if (receiptIds(queued).length > 0) {
       this._failInputs(queued, new Error(`${this.runtime} stopped before queued work started`));
     }
+    // A stop queues nothing for the next start, and the catch-up it owes is a
+    // field of this process: it does not survive the restart. A session kept
+    // through a lost process may still owe one (a prompt the CLI never took),
+    // or hold the steers it queued again, with no turn open. So the session is
+    // kept only when it owes nothing and the transcript holds the whole turn,
+    // which is what a restart would otherwise have to read back into it.
+    // Anything else takes the session with it, and the next start reads the
+    // journal into a fresh one, as every runtime did before this existed.
+    const owes = this.ledger.catchUpOwed || queued.length > 0;
     if (turn) {
       this._reportTurn(itemsOf(promptsOf(turn)), new Error(`${this.runtime} stopped during an active turn`));
-      // A stop queues nothing for the next start, and the catch-up it owes is a
-      // field of this process: it does not survive the restart. So the session
-      // is kept only when the transcript holds the whole turn, which is what a
-      // restart would otherwise have to read back into it. Anything else takes
-      // the session with it, and the next start reads the journal into a fresh
-      // one, as every runtime did before this existed.
-      const delivered = this.ledger.published && queued.length === 0 && this._sessionSurvives()
+      const delivered = this.ledger.published && !owes && this._sessionSurvives()
         ? this._deliveredPrompts(turn) : [];
       if (delivered.length > 0 && delivered.length === promptsOf(turn).length) {
         this.ledger.accept(throughSeqOf(delivered));
       } else {
         this.ledger.markUnresumable();
       }
+    } else if (owes && this._sessionSurvives()) {
+      this.ledger.markUnresumable();
     }
     return this._dropProcess();
   }

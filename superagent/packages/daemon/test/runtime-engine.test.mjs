@@ -1336,6 +1336,25 @@ describe('SessionRuntime: losing the process, and stop', () => {
     await partial.runtime.stop();
     assert.equal(partial.store.published.sessionReady, false, 'the transcript does not hold the whole turn');
     assert.equal(partial.store.published.syncedThroughSeq, 0, 'and nothing may be read as delivered');
+
+    // A session a lost process left owing something only this process knows (the
+    // catch-up for a prompt it never took, or a steer queued to be sent again) is
+    // not resumable after a stop that comes before the next prompt pays it.
+    for (const steer of [false, true]) {
+      const lost = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
+      await start(lost);
+      lost.runtime.submit([{ text: 'one', seq: 1 }]);
+      const prompt = await lost.script.next('prompt');
+      if (steer) {
+        prompt.turn.acknowledged();
+        lost.runtime.submit([{ text: 'a steer it never took', seq: 2 }]);
+        await lost.script.next('steer');
+      }
+      lost.children[0].exit(1, null);
+      assert.equal(lost.store.published.sessionReady, true);
+      await lost.runtime.stop();
+      assert.equal(lost.store.published.sessionReady, false, steer ? 'the queued steer' : 'the owed catch-up');
+    }
   });
 });
 
