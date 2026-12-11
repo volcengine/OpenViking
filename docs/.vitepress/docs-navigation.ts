@@ -31,11 +31,18 @@ export function documentationSections(locale: Locale) {
 }
 
 export function documentationNav(locale: Locale): DefaultTheme.NavItem[] {
-  return sections.map(section => ({
-    text: section[locale],
-    link: `/${locale}/${section.entry}`,
-    activeMatch: `^/${locale}/${section.id}(?:/|$)`
-  }))
+  return [
+    ...sections.map(section => ({
+      text: section[locale],
+      link: `/${locale}/${section.entry}`,
+      activeMatch: `^/${locale}/${section.id}(?:/|$)`
+    })),
+    {
+      text: locale === 'zh' ? '关于我们' : 'About',
+      link: `/${locale}/about-us`,
+      activeMatch: `^/${locale}/about-us(?:\\.html)?/?$`
+    }
+  ]
 }
 
 export function documentationSidebars(locale: Locale): DefaultTheme.SidebarMulti {

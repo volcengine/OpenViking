@@ -23,7 +23,9 @@ for (const locale of ['en', 'zh'] as Locale[]) {
 
     const sidebars = documentationSidebars(locale)
     const nav = documentationNav(locale)
-    assert.equal(nav.length, 5)
+    assert.equal(nav.length, 6)
+    const aboutNav = nav.at(-1)!
+    assert.equal(aboutNav.link, `/${locale}/about-us`)
     for (const page of pages) {
       const rel = page.href.slice(locale.length + 2)
       assert.ok(existsSync(fileURLToPath(new URL(`../../${page.href.slice(1)}.md`, import.meta.url))), page.href)
