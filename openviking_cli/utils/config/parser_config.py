@@ -141,8 +141,12 @@ class PDFConfig(ParserConfig):
         strategy: Parsing strategy ("local" | "mineru" | "auto")
         mineru_endpoint: MinerU API endpoint URL
         mineru_timeout: MinerU request timeout in seconds
-        mineru_bodys: Additional MinerU API request fields
+        mineru_bodys: Additional legacy MinerU API request fields
         mineru_token: Optional bearer token for the hosted MinerU v4 API
+        mineru_api_mode: Protocol selection for self-hosted MinerU
+        mineru_tier: MinerU 4.x quality tier
+        mineru_ocr_mode: MinerU 4.x OCR mode
+        mineru_page_range: MinerU 4.x page range
     """
 
     strategy: str = "auto"  # "local" | "mineru" | "auto"
@@ -152,6 +156,13 @@ class PDFConfig(ParserConfig):
     mineru_timeout: float = 300.0  # Request timeout in seconds (5 minutes)
     mineru_bodys: Optional[dict] = None
     mineru_token: Optional[str] = None
+
+    # Self-hosted MinerU 4.x options. ``auto`` probes the endpoint and keeps
+    # working with 2.x/3.x deployments that only speak the legacy /file_parse form.
+    mineru_api_mode: str = "auto"  # "auto" | "legacy" | "v1"
+    mineru_tier: Optional[str] = None
+    mineru_ocr_mode: str = "auto"
+    mineru_page_range: Optional[str] = None
 
     # Heading detection configuration
     heading_detection: str = "auto"  # "bookmarks" | "font" | "auto" | "none"
@@ -183,6 +194,15 @@ class PDFConfig(ParserConfig):
 
         if self.mineru_timeout <= 0:
             raise ValueError("mineru_timeout must be positive")
+
+        if self.mineru_api_mode not in ("auto", "legacy", "v1"):
+            raise ValueError("mineru_api_mode must be 'auto', 'legacy', or 'v1'")
+
+        if self.mineru_tier not in (None, "flash", "basic", "standard", "advanced"):
+            raise ValueError("mineru_tier must be 'flash', 'basic', 'standard', or 'advanced'")
+
+        if self.mineru_ocr_mode not in ("auto", "txt", "ocr"):
+            raise ValueError("mineru_ocr_mode must be 'auto', 'txt', or 'ocr'")
 
         if self.heading_detection not in ("bookmarks", "font", "auto", "none"):
             raise ValueError(f"Invalid heading_detection: {self.heading_detection}")

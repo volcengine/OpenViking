@@ -120,3 +120,113 @@ async def test_hosted_preflight_distinguishes_missing_batch_from_bad_endpoint(pa
     code = None
     with pytest.raises(RuntimeError, match="HTTP 404"):
         await wait_for_mineru_ready(ENDPOINT, timeout=0.05, token="test-token")
+
+
+def _route_handler(routes):
+    """Route health probes by path; unlisted paths answer 404 like FastAPI."""
+
+    def handler(url):
+        path = url.split("://", 1)[-1].split("/", 1)[-1]
+        path = "/" + path
+        if path in routes:
+            return routes[path]
+        return _FakeResponse(status_code=404, payload={"detail": "Not Found"})
+
+    return handler
+
+
+@pytest.mark.asyncio
+async def test_v1_health_reports_sync_protocol(patch_httpx):
+    patch_httpx(
+        _route_handler(
+            {
+                "/v1/health": _FakeResponse(
+                    payload={
+                        "status": "ok",
+                        "version": "4.0.12",
+                        "features": {"output_formats": ["markdown", "zip"]},
+                    }
+                )
+            }
+        )
+    )
+
+    protocol = await wait_for_mineru_ready(ENDPOINT)
+
+    assert protocol is not None
+    assert protocol.mode == "v1"
+    assert protocol.variant == "sync"
+    assert protocol.version == "4.0.12"
+
+
+@pytest.mark.asyncio
+async def test_v1_health_with_task_output_formats_reports_tasks(patch_httpx):
+    patch_httpx(
+        _route_handler(
+            {
+                "/v1/health": _FakeResponse(
+                    payload={
+                        "status": "ok",
+                        "version": "4.4.3",
+                        "features": {"task_output_formats": ["default"], "sources": ["upload"]},
+                    }
+                )
+            }
+        )
+    )
+
+    protocol = await wait_for_mineru_ready(ENDPOINT, api_mode="v1")
+
+    assert protocol is not None
+    assert protocol.variant == "tasks"
+
+
+@pytest.mark.asyncio
+async def test_legacy_route_keeps_a_3x_endpoint_on_the_legacy_protocol(patch_httpx):
+    patch_httpx(
+        _route_handler(
+            {
+                "/health": _FakeResponse(payload={"protocol_version": 2, "status": "healthy"}),
+                "/v1/health": _FakeResponse(payload={"status": "ok", "version": "4.0.12"}),
+            }
+        )
+    )
+
+    protocol = await wait_for_mineru_ready(ENDPOINT)
+
+    assert protocol is not None
+    assert protocol.mode == "legacy"
+
+
+@pytest.mark.asyncio
+async def test_explicit_legacy_mode_never_probes_v1(patch_httpx):
+    calls = []
+
+    def handler(url):
+        calls.append(url)
+        return _FakeResponse(status_code=404, payload={"detail": "Not Found"})
+
+    patch_httpx(handler)
+
+    with pytest.raises(RuntimeError) as exc_info:
+        await wait_for_mineru_ready(ENDPOINT, timeout=0.05, api_mode="legacy")
+
+    assert all(url.endswith("/health") for url in calls)
+    assert "/v1/health" not in str(exc_info.value)
+    assert "404" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_unhealthy_legacy_service_does_not_probe_v1(patch_httpx):
+    calls = []
+
+    def handler(url):
+        calls.append(url)
+        return _FakeResponse(status_code=503, payload={"status": "starting"})
+
+    patch_httpx(handler)
+
+    with pytest.raises(RuntimeError):
+        await wait_for_mineru_ready(ENDPOINT, timeout=0.05)
+
+    assert all(url.endswith("/health") for url in calls)
