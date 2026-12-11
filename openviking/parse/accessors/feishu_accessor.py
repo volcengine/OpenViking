@@ -455,11 +455,28 @@ class FeishuAccessor(DataAccessor):
         *,
         config: Any = None,
         tenant_access_token: Optional[str] = None,
+        auth_options: Optional[Dict[str, Any]] = None,
     ) -> "FeishuAccessor":
         context = FeishuAccessContext.from_request(
             str(source),
             config=config,
         )
+        options = auth_options or {}
+        if (
+            not (tenant_access_token or normalize_lark_file(options))
+            and options.get("feishu_app_id") is not None
+        ):
+            from dataclasses import replace
+
+            from .feishu_auth import resolve_feishu_app_credentials
+
+            context = replace(
+                context,
+                credentials=resolve_feishu_app_credentials(
+                    config=context.config,
+                    app_id=options.get("feishu_app_id"),
+                ),
+            )
         worker = copy.copy(self)
         worker._whiteboards = _WhiteboardImportState()
         worker._source_url = str(source)
@@ -495,9 +512,15 @@ class FeishuAccessor(DataAccessor):
 
     async def access(self, source: Union[str, Path], **kwargs) -> LocalResource:
         """Bind request-scoped state, then fetch the source."""
+        auth = normalize_lark_file(kwargs) or {}
+        kwargs = dict(kwargs)
+        if auth.get("user_access_token"):
+            kwargs["feishu_access_token"] = auth["user_access_token"]
         worker = self._new_operation(
             source,
             config=kwargs.get("feishu_config"),
+            tenant_access_token=auth.get("tenant_access_token"),
+            auth_options=kwargs,
         )
         from openviking.connector.auth import check_feishu_auth
 
@@ -745,6 +768,7 @@ class FeishuAccessor(DataAccessor):
         feishu_config: Any = None,
         feishu_recursive: bool = False,
         lark_file: Optional[Dict[str, str]] = None,
+        feishu_app_id: Optional[str] = None,
     ) -> FeishuSourcePreflight:
         """Resolve lightweight source identity and root permission before enqueueing."""
         source_str = str(source)
@@ -758,6 +782,10 @@ class FeishuAccessor(DataAccessor):
             source_str,
             config=feishu_config,
             tenant_access_token=auth.get("tenant_access_token"),
+            auth_options={
+                "feishu_app_id": feishu_app_id,
+                "feishu_access_token": auth.get("user_access_token"),
+            },
         )
         return await asyncio.to_thread(
             worker._preflight_source_sync,
