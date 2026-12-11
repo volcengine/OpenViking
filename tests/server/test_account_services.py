@@ -874,3 +874,36 @@ async def test_file_concurrent_batch_group_removals_preserve_all_updates(monkeyp
     finally:
         await peer.close()
         await store.close()
+
+
+async def test_add_group_members_rejects_user_with_deletion_in_progress():
+    fs = SimpleNamespace(agfs=InMemoryAGFS())
+    manager = build_api_key_manager("root", fs)
+    await manager.load()
+    try:
+        await manager.create_account("acme", "alice")
+        await manager.register_user("acme", "bob")
+        await manager.create_group("acme", "engineering")
+
+        await manager.begin_deletion(
+            "acme",
+            "bob",
+            task_id="delete-bob",
+            owner_account_id="acme",
+            owner_user_id="alice",
+        )
+
+        # MySQL's add_group_members refuses via _require_active, and the
+        # sibling FileStore user mutators refuse too; this path must not
+        # be the exception that keeps granting
+        # memberships to a user whose deletion is already in progress.
+        with pytest.raises(FailedPreconditionError, match="User deletion is in progress"):
+            await manager.add_group_members("acme", "engineering", ["bob"])
+
+        assert await manager.get_group_members("acme", "engineering") == []
+
+        # Non-deleting users are unaffected.
+        await manager.add_group_members("acme", "engineering", ["alice"])
+        assert await manager.get_user_group_ids("acme", "alice") == ("engineering",)
+    finally:
+        await manager.close()
