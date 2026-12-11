@@ -39,8 +39,8 @@ export function readTasks(agent, { limit = 60 } = {}) {
       const parsed = Number.parseInt(value ?? '', 10);
       return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
     };
-    const slotLimit = int(reader.setting('worker_slots'), WORKER_SLOTS);
-    const reservedLimit = int(reader.setting('worker_reserved_slots'), RESERVED_SLOTS);
+    const slotLimit = int(reader.setting('worker_slots'), agent.workerSlots ?? WORKER_SLOTS);
+    const reservedLimit = int(reader.setting('worker_reserved_slots'), agent.workerReservedSlots ?? RESERVED_SLOTS);
     if (!reader.has('tasks')) {
       return {
         enabled,

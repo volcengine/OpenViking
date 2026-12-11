@@ -50,10 +50,21 @@ export function listInstances(env = process.env) {
     privacyConsent: agent.privacyConsent ?? null,
     isDefault: agent.id === deployment.defaultInstance,
     timerStorage: env.OV_SUPERAGENT_TIMER_STORAGE ?? deployment.env.OV_SUPERAGENT_TIMER_STORAGE ?? 'ov',
+    // The counts a daemon starts with (config.mjs reads the same keys), for
+    // instances that have no slot override of their own.
+    workerSlots: slotCount(env.OV_SUPERAGENT_WORKER_SLOTS ?? deployment.env.OV_SUPERAGENT_WORKER_SLOTS, 3, 1),
+    workerReservedSlots: slotCount(env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS ?? deployment.env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS, 1, 0),
     // Where the runtimes keep worker sessions, as the daemon sees it.
     sessionEnv: Object.fromEntries(['HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TRAE_HOME', 'QODERCN_CONFIG_DIR', 'QODER_CONFIG_DIR', 'OV_SUPERAGENT_QODER_SITE']
       .map((key) => [key, env[key] ?? deployment.env[key]]).filter(([, value]) => typeof value === 'string')),
   }));
+}
+
+// An instance's worker slot count from the deployment environment: a whole
+// number in range, else the daemon's default.
+function slotCount(value, fallback, min) {
+  const parsed = Number.parseInt(value ?? '', 10);
+  return Number.isInteger(parsed) && parsed >= min && parsed <= 64 ? parsed : fallback;
 }
 
 // What the API says about an instance: no paths, ports or profiles.

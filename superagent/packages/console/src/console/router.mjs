@@ -3,7 +3,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { CONSOLE_ROUTER_HEADER, CONSOLE_ROUTER_PATH, CONSOLE_ROUTER_TOKEN } from '../../../daemon/src/console-router.mjs';
+import { CONSOLE_ROUTER_HEADER, CONSOLE_ROUTER_PATH, CONSOLE_ROUTER_TOKEN, CONSOLE_WORKER_SLOTS_PATH } from '../../../daemon/src/console-router.mjs';
 import { ServiceError } from './service.mjs';
 
 async function callDaemonConsole(agent, fetchImpl, routePath, body, { timeoutMs, unavailableCode }) {
@@ -39,6 +39,22 @@ export async function callRouter(agent, fetchImpl, body) {
 
 export async function stopTask(agent, fetchImpl, taskId, body = {}) {
   return callDaemonConsole(agent, fetchImpl, `/api/console/tasks/${taskId}/stop`, body, {
+    timeoutMs: 15_000,
+    unavailableCode: 'router_unavailable',
+  });
+}
+
+// The worker slots in force now (the instance's own override, else its configured counts).
+export async function readWorkerSlots(agent, fetchImpl) {
+  return callDaemonConsole(agent, fetchImpl, CONSOLE_WORKER_SLOTS_PATH, undefined, {
+    timeoutMs: 15_000,
+    unavailableCode: 'router_unavailable',
+  });
+}
+
+// Sets both slot counts, or with { default: true } drops the instance's override.
+export async function updateWorkerSlots(agent, fetchImpl, body) {
+  return callDaemonConsole(agent, fetchImpl, CONSOLE_WORKER_SLOTS_PATH, body, {
     timeoutMs: 15_000,
     unavailableCode: 'router_unavailable',
   });

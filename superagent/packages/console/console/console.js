@@ -1323,6 +1323,13 @@ const ROUTER_SETTING_ERRORS = localized(() => ({
   busy: t("有实例操作正在运行，请稍后重试。"),
 }));
 
+const WORKER_SLOT_ERRORS = localized(() => ({
+  api_key_required: t("配置管理台 API Key 后才能修改。"),
+  workers_disabled: t("这个实例没有启用 Workers 调度。"),
+  router_unavailable: t("当前实例尚未提供 Worker 槽位控制。请确认实例已启动并已升级。"),
+  invalid_slots: t("槽位数要是 1 到 64 的整数，跟进预留要是 0 到 64 的整数。"),
+}));
+
 // Short lists use the setup wizard's radio cards. Longer catalogues share the
 // console picker's trigger and menu styling and keep the selection in the form.
 function routerChoiceField(label, options, initial, onChange, note = '') {
@@ -1656,8 +1663,8 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
 async function renderSettings(seq) {
   // The page reads three views; one failing leaves its card saying so.
   const client = api();
-  const [settings, status, ov] = await Promise.allSettled([
-    client.runtime(), client.status(), client.openviking()]);
+  const [settings, status, ov, workerSlots] = await Promise.allSettled([
+    client.runtime(), client.status(), client.openviking(), client.workerSlots()]);
   if (seq !== state.seq) return;
   if (settings.status === 'rejected') {
     show(pageHead(t("实例设置"), [], h('a', { class: 'btn', href: '#/setup' }, t("修改实例"))),
@@ -1669,6 +1676,11 @@ async function renderSettings(seq) {
   if (statusData?.tasks) updateWaitingBadge(statusData.tasks.waiting);
   const initialRouter = statusData?.router ?? data.router;
   const workerBase = statusData?.worker ?? data.worker;
+  // The daemon knows the counts in force (an instance's own override, else its
+  // configured ones); the status view alone cannot see the configured ones.
+  let slotControl = workerSlots.status === 'fulfilled' ? workerSlots.value : null;
+  let latestRouterState = initialRouter;
+  let latestMode = data.scheduler;
   const basics = data.basics;
   const unread = h('span', { class: 'muted' }, t("暂无数据"));
   const connectorById = new Map((statusData?.connectors ?? []).map((item) => [item.id, item]));
@@ -1713,6 +1725,8 @@ async function renderSettings(seq) {
     };
   }
   function syncRelated(routerState, mode) {
+    latestRouterState = routerState;
+    latestMode = mode;
     const runtimeId = routerState.runtime;
     runtimeList.replaceChildren(...data.runtimes.map((runtime) => h('div', { class: `item ${runtime.id === runtimeId ? 'current' : ''}`.trim() },
       logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
@@ -1734,10 +1748,79 @@ async function renderSettings(seq) {
     }
     workerFollowChip.hidden = !worker.followsRouter;
     workerBody.className = 'worker-settings';
+    const slotsShown = slotControl?.slots ?? worker.slots;
+    const reservedShown = slotControl?.reservedSlots ?? worker.reservedSlots;
     workerBody.replaceChildren(
       h('div', { class: 'worker-cell' }, h('span', {}, 'Runtime'), h('span', { class: 'chip' }, runtimeLabel(worker.runtime))),
       h('div', { class: 'worker-cell' }, h('span', {}, t("模型")), h('span', {}, worker.model || worker.resolvedModel ? h('span', { class: 'mono' }, worker.model || worker.resolvedModel) : t("CLI 默认"))),
-      h('div', { class: 'worker-cell' }, h('span', {}, t("推理档位")), effortInline(worker, t("CLI 默认"))));
+      h('div', { class: 'worker-cell' }, h('span', {}, t("推理档位")), effortInline(worker, t("CLI 默认"))),
+      h('div', { class: 'worker-cell worker-slots-cell' },
+        h('span', {}, t("并发槽位")),
+        h('span', { class: 'inline-value' },
+          h('span', {}, t("常规 {0} · 跟进预留 {1}", slotsShown, reservedShown)),
+          slotControl?.writable
+            ? h('button', { class: 'btn small', type: 'button', onclick: (event) => openWorkerSlots(event.currentTarget) }, t("修改"))
+            : slotControl ? h('span', { class: 'chip' }, t("只读")) : null)));
+  }
+
+  // The drawer edits both counts at once: they are one setting, and a half-written
+  // pair would mix two configurations.
+  function openWorkerSlots(trigger) {
+    if (!slotControl) return;
+    const slotsInput = h('input', { class: 'setup-input', type: 'number', min: '1', max: '64', step: '1',
+      value: String(slotControl.slots), required: true, inputmode: 'numeric' });
+    const reservedInput = h('input', { class: 'setup-input', type: 'number', min: '0', max: '64', step: '1',
+      value: String(slotControl.reservedSlots), required: true, inputmode: 'numeric' });
+    const feedback = h('p', { class: 'router-change-feedback', role: 'status' });
+    const submit = h('button', { class: 'btn primary', type: 'submit' }, t("应用"));
+    const reset = h('button', { class: 'btn', type: 'button', hidden: !slotControl.custom,
+      onclick: () => void send({ default: true }) }, t("恢复实例默认"));
+    const form = h('form', { class: 'section router-change', onsubmit: (event) => {
+      event.preventDefault();
+      const slots = Number(slotsInput.value);
+      const reservedSlots = Number(reservedInput.value);
+      const whole = (value, min) => Number.isInteger(value) && value >= min && value <= 64;
+      if (!whole(slots, 1) || !whole(reservedSlots, 0)) {
+        feedback.className = 'router-change-feedback bad';
+        feedback.textContent = WORKER_SLOT_ERRORS.invalid_slots;
+        return;
+      }
+      void send({ slots, reservedSlots });
+    } },
+      h('label', { class: 'worker-slots-field' }, h('span', {}, t("常规槽位")), slotsInput,
+        h('span', { class: 'muted' }, t("同时运行的 worker 轮次，1–64。"))),
+      h('label', { class: 'worker-slots-field' }, h('span', {}, t("跟进预留")), reservedInput,
+        h('span', { class: 'muted' }, t("只给跟进任务的额外槽位，0–64。"))),
+      h('p', { class: 'muted router-change-hint' }, t("调高后会立刻放行排队任务，调低不会打断正在跑的轮次。")),
+      h('div', { class: 'router-change-actions' }, submit, reset,
+        h('button', { class: 'btn', type: 'button', onclick: closeDrawer }, t("关闭"))),
+      feedback);
+    openDrawer(t("修改 Worker 并发槽位"), form, trigger, 'medium');
+
+    async function send(change) {
+      submit.disabled = true;
+      reset.disabled = true;
+      feedback.className = 'router-change-feedback';
+      feedback.textContent = t("正在应用…");
+      try {
+        const result = await client.updateWorkerSlots(change);
+        slotControl = { ...slotControl, slots: result.slots, reservedSlots: result.reservedSlots, custom: result.custom };
+        slotsInput.value = String(result.slots);
+        reservedInput.value = String(result.reservedSlots);
+        reset.hidden = !result.custom;
+        feedback.classList.add('ok');
+        feedback.textContent = change.default === true
+          ? t("已恢复实例默认：常规 {0}，跟进预留 {1}。", result.slots, result.reservedSlots)
+          : t("已保存：常规 {0}，跟进预留 {1}。", result.slots, result.reservedSlots);
+        syncRelated(latestRouterState, latestMode);
+      } catch (error) {
+        feedback.classList.add('bad');
+        feedback.textContent = WORKER_SLOT_ERRORS[error.code] ?? errorText(error);
+      } finally {
+        submit.disabled = false;
+        reset.disabled = false;
+      }
+    }
   }
 
   const otherChannels = data.connectors.filter((id) => id !== data.channel);

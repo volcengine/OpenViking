@@ -1224,6 +1224,81 @@ test('console router controls use the instance daemon, reject stale edits, and g
   });
 });
 
+test('console worker slot controls read and write the instance counts and gate writes', async () => {
+  const apiKey = 'console-test-key';
+  await withConsole(async ({ get, post, manifest, dataDir }) => {
+    const logger = { warn() {}, error() {} };
+    const config = { dataDir, host: '127.0.0.1', port: 0, scheduler: 'workers', workerSlots: 3, workerReservedSlots: 1 };
+    const store = new Map();
+    let pumped = 0;
+    const number = (key, fallback) => {
+      const value = Number.parseInt(store.get(`worker_${key}`) ?? '', 10);
+      return Number.isInteger(value) ? value : fallback;
+    };
+    const workers = {
+      limits(fallback) { return { slots: number('slots', fallback.slots), reservedSlots: number('reserved_slots', fallback.reservedSlots) }; },
+      read: (key) => store.get(`worker_${key}`) ?? '',
+      setSlots(slots, reservedSlots) {
+        if (!Number.isInteger(slots) || slots < 1 || slots > 64 || !Number.isInteger(reservedSlots) || reservedSlots < 0 || reservedSlots > 64) {
+          return { ok: false };
+        }
+        store.set('worker_slots', String(slots));
+        store.set('worker_reserved_slots', String(reservedSlots));
+        return { ok: true };
+      },
+      clearSlots() { store.clear(); },
+    };
+    const daemon = await startHttpApi({
+      config, logger, store: {}, consoleRouter: createConsoleRouter({
+        config, runtime: { snapshot: async () => ({ runtime: 'codex', model: 'example', effort: '', revision: 0, models: [] }) },
+        logger, ready: () => true, available: () => ({}), workers, tasks: { pump: () => { pumped++; } },
+      }),
+    });
+    try {
+      const { port } = daemon.address();
+      const manifestValue = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      manifestValue.agents[0].port = port;
+      fs.writeFileSync(manifest, JSON.stringify(manifestValue));
+      const base = '/api/instances/alpha/workers/slots';
+      const headers = { authorization: `Bearer ${apiKey}` };
+      assert.deepEqual((await get(base, headers)).body,
+        { writable: true, slots: 3, reservedSlots: 1, defaults: { slots: 3, reservedSlots: 1 }, custom: false });
+      assert.equal((await post(base, { slots: 0, reservedSlots: 0 })).status, 400);
+      assert.equal((await post(base, { slots: 6 })).status, 400);
+      assert.deepEqual((await post(base, { slots: 6, reservedSlots: 2 })).body,
+        { ok: true, slots: 6, reservedSlots: 2, defaults: { slots: 3, reservedSlots: 1 }, custom: true });
+      assert.equal(pumped, 1);
+      assert.equal((await get(base, headers)).body.slots, 6);
+      const restored = (await post(base, { default: true })).body;
+      assert.deepEqual(restored, { ok: true, slots: 3, reservedSlots: 1, defaults: { slots: 3, reservedSlots: 1 }, custom: false });
+      assert.equal(pumped, 2);
+    } finally {
+      await new Promise((resolve) => daemon.close(resolve));
+    }
+  }, { apiKey });
+
+  // Without a console API key the counts are readable, but a change is refused.
+  await withConsole(async ({ post }) => {
+    const base = '/api/instances/alpha/workers/slots';
+    assert.equal((await post(base, { slots: 4, reservedSlots: 1 })).status, 403);
+  });
+});
+
+test('console reads the configured worker slot counts when an instance has no override', async () => {
+  await withConsole(async ({ get, manifest }) => {
+    const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    config.env.OV_SUPERAGENT_WORKER_SLOTS = '8';
+    config.env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS = '2';
+    fs.writeFileSync(manifest, JSON.stringify(config));
+    const { body: status } = await get('/api/instances/alpha/status');
+    assert.deepEqual(status.tasks.slots, { used: 1, of: 8, reserved: 0, reservedOf: 2 });
+    assert.equal(status.worker.slots, 8);
+    assert.equal(status.worker.reservedSlots, 2);
+    const { body: tasks } = await get('/api/instances/alpha/tasks');
+    assert.equal(tasks.slots.of, 8);
+  });
+});
+
 test('scheduler edits reserve the restart job and compare the latest manifest setting', async () => {
   let busy = true;
   const jobs = {

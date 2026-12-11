@@ -23,7 +23,7 @@ import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
 import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking, readInputMemoryDetail } from './openviking.mjs';
-import { callRouter, stopTask } from './router.mjs';
+import { callRouter, readWorkerSlots, stopTask, updateWorkerSlots } from './router.mjs';
 import { readReviewCase, readReviewFlow, readReviewInbox } from './review-cases.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
@@ -146,6 +146,7 @@ const ROUTES = [
 // POST /api/instances/:id/service/start|stop|restart|upgrade starts the job and
 // answers { job }; upgrade with { all: true } upgrades every instance.
 const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
+const WORKER_SLOTS = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/workers\/slots$/;
 const TASK_STOP = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/tasks\/(t\d{1,6})\/stop$/;
 const SERVICE_ACTION = new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/service/(${SERVICE_ACTIONS.join('|')})$`);
 const CHANNEL_WRITE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/channels(?:\/(catalog|flows)(?:\/([0-9a-f]{16})(?:\/(input|cancel))?)?)?$/;
@@ -259,6 +260,15 @@ export function createConsoleApi({
       if (scheduler) return service.changeScheduler(agent, body);
       if (jobs?.busy?.()) throw new ApiError(409, 'busy');
       return callRouter(agent, fetchImpl, body);
+    }
+    const [, slotsTarget] = WORKER_SLOTS.exec(url.pathname) ?? [];
+    if (slotsTarget) {
+      const agent = found(listInstances(env).find((item) => item.id === slotsTarget), 'instance_not_found');
+      if (method === 'GET') return { writable, ...(await readWorkerSlots(agent, fetchImpl)) };
+      if (method !== 'POST') throw new ApiError(404, 'not_found');
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
+      return updateWorkerSlots(agent, fetchImpl, body);
     }
     const [, taskTarget, taskId] = (method === 'POST' && TASK_STOP.exec(url.pathname)) || [];
     if (taskId) {

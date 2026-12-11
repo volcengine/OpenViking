@@ -1122,6 +1122,11 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   .worker-settings { grid-template-columns: 1fr; }
   .worker-settings .worker-cell + .worker-cell { border-left: 0; border-top: 1px solid var(--line); }
 }
+/* Both counts sit on one row under the worker settings, spanning the grid. */
+.worker-settings .worker-cell.worker-slots-cell { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); }
+.worker-slots-field { display: grid; gap: 6px; }
+.worker-slots-field > span:first-child { font-weight: 500; }
+.worker-slots-field .muted { font-size: 12px; }
 
 /* Review evidence */
 .trace-browser-body { display: grid; gap: 16px; }
