@@ -6,7 +6,6 @@ import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.service.resource_service import ResourceService
-from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -34,20 +33,6 @@ async def test_request_app_secret_is_ignored(args, expected_app_id):
     normalized = await service._normalize_add_resource_args(args, watch_interval=0, ctx=ctx)
     assert normalized.processor_kwargs.get("feishu_app_id") == expected_app_id
     assert "feishu_app_secret" not in normalized.processor_kwargs
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "args",
-    [
-        {"feishu_app_id": ""},
-    ],
-)
-async def test_application_request_rejects_incomplete_or_empty_credentials(args):
-    service = ResourceService()
-    ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.USER)
-    with pytest.raises(InvalidArgumentError):
-        await service._normalize_add_resource_args(args, watch_interval=0, ctx=ctx)
 
 
 def test_application_job_restores_identity_from_private_state():

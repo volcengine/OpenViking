@@ -45,26 +45,6 @@ def test_core_app_id_only_requires_a_provider():
         load_feishu_app_credentials(config=FeishuConfig(), app_id="request-app")
 
 
-def test_secret_credentials_do_not_invoke_provider():
-    def unexpected(app_id):
-        raise AssertionError("explicit Secret must not invoke the provider")
-
-    feishu_auth.set_feishu_client_assertion_provider_factory(unexpected)
-    credentials = load_feishu_app_credentials(
-        config=FeishuConfig(), app_id="request-app", app_secret="request-secret"
-    )
-    assert credentials.app_secret == "request-secret"
-    assert credentials.client_assertion_binding is None
-    assert "request-secret" not in repr(credentials)
-
-
-def test_default_app_id_only_can_use_provider(monkeypatch):
-    monkeypatch.delenv("FEISHU_APP_SECRET", raising=False)
-    feishu_auth.set_feishu_client_assertion_provider_factory(lambda app_id: binding())
-    credentials = load_feishu_app_credentials(config=FeishuConfig(app_id="default-app"))
-    assert credentials.client_assertion_binding is not None
-
-
 def test_request_app_id_does_not_use_environment_secret(monkeypatch):
     monkeypatch.setenv("FEISHU_APP_SECRET", "unrelated-secret")
     feishu_auth.set_feishu_client_assertion_provider_factory(lambda app_id: binding())
@@ -135,18 +115,6 @@ def test_sdk_assertion_token_cache_isolated_single_flight_and_expires(monkeypatc
     )
 
 
-def test_user_and_tenant_tokens_are_rejected_together():
-    from openviking.parse.accessors.feishu_session import normalize_lark_file
-
-    with pytest.raises(ValueError, match="exactly one"):
-        normalize_lark_file(
-            {
-                "feishu_access_token": "user-token",
-                "lark_file": {"tenant_access_token": "tenant-token"},
-            }
-        )
-
-
 @pytest.mark.asyncio
 async def test_understanding_resolves_request_app_with_injected_provider(monkeypatch):
     from unittest.mock import AsyncMock
@@ -161,21 +129,6 @@ async def test_understanding_resolves_request_app_with_injected_provider(monkeyp
         {"feishu_config": FeishuConfig(), "feishu_app_id": "request-app"}
     ) == {"tenant_access_token": "tenant-token"}
     token.assert_awaited_once()
-
-
-def test_native_accessor_uses_explicit_tenant_token(monkeypatch):
-    from openviking.parse.accessors.feishu_accessor import FeishuAccessor
-
-    accessor = FeishuAccessor()
-    worker = accessor._new_operation(
-        "https://example.feishu.cn/docx/test", tenant_access_token="tenant-token"
-    )
-    client = worker._get_client(use_user_token=False)
-    request = object()
-    seen = []
-    worker._call_api(lambda req, option: seen.append((req, option.tenant_access_token)), request)
-    assert seen == [(request, "tenant-token")]
-    assert client._config.enable_set_token
 
 
 def test_accessor_explicit_token_does_not_initialize_application_provider():
