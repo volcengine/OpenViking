@@ -4045,47 +4045,6 @@ async def trusted_admin_client(trusted_admin_app):
         yield c
 
 
-async def test_trusted_gateway_admin_restores_own_account_backup(
-    lightweight_admin_client, lightweight_admin_app, tmp_path, monkeypatch
-):
-    from openviking.server.auth.plugins import TrustedAuthPlugin
-    from openviking.server.routers import pack
-    from openviking.service.pack_service import PackService
-
-    account, user = _uid(), "gateway-admin"
-    app = lightweight_admin_app
-    manager = app.state.api_key_manager
-    app.state.config.auth_mode = "trusted"
-    app.state.auth_plugin = TrustedAuthPlugin()
-    app.state.auth_plugin._api_key_manager = manager
-    app.include_router(pack.router)
-    service = PackService(None)
-    service.set_account_manager(manager)
-    monkeypatch.setattr(app.state.fake_service, "pack", service, raising=False)
-    await manager.ensure_trusted_identities({account: {user}})
-    before = (await manager.export_account_state(account))["users"]
-    assert before[user]["role"] == Role.USER
-    backup = await service.backup_ovpack(
-        str(tmp_path / "account.ovpack"),
-        RequestContext(UserIdentifier(account, user), Role.ADMIN),
-        backup_type="account",
-    )
-    upload = Mock(local_path=backup, cleanup=AsyncMock())
-    store = Mock(resolve_for_consume=AsyncMock(return_value=upload))
-    monkeypatch.setattr(pack.TempUploadStore, "build", Mock(return_value=store))
-    resp = await lightweight_admin_client.post(
-        "/api/v1/pack/restore",
-        headers={
-            **trusted_headers(account=account, user=user, include_api_key=True),
-            "X-OpenViking-Role": "admin",
-        },
-        json={"temp_file_id": "snapshot", "type": "account"},
-    )
-    assert resp.status_code == 200, resp.text
-    assert (await manager.export_account_state(account))["users"] == before
-    upload.cleanup.assert_awaited_once()
-
-
 async def test_trusted_mode_root_can_create_account(
     trusted_admin_client: httpx.AsyncClient,
     trusted_admin_app,

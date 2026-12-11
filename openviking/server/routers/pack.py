@@ -53,7 +53,7 @@ class BackupRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    include_vectors: bool = False
+    include_vectors: Optional[bool] = False
     wait: bool = True
     max_part_size: Optional[int] = None
     type: Literal["data", "account", "full"] = "data"
@@ -318,6 +318,7 @@ async def restore_ovpack(
     """Restore single backup .ovpack file or multi-part backup OVPack bundle."""
     service = get_service()
     is_bundle = _validate_pack_upload_input(body)
+    # Keep explicit null options non-None so inferred account packages reject them too.
     options = {
         name: normalize(getattr(body, name))
         for name, normalize in (
