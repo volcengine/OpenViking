@@ -50,7 +50,7 @@
 - [ ] My code follows the project's coding style
 - [ ] I have performed a self-review of my code
 - [ ] I have commented my code, particularly in hard-to-understand areas
-- [ ] I have made corresponding changes to the documentation
+- [ ] I have made corresponding changes to the documentation (see `docs/CONTRIBUTING.md`)
 - [ ] My changes generate no new warnings
 - [ ] Any dependent changes have been merged and published
 

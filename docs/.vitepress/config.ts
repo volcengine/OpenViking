@@ -56,7 +56,7 @@ function collectAllMdFiles(
 
   function walk(dir: string) {
     for (const entry of fs.readdirSync(dir)) {
-      if (ignored.has(entry) || (dir === srcDir && ['repository', 'review', 'images'].includes(entry))) continue
+      if (ignored.has(entry) || (dir === srcDir && ['repository', 'review', 'images', 'CONTRIBUTING.md'].includes(entry))) continue
       const abs = path.join(dir, entry)
       const stat = fs.statSync(abs)
       if (stat.isDirectory()) {
@@ -135,13 +135,13 @@ function buildLlmsTxt(siteConfig: any) {
 
   const allFiles = collectAllMdFiles(srcDir)
   const files = documentationSections('en').flatMap(section =>
-    section.groups.flatMap(group => group.pages.filter(page => !page.reference).map(page => ({
+    section.groups.flatMap(group => group.pages.map(page => ({
       relativePath: `en/${page.path}.md`, absPath: path.join(srcDir, `en/${page.path}.md`)
     })))
   )
   const sections = new Map<string, { title: string; url: string }[]>()
   for (const section of documentationSections('en')) {
-    sections.set(section.en, section.groups.flatMap(group => group.pages.filter(page => !page.reference).map(page => ({
+    sections.set(section.en, section.groups.flatMap(group => group.pages.map(page => ({
       title: `${group.en} — ${docPageTitle('en', page.path)}`, url: `${siteUrl}${base}/en/${page.path}`
     }))))
   }
@@ -193,6 +193,51 @@ function buildLlmsTxt(siteConfig: any) {
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function buildRedirects(siteConfig: any) {
+  const redirectsPath = path.join(siteConfig.srcDir, 'redirects.json')
+  if (!fs.existsSync(redirectsPath)) return
+  const redirects = JSON.parse(fs.readFileSync(redirectsPath, 'utf-8')) as Record<string, string>
+  const siteUrl = (process.env.DOCS_SITE_URL || '').replace(/\/$/, '')
+  const base = (siteConfig.site.base || '/').replace(/\/$/, '')
+  const srcDir = siteConfig.srcDir
+  const outDir = siteConfig.outDir
+
+  for (const [fromPath, toSpec] of Object.entries(redirects)) {
+    const hashIndex = toSpec.indexOf('#')
+    const toPath = hashIndex >= 0 ? toSpec.slice(0, hashIndex) : toSpec
+    const toHash = hashIndex >= 0 ? toSpec.slice(hashIndex) : ''
+    const englishTarget = path.join(srcDir, `en/${toPath}.md`)
+    const englishContent = fs.existsSync(englishTarget)
+      ? fs.readFileSync(englishTarget, 'utf-8')
+      : null
+
+    for (const locale of ['en', 'zh'] as const) {
+      const targetHref = `${base}/${locale}/${toPath}${toHash}`
+      const canonical = `${siteUrl}${base}/${locale}/${toPath}`
+      const html = `<!doctype html><html lang="${locale === 'zh' ? 'zh-CN' : 'en-US'}"><head><meta charset="utf-8"><title>Redirecting…</title><link rel="canonical" href="${canonical}"><meta http-equiv="refresh" content="0;url=${targetHref}"><script>location.replace(${JSON.stringify(`${base}/${locale}/${toPath}`)} + location.search + (location.hash || ${JSON.stringify(toHash)}))</script></head><body><p>Redirecting to <a href="${targetHref}">${targetHref}</a>…</p></body></html>\n`
+
+      const htmlFile = path.join(outDir, locale, `${fromPath}.html`)
+      const dirIndex = path.join(outDir, locale, fromPath, 'index.html')
+      if (!fs.existsSync(htmlFile)) {
+        fs.mkdirSync(path.dirname(htmlFile), { recursive: true })
+        fs.writeFileSync(htmlFile, html, 'utf-8')
+      }
+      if (!fs.existsSync(dirIndex)) {
+        fs.mkdirSync(path.dirname(dirIndex), { recursive: true })
+        fs.writeFileSync(dirIndex, html, 'utf-8')
+      }
+      if (englishContent) {
+        const llmsFile = path.join(outDir, locale, fromPath, 'llms.txt')
+        if (!fs.existsSync(llmsFile)) {
+          fs.mkdirSync(path.dirname(llmsFile), { recursive: true })
+          fs.writeFileSync(llmsFile, englishContent, 'utf-8')
+        }
+      }
+    }
+  }
+}
+
 export default defineConfig({
   base,
   title: 'OpenViking',
@@ -201,9 +246,9 @@ export default defineConfig({
   lastUpdated: true,
   sitemap: { hostname: siteRoot },
   markdown: { config: md => md.use(taskLists, { label: true }) },
-  // Repository guides are read on GitHub; review notes are local artifacts.
+  // Repository guides and contributor guidelines are read on GitHub; review notes are local artifacts.
   // images/ is the public asset directory, including raw Markdown consumed by other apps.
-  srcExclude: ['repository/**', 'review/**', 'images/**'],
+  srcExclude: ['repository/**', 'review/**', 'images/**', 'CONTRIBUTING.md'],
   head: [
     ['link', { rel: 'icon', type: 'image/x-icon', href: `${base}favicon.ico` }],
     ['link', { rel: 'icon', type: 'image/png', sizes: '32x32', href: `${base}favicon-32.png` }],
@@ -245,6 +290,7 @@ gtag('config', '${gaMeasurementId}', { linker: { domains: ['openviking.ai', 'doc
   buildEnd(siteConfig) {
     buildLlmsTxt(siteConfig)
     buildDocsSearchIndex(siteConfig)
+    buildRedirects(siteConfig)
   },
   vite: {
     resolve: {
@@ -292,7 +338,7 @@ gtag('config', '${gaMeasurementId}', { linker: { domains: ['openviking.ai', 'doc
       { icon: 'github', link: githubRepositoryUrl }
     ],
     footer: {
-      message: `Open source under the AGPL-3.0 License. <a href="${base}font-licenses.html" target="_self">Font licenses</a>`,
+      message: `Open source under the AGPL-3.0 License. <a href="${base}en/about-us" target="_self">About Us</a> · <a href="https://github.com/${repo}/releases" target="_blank" rel="noreferrer">Releases</a> · <a href="${base}font-licenses.html" target="_self">Font licenses</a>`,
       copyright: 'Copyright OpenViking contributors'
     }
   },
@@ -331,7 +377,11 @@ gtag('config', '${gaMeasurementId}', { linker: { domains: ['openviking.ai', 'doc
         darkModeSwitchLabel: '外观',
         sidebarMenuLabel: '菜单',
         returnToTopLabel: '返回顶部',
-        langMenuLabel: '切换语言'
+        langMenuLabel: '切换语言',
+        footer: {
+          message: `基于 AGPL-3.0 协议开源。<a href="${base}zh/about-us" target="_self">关于我们</a> · <a href="https://github.com/${repo}/releases" target="_blank" rel="noreferrer">发布日志</a> · <a href="${base}font-licenses.html" target="_self">字体许可</a>`,
+          copyright: 'Copyright OpenViking contributors'
+        }
       }
     }
   }

@@ -6,15 +6,15 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const routerDir = path.join(repoRoot, 'openviking/server/routers')
 const locales = ['zh', 'en']
 const allApiDocs = locales.flatMap((locale) =>
-  fs.readdirSync(path.join(repoRoot, 'docs', locale, 'api'))
+  fs.readdirSync(path.join(repoRoot, 'docs', locale, 'reference', 'api'))
     .filter((file) => file.endsWith('.md'))
-    .map((file) => path.join(repoRoot, 'docs', locale, 'api', file))
+    .map((file) => path.join(repoRoot, 'docs', locale, 'reference', 'api', file))
 )
 const apiDocs = allApiDocs.filter(
-  (file) => !path.basename(file).startsWith('01-') && !path.basename(file).startsWith('99-')
+  (file) => path.basename(file) !== 'overview.md'
 )
 const overviewDocs = locales.map((locale) =>
-  path.join(repoRoot, 'docs', locale, 'api', '01-overview.md')
+  path.join(repoRoot, 'docs', locale, 'reference', 'api', 'overview.md')
 )
 const httpMethods = 'GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|PROPFIND|MKCOL|MOVE'
 
@@ -419,15 +419,15 @@ for (const locale of locales) {
   const details = detailCoverage.get(locale)
   for (const route of routes.keys()) {
     if (!routeIsCovered(route, overview)) {
-      errors.push(`docs/${locale}/api/01-overview.md: mounted route missing from overview: ${route}`)
+      errors.push(`docs/${locale}/reference/api/overview.md: mounted route missing from overview: ${route}`)
     }
     if (!routeIsCovered(route, details)) {
-      errors.push(`docs/${locale}/api: mounted route has no detailed HTTP reference: ${route}`)
+      errors.push(`docs/${locale}/reference/api: mounted route has no detailed HTTP reference: ${route}`)
     }
   }
   for (const route of overview) {
     if (!routeIsCovered(route, details)) {
-      errors.push(`docs/${locale}/api: overview route has no detailed HTTP reference: ${route}`)
+      errors.push(`docs/${locale}/reference/api: overview route has no detailed HTTP reference: ${route}`)
     }
   }
 }

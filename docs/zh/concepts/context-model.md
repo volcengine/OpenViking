@@ -1,0 +1,162 @@
+---
+description: 理解 OpenViking 的四类上下文（资源、记忆、技能、规则）与 L0/L1/L2 渐进式分层加载模型。
+---
+
+# 上下文模型
+
+OpenViking 从两个正交维度刻画 Agent 上下文：**上下文类型**（存什么知识、由谁维护、如何演进）与**上下文层级**（在不同阶段加载多少信息量）。
+
+## 上下文类型
+
+| 类型 | 用途 | 生命周期 | 维护方式 |
+| --- | --- | --- | --- |
+| **资料（Resource）** | 外部参考知识与客观资料 | 保留至显式更新或删除 | 用户导入或 Watch 定时同步 |
+| **记忆（Memory）** | 用户偏好、事实与任务经验 | 长期，动态演进 | 从会话提取或主动记录 |
+| **技能（Skill）** | 可复用的任务流程与配套文件 | 长期，可维护更新 | 用户或系统安装 |
+| **规则（Rule，Beta）** | 持久、可执行的强约束 | `active` / `paused` / `archived` | 主动编译，按任务召回 |
+
+### Resource（资料）
+
+资料承载外部知识——API 文档、产品手册、技术规范、论文与代码仓库，按项目或主题以目录树形式存放在共享区 `viking://resources/` 或私有区 `viking://~/resources/`，通过重新导入或 Watch 同步更新（见[资料管理](../guides/features/resources.md)）。
+
+### Memory（记忆）
+
+记忆保存 Agent 在交互和任务执行中沉淀的持久化知识，存放在当前用户命名空间（`viking://~/memories/...`）或指定 Peer 命名空间（`viking://user/{user_id}/peers/{peer_id}/memories/...`），不使用独立的 `viking://agent/memories` 目录。
+
+| 内置类型 | 默认路径 | 说明 |
+| --- | --- | --- |
+| **profile** | `~/memories/profile.md` | 用户基础画像信息 |
+| **preferences** | `~/memories/preferences/` | 按主题组织的用户偏好 |
+| **entities** | `~/memories/entities/` | 人物、项目、组织等实体知识 |
+| **events** | `~/memories/events/` | 决策、里程碑等事件记录 |
+| **cases** | `~/memories/cases/` | 用于训练与评估的任务案例 |
+| **trajectories** | `~/memories/trajectories/` | 可复用的任务执行轨迹 |
+| **experiences** | `~/memories/experiences/` | 从执行结果提炼的可复用经验 |
+
+记忆模型的重要边界：
+
+- **模板可扩展**：应用可通过自定义模板扩展或调整内置记忆类型（见[会话与记忆](sessions-and-memory.md)）。
+- **已禁用的 Schema 类型**：Schema 定义的 `memories/tools/` 与 `memories/skills/` 类型已禁用，但这不影响存放在 `viking://~/skills/` 和 `viking://agent/skills/` 下的独立 Skill。
+- **静态指令 `soul.md`**：`memories/soul.md` 保存静态 Agent 指令，在创建用户工作区时按原 Soul 默认正文初始化（已有用户若缺失则在初始化或下次 Self 记忆提交时补齐）。它可通过文件 API 编辑，但绝不参与会话提交的自动提取或合并；已有 `soul.md` 与 `identity.md` 均保持原样。
+
+### Skill（技能 / `AgentDefinedContextType`）
+
+技能由 `SKILL.md` 及可选脚本/附件组成，描述一类工作的步骤与约束。Agent 按需检索并读取技能后，用自身工具执行任务；执行经验单独沉淀为记忆。
+
+- **个人默认路径**：`viking://~/skills/{skill-name}/`
+- **账号共享路径**：`viking://agent/skills/{skill-name}/`（需具备写入权限）
+- **子类型**：`agent/skills/` 存放工作流定义，`agent/tools/` 存放共享 MCP 工具定义。
+
+把 `SKILL.md` 当作普通资料上传到 `viking://resources/` 并不会注册为技能，需使用 Skill API 或 `ov skills add`（见[技能管理](../guides/features/skills.md)）。
+
+### Rule（规则，Beta）
+
+规则是从制度或规范中显式编译出的强约束，包含义务、禁止项与例外。OpenViking 按当前任务召回适用规则，由 Agent 结合任务证据核验并调整行动（见[规则指南](../guides/features/rules.md)）。
+
+### 统一检索范围
+
+单次检索可同时召回资料、记忆与技能。默认检索范围覆盖当前用户空间与账号共享资源；如需同时召回共享技能，需在目标范围中显式加入 `viking://agent/skills`。
+
+## 上下文层级（L0 / L1 / L2）
+
+为避免把整棵文档树直接塞入提示词窗口，OpenViking 将目录内容组织为三个递进层级：
+
+| 层级 | 名称 | 存储形式 | 默认正文预算 | 核心用途 |
+| --- | --- | --- | --- | --- |
+| **L0** | 摘要（Abstract） | 目录内 `.abstract.md` | 256 字符 | 向量检索与快速相关性过滤 |
+| **L1** | 概览（Overview） | 目录内 `.overview.md` | 4,000 字符 | Rerank 精排、目录导航与 L2 选读 |
+| **L2** | 详情（Detail） | 原始或解析后的文件与子目录 | 无统一上限 | 完整正文，按需加载 |
+
+### 核心结构约束
+
+- **目录级语义 Sidecar**：L0 和 L1 描述的是**目录**而非单个普通文件。普通文件摘要（包括图片、音频、视频生成的文本摘要）会聚合到所在目录的 L0/L1 中，系统不会为每个文件生成独立 L0/L1。
+- **允许单独存在**：虽然通常成对生成，但 L0 和 L1 允许独立存在。例如 `mkdir()` 会先创建 L0（未传 `description` 时使用目录名）。读取和向量重建只处理实际存在的层级。
+- **正文字符预算**：`semantic.abstract_max_chars`（默认 `256`）与 `semantic.overview_max_chars`（默认 `4000`）仅作用于生成的 Markdown 正文，不含 frontmatter 元数据。
+- **L2 形态**：L2 保存源文件或解析后的正文（例如 PDF 解析为 Markdown），不保证保留原始二进制格式。
+
+### 生成机制
+
+`SemanticProcessor` 自底向上生成目录语义：
+
+```text
+文件摘要 / 子目录 L0 → 目录 L0 → 模板渲染目录 L1 → 父目录
+```
+
+- **资源目录**：模型依据文件摘要和子目录 L0 生成目录简介；L1 以完整简介开头并拼接导航条目，L0 取同一简介的精简版本。
+- **记忆目录**：类型模板可为缺失的 L0 写入 `manual` 预设文案，L1 直接由已存记忆字段渲染，因此普通记忆写入后的目录刷新无需调用文本生成模型。
+- **Skill 根目录**：L0 来自 Skill 元信息，L1 使用 `SKILL.md` 正文。
+
+### OKF Sidecar 格式与读取视图
+
+新生成的 L0/L1 使用最小 OKF Markdown（YAML frontmatter + 可见 Markdown 正文）：
+
+```markdown
+---
+directory: viking://resources/docs/auth/
+source:
+  kind: http
+  uri: https://example.com/auth.pdf
+generated_by:
+  component: SemanticProcessor
+  trigger: resource_ingest
+freshness:
+  total_entries: 3
+  sampled_entries: 3
+  unsampled_entries: 0
+  pending_child_changes: 0
+---
+
+API 认证指南，涵盖 OAuth 2.0、JWT 令牌和 API 密钥。
+```
+
+| 元数据字段 | 含义 |
+| --- | --- |
+| `directory` | 该 sidecar 所描述目录的规范 URI（必填） |
+| `source` | 可选导入来源（通常仅记录在导入根目录） |
+| `generated_by` | 生成组件与粗粒度触发原因 |
+| `freshness` | 直接子项覆盖率与待刷新变化计数 |
+
+已知字段会经过 schema 校验，未知顶层或嵌套字段会被静默丢弃；无 frontmatter 的历史 sidecar 仍按 legacy Markdown 读取；YAML 损坏、缺少 `directory` 或已知字段类型错误会显式失败。
+
+同一 sidecar 在不同访问表面呈现不同视图：
+
+| 访问方式 | 返回视图 |
+| --- | --- |
+| `abstract()` / `overview()` | 仅 Markdown 正文 |
+| `find` / `search` / Rerank 预览 | 仅 Markdown 正文 |
+| `ls output=agent` / `tree` Agent 输出 | 仅 Markdown 正文 |
+| 直接 `read(".../.abstract.md")` | 原始 frontmatter + 正文 |
+| 普通 `ls` | 默认隐藏 sidecar |
+
+生成父目录摘要时也仅消费子目录 L0 正文（`source`、`generated_by`、`freshness` 不进入总结 Prompt）。向量化遵循 **Embedding 元数据白名单**，仅在正文外保留 `directory` 字段，保证常规向量化与管理员 `vectors_only` 重建得到完全一致的检索输入；L1 Rerank 标量仅使用纯 L1 正文。
+
+### Freshness、稳定采样与传播策略
+
+`freshness` 仅统计目录的**直接子项**（不含更深层子树）：`total_entries`、`sampled_entries`、`unsampled_entries`（`sampled + unsampled = total`）与 `pending_child_changes`（同一子项多次变化分别累计）。
+
+- **确定性稳定采样**：直接子项超过 `semantic.overview_sample_limit`（默认 `32`）时，系统采用确定性、保序采样，相同目录树重复刷新会选中相同样本（模型生成的文字措辞仍可能变化）。
+- **阈值驱动向上传播**：资源、记忆和 Skill 目录共用自动刷新策略。子目录 L0 正文无变化时不向上传播；发生变化后，若父目录尚无基线或 `total_entries <= overview_sample_limit` 则立即刷新；更大目录则累计 `pending_child_changes`，直至 `pending_child_changes / total_entries >= semantic.freshness_refresh_ratio`（默认 `0.10`）时触发刷新。手动刷新或导入仅对请求根目录跳过阈值，传播止于命名空间根边界；未达阈值前目录仍可读（`pending_child_changes > 0`），策略不承诺定时刷新。
+
+### 写保护与人工 L0 保留
+
+公共 `write` / `batch_write` 支持更新已有 `.abstract.md` 或 `.overview.md` 正文，并施加元数据保护：
+
+- 目标 sidecar 必须已存在，公共 API 不允许直接新建 `.abstract.md` 或 `.overview.md`。
+- 仅写正文时保留原 metadata 并回写规范 OKF；写完整 OKF 时若修改受保护字段会被拒绝；`append` 仅追加正文。
+- 更新正文后仅重建该目录现有 L0/L1 向量，不触发语义重算以免覆盖人工修改。
+- 修改已有 L0 正文会自动写入系统维护的 `maintenance: manual` 标记（无法通过公共接口更改或移除）；此后自动刷新和语义重建都会保留该人工 L0，同时继续更新 L1 导航。系统预置的 L0 同样受此保护；L1 不设人工保留区，重新生成时会替换手工编辑的正文。
+
+## 层级选用建议
+
+| 场景 | 推荐层级 |
+| --- | --- |
+| 批量候选快速筛查相关性 | **L0** |
+| 理解目录结构并决定打开哪些文件 | **L1** |
+| 提取精确事实、代码或原文引用 | **L2** |
+| 排查来源或新鲜度（`freshness`） | 直接 `read` 原始 sidecar |
+
+## 相关文档
+
+- [Viking URI](viking-uri.md) — 作用域划分、家目录别名 `~` 与目录规范
+- [提取与检索](extraction-and-retrieval.md) — 资料如何解析为 L0/L1/L2 并被检索命中
+- [会话与记忆](sessions-and-memory.md) — 会话归档与记忆提取去重机制

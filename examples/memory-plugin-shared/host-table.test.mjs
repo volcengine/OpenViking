@@ -18,7 +18,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const BLOCKS = { "host-table": hostTable, "host-deltas": hostDeltasTable };
 
 for (const lang of ["en", "zh"]) {
-  const page = readFileSync(join(ROOT, "docs", lang, "agent-integrations", "16-capability-reference.md"), "utf8");
+  const page = readFileSync(join(ROOT, "docs", lang, "guides", "agents", "plugin-development.md"), "utf8");
   for (const [marker, generate] of Object.entries(BLOCKS)) {
     test(`${lang} capability reference carries the generated ${marker} block`, async () => {
       const found = page.match(new RegExp(`<!-- ${marker}:start -->\\n([\\s\\S]*?)\\n<!-- ${marker}:end -->`));
