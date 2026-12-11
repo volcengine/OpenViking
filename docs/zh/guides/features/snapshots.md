@@ -8,7 +8,7 @@ description: 为选定目录树保存不可变快照、查看历史与差异、�
 
 快照仅对文件树做版本管理，**不会**保存未提交改动、被排除文件、ACL 或历史向量索引（`restore` 写回文件后会按需异步重建索引）。注意区分职责：`snapshot commit` 保存文件版本，`session commit` 用于归档对话并提取记忆。
 
-各接口完整参数与响应格式见[快照、OVPack 与 Assets API](../../reference/api/snapshots-and-ovpack.md)。
+各接口完整参数与响应格式见[快照、OVPack 与 Assets API](../../reference/api/snapshots.md)。
 
 ## 快速上手：提交、比对、预览与恢复
 
@@ -173,7 +173,7 @@ PostgreSQL 路径索引配置示例（`ov.conf`）：
 
 ## 相关文档
 
-- [快照、OVPack 与 Assets API](../../reference/api/snapshots-and-ovpack.md) — HTTP、SDK 与 CLI 完整参考
+- [快照、OVPack 与 Assets API](../../reference/api/snapshots.md) — HTTP、SDK 与 CLI 完整参考
 - [服务端配置](../../reference/config/server.md) — `git`、PathLock 与存储后端字段
 - [OVPack 导入导出](./ovpack.md) — 跨环境导出与导入当前上下文内容
 - [存储与缓存](../../operate/storage/storage-and-cache.md) — 多写存储与 S3 配置

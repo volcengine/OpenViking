@@ -176,7 +176,7 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 | **VikingBot** | 与内置 Agent 对话并调用资料工具（需启用 `--with-bot`） | [VikingBot](../guides/vikingbot.md) |
 | **技能** | 浏览与管理可供 Agent 复用的技能（Skill） | [技能管理](../guides/features/skills.md) |
 | **编译** | 将资料整理为 Wiki 等产物（需配置 Compile Runtime） | [上下文编译](../guides/features/context-compilation.md) |
-| **定时同步** | 管理周期性资源同步任务 | [资源与内容 API](../reference/api/resources-and-content.md) |
+| **定时同步** | 管理周期性资源同步任务 | [资源与内容 API](../reference/api/content.md) |
 | **请求日志 / 监控** | 排查调用失败、查看队列、模型和存储状态 | [监控与观测](../operate/observability/monitoring.md) |
 | **网关** | 管理上游模型、上下文策略与网关密钥 | [网关概览](../guides/gateway/overview.md) |
 

@@ -29,7 +29,7 @@ Parser 将原始输入转换为临时目录（本地磁盘或 AGFS）中的结�
 | 视频 | `VideoParser` | `.mp4`、`.avi`、`.mov`、`.mkv`、`.webm`、`.flv`、`.wmv`、`.ts` | `.ts` 仅支持 MPEG-TS；依赖媒体配置 |
 | 音频 | `AudioParser` | `.mp3`、`.wav`、`.ogg`、`.flac`、`.aac`、`.m4a`、`.opus`、`.ac3` | 依赖媒体配置 |
 
-**Markdown 分节策略**：`MarkdownParser` 按标题与 `max_section_chars`（默认 `2000`；旧配置 `max_section_size` 与 `section_size_flexibility` 仅做兼容保留）合并短节、拆分长节。普通文本遵守字符上限，过长表格行保持完整。需要保留单文件时可在支持的导入中传入 `parse_mode="no_split"`（见[资源与内容 API](../reference/api/resources-and-content.md)）。
+**Markdown 分节策略**：`MarkdownParser` 按标题与 `max_section_chars`（默认 `2000`；旧配置 `max_section_size` 与 `section_size_flexibility` 仅做兼容保留）合并短节、拆分长节。普通文本遵守字符上限，过长表格行保持完整。需要保留单文件时可在支持的导入中传入 `parse_mode="no_split"`（见[资源与内容 API](../reference/api/resources.md)）。
 
 ### 2. 目录树定位与持久化
 

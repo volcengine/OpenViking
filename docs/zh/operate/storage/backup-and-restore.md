@@ -4,7 +4,7 @@ description: 面向维护窗口的 OVPack v3 账号备份、校验下载与隔�
 
 # 备份与恢复运维手册（OVPack）
 
-本手册用于在维护窗口内通过 OVPack v3 备份单个 OpenViking 账号，并在隔离目标中演练恢复。包内容范围、manifest 字段与 API 契约见 [OVPack 导入导出](../../guides/features/ovpack.md)与[快照与 OVPack API](../../reference/api/snapshots-and-ovpack.md)。
+本手册用于在维护窗口内通过 OVPack v3 备份单个 OpenViking 账号，并在隔离目标中演练恢复。包内容范围、manifest 字段与 API 契约见 [OVPack 导入导出](../../guides/features/ovpack.md)与[快照与 OVPack API](../../reference/api/ovpack.md)。
 
 **标准顺序：** 停止新写入 → 排空已受理的在途任务 → 源数据一致性检查 → 服务端生成归档 → 恢复源写入 → 下载并校验哈希 → 隔离目标演练恢复。只有排空和归档生成阶段需要停写。
 
@@ -63,7 +63,7 @@ OPENVIKING_CLI_CONFIG_FILE=./source-alice.ovcli.conf \
   ov system consistency viking://user/alice/memories
 ```
 
-要求返回 `ok=true` 且无缺失记录。若发现缺记录或已知向量陈旧，先修复再重新排空与检查（使用 `semantic_and_vectors` 前请先核对[资源与内容 API](../../reference/api/resources-and-content.md)）：
+要求返回 `ok=true` 且无缺失记录。若发现缺记录或已知向量陈旧，先修复再重新排空与检查（使用 `semantic_and_vectors` 前请先核对[资源与 Watch API](../../reference/api/resources.md)）：
 
 ```bash
 ov reindex viking://resources/my-project --mode vectors_only --force

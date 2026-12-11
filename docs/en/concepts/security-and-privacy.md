@@ -109,5 +109,5 @@ Restoration affects only the read response without modifying stored files. Becau
 
 - [Encryption & Proxy Guide](../operate/security/encryption-and-proxy.md) — Setting up Local, Vault, and Volcengine KMS providers
 - [Multi-Tenant & Access Control](multi-tenant-and-access.md) — Account, user, and ACL isolation
-- [Admin & ACL API](../reference/api/admin-and-acl.md) — Privacy config and user settings APIs
+- [Admin & ACL API](../reference/api/privacy.md) — Privacy config and user settings APIs
 - [Architecture & Storage](architecture.md) — Dual-layer RAGFS and vector storage boundaries

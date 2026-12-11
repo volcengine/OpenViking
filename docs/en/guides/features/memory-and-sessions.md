@@ -12,7 +12,7 @@ OpenViking sessions capture conversation messages and, on commit, extract long-t
 | Project collaboration | Project background, prior decisions, file-naming conventions | Continue project work in a fresh session |
 | Reusing experience | Approaches and pitfalls learned from past tasks | Recall proven steps when similar issues appear |
 
-For the underlying memory schema and extraction pipeline, see [Sessions and Memory Concepts](../../concepts/sessions-and-memory.md). For full Session and Memory endpoints (including updating or deleting memories directly), see [Sessions and Memory API](../../reference/api/sessions-and-memory.md).
+For the underlying memory schema and extraction pipeline, see [Sessions and Memory Concepts](../../concepts/sessions-and-memory.md). For full Session and Memory endpoints (including updating or deleting memories directly), see [Sessions and Memory API](../../reference/api/memory.md).
 
 ## Prerequisites
 
@@ -53,7 +53,7 @@ ov read "<archive_uri>/memory_diff.json"
 ov read "<memory-uri>"
 ```
 
-Confirm the extracted memory preserves all three conventions: two risks per review, three Chinese summary bullet points, and `cape-review.csv`. Filenames and categories vary by extraction policy; always follow the returned URI. To edit, delete, or list memories directly afterward, use Studio or the Memory endpoints in [Sessions and Memory API](../../reference/api/sessions-and-memory.md).
+Confirm the extracted memory preserves all three conventions: two risks per review, three Chinese summary bullet points, and `cape-review.csv`. Filenames and categories vary by extraction policy; always follow the returned URI. To edit, delete, or list memories directly afterward, use Studio or the Memory endpoints in [Sessions and Memory API](../../reference/api/memory.md).
 
 ### 3. Recall in a new session
 
@@ -129,7 +129,7 @@ Notes on specific hosts and applications:
 ## Related Documentation
 
 - [Sessions and Memory Concepts](../../concepts/sessions-and-memory.md) — extraction flow, categories, and lifecycle
-- [Sessions and Memory API](../../reference/api/sessions-and-memory.md) — commit, archive, context, and memory CRUD APIs
+- [Sessions and Memory API](../../reference/api/sessions.md) — commit, archive, context, and memory CRUD APIs
 - [Retrieval, Evaluation, and Recall Tuning](./retrieval.md) — evaluating M1/M2 cross-session recall
 - [Plugin Development and Capabilities](../agents/plugin-development.md) — how each agent plugin handles capture, commit, and recall
 - [VikingBot](../vikingbot.md) — session context mode and CLI chat setup

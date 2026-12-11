@@ -61,7 +61,7 @@ Restart `openviking-server`. User/Admin keys use the strict three-segment format
 
 ### 2. Create Accounts and Users
 
-Use the Root key to create accounts and their first `ADMIN`, then let the account admin register regular users (see [Admin & ACL API](../../reference/api/admin-and-acl.md) for all endpoints, group management, and key rotation):
+Use the Root key to create accounts and their first `ADMIN`, then let the account admin register regular users (see [Admin & ACL API](../../reference/api/admin.md) for all endpoints, group management, and key rotation):
 
 ```bash
 export OV_URL="http://127.0.0.1:1933"
@@ -343,4 +343,4 @@ Role.register("operator", allowed_token_roles={Role.ADMIN, Role.USER})
 - [OAuth 2.1 for MCP Clients](oauth.md)
 - [Encryption & Public Access](encryption-and-proxy.md)
 - [Multi-Tenant & Access Control Concepts](../../concepts/multi-tenant-and-access.md)
-- [Admin & ACL API Reference](../../reference/api/admin-and-acl.md)
+- [Admin API Reference](../../reference/api/admin.md)

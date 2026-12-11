@@ -6,7 +6,7 @@ description: Package reusable workflows as Skills, install and reuse them across
 
 A **Skill** packages a repeatable workflow — its instructions, output format, constraints, and auxiliary files — so any agent can discover, read, and apply it to new inputs. OpenViking stores, indexes, and retrieves Skills; the consuming agent or harness handles activation, tool permissions, and execution.
 
-For full Skill formats, update options, and MCP-to-Skill conversion details, see [Skills API](../../reference/api/skills.md). For Session and Agent Evolution endpoints, see [Sessions and Memory API](../../reference/api/sessions-and-memory.md).
+For full Skill formats, update options, and MCP-to-Skill conversion details, see [Skills API](../../reference/api/skills.md). For Session and Agent Evolution endpoints, see [Sessions and Memory API](../../reference/api/memory.md).
 
 ## Storage Scopes and Supported Formats
 
@@ -103,7 +103,7 @@ Notes for authors and harnesses:
 
 Alongside static Skills, agents accumulate reusable **Experience** memories (`viking://~/memories/experiences/...`) and task **Trajectories** when sessions are committed.
 
-To inspect how often an Experience is read and how linked tasks turned out, OpenViking provides HTTP Agent Evolution endpoints (detailed in [Sessions and Memory API](../../reference/api/sessions-and-memory.md)):
+To inspect how often an Experience is read and how linked tasks turned out, OpenViking provides HTTP Agent Evolution endpoints (detailed in [Sessions and Memory API](../../reference/api/memory.md)):
 
 - `GET /api/v1/agent-evolution/experiences/trajectories?experience_uri=...` — paginated list of trajectories in the current user space that recorded a successful explicit `read` of that Experience (optional `start_date` / `end_date` UTC filters).
 - `GET /api/v1/agent-evolution/experiences/outcomes?experience_uri=...` — outcome counts across `success`, `failure`, `partial`, `unknown`, and `unfinished`.
@@ -127,7 +127,7 @@ To remove the sample afterward, confirm `feedback-brief` in Studio and delete it
 ## Related Documentation
 
 - [Skills API](../../reference/api/skills.md) — `add_skill`, package indexing, and MCP conversion
-- [Sessions and Memory API](../../reference/api/sessions-and-memory.md) — Session commit, Memory, and Agent Evolution endpoints
+- [Sessions and Memory API](../../reference/api/sessions.md) — Session commit, Memory, and Agent Evolution endpoints
 - [Context Compilation](./context-compilation.md) — use a Skill to build maintainable knowledge bases
 - [Memory and Sessions](./memory-and-sessions.md) — capturing and committing sessions for memory extraction
 - [VikingBot](../vikingbot.md) — configuring `ov chat` and skill execution

@@ -147,7 +147,7 @@ During extraction (not file init), path, body, embedding, and overview templates
 - `get_session_timestamp()`, `get_source_archive_suffix()` — session timestamp and stable archive/scope suffix.
 - `get_event_content(ranges, summary[, ratio_threshold])`, `get_resource_event_content(ranges, summary)` — assembled event body or resource-add event text.
 
-Error handling: undeclared variables in `description` or `fields[].description` raise `unknown_variable` and abort that extraction batch; missing write-URI placeholders are rejected; embedding/body render errors fall back to plain abstract/content; failed overview renders keep the existing `.overview.md`. For account-level template overrides and allowlists (such as Events bodies), see [Admin and ACL API](../../reference/api/admin-and-acl.md).
+Error handling: undeclared variables in `description` or `fields[].description` raise `unknown_variable` and abort that extraction batch; missing write-URI placeholders are rejected; embedding/body render errors fall back to plain abstract/content; failed overview renders keep the existing `.overview.md`. For account-level template overrides and allowlists (such as Events bodies), see [Admin and ACL API](../../reference/api/admin.md).
 
 ## Template Reference
 
@@ -226,5 +226,5 @@ Validation checklist:
 
 - [Server Configuration](../../reference/config/server.md) — `prompts` and `memory` config sections
 - [Sessions and Memory Concepts](../../concepts/sessions-and-memory.md) — memory extraction lifecycle
-- [Admin and ACL API](../../reference/api/admin-and-acl.md) — account memory template overrides
+- [Admin and ACL API](../../reference/api/admin.md) — account memory template overrides
 - [Retrieval, Evaluation, and Recall Tuning](./retrieval.md) — testing before/after retrieval impact

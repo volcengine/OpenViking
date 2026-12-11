@@ -61,7 +61,7 @@ python3 -c 'import secrets; print("ovrk_" + secrets.token_hex(32))'
 
 ### 2. 创建账号与用户
 
-平台管理员用 Root Key 创建账号及首个 `ADMIN`，随后由团队管理员注册普通用户（用户组、角色变更与密钥轮换见[管理与 ACL API](../../reference/api/admin-and-acl.md)）：
+平台管理员用 Root Key 创建账号及首个 `ADMIN`，随后由团队管理员注册普通用户（用户组、角色变更与密钥轮换见[管理与 ACL API](../../reference/api/admin.md)）：
 
 ```bash
 export OV_URL="http://127.0.0.1:1933"
@@ -343,4 +343,4 @@ Role.register("operator", allowed_token_roles={Role.ADMIN, Role.USER})
 - [MCP 客户端 OAuth 2.1](oauth.md)
 - [加密与公网访问](encryption-and-proxy.md)
 - [多租户与访问控制概念](../../concepts/multi-tenant-and-access.md)
-- [管理与 ACL API 参考](../../reference/api/admin-and-acl.md)
+- [多租户管理 API 参考](../../reference/api/admin.md)

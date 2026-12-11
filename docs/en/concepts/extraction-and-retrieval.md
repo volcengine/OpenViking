@@ -29,7 +29,7 @@ Parsers convert source inputs into structured files in a temporary artifact dire
 | Video | `VideoParser` | `.mp4`, `.avi`, `.mov`, `.mkv`, `.webm`, `.flv`, `.wmv`, `.ts` | `.ts` supports MPEG-TS only; depends on media config |
 | Audio | `AudioParser` | `.mp3`, `.wav`, `.ogg`, `.flac`, `.aac`, `.m4a`, `.opus`, `.ac3` | Depends on media configuration |
 
-**Markdown splitting**: `MarkdownParser` groups sections by headings and `max_section_chars` (default `2000`; legacy `max_section_size` and `section_size_flexibility` keys are accepted for compatibility only). Ordinary text obeys the character budget while oversized table rows remain intact. Pass `parse_mode="no_split"` on supported imports to keep a document as a single file (see [Resources & Content API](../reference/api/resources-and-content.md)).
+**Markdown splitting**: `MarkdownParser` groups sections by headings and `max_section_chars` (default `2000`; legacy `max_section_size` and `section_size_flexibility` keys are accepted for compatibility only). Ordinary text obeys the character budget while oversized table rows remain intact. Pass `parse_mode="no_split"` on supported imports to keep a document as a single file (see [Resources & Content API](../reference/api/resources.md)).
 
 ### 2. Tree Resolution & Persistence
 

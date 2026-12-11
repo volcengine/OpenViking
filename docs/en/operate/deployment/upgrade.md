@@ -50,7 +50,7 @@ Follow this order before upgrading any self-hosted deployment:
 
 - Re-importing with `watch_interval > 0` no longer updates or reactivates an existing Watch. Paused native Watches keep exclusive target ownership and return `409 Conflict` on incompatible reuse.
 - Connector Watches may share targets, so retries are not idempotent and create independent Watches; URI lookups matching multiple Watches return `409`. One-off Connector imports (`watch_interval <= 0`) leave existing Watches untouched.
-- **Action:** Replace re-import update scripts with `PATCH /api/v1/watches/{task_id}` (set `is_active: true` to resume), or delete the old Watch first. Manage shared Connector targets by `task_id` (see [Resources & Content API](../../reference/api/resources-and-content.md)).
+- **Action:** Replace re-import update scripts with `PATCH /api/v1/watches/{task_id}` (set `is_active: true` to resume), or delete the old Watch first. Manage shared Connector targets by `task_id` (see [Resources & Content API](../../reference/api/resources.md)).
 
 #### Working Memory defaults off (behavior change)
 

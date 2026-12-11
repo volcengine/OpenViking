@@ -109,5 +109,5 @@ viking://user/{user_id}/privacy/{category}/{target_key}/
 
 - [加密与公网代理指南](../operate/security/encryption-and-proxy.md) — Local、Vault 与火山引擎 KMS 配置步骤
 - [多租户与访问控制](multi-tenant-and-access.md) — 账号、用户与 ACL 隔离模型
-- [管理与 ACL API](../reference/api/admin-and-acl.md) — 隐私配置与用户设置接口
+- [管理与 ACL API](../reference/api/privacy.md) — 隐私配置与用户设置接口
 - [架构与存储](architecture.md) — 双层 RAGFS 与向量存储边界

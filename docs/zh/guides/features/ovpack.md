@@ -6,7 +6,7 @@ description: 使用 OVPack v3 导出与导入子目录或全账号数据、跨 O
 
 **OVPack**（v3）是 OpenViking 用于迁移或备份 `viking://` 内容树的可恢复归档格式。`.ovpack` ZIP 包包含业务文件、伴随语义文件（`.abstract.md`、`.overview.md`）、可迁移索引标量以及可选的稠密（dense）向量快照，并通过带校验和的 manifest 防止内容不一致或损坏。
 
-生产维护窗口停写、异步打包下载与隔离恢复演练步骤见[备份与恢复运维手册](../../operate/storage/backup-and-restore.md)；HTTP、Python 与 Go SDK 完整签名见[快照、OVPack 与 Assets API](../../reference/api/snapshots-and-ovpack.md)。
+生产维护窗口停写、异步打包下载与隔离恢复演练步骤见[备份与恢复运维手册](../../operate/storage/backup-and-restore.md)；HTTP、Python 与 Go SDK 完整签名见[快照、OVPack 与 Assets API](../../reference/api/ovpack.md)。
 
 > **安全提示**：服务端存储加密**不会**加密导出的 `.ovpack` 包——导出经由透明解密层读取并以明文写入标准 ZIP。请独立保护归档文件的存储与传输安全；若需防范同时篡改文件与 manifest，请使用外部签名与受控来源。
 
@@ -177,7 +177,7 @@ curl -f -X POST http://localhost:1933/api/v1/admin/accounts \
 ## 相关文档
 
 - [备份与恢复运维手册](../../operate/storage/backup-and-restore.md) — 生产备份窗口、异步任务与恢复演练
-- [快照、OVPack 与 Assets API](../../reference/api/snapshots-and-ovpack.md) — HTTP、Python 与 Go SDK 接口参考
+- [快照、OVPack 与 Assets API](../../reference/api/ovpack.md) — HTTP、Python 与 Go SDK 接口参考
 - [快照与版本管理](./snapshots.md) — 基于 Git 的文件历史（OVPack 仅导出当前内容，不含快照历史）
 - [身份认证](../../operate/security/authentication.md) — 开启 `api_key` 模式与创建账号
 - [存储与缓存](../../operate/storage/storage-and-cache.md) — 主备存储 V1 升 V2 备份前置要求

@@ -176,7 +176,7 @@ Open **Task Center** to monitor asynchronous resource imports, session commits, 
 | **VikingBot** | Chat with the built-in agent (requires `--with-bot`) | [VikingBot](../guides/vikingbot.md) |
 | **Skills** | Browse and manage reusable Agent Skills | [Skills](../guides/features/skills.md) |
 | **Compile** | Compile sources into Wikis or other outputs (requires Compile Runtime) | [Context Compilation](../guides/features/context-compilation.md) |
-| **Scheduled Sync** | Manage periodic resource watch jobs | [Resources & Content API](../reference/api/resources-and-content.md) |
+| **Scheduled Sync** | Manage periodic resource watch jobs | [Resources & Content API](../reference/api/resources.md) |
 | **Request Logs / Monitoring** | Inspect requests, queue health, models, and storage status | [Monitoring](../operate/observability/monitoring.md) |
 | **Gateway** | Manage model upstreams, context profiles, and gateway keys | [Gateway Overview](../guides/gateway/overview.md) |
 

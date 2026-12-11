@@ -4,7 +4,7 @@ description: Production maintenance-window runbook for backing up an OpenViking 
 
 # Backup and Restore Runbook (OVPack)
 
-Use this runbook to back up a single OpenViking account during a maintenance window and rehearse restore into an isolated target using OVPack v3. For package scope, manifest fields, and API payloads, see [OVPack Import & Export](../../guides/features/ovpack.md) and [Snapshots & OVPack API](../../reference/api/snapshots-and-ovpack.md).
+Use this runbook to back up a single OpenViking account during a maintenance window and rehearse restore into an isolated target using OVPack v3. For package scope, manifest fields, and API payloads, see [OVPack Import & Export](../../guides/features/ovpack.md) and [Snapshots & OVPack API](../../reference/api/ovpack.md).
 
 **Workflow order:** stop new writes → drain accepted work → verify consistency → generate server archive → resume writes → download & verify checksums → rehearse isolated restore. Only draining and archive generation require a write pause.
 
@@ -63,7 +63,7 @@ OPENVIKING_CLI_CONFIG_FILE=./source-alice.ovcli.conf \
   ov system consistency viking://user/alice/memories
 ```
 
-Require `ok=true` with no missing records. If records are missing or vectors are known stale, repair before backup and re-drain (see [Resources & Content API](../../reference/api/resources-and-content.md) before using `semantic_and_vectors`):
+Require `ok=true` with no missing records. If records are missing or vectors are known stale, repair before backup and re-drain (see [Resources API](../../reference/api/resources.md) before using `semantic_and_vectors`):
 
 ```bash
 ov reindex viking://resources/my-project --mode vectors_only --force

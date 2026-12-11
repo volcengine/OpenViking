@@ -6,7 +6,7 @@ description: 为账号启用资源 ACL、管理用户与用户组对 viking://re
 
 访问控制列表（ACL）用于控制同一账号内哪些用户或用户组可以读取、写入或管理共享资料（`viking://resources/...`）。个人记忆、私有资料与 Peer 目录始终保持用户隔离边界，不支持配置共享资料 ACL；如需分享其中经验，由所有者整理后发布到已授权的共享目录。
 
-权限继承与目录移动语义见[多租户与访问控制概念](../../concepts/multi-tenant-and-access.md)，完整 HTTP/SDK 接口见[管理与 ACL API](../../reference/api/admin-and-acl.md)。
+权限继承与目录移动语义见[多租户与访问控制概念](../../concepts/multi-tenant-and-access.md)，完整 HTTP/SDK 接口见[管理与 ACL API](../../reference/api/acl.md)。
 
 ## 共享方式选择
 
@@ -81,7 +81,7 @@ ov acl revoke viking://resources/team-knowledge --principal user:bob
 
 - 权限索引更新可能存在数秒延迟；撤销后若立即验证仍可读，可间隔 2 秒重查。
 - `ov acl revoke` 仅移除当前节点上的直接授权条目；来自父目录或用户组的权限仍会生效，且不会删除用户已下载的副本。
-- **用户组授权：** 协作规模较大时，管理员可通过[管理与 ACL API](../../reference/api/admin-and-acl.md)创建账号内用户组，并将目录授权给 `group:<group_id>`。成员变更从下一次请求生效，无需重签 API Key 或修改目录 ACL。
+- **用户组授权：** 协作规模较大时，管理员可通过[管理与 ACL API](../../reference/api/admin.md)创建账号内用户组，并将目录授权给 `group:<group_id>`。成员变更从下一次请求生效，无需重签 API Key 或修改目录 ACL。
 
 ## 4. 账号内发布与共享知识
 
@@ -154,5 +154,5 @@ ACL 严格限定在单个账号内，`acme` 无法直接授权 `beta` 的用户�
 
 - [身份认证与租户管理](authentication.md)
 - [多租户与访问控制概念](../../concepts/multi-tenant-and-access.md)
-- [管理与 ACL API 参考](../../reference/api/admin-and-acl.md)
+- [管理与 ACL API 参考](../../reference/api/acl.md)
 - [OVPack 导入导出](../../guides/features/ovpack.md)

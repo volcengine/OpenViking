@@ -8,7 +8,7 @@ Snapshots capture immutable versions of a selected file tree. Multi-version mana
 
 Snapshots version files only. They do **not** save uncommitted edits, excluded files, ACLs, or historical vector indexes (`restore` rebuilds vectors asynchronously when needed). Unlike `session commit` (which archives conversations and extracts memories), `snapshot commit` explicitly checkpoints file trees.
 
-For full HTTP, SDK, and CLI parameter schemas, see [Snapshots, OVPack, and Assets API](../../reference/api/snapshots-and-ovpack.md).
+For full HTTP, SDK, and CLI parameter schemas, see [Snapshots, OVPack, and Assets API](../../reference/api/snapshots.md).
 
 ## Quick Walkthrough: Commit, Diff, Preview, and Restore
 
@@ -173,7 +173,7 @@ Multi-instance notes:
 
 ## Related Documentation
 
-- [Snapshots, OVPack, and Assets API](../../reference/api/snapshots-and-ovpack.md) — full HTTP, SDK, and CLI reference
+- [Snapshots, OVPack, and Assets API](../../reference/api/snapshots.md) — full HTTP, SDK, and CLI reference
 - [Server Configuration](../../reference/config/server.md) — `git`, PathLock, and storage backend fields
 - [OVPack Import and Export](./ovpack.md) — portable export/import of current context content
 - [Storage and Cache](../../operate/storage/storage-and-cache.md) — multi-write storage and S3 configuration

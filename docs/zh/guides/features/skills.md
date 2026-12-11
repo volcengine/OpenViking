@@ -6,7 +6,7 @@ description: 将可复用的工作流打包为 Skill 供 Agent 跨会话调用�
 
 **技能（Skill）**把一项重复任务的操作步骤、输出格式、约束和配套文件封装为可复用说明，使 Agent 在面对新输入时能够按一致标准执行。OpenViking 负责技能的存储、索引与检索；具体激活、工具权限约束与执行由使用该技能的 Agent 或运行时负责。
 
-完整技能格式、更新选项与 MCP 自动转换规则见[技能 API](../../reference/api/skills.md)；会话提交与 Agent Evolution 接口见[会话与记忆 API](../../reference/api/sessions-and-memory.md)。
+完整技能格式、更新选项与 MCP 自动转换规则见[技能 API](../../reference/api/skills.md)；会话提交与 Agent Evolution 接口见[记忆与 Agent 进化 API](../../reference/api/memory.md)。
 
 ## 存储范围与支持格式
 
@@ -103,7 +103,7 @@ metadata:
 
 除静态技能外，会话提交还会沉淀可复用的**经验记忆（Experience）**（`viking://~/memories/experiences/...`）和任务**轨迹（Trajectory）**。
 
-OpenViking 提供 HTTP 版 Agent Evolution 接口（参数详见[会话与记忆 API](../../reference/api/sessions-and-memory.md)），用于观察某条经验被显式读取后的应用轨迹与结果分布：
+OpenViking 提供 HTTP 版 Agent Evolution 接口（参数详见[会话与记忆 API](../../reference/api/memory.md)），用于观察某条经验被显式读取后的应用轨迹与结果分布：
 
 - `GET /api/v1/agent-evolution/experiences/trajectories?experience_uri=...`：分页列出当前用户空间中成功读取该经验的轨迹（支持 UTC `start_date` / `end_date` 过滤）。
 - `GET /api/v1/agent-evolution/experiences/outcomes?experience_uri=...`：按 `success`、`failure`、`partial`、`unknown`、`unfinished` 五类统计结果分布。
@@ -127,7 +127,7 @@ OpenViking 提供 HTTP 版 Agent Evolution 接口（参数详见[会话与记忆
 ## 相关文档
 
 - [技能 API](../../reference/api/skills.md) — `add_skill`、技能包索引与 MCP 转换
-- [会话与记忆 API](../../reference/api/sessions-and-memory.md) — 会话提交、记忆与 Agent Evolution 接口
+- [会话与记忆 API](../../reference/api/sessions.md) — 会话提交、记忆与 Agent Evolution 接口
 - [上下文编译](./context-compilation.md) — 让 Agent 结合技能生成可维护的知识库文件
 - [记忆与会话](./memory-and-sessions.md) — 记录与提交会话以提取长期记忆
 - [VikingBot](../vikingbot.md) — 配置 `ov chat` 与技能执行环境

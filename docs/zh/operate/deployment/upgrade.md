@@ -50,7 +50,7 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 
 - 带 `watch_interval > 0` 重新导入不再更新或恢复已有 Watch。暂停状态的原生 Watch 仍独占目标路径，冲突复用返回 `409 Conflict`。
 - Connector Watch 支持共享目标，重复导入会创建新的独立 Watch（重试非幂等）；按 URI 命中多个 Watch 时返回 `409`。一次性 Connector 导入（`watch_interval <= 0`）不影响已有 Watch。
-- **必做操作：** 将依赖重新导入来更新 Watch 的脚本改为 `PATCH /api/v1/watches/{task_id}`（传 `is_active: true` 恢复），或先删后建；共享目标统一按 `task_id` 管理（见[资源与内容 API](../../reference/api/resources-and-content.md)）。
+- **必做操作：** 将依赖重新导入来更新 Watch 的脚本改为 `PATCH /api/v1/watches/{task_id}`（传 `is_active: true` 恢复），或先删后建；共享目标统一按 `task_id` 管理（见[资源与内容 API](../../reference/api/resources.md)）。
 
 #### Working Memory 默认关闭（行为变更）
 

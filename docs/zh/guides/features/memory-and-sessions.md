@@ -12,7 +12,7 @@ OpenViking 会话用于记录对话消息，并在提交（commit）后提取值
 | 项目协作 | 项目背景、既有决定、文件命名规范 | 在新会话中无缝衔接项目工作 |
 | 经验复用 | 排障思路、有效做法与注意事项 | 遇到类似问题时自动召回历史经验 |
 
-记忆分类与提取机制见[会话与记忆机制](../../concepts/sessions-and-memory.md)；完整会话管理与记忆增删改查接口见[会话与记忆 API](../../reference/api/sessions-and-memory.md)。
+记忆分类与提取机制见[会话与记忆机制](../../concepts/sessions-and-memory.md)；完整会话管理与记忆增删改查接口见[会话与记忆 API](../../reference/api/sessions.md)。
 
 ## 前置条件
 
@@ -53,7 +53,7 @@ ov read "<archive_uri>/memory_diff.json"
 ov read "<记忆 URI>"
 ```
 
-确认正文保留了三项约定：每次评审两项风险、三条中文摘要要点、交付文件名 `cape-review.csv`。具体文件名和分类随提取策略变化，以实际返回 URI 为准。如需直接修改、删除或列举记忆，可在 Studio 中操作或调用[会话与记忆 API](../../reference/api/sessions-and-memory.md)。
+确认正文保留了三项约定：每次评审两项风险、三条中文摘要要点、交付文件名 `cape-review.csv`。具体文件名和分类随提取策略变化，以实际返回 URI 为准。如需直接修改、删除或列举记忆，可在 Studio 中操作或调用[会话与记忆 API](../../reference/api/memory.md)。
 
 ### 3. 在新会话中召回
 
@@ -129,7 +129,7 @@ Agent 客户端与应用注意事项：
 ## 相关文档
 
 - [会话与记忆机制](../../concepts/sessions-and-memory.md) — 提取流程、分类与生命周期
-- [会话与记忆 API](../../reference/api/sessions-and-memory.md) — commit、归档、上下文与记忆管理接口
+- [会话与记忆 API](../../reference/api/sessions.md) — commit、归档、上下文与记忆管理接口
 - [检索、效果评估与召回调优](./retrieval.md) — M1/M2 跨会话记忆评估方法
 - [插件开发与能力对照](../agents/plugin-development.md) — 各集成插件的捕获、提交与召回能力
 - [VikingBot](../vikingbot.md) — 会话上下文模式与 CLI 对话配置

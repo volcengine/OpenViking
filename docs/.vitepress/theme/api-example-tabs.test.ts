@@ -102,7 +102,7 @@ test('recognizes response and note variants as shared sections', () => {
 test('limits enhancement to localized API reference pages', () => {
   assert.equal(isApiReferencePath('/en/reference/api/filesystem'), true)
   assert.equal(isApiReferencePath('/zh/reference/api/skills'), true)
-  assert.equal(isApiReferencePath('/OpenViking/en/reference/api/snapshots-and-ovpack'), true)
+  assert.equal(isApiReferencePath('/OpenViking/en/reference/api/snapshots'), true)
   assert.equal(isApiReferencePath('/en/operate/security/authentication'), false)
 })
 

@@ -116,5 +116,5 @@ Key inheritance boundaries:
 - [Viking URI](viking-uri.md) — Canonical paths for accounts, users, peers, and shared scopes
 - [Authentication Guide](../operate/security/authentication.md) — Configuring `api_key`, `trusted` mode, accounts, and keys
 - [Access Control Guide](../operate/security/access-control.md) — Managing groups, grants, and restricted folders
-- [Admin & ACL API](../reference/api/admin-and-acl.md) — HTTP, SDK, and CLI interfaces
+- [Admin & ACL API](../reference/api/acl.md) — HTTP, SDK, and CLI interfaces
 - [Security & Privacy](security-and-privacy.md) — At-rest encryption and privacy masking in multi-tenant deployments

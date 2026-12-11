@@ -19,7 +19,7 @@ description: 理解 OpenViking 的会话生命周期、两阶段提交归档、�
 | `ContextPart` | 上下文引用（`uri`、`context_type`、`abstract`） | 记录本轮回答实际引用了哪些上下文 |
 | `ToolPart` | 工具调用入参与输出 | 为任务案例（case）和执行轨迹（trajectory）提供依据 |
 
-具体使用步骤与接口参数见[记忆与会话指南](../guides/features/memory-and-sessions.md)和[会话与记忆 API](../reference/api/sessions-and-memory.md)。
+具体使用步骤与接口参数见[记忆与会话指南](../guides/features/memory-and-sessions.md)和[会话与记忆 API](../reference/api/sessions.md)。
 
 ## 两阶段提交与归档
 
@@ -68,7 +68,7 @@ description: 理解 OpenViking 的会话生命周期、两阶段提交归档、�
 - **命名空间路由**：提取结果写入当前用户记忆空间（`viking://~/memories/...`）；当对话涉及稳定 Peer 且记忆策略允许时，相关记忆会写入 `viking://user/{user_id}/peers/{peer_id}/memories/...`。
 - **内置与自定义类型**：支持 `profile`、`preferences`、`entities`、`events`、`cases`、`trajectories`、`experiences` 以及自定义模板（见[上下文模型](context-model.md)）。
 - **基于已有记忆的合并更新**：提取过程会参考当前已有记忆，按需执行新增、合并修改或删除；受 Schema、写入权限与输出校验约束，并非每次提交都会产生新记忆。
-- **Agent Evolution 触发条件**：在 `memory_policy.memory_types` 中包含 `experiences` 时，系统会启用完整的 Agent Evolution 流水线并自动激活 `cases` 与 `trajectories`（前提是生效的 `agent_evolution.enabled` 开关已开启）。若未包含 `experiences`，即使显式传入 `cases` 和 `trajectories` 也会直接忽略（不报错）。此外，只有本次提取产出至少一个 `case` 时，后续才会生成 `trajectory`、`experience` 或已启用的会话技能（session skill）。经验使用情况与执行结果分布可通过[会话与记忆 API](../reference/api/sessions-and-memory.md)查询，内部离线训练模块不属于公开 API。
+- **Agent Evolution 触发条件**：在 `memory_policy.memory_types` 中包含 `experiences` 时，系统会启用完整的 Agent Evolution 流水线并自动激活 `cases` 与 `trajectories`（前提是生效的 `agent_evolution.enabled` 开关已开启）。若未包含 `experiences`，即使显式传入 `cases` 和 `trajectories` 也会直接忽略（不报错）。此外，只有本次提取产出至少一个 `case` 时，后续才会生成 `trajectory`、`experience` 或已启用的会话技能（session skill）。经验使用情况与执行结果分布可通过[会话与记忆 API](../reference/api/memory.md)查询，内部离线训练模块不属于公开 API。
 
 ## 记忆审计记录（`memory_diff.json`）
 

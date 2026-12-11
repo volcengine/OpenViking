@@ -19,7 +19,7 @@ Each message (`msg_{UUID}`) carries a `role` (`user` or `assistant`), a creation
 | `ContextPart` | Referenced context (`uri`, `context_type`, `abstract`) | Tracks which contexts informed the turn |
 | `ToolPart` | Tool invocation input and output | Captures execution steps for cases and trajectories |
 
-For operational steps and SDK/HTTP calls, see [Memory & Sessions Guide](../guides/features/memory-and-sessions.md) and [Sessions & Memory API](../reference/api/sessions-and-memory.md).
+For operational steps and SDK/HTTP calls, see [Memory & Sessions Guide](../guides/features/memory-and-sessions.md) and [Sessions & Memory API](../reference/api/sessions.md).
 
 ## Two-Phase Commit & Archiving
 
@@ -68,7 +68,7 @@ During Phase 2, `SessionCompressorV3` orchestrates schema-driven extraction (`Ex
 - **Namespace routing**: Extracted memories go to the caller's memory space (`viking://~/memories/...`), or to `viking://user/{user_id}/peers/{peer_id}/memories/...` when the conversation involves a stable peer and the memory policy allows peer memory.
 - **Built-in & custom types**: OpenViking supports `profile`, `preferences`, `entities`, `events`, `cases`, `trajectories`, and `experiences`, plus custom templates (see [Context Model](context-model.md)).
 - **Merge-aware updates**: Existing memories inform extraction. Operations can add, patch/merge, or delete memory files—constrained by memory schemas, permissions, and output validation. Not every commit adds a memory.
-- **Agent Evolution gating**: In `memory_policy.memory_types`, including `experiences` enables the full Agent Evolution pipeline and automatically activates `cases` and `trajectories` (subject to the effective `agent_evolution.enabled` switch). If `experiences` is omitted, explicit `cases` and `trajectories` entries are silently ignored. Furthermore, trajectory, experience, and optional executable session-skill training run **only when extraction yields at least one `case`**. Query experience usage and outcome distributions through the [Sessions & Memory API](../reference/api/sessions-and-memory.md); internal offline training utilities are not a public API.
+- **Agent Evolution gating**: In `memory_policy.memory_types`, including `experiences` enables the full Agent Evolution pipeline and automatically activates `cases` and `trajectories` (subject to the effective `agent_evolution.enabled` switch). If `experiences` is omitted, explicit `cases` and `trajectories` entries are silently ignored. Furthermore, trajectory, experience, and optional executable session-skill training run **only when extraction yields at least one `case`**. Query experience usage and outcome distributions through the [Sessions & Memory API](../reference/api/memory.md); internal offline training utilities are not a public API.
 
 ## Memory Audit (`memory_diff.json`)
 

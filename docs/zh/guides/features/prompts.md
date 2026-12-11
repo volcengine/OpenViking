@@ -147,7 +147,7 @@ overview_template: |-
 - `get_session_timestamp()`、`get_source_archive_suffix()`：会话时间戳及归档/范围稳定后缀。
 - `get_event_content(ranges, summary[, ratio_threshold])`、`get_resource_event_content(ranges, summary)`：组装事件正文或资源添加事件文本。
 
-错误行为：`description` / `fields[].description` 引用未声明变量会报 `unknown_variable` 并中止该批抽取；写入 URI 中缺少必要占位符变量会被拒绝；embedding 或正文渲染异常回退为纯摘要/正文；概览渲染失败保留原 `.overview.md`。账号级模板覆盖与白名单规则见[管理与 ACL API](../../reference/api/admin-and-acl.md)。
+错误行为：`description` / `fields[].description` 引用未声明变量会报 `unknown_variable` 并中止该批抽取；写入 URI 中缺少必要占位符变量会被拒绝；embedding 或正文渲染异常回退为纯摘要/正文；概览渲染失败保留原 `.overview.md`。账号级模板覆盖与白名单规则见[管理与 ACL API](../../reference/api/admin.md)。
 
 ## 模板清单
 
@@ -226,5 +226,5 @@ overview_template: |-
 
 - [服务端配置](../../reference/config/server.md) — `prompts` 与 `memory` 配置段
 - [会话与记忆机制](../../concepts/sessions-and-memory.md) — 记忆提取与持久化流程
-- [管理与 ACL API](../../reference/api/admin-and-acl.md) — 账号级记忆模板覆盖
+- [管理与 ACL API](../../reference/api/admin.md) — 账号级记忆模板覆盖
 - [检索、效果评估与召回调优](./retrieval.md) — 验证改动前后的检索表现

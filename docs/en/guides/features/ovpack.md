@@ -6,7 +6,7 @@ description: Export and import OpenViking content subtrees or full accounts with
 
 **OVPack** (v3) is OpenViking's portable archive format for migrating or backing up `viking://` content trees. An `.ovpack` ZIP package stores files, semantic sidecars (`.abstract.md`, `.overview.md`), portable index scalar fields, and optional dense vector snapshots, verified by a checksummed manifest.
 
-For production maintenance-window steps, async archive downloads, and isolated restore drills, see the [Backup and Restore Runbook](../../operate/storage/backup-and-restore.md). For full HTTP, Python, and Go SDK signatures, see [Snapshots, OVPack, and Assets API](../../reference/api/snapshots-and-ovpack.md).
+For production maintenance-window steps, async archive downloads, and isolated restore drills, see the [Backup and Restore Runbook](../../operate/storage/backup-and-restore.md). For full HTTP, Python, and Go SDK signatures, see [Snapshots, OVPack, and Assets API](../../reference/api/ovpack.md).
 
 > **Security note**: Storage encryption does **not** encrypt exported packages — export reads through transparent decryption and writes plaintext into a standard ZIP. Protect `.ovpack` archives independently in storage and transit, and use external signatures if untrusted tampering is a concern.
 
@@ -177,7 +177,7 @@ Portable scalar fields (`type`, `context_type`, `level`, `name`, `description`, 
 ## Related Documentation
 
 - [Backup and Restore Runbook](../../operate/storage/backup-and-restore.md) — production backup windows, async tasks, and restore drills
-- [Snapshots, OVPack, and Assets API](../../reference/api/snapshots-and-ovpack.md) — HTTP, Python, and Go SDK reference
+- [Snapshots, OVPack, and Assets API](../../reference/api/ovpack.md) — HTTP, Python, and Go SDK reference
 - [Snapshots and Version Management](./snapshots.md) — Git-backed file history (note: OVPack exports current files, not snapshot history)
 - [Authentication](../../operate/security/authentication.md) — configuring `api_key` mode and creating accounts
 - [Storage and Cache](../../operate/storage/storage-and-cache.md) — Multi-Write Storage V1-to-V2 backup prerequisites

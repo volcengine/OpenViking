@@ -11,7 +11,7 @@ OpenViking stores documents, websites, code repositories, datasets, and compiled
 3. Keeping changing remote sources up to date with Watch.
 4. Declaring reproducible multi-repository sets with OpenViking Assets.
 
-For supported formats, full HTTP/SDK parameters, Watch endpoints, and Assets resolver schemas, see [Resources and Content API](../../reference/api/resources-and-content.md) and [Snapshots, OVPack, and Assets API](../../reference/api/snapshots-and-ovpack.md).
+For supported formats, full HTTP/SDK parameters, Watch endpoints, and Assets resolver schemas, see [Resources and Content API](../../reference/api/resources.md) and [Snapshots, OVPack, and Assets API](../../reference/api/ovpack.md).
 
 ## Prerequisites
 
@@ -114,7 +114,7 @@ Create only the categories you need — directly under a Resource root or inside
 
 - **Entity collections**: Name domain collections naturally (`items/`, `people/`, `companies/`). On commercial VikingDB, declare an entity directory with `as_item=true` to retrieve one entity as a unit via [Retrieval API](../../reference/api/retrieval.md).
 - **Time-series material**: Layer daily reports or archives by date inside a category rather than creating one category per date. Server-side path variables work directly in URIs — for example `viking://resources/docs/{calendar:ym}/` resolves to `docs/2026/05/` (common variables: `{calendar:today}`, `{calendar:ym}`, `{calendar:yq}`, `{calendar:yw}`). See [Viking URI](../../concepts/viking-uri.md).
-- **Format support**: A directory name does not imply parser support; verify [supported resource formats](../../reference/api/resources-and-content.md) before importing.
+- **Format support**: A directory name does not imply parser support; verify [supported resource formats](../../reference/api/resources.md) before importing.
 
 ### Agent filing rules
 
@@ -136,7 +136,7 @@ ov add-resource https://github.com/volcengine/OpenViking \
   --watch-interval 60
 ```
 
-Manage active watches (list, pause, resume, trigger, delete) via the Watch endpoints in [Resources and Content API](../../reference/api/resources-and-content.md).
+Manage active watches (list, pause, resume, trigger, delete) via the Watch endpoints in [Resources and Content API](../../reference/api/resources.md).
 
 ## Declarative Multi-Repo Sync with OpenViking Assets
 
@@ -242,8 +242,8 @@ See [`examples/openviking-assets`](https://github.com/volcengine/OpenViking/tree
 
 ## Related Documentation
 
-- [Resources and Content API](../../reference/api/resources-and-content.md) — supported formats, `add_resource`, Watch endpoints
-- [Snapshots, OVPack, and Assets API](../../reference/api/snapshots-and-ovpack.md) — `/api/v1/openviking-assets/resolve` contract
+- [Resources and Content API](../../reference/api/resources.md) — supported formats, `add_resource`, Watch endpoints
+- [Snapshots, OVPack, and Assets API](../../reference/api/ovpack.md) — `/api/v1/openviking-assets/resolve` contract
 - [Retrieval and Recall Tuning](./retrieval.md) — `find` vs `search`, evaluation, and tuning
 - [Context Compilation](./context-compilation.md) — turn imported resources into wikis, graphs, or daily reports
 - [OVPack Import and Export](./ovpack.md) — move existing context snapshots across environments

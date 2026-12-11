@@ -11,7 +11,7 @@ OpenViking 将文档、网站、代码仓库、数据集和编译产出的知识
 3. 使用 Watch 持续刷新会变化的远程来源。
 4. 使用 OpenViking Assets 以声明式 YAML 复现和同步多仓知识库。
 
-支持的文件格式、完整 HTTP/SDK 参数、Watch 接口与 Assets 解析协议见[资源与内容 API](../../reference/api/resources-and-content.md) 和[快照、OVPack 与 Assets API](../../reference/api/snapshots-and-ovpack.md)。
+支持的文件格式、完整 HTTP/SDK 参数、Watch 接口与 Assets 解析协议见[资源与内容 API](../../reference/api/resources.md) 和[快照、OVPack 与 Assets API](../../reference/api/ovpack.md)。
 
 ## 前置条件
 
@@ -114,7 +114,7 @@ OpenViking 中的 `user` 是经过认证的上下文所有者（人、Agent、�
 
 - **实体集合**：按领域命名（如 `items/`、`people/`、`companies/`）。使用商业版 VikingDB 时，可用 `as_item=true` 声明实体目录，通过[检索 API](../../reference/api/retrieval.md) 按单个实体返回。
 - **时间序列资料**：日报、邮件归档等在分类目录下按日期分层，不要按日期建分类。URI 支持服务端路径变量，如 `viking://resources/docs/{calendar:ym}/` 会解析为 `docs/2026/05/`（常用变量：`{calendar:today}`、`{calendar:ym}`、`{calendar:yq}`、`{calendar:yw}`），详见 [Viking URI](../../concepts/viking-uri.md)。
-- **格式支持**：目录名不代表解析支持，导入前请查阅[资源与内容 API](../../reference/api/resources-and-content.md) 支持的格式列表。
+- **格式支持**：目录名不代表解析支持，导入前请查阅[资源与内容 API](../../reference/api/resources.md) 支持的格式列表。
 
 ### Agent 归档规则
 
@@ -136,7 +136,7 @@ ov add-resource https://github.com/volcengine/OpenViking \
   --watch-interval 60
 ```
 
-查看、暂停、恢复、手动触发或删除 Watch 任务见[资源与内容 API](../../reference/api/resources-and-content.md)。
+查看、暂停、恢复、手动触发或删除 Watch 任务见[资源与内容 API](../../reference/api/resources.md)。
 
 ## 使用 OpenViking Assets 声明式同步多仓
 
@@ -242,8 +242,8 @@ credentials:
 
 ## 相关文档
 
-- [资源与内容 API](../../reference/api/resources-and-content.md) — 支持格式、`add_resource` 与 Watch 接口
-- [快照、OVPack 与 Assets API](../../reference/api/snapshots-and-ovpack.md) — `/api/v1/openviking-assets/resolve` 契约
+- [资源与内容 API](../../reference/api/resources.md) — 支持格式、`add_resource` 与 Watch 接口
+- [快照、OVPack 与 Assets API](../../reference/api/ovpack.md) — `/api/v1/openviking-assets/resolve` 契约
 - [检索与召回调优](./retrieval.md) — `find` 与 `search`、效果评估与延迟/召回调优
 - [上下文编译](./context-compilation.md) — 将已导入资源编译为 Wiki、知识图谱或日报
 - [OVPack 导入导出](./ovpack.md) — 跨环境迁移现有上下文快照

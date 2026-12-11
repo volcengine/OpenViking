@@ -6,7 +6,7 @@ description: Enable resource ACLs, manage user and group permissions under vikin
 
 Access Control Lists (ACLs) govern who can read, edit, or manage shared resources (`viking://resources/...`) within a single Account. Personal memories, private resources, and Peer directories keep their User isolation boundary and do not accept shared-resource ACLs; to share insights from them, the owner publishes curated content into an authorized shared directory.
 
-For inheritance semantics and directory-move behavior, see [Multi-Tenant & Access Control](../../concepts/multi-tenant-and-access.md). For full HTTP/SDK endpoints, see [Admin & ACL API](../../reference/api/admin-and-acl.md).
+For inheritance semantics and directory-move behavior, see [Multi-Tenant & Access Control](../../concepts/multi-tenant-and-access.md). For full HTTP/SDK endpoints, see [Admin & ACL API](../../reference/api/acl.md).
 
 ## Sharing Patterns
 
@@ -81,7 +81,7 @@ Important enforcement notes:
 
 - Permission index updates can have a short propagation delay (typically seconds); re-check if an immediate test still reflects the prior grant.
 - `ov acl revoke` removes only the direct entry on that node. Access inherited from a parent directory or granted via a group remains active, and already-downloaded copies are unaffected.
-- **Group grants:** For subteams, create an account-local group through the [Admin & ACL API](../../reference/api/admin-and-acl.md) and grant access to `group:<group_id>`. Membership updates take effect on subsequent requests without reissuing API keys or rewriting resource ACLs.
+- **Group grants:** For subteams, create an account-local group through the [Admin & ACL API](../../reference/api/admin.md) and grant access to `group:<group_id>`. Membership updates take effect on subsequent requests without reissuing API keys or rewriting resource ACLs.
 
 ## 4. Publish and Share Knowledge Within an Account
 
@@ -154,5 +154,5 @@ Each account maintains its own independent copy. If subteams need to co-maintain
 
 - [Authentication and Tenants](authentication.md)
 - [Multi-Tenant & Access Control Concepts](../../concepts/multi-tenant-and-access.md)
-- [Admin & ACL API Reference](../../reference/api/admin-and-acl.md)
+- [Admin & ACL API Reference](../../reference/api/acl.md)
 - [OVPack Import & Export](../../guides/features/ovpack.md)
