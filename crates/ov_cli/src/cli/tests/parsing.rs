@@ -3,25 +3,6 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
-fn cli_restore_acl_is_opt_in() {
-    for (args, expected) in [
-        (vec!["ov", "restore", "backup.ovpack"], None),
-        (
-            vec!["ov", "restore", "backup.ovpack", "--acl-mode", "restore"],
-            Some("restore"),
-        ),
-    ] {
-        match Cli::try_parse_from(args).unwrap().command {
-            Commands::Restore { acl_mode, .. } => assert_eq!(acl_mode.as_deref(), expected),
-            _ => panic!("expected restore command"),
-        }
-    }
-    assert!(
-        Cli::try_parse_from(["ov", "restore", "backup.ovpack", "--acl-mode", "restricted"]).is_err()
-    );
-}
-
-#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",
@@ -729,13 +710,45 @@ fn cli_import_rejects_removed_force_flag() {
         Commands::Backup {
             max_part_size,
             max_download_mbps,
+            backup_type,
+            include_vectors,
             ..
         } => {
             assert_eq!(max_part_size, Some(268_435_456));
             assert_eq!(max_download_mbps, 0.0);
+            assert_eq!(backup_type, "data");
+            assert_eq!(include_vectors, None);
         }
         _ => panic!("expected backup command"),
     }
+    let account = Cli::try_parse_from([
+        "ov",
+        "backup",
+        "./out",
+        "--type",
+        "account",
+        "--include-vectors=false",
+    ])
+    .unwrap();
+    assert!(
+        matches!(account.command, Commands::Backup { backup_type, include_vectors: Some(false), .. } if backup_type == "account")
+    );
+    let restore = Cli::try_parse_from(["ov", "restore", "./out"]).unwrap();
+    assert!(matches!(
+        restore.command,
+        Commands::Restore {
+            backup_type: None,
+            on_conflict: None,
+            vector_mode: None,
+            acl_mode: None,
+            ..
+        }
+    ));
+    let restore = Cli::try_parse_from(["ov", "restore", "./out", "--acl-mode", "restore"]).unwrap();
+    assert!(
+        matches!(restore.command, Commands::Restore { acl_mode: Some(mode), .. } if mode == "restore")
+    );
+    assert!(Cli::try_parse_from(["ov", "restore", "./out", "--acl-mode", "restricted"]).is_err());
 
     let custom_part = Cli::try_parse_from([
         "ov",
@@ -930,6 +943,38 @@ fn compile_creation_and_named_execution_are_distinct() {
                 ..
             } if compile_name == name
         ));
+    }
+}
+
+#[test]
+fn compile_name_normalizes_spaces() {
+    let parsed = Cli::try_parse_from([
+        "ov",
+        "compile",
+        "create",
+        "--compile-name",
+        "  research summary  ",
+        "--from",
+        "viking://resources/a",
+        "--to",
+        "viking://resources/b",
+        "--skill",
+        "viking://agent/skills/wiki",
+    ])
+    .unwrap();
+    assert!(matches!(
+        parsed.command,
+        Commands::Compile {
+            command: Some(CompileCommands::Create { compile_name, .. }),
+            ..
+        } if compile_name == "research_summary"
+    ));
+    let parsed = Cli::try_parse_from(["ov", "compile", "--compile-name", "研发 周报"]).unwrap();
+    assert!(
+        matches!(parsed.command, Commands::Compile { compile_name: Some(value), .. } if value == "研发_周报")
+    );
+    for name in ["日报\n", "日报\t"] {
+        assert!(Cli::try_parse_from(["ov", "compile", "--compile-name", name]).is_err());
     }
 }
 

@@ -53,15 +53,15 @@ for (const [field, header] of [
         ),
       );
       await settle();
-      assert.equal(
-        view.container.querySelector(
+      assert.ok(
+        !view.container.querySelector(
           '[aria-label="View pending Wiki conflicts"]',
         ),
-        null,
+        'The previous scope must not mark the new scope as conflicted',
       );
-      assert.equal(
+      assert.ok(
         view.container.querySelector('[aria-label="Open Wiki dashboard"]'),
-        null,
+        'The configured Wiki target should retain its dashboard',
       );
     } finally {
       await view.unmount();

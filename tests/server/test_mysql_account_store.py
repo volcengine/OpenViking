@@ -16,15 +16,20 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
+from openviking.server.account_stores.models import GroupCreate, UserCreate, UserRoleChange
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.mysql_schema import Account
+from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
+from openviking.storage.ovpack.accounts import AccountRestore, capture_account_snapshot
 from openviking_cli.exceptions import (
     AlreadyExistsError,
     FailedPreconditionError,
     NotFoundError,
+    PermissionDeniedError,
     UnauthenticatedError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.fixture
@@ -216,6 +221,13 @@ async def test_mysql_concurrent_role_changes_preserve_last_admin(mysql_accounts)
     )
     assert sum(isinstance(result, FailedPreconditionError) for result in results) == 1
     assert (await manager.list_users_page("acme"))["manager_count"] == 1
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ROOT)
+    snapshot = await capture_account_snapshot(manager, ctx)
+    for user in snapshot["users"]:
+        user["role"] = "user" if user["role"] == "admin" else "admin"
+    await AccountRestore(manager, ctx, snapshot).restore()
+    assert (await manager.list_users_page("acme"))["manager_count"] == 1
+    assert manager._store._engine.pool.checkedout() == 0
 
 
 async def test_mysql_deletion_fences_cas_and_foreign_key_cascades(mysql_accounts, mysql_params):
@@ -228,6 +240,8 @@ async def test_mysql_deletion_fences_cas_and_foreign_key_cascades(mysql_accounts
     with pytest.raises(FailedPreconditionError):
         await manager.begin_deletion("acme", "admin", task_id="last-admin", **owner)
     await manager.begin_deletion("acme", "alice", task_id="task1", **owner)
+    with pytest.raises(FailedPreconditionError):
+        await manager.add_group_members("acme", "team", ["alice"])
     with pytest.raises(UnauthenticatedError):
         await manager.resolve_identity(key)
     await manager.replace_deletion_task(
@@ -239,6 +253,10 @@ async def test_mysql_deletion_fences_cas_and_foreign_key_cascades(mysql_accounts
     await manager.begin_deletion("acme", None, task_id="account-task", **owner)
     with pytest.raises(FailedPreconditionError):
         await manager.register_user("acme", "bob")
+    with pytest.raises(FailedPreconditionError):
+        await manager._create_user_identities(
+            "acme", [UserCreate(**record) for record in [{"user_id": "bob", "role": "user"}]]
+        )
     assert await manager.finish_deletion("acme", None, "account-task")
     import pymysql
 
@@ -269,6 +287,36 @@ async def test_mysql_duplicate_writes_and_group_batches_roll_back(mysql_accounts
         await manager.add_group_members("acme", "team", ["alice", "missing"])
     assert await manager.get_group_members("acme", "team") == []
     assert (await manager.get_account("acme"))["user_count"] == 2
+    bob = {"user_id": "bob", "role": "user"}
+    with pytest.raises(AlreadyExistsError) as conflict:
+        await manager._create_user_identities(
+            "acme", [UserCreate(**record) for record in [bob, {**bob, "user_id": "admin"}]]
+        )
+    assert conflict.value.message == "User already exists: admin"
+    assert conflict.value.details == {"resource": "admin", "type": "user"}
+    assert await manager.get_user("acme", "bob") is None
+    with pytest.raises(AlreadyExistsError) as conflict:
+        await manager.create_groups("acme", [GroupCreate("new"), GroupCreate("team")])
+    assert conflict.value.message == "Group already exists: team"
+    assert conflict.value.details == {"resource": "team", "type": "group"}
+    assert "new" not in {group["group_id"] for group in await manager.get_groups("acme")}
+    await manager._create_user_identities("acme", [UserCreate(**record) for record in [bob]])
+    assert await manager.get_user_key_fingerprint("acme", "bob") is None
+    swap = [{**bob, "user_id": "admin"}, {"user_id": "alice", "role": "admin"}]
+    with pytest.raises(FailedPreconditionError, match="last active account admin"):
+        await manager.set_roles("acme", [UserRoleChange(**record) for record in [swap[0]]])
+    await manager.set_roles("acme", [UserRoleChange(**record) for record in swap])
+    assert (await manager.get_user("acme", "alice"))["role"] == "admin"
+    with pytest.raises(NotFoundError):
+        await manager.add_group_members("acme", "team", ["bob", "missing"])
+    await manager.add_group_members("acme", "team", ["bob"])
+    await manager.remove_group_members("acme", "team", ["bob"])
+    with pytest.raises(PermissionDeniedError, match="USER target"):
+        await manager.set_frozen_file("acme", "alice", "settings/locked.md", True)
+    await manager.set_frozen_file("acme", "bob", "settings/locked.md", True)
+    assert await manager.get_frozen_files("acme", "bob") == (
+        "viking://user/bob/settings/locked.md",
+    )
 
 
 async def test_mysql_concurrent_trusted_identity_bootstrap(mysql_accounts):

@@ -1,5 +1,7 @@
 /** How the extension applies the flow's session_history default and session-history note. */
 
+// First: the modules below read the home as they load.
+import "../../memory-plugin-shared/testing/temp-home.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";

@@ -95,7 +95,7 @@ class _DirectoryFS:
             for name, is_dir in self.directories[uri].items()
         ]
 
-    async def stat(self, uri, **kwargs):
+    async def stat_raw(self, uri, **kwargs):
         del kwargs
         if uri not in self.directories:
             raise NotFoundError(uri)

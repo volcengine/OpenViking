@@ -333,6 +333,9 @@ class DirectoryParser(BaseParser):
                         )
                         if kwargs.get("lark_file"):
                             parse_options["lark_file"] = kwargs["lark_file"]
+                        for key in ("feishu_app_id",):
+                            if key in kwargs:
+                                parse_options[key] = kwargs[key]
                     checkpoint = kwargs.get("_feishu_checkpoint")
                     if plan and checkpoint is not None:
                         saved, save = checkpoint

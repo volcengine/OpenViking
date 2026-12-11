@@ -53,7 +53,7 @@ async def service(watch_store, watch_vfs):
         viking_fs=watch_vfs,
         resource_service=AsyncMock(spec=ResourceService),
     )
-    yield SimpleNamespace(watch_manager=manager)
+    yield SimpleNamespace(watch_manager=manager, pack_tasks=SimpleNamespace())
 
 
 @pytest.fixture

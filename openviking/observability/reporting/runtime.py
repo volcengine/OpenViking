@@ -8,7 +8,11 @@ import logging
 import os
 import uuid
 
-from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
+from openviking.observability.events import (
+    build_event,
+    register_event_subscriber,
+    unregister_event_subscriber,
+)
 from openviking.telemetry import get_ingestion_source_type
 
 from .config import load_configuration
@@ -17,6 +21,7 @@ from .token_sources import get_dashboard_token_source_type
 
 logger = logging.getLogger(__name__)
 _reporter = None
+_reporting_subscriber = None
 _SUBSCRIBER = "remote_event_reporting"
 _NAMES = {
     "http.request": "http_request",
@@ -33,6 +38,41 @@ _HTTP_TASK_TYPES = {"add_resource", "content_write", "add_skill", "session_commi
 
 def is_reporting_enabled():
     return _reporter is not None
+
+
+def report_understanding_usage(response_id: str, response: dict) -> None:
+    """Send finalized usage to Dashboard from the response the importer already read."""
+    subscriber = _reporting_subscriber
+    if subscriber is None:
+        return
+    usage = response.get("usage")
+    if not isinstance(usage, dict) or usage.get("status") != "complete":
+        return
+    tokens = usage.get("total_tokens")
+    updated_at = response.get("updated_at")
+    if type(tokens) is not int or not 0 <= tokens <= 2**63 - 1:
+        return
+    if type(updated_at) is not int or not 0 < updated_at <= (2**63 - 1) // 1000:
+        return
+    try:
+        # Use the Dashboard subscriber directly to keep usage out of audit and monitoring.
+        name = "understanding_parse_usage"
+        identity = f"{name}|{response_id}"
+        subscriber(
+            build_event(
+                name,
+                {
+                    "event_id": "evt_" + hashlib.sha256(identity.encode()).hexdigest(),
+                    "response_id": response_id,
+                    "total_tokens": tokens,
+                    "timestamp": updated_at * 1000,
+                    "provider": "understanding_api",
+                    "usage_purpose": "resource_parse",
+                },
+            )
+        )
+    except Exception:
+        logger.info("Dashboard Understanding usage could not be reported")
 
 
 def _is_dashboard_http_task(fields):
@@ -53,6 +93,7 @@ def make_subscriber(reporter, config):
             "vlm_call",
             "embedding_call",
             "understanding_call",
+            "understanding_parse_usage",
             "task_terminal",
             "file_mutation",
             "skill_mutation",
@@ -106,7 +147,15 @@ def make_subscriber(reporter, config):
             payload["duration_ms"] = float(source["duration_seconds"]) * 1000
         # Keep the original event id on retransmission. Task terminal ids are deterministic.
         payload["event_id"] = source.get("event_id") or "evt_" + uuid.uuid4().hex
-        if name == "task_terminal" and source.get("task_id"):
+        if name == "understanding_parse_usage":
+            if not event.account_id or not event.user_id:
+                return
+            payload.update(
+                response_id=source["response_id"],
+                total_tokens=source["total_tokens"],
+                timestamp=source["timestamp"],
+            )
+        elif name == "task_terminal" and source.get("task_id"):
             identity = "|".join(
                 str(payload.get(k) or "")
                 for k in (
@@ -181,7 +230,7 @@ def _usage_purpose(name, payload):
 
 
 async def start_reporting(settings):
-    global _reporter
+    global _reporter, _reporting_subscriber
     if not settings.enabled:
         return None
     path = settings.file_log.get("path")
@@ -191,8 +240,10 @@ async def start_reporting(settings):
     try:
         config = load_configuration(settings)
         reporter = await asyncio.to_thread(FileEventReporter, config)
-        register_event_subscriber(_SUBSCRIBER, make_subscriber(reporter, config))
+        subscriber = make_subscriber(reporter, config)
+        register_event_subscriber(_SUBSCRIBER, subscriber)
         _reporter = reporter
+        _reporting_subscriber = subscriber
         return reporter
     except Exception:
         # Credentials and raw connection exceptions must not reach public logs.
@@ -201,7 +252,8 @@ async def start_reporting(settings):
 
 
 async def stop_reporting():
-    global _reporter
+    global _reporter, _reporting_subscriber
+    _reporting_subscriber = None
     unregister_event_subscriber(_SUBSCRIBER)
     reporter, _reporter = _reporter, None
     if reporter is not None:

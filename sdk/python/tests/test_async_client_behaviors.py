@@ -537,12 +537,19 @@ async def test_write_omits_legacy_defaults_and_preserves_explicit_empty_content(
                     "use_snapshot": True,
                     "resolve_conflicts": True,
                     "processing_mode": "vectors_only",
+                    "expected_timestamp_version": 0,
                 },
             )
     finally:
         await client.close()
     assert requests[0]["content"] == ""
-    assert {"processing_mode", "regenerate_semantics", "revectorize"}.isdisjoint(requests[0])
+    assert {
+        "processing_mode",
+        "regenerate_semantics",
+        "revectorize",
+        "expected_timestamp_version",
+    }.isdisjoint(requests[0])
+    assert requests[1]["expected_timestamp_version"] == 0
     assert requests[1]["use_snapshot"] is True
     assert requests[1]["processing_mode"] == "vectors_only"
 
@@ -718,22 +725,6 @@ async def test_add_resource_omits_default_processing_mode_for_legacy_servers():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("acl_mode", [None, "restore"])
-async def test_restore_ovpack_acl_option_is_forwarded(tmp_path, acl_mode):
-    pack_file = tmp_path / "backup.ovpack"
-    pack_file.write_bytes(b"ovpack")
-    client = AsyncHTTPClient(url="http://localhost:1933")
-    client._http = SimpleNamespace(post=AsyncMock(return_value=object()))
-    client._upload_temp_file = AsyncMock(return_value="upload")
-    client._handle_response = lambda _response: {"uri": "viking://"}
-    assert await client.restore_ovpack(str(pack_file), acl_mode=acl_mode) == "viking://"
-    expected = {"temp_file_id": "upload"}
-    if acl_mode is not None:
-        expected["acl_mode"] = acl_mode
-    client._http.post.assert_awaited_once_with("/api/v1/pack/restore", json=expected)
-
-
-@pytest.mark.asyncio
 async def test_import_ovpack_uploads_local_file_even_when_url_is_localhost(tmp_path):
     pack_file = tmp_path / "demo.ovpack"
     pack_file.write_bytes(b"ovpack")
@@ -762,6 +753,18 @@ async def test_import_ovpack_uploads_local_file_even_when_url_is_localhost(tmp_p
             "temp_file_id": "upload_pack.ovpack",
         },
     )
+    for domain in (None, "data", "account"):
+        await client.restore_ovpack(str(pack_file), type=domain)
+        expected = {"temp_file_id": "upload_pack.ovpack"}
+        if domain is not None:
+            expected["type"] = domain
+        assert fake_http.post.call_args.kwargs["json"] == expected
+    with pytest.raises(ValueError, match="type account"):
+        await client.restore_ovpack("missing.ovpack", type="account", vector_mode="auto")
+    await client.restore_ovpack(str(pack_file), acl_mode="restore")
+    assert fake_http.post.call_args.kwargs["json"]["acl_mode"] == "restore"
+    with pytest.raises(ValueError, match="type account"):
+        await client.restore_ovpack("missing.ovpack", type="account", acl_mode="preserve")
 
     # Multi-part bundle directory auto-detects manifest.json and uploads manifest + all parts.
     bundle_dir = tmp_path / "demo-bundle"
@@ -1032,6 +1035,7 @@ async def test_batch_write_serializes_processing_mode_and_operation_metadata():
                 "uri": "viking://resources/wiki/a.md",
                 "content": "new",
                 "expected_sha256": "a" * 64,
+                "expected_timestamp_version": 123,
                 "resolve_conflicts": True,
                 "tags": ["team=search"],
                 "tag_mode": "append",
@@ -1050,6 +1054,7 @@ async def test_batch_write_serializes_processing_mode_and_operation_metadata():
     assert payload["skip_conflicts"] is True
     assert payload["use_snapshot"] is True
     assert payload["operations"][0]["expected_sha256"] == "a" * 64
+    assert payload["operations"][0]["expected_timestamp_version"] == 123
     assert payload["operations"][0]["resolve_conflicts"] is True
     assert payload["operations"][0]["tags"] == ["team=search"]
     assert payload["operations"][0]["tag_mode"] == "append"
@@ -1152,6 +1157,24 @@ async def test_export_and_backup_ovpack_append_default_suffixes(tmp_path):
     assert Path(export_path).read_bytes() == b"exported"
     assert backup_path.endswith("backup-dir.ovpack")
     assert Path(backup_path).read_bytes() == b"backup"
+    assert fake_http.post.call_args.kwargs["json"] == {}
+    for domain, vectors, expected in (
+        (None, None, {}),
+        ("data", False, {"include_vectors": False}),
+        ("account", None, {"type": "account"}),
+        ("account", False, {"type": "account", "include_vectors": False}),
+    ):
+        fake_http.post.side_effect = None
+        fake_http.post.return_value = backup_response
+        await client.backup_ovpack(backup_path, type=domain, include_vectors=vectors)
+        assert fake_http.post.call_args.kwargs["json"] == expected
+    calls = fake_http.post.await_count
+    for domain, vectors in (("account", True), ("full", None), ("unknown", None)):
+        with pytest.raises(ValueError, match="type"):
+            await client.backup_ovpack(
+                str(tmp_path / "missing" / "output"), type=domain, include_vectors=vectors
+            )
+    assert fake_http.post.await_count == calls and not (tmp_path / "missing").exists()
 
 
 @pytest.mark.asyncio

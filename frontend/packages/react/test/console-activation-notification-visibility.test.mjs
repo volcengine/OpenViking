@@ -5,7 +5,7 @@ import { mount } from './helpers/console-activation-dom.mjs';
 
 const tick = (delay = 10) =>
   act(() => new Promise((resolve) => setTimeout(resolve, delay)));
-const errors = () => document.querySelectorAll('.arco-notification-error');
+const errors = () => document.querySelectorAll('.ov-notification--error');
 const unexpected = async () =>
   assert.fail('Unexpected network or start request');
 

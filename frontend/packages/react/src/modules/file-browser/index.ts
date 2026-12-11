@@ -1,5 +1,6 @@
 export { FileBrowser } from './file-browser.js';
 export { AclModal } from './acl/acl-modal.js';
+export { createMarkdownAnchorLocator } from '../../shared/markdown/locate-markdown-anchor.js';
 export type {
   FileBrowserLabels,
   FileBrowserWorkflowLabels,

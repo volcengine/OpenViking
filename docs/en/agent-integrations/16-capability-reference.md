@@ -244,8 +244,7 @@ The server handles a session ID in two ways:
 Cross-turn deduplication (`dedup_turns`):
 
 - The server default in context mode is **0**, which disables it. The shared flow sends 5 (`recallDedupTurns`). A direct API caller must send `dedup_turns` itself; a session ID alone does not turn deduplication on.
-- The window counts messages, not conversation rounds. When both user and assistant messages are captured, 5 covers about two rounds.
-- With automatic capture off and recall on, the message count never moves, so a memory already injected stays suppressed for the rest of the session. Set `OPENVIKING_RECALL_DEDUP_TURNS=0` to turn deduplication off.
+- The window counts recalls on the session, not messages. The shared flow recalls once per user prompt, so 5 skips a served memory for the next five prompts, however many messages each turn appends and whether or not automatic capture is on. Set `OPENVIKING_RECALL_DEDUP_TURNS=0` to turn deduplication off.
 - OpenClaw now uses the shared flow from `before_prompt_build`, with the same cross-turn deduplication. It caches the accepted block for retries of that prompt. Counterpart hosts include the current peer in recall cache and duplicate-prompt keys, so identical prompts from different senders are queried separately.
 
 <a id="_3-2-2-decision-matrix"></a>
@@ -532,7 +531,25 @@ Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor,
 
 ### Unified installer
 
-`examples/memory-plugin-shared/install.sh` installs the coding shared-flow hosts: Claude Code, Codex, TraeCode CLI 2.0, Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Antigravity, OpenCode, pi, and DSH. It can also install the ov CLI. OpenClaw, Hermes, and magpie retain their own channels. Things worth knowing:
+The installer (`examples/memory-plugin-shared/install.sh` on macOS and Linux, `install.ps1` on Windows) installs the coding shared-flow hosts: Claude Code, Codex, TraeCode CLI 2.0, Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Antigravity, OpenCode, pi, and DSH. It can also install the ov CLI. OpenClaw, Hermes, and magpie retain their own channels.
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+# With options:
+curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness claude,codex --url <server-url> --api-key <api-key>
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# With options:
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --harness claude,codex --url <server-url> --api-key <api-key>
+```
+
+:::
+
+Things worth knowing:
 
 - Without `--harness`, it shows a multi-select menu. The setup helpers bundled with each plugin pass `--harness` for you. When piped from `curl`, it reads answers from `/dev/tty`.
 - It downloads from the documentation site, or uses the local checkout when run from one.
@@ -540,6 +557,15 @@ Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor,
 - The credential step writes `~/.openviking/ovcli.conf` for a local server, OpenViking Service, or a custom URL. Existing values are shown, with the API key masked, before you choose to keep or change them.
 - `--uninstall` covers Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, and Antigravity. Remove the others through the host's own plugin manager; the installer prints the command at the end.
 - Node.js 18 or later is required.
+
+On Windows (Beta) the installer takes the same options and sets up the same agents as on macOS and Linux. It works in the PowerShell that ships with Windows and needs no WSL, Git for Windows, or administrator rights. A few things differ:
+
+- `~` on these pages means `%USERPROFILE%`, so the connection is saved in `%USERPROFILE%\.openviking\ovcli.conf`. In a PowerShell command, type `$HOME` where a page writes `~`, for example `node $HOME/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs`.
+- Windows files have no `0600` mode: the files the installer writes keep your user profile's permissions, which shut out other users.
+- It needs Node.js 22 or later. When Node.js is missing or older, it offers to install the current LTS: for your user, under `%LOCALAPPDATA%\OpenViking\node`. With `--yes`, or without a terminal, it does so only when you add `--install-node`. After it installs Node.js, close and reopen your terminals and editors before you restart your agents, so they can find `node`.
+- The plain `irm ... | iex` form takes no options. Set them as environment variables first instead: `OPENVIKING_YES=1`, `OPENVIKING_HARNESS`, `OPENVIKING_URL`, `OPENVIKING_API_KEY`, `OPENVIKING_LANG`, `OPENVIKING_INSTALL_NODE=1`.
+- If an agent is open and holds its plugin files, the installer says so; quit that agent and run the installer again.
+- On Windows on Arm it skips the ov CLI, which has no build there yet. The agents work without it.
 
 <a id="_3-1-3-credential-systems"></a>
 

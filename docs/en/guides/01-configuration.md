@@ -1698,7 +1698,7 @@ wait up to 10 seconds and then fail with a retryable busy error.
 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
-| `backend` | str | `"local"`, `"s3"`, or `"memory"` | `"local"` |
+| `backend` | str | `"local"`, `"local_to_nas"`, `"s3"`, or `"memory"`. `"local_to_nas"` mounts the same local directory as `"local"` and additionally enables a parallel directory walk for grep — intended for locally-mounted NAS volumes where per-file I/O latency dominates | `"local"` |
 | `timeout` | float | Request timeout in seconds | `10.0` |
 | `backups` | object | Multi-write storage configuration. When set, the top-level `backend` acts as the primary backend and `backups.items[]` defines backup backends | `null` |
 | `coordination` | object | Watch leadership and semantic task revisions | `{"provider":"memory"}` |
@@ -1917,7 +1917,7 @@ Move Provider settings to `cache.instances.<name>`, set top-level `service_name`
 
 Notes:
 
-- QueueFS defaults to `sqlite` even if the main AGFS storage backend is `local`, `s3`, or `memory`.
+- QueueFS defaults to `sqlite` even if the main AGFS storage backend is `local`, `local_to_nas`, `s3`, or `memory`.
 - `mode=shared` keeps the historical global queue namespace at `/queue`; `mode=worker` isolates each worker under `/queue/worker-<index|pid>`.
 - `db_path` is only used when QueueFS backend is `sqlite` or `sqlite3`.
 - `backend=cache` selects `queuefs.instance` from `cache.instances` and uses top-level `service_name` as the key prefix.
@@ -2123,10 +2123,12 @@ Default local mode
 
 <details>
 <summary><b>volcengine vikingDB</b></summary>
-Supports cloud-deployed VikingDB on Volcengine
+The `volcengine` backend supports two managed VikingDB services. Both use the same backend type and configuration fields.
 
-For BytePlus, set separate `console_host` and `data_host` overrides for AK/SK
-access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full example.
+- **Volcengine VikingDB** (Mainland China service)
+- **BytePlus VikingDB** (Global service). Set `console_host` and `data_host` to the BytePlus hosts.
+
+**BytePlus VikingDB (Global service)**
 
 ```json
 {
@@ -2136,7 +2138,9 @@ access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full exam
       "backend": "volcengine",
       "project": "default",
       "volcengine": {
-        "region": "cn-beijing",
+        "region": "ap-southeast-1",
+        "console_host": "vikingdb.ap-southeast-1.byteplusapi.com",
+        "data_host": "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com",
         "ak": "your-access-key",
         "sk": "your-secret-key"
       }
@@ -2144,6 +2148,8 @@ access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full exam
   }
 }
 ```
+
+See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full configuration, including embeddings.
 </details>
 
 ##### ACL schema
@@ -2957,7 +2963,7 @@ This illustrates the main sections, not a complete runnable configuration or JSO
   "storage": {
     "workspace": "string",
     "agfs": {
-      "backend": "local|s3|memory",
+      "backend": "local|local_to_nas|s3|memory",
       "timeout": 10,
       "pathlock": {
         "provider": "filesystem",

@@ -1,4 +1,9 @@
-import { useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
+import {
+  isRequestErrorReported,
+  markRequestErrorReported,
+  useExternalRequestErrorHandler,
+} from '../../client/provider.js';
 import { ViewActivity } from '../../shared/view-activity.js';
 import { NotificationScope } from '../../shared/feedback/notification-scope.js';
 import {
@@ -67,10 +72,25 @@ export function ConsoleConversationPanel({
   );
   const [visited, setVisited] = useState(active);
   if (active && !visited) setVisited(true);
+  const externalErrorHandler = useExternalRequestErrorHandler();
+  const hasExternalErrorHandler = Boolean(externalErrorHandler);
   const failed =
     state.status === 'collection-error' ||
     state.status === 'load-error' ||
     state.status === 'start-error';
+  useEffect(() => {
+    if (!failed || !externalErrorHandler) {
+      return;
+    }
+    if (isRequestErrorReported(state.error)) {
+      return;
+    }
+    markRequestErrorReported(state.error);
+    externalErrorHandler({
+      error: state.error,
+      request: { method: 'POST', path: 'VikingBotActivation' },
+    });
+  }, [failed, state, externalErrorHandler]);
   return (
     <div
       id={id}
@@ -147,7 +167,7 @@ export function ConsoleConversationPanel({
           locale={locale}
         />
       ) : null}
-      {failed ? (
+      {failed && !hasExternalErrorHandler ? (
         <NotificationScope active={active} locale={locale}>
           <ErrorNotification
             title={consoleLabels(locale).conversation}

@@ -1,0 +1,17 @@
+/*
+ * 共享文件类型图标：使用图标集自带的品牌色，暗色仅认 html.dark。
+ * 未登记色值的键回退到中性图标色，避免未识别类型意外染成品牌色。
+ */
+.ov-ui-file-type-icon {
+  color: var(
+    --ov-ui-file-type-icon-light,
+    var(--ov-ui-color-text-3, var(--ov-ui-text-3-default))
+  );
+}
+
+html.dark .ov-ui-file-type-icon {
+  color: var(
+    --ov-ui-file-type-icon-dark,
+    var(--ov-ui-color-text-3, var(--ov-ui-text-3-default))
+  );
+}

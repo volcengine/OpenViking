@@ -32,10 +32,10 @@ scope roots together (these are namespace roots, not a statement that their cont
 - `viking://agent`
 
 Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
-user content within the current account. Backup packages do not contain user
+user content within the current account. Data backup packages do not contain user
 accounts or the server API-key registry. User files, including privacy configuration containing external credentials, are still part of the content tree; treat the archive accordingly.
 
-Single-file and multipart backups from ACL-enabled accounts save resource ACL
+Single-file and multipart data backups from ACL-enabled accounts save resource ACL
 independently of vectors. Restore retains target ACL by default, preserving existing
 behavior. To migrate permissions, first enable target ACL and register all users and
 groups referenced by grants, then run:
@@ -45,6 +45,7 @@ ov restore ./backups/openviking.ovpack --on-conflict overwrite --acl-mode restor
 ```
 
 This restores direct grants and restricted modes and recalculates inheritance.
+`acl_mode` is a data restore option; account restores reject it, including `preserve`.
 Old packages and backups without enabled ACL do not support this option.
 Python SDK uses `acl_mode="restore"`, Go uses `ACLMode: "restore"`, and
 TypeScript uses `aclMode: "restore"`.

@@ -56,6 +56,14 @@ fn pattern_search_scope(uris: &[String]) -> Value {
     }
 }
 
+fn validate_pack_type(pack_type: Option<&str>) -> Result<()> {
+    match pack_type {
+        None | Some("data" | "account") => Ok(()),
+        Some("full") => Err(Error::Client("OVPack type full is not implemented".into())),
+        Some(value) => Err(Error::Client(format!("Invalid OVPack type: {value}"))),
+    }
+}
+
 fn add_resource_tag_fields(body: &mut Value, tags: &[String], tag_mode: &str) {
     if tags.is_empty() && tag_mode != "clear" {
         return;
@@ -485,13 +493,33 @@ impl HttpClient {
 
     /// Read content and optional profiling data, propagating HTTP errors.
     /// `offset` is zero-based and nonnegative; `limit` is a line count or -1 for EOF.
-    pub async fn read_profiled(&self, uri: &str, offset: i64, limit: i64) -> Result<Value> {
-        let params = vec![
+    pub async fn read_profiled(
+        &self,
+        uri: &str,
+        offset: i64,
+        limit: i64,
+        with_meta: bool,
+    ) -> Result<Value> {
+        let mut params = vec![
             ("uri".to_string(), uri.to_string()),
             ("offset".to_string(), offset.to_string()),
             ("limit".to_string(), limit.to_string()),
         ];
-        self.get("/api/v1/content/read", &params).await
+        if with_meta {
+            params.push(("with_meta".to_string(), "true".to_string()));
+        }
+        let mut result: Value = self.get("/api/v1/content/read", &params).await?;
+        if with_meta {
+            if !result.is_object() {
+                result = json!({"result": result});
+            }
+            result
+                .as_object_mut()
+                .unwrap()
+                .entry("meta")
+                .or_insert_with(|| json!({"timestamp_version": null}));
+        }
+        Ok(result)
     }
 
     pub async fn abstract_content(&self, uri: &str) -> Result<String> {
@@ -526,6 +554,7 @@ impl HttpClient {
         tags: Vec<String>,
         tag_mode: &str,
         acl: Option<Value>,
+        expected_timestamp_version: Option<u64>,
     ) -> Result<serde_json::Value> {
         let mut body = Self::build_write_body(uri, content, mode, wait, processing_mode);
         if use_snapshot {
@@ -537,6 +566,9 @@ impl HttpClient {
         add_resource_tag_fields(&mut body, &tags, tag_mode);
         if let Some(acl) = acl {
             body["acl"] = acl;
+        }
+        if let Some(version) = expected_timestamp_version {
+            body["expected_timestamp_version"] = json!(version);
         }
         self.post("/api/v1/content/write", &body).await
     }
@@ -2076,13 +2108,27 @@ impl HttpClient {
     pub async fn backup_ovpack(
         &self,
         to: Option<&str>,
-        include_vectors: bool,
+        include_vectors: Option<bool>,
+        backup_type: &str,
         max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
+        validate_pack_type(Some(backup_type))?;
+        if backup_type == "account" && include_vectors == Some(true) {
+            return Err(Error::Client(
+                "--include-vectors is not valid for --type account".into(),
+            ));
+        }
+        let mut body = serde_json::json!({});
+        if backup_type != "data" {
+            body["type"] = json!(backup_type);
+        }
+        if let Some(include_vectors) = include_vectors {
+            body["include_vectors"] = json!(include_vectors);
+        }
         self.request_pack(
             "/api/v1/pack/backup",
-            serde_json::json!({"include_vectors": include_vectors}),
+            body,
             to,
             "openviking-backup",
             max_part_size,
@@ -2194,19 +2240,34 @@ impl HttpClient {
     pub async fn restore_ovpack(
         &self,
         file_path: &str,
+        backup_type: Option<&str>,
         on_conflict: Option<&str>,
         vector_mode: Option<&str>,
         acl_mode: Option<&str>,
         wait: bool,
         show_progress: bool,
     ) -> Result<serde_json::Value> {
-        let conflict_policy = on_conflict.unwrap_or("fail");
-        let mut body = serde_json::json!({
-            "on_conflict": conflict_policy,
-            "vector_mode": vector_mode.unwrap_or("auto"),
-        });
+        validate_pack_type(backup_type)?;
+        if backup_type == Some("account")
+            && (on_conflict.is_some() || vector_mode.is_some() || acl_mode.is_some())
+        {
+            return Err(Error::Client(
+                "--on-conflict, --vector-mode and --acl-mode are not valid for --type account"
+                    .into(),
+            ));
+        }
+        let mut body = serde_json::json!({});
+        if let Some(backup_type) = backup_type {
+            body["type"] = json!(backup_type);
+        }
+        if let Some(on_conflict) = on_conflict {
+            body["on_conflict"] = json!(on_conflict);
+        }
+        if let Some(vector_mode) = vector_mode {
+            body["vector_mode"] = json!(vector_mode);
+        }
         if let Some(acl_mode) = acl_mode {
-            body["acl_mode"] = serde_json::Value::String(acl_mode.to_owned());
+            body["acl_mode"] = json!(acl_mode);
         }
         self.upload_pack_input(Path::new(file_path), wait, show_progress, &mut body)
             .await?;
@@ -3140,9 +3201,10 @@ mod tests {
     #[tokio::test]
     async fn write_omits_legacy_defaults_and_preserves_non_default_processing_mode() {
         let uri = "viking://resources/demo.md";
-        for (processing_mode, expected_mode) in [
-            ("semantic_and_vectors", None),
-            ("vectors_only", Some(json!("vectors_only"))),
+        for (processing_mode, expected_mode, version) in [
+            ("semantic_and_vectors", None, None),
+            ("vectors_only", Some(json!("vectors_only")), Some(0)),
+            ("semantic_and_vectors", None, Some(123)),
         ] {
             let (base_url, request_rx) = spawn_request_capture_server().await;
             let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
@@ -3158,6 +3220,7 @@ mod tests {
                     Vec::new(),
                     "replace",
                     None,
+                    version,
                 )
                 .await
                 .unwrap();
@@ -3174,6 +3237,9 @@ mod tests {
             });
             if let Some(mode) = expected_mode {
                 expected["processing_mode"] = mode;
+            }
+            if let Some(version) = version {
+                expected["expected_timestamp_version"] = json!(version);
             }
             assert_eq!(body, expected);
         }
@@ -3300,6 +3366,27 @@ mod tests {
         assert!(progress.is_finished());
         assert_eq!(progress.message(), "OVPack download failed");
 
+        for (domain, vectors) in [("account", Some(true)), ("full", None), ("unknown", None)] {
+            assert!(matches!(
+                client
+                    .backup_ovpack(Some("missing/output.ovpack"), vectors, domain, None, false)
+                    .await,
+                Err(crate::error::Error::Client(_))
+            ));
+        }
+        for (domain, conflict, vectors, acl) in [
+            ("account", Some("fail"), None, None),
+            ("account", None, Some("auto"), None),
+            ("account", None, None, Some("preserve")),
+            ("full", None, None, None),
+            ("unknown", None, None, None),
+        ] {
+            assert!(matches!(
+                client.restore_ovpack("missing.ovpack", Some(domain), conflict, vectors, acl, true, false).await,
+                Err(crate::error::Error::Client(message)) if message.contains("type")
+            ));
+        }
+
         // Bundle filename resolution rejects traversal and absolute paths on both upload and download.
         for bad in ["../escape.ovpack", "/etc/passwd", "sub/part-0001.ovpack", r"sub\part.ovpack"] {
             assert!(
@@ -3339,7 +3426,13 @@ mod tests {
             .unwrap();
         let start = Instant::now();
         capped_client
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(
+                Some(single_path.to_str().unwrap()),
+                Some(false),
+                "account",
+                None,
+                false,
+            )
             .await
             .unwrap();
         let capped_elapsed = start.elapsed();
@@ -3352,14 +3445,26 @@ mod tests {
             .clone()
             .with_pack_download_mbps(0.0)
             .unwrap()
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(
+                Some(single_path.to_str().unwrap()),
+                None,
+                "data",
+                None,
+                false,
+            )
             .await
             .unwrap();
         assert!(start.elapsed() < capped_elapsed);
         assert_eq!(std::fs::read(&single_path).unwrap(), body2);
 
         let error = capped_client
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(
+                Some(single_path.to_str().unwrap()),
+                Some(false),
+                "data",
+                None,
+                false,
+            )
             .await
             .unwrap_err();
         assert!(matches!(error, crate::error::Error::Timeout(_)));

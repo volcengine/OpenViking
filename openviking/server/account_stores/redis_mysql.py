@@ -17,12 +17,19 @@ from typing import Any, TypeVar
 from openviking.pyagfs.protocols import CacheRuntimeHandleProtocol
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
+    AccountStateExport,
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
+    FrozenFileChange,
+    GroupCreate,
     GroupSummary,
+    UserCreate,
+    UserRoleChange,
     UsersPage,
     UserSummary,
+    _FrozenFilePolicy,
+    validate_frozen_file_changes,
 )
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.redis_runtime import (
@@ -738,6 +745,10 @@ class RedisMySQLAccountStore(AccountStore):
     async def get_account(self, account_id: str) -> AccountSummary | None:
         return await self._read_mysql(lambda: self._mysql.get_account(account_id))
 
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        """Maintenance exports always read MySQL directly, bypassing Redis."""
+        return await self._read_mysql(lambda: self._mysql.export_account_state(account_id))
+
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         return await self._read_mysql(lambda: self._mysql.get_frozen_files(account_id, user_id))
 
@@ -745,13 +756,31 @@ class RedisMySQLAccountStore(AccountStore):
         return await self._read_mysql(lambda: self._mysql.list_frozen_files(account_id))
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
     ) -> tuple[str, ...]:
         return await self._mutate_account(
             account_id,
             lambda: self._mysql.set_frozen_file(account_id, user_id, path, frozen),
             user_id=user_id,
         )
+
+    async def set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
+    ) -> None:
+        validate_frozen_file_changes(changes)
+        if changes:
+            await self._mutate_account(
+                account_id,
+                lambda: self._mysql.set_frozen_files(account_id, changes, _policy=_policy),
+            )
 
     async def create_account(
         self,
@@ -792,6 +821,24 @@ class RedisMySQLAccountStore(AccountStore):
 
     async def list_accounts(self, **kwargs) -> list[AccountSummary]:
         return await self._read_mysql(lambda: self._mysql.list_accounts(**kwargs))
+
+    async def create_users(self, account_id: str, users: list[UserCreate]) -> None:
+        if users:
+            await self._mutate_account(
+                account_id, lambda: self._mysql.create_users(account_id, users)
+            )
+
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        if changes:
+            await self._mutate_account(
+                account_id, lambda: self._mysql.set_roles(account_id, changes)
+            )
+
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        if groups:
+            await self._mutate_account(
+                account_id, lambda: self._mysql.create_groups(account_id, groups)
+            )
 
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
         await self._mutate_account(

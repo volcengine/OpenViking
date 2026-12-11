@@ -391,11 +391,12 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 向量处理遵循 `vector_mode`；user 命名空间下的 session 文件只恢复文件状态，不触发向量化。
 该接口仅允许 ROOT 或 ADMIN 调用，并恢复当前账号下包内所有用户路径。
 
-启用 ACL 的账号默认将资源的 ACL 模式和直接授权保存到备份 manifest，是否包含向量不影响
+启用 ACL 的账号默认将资源的 ACL 模式和直接授权保存到数据备份 manifest，是否包含向量不影响
 ACL 快照。`acl_mode=preserve`（默认）保持原有恢复行为，沿用目标 ACL；
 `acl_mode=restore` 显式恢复备份 ACL，并重新计算继承授权。目标账号必须启用 ACL，
 且所有被授权用户和组必须在恢复前注册。旧包或未启用 ACL 的备份不能显式恢复 ACL；
-默认恢复仍兼容这些包。OVPack 不恢复账号 ACL 开关、用户、组或 API Key。
+默认恢复仍兼容这些包。数据恢复不恢复账号 ACL 开关、用户、组或 API Key。
+账号恢复会拒绝 `acl_mode` 参数，包括显式传入 `preserve`。
 
 `on_conflict=overwrite` 替换备份声明的 scope：缺失路径会创建，同路径会覆盖，这些 scope 内
 包中没有的旧路径会删除；其他 scope 和被排除的运行态、控制文件保留。不自动备份或回滚旧内容，
@@ -404,7 +405,7 @@ ACL 快照。`acl_mode=preserve`（默认）保持原有恢复行为，沿用目
 `skip` 仍是 scope root 级跳过，但返回前也会完整校验 manifest、内容 checksum 和向量元数据。
 损坏的备份不会因为 `skip` 而返回成功。
 
-OVPack 不创建用户账号或恢复 API Key。新环境恢复后，需要使用包内相同的 `user_id` 创建用户，
+数据恢复不创建用户账号或恢复 API Key。新环境恢复后，需要使用包内相同的 `user_id` 创建用户，
 并使用目标环境新生成的 API Key。
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |

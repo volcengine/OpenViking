@@ -18,11 +18,12 @@
  */
 
 import { realpathSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadAgentHookConfig } from "../../lib/agent-hook-runtime.mjs";
+import { userHome } from "../../lib/home.mjs";
+import { isWithin } from "../../lib/win-path.mjs";
 import host from "./host.mjs";
 import { OV_HOME, STATE_DIR } from "./state.mjs";
 import {
@@ -33,7 +34,9 @@ import {
   fmtAge,
   fmtBytes,
   credentialSources,
+  createOvcliHint,
   homeShort,
+  installHint,
   inspectConfigFiles,
   inspectJsonFile,
   readStateFiles,
@@ -47,6 +50,7 @@ import {
   scanRcFiles,
   sweepEnv,
   tryJson,
+  unsetEnvHint,
 } from "../../lib/doctor-core.mjs";
 import { describeInputFilters } from "../../lib/input-filters.mjs";
 import { isBypassed } from "../../lib/session-model.mjs";
@@ -56,7 +60,9 @@ const PLUGIN_ID = "openviking-memory@openviking";
 const PLUGIN_NAME = "openviking-memory";
 const MARKETPLACE = "openviking";
 const LEGACY_MARKETPLACE = "openviking-plugins-local";
-const CLAUDE_DIR = join(homedir(), ".claude");
+// The doctor is a process entry: the platform is read once, here.
+const PLATFORM = process.platform;
+const CLAUDE_DIR = join(userHome(), ".claude");
 const STATE_FILES = ["last-recall.json", "last-capture.json", "last-session-event.json", "daily-stats.json", "server-probe.json", "host-cli-probe.json", "context-face.json"];
 const REQUIRED_PLUGIN_FILES = [".claude-plugin/plugin.json", "hooks/hooks.json", ".mcp.json", "servers/mcp-proxy.mjs", "scripts/hook.mjs", "scripts/uri-guard.mjs", "hosts/claude-code/host.mjs"];
 
@@ -101,7 +107,7 @@ function checkInstall(report, { cliOnPath }) {
     const entries = Array.isArray(plugins[PLUGIN_ID]) ? plugins[PLUGIN_ID] : (plugins[PLUGIN_ID] ? [plugins[PLUGIN_ID]] : []);
     if (!entries.length) {
       report.fail(`${PLUGIN_ID} is not registered in installed_plugins.json`, ids.length ? `found instead: ${ids.join(", ")}` : "",
-        "curl -fsSL https://openviking.ai/install | bash -s -- --harness claude");
+        installHint("claude", PLATFORM));
     } else {
       const entry = entries[0];
       installPath = entry.installPath || "";
@@ -131,7 +137,7 @@ function checkInstall(report, { cliOnPath }) {
     const entry = known.data[MARKETPLACE];
     if (!entry) {
       report.fail(`marketplace '${MARKETPLACE}' is not registered`, `known: ${Object.keys(known.data).join(", ") || "(none)"}`,
-        "re-run the installer: curl -fsSL https://openviking.ai/install | bash -s -- --harness claude");
+        `re-run the installer: ${installHint("claude", PLATFORM)}`);
     } else {
       const source = entry.source || {};
       const location = entry.installLocation || source.path || "";
@@ -188,14 +194,20 @@ function checkInstall(report, { cliOnPath }) {
         "remove the openviking entries from .hooks in ~/.claude/settings.json (back it up first)");
     }
     const statusCmd = String(settings.data.statusLine?.command || "");
+    const launcher = /node\s+"?([^"]+statusline-launch\.mjs)"?/.exec(statusCmd);
     if (statusCmd.includes("installed_plugins.json")) {
       // The installer's command resolves the current plugin install on each run.
       report.ok("statusline registered (runs the installed plugin)");
+    } else if (launcher) {
+      // Windows: the installer writes a launcher file that does the same lookup.
+      const path = expandHome(launcher[1]);
+      if (!existsPath(path)) report.warn("statusLine points at a missing statusline launcher", homeShort(path), "re-run the installer");
+      else report.ok("statusline registered (runs the installed plugin)");
     } else if (statusCmd.includes("statusline.mjs")) {
       const m = /node\s+"?([^"]+statusline\.mjs)"?/.exec(statusCmd);
       const path = m ? expandHome(m[1]) : "";
       if (path && !existsPath(path)) report.warn("statusLine points at a missing statusline.mjs", homeShort(path), "re-run the installer or fix .statusLine.command in ~/.claude/settings.json");
-      else if (path && !path.startsWith(PLUGIN_ROOT) && !(installPath && path.startsWith(resolvePath(installPath)))) {
+      else if (path && !isWithin(path, PLUGIN_ROOT, PLATFORM) && !(installPath && isWithin(path, resolvePath(installPath), PLATFORM))) {
         report.warn("statusline runs from a different plugin copy than the hooks", homeShort(path), "point .statusLine.command at the registered install, or accept that the two may differ in version");
       } else report.ok(`statusline registered (${homeShort(path)})`);
     } else {
@@ -209,7 +221,7 @@ function checkInstall(report, { cliOnPath }) {
   }
 
   // Legacy MCP registration + rc blocks
-  const claudeJson = tryJson(join(homedir(), ".claude.json"));
+  const claudeJson = tryJson(join(userHome(), ".claude.json"));
   const userMcp = claudeJson?.mcpServers?.openviking;
   if (userMcp) {
     report.warn("a user-scope MCP server named 'openviking' is registered besides the plugin's", JSON.stringify(userMcp).slice(0, 160),
@@ -259,7 +271,7 @@ function checkConfig(report, cfg, host) {
   else if (cfg.configured !== false) reason = "OPENVIKING_URL names the server";
   else reason = "neither ovcli.conf nor ov.conf parses";
   if (enabled) report.ok(`plugin enabled (${reason})`);
-  else report.fail(`plugin disabled — every hook exits immediately (${reason})`, "", envEnabled === false ? "unset OPENVIKING_MEMORY_ENABLED" : "create ~/.openviking/ovcli.conf with url + api_key, or set OPENVIKING_MEMORY_ENABLED=1 plus OPENVIKING_URL/OPENVIKING_API_KEY");
+  else report.fail(`plugin disabled — every hook exits immediately (${reason})`, "", envEnabled === false ? unsetEnvHint("OPENVIKING_MEMORY_ENABLED", PLATFORM) : `${createOvcliHint(PLATFORM, { chmod: false })}, or set OPENVIKING_MEMORY_ENABLED=1 plus OPENVIKING_URL/OPENVIKING_API_KEY`);
 
   // Resolved values + sources
   const keyInfo = reportCredentials(report, cfg, credentialSources(cfg, cliConf, ovConf), { account: cfg.accountId, user: cfg.userId });
@@ -335,7 +347,7 @@ function checkActivity(report, cfg, connection) {
   const hostCli = state["host-cli-probe.json"];
   if (hostCli.exists && hostCli.data && hostCli.data.available === false && cfg.recallRewrite !== "off" && cfg.recallRewrite !== "server") report.info(`local compressor probe says '${hostCli.data.command}' is unavailable (cached 7 days) — rm ${homeShort(hostCli.path)} to re-check`);
 
-  const pendingDir = process.env.OPENVIKING_PENDING_DIR || join(homedir(), ".openviking", "pending");
+  const pendingDir = process.env.OPENVIKING_PENDING_DIR || join(userHome(), ".openviking", "pending");
   const pending = countDirEntries(pendingDir, (n) => n.endsWith(".json") || n.endsWith(".processing"));
   if (pending) report.warn(`${pending} capture payload(s) waiting in ${homeShort(pendingDir)}`, "retryable failures are replayed at the next session start after /health passes", connection?.summary?.reachable ? "start a new Claude Code session to drain the queue" : "bring the server back first");
   else if (pending === 0) report.ok("offline queue empty");

@@ -64,7 +64,8 @@ fn to_py_err(e: ragfs::core::Error) -> PyErr {
 }
 
 /// Convert FileInfo to a Python dict matching the Go binding JSON format:
-/// {"name": str, "size": int, "mode": int, "modTime": str, "isDir": bool}
+/// {"name": str, "size": int, "mode": int, "modTime": str, "isDir": bool,
+///  "timestamp_version": int}
 fn file_info_to_py_dict(py: Python<'_>, info: &FileInfo) -> PyResult<Py<PyDict>> {
     let dict = PyDict::new(py);
     dict.set_item("name", &info.name)?;
@@ -72,15 +73,12 @@ fn file_info_to_py_dict(py: Python<'_>, info: &FileInfo) -> PyResult<Py<PyDict>>
     dict.set_item("mode", info.mode)?;
 
     // modTime as RFC3339 string (Go binding format)
-    let secs = info
-        .mod_time
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let mod_time = format_rfc3339(secs);
+    let duration = info.mod_time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let mod_time = format_rfc3339(duration.as_secs());
     dict.set_item("modTime", mod_time)?;
 
     dict.set_item("isDir", info.is_dir)?;
+    dict.set_item("timestamp_version", duration.as_millis() as u64)?;
     Ok(dict.into())
 }
 

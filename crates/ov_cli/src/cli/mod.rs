@@ -96,7 +96,7 @@ fn parse_item_attrs(input: &str) -> Result<serde_json::Value, String> {
 
 const MAX_TIME_DECAY_DURATION_DAYS: u128 = 3000 * 365;
 
-/// Return the unchanged configuration name or a CLI usage error before contacting the server.
+/// Trim surrounding spaces, turn internal space runs into underscores, then validate.
 fn parse_compile_name(value: &str) -> Result<String, &'static str> {
     static NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
@@ -104,11 +104,17 @@ fn parse_compile_name(value: &str) -> Result<String, &'static str> {
         )
         .expect("valid compile name pattern")
     });
-    if NAME.is_match(value) {
-        return Ok(value.to_owned());
+    let value = value
+        .trim_matches(|c: char| c == ' ' || c == '\u{3000}')
+        .split(|c: char| c == ' ' || c == '\u{3000}')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("_");
+    if NAME.is_match(&value) {
+        return Ok(value);
     }
     Err(
-        "Use Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
+        "Use Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Spaces and full-width spaces are converted to underscores. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
     )
 }
 
@@ -689,11 +695,14 @@ pub(crate) enum Commands {
         /// Number of lines to read; -1 reads to the end
         #[arg(long, default_value_t = -1, allow_negative_numbers = true, value_parser = clap::value_parser!(i64).range(-1..), help_heading = "Common options")]
         limit: i64,
+        /// Include stored metadata, including timestamp_version, with the content
+        #[arg(long, help_heading = "Common options")]
+        with_meta: bool,
     },
-    /// [Data] Read abstract content (Level 0)
+    /// [Data] Read a directory L0 summary or a file index abstract
     Abstract {
-        /// Directory URI
-        #[arg(value_name = "directory-uri")]
+        /// File or directory URI
+        #[arg(value_name = "uri")]
         uri: String,
     },
     /// [Data] Read overview content (Level 1)
@@ -734,6 +743,9 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         mode: Option<String>,
+        /// Write only if the file still has this timestamp version
+        #[arg(long, help_heading = "Advanced options")]
+        expected_timestamp_version: Option<u64>,
         /// Wait for async processing to finish
         #[arg(long, default_value = "false", help_heading = "Common options")]
         wait: bool,
@@ -1154,12 +1166,15 @@ pub(crate) enum Commands {
     },
     /// [Data] Back up public OpenViking scopes as a restore-only .ovpack
     Backup {
-        /// Output .ovpack file path (or bundle directory when --max-part-size is set)
+        /// Output .ovpack path or bundle directory
         #[arg(value_name = "output", required_if_eq("wait", "true"))]
         to: Option<String>,
         /// Include dense vector snapshot when compatible metadata is available
-        #[arg(long, default_value_t = false, help_heading = "Common options")]
-        include_vectors: bool,
+        #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help_heading = "Common options")]
+        include_vectors: Option<bool>,
+        /// Business domains to back up (full is reserved and not implemented)
+        #[arg(long = "type", default_value = "data", value_parser = ["data", "account", "full"])]
+        backup_type: String,
         /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
             long,
@@ -1222,6 +1237,9 @@ pub(crate) enum Commands {
         /// Input backup .ovpack file, bundle directory, or manifest.json path
         #[arg(value_name = "path")]
         file_path: String,
+        /// Business domains to restore (default: infer from package; full is not implemented)
+        #[arg(long = "type", value_parser = ["data", "account", "full"])]
+        backup_type: Option<String>,
         /// Conflict policy: fail, overwrite, or skip
         #[arg(
             long,

@@ -65,7 +65,7 @@ export function PreviewCompileEdit({
       ...initial,
       ...(field === 'from' ? { from: items.map((item) => item.uri) } : {}),
       ...(field === 'skill'
-        ? { skill: items[0]!.uri.replace(/\/SKILL\.md$/, '') }
+        ? { skill: items[0].uri.replace(/\/SKILL\.md$/, '') }
         : {}),
       ...(field === 'instruction'
         ? { instruction: instruction.trim() || null }

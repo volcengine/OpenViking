@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createToolResultMessage } from "@deepseek-ai/dsh-llm";
 import { OPENVIKING_PLUGIN_KIND, promptText } from "./decode.mjs";
 import host, { pluginMessage } from "./host.mjs";
 import { deriveDshSessionId } from "./session-id.mjs";
@@ -29,19 +30,24 @@ test("a tool call keeps its name in the cursor for the result that follows", () 
   const cursor = call.cursorAfter(1);
   assert.deepEqual(cursor, { toolNames: { c1: "bash" } });
 
-  const result = decodeEvent({
+  const event = {
     type: "tool/result",
-    data: { message: { role: "user", source: { kind: "tool", callId: "c1" }, content: [{ type: "tool-result", toolCallId: "c1", content: [{ type: "text", text: "/workspace" }] }] } },
-  }, cursor);
+    data: { message: createToolResultMessage({ callId: "c1", content: [{ type: "text", text: "no such file" }], isError: true }) },
+  };
+  const result = decodeEvent(event, cursor);
   const [message] = sent(result);
   assert.equal(message.parts[0].tool_name, "bash");
+  assert.equal(message.parts[0].tool_status, "error");
   assert.deepEqual(result.cursorAfter(1), { toolNames: {} });
+
+  const userOnly = { ...CFG, captureAssistantTurns: false };
+  assert.deepEqual(sent(decodeEvent(event, cursor, userOnly), userOnly), [null]);
 });
 
 test("tool results stay out with captureToolResults off", () => {
   const cfg = { ...CFG, captureToolResults: false };
   assert.deepEqual(decodeEvent({ type: "tool/call", data: { callId: "c1", name: "bash" } }, {}, cfg).turns, []);
-  assert.deepEqual(decodeEvent({ type: "tool/result", data: { message: { role: "user", source: { kind: "tool" }, content: [] } } }, {}, cfg).turns, []);
+  assert.deepEqual(decodeEvent({ type: "tool/result", data: { message: createToolResultMessage({ callId: "c1", content: [] }) } }, {}, cfg).turns, []);
 });
 
 test("read keeps the Windows-safe session id and marks subagents and busy agents", () => {

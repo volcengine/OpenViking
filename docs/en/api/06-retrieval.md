@@ -27,7 +27,7 @@ Item Search is available on commercial VikingDB backends with an Item-enabled co
 
 Item Search groups file hits by declared directory. When a video's subtitles and shot notes both match, the video directory appears once.
 
-Declare the directory with `as_item=true` in [`mkdir`](03-filesystem.md#mkdir) or [`add_resource`](02-resources.md#add-resource). `item_attrs` is an optional string map on the root. Backends with Item support declare newly installed Skills by default. An Item keeps its UUID on reimport or when moved between indexed directories. Moving it to `viking://system` clears the source subtree's declarations.
+Declare the directory with `as_item=true` in [`mkdir`](03-filesystem.md#mkdir) or [`add_resource`](02-resources.md#add-resource). `item_attrs` is an optional string map on the root. New [Skill installations](04-skills.md) do not declare Items by default; pass `as_item=true` to opt in. An Item keeps its UUID on reimport or when moved between indexed directories. Moving it to `viking://system` clears the source subtree's declarations.
 
 Pass `search_as_item=true` to `find` or list-mode `search` over HTTP, SDK, or MCP. The CLI uses `--search-as-item` and `--aggregation`. After indexing both files under the declared video directory, send this body to `POST /api/v1/search/find`.
 
@@ -40,13 +40,9 @@ Pass `search_as_item=true` to `find` or list-mode `search` over HTTP, SDK, or MC
 }
 ```
 
-`level: [2]` matches files. The result is the Item root at `level=0`. `args.aggregation` takes the highest member score (`max`, the default) or adds the scores (`sum`). `score_threshold` applies after aggregation for text or image queries. Filter-only results score zero. Item Search uses engine scores directly, skips session context, and requires the defaults for `read_content`, `include_provenance`, and `events_time_decay_protection`.
+`level: [2]` matches files. The result is the Item root at `level=0`. `args.aggregation` takes the highest member score (`max`, the default) or adds the scores (`sum`). `score_threshold` applies after aggregation. Item Search requires `query` or `image_url` (filter-only Item queries are not supported), uses engine scores directly, skips session context, and requires the defaults for `read_content`, `include_provenance`, and `events_time_decay_protection`.
 
-In Item mode, each requested tag can match a member search tag or an attribute of its own Item root. All requested tags must match. Root attributes match the literal `key=value` stored on the root. VikingDB currently supports root-attribute tag matching for filter-only queries. Vector and BM25 queries depend on platform support for root-aware filtering.
-
-For VikingDB, shard the collection by `account_id` and use a path field for `uri`. Both Item fields use `list<string>`. Inherit `item_uuids` by `uri` in `union` mode and store `item_attrs` on roots. The first Item import must build L0 with `semantic_and_vectors`. Filters on `item_attrs` use `key=value` conditions. VikingDB checks candidate records, so root attributes can exclude matching L2 files.
-
-Filter-only Item Search on VikingDB pages through all matching members. `limit` caps the number of Items returned. Even with `limit=1`, more pages of matching members require more requests.
+For VikingDB, shard the collection by `account_id` and use a path field for `uri`. Both Item fields use `list<string>`. Inherit `item_uuids` by `uri` in `union` mode and store `item_attrs` on roots. The first Item import must build L0 with `semantic_and_vectors`. Filters and `tags` on `item_attrs` use `key=value` conditions. VikingDB checks candidate records, so root attributes can exclude matching L2 files.
 
 ## Retrieval Pipeline
 
@@ -744,7 +740,7 @@ Injecting context every turn used to mean searching per type, reading each hit b
 | `quotas` | object | None | Per-bucket first-pass limits whose sum caps the candidates; slots a bucket leaves unused go to the best remaining hits of the other buckets, and `0` turns a bucket off. Keys are `events`/`entities`/`preferences`/`experiences`/`resources`/`skills`. Explicit quotas ignore `limit` |
 | `purpose` | `chat` \| `coding` | None | Enables six-domain bucket sampling with the preset quotas below. Applies only when `quotas` is not given |
 | `detail` | `abstract` \| `overview` \| `full` \| object | None | Requests one starting/maximum tier for every entry. Entries whose requested tier is unavailable or does not fit step down instead of being truncated. Omitted, each category takes its default tier (below). Also accepts a per-category object such as `{"events":"overview","preferences":"abstract"}`; categories left out keep their default. `"auto"` is a deprecated spelling and behaves as if omitted |
-| `dedup_turns` | int | 0 | Cooldown window in turns; needs `session_id`. Ledger lives at `{session_uri}/.recall_log.json` |
+| `dedup_turns` | int | 0 | Cooldown window counted in recalls on the session (the shared flow recalls once per user prompt): a URI served by one recall is skipped by the next N; needs `session_id`. Ledger lives at `{session_uri}/.recall_log.json` |
 | `exclude_uris` | string[] | [] | Stateless dedup fallback, up to 200 entries, unioned with `dedup_turns`. A directory URI excludes its whole subtree, so echo a served directory as its `.abstract.md` and `.overview.md` URIs to exclude just that node; `dedup_turns` cools served URIs exactly |
 | `peer_scope` | `actor` \| `all` | `all` | `actor` excludes other peers while keeping global, self-owned and current-actor content |
 | `other_peer_penalty` | number \| object | per-category defaults | Score penalty applied to other-peer hits |

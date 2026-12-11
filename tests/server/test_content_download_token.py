@@ -51,7 +51,8 @@ class _FakeFS:
         if (uri, ctx.user.user_id) in self.denied:
             raise PermissionDeniedError(f"Access denied for {uri}")
 
-    async def stat(self, uri, ctx, skip_count=False):
+    async def stat(self, uri, ctx, *, extra_fields=None):
+        del extra_fields
         self._check(uri, ctx)
         if uri.endswith("/specs"):
             return {"name": "specs", "size": 0, "isDir": True}

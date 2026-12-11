@@ -304,7 +304,7 @@ def acl_ancestors(uri: str) -> list[str]:
 
 
 def has_implicit_manage(ctx: RequestContext, uri: str) -> bool:
-    return is_acl_uri(uri) and ctx.role == Role.ADMIN
+    return is_acl_uri(uri) and ctx.role in {Role.ADMIN, Role.ROOT}
 
 
 def acl_permission(acl: EffectiveAcl, ctx: RequestContext) -> AclLevel | None:
@@ -455,19 +455,24 @@ class AclManager:
         while True:
             records, cursor = await self._context_store.scroll(
                 filter=scope,
-                limit=1,
+                limit=100,
                 cursor=cursor,
                 output_fields=["uri"],
                 ctx=replace(ctx, bypass_acl=True, data_access=None),
             )
+            batch_candidates: list[str] = []
             for record in records:
                 candidate = record["uri"]
                 if candidate in checked:
                     continue
                 checked.add(candidate)
+                batch_candidates.append(candidate)
+            if batch_candidates:
                 # Index levels can carry older snapshots for the same path.
-                if not acl_allows(await self.resolve(candidate, ctx), ctx, action):
-                    yield candidate
+                resolved = await self.resolve_many(batch_candidates, ctx)
+                for candidate in batch_candidates:
+                    if not acl_allows(resolved[candidate], ctx, action):
+                        yield candidate
             if cursor is None:
                 return
 
@@ -560,6 +565,19 @@ class AclManager:
             resource_uris.add(resource_uri)
         if not resource_uris:
             return list(records)
+
+        if (
+            update is None
+            and self._runtime_config is not None
+            and not await self.is_enabled(ctx.account_id)
+        ):
+            uncontrolled = EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl()).context_fields()
+            return [
+                {**record, **uncontrolled}
+                if str(record.get("uri") or "") in resource_uris
+                else dict(record)
+                for record in records
+            ]
 
         effective = await self.resolve_many(resource_uris, ctx, update=update)
         return [

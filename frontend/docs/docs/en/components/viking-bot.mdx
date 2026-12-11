@@ -15,13 +15,9 @@ import { VikingBot } from '@openviking/react/components/viking-bot';
 import '@openviking/react/components/viking-bot/style.css';
 ```
 
-The style entry already contains the theme baseline and the `@ark-design/ui` styles the view uses, so it can be imported on its own.
+The style entry already contains the theme baseline and the built-in Agentic UI styles the view uses, so it can be imported on its own.
 
-The message list and composer are rendered by `@ark-design/ui`. It is an optional peer dependency that is not installed with `@openviking/react`, so install version `0.0.0-beta.7` or later in your app:
-
-```bash
-npm install @ark-design/ui@0.0.0-beta.7
-```
+The message list and composer use the built-in Agentic UI components bundled with `@openviking/react`, so no separate `@ark-design/ui` peer dependency is required.
 
 If you only need the pending-interaction area, import `VikingBotInteraction` from the `interaction` subpath; the style entry is the same:
 
@@ -68,7 +64,7 @@ Reference tags in the composer show the full URI, so files with the same name st
 
 When sending with references, the host organizes the references and the user's question into one prompt for the model, in the same format as the Volcengine console: an opening instruction, each file or directory under `### 引用资料`, and the user's text as typed under `### 用户问题`.
 
-The user message bubble shows the prompt exactly as sent to the model. It does not split the prompt back into a question and reference tags; only the surrounding whitespace is trimmed, and attachments still appear as tags. Users therefore see what the model received.
+The Console shows the user's original question in the message bubble and when copying, with the selected resources displayed separately above it. The complete prompt remains available for model requests and history storage. Hosts can use `displayText` and `references` to provide the same presentation.
 
 ### Pending interaction
 
@@ -166,6 +162,7 @@ When host content fails to render, the component shows the default fallback: an 
 | id            | Unique identifier of the message                                                                                                                         | `string`                                                                            | Required |
 | role          | Message role; `system` renders as a notice and `tool` is for standalone tool blocks                                                                      | `'user' \| 'assistant' \| 'system' \| 'tool'`                                       | Required |
 | parts         | Content of the message, made of parts                                                                                                                    | `readonly VikingBotMessagePart[]`                                                   | Required |
+| references    | Selected resources displayed separately above the user query bubble; original `parts` are retained                                                       | `readonly VikingBotReference[]`                                                     | -        |
 | turnId        | Turn identifier; adjacent assistant messages whose `turnId` is equal, or missing on either one, are shown merged as one turn                             | `string`                                                                            | -        |
 | createdAt     | Creation time as an ISO string; shown on hover or focus for user messages and for the last assistant reply with text in each turn, formatted by `locale` | `string`                                                                            | -        |
 | streaming     | Whether the assistant message is still being generated; a loading bubble shows when `true` and there are no parts                                        | `boolean`                                                                           | -        |
@@ -194,11 +191,12 @@ Each part in `VikingBotMessage.parts` is told apart by `type`, and `VikingBotMes
 
 ### VikingBotTextPart
 
-| Property | Description                                                                       | Type                    | Default      |
-| -------- | --------------------------------------------------------------------------------- | ----------------------- | ------------ |
-| type     | Part type                                                                         | `'text'`                | Required     |
-| text     | Text content                                                                      | `string`                | Required     |
-| format   | Text format: `'markdown'` renders Markdown and `'plain'` shows the text literally | `'plain' \| 'markdown'` | `'markdown'` |
+| Property    | Description                                                                       | Type                    | Default      |
+| ----------- | --------------------------------------------------------------------------------- | ----------------------- | ------------ |
+| type        | Part type                                                                         | `'text'`                | Required     |
+| text        | Text content                                                                      | `string`                | Required     |
+| displayText | Text used for rendering and copying; `text` retains the original content          | `string`                | -            |
+| format      | Text format: `'markdown'` renders Markdown and `'plain'` shows the text literally | `'plain' \| 'markdown'` | `'markdown'` |
 
 ### VikingBotReasoningPart
 
@@ -767,11 +765,11 @@ Used by `target.directoryPicker` or `choice.allowCustomInput.directoryPicker`. C
 - References stay out of the draft text and are reported only in `VikingBotDraft.references`. When the account or session changes, reset both `references.selected` and `attachments`.
 - A pending interaction is state of your app, not a backend pause: derive the question from your own stream and clear `interaction` once the answer is sent. The component only renders the form and reports the answer through `onSubmit`.
 - Built-in interaction forms show validation messages below the affected field. Changing an input clears local validation and submission errors; your app clears the `error` prop.
-- `@ark-design/ui` is loaded when the message list or composer first renders, and an empty container shows while it loads. Importing VikingBot does not load it, so the module can be imported in environments without `window`.
+- The built-in message list and composer runtime loads when they first render, and an empty container shows while it loads. Importing VikingBot does not load it, so the module can be imported in environments without `window`.
 - Double-click a message date to copy diagnostic JSON. This is an internal diagnostic entry: the date shows no hover hint and does not respond to a single click. Assistant dates copy message identifiers, role, timestamps and generation state; merged replies use the original message that supplies the displayed date, keeping its ID and timestamp paired. User dates copy that metadata for the **currently loaded messages**, not a complete session export. The JSON also includes the capture time, timezone and explicitly supplied `debugContext` fields. Message bodies, request options, headers and the page URL are excluded; no data is fetched. Copying uses `onCopy` when supplied, otherwise the built-in clipboard fallback; dates show localized success or failure feedback.
 - `VikingBotComposer`, `VikingBotMessageList` and `VikingBotSessionActions` can be used on their own, for example `VikingBotSessionActions` in your own header.
 - `groupMessages`, `groupByActivity` and `messageText` follow the same rules as the built-in list, so you can use them when you replace `messageList`.
-- `DEFAULT_LABELS` and `DEFAULT_INTERACTION_LABELS` list every key of the matching `labels`. Rendered copy follows the current i18next language.
+- `DEFAULT_LABELS` and `DEFAULT_INTERACTION_LABELS` each capture the default labels the first time you read the object. Use `getDefaultLabels()` from `@openviking/react/components/viking-bot` to read VikingBot defaults in the current i18next language. Rendered copy updates when the language changes.
 - Types are exported from `@openviking/react/components/viking-bot`; the package root exports only `VikingBot` and `VikingBotProps`. `VikingBotInputFeatures` holds the `quickInputs`, `onQuickInputSelect` and `references` that `VikingBot` and `VikingBotComposer` share. Use `renderQuickInputTooltip(description, button)` to wrap the supplied button with your design system's tooltip. Omit it to use the built-in tooltip.
 
 ## Requests and sessions

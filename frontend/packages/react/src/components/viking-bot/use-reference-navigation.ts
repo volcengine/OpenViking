@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type RefObject,
+} from 'react';
 import type { FileTreeHandle, FileTreeRow } from '../file-tree/index.js';
 import type {
   VikingBotReference,
@@ -65,7 +71,9 @@ export function useReferenceNavigation({
     }
   }, [active, activeId, query, tree]);
 
-  useEffect(() => {
+  // 原生捕获监听器要和结果一起提交，避免结果已显示却仍按上一轮加载状态拦截 Enter。
+  // 监听器在键盘状态变化或卸载时清理，搜索框和编辑器共用相同处理逻辑。
+  useLayoutEffect(() => {
     const target = editor?.view.dom ?? input.current;
     if (!target) {
       return;

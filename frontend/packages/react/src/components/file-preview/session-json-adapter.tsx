@@ -1,8 +1,8 @@
-import { json } from '@ark-design/ui/file-viewer/adapters/json';
+import { json } from '@openviking/agentic-ui/file-viewer/adapters/json';
 import type {
   Adapter,
   ContentRendererProps,
-} from '@ark-design/ui/file-viewer/core';
+} from '@openviking/agentic-ui/file-viewer/core';
 import { parseSessionMessages } from './session-messages.js';
 import type { SessionPreviewMessage } from './session-messages.js';
 import { createJsonPreviewModel } from './json-preview-model.js';

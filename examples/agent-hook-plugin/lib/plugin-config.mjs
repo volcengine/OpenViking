@@ -25,10 +25,10 @@
  * this module decides which files supply them and what is derived from them.
  */
 
-import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { HARNESS_KEYS, KNOBS, harnessKey, knobDefault, resolveKnobs } from "./config-schema.mjs";
+import { userOvDir } from "./home.mjs";
 import {
   buildUserAgent,
   loadCredentialFiles,
@@ -262,7 +262,7 @@ export function buildPluginConfig(harness, {
     recallCompressTimeoutMs: settings.recallCompressTimeoutMs
       || Math.max(1000, settings.recallTimeoutMs - 10000),
     debugLogPath: settings.debugLogPath
-      || (logFile ? join(homedir(), ".openviking", "logs", logFile) : ""),
+      || (logFile ? join(userOvDir(), "logs", logFile) : ""),
 
     // The spellings these fields carried before every harness shared a loader.
     endpoint: baseUrl,

@@ -440,15 +440,23 @@ for (const protocol of ["chat", "responses", "anthropic", "gemini"]) {
   test(`${protocol}: replay keeps old injections, system fields and tool continuations stable`, async (t) => {
     let version = 0;
     const f = await fixture(t, () => ({ rendered: `memory-${++version}` }));
-    const first = conversationWire(protocol, [userMessage(protocol, "question one")]);
+    // Codex sends user-role context fragments and settings items; they are not turns.
+    const codex = protocol === "responses", at = codex ? 1 : 0;
+    const fragment = (text) => ({ type: "message", role: "user", content: [{ type: "input_text", text }] });
+    const first = conversationWire(protocol, codex
+      ? [fragment("<environment_context>\n  <cwd>/example</cwd>\n</environment_context>"), userMessage(protocol, "question one"),
+        { type: "configuration_update", reasoning: { effort: "high" } }]
+      : [userMessage(protocol, "question one")]);
     const firstOut = await recallRequest(first, context({ protocol, query: "question one" }), f.env);
-    const firstInjected = messagesOf(firstOut, protocol)[0];
-    const secondMessages = [...messagesOf(first, protocol), assistantMessage(protocol), userMessage(protocol, "question two")];
+    const firstInjected = messagesOf(firstOut, protocol)[at];
+    const secondMessages = [...messagesOf(first, protocol), assistantMessage(protocol),
+      ...(codex ? [fragment("<turn_aborted>\nThe user interrupted the previous turn on purpose.\n</turn_aborted>")] : []),
+      userMessage(protocol, "question two")];
     const second = conversationWire(protocol, secondMessages);
     const before = structuredClone(second);
     const secondOut = await recallRequest(second, context({ protocol, query: "question two" }), f.env);
-    assert.deepEqual(messagesOf(secondOut, protocol)[0], firstInjected);
-    assert.deepEqual(messagesOf(secondOut, protocol)[1], secondMessages[1]);
+    assert.deepEqual(messagesOf(secondOut, protocol)[at], firstInjected);
+    assert.deepEqual(messagesOf(secondOut, protocol).toSpliced(at, 1).slice(0, -1), secondMessages.toSpliced(at, 1).slice(0, -1));
     assert.deepEqual(second, before);
     for (const key of ["system", "instructions", "systemInstruction", "model", "stream", "tools"]) assert.deepEqual(secondOut[key], second[key]);
     const retry = await recallRequest(second, context({ protocol, query: "question two" }), f.env);
@@ -470,7 +478,7 @@ for (const protocol of ["chat", "responses", "anthropic", "gemini"]) {
     const continued = await recallRequest(continuation, context({ protocol, query: "question two" }), f.env);
     assert.equal(version, 2, "a tool continuation must not retrieve again");
     assert.deepEqual(messagesOf(continued, protocol).slice(-2), tail);
-    assert.deepEqual(messagesOf(continued, protocol)[0], firstInjected);
+    assert.deepEqual(messagesOf(continued, protocol)[at], firstInjected);
   });
 }
 

@@ -1,5 +1,6 @@
 export { VikingBot } from './viking-bot.js';
 export { VikingBotSessionActions } from './session-actions.js';
+export { getVikingBotMemoryCommitLabel } from './memory-commit-label.js';
 export type {
   VikingBotQuickInput,
   VikingBotReference,
@@ -21,8 +22,7 @@ export type {
   VikingBotConfirmationRow,
   VikingBotConfirmationLabels,
 } from './confirmation/types.js';
-export { DEFAULT_LABELS } from './labels.js';
-export { getVikingBotMemoryCommitLabel } from './memory-commit-label.js';
+export { DEFAULT_LABELS, getDefaultLabels } from './labels.js';
 export type { VikingBotDebugContext } from './message-debug.js';
 export {
   groupByActivity,

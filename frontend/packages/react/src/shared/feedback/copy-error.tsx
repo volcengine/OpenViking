@@ -1,11 +1,14 @@
 import { getBuiltInLabels } from './built-in-labels.js';
 import { Button } from '@arco-design/web-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { OvClientError } from '../../client/errors.js';
 import type { Locale } from '../locale.js';
 
 import { CheckIcon, CopyIcon } from '../../icons/index.js';
 import { COPY_FEEDBACK_MS } from '../path-copy-button/use-copy-feedback.js';
+import { readErrorDiagnostics } from './error-diagnostics.js';
+
+export { readErrorDiagnostics } from './error-diagnostics.js';
+export type { ErrorDiagnostics } from './error-diagnostics.js';
 
 export function CopyError({
   error,
@@ -53,23 +56,27 @@ export function CopyError({
     current.pending = true;
     clearTimeout(current.timer);
     setResult(undefined);
-    const notice = button.closest('.arco-notification');
+    const notice = button.closest('.ov-notification');
     const read = (selector: string) => {
       const element = notice?.querySelector<HTMLElement>(selector);
       return element?.innerText ?? element?.textContent ?? '';
     };
-    const parts = [
-      read('.arco-notification-title'),
-      read('.arco-notification-content'),
-    ];
-    if (error instanceof OvClientError) {
-      parts.push(`${text.code}: ${error.code}`);
-      if (error.statusCode !== undefined) {
-        parts.push(`${text.statusCode}: ${error.statusCode}`);
-      }
-      if (error.requestId) {
-        parts.push(`${text.requestId}: ${error.requestId}`);
-      }
+    const bodyText =
+      read('.ov-error-notification__body') || read('.ov-notification__content');
+    const parts = [read('.ov-notification__title'), bodyText];
+    const rendered = parts.join('\n');
+    const diagnostics = readErrorDiagnostics(error, rendered);
+    if (diagnostics.code && !rendered.includes(diagnostics.code)) {
+      parts.push(`${text.code}: ${diagnostics.code}`);
+    }
+    if (diagnostics.statusCode !== undefined) {
+      parts.push(`${text.statusCode}: ${diagnostics.statusCode}`);
+    }
+    if (diagnostics.requestId && !rendered.includes(diagnostics.requestId)) {
+      parts.push(`${text.requestId}: ${diagnostics.requestId}`);
+    }
+    if (diagnostics.logId && !rendered.includes(diagnostics.logId)) {
+      parts.push(`Log ID: ${diagnostics.logId}`);
     }
     let copied = false;
     try {

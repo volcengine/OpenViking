@@ -55,13 +55,13 @@ for (const module of [false, true]) {
       await act(() => getI18n().changeLanguage('en'));
       assert.ok(drawerContent(trigger) === content);
       assert.equal(trigger.getAttribute('aria-expanded'), 'true');
-      assert.equal(row().querySelector('button').textContent, 'Connect agent');
+      assert.equal(row().querySelector('button').textContent, 'Connect Agent');
       assert.equal(importButton().textContent, 'Import resources');
       assert.equal(content.lang, 'en-US');
 
       await host.render(render('en-US', { importResources: '' }));
       assert.equal(importButton().textContent, '');
-      assert.equal(row().querySelector('button').textContent, 'Connect agent');
+      assert.equal(row().querySelector('button').textContent, 'Connect Agent');
       await act(() => importButton().click());
       assert.equal(imports, 1);
     } finally {
@@ -104,11 +104,11 @@ test('AgentConnect in an open drawer follows i18n independently of Provider and 
     assert.equal(trigger.textContent, '连接 Agent');
     assert.equal(content.lang, 'zh-CN');
     await act(() => getI18n().changeLanguage('en'));
-    assert.equal(trigger.textContent, 'Connect agent');
+    assert.equal(trigger.textContent, 'Connect Agent');
     assert.ok(drawerContent(trigger) === content);
     assert.equal(content.lang, 'en-US');
     assert.equal(catalog().lang, 'en');
-    assert.equal(catalog().querySelector('h2').textContent, 'Connection Agent');
+    assert.equal(catalog().querySelector('h2').textContent, 'Connect Agent');
   } finally {
     await host.unmount();
   }

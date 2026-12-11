@@ -549,6 +549,7 @@ class FeishuConfig(ParserConfig):
     app_id: str = ""
     app_secret: str = ""
     domain: str = "https://open.feishu.cn"
+    oauth_base_url: Optional[str] = None
     max_rows_per_sheet: int = 1000
     max_records_per_table: int = 1000
     download_images: bool = True

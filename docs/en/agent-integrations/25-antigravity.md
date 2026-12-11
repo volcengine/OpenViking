@@ -4,7 +4,7 @@ Give Antigravity OpenViking context across projects and sessions. The Antigravit
 
 ## Install
 
-Prerequisites: macOS or Linux, Node.js 18+, and the Antigravity app or `agy`. The installer guides you through the OpenViking connection settings; select **Antigravity** when it asks which agents to set up. It is preselected when `agy` is on `PATH` or `~/.gemini/config` exists.
+Prerequisites: Node.js 18+ (22+ on Windows), and the Antigravity app or `agy`. The installer guides you through the OpenViking connection settings; select **Antigravity** when it asks which agents to set up. It is preselected when `agy` is on `PATH` or `~/.gemini/config` exists.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
@@ -15,16 +15,33 @@ Older installers use **Custom URL** for BytePlus.
 
 Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
+
 If you already saved a connection with `ov config`, you can install without any questions:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness antigravity
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --harness antigravity
+```
+
+:::
 
 Restart the Antigravity app, or start a new `agy` session, after installation.
 
@@ -62,9 +79,17 @@ Antigravity registers `SessionStart`, `PreInvocation`, `Stop`, and a `PreToolUse
 
 Re-run the install command to upgrade. To uninstall, run:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness antigravity
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness antigravity
+```
+
+:::
 
 Uninstall removes the plugin directory and the runtime files. A plugin directory that OpenViking did not write is left in place.
 
@@ -74,6 +99,7 @@ Uninstall removes the plugin directory and the runtime files. A plugin directory
 |---------|---------------|
 | The installer stops at the plugin directory | `~/.gemini/config/plugins/openviking-memory` exists and OpenViking did not write it. Move it away and re-run the installer. |
 | Every OpenViking tool appears twice | Both your own `mcp_config.json` and the plugin define an OpenViking server. Re-run the installer; it keeps your server and drops the plugin's copy. |
+| On Windows, the installer says the hooks need a newer agy | Node.js is not on `PATH`, so the hooks start `node.exe` by its full path, which needs agy 1.5.8 or later, or the Antigravity app 2.33.0 or later. Update agy, or add Node.js to `PATH`, then re-run the installer. |
 | MCP does not connect | Check the URL/API key in `~/.openviking/ovcli.conf`, then start a new session. |
 | Detailed diagnostics are needed | Start `agy` with `OPENVIKING_DEBUG=1` and inspect `~/.openviking/logs/antigravity-hooks.log`. The desktop app opened from the Dock does not see environment variables set in your shell. |
 

@@ -372,7 +372,8 @@ pub async fn handle_export(
 
 pub async fn handle_backup(
     to: Option<String>,
-    include_vectors: bool,
+    include_vectors: Option<bool>,
+    backup_type: String,
     max_part_size: Option<u64>,
     max_download_mbps: f64,
     wait: bool,
@@ -385,6 +386,7 @@ pub async fn handle_backup(
         &client,
         to.as_deref(),
         include_vectors,
+        &backup_type,
         max_part_size,
         wait,
         ctx.output_format,
@@ -417,6 +419,7 @@ pub async fn handle_import(
 
 pub async fn handle_restore(
     file_path: String,
+    backup_type: Option<String>,
     on_conflict: Option<String>,
     vector_mode: Option<String>,
     acl_mode: Option<String>,
@@ -427,6 +430,7 @@ pub async fn handle_restore(
     commands::pack::restore(
         &client,
         &file_path,
+        backup_type.as_deref(),
         on_conflict.as_deref(),
         vector_mode.as_deref(),
         acl_mode.as_deref(),
@@ -1522,9 +1526,24 @@ fn validating_target_config(language: Language) -> &'static str {
 }
 
 /// Read a URI with a zero-based offset and line count; -1 reads through EOF.
-pub async fn handle_read(uri: String, offset: i64, limit: i64, ctx: CliContext) -> Result<()> {
+pub async fn handle_read(
+    uri: String,
+    offset: i64,
+    limit: i64,
+    with_meta: bool,
+    ctx: CliContext,
+) -> Result<()> {
     let client = ctx.get_client();
-    commands::content::read(&client, &uri, offset, limit, ctx.output_format, ctx.compact).await
+    commands::content::read(
+        &client,
+        &uri,
+        offset,
+        limit,
+        with_meta,
+        ctx.output_format,
+        ctx.compact,
+    )
+    .await
 }
 
 pub async fn handle_abstract(uri: String, ctx: CliContext) -> Result<()> {
@@ -1549,6 +1568,7 @@ pub async fn handle_write(
     tags: Vec<String>,
     tag_mode: String,
     acl: Option<Value>,
+    expected_timestamp_version: Option<u64>,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -1574,6 +1594,7 @@ pub async fn handle_write(
         tags,
         &tag_mode,
         acl,
+        expected_timestamp_version,
         ctx.output_format,
         ctx.compact,
     )

@@ -27,9 +27,9 @@ checksum，保证包内容没有偏离 manifest；如果攻击者能同时篡改
 - `viking://agent`
 
 `backup/restore` 仅允许 ROOT 或 ADMIN 调用，并以账号为边界访问所有用户内容。备份包不包含
-用户账号和服务端 API Key 注册表。用户文件仍属于内容树，包括可能存放外部凭证的 privacy 配置，因此需要保护归档。
+用户账号和服务端 API Key 注册表（此处指数据备份）。用户文件仍属于内容树，包括可能存放外部凭证的 privacy 配置，因此需要保护归档。
 
-账号启用 ACL 时，单文件和分片备份默认保存资源 ACL，与向量快照无关。恢复默认沿用目标
+账号启用 ACL 时，单文件和分片数据备份默认保存资源 ACL，与向量快照无关。恢复默认沿用目标
 ACL，保持原有行为。需要迁移权限时，先启用目标账号 ACL，并注册授权中引用的用户和组，再执行：
 
 ```bash
@@ -37,6 +37,7 @@ ov restore ./backups/openviking.ovpack --on-conflict overwrite --acl-mode restor
 ```
 
 该选项恢复直接授权和限制模式，重新计算继承权限；旧包和未启用 ACL 的备份不支持该选项。
+`acl_mode` 只用于数据恢复；账号恢复会拒绝该参数，包括显式传入 `preserve`。
 Python SDK 使用 `acl_mode="restore"`，Go SDK 使用 `ACLMode: "restore"`，
 TypeScript SDK 使用 `aclMode: "restore"`。
 

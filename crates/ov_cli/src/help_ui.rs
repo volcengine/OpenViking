@@ -449,7 +449,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["abstract"],
-        purpose: "Read Level 0 abstract content for a directory.",
+        purpose: "Read a directory L0 summary or a file's stored index abstract.",
         examples: &[HelpItem {
             label: "ov abstract viking://projects/acme",
             description: "Read the compact directory abstract.",
@@ -879,11 +879,17 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["backup"],
-        purpose: "Create a restore-only backup .ovpack for public OpenViking scopes.",
-        examples: &[HelpItem {
-            label: "ov backup ./openviking-backup.ovpack --include-vectors",
-            description: "Create a backup with vectors when compatible.",
-        }],
+        purpose: "Back up data or account metadata in a restore-only .ovpack.",
+        examples: &[
+            HelpItem {
+                label: "ov backup ./openviking-backup.ovpack --include-vectors",
+                description: "Create a backup with vectors when compatible.",
+            },
+            HelpItem {
+                label: "ov backup ./account.ovpack --type account",
+                description: "Back up users, groups, memberships, and frozen settings without API keys.",
+            },
+        ],
         next_steps: &[HelpItem {
             label: "ov restore ./openviking-backup.ovpack",
             description: "Restore this backup later.",
@@ -909,7 +915,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["restore"],
-        purpose: "Restore a backup .ovpack to its original public scope roots.",
+        purpose: "Restore a backup .ovpack, inferring its type unless --type is supplied.",
         examples: &[HelpItem {
             label: "ov restore ./openviking-backup.ovpack --on-conflict fail",
             description: "Restore only if there are no conflicts.",

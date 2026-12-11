@@ -58,7 +58,7 @@ test('an external save while editing keeps the draft and sends no replacement', 
     await settle();
     assert.equal(fetch.countOf('/api/v1/content/write'), 0);
     assert.match(
-      document.querySelector('.arco-notification-content').textContent,
+      document.querySelector('.ov-notification__content').textContent,
       /file changed while you were editing/i,
     );
     assert.equal((await waitForEditor(view.container)).textContent, draft);
