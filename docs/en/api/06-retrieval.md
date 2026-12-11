@@ -133,6 +133,7 @@ class FindResult:
 ```python
 class MatchedContext:
     uri: str                         # Viking URI
+    size: Optional[int]              # Complete plaintext bytes; None for unknown sizes or Item roots
     context_type: ContextType        # "resource", "memory", or "skill"
     level: int                       # Tier (0=L0, 1=L1, 2=L2)
     abstract: str                    # L0 content
@@ -146,6 +147,8 @@ class MatchedContext:
 ```
 
 `score` is not universally bounded to `[0, 1]`: its scale depends on the backend, metric and postprocessing. See [observer.vikingdb](18-observer.md#observer-vikingdb) for the runtime metric, pure-dense scale and its scope.
+
+`size` comes from the indexed internal tag `__file_size`, without extra file reads during retrieval. Zero means an empty file; a missing size is `null`. L0/L1 sizes refer to the complete `.abstract.md` / `.overview.md` files. Reindex backfills legacy records; unchanged files receive a scalar update without regenerating embeddings. When MCP maps a skill hit to `SKILL.md`, size is `null` unless that file was the original hit.
 
 #### 3. Usage Examples
 
@@ -216,6 +219,8 @@ curl -X POST http://localhost:1933/api/v1/search/find \
 ```
 
 Tags must use strict `k=v` strings. When multiple tags are provided, `find()` requires all of them; the example above only returns contexts whose explicit retrieval tags contain both `env=prod` and `team=search`.
+
+Tag keys starting with `__` are reserved for internal use and rejected by public write APIs. Replacing or clearing user tags preserves existing internal tags.
 
 Legacy invalid stored tags are discarded when a full index record is written or an explicit tag field is updated. Reads filter invalid tags without changing storage. To repair a known affected file or directory without re-embedding or replacing its valid tags, call `POST /api/v1/content/set_tags` with `{"uri": "<affected-uri>", "tags": [], "mode": "append"}`. For directories, add `"recursive": true` only when descendants should also be repaired. Bare values such as `default` are removed, not assigned an inferred key.
 

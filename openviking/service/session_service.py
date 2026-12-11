@@ -37,7 +37,7 @@ from openviking.session.memory.memory_type_registry import get_default_registry
 from openviking.session.memory_policy import MemoryPolicy
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.vikingdb_manager import VikingDBManager
-from openviking.utils.tags import normalize_search_tags
+from openviking.utils.tags import normalize_search_tags, validate_user_tags
 from openviking.utils.time_utils import parse_iso_datetime
 from openviking_cli.exceptions import (
     AlreadyExistsError,
@@ -294,6 +294,7 @@ class SessionService:
         Raises:
             AlreadyExistsError: If a session with the given ID already exists
         """
+        validate_user_tags(event_tags)
         self._record_lifecycle_metric("create", "attempt")
         try:
             session = self.session(ctx, session_id)
@@ -532,6 +533,7 @@ class SessionService:
             {key: value for key, value in optional_retention.items() if value is not None}
         )
         if event_tags is not None:
+            validate_user_tags(event_tags)
             commit_kwargs["event_tags"] = event_tags
         if reset_context:
             commit_kwargs["reset_context"] = True
@@ -633,6 +635,7 @@ class SessionService:
         """
         self._ensure_initialized()
         session = await self.open(session_id, ctx)
+        validate_user_tags(event_tags)
         normalized_event_tags = (
             normalize_search_tags(event_tags, discard_invalid=True)
             if event_tags is not None

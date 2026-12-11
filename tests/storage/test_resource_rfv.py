@@ -636,6 +636,7 @@ async def test_vectors_only_force_plan_preserves_existing_file_summary():
         "id",
         "level",
         "md5",
+        "search_tags",
         "uri",
     ]
     assert len(plan.direct_index_actions) == 1
@@ -764,7 +765,7 @@ async def test_non_recursive_semantic_plan_reuses_direct_child_summaries_without
 
     assert db.get_incremental_inventory_under_uri.await_args.kwargs == {
         "ctx": ANY,
-        "output_fields": ["abstract", "id", "level", "md5", "uri"],
+        "output_fields": ["abstract", "id", "level", "md5", "search_tags", "uri"],
         "recursive": False,
         "include_direct_children": True,
     }

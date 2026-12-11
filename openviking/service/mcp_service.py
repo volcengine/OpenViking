@@ -39,7 +39,7 @@ from openviking.storage.live_context_mount_store import (
     LiveContextMountStore,
 )
 from openviking.utils.path_safety import normalize_storage_target_uri
-from openviking.utils.tags import normalize_search_tags
+from openviking.utils.tags import normalize_search_tags, validate_user_tags
 from openviking_cli.exceptions import (
     AlreadyExistsError,
     ConflictError,
@@ -1343,6 +1343,7 @@ class MCPService:
             raise InvalidArgumentError("Live context node title must not be empty")
         if timeout_seconds <= 0:
             raise InvalidArgumentError("Live context node timeout_seconds must be positive")
+        validate_user_tags(tags)
         node_uri = self._validate_node_uri(node_uri, ctx)
         async with self._lock(ctx.account_id):
             tool_document = await self._tool(tool_uri, ctx)

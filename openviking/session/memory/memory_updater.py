@@ -2531,6 +2531,9 @@ class MemoryUpdater:
                                     "extracted_memory_type"
                                 ] = memory_type
                     submit = write_embedding or self._vikingdb.enqueue_embedding_msg
+                    from openviking.utils.embedding_utils import _apply_file_size
+
+                    _apply_file_size(embedding_msg, len(content.encode("utf-8")))
                     enqueued = await submit(embedding_msg)
                     if not enqueued:
                         message = f"Failed to enqueue memory for vectorization: {uri}"
