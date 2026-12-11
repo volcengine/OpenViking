@@ -11,7 +11,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-import requests
 
 import openviking.storage.viking_fs as fs_module
 from openviking.core.context import Context
@@ -50,10 +49,6 @@ from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_clients import VikingDBClient
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
-from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
-    VolcengineApiKeyCollection,
-)
-from openviking.storage.vectordb.collection.volcengine_collection import VolcengineCollection
 from openviking.storage.vectordb_adapters.base import (
     VIKINGDB_TEXT_FIELD_BYTE_LIMIT,
     _truncate_text_field,
@@ -1553,7 +1548,7 @@ def test_context_collection_uses_acl_mode_and_excludes_parent_uri():
 
 
 def test_volcengine_api_key_collection_reports_trusted_openviking_schema():
-    collection = VolcengineApiKeyCollection(
+    collection = VikingDBCollection.from_api_key(
         api_key="vk-test-token",
         host="https://vikingdb.example.com",
         meta_data={"ProjectName": "default", "CollectionName": "context", "IndexName": "default"},
@@ -1582,7 +1577,7 @@ def test_private_vikingdb_collection_raises_on_data_api_error(monkeypatch):
         host="https://vikingdb.example.com",
         meta_data={"ProjectName": "default", "CollectionName": "context"},
     )
-    monkeypatch.setattr(collection.client, "do_req", lambda *args, **kwargs: _Response())
+    monkeypatch.setattr(collection.data_client, "do_req", lambda *args, **kwargs: _Response())
 
     with pytest.raises(VikingDBException, match="license state Downgraded") as exc_info:
         collection.upsert_data([{"id": "rec-1", "content": "hello"}])
@@ -1606,7 +1601,7 @@ def test_private_vikingdb_collection_get_meta_data_raises_in_strict_mode(monkeyp
         host="https://vikingdb.example.com",
         meta_data={"ProjectName": "default", "CollectionName": "context"},
     )
-    monkeypatch.setattr(collection.client, "do_req", lambda *args, **kwargs: _Response())
+    monkeypatch.setattr(collection.console_client, "do_req", lambda *args, **kwargs: _Response())
 
     with pytest.raises(VikingDBException) as exc_info:
         Collection(collection).get_meta_data(raise_on_error=True)
@@ -1630,7 +1625,7 @@ def test_private_vikingdb_collection_marks_server_error_retryable(monkeypatch):
         host="https://vikingdb.example.com",
         meta_data={"ProjectName": "default", "CollectionName": "context"},
     )
-    monkeypatch.setattr(collection.client, "do_req", lambda *args, **kwargs: _Response())
+    monkeypatch.setattr(collection.data_client, "do_req", lambda *args, **kwargs: _Response())
 
     with pytest.raises(VikingDBException) as exc_info:
         collection.upsert_data([{"id": "rec-1", "content": "hello"}])
@@ -1646,9 +1641,7 @@ def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
 
     def _raise_transport_error(**kwargs):
         del kwargs
-        raise TransportError(
-            "Request to /api/vikingdb/data/upsert failed: connection refused"
-        )
+        raise TransportError("Request to /api/vikingdb/data/upsert failed: connection refused")
 
     client = VikingDBClient("https://vikingdb.example.com")
     monkeypatch.setattr(client._client, "request", _raise_transport_error)
@@ -1742,15 +1735,15 @@ def test_resource_service_raises_on_queue_status_errors():
 
 
 @pytest.mark.parametrize(
-    ("collection_type", "credentials"),
+    ("factory", "credentials"),
     [
         pytest.param(
-            VolcengineApiKeyCollection,
+            VikingDBCollection.from_api_key,
             {"api_key": "vk-test-token", "host": "https://vikingdb.example.com"},
             id="volcengine-api-key",
         ),
         pytest.param(
-            VolcengineCollection,
+            VikingDBCollection.from_volcengine,
             {"ak": "ak", "sk": "sk", "region": "cn-beijing"},
             id="volcengine-aksk",
         ),
@@ -1761,8 +1754,8 @@ def test_resource_service_raises_on_queue_status_errors():
         ),
     ],
 )
-def test_vikingdb_requests_tolerate_schema_drift(monkeypatch, collection_type, credentials):
-    collection = collection_type(
+def test_vikingdb_requests_tolerate_schema_drift(monkeypatch, factory, credentials):
+    collection = factory(
         **credentials,
         meta_data={"ProjectName": "default", "CollectionName": "context", "IndexName": "default"},
     )

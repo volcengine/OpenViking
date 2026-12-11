@@ -7,16 +7,14 @@ from .factory import create_collection_adapter
 from .http_adapter import HttpCollectionAdapter
 from .local_adapter import CuVSCollectionAdapter, LocalCollectionAdapter
 from .opengauss_adapter import OpenGaussCollectionAdapter
-from .vikingdb_private_adapter import VikingDBPrivateCollectionAdapter
-from .volcengine_adapter import VolcengineCollectionAdapter
+from .vikingdb_adapter import VikingDBCollectionAdapter
 
 __all__ = [
     "CollectionAdapter",
     "LocalCollectionAdapter",
     "CuVSCollectionAdapter",
     "HttpCollectionAdapter",
-    "VolcengineCollectionAdapter",
-    "VikingDBPrivateCollectionAdapter",
+    "VikingDBCollectionAdapter",
     "OpenGaussCollectionAdapter",
     "create_collection_adapter",
 ]

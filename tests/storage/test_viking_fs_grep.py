@@ -15,10 +15,7 @@ from openviking.service.fs_service import FSService
 from openviking.storage.acl import AclEntry, AclLevel, AclMode, DirectAcl, EffectiveAcl
 from openviking.storage.expr import And, PathScope, RawDSL
 from openviking.storage.vectordb_adapters.opengauss_adapter import OpenGaussCollectionAdapter
-from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
-    VikingDBPrivateCollectionAdapter,
-)
-from openviking.storage.vectordb_adapters.volcengine_adapter import VolcengineCollectionAdapter
+from openviking.storage.vectordb_adapters.vikingdb_adapter import VikingDBCollectionAdapter
 from openviking.storage.viking_fs import _DEFAULT_GREP_FILE_CONCURRENCY, VikingFS
 from openviking.storage.viking_fs import _grep as grep_module
 from openviking.storage.viking_vector_index_backend import _SingleAccountBackend
@@ -1637,8 +1634,8 @@ async def test_custom_readiness_failure_respects_error_policy(fs, strict):
     "adapter_type,mode,engine",
     [
         (None, "custom", "vikingdb_then_fs"),
-        (VolcengineCollectionAdapter, "volcengine", "vikingdb_then_fs"),
-        (VikingDBPrivateCollectionAdapter, "vikingdb", "vikingdb_then_fs"),
+        (VikingDBCollectionAdapter, "volcengine", "vikingdb_then_fs"),
+        (VikingDBCollectionAdapter, "vikingdb", "vikingdb_then_fs"),
         (OpenGaussCollectionAdapter, "opengauss", "opengauss_then_fs"),
     ],
 )
