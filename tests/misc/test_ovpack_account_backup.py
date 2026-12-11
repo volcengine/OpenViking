@@ -80,6 +80,17 @@ async def account_archive(service, directory, bundle=False):
     )
 
 
+async def data_archive(directory, bundle):
+    from tests.misc.test_ovpack_import_policy import FakeBackupVikingFS
+
+    service = PackService(FakeBackupVikingFS())
+    if bundle:
+        directory = directory / "data-bundle"
+        await service.backup_ovpack_bundle(context(), max_part_size=1600, output_dir=str(directory))
+        return str(directory / "manifest.json")
+    return await service.backup_ovpack(str(directory / "data.ovpack"), context())
+
+
 @pytest_asyncio.fixture
 async def http_pack(manager, tmp_path, monkeypatch):
     from openviking.server.app import create_app
@@ -173,6 +184,39 @@ async def test_http_types_options_auth_and_cleanup(http_pack):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("bundle", [False, True])
+@pytest.mark.parametrize("manifest_type", ["data", "account"])
+async def test_http_rejects_restore_type_mismatch(http_pack, tmp_path, bundle, manifest_type):
+    manager = http_pack.app.state.api_key_manager
+    before = await manager.export_account_state("default")
+    path = (
+        await data_archive(tmp_path, bundle)
+        if manifest_type == "data"
+        else await account_archive(pack_service(None, manager), tmp_path, bundle)
+    )
+    http_pack.resolved.local_path = path
+    requested = "account" if manifest_type == "data" else "data"
+    uploads = (
+        {"manifest_temp_file_id": "manifest", "part_temp_file_ids": ["part"]}
+        if bundle
+        else {"temp_file_id": "upload"}
+    )
+    if bundle:
+        uploads["part_temp_file_ids"] *= json.loads(Path(path).read_text())["total_parts"]
+    response = await http_pack.client.post(
+        "/api/v1/pack/restore", json={"type": requested, **uploads}
+    )
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_ARGUMENT"
+    assert "does not match manifest type" in error["message"]
+    assert error["details"] == {"requested_type": requested, "manifest_type": manifest_type}
+    assert await manager.export_account_state("default") == before
+    http_pack.store.resolve_for_consume.assert_awaited_once()
+    http_pack.resolved.cleanup.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("damage", ["non_zip", "truncated", "payload_crc"])
 async def test_http_corrupt_zip_is_400_and_cleaned(http_pack, damage):
     path = Path(http_pack.resolved.local_path)
@@ -226,7 +270,8 @@ async def test_async_submission_never_downloads(monkeypatch, bundle, backup_type
         Mock(), pack.RestoreRequest(wait=False, type=backup_type, **args), context()
     )
     submitted = tasks.submit.await_args.args[1]
-    assert not {"type", "backup_type", "data_options", "wait"} & submitted.keys()
+    assert not {"type", "data_options", "wait"} & submitted.keys()
+    assert submitted.get("backup_type") == backup_type
     assert submitted.get("vector_mode") == ("auto" if backup_type is None else None)
     store.assert_not_called()
 
@@ -237,6 +282,9 @@ async def test_async_submission_never_downloads(monkeypatch, bundle, backup_type
     "scenario",
     [
         "success",
+        "explicit_type",
+        "type_mismatch",
+        "data_type_mismatch",
         "interrupt",
         "read_only",
         "deleting",
@@ -257,12 +305,16 @@ async def test_worker_preflight_and_partial_write_state(
     await seed_registry(manager)
     if scenario == "permission":
         await manager.register_user("default", "global-reader", Role.GLOBAL)
-    path = await account_archive(pack_service(None, manager), tmp_path, bundle)
+    if scenario == "data_type_mismatch":
+        path = await data_archive(tmp_path, bundle)
+    else:
+        path = await account_archive(pack_service(None, manager), tmp_path, bundle)
     parts = [p["filename"] for p in json.loads(Path(path).read_text())["parts"]] if bundle else []
     if scenario == "corrupt_manifest":
         Path(path).write_bytes(b"not JSON" if bundle else b"not ZIP")
     manager = await target_manager()
     await manager.register_user("default", "operator", Role.ADMIN)
+    before = await manager.export_account_state("default")
     if scenario == "read_only":
         monkeypatch.setattr(type(manager._store), "read_only", property(lambda self: True))
     elif scenario == "deleting":
@@ -303,6 +355,8 @@ async def test_worker_preflight_and_partial_write_state(
     )
     if scenario == "invalid_options":
         args["vector_mode"] = "auto"
+    elif scenario in {"explicit_type", "type_mismatch", "data_type_mismatch"}:
+        args["backup_type"] = "data" if scenario == "type_mismatch" else "account"
     with bind_task_context("restore", task_type="pack_restore", **owner):
         payload, _ = prepare_task_payload(
             {
@@ -316,15 +370,25 @@ async def test_worker_preflight_and_partial_write_state(
         )
     await handler.on_dequeue(payload)
     task = await tracker.get("restore", **owner)
-    assert task.status == ("completed" if scenario == "success" else "failed")
-    if scenario == "success":
+    success = scenario in {"success", "explicit_type"}
+    assert task.status == ("completed" if success else "failed")
+    if success:
         assert await manager.get_group_members("default", "team") == ["reader", "userA"]
     if scenario == "interrupt":
         assert task.result["target_may_be_partial"] is True
     else:
         assert "target_may_be_partial" not in (task.result or {})
-        if scenario != "success":
+        if not success:
             assert task.stage not in {"writing", "files_written"}
+    if scenario in {"type_mismatch", "data_type_mismatch"}:
+        assert task.result["code"] == "INVALID_ARGUMENT"
+        assert "does not match manifest type" in task.error
+        assert task.result["details"] == {
+            "requested_type": args["backup_type"],
+            "manifest_type": "data" if scenario == "data_type_mismatch" else "account",
+        }
+        assert await manager.export_account_state("default") == before
+        assert cleanup.await_count == 1
     if scenario == "corrupt_manifest":
         assert task.result["code"] == "INVALID_ARGUMENT"
         assert str(tmp_path) not in json.dumps(task.result) and str(tmp_path) not in task.error

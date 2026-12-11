@@ -828,7 +828,7 @@ async def test_backup_restore_contract(
     fake_fs.rm = AsyncMock()
     assert (
         await PackService(fake_fs).restore_ovpack(
-            str(temp_ovpack_path), ctx=admin_ctx, on_conflict="overwrite"
+            str(temp_ovpack_path), ctx=admin_ctx, on_conflict="overwrite", backup_type="data"
         )
         == "viking://"
     )
@@ -874,7 +874,7 @@ async def test_backup_restore_contract(
     bundle_restore_fs.rm = AsyncMock()
     assert (
         await PackService(bundle_restore_fs).restore_ovpack_bundle(
-            str(bundle_dir), ctx=admin_ctx, on_conflict="overwrite"
+            str(bundle_dir), ctx=admin_ctx, on_conflict="overwrite", backup_type="data"
         )
         == "viking://"
     )

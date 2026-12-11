@@ -1630,6 +1630,7 @@ async def restore_ovpack(
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     account_manager=None,
     account_ctx: RequestContext | None = None,
+    backup_type: str | None = None,
 ) -> str:
     """Restore a single backup .ovpack package to the current account."""
     if not os.path.exists(file_path):
@@ -1655,7 +1656,9 @@ async def restore_ovpack(
         backup_scopes = backup_scopes_from_manifest(manifest, manifest_entries)
         members = validated_import_members(infolist, base_name, root_uri)
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
-        selected_type = restore_type(manifest, on_conflict=on_conflict, vector_mode=vector_mode)
+        selected_type = restore_type(
+            manifest, backup_type=backup_type, on_conflict=on_conflict, vector_mode=vector_mode
+        )
         if selected_type != "account" and viking_fs is None:
             raise NotInitializedError("VikingFS")
         if selected_type == "account":
@@ -2016,6 +2019,7 @@ async def restore_ovpack_bundle(
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     account_manager=None,
     account_ctx: RequestContext | None = None,
+    backup_type: str | None = None,
 ) -> str:
     """Restore a multi-part backup OVPack v3 bundle to the current account."""
     if os.path.isdir(manifest_path):
@@ -2042,7 +2046,9 @@ async def restore_ovpack_bundle(
             details={"root": base_name},
         )
     backup_scopes = backup_scopes_from_bundle_manifest(bundle_manifest)
-    selected_type = restore_type(bundle_manifest, on_conflict=on_conflict, vector_mode=vector_mode)
+    selected_type = restore_type(
+        bundle_manifest, backup_type=backup_type, on_conflict=on_conflict, vector_mode=vector_mode
+    )
     if selected_type != "account" and viking_fs is None:
         raise NotInitializedError("VikingFS")
     part_resolver = resolve_part or _local_dir_part_resolver(

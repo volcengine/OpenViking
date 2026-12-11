@@ -335,6 +335,8 @@ async def restore_ovpack(
     if not body.wait:
         args = body.model_dump(exclude={"wait", "type"}, exclude_none=True)
         args.update(options)
+        if body.type is not None:
+            args["backup_type"] = body.type
         result = await service.pack_tasks.submit("restore", args, ctx)
         return Response(status="ok", result=result)
 
@@ -350,6 +352,7 @@ async def restore_ovpack(
                 ctx=ctx,
                 resolve_part=part_resolver,
                 expected_part_count=len(body.part_temp_file_ids),
+                backup_type=body.type,
                 **options,
             )
         finally:
@@ -362,6 +365,7 @@ async def restore_ovpack(
         result = await service.pack.restore_ovpack(
             resolved.local_path,
             ctx=ctx,
+            backup_type=body.type,
             **options,
         )
     finally:
