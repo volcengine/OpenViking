@@ -185,6 +185,14 @@ Python 示例使用 `SyncHTTPClient`；使用 `AsyncHTTPClient` 时添加 `await
 
 列表接受 `limit`（1–100，默认 20）及可选 `cursor`。原样传递 `next_cursor`；null 表示结束。产出项包含 `uri`、`snapshot_id`、`latest_snapshot_id`、`change_type`。`snapshot_id` 是本次运行的产出快照；`latest_snapshot_id` 为查询时该文件的最新变更版本，无历史时为 null。最近变更可能是后续删除，此时读取该版本正文返回 `404`。
 
+#### 运行记录与快照保留
+
+Compile 保留最近 30 天内、或该 compile-name 最近 50 次完整成功的运行；最新增量基线和未结束的运行始终保留。清理每小时最多一次，只回收 Compile 创建、且不再被保留运行或当前基线引用的快照。一次性 Compile 任务清理采用更严格的规则：只回收该过期任务自己创建的快照。其他 run 创建的快照（包括该任务复用的），会由创建它的 run 自身的清理流程自动回收。用户手动保存的快照不会被删除。
+
+清理只按 compile-name 计算保留集，不扫描其他 compile-name 的运行历史。没有文件变化时，Compile 不会新建快照，而是直接使用账号当前最新的快照；如果这个快照由另一个 compile-name 的过期 run 创建并被回收，读取该 run 的历史产出或版本会失败。Compile 执行不受影响。
+
+运行记录删除后，详情和产出接口会读取失败。删除用户时，先记录待回收快照，再删除配置和运行记录。Skill 快照不会被删除。`to` 或 `from` 位于 skills 命名空间的 run 会原样保留：通用快照删除接口拒绝 Skill 路径，因此 run 记录和快照会进行保留。
+
 配置更新必填 `compile_name`、`from`、`skill` 和顶层 `auto_update`。可选的 `instruction` 和 `args` 替换已保存的值。省略 `to` 或传 null 时沿用已保存的目标目录；传入不同的目录会把配置切换到该目录。旧目录保留已生成的产物和 `compile_target=true` 标签，新目录不能是旧目录的祖先或后代。
 
 只有配置所属用户或该配置保存的执行者可以更新配置。`from`、`to`、`skill` 与已保存值一致时不会重新校验目录权限，因此目标目录权限被回收后仍可关闭定时任务；这些字段发生变化时仍会按新值校验。

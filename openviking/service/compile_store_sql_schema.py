@@ -28,7 +28,7 @@ from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH
 
 def make_compile_tables(
     prefix: object = "ov_compile", dialect: str = "mysql"
-) -> tuple[Table, Table]:
+) -> tuple[Table, Table, Table]:
     if dialect not in {"mysql", "postgresql", "sqlite"}:
         raise ValueError(f"Unsupported Compile SQL dialect: {dialect}")
     # Keep the provider-specific limits for generated SQL identifiers.
@@ -152,4 +152,16 @@ def make_compile_tables(
         ),
         **(options if is_mysql else {}),
     )
-    return configs, runs
+    snapshot_gc = Table(
+        f"{prefix}_snapshot_gc",
+        metadata,
+        Column("service_name", ascii_text(MAX_IDENTIFIER_LENGTH), primary_key=True),
+        Column("account_id", ascii_text(MAX_IDENTIFIER_LENGTH), primary_key=True),
+        Column("user_id", ascii_text(MAX_IDENTIFIER_LENGTH), primary_key=True),
+        Column("payload", json_type, nullable=False),
+        Column("updated_at", timestamp, nullable=False),
+        *identifier_check("account_id"),
+        *identifier_check("user_id"),
+        **(options if is_mysql else {}),
+    )
+    return configs, runs, snapshot_gc

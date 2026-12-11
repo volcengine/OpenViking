@@ -5,6 +5,7 @@ import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.service import fs_service as fs_module
+from openviking.service.fs_service import FSService
 from openviking.service.task_store import PersistentTaskStore
 from openviking.service.task_tracker import TaskTracker, set_task_tracker
 from openviking.storage.errors import LockAcquisitionError
@@ -116,6 +117,21 @@ async def test_compile_tag_retry_preserves_work_and_progress(monkeypatch, pendin
     result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(retry)
     assert result.outcome is ProcessOutcome.SUCCESS
     manager.enqueue.assert_awaited_once()
+
+
+async def test_finalize_regenerates_empty_abstract():
+    agfs = SimpleNamespace(pathlock_acquire_tree=AsyncMock(return_value={"lease_ref": "l"}),
+                           pathlock_release=AsyncMock())
+    vfs = SimpleNamespace(stat=AsyncMock(return_value={"isDir": True}), _ensure_access=AsyncMock(),
+                          _async_agfs=agfs, _uri_to_path=lambda *a, **k: "/p", write_file=AsyncMock(),
+                          read_file=AsyncMock(side_effect=["---\ndirectory: viking://resources/out/\n---\n",
+                                                           FileNotFoundError()]))
+    svc = SimpleNamespace(_ensure_initialized=lambda: vfs, _reject_storage_internal_target=lambda u: None,
+                          _directory_index_records=AsyncMock(side_effect=RuntimeError("stop")))
+    ctx = RequestContext(user=UserIdentifier("a", "u"), role=Role.USER)
+    with pytest.raises(RuntimeError, match="stop"):
+        await FSService.finalize_compile_directories(svc, "viking://resources/out", ctx, progress={})
+    assert "compile generated folder" in vfs.write_file.await_args.args[1]
 
 
 async def test_compile_tag_requeues_and_reacquires_stale_lease(monkeypatch):

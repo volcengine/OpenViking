@@ -34,6 +34,8 @@ from openviking.service.task_domain import (
     WorkState,
     WorkSummary,
     append_task_events,
+    compile_snapshot_auth,
+    compile_task_snapshots,
     finalize_task,
     processing_seconds,
     sanitize_error,
@@ -676,11 +678,13 @@ class PersistentTaskStore(TaskWorkStore):
                 self._cancel_pending_and_inline_work(work_set)
             if task.status is not TaskStatus.CANCELLING:
                 enqueue_markers = task.auth.get("enqueue_complete_work_ids")
+                snapshot_auth = compile_snapshot_auth(task.task_type, task.auth)
                 task.auth = (
                     {"enqueue_complete_work_ids": deepcopy(enqueue_markers)}
                     if enqueue_markers
                     else {}
                 )
+                task.auth.update(snapshot_auth)
             finalize_task(task, work_set.works.values())
             return StoreOperationResult.applied()
 
@@ -1475,7 +1479,15 @@ class PersistentTaskStore(TaskWorkStore):
                     except BaseException:
                         self._cleanup_scan = None
                         raise
-                    deleted.append(DeletedTask(task_id, account_id, user_id, task.task_type))
+                    deleted.append(
+                        DeletedTask(
+                            task_id,
+                            account_id,
+                            user_id,
+                            task.task_type,
+                            *compile_task_snapshots(task.auth),
+                        )
+                    )
         return DeleteExpiredResult(tuple(deleted), scanned, scan_complete)
 
     def snapshot_task_stats(self) -> TaskStatsSnapshot:
