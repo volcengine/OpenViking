@@ -229,8 +229,9 @@ class PrivacySanitizer:
         max_replacements: int | None = None,
         fail_on_match_limit: bool = True,
         settings: ResolvedPrivacyConfig | None = None,
+        plain_text: bool = False,
     ) -> PrivacySanitizationResult:
-        """Replace registered values in an explicitly selected document."""
+        """Replace registered values; plain_text ignores format while retaining URI scope."""
         if (
             not content
             or self._is_privacy_storage_uri(uri, ctx)
@@ -268,6 +269,7 @@ class PrivacySanitizer:
             matcher,
             effective_max_replacements,
             fail_on_match_limit,
+            plain_text,
         )
 
     def _sanitize_content(
@@ -277,9 +279,10 @@ class PrivacySanitizer:
         matcher: _PreparedMatcher,
         max_replacements: int,
         fail_on_match_limit: bool,
+        plain_text: bool = False,
     ) -> PrivacySanitizationResult:
         """Parse, match and render outside the server event loop."""
-        document = PrivacyContent(content, uri, preserve_skill_metadata=True)
+        document = PrivacyContent(content, uri, preserve_skill_metadata=True, plain_text=plain_text)
         changed, exceeded = matcher.native.sanitize_many_limited(
             [item.value for item in document.strings], max_replacements
         )

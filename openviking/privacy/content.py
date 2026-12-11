@@ -46,6 +46,7 @@ class PrivacyContent:
         uri: str,
         *,
         preserve_skill_metadata: bool = False,
+        plain_text: bool = False,
         _structure_only: bool = False,
     ):
         self.content = content
@@ -56,6 +57,9 @@ class PrivacyContent:
         self._uri = uri
         self._preserve_skill_metadata = preserve_skill_metadata
         self._structure_only = _structure_only
+        if plain_text:
+            self.strings.append(ContentString(0, len(content), content))
+            return
         skill = bool(uri) and classify_uri(uri).is_skill
         start = 0
         path = uri.lower()

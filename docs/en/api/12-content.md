@@ -10,7 +10,7 @@ Read the target object's abstract: directories return the L0 summary from `.abst
 
 File URIs return the file's own abstract instead of falling back to the parent directory. An empty or unset abstract in an existing record returns an empty string; a missing file or L2 index record returns `NOT_FOUND`. A file's abstract may lag behind its current body.
 
-Before returning, abstracts follow the same content visibility rules as file bodies: reserved memory metadata trailers are removed, and privacy sanitization applies when enabled for the current context and URI. The stored abstract is not modified.
+Before returning, file abstracts follow the same content visibility rules as file bodies: reserved memory metadata trailers are removed, and privacy sanitization applies when enabled for the current context and URI. The stored abstract is not modified. Privacy scope follows the original URI, while summaries are always matched as plain text regardless of the file extension. Directory summaries retain their existing return behavior, including Skill directory YAML metadata.
 
 **Parameters**
 
