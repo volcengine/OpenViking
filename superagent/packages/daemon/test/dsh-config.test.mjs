@@ -118,6 +118,25 @@ describe('the daemon reads DSH from the environment only', { concurrency: false 
     assert.throws(() => getConfig(), /OV_SUPERAGENT_DSH_START_TIMEOUT_MS/);
   });
 
+  it('bounds sealed sessions and DSH worker concurrency without letting either leave its range', () => {
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', undefined);
+    setEnv('OV_SUPERAGENT_DSH_WORKER_CONCURRENCY', undefined);
+    const defaults = getConfig();
+    assert.equal(defaults.dshRecycleSealedSessions, 64, 'D3 default');
+    assert.equal(defaults.dshWorkerConcurrency, 6, 'D5 default');
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', '1');
+    setEnv('OV_SUPERAGENT_DSH_WORKER_CONCURRENCY', '16');
+    assert.equal(getConfig().dshRecycleSealedSessions, 1, 'a lower threshold recycles sooner');
+    assert.equal(getConfig().dshWorkerConcurrency, 16, '16 is the ceiling');
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', '0');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS/);
+    setEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', undefined);
+    setEnv('OV_SUPERAGENT_DSH_WORKER_CONCURRENCY', '17');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_DSH_WORKER_CONCURRENCY/);
+    setEnv('OV_SUPERAGENT_DSH_WORKER_CONCURRENCY', '0');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_DSH_WORKER_CONCURRENCY/);
+  });
+
   it('defaults to four isolated skill roots without host roots and accepts an empty shared selection', () => {
     setEnv('OV_SUPERAGENT_DSH_HOME_MODE', undefined);
     setEnv('OV_SUPERAGENT_DSH_SKILL_ROOTS', undefined);
