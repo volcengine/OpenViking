@@ -119,6 +119,9 @@ def extract_metric_error_code(error: BaseException) -> str:
 
 def is_retryable_api_error(error: Exception) -> bool:
     """Return True if *error* is a retryable model API failure."""
+    model_error = model_error_from_exception(error)
+    if model_error is not None and model_error.status_code == 451:
+        return False
     return model_error_kind(error) in _RETRYABLE_MODEL_ERROR_KINDS
 
 
@@ -206,6 +209,8 @@ def _retry_limit(
         return 0
     model_error = model_error_from_exception(error)
     if model_error is not None:
+        if model_error.status_code == 451:
+            return 0
         return max_retries if model_error.kind in _RETRYABLE_MODEL_ERROR_KINDS else 0
     if model_errors_only:
         return 0
