@@ -1501,9 +1501,8 @@ class FSService:
         if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
             await viking_fs._ensure_access(uri, ctx)
             raise InvalidArgumentError(f"abstract is not supported for namespace: {uri}")
-        content = await viking_fs.abstract(uri, ctx=ctx)
-        info = await viking_fs.stat_raw(uri, ctx=ctx)
-        if info.get("isDir", info.get("is_dir")):
+        content, is_dir = await viking_fs.abstract_with_type(uri, ctx=ctx)
+        if is_dir:
             return content
         # The original URI controls access and privacy scope, not the summary's format.
         return await self.make_visible(uri, content, ctx, plain_text=True)
