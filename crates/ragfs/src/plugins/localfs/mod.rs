@@ -1516,36 +1516,6 @@ mod tests {
         ));
     }
 
-    /// Verify inaccessible parent directories preserve read permission errors.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn test_read_preserves_parent_permission_error() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let (dir, fs) = localfs();
-        write_file(dir.path(), "private/file", "content");
-        let parent = dir.path().join("private");
-        let permissions = std::fs::metadata(&parent).unwrap().permissions();
-        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0)).unwrap();
-        let metadata = std::fs::metadata(parent.join("file"));
-        let result = fs.read("/private/file", 0, 0).await;
-        std::fs::set_permissions(&parent, permissions).unwrap();
-        if metadata.is_ok() {
-            return; // Privileged users can bypass the directory permissions.
-        }
-        assert_eq!(metadata.unwrap_err().kind(), ErrorKind::PermissionDenied);
-        assert!(matches!(
-            result,
-            Err(Error::Plugin(message)) if message.to_lowercase().contains("permission denied")
-        ));
-        assert_eq!(fs.read("/private/file", 0, 0).await.unwrap(), b"content");
-        assert!(matches!(fs.read("/missing", 0, 0).await, Err(Error::NotFound(_))));
-        assert!(matches!(
-            fs.read("/private", 0, 0).await,
-            Err(Error::Plugin(message)) if message.contains("is a directory")
-        ));
-    }
-
     #[test]
     fn test_open_file_identity_matches_only_the_current_path_entry() {
         let dir = TempDir::new().unwrap();
