@@ -31,6 +31,7 @@ const BRIDGE_PEER = `
 let buffer = '';
 const METHODS = ['session/steer', 'session/cancel', 'superagent/llm/models',
   'superagent/llm/model/info', 'superagent/session/model/select',
+  'ovsa/session/bind', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset'];
 process.stdin.on('data', (chunk) => {
@@ -79,7 +80,7 @@ test('the control client defaults to the platform launcher, not a raw child_proc
   );
   assert.equal(seen.length, 1);
   assert.equal(seen[0].command, 'dsh');
-  assert.deepEqual(seen[0].args.slice(0, 2), ['--profile', 'sdk']);
+  assert.deepEqual(seen[0].args.slice(0, 2), ['--profile', 'sdk-preset']);
   // The default the module uses when no spawnImpl is supplied.
   const moduleSource = fs.readFileSync(new URL('../src/dsh-control.mjs', import.meta.url), 'utf8');
   assert.match(moduleSource, /import \{ spawn, spawnDetached \} from '\.\/platform\/index\.mjs'/);
@@ -98,7 +99,7 @@ test('a Windows npm .cmd shim resolves to its Node entrypoint for the control la
   fs.mkdirSync(path.dirname(entry), { recursive: true });
   fs.writeFileSync(entry, '// fixture dsh entrypoint\n');
   const shim = path.join(directory, 'dsh.cmd');
-  const args = ['--profile', 'sdk', '--patch', 'control-patch.yml'];
+  const args = ['--profile', 'sdk-preset', '--patch', 'control-patch.yml'];
   fs.writeFileSync(shim, [
     '@ECHO off',
     'SETLOCAL',

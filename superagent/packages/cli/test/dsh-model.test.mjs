@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import { supportsFileModes } from '../../daemon/src/platform/index.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +39,7 @@ const mode = process.env.FAKE_DSH_MODE || 'normal';
 const METHODS = [
   'session/steer', 'session/cancel',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
+  'ovsa/session/bind', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset',
 ];
@@ -68,7 +70,7 @@ function unsetPath(root, keys) {
 record({ event: 'start', pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd(),
   home: process.env.DSH_HOME || '', permission: process.env.DSH_PERMISSION_MODE || '' });
 
-const document = path.join(process.env.DSH_HOME || '', 'profiles', 'sdk', 'cordis.patch.yml');
+const document = path.join(process.env.DSH_HOME || '', 'profiles', 'sdk-preset', 'cordis.patch.yml');
 function documentUsable() {
   try { return fs.readFileSync(document, 'utf8').includes('llm-pi-ai'); } catch { return true; }
 }
@@ -310,9 +312,33 @@ function output(result) {
   return `${result.stdout}${result.stderr}`;
 }
 
+// The same invocation without blocking this process: a test that answers as the
+// instance's daemon owns a loopback server, and `spawnSync` would keep the event
+// loop from accepting the CLI's request until it timed out.
+function runAsync(f, args, { env = {}, input = null } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [BIN, 'dsh', 'model', ...args], {
+      env: { ...f.env, ...env },
+      shell: false,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.stdin.on('error', () => {});
+    child.once('error', (error) => resolve({ status: null, stdout, stderr: `${stderr}${error.message}` }));
+    child.once('exit', (status) => resolve({ status, stdout, stderr }));
+    if (input === null) child.stdin.end();
+    else child.stdin.end(input);
+  });
+}
+
 // The document `repair` is allowed to rewrite, and nothing else is.
 function settingsDocument(f, instance = 'primary') {
-  return path.join(f.agent(instance).dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+  return path.join(f.agent(instance).dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
 }
 
 function backupsIn(directory) {
@@ -806,7 +832,7 @@ test('a settings refusal becomes an instruction, and a concurrent write is retri
 
 test('repair backs up a hand-broken document, writes the minimal one, then verifies', (t) => {
   const f = fixture(t);
-  const document = path.join(f.agent().dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+  const document = path.join(f.agent().dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
   fs.mkdirSync(path.dirname(document), { recursive: true, mode: 0o700 });
   const broken = '{"providers": [this is not yaml';
   fs.writeFileSync(document, broken);
@@ -878,7 +904,7 @@ test('the help text documents where repair puts its backup', (t) => {
 
 test('repair is a no-op on a writable document', (t) => {
   const f = fixture(t, { state: { revision: 2, providers: { deepseek: DEEPSEEK }, credentials: {} } });
-  const document = path.join(f.agent().dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+  const document = path.join(f.agent().dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
   const result = run(f, ['repair']);
   assert.equal(result.status, 0, output(result));
   assert.match(result.stdout, /nothing to repair \(1 route\(s\), revision 2\)/);
@@ -1491,4 +1517,231 @@ test('the usage text warns that an interrupted import can leave an orphan creden
   const text = output(result);
   assert.match(text, /interrupted|打断/);
   assert.match(text, /key unset/);
+});
+
+// ---------------------------------------------------------------------------
+// Settings through the daemon (SPEC §5.1 / D7)
+// ---------------------------------------------------------------------------
+
+const CLIENT_BRIDGE = [
+  'session/steer', 'session/cancel',
+  'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
+  'ovsa/session/bind', 'ovsa/session/release',
+  'superagent/settings/describe', 'superagent/settings/mutate',
+  'superagent/credentials/set', 'superagent/credentials/unset',
+];
+
+// A stand-in for the daemon's settings endpoint: the same loopback protocol,
+// the same discovery document, and the settings document in a plain object. The
+// fake layout is the point -- the CLI must reach it without ever starting a DSH
+// of its own.
+function startSettingsEndpoint(t, f, { providers = {}, revision = 0, refuse = null, models = null } = {}) {
+  const state = { providers: structuredClone(providers), credentials: {}, revision };
+  const received = [];
+  const server = http.createServer((request, response) => {
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      received.push(body);
+      const send = (value, status = 200) => {
+        const payload = JSON.stringify(value);
+        response.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) });
+        response.end(payload);
+      };
+      if (body.op === 'hello') {
+        send({ ok: true, result: { bridge: 'superagent-dsh-bridge', version: 2, methods: CLIENT_BRIDGE } });
+        return;
+      }
+      if (refuse && body.op === refuse.op) {
+        send({ ok: false, error: { message: refuse.message, ...(refuse.code ? { code: refuse.code } : {}) } });
+        return;
+      }
+      if (body.op === 'describe') {
+        send({ ok: true, result: { ns: 'llm-pi-ai', descriptor: {
+          ns: 'llm-pi-ai', revision: state.revision, value: { providers: state.providers }, user: { providers: {} }, secrets: [],
+        } } });
+        return;
+      }
+      if (body.op === 'mutate') {
+        state.providers = applyOps(state.providers, body.ops);
+        state.revision += 1;
+        send({ ok: true, result: { ok: true } });
+        return;
+      }
+      if (body.op === 'credential/set') { state.credentials[body.ref] = body.value; send({ ok: true, result: { ok: true } }); return; }
+      if (body.op === 'credential/unset') { delete state.credentials[body.ref]; send({ ok: true, result: { ok: true } }); return; }
+      if (body.op === 'models') {
+        if (models) { send(models(state)); return; }
+        send({ ok: true, result: { providers: Object.entries(state.providers).map(([route, profile]) => ({
+          provider: route,
+          name: profile.displayName || route,
+          models: (profile.models || []).map((model) => ({ id: model.id, name: model.name || model.id, inputModalities: ['text'] })),
+          error: null,
+          credential: profile.apiKeyEnv ? { ref: profile.apiKeyEnv, present: Object.hasOwn(state.credentials, profile.apiKeyEnv), known: true } : null,
+        })) } });
+        return;
+      }
+      send({ ok: false, error: { message: `unknown op ${body.op}` } }, 400);
+    });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const file = path.join(f.agent().dataDir, 'dsh-settings.json');
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(file, `${JSON.stringify({
+        version: 1, pid: process.pid, port: server.address().port, token: 'c'.repeat(64),
+      })}\n`);
+      t.after(() => {
+        fs.rmSync(file, { force: true });
+        return new Promise((done) => server.close(done));
+      });
+      resolve({ state, received, port: server.address().port, file });
+    });
+  });
+}
+
+test('a write goes through the daemon, so no DSH is started and no restart is needed', async (t) => {
+  const f = fixture(t);
+  const endpoint = await startSettingsEndpoint(t, f, { providers: { deepseek: DEEPSEEK }, revision: 4 });
+
+  const result = await runAsync(f, ['remove', 'deepseek/deepseek-chat']);
+  assert.equal(result.status, 0, output(result));
+  assert.deepEqual(f.calls(), [], 'the daemon holds the only DSH process');
+  assert.deepEqual(endpoint.state.providers, {}, 'the route reached the running process’s document');
+  assert.equal(endpoint.state.revision, 5);
+  assert.doesNotMatch(output(result), /next start|restart/, 'a live write needs no restart');
+  assert.ok(endpoint.received.some((body) => body.op === 'mutate'), 'the write used the settings service');
+});
+
+test('with no daemon answering, the write falls back and says the instance must restart', (t) => {
+  const f = fixture(t);
+  const result = run(f, ['key', 'set', 'DEEPSEEK_API_KEY'], { input: 'sk-test-only\n' });
+  assert.equal(result.status, 0, output(result));
+  assert.match(output(result), /No running daemon answered.*primary picks it up on its next start/);
+  assert.ok(f.calls().some((call) => call.event === 'start'), 'the fallback is a short-lived DSH');
+  assert.equal(f.state().credentials.DEEPSEEK_API_KEY, 'sk-test-only');
+});
+
+test('a daemon that answers with a refusal is never bypassed by a second DSH', async (t) => {
+  const f = fixture(t);
+  await startSettingsEndpoint(t, f, {
+    providers: { deepseek: DEEPSEEK }, revision: 2,
+    refuse: { op: 'mutate', message: 'settings namespace "llm-pi-ai" changed since it was read', code: -32603 },
+  });
+  const result = await runAsync(f, ['remove', 'deepseek/deepseek-chat']);
+  assert.notEqual(result.status, 0, output(result));
+  assert.match(output(result), /changed since it was read|conflict/i);
+  assert.doesNotMatch(output(result), /next start/, 'this is not the fallback path');
+  assert.deepEqual(f.calls(), [], 'nothing was written behind the running process');
+});
+
+test('a dead daemon leaves a discovery document that must not block the fallback', async (t) => {
+  const f = fixture(t);
+  const file = path.join(f.agent().dataDir, 'dsh-settings.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, `${JSON.stringify({ version: 1, pid: 2_147_483_647, port: 9, token: 'd'.repeat(64) })}\n`);
+  const result = run(f, ['key', 'set', 'DEEPSEEK_API_KEY'], { input: 'sk-test-only\n' });
+  assert.equal(result.status, 0, output(result));
+  assert.match(output(result), /next start/);
+  assert.equal(f.state().credentials.DEEPSEEK_API_KEY, 'sk-test-only');
+});
+
+// ---------------------------------------------------------------------------
+// `ovsa dsh model migrate`
+// ---------------------------------------------------------------------------
+
+const LEGACY_ROUTE = {
+  api: 'openai-completions',
+  baseURL: 'http://127.0.0.1:8080/v1',
+  apiKeyEnv: 'LEGACY_KEY',
+  models: [{ id: 'legacy-model', name: 'Legacy' }],
+};
+
+function legacyDocument(f, instance = 'primary') {
+  const home = path.join(f.agent(instance).dataDir, 'dsh', 'home');
+  const file = path.join(home, 'profiles', 'sdk', 'cordis.patch.yml');
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, `${JSON.stringify([{ id: 'llm-pi-ai', config: { providers: { legacy: LEGACY_ROUTE } } }])}\n`);
+  return file;
+}
+
+test('migrate moves the legacy routes through the daemon and leaves the old document alone', async (t) => {
+  const f = fixture(t);
+  const legacy = legacyDocument(f);
+  const before = fs.readFileSync(legacy);
+  const endpoint = await startSettingsEndpoint(t, f, { providers: {}, revision: 1 });
+
+  const result = await runAsync(f, ['migrate']);
+  assert.equal(result.status, 0, output(result));
+  assert.deepEqual(Object.keys(endpoint.state.providers), ['legacy']);
+  assert.deepEqual(endpoint.state.providers.legacy, LEGACY_ROUTE);
+  assert.ok(fs.readFileSync(legacy).equals(before), 'the rollback source is byte-identical');
+  assert.match(output(result), /Moved 1 route\(s\) to sdk-preset: legacy/);
+  assert.match(output(result), /untouched/);
+  assert.match(output(result), /next turn/, 'a live write is usable without a restart');
+  assert.deepEqual(f.calls(), []);
+});
+
+test('migrate with no daemon writes through its own DSH and says when it applies', (t) => {
+  const f = fixture(t);
+  legacyDocument(f);
+  const result = run(f, ['migrate']);
+  assert.equal(result.status, 0, output(result));
+  assert.deepEqual(Object.keys(f.state().providers), ['legacy']);
+  assert.match(output(result), /next start/);
+});
+
+test('migrate never merges into a profile that already has routes', async (t) => {
+  const f = fixture(t);
+  legacyDocument(f);
+  const endpoint = await startSettingsEndpoint(t, f, { providers: { deepseek: DEEPSEEK }, revision: 7 });
+  const result = await runAsync(f, ['migrate']);
+  assert.equal(result.status, 0, output(result));
+  assert.match(output(result), /already has routes \(deepseek\); nothing was written/);
+  assert.match(output(result), /legacy/);
+  assert.deepEqual(Object.keys(endpoint.state.providers), ['deepseek']);
+  assert.equal(endpoint.state.revision, 7);
+});
+
+test('migrate with nothing to move starts no process', (t) => {
+  const f = fixture(t);
+  const result = run(f, ['migrate']);
+  assert.equal(result.status, 0, output(result));
+  assert.match(output(result), /holds no model routes; nothing to migrate/);
+  assert.deepEqual(f.calls(), []);
+});
+
+test('list points a pending migration out, and stays silent once it is done', (t) => {
+  const f = fixture(t);
+  legacyDocument(f);
+  const pending = run(f, ['list']);
+  assert.equal(pending.status, 0, output(pending));
+  assert.match(pending.stdout, /run ovsa dsh model migrate once/);
+
+  const document = settingsDocument(f);
+  fs.mkdirSync(path.dirname(document), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(document, `${JSON.stringify([{ id: 'llm-pi-ai', config: { providers: { legacy: LEGACY_ROUTE } } }])}\n`);
+  const done = run(f, ['list']);
+  assert.equal(done.status, 0, output(done));
+  assert.doesNotMatch(done.stdout, /migrate once/);
+});
+
+test('migrate is the command a shared-home instance runs once', async (t) => {
+  const f = fixture(t);
+  const manifest = JSON.parse(fs.readFileSync(f.config, 'utf8'));
+  manifest.agents[0].dshHomeMode = 'shared';
+  fs.writeFileSync(f.config, JSON.stringify(manifest));
+  // A shared home is the operator's own ~/.dsh: the daemon never touches it.
+  const legacy = path.join(f.home, '.dsh', 'profiles', 'sdk', 'cordis.patch.yml');
+  fs.mkdirSync(path.dirname(legacy), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(legacy, `${JSON.stringify([{ id: 'llm-pi-ai', config: { providers: { legacy: LEGACY_ROUTE } } }])}\n`);
+  const before = fs.readFileSync(legacy);
+  const endpoint = await startSettingsEndpoint(t, f, { providers: {}, revision: 0 });
+
+  const result = await runAsync(f, ['migrate']);
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+  assert.deepEqual(Object.keys(endpoint.state.providers), ['legacy'], 'the shared routes moved to the active profile');
+  assert.ok(fs.readFileSync(legacy).equals(before), 'the operator’s own document is untouched');
+  assert.match(result.stdout, /Moved 1 route\(s\) to sdk-preset/);
 });

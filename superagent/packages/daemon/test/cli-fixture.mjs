@@ -157,7 +157,7 @@ export function createCliFixture(tests, { instances = ['qa'] } = {}) {
     instances: agents.map((agent) => agent.id),
     dataDirOf,
     dshHome: (id) => path.join(dataDirOf(id), 'dsh', 'home'),
-    profilePatch: (id) => path.join(dataDirOf(id), 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml'),
+    profilePatch: (id) => path.join(dataDirOf(id), 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml'),
     credentialsFile: (id) => path.join(dataDirOf(id), 'dsh', 'home', '.credentials.yaml'),
     controlPatch: (id) => path.join(dataDirOf(id), 'dsh', 'run', 'control-patch.yml'),
 

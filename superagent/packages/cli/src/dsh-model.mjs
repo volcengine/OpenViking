@@ -27,14 +27,16 @@ import { chooseInstance, loadInstances } from './instances.mjs';
 import { GoBack } from './prompt.mjs';
 import { DshControlError } from '../../daemon/src/dsh-control.mjs';
 import { dshHostHome } from '../../daemon/src/dsh-config.mjs';
+import { dshProfilePatchPath } from '../../daemon/src/dsh-runtime.mjs';
 import {
   UsageError, credentialRef, credentialRefProblem, importPlan, plainObject, removeModelOps,
   routeProblem, rowsOf, text,
 } from './dsh-model-plan.mjs';
 import {
   backupFile, describeProviders, discardedNoteFor, dshBin, documentParseHint, isConcurrentWrite,
-  overridingLayer, readFileIfExists, settingsDocumentPath, settingsFailure, storedCredentialRefs,
-  unreadableDocumentAnswer, updateSettings, withControl, writeMinimalSettingsDocument, writeModelEdit,
+  nextStartNotice, overridingLayer, readFileIfExists, settingsDocumentPath, settingsFailure, storedCredentialRefs,
+  unreadableDocumentAnswer, updateSettings, withControl, withOwnControl, writeMinimalSettingsDocument,
+  writeModelEdit,
 } from './dsh-model-store.mjs';
 
 // Re-exported so that every existing `import ... from 'dsh-model.mjs'` keeps
@@ -224,10 +226,14 @@ async function addModelInteractively({ env, stdout, prompter, agent, deployment,
     stdout.write(t(`  credential reference ${written.keyRef}：还没写入值时 model 不会出现在 /model 里，运行 ovsa dsh model key set ${written.keyRef}\n`,
       `  credential ${written.keyRef}: the model stays out of /model until the value is stored; run ovsa dsh model key set ${written.keyRef}\n`));
   }
-  // DSH reads its settings document at start-up only; the daemon's process has
-  // already started, so the new route is invisible until it is restarted.
-  stdout.write(t(`  DSH 只在启动时读这份设置：让正在运行的 ${agent.id} 用上它，运行 ovsa restart ${agent.id}\n`,
-    `  DSH reads this document only at start-up: to let the running ${agent.id} use it, run ovsa restart ${agent.id}\n`));
+  // DSH still reads only the active profile's document at start-up, so a route
+  // written behind the running process's back is invisible until the instance is
+  // restarted. A write through the daemon's own connection needs no restart: the
+  // settings service it went through is the running one.
+  if (!written.live) {
+    stdout.write(t(`  DSH 只在启动时读这份设置：让正在运行的 ${agent.id} 用上它，运行 ovsa restart ${agent.id}\n`,
+      `  DSH reads this document only at start-up: to let the running ${agent.id} use it, run ovsa restart ${agent.id}\n`));
+  }
   return true;
 }
 
@@ -339,8 +345,10 @@ async function editModelInteractively({ env, stdout, prompter, agent, deployment
     stdout.write(t(`  credential reference ${written.keyRef}：还没写入值时 model 不会出现在 /model 里，运行 ovsa dsh model key set ${written.keyRef}\n`,
       `  credential ${written.keyRef}: the model stays out of /model until the value is stored; run ovsa dsh model key set ${written.keyRef}\n`));
   }
-  stdout.write(t(`  DSH 只在启动时读这份设置：让正在运行的 ${agent.id} 用上它，运行 ovsa restart ${agent.id}\n`,
-    `  DSH reads this document only at start-up: to let the running ${agent.id} use it, run ovsa restart ${agent.id}\n`));
+  if (!written.live) {
+    stdout.write(t(`  DSH 只在启动时读这份设置：让正在运行的 ${agent.id} 用上它，运行 ovsa restart ${agent.id}\n`,
+      `  DSH reads this document only at start-up: to let the running ${agent.id} use it, run ovsa restart ${agent.id}\n`));
+  }
   return true;
 }
 
@@ -466,6 +474,7 @@ async function interactiveCommand({ argv, env, stdin, stdout, stderr, prompter }
     for (;;) {
       if (showList) {
         stdout.write(formatModelList(rows, { agent }));
+        if (legacyRoutesPending(agent, dshHostHome(env))) stdout.write(migrateHint());
         showList = false;
       }
       // The menu always names the instance it acts on, above the options.
@@ -557,6 +566,7 @@ function usageText() {
   ovsa dsh model remove <route>[/<model>] [--instance <实例>]
   ovsa dsh model import <models.json> [--dry-run] [--instance <实例>]
   ovsa dsh model repair [--instance <实例>]
+  ovsa dsh model migrate [--instance <实例>]
   ovsa dsh model key set <reference> [--stdin] [--instance <实例>]
   ovsa dsh model key unset <reference> [--instance <实例>]
 
@@ -567,13 +577,15 @@ function usageText() {
             （有多个实例又没写 --instance 时报错并列出实例）
   添加/修改 model 只在菜单里（和 ovsa setup 里那份是同一套问题）：选「添加 model」按提示填
             网关地址、protocol、model id 和 credential；选「修改 model」先挑一个已有的
-            route/model，再改它的字段。写入前都会先用一次临时 DSH 验证，并在之后提示
-            重启实例。命令行不再提供 add 子命令。
+            route/model，再改它的字段。写入前都会先用一次临时 DSH 验证；daemon 在运行时
+            写入立即生效，没有 daemon 应答时才提示重启实例。命令行不再提供 add 子命令。
   remove    删除一个 route 或其中一个 model；删掉最后一个 model 时整个 route 一起删除
   import    一次性把旧 models.json 迁移成 DSH 原生配置；--dry-run 只打印将要写入的内容
   repair    文档被手工写坏、describe 读不到 llm-pi-ai 时：备份后写回最小文档并验证
             备份是原文档的完整字节，落在同一目录的 <文档>.bak-<14 位时间戳>，
             已存在则追加 -1、-2 …；写回前会打印将丢弃的 route 个数
+  migrate   把旧 profile（sdk）里的 model route 搬到 0.3 读的 sdk-preset；旧文档保留不动。
+            实例自己启动时已自动迁移（isolated）；共享 home（~/.dsh）需要手动跑一次
   key set   从标准输入或隐藏提示读取密钥，只回显 reference
   key unset 删除一个 credential
 
@@ -590,6 +602,7 @@ import 永远为字面密钥分配新 reference，不改写任何已有 referenc
   ovsa dsh model remove <route>[/<model>] [--instance <id>]
   ovsa dsh model import <models.json> [--dry-run] [--instance <id>]
   ovsa dsh model repair [--instance <id>]
+  ovsa dsh model migrate [--instance <id>]
   ovsa dsh model key set <REF> [--stdin] [--instance <id>]
   ovsa dsh model key unset <REF> [--instance <id>]
 
@@ -602,7 +615,8 @@ Notes:
   add/edit  only in the menu (the same questions ovsa setup asks): "Add a model" asks for the
             gateway URL, protocol, model id and credential; "Edit a model" picks an existing
             route/model first, then changes its fields. Both check the draft against a
-            temporary DSH and tell you to restart the instance afterwards. There is no add
+            temporary DSH first; with a running daemon the write is live, and only a write that
+            went to a short-lived process tells you to restart the instance. There is no add
             subcommand on the command line.
   remove    delete a route or one of its models; removing the last model removes the route
   import    one-off migration of a legacy models.json; --dry-run prints what would be written
@@ -611,6 +625,9 @@ Notes:
             original bytes in the same directory as <document>.bak-<14-digit timestamp>,
             with -1, -2 ... appended if it already exists; the number of routes about to be
             discarded is printed before the rewrite.
+  migrate   move the model routes of the legacy profile (sdk) to sdk-preset, the profile 0.3
+            reads; the legacy document is left untouched. An isolated instance migrates
+            itself at start-up; a shared home (~/.dsh) needs this command once.
   key set   read a credential from stdin or a hidden prompt; only the reference is echoed
   key unset delete one credential reference
 
@@ -695,6 +712,9 @@ async function listCommand({ argv, env, stdout, stderr, prompter }) {
   }
   stdout.write(formatModelList(rows, { agent }));
   for (const line of diagnostics) stdout.write(line);
+  // The one place a shared-home instance learns it has to run the migration
+  // itself: the daemon never touches the user's own profile (SPEC §5.9).
+  if (legacyRoutesPending(agent, dshHostHome(env))) stdout.write(migrateHint());
   return 0;
 }
 
@@ -702,7 +722,11 @@ async function listCommand({ argv, env, stdout, stderr, prompter }) {
 // `remove` and the interactive picker so both report the same thing.
 async function removeTarget({ agent, deployment, env, target, stdout }) {
   let keyRef = null;
-  await withControl({ agent, deployment, env }, async (client) => {
+  // Printed only after the write landed: the fallback notice says "a short-lived
+  // DSH wrote this", and that is a lie for a command that turns out to change
+  // nothing.
+  let fallback = null;
+  await withControl({ agent, deployment, env, notice: () => { fallback = nextStartNotice(agent.id); } }, async (client) => {
     const { ops } = await updateSettings(client, ({ providers }) => {
       const result = removeModelOps(providers, target);
       keyRef = result.keyRef;
@@ -717,6 +741,7 @@ async function removeTarget({ agent, deployment, env, target, stdout }) {
     stdout.write(t(`  credential reference ${keyRef} 保留着；要一起删除：ovsa dsh model key unset ${keyRef}\n`,
       `  the credential ${keyRef} is left in place; remove it with ovsa dsh model key unset ${keyRef}\n`));
   }
+  if (fallback) stdout.write(fallback);
 }
 
 async function removeCommand({ argv, env, stdout, prompter }) {
@@ -919,7 +944,9 @@ async function importCommand({ argv, env, stdout, prompter }) {
     throw new Error(t('models.json 里没有能迁移的 route', 'models.json declares no route this DSH can serve'));
   }
   const { agent, deployment } = await resolveInstance({ env, prompter, requested: instanceFlag(flags), question: modelInstanceQuestion() });
-  const result = await withControl({ agent, deployment, env }, (client) => runImport(client, { parsed, file, env, agent }));
+  let fallback = null;
+  const result = await withControl({ agent, deployment, env, notice: () => { fallback = nextStartNotice(agent.id); } },
+    (client) => runImport(client, { parsed, file, env, agent }));
   const plan = result.plan;
 
   const routeLines = () => {
@@ -1011,6 +1038,7 @@ async function importCommand({ argv, env, stdout, prompter }) {
       `Note: these references could not be confirmed as orphans and were not removed: ${result.unverifiable.join(', ')}\n`));
   }
   writeNotes(stdout, plan.notes);
+  if (fallback) stdout.write(fallback);
   return 0;
 }
 
@@ -1039,7 +1067,8 @@ async function repairCommand({ argv, env, stdout, prompter }) {
   if (positionals.length) throw new UsageError(t('repair 不接受参数', 'repair takes no arguments'));
   const { agent, deployment } = await resolveInstance({ env, prompter, requested: instanceFlag(flags), question: modelInstanceQuestion() });
   const document = settingsDocumentPath(agent, dshHostHome(env));
-  const probe = () => withControl({ agent, deployment, env }, async (client) => {
+  // Deliberately this command's own DSH, never the daemon's: see `withOwnControl`.
+  const probe = () => withOwnControl({ agent, deployment, env }, async (client) => {
     let descriptor;
     let unreadable = null;
     try {
@@ -1129,16 +1158,142 @@ async function repairCommand({ argv, env, stdout, prompter }) {
   return 0;
 }
 
+// ---------------------------------------------------------------------------
+// `ovsa dsh model migrate`
+// ---------------------------------------------------------------------------
+
+// The profile the 0.2.x daemon booted (`DSH_LEGACY_PROFILE` in dsh-runtime.mjs).
+// Spelled here because the check below must stay read-only and cheap: `list`
+// runs it on every call.
+const LEGACY_PROFILE = 'sdk';
+
+function documentClaimsModelSettings(file) {
+  try {
+    // The entry is identified by its id, in either the block form DSH writes
+    // (`- id: llm-pi-ai`) or the JSON form this daemon writes.
+    return /(?:^|[\s\[{,])["']?id["']?\s*:\s*["']?llm-pi-ai(?![\w.-])/m.test(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+// Whether this instance's routes are still where 0.3 no longer reads them: the
+// legacy profile's document claims `llm-pi-ai` and the active profile's does
+// not. Read-only, and only a hint: the command itself reads both documents.
+export function legacyRoutesPending(agent, homeDir) {
+  const legacy = dshProfilePatchPath({
+    dataDir: agent.dataDir, dshHomeMode: agent.dshHomeMode, homeDir, profile: LEGACY_PROFILE,
+  });
+  return documentClaimsModelSettings(legacy) && !documentClaimsModelSettings(settingsDocumentPath(agent, homeDir));
+}
+
+function migrateHint() {
+  return t(
+    '  旧 profile（sdk）的 model route 还没迁到 sdk-preset：运行 ovsa dsh model migrate 迁移一次\n',
+    '  The model routes in the legacy profile (sdk) have not moved to sdk-preset yet: run ovsa dsh model migrate once\n');
+}
+
+// Move the model routes a pre-0.3 instance kept in the `sdk` profile into the
+// `sdk-preset` profile the native composition reads.
+//
+// An isolated instance migrates itself when its daemon starts (SPEC §5.9). This
+// command is for the shared home (`~/.dsh`), where the daemon deliberately never
+// touches the user's own profile, and for an instance whose automatic migration
+// was refused. It edits no file: the legacy document is read and left
+// byte-identical as the rollback source, and the routes are written through the
+// settings service that owns the new document -- the daemon's own process when
+// one answers, a short-lived DSH otherwise.
+async function migrateCommand({ argv, env, stdout, prompter }) {
+  const { positionals, flags } = parseArguments(argv, { values: ['--instance'] });
+  if (positionals.length) throw new UsageError(t('migrate 不接受参数', 'migrate takes no arguments'));
+  const { agent, deployment } = await resolveInstance({ env, prompter, requested: instanceFlag(flags), question: modelInstanceQuestion() });
+  const homeDir = dshHostHome(env);
+  // Loaded here, not at the top: the migration reader is the only thing in this
+  // command group that parses a settings document, and `list` must not pay for it.
+  const { readDshRoutes } = await import('../../daemon/src/dsh-settings-migrate.mjs');
+  const legacy = readDshRoutes({ dataDir: agent.dataDir, dshHomeMode: agent.dshHomeMode, homeDir, profile: LEGACY_PROFILE });
+  if (legacy.routes.length === 0) {
+    stdout.write(t(`旧 profile（${LEGACY_PROFILE}）没有 model route，无需迁移。\n`,
+      `The legacy profile (${LEGACY_PROFILE}) holds no model routes; nothing to migrate.\n`));
+    return 0;
+  }
+
+  const outcome = await withControl({ agent, deployment, env }, async (client, session) => {
+    const { providers } = await describeProviders(client);
+    const present = Object.keys(providers);
+    if (present.length > 0) return { status: 'current', present, live: session.live };
+    await updateSettings(client, () => legacy.routes.map((route) => ({
+      op: 'set', path: ['providers', route], value: legacy.providers[route],
+    })), { dataDir: agent.dataDir, dshHomeMode: agent.dshHomeMode, homeDir });
+    // Two proofs, the same pair the daemon's own migration uses: the document
+    // keeps every route, and a model adapter serves each one.
+    const verified = await describeProviders(client);
+    const missing = legacy.routes.filter((route) => !Object.hasOwn(verified.providers, route));
+    if (missing.length > 0) {
+      throw new Error(t(
+        `route 写入后 describe 里看不到：${missing.join(', ')}（${legacy.path} 保留未动）`,
+        `The settings service does not show these routes after the write: ${missing.join(', ')} (${legacy.path} is untouched)`));
+    }
+    let catalogue;
+    try {
+      catalogue = await client.listModels();
+    } catch (error) {
+      throw new Error(t(
+        `route 已写入，但读不了 model 目录，无法确认它们可用：${error.message}`,
+        `The routes were written, but the model catalogue could not be read, so they are unconfirmed: ${error.message}`));
+    }
+    const listed = new Map((catalogue?.providers ?? []).map((entry) => [entry.provider, entry]));
+    const unserved = legacy.routes.filter((route) => !listed.get(route) || listed.get(route).error);
+    if (unserved.length > 0) {
+      const detail = unserved.map((route) => `  ${route}: ${listed.get(route)?.error ?? t('没有 model 适配器', 'no model adapter')}`).join('\n');
+      throw new Error(t(
+        `route 已写入 sdk-preset，但没有适配器能服务它们：\n${detail}\n`
+        + '修好这些 route（ovsa dsh model）后重新运行 ovsa dsh model migrate。',
+        `The routes are in sdk-preset, but no adapter serves them:\n${detail}\n`
+        + 'Fix them with ovsa dsh model and run ovsa dsh model migrate again.'));
+    }
+    return { status: 'migrated', live: session.live };
+  });
+
+  if (outcome.status === 'current') {
+    stdout.write(t(
+      `sdk-preset 里已经有 route（${outcome.present.join(', ')}），没有写入。\n`,
+      `sdk-preset already has routes (${outcome.present.join(', ')}); nothing was written.\n`));
+    const extra = legacy.routes.filter((route) => !outcome.present.includes(route));
+    if (extra.length > 0) {
+      stdout.write(t(
+        `  旧 profile 里还有这些 route 没过来：${extra.join(', ')}\n`
+        + '  要一起用，先在 DSH 里删掉 sdk-preset 已有的 route 再运行本命令：本命令不会在别人配过的文档上合并。\n',
+        `  The legacy profile still holds routes that are not here: ${extra.join(', ')}\n`
+        + '  To use them too, remove the existing sdk-preset routes in DSH and run this command again: it never merges into a document someone else configured.\n'));
+    }
+    return 0;
+  }
+
+  stdout.write(t(`已迁移 ${legacy.routes.length} 个 route 到 sdk-preset：${legacy.routes.join(', ')}\n`,
+    `Moved ${legacy.routes.length} route(s) to sdk-preset: ${legacy.routes.join(', ')}\n`));
+  stdout.write(t(`  旧文档保留未动（回滚依据）：${legacy.path}\n`, `  The legacy document is untouched (rollback source): ${legacy.path}\n`));
+  if (outcome.live) stdout.write(t('  正在运行的实例下一轮即可用上。\n', '  The running instance uses them on its next turn.\n'));
+  else stdout.write(nextStartNotice(agent.id));
+  return 0;
+}
+
 // Store or delete one credential through DSH's own credentials service. Shared
 // by `key set`/`key unset` and the interactive menu.
 async function setCredentialRef({ agent, deployment, env, ref, value, stdout }) {
-  await withControl({ agent, deployment, env }, (client) => client.setCredential(ref, value));
+  let fallback = null;
+  await withControl({ agent, deployment, env, notice: () => { fallback = nextStartNotice(agent.id); } },
+    (client) => client.setCredential(ref, value));
   stdout.write(t(`已保存 credential ${ref}\n`, `Stored credential ${ref}\n`));
+  if (fallback) stdout.write(fallback);
 }
 
 async function unsetCredentialRef({ agent, deployment, env, ref, stdout }) {
-  await withControl({ agent, deployment, env }, (client) => client.unsetCredential(ref));
+  let fallback = null;
+  await withControl({ agent, deployment, env, notice: () => { fallback = nextStartNotice(agent.id); } },
+    (client) => client.unsetCredential(ref));
   stdout.write(t(`已删除 credential ${ref}\n`, `Removed credential ${ref}\n`));
+  if (fallback) stdout.write(fallback);
 }
 
 async function keyCommand({ argv, env, stdin, stdout, prompter }) {
@@ -1194,6 +1349,7 @@ export async function dshModelCommand(argv, {
       case 'remove': return await removeCommand({ ...context, argv: rest });
       case 'import': return await importCommand({ ...context, argv: rest });
       case 'repair': return await repairCommand({ ...context, argv: rest });
+      case 'migrate': return await migrateCommand({ ...context, argv: rest });
       case 'key': return await keyCommand({ ...context, argv: rest });
       default:
         stderr.write(t(`ovsa dsh model：没有「${subcommand}」这个子命令\n\n`, `ovsa dsh model: there is no "${subcommand}" subcommand\n\n`));

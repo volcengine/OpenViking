@@ -21,8 +21,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { t } from './i18n.mjs';
 import { CONTROL_PATCH_FILE, DshControlError, withDshControl } from '../../daemon/src/dsh-control.mjs';
+import { DshSettingsClient } from '../../daemon/src/dsh-settings-api.mjs';
 import { addModelOps, credentialRefsOf, plainObject, text } from './dsh-model-plan.mjs';
 import { dshHomePath, dshHostHome } from '../../daemon/src/dsh-config.mjs';
+import { dshProfilePatchPath } from '../../daemon/src/dsh-runtime.mjs';
 
 // The credential document of one instance. It sits in DSH's home beside the
 // settings document, and DSH's own credentials service is the only writer.
@@ -73,15 +75,77 @@ export function dshBin(env, deployment, agent) {
   return 'dsh';
 }
 
-// Every command except `import --dry-run` edits one instance through one
-// short-lived DSH process; this is the only place that knows how to start it.
-export function withControl({ agent, deployment, env }, run) {
+// Every command except `import --dry-run` edits one instance's settings; this is
+// the only place that knows how to reach them.
+//
+// Two transports, one interface. The instance's daemon holds the DSH process
+// that owns the settings document, so a call through it is the write the running
+// agent reads without a restart: no second DSH boot on the same home, and no
+// restart hint that would be wrong. When no daemon answers (it is stopped, or the
+// command runs on a machine where it never started), the command starts a
+// short-lived DSH itself, exactly as it always did, and `notice` lets the caller
+// say that the instance picks the change up on its next start (SPEC §10 D7).
+//
+// The fallback is for "no daemon", never for "the daemon refused": a reachable
+// daemon that answers with an error has the last word, because writing behind
+// its back would leave the running process and the document disagreeing.
+export async function withSettings({
+  dataDir, bin = 'dsh', env = process.env, spawnImpl, dshHomeMode = 'isolated', homeDir, notice = null,
+}, run) {
+  const daemon = await DshSettingsClient.connect({ dataDir });
+  if (daemon) {
+    try {
+      return await run(daemon, { live: true });
+    } finally {
+      daemon.close();
+    }
+  }
+  notice?.();
+  const options = { dataDir, bin, env, dshHomeMode, homeDir };
+  if (spawnImpl) options.spawnImpl = spawnImpl;
+  return withDshControl(options, (client) => run(client, { live: false }));
+}
+
+// A settings session that is always this command's own short-lived DSH process.
+//
+// `repair` is the one caller: it decides whether a hand-edited document is what
+// DSH cannot read, from the answer of a process that read the file just now. The
+// daemon's process read the document when it started and never re-reads it, so
+// its answer would describe the bytes from before the repair -- the probe after
+// the rewrite would always say the repair failed. The same holds for a document
+// a command is about to rewrite behind DSH's back.
+export function withOwnControl({ agent, deployment, env }, run) {
   return withDshControl({
     dataDir: agent.dataDir,
     dshHomeMode: agent.dshHomeMode,
     homeDir: dshHostHome(env),
     bin: dshBin(env, deployment, agent),
     env,
+  }, run);
+}
+
+// What the caller prints when the change went to a short-lived process: it is on
+// disk, and the running instance has not read it.
+export function nextStartNotice(id = null) {
+  return id
+    ? t(
+      `没有正在运行的 daemon 应答，这次由临时 DSH 进程写入：${id} 下次启动才会用上它。\n`,
+      `No running daemon answered, so a short-lived DSH wrote this: ${id} picks it up on its next start.\n`)
+    : t(
+      '没有正在运行的 daemon 应答，这次由临时 DSH 进程写入：实例下次启动才会用上它。\n',
+      'No running daemon answered, so a short-lived DSH wrote this: the instance picks it up on its next start.\n');
+}
+
+// Every command except `import --dry-run` edits one instance through one settings
+// session; this is the instance-shaped entry point of `withSettings`.
+export function withControl({ agent, deployment, env, notice = null }, run) {
+  return withSettings({
+    dataDir: agent.dataDir,
+    dshHomeMode: agent.dshHomeMode,
+    homeDir: dshHostHome(env),
+    bin: dshBin(env, deployment, agent),
+    env,
+    notice,
   }, run);
 }
 
@@ -137,7 +201,7 @@ export function settingsFailure(error, { dataDir, dshHomeMode = 'isolated', home
     // pointing at the profile document would tell the operator to delete exactly
     // the entry the routes live in.
     const dshHome = dshHomePath({ dataDir, mode: dshHomeMode, homeDir });
-    const routeDocument = path.join(dshHome, 'profiles', 'sdk', 'cordis.patch.yml');
+    const routeDocument = dshProfilePatchPath({ dataDir, dshHomeMode, homeDir });
     const homePatch = path.join(dshHome, 'cordis.patch.yml');
     const overlay = path.join(dataDir, 'dsh', 'run', CONTROL_PATCH_FILE);
     return new Error(t(
@@ -236,10 +300,13 @@ export function modelSpecFromDraft(draft) {
 export async function writeModelDraft({ dataDir, draft, bin = 'dsh', env = process.env, spawnImpl, dshHomeMode = 'isolated', homeDir = dshHostHome(env) }) {
   const spec = modelSpecFromDraft(draft);
   const notes = [];
-  const options = { dataDir, bin, env, dshHomeMode, homeDir };
-  if (spawnImpl) options.spawnImpl = spawnImpl;
   let profile = null;
-  await withDshControl(options, async (client) => {
+  let live = false;
+  await withSettings({
+    dataDir, bin, env, spawnImpl, dshHomeMode, homeDir,
+    notice: () => notes.push(nextStartNotice()),
+  }, async (client, session) => {
+    live = session.live;
     profile = await writeRouteWithCredential({
       client,
       dataDir,
@@ -251,7 +318,7 @@ export async function writeModelDraft({ dataDir, draft, bin = 'dsh', env = proce
       build: (state) => addModelOps(state.providers, spec, { notes }),
     });
   });
-  return { profile, keyRef: text(profile?.apiKeyEnv), notes };
+  return { profile, keyRef: text(profile?.apiKeyEnv), live, notes };
 }
 
 /**
@@ -329,10 +396,13 @@ function routeStillNames(providers, ref) {
 export async function writeModelEdit({ dataDir, draft, previous, bin = 'dsh', env = process.env, spawnImpl, dshHomeMode = 'isolated', homeDir = dshHostHome(env) }) {
   const spec = modelSpecFromDraft(draft);
   const notes = [];
-  const options = { dataDir, bin, env, dshHomeMode, homeDir };
-  if (spawnImpl) options.spawnImpl = spawnImpl;
   let profile = null;
-  await withDshControl(options, async (client) => {
+  let live = false;
+  await withSettings({
+    dataDir, bin, env, spawnImpl, dshHomeMode, homeDir,
+    notice: () => notes.push(nextStartNotice()),
+  }, async (client, session) => {
+    live = session.live;
     // The rename is one extra step inside the same `set`: `addModelOps` merges
     // the new id into the route's model list, and the old id is filtered out of
     // that list before the op is sent, so the document ends up with the new id
@@ -368,7 +438,7 @@ export async function writeModelEdit({ dataDir, draft, previous, bin = 'dsh', en
       },
     });
   });
-  return { profile, keyRef: text(profile?.apiKeyEnv), notes };
+  return { profile, keyRef: text(profile?.apiKeyEnv), live, notes };
 }
 
 // What the rewrite is about to throw away, so the one destructive step in this
@@ -468,7 +538,10 @@ export function discardedNoteFor(contents) {
 // every other path goes through DSH's own settings service, so a second writer
 // never races it.
 export function settingsDocumentPath(agent, homeDir) {
-  return path.join(dshHomePath({ dataDir: agent.dataDir, mode: agent.dshHomeMode, homeDir }), 'profiles', 'sdk', 'cordis.patch.yml');
+  // The active profile's document, resolved by the one function that knows where
+  // a profile's settings live (dsh-runtime.mjs), so a profile rename moves this
+  // command with it.
+  return dshProfilePatchPath({ dataDir: agent.dataDir, dshHomeMode: agent.dshHomeMode, homeDir });
 }
 
 // The bytes of the document, or null when it does not exist yet. A permission

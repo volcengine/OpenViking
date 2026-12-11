@@ -34,6 +34,7 @@ const mode = process.env.FAKE_DSH_MODE || 'normal';
 const METHODS = [
   'session/steer', 'session/cancel',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
+  'ovsa/session/bind', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset',
 ];
@@ -286,7 +287,7 @@ test('the client verifies the bridge, edits settings and credentials, and takes 
 
   const calls = fake.calls();
   const started = calls.find((call) => call.event === 'start');
-  assert.deepEqual(started.argv.slice(0, 2), ['--profile', 'sdk']);
+  assert.deepEqual(started.argv.slice(0, 2), ['--profile', 'sdk-preset']);
   assert.equal(started.argv[3], controlPatchPath(dataDir));
   assert.equal(started.cwd, dataDir);
   assert.equal(started.home, path.join(dataDir, 'dsh', 'home'));
