@@ -2136,6 +2136,10 @@ export class ActionService {
         return this.timerResult(timer, { duplicate });
       }
       return this.timerResult(await this.timers.create(definition));
+    } catch (error) {
+      if (check || !this.timers.needsRefresh) throw error;
+      throw blocked(error.code ?? 'timer_unavailable',
+        `Timer creation could not be confirmed. It may already exist. Check list_timers before creating another timer. Storage error: ${safeError(error)}`);
     } finally {
       this.onTimersChanged?.();
     }
