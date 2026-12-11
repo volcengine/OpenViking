@@ -37,3 +37,21 @@ async def test_graph_nodes_are_kept_in_a_file_on_the_default_store(client, servi
 
     await restarted.clear()
     assert await nodes.load() == []
+
+
+@pytest.mark.asyncio
+async def test_resume_from_must_name_a_failed_compile_of_the_same_user(client, service):
+    from openviking.service.compile_graph import resume_source_problem
+    from openviking.service.task_tracker import get_task_tracker
+
+    tracker = get_task_tracker()
+    owner = {"account_id": service.user.account_id, "user_id": service.user.user_id}
+    task_id = "cmp_" + "f" * 32
+    assert "same user" in await resume_source_problem(task_id, **owner)
+
+    await tracker.create("compile", task_id=task_id, meta={"request": {"to": "viking://resources/out"}}, auth={}, **owner)
+    assert "that failed" in await resume_source_problem(task_id, **owner)
+
+    await tracker.fail(task_id, "INTERNAL: boom", **owner)
+    assert await resume_source_problem(task_id, **owner) == ""
+    assert "same user" in await resume_source_problem(task_id, account_id=owner["account_id"], user_id="someone-else")

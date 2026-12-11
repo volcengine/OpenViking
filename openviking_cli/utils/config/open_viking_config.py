@@ -207,9 +207,9 @@ class CompileApiConfig(BaseModel):
     graph_enabled: bool = True
     graph_concurrency: int = 5
     graph_token_budget: int = 60000
-    # Keep the staged files of a failed compile graph for diagnosis. They are removed when
-    # the run record expires; a compile without a name has no run record and would keep them.
-    graph_keep_failed_staging: bool = False
+    # How long the work of a failed compile graph is kept, so that a later compile can pass
+    # args.resume_from and continue from its finished nodes.
+    graph_retry_retention_seconds: int = 7 * 24 * 3600
 
     @model_validator(mode="after")
     def _validate(self) -> "CompileApiConfig":
@@ -221,6 +221,8 @@ class CompileApiConfig(BaseModel):
             raise ValueError("compile_api.graph_concurrency must be >= 1")
         if not 2000 <= self.graph_token_budget <= 400000:
             raise ValueError("compile_api.graph_token_budget must be between 2000 and 400000")
+        if self.graph_retry_retention_seconds <= 0:
+            raise ValueError("compile_api.graph_retry_retention_seconds must be > 0")
         if self.poll_interval_ms <= 0:
             raise ValueError("compile_api.poll_interval_ms must be > 0")
         self.base_url = self.base_url.rstrip("/")

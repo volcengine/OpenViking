@@ -8,6 +8,8 @@ the packaged Skill's render and gate scripts run on the workspace the graph asse
 import json
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -54,7 +56,19 @@ class FakeFS:
         prefix = uri.rstrip("/") + "/"
         if not any(name.startswith(prefix) for name in self.files):
             raise FileNotFoundError(uri)
-        return [{"uri": name, "isDir": False} for name in sorted(self.files) if name.startswith(prefix)]
+        # Entries of the first `level_limit` levels: a file at that depth, or the directory
+        # that stands for what lies deeper. Without a limit every file is listed.
+        depth = None if level_limit is None else max(1, int(level_limit))
+        entries, directories = [], set()
+        for name in sorted(self.files):
+            if not name.startswith(prefix):
+                continue
+            parts = name[len(prefix):].split("/")
+            if depth is None or len(parts) <= depth:
+                entries.append({"uri": name, "name": parts[-1], "isDir": False})
+            else:
+                directories.add("/".join(parts[:depth]))
+        return [{"uri": prefix + name + "/", "name": name.rsplit("/", 1)[-1], "isDir": True} for name in sorted(directories)] + entries
 
     async def batch_write(self, *, root_uri, operations, ctx, **_):
         self.batches.append({"root_uri": root_uri, "operations": operations})
@@ -77,17 +91,21 @@ class FakeFS:
 
 class MemoryStore:
     def __init__(self):
-        self.nodes = []
+        self.rows: dict = {}  # task id -> that compile's nodes
         self.nodes_ready = True
 
+    @property
+    def nodes(self):
+        return [dict(node) for nodes in self.rows.values() for node in nodes]
+
     async def list_nodes(self, task_id):
-        return [dict(node) for node in self.nodes]
+        return [dict(node) for node in self.rows.get(task_id, [])]
 
     async def replace_nodes(self, task_id, nodes):
-        self.nodes = [dict(node) for node in nodes]
+        self.rows[task_id] = [dict(node) for node in nodes]
 
     async def delete_nodes(self, task_id):
-        self.nodes = []
+        self.rows.pop(task_id, None)
 
 
 class FakeRuntime:
@@ -111,29 +129,36 @@ def context():
     return RequestContext(user=UserIdentifier("acct", "u1"), role=Role.USER)
 
 
+def plan_files(fs: FakeFS) -> dict:
+    """What the plan node uploads, made by the real Stage 0 from the sources in the fake filesystem."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        source_dir, target_dir, workspace = root / "src", root / "to", root / "ws"
+        for rel in SOURCES:
+            path = source_dir / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(fs.files[f"viking://resources/src/{rel}"])
+        target_dir.mkdir()
+        (target_dir / "concept").mkdir()
+        (target_dir / "concept" / "Old.md").write_bytes(fs.files[f"{TO}/concept/Old.md"])
+        subprocess.run(
+            [sys.executable, str(SCRIPTS / "workspace_init.py"), "--from", str(source_dir), "--to", str(target_dir),
+             "--workspace", str(workspace), "--token-budget", "1500"],
+            capture_output=True, text=True, check=True,
+        )
+        ledger = json.loads((workspace / "ledger.json").read_text(encoding="utf-8"))
+        for source in ledger["sources"]:
+            # The kernel addresses a source by its URI, not by the plan node's sandbox path.
+            source["cite"] = f"viking://resources/src/{source['id']}"
+        files = {"plan/ledger.json": json.dumps(ledger).encode("utf-8")}
+        files.update({f"plan/shards/{path.name}": path.read_bytes() for path in (workspace / "shards").glob("shard_*.json")})
+        return files
+
+
 def plan_output(fs: FakeFS, tmp_path: Path) -> None:
-    """What the plan node uploads: Stage 0 run by the real script on the four sources."""
-    source_dir, target_dir, workspace = tmp_path / "src", tmp_path / "to", tmp_path / "plan-ws"
-    for rel, text in SOURCES.items():
-        path = source_dir / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    (target_dir / "concept").mkdir(parents=True)
-    (target_dir / "concept" / "Old.md").write_bytes(fs.files[f"{TO}/concept/Old.md"])
-    run = subprocess.run(
-        [sys.executable, str(SCRIPTS / "workspace_init.py"), "--from", str(source_dir), "--to", str(target_dir),
-         "--workspace", str(workspace), "--token-budget", "1500"],
-        capture_output=True, text=True, check=False,
-    )
-    assert run.returncode == 0, run.stderr
-    ledger = json.loads((workspace / "ledger.json").read_text(encoding="utf-8"))
-    for source in ledger["sources"]:
-        # The kernel addresses a source by its URI, not by the plan node's sandbox path.
-        source["cite"] = f"viking://resources/src/{source['id']}"
-    out = f"{ROOT}/nodes/n0002/out/plan"
-    fs.files[f"{out}/ledger.json"] = json.dumps(ledger).encode("utf-8")
-    for path in (workspace / "shards").glob("shard_*.json"):
-        fs.files[f"{out}/shards/{path.name}"] = path.read_bytes()
+    """Pre-stage what the plan node of the fixture's compile uploaded."""
+    for rel, data in plan_files(fs).items():
+        fs.files[f"{ROOT}/nodes/n0002/out/{rel}"] = data
 
 
 def node_of(fs: FakeFS, payload) -> dict:
@@ -145,7 +170,10 @@ async def act(fs: FakeFS, payload) -> None:
     node = node_of(fs, payload)
     out = node["output_dir"]
     kind = node["kind"]
-    if kind == "leaf":
+    if kind == "plan":
+        for rel, data in plan_files(fs).items():
+            fs.files[f"{out}/{rel}"] = data
+    elif kind == "leaf":
         shard = node["shard"]
         pages = f"{out}/extractions/{shard}/pages"
         coverage, conflicts = {}, []
@@ -194,9 +222,9 @@ async def act(fs: FakeFS, payload) -> None:
         fs.files[f"{out}/consolidation/merge_result.json"] = json.dumps({"output_pages": ["concept/Money back.md"], "redirect_map": {}, "dedup_conflicts": {}, "new_conflicts": []}).encode("utf-8")
 
 
-def make_graph(fs: FakeFS, store: MemoryStore, **request_extra):
+def make_graph(fs: FakeFS, store: MemoryStore, task_id: str = TASK, **request_extra):
     return compile_graph.CompileGraph(
-        fs=fs, store=store, account_id="acct", task_id=TASK, user_id="u1", ctx=context(),
+        fs=fs, store=store, account_id="acct", task_id=task_id, user_id="u1", ctx=context(),
         request={"skill": compile_graph.PACKAGED_SKILL, "from": ["viking://resources/src"], "to": TO, "instruction": "", "args": None, **request_extra},
         scripts_dir=SCRIPTS, concurrency=3, token_budget=compile_graph.token_budget_of(request_extra.get("args"), 60_000),
     )
@@ -459,29 +487,90 @@ async def test_the_global_node_may_fold_one_page_into_another(staged):
     assert "concept/Cart.md" not in fs.files[f"{TO}/index.md"].decode("utf-8")
 
 
-@pytest.mark.asyncio
-async def test_a_failed_graph_drops_its_staging_unless_the_deployment_keeps_it(staged):
-    from types import SimpleNamespace
+RESUMABLE = {"changes": {"base": "snap-0", "head": "snap-1", "execution": {"mode": "incremental"}}}
 
-    from openviking.service.compile_service import CompileService
-    from openviking.service.external_task_service import ExternalTaskSnapshot
-    from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 
-    fs, store = staged, MemoryStore()
-    graph = make_graph(fs, store)
+async def fail_late(fs, store):
+    """Run a compile whose global node keeps failing; its earlier nodes all finish."""
+    class LateCrash(FakeRuntime):
+        async def get_session(self, session_id):
+            kind = self.sessions[session_id]["payload"]["args"]["compile_node"]["kind"]
+            return {"status": "failed", "error_message": "sandbox crashed"} if kind == "global" else {"status": "completed"}
+
+    graph = make_graph(fs, store, **RESUMABLE)
     await graph.start()
-    assert any(name.startswith(ROOT) for name in fs.files)
-    service = CompileService(CompileApiConfig(), None, None)
-    service._lifecycle = SimpleNamespace(store=store)
-    service._fs = SimpleNamespace(_viking_fs=fs)
-    task = SimpleNamespace(
-        account_id="acct",
-        auth={"external_task_id": compile_graph.graph_handle(TASK), "openviking_connection": {"user_id": "u1"}},
-        meta={"request": {"skill": compile_graph.PACKAGED_SKILL, "from": ["viking://resources/src"], "to": TO, "instruction": "", "args": None}},
-    )
-    await service._finish_graph(compile_graph.graph_handle(TASK), task, ExternalTaskSnapshot(status="failed"))
-    assert not any(name.startswith(ROOT) for name in fs.files)
-    assert store.nodes == []  # nothing of the graph is left behind
+    with pytest.raises(compile_graph.GraphFailed, match="global"):
+        await drive(graph, LateCrash(fs, lambda payload: act(fs, payload)))
+    record = next(node for node in store.nodes if node["kind"] == "graph")
+    assert record["payload"]["terminal"] == "failed"
+    return graph
+
+
+@pytest.mark.asyncio
+async def test_resuming_from_a_failed_compile_reuses_every_finished_node(staged):
+    fs, store = staged, MemoryStore()  # both compiles keep their nodes in the same store
+    await fail_late(fs, store)
+
+    # The compile that resumes from it is a new task; nothing of the finished nodes is run again.
+    new_task = "cmp_" + "7" * 32
+
+    class OnlyGlobal(FakeRuntime):
+        async def create_session(self, request, key):
+            assert request["payload"]["args"]["compile_node"]["kind"] == "global", request["payload"]["args"]["compile_node"]
+            return await super().create_session(request, key)
+
+    runtime = OnlyGlobal(fs, lambda payload: act(fs, payload))
+    graph = make_graph(fs, store, task_id=new_task, args={"resume_from": TASK}, **RESUMABLE)
+    await graph.adopt(TASK)
+    await graph.start()
+    snapshot = await drive(graph, runtime)
+    assert snapshot["status"] == "completed", snapshot
+    assert [request["payload"]["args"]["compile_node"]["kind"] for request in runtime.requests] == ["global"]
+    reused = {node["kind"]: node["payload"].get("reused_from") for node in store.nodes if node["payload"] and node["payload"].get("reused_from")}
+    assert set(reused) == {"plan", "leaf", "group", "module"}
+    assert all(value.startswith(TASK + "/") for value in reused.values())
+    assert snapshot["result"]["reused"] == {"plan": 1, "leaf": 2, "group": 1, "module": 1}
+    assert fs.files[f"{TO}/concept/Money back.md"]
+
+
+@pytest.mark.asyncio
+async def test_only_the_part_whose_sources_changed_runs_again(staged):
+    fs, store = staged, MemoryStore()
+    await fail_late(fs, store)
+    fs.files["viking://resources/src/shop/cart.md"] = SOURCES["shop/cart.md"].replace("99 different", "50 different").encode("utf-8")
+
+    runtime = FakeRuntime(fs, lambda payload: act(fs, payload))
+    newer = {**RESUMABLE, "changes": {**RESUMABLE["changes"], "head": "snap-2"}}
+    graph = make_graph(fs, store, task_id="cmp_" + "8" * 32, args={"resume_from": TASK}, **newer)
+    await graph.adopt(TASK)
+    await graph.start()
+    snapshot = await drive(graph, runtime)
+    assert snapshot["status"] == "completed", snapshot
+    kinds = [request["payload"]["args"]["compile_node"]["kind"] for request in runtime.requests]
+    assert kinds[0] == "plan"  # the sources changed, so the plan is made again
+    leaves = {node["node_id"]: node["payload"] for node in store.nodes if node["kind"] == "leaf"}
+    reused = [node_id for node_id, payload in leaves.items() if payload.get("reused_from")]
+    assert len(reused) == 1 and len(leaves) == 2 and "leaf" in kinds
+    assert "50 different" in fs.files[f"{TO}/concept/Cart.md"].decode("utf-8")
+
+
+@pytest.mark.asyncio
+async def test_kept_work_is_removed_once_it_is_too_old(staged):
+    fs, store = staged, MemoryStore()
+    await fail_late(fs, store)
+    aged = await compile_graph.NodeStore(store, "acct", TASK).load()
+    next(node for node in aged if node["kind"] == "graph")["payload"]["terminal_at"] = time.time() - 8 * 24 * 3600
+    await compile_graph.NodeStore(store, "acct", TASK).save(aged)
+
+    expired = make_graph(fs, store, task_id="cmp_" + "6" * 32, **RESUMABLE)
+    with pytest.raises(compile_graph.GraphUnavailable, match="no longer available"):
+        await expired.adopt(TASK)
+
+    # Starting any compile of the user sweeps what outlived the retention period.
+    fresh = make_graph(fs, store, task_id="cmp_" + "5" * 32, **RESUMABLE)
+    await fresh.start()
+    assert not any(name.startswith(ROOT + "/") for name in fs.files)
+    assert await compile_graph.NodeStore(store, "acct", TASK).load() == []
 
 BROKEN_LINK = "[Missing](<concept/Nope.md>)"
 
@@ -546,3 +635,30 @@ async def test_a_compile_fails_only_after_its_repair_rounds_are_used(staged):
     repairs = [node for node in store.nodes if node["kind"] == "repair"]
     assert [node["status"] for node in repairs] == ["done", "done"]
     assert not fs.batches  # nothing was written to the Wiki
+
+
+@pytest.mark.asyncio
+async def test_reuse_survives_a_new_graph_object_for_every_poll(staged):
+    """The kernel builds a new graph object on each poll, as it does for every external task."""
+    fs, store = staged, MemoryStore()
+    await fail_late(fs, store)
+    new_task = "cmp_" + "4" * 32
+
+    class OnlyGlobal(FakeRuntime):
+        async def create_session(self, request, key):
+            assert request["payload"]["args"]["compile_node"]["kind"] == "global"
+            return await super().create_session(request, key)
+
+    runtime = OnlyGlobal(fs, lambda payload: act(fs, payload))
+    # As the compile service does: the graph that starts the compile is told what to resume from.
+    first = make_graph(fs, store, task_id=new_task, args={"resume_from": TASK}, **RESUMABLE)
+    await first.adopt(TASK)
+    await first.start()
+    snapshot = None
+    for _ in range(20):
+        graph = make_graph(fs, store, task_id=new_task, args={"resume_from": TASK}, **RESUMABLE)
+        snapshot = await graph.advance(get_session=runtime.get_session, create_session=runtime.create_session)
+        if snapshot["status"] != "running":
+            break
+    assert snapshot["status"] == "completed", snapshot
+    assert [request["payload"]["args"]["compile_node"]["kind"] for request in runtime.requests] == ["global"]

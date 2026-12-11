@@ -30,8 +30,10 @@ never dispatches a node twice.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import importlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -170,6 +172,9 @@ def chunks_by_reference(ledger: dict) -> dict:
 
 REPAIR_ROUNDS = 2           # how many repair nodes a compile gets before rejected pages fail it
 REPAIR_PROBLEM_CHARS = 60000  # what one repair node is told; beyond this the list is cut and says so
+# How long the work of a failed compile is kept for a later compile to resume from.
+DEFAULT_RETENTION_SECONDS = 7 * 24 * 3600
+TASK_ID_RE = re.compile(r"cmp_[0-9a-f]{32}(?:[0-9a-f]{32})?")
 
 
 def repair_files(workspace: Path, problems: str, drafts: list) -> list:
@@ -210,6 +215,26 @@ def repair_files(workspace: Path, problems: str, drafts: list) -> list:
     return sorted(wanted)
 
 
+def content_signature(rows: list) -> str:
+    """A digest of what a node reads: one ``[identity, content digest]`` row per input."""
+    digest = hashlib.sha256()
+    for row in sorted(rows):
+        digest.update(json.dumps(row, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
+    return digest.hexdigest()
+
+
+async def resume_source_problem(task_id: str, account_id: str, user_id: str) -> str:
+    """Why a compile cannot be resumed from ``task_id``, or '' when it is worth a try."""
+    from openviking.service.task_tracker import get_task_tracker
+
+    task = await get_task_tracker().get(task_id, account_id=account_id, user_id=user_id)
+    if task is None or task.task_type != "compile":
+        return "args.resume_from must name a compile of the same user"
+    if task.status.value != "failed":
+        return "args.resume_from must name a compile that failed"
+    return ""
+
+
 class CompileGraph:
     """Build, advance and finish the node graph of one Compile task."""
 
@@ -226,9 +251,12 @@ class CompileGraph:
         scripts_dir: Path,
         concurrency: int,
         token_budget: int,
+        retention_seconds: float = DEFAULT_RETENTION_SECONDS,
     ) -> None:
         self._fs, self._ctx, self._request = fs, ctx, request
         self._token_budget = token_budget
+        self._store, self._account_id = store, account_id
+        self._retention = retention_seconds
         self._nodes = NodeStore(store, account_id, task_id)
         self._task_id = task_id
         self._skill = request["skill"]
@@ -237,6 +265,10 @@ class CompileGraph:
         self.root = f"viking://temp/{user_id}/compile/{task_id}"
         self._to = request["to"].rstrip("/")
         self._gate = asyncio.Semaphore(IO_CONCURRENCY)
+        # What a failed compile offers to the compile that resumes from it.
+        self._resumable: dict = {}
+        self._resumed_record: dict = {}
+        self._resumed_from: str | None = None
 
     # ---- staging ---------------------------------------------------------------------------------
 
@@ -311,23 +343,143 @@ class CompileGraph:
             "updated_at": now,
         }
 
+    def _plan_signature(self) -> str:
+        """What the plan depends on: the request apart from the resume parameter."""
+        args = {key: value for key, value in (self._request.get("args") or {}).items() if key != "resume_from"}
+        changes = self._request.get("changes") or {}
+        return content_signature([
+            ["from", sorted(self._request.get("from") or [])],
+            ["to", self._to],
+            ["skill", self._skill],
+            ["instruction", self._request.get("instruction") or ""],
+            ["args", args],
+            ["token_budget", self._token_budget],
+            ["change_base", changes.get("base")],
+            ["change_mode", (changes.get("execution") or {}).get("mode")],
+        ])
+
+    def _source_snapshot(self) -> str | None:
+        """The commit of the sources and the target at the start of this compile, when there is one."""
+        return (self._request.get("changes") or {}).get("head") or None
+
+    async def adopt(self, task_id: str) -> int:
+        """Offer the finished nodes of a failed compile to this one.
+
+        Raises GraphUnavailable when that compile kept nothing this one may use.
+        """
+        previous = NodeStore(self._store, self._account_id, task_id)
+        nodes = await previous.load()
+        record = next((node for node in nodes if node["kind"] == "graph"), None)
+        kept = (record or {}).get("payload") or {}
+        if record is None or not kept.get("terminal"):
+            raise GraphUnavailable(f"compile {task_id} kept no work to resume from")
+        if kept["terminal"] == "completed" or time.time() - float(kept.get("terminal_at") or 0) > self._retention:
+            raise GraphUnavailable(f"the kept work of compile {task_id} is no longer available")
+        self._resumed_from, self._resumed_record = task_id, kept
+        for node in nodes:
+            signature = (node.get("payload") or {}).get("signature")
+            if node["status"] == "done" and signature and node["kind"] != "graph":
+                self._resumable.setdefault(node["kind"], {})[signature] = node
+        return sum(len(signatures) for signatures in self._resumable.values())
+
+    async def _load_resumable(self, nodes: list[dict]) -> None:
+        """Find what the compile this one resumes from finished.
+
+        The kernel builds a new graph object for every poll, so the earlier compile's nodes
+        are looked up again from the stage record rather than kept in memory.
+        """
+        if self._resumed_from is not None:
+            return
+        source = stage_record(nodes)["payload"].get("resumed_from")
+        if not source:
+            self._resumed_from = ""
+            return
+        try:
+            await self.adopt(str(source))
+        except GraphUnavailable as exc:
+            # Kept work can expire between two polls of a long compile; the rest simply runs.
+            logger.info("Compile resume source is unavailable error=%s", exc, extra={"degraded": True})
+            self._resumed_from = ""
+
+    async def sweep_expired(self) -> int:
+        """Remove the kept work of this user's compiles that passed the retention period."""
+        base = self.root.rsplit("/", 1)[0]
+        removed = 0
+        try:
+            entries = await self._fs.tree(base, node_limit=None, level_limit=1, ctx=self._ctx)
+        except (NotFoundError, FileNotFoundError):
+            return 0
+        for entry in entries:
+            task_id = str((entry.get("name") or entry.get("uri") or "") if isinstance(entry, dict) else "").rstrip("/").rsplit("/", 1)[-1]
+            if task_id == self._task_id or not TASK_ID_RE.fullmatch(task_id):
+                continue
+            store = NodeStore(self._store, self._account_id, task_id)
+            try:
+                record = next((node for node in await store.load() if node["kind"] == "graph"), None)
+                kept = (record or {}).get("payload") or {}
+                # A directory without a stage record is what a crash left behind before the
+                # first save; one whose compile ended long ago has nothing left to resume from.
+                if record is not None and (not kept.get("terminal") or time.time() - float(kept.get("terminal_at") or 0) <= self._retention):
+                    continue
+                await self._fs.rm(f"{base}/{task_id}", recursive=True, ctx=self._ctx)
+                await store.clear()
+                removed += 1
+            except Exception as exc:
+                logger.info("Compile kept work cleanup failed error_type=%s", type(exc).__name__, extra={"degraded": True})
+        return removed
+
     async def start(self) -> None:
         """Create the stage record and the plan node of a new graph."""
+        await self.sweep_expired()
         # The stage record is bookkeeping, never dispatched: it is born finished.
-        nodes = [self._new_node([], "graph", None, [])]
-        nodes[0].update(status="done", payload={"stage": "plan", "token_budget": self._token_budget})
-        plan = self._new_node(nodes, "plan", None, [])
-        nodes.append(plan)
-        input_dir = self.node_uri(plan["node_id"], "in")
-        manifest = {
-            "task_id": self._task_id, "node_id": plan["node_id"], "kind": "plan", "input_dir": input_dir,
-            "output_dir": plan["output_uri"], "inputs": ["task.md"], "sources": [], "baseline_pages": [], "deleted_diffs": [],
-        }
-        await asyncio.gather(
-            self._write(self._join(input_dir, "task.md"), self._plan_task(plan)),
-            self._write(plan["manifest_uri"], json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"),
+        record = self._new_node([], "graph", None, [])
+        record.update(
+            status="done",
+            payload={
+                "stage": "plan", "token_budget": self._token_budget, "plan_signature": self._plan_signature(),
+                "source_snapshot": self._source_snapshot(), "resumed_from": self._resumed_from,
+            },
         )
+        plan = self._new_node([record], "plan", None, [])
+        nodes = [record, plan]
+        # The plan of the earlier compile stands only when it was made for the same request
+        # from the same snapshot of the sources and the target.
+        earlier = self._resumable.get("plan", {}).get(record["payload"]["plan_signature"])
+        snapshot = record["payload"]["source_snapshot"]
+        adopted = earlier is not None and snapshot and snapshot == self._resumed_record.get("source_snapshot")
+        if not (adopted and await self._reuse(plan, earlier, record["payload"]["plan_signature"])):
+            # Recorded so that a compile resumed from this one can tell the plan's input apart.
+            plan["payload"] = {"signature": record["payload"]["plan_signature"]}
+            input_dir = self.node_uri(plan["node_id"], "in")
+            manifest = {
+                "task_id": self._task_id, "node_id": plan["node_id"], "kind": "plan", "input_dir": input_dir,
+                "output_dir": plan["output_uri"], "inputs": ["task.md"], "sources": [], "baseline_pages": [], "deleted_diffs": [],
+            }
+            await asyncio.gather(
+                self._write(self._join(input_dir, "task.md"), self._plan_task(plan)),
+                self._write(plan["manifest_uri"], json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"),
+            )
         await self._nodes.save(promote(nodes))
+
+    async def _copy_output(self, source: str, target: str) -> int:
+        """Copy every file a node produced to where this graph expects a node's output."""
+        uris = await self._list(source)
+        await asyncio.gather(*[self._write(self._join(target, uri[len(source):]), await self._read(uri)) for uri in uris])
+        return len(uris)
+
+    async def _reuse(self, node: dict, earlier: dict, signature: str) -> bool:
+        """Take what an earlier compile's node produced in place of running this node.
+
+        False when nothing of that node's output is left, in which case the node runs.
+        """
+        if not await self._copy_output(earlier["output_uri"], node["output_uri"]):
+            return False
+        node.update(status="done", session_id=None, updated_at=time.time())
+        node["payload"] = {
+            **(node.get("payload") or {}), "signature": signature,
+            "reused_from": f"{self._resumed_from}/{earlier['node_id']}",
+        }
+        return True
 
     # ---- advance ---------------------------------------------------------------------------------
 
@@ -344,6 +496,7 @@ class CompileGraph:
         ``archive_session`` is called for each session that ended, before its id is dropped.
         """
         nodes = await self.load()
+        await self._load_resumable(nodes)
         before = json.dumps(nodes, sort_keys=True, default=str)
         for index, node in enumerate(nodes):
             if node["status"] == "running" and node.get("session_id"):
@@ -359,14 +512,20 @@ class CompileGraph:
         settled = json.dumps(nodes, sort_keys=True, default=str)
         if settled != before:
             await self._nodes.save(nodes)
-        await self._expand(nodes)
-        await self._dispatch(nodes, create_session)
+        try:
+            await self._expand(nodes)
+            await self._dispatch(nodes, create_session)
+        except GraphFailed:
+            # The work of the finished nodes is kept: a later compile may resume from it.
+            await self._end_as(nodes, "failed")
+            raise
         if json.dumps(nodes, sort_keys=True, default=str) != settled:
             await self._nodes.save(nodes)
 
         failed = [node for node in nodes if node["status"] == "failed" and node["kind"] != "graph"]
         if failed:
             node = failed[0]
+            await self._end_as(nodes, "failed")
             raise GraphFailed(f"Node {node['node_id']} ({node['kind']}) failed: {str((node.get('payload') or {}).get('error', ''))[:300]}")
         if stage_of(nodes) == "finished":
             return {"status": "completed", "stage": "completed", "result": stage_record(nodes)["payload"].get("result")}
@@ -377,23 +536,35 @@ class CompileGraph:
 
     async def cancel(self) -> None:
         """Give up every node that was dispatched; their sessions are cancelled by the caller."""
-        nodes = await self.load()
+        await self._end_as(await self.load(), "cancelled")
+
+    async def _end_as(self, nodes: list[dict], status: str) -> None:
+        """End every unfinished node and record how the compile ended.
+
+        The record is what a later compile reads before it resumes from this one, and what
+        the cleanup reads to drop this compile's kept work once it is too old.
+        """
         for node in nodes:
-            if node["status"] in ("running", "ready", "pending"):
+            if node["kind"] != "graph" and node["status"] in ("running", "ready", "pending"):
                 node["status"], node["session_id"] = "failed", None
-                node["payload"] = {**(node.get("payload") or {}), "error": "cancelled"}
+                node["payload"] = {**(node.get("payload") or {}), "error": status}
                 node["updated_at"] = time.time()
+        record = stage_record(nodes)
+        record["payload"] = {**record["payload"], "terminal": status, "terminal_at": time.time()}
         await self._nodes.save(nodes)
 
     def _progress(self, nodes: list[dict]) -> dict:
         counts: dict = {}
+        reused: dict = {}
         for node in nodes:
             if node["kind"] == "graph":
                 continue
             bucket = counts.setdefault(node["kind"], {"done": 0, "total": 0})
             bucket["total"] += 1
             bucket["done"] += node["status"] == "done"
-        return {"nodes": counts}
+            if (node.get("payload") or {}).get("reused_from"):
+                reused[node["kind"]] = reused.get(node["kind"], 0) + 1
+        return {"nodes": counts, "reused": reused}
 
     async def _settle(self, node: dict, get_session: Callable[[str], Awaitable[dict]]) -> dict:
         snapshot = await get_session(node["session_id"])
@@ -430,7 +601,10 @@ class CompileGraph:
                 return
             try:
                 if node["kind"] == "leaf":
-                    await self._stage_leaf(nodes, node)
+                    prepared = await self._leaf_input(nodes, node)
+                    if self._resumable.get("leaf") and await self._reuse_leaf(node, prepared):
+                        continue
+                    await self._stage_leaf(nodes, node, prepared)
                 request = await self._session_request(node)
                 session_id = await create_session(request, f"{self._task_id}:{node['node_id']}:{node['attempt'] + 1}")
             except GraphUnavailable:
@@ -486,7 +660,8 @@ class CompileGraph:
     async def _session_request(self, node: dict) -> dict:
         """The Runtime task of one node: the same `from` (its access boundary), the node's output as `to`."""
         args = dict(self._request.get("args") or {})
-        args.pop("token_budget", None)
+        for key in ("token_budget", "resume_from"):  # read by the kernel, not by a node
+            args.pop(key, None)
         args.update(manifest_uri=node["manifest_uri"], compile_node={"task_id": self._task_id, "node_id": node["node_id"], "kind": node["kind"]})
         return {
             "task_type": "compile",
@@ -548,7 +723,43 @@ class CompileGraph:
             node["payload"] = {"shard": shard["id"], "shard_uri": uri}
             nodes.append(node)
 
-    async def _stage_leaf(self, nodes: list[dict], node: dict) -> None:
+    async def _leaf_input(self, nodes: list[dict], node: dict) -> dict:
+        """Read what a leaf reads: its sources, the existing pages it rewrites, its deletions.
+
+        The sources are hashed as they are read now, not as the plan found them, so a leaf
+        is reused only when its content is the same at the moment of the reuse.
+        """
+        ledger, _ = await self._plan_ledger(nodes)
+        shard = await self._json(node["payload"]["shard_uri"])
+        sources = []
+        texts: dict = {}
+        for source in ledger.get("sources") or []:
+            if source.get("shard") != shard["id"]:
+                continue
+            texts[source["id"]] = await self._read(source["cite"])
+            sources.append([source["id"], source["cite"], hashlib.sha256(texts[source["id"]]).hexdigest()])
+        pages, page_bytes = [], {}
+        for rel in sorted(set(shard.get("affected_pages") or []) | set(shard.get("related_pages") or [])):
+            page_bytes[rel] = await self._read(self._join(self._to, rel))
+            pages.append([rel, hashlib.sha256(page_bytes[rel]).hexdigest()])
+        deleted = shard.get("deleted_diffs")
+        if deleted is None:  # a plan node that ran an older Stage 0
+            cites = ledger.get("baseline_cites") or {}
+            deleted = [
+                item for item in ledger.get("deleted_diffs") or []
+                if set((cites.get(item.get("uri")) or {}).get("pages") or []) & set(shard.get("affected_pages") or [])
+            ]
+        rows = [["source", *row] for row in sources] + [["page", *row] for row in pages]
+        rows += [["deleted", item] for item in deleted]
+        signature = content_signature(rows + [["instructions", ledger.get("instructions") or ""]])
+        return {"signature": signature, "sources": texts, "pages": page_bytes, "deleted": deleted}
+
+    async def _reuse_leaf(self, node: dict, prepared: dict) -> bool:
+        """Stand in for a leaf with what an earlier compile's leaf produced from the same content."""
+        earlier = self._resumable["leaf"].get(prepared["signature"])
+        return earlier is not None and await self._reuse(node, earlier, prepared["signature"])
+
+    async def _stage_leaf(self, nodes: list[dict], node: dict, prepared: dict) -> None:
         """Write a leaf's sources, affected pages and manifest just before it is dispatched."""
         ledger, _ = await self._plan_ledger(nodes)
         shard = await self._json(node["payload"]["shard_uri"])
@@ -565,21 +776,17 @@ class CompileGraph:
             if source.get("shard") != shard_id:
                 continue
             rel = f"sources/{source['id']}"
-            writes.append(self._write(self._join(input_dir, rel), await self._read(source["cite"])))
+            writes.append(self._write(self._join(input_dir, rel), prepared["sources"][source["id"]]))
             manifest["sources"].append({"id": source["id"], "cite": source["cite"], "path": rel, "doc_id": source.get("doc_id")})
             manifest["inputs"].append(rel)
-        affected = shard.get("affected_pages") or []
-        related = shard.get("related_pages") or []
-        manifest["related_pages"] = related
-        for rel in sorted(set(affected) | set(related)):
-            writes.append(self._write(self._join(input_dir, f"baseline_pages/{rel}"), await self._read(self._join(self._to, rel))))
+        manifest["related_pages"] = shard.get("related_pages") or []
+        for rel, data in prepared["pages"].items():
+            writes.append(self._write(self._join(input_dir, f"baseline_pages/{rel}"), data))
             manifest["baseline_pages"].append({"id": rel, "path": f"baseline_pages/{rel}"})
             manifest["inputs"].append(f"baseline_pages/{rel}")
-        deleted = shard.get("deleted_diffs")
-        if deleted is None:  # a plan node that ran an older Stage 0
-            cites = ledger.get("baseline_cites") or {}
-            deleted = [item for item in ledger.get("deleted_diffs") or [] if set((cites.get(item.get("uri")) or {}).get("pages") or []) & set(affected)]
-        manifest["deleted_diffs"] = deleted
+        manifest["deleted_diffs"] = prepared["deleted"]
+        # Recorded so that a compile resumed from this one can tell the node's input apart.
+        node["payload"] = {**(node.get("payload") or {}), "signature": prepared["signature"]}
         work = (
             "Run `python3 ./skill/scripts/workspace_init.py --node ./node --skill-dir ./skill`.\n\n"
             "It bundles this node's sources and writes `./node/ws/shards/worker_task_01.md`. Read that task sheet "
@@ -622,13 +829,17 @@ class CompileGraph:
                             "draft_rel": path.as_posix(),
                             "rel": f"{page_type}/{merge_plan.safe_name(title)}.md" if page_type else path.as_posix(),
                             "type": page_type, "title": title, "description": str(front.get("description", "")).strip(),
-                            "body": body, "bytes": len(text.encode("utf-8")),
+                            "body": body, "bytes": len(text.encode("utf-8")), "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
                             "cites": merge_plan.extract_cites(body, cite_set),
                             "anchors": [match.group(1) for match in merge_plan.ANCHOR_RE.finditer(body)],
                             "has_human": False,
                         }
                     )
         return sorted(drafts, key=lambda page: page["key"]), dict(cards)
+
+    def _drafts_signature(self, members: list) -> str:
+        """A digest of draft pages by where they come from and what they say."""
+        return content_signature([[f"{page['shard']}/{page['draft_rel']}", page["sha256"]] for page in members])
 
     async def _expand_group(self, nodes: list[dict]) -> None:
         """A grouping worker is needed only when there are enough drafts to overlap."""
@@ -639,6 +850,10 @@ class CompileGraph:
         planning = skill_module(self._scripts_dir, "planning")
         node = self._new_node(nodes, "group", None, [leaf["node_id"] for leaf in kind_nodes(nodes, "leaf")])
         nodes.append(node)
+        signature = self._drafts_signature(drafts)
+        earlier = self._resumable.get("group", {}).get(signature)
+        if earlier is not None and await self._reuse(node, earlier, signature):
+            return
         input_dir = self.node_uri(node["node_id"], "in")
         entries = [
             {"id": page["key"], "title": page["title"], "directory": "", "note": page["description"][:160], "tokens": max(1, page["bytes"] // 4)}
@@ -676,7 +891,7 @@ class CompileGraph:
                 self._write(node["manifest_uri"], json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"),
             ]
             await asyncio.gather(*writes)
-        node["payload"] = {"drafts": len(drafts)}
+        node["payload"] = {"drafts": len(drafts), "signature": signature}
 
     async def _expand_modules(self, nodes: list[dict]) -> None:
         planning, merge_plan = skill_module(self._scripts_dir, "planning"), skill_module(self._scripts_dir, "merge_plan")
@@ -702,6 +917,10 @@ class CompileGraph:
             members = sorted(key for group in batch["subgroups"] for key in group["members"])
             node = self._new_node(nodes, "module", batch["subgroups"][0]["bucket"], depends)
             nodes.append(node)
+            signature = self._drafts_signature([by_key[key] for key in members])
+            earlier = self._resumable.get("module", {}).get(signature)
+            if earlier is not None and await self._reuse(node, earlier, signature):
+                continue
             entry = {
                 "id": f"merge_{index:02d}",
                 "domain": ", ".join(sorted({group["bucket"] for group in batch["subgroups"]})),
@@ -718,7 +937,7 @@ class CompileGraph:
                 "output_dir": node["output_uri"], "sources": [], "baseline_pages": [], "deleted_diffs": [],
                 "inputs": [{"uri": by_key[key]["uri"], "path": f"drafts/{key}"} for key in members] + ["task.md"],
             }
-            node["payload"] = {"batch": entry["id"], "drafts": len(members)}
+            node["payload"] = {"batch": entry["id"], "drafts": len(members), "signature": signature}
             await asyncio.gather(
                 self._write(self._join(input_dir, "task.md"), self._node_task(node, task)),
                 self._write(node["manifest_uri"], json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"),
@@ -753,6 +972,16 @@ class CompileGraph:
             return
         node = self._new_node(nodes, "global", None, [module["node_id"] for module in modules])
         nodes.append(node)
+        signature = ""
+        if self._resumable.get("global"):
+            # The pages are read for their content only when an earlier global node might stand.
+            signature = content_signature([
+                [page["rel"], hashlib.sha256(await self._read(page["uri"])).hexdigest()] for page in pages
+            ])
+            earlier = self._resumable["global"].get(signature)
+            if earlier is not None and await self._reuse(node, earlier, signature):
+                return
+        node["payload"] = {"pages": len(pages), "signature": signature}
         input_dir = self.node_uri(node["node_id"], "in")
         rows = ["| Page (under `in/pages`) | Wiki path |", "| --- | --- |"]
         rows += [f"| `{page['key']}` | `{page['rel']}` |" for page in pages]
@@ -762,8 +991,9 @@ class CompileGraph:
             "Name each related page by its Wiki path from the catalog.\n"
             "- When pages from different groups state incompatible rules, numbers, dates, defaults or owners, open the cited "
             "sources of both sides, copy verbatim quotes, and record the conflict.\n"
-            "- When two pages from different groups cover one subject, keep one: write the kept page, with the other's\
- content merged in, to `./node/out/pages/<Wiki path>`, and write `./node/out/redirects.json` as `{\"<merged-away page path>\": \"<kept page path>\"}`.\n"
+            "- When two pages from different groups cover one subject, keep one: write the kept page, with the "
+            "other's content merged in, to `./node/out/pages/<Wiki path>`, and write `./node/out/redirects.json` "
+            "as `{\"<merged-away page path>\": \"<kept page path>\"}`.\n"
             "- Write `./node/out/patches.json`: `[{\"page\": \"<Wiki path>\", \"append\": \"<markdown>\"}]`.\n"
             "- Write `./node/out/conflicts.json`: the conflicts, each with `id` (starting `GLOBAL-C`), `conflict_type`, "
             "`severity`, `problem_description`, `reason`, and `claims` carrying `source`, `line` and a verbatim `quote`. "
@@ -775,7 +1005,6 @@ class CompileGraph:
             "output_dir": node["output_uri"], "sources": [], "baseline_pages": [], "deleted_diffs": [],
             "inputs": ["task.md", "catalog.md"] + [{"uri": page["uri"], "path": f"pages/{page['key']}"} for page in pages],
         }
-        node["payload"] = {"pages": len(pages)}
         await asyncio.gather(
             self._write(self._join(input_dir, "catalog.md"), "# Final pages\n\n" + "\n".join(rows) + "\n"),
             self._write(self._join(input_dir, "task.md"), self._node_task(node, work)),
@@ -804,7 +1033,7 @@ class CompileGraph:
                 await self._open_repair(nodes, workspace, problems, drafts)
                 return
             manifest = await self._apply_manifest(json.loads((workspace / "write_manifest.json").read_text(encoding="utf-8")))
-        set_stage(nodes, "finished", result={**self._progress(nodes)["nodes"], **manifest})
+        set_stage(nodes, "finished", result={**self._progress(nodes)["nodes"], "reused": self._progress(nodes)["reused"], **manifest})
 
     def _check(self, workspace: Path) -> str:
         """Run the Skill's render and gate stages; return what they reject, or '' when they accept."""

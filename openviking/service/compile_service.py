@@ -141,6 +141,9 @@ class CompileInputs(BaseModel):
             )
         if "token_budget" in (self.args or {}):
             compile_graph.token_budget_of(self.args, 0)
+        if "resume_from" in (self.args or {}):
+            if not isinstance(self.args["resume_from"], str) or not compile_graph.TASK_ID_RE.fullmatch(self.args["resume_from"]):
+                raise ValueError("args.resume_from must be the task id of a failed compile")
         if self.to is not None and not self.to:
             raise ValueError("to must not be empty")
         if not self.skill:
@@ -894,6 +897,13 @@ class CompileService:
             )
 
         await self._fs.ensure_compile_target(normalized.to, ctx)
+        if (normalized.args or {}).get("resume_from"):
+            # Refused here, before a task exists, so the caller sees it as an invalid request.
+            problem = await compile_graph.resume_source_problem(
+                normalized.args["resume_from"], ctx.account_id, ctx.user.user_id
+            )
+            if problem:
+                raise InvalidArgumentError(problem)
         # Private task state retains the authenticated executor for asynchronous filesystem access.
         return await self._tasks.create(
             self.task_type,
@@ -955,16 +965,15 @@ class CompileService:
     async def _finish_graph(self, handle: str, task: TaskRecord, snapshot: ExternalTaskSnapshot) -> None:
         """Drop the staged files and node records of a graph that reached a terminal state.
 
-        A failed graph keeps them only when the deployment asks for it, to diagnose the failure.
+        A failed graph keeps them, for the retention period, so that a later compile can be
+        resumed from it; the next graph of the user removes them once they are too old.
         """
         graph = self._graph(
             handle[len(compile_graph.GRAPH_HANDLE):],
             task.meta.get("request"),
             {**(task.auth.get("openviking_connection") or {}), "account_id": task.account_id},
         )
-        if graph is None or snapshot.status not in _TERMINAL_STATUSES:
-            return
-        if snapshot.status == "failed" and self._config.graph_keep_failed_staging:
+        if graph is None or snapshot.status not in _TERMINAL_STATUSES or snapshot.status == "failed":
             return
         try:
             await graph.remove_staging()
@@ -1088,6 +1097,7 @@ class CompileService:
             scripts_dir=SYSTEM_ASSETS_DIR / "compile" / "example-skills" / "llm-wiki-v2" / "scripts",
             concurrency=self._config.graph_concurrency,
             token_budget=compile_graph.token_budget_of(request.get("args"), self._config.graph_token_budget),
+            retention_seconds=self._config.graph_retry_retention_seconds,
         )
 
     async def _start_graph(
@@ -1107,8 +1117,13 @@ class CompileService:
             # gets one session, and the executor substitutes the Skill's prompt-only fallback.
             return None
         try:
+            resume_from = (payload.get("args") or {}).get("resume_from")
+            if resume_from:
+                await graph.adopt(str(resume_from))
             await graph.start()
         except compile_graph.GraphUnavailable as exc:
+            if (payload.get("args") or {}).get("resume_from"):
+                raise InvalidArgumentError(str(exc)) from exc
             logger.warning("Compile graph is off for this deployment: %s", exc)
             return None
         return compile_graph.graph_handle(task_id)
