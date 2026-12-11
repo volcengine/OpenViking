@@ -69,24 +69,51 @@ export function pagePm2Env(own = process.env) {
   return cleanPm2ControlEnv({ ...own, ...loadSecretsFile(own) });
 }
 
+// Why one probe of /ready got no answer, in words: undici reports every
+// network failure as a bare `fetch failed` and keeps the reason in `cause`.
+export function describeReadyProbeError(error) {
+  if (!error) return 'unknown error';
+  if (error.name === 'TimeoutError' || error.name === 'AbortError') return 'no answer within 1.5s';
+  const code = error.cause?.code ?? error.code;
+  if (code === 'ECONNREFUSED') return 'nothing is listening yet (connection refused)';
+  if (code) return `${error.message} (${code})`;
+  return error.message || String(error);
+}
+
+// Polls a daemon's /ready. The daemon opens its HTTP port only at the end of
+// startup (OpenViking check, soul and timers, connector preflight, runtime), so
+// on a slow OpenViking or a busy machine the port can stay closed for a minute
+// or more. The error names the address, the time waited and the last reason;
+// `answered` says whether the last probe got any HTTP answer, which tells one that
+// is still starting from one that is up and unhealthy.
 export async function waitUntilReady(url, fetchImpl, {
-  attempts = 30,
+  attempts = 90,
   intervalMs = 1000,
+  clock = Date.now,
 } = {}) {
+  const started = clock();
   let lastError;
+  let answered = false;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       const response = await fetchImpl(url, { signal: AbortSignal.timeout(1500) });
+      answered = true;
       if (response.ok) return;
       lastError = new Error(`ready endpoint returned ${response.status}`);
     } catch (error) {
+      answered = false;
       lastError = error;
     }
     if (attempt + 1 < attempts) {
       await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
   }
-  throw new Error(`daemon did not become ready: ${lastError?.message || 'unknown error'}`);
+  const waitedSeconds = Math.round((clock() - started) / 1000);
+  const reason = describeReadyProbeError(lastError);
+  throw Object.assign(
+    new Error(`daemon did not become ready: ${reason} (${url}, waited ${waitedSeconds}s, ${attempts} checks)`),
+    { code: 'DAEMON_NOT_READY', answered, url, waitedSeconds },
+  );
 }
 
 export function isInside(parent, child) {
