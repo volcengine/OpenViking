@@ -326,6 +326,9 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
+Live Context 挂载处理留待未来 `dump all data` / full 编排采用，不提供对外选项：普通 data
+备份不读取挂载索引，普通恢复保留目标索引。内部能力默认关闭，`type=full` 仍未实现。
+
 将当前账号的内容备份为只能通过 restore 恢复的 `.ovpack` 文件。备份包含
 `viking://resources`、所有 `viking://user/{user_id}` 和 `viking://agent`。Session 会通过 user 命名空间下的
 `user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据，也不包含

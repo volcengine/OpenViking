@@ -165,7 +165,7 @@ class OpenVikingService:
             resolve_mount_database_path(config.storage.workspace)
         )
         self._fs_service = FSService()
-        self._pack_service = PackService()
+        self._pack_service = PackService(mount_store=self._live_context_mount_store)
         self._pack_tasks = PackTasks(self._pack_service)
         self._search_service = SearchService()
         self._resource_memory_link_service = ResourceMemoryLinkService()

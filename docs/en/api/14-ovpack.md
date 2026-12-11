@@ -328,6 +328,11 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
+Live Context mount handling is reserved for future `dump all data` / full
+orchestration. This API exposes no mount options: ordinary data backup does not
+read the mount index, and ordinary data restore preserves the target index.
+The internal capability is default-off; `type=full` remains unimplemented.
+
 Back up the current account as a restore-only `.ovpack` file. The backup includes
 `viking://resources`, all `viking://user/{user_id}` content, and `viking://agent`. Sessions
 are included through the user namespace under `user/{user_id}/sessions`. It

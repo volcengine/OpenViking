@@ -177,6 +177,37 @@ class LiveContextMountStore:
         with self._mutation(record.node_uri) as connection:
             connection.execute(_UPSERT, (ctx.account_id, *astuple(record)))
 
+    async def snapshot(self, ctx: RequestContext) -> list[LiveContextMountRecord]:
+        """Read all users' bindings in the selected account for data backup."""
+        if not self._database_exists():
+            return []
+        with self._database() as connection:
+            rows = connection.execute(
+                f"SELECT {_RECORD_COLUMNS} FROM live_context_nodes "
+                "WHERE account_id = ? ORDER BY node_uri",
+                (ctx.account_id,),
+            ).fetchall()
+        return [LiveContextMountRecord(**dict(row)) for row in rows]
+
+    async def restore_snapshot(
+        self,
+        records: list[LiveContextMountRecord],
+        scopes: list[str],
+        ctx: RequestContext,
+    ) -> None:
+        """Replace only restored scopes, atomically, without changing other accounts."""
+        if not records and not self._database_exists():
+            return
+        await self.initialize()
+        with self._mutation("viking://") as connection:
+            for scope in scopes:
+                condition, parameters = self._scope(f"viking://{scope}", True)
+                connection.execute(
+                    f"DELETE FROM live_context_nodes WHERE account_id = ? AND ({condition})",
+                    [ctx.account_id, *parameters],
+                )
+            connection.executemany(_UPSERT, [(ctx.account_id, *astuple(r)) for r in records])
+
     @staticmethod
     def _scope(uri: str, recursive: bool) -> tuple[str, list[str | int]]:
         uri = uri.rstrip("/")

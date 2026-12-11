@@ -35,6 +35,22 @@ Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
 user content within the current account. Backup packages do not contain user
 accounts or the server API-key registry. User files, including privacy configuration containing external credentials, are still part of the content tree; treat the archive accordingly.
 
+Live Context mount handling is internal, default-off preparation for a future
+`dump all data` / full orchestration workflow. Public CLI, HTTP and SDK pack
+interfaces keep their existing contracts: ordinary data backups do not read the
+mount index, and ordinary data restores preserve the target index. There are no
+public mount options; `type=full` remains unimplemented.
+
+Internal opted-in single archives and multipart bundles attach structured mount
+bindings to their `.md` entries. Internal restore validates bindings before writing,
+then atomically replaces only the restored scopes in the target account after
+restoring files. Other accounts, skipped and failed restores remain unchanged.
+The shared SQLite database is never copied. Bindings carry node/tool references,
+arguments, input revision and mount settings; future full orchestration must also
+coordinate MCP configuration. Subtree `export/import` and account-registry backups
+do not include bindings. Older archives remain readable, but cannot reconstruct
+bindings they did not contain.
+
 Sessions are included through the user namespace at
 `viking://user/{user_id}/sessions/{session_id}`. The
 `viking://session/...` alias is not an OVPack v3 import/export scope.

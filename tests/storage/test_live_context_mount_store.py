@@ -48,6 +48,8 @@ async def test_missing_database_queries_and_removal_do_not_create_files(db_path,
     store = LiveContextMountStore(db_path)
     assert await store.get(URI, ctx) is None
     assert await store.list(ctx, tools_roots=("viking://agent/tools",)) == []
+    assert await store.snapshot(ctx) == []
+    await store.restore_snapshot([], ["resources"], ctx)
     await store.remove(URI, ctx, recursive=True)
     assert not db_path.parent.exists()
 
@@ -102,6 +104,8 @@ async def test_existing_database_queries_only_use_read_only_connections(
         assert await reader.get(URI, other) is None
         assert await reader.list(ctx, tools_roots=("viking://agent/tools",)) == [record]
         assert await reader.list(other, tools_roots=("viking://agent/tools",)) == []
+        assert await reader.snapshot(ctx) == [record]
+        assert await reader.snapshot(other) == []
         with reader._database() as connection:
             with pytest.raises(sqlite3.OperationalError, match="readonly"):
                 connection.execute("DELETE FROM live_context_nodes")
