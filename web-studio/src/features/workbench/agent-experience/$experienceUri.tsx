@@ -12,6 +12,7 @@ import { fetchFsStat } from '#/features/workbench/resources/lib/api'
 import { fileNameFromUri } from '#/shared/lib/viking-uri'
 import { Button } from '#/shared/ui/button'
 import {
+  fetchExperienceUsage,
   fetchOutcomeDistribution,
   fetchSourceTrajectories,
   fetchTrajectories,
@@ -58,6 +59,18 @@ function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
     ],
     queryFn: ({ signal }) =>
       fetchOutcomeDistribution({ experienceUri, timeRange, signal }),
+    retry: false,
+  })
+  const usage = useQuery({
+    enabled: tab === 'impact',
+    queryKey: [
+      'agent-experience-usage',
+      identityScopeKey,
+      experienceUri,
+      timeRange,
+    ],
+    queryFn: ({ signal }) =>
+      fetchExperienceUsage({ experienceUri, timeRange, signal }),
     retry: false,
   })
   const trajectories = useInfiniteQuery({
@@ -140,6 +153,16 @@ function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
           days={days}
           onDaysChange={setDays}
           data={{
+            effect: usage.data?.available
+              ? {
+                  injectionCount: usage.data.injectCount,
+                  recallCount: usage.data.recallCount,
+                  injectionRate:
+                    usage.data.recallCount > 0
+                      ? usage.data.injectCount / usage.data.recallCount
+                      : 0,
+                }
+              : undefined,
             outcomes: outcomes.data?.distribution,
             trajectories: trajectories.data?.pages.flatMap(
               (page) => page.items,
@@ -152,6 +175,11 @@ function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
             })),
           }}
           states={{
+            effect: {
+              loading: usage.isPending,
+              error: usage.error,
+              onRetry: () => void usage.refetch(),
+            },
             outcomes: {
               loading: outcomes.isPending,
               error: outcomes.error,
