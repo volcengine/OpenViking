@@ -48,7 +48,6 @@ from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConve
 from openviking.storage.queuefs.process_result import ProcessOutcome
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb.collection.collection import Collection
-from openviking.storage.vectordb.collection.result import UpdateResult
 from openviking.storage.vectordb.collection.vikingdb_clients import VikingDBClient
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
 from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
@@ -307,15 +306,15 @@ async def test_embedding_handler_update_fields_reads_merges_and_uses_strict_part
 
         def __init__(self):
             self.reads = []
-            self.updates = []
+            self.upserts = []
 
         async def get_strict(self, ids, *, ctx):
             self.reads.append((list(ids), ctx.account_id))
             return [dict(existing)]
 
-        async def update(self, data, *, ctx):
-            self.updates.append((dict(data), ctx.account_id))
-            return UpdateResult(ok=True, ids=[data["id"]], updated_count=1)
+        async def upsert(self, data, *, ctx, options=UpsertOptions()):
+            self.upserts.append((dict(data), ctx.account_id, options))
+            return data["id"]
 
     config = _DummyConfig(_DummyEmbedder())
     monkeypatch.setattr(
@@ -338,17 +337,23 @@ async def test_embedding_handler_update_fields_reads_merges_and_uses_strict_part
     result = await handler.on_dequeue(_build_operation_payload(msg))
 
     assert vikingdb.reads == [(["l2-id"], "acct")]
-    assert len(vikingdb.updates) == 1
-    updated, account_id = vikingdb.updates[0]
+    assert len(vikingdb.upserts) == 1
+    upserted, account_id, options = vikingdb.upserts[0]
     assert account_id == "acct"
-    assert updated == {
+    assert options.partial_update is False
+    assert upserted == {
+        **existing,
+        "abstract": "new abstract",
+        "md5": "new-md5",
+        "updated_at": upserted["updated_at"],
+    }
+    assert result.outcome is ProcessOutcome.SUCCESS
+    assert result.value == {
         "id": "l2-id",
         "abstract": "new abstract",
         "md5": "new-md5",
-        "updated_at": updated["updated_at"],
+        "updated_at": upserted["updated_at"],
     }
-    assert result.outcome is ProcessOutcome.SUCCESS
-    assert result.value == updated
 
 
 @pytest.mark.asyncio
@@ -368,14 +373,14 @@ async def test_embedding_handler_update_fields_append_uses_latest_tags_and_skips
         is_closing = False
 
         def __init__(self):
-            self.updates = []
+            self.upserts = []
 
         async def get_strict(self, ids, *, ctx):
             return [dict(existing)]
 
-        async def update(self, data, *, ctx):
-            self.updates.append(dict(data))
-            return UpdateResult(ok=True, ids=[data["id"]], updated_count=1)
+        async def upsert(self, data, *, ctx, options=UpsertOptions()):
+            self.upserts.append(dict(data))
+            return data["id"]
 
     config = _DummyConfig(_DummyEmbedder())
     monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: config)
@@ -397,7 +402,7 @@ async def test_embedding_handler_update_fields_append_uses_latest_tags_and_skips
 
     assert result.outcome is ProcessOutcome.SUCCESS
     assert result.value == {"id": "l2-id", "status": "skipped"}
-    assert vikingdb.updates == []
+    assert vikingdb.upserts == []
 
 
 @pytest.mark.asyncio
@@ -417,14 +422,14 @@ async def test_embedding_handler_update_fields_replace_and_clear_do_not_merge_ol
         is_closing = False
 
         def __init__(self):
-            self.updates = []
+            self.upserts = []
 
         async def get_strict(self, ids, *, ctx):
             return [dict(existing)]
 
-        async def update(self, data, *, ctx):
-            self.updates.append(dict(data))
-            return UpdateResult(ok=True, ids=[data["id"]], updated_count=1)
+        async def upsert(self, data, *, ctx, options=UpsertOptions()):
+            self.upserts.append(dict(data))
+            return data["id"]
 
     config = _DummyConfig(_DummyEmbedder())
     monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: config)
@@ -446,7 +451,7 @@ async def test_embedding_handler_update_fields_replace_and_clear_do_not_merge_ol
         result = await handler.on_dequeue(_build_operation_payload(msg))
         assert result.outcome is ProcessOutcome.SUCCESS
 
-    assert [item["search_tags"] for item in vikingdb.updates] == [["scope=new"], []]
+    assert [item["search_tags"] for item in vikingdb.upserts] == [["scope=new"], []]
 
 
 @pytest.mark.asyncio
@@ -3054,7 +3059,7 @@ async def test_viking_vector_index_backend_update_search_tags_updates_exact_uri_
 async def test_update_search_tags_with_levels_queries_directory_uri_only():
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
     directory_uri = "viking://resources/demo/doc.md"
-    calls = {"filter": [], "update": []}
+    calls = {"filter": [], "get": [], "upsert_many": []}
 
     backend = VikingVectorIndexBackend.__new__(VikingVectorIndexBackend)
 
@@ -3068,24 +3073,37 @@ async def test_update_search_tags_with_levels_queries_directory_uri_only():
             }
         )
         return [
-            {"id": "dir-l0", "uri": directory_uri, "level": 0, "search_tags": ["old=0"]},
-            {"id": "dir-l1", "uri": directory_uri, "level": 1, "search_tags": ["old=1"]},
+            {"id": "dir-l0", "uri": directory_uri, "level": 0},
+            {"id": "dir-l1", "uri": directory_uri, "level": 1},
         ]
 
-    async def _fake_update(data_list, *, ctx):
-        del ctx
-        calls["update"].append([dict(item) for item in data_list])
-        return UpdateResult(
-            ok=True, ids=[item["id"] for item in data_list], updated_count=len(data_list)
-        )
+    async def _fake_get(ids, *, ctx):
+        calls["get"].append((list(ids), ctx.account_id))
+        return [
+            {
+                "id": "dir-l0",
+                "uri": directory_uri,
+                "level": 0,
+                "vector": [0.1, 0.2],
+                "search_tags": ["old=0"],
+            },
+            {
+                "id": "dir-l1",
+                "uri": directory_uri,
+                "level": 1,
+                "vector": [0.3, 0.4],
+                "search_tags": ["old=1"],
+            },
+        ]
 
-    async def _unexpected_get(ids, *, ctx):
-        del ids, ctx
-        raise AssertionError("update_search_tags must not fetch full records via get()")
+    async def _fake_upsert_many(data_list, *, ctx):
+        del ctx
+        calls["upsert_many"].append([dict(item) for item in data_list])
+        return [item["id"] for item in data_list]
 
     backend.filter = _fake_filter
-    backend.get = _unexpected_get
-    backend.update = _fake_update
+    backend.get = _fake_get
+    backend.upsert_many = _fake_upsert_many
 
     updated = await backend.update_search_tags(
         directory_uri,
@@ -3099,14 +3117,21 @@ async def test_update_search_tags_with_levels_queries_directory_uri_only():
     assert len(calls["filter"]) == 1
     assert calls["filter"][0]["limit"] == 2
     assert "id" in calls["filter"][0]["output_fields"]
-    assert calls["update"] == [
+    assert calls["get"] == [(["dir-l0", "dir-l1"], ctx.account_id)]
+    assert calls["upsert_many"] == [
         [
             {
                 "id": "dir-l0",
+                "uri": directory_uri,
+                "level": 0,
+                "vector": [0.1, 0.2],
                 "search_tags": ["old=0", "team=search"],
             },
             {
                 "id": "dir-l1",
+                "uri": directory_uri,
+                "level": 1,
+                "vector": [0.3, 0.4],
                 "search_tags": ["old=1", "team=search"],
             },
         ]
@@ -3116,7 +3141,7 @@ async def test_update_search_tags_with_levels_queries_directory_uri_only():
 @pytest.mark.asyncio
 async def test_update_search_tags_with_levels_skips_records_without_id():
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    calls = {"filter": [], "update": []}
+    calls = {"filter": [], "get": [], "upsert_many": []}
 
     backend = VikingVectorIndexBackend.__new__(VikingVectorIndexBackend)
 
@@ -3124,30 +3149,36 @@ async def test_update_search_tags_with_levels_skips_records_without_id():
         del filter, limit, output_fields, ctx
         calls["filter"].append(True)
         return [
+            {"id": "r1", "uri": "viking://resources/demo/doc.md", "level": 0},
+            {"uri": "viking://resources/demo/missing-id.md", "level": 1},
+            {"id": "r2", "uri": "viking://resources/demo/doc.md", "level": 2},
+        ]
+
+    async def _fake_get(ids, *, ctx):
+        calls["get"].append((list(ids), ctx.account_id))
+        return [
             {
                 "id": "r1",
                 "uri": "viking://resources/demo/doc.md",
                 "level": 0,
                 "search_tags": ["old=1"],
             },
-            {"uri": "viking://resources/demo/missing-id.md", "level": 1, "search_tags": ["old=2"]},
-            {"id": "r2", "uri": "viking://resources/demo/doc.md", "level": 2, "search_tags": None},
+            {
+                "id": "r2",
+                "uri": "viking://resources/demo/doc.md",
+                "level": 2,
+                "search_tags": None,
+            },
         ]
 
-    async def _fake_update(data_list, *, ctx):
+    async def _fake_upsert_many(data_list, *, ctx):
         del ctx
-        calls["update"].append([dict(item) for item in data_list])
-        return UpdateResult(
-            ok=True, ids=[item["id"] for item in data_list], updated_count=len(data_list)
-        )
-
-    async def _unexpected_get(ids, *, ctx):
-        del ids, ctx
-        raise AssertionError("update_search_tags must not fetch full records via get()")
+        calls["upsert_many"].append([dict(item) for item in data_list])
+        return [item["id"] for item in data_list]
 
     backend.filter = _fake_filter
-    backend.get = _unexpected_get
-    backend.update = _fake_update
+    backend.get = _fake_get
+    backend.upsert_many = _fake_upsert_many
 
     updated = await backend.update_search_tags(
         "viking://resources/demo/doc.md",
@@ -3158,6 +3189,7 @@ async def test_update_search_tags_with_levels_skips_records_without_id():
     )
 
     assert calls["filter"] == [True]
+    assert calls["get"] == [(["r1", "r2"], ctx.account_id)]
     assert updated == [
         {
             "id": "r1",
@@ -3172,9 +3204,7 @@ async def test_update_search_tags_with_levels_skips_records_without_id():
             "search_tags": ["team=search"],
         },
     ]
-    assert calls["update"] == [
-        [{"id": record["id"], "search_tags": record["search_tags"]} for record in updated]
-    ]
+    assert calls["upsert_many"] == [updated]
 
 
 @pytest.mark.asyncio

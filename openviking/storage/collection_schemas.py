@@ -672,13 +672,11 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             if not changed_fields:
                 return {"id": record_id, "status": "skipped"}
             changed_fields["updated_at"] = get_current_timestamp()
-            updated_record = {"id": record_id, **changed_fields}
-            result = await self._vikingdb.update(updated_record, ctx=ctx)
-            if not result.ok:
-                raise RuntimeError(
-                    result.error_message or f"failed to update vector record: {record_id}"
-                )
-            return updated_record
+            updated_record = {**existing, **changed_fields, "id": record_id}
+            written_id = await self._vikingdb.upsert(updated_record, ctx=ctx)
+            if not written_id:
+                raise RuntimeError(f"failed to update vector record: {record_id}")
+            return {"id": record_id, **changed_fields}
 
         initial_record = field_patch.apply({**field_patch.seed_fields, "id": record_id})
         missing_fields = missing_initial_record_fields(initial_record)
