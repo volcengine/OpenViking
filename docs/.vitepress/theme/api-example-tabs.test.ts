@@ -15,7 +15,7 @@ test('hides llms.txt actions on index pages without generated artifacts', () => 
   assert.equal(hasPageLlmsTxt('index.md'), false)
   assert.equal(hasPageLlmsTxt('en/index.md'), false)
   assert.equal(hasPageLlmsTxt('zh/index.md'), false)
-  assert.equal(hasPageLlmsTxt('en/api/01-overview.md'), true)
+  assert.equal(hasPageLlmsTxt('en/reference/api/overview.md'), true)
 })
 
 test('builds the absolute per-page llms.txt link copied by the page action', () => {
@@ -100,10 +100,10 @@ test('recognizes response and note variants as shared sections', () => {
 })
 
 test('limits enhancement to localized API reference pages', () => {
-  assert.equal(isApiReferencePath('/en/api/03-filesystem'), true)
-  assert.equal(isApiReferencePath('/zh/api/04-skills'), true)
-  assert.equal(isApiReferencePath('/OpenViking/en/api/11-snapshot'), true)
-  assert.equal(isApiReferencePath('/en/guides/04-authentication'), false)
+  assert.equal(isApiReferencePath('/en/reference/api/filesystem'), true)
+  assert.equal(isApiReferencePath('/zh/reference/api/skills'), true)
+  assert.equal(isApiReferencePath('/OpenViking/en/reference/api/snapshots'), true)
+  assert.equal(isApiReferencePath('/en/operate/security/authentication'), false)
 })
 
 test('keeps one initial language across all groups', () => {

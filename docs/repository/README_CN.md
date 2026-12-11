@@ -27,8 +27,8 @@
 </p>
 
 <p>
-  <a href="https://docs.openviking.ai/zh/about/01-about-us#飞书群"><img src="../images/community/lark.svg" width="18" height="18" alt="飞书">&nbsp;飞书</a> ·
-  <a href="https://docs.openviking.ai/zh/about/01-about-us#微信群"><img src="../images/community/wechat.svg" width="18" height="18" alt="微信">&nbsp;微信</a> ·
+  <a href="https://docs.openviking.ai/zh/about-us#飞书群"><img src="../images/community/lark.svg" width="18" height="18" alt="飞书">&nbsp;飞书</a> ·
+  <a href="https://docs.openviking.ai/zh/about-us#微信群"><img src="../images/community/wechat.svg" width="18" height="18" alt="微信">&nbsp;微信</a> ·
   <a href="https://discord.com/invite/eHvx8E9XF3"><img src="../images/community/discord.svg" width="18" height="18" alt="Discord">&nbsp;Discord</a> ·
   <a href="https://x.com/openvikingai"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/community/x-dark.svg"><img src="../images/community/x.svg" width="16" height="16" alt="X"></picture>&nbsp;X</a>
 </p>
@@ -56,12 +56,12 @@ OpenViking 是面向 AI 智能体的开源上下文数据库——用一个文�
 
 ## 为什么用 OpenViking
 
-- **一个文件系统，装下知识、记忆和技能。** 资源存放文档和代码，记忆保留用户偏好与经验，技能定义任务的执行方式——不只是抽取出来的"记忆条目"，而是完整上下文，每一项都有 `viking://` URI 供浏览和检索。→ [Viking URI](https://docs.openviking.ai/zh/concepts/04-viking-uri) · [上下文类型](https://docs.openviking.ai/zh/concepts/02-context-types)
-- **在目录里检索，而不是在整个索引里捞。** 把语义检索限定在某个项目或记忆子树内，而不是扫描一个扁平的向量池。`find` 直接执行查询，`search` 结合会话上下文规划检索。→ [检索机制](https://docs.openviking.ai/zh/concepts/07-retrieval)
-- **先看摘要，再读原文。** 自动生成的目录摘要（L0）和概览（L1）帮助 Agent 判断相关性，再决定是否读取全文（L2）。→ [上下文分层](https://docs.openviking.ai/zh/concepts/03-context-layers)
-- **会话沉淀为可读的文件。** 提交会话后，对话被归档，记忆被提取为可查看、可编辑、可合并的 Markdown。启用 VikingBot 后，`ov compile` 还能把资料整理成 Wiki、知识图谱或报告。→ [会话管理](https://docs.openviking.ai/zh/concepts/08-session) · [上下文编译](https://docs.openviking.ai/zh/context-compilation/01-overview)
+- **一个文件系统，装下知识、记忆和技能。** 资源存放文档和代码，记忆保留用户偏好与经验，技能定义任务的执行方式——不只是抽取出来的"记忆条目"，而是完整上下文，每一项都有 `viking://` URI 供浏览和检索。→ [Viking URI](https://docs.openviking.ai/zh/concepts/viking-uri) · [上下文类型](https://docs.openviking.ai/zh/concepts/context-model)
+- **在目录里检索，而不是在整个索引里捞。** 把语义检索限定在某个项目或记忆子树内，而不是扫描一个扁平的向量池。`find` 直接执行查询，`search` 结合会话上下文规划检索。→ [检索机制](https://docs.openviking.ai/zh/concepts/extraction-and-retrieval)
+- **先看摘要，再读原文。** 自动生成的目录摘要（L0）和概览（L1）帮助 Agent 判断相关性，再决定是否读取全文（L2）。→ [上下文分层](https://docs.openviking.ai/zh/concepts/context-model)
+- **会话沉淀为可读的文件。** 提交会话后，对话被归档，记忆被提取为可查看、可编辑、可合并的 Markdown。启用 VikingBot 后，`ov compile` 还能把资料整理成 Wiki、知识图谱或报告。→ [会话管理](https://docs.openviking.ai/zh/concepts/sessions-and-memory) · [上下文编译](https://docs.openviking.ai/zh/guides/context-compilation)
 
-[架构](https://docs.openviking.ai/zh/concepts/01-architecture) · [设计思路](https://blog.openviking.ai/post/openviking-context-database/)
+[架构](https://docs.openviking.ai/zh/concepts/architecture) · [设计思路](https://blog.openviking.ai/post/openviking-context-database/)
 
 ```
 viking://
@@ -134,7 +134,7 @@ viking://resources/my_project/
 ```text
 按这份文档，帮我安装并启动 OpenViking Server：
 
-https://docs.openviking.ai/zh/getting-started/04-setup-for-agent
+https://docs.openviking.ai/zh/getting-started/agent-onboarding
 
 模型提供商、模型、workspace 目录，以及服务要不要对其他机器开放，都先问我，
 不要猜。向我要模型的 API key 时，告诉我不想把它贴进对话的话可以怎么给你；
@@ -156,7 +156,7 @@ agent 会先问你用哪家模型服务，以及它的 API key。
 uv tool install openviking --upgrade && openviking-server init
 ```
 
-`init` 将配置写入 `~/.openviking/ov.conf`，支持火山引擎、OpenAI、Codex OAuth、Kimi、GLM 和本地 Ollama 等选项，详见[配置指南](https://docs.openviking.ai/zh/guides/01-configuration)。服务在前台运行，终端不要关。
+`init` 将配置写入 `~/.openviking/ov.conf`，支持火山引擎、OpenAI、Codex OAuth、Kimi、GLM 和本地 Ollama 等选项，详见[配置指南](https://docs.openviking.ai/zh/reference/config/server)。服务在前台运行，终端不要关。
 
 </details>
 
@@ -170,7 +170,7 @@ uv tool install openviking --upgrade && openviking-server init
 <details>
 <summary><strong>使用 OpenViking Service（BytePlus 托管）</strong></summary>
 
-[BytePlus](https://openviking.ai/byteplus?utm_source=github&utm_medium=referral&utm_campaign=readme) 在亚太地区（柔佛）托管 OpenViking。在配置向导中输入实例的 API Key。选择 BytePlus 后，服务地址会自动设置。CLI 与 Agent 接入方法见 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup?utm_source=github&utm_medium=referral&utm_campaign=readme)。
+[BytePlus](https://openviking.ai/byteplus?utm_source=github&utm_medium=referral&utm_campaign=readme) 在亚太地区（柔佛）托管 OpenViking。在配置向导中输入实例的 API Key。选择 BytePlus 后，服务地址会自动设置。CLI 与 Agent 接入方法见 [BytePlus 接入指南](https://docs.openviking.ai/zh/operate/deployment/cloud-providers?utm_source=github&utm_medium=referral&utm_campaign=readme)。
 
 </details>
 
@@ -189,9 +189,9 @@ ov find "what is openviking"
 ov grep "openviking" --uri viking://resources/volcengine/OpenViking/docs/zh
 ```
 
-`ov find` 返回匹配的上下文及其 URI，可继续查看内容。客户端配置（`ov config`）、CLI 独立安装和索引维护，见 [CLI 安装](https://docs.openviking.ai/zh/getting-started/05-cli-setup)。
+`ov find` 返回匹配的上下文及其 URI，可继续查看内容。客户端配置（`ov config`）、CLI 独立安装和索引维护，见 [CLI 安装](https://docs.openviking.ai/zh/getting-started/cli-and-studio)。
 
-构建自己的应用，可使用 [Python](../../sdk/python/README_CN.md)、[Go](../../sdk/go/README_CN.md)、[TypeScript](../../sdk/typescript/README_CN.md) SDK 或 [HTTP API](https://docs.openviking.ai/zh/api/01-overview)。
+构建自己的应用，可使用 [Python](../../sdk/python/README_CN.md)、[Go](../../sdk/go/README_CN.md)、[TypeScript](../../sdk/typescript/README_CN.md) SDK 或 [HTTP API](https://docs.openviking.ai/zh/reference/api/overview)。
 
 ## 接入你的 Agent
 
@@ -256,27 +256,27 @@ macOS 和 Linux 上，安装脚本需要 Node.js 18+ 和 curl，不用 sudo。Wi
 <tbody>
 <tr>
 <td align="center" valign="bottom" width="16%">
-<a href="https://docs.openviking.ai/zh/agent-integrations/02-claude-code"><img src="../images/integrations/logos/claude-code.png" width="32" height="32" alt=""><br><strong>Claude</strong></a><br>
+<a href="https://docs.openviking.ai/zh/agents/coding-agents#claude-code"><img src="../images/integrations/logos/claude-code.png" width="32" height="32" alt=""><br><strong>Claude</strong></a><br>
 <sub>Hooks&nbsp;+&nbsp;MCP</sub>
 </td>
 <td align="center" valign="bottom" width="16%">
-<a href="https://docs.openviking.ai/zh/agent-integrations/04-codex"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/integrations/logos/openai-dark.svg"><img src="../images/integrations/logos/openai.svg" width="32" height="32" alt=""></picture><br><strong>Codex</strong></a><br>
+<a href="https://docs.openviking.ai/zh/agents/coding-agents#codex"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/integrations/logos/openai-dark.svg"><img src="../images/integrations/logos/openai.svg" width="32" height="32" alt=""></picture><br><strong>Codex</strong></a><br>
 <sub>Hooks&nbsp;+&nbsp;MCP</sub>
 </td>
 <td align="center" valign="bottom" width="16%">
-<a href="https://docs.openviking.ai/zh/agent-integrations/12-cursor"><img src="../images/integrations/logos/cursor.png" width="32" height="32" alt=""><br><strong>Cursor</strong></a><br>
+<a href="https://docs.openviking.ai/zh/agents/coding-agents#cursor"><img src="../images/integrations/logos/cursor.png" width="32" height="32" alt=""><br><strong>Cursor</strong></a><br>
 <sub>Hooks&nbsp;+&nbsp;MCP</sub>
 </td>
 <td align="center" valign="bottom" width="16%">
-<a href="https://docs.openviking.ai/zh/agent-integrations/13-trae"><img src="../images/integrations/logos/trae.png" width="32" height="32" alt=""><br><strong>TRAE</strong></a><br>
+<a href="https://docs.openviking.ai/zh/agents/coding-agents#trae"><img src="../images/integrations/logos/trae.png" width="32" height="32" alt=""><br><strong>TRAE</strong></a><br>
 <sub>Hooks&nbsp;+&nbsp;MCP</sub>
 </td>
 <td align="center" valign="bottom" width="16%">
-<a href="https://docs.openviking.ai/zh/agent-integrations/03-openclaw"><img src="../images/integrations/logos/openclaw.png" width="32" height="32" alt=""><br><strong>OpenClaw</strong></a><br>
+<a href="https://docs.openviking.ai/zh/agents/frameworks#openclaw"><img src="../images/integrations/logos/openclaw.png" width="32" height="32" alt=""><br><strong>OpenClaw</strong></a><br>
 <sub>上下文引擎</sub>
 </td>
 <td align="center" valign="bottom" width="16%">
-<a href="https://docs.openviking.ai/zh/agent-integrations/05-hermes"><img src="../images/integrations/logos/hermes-agent.png" width="32" height="32" alt=""><br><strong>Hermes</strong></a><br>
+<a href="https://docs.openviking.ai/zh/agents/frameworks#hermes"><img src="../images/integrations/logos/hermes-agent.png" width="32" height="32" alt=""><br><strong>Hermes</strong></a><br>
 <sub>内置记忆</sub>
 </td>
 </tr>
@@ -284,11 +284,11 @@ macOS 和 Linux 上，安装脚本需要 Node.js 18+ 和 curl，不用 sudo。Wi
 <tbody>
 <tr>
 <td align="center" valign="bottom" width="16%">
-<a href="https://docs.openviking.ai/zh/agent-integrations/10-opencode"><img src="../images/integrations/logos/opencode.png" width="32" height="32" alt=""><br><strong>OpenCode</strong></a><br>
+<a href="https://docs.openviking.ai/zh/agents/coding-agents#opencode"><img src="../images/integrations/logos/opencode.png" width="32" height="32" alt=""><br><strong>OpenCode</strong></a><br>
 <sub>Plugin&nbsp;+&nbsp;MCP</sub>
 </td>
 <td align="center" valign="bottom" width="16%">
-<a href="https://docs.openviking.ai/zh/agent-integrations/11-pi"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/integrations/logos/pi-dark.svg"><img src="../images/integrations/logos/pi.svg" width="32" height="32" alt=""></picture><br><strong>pi</strong></a><br>
+<a href="https://docs.openviking.ai/zh/agents/frameworks#pi"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/integrations/logos/pi-dark.svg"><img src="../images/integrations/logos/pi.svg" width="32" height="32" alt=""></picture><br><strong>pi</strong></a><br>
 <sub>原生扩展</sub>
 </td>
 <td align="center" valign="bottom" width="16%">
@@ -296,7 +296,7 @@ macOS 和 Linux 上，安装脚本需要 Node.js 18+ 和 curl，不用 sudo。Wi
 <sub>Plugin&nbsp;+&nbsp;MCP</sub>
 </td>
 <td align="center" valign="bottom" width="16%">
-<a href="https://docs.openviking.ai/zh/agent-integrations/17-dsh"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/integrations/logos/dsh-dark.svg"><img src="../images/integrations/logos/dsh.svg" width="32" height="32" alt=""></picture><br><strong>DSH</strong></a><br>
+<a href="https://docs.openviking.ai/zh/agents/coding-agents#dsh"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/integrations/logos/dsh-dark.svg"><img src="../images/integrations/logos/dsh.svg" width="32" height="32" alt=""></picture><br><strong>DSH</strong></a><br>
 <sub>Plugin&nbsp;+&nbsp;MCP</sub>
 </td>
 <td align="center" valign="bottom" width="16%">
@@ -304,7 +304,7 @@ macOS 和 Linux 上，安装脚本需要 Node.js 18+ 和 curl，不用 sudo。Wi
 <sub>连接器</sub>
 </td>
 <td align="center" valign="bottom" width="16%">
-<a href="https://docs.openviking.ai/zh/agent-integrations/07-langchain-langgraph"><img src="../images/integrations/logos/langchain.svg" width="32" height="32" alt=""><br><strong>LangChain</strong></a><br>
+<a href="https://docs.openviking.ai/zh/agents/frameworks#langchain-langgraph"><img src="../images/integrations/logos/langchain.svg" width="32" height="32" alt=""><br><strong>LangChain</strong></a><br>
 <sub>工具&nbsp;+&nbsp;存储</sub>
 </td>
 </tr>
@@ -316,10 +316,10 @@ macOS 和 Linux 上，安装脚本需要 Node.js 18+ 和 curl，不用 sudo。Wi
 <table>
 <tr>
 <td align="center" valign="bottom" width="50%">
-<a href="https://docs.openviking.ai/zh/agent-integrations/15-agent-plugins"><img src="../images/integrations/logos/agent-plugins.svg" width="32" height="32" alt=""><br><strong>Agent&nbsp;Plugins&nbsp;1.0</strong></a>
+<a href="https://docs.openviking.ai/zh/agents/plugin-development"><img src="../images/integrations/logos/agent-plugins.svg" width="32" height="32" alt=""><br><strong>Agent&nbsp;Plugins&nbsp;1.0</strong></a>
 </td>
 <td align="center" valign="bottom" width="50%">
-<a href="https://docs.openviking.ai/zh/agent-integrations/06-mcp-clients"><img src="../images/integrations/logos/mcp.svg" width="32" height="32" alt=""><br><strong>MCP&nbsp;客&#8288;户&#8288;端</strong></a>
+<a href="https://docs.openviking.ai/zh/agents/mcp"><img src="../images/integrations/logos/mcp.svg" width="32" height="32" alt=""><br><strong>MCP&nbsp;客&#8288;户&#8288;端</strong></a>
 </td>
 </tr>
 </table>
@@ -348,13 +348,13 @@ openviking-server --with-bot
 ov chat   # 在另一个终端运行
 ```
 
-官方 Docker 镜像内置 VikingBot，默认随服务器和控制台 UI 一起启动。详情见 [VikingBot 指南](https://docs.openviking.ai/zh/guides/17-vikingbot)。
+官方 Docker 镜像内置 VikingBot，默认随服务器和控制台 UI 一起启动。详情见 [VikingBot 指南](https://docs.openviking.ai/zh/agents/vikingbot)。
 
 ## 生产部署
 
-开源服务器采用 [AGPLv3](../../LICENSE)，可在自己的环境部署，无需激活码。见[服务器配置](https://docs.openviking.ai/zh/getting-started/03-quickstart-server)和 [Docker 与部署指南](https://docs.openviking.ai/zh/guides/03-deployment)。
+开源服务器采用 [AGPLv3](../../LICENSE)，可在自己的环境部署，无需激活码。见[服务器配置](https://docs.openviking.ai/zh/getting-started/quickstart)和 [Docker 与部署指南](https://docs.openviking.ai/zh/operate/deployment/self-hosted)。
 
-服务器支持[账号与用户隔离](https://docs.openviking.ai/zh/concepts/11-multi-tenant)，并可按需启用[资源 ACL](https://docs.openviking.ai/zh/concepts/15-acl)。开放非本机访问前，需配置[身份认证](https://docs.openviking.ai/zh/guides/04-authentication)。
+服务器支持[账号与用户隔离](https://docs.openviking.ai/zh/concepts/multi-tenant-and-access)，并可按需启用[资源 ACL](https://docs.openviking.ai/zh/concepts/multi-tenant-and-access)。开放非本机访问前，需配置[身份认证](https://docs.openviking.ai/zh/operate/security/authentication)。
 
 ## 商业版本
 
@@ -414,10 +414,10 @@ ov chat   # 在另一个终端运行
 
 ## 社区与贡献
 
-- **文档**：[docs.openviking.ai](https://docs.openviking.ai/) · [FAQ](https://docs.openviking.ai/zh/faq/faq)
+- **文档**：[docs.openviking.ai](https://docs.openviking.ai/) · [FAQ](https://docs.openviking.ai/zh/operate/observability/faq)
 - **博客**：[blog.openviking.ai](https://blog.openviking.ai/)
-- **团队**：[关于我们](https://docs.openviking.ai/zh/about/01-about-us)
-- **交流**：<a href="https://docs.openviking.ai/zh/about/01-about-us#飞书群"><img src="../images/community/lark.svg" width="18" height="18" alt="飞书">&nbsp;飞书</a> · <a href="https://docs.openviking.ai/zh/about/01-about-us#微信群"><img src="../images/community/wechat.svg" width="18" height="18" alt="微信">&nbsp;微信</a> · <a href="https://discord.com/invite/eHvx8E9XF3"><img src="../images/community/discord.svg" width="18" height="18" alt="Discord">&nbsp;Discord</a> · <a href="https://x.com/openvikingai"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/community/x-dark.svg"><img src="../images/community/x.svg" width="16" height="16" alt="X"></picture>&nbsp;X</a>
+- **团队**：[关于我们](https://docs.openviking.ai/zh/about-us)
+- **交流**：<a href="https://docs.openviking.ai/zh/about-us#飞书群"><img src="../images/community/lark.svg" width="18" height="18" alt="飞书">&nbsp;飞书</a> · <a href="https://docs.openviking.ai/zh/about-us#微信群"><img src="../images/community/wechat.svg" width="18" height="18" alt="微信">&nbsp;微信</a> · <a href="https://discord.com/invite/eHvx8E9XF3"><img src="../images/community/discord.svg" width="18" height="18" alt="Discord">&nbsp;Discord</a> · <a href="https://x.com/openvikingai"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/community/x-dark.svg"><img src="../images/community/x.svg" width="16" height="16" alt="X"></picture>&nbsp;X</a>
 - **贡献**：修 bug、加新功能都欢迎——见 [CONTRIBUTING_CN.md](CONTRIBUTING_CN.md)
 
 <a href="https://github.com/volcengine/OpenViking/graphs/contributors">

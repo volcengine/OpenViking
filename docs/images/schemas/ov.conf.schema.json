@@ -1,0 +1,6455 @@
+{
+  "$defs": {
+    "AGFSCacheFSConfig": {
+      "description": "CacheFS behavior independent from the selected global Provider.",
+      "properties": {
+        "backend": {
+          "default": "local",
+          "description": "CacheFS backend: 'local' | 'cache'",
+          "enum": [
+            "local",
+            "cache"
+          ],
+          "title": "Backend",
+          "type": "string"
+        },
+        "instance": {
+          "default": "default",
+          "description": "Named cache runtime selected when backend is 'cache'.",
+          "title": "Instance",
+          "type": "string"
+        },
+        "shared_redis_ttl_seconds": {
+          "default": 0,
+          "description": "TTL override for cache query buckets on a shared Redis service; 0 keeps the provider default",
+          "title": "Shared Redis Ttl Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "AGFSCacheFSConfig",
+      "type": "object"
+    },
+    "AGFSConfig": {
+      "description": "Configuration for RAGFS (Rust-based AGFS).",
+      "properties": {
+        "backend": {
+          "default": "local",
+          "description": "RAGFS storage backend: 'local' | 'local_to_nas' | 's3' | 'memory'. 'local_to_nas' mounts the same local directory as 'local' but enables parallel directory grep for NAS-backed volumes.",
+          "title": "Backend",
+          "type": "string"
+        },
+        "backups": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Multi-write backups configuration. None = single backend mode.",
+          "title": "Backups"
+        },
+        "cachefs": {
+          "$ref": "#/$defs/AGFSCacheFSConfig",
+          "description": "CacheFS configuration."
+        },
+        "coordination": {
+          "$ref": "#/$defs/AGFSCoordinationConfig",
+          "description": "Native coordination for leader leases and revisions; defaults to memory."
+        },
+        "impl": {
+          "default": null,
+          "description": "[Deprecated] Legacy AGFS binding implementation selector. Ignored by RAGFS.",
+          "title": "Impl"
+        },
+        "lib_path": {
+          "default": null,
+          "description": "[Deprecated] Legacy AGFS binding library path. Ignored by RAGFS.",
+          "title": "Lib Path"
+        },
+        "log_level": {
+          "default": null,
+          "description": "[Deprecated] Legacy AGFS log level. Ignored by RAGFS.",
+          "title": "Log Level"
+        },
+        "mode": {
+          "default": null,
+          "description": "[Deprecated] Legacy AGFS client mode. Ignored by RAGFS.",
+          "title": "Mode"
+        },
+        "name": {
+          "default": "primary",
+          "description": "Logical backend name, globally unique across primary and all backups",
+          "title": "Name",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "[Deprecated in favor of `storage.workspace`] RAGFS data storage path. This will be ignored if `storage.workspace` is set.",
+          "title": "Path"
+        },
+        "pathlock": {
+          "$ref": "#/$defs/AGFSPathLockConfig",
+          "description": "Native RAGFS path lock configuration."
+        },
+        "port": {
+          "default": null,
+          "description": "[Deprecated] Legacy AGFS service port. Ignored by RAGFS.",
+          "title": "Port"
+        },
+        "queue_db_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Override path of the queuefs sqlite database file. Defaults to '{storage.workspace}/_system/queue/queue.db' when not set. Useful when the workspace volume does not support sqlite (e.g. some network filesystems).",
+          "title": "Queue Db Path"
+        },
+        "queuefs": {
+          "$ref": "#/$defs/QueueFSConfig",
+          "description": "QueueFS configuration."
+        },
+        "redirects": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "[Deprecated] Primary redirect policies. Ignored by V2.",
+          "title": "Redirects"
+        },
+        "retry_times": {
+          "default": null,
+          "description": "[Deprecated] Legacy AGFS retry count. Ignored by RAGFS.",
+          "title": "Retry Times"
+        },
+        "s3": {
+          "$ref": "#/$defs/S3Config",
+          "description": "S3 backend configuration"
+        },
+        "timeout": {
+          "default": 10,
+          "description": "RAGFS request timeout (seconds)",
+          "title": "Timeout",
+          "type": "integer"
+        },
+        "url": {
+          "default": null,
+          "description": "[Deprecated] Legacy AGFS service URL. Ignored by RAGFS.",
+          "title": "Url"
+        },
+        "use_ssl": {
+          "default": null,
+          "description": "[Deprecated] Legacy AGFS SSL switch. Ignored by RAGFS.",
+          "title": "Use Ssl"
+        }
+      },
+      "title": "AGFSConfig",
+      "type": "object"
+    },
+    "AGFSCoordinationConfig": {
+      "description": "Native coordination backend for leadership and revisions.",
+      "properties": {
+        "instance": {
+          "default": "default",
+          "description": "Named cache runtime selected when provider is 'cache'.",
+          "title": "Instance",
+          "type": "string"
+        },
+        "operation_timeout_ms": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Deadline for one cache coordination operation in milliseconds. Defaults to 5000 in Rust; independent of cache command timeouts and cannot be disabled.",
+          "title": "Operation Timeout Ms"
+        },
+        "provider": {
+          "default": "memory",
+          "description": "memory: process-wide; sqlite: local cross-process; cache: distributed.",
+          "enum": [
+            "memory",
+            "sqlite",
+            "cache"
+          ],
+          "title": "Provider",
+          "type": "string"
+        },
+        "sqlite_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Absolute local SQLite file shared by participating processes. Required for sqlite; independent of storage.workspace so it can stay off EFS/NFS.",
+          "title": "Sqlite Path"
+        }
+      },
+      "title": "AGFSCoordinationConfig",
+      "type": "object"
+    },
+    "AGFSPathLockConfig": {
+      "description": "Configuration for the native RAGFS path lock service.",
+      "properties": {
+        "instance": {
+          "default": "default",
+          "description": "Named cache runtime selected when provider is 'cache'.",
+          "title": "Instance",
+          "type": "string"
+        },
+        "lock_expire_secs": {
+          "default": 30.0,
+          "description": "Seconds before an unrefreshed lock token becomes stale.",
+          "title": "Lock Expire Secs",
+          "type": "number"
+        },
+        "lock_timeout_secs": {
+          "default": 0.0,
+          "description": "Deprecated internal field. Runtime auto-pathlock wait timeout is fixed at 0.0 seconds.",
+          "title": "Lock Timeout Secs",
+          "type": "number"
+        },
+        "postgres_dsn_env": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Environment variable containing the PostgreSQL connection string.",
+          "title": "Postgres Dsn Env"
+        },
+        "provider": {
+          "default": "filesystem",
+          "description": "PathLock provider: 'filesystem' | 'memory' | 'sqlite' | 'postgres' | 'cache'",
+          "title": "Provider",
+          "type": "string"
+        },
+        "sqlite_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Absolute local SQLite lock database file shared by all participating processes. Defaults to '{storage.workspace}/_system/pathlock/pathlock.db' when not set.",
+          "title": "Sqlite Path"
+        }
+      },
+      "title": "AGFSPathLockConfig",
+      "type": "object"
+    },
+    "APIKeyHashingConfig": {
+      "description": "API key hashing configuration.\n\nControls whether API keys are hashed using Argon2id before storage.\nWhen disabled (default), API keys are stored in plaintext within\nAES-GCM encrypted files, allowing admin users to retrieve full keys.\nWhen enabled, API keys are hashed with Argon2id (one-way),\nproviding maximum security but preventing key recovery.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Whether API key Argon2id hashing is enabled. Default: false - rely on file-level AES encryption for protection.",
+          "title": "Enabled",
+          "type": "boolean"
+        }
+      },
+      "title": "APIKeyHashingConfig",
+      "type": "object"
+    },
+    "AgentEvolutionConfig": {
+      "description": "Agent Evolution switch shared by cluster and account configuration.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        }
+      },
+      "title": "AgentEvolutionConfig",
+      "type": "object"
+    },
+    "AnydocConfig": {
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "max_content_length": {
+          "default": 100000,
+          "title": "Max Content Length",
+          "type": "integer"
+        },
+        "max_section_chars": {
+          "default": 2000,
+          "title": "Max Section Chars",
+          "type": "integer"
+        },
+        "max_section_size": {
+          "default": 2048,
+          "title": "Max Section Size",
+          "type": "integer"
+        },
+        "max_table_rows": {
+          "default": 1000,
+          "title": "Max Table Rows",
+          "type": "integer"
+        },
+        "section_size_flexibility": {
+          "default": 0.3,
+          "title": "Section Size Flexibility",
+          "type": "number"
+        }
+      },
+      "title": "AnydocConfig",
+      "type": "object"
+    },
+    "AudioConfig": {
+      "properties": {
+        "enable_transcription": {
+          "default": true,
+          "title": "Enable Transcription",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "extract_metadata": {
+          "default": true,
+          "title": "Extract Metadata",
+          "type": "boolean"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Language"
+        },
+        "max_content_length": {
+          "default": 100000,
+          "title": "Max Content Length",
+          "type": "integer"
+        },
+        "max_section_chars": {
+          "default": 2000,
+          "title": "Max Section Chars",
+          "type": "integer"
+        },
+        "max_section_size": {
+          "default": 2048,
+          "title": "Max Section Size",
+          "type": "integer"
+        },
+        "section_size_flexibility": {
+          "default": 0.3,
+          "title": "Section Size Flexibility",
+          "type": "number"
+        },
+        "transcription_model": {
+          "default": "whisper-large-v3",
+          "title": "Transcription Model",
+          "type": "string"
+        }
+      },
+      "title": "AudioConfig",
+      "type": "object"
+    },
+    "CacheConfig": {
+      "additionalProperties": false,
+      "description": "Named cache runtime configuration shared by RAGFS modules.",
+      "properties": {
+        "instances": {
+          "additionalProperties": {
+            "$ref": "#/$defs/CacheInstanceConfig"
+          },
+          "description": "Named cache runtime provider configurations",
+          "title": "Instances",
+          "type": "object"
+        }
+      },
+      "required": [
+        "instances"
+      ],
+      "title": "CacheConfig",
+      "type": "object"
+    },
+    "CacheInstanceConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for one named cache runtime provider.",
+      "properties": {
+        "params": {
+          "additionalProperties": true,
+          "description": "Provider-owned configuration parameters",
+          "title": "Params",
+          "type": "object"
+        },
+        "provider": {
+          "description": "Cache Provider name",
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider"
+      ],
+      "title": "CacheInstanceConfig",
+      "type": "object"
+    },
+    "ClientRules": {
+      "additionalProperties": false,
+      "description": "Changes to the packaged ``client-rules.json``, applied when the gateway starts.",
+      "properties": {
+        "auxiliary_patterns": {
+          "$ref": "#/$defs/RuleChanges"
+        },
+        "noise_patterns": {
+          "$ref": "#/$defs/RuleChanges"
+        },
+        "noise_tags": {
+          "$ref": "#/$defs/RuleChanges"
+        },
+        "plugin_tags": {
+          "$ref": "#/$defs/RuleChanges"
+        }
+      },
+      "title": "ClientRules",
+      "type": "object"
+    },
+    "CodeConfig": {
+      "properties": {
+        "azure_devops_domains": {
+          "default": null,
+          "items": {},
+          "title": "Azure Devops Domains",
+          "type": "array"
+        },
+        "code_hosting_domains": {
+          "default": null,
+          "items": {},
+          "title": "Code Hosting Domains",
+          "type": "array"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "extract_classes": {
+          "default": true,
+          "title": "Extract Classes",
+          "type": "boolean"
+        },
+        "extract_functions": {
+          "default": true,
+          "title": "Extract Functions",
+          "type": "boolean"
+        },
+        "extract_imports": {
+          "default": true,
+          "title": "Extract Imports",
+          "type": "boolean"
+        },
+        "github_domains": {
+          "default": null,
+          "items": {},
+          "title": "Github Domains",
+          "type": "array"
+        },
+        "github_raw_domain": {
+          "default": "raw.githubusercontent.com",
+          "title": "Github Raw Domain",
+          "type": "string"
+        },
+        "gitlab_domains": {
+          "default": null,
+          "items": {},
+          "title": "Gitlab Domains",
+          "type": "array"
+        },
+        "include_comments": {
+          "default": true,
+          "title": "Include Comments",
+          "type": "boolean"
+        },
+        "language_hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Language Hint"
+        },
+        "max_content_length": {
+          "default": 100000,
+          "title": "Max Content Length",
+          "type": "integer"
+        },
+        "max_line_length": {
+          "default": 1000,
+          "title": "Max Line Length",
+          "type": "integer"
+        },
+        "max_section_chars": {
+          "default": 2000,
+          "title": "Max Section Chars",
+          "type": "integer"
+        },
+        "max_section_size": {
+          "default": 2048,
+          "title": "Max Section Size",
+          "type": "integer"
+        },
+        "max_token_limit": {
+          "default": 50000,
+          "title": "Max Token Limit",
+          "type": "integer"
+        },
+        "section_size_flexibility": {
+          "default": 0.3,
+          "title": "Section Size Flexibility",
+          "type": "number"
+        },
+        "truncation_strategy": {
+          "default": "head",
+          "title": "Truncation Strategy",
+          "type": "string"
+        },
+        "warn_on_truncation": {
+          "default": true,
+          "title": "Warn On Truncation",
+          "type": "boolean"
+        }
+      },
+      "title": "CodeConfig",
+      "type": "object"
+    },
+    "CommitPolicy": {
+      "description": "When a replayed session is committed (which triggers OV memory extraction).",
+      "properties": {
+        "commit_idle_seconds": {
+          "default": 5.0,
+          "description": "In watch mode, commit a session after it has been idle this long.",
+          "exclusiveMinimum": 0,
+          "title": "Commit Idle Seconds",
+          "type": "number"
+        },
+        "commit_token_threshold": {
+          "default": 6000,
+          "description": "Commit a session once its pending (un-archived) token count reaches this.",
+          "exclusiveMinimum": 0,
+          "title": "Commit Token Threshold",
+          "type": "integer"
+        },
+        "keep_recent_count": {
+          "default": 0,
+          "description": "WM v2 sliding window: messages to retain live after a commit (0 = archive all).",
+          "minimum": 0,
+          "title": "Keep Recent Count",
+          "type": "integer"
+        }
+      },
+      "title": "CommitPolicy",
+      "type": "object"
+    },
+    "CompileApiConfig": {
+      "description": "Configuration for the external Compile task API.",
+      "properties": {
+        "base_url": {
+          "default": "",
+          "title": "Base Url",
+          "type": "string"
+        },
+        "gateway_token": {
+          "default": "",
+          "title": "Gateway Token",
+          "type": "string"
+        },
+        "http_timeout_seconds": {
+          "default": 10.0,
+          "title": "Http Timeout Seconds",
+          "type": "number"
+        },
+        "poll_interval_ms": {
+          "default": 30000,
+          "title": "Poll Interval Ms",
+          "type": "integer"
+        },
+        "scheduler_backend": {
+          "default": "redis",
+          "enum": [
+            "redis",
+            "sqlite"
+          ],
+          "title": "Scheduler Backend",
+          "type": "string"
+        },
+        "scheduler_enabled": {
+          "default": false,
+          "title": "Scheduler Enabled",
+          "type": "boolean"
+        }
+      },
+      "title": "CompileApiConfig",
+      "type": "object"
+    },
+    "CompileStoreConfig": {
+      "description": "Persistent Compile configuration and run history backend.",
+      "properties": {
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "provider": {
+          "default": "file",
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "title": "CompileStoreConfig",
+      "type": "object"
+    },
+    "ConnectorConfig": {
+      "description": "Configuration for external Connector service.",
+      "properties": {
+        "allowed_add_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Add Types",
+          "type": "array"
+        },
+        "auth": {
+          "default": "",
+          "title": "Auth",
+          "type": "string"
+        },
+        "connector": {
+          "default": "",
+          "title": "Connector",
+          "type": "string"
+        },
+        "enable": {
+          "default": false,
+          "title": "Enable",
+          "type": "boolean"
+        },
+        "poll_interval_ms": {
+          "default": 5000,
+          "title": "Poll Interval Ms",
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "default": 3600,
+          "title": "Timeout Seconds",
+          "type": "integer"
+        },
+        "tracker": {
+          "default": "",
+          "title": "Tracker",
+          "type": "string"
+        }
+      },
+      "title": "ConnectorConfig",
+      "type": "object"
+    },
+    "CuVSConfig": {
+      "description": "Configuration for GPU dense-vector search through NVIDIA cuVS.",
+      "properties": {
+        "algorithm": {
+          "default": "brute_force",
+          "description": "cuVS index algorithm. Start with brute_force for functional validation; use cagra for approximate search at larger scale.",
+          "enum": [
+            "brute_force",
+            "cagra"
+          ],
+          "title": "Algorithm",
+          "type": "string"
+        },
+        "auto_background_rebuild": {
+          "default": false,
+          "description": "Build dirty auto-cuVS snapshots in a coalescing background worker. Queries use the native index until the new GPU snapshot is committed.",
+          "title": "Auto Background Rebuild",
+          "type": "boolean"
+        },
+        "auto_enable": {
+          "default": false,
+          "description": "When the VectorDB backend is 'local', automatically use cuVS dense search only when a visible GPU has enough free memory. The default is disabled.",
+          "title": "Auto Enable",
+          "type": "boolean"
+        },
+        "auto_filter_native_threshold": {
+          "default": 2000,
+          "description": "In cuVS auto mode, route filtered queries with at most this many eligible vectors to the native index. Set to zero to disable latency-aware filter routing.",
+          "minimum": 0,
+          "title": "Auto Filter Native Threshold",
+          "type": "integer"
+        },
+        "auto_memory_reserve_mb": {
+          "default": 1024,
+          "description": "Free GPU memory kept outside the cuVS auto-admission budget, in MiB.",
+          "minimum": 0,
+          "title": "Auto Memory Reserve Mb",
+          "type": "integer"
+        },
+        "auto_memory_safety_factor": {
+          "default": 2.0,
+          "description": "Multiplier applied to the estimated cuVS vector, graph, build, and filter memory before auto-enabling GPU search.",
+          "minimum": 1.0,
+          "title": "Auto Memory Safety Factor",
+          "type": "number"
+        },
+        "auto_path_filter_native_threshold": {
+          "default": 200,
+          "description": "In cuVS auto mode, use this lower native-routing threshold for path filters, whose native Trie/bitmap construction cost can dominate wider subtree queries. Set to zero to keep all path filters on cuVS.",
+          "minimum": 0,
+          "title": "Auto Path Filter Native Threshold",
+          "type": "integer"
+        },
+        "auto_rebuild_debounce_ms": {
+          "default": 500,
+          "description": "Quiet period used to coalesce consecutive mutations before an auto-cuVS background rebuild.",
+          "minimum": 0,
+          "title": "Auto Rebuild Debounce Ms",
+          "type": "integer"
+        },
+        "build_params": {
+          "additionalProperties": true,
+          "description": "Additional keyword arguments passed to cuVS CAGRA IndexParams.",
+          "title": "Build Params",
+          "type": "object"
+        },
+        "dtype": {
+          "default": "float32",
+          "description": "GPU dataset and query dtype. float16 is an opt-in direct cast and must be benchmarked for recall; it does not change native CPU quantization.",
+          "enum": [
+            "float32",
+            "float16"
+          ],
+          "title": "Dtype",
+          "type": "string"
+        },
+        "fallback_to_native": {
+          "default": true,
+          "description": "Use OpenViking's native local index for sparse/hybrid search or other operations outside cuVS dense top-k.",
+          "title": "Fallback To Native",
+          "type": "boolean"
+        },
+        "filter_cache_size": {
+          "default": 16,
+          "description": "Maximum number of repeated scalar-filter bitsets retained on the GPU. Set to zero to disable caching.",
+          "minimum": 0,
+          "title": "Filter Cache Size",
+          "type": "integer"
+        },
+        "max_concurrent_gpu_searches": {
+          "default": 1,
+          "description": "Maximum in-flight cuVS GPU search calls per index. Host-side filter and snapshot work remains concurrent; increase only after hardware-specific tuning.",
+          "minimum": 1,
+          "title": "Max Concurrent Gpu Searches",
+          "type": "integer"
+        },
+        "micro_batching_enabled": {
+          "default": false,
+          "description": "Coalesce compatible concurrent cuVS dense queries into one matrix-search call. This OpenViking scheduler is opt-in and distinct from cuVS Dynamic Batching.",
+          "title": "Micro Batching Enabled",
+          "type": "boolean"
+        },
+        "micro_batching_max_batch_size": {
+          "default": 8,
+          "description": "Maximum compatible queries submitted in one cuVS search call.",
+          "maximum": 8,
+          "minimum": 1,
+          "title": "Micro Batching Max Batch Size",
+          "type": "integer"
+        },
+        "micro_batching_max_wait_ms": {
+          "default": 1.0,
+          "description": "Maximum collection window for a compatible cuVS micro-batch, in milliseconds. Zero performs opportunistic batching without an intentional wait.",
+          "maximum": 100.0,
+          "minimum": 0.0,
+          "title": "Micro Batching Max Wait Ms",
+          "type": "number"
+        },
+        "search_params": {
+          "additionalProperties": true,
+          "description": "Additional keyword arguments passed to cuVS CAGRA SearchParams.",
+          "title": "Search Params",
+          "type": "object"
+        }
+      },
+      "title": "CuVSConfig",
+      "type": "object"
+    },
+    "DirectoryConfig": {
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "max_concurrent": {
+          "default": 4,
+          "title": "Max Concurrent",
+          "type": "integer"
+        },
+        "max_content_length": {
+          "default": 100000,
+          "title": "Max Content Length",
+          "type": "integer"
+        },
+        "max_depth": {
+          "default": 10,
+          "title": "Max Depth",
+          "type": "integer"
+        },
+        "max_files": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Files"
+        },
+        "max_section_chars": {
+          "default": 2000,
+          "title": "Max Section Chars",
+          "type": "integer"
+        },
+        "max_section_size": {
+          "default": 2048,
+          "title": "Max Section Size",
+          "type": "integer"
+        },
+        "preserve_structure": {
+          "default": true,
+          "title": "Preserve Structure",
+          "type": "boolean"
+        },
+        "section_size_flexibility": {
+          "default": 0.3,
+          "title": "Section Size Flexibility",
+          "type": "number"
+        }
+      },
+      "title": "DirectoryConfig",
+      "type": "object"
+    },
+    "DirectoryMarkerMode": {
+      "description": "How S3 directory markers should be persisted.",
+      "enum": [
+        "none",
+        "empty",
+        "nonempty"
+      ],
+      "title": "DirectoryMarkerMode",
+      "type": "string"
+    },
+    "EmbeddedGatewayConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "client_rules": {
+          "$ref": "#/$defs/ClientRules"
+        },
+        "default_profile": {
+          "$ref": "#/$defs/Policy"
+        },
+        "default_upstreams": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Upstream"
+          },
+          "title": "Default Upstreams",
+          "type": "object"
+        },
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "health_interval_seconds": {
+          "default": 60,
+          "minimum": 1,
+          "title": "Health Interval Seconds",
+          "type": "number"
+        },
+        "log_retention_days": {
+          "default": 30,
+          "minimum": 1,
+          "title": "Log Retention Days",
+          "type": "integer"
+        },
+        "management_api": {
+          "default": true,
+          "title": "Management Api",
+          "type": "boolean"
+        },
+        "management_key": {
+          "default": "",
+          "title": "Management Key",
+          "type": "string"
+        },
+        "max_body_bytes": {
+          "default": 268435456,
+          "minimum": 1024,
+          "title": "Max Body Bytes",
+          "type": "integer"
+        },
+        "max_inflight_requests": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Max Inflight Requests",
+          "type": "integer"
+        },
+        "mcp_file_links": {
+          "default": "proxy",
+          "enum": [
+            "proxy",
+            "direct"
+          ],
+          "title": "Mcp File Links",
+          "type": "string"
+        },
+        "min_server_version": {
+          "default": "0.4.16",
+          "title": "Min Server Version",
+          "type": "string"
+        },
+        "openviking_auto_commit": {
+          "default": false,
+          "title": "Openviking Auto Commit",
+          "type": "boolean"
+        },
+        "openviking_breaker_failures": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Openviking Breaker Failures",
+          "type": "integer"
+        },
+        "openviking_breaker_seconds": {
+          "default": 30,
+          "exclusiveMinimum": 0,
+          "title": "Openviking Breaker Seconds",
+          "type": "number"
+        },
+        "openviking_budget_seconds": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Openviking Budget Seconds",
+          "type": "number"
+        },
+        "openviking_keys": {
+          "default": false,
+          "title": "Openviking Keys",
+          "type": "boolean"
+        },
+        "prepare_timeout_seconds": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Prepare Timeout Seconds",
+          "type": "number"
+        },
+        "public_url": {
+          "default": "",
+          "title": "Public Url",
+          "type": "string"
+        },
+        "request_log_backup_count": {
+          "default": 168,
+          "minimum": 0,
+          "title": "Request Log Backup Count",
+          "type": "integer"
+        },
+        "request_log_limit": {
+          "default": 10000,
+          "minimum": 1,
+          "title": "Request Log Limit",
+          "type": "integer"
+        },
+        "request_log_path": {
+          "default": "",
+          "title": "Request Log Path",
+          "type": "string"
+        },
+        "request_log_rotation_interval_hours": {
+          "default": 1,
+          "exclusiveMinimum": 0,
+          "title": "Request Log Rotation Interval Hours",
+          "type": "integer"
+        },
+        "request_log_sink": {
+          "default": "store",
+          "enum": [
+            "store",
+            "stdout",
+            "file"
+          ],
+          "title": "Request Log Sink",
+          "type": "string"
+        },
+        "response_ttl_seconds": {
+          "default": 2592000,
+          "minimum": 60,
+          "title": "Response Ttl Seconds",
+          "type": "integer"
+        },
+        "session_ttl_seconds": {
+          "default": 86400,
+          "minimum": 3600,
+          "title": "Session Ttl Seconds",
+          "type": "integer"
+        },
+        "snapshot_interval_seconds": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Snapshot Interval Seconds",
+          "type": "number"
+        },
+        "storage": {
+          "$ref": "#/$defs/openviking_gateway__config__StorageConfig"
+        },
+        "storage_path": {
+          "default": "~/.openviking/gateway",
+          "title": "Storage Path",
+          "type": "string"
+        },
+        "summary_timeout_seconds": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Summary Timeout Seconds",
+          "type": "number"
+        },
+        "tenancy": {
+          "default": "account",
+          "enum": [
+            "account",
+            "key"
+          ],
+          "title": "Tenancy",
+          "type": "string"
+        },
+        "trusted_host_headers": {
+          "default": false,
+          "title": "Trusted Host Headers",
+          "type": "boolean"
+        },
+        "upstream_timeout_seconds": {
+          "default": 600,
+          "exclusiveMinimum": 0,
+          "title": "Upstream Timeout Seconds",
+          "type": "number"
+        }
+      },
+      "title": "EmbeddedGatewayConfig",
+      "type": "object"
+    },
+    "EmbeddingCircuitBreakerConfig": {
+      "properties": {
+        "failure_threshold": {
+          "default": 5,
+          "description": "Consecutive failures required to open the embedding circuit breaker",
+          "minimum": 1,
+          "title": "Failure Threshold",
+          "type": "integer"
+        },
+        "max_reset_timeout": {
+          "default": 600.0,
+          "description": "Maximum circuit breaker reset timeout in seconds",
+          "exclusiveMinimum": 0,
+          "title": "Max Reset Timeout",
+          "type": "number"
+        },
+        "reset_timeout": {
+          "default": 60.0,
+          "description": "Base circuit breaker reset timeout in seconds",
+          "exclusiveMinimum": 0,
+          "title": "Reset Timeout",
+          "type": "number"
+        }
+      },
+      "title": "EmbeddingCircuitBreakerConfig",
+      "type": "object"
+    },
+    "EmbeddingConfig": {
+      "description": "Embedding configuration, supports OpenAI, VolcEngine, VikingDB, Jina, Gemini, Voyage, or LiteLLM APIs.\n\nStructure:\n- dense: Configuration for dense embedder\n- sparse: Configuration for sparse embedder\n- hybrid: Configuration for hybrid embedder (single model returning both)\n\nEnvironment variables are mapped to these configurations.",
+      "properties": {
+        "allow_metadata_override": {
+          "default": false,
+          "description": "When true, allow starting up against an existing collection whose embedding metadata (provider/model) differs from the current config, as long as dimension is unchanged. The collection metadata will be rewritten to the new config and a warning will be logged. Useful when migrating an existing index to a new model deployment (e.g. switching ARK endpoint id) while keeping previously indexed vectors. Note: vector semantics may drift if the underlying model actually changed; only enable when you understand the implication.",
+          "title": "Allow Metadata Override",
+          "type": "boolean"
+        },
+        "circuit_breaker": {
+          "$ref": "#/$defs/EmbeddingCircuitBreakerConfig"
+        },
+        "dense": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmbeddingModelConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "hybrid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmbeddingModelConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max_concurrent": {
+          "default": 10,
+          "description": "Maximum concurrent document embedding requests; retrieval queries bypass this limit",
+          "minimum": 1,
+          "title": "Max Concurrent",
+          "type": "integer"
+        },
+        "max_input_tokens": {
+          "default": 4096,
+          "description": "Maximum estimated tokens sent to embeddings when raw text fallback is used",
+          "minimum": 100,
+          "title": "Max Input Tokens",
+          "type": "integer"
+        },
+        "max_retries": {
+          "default": 3,
+          "description": "Maximum retry attempts for embedding provider calls (0 disables retry)",
+          "title": "Max Retries",
+          "type": "integer"
+        },
+        "sparse": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmbeddingModelConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text_source": {
+          "default": "content_only",
+          "description": "Text source for file vectorization: summary_first|content_only",
+          "title": "Text Source",
+          "type": "string"
+        }
+      },
+      "title": "EmbeddingConfig",
+      "type": "object"
+    },
+    "EmbeddingCredential": {
+      "description": "Single embedding credential configuration for multi-credential failover.",
+      "properties": {
+        "ak": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Access Key ID for VikingDB API",
+          "title": "Ak"
+        },
+        "api_base": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API base URL",
+          "title": "Api Base"
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API key",
+          "title": "Api Key"
+        },
+        "api_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API version",
+          "title": "Api Version"
+        },
+        "cost_bearer": {
+          "anyOf": [
+            {
+              "enum": [
+                "ov",
+                "customer",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Billing owner supplied by the credential provisioner",
+          "title": "Cost Bearer"
+        },
+        "extra_headers": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Extra HTTP headers",
+          "title": "Extra Headers"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Host for VikingDB API",
+          "title": "Host"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Unique identifier for this credential",
+          "title": "Id"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model name (or endpoint id) for this credential. Overrides the parent EmbeddingModelConfig.model when set, allowing each credential to point to a different deployment / endpoint.",
+          "title": "Model"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Provider type",
+          "title": "Provider"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Region for VikingDB API",
+          "title": "Region"
+        },
+        "session_token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "STS token for VikingDB API",
+          "title": "Session Token"
+        },
+        "sk": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Access Key Secret for VikingDB API",
+          "title": "Sk"
+        }
+      },
+      "title": "EmbeddingCredential",
+      "type": "object"
+    },
+    "EmbeddingModelConfig": {
+      "description": "Configuration for a specific embedding model",
+      "properties": {
+        "ak": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Access Key ID for VikingDB API",
+          "title": "Ak"
+        },
+        "api_base": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API base URL",
+          "title": "Api Base"
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API key",
+          "title": "Api Key"
+        },
+        "api_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API version for Azure OpenAI (e.g., '2025-01-01-preview').",
+          "title": "Api Version"
+        },
+        "backend": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "volcengine",
+          "description": "Backend type (Deprecated, use 'provider' instead): 'openai', 'volcengine', 'vikingdb', 'voyage', 'local'",
+          "title": "Backend"
+        },
+        "batch_size": {
+          "default": 32,
+          "description": "Batch size for embedding generation",
+          "title": "Batch Size",
+          "type": "integer"
+        },
+        "cache_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Local model cache directory for provider='local'.",
+          "title": "Cache Dir"
+        },
+        "credentials": {
+          "description": "Ordered list of credentials for failover. Call order matches array index (0 is highest priority).",
+          "items": {
+            "$ref": "#/$defs/EmbeddingCredential"
+          },
+          "title": "Credentials",
+          "type": "array"
+        },
+        "dimension": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Embedding dimension",
+          "title": "Dimension"
+        },
+        "document_param": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Parameter value for document-side embeddings when calling embed(is_query=False). For OpenAI-compatible models, this maps to 'input_type' (e.g., 'passage', 'document'). For Jina models, this maps to 'task' (e.g., 'retrieval.passage'). Setting this or query_param activates non-symmetric mode. Leave both unset for symmetric models.",
+          "title": "Document Param"
+        },
+        "enable_fusion": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Enable multimodal fusion for DashScope provider (multimodal models only).",
+          "title": "Enable Fusion"
+        },
+        "encoding_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "float",
+                "base64"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Wire format for embedding values. Applies to OpenAI / Azure providers. Leave unset to use the OpenAI Python SDK default (currently 'base64', which is bandwidth-efficient and decoded client-side). Set to 'float' to send/receive plain JSON arrays. This is the recommended workaround when the upstream gateway cannot serialize base64 responses correctly.",
+          "title": "Encoding Format"
+        },
+        "extra_body": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Extra JSON body fields merged into every embeddings request. Applies to OpenAI / Azure providers. Useful for OpenAI-compatible gateways that accept vendor-specific fields, e.g. OpenRouter provider routing {'provider': {'sort': 'latency'}}. Explicit query_param/document_param keys take precedence on conflict.",
+          "title": "Extra Body"
+        },
+        "extra_headers": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Extra HTTP headers for API requests. Passed as default_headers to the OpenAI client. Useful for OpenRouter (e.g., {'HTTP-Referer': '...', 'X-Title': '...'}) or other OpenAI-compatible providers that require custom headers.",
+          "title": "Extra Headers"
+        },
+        "failback_request_count": {
+          "default": 50,
+          "description": "Number of backup requests after which to attempt failback",
+          "title": "Failback Request Count",
+          "type": "integer"
+        },
+        "failback_timeout_seconds": {
+          "default": 600.0,
+          "description": "Time in seconds after which to attempt failback to primary",
+          "title": "Failback Timeout Seconds",
+          "type": "number"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Host for VikingDB API",
+          "title": "Host"
+        },
+        "input": {
+          "default": "multimodal",
+          "description": "Input type: 'text' or 'multimodal'",
+          "title": "Input",
+          "type": "string"
+        },
+        "max_video_frames": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Maximum video frames for DashScope multimodal models (multimodal models only).",
+          "title": "Max Video Frames"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model name",
+          "title": "Model"
+        },
+        "model_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Explicit local GGUF model path for provider='local'.",
+          "title": "Model Path"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "volcengine",
+          "description": "Provider type: 'openai', 'volcengine', 'vikingdb', 'jina', 'ollama', 'gemini', 'voyage', 'dashscope', 'minimax', 'cohere', 'litellm', 'local'. For OpenRouter or other OpenAI-compatible providers, use 'litellm' with api_base and api_key, or 'openai' with api_base and extra_headers.",
+          "title": "Provider"
+        },
+        "query_param": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Parameter value for query-side embeddings when calling embed(is_query=True). For OpenAI-compatible models, this maps to 'input_type' (e.g., 'query', 'search_query'). For Jina models, this maps to 'task' (e.g., 'retrieval.query'). Setting this or document_param activates non-symmetric mode. Leave both unset for symmetric models.",
+          "title": "Query Param"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Region for VikingDB API",
+          "title": "Region"
+        },
+        "res_level": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Resolution level for DashScope multimodal models (multimodal models only).",
+          "title": "Res Level"
+        },
+        "session_token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "STS token for VikingDB API",
+          "title": "Session Token"
+        },
+        "sk": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Access Key Secretfor VikingDB API",
+          "title": "Sk"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model version",
+          "title": "Version"
+        }
+      },
+      "title": "EmbeddingModelConfig",
+      "type": "object"
+    },
+    "EncryptionConfig": {
+      "description": "Configuration for encryption module.\n\nProvides configuration for multi-tenant encryption functionality including:\n- Envelope encryption with AES-256-GCM\n- Multiple key providers (Local File, Vault, Volcengine KMS)\n- API Key hashing with Argon2id\n\nExample configurations:\n    # Local file provider\n    {\n        \"enabled\": true,\n        \"provider\": \"local\",\n        \"local\": {\n            \"key_file\": \"~/.openviking/master.key\"\n        }\n    }\n\n    # Vault provider\n    {\n        \"enabled\": true,\n        \"provider\": \"vault\",\n        \"vault\": {\n            \"address\": \"https://vault.example.com:8200\",\n            \"token\": \"vault-token-xxx\",\n            \"mount_point\": \"transit\",\n            \"key_name\": \"openviking-root\"\n        }\n    }",
+      "properties": {
+        "api_key_hashing": {
+          "$ref": "#/$defs/APIKeyHashingConfig",
+          "description": "API key hashing configuration. Controls whether API keys are hashed using Argon2id before storage."
+        },
+        "enabled": {
+          "default": false,
+          "description": "Whether encryption is enabled",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "local": {
+          "$ref": "#/$defs/LocalEncryptionProviderConfig",
+          "description": "Local provider configuration"
+        },
+        "params": {
+          "additionalProperties": true,
+          "description": "Additional encryption-specific parameters",
+          "title": "Params",
+          "type": "object"
+        },
+        "provider": {
+          "default": "local",
+          "description": "Key provider type: 'local', 'vault', 'volcengine_kms'",
+          "title": "Provider",
+          "type": "string"
+        },
+        "vault": {
+          "$ref": "#/$defs/VaultEncryptionProviderConfig",
+          "description": "Vault provider configuration"
+        },
+        "volcengine_kms": {
+          "$ref": "#/$defs/VolcengineKMSEncryptionProviderConfig",
+          "description": "Volcengine KMS provider configuration"
+        }
+      },
+      "title": "EncryptionConfig",
+      "type": "object"
+    },
+    "ExpiryCacheConfig": {
+      "additionalProperties": false,
+      "description": "Select the named CacheRuntime used by distributed expiry scheduling.",
+      "properties": {
+        "instance": {
+          "minLength": 1,
+          "title": "Instance",
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance"
+      ],
+      "title": "ExpiryCacheConfig",
+      "type": "object"
+    },
+    "ExpiryConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "cache": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExpiryCacheConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "callback_poll_seconds": {
+          "default": 0.5,
+          "exclusiveMinimum": 0,
+          "title": "Callback Poll Seconds",
+          "type": "number"
+        },
+        "cleanup_batch_size": {
+          "default": 128,
+          "maximum": 4096,
+          "minimum": 1,
+          "title": "Cleanup Batch Size",
+          "type": "integer"
+        },
+        "max_inflight_requests": {
+          "default": 128,
+          "minimum": 1,
+          "title": "Max Inflight Requests",
+          "type": "integer"
+        },
+        "owner_renew_interval_seconds": {
+          "const": 20,
+          "default": 20,
+          "title": "Owner Renew Interval Seconds",
+          "type": "integer"
+        },
+        "owner_ttl_seconds": {
+          "const": 120,
+          "default": 120,
+          "title": "Owner Ttl Seconds",
+          "type": "integer"
+        },
+        "precision_seconds": {
+          "const": 60,
+          "default": 60,
+          "title": "Precision Seconds",
+          "type": "integer"
+        },
+        "processing_timeout_seconds": {
+          "default": 120,
+          "minimum": 1,
+          "title": "Processing Timeout Seconds",
+          "type": "integer"
+        },
+        "publisher_separate_process": {
+          "default": true,
+          "title": "Publisher Separate Process",
+          "type": "boolean"
+        },
+        "registry_page_size": {
+          "default": 128,
+          "maximum": 4096,
+          "minimum": 1,
+          "title": "Registry Page Size",
+          "type": "integer"
+        },
+        "request_budget_seconds": {
+          "default": 5.0,
+          "exclusiveMinimum": 0,
+          "title": "Request Budget Seconds",
+          "type": "number"
+        },
+        "scan_batch_size": {
+          "default": 128,
+          "maximum": 4096,
+          "minimum": 1,
+          "title": "Scan Batch Size",
+          "type": "integer"
+        },
+        "service_name": {
+          "default": "",
+          "title": "Service Name",
+          "type": "string"
+        },
+        "session_consumer_concurrency": {
+          "default": 8,
+          "minimum": 1,
+          "title": "Session Consumer Concurrency",
+          "type": "integer"
+        },
+        "shard_count": {
+          "default": 128,
+          "maximum": 512,
+          "minimum": 1,
+          "title": "Shard Count",
+          "type": "integer"
+        },
+        "shutdown_timeout_seconds": {
+          "default": 30.0,
+          "exclusiveMinimum": 0,
+          "title": "Shutdown Timeout Seconds",
+          "type": "number"
+        },
+        "sqlite": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExpirySQLiteConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "ExpiryConfig",
+      "type": "object"
+    },
+    "ExpirySQLiteConfig": {
+      "additionalProperties": false,
+      "description": "Configure local durable expiry scheduling shared by host processes.",
+      "properties": {
+        "busy_timeout_ms": {
+          "default": 5000,
+          "exclusiveMinimum": 0,
+          "title": "Busy Timeout Ms",
+          "type": "integer"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        }
+      },
+      "title": "ExpirySQLiteConfig",
+      "type": "object"
+    },
+    "FeishuConfig": {
+      "properties": {
+        "app_id": {
+          "default": "",
+          "title": "App Id",
+          "type": "string"
+        },
+        "app_secret": {
+          "default": "",
+          "title": "App Secret",
+          "type": "string"
+        },
+        "domain": {
+          "default": "https://open.feishu.cn",
+          "title": "Domain",
+          "type": "string"
+        },
+        "download_images": {
+          "default": true,
+          "title": "Download Images",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "max_content_length": {
+          "default": 100000,
+          "title": "Max Content Length",
+          "type": "integer"
+        },
+        "max_records_per_table": {
+          "default": 1000,
+          "title": "Max Records Per Table",
+          "type": "integer"
+        },
+        "max_rows_per_sheet": {
+          "default": 1000,
+          "title": "Max Rows Per Sheet",
+          "type": "integer"
+        },
+        "max_section_chars": {
+          "default": 2000,
+          "title": "Max Section Chars",
+          "type": "integer"
+        },
+        "max_section_size": {
+          "default": 2048,
+          "title": "Max Section Size",
+          "type": "integer"
+        },
+        "oauth_base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oauth Base Url"
+        },
+        "request_timeout": {
+          "default": 30.0,
+          "title": "Request Timeout",
+          "type": "number"
+        },
+        "section_size_flexibility": {
+          "default": 0.3,
+          "title": "Section Size Flexibility",
+          "type": "number"
+        }
+      },
+      "title": "FeishuConfig",
+      "type": "object"
+    },
+    "FilteredKnnOptions": {
+      "additionalProperties": false,
+      "description": "Validated envelope-v1 request budgets; SQL is never configurable.",
+      "properties": {
+        "eligible_memory_limit": {
+          "default": 67108864,
+          "maximum": 4294967296,
+          "minimum": 1048576,
+          "title": "Eligible Memory Limit",
+          "type": "integer"
+        },
+        "exact_threshold": {
+          "default": 1000,
+          "maximum": 100000,
+          "minimum": 0,
+          "title": "Exact Threshold",
+          "type": "integer"
+        },
+        "max_graph_visits": {
+          "default": 20000,
+          "maximum": 1000000,
+          "minimum": 1,
+          "title": "Max Graph Visits",
+          "type": "integer"
+        },
+        "max_heap_fetches": {
+          "default": 200000,
+          "maximum": 10000000,
+          "minimum": 1,
+          "title": "Max Heap Fetches",
+          "type": "integer"
+        },
+        "mode": {
+          "default": "adaptive",
+          "enum": [
+            "adaptive",
+            "exact"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "recover": {
+          "default": false,
+          "title": "Recover",
+          "type": "boolean"
+        },
+        "search_width": {
+          "default": 100,
+          "maximum": 100000,
+          "minimum": 1,
+          "title": "Search Width",
+          "type": "integer"
+        }
+      },
+      "title": "FilteredKnnOptions",
+      "type": "object"
+    },
+    "GitConfig": {
+      "description": "Git multi-version management configuration.",
+      "properties": {
+        "author_email": {
+          "default": "bot@viking.local",
+          "description": "Default author email used when callers omit author_email.",
+          "title": "Author Email",
+          "type": "string"
+        },
+        "author_name": {
+          "default": "viking-bot",
+          "description": "Default author name used when callers omit author_name.",
+          "title": "Author Name",
+          "type": "string"
+        },
+        "backend": {
+          "default": "local",
+          "description": "Git object backend. 'local' stores objects on the local filesystem; 's3' stores them on a remote S3-compatible bucket. When unset, defaults to the same backend as 'storage.agfs.backend' (a 'memory' storage backend maps to 'local').",
+          "enum": [
+            "local",
+            "s3"
+          ],
+          "title": "Backend",
+          "type": "string"
+        },
+        "default_branch": {
+          "default": "main",
+          "description": "Default branch name for commits when not specified.",
+          "title": "Default Branch",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Enable git-based multi-version management for VikingFS content.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "local": {
+          "$ref": "#/$defs/GitLocalConfig",
+          "description": "Configuration for the 'local' backend."
+        },
+        "s3": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GitS3Config"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Configuration for the 's3' backend. Required when backend='s3'."
+        },
+        "snapshot": {
+          "$ref": "#/$defs/GitSnapshotConfig"
+        }
+      },
+      "title": "GitConfig",
+      "type": "object"
+    },
+    "GitLocalConfig": {
+      "description": "Configuration for the local git object backend.",
+      "properties": {
+        "base_dir": {
+          "default": "",
+          "description": "Filesystem directory holding git objects/refs. When empty, defaults to '{storage.path}/.ovgit'.",
+          "title": "Base Dir",
+          "type": "string"
+        }
+      },
+      "title": "GitLocalConfig",
+      "type": "object"
+    },
+    "GitS3Config": {
+      "description": "Configuration for the S3 git object/ref backend.\n\nFields mirror the Rust ``GitS3ConfigPy`` serde struct so that the rendered\n``[git.s3]`` TOML section is consumed verbatim by the ragfs binding.",
+      "properties": {
+        "access_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "S3 access key ID read directly from config. When empty, the SDK default credentials chain is used.",
+          "title": "Access Key"
+        },
+        "bucket": {
+          "default": "",
+          "description": "S3 bucket name holding git objects/refs.",
+          "title": "Bucket",
+          "type": "string"
+        },
+        "cas_mode": {
+          "const": "native",
+          "default": "native",
+          "description": "Ref CAS mode. 'native' uses S3 conditional writes (If-Match). It is the only supported mode.",
+          "title": "Cas Mode",
+          "type": "string"
+        },
+        "endpoint": {
+          "default": "",
+          "description": "Custom S3 endpoint URL for S3-compatible services like MinIO/LocalStack/TOS. Leave empty for standard AWS S3.",
+          "title": "Endpoint",
+          "type": "string"
+        },
+        "prefix": {
+          "default": ".ovgit",
+          "description": "Key prefix for git storage. All keys are stored under '{prefix}/{account}/...'.",
+          "title": "Prefix",
+          "type": "string"
+        },
+        "region": {
+          "default": "us-east-1",
+          "description": "AWS region where the bucket is located (e.g., us-east-1, cn-beijing).",
+          "title": "Region",
+          "type": "string"
+        },
+        "secret_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "S3 secret access key read directly from config. When empty, the SDK default credentials chain is used.",
+          "title": "Secret Key"
+        },
+        "use_path_style": {
+          "default": true,
+          "description": "true uses path-style addressing (MinIO and some S3-compatible services); false uses virtual-host style (TOS and some S3-compatible services).",
+          "title": "Use Path Style",
+          "type": "boolean"
+        }
+      },
+      "title": "GitS3Config",
+      "type": "object"
+    },
+    "GitSnapshotConfig": {
+      "description": "Snapshot feature configuration.",
+      "properties": {
+        "gc": {
+          "$ref": "#/$defs/GitSnapshotGcConfig"
+        },
+        "log": {
+          "$ref": "#/$defs/GitSnapshotLogConfig"
+        }
+      },
+      "title": "GitSnapshotConfig",
+      "type": "object"
+    },
+    "GitSnapshotGcConfig": {
+      "description": "Background snapshot object reclamation.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "grace_seconds": {
+          "default": 3600,
+          "minimum": 600,
+          "title": "Grace Seconds",
+          "type": "integer"
+        },
+        "scheduler": {
+          "default": "local",
+          "enum": [
+            "local",
+            "expiry"
+          ],
+          "title": "Scheduler",
+          "type": "string"
+        }
+      },
+      "title": "GitSnapshotGcConfig",
+      "type": "object"
+    },
+    "GitSnapshotLogConfig": {
+      "description": "Snapshot path history index config.",
+      "properties": {
+        "mysql": {
+          "$ref": "#/$defs/GitSnapshotLogMySqlConfig"
+        },
+        "postgres": {
+          "$ref": "#/$defs/GitSnapshotLogPostgresConfig"
+        },
+        "provider": {
+          "default": "sqlite",
+          "enum": [
+            "none",
+            "sqlite",
+            "mysql",
+            "postgres"
+          ],
+          "title": "Provider",
+          "type": "string"
+        },
+        "sqlite": {
+          "$ref": "#/$defs/GitSnapshotLogSqliteConfig"
+        }
+      },
+      "title": "GitSnapshotLogConfig",
+      "type": "object"
+    },
+    "GitSnapshotLogMySqlConfig": {
+      "description": "MySQL SnapshotLog provider config.",
+      "properties": {
+        "connect_timeout_ms": {
+          "default": 3000,
+          "minimum": 1,
+          "title": "Connect Timeout Ms",
+          "type": "integer"
+        },
+        "dsn_env": {
+          "default": "OPENVIKING_SNAPSHOT_LOG_DSN",
+          "description": "Environment variable name containing the MySQL DSN.",
+          "title": "Dsn Env",
+          "type": "string"
+        },
+        "max_connections": {
+          "default": 16,
+          "minimum": 1,
+          "title": "Max Connections",
+          "type": "integer"
+        }
+      },
+      "title": "GitSnapshotLogMySqlConfig",
+      "type": "object"
+    },
+    "GitSnapshotLogPostgresConfig": {
+      "description": "PostgreSQL SnapshotLog provider config.",
+      "properties": {
+        "connect_timeout_ms": {
+          "default": 3000,
+          "minimum": 1,
+          "title": "Connect Timeout Ms",
+          "type": "integer"
+        },
+        "dsn_env": {
+          "default": "OPENVIKING_SNAPSHOT_LOG_POSTGRES_DSN",
+          "minLength": 1,
+          "title": "Dsn Env",
+          "type": "string"
+        },
+        "max_connections": {
+          "default": 16,
+          "minimum": 1,
+          "title": "Max Connections",
+          "type": "integer"
+        },
+        "operation_timeout_ms": {
+          "default": 3000,
+          "description": "Deadline for initialization and each complete index operation, in milliseconds.",
+          "maximum": 2147483647,
+          "minimum": 1,
+          "title": "Operation Timeout Ms",
+          "type": "integer"
+        }
+      },
+      "title": "GitSnapshotLogPostgresConfig",
+      "type": "object"
+    },
+    "GitSnapshotLogSqliteConfig": {
+      "description": "SQLite SnapshotLog provider config.",
+      "properties": {
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Absolute SQLite database path for snapshot path history. When omitted, defaults to '{storage.workspace}/_system/snapshot/log/snapshot_log.db'.",
+          "title": "Path"
+        }
+      },
+      "title": "GitSnapshotLogSqliteConfig",
+      "type": "object"
+    },
+    "GlobConfig": {
+      "description": "Configuration for glob engine behavior.",
+      "properties": {
+        "engine": {
+          "default": "fs",
+          "description": "Glob engine mode: 'auto' uses the configured vector backend when it supports path_glob, 'fs' forces local filesystem glob.",
+          "enum": [
+            "auto",
+            "fs"
+          ],
+          "title": "Engine",
+          "type": "string"
+        },
+        "switch_to_remote_threshold": {
+          "default": 100,
+          "description": "Vector record count threshold to switch to VikingDB path_glob; 0 means always use VikingDB when available.",
+          "minimum": 0,
+          "title": "Switch To Remote Threshold",
+          "type": "integer"
+        }
+      },
+      "title": "GlobConfig",
+      "type": "object"
+    },
+    "GrepConfig": {
+      "description": "Configuration for grep engine behavior.",
+      "properties": {
+        "engine": {
+          "default": "auto",
+          "description": "Search engine mode: 'auto' uses available full-text recall at or above the record-count threshold, 'fulltext' skips that threshold, and 'fs' forces filesystem search. Both 'auto' and 'fulltext' fall back to filesystem search when recall is unavailable.",
+          "enum": [
+            "auto",
+            "fs",
+            "fulltext"
+          ],
+          "title": "Engine",
+          "type": "string"
+        },
+        "switch_to_remote_threshold": {
+          "default": 10000,
+          "description": "Record-count threshold under the search URI in 'auto' mode; 0 skips the count check. Ignored in 'fs' and 'fulltext' modes.",
+          "minimum": 0,
+          "title": "Switch To Remote Threshold",
+          "type": "integer"
+        }
+      },
+      "title": "GrepConfig",
+      "type": "object"
+    },
+    "HTMLConfig": {
+      "properties": {
+        "clean_html": {
+          "default": true,
+          "title": "Clean Html",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "extract_metadata": {
+          "default": true,
+          "title": "Extract Metadata",
+          "type": "boolean"
+        },
+        "extract_text_only": {
+          "default": false,
+          "title": "Extract Text Only",
+          "type": "boolean"
+        },
+        "max_content_length": {
+          "default": 100000,
+          "title": "Max Content Length",
+          "type": "integer"
+        },
+        "max_section_chars": {
+          "default": 2000,
+          "title": "Max Section Chars",
+          "type": "integer"
+        },
+        "max_section_size": {
+          "default": 2048,
+          "title": "Max Section Size",
+          "type": "integer"
+        },
+        "preserve_structure": {
+          "default": true,
+          "title": "Preserve Structure",
+          "type": "boolean"
+        },
+        "section_size_flexibility": {
+          "default": 0.3,
+          "title": "Section Size Flexibility",
+          "type": "number"
+        }
+      },
+      "title": "HTMLConfig",
+      "type": "object"
+    },
+    "ImageConfig": {
+      "properties": {
+        "enable_ocr": {
+          "default": false,
+          "title": "Enable Ocr",
+          "type": "boolean"
+        },
+        "enable_vlm": {
+          "default": true,
+          "title": "Enable Vlm",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "large_image_threshold_dimension": {
+          "default": 4096,
+          "title": "Large Image Threshold Dimension",
+          "type": "integer"
+        },
+        "max_content_length": {
+          "default": 100000,
+          "title": "Max Content Length",
+          "type": "integer"
+        },
+        "max_file_size_mb": {
+          "default": 10.0,
+          "title": "Max File Size Mb",
+          "type": "number"
+        },
+        "max_section_chars": {
+          "default": 2000,
+          "title": "Max Section Chars",
+          "type": "integer"
+        },
+        "max_section_size": {
+          "default": 2048,
+          "title": "Max Section Size",
+          "type": "integer"
+        },
+        "max_tile_dimension_px": {
+          "default": 2048,
+          "title": "Max Tile Dimension Px",
+          "type": "integer"
+        },
+        "ocr_lang": {
+          "default": "eng",
+          "title": "Ocr Lang",
+          "type": "string"
+        },
+        "preview_max_dimension": {
+          "default": 2048,
+          "title": "Preview Max Dimension",
+          "type": "integer"
+        },
+        "section_size_flexibility": {
+          "default": 0.3,
+          "title": "Section Size Flexibility",
+          "type": "number"
+        },
+        "tile_overlap_px": {
+          "default": 2,
+          "title": "Tile Overlap Px",
+          "type": "integer"
+        },
+        "vlm_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vlm Model"
+        }
+      },
+      "title": "ImageConfig",
+      "type": "object"
+    },
+    "IngestConfig": {
+      "description": "Top-level ingest configuration (``ingest`` section of ``ov.conf``).",
+      "properties": {
+        "account": {
+          "default": "default",
+          "description": "OV account that owns ingested sessions.",
+          "title": "Account",
+          "type": "string"
+        },
+        "api_key": {
+          "default": "",
+          "description": "API key for the target OV server.",
+          "title": "Api Key",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Master switch for log ingestion.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "harnesses": {
+          "additionalProperties": {
+            "$ref": "#/$defs/IngestHarnessConfig"
+          },
+          "description": "Per-harness configuration, keyed by registry name.",
+          "title": "Harnesses",
+          "type": "object"
+        },
+        "memory_policy": {
+          "additionalProperties": true,
+          "description": "Passthrough memory_policy for replayed sessions (empty => server default).",
+          "title": "Memory Policy",
+          "type": "object"
+        },
+        "server_url": {
+          "default": "",
+          "description": "OV server URL the ingest client targets. Empty => OPENVIKING_URL / localhost.",
+          "title": "Server Url",
+          "type": "string"
+        },
+        "session_id_prefix": {
+          "default": "import",
+          "description": "OV session ids are '{prefix}__{harness}__{native_session_id}'.",
+          "title": "Session Id Prefix",
+          "type": "string"
+        },
+        "state_dir": {
+          "default": "",
+          "description": "Where the read-cursor state DB lives. Empty => ~/.openviking/ingest.",
+          "title": "State Dir",
+          "type": "string"
+        },
+        "user": {
+          "default": "default",
+          "description": "OV user that owns ingested sessions.",
+          "title": "User",
+          "type": "string"
+        }
+      },
+      "title": "IngestConfig",
+      "type": "object"
+    },
+    "IngestHarnessConfig": {
+      "description": "Per-harness ingest settings, keyed by registry name (e.g. ``claude_code``).",
+      "properties": {
+        "commit": {
+          "$ref": "#/$defs/CommitPolicy"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Enable ingesting this harness.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "experimental": {
+          "default": false,
+          "description": "Opt into experimental adapters (e.g. cursor) that may be fragile.",
+          "title": "Experimental",
+          "type": "boolean"
+        },
+        "mode": {
+          "default": "backfill",
+          "description": "off | backfill (one-shot historical) | watch (incremental) | both.",
+          "enum": [
+            "off",
+            "backfill",
+            "watch",
+            "both"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "paths": {
+          "description": "Override the harness's default log discovery roots (file/dir/db paths).",
+          "items": {
+            "type": "string"
+          },
+          "title": "Paths",
+          "type": "array"
+        },
+        "poll_interval_seconds": {
+          "default": 5.0,
+          "description": "Incremental poll cadence for this harness (watch mode).",
+          "exclusiveMinimum": 0,
+          "title": "Poll Interval Seconds",
+          "type": "number"
+        },
+        "user_field": {
+          "default": "",
+          "description": "For group-chat harnesses (hermes/openclaw): the log key holding the original username, used as the user-side peer_id. Empty = use the adapter default.",
+          "title": "User Field",
+          "type": "string"
+        }
+      },
+      "title": "IngestHarnessConfig",
+      "type": "object"
+    },
+    "JevConfig": {
+      "additionalProperties": false,
+      "description": "One Jev-compatible System One model target.",
+      "properties": {
+        "api_base": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Complete System One request URL; explicit values are used unchanged",
+          "title": "Api Base"
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Provider API key",
+          "title": "Api Key"
+        },
+        "extra_headers": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Additional HTTP request headers",
+          "title": "Extra Headers"
+        },
+        "log_payloads": {
+          "default": false,
+          "description": "Log safe request and response summaries at DEBUG when enabled. Task, Rule and response content are never logged.",
+          "title": "Log Payloads",
+          "type": "boolean"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Provider model name or endpoint ID",
+          "title": "Model"
+        },
+        "provider": {
+          "default": "typesafe",
+          "description": "Jev service provider: typesafe, vercel, openrouter, or custom",
+          "title": "Provider",
+          "type": "string"
+        },
+        "timeout": {
+          "default": 30.0,
+          "description": "HTTP request timeout in seconds",
+          "exclusiveMinimum": 0.0,
+          "title": "Timeout",
+          "type": "number"
+        }
+      },
+      "title": "JevConfig",
+      "type": "object"
+    },
+    "LocalEncryptionProviderConfig": {
+      "description": "Local encryption provider configuration.\n\nReads the Root Key from a local file or directly from configuration.\nSuitable for single-user or development environments.",
+      "properties": {
+        "key_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "~/.openviking/master.key",
+          "description": "Path to local root key file",
+          "title": "Key File"
+        },
+        "root_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "32-byte root key encoded as 64 hexadecimal characters",
+          "title": "Root Key"
+        }
+      },
+      "title": "LocalEncryptionProviderConfig",
+      "type": "object"
+    },
+    "LogConfig": {
+      "description": "Logging configuration for OpenViking.",
+      "properties": {
+        "format": {
+          "default": "%(asctime)s %(levelname)s %(name)s pid=%(process)d request_id=%(request_id)s trace_id=%(trace_id)s message=%(message)s",
+          "description": "Common UTC log format; the former built-in format is normalized on load",
+          "title": "Format",
+          "type": "string"
+        },
+        "level": {
+          "default": "INFO",
+          "description": "Logging level: DEBUG, INFO, WARNING, ERROR, CRITICAL",
+          "title": "Level",
+          "type": "string"
+        },
+        "output": {
+          "default": "stdout",
+          "description": "Log output: stdout, stderr, or file path",
+          "title": "Output",
+          "type": "string"
+        },
+        "rotation": {
+          "default": true,
+          "description": "Enable log file rotation",
+          "title": "Rotation",
+          "type": "boolean"
+        },
+        "rotation_days": {
+          "default": 3,
+          "description": "Number of days to retain rotated log files",
+          "title": "Rotation Days",
+          "type": "integer"
+        },
+        "rotation_interval": {
+          "default": "midnight",
+          "description": "Log rotation interval: 'midnight', 'H' (hourly), 'D' (daily), 'W0'-'W6' (weekly)",
+          "title": "Rotation Interval",
+          "type": "string"
+        }
+      },
+      "title": "LogConfig",
+      "type": "object"
+    },
+    "MarkdownConfig": {
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "extract_frontmatter": {
+          "default": false,
+          "title": "Extract Frontmatter",
+          "type": "boolean"
+        },
+        "include_metadata": {
+          "default": true,
+          "title": "Include Metadata",
+          "type": "boolean"
+        },
+        "max_content_length": {
+          "default": 100000,
+          "title": "Max Content Length",
+          "type": "integer"
+        },
+        "max_heading_depth": {
+          "default": 3,
+          "title": "Max Heading Depth",
+          "type": "integer"
+        },
+        "max_section_chars": {
+          "default": 2000,
+          "title": "Max Section Chars",
+          "type": "integer"
+        },
+        "max_section_size": {
+          "default": 2048,
+          "title": "Max Section Size",
+          "type": "integer"
+        },
+        "preserve_links": {
+          "default": true,
+          "title": "Preserve Links",
+          "type": "boolean"
+        },
+        "section_size_flexibility": {
+          "default": 0.3,
+          "title": "Section Size Flexibility",
+          "type": "number"
+        }
+      },
+      "title": "MarkdownConfig",
+      "type": "object"
+    },
+    "MemoryConfig": {
+      "description": "Memory configuration for OpenViking.",
+      "properties": {
+        "custom_templates_dir": {
+          "default": "",
+          "description": "Custom memory templates directory. If set, templates from this directory will be loaded in addition to built-in templates",
+          "title": "Custom Templates Dir",
+          "type": "string"
+        },
+        "eager_prefetch": {
+          "default": true,
+          "description": "When enabled (default), prefetch will execute search + read to preload all memory file contents into the context, and no read/search tools will be provided to the LLM. When disabled, LLM has read tool and reads files on-demand.",
+          "title": "Eager Prefetch",
+          "type": "boolean"
+        },
+        "experimental_memory_switch": {
+          "default": false,
+          "description": "Experimental memory switch for experimental testing. When enabled, experimental memory templates are loaded.",
+          "title": "Experimental Memory Switch",
+          "type": "boolean"
+        },
+        "extraction_enabled": {
+          "default": true,
+          "description": "When enabled (default), memory extraction runs on session commit to produce long-term memories. When disabled, sessions are archived but no memory extraction is performed. Useful for read-only or stateless deployments.",
+          "title": "Extraction Enabled",
+          "type": "boolean"
+        },
+        "extraction_output_format": {
+          "default": "python",
+          "description": "Final model-output protocol used by every memory extraction loop. 'python' uses the restricted internal memory SDK DSL (default); 'json' preserves the legacy structured JSON protocol.",
+          "enum": [
+            "json",
+            "python"
+          ],
+          "title": "Extraction Output Format",
+          "type": "string"
+        },
+        "link_enabled": {
+          "default": false,
+          "description": "When enabled, memory extraction supports link extraction between memory items (page_id, links field, and link resolution). When disabled (default), no page_id or link fields are generated, and link resolution is skipped.",
+          "title": "Link Enabled",
+          "type": "boolean"
+        },
+        "maintenance_review_tokens": {
+          "default": 1000,
+          "description": "Estimated token count above which a full memory read includes an LLM maintenance notice asking it to choose between coherent splitting and single-file compaction.",
+          "exclusiveMinimum": 0,
+          "title": "Maintenance Review Tokens",
+          "type": "integer"
+        },
+        "prefetch_search_topn": {
+          "default": 5,
+          "description": "Number of top search results to read during prefetch. Only applies when eager_prefetch is enabled. When multiple directories are searched, results are merged and top-N are read.",
+          "minimum": 1,
+          "title": "Prefetch Search Topn",
+          "type": "integer"
+        },
+        "session_auto_commit": {
+          "$ref": "#/$defs/SessionAutoCommitConfig"
+        },
+        "session_skill_extraction_enabled": {
+          "default": false,
+          "description": "When enabled, session commit also extracts reusable skills from the archived conversation and writes them into the current user's skill directory. Disabled by default.",
+          "title": "Session Skill Extraction Enabled",
+          "type": "boolean"
+        },
+        "summary_budget_retry_enabled": {
+          "default": true,
+          "description": "Regenerate over-budget session summaries with the second and third prompts.",
+          "title": "Summary Budget Retry Enabled",
+          "type": "boolean"
+        },
+        "version": {
+          "default": "v3",
+          "description": "Deprecated and ignored. Memory extraction always uses v3.",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "title": "MemoryConfig",
+      "type": "object"
+    },
+    "ModelPrice": {
+      "additionalProperties": false,
+      "properties": {
+        "cache_read": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cache Read"
+        },
+        "cache_write": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cache Write"
+        },
+        "input": {
+          "minimum": 0,
+          "title": "Input",
+          "type": "number"
+        },
+        "output": {
+          "minimum": 0,
+          "title": "Output",
+          "type": "number"
+        }
+      },
+      "required": [
+        "input",
+        "output"
+      ],
+      "title": "ModelPrice",
+      "type": "object"
+    },
+    "OAuthConfig": {
+      "description": "OAuth 2.1 server configuration.\n\nOAuth is layered on top of `AuthMode.API_KEY`: when enabled, the existing\n`Authorization: Bearer <token>` path is augmented with a prefix\ndiscriminator (``ovat_``) that resolves OAuth-issued tokens via SQLite\nlookup to the same `ResolvedIdentity` shape. Disabled by default — turning\nit on registers `/oauth/*` routes and the well-known metadata endpoints.",
+      "properties": {
+        "access_token_ttl_seconds": {
+          "default": 3600,
+          "description": "Lifetime of issued opaque access tokens in seconds.",
+          "maximum": 86400,
+          "minimum": 60,
+          "title": "Access Token Ttl Seconds",
+          "type": "integer"
+        },
+        "auth_code_ttl_seconds": {
+          "default": 300,
+          "description": "Lifetime of authorization codes in seconds (RFC 6749 recommends short).",
+          "maximum": 600,
+          "minimum": 30,
+          "title": "Auth Code Ttl Seconds",
+          "type": "integer"
+        },
+        "db_filename": {
+          "default": "oauth.db",
+          "description": "SQLite database filename (relative to OpenVikingConfig.storage.workspace).",
+          "title": "Db Filename",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Enable OAuth 2.1 endpoints (DCR, authorize, token, well-known metadata).",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "issuer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Public issuer URL (e.g. 'https://ov.example.com'). Resolution order: the OPENVIKING_PUBLIC_BASE_URL environment variable wins; otherwise this field; otherwise the request's X-Forwarded-Proto/Host headers; otherwise the Host header. Strongly recommended to set one of (env var, this field) when deployed behind a reverse proxy or any host other than localhost.",
+          "title": "Issuer"
+        },
+        "refresh_token_ttl_seconds": {
+          "default": 2592000,
+          "description": "Lifetime of refresh tokens in seconds.",
+          "maximum": 31536000,
+          "minimum": 3600,
+          "title": "Refresh Token Ttl Seconds",
+          "type": "integer"
+        }
+      },
+      "title": "OAuthConfig",
+      "type": "object"
+    },
+    "OpenGaussConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for openGauss DataVec vector database.",
+      "properties": {
+        "build_params": {
+          "additionalProperties": true,
+          "title": "Build Params",
+          "type": "object"
+        },
+        "candidate_limit": {
+          "default": 1000,
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Candidate Limit",
+          "type": "integer"
+        },
+        "connection_pool_max_size": {
+          "default": 8,
+          "maximum": 128,
+          "minimum": 1,
+          "title": "Connection Pool Max Size",
+          "type": "integer"
+        },
+        "connection_pool_min_size": {
+          "default": 1,
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Connection Pool Min Size",
+          "type": "integer"
+        },
+        "db_name": {
+          "default": "openviking",
+          "description": "Database name",
+          "title": "Db Name",
+          "type": "string"
+        },
+        "host": {
+          "default": "127.0.0.1",
+          "description": "openGauss host address (CN node when mode=distributed)",
+          "title": "Host",
+          "type": "string"
+        },
+        "index_type": {
+          "default": "hnsw",
+          "title": "Index Type",
+          "type": "string"
+        },
+        "maintenance_work_mem_mb": {
+          "default": 64,
+          "exclusiveMinimum": 0,
+          "title": "Maintenance Work Mem Mb",
+          "type": "integer"
+        },
+        "mode": {
+          "default": "standalone",
+          "description": "Deployment mode; distributed connects to an spq CN node.",
+          "enum": [
+            "standalone",
+            "distributed"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "parallel_workers": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Parallel Workers",
+          "type": "integer"
+        },
+        "password": {
+          "default": "",
+          "description": "Database password",
+          "title": "Password",
+          "type": "string"
+        },
+        "port": {
+          "default": 5432,
+          "description": "openGauss port",
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "search_params": {
+          "additionalProperties": true,
+          "title": "Search Params",
+          "type": "object"
+        },
+        "shard_count": {
+          "default": 32,
+          "description": "Number of shards per distributed collection table.",
+          "minimum": 1,
+          "title": "Shard Count",
+          "type": "integer"
+        },
+        "user": {
+          "default": "gaussdb",
+          "description": "Database user",
+          "title": "User",
+          "type": "string"
+        }
+      },
+      "title": "OpenGaussConfig",
+      "type": "object"
+    },
+    "PDFConfig": {
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "font_heading_min_delta": {
+          "default": 1.5,
+          "title": "Font Heading Min Delta",
+          "type": "number"
+        },
+        "heading_detection": {
+          "default": "auto",
+          "title": "Heading Detection",
+          "type": "string"
+        },
+        "image_resolution": {
+          "default": 300,
+          "title": "Image Resolution",
+          "type": "integer"
+        },
+        "max_content_length": {
+          "default": 100000,
+          "title": "Max Content Length",
+          "type": "integer"
+        },
+        "max_heading_levels": {
+          "default": 4,
+          "title": "Max Heading Levels",
+          "type": "integer"
+        },
+        "max_section_chars": {
+          "default": 2000,
+          "title": "Max Section Chars",
+          "type": "integer"
+        },
+        "max_section_size": {
+          "default": 2048,
+          "title": "Max Section Size",
+          "type": "integer"
+        },
+        "mineru_bodys": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mineru Bodys"
+        },
+        "mineru_endpoint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mineru Endpoint"
+        },
+        "mineru_timeout": {
+          "default": 300.0,
+          "title": "Mineru Timeout",
+          "type": "number"
+        },
+        "mineru_token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mineru Token"
+        },
+        "section_size_flexibility": {
+          "default": 0.3,
+          "title": "Section Size Flexibility",
+          "type": "number"
+        },
+        "strategy": {
+          "default": "auto",
+          "title": "Strategy",
+          "type": "string"
+        }
+      },
+      "title": "PDFConfig",
+      "type": "object"
+    },
+    "ParseOutputConfig": {
+      "additionalProperties": false,
+      "description": "Where parsers write intermediate artifacts.\n\n``agfs`` (default) writes to the shared AGFS ``viking://temp`` space. ``local``\nkeeps parser intermediates on the current worker; add-resources commits the\nrequired bytes to the formal AGFS tree before enqueueing downstream work.",
+      "properties": {
+        "local_root": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Directory root for the 'local' backend. Defaults to a dedicated subdir under the system temp dir when unset.",
+          "title": "Local Root"
+        },
+        "mode": {
+          "default": "agfs",
+          "description": "Parse artifact backend: 'agfs' (shared temp) or 'local' (local dir).",
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "title": "ParseOutputConfig",
+      "type": "object"
+    },
+    "ParserApiConfig": {
+      "description": "Configuration for the Understanding files/responses API.",
+      "properties": {
+        "api_key": {
+          "default": "",
+          "title": "Api Key",
+          "type": "string"
+        },
+        "enable": {
+          "default": false,
+          "title": "Enable",
+          "type": "boolean"
+        },
+        "enable_feishu_url": {
+          "default": false,
+          "title": "Enable Feishu Url",
+          "type": "boolean"
+        },
+        "enable_resumable_upload": {
+          "default": false,
+          "title": "Enable Resumable Upload",
+          "type": "boolean"
+        },
+        "extensions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Extensions",
+          "type": "array"
+        },
+        "host": {
+          "default": "",
+          "title": "Host",
+          "type": "string"
+        },
+        "http_timeout_seconds": {
+          "default": 10.0,
+          "title": "Http Timeout Seconds",
+          "type": "number"
+        },
+        "poll_interval_ms": {
+          "default": 3000,
+          "title": "Poll Interval Ms",
+          "type": "integer"
+        },
+        "response_timeout_seconds": {
+          "default": 1800,
+          "title": "Response Timeout Seconds",
+          "type": "integer"
+        },
+        "upload_part_size_bytes": {
+          "default": 8388608,
+          "title": "Upload Part Size Bytes",
+          "type": "integer"
+        },
+        "upload_simple_max_bytes": {
+          "default": 536870912,
+          "title": "Upload Simple Max Bytes",
+          "type": "integer"
+        }
+      },
+      "title": "ParserApiConfig",
+      "type": "object"
+    },
+    "ParserRuntimeConfig": {
+      "description": "Runtime directories used by built-in parser download/extraction paths.",
+      "properties": {
+        "download_temp_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Directory for parser-owned downloads, Git checkouts, and archive extraction. Defaults to the system temporary directory.",
+          "title": "Download Temp Dir"
+        }
+      },
+      "title": "ParserRuntimeConfig",
+      "type": "object"
+    },
+    "PgvectorConfig": {
+      "additionalProperties": false,
+      "description": "PostgreSQL + pgvector. Credentials are resolved from a DSN environment variable.",
+      "properties": {
+        "candidate_limit": {
+          "default": 1000,
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Candidate Limit",
+          "type": "integer"
+        },
+        "connection_pool_max_size": {
+          "default": 10,
+          "minimum": 1,
+          "title": "Connection Pool Max Size",
+          "type": "integer"
+        },
+        "connection_pool_min_size": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Connection Pool Min Size",
+          "type": "integer"
+        },
+        "connection_pool_write_size": {
+          "default": 0,
+          "description": "Connections reserved for writes from the total pool maximum. Zero keeps one shared pool; positive values enable separate read/write pools.",
+          "minimum": 0,
+          "title": "Connection Pool Write Size",
+          "type": "integer"
+        },
+        "dsn_env": {
+          "default": "OV_POSTGRES_DSN",
+          "minLength": 1,
+          "title": "Dsn Env",
+          "type": "string"
+        },
+        "ef_construction": {
+          "default": 64,
+          "maximum": 1000,
+          "minimum": 4,
+          "title": "Ef Construction",
+          "type": "integer"
+        },
+        "ef_search": {
+          "default": 100,
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Ef Search",
+          "type": "integer"
+        },
+        "filtered_knn_options": {
+          "$ref": "#/$defs/FilteredKnnOptions"
+        },
+        "index_type": {
+          "default": "flat",
+          "enum": [
+            "flat",
+            "hnsw"
+          ],
+          "title": "Index Type",
+          "type": "string"
+        },
+        "m": {
+          "default": 16,
+          "maximum": 100,
+          "minimum": 2,
+          "title": "M",
+          "type": "integer"
+        },
+        "search_implementation": {
+          "default": "native",
+          "description": "Dense search implementation: community pgvector SQL or ByteDance enhanced search, independent of filters. Enhanced requires envelope v1 and a supported HNSW index; unavailable capabilities raise an error.",
+          "enum": [
+            "native",
+            "enhanced"
+          ],
+          "title": "Search Implementation",
+          "type": "string"
+        }
+      },
+      "title": "PgvectorConfig",
+      "type": "object"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_windows": {
+          "default": false,
+          "title": "Agent Windows",
+          "type": "boolean"
+        },
+        "capture": {
+          "default": true,
+          "title": "Capture",
+          "type": "boolean"
+        },
+        "capture_memory_types": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Capture Memory Types"
+        },
+        "client_overrides": {
+          "default": true,
+          "title": "Client Overrides",
+          "type": "boolean"
+        },
+        "commit_tokens": {
+          "default": 100000,
+          "maximum": 9007199254740992,
+          "minimum": 1,
+          "title": "Commit Tokens",
+          "type": "integer"
+        },
+        "compaction": {
+          "default": true,
+          "title": "Compaction",
+          "type": "boolean"
+        },
+        "compaction_threshold": {
+          "default": 0.9,
+          "maximum": 0.98,
+          "minimum": 0.5,
+          "title": "Compaction Threshold",
+          "type": "number"
+        },
+        "context_types": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Context Types",
+          "type": "array"
+        },
+        "context_window": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740992,
+              "minimum": 1024,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Context Window"
+        },
+        "disabled_tools": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Disabled Tools",
+          "type": "array"
+        },
+        "enroll_tool_secrets": {
+          "default": false,
+          "title": "Enroll Tool Secrets",
+          "type": "boolean"
+        },
+        "gateway_tools": {
+          "default": true,
+          "title": "Gateway Tools",
+          "type": "boolean"
+        },
+        "idle_seconds": {
+          "default": 1800,
+          "minimum": 1,
+          "title": "Idle Seconds",
+          "type": "number"
+        },
+        "keep_recent_messages": {
+          "default": 10,
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Keep Recent Messages",
+          "type": "integer"
+        },
+        "max_tokens": {
+          "default": 1600,
+          "maximum": 32000,
+          "minimum": 64,
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "name": {
+          "default": "Default",
+          "title": "Name",
+          "type": "string"
+        },
+        "profile": {
+          "default": true,
+          "title": "Profile",
+          "type": "boolean"
+        },
+        "profile_max_tokens": {
+          "default": 4000,
+          "maximum": 32000,
+          "minimum": 0,
+          "title": "Profile Max Tokens",
+          "type": "integer"
+        },
+        "query_max_chars": {
+          "default": 8000,
+          "maximum": 32000,
+          "minimum": 3,
+          "title": "Query Max Chars",
+          "type": "integer"
+        },
+        "quotas": {
+          "additionalProperties": {
+            "maximum": 9007199254740992,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Quotas",
+          "type": "object"
+        },
+        "recall": {
+          "default": true,
+          "title": "Recall",
+          "type": "boolean"
+        },
+        "recall_peer_scope": {
+          "default": "all",
+          "enum": [
+            "all",
+            "actor"
+          ],
+          "title": "Recall Peer Scope",
+          "type": "string"
+        },
+        "recall_timeout": {
+          "default": 2,
+          "exclusiveMinimum": 0,
+          "maximum": 30,
+          "title": "Recall Timeout",
+          "type": "number"
+        },
+        "score_threshold": {
+          "default": 0.35,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Score Threshold",
+          "type": "number"
+        },
+        "seal_secrets": {
+          "default": false,
+          "title": "Seal Secrets",
+          "type": "boolean"
+        },
+        "session_max_tokens": {
+          "default": 30000,
+          "maximum": 9007199254740992,
+          "minimum": 0,
+          "title": "Session Max Tokens",
+          "type": "integer"
+        },
+        "show_recall": {
+          "default": false,
+          "title": "Show Recall",
+          "type": "boolean"
+        },
+        "show_tool_calls": {
+          "default": true,
+          "title": "Show Tool Calls",
+          "type": "boolean"
+        },
+        "soul": {
+          "default": true,
+          "title": "Soul",
+          "type": "boolean"
+        },
+        "summary_max_tokens": {
+          "default": 8000,
+          "maximum": 32000,
+          "minimum": 1000,
+          "title": "Summary Max Tokens",
+          "type": "integer"
+        },
+        "tool_max_rounds": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740992,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Max Rounds"
+        },
+        "tool_result_bytes": {
+          "default": 65536,
+          "maximum": 1048576,
+          "minimum": 1024,
+          "title": "Tool Result Bytes",
+          "type": "integer"
+        },
+        "tool_timeout_seconds": {
+          "default": 30,
+          "exclusiveMinimum": 0,
+          "maximum": 120,
+          "title": "Tool Timeout Seconds",
+          "type": "number"
+        },
+        "tool_total_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Total Seconds"
+        },
+        "tool_total_tokens": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740992,
+              "minimum": 1024,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Total Tokens"
+        },
+        "window_hard_ratio": {
+          "default": 0.85,
+          "maximum": 0.97,
+          "minimum": 0.4,
+          "title": "Window Hard Ratio",
+          "type": "number"
+        },
+        "window_soft_ratio": {
+          "default": 0.7,
+          "maximum": 0.95,
+          "minimum": 0.3,
+          "title": "Window Soft Ratio",
+          "type": "number"
+        }
+      },
+      "title": "Policy",
+      "type": "object"
+    },
+    "PromptsConfig": {
+      "description": "Prompt template configuration for OpenViking.",
+      "properties": {
+        "templates_dir": {
+          "default": "",
+          "description": "Custom prompt templates directory. If set, PromptManager loads prompt templates from this directory instead of the bundled templates.",
+          "title": "Templates Dir",
+          "type": "string"
+        }
+      },
+      "title": "PromptsConfig",
+      "type": "object"
+    },
+    "QueueFSConfig": {
+      "description": "Configuration for QueueFS backend.",
+      "properties": {
+        "backend": {
+          "default": "sqlite",
+          "description": "QueueFS backend: 'memory' | 'sqlite' | 'sqlite3' | 'cache' | 'postgres'",
+          "title": "Backend",
+          "type": "string"
+        },
+        "busy_timeout_ms": {
+          "default": 5000,
+          "description": "SQLite busy timeout for QueueFS in milliseconds.",
+          "title": "Busy Timeout Ms",
+          "type": "integer"
+        },
+        "db_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "SQLite database path for QueueFS when backend is 'sqlite' or 'sqlite3'.",
+          "title": "Db Path"
+        },
+        "instance": {
+          "default": "default",
+          "description": "Named cache runtime selected when backend is 'cache'.",
+          "title": "Instance",
+          "type": "string"
+        },
+        "mode": {
+          "default": "shared",
+          "description": "QueueFS namespace mode: 'shared' | 'worker'",
+          "title": "Mode",
+          "type": "string"
+        },
+        "postgres_dsn_env": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Environment variable holding the PostgreSQL QueueFS DSN.",
+          "title": "Postgres Dsn Env"
+        },
+        "postgres_lease_seconds": {
+          "default": 60,
+          "description": "PostgreSQL consumer lease duration in seconds (10..=86400).",
+          "title": "Postgres Lease Seconds",
+          "type": "integer"
+        },
+        "recover_stale_sec": {
+          "default": 0,
+          "description": "Recover processing messages older than this many seconds on startup (0 = recover all).",
+          "title": "Recover Stale Sec",
+          "type": "integer"
+        }
+      },
+      "title": "QueueFSConfig",
+      "type": "object"
+    },
+    "QueueWorkerConfig": {
+      "description": "Runtime limits for one queue worker.",
+      "properties": {
+        "max_concurrent": {
+          "default": 4,
+          "description": "Maximum number of jobs processed concurrently",
+          "exclusiveMinimum": 0,
+          "title": "Max Concurrent",
+          "type": "integer"
+        }
+      },
+      "title": "QueueWorkerConfig",
+      "type": "object"
+    },
+    "QueueWorkersConfig": {
+      "description": "Runtime limits for QueueFS consumers.",
+      "properties": {
+        "add_resource": {
+          "$ref": "#/$defs/QueueWorkerConfig"
+        },
+        "external_parse": {
+          "$ref": "#/$defs/QueueWorkerConfig"
+        },
+        "external_task": {
+          "$ref": "#/$defs/QueueWorkerConfig"
+        },
+        "reindex": {
+          "$ref": "#/$defs/QueueWorkerConfig"
+        },
+        "session_commit": {
+          "$ref": "#/$defs/QueueWorkerConfig"
+        }
+      },
+      "title": "QueueWorkersConfig",
+      "type": "object"
+    },
+    "RerankConfig": {
+      "description": "Configuration for rerank API. Supports VikingDB, Cohere, OpenAI-compatible, LiteLLM, and Jev (TypeSafe) providers.",
+      "properties": {
+        "ak": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "VikingDB Access Key",
+          "title": "Ak"
+        },
+        "api_base": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Custom endpoint URL",
+          "title": "Api Base"
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API key for Cohere, OpenAI-compatible, or Jev providers",
+          "title": "Api Key"
+        },
+        "api_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Jev only: complete request URL, used unchanged instead of api_base",
+          "title": "Api Url"
+        },
+        "candidates_visible": {
+          "default": false,
+          "description": "Jev Noul candidate visibility: false (default) isolates each candidate in its own question; true shares all candidates in state. Ignored by choice.",
+          "title": "Candidates Visible",
+          "type": "boolean"
+        },
+        "extra_headers": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Extra HTTP headers for OpenAI-compatible providers",
+          "title": "Extra Headers"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "VikingDB API host; resolved from 'region' when omitted (e.g. BytePlus uses api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com)",
+          "title": "Host"
+        },
+        "log_payloads": {
+          "default": false,
+          "description": "Log safe Jev rerank request and response summaries at DEBUG when enabled. Query, document and response content are never logged. Disabled by default.",
+          "title": "Log Payloads",
+          "type": "boolean"
+        },
+        "max_input_tokens": {
+          "default": 0,
+          "description": "Maximum estimated raw-text tokens for each query-document pair sent to the rerank provider; 0 disables truncation",
+          "minimum": 0,
+          "title": "Max Input Tokens",
+          "type": "integer"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "noul",
+          "description": "Jev rerank mode: 'noul' or 'choice'",
+          "title": "Mode"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model name for OpenAI-compatible, LiteLLM, or Jev providers",
+          "title": "Model"
+        },
+        "model_name": {
+          "default": "doubao-seed-rerank",
+          "description": "Rerank model name",
+          "title": "Model Name",
+          "type": "string"
+        },
+        "model_version": {
+          "default": "251028",
+          "description": "Rerank model version",
+          "title": "Model Version",
+          "type": "string"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Rerank provider: 'vikingdb', 'cohere', 'openai', 'litellm', or 'jev'. Auto-detected from config if omitted.",
+          "title": "Provider"
+        },
+        "region": {
+          "default": "cn-beijing",
+          "description": "VikingDB region used for signing and host resolution (BytePlus: ap-southeast-1)",
+          "title": "Region",
+          "type": "string"
+        },
+        "sk": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "VikingDB Secret Key",
+          "title": "Sk"
+        },
+        "threshold": {
+          "default": 0.1,
+          "description": "Relevance threshold (score > threshold is relevant)",
+          "title": "Threshold",
+          "type": "number"
+        },
+        "timeout": {
+          "default": 30.0,
+          "description": "HTTP request timeout in seconds for rerank calls. Increase for local LLM servers with model cold-start latency.",
+          "title": "Timeout",
+          "type": "number"
+        }
+      },
+      "title": "RerankConfig",
+      "type": "object"
+    },
+    "RetrievalConfig": {
+      "description": "Configuration for query planning and context assembly.",
+      "properties": {
+        "apply_rerank_to_context": {
+          "default": false,
+          "description": "Whether search(mode='context') reranks its merged candidates with the configured rerank model before quota allocation and budgeting. Needs a usable rerank config; false keeps context mode on vector scores.",
+          "title": "Apply Rerank To Context",
+          "type": "boolean"
+        },
+        "enable_intent": {
+          "default": true,
+          "description": "Whether search() loads session context and runs LLM intent analysis / query planning when session_id is present. false skips session load, get_context_for_search, and IntentAnalyzer — searches with the raw query only (same path as no-session search).",
+          "title": "Enable Intent",
+          "type": "boolean"
+        },
+        "recall_intent_timeout_s": {
+          "default": 5.0,
+          "description": "Timeout in seconds for session intent analysis and context query expansion.",
+          "exclusiveMinimum": 0.0,
+          "title": "Recall Intent Timeout S",
+          "type": "number"
+        },
+        "recall_rewrite_timeout_s": {
+          "default": 30.0,
+          "description": "Timeout in seconds for optional context digest rewriting.",
+          "exclusiveMinimum": 0.0,
+          "title": "Recall Rewrite Timeout S",
+          "type": "number"
+        }
+      },
+      "title": "RetrievalConfig",
+      "type": "object"
+    },
+    "RuleChanges": {
+      "additionalProperties": false,
+      "properties": {
+        "add": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Add",
+          "type": "array"
+        },
+        "remove": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Remove",
+          "type": "array"
+        }
+      },
+      "title": "RuleChanges",
+      "type": "object"
+    },
+    "RulesConfig": {
+      "description": "Models dedicated to the rules module.",
+      "properties": {
+        "archived_cleanup_enabled": {
+          "default": true,
+          "description": "Whether to periodically clean up rules archived past retention",
+          "title": "Archived Cleanup Enabled",
+          "type": "boolean"
+        },
+        "archived_cleanup_interval_seconds": {
+          "default": 2592000,
+          "description": "Interval between archived-rule cleanup scans",
+          "minimum": 60,
+          "title": "Archived Cleanup Interval Seconds",
+          "type": "integer"
+        },
+        "archived_retention_days": {
+          "default": 30,
+          "description": "Days a rule must remain archived before permanent cleanup",
+          "minimum": 1,
+          "title": "Archived Retention Days",
+          "type": "integer"
+        },
+        "compiler": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VLMConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional VLM used to compile source material into rules"
+        },
+        "compiler_context_window": {
+          "default": 0,
+          "description": "Compiler model context window in tokens; 0 auto-detects it from the model configuration and falls back to a conservative default",
+          "minimum": 0,
+          "title": "Compiler Context Window",
+          "type": "integer"
+        },
+        "jev_rule_matcher": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JevConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional Jev Noul model for independent rule applicability scoring"
+        },
+        "scenario_irrelevance_threshold": {
+          "default": 0.9,
+          "description": "Skip a recalled Scenario only when Jev's probability that it is completely unrelated to the current context meets this threshold",
+          "maximum": 1.0,
+          "minimum": 0.5,
+          "title": "Scenario Irrelevance Threshold",
+          "type": "number"
+        }
+      },
+      "title": "RulesConfig",
+      "type": "object"
+    },
+    "RuntimeConfigSettings": {
+      "description": "Startup selection of the runtime config source.",
+      "properties": {
+        "module": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Module"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "source": {
+          "default": "file",
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "title": "RuntimeConfigSettings",
+      "type": "object"
+    },
+    "S3Config": {
+      "description": "Configuration for S3 backend.",
+      "properties": {
+        "access_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "S3 access key ID. If not provided, RAGFS may attempt to use environment variables or IAM roles.",
+          "title": "Access Key"
+        },
+        "auto_detect_content_type": {
+          "default": false,
+          "description": "Automatically infer S3 object Content-Type from the object key filename extension during uploads. Disabled by default for backward compatibility.",
+          "title": "Auto Detect Content Type",
+          "type": "boolean"
+        },
+        "bucket": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "S3 bucket name",
+          "title": "Bucket"
+        },
+        "cache_enabled": {
+          "default": true,
+          "description": "Enable the native S3 directory and stat caches. Disable when independent processes share a writable S3 namespace and require immediate visibility.",
+          "title": "Cache Enabled",
+          "type": "boolean"
+        },
+        "directory_marker_mode": {
+          "$ref": "#/$defs/DirectoryMarkerMode",
+          "default": "empty",
+          "description": "How to persist S3 directory markers: 'none' skips marker creation, 'empty' writes a zero-byte marker, and 'nonempty' writes a non-empty marker payload. Defaults to 'empty'."
+        },
+        "disable_batch_delete": {
+          "default": false,
+          "description": "Disable batch delete (DeleteObjects) and use sequential single-object deletes instead. Required for S3-compatible services like Alibaba Cloud OSS that require a Content-MD5 header for DeleteObjects but AWS SDK v2 does not send it by default. Defaults to False.",
+          "title": "Disable Batch Delete",
+          "type": "boolean"
+        },
+        "endpoint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Custom S3 endpoint URL. Required for S3-compatible services like MinIO or LocalStack. Leave empty for standard AWS S3.",
+          "title": "Endpoint"
+        },
+        "normalize_encoding_chars": {
+          "default": "?#%+@",
+          "description": "Characters to escape in S3 object keys as !HH hexadecimal bytes. Set to an empty string to disable key normalization. Defaults to ?#%+@.",
+          "title": "Normalize Encoding Chars",
+          "type": "string"
+        },
+        "prefix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "",
+          "description": "Optional key prefix for namespace isolation. All objects will be stored under this prefix.",
+          "title": "Prefix"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "AWS region where the bucket is located (e.g., us-east-1, cn-beijing)",
+          "title": "Region"
+        },
+        "secret_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "S3 secret access key corresponding to the access key ID.",
+          "title": "Secret Key"
+        },
+        "use_path_style": {
+          "default": true,
+          "description": "true represent UsePathStyle for MinIO and some S3-compatible services; false represent VirtualHostStyle for TOS  and some S3-compatible services.",
+          "title": "Use Path Style",
+          "type": "boolean"
+        },
+        "use_ssl": {
+          "default": true,
+          "description": "Enable/Disable SSL (HTTPS) for S3 connections. Set to False for local testing without HTTPS.",
+          "title": "Use Ssl",
+          "type": "boolean"
+        }
+      },
+      "title": "S3Config",
+      "type": "object"
+    },
+    "SemanticConfig": {
+      "properties": {
+        "abstract_max_chars": {
+          "default": 256,
+          "title": "Abstract Max Chars",
+          "type": "integer"
+        },
+        "freshness_refresh_ratio": {
+          "default": 0.1,
+          "title": "Freshness Refresh Ratio",
+          "type": "number"
+        },
+        "max_file_content_chars": {
+          "default": 30000,
+          "title": "Max File Content Chars",
+          "type": "integer"
+        },
+        "max_overview_prompt_chars": {
+          "default": 60000,
+          "title": "Max Overview Prompt Chars",
+          "type": "integer"
+        },
+        "max_skeleton_chars": {
+          "default": 12000,
+          "title": "Max Skeleton Chars",
+          "type": "integer"
+        },
+        "memory_chunk_chars": {
+          "default": 2000,
+          "title": "Memory Chunk Chars",
+          "type": "integer"
+        },
+        "memory_chunk_overlap": {
+          "default": 200,
+          "title": "Memory Chunk Overlap",
+          "type": "integer"
+        },
+        "overview_batch_size": {
+          "default": 50,
+          "title": "Overview Batch Size",
+          "type": "integer"
+        },
+        "overview_max_chars": {
+          "default": 4000,
+          "title": "Overview Max Chars",
+          "type": "integer"
+        },
+        "overview_sample_limit": {
+          "default": 32,
+          "title": "Overview Sample Limit",
+          "type": "integer"
+        }
+      },
+      "title": "SemanticConfig",
+      "type": "object"
+    },
+    "SessionAutoCommitConfig": {
+      "description": "Server-wide controls for automatic session commits.",
+      "properties": {
+        "check_interval_seconds": {
+          "default": 600.0,
+          "exclusiveMinimum": 0,
+          "title": "Check Interval Seconds",
+          "type": "number"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Master switch for automatic session commits. When enabled, newly created sessions without an explicit auto_commit_policy get a default policy, and the idle-timeout background scheduler is started. When disabled, neither happens.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "idle_backend": {
+          "default": "local",
+          "description": "Idle timeout discovery backend. 'local' scans session metadata; 'redis' uses distributed expiry scheduling; 'sqlite' uses durable single-node scheduling shared by local processes.",
+          "enum": [
+            "local",
+            "redis",
+            "sqlite"
+          ],
+          "title": "Idle Backend",
+          "type": "string"
+        },
+        "scan_rate_limit_files_per_second": {
+          "default": 2.0,
+          "description": "Maximum number of session .meta.json files read per second during the idle auto-commit scan. Used to bound background IO pressure when the sessions directory is very large.",
+          "exclusiveMinimum": 0,
+          "title": "Scan Rate Limit Files Per Second",
+          "type": "number"
+        }
+      },
+      "title": "SessionAutoCommitConfig",
+      "type": "object"
+    },
+    "TTLConfig": {
+      "additionalProperties": false,
+      "description": "Declarative TTL policy shared by cluster, account and user configs.\n\nEvery field is a :func:`RuntimeField` so the config API can PATCH it, and\nevery field defaults to ``None`` (unset / inherit) so an untouched document\nkeeps TTL fully disabled. ``global_`` is exposed to the API and persisted\nunder its ``global`` alias because ``global`` is a reserved word in Python.",
+      "properties": {
+        "global": {
+          "anyOf": [
+            {
+              "maximum": 365000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "const": "disabled",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Global",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "peer_events": {
+          "anyOf": [
+            {
+              "maximum": 365000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "const": "disabled",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Peer Events",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "sessions": {
+          "anyOf": [
+            {
+              "maximum": 365000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "const": "disabled",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sessions",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "user_events": {
+          "anyOf": [
+            {
+              "maximum": 365000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "const": "disabled",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "User Events",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        }
+      },
+      "title": "TTLConfig",
+      "type": "object"
+    },
+    "TaskStoreConfig": {
+      "description": "Durable Task/Work backend selection.",
+      "properties": {
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "provider": {
+          "default": "file",
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "title": "TaskStoreConfig",
+      "type": "object"
+    },
+    "TelemetryConfig": {
+      "description": "Telemetry configuration including tracer.",
+      "properties": {
+        "tracer": {
+          "$ref": "#/$defs/TracerConfig",
+          "description": "OpenTelemetry tracer configuration"
+        }
+      },
+      "title": "TelemetryConfig",
+      "type": "object"
+    },
+    "TextConfig": {
+      "properties": {
+        "detect_language": {
+          "default": true,
+          "title": "Detect Language",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "max_content_length": {
+          "default": 100000,
+          "title": "Max Content Length",
+          "type": "integer"
+        },
+        "max_paragraph_length": {
+          "default": 1000,
+          "title": "Max Paragraph Length",
+          "type": "integer"
+        },
+        "max_section_chars": {
+          "default": 2000,
+          "title": "Max Section Chars",
+          "type": "integer"
+        },
+        "max_section_size": {
+          "default": 2048,
+          "title": "Max Section Size",
+          "type": "integer"
+        },
+        "preserve_line_breaks": {
+          "default": false,
+          "title": "Preserve Line Breaks",
+          "type": "boolean"
+        },
+        "section_size_flexibility": {
+          "default": 0.3,
+          "title": "Section Size Flexibility",
+          "type": "number"
+        },
+        "split_by_paragraphs": {
+          "default": true,
+          "title": "Split By Paragraphs",
+          "type": "boolean"
+        }
+      },
+      "title": "TextConfig",
+      "type": "object"
+    },
+    "TracerConfig": {
+      "description": "OpenTelemetry tracer configuration.",
+      "properties": {
+        "ak": {
+          "default": "",
+          "description": "Access key",
+          "title": "Ak",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Enable OpenTelemetry tracing",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "endpoint": {
+          "default": "",
+          "description": "OTLP gRPC endpoint",
+          "title": "Endpoint",
+          "type": "string"
+        },
+        "service_name": {
+          "default": "openviking-server",
+          "description": "Service name for tracing",
+          "title": "Service Name",
+          "type": "string"
+        },
+        "sk": {
+          "default": "",
+          "description": "Secret key",
+          "title": "Sk",
+          "type": "string"
+        },
+        "topic": {
+          "default": "",
+          "description": "Trace topic",
+          "title": "Topic",
+          "type": "string"
+        }
+      },
+      "title": "TracerConfig",
+      "type": "object"
+    },
+    "TransactionConfig": {
+      "description": "Deprecated compatibility settings for legacy transaction fields.\n\nPrefer ``storage.agfs.pathlock`` only for active expiry configuration.",
+      "properties": {
+        "lock_expire": {
+          "default": 30.0,
+          "description": "Deprecated compatibility field. Use storage.agfs.pathlock.lock_expire_secs instead. When the new field is unset, this value is mapped to it.",
+          "title": "Lock Expire",
+          "type": "number"
+        },
+        "lock_timeout": {
+          "default": 0.0,
+          "description": "Deprecated compatibility field. Ignored by the current implementation; runtime wait timeout is fixed at 0.0 seconds.",
+          "title": "Lock Timeout",
+          "type": "number"
+        },
+        "redo_recovery_enabled": {
+          "default": true,
+          "description": "Deprecated compatibility flag for the legacy session commit phase-2 redo recovery. Ignored in the current implementation, which resumes phase-2 work from the persistent session_commit queue.",
+          "title": "Redo Recovery Enabled",
+          "type": "boolean"
+        }
+      },
+      "title": "TransactionConfig",
+      "type": "object"
+    },
+    "Upstream": {
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "object"
+        },
+        "allow_coding_plan": {
+          "default": false,
+          "title": "Allow Coding Plan",
+          "type": "boolean"
+        },
+        "allow_gateway_tools": {
+          "default": true,
+          "title": "Allow Gateway Tools",
+          "type": "boolean"
+        },
+        "api_key": {
+          "default": "",
+          "title": "Api Key",
+          "type": "string"
+        },
+        "append_endpoint_path": {
+          "default": true,
+          "title": "Append Endpoint Path",
+          "type": "boolean"
+        },
+        "auth_mode": {
+          "default": "managed",
+          "enum": [
+            "managed",
+            "passthrough"
+          ],
+          "title": "Auth Mode",
+          "type": "string"
+        },
+        "base_url": {
+          "title": "Base Url",
+          "type": "string"
+        },
+        "cache_min_tokens": {
+          "default": 1024,
+          "minimum": 0,
+          "title": "Cache Min Tokens",
+          "type": "integer"
+        },
+        "coding_plan": {
+          "default": false,
+          "title": "Coding Plan",
+          "type": "boolean"
+        },
+        "context_windows": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Context Windows",
+          "type": "object"
+        },
+        "currency": {
+          "default": "",
+          "maxLength": 16,
+          "title": "Currency",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "failover": {
+          "default": false,
+          "title": "Failover",
+          "type": "boolean"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "key_header": {
+          "default": "authorization",
+          "enum": [
+            "authorization",
+            "api-key",
+            "x-api-key"
+          ],
+          "title": "Key Header",
+          "type": "string"
+        },
+        "models": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Models",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "prices": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ModelPrice"
+          },
+          "title": "Prices",
+          "type": "object"
+        },
+        "priority": {
+          "default": 0,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "protocol": {
+          "enum": [
+            "anthropic",
+            "chat",
+            "responses"
+          ],
+          "title": "Protocol",
+          "type": "string"
+        },
+        "replay_reasoning": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replay Reasoning"
+        },
+        "vendor": {
+          "default": "generic",
+          "enum": [
+            "generic",
+            "anthropic",
+            "openai",
+            "deepseek",
+            "ark",
+            "byteplus"
+          ],
+          "title": "Vendor",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "protocol",
+        "base_url"
+      ],
+      "title": "Upstream",
+      "type": "object"
+    },
+    "VLMConfig": {
+      "description": "VLM configuration with multi-provider and multi-credential failover.\n\nCompatibility contract: top-level fields added here must describe common\nruntime behavior that is safe for Account VLM configurations to inherit\nfrom Cluster configuration. Fields that select a model service, credential,\nendpoint, or provider-specific request identity must instead be represented\nby ``AccountVLMConfig`` (normally ``model`` or ``VLMCredential``) and excluded by\n``AccountVLMConfig._ACCOUNT_OWNED_MODEL_SERVICE_FIELDS``.",
+      "properties": {
+        "api_base": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API base URL",
+          "title": "Api Base"
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API key",
+          "title": "Api Key"
+        },
+        "api_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API version for Azure OpenAI (e.g., '2025-01-01-preview').",
+          "title": "Api Version"
+        },
+        "backend": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Backend provider (Deprecated, use 'provider' instead)",
+          "title": "Backend"
+        },
+        "backup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VLMConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Backup VLM configuration for failover (legacy)"
+        },
+        "credentials": {
+          "description": "Ordered list of credentials for failover. Call order matches array index (0 is highest priority).",
+          "items": {
+            "$ref": "#/$defs/VLMCredential"
+          },
+          "title": "Credentials",
+          "type": "array"
+        },
+        "default_provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Default provider name",
+          "title": "Default Provider"
+        },
+        "extra_headers": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Extra HTTP headers for OpenAI-compatible providers",
+          "title": "Extra Headers"
+        },
+        "extra_request_body": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Extra JSON body fields passed to OpenAI-compatible VLM completion requests. Useful for provider-specific options such as Ollama's {'think': false}.",
+          "title": "Extra Request Body"
+        },
+        "failback_request_count": {
+          "default": 50,
+          "description": "Number of backup requests after which to attempt failback",
+          "title": "Failback Request Count",
+          "type": "integer"
+        },
+        "failback_timeout_seconds": {
+          "default": 600.0,
+          "description": "Time in seconds after which to attempt failback to primary",
+          "title": "Failback Timeout Seconds",
+          "type": "number"
+        },
+        "forward_api_key": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether to pass api_key through to LiteLLM. None uses provider-aware defaults.",
+          "title": "Forward Api Key"
+        },
+        "keepalive_expiry": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Idle HTTP connection lifetime in seconds for OpenAI-compatible VLM clients. Set to 0 to disable connection reuse; None uses the provider SDK default.",
+          "title": "Keepalive Expiry"
+        },
+        "max_concurrent": {
+          "default": 32,
+          "description": "Maximum number of concurrent LLM calls for semantic processing",
+          "title": "Max Concurrent",
+          "type": "integer"
+        },
+        "max_retries": {
+          "default": 3,
+          "description": "Maximum retry attempts",
+          "title": "Max Retries",
+          "type": "integer"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Maximum tokens for VLM completion output (None = provider default)",
+          "title": "Max Tokens"
+        },
+        "media": {
+          "$ref": "#/$defs/VLMMediaConfig",
+          "description": "Audio/video runtime controls for the configured VLM"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model name",
+          "title": "Model"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Provider type",
+          "title": "Provider"
+        },
+        "providers": {
+          "additionalProperties": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "description": "Multi-provider configuration, e.g. {'openai': {'api_key': 'xxx', 'api_base': 'xxx'}}",
+          "title": "Providers",
+          "type": "object"
+        },
+        "reasoning_effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reasoning effort for OpenAI-compatible reasoning models",
+          "title": "Reasoning Effort"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Generation temperature; None uses the provider default",
+          "title": "Temperature"
+        },
+        "thinking": {
+          "default": false,
+          "description": "Enable thinking mode for VolcEngine models",
+          "title": "Thinking",
+          "type": "boolean"
+        },
+        "timeout": {
+          "default": 600.0,
+          "description": "Per-request HTTP timeout in seconds for VLM API calls. Applied to the underlying OpenAI/Azure/LiteLLM clients. Increase for slow or high-latency endpoints (e.g., DashScope, local inference servers).",
+          "exclusiveMinimum": 0.0,
+          "title": "Timeout",
+          "type": "number"
+        }
+      },
+      "title": "VLMConfig",
+      "type": "object"
+    },
+    "VLMCredential": {
+      "description": "Single VLM credential configuration for multi-credential failover.",
+      "properties": {
+        "api_base": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API base URL",
+          "title": "Api Base",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API key",
+          "title": "Api Key",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "api_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "API version",
+          "title": "Api Version",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "cost_bearer": {
+          "anyOf": [
+            {
+              "enum": [
+                "ov",
+                "customer",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Billing owner supplied by the credential provisioner",
+          "title": "Cost Bearer",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "extra_headers": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Extra HTTP headers",
+          "title": "Extra Headers",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "extra_request_body": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Extra JSON body fields",
+          "title": "Extra Request Body",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "forward_api_key": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether to pass api_key through to LiteLLM",
+          "title": "Forward Api Key",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Unique identifier for this credential",
+          "title": "Id",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "keepalive_expiry": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Idle HTTP connection lifetime for OpenAI-compatible providers",
+          "title": "Keepalive Expiry",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Maximum completion output tokens for this credential. Overrides the parent max_tokens when set.",
+          "title": "Max Tokens",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model name (or endpoint id) for this credential. Overrides the parent VLMConfig.model when set, allowing each credential to point to a different deployment / endpoint.",
+          "title": "Model",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Provider type",
+          "title": "Provider",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        },
+        "reasoning_effort": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reasoning effort for OpenAI-compatible reasoning models",
+          "title": "Reasoning Effort",
+          "x-runtime-config": {
+            "dynamic": true,
+            "fallback": null,
+            "fallback_deprecated": false
+          }
+        }
+      },
+      "title": "VLMCredential",
+      "type": "object"
+    },
+    "VLMMediaConfig": {
+      "description": "Runtime controls for audio and video inputs handled by the configured VLM.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Enable VLM audio/video understanding",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "file_poll_interval": {
+          "default": 3.0,
+          "description": "Provider-side media preprocessing poll interval in seconds",
+          "exclusiveMinimum": 0.0,
+          "title": "File Poll Interval",
+          "type": "number"
+        },
+        "file_processing_timeout": {
+          "default": 1800.0,
+          "description": "Maximum provider-side media preprocessing wait in seconds",
+          "exclusiveMinimum": 0.0,
+          "title": "File Processing Timeout",
+          "type": "number"
+        },
+        "max_concurrent": {
+          "default": 2,
+          "description": "Maximum concurrent audio/video VLM calls",
+          "minimum": 1,
+          "title": "Max Concurrent",
+          "type": "integer"
+        },
+        "video_fps": {
+          "default": 1.0,
+          "description": "Video frame sampling rate for providers that support preprocessing",
+          "maximum": 5.0,
+          "minimum": 0.2,
+          "title": "Video Fps",
+          "type": "number"
+        }
+      },
+      "title": "VLMMediaConfig",
+      "type": "object"
+    },
+    "VaultEncryptionProviderConfig": {
+      "description": "HashiCorp Vault encryption provider configuration.\n\nUses HashiCorp Vault Transit Secrets Engine for key management.\nSuitable for enterprise environments requiring centralized key management.",
+      "properties": {
+        "address": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "HashiCorp Vault address",
+          "title": "Address"
+        },
+        "encrypted_root_key_key": {
+          "default": "openviking-encrypted-root-key",
+          "description": "KV path under which the encrypted root key is stored",
+          "title": "Encrypted Root Key Key",
+          "type": "string"
+        },
+        "key_name": {
+          "default": "openviking-root",
+          "description": "HashiCorp Vault key name",
+          "title": "Key Name",
+          "type": "string"
+        },
+        "kv_mount_point": {
+          "default": "secret",
+          "description": "KV secrets engine mount point for persisting the encrypted root key",
+          "title": "Kv Mount Point",
+          "type": "string"
+        },
+        "kv_version": {
+          "default": 1,
+          "description": "KV secrets engine version (1 or 2)",
+          "maximum": 2,
+          "minimum": 1,
+          "title": "Kv Version",
+          "type": "integer"
+        },
+        "mount_point": {
+          "default": "transit",
+          "description": "HashiCorp Vault transit secrets engine mount point",
+          "title": "Mount Point",
+          "type": "string"
+        },
+        "root_key_name": {
+          "default": "openviking-root-key",
+          "description": "Transit engine key name used for envelope encryption (primary, preferred over key_name)",
+          "title": "Root Key Name",
+          "type": "string"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "HashiCorp Vault token",
+          "title": "Token"
+        }
+      },
+      "title": "VaultEncryptionProviderConfig",
+      "type": "object"
+    },
+    "VectorDBBackendConfig": {
+      "description": "Configuration for VectorDB backend.\n\nThis configuration class consolidates all settings related to the VectorDB backend,\nincluding type, connection details, and backend-specific parameters.",
+      "properties": {
+        "backend": {
+          "default": "local",
+          "description": "VectorDB backend type: 'local', 'cuvs', 'http', 'volcengine' (AK/SK signed or API key data-plane only), 'vikingdb' (private deployment), 'opengauss', or 'pgvector'",
+          "title": "Backend",
+          "type": "string"
+        },
+        "custom_params": {
+          "additionalProperties": true,
+          "description": "Custom parameters for custom backend adapters",
+          "title": "Custom Params",
+          "type": "object"
+        },
+        "cuvs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CuVSConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "NVIDIA cuVS dense-vector search configuration for the 'cuvs' backend"
+        },
+        "dimension": {
+          "default": 0,
+          "description": "Dimension of vector embeddings",
+          "title": "Dimension",
+          "type": "integer"
+        },
+        "distance_metric": {
+          "default": "cosine",
+          "description": "Distance metric for vector similarity search (e.g., 'cosine', 'l2', 'ip')",
+          "title": "Distance Metric",
+          "type": "string"
+        },
+        "enable_path_glob": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Enable remote PathGlob for this vector backend. True enables it, False disables it, and None uses the adapter's default. VikingDB and Volcengine adapters enable it by default.",
+          "title": "Enable Path Glob"
+        },
+        "index_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "default",
+          "description": "Default index name for VectorDB operations",
+          "title": "Index Name"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "context",
+          "description": "Collection name for VectorDB",
+          "title": "Name"
+        },
+        "opengauss": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OpenGaussConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "openGauss DataVec configuration for the 'opengauss' backend"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "[Deprecated in favor of `storage.workspace`] Local storage path for 'local' type. This will be ignored if `storage.workspace` is set.",
+          "title": "Path"
+        },
+        "pgvector": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PgvectorConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "project": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "default",
+          "description": "project name",
+          "title": "Project"
+        },
+        "sparse_weight": {
+          "default": 0.0,
+          "description": "Sparse weight for hybrid vector search. When > 0, sparse vectors are used for index build and search.",
+          "title": "Sparse Weight",
+          "type": "number"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Remote service URL for 'http' type (e.g., 'http://localhost:5000')",
+          "title": "Url"
+        },
+        "vikingdb": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VikingDBConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "VikingDB private deployment configuration for 'vikingdb' type"
+        },
+        "volcengine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VolcengineConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Volcengine VikingDB configuration for 'volcengine' type"
+        }
+      },
+      "title": "VectorDBBackendConfig",
+      "type": "object"
+    },
+    "VideoConfig": {
+      "properties": {
+        "enable_transcription": {
+          "default": true,
+          "title": "Enable Transcription",
+          "type": "boolean"
+        },
+        "enable_vlm_description": {
+          "default": false,
+          "title": "Enable Vlm Description",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "extract_frames": {
+          "default": true,
+          "title": "Extract Frames",
+          "type": "boolean"
+        },
+        "frame_interval": {
+          "default": 10.0,
+          "title": "Frame Interval",
+          "type": "number"
+        },
+        "max_content_length": {
+          "default": 100000,
+          "title": "Max Content Length",
+          "type": "integer"
+        },
+        "max_duration": {
+          "default": 3600.0,
+          "title": "Max Duration",
+          "type": "number"
+        },
+        "max_section_chars": {
+          "default": 2000,
+          "title": "Max Section Chars",
+          "type": "integer"
+        },
+        "max_section_size": {
+          "default": 2048,
+          "title": "Max Section Size",
+          "type": "integer"
+        },
+        "section_size_flexibility": {
+          "default": 0.3,
+          "title": "Section Size Flexibility",
+          "type": "number"
+        }
+      },
+      "title": "VideoConfig",
+      "type": "object"
+    },
+    "VikingDBConfig": {
+      "description": "Configuration for VikingDB private deployment.",
+      "properties": {
+        "headers": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Custom headers for requests",
+          "title": "Headers"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "VikingDB service host",
+          "title": "Host"
+        }
+      },
+      "title": "VikingDBConfig",
+      "type": "object"
+    },
+    "VolcengineConfig": {
+      "description": "Configuration for Volcengine VikingDB.",
+      "properties": {
+        "ak": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Volcengine Access Key",
+          "title": "Ak"
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional VikingDB Data API key for data-plane-only access",
+          "title": "Api Key"
+        },
+        "collection_meta": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Pre-created collection schema supplied by the provisioning service",
+          "title": "Collection Meta"
+        },
+        "console_host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional AK/SK management API hostname, without a URL scheme",
+          "title": "Console Host"
+        },
+        "data_host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional AK/SK data API hostname, without a URL scheme",
+          "title": "Data Host"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional VikingDB data API host. Used together with `api_key` for data-plane-only access.",
+          "title": "Host"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Volcengine region (e.g., 'cn-beijing')",
+          "title": "Region"
+        },
+        "session_token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional Volcengine STS security token for temporary credentials",
+          "title": "Session Token"
+        },
+        "sk": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Volcengine Secret Key",
+          "title": "Sk"
+        }
+      },
+      "title": "VolcengineConfig",
+      "type": "object"
+    },
+    "VolcengineKMSEncryptionProviderConfig": {
+      "description": "Volcengine KMS encryption provider configuration.\n\nUses Volcengine Key Management Service for key management.\nSuitable for production environments on Volcengine.",
+      "properties": {
+        "access_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Volcengine access key ID",
+          "title": "Access Key"
+        },
+        "key_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Path to encrypted root key file",
+          "title": "Key File"
+        },
+        "key_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Volcengine KMS key ID",
+          "title": "Key Id"
+        },
+        "region": {
+          "default": "cn-beijing",
+          "description": "Volcengine KMS region",
+          "title": "Region",
+          "type": "string"
+        },
+        "secret_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Volcengine secret access key",
+          "title": "Secret Key"
+        }
+      },
+      "title": "VolcengineKMSEncryptionProviderConfig",
+      "type": "object"
+    },
+    "WatchStoreConfig": {
+      "description": "Watch store: a single-process control file or shared relational metadata.",
+      "properties": {
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "provider": {
+          "default": "file",
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "title": "WatchStoreConfig",
+      "type": "object"
+    },
+    "WebFeedConfig": {
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "title": "Encoding",
+          "type": "string"
+        },
+        "max_concurrency": {
+          "default": 5,
+          "title": "Max Concurrency",
+          "type": "integer"
+        },
+        "max_content_length": {
+          "default": 100000,
+          "title": "Max Content Length",
+          "type": "integer"
+        },
+        "max_depth": {
+          "default": 2,
+          "title": "Max Depth",
+          "type": "integer"
+        },
+        "max_pages": {
+          "default": 200,
+          "title": "Max Pages",
+          "type": "integer"
+        },
+        "max_section_chars": {
+          "default": 2000,
+          "title": "Max Section Chars",
+          "type": "integer"
+        },
+        "max_section_size": {
+          "default": 2048,
+          "title": "Max Section Size",
+          "type": "integer"
+        },
+        "politeness_delay": {
+          "default": 0.2,
+          "title": "Politeness Delay",
+          "type": "number"
+        },
+        "request_timeout": {
+          "default": 30.0,
+          "title": "Request Timeout",
+          "type": "number"
+        },
+        "respect_robots": {
+          "default": true,
+          "title": "Respect Robots",
+          "type": "boolean"
+        },
+        "same_host_only": {
+          "default": true,
+          "title": "Same Host Only",
+          "type": "boolean"
+        },
+        "section_size_flexibility": {
+          "default": 0.3,
+          "title": "Section Size Flexibility",
+          "type": "number"
+        },
+        "suggest_feed": {
+          "default": true,
+          "title": "Suggest Feed",
+          "type": "boolean"
+        },
+        "suggest_timeout": {
+          "default": 2.5,
+          "title": "Suggest Timeout",
+          "type": "number"
+        }
+      },
+      "title": "WebFeedConfig",
+      "type": "object"
+    },
+    "openviking_cli__utils__config__storage_config__StorageConfig": {
+      "description": "Configuration for storage backend.\n\nThe `workspace` field is the primary configuration for local data storage.\nWhen `workspace` is set, it overrides the deprecated `path` fields in\n`agfs` and `vectordb` configurations.",
+      "properties": {
+        "agfs": {
+          "$ref": "#/$defs/AGFSConfig",
+          "description": "AGFS configuration"
+        },
+        "compile_store": {
+          "$ref": "#/$defs/CompileStoreConfig"
+        },
+        "params": {
+          "additionalProperties": true,
+          "description": "Additional storage-specific parameters",
+          "title": "Params",
+          "type": "object"
+        },
+        "parse_output": {
+          "$ref": "#/$defs/ParseOutputConfig",
+          "description": "Where parsers write intermediate artifacts (agfs temp or local dir)"
+        },
+        "skip_process_lock": {
+          "default": false,
+          "description": "Skip the workspace file lock for embedded vector backends ('local', 'cuvs'). Other backends do not acquire this lock. Use only when you explicitly accept the risk of multi-process contention on embedded vector storage.",
+          "title": "Skip Process Lock",
+          "type": "boolean"
+        },
+        "task_store": {
+          "$ref": "#/$defs/TaskStoreConfig",
+          "description": "Persistent Task/Work storage backend"
+        },
+        "transaction": {
+          "$ref": "#/$defs/TransactionConfig",
+          "description": "Transaction mechanism configuration"
+        },
+        "vectordb": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VectorDBBackendConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "VectorDB backend configuration"
+        },
+        "watch_store": {
+          "$ref": "#/$defs/WatchStoreConfig",
+          "description": "Watch task and scheduling storage backend"
+        },
+        "workspace": {
+          "default": "./data",
+          "description": "Local data storage path (primary)",
+          "title": "Workspace",
+          "type": "string"
+        }
+      },
+      "title": "StorageConfig",
+      "type": "object"
+    },
+    "openviking_gateway__config__StorageConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "kernel": {
+          "default": "sqlite",
+          "enum": [
+            "sqlite",
+            "redis"
+          ],
+          "title": "Kernel",
+          "type": "string"
+        },
+        "key_prefix": {
+          "default": "ovgw:",
+          "pattern": "^[^{}*?\\[\\]\\\\]*$",
+          "title": "Key Prefix",
+          "type": "string"
+        },
+        "management": {
+          "default": "sqlite",
+          "enum": [
+            "sqlite",
+            "redis"
+          ],
+          "title": "Management",
+          "type": "string"
+        },
+        "redis": {
+          "additionalProperties": true,
+          "title": "Redis",
+          "type": "object"
+        }
+      },
+      "title": "StorageConfig",
+      "type": "object"
+    }
+  },
+  "$id": "https://docs.openviking.ai/schemas/ov.conf.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Main configuration for OpenViking.",
+  "properties": {
+    "agent_evolution": {
+      "$ref": "#/$defs/AgentEvolutionConfig",
+      "description": "Dynamic cluster default for Agent Evolution.",
+      "x-runtime-config": {
+        "dynamic": true,
+        "fallback": null,
+        "fallback_deprecated": false
+      }
+    },
+    "allow_private_networks": {
+      "default": false,
+      "description": "Allow fetching resources from private/non-public network addresses. Configured code hosts may also use private networks. Loopback, link-local, unspecified, multicast, reserved and known metadata addresses are always rejected.",
+      "title": "Allow Private Networks",
+      "type": "boolean"
+    },
+    "anydoc": {
+      "$ref": "#/$defs/AnydocConfig",
+      "description": "Shared anydoc Office conversion configuration"
+    },
+    "audio": {
+      "$ref": "#/$defs/AudioConfig",
+      "description": "Audio parsing configuration"
+    },
+    "auto_generate_l0": {
+      "default": true,
+      "description": "Automatically generate L0 (abstract) if not provided",
+      "title": "Auto Generate L0",
+      "type": "boolean"
+    },
+    "auto_generate_l1": {
+      "default": true,
+      "description": "Automatically generate L1 (overview) if not provided",
+      "title": "Auto Generate L1",
+      "type": "boolean"
+    },
+    "cache": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CacheConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Global cache Provider configuration"
+    },
+    "code": {
+      "$ref": "#/$defs/CodeConfig",
+      "description": "Code parsing configuration"
+    },
+    "compile_api": {
+      "$ref": "#/$defs/CompileApiConfig",
+      "description": "External Compile task API configuration"
+    },
+    "connector": {
+      "$ref": "#/$defs/ConnectorConfig",
+      "description": "External Connector service configuration for data import"
+    },
+    "default_account": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": "default",
+      "description": "Default account identifier",
+      "title": "Default Account"
+    },
+    "default_agent": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Deprecated and ignored. User is the only data-plane identity.",
+      "title": "Default Agent"
+    },
+    "default_search_limit": {
+      "default": 3,
+      "description": "Default number of results to return",
+      "title": "Default Search Limit",
+      "type": "integer"
+    },
+    "default_search_mode": {
+      "default": "thinking",
+      "description": "Default search mode: 'fast' (vector only) or 'thinking' (vector + LLM rerank)",
+      "title": "Default Search Mode",
+      "type": "string"
+    },
+    "default_user": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": "default",
+      "description": "Default user identifier",
+      "title": "Default User"
+    },
+    "directory": {
+      "$ref": "#/$defs/DirectoryConfig",
+      "description": "Directory parsing configuration"
+    },
+    "embedding": {
+      "$ref": "#/$defs/EmbeddingConfig",
+      "description": "Embedding configuration"
+    },
+    "enable_default_resources": {
+      "default": true,
+      "description": "Create default local Embedding/VectorDB resources and initialize the default account",
+      "title": "Enable Default Resources",
+      "type": "boolean"
+    },
+    "enable_watch_scheduler": {
+      "default": true,
+      "description": "Whether this node may become the Watch scheduler leader that polls due watches and settles their runs. Every node serves the Watch API either way; disable on nodes that should never run the background watch/refresh loop.",
+      "title": "Enable Watch Scheduler",
+      "type": "boolean"
+    },
+    "encryption": {
+      "$ref": "#/$defs/EncryptionConfig",
+      "description": "Encryption configuration"
+    },
+    "expiry": {
+      "$ref": "#/$defs/ExpiryConfig",
+      "description": "Distributed expiry scheduling configuration"
+    },
+    "feishu": {
+      "$ref": "#/$defs/FeishuConfig",
+      "description": "Feishu/Lark document parsing configuration"
+    },
+    "gateway": {
+      "$ref": "#/$defs/EmbeddedGatewayConfig"
+    },
+    "git": {
+      "$ref": "#/$defs/GitConfig",
+      "description": "Git version control configuration"
+    },
+    "glob": {
+      "$ref": "#/$defs/GlobConfig",
+      "description": "Glob engine configuration"
+    },
+    "grep": {
+      "$ref": "#/$defs/GrepConfig",
+      "description": "Grep engine configuration"
+    },
+    "html": {
+      "$ref": "#/$defs/HTMLConfig",
+      "description": "HTML parsing configuration"
+    },
+    "image": {
+      "$ref": "#/$defs/ImageConfig",
+      "description": "Image parsing configuration"
+    },
+    "ingest": {
+      "$ref": "#/$defs/IngestConfig",
+      "description": "Conversation-log ingest (openviking-server ingest) configuration"
+    },
+    "language_fallback": {
+      "default": "en",
+      "description": "Deprecated. No longer used — detection falls back to 'en' when no language can be inferred. Set output_language_override instead to pin an explicit language.",
+      "title": "Language Fallback",
+      "type": "string"
+    },
+    "log": {
+      "$ref": "#/$defs/LogConfig",
+      "description": "Logging configuration"
+    },
+    "markdown": {
+      "$ref": "#/$defs/MarkdownConfig",
+      "description": "Markdown parsing configuration"
+    },
+    "memory": {
+      "$ref": "#/$defs/MemoryConfig",
+      "description": "Memory configuration"
+    },
+    "oauth": {
+      "$ref": "#/$defs/OAuthConfig",
+      "description": "OAuth 2.1 (MCP) configuration"
+    },
+    "output_language_override": {
+      "default": "",
+      "description": "When non-empty, bypasses content-based language detection for memory extraction and semantic summaries/overviews and forces this language instead. Use when your corpus is mixed-language but you want summaries pinned to a single language (e.g., 'en', 'zh-CN', 'ja'). Leave empty (default) to auto-detect per content.",
+      "title": "Output Language Override",
+      "type": "string"
+    },
+    "parser": {
+      "$ref": "#/$defs/ParserRuntimeConfig",
+      "description": "Runtime directories used by built-in parsers"
+    },
+    "parser_api": {
+      "$ref": "#/$defs/ParserApiConfig",
+      "description": "Third-party parser API configuration (files/responses)"
+    },
+    "pdf": {
+      "$ref": "#/$defs/PDFConfig",
+      "description": "PDF parsing configuration"
+    },
+    "prompts": {
+      "$ref": "#/$defs/PromptsConfig",
+      "description": "Prompt template configuration"
+    },
+    "query_planner": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VLMConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional lightweight model configuration for retrieval intent analysis and query planning. Falls back to vlm when unset or empty."
+    },
+    "queue_workers": {
+      "$ref": "#/$defs/QueueWorkersConfig",
+      "description": "Queue worker runtime configuration"
+    },
+    "reconcile_system_assets_on_startup": {
+      "default": true,
+      "description": "Whether to reconcile packaged system assets for active accounts during startup. Disable on read-only replicas that share a writer's data.",
+      "title": "Reconcile System Assets On Startup",
+      "type": "boolean"
+    },
+    "rerank": {
+      "$ref": "#/$defs/RerankConfig",
+      "description": "Rerank configuration"
+    },
+    "retrieval": {
+      "$ref": "#/$defs/RetrievalConfig",
+      "description": "Retrieval behavior configuration"
+    },
+    "rules": {
+      "$ref": "#/$defs/RulesConfig",
+      "description": "Rule compilation and applicability model configuration"
+    },
+    "runtime_config": {
+      "$ref": "#/$defs/RuntimeConfigSettings",
+      "description": "Boot-level selection of the runtime config source. Read once at startup and never mutated by the dynamic config API."
+    },
+    "semantic": {
+      "$ref": "#/$defs/SemanticConfig",
+      "description": "Semantic processing configuration (overview/abstract limits)"
+    },
+    "service_name": {
+      "default": "openviking-server",
+      "description": "OpenViking deployment name shared by cache namespaces and OTel defaults",
+      "title": "Service Name",
+      "type": "string"
+    },
+    "storage": {
+      "$ref": "#/$defs/openviking_cli__utils__config__storage_config__StorageConfig",
+      "description": "Storage configuration"
+    },
+    "telemetry": {
+      "$ref": "#/$defs/TelemetryConfig",
+      "description": "Telemetry configuration"
+    },
+    "text": {
+      "$ref": "#/$defs/TextConfig",
+      "description": "Text parsing configuration"
+    },
+    "ttl": {
+      "$ref": "#/$defs/TTLConfig",
+      "description": "Directory TTL recycling policy. Default-off; requires the enabled Redis TTL runtime.",
+      "x-runtime-config": {
+        "dynamic": true,
+        "fallback": null,
+        "fallback_deprecated": false
+      }
+    },
+    "video": {
+      "$ref": "#/$defs/VideoConfig",
+      "description": "Video parsing configuration"
+    },
+    "vlm": {
+      "$ref": "#/$defs/VLMConfig",
+      "description": "VLM configuration"
+    },
+    "watch_leader_provider": {
+      "default": "auto",
+      "deprecated": true,
+      "description": "Deprecated; will be removed in the next version. Use storage.agfs.coordination.provider instead; explicit coordination takes precedence.",
+      "enum": [
+        "auto",
+        "local",
+        "cache"
+      ],
+      "title": "Watch Leader Provider",
+      "type": "string"
+    },
+    "webfeed": {
+      "$ref": "#/$defs/WebFeedConfig",
+      "description": "Whole-site ingestion via sitemap / RSS / Atom feeds"
+    }
+  },
+  "title": "OpenVikingConfig",
+  "type": "object"
+}

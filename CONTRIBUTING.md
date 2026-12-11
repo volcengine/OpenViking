@@ -142,7 +142,7 @@ uv run openviking-server doctor
 ```
 
 Configuration details and provider examples are in the
-[configuration guide](https://docs.openviking.ai/en/guides/01-configuration).
+[configuration guide](https://docs.openviking.ai/en/reference/config/server).
 
 If you modify the RAGFS Rust binding, bundled Rust CLI, or C++ extensions, rebuild
 the native components:
@@ -291,9 +291,10 @@ does not replace author validation or maintainer review.
 
 ## Documentation
 
-Project documentation lives under `docs/en/` and `docs/zh/`. Keep examples runnable,
-use concise language, and update both languages when the changed documentation has a
-corresponding translation.
+Project documentation lives under `docs/en/` and `docs/zh/`. Before adding or editing pages,
+read [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for directory ownership, file naming,
+page templates, redirect rules, and local validation commands. Keep examples runnable,
+use concise language, and update both languages together.
 
 ## Community
 

@@ -35,6 +35,6 @@ test('switches the same document or falls back to the target introduction', () =
   const pages = ['en/guides/03-deployment.md', 'zh/guides/03-deployment.md', 'zh/index.md']
   assert.equal(localizedDocument('en/guides/03-deployment.md', 'zh', pages), '/zh/guides/03-deployment')
   assert.equal(localizedDocument('zh/guides/03-deployment.md', 'en', pages), '/en/guides/03-deployment')
-  assert.equal(localizedDocument('en/guides/missing.md', 'zh', pages), '/zh/getting-started/01-introduction')
-  assert.equal(localizedDocument('design/untranslated.md', 'en', pages), '/en/getting-started/01-introduction')
+  assert.equal(localizedDocument('en/guides/missing.md', 'zh', pages), '/zh/getting-started/overview')
+  assert.equal(localizedDocument('design/untranslated.md', 'en', pages), '/en/getting-started/overview')
 })

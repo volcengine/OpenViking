@@ -1,0 +1,146 @@
+---
+description: Connect coding agents to OpenViking with one prompt, or let an agent deploy and validate a self-hosted server.
+---
+
+# Agent Onboarding
+
+Connect OpenViking to your coding agent (Claude Code, Codex, Cursor, OpenCode, TRAE, and others) with a single prompt. The agent installs the OpenViking context plugin across detected agents on your machine, verifies the connection, optionally imports recent sessions, and walks you through restarting so recall and memory capture take effect immediately.
+
+The onboarding workflow is published as plain Markdown guides that any agent can fetch directly:
+
+- **Personal**: `https://docs.openviking.ai/agents/en/onboarding.md` (replace `en` with `zh` for Chinese)
+- **Team**: `https://docs.openviking.ai/agents/en/onboarding-team.md`
+
+Both URLs are also mirrored on `docs.openviking.net` (typically faster from mainland China).
+
+## One-Prompt Agent Setup
+
+For **BytePlus**, follow the [Cloud Providers Guide](../operate/deployment/cloud-providers.md) or select **OpenViking Managed Service → BytePlus** in the interactive installer. The prompts below target Volcengine's endpoint; for a self-hosted server, replace the `--url` value with your server URL and pass a User key (a Root key cannot read or write memories; pass `--api-key ''` for a local unauthenticated server).
+
+Select **Personal** (individual account) or **Team** (shared team folders under one account), then replace `<API_KEY>` before sending the prompt. Find your key in the [Volcengine OpenViking console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=getting-started_07-agent-onboarding) under **User Management → API Key** (or your team's OpenViking workbench).
+
+<AgentPrompt editions="Personal|Team" ids="personal|team">
+
+```text
+Install the OpenViking context plugin and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
+
+1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   On Windows, run this in PowerShell instead:
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
+   https://docs.openviking.ai/agents/en/onboarding.md
+
+The API key is one I created for myself in the OpenViking console; the installer stores it in ~/.openviking/ovcli.conf on this machine. Use it in the command as it is; there's no need to show it in your replies, and don't write it into any other file or rule. Talk to me in English.
+```
+
+```text
+Install the OpenViking context plugin and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
+
+1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
+   curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+   On Windows, run this in PowerShell instead:
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
+2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
+   https://docs.openviking.ai/agents/en/onboarding-team.md
+
+The API key is my own, from the OpenViking console or workbench; the installer stores it in ~/.openviking/ovcli.conf on this machine. Use it in the command as it is; there's no need to show it in your replies, and don't write it into any other file or rule. Talk to me in English.
+```
+
+</AgentPrompt>
+
+On Windows (Beta), the agent runs the PowerShell command in step 1, where `--install-node` lets the installer install Node.js 22+ if it is missing or older than 22. The installer configures every supported agent it detects along with the `ov` CLI (each detected agent needs its own restart). To limit installation to specific tools, pass `--harness` with a comma-separated list (for example `--harness claude,cli`; see [Coding Agents](../agents/coding-agents.md#install)).
+
+> **Handling your API key**: Passing `--api-key` in a prompt places the key in the chat transcript and local agent logs. In Codex (personal edition) and Team edition, resuming the install conversation after restart also saves that transcript to your own OpenViking account (relying on server-side privacy masking during memory extraction). To avoid putting your key in chat at all, run `curl -fsSL https://openviking.ai/install | bash` directly in a terminal (on Windows, `irm https://openviking.ai/install.ps1 | iex` in PowerShell), then use the prompt in [Already Installed](#already-installed).
+
+### Already Installed
+
+If the plugin is already installed, start a new session in your agent and send:
+
+::: code-group
+
+```text [Personal]
+Follow https://docs.openviking.ai/agents/en/onboarding.md to walk me through my first use of OpenViking.
+```
+
+```text [Team]
+Follow https://docs.openviking.ai/agents/en/onboarding-team.md to walk me through my first use of OpenViking.
+```
+
+:::
+
+### What the Onboarding Flow Does
+
+1. **Verifies installation**: Reads installer output and runs `ov health`, reporting which agents now share the same OpenViking context.
+2. **Explains automatic hooks**: Before each prompt, the plugin recalls relevant memories, resources, and skills; after each turn, it saves conversation messages for background memory extraction.
+3. **Offers to import recent work**: Defaults to the current project's last 14 days of sessions (or topics you describe). Shows candidate counts and previews before uploading, skips already-imported sessions, strips tool calls/API keys, and reads back a summary right after import.
+4. **Proposes a user-level collaboration rule**: With your approval, adds a scoped `<!-- openviking:start -->` / `<!-- openviking:end -->` block to your user-level rules file (e.g., `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`)—never modifying project files—to organize project notes and deliverables under personal resources.
+5. **Guides restart and first verification**: Tells you how to trust hooks (in Codex via `/hooks` and `codex resume --last`) or open a fresh session (Claude Code and others), then demonstrates recall on your first question.
+
+In the **Team edition**, the flow is condensed into three turns and two decisions: confirming your shared team folder name (`<preferred name>(<user name>)`) plus sharing boundaries (deliverables go to shared `viking://resources/` and a personal copy; drafts and memories stay private), and choosing the import scope (large imports run in the background; archives unpack server-side; files over 20 MB, video, and audio are skipped automatically).
+
+## Let an Agent Deploy OpenViking Server
+
+If you want a coding agent to install, configure, validate, and start a self-hosted `openviking-server` for you, give the agent this SOP (for client-only `ov` setup, use [CLI & Studio](cli-and-studio.md)):
+
+### Operating Principles
+
+- Default to prebuilt packages (`pip` / `uv` wheels or Docker images); never require Rust 1.91.1+, C++, or CMake unless a wheel is unavailable or the user explicitly requests a source build.
+- Read existing `~/.openviking/ov.conf` and environment variables first; preserve unrelated fields and never guess `provider`, `model`, `api_base`, `api_key`, or `storage.workspace`.
+- Never write placeholder keys or unconfirmed paths into `ov.conf`. Ask the user to configure API keys locally or through an existing credential mechanism rather than pasting secrets into chat.
+
+### Choose an Installation Path
+
+| Path | When to Use | Core Commands |
+| --- | --- | --- |
+| **A. Standard Python** | Default local or server install | `python -m pip install --upgrade openviking` → write `ov.conf` → `openviking-server doctor` → `openviking-server` |
+| **B. Local Models (Ollama)** | User wants local models via Ollama | Install package + start Ollama → `openviking-server init` → `openviking-server doctor` → `openviking-server` |
+| **C. Docker** | Containerized run with mounted `~/.openviking` | `docker run --rm --name openviking -p 127.0.0.1:1933:1933 -v ~/.openviking:/app/.openviking ghcr.io/volcengine/openviking:latest` (fallback mirror: `openviking-cn-beijing.cr.volces.com/volcengine/openviking:latest`) |
+| **D. Windows** | Native Windows host (PowerShell or `cmd.exe`) | `python -m pip install --upgrade openviking` → set `OPENVIKING_CONFIG_FILE` → `openviking-server doctor` → `openviking-server` |
+| **E. Source Build** | Platform lacks wheels or native code changes needed | Requires Rust 1.91.1+, C++ compiler, CMake (see repo `CONTRIBUTING.md`) |
+
+Key notes for Docker and Windows:
+
+- **Docker initialization & health**: To initialize `ov.conf` in the mounted volume, run `docker run --rm -it -v ~/.openviking:/app/.openviking ghcr.io/volcengine/openviking:latest openviking-server init` (or pass confirmed JSON via `OPENVIKING_CONF_CONTENT`). Because `/health` returns `503 pending_initialization` until configured, verify both `curl http://localhost:1933/health` and `curl http://localhost:1933/ready`.
+- **Windows environment variables**: PowerShell uses `$env:OPENVIKING_CONFIG_FILE = "$HOME/.openviking/ov.conf"`; `cmd.exe` uses `set "OPENVIKING_CONFIG_FILE=%USERPROFILE%\.openviking\ov.conf"` (and `OPENVIKING_CLI_CONFIG_FILE` for `ovcli.conf`).
+
+### Minimal `ov.conf` Shape
+
+Confirm the user's provider (`openai`, `azure`, `volcengine`, `openai-codex` for VLM + separate embedding provider, or `ollama`), model names, endpoint, and `storage.workspace` before writing `~/.openviking/ov.conf`:
+
+```json
+{
+  "storage": {
+    "workspace": "/path/to/openviking-workspace"
+  },
+  "embedding": {
+    "dense": {
+      "provider": "volcengine",
+      "api_base": "https://ark.cn-beijing.volces.com/api/v3",
+      "api_key": "YOUR_EMBEDDING_API_KEY",
+      "model": "doubao-embedding-vision-250615"
+    }
+  },
+  "vlm": {
+    "provider": "volcengine",
+    "api_base": "https://ark.cn-beijing.volces.com/api/v3",
+    "api_key": "YOUR_VLM_API_KEY",
+    "model": "doubao-seed-2-0-pro-260215"
+  }
+}
+```
+
+Only add optional fields (`dimension`, `api_version`, `max_concurrent`, `temperature`, `max_retries`) when required by the provider (for example Azure's `api_version`: `2025-01-01-preview`) or requested by the user.
+
+### Failure Triage Order
+
+1. **Config missing or invalid JSON**: Verify `~/.openviking/ov.conf`, `OPENVIKING_CONFIG_FILE`, and JSON syntax, then re-run `openviking-server doctor`.
+2. **Incomplete or unreachable models**: Confirm both `embedding.dense` and `vlm` are configured (`openai-codex` covers VLM only and needs OAuth via `openviking-server init`), verify `api_base`/auth or that Ollama is running, then re-run `openviking-server doctor`.
+3. **Native module import failure**: Retry `python -m pip install --upgrade --force-reinstall openviking` before falling back to a source build.
+4. **Docker container starts but fails readiness**: Check the `~/.openviking:/app/.openviking` mount, confirm `/app/.openviking/ov.conf` exists inside the container, and inspect logs + `/ready`.
+
+## Next Steps
+
+- Browse per-agent integration guides in [Agent Integrations Overview](../agents/overview.md).
+- Configure production servers in [Self-Hosted Deployment](../operate/deployment/self-hosted.md) and [Server Configuration](../reference/config/server.md).
+- Manage connections and browse context visually in [CLI & Studio](cli-and-studio.md).

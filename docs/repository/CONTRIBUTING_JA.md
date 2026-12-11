@@ -133,7 +133,7 @@ uv run openviking-server init
 uv run openviking-server doctor
 ```
 
-設定とProviderの例は[設定ガイド](https://docs.openviking.ai/en/guides/01-configuration)を
+設定とProviderの例は[設定ガイド](https://docs.openviking.ai/en/reference/config/server)を
 参照してください。
 
 RAGFS Rust Binding、同梱Rust CLI、C++拡張を変更した場合は、ネイティブコンポーネントを

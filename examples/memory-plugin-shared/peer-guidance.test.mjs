@@ -43,10 +43,10 @@ test("every surface that teaches the peer file quotes the same snippet", () => {
   const carriers = [
     "examples/skills/openviking-memory/SKILL.md",
     ...REFERENCES,
-    "docs/en/configuration/02-client.md",
-    "docs/zh/configuration/02-client.md",
-    "docs/en/agent-integrations/02-claude-code.md",
-    "docs/zh/agent-integrations/02-claude-code.md",
+    "docs/en/reference/config/client.md",
+    "docs/zh/reference/config/client.md",
+    "docs/en/agents/coding-agents.md",
+    "docs/zh/agents/coding-agents.md",
   ];
   for (const rel of carriers) {
     const text = readFileSync(join(ROOT, rel), "utf-8");
@@ -70,20 +70,16 @@ test("no document still promises the working directory, or a command that does n
 
   const retiredChain = /\{git_remote\}"?,\s*"?\{git_root\}"?,\s*"?\{cwd\}/;
   const withdrawnCommand = /\bov (workspace|peer)\b/;
-  // The changelogs are generated from GitHub Releases, so a release note that
-  // happens to name one of these commands is not something a human can edit here.
-  const generated = /docs\/(en|zh)\/about\/02-changelog\.md$/;
   for (const path of new Set(files)) {
     const rel = relative(ROOT, path);
     const text = readFileSync(path, "utf-8");
     assert.ok(!retiredChain.test(text), `${rel} still spells the default chain with {cwd} in it`);
-    if (generated.test(rel)) continue;
     assert.ok(!withdrawnCommand.test(text), `${rel} names an ov workspace / ov peer command, which does not exist`);
   }
 });
 
 test("the canonical page agrees with the code it documents", () => {
-  const page = readFileSync(join(ROOT, "docs/en/configuration/02-client.md"), "utf-8");
+  const page = readFileSync(join(ROOT, "docs/en/reference/config/client.md"), "utf-8");
   const rendered = `[${PEER_SOURCE_PRESETS.git.map((t) => `"${t}"`).join(", ")}]`;
   assert.ok(page.includes(rendered), `the page must spell the default chain as ${rendered}`);
 

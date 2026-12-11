@@ -41,7 +41,7 @@
 .vp-doc :not(pre) > code { border-radius: 3px; }
 .VPDocFooter .pager-link { border-radius: 6px; }
 .VPFooter { background: var(--vp-c-bg-alt); }
-.VPFooter .message, .VPFooter .copyright { font-size: 11px; }
+.VPFooter .message, .VPFooter .copyright { font-size: 13px; }
 @media (min-width: 960px) { .VPDoc .content-container { max-width: 760px !important; } }
 @media (max-width: 767px) { .VPNavBarTitle .title::after { display: none; } .vp-doc { font-size: 17px; } .vp-doc h1 { font-size: 31px; } .vp-doc h2 { font-size: 25px; } .doc-breadcrumb { font-size: 12px; } }
 
