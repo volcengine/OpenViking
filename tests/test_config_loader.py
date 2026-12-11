@@ -262,6 +262,13 @@ def test_runtime_concurrency_accepts_separate_values():
     assert "reindex" not in config.__class__.model_fields
 
 
+def test_queue_worker_idle_poll_interval_defaults_and_validates():
+    assert QueueWorkersConfig().idle_poll_interval_ms == 200
+    assert QueueWorkersConfig(idle_poll_interval_ms=1000).idle_poll_interval_ms == 1000
+    with pytest.raises(ValueError):
+        QueueWorkersConfig(idle_poll_interval_ms=10)
+
+
 @pytest.mark.parametrize("value", [0, -1])
 def test_queue_worker_concurrency_rejects_non_positive_value(value):
     with pytest.raises(ValueError) as exc_info:
