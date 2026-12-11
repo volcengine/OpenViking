@@ -51,6 +51,27 @@ function normalizeBlock(block) {
   };
 }
 
+function hasToolResult(content) {
+  return Array.isArray(content)
+    && content.some((block) => block && typeof block === "object" && block.type === "tool_result");
+}
+
+// Claude Code writes user-role records the user did not type: a finished
+// background task's report, a peer session's message, another session's
+// opening brief, or a subagent's brief. They are counted by the cursor but
+// never sent as the user's own words. Tool results share the user role and
+// stay part of the conversation they answer.
+function isHostAuthoredUser(record, content) {
+  if (record.isCompactSummary === true || record.isMeta === true) return true;
+  if (hasToolResult(content)) return false;
+  if (record.isSidechain === true) return true;
+  const originKind = record.origin?.kind;
+  if (originKind != null && originKind !== "human") return true;
+  const turnOrigin = record.turnOrigin;
+  if (turnOrigin != null && turnOrigin !== "human") return true;
+  return false;
+}
+
 function normalizeRecord(record) {
   if (!record || typeof record !== "object") return null;
   let role = record.role;
@@ -66,6 +87,7 @@ function normalizeRecord(record) {
     role = record.message.role || role;
     content = record.message.content;
   }
+  if (!hostAuthored && role === "user") hostAuthored = isHostAuthoredUser(record, content);
   return {
     role,
     content: Array.isArray(content) ? content.map(normalizeBlock) : content,
