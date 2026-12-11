@@ -1446,13 +1446,6 @@ export class TaskManager {
     const fork = this.forkSource(task);
     const inputs = this.undelivered(task.id);
     const prompt = this.brief(task, inputs);
-    // A daemon that restarted inside a turn hands the runtime the brief that
-    // turn already had: a runtime that repairs the open turn is told this run
-    // continues it, not that it is a new instruction. An input nothing had seen
-    // before the restart (`seen_at_ms`, which a claim writes and a restart
-    // keeps) was routed while the daemon was down: only this run's prompt has
-    // it, so the prompt goes out whatever the session holds.
-    task.continuesTurn = Boolean(task.recovering) && inputs.every((row) => row.seen_at_ms != null);
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
       this.db.prepare(`UPDATE tasks SET status = 'running', turns = turns + 1, recovering = 0, updated_at_ms = ?, ended_at_ms = NULL,
@@ -1466,7 +1459,7 @@ export class TaskManager {
     let result;
     try {
       slot.handle = this.executor.start({
-        task: Object.assign(this.get(task.id), { continuesTurn: task.continuesTurn }), prompt, authority: token, fork,
+        task: this.get(task.id), prompt, authority: token, fork,
         // Record the live session as soon as the runtime reports it so the
         // console can inspect an in-progress turn without marking native_session
         // as a resumable checkpoint before the turn completes.

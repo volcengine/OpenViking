@@ -1229,53 +1229,6 @@ describe('TaskManager', () => {
     assert.notEqual(next.turns[0].task.session_id, executor.turns[0].task.session_id);
   });
 
-  // A daemon that died inside a turn leaves the task `running` with its session
-  // still checkpointed: only the restart can settle it.
-  async function crashedMidTurn(t, options = {}) {
-    const env = setup(t);
-    env.tasks.create({ rows: [row({ content: 'original request: fix the parser' })], title: 'X', runtime: 'dsh' });
-    env.tasks.report('t1', { state: 'progress', summary: 'first half done' });
-    env.executor.turns[0].finish({ text: '', nativeSession: 'ses-9' });
-    await settle();
-    assert.equal(env.tasks.get('t1').native_session, 'ses-9');
-    env.tasks.route('t1', [row({ content: 'and the second one' })], 'owner');
-    await settle();
-    assert.equal(env.executor.turns.length, 2);
-    env.tasks.shutdown();
-    const next = fakeExecutor();
-    const restored = new TaskManager({ db: env.db, config: { workspace: env.workspace }, executor: next, inbox: env.inbox, lineFor: () => '' });
-    t.after(() => restored.shutdown());
-    // Routed while no daemon was up: nothing claims it, so nothing but the
-    // prompt this run sends can carry it.
-    if (options.input) {
-      env.db.prepare('INSERT INTO task_inputs(task_id, seq, role, text, created_at_ms) VALUES (?, ?, ?, ?, ?)')
-        .run('t1', 9_001, 'owner', `[chat=oc_a message_id=om_x event=e-x] ${options.input}`, Date.now());
-    }
-    restored.restore();
-    return { ...env, next, restored };
-  }
-
-  it('tells a runtime to continue the turn a restarted daemon was running, not to run it again', async (t) => {
-    const { next, restored } = await crashedMidTurn(t);
-    assert.equal(next.turns.length, 1);
-    assert.equal(next.turns[0].task.continuesTurn, true);
-    // A restart starts the task from its record, so the session the lost turn
-    // ran in is not resumed; the flag says what this run is, and a runtime that
-    // does resume the session continues the turn instead of running it twice.
-    assert.equal(next.turns[0].task.native_session, null);
-    assert.match(next.turns[0].prompt, /^The daemon restarted while you were working on this task\./);
-    assert.equal(restored.get('t1').turns, 3, 'the run the daemon lost counts, and so does this one');
-  });
-
-  it('sends the prompt instead when input arrived while that daemon was down', async (t) => {
-    // The corrective message lives in the task's own record, so only the prompt
-    // carries it; a continuation in its place would swallow it.
-    const { next } = await crashedMidTurn(t, { input: 'hold on: also check the docs directory' });
-    assert.equal(next.turns.length, 1);
-    assert.equal(next.turns[0].task.continuesTurn, false);
-    assert.match(next.turns[0].prompt, /hold on: also check the docs directory/);
-  });
-
   it('runs a turn that failed for a passing reason again', async (t) => {
     const { tasks, executor, relayed } = setup(t);
     tasks.create({ rows: [row({ content: 'original request: never publish' })], title: 'X', note: 'keep the evidence', runtime: 'pi' });

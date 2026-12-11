@@ -10,7 +10,7 @@ import { DshBridgeFramer } from '../dsh-bridge/framer.mjs';
 import { createBridgeHandlers, bridgeErrorFrame } from '../dsh-bridge/handlers.mjs';
 import { createMcpHandler } from '../actions/mcp.mjs';
 import { DSH_BRIDGE_DAEMON_METHODS } from '../dsh-runtime.mjs';
-import { continuationText, pendingInputText, repairedOpenTurn } from './resume.mjs';
+import { interruptedTurn } from './resume.mjs';
 import { rolePreset, ROUTER_TOOLS, WORKER_TOOLS } from './presets.mjs';
 
 const requireDsh = createRequire(fs.realpathSync(process.argv[1]));
@@ -86,35 +86,23 @@ export function apply(ctx, config) {
     return rec.releasing;
   }
 
-  // A resumed session that was left inside a turn goes on by itself, because
-  // nobody else will: the run that owned that turn is gone. What the session
-  // still had queued for that turn is taken out of the inbox first, so nothing
-  // that was waiting days ago runs on its own, without the message it answered.
-  async function continueRepairedTurn(rec) {
-    let repaired = false;
+  // A resumed session that was left inside a turn was repaired as it loaded,
+  // and the run that owned that turn is gone. Input the dead turn never read is
+  // taken out of the inbox first: it belongs to a run the daemon has already
+  // reported failed, and leaving it queued would have the next run answer it
+  // out of turn. What the log does hold is handed back, so the channel can tell
+  // an instruction the session already has from input it never saw.
+  async function stopStaleInput(rec) {
     try {
-      repaired = await repairedOpenTurn(ctx.get('sessionQuery'), rec.sessionId);
+      const repaired = await interruptedTurn(ctx.get('sessionQuery'), rec.sessionId);
+      if (!repaired.interrupted) return repaired;
+      rec.handle.agent.inbox.clear();
+      return repaired;
     } catch {
       // Reading history must never cost the session: without the marker the
       // channel sends its own prompt, which is what it did before this existed.
-      return false;
+      return { interrupted: false, prompts: [] };
     }
-    if (!repaired) return false;
-    const agent = rec.handle.agent;
-    // Input still waiting in the durable inbox was written before the session
-    // was lost and never read by the transcript: what the turn was killed
-    // between taking it and answering. It belongs to the turn the daemon has
-    // already reported failed, so it is dropped: a conversation's next prompt
-    // reads the journal again, and a task's own input is in its record.
-    const pending = pendingInputText([...agent.inbox.nextStep, ...agent.inbox.nextTurn]);
-    agent.inbox.clear();
-    // What is left is whether this run still says anything: a task run that
-    // carries input the lost turn never had says it in its prompt, which the
-    // channel sends; one that carries nothing continues the repaired turn.
-    const text = continuationText({ kind: rec.spec.kind, pending, continues: rec.spec.resumeContinuation !== false });
-    if (!text) return false;
-    agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }));
-    return true;
   }
 
   async function open(rec, id, resume = false) {
@@ -142,7 +130,7 @@ export function apply(ctx, config) {
       rec.handle = await (resume ? ctx.agents.resume({ resumeSessionId: id, agentOptions: rec.selection, setup })
         : ctx.agents.create({ sessionId: id, meta: { cwd: rec.spec.cwd, agentPreset: `ovsa-${rec.spec.role}` }, agentOptions: rec.selection, setup }));
       if (!resume) fs.writeFileSync(file, JSON.stringify(expected), { flag: 'wx', mode: 0o600 });
-      else rec.resumedInterrupted = await continueRepairedTurn(rec);
+      else rec.repaired = await stopStaleInput(rec);
       assertLive(rec);
       return rec.handle.agent;
     })();
@@ -174,7 +162,12 @@ export function apply(ctx, config) {
     if (method === 'superagent/hello') return { ...await handlers[method](params), methods: [...DSH_BRIDGE_DAEMON_METHODS] };
     if (method === 'initialize') { rec.selection = { provider: params.provider, model: params.model, ...(params.reasoningEffort ? { reasoningEffort: params.reasoningEffort } : {}) }; return {}; }
     if (method === 'session/working-directory/get') { await open(rec, params.sessionId); return { cwd: rec.spec.cwd }; }
-    if (method === 'session/resume') { await open(rec, params.sessionId, true); return { interrupted: rec.resumedInterrupted === true }; }
+    if (method === 'session/resume') {
+      await open(rec, params.sessionId, true);
+      // The channel decides what to send with it: the continuation note when the
+      // repaired turn already read this run's prompt, the prompt itself otherwise.
+      return { interrupted: rec.repaired?.interrupted === true, prompts: rec.repaired?.prompts ?? [] };
+    }
     if (method === 'session/wait') { if (params.sessionId !== rec.sessionId) throw new Error('Session ownership mismatch'); return wait(rec); }
     if (params.sessionId !== undefined && params.sessionId !== rec.sessionId) throw new Error('Session ownership mismatch');
     // A logical connection cannot shut down the shared host or write shared

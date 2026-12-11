@@ -9,7 +9,7 @@ import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { DshHost } from '../src/dsh-host/manager.mjs';
-import { CONTINUATION_TEXT, continuationText, pendingInputText, repairedOpenTurn } from '../src/dsh-host/resume.mjs';
+import { CONTINUATION_TEXT, interruptedTurn, resumedSteer } from '../src/dsh-host/resume.mjs';
 
 test('host capabilities are single use, role-bound, and release only their own channel', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-host-'));
@@ -65,90 +65,74 @@ test('host capabilities are single use, role-bound, and release only their own c
 
 // ---- resuming a session that was left inside a turn -------------------------
 
-// What the session-query service answers for one resumed session.
-function query({ ends = [], reason = null, error = null } = {}) {
+// What the session-query service answers for one resumed session: the turns that
+// ended, the turns that started, and the user messages the log holds.
+function query({ ends = [], starts = [], messages = {}, reason = null, only = null } = {}) {
   const calls = [];
   return {
     calls,
     async filterEvents(sessionId, filters) {
       calls.push(['filterEvents', sessionId, filters]);
-      if (error) throw error;
-      return ends.map((seq) => ({ sessionId, seq, type: 'turn/end', time: 0, surface: 'current' }));
+      const type = filters[0].values[0];
+      assert.equal(filters.length, 1);
+      if (only && type !== only) throw new Error(`cannot filter ${type}`);
+      const seqs = type === 'turn/end' ? ends : type === 'turn/start' ? starts : Object.keys(messages).map(Number);
+      return seqs.map((seq) => ({ sessionId, seq, type, time: 0, surface: 'current' }));
     },
-    async readEvent(request) {
-      calls.push(['readEvent', request]);
-      if (error) throw error;
-      return { target: { type: 'turn/end', seq: request.seq, data: { turn: 1, reason } } };
+    async readEvent({ sessionId, seq }) {
+      calls.push(['readEvent', { sessionId, seq }]);
+      if (ends.includes(seq)) return { target: { type: 'turn/end', seq, data: { turn: 1, reason } } };
+      return { target: { type: 'user/message', seq, data: { role: 'user', content: [{ type: 'text', text: messages[seq] }] } } };
     },
   };
 }
 
-test('a turn the harness had to close reads as repaired', async () => {
-  const service = query({ ends: [4, 9], reason: { kind: 'interrupted' } });
-  assert.equal(await repairedOpenTurn(service, 'ses-1'), true);
-  // The last turn/end decides, not the first, and it is the event that is read.
+test('a session whose log stops inside a turn reads as repaired, with what that turn was given', async () => {
+  // DSH prepends its own context to a step, so a turn holds more than the prompt.
+  const service = query({ ends: [4, 9], starts: [5], messages: { 2: 'earlier', 6: 'time context', 7: 'the brief', 11: 'after it' },
+    reason: { kind: 'interrupted' } });
+  assert.deepEqual(await interruptedTurn(service, 'ses-1'), { interrupted: true, prompts: ['time context', 'the brief'] });
+  // The last turn/end and its own turn/start bound the messages that count.
   assert.deepEqual(service.calls, [
     ['filterEvents', 'ses-1', [{ kind: 'type', values: ['turn/end'] }]],
     ['readEvent', { sessionId: 'ses-1', seq: 9 }],
+    ['filterEvents', 'ses-1', [{ kind: 'type', values: ['turn/start'] }]],
+    ['filterEvents', 'ses-1', [{ kind: 'type', values: ['user/message'] }]],
+    ['readEvent', { sessionId: 'ses-1', seq: 6 }],
+    ['readEvent', { sessionId: 'ses-1', seq: 7 }],
   ]);
 });
 
-test('a turn that ended on its own is not repaired', async () => {
+test('every other ending is not repaired, and an unreadable service claims nothing either way', async () => {
   for (const reason of [{ kind: 'completed' }, { kind: 'error', error: { message: 'x', code: 'UNKNOWN' } },
     { kind: 'blocked' }, { kind: 'aborted', reason: { kind: 'disposed' } }, { kind: 'aborted', reason: { kind: 'user' } },
     { kind: 'forked' }]) {
-    assert.equal(await repairedOpenTurn(query({ ends: [3], reason }), 'ses-1'), false, JSON.stringify(reason));
+    assert.deepEqual(await interruptedTurn(query({ ends: [3], starts: [1], messages: { 2: 'x' }, reason }), 'ses-1'),
+      { interrupted: false, prompts: [] }, JSON.stringify(reason));
   }
+  // A session with no turn of its own.
+  assert.deepEqual(await interruptedTurn(query(), 'ses-1'), { interrupted: false, prompts: [] });
+  // No service, or one that cannot read events, is "no claim".
+  for (const service of [null, undefined, { filterEvents: () => [] }]) {
+    assert.deepEqual(await interruptedTurn(service, 'ses-1'), { interrupted: false, prompts: [] });
+  }
+  // A log that cannot be read is the caller's to fall back from, not a claim.
+  await assert.rejects(interruptedTurn(query({ ends: [3], reason: { kind: 'interrupted' }, only: 'turn/end' }), 'ses-1'),
+    /cannot filter turn\/start/);
+  // A repaired turn the log has no message for: repaired, nothing to compare.
+  assert.deepEqual(await interruptedTurn(query({ ends: [3], reason: { kind: 'interrupted' } }), 'ses-1'),
+    { interrupted: true, prompts: [] });
 });
 
-test('a session with no turn of its own is not repaired', async () => {
-  const service = query({ ends: [] });
-  assert.equal(await repairedOpenTurn(service, 'ses-1'), false);
-  assert.deepEqual(service.calls.map(([method]) => method), ['filterEvents']);
-});
-
-test('no query service means no claim either way', async () => {
-  assert.equal(await repairedOpenTurn(null, 'ses-1'), false);
-  assert.equal(await repairedOpenTurn(undefined, 'ses-1'), false);
-  // A composition whose service cannot read events is the same as none.
-  assert.equal(await repairedOpenTurn({ filterEvents: () => [] }, 'ses-1'), false);
-});
-
-test('input that was waiting in the inbox goes on with the continuation', () => {
-  const message = (...blocks) => ({ content: blocks });
-  // A steer the harness wrote into the inbox but never read.
-  assert.equal(pendingInputText([message({ type: 'text', text: '  also fix the second one  ' })]),
-    'also fix the second one');
-  // Every text block, in the order the harness would have read them.
-  assert.equal(pendingInputText([
-    message({ type: 'text', text: 'first' }, { type: 'image', source: {} }),
-    message({ type: 'text', text: 'second' }),
-  ]), 'first\n\nsecond');
-  // Nothing waiting, and nothing that is only whitespace or not text at all.
-  assert.equal(pendingInputText([]), '');
-  assert.equal(pendingInputText(undefined), '');
-  assert.equal(pendingInputText([message({ type: 'text', text: '   ' }), message({ type: 'image' })]), '');
-  // The continuation keeps saying what happened even when nothing was waiting.
+test('a prompt the repaired turn already has is answered with the continuation, any other prompt as itself', () => {
+  // The turn read this very text, and the run that gave it is gone.
+  assert.equal(resumedSteer({ prompt: 'the brief', interruptedPrompts: ['time context', 'the brief'] }), CONTINUATION_TEXT);
   assert.match(CONTINUATION_TEXT, /interrupted before it finished/);
-});
-
-test('only a task channel is asked to go on, and it keeps what was waiting', () => {
-  // A conversation waits for the next message: its turn was reported failed and
-  // the person has not asked anything since, so anything queued stays unsent.
-  assert.equal(continuationText({ kind: 'conversation', pending: 'left over' }), null);
-  // A task goes on with its own work, and the input the lost turn never read.
-  assert.equal(continuationText({ kind: 'task', pending: '' }), CONTINUATION_TEXT);
-  const carried = continuationText({ kind: 'task', pending: 'also fix the second one' });
-  assert.ok(carried.startsWith(CONTINUATION_TEXT));
-  assert.match(carried, /never read[^]*also fix the second one$/);
-});
-
-test('a run that brings input of its own sends that input instead', () => {
-  // The daemon routed something new to the task while the session was lost: its
-  // prompt holds it, and a continuation as well would be a second instruction.
-  assert.equal(continuationText({ kind: 'task', pending: 'left over', continues: false }), null);
-  assert.equal(continuationText({ kind: 'conversation', continues: false }), null);
-  // Nothing says otherwise: the run is the lost turn's continuation.
-  assert.equal(continuationText({ kind: 'task', continues: undefined }), CONTINUATION_TEXT);
-  assert.equal(continuationText({ kind: 'task', continues: true }), CONTINUATION_TEXT);
+  // Input the daemon answered but the log never took, e.g. a `task_check` whose
+  // result died with the process: the turn never read it, so it is sent.
+  assert.equal(resumedSteer({ prompt: 'the brief\n\nnew correction', interruptedPrompts: ['the brief'] }),
+    'the brief\n\nnew correction');
+  // A turn that read nothing of the sort, and a log that could not be read.
+  assert.equal(resumedSteer({ prompt: 'the brief', interruptedPrompts: [] }), 'the brief');
+  assert.equal(resumedSteer({ prompt: '', interruptedPrompts: [] }), '');
 });

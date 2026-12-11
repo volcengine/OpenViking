@@ -189,7 +189,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       link.requested = { model: model || DSH_DEFAULT_MODEL, effort };
       link.profileHash = dshProfilePatchHash(home);
       return dshHost(config).issue({
-        role: config.scheduler === 'legacy' ? 'worker' : 'router', owner: 'router', kind: 'conversation',
+        role: config.scheduler === 'legacy' ? 'worker' : 'router', owner: 'router',
         policy: systemPrompt, cwd: config.workspace,
         socketPath: config.actionSocketPath, authority: authorityToken,
       }, dir, false, timeouts.startTimeoutMs);

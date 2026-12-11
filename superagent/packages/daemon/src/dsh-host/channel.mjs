@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { JsonRpcPeer } from '../runtime/jsonrpc-peer.mjs';
 import { DshBridgeFramer } from '../dsh-bridge/framer.mjs';
 import { parseDshModel, DSH_DEFAULT_MODEL } from '../dsh-runtime.mjs';
+import { resumedSteer } from './resume.mjs';
 
 const file = process.argv[2];
 const { port, ticket, worker, startupMs } = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -50,12 +51,15 @@ async function run() {
     const resumed = await peer.request(worker.sessionId ? 'session/resume' : 'session/working-directory/get', { sessionId }, remainingStartup());
     opened = true; clearTimeout(startup);
     output({ type: 'session', sessionId });
-    // The host continued a turn that loading the session had to close: sending
-    // this run's prompt as well would hand the model the same instruction twice
-    // and repeat whatever it already did.
-    if (!resumed?.interrupted) {
-      await peer.request('session/steer', { sessionId, contentBlocks: [{ type: 'text', text: worker.prompt }] });
-    }
+    // Loading the session closed a turn it found open. When the log ends inside
+    // that turn with exactly this prompt, the model has the instruction and the
+    // run that gave it is gone: it finishes that work instead of being handed
+    // the same text twice. A prompt the log does not hold is input that turn
+    // never read, and goes out as itself.
+    const text = resumed?.interrupted === true
+      ? resumedSteer({ prompt: worker.prompt, interruptedPrompts: resumed.prompts ?? [] })
+      : worker.prompt;
+    await peer.request('session/steer', { sessionId, contentBlocks: [{ type: 'text', text }] });
     await peer.request('session/wait', { sessionId }, Infinity);
     await peer.request('channel/close', {});
     output({ type: 'final', text: tail, reason: reason || { kind: 'error', error: { message: 'Missing terminal event' } }, sessionId });
