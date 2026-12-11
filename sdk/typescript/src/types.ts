@@ -47,8 +47,6 @@ export type UploadSource = string;
 
 /** Options shared by OVPack export and backup operations. */
 export interface ExportPackOptions extends RequestOptions {
-  /** Backup only; save resource permissions. Default false. */
-  includeAcl?: boolean;
   maxPartSize?: number;
   /** Backup only; export rejects this option. full is reserved and rejected locally. */
   type?: "data" | "account" | "full";
@@ -60,11 +58,6 @@ export interface ImportPackOptions {
   type?: "data" | "account" | "full";
   onConflict?: PackConflictPolicy;
   vectorMode?: PackVectorMode;
-}
-
-/** Restore preserves target ACL by default; opt in to the backup snapshot. */
-export interface RestorePackOptions extends ImportPackOptions {
-  aclMode?: "preserve" | "restore";
 }
 
 /** Options for creating a filesystem snapshot. */

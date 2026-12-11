@@ -26,7 +26,6 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack_tasks import build_store_part_resolver
-from openviking.storage.ovpack.acl import normalize_acl_mode
 from openviking.storage.ovpack.domains import normalize_backup_type
 from openviking.storage.ovpack.format import (
     normalize_max_part_size,
@@ -55,7 +54,6 @@ class BackupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     include_vectors: Optional[bool] = False
-    include_acl: bool = False
     wait: bool = True
     max_part_size: Optional[int] = None
     type: Literal["data", "account", "full"] = "data"
@@ -89,7 +87,6 @@ class RestoreRequest(BaseModel):
     part_temp_file_ids: Optional[list[str]] = None
     on_conflict: Optional[Literal["fail", "overwrite", "skip"]] = None
     vector_mode: Optional[Literal["auto", "recompute", "require"]] = None
-    acl_mode: Optional[Literal["preserve", "restore"]] = None
     wait: bool = True
     type: Optional[Literal["data", "account", "full"]] = None
 
@@ -204,16 +201,12 @@ async def backup_ovpack(
     )
     if backup_type == "account" and include_vectors:
         raise InvalidArgumentError("include_vectors is not valid for type account")
-    include_acl = body.include_acl if body is not None else False
-    if backup_type == "account" and include_acl:
-        raise InvalidArgumentError("include_acl is not valid for type account")
     wait = body.wait if body is not None else True
     max_part_size = normalize_max_part_size(body.max_part_size) if body is not None else None
 
     if max_part_size is not None:
         args = {
             "include_vectors": include_vectors,
-            "include_acl": include_acl,
             "max_part_size": max_part_size,
             "backup_type": backup_type,
         }
@@ -225,13 +218,7 @@ async def backup_ovpack(
 
     if not wait:
         result = await service.pack_tasks.submit(
-            "backup",
-            {
-                "include_vectors": include_vectors,
-                "include_acl": include_acl,
-                "backup_type": backup_type,
-            },
-            ctx,
+            "backup", {"include_vectors": include_vectors, "backup_type": backup_type}, ctx
         )
         return Response(status="ok", result=result)
 
@@ -243,7 +230,6 @@ async def backup_ovpack(
             temp_file,
             ctx=ctx,
             include_vectors=include_vectors,
-            include_acl=include_acl,
             backup_type=backup_type,
         )
 
@@ -338,7 +324,6 @@ async def restore_ovpack(
         for name, normalize in (
             ("on_conflict", normalize_on_conflict),
             ("vector_mode", normalize_vector_mode),
-            ("acl_mode", normalize_acl_mode),
         )
         if name in body.model_fields_set
     }

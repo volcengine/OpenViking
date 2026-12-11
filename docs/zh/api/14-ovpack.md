@@ -326,6 +326,9 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
+公开的数据备份不采集路径 ACL，也不开放 ACL 参数。完整 ACL 迁移需要编排 account 与 data；
+`type=full` 当前尚未实现。
+
 将当前账号的内容备份为只能通过 restore 恢复的 `.ovpack` 文件。备份包含
 `viking://resources`、所有 `viking://user/{user_id}` 和 `viking://agent`。Session 会通过 user 命名空间下的
 `user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据，也不包含
@@ -339,10 +342,6 @@ ZIP 包含导出文件的内容，本身不提供备份加密。含 `agent` 的�
 ```
 POST /api/v1/pack/backup
 ```
-
-`include_acl` 是数据备份的布尔参数，默认 `false`。显式设为 `true` 后，单文件和分片备份才保存
-资源 ACL 模式和直接授权，与向量快照无关。账号备份拒绝启用 `include_acl`。
-默认不新增 ACL 元数据，也不为采集快照读取 ACL。
 
 ```bash
 curl -X POST http://localhost:1933/api/v1/pack/backup \
@@ -371,7 +370,6 @@ CLI：
 ```bash
 ov backup ./backups/openviking.ovpack
 ov backup ./backups/openviking.ovpack --include-vectors
-ov backup ./backups/openviking.ovpack --include-acl
 ```
 
 **响应**
@@ -392,16 +390,11 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 
 ### restore_ovpack
 
+公开的数据恢复沿用目标 ACL，不开放 ACL 恢复参数。
+
 将 `backup_ovpack` 生成的备份包恢复到目标账号内对应的 URI 根目录。普通 import 不接受备份包。
 向量处理遵循 `vector_mode`；user 命名空间下的 session 文件只恢复文件状态，不触发向量化。
 该接口仅允许 ROOT 或 ADMIN 调用，并恢复当前账号下包内所有用户路径。
-
-启用 ACL 的账号显式传入 `include_acl=true` 时，才将资源 ACL 模式和直接授权保存到数据备份
-manifest。`acl_mode=preserve`（默认）保持原有恢复行为，沿用目标 ACL；
-`acl_mode=restore` 显式恢复备份 ACL，并重新计算继承授权。目标账号必须启用 ACL，
-且所有被授权用户和组必须在恢复前注册。旧包或未启用 ACL 的备份不能显式恢复 ACL；
-默认恢复仍兼容这些包。数据恢复不恢复账号 ACL 开关、用户、组或 API Key。
-账号恢复会拒绝 `acl_mode` 参数，包括显式传入 `preserve`。
 
 `on_conflict=overwrite` 替换备份声明的 scope：缺失路径会创建，同路径会覆盖，这些 scope 内
 包中没有的旧路径会删除；其他 scope 和被排除的运行态、控制文件保留。不自动备份或回滚旧内容，
@@ -410,7 +403,7 @@ manifest。`acl_mode=preserve`（默认）保持原有恢复行为，沿用目�
 `skip` 仍是 scope root 级跳过，但返回前也会完整校验 manifest、内容 checksum 和向量元数据。
 损坏的备份不会因为 `skip` 而返回成功。
 
-数据恢复不创建用户账号或恢复 API Key。新环境恢复后，需要使用包内相同的 `user_id` 创建用户，
+OVPack 不创建用户账号或恢复 API Key。新环境恢复后，需要使用包内相同的 `user_id` 创建用户，
 并使用目标环境新生成的 API Key。
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
@@ -420,7 +413,6 @@ manifest。`acl_mode=preserve`（默认）保持原有恢复行为，沿用目�
 | part_temp_file_ids | string[] | 否 | - | 按 `part_index` 顺序排列的各分片 `.ovpack` 临时上传文件 ID 列表 |
 | on_conflict | string | 否 | fail | 冲突策略：`fail`、`overwrite` 或 `skip` |
 | vector_mode | string | 否 | auto | 向量处理方式：`auto`、`recompute` 或 `require` |
-| acl_mode | string | 否 | preserve | `preserve` 沿用目标权限；`restore` 恢复备份 ACL |
 | wait | boolean | 否 | true | 是否等待处理完成；传 `false` 时需使用 `upload_mode=shared` 上传 |
 
 ```
@@ -464,7 +456,6 @@ CLI：
 ```bash
 ov restore ./backups/openviking.ovpack --on-conflict overwrite
 ov restore ./backups/openviking.ovpack --on-conflict overwrite --vector-mode require
-ov restore ./backups/openviking.ovpack --on-conflict overwrite --acl-mode restore
 ```
 
 **响应**

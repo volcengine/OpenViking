@@ -912,7 +912,6 @@ describe("OpenVikingClient", () => {
       });
       for (const [options, vectors, expected] of [
         [{}, undefined, {}],
-        [{ includeAcl: true }, undefined, { include_acl: true }],
         [{ type: "data" }, false, { include_vectors: false }],
         [{ type: "account" }, undefined, { type: "account" }],
         [
@@ -1197,12 +1196,6 @@ describe("OpenVikingClient", () => {
       await expect(
         client.backupOVPack(directory, true, { type: "account" }),
       ).rejects.toThrow("type account");
-      await expect(
-        client.backupOVPack(directory, undefined, {
-          type: "account",
-          includeAcl: true,
-        }),
-      ).rejects.toThrow("include_acl");
       await expect(
         client.backupOVPack(directory, undefined, { type: "full" }),
       ).rejects.toThrow("full is not implemented");

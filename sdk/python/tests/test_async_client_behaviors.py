@@ -761,10 +761,6 @@ async def test_import_ovpack_uploads_local_file_even_when_url_is_localhost(tmp_p
         assert fake_http.post.call_args.kwargs["json"] == expected
     with pytest.raises(ValueError, match="type account"):
         await client.restore_ovpack("missing.ovpack", type="account", vector_mode="auto")
-    await client.restore_ovpack(str(pack_file), acl_mode="restore")
-    assert fake_http.post.call_args.kwargs["json"]["acl_mode"] == "restore"
-    with pytest.raises(ValueError, match="type account"):
-        await client.restore_ovpack("missing.ovpack", type="account", acl_mode="preserve")
 
     # Multi-part bundle directory auto-detects manifest.json and uploads manifest + all parts.
     bundle_dir = tmp_path / "demo-bundle"
@@ -1168,11 +1164,7 @@ async def test_export_and_backup_ovpack_append_default_suffixes(tmp_path):
         fake_http.post.return_value = backup_response
         await client.backup_ovpack(backup_path, type=domain, include_vectors=vectors)
         assert fake_http.post.call_args.kwargs["json"] == expected
-    await client.backup_ovpack(backup_path, include_acl=True)
-    assert fake_http.post.call_args.kwargs["json"] == {"include_acl": True}
     calls = fake_http.post.await_count
-    with pytest.raises(ValueError, match="include_acl"):
-        await client.backup_ovpack(backup_path, type="account", include_acl=True)
     for domain, vectors in (("account", True), ("full", None), ("unknown", None)):
         with pytest.raises(ValueError, match="type"):
             await client.backup_ovpack(

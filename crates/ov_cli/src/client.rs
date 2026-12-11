@@ -2109,7 +2109,6 @@ impl HttpClient {
         &self,
         to: Option<&str>,
         include_vectors: Option<bool>,
-        include_acl: bool,
         backup_type: &str,
         max_part_size: Option<u64>,
         show_progress: bool,
@@ -2121,14 +2120,6 @@ impl HttpClient {
             ));
         }
         let mut body = serde_json::json!({});
-        if backup_type == "account" && include_acl {
-            return Err(Error::Client(
-                "--include-acl is not valid for --type account".into(),
-            ));
-        }
-        if include_acl {
-            body["include_acl"] = json!(true);
-        }
         if backup_type != "data" {
             body["type"] = json!(backup_type);
         }
@@ -2252,17 +2243,13 @@ impl HttpClient {
         backup_type: Option<&str>,
         on_conflict: Option<&str>,
         vector_mode: Option<&str>,
-        acl_mode: Option<&str>,
         wait: bool,
         show_progress: bool,
     ) -> Result<serde_json::Value> {
         validate_pack_type(backup_type)?;
-        if backup_type == Some("account")
-            && (on_conflict.is_some() || vector_mode.is_some() || acl_mode.is_some())
-        {
+        if backup_type == Some("account") && (on_conflict.is_some() || vector_mode.is_some()) {
             return Err(Error::Client(
-                "--on-conflict, --vector-mode and --acl-mode are not valid for --type account"
-                    .into(),
+                "--on-conflict and --vector-mode are not valid for --type account".into(),
             ));
         }
         let mut body = serde_json::json!({});
@@ -2274,9 +2261,6 @@ impl HttpClient {
         }
         if let Some(vector_mode) = vector_mode {
             body["vector_mode"] = json!(vector_mode);
-        }
-        if let Some(acl_mode) = acl_mode {
-            body["acl_mode"] = json!(acl_mode);
         }
         self.upload_pack_input(Path::new(file_path), wait, show_progress, &mut body)
             .await?;
@@ -3375,35 +3359,22 @@ mod tests {
         assert!(progress.is_finished());
         assert_eq!(progress.message(), "OVPack download failed");
 
-        for (domain, vectors, acl) in [
-            ("account", Some(true), false),
-            ("account", None, true),
-            ("full", None, false),
-            ("unknown", None, false),
-        ] {
+        for (domain, vectors) in [("account", Some(true)), ("full", None), ("unknown", None)] {
             assert!(matches!(
                 client
-                    .backup_ovpack(
-                        Some("missing/output.ovpack"),
-                        vectors,
-                        acl,
-                        domain,
-                        None,
-                        false
-                    )
+                    .backup_ovpack(Some("missing/output.ovpack"), vectors, domain, None, false)
                     .await,
                 Err(crate::error::Error::Client(_))
             ));
         }
-        for (domain, conflict, vectors, acl) in [
-            ("account", Some("fail"), None, None),
-            ("account", None, Some("auto"), None),
-            ("account", None, None, Some("preserve")),
-            ("full", None, None, None),
-            ("unknown", None, None, None),
+        for (domain, conflict, vectors) in [
+            ("account", Some("fail"), None),
+            ("account", None, Some("auto")),
+            ("full", None, None),
+            ("unknown", None, None),
         ] {
             assert!(matches!(
-                client.restore_ovpack("missing.ovpack", Some(domain), conflict, vectors, acl, true, false).await,
+                client.restore_ovpack("missing.ovpack", Some(domain), conflict, vectors, true, false).await,
                 Err(crate::error::Error::Client(message)) if message.contains("type")
             ));
         }
@@ -3450,7 +3421,6 @@ mod tests {
             .backup_ovpack(
                 Some(single_path.to_str().unwrap()),
                 Some(false),
-                false,
                 "account",
                 None,
                 false,
@@ -3470,7 +3440,6 @@ mod tests {
             .backup_ovpack(
                 Some(single_path.to_str().unwrap()),
                 None,
-                true,
                 "data",
                 None,
                 false,
@@ -3484,7 +3453,6 @@ mod tests {
             .backup_ovpack(
                 Some(single_path.to_str().unwrap()),
                 Some(false),
-                false,
                 "data",
                 None,
                 false,

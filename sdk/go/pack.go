@@ -34,9 +34,6 @@ func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOpt
 	if opts != nil && opts.Type != "" {
 		return "", fmt.Errorf("openviking: type is only valid for backup/restore, not export")
 	}
-	if opts != nil && opts.IncludeACL {
-		return "", fmt.Errorf("openviking: include_acl is only valid for backup")
-	}
 	includeVectors := opts != nil && opts.IncludeVectors
 	if opts != nil && opts.MaxPartSize > 0 {
 		return c.downloadPackBundle(ctx, "/api/v1/pack/export", map[string]any{
@@ -62,12 +59,6 @@ func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions)
 		}
 		if opts.Type == "account" && opts.IncludeVectors {
 			return "", fmt.Errorf("openviking: include_vectors is not valid for type account")
-		}
-		if opts.Type == "account" && opts.IncludeACL {
-			return "", fmt.Errorf("openviking: include_acl is not valid for type account")
-		}
-		if opts.IncludeACL {
-			payload["include_acl"] = true
 		}
 		if opts.Type != "data" {
 			setString(payload, "type", opts.Type)
@@ -451,8 +442,8 @@ func (c *Client) RestoreOVPack(ctx context.Context, filePath string, opts *Impor
 		if err := validatePackType(opts.Type); err != nil {
 			return "", err
 		}
-		if opts.Type == "account" && (opts.OnConflict != "" || opts.VectorMode != "" || opts.ACLMode != "") {
-			return "", fmt.Errorf("openviking: on_conflict, vector_mode and acl_mode are not valid for type account")
+		if opts.Type == "account" && (opts.OnConflict != "" || opts.VectorMode != "") {
+			return "", fmt.Errorf("openviking: on_conflict and vector_mode are not valid for type account")
 		}
 	}
 	payload := map[string]any{}
@@ -463,7 +454,6 @@ func (c *Client) RestoreOVPack(ctx context.Context, filePath string, opts *Impor
 		setString(payload, "type", opts.Type)
 		setString(payload, "on_conflict", opts.OnConflict)
 		setString(payload, "vector_mode", opts.VectorMode)
-		setString(payload, "acl_mode", opts.ACLMode)
 	}
 	var result struct {
 		URI string `json:"uri"`

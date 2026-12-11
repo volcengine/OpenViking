@@ -2594,17 +2594,12 @@ class AsyncHTTPClient:
         include_vectors: Optional[bool] = None,
         max_part_size: Optional[int] = None,
         type: Optional[str] = "data",
-        include_acl: bool = False,
     ) -> str:
         """Back up data or account metadata; reject unsupported types before download."""
         _validate_pack_type(type)
         if type == "account" and include_vectors is True:
             raise ValueError("include_vectors is not valid for type account")
-        if type == "account" and include_acl:
-            raise ValueError("include_acl is not valid for type account")
         request_data: Dict[str, Any] = {}
-        if include_acl:
-            request_data["include_acl"] = True
         if type is not None and type != "data":
             request_data["type"] = type
         if include_vectors is not None:
@@ -2664,17 +2659,12 @@ class AsyncHTTPClient:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
         type: Optional[str] = None,
-        acl_mode: Optional[str] = None,
     ) -> str:
         """Restore serially to the same account; omit data options for account packages."""
         _validate_pack_type(type)
-        if type == "account" and (
-            on_conflict is not None or vector_mode is not None or acl_mode is not None
-        ):
-            raise ValueError("on_conflict, vector_mode and acl_mode are not valid for type account")
+        if type == "account" and (on_conflict is not None or vector_mode is not None):
+            raise ValueError("on_conflict and vector_mode are not valid for type account")
         request_data: Dict[str, Any] = {}
-        if acl_mode is not None:
-            request_data["acl_mode"] = acl_mode
         if type is not None:
             request_data["type"] = type
         if on_conflict is not None:
@@ -4141,7 +4131,6 @@ class SyncHTTPClient:
         include_vectors: Optional[bool] = None,
         max_part_size: Optional[int] = None,
         type: Optional[str] = "data",
-        include_acl: bool = False,
     ) -> str:
         return run_async(
             self._async_client.backup_ovpack(
@@ -4149,7 +4138,6 @@ class SyncHTTPClient:
                 include_vectors=include_vectors,
                 max_part_size=max_part_size,
                 type=type,
-                include_acl=include_acl,
             )
         )
 
@@ -4175,14 +4163,12 @@ class SyncHTTPClient:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
         type: Optional[str] = None,
-        acl_mode: Optional[str] = None,
     ) -> str:
         return run_async(
             self._async_client.restore_ovpack(
                 file_path,
                 on_conflict=on_conflict,
                 vector_mode=vector_mode,
-                acl_mode=acl_mode,
                 type=type,
             )
         )

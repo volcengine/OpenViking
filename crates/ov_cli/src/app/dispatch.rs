@@ -387,7 +387,6 @@ pub(super) async fn dispatch(
         Commands::Backup {
             to,
             include_vectors,
-            include_acl,
             backup_type,
             max_part_size,
             max_download_mbps,
@@ -396,7 +395,6 @@ pub(super) async fn dispatch(
             handlers::handle_backup(
                 to,
                 include_vectors,
-                include_acl,
                 backup_type,
                 max_part_size,
                 max_download_mbps,
@@ -427,19 +425,10 @@ pub(super) async fn dispatch(
             backup_type,
             on_conflict,
             vector_mode,
-            acl_mode,
             wait,
         } => {
-            handlers::handle_restore(
-                file_path,
-                backup_type,
-                on_conflict,
-                vector_mode,
-                acl_mode,
-                wait,
-                ctx,
-            )
-            .await
+            handlers::handle_restore(file_path, backup_type, on_conflict, vector_mode, wait, ctx)
+                .await
         }
         Commands::Wait => {
             let client = ctx.get_client();

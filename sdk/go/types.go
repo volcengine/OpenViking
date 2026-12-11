@@ -585,9 +585,7 @@ type PackOptions struct {
 	IncludeVectors bool
 	// IncludeVectorsSet distinguishes an explicitly supplied false from omission.
 	IncludeVectorsSet bool
-	// IncludeACL saves resource permissions for data backup only; default false.
-	IncludeACL  bool
-	MaxPartSize int64
+	MaxPartSize       int64
 }
 
 // ImportPackOptions controls ovpack import/restore.
@@ -597,8 +595,6 @@ type ImportPackOptions struct {
 	Type       string
 	OnConflict string
 	VectorMode string
-	// ACLMode applies only to restore: preserve (default) or restore.
-	ACLMode string
 }
 
 // FindResult is the structured retrieval response returned by Find and Search.

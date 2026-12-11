@@ -35,36 +35,10 @@ Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
 user content within the current account. Data backup packages do not contain user
 accounts or the server API-key registry. User files, including privacy configuration containing external credentials, are still part of the content tree; treat the archive accordingly.
 
-Data backups omit ACL by default, matching the existing behavior. Pass `--include-acl`
-to save resource permissions from an ACL-enabled account, for single-file or multipart
-backups independently of vectors. Restore retains target ACL by default. To migrate
-permissions, enable target ACL and register all users and groups referenced by grants:
-
-```bash
-ov backup ./backups/openviking.ovpack --include-acl
-ov restore ./backups/openviking.ovpack --on-conflict overwrite --acl-mode restore
-```
-
-This restores direct grants and restricted modes and recalculates inheritance.
-`acl_mode` is a data restore option; account restores reject it, including `preserve`.
-Old packages and backups without enabled ACL do not support this option.
-Backup uses `include_acl=True` in Python, `IncludeACL: true` in Go, and
-`includeAcl: true` in TypeScript. Account backups reject enabled `include_acl`.
-Python SDK restore uses `acl_mode="restore"`, Go uses `ACLMode: "restore"`, and
-TypeScript uses `aclMode: "restore"`.
-
-With `include_acl=true`, backups include ACL fields in existing per-URI index reads, without additional ACL
-queries during normal traversal. Unindexed nodes use parent permissions. A shared
-cache retains up to 4096 directory ACLs across parts; only missing or evicted parents
-require fallback queries. ACL read failures abort the backup.
-
-Explicit ACL restore establishes authority records only for restricted nodes or
-nodes with direct grants. Plain inherited nodes resolve parent permissions without
-leaving zero-vector records for hidden files or unindexed directories. Semantic
-index writes replace required authority records with the same ID; records needed
-for permissions remain when a node has no semantic index. During overwrite, incoming
-nodes use backup ACL, while target-only directories retained for excluded control
-files keep their target direct grants and restricted modes.
+Public data backups omit path ACL, and data restore preserves target ACL. ACL migration
+requires both account state (users, groups, and the account ACL switch) and resource paths.
+ACL capture/restore controls are reserved for future `type=full` orchestration and are not
+exposed in the data CLI, API, or SDKs. `full` remains unimplemented.
 
 Sessions are included through the user namespace at
 `viking://user/{user_id}/sessions/{session_id}`. The

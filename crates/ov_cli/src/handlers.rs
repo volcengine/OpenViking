@@ -373,7 +373,6 @@ pub async fn handle_export(
 pub async fn handle_backup(
     to: Option<String>,
     include_vectors: Option<bool>,
-    include_acl: bool,
     backup_type: String,
     max_part_size: Option<u64>,
     max_download_mbps: f64,
@@ -387,7 +386,6 @@ pub async fn handle_backup(
         &client,
         to.as_deref(),
         include_vectors,
-        include_acl,
         &backup_type,
         max_part_size,
         wait,
@@ -424,7 +422,6 @@ pub async fn handle_restore(
     backup_type: Option<String>,
     on_conflict: Option<String>,
     vector_mode: Option<String>,
-    acl_mode: Option<String>,
     wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
@@ -435,7 +432,6 @@ pub async fn handle_restore(
         backup_type.as_deref(),
         on_conflict.as_deref(),
         vector_mode.as_deref(),
-        acl_mode.as_deref(),
         wait,
         ctx.output_format,
         ctx.compact,

@@ -50,7 +50,6 @@ pub async fn backup(
     client: &HttpClient,
     to: Option<&str>,
     include_vectors: Option<bool>,
-    include_acl: bool,
     backup_type: &str,
     max_part_size: Option<u64>,
     wait: bool,
@@ -62,7 +61,6 @@ pub async fn backup(
         .backup_ovpack(
             to,
             include_vectors,
-            include_acl,
             backup_type,
             max_part_size,
             matches!(format, OutputFormat::Table),
@@ -111,7 +109,6 @@ pub async fn restore(
     backup_type: Option<&str>,
     on_conflict: Option<&str>,
     vector_mode: Option<&str>,
-    acl_mode: Option<&str>,
     wait: bool,
     format: OutputFormat,
     compact: bool,
@@ -122,7 +119,6 @@ pub async fn restore(
             backup_type,
             on_conflict,
             vector_mode,
-            acl_mode,
             wait,
             matches!(format, OutputFormat::Table),
         )

@@ -1172,9 +1172,6 @@ pub(crate) enum Commands {
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help_heading = "Common options")]
         include_vectors: Option<bool>,
-        /// Save resource ACL in data backups (default: false)
-        #[arg(long, help_heading = "Common options")]
-        include_acl: bool,
         /// Business domains to back up (full is reserved and not implemented)
         #[arg(long = "type", default_value = "data", value_parser = ["data", "account", "full"])]
         backup_type: String,
@@ -1259,14 +1256,6 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         vector_mode: Option<String>,
-        /// ACL handling: preserve existing behavior, or restore the backup's ACL snapshot
-        #[arg(
-            long,
-            value_parser = ["preserve", "restore"],
-            value_name = "mode",
-            help_heading = "Common options"
-        )]
-        acl_mode: Option<String>,
         /// Wait for OVPack processing to complete
         #[arg(
             long,
