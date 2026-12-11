@@ -616,7 +616,7 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
             if require_natural_completion:
                 return None, final_reasoning_content, tools_used, token_usage, iteration
 
-        if final_content == "" and tools_used and tools_used[-1].get("tool_name") in stop_tools:
+        if final_content == "" and any(t.get("tool_name") in stop_tools for t in tools_used):
             pass
         elif final_content is None or (
             isinstance(final_content, str) and not final_content.strip()
@@ -664,7 +664,10 @@ class AgentLoop(LoopToolMixin, LoopEventMixin, LoopSessionMixin, LoopCompactionM
                         )
                     )
 
-        if final_content is None or (isinstance(final_content, str) and not final_content.strip()):
+        if final_content is None or (
+            isinstance(final_content, str) and not final_content.strip()
+            and not any(t.get("tool_name") in stop_tools for t in tools_used)
+        ):
             if iteration >= iteration_limit:
                 final_content = (
                     "I reached the tool-use limit before completing every step, and the "
