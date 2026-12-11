@@ -917,7 +917,9 @@ export class ActionService {
     const row = this.resolveDecision(input, caller);
     // Left out, covers is the input the delivery answers: attribution() sets it.
     caller.covers = input.covers === undefined ? null : this.resolveCovers(input, row);
-    if (row.source === 'lark' && row.chat_type === 'group' && row.thread_id && caller.trace.connector === row.connector_instance) {
+    if (row.source === 'lark' && row.chat_type === 'group' && row.thread_id && caller.trace.connector === row.connector_instance
+      && ['send_message', 'reply_message'].includes(caller.trace.tool)) {
+      caller.checkInputDelivery = true;
       caller.quoteReplyTargets = (caller.trace.tool === 'send_message' && input.chat_id === row.chat_id)
         || (caller.trace.tool === 'reply_message' && replyTarget?.conv_key === row.conv_key);
     }
@@ -1131,6 +1133,17 @@ export class ActionService {
     }
     const { rows, total } = this.store.newerAccepted(scopeKey, seq, QUOTE_INPUTS);
     if (rows.length === 0) return { text: 'Decide on an input from there.' };
+    if (caller.checkInputDelivery) {
+      // Ingress can still be preparing a line before it shows up in the inbox.
+      // The current turn or the session's accepted journal can confirm delivery.
+      const { epoch, syncedThroughSeq } = this.store.getGlobalSession();
+      const waitingForDelivery = rows.some(({ seq: inboundSeq }) => {
+        if (this.hasTurnInput(inboundSeq)) return false;
+        const journalSeq = this.store.cognitionJournalSeqForInbound(inboundSeq, epoch);
+        return journalSeq === 0 || journalSeq > syncedThroughSeq;
+      });
+      if (waitingForDelivery) return { text: 'Wait for the newer input before deciding what to do.' };
+    }
     const replyable = event => event?.source === 'lark' && event.chatType === 'group'
       && ['message.created', 'message.edited'].includes(event.kind) && Boolean(event.messageId)
       && event.replyRoute?.action === 'message.reply' && event.replyRoute.input.message_id === event.messageId;
@@ -1244,8 +1257,14 @@ export class ActionService {
     throw blocked('timer_delivery_target', `Delivery blocked: this timer occurrence is configured for ${delivery.source ?? 'unknown'} chat ${delivery.chat_id ?? 'unknown'}. ${NO_ACTION}`);
   }
 
-  // A plain send to the requesting chat would leave the thread. Deliveries
-  // requested in another chat keep their own destination.
+  // A message inside a thread is answered inside that thread. send_message to
+  // the decision's own chat would post outside it: into the main conversation,
+  // or as a new topic in a Lark topic group. Models fall back to that send when
+  // reading the thread fails, so refuse it here and name the reply that fits;
+  // with that hint they answer in the thread. Only the decision's own chat is
+  // checked: a send the task needs elsewhere (a person's direct chat, another
+  // group) goes through. There is deliberately no opt-out for a new top-level
+  // message in the same chat asked for from a thread; add one if it is needed.
   assertStaysInThread(fence, connector, chatId) {
     if (!fence.thread_id || connector !== fence.connector_instance || chatId !== fence.chat_id) return;
     // A card action's message_id= is internal (ca_...); replies go to its card= id.
@@ -1475,8 +1494,8 @@ export class ActionService {
     this.authorize(fence);
     this.authorizeTimerDelivery(fence, { connector, action: 'message.send', chatId: input.chat_id });
     // A plain send lands in the chat's main conversation.
-    const chatKey = conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: input.chat_id });
-    const interim = this.interim(input, caller, fence, connector, chatKey, spec);
+    const interim = this.interim(input, caller, fence, connector,
+      conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: input.chat_id }), spec);
     this.assertStaysInThread(fence, connector, input.chat_id);
     const responseTo = this.attribution(caller, input.response_to_id, fence);
     const content = await this.content(input, connector, 'message.send', { chatId: input.chat_id, fence, caller });

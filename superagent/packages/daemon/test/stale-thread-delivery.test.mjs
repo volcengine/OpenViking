@@ -45,6 +45,7 @@ for (const activeInput of ['queue-next-turn', 'steer']) {
       // The runtime accepts the real inbox's submission before the model sees
       // it. A queued turn cannot steer; a steer may be consumed in parts.
       const taken = new Set([a.seq]);
+      service.hasTurnInput = seq => taken.has(seq);
       let turnInProgress = true;
       const runtime = {
         snapshot: () => ({ work: { turnInProgress } }),
@@ -98,6 +99,8 @@ for (const activeInput of ['queue-next-turn', 'steer']) {
         turnInProgress = false;
         service.resetLoopGuard();
         turnInProgress = true;
+        taken.add(b.seq);
+        taken.add(c.seq);
       } else {
         taken.add(c.seq);
       }
@@ -121,6 +124,7 @@ test('a reply interrupted during preparation quotes the new target before reserv
   const old = receive('original', 'Confirm the old schedule.');
   let newer;
   beforeFreshnessCheck(service, () => { newer = receive('late', 'Use the new schedule.'); });
+  service.hasTurnInput = seq => seq === newer?.seq;
   await assert.rejects(call('reply_message', {
     decision_id: old.eventId, message_id: old.messageId, markdown: 'Original draft.',
   }), error => {
@@ -144,4 +148,25 @@ test('a thread reply can quote an earlier message while settling just the reques
   assert.deepEqual(connectors.calls.map(({ input }) => [input.message_id, input.reply_in_thread]),
     [[original.messageId, true]]);
   assert.deepEqual([original, request, ack].map(row => store.decisionOutcome(row.seq)), [null, 'delivered', null]);
+});
+
+
+test('a newer message still being prepared by ingress cannot supply sending IDs', async t => {
+  const { service, receive, call, connectors } = setup(t);
+  const old = receive('original', 'Confirm the old schedule.');
+  const newer = receive('in_ingress', 'Use the new schedule.');
+  const draft = { decision_id: old.eventId, message_id: old.messageId, markdown: 'Original draft.' };
+  await assert.rejects(call('reply_message', draft), error => {
+    assert.equal(error.code, 'stale_decision');
+    assert.match(error.message, /Wait for the newer input/);
+    assert.equal(error.detail, undefined);
+    return true;
+  });
+  service.hasTurnInput = seq => seq === newer.seq;
+  await assert.rejects(call('reply_message', draft), error => {
+    assert.equal(error.code, 'stale_decision');
+    assert.ok(error.detail.includes(`message_id=${newer.messageId} event=${newer.eventId}`));
+    return true;
+  });
+  assert.deepEqual(connectors.calls, []);
 });

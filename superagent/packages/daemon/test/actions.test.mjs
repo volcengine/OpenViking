@@ -904,7 +904,8 @@ describe('agent tools', () => {
     assert.equal((await call('read_openviking_session_context', { epoch })).data.text, JSON.stringify({ messages: [] }));
   });
   it('puts Lark message IDs on their own quoted lines without prescribing an action', async (t) => {
-    const { inbound, call, connectors } = setup(t);
+    const { inbound, call, connectors, service } = setup(t);
+    service.hasTurnInput = () => true;
     connectors.mentionTarget = event => mentionTarget(event.mentions, 'ou_bot12345678');
     const scope = { chatId: 'oc_group12345678', threadId: 'omt_topic1234567' };
     const earlier = inbound({ ...scope, messageId: 'om_first12345678' });

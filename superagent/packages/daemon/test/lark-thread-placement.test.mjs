@@ -41,7 +41,7 @@ async function replay(t, scenario, runtime, model) {
   t.after(() => store.close());
   store.initializeCognition('pi', authority);
   const connectors = fakeConnectors();
-  const actions = new ActionService({ config, connectors, store, logger });
+  const actions = new ActionService({ config, connectors, store, logger, hasTurnInput: () => true });
   const history = [];
   function receive(index, text, senderId = 'ou_release_owner') {
     const message = store.ingest(chatEvent({
