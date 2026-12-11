@@ -13,14 +13,19 @@ Supports runtimes including **Claude Code**, **Codex**, **DeepSeek Harness**, an
 ## Architecture
 
 <p align="center">
-  <img src="docs/images/architecture.png" alt="OpenViking SuperAgent Architecture" width="100%" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/images/superagent-overview-dark.png">
+    <img src="../docs/images/superagent-overview.png" alt="Chat and email connect to SuperAgent on your machine or cloud VM. Its main session and worker sessions both run on your own agent (Claude Code, Codex and others) and use your workspace tools, while OpenViking provides local or remote knowledge and memory." width="100%" />
+  </picture>
 </p>
 
-OpenViking SuperAgent sits between your messaging channels and your local coding agent harness:
+SuperAgent runs on your machine or cloud VM and sits between your chats and your agent. OpenViking holds what the agent knows; SuperAgent decides what to say right now:
 
-- **Chat & Event Entry**: Connects Feishu / Lark, WeChat, Slack, Telegram, QQ, DingTalk, and email into one unified daemon.
-- **SuperAgent Daemon + OpenViking Brain**: Decides when to reply vs. stay silent, enforces freshness checks, dispatches subagents, and isolates multiple daemons on the same host. Backed by OpenViking (`SOUL.md` persona, long-term preferences/rules/resources, and continuous session context across restarts or runtime switches).
-- **Agent Harness**: Drives your chosen local runtime (Claude Code, Codex, TraeX, Pi, OpenCode, Antigravity, GitHub Copilot, Factory Droid, Qoder, or DeepSeek Harness) directly inside your configured workspace.
+- **Chats & email**: Feishu / Lark, Slack, Telegram, WeChat, QQ, DingTalk, and email, including groups, DMs, doc comments, and meeting notes.
+- **Main session**: Keeps every chat in one memory, decides whether to reply and to whom, and runs a freshness check so a newer message blocks a stale reply. It answers quick asks and hands longer work to workers.
+- **Worker sessions**: Take one task each, run several at once in the background, and report back through the main session. Only the main session talks to people.
+- **Your agent**: Both sessions run on the harness you pick (Claude Code, Codex, DeerFlow, Pi, TraeX, OpenCode, Antigravity, GitHub Copilot, Factory Droid, Qoder, or DeepSeek Harness) with your repos, files, and CLIs.
+- **OpenViking**: Local or remote memory, knowledge, and session context. Raw channel content is stored exactly and recalled on demand, across sessions, harnesses, models, and restarts.
 
 ---
 
