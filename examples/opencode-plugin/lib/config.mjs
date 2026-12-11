@@ -23,9 +23,10 @@ function expandHome(value) {
   return value
 }
 
-export function loadConfig(pluginRoot, projectDirectory, { env = process.env } = {}) {
+export function loadConfig(pluginRoot, projectDirectory, { env = process.env, sessionId = "" } = {}) {
   const config = buildPluginConfig("opencode", {
     cwd: projectDirectory,
+    sessionId,
     env,
     manifestUrl: MANIFEST_URL,
     logFile: "opencode-plugin.log",

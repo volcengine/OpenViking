@@ -4,7 +4,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve as resolvePath } from "node:path";
 
-import { loadAgentHookConfig, resolveNativeSessionId } from "../lib/agent-hook-runtime.mjs";
+import { loadAgentHookConfig, resolveNativeSessionId, sessionUsesConnection } from "../lib/agent-hook-runtime.mjs";
 import { createLogger } from "../lib/debug-log.mjs";
 import { ovSessionId } from "../lib/flow/tool.mjs";
 import { toMcpProxyConfig } from "../lib/mcp-proxy-config.mjs";
@@ -26,11 +26,15 @@ export function readProxyConfig(env = process.env, client = env.OPENVIKING_HOOK_
  * `session_history`'s `session`: the OV id its hooks capture that session
  * into. Null for a host whose calls do not say.
  */
-export function historySessionFor(host) {
+export function historySessionFor(host, env = process.env) {
   if (!host?.mcpSession) return null;
-  return (params) => {
+  return (params, proxyConfig = {}) => {
     const id = host.mcpSession(params?._meta || {});
-    return id ? ovSessionId(host, resolveNativeSessionId({ session_id: id })) : "";
+    if (!id) return "";
+    const nativeId = resolveNativeSessionId({ session_id: id });
+    return sessionUsesConnection(host.id, String(id), proxyConfig.connectionScope, {
+      env, rootKeyFallback: host.config?.rootKeyFallback,
+    }) ? ovSessionId(host, nativeId) : "";
   };
 }
 

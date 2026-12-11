@@ -26,6 +26,9 @@ export async function startV2Plugin(ctx, { pluginRoot }) {
     return undefined
   }
   const host = createOpencodeHost({ dataDir, mcpEnabled: config.mcp.enabled })
+  const run = (event, payload) => runStage(host, event, payload, {
+    loadConfig: (cwd, sessionId) => loadConfig(pluginRoot, cwd, { sessionId }),
+  })
   const repoContext = createRepoContext({ config })
   const sessions = new Map()
   // Sessions seen and not yet ended, ended on dispose.
@@ -64,7 +67,7 @@ export async function startV2Plugin(ctx, { pluginRoot }) {
       logHookError(`${event}.context`, error)
     }
     const storedCursor = await storage("get", sessionID)
-    await runStage(host, event, await payloadFor(sessionID, { messages, storedCursor }), { cfg: config })
+    await run(event, await payloadFor(sessionID, { messages, storedCursor }))
   }
 
   async function storage(op, sessionID) {
@@ -126,7 +129,7 @@ export async function startV2Plugin(ctx, { pluginRoot }) {
       try {
         if (!event?.sessionID || !event?.messageID) return
         const payload = await payloadFor(event.sessionID, { messageID: event.messageID, prompt: event.prompt?.text })
-        const { context } = await runStage(host, "prompt", payload, { cfg: config })
+        const { context } = await run("prompt", payload)
         if (!context) return
         event.metadata = event.metadata && typeof event.metadata === "object" ? event.metadata : {}
         event.metadata[METADATA_KEY] = { context: [context] }
@@ -171,7 +174,7 @@ export async function startV2Plugin(ctx, { pluginRoot }) {
         })
       }
       if (event.type === "session.created") {
-        await runStage(host, "session.created", await payloadFor(sessionID), { cfg: config })
+        await run("session.created", await payloadFor(sessionID))
         await repoContext.refreshRepos({ force: true })
       } else if (ended) {
         await captureStage("execution.ended", sessionID)

@@ -1,7 +1,7 @@
 // First: the modules below read the home as they load.
 import "./testing/temp-home.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -14,7 +14,7 @@ const effectCtx = () => {
   return { disposers, effect(execute) { disposers.push(execute()); return async () => {}; } };
 };
 
-function setup(t, input = {}) {
+function setup(t, input = {}, configure) {
   const root = mkdtempSync(join(tmpdir(), "dsh-plugin-"));
   const saved = { ...process.env };
   for (const key of Object.keys(process.env)) if (key.startsWith("OPENVIKING_")) delete process.env[key];
@@ -26,11 +26,12 @@ function setup(t, input = {}) {
     OPENVIKING_HOOK_STATE_DIR: join(root, "hook-state"),
     OPENVIKING_PENDING_DIR: join(root, "pending"),
   });
+  if (configure) writeFileSync(process.env.OPENVIKING_CLI_CONFIG_FILE, JSON.stringify(configure(root)));
   const requests = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const { pathname } = new URL(url);
-    requests.push({ method: init.method || "GET", path: pathname, body: init.body ? JSON.parse(init.body) : undefined });
+    requests.push({ method: init.method || "GET", path: pathname, headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined });
     const result = pathname === "/api/v1/content/read" ? "User likes blue." : pathname.startsWith("/api/v1/fs/ls") ? [] : {};
     return new Response(JSON.stringify({ status: "ok", result }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
@@ -49,7 +50,7 @@ function setup(t, input = {}) {
     plugin() {},
     on: (name, handler) => handlers.set(name, handler),
   }, { ...INPUT, ...input });
-  return { handlers, requests, warnings, plugin };
+  return { handlers, requests, warnings, plugin, root };
 }
 
 function agentFor(id, header = {}) {
@@ -111,6 +112,32 @@ test("skipSubagentSessions leaves subagents alone", async t => {
   await handlers.get("session/flush")(child.session);
   assert.deepEqual(child.injected, []);
   assert.deepEqual(requests, []);
+});
+
+test("two DSH sessions keep separate accounts when one resumes from the other's directory", async t => {
+  const { handlers, requests, root } = setup(t, { mcpEnabled: false }, (directory) => ({
+    account: "personal", user: "me", api_key: "personal-key",
+    connections: [{ path: join(directory, "work"), account: "work", api_key: "work-key" }],
+  }));
+  const start = handlers.get("agent/created");
+  const personal = agentFor("im?a", { cwd: root });
+  const work = agentFor("im:a", { cwd: join(root, "work") });
+  await start({ agent: personal, source: "startup" });
+  await start({ agent: work, source: "startup" });
+  const resumed = agentFor(work.session.id, { cwd: root });
+  await start({ agent: resumed, source: "resume" });
+
+  for (const [agent, content] of [[personal, "personal turn"], [resumed, "work turn"]]) {
+    handlers.get("session/event")(agent.session, { type: "user/message", data: message(content) });
+    await handlers.get("session/flush")(agent.session);
+  }
+  const batches = requests.filter(({ path }) => path.endsWith("/messages/batch"));
+  assert.deepEqual(batches.map(({ headers, body }) => [
+    headers["X-OpenViking-Account"], headers.Authorization, body.messages[0].parts[0].text,
+  ]), [
+    ["personal", "Bearer personal-key", "personal turn"],
+    ["work", "Bearer work-key", "work turn"],
+  ]);
 });
 
 test("a session_history call without a session gets the caller's id and its parent chain", async () => {

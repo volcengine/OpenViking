@@ -25,7 +25,7 @@ export function mountOpenVikingMcp(ctx, config) {
  * a call without `session` is answered here by running the bridged tool with it
  * added. A session the model passed is left alone.
  */
-export async function fillHistorySession(tools, exec, next, sessions) {
+export async function fillHistorySession(tools, exec, next, sessions, sameConnection = () => true) {
   const args = exec.arguments && typeof exec.arguments === "object" ? exec.arguments : {};
   const given = args.session;
   const session = exec.agent?.session;
@@ -33,13 +33,14 @@ export async function fillHistorySession(tools, exec, next, sessions) {
     exec.name !== SESSION_HISTORY_TOOL
     || session?.id == null
     || (given != null && (typeof given !== "string" || given.trim()))
+    || !sameConnection(session.id, session.header)
   ) {
     return next();
   }
   const tool = tools.get(exec.name, exec.agent);
   if (!tool) return next();
   try {
-    const value = await tool.execute({ ...args, session: historySessionIds(session, sessions) }, exec);
+    const value = await tool.execute({ ...args, session: historySessionIds(session, sessions, sameConnection) }, exec);
     return { isError: false, value, content: [] };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

@@ -188,6 +188,8 @@ function ovConfSection(ovFile, key) {
  */
 export function buildPluginConfig(harness, {
   cwd = "",
+  sessionId = "",
+  bindSession = true,
   env = process.env,
   legacy = null,
   manifestUrl = "",
@@ -204,14 +206,27 @@ export function buildPluginConfig(harness, {
   // The version answers two questions: what the User-Agent reports, and whether
   // a workspace file asking for a newer client gets to say so.
   const clientVersion = str(version) || (manifestUrl ? readManifestVersion(manifestUrl) : "");
-  const { settings, configured, sources } = resolveSettings(key, {
+  const loadSettings = (directory) => resolveSettings(key, {
     env,
-    cwd: workspaceCwd,
+    cwd: directory,
     legacy: legacy || ovConfSection(files.ovFile, key),
     cliFile: files.cliFile,
     clientVersion,
   });
-  const connection = resolveConnection(key, { env, files, hostInput, rootKeyFallback });
+  let resolved = loadSettings(workspaceCwd);
+  const connection = resolveConnection(key, {
+    cwd: workspaceCwd,
+    sessionId,
+    bindSession: bindSession && resolved.settings.enabled !== false,
+    env,
+    files,
+    hostInput,
+    rootKeyFallback,
+  });
+  if (connection.connectionCwd && connection.connectionCwd !== workspaceCwd) {
+    resolved = loadSettings(connection.connectionCwd);
+  }
+  const { settings, configured, sources } = resolved;
   const { baseUrl, account, user } = connection;
   const timeoutMs = settings.timeoutMs;
   const peerId = resolvePluginPeerId({
@@ -246,6 +261,17 @@ export function buildPluginConfig(harness, {
     credentialSource: connection.credentialSource,
     apiKeySource: connection.apiKeySource,
     credentialPath: connection.credentialPath,
+    connectionPath: connection.connectionPath,
+    connectionFields: connection.connectionFields,
+    connectionCwd: connection.connectionCwd,
+    connectionScope: connection.connectionScope,
+    sessionBound: connection.sessionBound,
+    ...(connection.connectionScope ? {
+      pendingDir: join(env.OPENVIKING_PENDING_DIR || join(userOvDir(env), "pending"),
+        "connections", connection.connectionScope),
+      hookStateDir: join(env.OPENVIKING_HOOK_STATE_DIR || join(userOvDir(env), "hook-state"),
+        "connections", connection.connectionStateScope),
+    } : {}),
     hasApiKey: connection.hasApiKey,
     configPath: connection.cliPath || connection.ovPath || null,
     cliConfigPath: connection.cliPath,
@@ -278,7 +304,7 @@ export function buildPluginConfig(harness, {
   // it per session, against the directory the payload names, and an MCP proxy
   // must not derive one from wherever it happened to be launched.
   if (deriveEffectivePeer) {
-    const effectivePeer = resolveEffectivePeerId({ cfg: config, cwd: workspaceCwd, env });
+    const effectivePeer = resolveEffectivePeerId({ cfg: config, cwd: connection.connectionCwd || workspaceCwd, env });
     config.effectivePeer = effectivePeer;
     config.legacyPeerId = effectivePeer.legacyPeerId;
   }

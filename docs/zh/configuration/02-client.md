@@ -84,6 +84,45 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 
 `ov.conf` 中的 `server.root_api_key` 是服务端接受的凭证；CLI 管理该服务端时，`ovcli.conf` 中的 `root_api_key` 需要与其一致。
 
+### 按目录选择插件连接
+
+使用共享 JavaScript 配置加载器的 Agent 插件，可以根据工作目录选择连接。
+在本机的 `ovcli.conf` 中，将目录规则与默认连接一起配置：
+
+```json
+{
+  "url": "https://openviking.example.com",
+  "api_key": "<personal-key>",
+  "account": "personal",
+  "user": "me",
+  "connections": [
+    {
+      "path": "~/work",
+      "api_key": "<work-key>",
+      "account": "work"
+    }
+  ]
+}
+```
+
+每项必须提供唯一的绝对目录或以 `~` 开头的目录。优先选择匹配路径最长的项；
+`~/work` 匹配自身及子目录，不匹配 `~/work-other`。Windows 路径匹配忽略大小写。
+每项可以覆盖 `url`、`api_key`、`account`、`user`，省略的字段继承顶层值，
+而不是另一条匹配规则。宿主显式传值、环境变量以及
+`OPENVIKING_CREDENTIAL_SOURCE` 的优先级保持原有行为。
+
+共享 Hook 和支持原生会话目录的进程内插件会保留会话的连接，切换目录或恢复会话后继续使用它。
+会话路由会写入磁盘，密钥仍从凭证配置获取。删除所选规则、修改服务器或身份，
+或在 API key 认证模式下更换决定租户的密钥后，请开启新会话。
+
+stdio MCP 代理按启动目录选择连接，请在预期的工作区启动代理。
+DSH 在同一进程中共享一个工具代理，并按会话为捕获、召回和重放上传选择连接。
+请将目录连接规则保存在本机的 `ovcli.conf`。独立的 `ov` CLI 继续使用顶层连接。
+
+启用 `connections` 后，共享流程按路由保存会话状态，按连接和凭证保存待上传数据。
+会话启动时只重放所选连接的队列。启用功能或轮换密钥前，请先用原配置处理已有的待上传数据。
+已有的未分区文件仍存放在原队列中。
+
 ## 命令行为
 
 ```json

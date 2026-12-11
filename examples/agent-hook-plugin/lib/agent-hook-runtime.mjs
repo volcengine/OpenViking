@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { writeFileAtomic } from "./atomic-write.mjs";
 
 import { createLogger } from "./debug-log.mjs";
+import { resolveConnection } from "./credentials.mjs";
 import { decodeHookInput } from "./hook-io.mjs";
 import { userOvDir } from "./home.mjs";
 import { sendSessionMessages } from "./batch-send.mjs";
@@ -46,17 +47,17 @@ const PLUGIN_MANIFEST = new URL("../plugin.json", import.meta.url);
  *
  * `cwd` selects the workspace layer. It defaults to this process's directory,
  * which is all a hook knows before the payload on stdin names the session's
- * own — the caller re-resolves once it has it. That is safe because a workspace
- * file may not carry connection or credential keys, so the base URL and API key
- * cannot move under a logger or fetch helper already built from the first load.
+ * own. The flow uses that payload to resolve the machine-local connection
+ * before constructing its HTTP client.
  */
 export function loadAgentHookConfig(
   clientId,
   cwd = process.cwd(),
-  { env = process.env, logFile = "", rootKeyFallback = false } = {},
+  { env = process.env, logFile = "", rootKeyFallback = false, sessionId = "" } = {},
 ) {
   const config = buildPluginConfig(clientId, {
     cwd,
+    sessionId,
     env,
     // An installer-written entry names the version it installed; otherwise it
     // is the plugin's own.
@@ -77,6 +78,15 @@ export function loadAgentHookConfig(
 
 export function createAgentLogger(clientId, hookName, cfg) {
   return createLogger(`${clientId}:${hookName}`, cfg);
+}
+
+export function sessionUsesConnection(clientId, nativeId, scope = "", options = {}) {
+  try {
+    const connection = resolveConnection(clientId, { ...options, sessionId: nativeId, bindSession: false });
+    return connection.connectionScope === scope && (!scope || connection.sessionBound);
+  } catch {
+    return false;
+  }
 }
 
 export async function readRawHookInput() {

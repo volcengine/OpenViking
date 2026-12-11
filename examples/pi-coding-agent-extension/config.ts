@@ -58,6 +58,8 @@ export interface OVConfig {
   bypassSessionPatterns: string[];
   logLevel: "silent" | "error" | "info";
   debugLogPath: string;
+  connectionScope?: string;
+  pendingDir?: string;
 }
 
 /**
@@ -70,8 +72,8 @@ export interface OVConfig {
  * other harness: env → the workspace file → `ovcli.conf`'s `plugin.pi` →
  * `ovcli.conf`'s `plugin` → defaults.
  */
-export function loadConfig(cwd: string = process.cwd()): OVConfig {
-  const config = buildPluginConfig("pi", { cwd, version: EXTENSION_VERSION, deriveEffectivePeer: true });
+export function loadConfig(cwd: string = process.cwd(), sessionId = ""): OVConfig {
+  const config = buildPluginConfig("pi", { cwd, sessionId, version: EXTENSION_VERSION, deriveEffectivePeer: true });
 
   return {
     ...config,

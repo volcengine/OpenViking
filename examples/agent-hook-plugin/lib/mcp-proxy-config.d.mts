@@ -28,6 +28,7 @@ export interface McpProxyConfig {
   debugLogPath: string;
   credentialSource: string;
   credentialPath: string;
+  connectionScope?: string;
   watchedPaths: string[];
   extraHeaders: Record<string, string>;
 }

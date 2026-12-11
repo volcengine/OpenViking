@@ -76,28 +76,32 @@ function transcriptReader(host) {
 /**
  * Run one host event and return what to answer: `{ context }` for the model,
  * `{ deny }`, `{ notice }` or `{ input }` for a tool call, or `{}`. The caller
- * hands it to `host.emit`. A host that lives in its harness's process passes
- * the config it resolved as `cfg`, and an `outcome` object when it wants to
- * know what the event did; a hook process leaves the config to be loaded for
- * the event's directory.
+ * hands it to `host.emit`. An in-process host can pass a resolved `cfg` or a
+ * `loadConfig` callback that receives the event directory and native session
+ * ID. Pass `outcome` to inspect what the event did.
  */
-export async function runStage(host, event, payload = {}, { detached = false, cfg: given, outcome = {} } = {}) {
+export async function runStage(host, event, payload = {}, { detached = false, cfg: given, loadConfig, outcome = {} } = {}) {
   const stage = stageOf(host, event);
   if (!stage) return {};
   if (stage === "toolCall") return toolCall(host, payload, event);
 
   const read = host.read(event, payload, { text: transcriptReader(host) }) || {};
   const cwd = read.cwd === null ? "" : read.cwd || resolveAgentCwd(payload);
-  const cfg = given || loadAgentHookConfig(host.id, read.cwd === null ? null : cwd, host.config);
-  const { log, logError } = createAgentLogger(host.id, event, cfg);
   const nativeId = nativeSessionId(host, event, payload, read);
+  const directory = read.cwd === null ? null : cwd;
+  const sessionId = read.skip ? "" : String(read.sessionId || nativeId);
+  const cfg = given || (loadConfig
+    ? loadConfig(directory, sessionId)
+    : loadAgentHookConfig(host.id, directory, { ...host.config, sessionId }));
+  const { log, logError } = createAgentLogger(host.id, event, cfg);
+  const sessionCwd = cfg.connectionCwd || cwd;
   const child = String(read.child || "");
   // A write would rather be retried than settled by an answer that is not the
   // server's (a proxy's HTML page), and gets the longer of the two timeouts.
   const writes = isWriteStage(stage);
   const counterpart = host.facts?.peer === "counterpart";
   const peer = counterpart ? { peerId: String(read.peer || ""), legacyPeerId: "" } : undefined;
-  const agent = makeAgentFetchJSON(cfg, cwd, {
+  const agent = makeAgentFetchJSON(cfg, sessionCwd, {
     requireJsonBody: writes,
     minTimeoutMs: host.minRequestMs,
     ...(counterpart ? { getActorPeerId: () => peer.peerId } : {}),
@@ -109,9 +113,9 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
     read,
     payload,
     cfg,
-    cwd,
+    cwd: sessionCwd,
     detached,
-    inProcess: Boolean(given),
+    inProcess: Boolean(given || loadConfig),
     nativeSessionId: nativeId,
     // A child session has state, a lock and an OpenViking session of its own.
     stateKey: child ? `${nativeId}__${child.replace(/[^A-Za-z0-9._-]/g, "-")}` : nativeId,

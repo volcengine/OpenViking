@@ -9,6 +9,16 @@ export function runStage(
   host: Host,
   event: string,
   payload?: Record<string, any>,
-  options?: { detached?: boolean; cfg?: Record<string, any>; outcome?: Outcome },
+  options?: {
+    detached?: boolean;
+    cfg?: Record<string, any>;
+    loadConfig?: (cwd: string | null, sessionId: string) => Record<string, any>;
+    outcome?: Outcome;
+  },
 ): Promise<Output>;
-export function toolCall(host: Host, payload: Record<string, any>, event?: string): Output;
+export function toolCall(
+  host: Host,
+  payload: Record<string, any>,
+  event?: string,
+  proxyConfig?: { connectionScope?: string },
+): Output;

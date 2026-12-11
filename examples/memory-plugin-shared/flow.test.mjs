@@ -7,6 +7,7 @@ import { postRecall } from "../agent-hook-plugin/lib/recall-core.mjs";
 import { loadAgentHookConfig } from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
+import { listPending } from "../agent-hook-plugin/lib/pending-queue.mjs";
 import { parseJsonl, resumeTurns } from "../agent-hook-plugin/lib/flow/turns.mjs";
 import {
   readRequestBody,
@@ -56,7 +57,7 @@ const SESSION = "/api/v1/sessions/ft-s1";
  * anything unlisted answers 200. A function that returns a function answers
  * the raw response itself.
  */
-async function withFlow(t, answers, fn, { env = {}, as = host } = {}) {
+async function withFlow(t, answers, fn, { env = {}, as = host, configure } = {}) {
   const restore = scrubOpenVikingEnv();
   t.after(restore);
   const files = await writeCredentialFiles("ov-flow-", { ovcli: { url: "http://127.0.0.1:9", api_key: "k" }, ov: {} });
@@ -75,8 +76,9 @@ async function withFlow(t, answers, fn, { env = {}, as = host } = {}) {
     return writeJson(res, { status: "ok", result: answer ?? {} });
   };
   await withMockOpenViking(handler, async (url) => {
+    if (configure) writeFileSync(files.cliPath, JSON.stringify(configure(url, files.dir)));
     Object.assign(process.env, files.env, {
-      OPENVIKING_URL: url,
+      ...(configure ? {} : { OPENVIKING_URL: url }),
       OPENVIKING_HOOK_STATE_DIR: join(files.dir, "hook-state"),
       OPENVIKING_PENDING_DIR: join(files.dir, "pending"),
       OPENVIKING_STATE_DIR: join(files.dir, "state"),
@@ -96,6 +98,49 @@ async function withFlow(t, answers, fn, { env = {}, as = host } = {}) {
     await fn({ run, say, seen, calls, sentTexts, dir: files.dir, transcript });
   });
 }
+
+test("a moved session resumes capture, queued writes and compaction on its original tenant", async (t) => {
+  let available = false;
+  const write = (_body, req) => (
+    req.headers["x-openviking-account"] === "work" && !available ? 503 : {}
+  );
+  const replies = {
+    [`POST ${SESSION}/messages/batch`]: write,
+    [`POST ${SESSION}/messages`]: write,
+  };
+  await withFlow(t, replies, async ({ run, say, calls, dir }) => {
+    const work = join(dir, "work");
+    mkdirSync(work);
+    say("user", "queued work turn");
+    await run("stop", { cwd: work });
+    assert.equal(calls("/messages/batch")[0].headers["x-openviking-account"], "work");
+    const bound = loadAgentHookConfig(host.id, dir, { sessionId: "s1" });
+    assert.equal(bound.account, "work");
+    assert.equal((await listPending(bound)).length, 1);
+    await run("compact", { cwd: dir });
+    assert.equal(calls("/commit").length, 0);
+    const failedWrites = calls("/messages").length;
+
+    available = true;
+    await run("start", { session_id: "personal" });
+    assert.equal(calls("/messages").length, failedWrites);
+    await run("start", { source: "resume", cwd: dir });
+    assert.equal(calls("/messages").length, failedWrites + 1);
+    assert.equal(calls("/commit").length, 1);
+    say("user", "new work turn after resume");
+    await run("stop");
+    assert.deepEqual(calls("/messages/batch").map(({ body }) => body.messages.length), [1, 1]);
+    for (const { headers } of [...calls("/messages"), ...calls("/messages/batch"), ...calls("/commit")]) {
+      assert.equal(headers["x-openviking-account"], "work");
+      assert.equal(headers.authorization, "Bearer work-key");
+    }
+  }, {
+    configure: (url, dir) => ({
+      url, account: "personal", user: "me", api_key: "personal-key",
+      connections: [{ path: join(dir, "work"), account: "work", api_key: "work-key" }],
+    }),
+  });
+});
 
 test("a turn end sends only the turns past the cursor and hands the threshold commit to the server", async (t) => {
   await withFlow(t, {}, async ({ run, say, seen, calls, sentTexts }) => {

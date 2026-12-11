@@ -87,6 +87,53 @@ This example uses API key mode. Omit fields you do not need; a local server in `
 
 `server.root_api_key` in `ov.conf` is accepted by the server. When the CLI manages that server, `root_api_key` in `ovcli.conf` must match it.
 
+### Directory-scoped plugin connections
+
+Agent plugins using the shared JavaScript configuration loader can select a
+connection by their working directory. Keep these overrides in the machine-local
+`ovcli.conf`, alongside the default connection:
+
+```json
+{
+  "url": "https://openviking.example.com",
+  "api_key": "<personal-key>",
+  "account": "personal",
+  "user": "me",
+  "connections": [
+    {
+      "path": "~/work",
+      "api_key": "<work-key>",
+      "account": "work"
+    }
+  ]
+}
+```
+
+Each entry requires a unique absolute or `~`-prefixed directory. The longest
+matching directory wins; `~/work` matches its children, but not `~/work-other`.
+Windows matching ignores case. Entries can override `url`, `api_key`, `account`,
+and `user`. Omitted fields inherit the top-level values, rather than another
+matching entry. Host-provided values, environment overrides, and explicit
+`OPENVIKING_CREDENTIAL_SOURCE` choices retain their existing precedence.
+
+The shared hooks and in-process plugins that support native directories keep the
+same connection when a session changes directories or resumes. They store the
+route on disk without saving the API key. Start a new session after removing a
+selected entry, changing its server or identity, or changing an API key that
+determines the tenant in API key authentication mode.
+
+Stdio MCP proxies select their connection by launch directory. Start each proxy
+in the workspace it should serve. DSH shares one tool proxy across the process
+and selects the connection for capture, recall, and upload replay per session.
+Keep directory connection rules in machine-local `ovcli.conf`. The standalone
+`ov` CLI continues to use its top-level connection.
+
+With `connections` enabled, the shared flow keeps its session state by route and
+pending uploads by connection and credential. Session startup replays only the
+selected connection's uploads. Drain existing uploads with the original
+configuration before enabling this feature or rotating credentials. Existing
+unscoped files stay in the legacy queue.
+
 ## Command Behavior
 
 ```json

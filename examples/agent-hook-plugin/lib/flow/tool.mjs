@@ -2,13 +2,13 @@
  * A tool call before it runs. `host.tool` says what the call is; the decision
  * is made here: a file tool pointed at a viking:// URI is denied, a shell
  * command that carries one gets a notice, and a session_history call that
- * names no session is given this one's.
+ * names no session is given this one's when the tool uses the same connection.
  *
- * Nothing here loads the config or talks to the server: the hook that runs
- * before every tool call is a function of its payload.
+ * Ordinary URI guard calls only need their payload. A history default also
+ * checks the session's local connection binding.
  */
 
-import { resolveNativeSessionId } from "../agent-hook-runtime.mjs";
+import { loadAgentHookConfig, resolveNativeSessionId, sessionUsesConnection } from "../agent-hook-runtime.mjs";
 import { deriveHarnessSessionId } from "../session-model.mjs";
 import { evaluateUriGuard, evaluateUriNotice } from "../uri-guard.mjs";
 
@@ -37,14 +37,23 @@ function withHistorySession(args, session) {
   return { ...args, session };
 }
 
-export function toolCall(host, payload, event = "") {
+export function toolCall(host, payload, event = "", proxyConfig) {
   const call = host.tool?.(payload);
   if (!call) return {};
   if (call.history !== undefined) {
     const read = host.read(event, payload, NO_FILES);
-    const session = eventSessionId(host, read, nativeSessionId(host, event, payload, read));
+    const nativeId = nativeSessionId(host, event, payload, read);
+    const session = eventSessionId(host, read, nativeId);
     const input = withHistorySession(call.history, session);
-    return input ? { input } : {};
+    if (!input) return {};
+    const options = { rootKeyFallback: host.config?.rootKeyFallback };
+    try {
+      const proxy = proxyConfig || loadAgentHookConfig(host.id, undefined, options);
+      if (sessionUsesConnection(host.id, String(read?.sessionId || nativeId), proxy.connectionScope, options)) return { input };
+    } catch {
+      // The history default is optional; a stale route cannot supply it.
+    }
+    return {};
   }
   const options = host.toolHints ? { hints: host.toolHints } : {};
   const denied = evaluateUriGuard(call.name, call.input, options);
