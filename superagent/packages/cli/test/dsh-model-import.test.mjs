@@ -730,7 +730,8 @@ function handle(frame) {
     case 'superagent/hello':
       send({ jsonrpc: '2.0', id: frame.id, result: { bridge: 'superagent-dsh-bridge', version: 2,
         methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info',
-          'superagent/session/model/select', 'superagent/settings/describe', 'superagent/settings/mutate',
+          'superagent/session/model/select', 'ovsa/session/bind', 'ovsa/session/release',
+          'superagent/settings/describe', 'superagent/settings/mutate',
           'superagent/credentials/set', 'superagent/credentials/unset'] } });
       return;
     case 'superagent/settings/describe':

@@ -23,14 +23,17 @@ import {
 import { modelSpecFromDraft, writeModelDraft } from './dsh-model-store.mjs';
 import { probeDsh } from './runtime-probe.mjs';
 import { dshHomePath } from '../../daemon/src/dsh-config.mjs';
+import { dshProfilePatchPath } from '../../daemon/src/dsh-runtime.mjs';
 
 // The namespace row of DSH's settings document; the settings service is the
 // document's writer, and its global `ns` for the model plugin is this same id.
 export const DSH_MODEL_NAMESPACE = 'llm-pi-ai';
 
-// The document paths of one instance's DSH home.
+// The document paths of one instance's DSH home. The settings document is the
+// active profile's, resolved by the function that owns that mapping
+// (dsh-runtime.mjs), so this wizard moves with a profile rename.
 export function dshSettingsDocument(dataDir, { dshHomeMode = 'isolated', homeDir = os.homedir() } = {}) {
-  return path.join(dshHomePath({ dataDir, mode: dshHomeMode, homeDir }), 'profiles', 'sdk', 'cordis.patch.yml');
+  return dshProfilePatchPath({ dataDir, dshHomeMode, homeDir });
 }
 
 export function dshCredentialsDocument(dataDir, { dshHomeMode = 'isolated', homeDir = os.homedir() } = {}) {
@@ -96,21 +99,25 @@ export function freshDshModelDocuments(draft) {
  * DSH's settings service, exactly the upsert the add wizard performs
  * (`addModelOps`: every other route and key is kept).
  * @param {object} options - `dataDir`, the draft, the dsh `bin` and `env`.
- * @returns {Promise<{via: 'file'|'service', settings: string, credentials: string|null, keyRef: string, notes: string[]}>}
+ * @returns {Promise<{via: 'file'|'service', settings: string, credentials: string|null, keyRef: string, live: boolean, notes: string[]}>}
  */
 export async function writeDshModelDraft({ dataDir, draft, bin = 'dsh', env = process.env, dshHomeMode = 'isolated', homeDir = os.homedir() }) {
   const settings = dshSettingsDocument(dataDir, { dshHomeMode, homeDir });
   const credentials = dshCredentialsDocument(dataDir, { dshHomeMode, homeDir });
   if (fs.existsSync(settings) || fs.existsSync(credentials)) {
     const written = await writeModelDraft({ dataDir, draft, bin, env, dshHomeMode, homeDir });
-    return { via: 'service', settings, credentials: null, keyRef: written.keyRef, notes: written.notes };
+    // `live`: whether the running instance's own DSH wrote it, so the caller can
+    // skip a restart hint that would be wrong.
+    return { via: 'service', settings, credentials: null, keyRef: written.keyRef, live: written.live, notes: written.notes };
   }
   const documents = freshDshModelDocuments(draft);
   // The value first: a route that lands without its credential would report
   // itself as unusable until somebody stored the key by hand.
   if (documents.credentials) writePrivateFile(credentials, documents.credentials);
   writePrivateFile(settings, documents.settings);
-  return { via: 'file', settings, credentials: documents.credentials ? credentials : null, keyRef: documents.keyRef, notes: [] };
+  // A fresh home written directly has no running instance to tell: the instance
+  // that starts with it reads the document as it boots.
+  return { via: 'file', settings, credentials: documents.credentials ? credentials : null, keyRef: documents.keyRef, live: false, notes: [] };
 }
 
 /**

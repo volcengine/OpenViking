@@ -206,7 +206,7 @@ function catalogueNote(reply) {
 // DSH's probe does not create a session or call a model. Its temporary data
 // directory carries the same private patch as the daemon, without actions.sock
 // and without any provider section: routes live in DSH's own settings document
-// (`<DSH_HOME>/profiles/sdk/cordis.patch.yml`), which a fresh temporary home
+// (`<DSH_HOME>/profiles/sdk-preset/cordis.patch.yml`), which a fresh temporary home
 // does not have. Nothing here needs a real credential: initialize answers
 // without one, and `superagent/llm/models` then says which routes this DSH can serve.
 // A key the caller does have is passed through, so a built-in route that really
