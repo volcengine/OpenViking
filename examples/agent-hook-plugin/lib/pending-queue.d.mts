@@ -1,4 +1,12 @@
 export type QueueOptions = { pendingDir?: string };
+export type PendingMetadata = {
+  type?: string;
+  sessionId?: string;
+  createdAt?: number;
+  retries?: number;
+  dedupKey?: string;
+};
+export function lookupPendingMetadata(options?: QueueOptions): Promise<Array<{ filename: string; entry: PendingMetadata }>>;
 export function enqueue(type: string, sessionId: string, payload: Record<string, any>, options?: QueueOptions & { createdAt?: number }): Promise<{ ok: boolean; path?: string; error?: string }>;
 export function listPending(options?: QueueOptions): Promise<Array<{ filename: string; entry: Record<string, any> }>>;
 export function replayPending(
