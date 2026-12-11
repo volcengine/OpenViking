@@ -11,7 +11,6 @@ import base64
 import json
 import os
 import threading
-from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -22,7 +21,7 @@ from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.mysql_schema import Account
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.storage.ovpack.accounts import AccountRestore
+from openviking.storage.ovpack.accounts import AccountRestore, capture_account_snapshot
 from openviking_cli.exceptions import (
     AlreadyExistsError,
     FailedPreconditionError,
@@ -31,7 +30,6 @@ from openviking_cli.exceptions import (
     UnauthenticatedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
-from tests.server.account_restore_pool_helpers import assert_small_pool_restore
 
 
 @pytest.fixture
@@ -51,7 +49,7 @@ async def mysql_accounts(mysql_params):
     service = "test-" + uuid4().hex
     managers = []
 
-    async def make(*, mode="hash", service_name=service, pool_size=2):
+    async def make(*, mode="hash", service_name=service):
         manager = build_api_key_manager(
             "root",
             None,
@@ -61,7 +59,7 @@ async def mysql_accounts(mysql_params):
                 **runtime_params,
                 "credential_storage": mode,
                 "credential_encryption_key": base64.b64encode(b"x" * 32).decode(),
-                "maxsize": pool_size,
+                "maxsize": 2,
             },
         )
         managers.append(manager)
@@ -78,49 +76,6 @@ async def mysql_accounts(mysql_params):
             with connection.cursor() as cursor:
                 for name in {manager._store._service_name for manager in managers}:
                     cursor.execute("DELETE FROM ov_accounts WHERE service_name=%s", (name,))
-
-
-@pytest.mark.parametrize("pool_size,concurrent", [(1, 1), (1, 2), (2, 3)])
-async def test_mysql_restore_with_small_business_pool(mysql_accounts, pool_size, concurrent):
-    manager = await mysql_accounts(pool_size=pool_size)
-    await assert_small_pool_restore(manager, pool_size, concurrent)
-
-
-@pytest.mark.parametrize("replacement", ["create", "promote", "mixed"])
-async def test_mysql_restore_replaces_sole_admin_across_batches(mysql_accounts, replacement):
-    manager = await mysql_accounts()
-    await manager.create_account("acme", "a-admin")
-    users = [{"user_id": f"z{i:03}", "role": "admin", "frozen_files": []} for i in range(101)]
-    existing = users if replacement == "promote" else users[-1:] if replacement == "mixed" else []
-    for offset in range(0, len(existing), 100):
-        await manager._create_user_identities(
-            "acme", [UserCreate(u["user_id"], "user") for u in existing[offset : offset + 100]]
-        )
-    snapshot = {
-        "version": 1,
-        "account_id": "acme",
-        "groups": [],
-        "users": [
-            {"user_id": "a-admin", "role": "user", "frozen_files": []},
-            *users,
-        ],
-    }
-    ctx = RequestContext(user=UserIdentifier("acme", "a-admin"), role=Role.ROOT)
-    await AccountRestore(manager, ctx, snapshot).restore_identities()
-    states = (await manager.export_account_state("acme"))["users"]
-    assert states["a-admin"]["role"] == "user"
-    assert all(states[u["user_id"]]["role"] == "admin" for u in users)
-    # A snapshot without any replacement must still fail the last-admin guard.
-    for user in snapshot["users"]:
-        user["role"] = "user"
-    before_write = AsyncMock()
-    batches = AsyncMock(wraps=manager.set_roles)
-    manager.set_roles = batches
-    with pytest.raises(FailedPreconditionError, match="last active account admin"):
-        await AccountRestore(manager, ctx, snapshot, before_write=before_write).restore_identities()
-    before_write.assert_not_awaited()
-    batches.assert_not_awaited()
-    assert (await manager.export_account_state("acme"))["users"] == states
 
 
 async def test_mysql_preprovisioned_low_privilege_startup_and_reload(mysql_accounts, mysql_params):
@@ -266,6 +221,13 @@ async def test_mysql_concurrent_role_changes_preserve_last_admin(mysql_accounts)
     )
     assert sum(isinstance(result, FailedPreconditionError) for result in results) == 1
     assert (await manager.list_users_page("acme"))["manager_count"] == 1
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ROOT)
+    snapshot = await capture_account_snapshot(manager, ctx)
+    for user in snapshot["users"]:
+        user["role"] = "user" if user["role"] == "admin" else "admin"
+    await AccountRestore(manager, ctx, snapshot).restore()
+    assert (await manager.list_users_page("acme"))["manager_count"] == 1
+    assert manager._store._engine.pool.checkedout() == 0
 
 
 async def test_mysql_deletion_fences_cas_and_foreign_key_cascades(mysql_accounts, mysql_params):

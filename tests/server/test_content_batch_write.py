@@ -88,6 +88,10 @@ class _VFS:
     async def _ensure_access(self, uri, ctx, *, action):
         del uri, ctx, action
 
+    async def _ensure_access_many(self, uris, ctx, *, action):
+        for uri in uris:
+            await self._ensure_access(uri, ctx, action=action)
+
     def _uri_to_path(self, uri, ctx=None):
         del ctx
         return "/virtual/" + uri.removeprefix("viking://")

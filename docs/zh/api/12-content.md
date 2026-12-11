@@ -6,13 +6,15 @@
 
 ### abstract()
 
-读取 L0 摘要，不包括 OKF 文件头。目录摘要的默认字符上限为 256；字符数不等于 token 数。
+读取目标对象的摘要：目录返回 `.abstract.md` 中的 L0 摘要，不包括 OKF 文件头；文件返回向量库 L2 记录中已存储的 `abstract`，不读取正文或现场生成摘要。目录摘要的默认字符上限为 256；字符数不等于 token 数。
+
+文件 URI 返回文件自身的摘要，不再回退到父目录。已索引文件的摘要为空或未设置时返回空字符串；文件不存在或没有 L2 索引记录时返回 `NOT_FOUND`。文件摘要可能滞后于当前正文。
 
 **参数**
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| uri | str | 是 | - | Viking URI（必须是目录） |
+| uri | str | 是 | - | 文件或目录的 Viking URI |
 
 
 **Python SDK**
@@ -55,6 +57,7 @@ curl -X GET "http://localhost:1933/api/v1/content/abstract?uri=viking://resource
 
 ```bash
 ov abstract viking://resources/docs/
+ov abstract viking://resources/docs/report.md
 ```
 
 

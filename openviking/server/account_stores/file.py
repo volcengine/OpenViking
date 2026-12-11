@@ -1614,17 +1614,13 @@ class FileStore(AccountStore):
         user_id: str,
         path: str,
         frozen: bool,
-        *,
-        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
     ) -> tuple[str, ...]:
         self._require_writable()
         changes = [FrozenFileChange(user_id, path, frozen)]
         validate_frozen_file_changes(changes)
         if error := validate_account_id(account_id):
             raise InvalidArgumentError(error)
-        paths = await self._save_users_json(
-            account_id, frozen_changes=changes, frozen_policy=_policy
-        )
+        paths = await self._save_users_json(account_id, frozen_changes=changes)
         assert paths is not None
         return paths
 

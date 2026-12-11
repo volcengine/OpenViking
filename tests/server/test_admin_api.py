@@ -4050,7 +4050,7 @@ async def test_trusted_gateway_admin_restores_own_account_backup(
 ):
     from openviking.server.auth.plugins import TrustedAuthPlugin
     from openviking.server.routers import pack
-    from tests.server.ovpack_test_helpers import pack_service
+    from openviking.service.pack_service import PackService
 
     account, user = _uid(), "gateway-admin"
     app = lightweight_admin_app
@@ -4059,7 +4059,8 @@ async def test_trusted_gateway_admin_restores_own_account_backup(
     app.state.auth_plugin = TrustedAuthPlugin()
     app.state.auth_plugin._api_key_manager = manager
     app.include_router(pack.router)
-    service = pack_service(None, manager)
+    service = PackService(None)
+    service.set_account_manager(manager)
     monkeypatch.setattr(app.state.fake_service, "pack", service, raising=False)
     await manager.ensure_trusted_identities({account: {user}})
     before = (await manager.export_account_state(account))["users"]

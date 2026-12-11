@@ -699,10 +699,10 @@ pub(crate) enum Commands {
         #[arg(long, help_heading = "Common options")]
         with_meta: bool,
     },
-    /// [Data] Read abstract content (Level 0)
+    /// [Data] Read a directory L0 summary or a file index abstract
     Abstract {
-        /// Directory URI
-        #[arg(value_name = "directory-uri")]
+        /// File or directory URI
+        #[arg(value_name = "uri")]
         uri: String,
     },
     /// [Data] Read overview content (Level 1)

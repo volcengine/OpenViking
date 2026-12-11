@@ -384,16 +384,12 @@ class APIKeyManager:
         user_id: str,
         path: str,
         frozen: bool,
-        *,
-        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
     ) -> tuple[str, ...]:
         self.require_writable()
         if self._data_policies is not None:
             self._data_policies.invalidate_frozen(account_id, user_id)
         try:
-            return await self._store.set_frozen_file(
-                account_id, user_id, path, frozen, _policy=_policy
-            )
+            return await self._store.set_frozen_file(account_id, user_id, path, frozen)
         finally:
             if self._data_policies is not None:
                 self._data_policies.invalidate_frozen(account_id, user_id)

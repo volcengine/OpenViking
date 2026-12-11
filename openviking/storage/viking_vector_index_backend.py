@@ -104,8 +104,6 @@ SEARCH_TAG_UPDATE_OUTPUT_FIELDS = [
     "id",
     "uri",
     "level",
-    "context_type",
-    "search_tags",
 ]
 
 FETCH_BY_URI_OUTPUT_FIELDS = [
@@ -1865,40 +1863,43 @@ class VikingVectorIndexBackend:
                     allowed = set(target_levels)
                     records.extend(r for r in uri_records if r.get("level") in allowed)
 
-        patches: List[Dict[str, Any]] = []
+        record_ids = list(
+            dict.fromkeys(str(record["id"]) for record in records if record.get("id"))
+        )
+
+        if not record_ids:
+            return []
+        full_records = await self.get(record_ids, ctx=ctx)
+        full_records_by_id = {
+            str(record["id"]): record for record in full_records if record.get("id") is not None
+        }
         updated_records: List[Dict[str, Any]] = []
-        seen_ids: set[str] = set()
-        for record in records:
-            record_id = record.get("id")
-            if not record_id:
+        for record_id_str in record_ids:
+            full_record = full_records_by_id.get(record_id_str)
+            if not full_record:
                 continue
-            record_id_str = str(record_id)
-            if record_id_str in seen_ids:
-                continue
-            seen_ids.add(record_id_str)
-            existing_tags = record.get("search_tags")
+            existing_tags = full_record.get("search_tags")
             try:
                 next_tags = (
                     merge_search_tags(existing_tags, tags) if mode == "append" else list(tags)
                 )
-                if record.get("context_type") == "memory":
+                if full_record.get("context_type") == "memory":
                     next_tags = preserve_memory_type_tag(existing_tags, next_tags)
             except InvalidArgumentError:
                 raise
             except Exception as exc:
                 logger.info(
                     "Search tag merge failed; skipping record target=%s error_type=%s",
-                    safe_uri_for_log(str(record.get("uri") or "")),
+                    safe_uri_for_log(str(full_record.get("uri") or "")),
                     type(exc).__name__,
                 )
                 continue
-            patches.append({"id": record_id_str, "search_tags": next_tags})
-            updated_records.append({**record, "search_tags": next_tags})
+            updated_records.append({**full_record, "search_tags": next_tags})
 
-        if not patches:
+        if not updated_records:
             return []
-        result = await self.update(patches, ctx=ctx)
-        if not result.ok:
+        written_ids = await self.upsert_many(updated_records, ctx=ctx)
+        if len(written_ids) != len(updated_records):
             raise RuntimeError("Failed to update search tags")
         return updated_records
 

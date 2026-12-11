@@ -263,8 +263,7 @@ async def test_frozen_reads_fail_closed_without_affecting_global_policy():
     await service.ensure_file_changes_allowed(["viking://user/alice/resources/a.md"], ctx)
 
 
-@pytest.mark.parametrize("batch", [False, True])
-async def test_freeze_management_invalidates_cached_and_inflight_snapshots(batch):
+async def test_freeze_management_invalidates_cached_and_inflight_snapshots():
     from openviking.server.account_stores.models import FrozenFileChange
     from openviking.server.api_keys.key_mgr import APIKeyManager
 
@@ -282,46 +281,29 @@ async def test_freeze_management_invalidates_cached_and_inflight_snapshots(batch
             await release.wait()
         return snapshot
 
-    async def update(account, user, path, enabled, *, _policy):
+    async def update(account, user, path, enabled):
         stored["paths"] = frozen if enabled else ()
         return stored["paths"]
 
-    async def update_batch(account, changes, *, _policy):
-        change = changes[0]
-        await update(account, change.user_id, change.path, change.frozen, _policy=_policy)
-
-    store = SimpleNamespace(
-        read_only=False,
-        get_frozen_files=read,
-        set_frozen_file=update,
-        set_frozen_files=update_batch,
-    )
+    store = SimpleNamespace(read_only=False, get_frozen_files=read, set_frozen_file=update)
     service = UserDataPolicyService(_viking_fs())
     manager = APIKeyManager("root", store)
     manager.bind_data_policy_service(service)
     load = asyncio.create_task(service.frozen_for_owner(_ctx(), "alice"))
     await asyncio.wait_for(entered.wait(), 5)
-
-    async def write(enabled):
-        if batch:
-            await manager.set_frozen_files(
-                "acct",
-                [
-                    FrozenFileChange("alice", "resources/keep.md", enabled),
-                    FrozenFileChange("alice", "resources/absent.md", False),
-                ],
-            )
-        else:
-            await manager.set_frozen_file("acct", "alice", "resources/keep.md", enabled)
-
-    await write(True)
+    await manager.set_frozen_file("acct", "alice", "resources/keep.md", True)
     release.set()
     assert await asyncio.wait_for(load, 5) == frozen
     assert calls == 2
     with pytest.raises(PermissionDeniedError):
         await service.ensure_file_changes_allowed(list(frozen), _ctx())
-    await write(False)
+    await manager.set_frozen_file("acct", "alice", "resources/keep.md", False)
     await service.ensure_file_changes_allowed(list(frozen), _ctx())
+    stored["paths"] = frozen
+    store.set_frozen_files = AsyncMock()
+    await manager.set_frozen_files("acct", [FrozenFileChange("alice", "resources/keep.md", True)])
+    with pytest.raises(PermissionDeniedError):
+        await service.ensure_file_changes_allowed(list(frozen), _ctx())
 
 
 async def test_verified_deletion_authorizes_only_its_owner_and_restores_protection():

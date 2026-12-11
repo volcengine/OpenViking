@@ -634,6 +634,17 @@ class ResourceProcessor:
         content_commit_started_at = time.perf_counter()
         try:
             with telemetry.measure("resource.content_commit"):
+                if not target_preexisting and (
+                    not source_complete or (vectorize and not rnfv.vectors.records_by_id)
+                ):
+                    if source_complete:
+                        await fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
+                    target = AgfsResourceTarget(
+                        viking_fs=fs,
+                        root_uri=root_uri,
+                        ctx=replace(ctx, bypass_acl=True),
+                        lease_ref=lease_ref,
+                    )
                 await execute_content_tree_actions(
                     context_plan.content_tree_actions,
                     store=commit_store,

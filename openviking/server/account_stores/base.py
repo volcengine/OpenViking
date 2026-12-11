@@ -72,8 +72,6 @@ class AccountStore(ABC):
         user_id: str,
         path: str,
         frozen: bool,
-        *,
-        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
     ) -> tuple[str, ...]:
         """Atomically change one path; providers without this capability reject it."""
         from openviking_cli.exceptions import FailedPreconditionError

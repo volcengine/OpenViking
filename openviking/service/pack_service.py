@@ -291,16 +291,9 @@ class PackService:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
-        backup_type: str | None = None,
-        data_options=(),
     ) -> str:
         """Restore a single backup .ovpack file to its original public scope roots."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
-        data_options = set(data_options) | {
-            key
-            for key, value in (("on_conflict", on_conflict), ("vector_mode", vector_mode))
-            if value is not None
-        }
         return await self._restore_archive(
             local_restore_ovpack,
             self._viking_fs,
@@ -311,10 +304,8 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
-            backup_type=backup_type,
             account_manager=self._account_manager,
             account_ctx=ctx,
-            data_options=data_options,
         )
 
     async def restore_ovpack_bundle(
@@ -327,16 +318,9 @@ class PackService:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
-        backup_type: str | None = None,
-        data_options=(),
     ) -> str:
         """Restore a multi-part backup OVPack v3 bundle to its original public scope roots."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
-        data_options = set(data_options) | {
-            key
-            for key, value in (("on_conflict", on_conflict), ("vector_mode", vector_mode))
-            if value is not None
-        }
         return await self._restore_archive(
             local_restore_ovpack_bundle,
             self._viking_fs,
@@ -349,8 +333,6 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
-            backup_type=backup_type,
             account_manager=self._account_manager,
             account_ctx=ctx,
-            data_options=data_options,
         )
