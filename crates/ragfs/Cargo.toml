@@ -86,6 +86,7 @@ chrono = { version = "0.4", features = ["serde"] }
 
 # Bytes handling
 bytes = "1.5"
+lz4_flex = "0.14.2"
 
 # Database
 rusqlite = { version = "0.32", features = ["bundled"] }

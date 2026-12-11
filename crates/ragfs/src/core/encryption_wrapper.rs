@@ -9,11 +9,13 @@
 //! to `self.inner` so plugin-native behavior/optimizations are preserved.
 
 use std::collections::HashMap;
+use std::io::{Read, Write};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures::{stream, FutureExt, StreamExt};
+use lz4_flex::frame::{FrameDecoder, FrameEncoder};
 use sha2::{Digest, Sha256};
 use tracing::{debug, warn};
 
@@ -36,6 +38,21 @@ use super::types::{
 const SYSTEM_ACCOUNT_ID: &str = "_system";
 const TEMP_ROOT_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 const TEMP_ROOT_CACHE_CAP: usize = 1024;
+const LZ4_FRAME_MAGIC: &[u8; 4] = &[0x04, 0x22, 0x4d, 0x18];
+
+/// Reject premature EOF because the frame decoder otherwise accepts missing end markers.
+struct Lz4FrameBytes<'a>(&'a [u8]);
+
+impl Read for Lz4FrameBytes<'_> {
+    /// Fill `buf` from frame bytes, returning a count or an error on premature EOF.
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.0.read(buf)?;
+        if count == 0 && !buf.is_empty() {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "incomplete LZ4 frame"));
+        }
+        Ok(count)
+    }
+}
 
 /// A `FileSystem` wrapper that applies envelope encryption to file content.
 pub struct EncryptionWrappedFS {
@@ -133,12 +150,37 @@ impl EncryptionWrappedFS {
         crypto::aes_gcm_decrypt(&file_key, data_iv, ct)
     }
 
+    /// Check the suffix of `path` without I/O, returning whether it denotes Markdown.
+    fn is_markdown_path(path: &str) -> bool {
+        path.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("md"))
+    }
+
+    /// Compress Markdown `data` for `path`, returning a frame only when it saves bytes.
+    fn compress_markdown(path: &str, data: &[u8]) -> Result<Option<Vec<u8>>> {
+        if !Self::is_markdown_path(path) {
+            return Ok(None);
+        }
+        let mut encoder = FrameEncoder::new(Vec::new());
+        encoder.write_all(data).map_err(|err| Error::internal(format!("LZ4 compression failed: {err}")))?;
+        let compressed = encoder.finish().map_err(|err| Error::internal(format!("LZ4 compression failed: {err}")))?;
+        Ok((compressed.len() < data.len()).then_some(compressed))
+    }
+
     /// Decode `data` for `path` and `account_id` with `account_key`, returning readable bytes.
     fn decrypt_content(
         path: &str, account_id: &str, account_key: &[u8; 32], data: Vec<u8>,
     ) -> Result<Vec<u8>> {
         match Self::decrypt_envelope(account_key, &data) {
-            Ok(plaintext) => Ok(plaintext),
+            Ok(plaintext) => {
+                // ponytail: cross-extension renames and old LZ4 Markdown need explicit format metadata.
+                if !Self::is_markdown_path(path) || !plaintext.starts_with(LZ4_FRAME_MAGIC) {
+                    return Ok(plaintext);
+                }
+                let mut decoded = Vec::new();
+                FrameDecoder::new(Lz4FrameBytes(&plaintext)).read_to_end(&mut decoded)
+                    .map_err(|err| Error::internal(format!("LZ4 decompression failed for {path}: {err}")))?;
+                Ok(decoded)
+            }
             Err(err) => {
                 if !crypto::is_encrypted(&data) {
                     // ponytail: retain plaintext fallback until existing files are migrated.
@@ -346,6 +388,7 @@ impl FileSystem for EncryptionWrappedFS {
         Ok(slice_bytes(plaintext, offset, size))
     }
 
+    /// Write `data` to `path` with `offset` and `flags`, returning the stored envelope size.
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         if Self::should_passthrough_content(path) {
             return self.inner.write(path, data, offset, flags).await;
@@ -370,7 +413,8 @@ impl FileSystem for EncryptionWrappedFS {
         let data_iv: [u8; 12] = rand::random();
         let key_iv: [u8; 12] = rand::random();
 
-        let ct = crypto::aes_gcm_encrypt(&file_key, &data_iv, data)?;
+        let compressed = Self::compress_markdown(path, data)?;
+        let ct = crypto::aes_gcm_encrypt(&file_key, &data_iv, compressed.as_deref().unwrap_or(data))?;
         let enc_key = crypto::aes_gcm_encrypt(&account_key, &key_iv, &file_key)?;
         let envelope = crypto::build_envelope(self.provider_type, &enc_key, &key_iv, &data_iv, &ct);
         let temp_root = Self::encrypted_temp_root(path);
@@ -765,6 +809,49 @@ mod tests {
 
     fn ctx(account: &str) -> Arc<FsContextInner> {
         Arc::new(FsContextInner::new(account))
+    }
+
+    /// Check compression eligibility for paths and bytes, returning no value.
+    #[tokio::test]
+    async fn markdown_compression_preserves_content() {
+        let inner = memfs_stack().await;
+        let manager = memfs_pathlock_manager(inner.clone()).await;
+        let enc = EncryptionWrappedFS::new(
+            inner.clone(), [9u8; 32], crypto::PROVIDER_LOCAL, manager, "/mem".to_string(),
+        );
+        let text = b"# title\n".repeat(1024);
+        let binary = vec![0xff; 4096];
+        let key = crypto::hkdf_sha256(&[9u8; 32], b"t");
+        FS_CTX.scope(ctx("t"), async {
+            for (path, data, compressed) in [
+                ("/mem/note.md", text.as_slice(), true),
+                ("/mem/bytes.MD", binary.as_slice(), true),
+                ("/mem/note.txt", text.as_slice(), false),
+                ("/mem/short.md", b"x".as_slice(), false),
+                ("/mem/empty.md", b"".as_slice(), false),
+            ] {
+                enc.write(path, data, 0, WriteFlag::Create).await.unwrap();
+                let raw = inner.read(path, 0, 0).await.unwrap();
+                let payload = EncryptionWrappedFS::decrypt_envelope(&key, &raw).unwrap();
+                assert_eq!(payload.starts_with(&[0x04, 0x22, 0x4d, 0x18]), compressed);
+                assert_eq!(enc.read(path, 0, 0).await.unwrap(), data);
+            }
+            assert_eq!(enc.read("/mem/note.md", 2, 5).await.unwrap(), b"title");
+            let matches = enc.grep("/mem/note.md", "title", GrepOptions::default()).await.unwrap();
+            assert_eq!(matches.count, 1024);
+            assert_eq!(matches.matches[0].content, "# title");
+            assert_eq!(matches.matches[0].size, text.len() as u64);
+            let enc_key = crypto::aes_gcm_encrypt(&key, &[0; 12], &key).unwrap();
+            for (path, payload, valid) in [
+                ("old.md", b"old".as_slice(), true), ("bad.md", LZ4_FRAME_MAGIC.as_slice(), false),
+                ("old.bin", LZ4_FRAME_MAGIC.as_slice(), true),
+            ] {
+                let ct = crypto::aes_gcm_encrypt(&key, &[0; 12], payload).unwrap();
+                let raw = crypto::build_envelope(crypto::PROVIDER_LOCAL, &enc_key, &[0; 12], &[0; 12], &ct);
+                let out = EncryptionWrappedFS::decrypt_content(path, "t", &key, raw);
+                assert_eq!(out.ok().as_deref(), valid.then_some(payload));
+            }
+        }).await;
     }
 
     #[tokio::test]
