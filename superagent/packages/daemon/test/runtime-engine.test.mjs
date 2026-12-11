@@ -1267,11 +1267,12 @@ describe('SessionRuntime: losing the process, and stop', () => {
     assert.equal(resume.args[0], 'ses-1');
     resume.resolve(session('ses-1'));
     await until(() => env.runtime.state.connected);
-    // The steer nobody took runs as a turn of its own, and the catch-up the
-    // session owes carries the rest of the journal ahead of it.
+    // The steer nobody took runs as a turn of its own. The transcript holds
+    // everything else, so nothing has to be read back for it: a catch-up here
+    // would repeat in the prompt what the session already has.
     const queued = await env.script.next('prompt');
     assert.match(queued.body, /a steer it never took$/);
-    assert.equal(env.store.contextFetches, fetches + 1, 'the session owes the catch-up for what it never took');
+    assert.equal(env.store.contextFetches, fetches, 'the session has the rest already');
     queued.turn.ended({});
     env.runtime.submit([{ text: 'four', seq: 4 }]);
     assert.equal((await env.script.next('prompt')).body, 'four');
@@ -1301,7 +1302,7 @@ describe('SessionRuntime: losing the process, and stop', () => {
     await env.runtime.stop();
   });
 
-  it('keeps a repaired session at stop only when the queue it empties was empty', async () => {
+  it('keeps a repaired session at stop only when the transcript holds the whole turn', async () => {
     const env = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
     await start(env);
     env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
@@ -1322,6 +1323,19 @@ describe('SessionRuntime: losing the process, and stop', () => {
     queued.runtime.submit([{ text: 'two', seq: 2 }]);
     await queued.runtime.stop();
     assert.equal(queued.store.published.sessionReady, false);
+
+    // A steer the CLI never took is not in the transcript, and a stop cannot
+    // queue it for the next start: the catch-up that would carry it lives in
+    // this process, so a restart would resume a session missing its input.
+    const partial = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
+    await start(partial);
+    partial.runtime.submit([{ text: 'one', seq: 1 }]);
+    (await partial.script.next('prompt')).turn.acknowledged();
+    partial.runtime.submit([{ text: 'a steer it never took', seq: 2 }]);
+    await partial.script.next('steer');
+    await partial.runtime.stop();
+    assert.equal(partial.store.published.sessionReady, false, 'the transcript does not hold the whole turn');
+    assert.equal(partial.store.published.syncedThroughSeq, 0, 'and nothing may be read as delivered');
   });
 });
 
