@@ -154,6 +154,7 @@ test('private DSH environment removes inherited DSH settings and pins Node', t =
   const env = sanitizeDshEnv({
     PATH: inheritedPath, DSH_HOME: '/other', DSH_PROFILE: 'web',
     DEEPSEEK_API_KEY: 'not-printed', OV_SUPERAGENT_INSTANCE_ID: 'do-not-inherit',
+    PERSONAL_AGENT_AUTHORITY: 'must-not-reach-dsh', PERSONAL_AGENT_TASK_INPUTS: '1',
   }, { dataDir: root, execPath: '/node24/bin/node', actions: { socketPath: '/tmp/actions.sock', authority: 'token' } });
   assert.equal(env.DSH_HOME, path.join(root, 'dsh', 'home'));
   assert.equal(env.DSH_AGENTS_HOME, path.join(root, 'dsh', 'agents'));
@@ -162,6 +163,8 @@ test('private DSH environment removes inherited DSH settings and pins Node', t =
   assert.equal(env.DSH_PROFILE, undefined);
   assert.equal(env.DEEPSEEK_API_KEY, 'not-printed');
   assert.equal(env.OV_SUPERAGENT_INSTANCE_ID, undefined);
+  assert.equal(env.PERSONAL_AGENT_AUTHORITY, undefined);
+  assert.equal(env.PERSONAL_AGENT_TASK_INPUTS, undefined);
   assert.equal(env.PATH, ['/node24/bin', '/bin', '/usr/bin'].join(path.delimiter));
   for (const directory of Object.values(prepareDshEnvironment(root))) {
     if (typeof directory !== 'string') continue;
