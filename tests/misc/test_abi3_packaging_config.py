@@ -1,8 +1,10 @@
 import importlib.util
 import runpy
+import sys
 from pathlib import Path
 
 import pytest
+import setuptools
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -115,8 +117,9 @@ def test_pr_workflow_tests_rust_server_crates_when_native_code_changes():
     assert plan(["crates/ov_svr/volcengine/src/lib.rs"])["deps_changed"]
 
 
-def test_setup_extracts_windows_native_extensions_from_maturin_wheels():
+def test_setup_extracts_windows_native_extensions_from_maturin_wheels(monkeypatch):
     setup_py = _read_text("setup.py")
+    ragfs_manifest = _read_text("crates/ragfs/Cargo.toml")
 
     # The parameterized extractor must keep covering every Rust binding
     # crate: Windows .pyd artifacts and stable-ABI .so/.pyd artifacts alike.
@@ -125,6 +128,34 @@ def test_setup_extracts_windows_native_extensions_from_maturin_wheels():
     assert 'module_name="ragfs_python"' in setup_py
     assert 'module_name="ov_svr_python"' in setup_py
     assert "stable-ABI native extension" in setup_py
+    assert (
+        'sqlx = { version = "0.8", default-features = false, '
+        'features = ["runtime-tokio", "sqlite", "mysql"] }'
+    ) in ragfs_manifest
+
+    monkeypatch.setattr(setuptools, "setup", lambda *args, **kwargs: None)
+    spec = importlib.util.spec_from_file_location("test_setup_module", REPO_ROOT / "setup.py")
+    setup_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(setup_mod)
+    builder = object.__new__(setup_mod.OpenVikingBuildExt)
+
+    monkeypatch.delenv("OV_REQUIRE_RAGFS_BUILD", raising=False)
+    monkeypatch.delenv("OV_SKIP_RAGFS_BUILD", raising=False)
+    monkeypatch.setattr(sys, "argv", ["setup.py", "build_ext", "--inplace"])
+    assert builder._should_require_ragfs_artifact() is True
+
+    monkeypatch.setenv("OV_SKIP_RAGFS_BUILD", "1")
+    assert builder._should_require_ragfs_artifact() is False
+
+    monkeypatch.setattr(sys, "argv", ["setup.py", "bdist_wheel"])
+    assert builder._should_require_ragfs_artifact() is True
+
+    monkeypatch.setenv("OV_REQUIRE_RAGFS_BUILD", "0")
+    assert builder._should_require_ragfs_artifact() is False
+
+    monkeypatch.setenv("OV_REQUIRE_RAGFS_BUILD", "1")
+    monkeypatch.setattr(sys, "argv", ["setup.py", "build_ext", "--inplace"])
+    assert builder._should_require_ragfs_artifact() is True
 
 
 def test_package_data_ships_every_vendored_rust_binding():

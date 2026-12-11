@@ -105,27 +105,32 @@ def _load_rust_module():
     Prefers the pip-installed ``ragfs_python`` package (e.g. from maturin develop),
     then falls back to the vendored native extension in openviking/lib/.
     """
+    import_error = None
     try:
         import ragfs_python as rust_module
 
         return rust_module
-    except ImportError:
-        pass
+    except ImportError as exc:
+        import_error = exc
 
     # Fallback: vendored .so in openviking/lib/
-    try:
-        so_path = _find_ragfs_so()
-        if so_path:
+    so_path = _find_ragfs_so()
+    if so_path:
+        try:
             spec = importlib.util.spec_from_file_location("ragfs_python", so_path)
             if spec is None or spec.loader is None:
                 raise ImportError(f"Unable to load Rust binding spec from {so_path}")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             return mod
-    except Exception:
-        pass
+        except Exception as exc:
+            raise ImportError(
+                f"Failed to load vendored ragfs_python extension ({Path(so_path).name}): {exc}"
+            ) from exc
 
-    raise ImportError("Rust binding not available")
+    raise ImportError(
+        "Rust binding not available: no compatible ragfs_python extension found in openviking/lib"
+    ) from import_error
 
 
 def _load_rust_binding():
