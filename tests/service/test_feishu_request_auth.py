@@ -60,16 +60,6 @@ def test_application_job_restores_identity_from_private_state():
     assert service._sanitize_watch_processor_kwargs({**args, "feishu_app_secret": "secret"}) == {}
 
 
-def test_native_job_restores_explicit_tenant_token():
-    service = ResourceService()
-    msg = SimpleNamespace(watch_interval=0, skip_watch_management=True)
-    args, watch_auth = service._restore_source_task_auth(
-        msg, {"provider": "feishu_tenant_token", "access_token": "tenant-token"}
-    )
-    assert args == {"lark_file": {"tenant_access_token": "tenant-token"}}
-    assert watch_auth is None
-
-
 @pytest.mark.asyncio
 async def test_source_plan_keeps_application_identity_only_in_private_auth(monkeypatch):
     from unittest.mock import AsyncMock

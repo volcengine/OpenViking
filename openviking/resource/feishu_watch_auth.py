@@ -217,28 +217,6 @@ class FeishuOAuthClient:
         return await asyncio.to_thread(self._refresh_user_access_token_sync, refresh_token.strip())
 
     def _refresh_user_access_token_sync(self, refresh_token: str) -> FeishuRefreshedToken:
-        if self._credentials.client_assertion_binding:
-            try:
-                response = self._get_client().access_token.refresh(refresh_token=refresh_token)
-                if (
-                    not response.access_token
-                    or not response.refresh_token
-                    or int(response.expires_in) <= 0
-                ):
-                    raise ValueError("Incomplete Feishu refresh response")
-                return FeishuRefreshedToken(
-                    response.access_token, response.refresh_token, int(response.expires_in)
-                )
-            except Exception as exc:
-                from lark_oapi.core.exception import AccessTokenException
-
-                permanent = isinstance(exc, AccessTokenException) and _is_permanent_refresh_error(
-                    exc.code, f"{exc.error} {exc.error_description}"
-                )
-                raise FeishuTokenRefreshError(
-                    "Failed to refresh Feishu user token using Client Assertion.",
-                    permanent=permanent,
-                ) from exc
         if refresh_token.count(".") != 2:
             return self._refresh_legacy_user_access_token_sync(refresh_token)
 

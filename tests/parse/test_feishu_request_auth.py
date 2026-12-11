@@ -178,51 +178,6 @@ def test_native_accessor_uses_explicit_tenant_token(monkeypatch):
     assert client._config.enable_set_token
 
 
-def test_user_token_refresh_uses_assertion_sdk(monkeypatch):
-    from unittest.mock import Mock
-
-    from openviking.resource.feishu_watch_auth import FeishuRefreshedToken
-
-    feishu_auth.set_feishu_client_assertion_provider_factory(lambda app_id: binding())
-    client = FeishuOAuthClient.from_config(FeishuConfig(), app_id="app")
-    refresh = Mock(
-        return_value=SimpleNamespace(
-            access_token="user-new", refresh_token="refresh-new", expires_in=7200
-        )
-    )
-    monkeypatch.setattr(
-        client,
-        "_get_client",
-        lambda: SimpleNamespace(access_token=SimpleNamespace(refresh=refresh)),
-    )
-    assert client._refresh_user_access_token_sync("refresh-old") == FeishuRefreshedToken(
-        "user-new", "refresh-new", 7200
-    )
-    refresh.assert_called_once_with(refresh_token="refresh-old")
-
-
-def test_assertion_refresh_revoked_user_token_is_permanent(monkeypatch):
-    from unittest.mock import Mock
-
-    from lark_oapi.core.exception import AccessTokenException
-
-    from openviking.resource.feishu_watch_auth import FeishuTokenRefreshError
-
-    feishu_auth.set_feishu_client_assertion_provider_factory(lambda _: binding())
-    client = FeishuOAuthClient.from_config(FeishuConfig(), app_id="app")
-    refresh = Mock(
-        side_effect=AccessTokenException(400, 20000, "invalid_grant", "refresh token revoked")
-    )
-    monkeypatch.setattr(
-        client,
-        "_get_client",
-        lambda: SimpleNamespace(access_token=SimpleNamespace(refresh=refresh)),
-    )
-    with pytest.raises(FeishuTokenRefreshError) as exc:
-        client._refresh_user_access_token_sync("old")
-    assert exc.value.permanent
-
-
 def test_accessor_explicit_token_does_not_initialize_application_provider():
     from openviking.parse.accessors.feishu_accessor import FeishuAccessor
 

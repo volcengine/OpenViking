@@ -1075,11 +1075,6 @@ class ResourceService:
             except ValueError as exc:
                 raise InvalidArgumentError(str(exc)) from exc
             return auth_kwargs, dict(task_auth) if creating_watch else None
-        if task_auth.get("provider") == "feishu_tenant_token":
-            token = task_auth.get("access_token")
-            if not isinstance(token, str) or not token.strip():
-                raise InvalidArgumentError("Stored Feishu tenant token is invalid")
-            return {"lark_file": {"tenant_access_token": token.strip()}}, None
         if is_feishu_auth_state(task_auth):
             token = task_auth.get("access_token")
             if not isinstance(token, str) or not token.strip():
@@ -1240,12 +1235,7 @@ class ResourceService:
             from openviking.parse.accessors.feishu_session import normalize_lark_file
 
             explicit_auth = normalize_lark_file(processor_kwargs) or {}
-            if explicit_auth.get("tenant_access_token"):
-                task_auth = {
-                    "provider": "feishu_tenant_token",
-                    "access_token": explicit_auth["tenant_access_token"],
-                }
-            elif not explicit_auth and (
+            if not explicit_auth and (
                 processor_kwargs.get(FEISHU_APP_ID_ARG) is not None
                 or processor_kwargs.get(FEISHU_APP_SECRET_ARG) is not None
                 or (feishu_config.app_id and not feishu_config.app_secret)
@@ -1299,6 +1289,12 @@ class ResourceService:
                     task_auth = {}
             else:
                 if preflight.doc_type in {"folder", "file", "slides"} or recursive:
+                    if processor_kwargs.get("lark_file") is not None:
+                        raise InvalidArgumentError(
+                            "Feishu sources requiring preparation use args.feishu_access_token "
+                            "or configured Feishu application credentials; args.lark_file "
+                            "is only supported for direct single-document Understanding imports."
+                        )
                     # These sources choose a content backend after source preparation.
                     queued_args["parser_backend"] = processor_kwargs.get("parser_backend")
                     queued_args["_feishu_prepared_source"] = True

@@ -728,23 +728,12 @@ async def test_drive_wiki_reference_resolves_backing_content(monkeypatch, tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_source_preparation_does_not_silently_ignore_explicit_lark_auth(monkeypatch):
-    def folder_name(self, *args, **kwargs):
-        assert self._require_session().tenant_access_token == "secret"
-        return "Root"
-
-    monkeypatch.setattr(FeishuAccessor, "_drive_folder_display_name", folder_name)
-    monkeypatch.setattr(FeishuAccessor, "_materialize_drive_folder", AsyncMock())
-    resource = await FeishuAccessor().access(
-        "https://example.feishu.cn/drive/folder/root",
-        lark_file={"tenant_access_token": "secret"},
-    )
-    resource.cleanup()
-    from openviking.service.resource_service import ResourceService
-
-    assert "lark_file" not in ResourceService()._sanitize_watch_processor_kwargs(
-        {"lark_file": {"tenant_access_token": "secret"}}
-    )
+async def test_source_preparation_rejects_explicit_tenant_token_for_directory():
+    with pytest.raises(InvalidArgumentError, match="Feishu source preparation requires"):
+        await FeishuAccessor().access(
+            "https://example.feishu.cn/drive/folder/root",
+            lark_file={"tenant_access_token": "secret"},
+        )
 
 
 @pytest.mark.parametrize("filter_kind", ["gitignore", "ignore_dirs"])

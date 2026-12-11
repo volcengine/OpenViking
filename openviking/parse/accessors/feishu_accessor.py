@@ -549,6 +549,14 @@ class FeishuAccessor(DataAccessor):
                         self._resolve_wiki_node, token, feishu_access_token
                     )
                 doc_type, token, _ = resolved_wiki
+            if (
+                doc_type in {"folder", "file", "slides"}
+                or (doc_type == "wiki" and recursive_wiki(kwargs))
+            ) and kwargs.get("lark_file") is not None:
+                raise InvalidArgumentError(
+                    "Feishu source preparation requires feishu_access_token or configured "
+                    "Feishu application credentials, not lark_file."
+                )
             if doc_type in {"file", "slides"}:
                 max_bytes = self._positive_int_option(
                     kwargs.get("feishu_max_download_bytes"), default=_DEFAULT_MAX_DOWNLOAD_BYTES
