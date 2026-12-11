@@ -12,6 +12,32 @@ DEFAULT_PROJECT_NAME = "default"
 DEFAULT_INDEX_NAME = "default"
 logger = get_logger(__name__)
 
+# Keep backend capabilities next to the configuration schema so every caller
+# (startup validation, diagnostics, and tests) shares the same classification.
+# ``None`` from ``requires_native_vector_engine`` intentionally means unknown:
+# custom adapters must not be assumed to be remote just because their name is
+# absent from this table.
+VECTOR_BACKEND_NATIVE_ENGINE_REQUIREMENT: dict[str, bool] = {
+    "local": True,
+    "cuvs": True,
+    "http": False,
+    "volcengine": False,
+    "vikingdb": False,
+    "opengauss": False,
+    "pgvector": False,
+}
+
+
+def requires_native_vector_engine(backend: object) -> Optional[bool]:
+    """Return whether a built-in backend requires the local native engine.
+
+    Unknown, custom, and malformed backend values return ``None`` so callers
+    can handle them conservatively instead of silently skipping prerequisites.
+    """
+    if not isinstance(backend, str):
+        return None
+    return VECTOR_BACKEND_NATIVE_ENGINE_REQUIREMENT.get(backend)
+
 
 class VolcengineConfig(BaseModel):
     """Configuration for Volcengine VikingDB."""
@@ -555,15 +581,7 @@ class VectorDBBackendConfig(BaseModel):
     @model_validator(mode="after")
     def validate_config(self):
         """Validate configuration completeness and consistency"""
-        standard_backends = [
-            "local",
-            "cuvs",
-            "http",
-            "volcengine",
-            "vikingdb",
-            "opengauss",
-            "pgvector",
-        ]
+        standard_backends = list(VECTOR_BACKEND_NATIVE_ENGINE_REQUIREMENT)
 
         # Allow custom backend classes (containing dot) without standard validation
         if "." in self.backend:
