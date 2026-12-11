@@ -14,6 +14,7 @@ from typing import Any, Dict, Generator, Mapping, Optional
 from uuid import uuid4
 
 from openviking.service.task_domain import TaskWorkRejected as TaskWorkRejected
+from openviking.service.task_execution import bind_work_execution
 
 TASK_WORK_ID_FIELD = "_task_work_id"
 TASK_ACCOUNT_ID_FIELD = "_task_account_id"
@@ -89,7 +90,8 @@ def detach_task_context() -> Generator[None, None, None]:
     """Keep independently scheduled work outside the current Task lifecycle."""
     token = _current_task_context.set(None)
     try:
-        yield
+        with bind_work_execution(None):
+            yield
     finally:
         _current_task_context.reset(token)
 

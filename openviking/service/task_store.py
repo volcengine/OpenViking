@@ -41,6 +41,11 @@ from openviking.service.task_domain import (
     summarize_works,
 )
 from openviking.service.task_events import append_task_event
+from openviking.service.task_execution import (
+    MAX_DELIVERY_GENERATION,
+    StaleTaskExecution,
+    get_work_execution,
+)
 from openviking.service.task_tracker_concurrency import (
     KeyedAsyncLockPool,
     run_to_completion,
@@ -85,6 +90,7 @@ class StoreOperationResult:
     outcome: StoreOperationOutcome
     code: StoreOperationCode = StoreOperationCode.OK
     message: Optional[str] = None
+    delivery_generation: Optional[int] = None
 
     @property
     def accepted(self) -> bool:
@@ -95,8 +101,13 @@ class StoreOperationResult:
         return self.outcome is StoreOperationOutcome.APPLIED
 
     @classmethod
-    def applied(cls, code: StoreOperationCode = StoreOperationCode.OK) -> "StoreOperationResult":
-        return cls(StoreOperationOutcome.APPLIED, code)
+    def applied(
+        cls,
+        code: StoreOperationCode = StoreOperationCode.OK,
+        *,
+        delivery_generation: int | None = None,
+    ) -> "StoreOperationResult":
+        return cls(StoreOperationOutcome.APPLIED, code, delivery_generation=delivery_generation)
 
     @classmethod
     def noop(
@@ -318,6 +329,7 @@ class TaskWorkStore(Protocol):
         account_id: str,
         user_id: str,
         queue_name: Optional[str] = None,
+        delivery_token: Optional[str] = None,
     ) -> StoreOperationResult: ...
 
     async def finish_work(
@@ -677,7 +689,13 @@ class PersistentTaskStore(TaskWorkStore):
             finalize_task(task, work_set.works.values())
             return StoreOperationResult.applied()
 
-        return await self._mutate_task(task_id, account_id, user_id, mutate)
+        return await self._mutate_task(
+            task_id,
+            account_id,
+            user_id,
+            mutate,
+            control=cancelled and result is None and error is None and resource_id is None,
+        )
 
     async def request_cancellation(
         self,
@@ -709,7 +727,7 @@ class PersistentTaskStore(TaskWorkStore):
             finalize_task(task, work_set.works.values())
             return StoreOperationResult.applied()
 
-        return await self._mutate_task(task_id, account_id, user_id, mutate)
+        return await self._mutate_task(task_id, account_id, user_id, mutate, control=True)
 
     @staticmethod
     def _cancel_pending_and_inline_work(work_set: _WorkSet) -> None:
@@ -851,6 +869,7 @@ class PersistentTaskStore(TaskWorkStore):
         account_id: str,
         user_id: str,
         queue_name: Optional[str] = None,
+        delivery_token: Optional[str] = None,
     ) -> StoreOperationResult:
         """Atomically admit open Work, including redelivery and reconstructed messages."""
 
@@ -884,15 +903,43 @@ class PersistentTaskStore(TaskWorkStore):
                 return _WorkMutationResult(
                     False, work, StoreOperationResult.noop(StoreOperationCode.WORK_NOT_OPEN)
                 )
+            if delivery_token is not None:
+                if not delivery_token or len(delivery_token) > 255:
+                    raise ValueError("Invalid delivery token")
+                if work.delivery_token == delivery_token:
+                    return _WorkMutationResult(
+                        False,
+                        work,
+                        StoreOperationResult.applied(delivery_generation=work.delivery_generation),
+                    )
+                if work.delivery_generation >= MAX_DELIVERY_GENERATION:
+                    raise OverflowError("Work delivery generation exhausted")
+                work.delivery_generation += 1
+                work.delivery_token = delivery_token
+            elif work.delivery_generation > 0:
+                raise StaleTaskExecution("Claimed Work requires a delivery receipt")
             now = time.time()
             work.state = WorkState.RUNNING
             work.started_at = work.started_at or now
             work.finished_at = None
             work.updated_at = now
             task.status = TaskStatus.RUNNING
-            return _WorkMutationResult(True, work)
+            return _WorkMutationResult(
+                True,
+                work,
+                StoreOperationResult.applied(
+                    delivery_generation=work.delivery_generation if delivery_token else None
+                ),
+            )
 
-        return await self._mutate_work(task_id, work_id, account_id, user_id, mutate)
+        return await self._mutate_work(
+            task_id,
+            work_id,
+            account_id,
+            user_id,
+            mutate,
+            claiming=True,
+        )
 
     async def finish_work(
         self,
@@ -1002,7 +1049,7 @@ class PersistentTaskStore(TaskWorkStore):
     async def settle_work(
         self, task_id: str, work_id: str, *, account_id: str, user_id: str
     ) -> StoreOperationResult:
-        def mutate(_task: TaskRecord, work: Optional[WorkRecord]) -> _WorkMutationResult:
+        def mutate(task: TaskRecord, work: Optional[WorkRecord]) -> _WorkMutationResult:
             if work is None:
                 return _WorkMutationResult(
                     False,
@@ -1011,7 +1058,10 @@ class PersistentTaskStore(TaskWorkStore):
                 )
             changed = False
             if work.is_open():
-                work.state = WorkState.FAILED if work.error else WorkState.DONE
+                if task.status in (TaskStatus.CANCELLING, TaskStatus.CANCELLED):
+                    work.state = WorkState.CANCELLED
+                else:
+                    work.state = WorkState.FAILED if work.error else WorkState.DONE
                 work.finished_at = time.time()
                 work.updated_at = work.finished_at
                 changed = True
@@ -1029,6 +1079,7 @@ class PersistentTaskStore(TaskWorkStore):
             mutate,
             try_finalize=True,
             finalize_when_unchanged=True,
+            claiming=True,
         )
 
     async def has_open_work(
@@ -1503,6 +1554,8 @@ class PersistentTaskStore(TaskWorkStore):
         account_id: Optional[str],
         user_id: Optional[str],
         mutate: Callable[[TaskRecord, _WorkSet], StoreOperationResult],
+        *,
+        control: bool = False,
     ) -> StoreOperationResult:
         task = await self._load_task(task_id, account_id, user_id)
         if task is None or not task.account_id or not task.user_id:
@@ -1515,6 +1568,13 @@ class PersistentTaskStore(TaskWorkStore):
                 if live_task is None:
                     return StoreOperationResult.rejected(StoreOperationCode.NOT_FOUND)
                 work_set = deepcopy(self._work_sets.get(owner, _WorkSet({})))
+                execution = get_work_execution()
+                if execution is not None:
+                    execution.verify(work_set.works.get(execution.work_id))
+                elif not control and any(
+                    work.delivery_generation > 0 for work in work_set.works.values()
+                ):
+                    raise StaleTaskExecution("Claimed Work writes require an execution identity")
                 candidate = deepcopy(live_task)
                 previous = deepcopy(live_task)
                 mutation = mutate(candidate, work_set)
@@ -1540,6 +1600,7 @@ class PersistentTaskStore(TaskWorkStore):
         *,
         try_finalize: bool = False,
         finalize_when_unchanged: bool = False,
+        claiming: bool = False,
     ) -> StoreOperationResult:
         task = await self._load_task(task_id, account_id, user_id)
         if task is None or not task.account_id or not task.user_id:
@@ -1552,7 +1613,17 @@ class PersistentTaskStore(TaskWorkStore):
                 if live_task is None:
                     return StoreOperationResult.rejected(StoreOperationCode.NOT_FOUND)
                 work_set = self._work_sets.setdefault(owner, _WorkSet({}))
+                execution = get_work_execution()
+                if execution is not None:
+                    execution.verify(work_set.works.get(execution.work_id))
                 existing = work_set.works.get(work_id)
+                if (
+                    execution is None
+                    and not claiming
+                    and existing is not None
+                    and existing.delivery_generation > 0
+                ):
+                    raise StaleTaskExecution("Claimed Work writes require an execution identity")
                 candidate_task = deepcopy(live_task)
                 previous = deepcopy(live_task)
                 mutation = mutate(
@@ -1608,7 +1679,7 @@ class PersistentTaskStore(TaskWorkStore):
             assert candidate_task is not None
             assert candidate_work_set is not None
             await self._write_task_and_publish(snapshot, owner, candidate_task, candidate_work_set)
-            return StoreOperationResult.applied()
+            return mutation.result
 
     async def _write_task_and_publish(
         self,

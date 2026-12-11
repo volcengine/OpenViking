@@ -18,6 +18,13 @@ class QueueWorkerConfig(BaseModel):
 class QueueWorkersConfig(BaseModel):
     """Runtime limits for QueueFS consumers."""
 
+    drain_timeout_seconds: float = Field(
+        default=5.0,
+        ge=0,
+        le=86400,
+        allow_inf_nan=False,
+        description="Shared deadline for in-flight work after consumers stop claiming",
+    )
     external_parse: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
     add_resource: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
     reindex: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)

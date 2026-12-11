@@ -331,6 +331,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
         account_id: str,
         user_id: str,
         queue_name: Optional[str] = None,
+        delivery_token: Optional[str] = None,
     ) -> StoreOperationResult:
         self._ensure_open()
         request = wire.TasksStartWorkRequest(
@@ -339,6 +340,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
             account_id=account_id,
             user_id=user_id,
             queue_name=queue_name,
+            delivery_token=delivery_token,
         )
         result = await self._service.request(wire.OPERATIONS["tasks", "start_work"], request)
         return result
@@ -473,7 +475,7 @@ class HTTPWatchStore(WatchStore):
     async def initialize(self) -> None:
         """Local Store lifecycle hook; no server initialization is required."""
         self._ensure_open()
-        await self._service.load()
+        await self._service.load(require_fencing=False)
 
     async def close(self) -> None:
         self._closed = True

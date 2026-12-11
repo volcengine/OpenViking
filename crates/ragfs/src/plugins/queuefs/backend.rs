@@ -31,6 +31,9 @@ pub struct Message {
     /// At most one unacknowledged delivery for this key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub serial_key: Option<String>,
+    /// Invocation-local Redis receipt; never persisted in the message payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery_token: Option<String>,
 }
 
 impl Message {
@@ -43,6 +46,7 @@ impl Message {
             timestamp_valid: true,
             group_key: None,
             serial_key: None,
+            delivery_token: None,
         }
     }
 
@@ -108,6 +112,7 @@ impl StoredMessage {
             timestamp_valid,
             group_key: self.group_key,
             serial_key: self.serial_key,
+            delivery_token: None,
         }
     }
 }
@@ -1484,6 +1489,7 @@ mod tests {
             timestamp_valid: true,
             group_key: None,
             serial_key: None,
+            delivery_token: None,
         })
         .into_message();
         assert!(precise.timestamp_valid);
@@ -1506,6 +1512,7 @@ mod tests {
                     timestamp_valid: true,
                     group_key: None,
                     serial_key: None,
+                    delivery_token: None,
                 },
             )
             .unwrap();

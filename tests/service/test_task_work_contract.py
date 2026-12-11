@@ -412,10 +412,10 @@ async def test_outcome_conflict_retries_if_destination_guard_is_released(task_st
     conflicts = 0
 
     @asynccontextmanager
-    async def finalize_after_rollback():
+    async def finalize_after_rollback(**kwargs):
         nonlocal conflicts
         try:
-            async with original() as session:
+            async with original(**kwargs) as session:
                 yield session
         except IntegrityError:
             conflicts += 1
@@ -443,18 +443,12 @@ async def test_work_error_waits_for_task_lock_before_touching_work(task_stores, 
     await writer.create("content_write", task_id="task", **OWNER)
     await writer.register_work("task", "work", "Semantic", **OWNER)
     locked, release, attempted = threading.Event(), threading.Event(), threading.Event()
-    lock_task = first._lock_task
-
-    async def observe_task_lock(*args, **kwargs):
-        attempted.set()
-        return await lock_task(*args, **kwargs)
-
     transaction = first._transaction
 
     @asynccontextmanager
-    async def observe_transaction():
+    async def observe_transaction(**kwargs):
         attempted.set()
-        async with transaction() as session:
+        async with transaction(**kwargs) as session:
             yield session
 
     async def hold_task():
@@ -463,11 +457,8 @@ async def test_work_error_waits_for_task_lock_before_touching_work(task_stores, 
             locked.set()
             assert await asyncio.to_thread(release.wait, 5)
 
-    if first.dialect_name == "sqlite":
-        # SQLite waits before reading any state, rather than at the Task SELECT.
-        monkeypatch.setattr(first, "_transaction", observe_transaction)
-    else:
-        monkeypatch.setattr(first, "_lock_task", observe_task_lock)
+    # 事务准入就会锁 Task；验证阻塞与持久结果，不依赖内部哪次锁读。
+    monkeypatch.setattr(first, "_transaction", observe_transaction)
     holder = asyncio.create_task(second._sql_runtime.run(hold_task))
     error_writer = None
     try:

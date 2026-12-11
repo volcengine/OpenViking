@@ -41,6 +41,11 @@ class ProcessContext:
     queue: str
     message: Message
     cancel: Callable[[], Awaitable[ProcessResult]]
+    check_delivery: Optional[Callable[[], Awaitable[None]]] = None
+
+    async def ensure_current(self) -> None:
+        if self.check_delivery is not None:
+            await self.check_delivery()
 
 
 @dataclass

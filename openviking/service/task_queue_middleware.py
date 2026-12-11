@@ -3,8 +3,14 @@
 """Bridge QueueFS lifecycle events to Store-authoritative Task Work."""
 
 import asyncio
+from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
+from openviking.service.task_execution import (
+    StaleTaskExecution,
+    WorkExecution,
+    bind_work_execution,
+)
 from openviking.service.task_store import (
     StoreOperationCode,
     StoreOperationResult,
@@ -18,6 +24,7 @@ from openviking.service.task_work_index import (
     prepare_task_payload,
     record_enqueued_work,
 )
+from openviking.storage.internal_http import InternalServiceError
 from openviking.storage.queuefs.process_result import ProcessOutcome, ProcessResult
 from openviking.storage.queuefs.queue_middleware import (
     ClearContext,
@@ -128,6 +135,17 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
         return message_id
 
     async def process(self, ctx: ProcessContext, call_next: ProcessNext) -> ProcessResult:
+        with ExitStack() as execution_scope:
+            try:
+                return await self._process(ctx, call_next, execution_scope)
+            except StaleTaskExecution:
+                # 只有当前 Redis owner 能退回原消息；旧回执由 QueueFS 拒绝。
+                await ctx.ensure_current()
+                return ProcessResult.retry()
+
+    async def _process(
+        self, ctx: ProcessContext, call_next: ProcessNext, execution_scope: ExitStack
+    ) -> ProcessResult:
         metadata = extract_task_metadata(ctx.message)
         if metadata is None:
             return await call_next(ctx)
@@ -138,13 +156,36 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
         started: StoreOperationResult | None = None
         registering = False
         handler_raised = False
+        execution_bound = False
+
+        def bind_execution() -> None:
+            nonlocal execution_bound
+            if (
+                started is not None
+                and started.delivery_generation is not None
+                and not execution_bound
+            ):
+                execution_scope.enter_context(
+                    bind_work_execution(
+                        WorkExecution(
+                            metadata.task_id,
+                            metadata.work_id,
+                            metadata.account_id,
+                            metadata.user_id,
+                            started.delivery_generation,
+                            ctx.message["delivery_token"],
+                        )
+                    )
+                )
+                execution_bound = True
 
         async def start() -> None:
             nonlocal started
-            started = await self._tracker.start_work(
+            started = await self._tracker.claim_work(
                 metadata.task_id,
                 metadata.work_id,
                 queue_name=ctx.queue,
+                delivery_token=ctx.message.get("delivery_token"),
                 **owner,
             )
 
@@ -158,7 +199,7 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                     StoreOperationCode.NOT_FOUND,
                 ):
                     result = await ctx.cancel()
-                    await self._persist_result(metadata, result)
+                    await self._tracker.settle_work(metadata.task_id, metadata.work_id, **owner)
                     return result
                 if started.code is StoreOperationCode.ALREADY_TERMINAL:
                     await self._tracker.settle_work(metadata.task_id, metadata.work_id, **owner)
@@ -166,11 +207,16 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                 if started.code is StoreOperationCode.WORK_NOT_OPEN:
                     return ProcessResult.success()
                 raise TaskWorkRejected(started.message or started.code.value)
+            if started.delivery_generation is not None:
+                bind_execution()
             enqueued_work: list[tuple[str, str]] = []
             registering = True
             await self._tracker.register_running_task(
                 metadata.task_id, work_id=metadata.work_id, **owner
             )
+            if started.delivery_generation is not None:
+                # 登记也可能等待；完成后复查原回执，避免旧进程启动业务。
+                await ctx.ensure_current()
             with bind_task_context(
                 metadata.task_id,
                 metadata.account_id,
@@ -197,15 +243,27 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                     raise
             await self._persist_result(metadata, result)
             return result
+        except StaleTaskExecution:
+            raise
+        except InternalServiceError as exc:
+            if started is None and exc.outcome_unknown:
+                # 尚未执行 Handler，可以交还原投递；下一领取核对持久状态。
+                await ctx.ensure_current()
+                return ProcessResult.retry()
+            raise
         except BaseException:
             # Unhandled handler exceptions keep Work open with its diagnostic error.
             # Release admitted Work only for other unsettled interruptions.
             if started is not None and started.is_applied and not handler_raised:
-                await run_to_completion(
-                    lambda: self._tracker.mark_work_requeued(
-                        metadata.task_id, metadata.work_id, delta=0, **owner
+                bind_execution()
+                try:
+                    await run_to_completion(
+                        lambda: self._tracker.mark_work_requeued(
+                            metadata.task_id, metadata.work_id, delta=0, **owner
+                        )
                     )
-                )
+                except StaleTaskExecution:
+                    pass
             raise
         finally:
             if registering:

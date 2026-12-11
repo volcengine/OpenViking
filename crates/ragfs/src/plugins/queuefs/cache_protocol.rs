@@ -17,7 +17,14 @@ macro_rules! queue_script {
 local meta, pending, processing = KEYS[1], KEYS[2], KEYS[3]
 local message_group, active, owner, inflight = KEYS[4], KEYS[5], KEYS[6], KEYS[7]
 local delivery_owner, ready_free, names = KEYS[8], KEYS[9], KEYS[10]
+local delivery_receipt = KEYS[11]
 local prefix = string.sub(meta, 1, -6)
+local function current_delivery(id, instance, token)
+    return token and token ~= ''
+        and redis.call('ZSCORE', processing, id)
+        and redis.call('HGET', delivery_owner, id) == instance
+        and redis.call('HGET', delivery_receipt, id) == token
+end
 local function pending_count() return redis.call('ZCARD', pending) end
 local function pending_ids() return redis.call('ZRANGE', pending, 0, -1) end
 local function group_list(group, p)
@@ -66,7 +73,7 @@ local function clear_queue(p)
     end
     redis.call('DEL', p .. ':pending', p .. ':processing', p .. ':message_group',
         p .. ':group_active', p .. ':group_owner', p .. ':group_inflight',
-        p .. ':delivery_owner', p .. ':ready_free', p .. ':plain_pending')
+        p .. ':delivery_owner', p .. ':delivery_receipt', p .. ':ready_free', p .. ':plain_pending')
     redis.call('HDEL', p .. ':meta', 'pending_sequence', 'schedule_turn')
     return #ids + #deliveries
 end
@@ -121,6 +128,9 @@ return 1
 
 pub(super) const DEQUEUE_SCRIPT: &str = queue_script!(
     r#"
+if not ARGV[4] or ARGV[4] == '' then
+    return redis.error_reply('queuefs dequeue requires a delivery receipt')
+end
 local free = redis.call('SRANDMEMBER', ready_free)
 local own = redis.call('SRANDMEMBER', node_ready(ARGV[2]))
 local group
@@ -160,7 +170,8 @@ else
 end
 redis.call('ZADD', processing, ARGV[3], id)
 redis.call('HSET', delivery_owner, id, ARGV[2])
-return {id, payload}
+redis.call('HSET', delivery_receipt, id, ARGV[4])
+return {id, payload, ARGV[4]}
 "#
 );
 
@@ -216,8 +227,10 @@ return result
 
 pub(super) const ACK_SCRIPT: &str = queue_script!(
     r#"
+if not current_delivery(ARGV[1], ARGV[2], ARGV[3]) then return -1 end
 if redis.call('ZREM', processing, ARGV[1]) == 0 then return 0 end
 redis.call('HDEL', delivery_owner, ARGV[1])
+redis.call('HDEL', delivery_receipt, ARGV[1])
 local group = redis.call('HGET', message_group, ARGV[1])
 if group then
     redis.call('HDEL', message_group, ARGV[1])
@@ -247,8 +260,10 @@ return clear_queue(prefix)
 
 pub(super) const RETRY_SCRIPT: &str = queue_script!(
     r#"
+if not current_delivery(ARGV[1], ARGV[2], ARGV[3]) then return -1 end
 if redis.call('ZREM', processing, ARGV[1]) == 0 then return 0 end
 redis.call('HDEL', delivery_owner, ARGV[1])
+redis.call('HDEL', delivery_receipt, ARGV[1])
 local group = redis.call('HGET', message_group, ARGV[1])
 -- A serial delivery keeps its active ID and goes ahead of its followers.
 -- Node affinity is released only when the final inflight delivery returns.
@@ -262,6 +277,13 @@ if group and string.sub(group, 1, 2) ~= 's:' then
 end
 push_pending(ARGV[1], group, true)
 return 1
+"#
+);
+
+pub(super) const CHECK_DELIVERY_SCRIPT: &str = queue_script!(
+    r#"
+if current_delivery(ARGV[1], ARGV[2], ARGV[3]) then return 1 end
+return -1
 "#
 );
 
@@ -279,6 +301,7 @@ for _, id in ipairs(redis.call('ZRANGE', processing, 0, -1)) do
         local group = redis.call('HGET', message_group, id)
         redis.call('ZREM', processing, id)
         redis.call('HDEL', delivery_owner, id)
+        redis.call('HDEL', delivery_receipt, id)
         push_pending(id, group, true)
         recovered = recovered + 1
     end
@@ -351,6 +374,7 @@ impl QueueKeys {
     }
 
     pub(super) fn script_keys(self, key_prefix: &str) -> Vec<String> {
+        let receipt = format!("{}:delivery_receipt", self.meta.trim_end_matches(":meta"));
         vec![
             self.meta,
             self.pending,
@@ -362,6 +386,7 @@ impl QueueKeys {
             self.delivery_owner,
             self.ready_free,
             queue_names_key(key_prefix),
+            receipt,
         ]
     }
 }

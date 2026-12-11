@@ -19,6 +19,17 @@ from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingl
 from openviking_cli.utils.config.storage_config import StorageConfig
 
 
+def test_http_graceful_timeout_preserves_uvicorn_default():
+    assert ServerConfig().timeout_graceful_shutdown is None
+    assert ServerConfig(timeout_graceful_shutdown=0).timeout_graceful_shutdown == 0
+
+
+@pytest.mark.parametrize("value", [-1, 0.5, float("inf"), 86401])
+def test_http_graceful_timeout_rejects_invalid_values(value):
+    with pytest.raises(ValueError):
+        ServerConfig(timeout_graceful_shutdown=value)
+
+
 @pytest.mark.parametrize(
     ("cli_args", "expected_host"),
     [([], "127.0.0.1"), (["--host", "all"], None)],
@@ -31,7 +42,12 @@ def test_main_resolves_cli_host_and_preserves_config_port(
 
     from openviking.server.config import validate_server_config
 
-    config = ServerConfig(host="127.0.0.1", port=1933, root_api_key="configured-test-key")
+    config = ServerConfig(
+        host="127.0.0.1",
+        port=1933,
+        root_api_key="configured-test-key",
+        timeout_graceful_shutdown=17,
+    )
     captured: dict[str, object] = {}
 
     def create_validated_app(config, **_kwargs):
@@ -50,12 +66,14 @@ def test_main_resolves_cli_host_and_preserves_config_port(
     monkeypatch.setattr(
         bootstrap,
         "_run_restartable_server",
-        lambda app, *, host, port, **_kwargs: captured.update({"host": host, "port": port}),
+        lambda app, *, host, port, **kwargs: captured.update(
+            {"host": host, "port": port, "drain": kwargs["timeout_graceful_shutdown"]}
+        ),
     )
 
     bootstrap.main()
 
-    assert captured == {"host": expected_host, "port": 1933}
+    assert captured == {"host": expected_host, "port": 1933, "drain": 17}
     assert f"OpenViking HTTP Server is running on {expected_host}:1933" in capsys.readouterr().out
 
 
@@ -113,7 +131,7 @@ def test_main_enables_bot_logging_when_with_bot_comes_from_config(monkeypatch):
 
 
 def test_bot_alias_propagates_resolved_config_to_workers(monkeypatch):
-    config = ServerConfig(host="127.0.0.1", port=1933)
+    config = ServerConfig(host="127.0.0.1", port=1933, timeout_graceful_shutdown=19)
     captured = {}
     original_parse_args = bootstrap.argparse.ArgumentParser.parse_args
 
@@ -155,6 +173,7 @@ def test_bot_alias_propagates_resolved_config_to_workers(monkeypatch):
 
         assert captured["with_bot"] is True
         assert captured["app"] == "openviking.server.app:create_worker_app"
+        assert captured["timeout_graceful_shutdown"] == 19
         assert os.environ[app_module.WORKER_HOST_ENV] == config.host
         assert os.environ[app_module.WORKER_PORT_ENV] == str(config.port)
         assert os.environ[app_module.WORKER_WITH_BOT_ENV] == "1"
