@@ -10,7 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
+from fastapi import FastAPI
 from vikingbot.agent.context import ContextBuilder
 from vikingbot.agent.loop import AgentLoop, loop_tools
 from vikingbot.agent.loop import loop as loop_module
@@ -18,7 +20,8 @@ from vikingbot.agent.tools.base import MultimodalToolResult, Tool
 from vikingbot.agent.tools.registry import ToolExecutionResult
 from vikingbot.bus.events import InboundMessage, OutboundEventType
 from vikingbot.bus.queue import MessageBus
-from vikingbot.config.schema import AgentsConfig, Config, SessionKey
+from vikingbot.channels.openapi import OpenAPIChannel, OpenAPIChannelConfig
+from vikingbot.config.schema import AgentsConfig, BotChannelConfig, Config, SessionKey
 from vikingbot.hooks.builtins.openviking_hooks import OpenVikingCompactHook
 from vikingbot.hooks.manager import HookManager
 from vikingbot.openviking_mount.session_state import make_openviking_storage_session_id
@@ -188,15 +191,8 @@ class _MediaProvider(_FakeProvider):
 
 
 class _ImageRegistry:
-    def __init__(
-        self,
-        content=None,
-        *,
-        preserve_complete_result=False,
-        legacy_outcome=False,
-    ):
+    def __init__(self, content=None, *, legacy_outcome=False):
         self.content = content
-        self.preserve_complete_result = preserve_complete_result
         self.legacy_outcome = legacy_outcome
 
     def get_definitions(self, **kwargs):
@@ -224,11 +220,7 @@ class _ImageRegistry:
         result = MultimodalToolResult(text=label, content=content)
         if self.legacy_outcome:
             return SimpleNamespace(result=result, effective_params=params, skill_uris=())
-        return ToolExecutionResult(
-            result=result,
-            effective_params=params,
-            preserve_complete_result=self.preserve_complete_result,
-        )
+        return ToolExecutionResult(result=result, effective_params=params)
 
 
 @pytest.fixture
@@ -545,29 +537,9 @@ async def test_agent_loop_gates_multimodal_result_by_provider(make_loop, monkeyp
 
 
 @pytest.mark.asyncio
-async def test_agent_loop_honors_tool_result_preservation_policy(make_loop, monkeypatch):
+async def test_agent_loop_accepts_legacy_detailed_outcome(make_loop):
     provider = _MediaProvider([[_image_call("call-1")]])
     loop = make_loop(provider=provider, max_iterations=2)
-    preview = AsyncMock(side_effect=lambda result, *_args, **_kwargs: result)
-    monkeypatch.setattr(loop, "_preview_tool_result", preview)
-
-    final, *_ = await loop._run_agent_loop(
-        messages=[{"role": "user", "content": "read it"}],
-        session_key=SessionKey(type="cli", channel_id="default", chat_id="result-policy"),
-        publish_events=False,
-        tool_registry=_ImageRegistry(preserve_complete_result=True),
-    )
-
-    assert final == "done"
-    assert preview.await_args.kwargs["preserve_complete"] is True
-
-
-@pytest.mark.asyncio
-async def test_agent_loop_accepts_legacy_detailed_outcome(make_loop, monkeypatch):
-    provider = _MediaProvider([[_image_call("call-1")]])
-    loop = make_loop(provider=provider, max_iterations=2)
-    preview = AsyncMock(side_effect=lambda result, *_args, **_kwargs: result)
-    monkeypatch.setattr(loop, "_preview_tool_result", preview)
 
     final, *_ = await loop._run_agent_loop(
         messages=[{"role": "user", "content": "read it"}],
@@ -577,7 +549,6 @@ async def test_agent_loop_accepts_legacy_detailed_outcome(make_loop, monkeypatch
     )
 
     assert final == "done"
-    assert preview.await_args.kwargs["preserve_complete"] is False
 
 
 @pytest.mark.asyncio
@@ -778,6 +749,72 @@ async def test_agent_loop_interrupt_marks_active_and_current_queued_messages(mak
     finally:
         run_task.cancel()
         await asyncio.gather(run_task, return_exceptions=True)
+
+
+@pytest.mark.parametrize(
+    ("route", "options"),
+    [
+        ("/bot/v1/chat/stream", {}),
+        ("/bot/v1/chat/channel/stream", {"channel_id": "test-bot"}),
+    ],
+)
+async def test_chat_sse_preserves_tool_call_ids(make_loop, temp_dir, route, options):
+    bus = MessageBus()
+    config = Config(storage_workspace=str(temp_dir), channels=[BotChannelConfig(id="test-bot")])
+    provider_ids = ("call_first", "call_second", "call_first")
+    rounds = [
+        [
+            ToolCallRequest(id=call_id, name="wait_for_steer", arguments={}, tokens=1)
+            for call_id in ids
+        ]
+        for ids in (provider_ids[:2], provider_ids[2:])
+    ]
+    provider = _MediaProvider(rounds)
+    loop = make_loop(bus=bus, provider=provider, config=config)
+    tools = _BlockingSteerRegistry()
+    tools.release.set()
+    loop.tools = tools
+    channel = OpenAPIChannel(
+        OpenAPIChannelConfig(), bus, workspace_path=temp_dir, global_config=config, agent_loop=loop
+    )
+    app = FastAPI()
+    app.include_router(channel.get_router(), prefix="/bot/v1")
+
+    async def forward_events():
+        while True:
+            await channel.send(await bus.consume_outbound())
+
+    tasks = [asyncio.create_task(loop.run()), asyncio.create_task(forward_events())]
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+            response = await asyncio.wait_for(
+                client.post(route, json={"message": "Run the tool", **options}), timeout=10
+            )
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    frames = [
+        json.loads(line.removeprefix("data: "))
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    calls = [frame for frame in frames if frame["event"] == "tool_call"]
+    results = [frame for frame in frames if frame["event"] == "tool_result"]
+    assert [frame["tool_call_id"] for frame in calls] == list(provider_ids)
+    assert [frame["tool_call_id"] for frame in results] == list(provider_ids)
+    assert [frame["data"] for frame in calls] == ["wait_for_steer({})"] * 3
+    assert [frame["data"] for frame in results] == ["tool result"] * 3
+    assert [
+        message["tool_call_id"] for message in provider.calls[-1] if message["role"] == "tool"
+    ] == list(provider_ids)
+    assert frames[-1]["event"] == "response"
+    assert frames[-1]["data"]["content"] == "done"
+    assert "tool_call_id" not in frames[-1]
 
 
 @pytest.mark.asyncio
@@ -2237,6 +2274,10 @@ async def test_loop_request_context_preserves_tool_scope_and_metadata_isolation(
     make_loop, connection_tools
 ):
     contexts = {}
+    results = {
+        "first": "a" * 5_000 + "\nMiddle file contents\n" + "z" * 5_000,
+        "second": "recorded",
+    }
 
     class RecordingTool(Tool):
         name = "record"
@@ -2246,7 +2287,7 @@ async def test_loop_request_context_preserves_tool_scope_and_metadata_isolation(
         async def execute(self, tool_context, **kwargs):
             contexts[self.name] = tool_context
             tool_context.channel_metadata["tool"] = self.name
-            return "recorded"
+            return results[self.name]
 
     calls = [
         ToolCallRequest(id=name, name=name, arguments={}, tokens=1) for name in ("first", "second")
@@ -2275,6 +2316,10 @@ async def test_loop_request_context_preserves_tool_scope_and_metadata_isolation(
     )
 
     assert final == "done"
+    tool_messages = [message for message in provider.calls[1] if message["role"] == "tool"]
+    assert [(message["tool_call_id"], message["content"]) for message in tool_messages] == list(
+        results.items()
+    )
     assert metadata == {"message_id": "message"}
     assert set(contexts) == {"first", "second"}
     for name, context in contexts.items():

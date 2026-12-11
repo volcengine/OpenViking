@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import { act } from './helpers/command-console-dom.mjs';
 import { ok, mount } from './helpers/console-dom.mjs';
 
@@ -8,6 +9,7 @@ const finalUri = 'viking://resources/final';
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
 async function submit(command, props = {}, uri = finalUri) {
+  await initI18n('en');
   let finish;
   const taskService = {
     getTask: () =>
@@ -36,7 +38,7 @@ async function submit(command, props = {}, uri = finalUri) {
     await act(() =>
       finish({ id: 'result-task', status: 'completed', ...(uri && { uri }) }),
     );
-    return { host, options };
+    return { host };
   } catch (error) {
     await host.dispose();
     throw error;
@@ -51,7 +53,7 @@ for (const command of [
 ]) {
   test(`${command} exposes its final task URI through the Console callback`, async () => {
     const opened = [];
-    const { host, options } = await submit(command, {
+    const { host } = await submit(command, {
       onOpenUri: (uri) => opened.push(uri),
     });
     try {
@@ -63,7 +65,7 @@ for (const command of [
       await act(() => link.click());
       assert.deepEqual(opened, [finalUri]);
       assert.equal(document.querySelector('.ov-notification') === null, true);
-      await host.render({ ...options, locale: 'zh-CN' });
+      await act(() => getI18n().changeLanguage('zh'));
       assert.equal(
         host.records[0].querySelector(`a[href="${finalUri}"]`).parentElement
           .textContent,

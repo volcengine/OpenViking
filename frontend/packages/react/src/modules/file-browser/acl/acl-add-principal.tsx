@@ -1,8 +1,6 @@
-import Chevron from '../../../../../icons/svg/scope-switcher/chevron-down.svg?react';
-import { DropdownSurface } from '../../../shared/primitives/dropdown/dropdown-surface.js';
-import { Input } from '../../../shared/primitives/input/input.js';
+import { Input, Trigger } from '@arco-design/web-react';
 import { SearchIcon } from '../file-browser-icons.js';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import type { OvIdentityValue } from '../../../client/types.js';
 import type {
   FileBrowserAclContext,
@@ -15,19 +13,19 @@ import { filterCandidates } from './acl-principal-model.js';
 import type { AclText } from './acl-labels.js';
 import { useAclPrincipals } from './use-acl-principals.js';
 
-const noop = () => undefined;
 const allTypes = ['user', 'group'] as const;
 
 function focusAfterLoad(node: HTMLInputElement | null) {
-  const modal = node?.closest('.ov-modal');
+  const modal = node?.closest('.arco-modal');
   // The permission report can load after the focus lock is already active.
   // Move focus only when it is still on the dialog's initial Close button.
   if (
     modal &&
-    modal.querySelector('.ov-modal__close') ===
+    modal.querySelector('.arco-modal-close-icon button') ===
       node?.ownerDocument.activeElement
-  )
+  ) {
     node?.focus();
+  }
 }
 
 export function AclAddPrincipal({
@@ -47,7 +45,7 @@ export function AclAddPrincipal({
   context: FileBrowserAclContext;
   accountId?: OvIdentityValue;
   options?: FileBrowserAclOptions;
-  onAdd: (entries: FileBrowserAclEntry[]) => void;
+  onAdd: (_entries: FileBrowserAclEntry[]) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [keyword, setKeyword] = useState('');
@@ -66,7 +64,6 @@ export function AclAddPrincipal({
     input.current = node;
     focusAfterLoad(node);
   }, []);
-  const insidePointer = useRef<PointerEvent>(null);
   const directory = useAclPrincipals({
     open: open && !disabled && supported.length > 0,
     type,
@@ -76,7 +73,9 @@ export function AclAddPrincipal({
     options,
   });
   const existing = new Set(entries.map((entry) => entry.principal));
-  if (administratorId) existing.add(`user:${administratorId}`);
+  if (administratorId) {
+    existing.add(`user:${administratorId}`);
+  }
   const candidates = filterCandidates(
     type,
     keyword,
@@ -89,17 +88,6 @@ export function AclAddPrincipal({
     setKeyword('');
     setPending({});
   }, []);
-  // The portaled picker and its permission menus share React event ancestry,
-  // although their DOM nodes sit outside the modal. Observe outside presses on
-  // the document until the picker closes, then remove the listener.
-  useEffect(() => {
-    if (!open || disabled) return;
-    const outside = (event: PointerEvent) => {
-      if (insidePointer.current !== event) reset();
-    };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [open, disabled, reset]);
   const selected = Object.entries(pending).filter(
     ([principal]) =>
       !existing.has(principal) &&
@@ -109,91 +97,83 @@ export function AclAddPrincipal({
     reset();
     input.current?.focus();
   };
-  if (!supported.length) return null;
+  if (!supported.length) {
+    return null;
+  }
   return (
-    <div
-      ref={anchor}
-      role="presentation"
-      className="ov-file-browser-acl__add"
-      onPointerDownCapture={(event) => {
-        insidePointer.current = event.nativeEvent;
-        if (
-          event.target instanceof Node &&
-          anchor.current?.contains(event.target)
-        ) {
-          setOpen(true);
-        }
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape' || !open || event.defaultPrevented) return;
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-      }}
+    <Trigger
+      popupVisible={open && !disabled}
+      onVisibleChange={(visible) => (visible ? setOpen(true) : reset())}
+      position="bl"
+      trigger="click"
+      clickToClose={false}
+      escToClose
+      autoAlignPopupWidth
+      unmountOnExit
+      className="ov-file-browser-acl-picker"
+      getPopupContainer={(origin) =>
+        origin.closest('.arco-modal-content') ?? origin.ownerDocument.body
+      }
+      popup={() => (
+        <AclPrincipalPicker
+          id={`${id}-options`}
+          directory={directory}
+          supported={supported}
+          type={type}
+          candidates={candidates}
+          pending={pending}
+          hasKeyword={Boolean(keyword.trim())}
+          canAdd={selected.length > 0}
+          text={text}
+          onTypeChange={setType}
+          onLevelChange={(principal, level) =>
+            setPending((previous) => {
+              const next = { ...previous };
+              if (level) {
+                next[principal] = level;
+              } else {
+                delete next[principal];
+              }
+              return next;
+            })
+          }
+          onCancel={close}
+          onAdd={() => {
+            onAdd(selected.map(([principal, level]) => ({ principal, level })));
+            close();
+          }}
+        />
+      )}
     >
-      <Input
-        ref={attachInput}
-        data-autofocus
-        prefix={<SearchIcon />}
-        suffix={<Chevron aria-hidden="true" width={12} height={12} />}
-        id={id}
-        type="search"
-        role="combobox"
-        aria-label={text.addPrincipal}
-        aria-haspopup="dialog"
-        value={keyword}
-        placeholder={text.search}
-        disabled={disabled}
-        aria-expanded={open && !disabled}
-        aria-controls={open ? `${id}-options` : undefined}
-        onClick={() => setOpen(true)}
-        onKeyDown={(event) => {
-          if (event.key !== 'ArrowDown' && event.key !== 'Enter') return;
-          event.preventDefault();
-          setOpen(true);
-        }}
-        onChange={(event) => {
-          setKeyword(event.target.value);
-          setOpen(true);
-        }}
-      />
-      {open && !disabled ? (
-        <DropdownSurface
-          anchor={anchor}
-          className="ov-file-browser-acl-picker"
-          alignment="start"
-          matchAnchorWidth
-          onReady={noop}
-        >
-          <AclPrincipalPicker
-            id={`${id}-options`}
-            directory={directory}
-            supported={supported}
-            type={type}
-            candidates={candidates}
-            pending={pending}
-            hasKeyword={Boolean(keyword.trim())}
-            canAdd={selected.length > 0}
-            text={text}
-            onTypeChange={setType}
-            onLevelChange={(principal, level) =>
-              setPending((previous) => {
-                const next = { ...previous };
-                if (level) next[principal] = level;
-                else delete next[principal];
-                return next;
-              })
+      <div ref={anchor} className="ov-file-browser-acl__add">
+        <Input
+          ref={(control) => attachInput(control?.dom ?? null)}
+          data-autofocus
+          prefix={<SearchIcon />}
+          id={id}
+          type="search"
+          role="combobox"
+          aria-label={text.addPrincipal}
+          aria-haspopup="dialog"
+          value={keyword}
+          placeholder={text.addPrincipal}
+          disabled={disabled}
+          aria-expanded={open && !disabled}
+          aria-controls={open ? `${id}-options` : undefined}
+          onClick={() => setOpen(true)}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowDown' && event.key !== 'Enter') {
+              return;
             }
-            onCancel={close}
-            onAdd={() => {
-              onAdd(
-                selected.map(([principal, level]) => ({ principal, level })),
-              );
-              close();
-            }}
-          />
-        </DropdownSurface>
-      ) : null}
-    </div>
+            event.preventDefault();
+            setOpen(true);
+          }}
+          onChange={(value) => {
+            setKeyword(value);
+            setOpen(true);
+          }}
+        />
+      </div>
+    </Trigger>
   );
 }

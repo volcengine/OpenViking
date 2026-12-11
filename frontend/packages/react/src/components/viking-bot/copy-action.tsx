@@ -1,11 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
-import Copy from '../../../../icons/svg/viking-bot/copy.svg?react';
-import Check from '../../../../icons/svg/viking-bot/check.svg?react';
+import { Button } from '@arco-design/web-react';
+import type { ReactNode } from 'react';
+
+import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
+import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+import { getBuiltInLabels } from './built-in-labels.js';
+import { getBuiltInLabels as getFeedbackLabels } from '../../shared/feedback/built-in-labels.js';
+import { CheckIcon, CopyIcon } from '../../icons/index.js';
 import type { VikingBotLabels } from './model.js';
 
-async function copyToClipboard(text: string) {
+/** 写入剪贴板；异步剪贴板不可用时降级为隐藏输入框。 */
+export async function copyToClipboard(text: string) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -37,6 +42,7 @@ export function CopyAction({
   onCopy,
   icon,
   failureLabel,
+  source,
 }: {
   text: string | (() => string);
   labels: VikingBotLabels;
@@ -44,72 +50,44 @@ export function CopyAction({
   onCopy?: (text: string) => void | Promise<void>;
   icon?: (copied: boolean) => ReactNode;
   failureLabel?: string;
+  source?: string;
 }) {
-  const [feedback, setFeedback] = useState<{
-    source: typeof text;
-    success: boolean;
-  }>();
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const attempt = useRef(0);
-  const owner = useRef({ active: true });
-  // Effect necessity: the clipboard may settle after this row unmounts.
-  // Event handlers cannot observe unmount; invalidate pending copies and clear
-  // the browser feedback timer on cleanup, including Strict Mode reconnects.
-  useEffect(() => {
-    const current = { active: true };
-    owner.current = current;
-    return () => {
-      current.active = false;
-      clearTimeout(timer.current);
-    };
-  }, []);
-  const result = feedback?.source === text ? feedback : undefined;
-  const copied = result?.success === true;
-  const label = result
-    ? result.success
-      ? labels.copied
-      : (failureLabel ?? labels.copy)
-    : labels.copy;
-  const Icon = copied ? Check : Copy;
-  const copy = async () => {
-    const token = ++attempt.current;
-    const current = owner.current;
-    let success = false;
-    try {
-      const value = typeof text === 'function' ? text() : text;
-      if (onCopy) {
-        await onCopy(value);
-        success = true;
-      } else success = await copyToClipboard(value);
-    } catch {
-      /* Copy failures keep the action available for retry. */
-    }
-    if (!current.active || token !== attempt.current) return;
-    setFeedback({ source: text, success });
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setFeedback(undefined), 1500);
-  };
+  useI18nRevision();
+  const { status, copy } = useCopyFeedback(source ?? text);
+  const copied = status === 'copied';
+  const failure = failureLabel ?? getFeedbackLabels().copyFailed;
+  const label = labels.copy ?? getBuiltInLabels().copy;
+  const Icon = copied ? CheckIcon : CopyIcon;
   return (
-    <>
-      <Tooltip content={label}>
-        <Button
-          size="mini"
-          type="text"
-          iconOnly
-          htmlType="button"
-          className={className}
-          aria-label={label}
-          data-copied={copied || undefined}
-          onClick={() => void copy()}
-        >
-          {icon ? icon(copied) : <Icon aria-hidden="true" focusable="false" />}
-        </Button>
-      </Tooltip>
-      {failureLabel ? (
-        <span className="ov-viking-bot__copy-status" role="status">
-          {result ? label : ''}
-        </span>
-      ) : null}
-    </>
+    <CopyFeedbackPopover
+      label={label}
+      feedback={
+        copied ? labels.copied : status === 'failed' ? failure : undefined
+      }
+    >
+      <Button
+        size="mini"
+        type="text"
+        iconOnly
+        htmlType="button"
+        className={className}
+        aria-label={label}
+        data-copied={copied || undefined}
+        onClick={() =>
+          void copy(async () => {
+            const value = typeof text === 'function' ? text() : text;
+            if (!onCopy) return copyToClipboard(value);
+            await onCopy(value);
+            return true;
+          })
+        }
+      >
+        {icon ? (
+          icon(copied)
+        ) : (
+          <Icon width={14} height={14} aria-hidden="true" focusable="false" />
+        )}
+      </Button>
+    </CopyFeedbackPopover>
   );
 }

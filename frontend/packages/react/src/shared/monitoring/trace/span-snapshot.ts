@@ -15,7 +15,7 @@ export function snapshot(
     path.unshift(current.node);
     current = current.parentSpan;
   }
-  const priority = path.length <= 64 ? path : [path[0]!, ...path.slice(-63)];
+  const priority = path.length <= 64 ? path : [path[0], ...path.slice(-63)];
   const kept = [...new Set([...priority, ...root.nodes])].slice(0, 64);
   const omitted = [...root.counts]
     .map(([stage, count]) => ({

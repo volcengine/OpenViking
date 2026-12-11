@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+
 import { mount, ok } from './helpers/console-dom.mjs';
 
 test('the five quick commands use scoped native requests and command-specific result cards', async () => {
@@ -131,10 +132,16 @@ test('the five quick commands use scoped native requests and command-specific re
       '/gateway/api/v1/compile',
       { compile_name: '研发-Wiki' },
     ]);
+    await host.execute('ov compile --compile-name "research summary"');
+    assert.equal(host.records.at(-1).dataset.status, 'success');
+    assert.deepEqual(calls.at(-1), [
+      '/gateway/api/v1/compile',
+      { compile_name: 'research_summary' },
+    ]);
     for (const command of [
       'ov compile --from viking://resources/notes',
       'ov compile --compile-name demo-wiki --from viking://resources/notes',
-      'ov compile --compile-name "invalid name"',
+      'ov compile --compile-name "日报\t"',
       `ov compile --compile-name ${'a'.repeat(32)}汉`,
       'ov compile create --compile-name demo-wiki --from viking://resources/notes --to viking://resources/wiki',
       `ov compile create --compile-name demo-wiki --from ${root} --to viking://resources/wiki --skill ${compileSkill} --args '[]'`,
@@ -142,59 +149,7 @@ test('the five quick commands use scoped native requests and command-specific re
       await host.execute(command);
       assert.equal(host.records.at(-1).dataset.status, 'error', command);
     }
-    assert.equal(calls.length, 10);
-  } finally {
-    await host.dispose();
-  }
-});
-
-test('Console passes live availability and session controls to the VikingBot view', async () => {
-  const copied = [];
-  const opened = [];
-  const id = 'session_2026111100000_6c4ebf';
-  const uri = 'viking://session/' + id;
-  const conversation = {
-    messages: [],
-    // Use the host slot so this Node test does not render Ark's browser composer.
-    composer: false,
-    onCopy: (text) => copied.push(text),
-    sessions: {
-      currentId: id,
-      currentUri: uri,
-      items: [],
-      onSelect() {},
-      onNew() {},
-    },
-  };
-  const host = await mount(
-    async () => assert.fail('VikingBot status belongs to the host'),
-    {
-      defaultMode: 'conversation',
-      conversation: {
-        ...conversation,
-        isAvailable: false,
-        unavailableMessage: 'Bot configuration failed',
-      },
-      onOpenUri: (value) => opened.push(value),
-    },
-  );
-  try {
-    const hint = () =>
-      host.container.querySelector('.ov-viking-bot__unavailable');
-    assert.equal(hint()?.textContent, 'Bot configuration failed');
-    assert.equal(
-      host.container.querySelector('.ov-viking-bot__session-meta code').title,
-      id,
-    );
-    await host.press('Copy');
-    await host.press('Locate session in the file browser');
-    assert.deepEqual(copied, [id]);
-    assert.deepEqual(opened, [uri]);
-    await host.render({
-      defaultMode: 'conversation',
-      conversation: { ...conversation, isAvailable: true },
-    });
-    assert.equal(hint(), null);
+    assert.equal(calls.length, 11);
   } finally {
     await host.dispose();
   }

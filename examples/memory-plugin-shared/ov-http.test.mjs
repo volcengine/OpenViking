@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { createServer } from "node:http";
 
-import { buildOvHeaders, createOvHttp } from "./lib/ov-http.mjs";
-import { isRetryableFailure } from "./lib/retryable.mjs";
+import { buildOvHeaders, createOvHttp } from "../agent-hook-plugin/lib/ov-http.mjs";
+import { isRetryableFailure } from "../agent-hook-plugin/lib/retryable.mjs";
 import { withMockOpenViking, writeJson } from "./testing/support.mjs";
 
 const CFG = {
@@ -365,4 +365,25 @@ test("a 2xx that is not JSON is a failure, not a connected server", async () => 
       assert.match(result.error.message, /non-JSON response/);
     },
   );
+});
+
+
+test("an already cancelled request never reaches fetch", async () => {
+  const calls = respond(200, { status: "ok", result: {} });
+  const controller = new AbortController();
+  controller.abort();
+  const response = await createOvHttp(CFG)("/health", {}, { signal: controller.signal });
+  assert.equal(response.ok, false);
+  assert.equal(response.error.aborted, true);
+  assert.equal(calls.length, 0);
+});
+
+test("a request timeout still works alongside an external signal", async () => {
+  const controller = new AbortController();
+  await withMockOpenViking(() => {}, async (baseUrl) => {
+    const response = await createOvHttp({ ...CFG, baseUrl }, { minTimeoutMs: 10, defaultTimeoutMs: 20 })("/health", {}, { signal: controller.signal });
+    assert.equal(response.ok, false);
+    assert.equal(response.error.aborted, true);
+    assert.equal(controller.signal.aborted, false);
+  });
 });

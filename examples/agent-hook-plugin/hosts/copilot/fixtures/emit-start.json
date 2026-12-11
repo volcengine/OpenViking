@@ -1,0 +1,12 @@
+{
+  "what": "sessionStart context is a top-level additionalContext",
+  "emit": {
+    "event": "sessionStart",
+    "output": {
+      "context": "<openviking-context>profile</openviking-context>"
+    }
+  },
+  "expect": {
+    "additionalContext": "<openviking-context>profile</openviking-context>"
+  }
+}

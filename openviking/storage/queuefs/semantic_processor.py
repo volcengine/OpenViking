@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0
 """SemanticProcessor: Processes messages from SemanticQueue, generates .abstract.md and .overview.md."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import re
@@ -13,8 +15,8 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping,
 import yaml
 
 from openviking.core.context import ContextLevel
-from openviking.core.namespace import classify_uri
-from openviking.models.model_error import ModelErrorKind, model_error_kind
+from openviking.core.namespace import classify_uri, context_type_for_uri
+from openviking.models.model_error import ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.context import (
     bind_root_observability_context,
     reset_root_observability_context,
@@ -43,8 +45,9 @@ from openviking.parse.parsers.media.utils import (
     get_media_type,
 )
 from openviking.prompts import render_prompt
-from openviking.pyagfs.exceptions import AGFSNotADirectoryError
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
+from openviking.service.task_domain import make_work_error
 from openviking.service.task_tracker import (
     get_task_tracker,
     run_tracked_operation,
@@ -60,7 +63,6 @@ from openviking.storage.abstract_overview import (
 )
 from openviking.storage.errors import (
     HandoffRecoveryBlocked,
-    InvalidPathLockRequestError,
     LockAcquisitionError,
 )
 from openviking.storage.index_action import FieldPatch
@@ -71,7 +73,9 @@ from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor, SemanticTreeStats
 from openviking.storage.queuefs.semantic_lock import SemanticLockScope
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
-from openviking.storage.queuefs.semantic_ops.directory_refresh import enqueue_directory_refresh
+from openviking.storage.queuefs.semantic_ops.directory_refresh import (
+    enqueue_directory_refresh,
+)
 from openviking.storage.queuefs.semantic_queue import is_semantic_msg_stale
 from openviking.storage.queuefs.semantic_work import SemanticMessageWork, SkillSemanticMessageWork
 from openviking.storage.viking_fs import SyncDiff, get_viking_fs
@@ -82,6 +86,7 @@ from openviking.telemetry import (
 from openviking.telemetry.span_models import create_root_span_attributes
 from openviking.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
 from openviking.utils.ingest_options import IngestOptions
+from openviking_cli.exceptions import OpenVikingError, UnavailableError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import VikingURI
 from openviking_cli.utils.config import get_openviking_config
@@ -89,23 +94,12 @@ from openviking_cli.utils.logger import get_logger
 
 if TYPE_CHECKING:
     from openviking.config.vlm import VLMHandle, VLMResolver
+    from openviking.storage.context_update_plan import FileRefreshIntent
+    from openviking.utils.embedding_utils import EmbeddingWriter
 
 logger = get_logger(__name__)
 
 _REQUIRED_DIRECTORY_REFRESH_TRIGGERS = {"resource_ingest", "reindex"}
-
-_PERMANENT_STORAGE_ERRORS = (
-    FileNotFoundError,
-    PermissionError,
-    IsADirectoryError,
-    NotADirectoryError,
-    AGFSNotADirectoryError,
-    InvalidPathLockRequestError,
-)
-
-
-def _is_permanent_storage_error(error: BaseException) -> bool:
-    return any(isinstance(item, _PERMANENT_STORAGE_ERRORS) for item in (error, error.__cause__))
 
 
 def _executor_lock(msg: SemanticMsg, lock: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -168,6 +162,7 @@ class SemanticProcessor(DequeueHandlerBase):
         embedding_worker_stopped: Optional[Callable[[], bool]] = None,
         vlm_resolver: Optional["VLMResolver"] = None,
         runtime_config_manager: Any = None,
+        write_embedding: EmbeddingWriter | None = None,
     ):
         """
         Initialize SemanticProcessor.
@@ -181,7 +176,63 @@ class SemanticProcessor(DequeueHandlerBase):
         self._breaker_lock = threading.Lock()
         self._embedding_worker_stopped = embedding_worker_stopped
         self._vlm_resolver = vlm_resolver
+        self._write_embedding = write_embedding
         self._runtime_config_manager = runtime_config_manager
+
+    def set_vlm_resolver(self, resolver: VLMResolver) -> None:
+        self._vlm_resolver = resolver
+
+    @property
+    def inline_embedding_writer(self) -> EmbeddingWriter:
+        if self._write_embedding is None:
+            raise RuntimeError("Inline embedding writer is not initialized")
+        return self._write_embedding
+
+    async def refresh_file(
+        self,
+        parent: str,
+        refresh: FileRefreshIntent,
+        *,
+        created: bool,
+        options: IngestOptions,
+        ctx: RequestContext,
+        lease: dict,
+    ) -> None:
+        uri = refresh.file_uri
+        executor = SemanticTreeExecutor(
+            processor=self,
+            context_type=context_type_for_uri(uri),
+            max_concurrent_llm=self.max_concurrent_llm,
+            ctx=ctx,
+            recursive=False,
+            incremental_update=True,
+            write_embedding=self.inline_embedding_writer,
+            target_uri=parent,
+            lock=lease,
+            aggregate_directory=False,
+            generation_trigger="content_write",
+            changes={"added" if created else "modified": [uri]},
+            file_md5s={uri: refresh.md5},
+            file_vector_actions={uri: "upsert"} if created else {},
+            ingest_options=options,
+            file_ingest_options={uri: options},
+        )
+
+        breaker = self._account_breaker(ctx.account_id)
+        try:
+            breaker.check()
+        except CircuitBreakerOpen as exc:
+            mapped = map_upstream_model_error(exc)
+            if mapped is not None:
+                raise mapped from exc
+            raise UnavailableError("semantic model", "circuit breaker is open") from exc
+        try:
+            await executor.run_file(parent, uri)
+        except Exception as exc:
+            if model_error_kind(exc) is not None:
+                breaker.record_failure(exc)
+            raise
+        breaker.record_success()
 
     def _account_breaker(self, account_id: str) -> CircuitBreaker:
         with self._breaker_lock:
@@ -207,6 +258,7 @@ class SemanticProcessor(DequeueHandlerBase):
                         in_progress_nodes=previous.in_progress_nodes + stats.in_progress_nodes,
                         done_nodes=previous.done_nodes + stats.done_nodes,
                         failures=[*previous.failures, *stats.failures],
+                        failure_errors=[*previous.failure_errors, *stats.failure_errors],
                         indexed_records=previous.indexed_records + stats.indexed_records,
                     )
                 cls._tree_stats_by_telemetry_id[telemetry_id] = stats
@@ -597,7 +649,13 @@ class SemanticProcessor(DequeueHandlerBase):
 
                     # Resolving a deleted root can recreate it for lock metadata.
                     # Settle queued ownership before acknowledging skipped work.
-                    if not await get_viking_fs().exists(msg.uri, ctx=current_ctx):
+                    # Confirm a miss against the backend: another instance may
+                    # have committed the root after this process cached a miss.
+                    viking_fs = get_viking_fs()
+                    root_exists = await viking_fs.exists(
+                        msg.uri, ctx=current_ctx
+                    ) or await viking_fs.exists(msg.uri, ctx=current_ctx, bypass_cache=True)
+                    if not root_exists:
                         logger.info(
                             "Skipping semantic message for missing root: uri=%s",
                             safe_uri_for_log(str(msg.uri)),
@@ -852,49 +910,30 @@ class SemanticProcessor(DequeueHandlerBase):
                 return ProcessResult.failed(str(e))
 
             kind = model_error_kind(e)
-            if kind is ModelErrorKind.INPUT_TOO_LARGE:
-                execute_status = "error"
-                logger.info(
-                    "Semantic input too large; dropping work error_type=%s", type(e).__name__
-                )
-                if msg is not None:
-                    self._merge_request_stats(msg.telemetry_id, error_count=1)
-                if msg is not None:
-                    await self._cleanup_local_artifact(msg)
-                return ProcessResult.failed(str(e))
-            elif _is_permanent_storage_error(e) or kind in {
-                ModelErrorKind.MODEL_NOT_FOUND,
-                ModelErrorKind.UNSUPPORTED,
+            execute_status = "error"
+            if kind in {
+                ModelErrorKind.INPUT_TOO_LARGE,
                 ModelErrorKind.INVALID_REQUEST,
                 ModelErrorKind.CONTENT_SAFETY,
             }:
-                execute_status = "error"
-                (
-                    logger.info
-                    if kind in {ModelErrorKind.INVALID_REQUEST, ModelErrorKind.CONTENT_SAFETY}
-                    else logger.error
-                )(
+                logger.info(
                     "Semantic work permanently failed; dropping work error_type=%s",
                     type(e).__name__,
                 )
-                if breaker is not None and kind is not None:
-                    breaker.record_failure(e)
-                if msg is not None:
-                    self._merge_request_stats(msg.telemetry_id, error_count=1)
-                if msg is not None:
-                    await self._cleanup_local_artifact(msg)
-                return ProcessResult.failed(str(e))
             else:
-                execute_status = "error"
-                if breaker is not None and kind is not None:
-                    breaker.record_failure(e)
                 logger.error(
                     "Error processing semantic message, not re-enqueueing: %s", type(e).__name__
                 )
-                if msg is not None:
-                    self._merge_request_stats(msg.telemetry_id, error_count=1)
-                    await self._cleanup_local_artifact(msg)
-                return ProcessResult.failed(str(e))
+            if (
+                breaker is not None
+                and kind is not None
+                and kind is not ModelErrorKind.INPUT_TOO_LARGE
+            ):
+                breaker.record_failure(e)
+            if msg is not None:
+                self._merge_request_stats(msg.telemetry_id, error_count=1)
+                await self._cleanup_local_artifact(msg)
+            return self._semantic_failed(msg, e, kind=kind)
         finally:
             if msg is not None and execute_started_at is not None:
                 from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
@@ -914,6 +953,30 @@ class SemanticProcessor(DequeueHandlerBase):
             if work is not None:
                 await work.close()
 
+    @staticmethod
+    def _semantic_failed(
+        msg: Optional[SemanticMsg],
+        error: Exception,
+        *,
+        kind: Optional[ModelErrorKind] = None,
+    ) -> ProcessResult:
+        message = str(error) or type(error).__name__
+        mapped = map_upstream_model_error(error)
+        code = mapped.code if mapped is not None else None
+        if code is None and isinstance(error, OpenVikingError):
+            code = error.code
+        if code is None and isinstance(error, CircuitBreakerOpen):
+            code = "UNAVAILABLE"
+        err_brief = brief_for(kind.value) if kind is not None else None
+        uri = msg.uri if msg is not None and isinstance(msg.uri, str) and msg.uri else None
+        detail = make_work_error(
+            message=message,
+            uri=uri,
+            err_brief=err_brief,
+            code=code,
+        )
+        return ProcessResult.failed(message, errors=(detail,))
+
     async def on_cancelled(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
         """Release a queued semantic lock before cancelled work is ACKed."""
         try:
@@ -926,19 +989,19 @@ class SemanticProcessor(DequeueHandlerBase):
         except (TypeError, ValueError) as exc:
             return ProcessResult.failed(str(exc))
 
-        await self._message_work(msg).cancel_queued()
+        try:
+            await self._message_work(msg).cancel_queued()
+        except Exception as exc:
+            logger.warning("Cancelled semantic lock cleanup will retry: %s", exc)
+            return ProcessResult.retry()
         await self._cleanup_local_artifact(msg)
         return ProcessResult.cancelled()
 
     async def _release_cancelled_semantic_lock(self, msg: SemanticMsg) -> None:
+        """Abandon msg's local handoff; return None or propagate cleanup errors."""
         if msg.lock_handoff is not None:
             lock_guard = PathLockGuard(get_viking_fs()._async_agfs)
-            try:
-                await lock_guard.adopt(msg.lock_handoff)
-            except Exception as exc:
-                logger.info("Failed to release cancelled semantic lock: %s", type(exc).__name__)
-            finally:
-                await lock_guard.close()
+            await lock_guard.abandon(msg.lock_handoff)
 
     async def _resolve_skill_semantic_lock(
         self,
@@ -1082,7 +1145,7 @@ class SemanticProcessor(DequeueHandlerBase):
                     else f"{target_prefix}/{mapping_name}"
                 )
                 try:
-                    await viking_fs.stat(target_mapping, ctx=ctx, skip_count=True)
+                    await viking_fs.stat_raw(target_mapping, ctx=ctx)
                     continue  # already carried over
                 except Exception:
                     pass
@@ -1187,15 +1250,25 @@ class SemanticProcessor(DequeueHandlerBase):
             content, output_language_override=output_language_override
         )
         if live_context is not None:
+            tool_uri = live_context["tool_uri"]
+            for tools_prefix in (
+                "viking://agent/tools/",
+                f"viking://user/{active_ctx.user.user_id}/tools/",
+                "viking://~/tools/",
+            ):
+                if tool_uri.startswith(tools_prefix):
+                    tool_uri = tool_uri[len(tools_prefix) :]
+                    break
             prompt_variables = {
                 "file_name": file_name,
                 "title": live_context["title"],
                 "description": live_context["description"],
-                "tool_uri": live_context["tool_uri"],
+                "tool_uri": tool_uri,
                 "arguments": json.dumps(
                     live_context["arguments"],
                     ensure_ascii=False,
                     sort_keys=True,
+                    separators=(",", ":"),
                 ),
                 "output_language": output_language,
             }
@@ -1481,6 +1554,7 @@ class SemanticProcessor(DequeueHandlerBase):
         include_overview: bool = True,
         telemetry_id: str | None = None,
         md5s: Optional[Dict[int, str]] = None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> set[int]:
         """Create directory Context and enqueue to EmbeddingQueue."""
 
@@ -1514,6 +1588,7 @@ class SemanticProcessor(DequeueHandlerBase):
             include_overview=include_overview,
             telemetry_id=telemetry_id,
             md5s=md5s,
+            write_embedding=write_embedding,
         )
 
     async def _load_indexed_file_summaries(
@@ -1540,6 +1615,7 @@ class SemanticProcessor(DequeueHandlerBase):
         field_patch: FieldPatch,
         ctx: RequestContext,
         telemetry_id: str | None = None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
         from openviking.storage.queuefs import get_queue_manager
         from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
@@ -1559,6 +1635,8 @@ class SemanticProcessor(DequeueHandlerBase):
                 get_current_telemetry().telemetry_id if telemetry_id is None else telemetry_id
             ),
         )
+        if write_embedding is not None:
+            return await write_embedding(embedding_msg)
         queue_manager = get_queue_manager()
         embedding_queue = queue_manager.get_queue(queue_manager.EMBEDDING, allow_create=True)
         return await _enqueue_embedding_message(
@@ -1583,6 +1661,7 @@ class SemanticProcessor(DequeueHandlerBase):
         field_patch: FieldPatch | None = None,
         action: str = "merge",
         telemetry_id: str | None = None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
         """Vectorize a single file using its content or summary."""
         from openviking.utils.embedding_utils import vectorize_file
@@ -1603,5 +1682,6 @@ class SemanticProcessor(DequeueHandlerBase):
             scalar_override=scalar_override,
             field_patch=field_patch,
             action=action,
+            write_embedding=write_embedding,
             telemetry_id=telemetry_id,
         )

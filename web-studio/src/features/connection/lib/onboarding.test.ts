@@ -503,31 +503,40 @@ it.each(['user', 'admin'])(
   },
 )
 
-it('uses the credential that actually authenticated trusted mode when both fields are supplied', async () => {
-  get
-    .mockResolvedValueOnce({
-      data: {
-        version: 'test',
-        auth_mode: 'trusted',
-        role: 'user',
-        account_id: 'team',
-        user_id: 'alice',
-      },
+it.each([
+  [undefined, 'verified-root', 'ordinary-user-key'],
+  ['trusted', 'ordinary-user-key', 'verified-root'],
+] as const)(
+  'uses the credential that actually authenticated trusted mode when both fields are supplied (authMode=%s)',
+  async (authMode, apiKey, adminApiKey) => {
+    get
+      .mockResolvedValueOnce({
+        data: {
+          version: 'test',
+          auth_mode: 'trusted',
+          role: 'user',
+          account_id: 'team',
+          user_id: 'alice',
+        },
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        headers: {},
+        data: { status: 'ok', result: [] },
+      })
+    const result = await verifyStudioSetup(
+      { ...draft, authMode, apiKey, adminApiKey },
+      new AbortController().signal,
+    )
+    expect(result).toMatchObject({ apiKey: '', adminApiKey: 'verified-root' })
+    expect(vi.mocked(createClient).mock.calls[0]?.[0]?.headers).toMatchObject({
+      'X-API-Key': 'verified-root',
     })
-    .mockResolvedValueOnce({
-      status: 200,
-      headers: {},
-      data: { status: 'ok', result: [] },
-    })
-  const result = await verifyStudioSetup(
-    { ...draft, apiKey: 'verified-root', adminApiKey: 'ordinary-user-key' },
-    new AbortController().signal,
-  )
-  expect(result).toMatchObject({ apiKey: '', adminApiKey: 'verified-root' })
-  expect(vi.mocked(createClient).mock.calls.at(-1)?.[0]?.headers).toMatchObject(
-    { 'X-API-Key': 'verified-root' },
-  )
-})
+    expect(
+      vi.mocked(createClient).mock.calls.at(-1)?.[0]?.headers,
+    ).toMatchObject({ 'X-API-Key': 'verified-root' })
+  },
+)
 it('recovers a stale User key only after confirming trusted mode and validating the separate Root key', async () => {
   get
     .mockRejectedValueOnce(
@@ -583,3 +592,110 @@ it('does not retry an invalid data credential with Root in API Key mode', async 
   expect(get).toHaveBeenCalledTimes(2)
   expect(vi.mocked(createClient).mock.calls[1][0]?.headers).toEqual({})
 })
+
+it('sends asserted account and user headers when verifying a dev connection without an API key', async () => {
+  get
+    .mockResolvedValueOnce({
+      data: { version: 'test', auth_mode: 'dev' },
+    })
+    .mockResolvedValueOnce({
+      status: 200,
+      headers: {},
+      data: { status: 'ok', result: [] },
+    })
+  const result = await verifyStudioSetup(
+    {
+      ...draft,
+      apiKey: '',
+      adminApiKey: '',
+      accountId: 'sandbox',
+      userId: 'bob',
+    },
+    new AbortController().signal,
+  )
+  expect(result).toMatchObject({
+    authMode: 'dev',
+    apiKey: '',
+    adminApiKey: '',
+    accountId: 'sandbox',
+    userId: 'bob',
+  })
+  expect(vi.mocked(createClient).mock.calls.at(-1)?.[0]?.headers).toEqual({
+    'X-OpenViking-Account': 'sandbox',
+    'X-OpenViking-User': 'bob',
+  })
+})
+
+it('exposes the verified trusted control connection when initial data verification fails', async () => {
+  get
+    .mockResolvedValueOnce({
+      data: {
+        version: 'test',
+        auth_mode: 'trusted',
+        role: 'root',
+        account_id: 'trusted',
+        user_id: 'trusted',
+      },
+    })
+    .mockRejectedValueOnce(
+      new OvClientError({
+        code: 'InvalidArgument',
+        statusCode: 400,
+        message: 'Trusted mode requests must include X-OpenViking-Account.',
+      }),
+    )
+  let caught: unknown
+  try {
+    await verifyStudioSetup(
+      {
+        ...draft,
+        apiKey: 'trusted-root',
+        adminApiKey: '',
+        accountId: '',
+        userId: '',
+      },
+      new AbortController().signal,
+    )
+  } catch (error) {
+    caught = error
+  }
+  expect(caught).toBeInstanceOf(StudioSetupRequestError)
+  expect(caught).toMatchObject({
+    stage: 'data',
+    statusCode: 400,
+    verifiedControlConnection: {
+      authMode: 'trusted',
+      apiKey: '',
+      adminApiKey: 'trusted-root',
+      accountId: '',
+      userId: '',
+    },
+  })
+})
+
+it.each([
+  ['ldap', '', 'unsupportedLdapMode', false],
+  ['oidc', 'some-key', 'unsupportedOidcMode', true],
+] as const)(
+  'rejects %s servers with a clear unsupported auth mode error',
+  async (authMode, apiKey, expectedCode, failInitialHealthWith401) => {
+    if (failInitialHealthWith401) {
+      get.mockRejectedValueOnce(
+        new OvClientError({
+          code: 'Unauthorized',
+          statusCode: 401,
+          message: 'Unauthorized',
+        }),
+      )
+    }
+    get.mockResolvedValueOnce({
+      data: { version: 'test', auth_mode: authMode },
+    })
+    await expect(
+      verifyStudioSetup(
+        { ...draft, apiKey, adminApiKey: '' },
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow(expectedCode)
+  },
+)

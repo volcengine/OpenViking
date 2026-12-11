@@ -25,7 +25,7 @@
 - 最终结果由决定处理方式的边界记录一次；中间层传播异常或提供 `DEBUG` 明细。
 - 使用稳定英文模板，小写开头、不加句号。模块由日志头标识，避免手写模块前缀和没有信息量的“开始/完成”。
 - Python 使用 `get_logger(__name__)` 和惰性参数：`logger.info("retry attempt=%d", attempt)`。不通过 f-string、字符串拼接、`%` 插值或 `.format()` 构造消息。其他运行时使用自身的结构化/惰性接口。
-- 需要检索、聚合的维度放在 `extra`，使用统一字段名，如 `operation`、`http_route`、`http_status_code`、`duration_ms`、`error_code`、`error_type`、`total`、`failed`、`skipped`。
+- 需要检索、聚合的维度放在 `extra`，使用统一字段名，如 `operation`、`http_route`、`http_status_code`、`duration_ms`、`error_code`、`error_type`、`error_cause`、`error_stack`、`total`、`failed`、`skipped`。
 - 循环与批次降级使用一条带计数的 `INFO` 汇总，加 `DEBUG` 明细；高频过程信息记 `DEBUG`。昂贵的日志专用计算先检查 `isEnabledFor()`，简单计数和 hash 可直接计算。
 - 消息不超过 2 KB，字段值不超过 1 KB。截断保留有效 UTF-8，并标记 `truncated=true`、`original_length`。
 
@@ -43,7 +43,7 @@
 | 完整对象与任务 `meta` | 不用 `%s`、`%r`、`asdict()`、`model_dump()` 整体输出。选取安全字段，排除任意元数据值；`repr=False` 不能保护序列化。 |
 
 - 密钥、Token、Cookie、签名头、预签名 URL、连接串凭证及可重建密钥的片段禁止输出。显式启用的密钥诊断展示可通过 `mask_api_key()` 仅显示末四位。
-- 堆栈仅限显式本地排障时以 `ERROR` 输出，且须先清理异常消息、源码和路径；`exc_info=True` 不能绕过这一要求。
+- 禁止直接输出原始堆栈，`exc_info=True` 不能绕过这一要求。在 `ERROR` 与 `CRITICAL` 级别，公共日志过滤器会自动提取有界的安全诊断骨架（`error_cause` 异常链与最多 5 帧 `error_stack`，仅含包/标准库相对路径 `file:line:func` 或哈希后的未知路径），不输出异常消息、源码行和宿主机绝对路径。
 - 字段允许输出不代表可以把原始内容拼入消息。即使在 `DEBUG` 或启用 `log_payloads` 时，也优先使用安全摘要。
 
 ```python

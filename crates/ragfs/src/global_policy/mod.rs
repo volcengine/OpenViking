@@ -64,7 +64,10 @@ impl fmt::Display for GlobalPolicyError {
         match self {
             Self::Invalid(message) => formatter.write_str(message),
             Self::UnsupportedSchema { version } => {
-                write!(formatter, "unsupported policy schema_version: {version}")
+                write!(
+                    formatter,
+                    "unsupported policy schema_version {version}: only schema_version 1 is supported"
+                )
             }
         }
     }

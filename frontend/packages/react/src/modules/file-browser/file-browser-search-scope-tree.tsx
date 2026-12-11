@@ -1,12 +1,12 @@
+import { getBuiltInLabels } from '../../components/file-tree/built-in-labels.js';
+import { Checkbox } from '../../shared/primitives/checkbox/checkbox.js';
+import { Radio } from '../../shared/primitives/radio/radio.js';
 import { useId, useState } from 'react';
 import FolderIcon from '../../../../icons/svg/file-browser/search-folder-open.svg?react';
 import ChevronIcon from '../../../../icons/svg/file-browser/search-chevron-down.svg?react';
-import treeEn from '../../components/file-tree/locales/en-US.js';
-import treeZh from '../../components/file-tree/locales/zh-CN.js';
 import type { OvRequestOptions } from '../../client/types.js';
-import { useLocale } from '../../shared/locale-context.js';
-import { Checkbox } from '../../shared/primitives/checkbox/checkbox.js';
-import { Radio } from '../../shared/primitives/radio/radio.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+
 import { displayNameFromUri } from '../../shared/directory-tree/rows.js';
 import { formatVikingUriLabel } from '../../shared/path-label.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
@@ -17,7 +17,6 @@ interface ScopeTreeProps {
   label: string;
   value: readonly string[];
   multiple: boolean;
-  name: string;
   text: ResolvedLabels;
   requestOptions?: OvRequestOptions;
   onChange: (uri: string, checked: boolean) => void;
@@ -28,14 +27,14 @@ export function FileBrowserSearchScopeTree({
   label,
   value,
   multiple,
-  name,
   text,
   requestOptions,
   onChange,
 }: ScopeTreeProps) {
   const [expanded, setExpanded] = useState(false);
   const id = useId();
-  const treeText = useLocale() === 'zh-CN' ? treeZh : treeEn;
+  useI18nRevision();
+  const treeText = getBuiltInLabels();
   const { page, load, cancel } = useSearchScopePage(
     expanded ? uri : undefined,
     requestOptions,
@@ -84,7 +83,6 @@ export function FileBrowserSearchScopeTree({
           </Checkbox>
         ) : (
           <Radio
-            name={name}
             value={uri}
             checked={checked}
             title={formatVikingUriLabel(uri)}
@@ -103,7 +101,6 @@ export function FileBrowserSearchScopeTree({
               label={displayNameFromUri(child)}
               value={value}
               multiple={multiple}
-              name={name}
               text={text}
               requestOptions={requestOptions}
               onChange={onChange}

@@ -2,8 +2,16 @@ import type {
   FileBrowserAclEntry,
   FileBrowserAclReport,
 } from '../acl-types.js';
-import { AclEntry } from './acl-entry.js';
+import { AclEntry, isSystemPrincipal } from './acl-entry.js';
 import { levelLabel, type AclText } from './acl-labels.js';
+
+const priority = { system: 0, user: 1, group: 2 };
+const principalOrder = (principal: string) =>
+  isSystemPrincipal(principal)
+    ? priority.system
+    : principal.startsWith('user:')
+      ? priority.user
+      : priority.group;
 
 export function AclEntryList({
   report,
@@ -20,7 +28,7 @@ export function AclEntryList({
   disabled: boolean;
   saving: boolean;
   text: AclText;
-  onChange: (entries: FileBrowserAclEntry[]) => void;
+  onChange: (_entries: FileBrowserAclEntry[]) => void;
 }) {
   const entries = report.effective_entries;
   const direct = new Map(
@@ -59,6 +67,10 @@ export function AclEntryList({
       )}
       {entries
         .filter(({ principal }) => principal !== administrator)
+        .sort(
+          (left, right) =>
+            principalOrder(left.principal) - principalOrder(right.principal),
+        )
         .map((entry) => (
           <AclEntry
             key={entry.principal}

@@ -32,6 +32,8 @@ pub(super) async fn dispatch(
             wait,
             tags,
             tag_mode,
+            as_item,
+            item_attrs,
             acl,
             strict_mode,
             ignore_dirs,
@@ -87,6 +89,8 @@ pub(super) async fn dispatch(
                     resource_args,
                     tags,
                     tag_mode,
+                    as_item,
+                    item_attrs,
                     acl,
                     ctx,
                 )
@@ -329,12 +333,14 @@ pub(super) async fn dispatch(
                 }
                 McpCommands::Mounts {
                     mcp,
+                    status,
                     tool,
                     target_uri,
                 } => {
                     commands::mcps::mounts(
                         &client,
-                        &mcp,
+                        mcp.as_deref(),
+                        &status,
                         tool.as_deref(),
                         target_uri.as_deref(),
                         ctx.output_format,
@@ -342,11 +348,16 @@ pub(super) async fn dispatch(
                     )
                     .await
                 }
-                McpCommands::Invoke { uri, arguments } => {
+                McpCommands::Invoke {
+                    uri,
+                    arguments,
+                    timeout_seconds,
+                } => {
                     commands::mcps::invoke(
                         &client,
                         &uri,
                         &arguments,
+                        timeout_seconds,
                         ctx.output_format,
                         ctx.compact,
                     )
@@ -358,22 +369,61 @@ pub(super) async fn dispatch(
             uri,
             to,
             include_vectors,
-        } => handlers::handle_export(uri, to, include_vectors, ctx).await,
+            max_part_size,
+            max_download_mbps,
+            wait,
+        } => {
+            handlers::handle_export(
+                uri,
+                to,
+                include_vectors,
+                max_part_size,
+                max_download_mbps,
+                wait,
+                ctx,
+            )
+            .await
+        }
         Commands::Backup {
             to,
             include_vectors,
-        } => handlers::handle_backup(to, include_vectors, ctx).await,
+            max_part_size,
+            max_download_mbps,
+            wait,
+        } => {
+            handlers::handle_backup(
+                to,
+                include_vectors,
+                max_part_size,
+                max_download_mbps,
+                wait,
+                ctx,
+            )
+            .await
+        }
         Commands::Import {
             file_path,
             target_uri,
             on_conflict,
             vector_mode,
-        } => handlers::handle_import(file_path, target_uri, on_conflict, vector_mode, ctx).await,
+            wait,
+        } => {
+            handlers::handle_import(
+                file_path,
+                target_uri,
+                on_conflict,
+                vector_mode,
+                wait,
+                ctx,
+            )
+            .await
+        }
         Commands::Restore {
             file_path,
             on_conflict,
             vector_mode,
-        } => handlers::handle_restore(file_path, on_conflict, vector_mode, ctx).await,
+            wait,
+        } => handlers::handle_restore(file_path, on_conflict, vector_mode, wait, ctx).await,
         Commands::Wait => {
             let client = ctx.get_client();
             commands::system::wait(&client, ctx.output_format, ctx.compact).await
@@ -539,8 +589,10 @@ pub(super) async fn dispatch(
         Commands::Mkdir {
             uri,
             description,
+            as_item,
+            item_attrs,
             acl,
-        } => handlers::handle_mkdir(uri, description, acl, ctx).await,
+        } => handlers::handle_mkdir(uri, description, as_item, item_attrs, acl, ctx).await,
         Commands::Rm {
             uri,
             recursive,
@@ -700,9 +752,12 @@ pub(super) async fn dispatch(
             }
             Ok(())
         }
-        Commands::Read { uri, offset, limit } => {
-            handlers::handle_read(uri, offset, limit, ctx).await
-        }
+        Commands::Read {
+            uri,
+            offset,
+            limit,
+            with_meta,
+        } => handlers::handle_read(uri, offset, limit, with_meta, ctx).await,
         Commands::Abstract { uri } => handlers::handle_abstract(uri, ctx).await,
         Commands::Overview { uri } => handlers::handle_overview(uri, ctx).await,
         Commands::Write {
@@ -711,6 +766,7 @@ pub(super) async fn dispatch(
             from_file,
             append,
             mode,
+            expected_timestamp_version,
             wait,
             use_snapshot,
             processing_mode,
@@ -738,6 +794,7 @@ pub(super) async fn dispatch(
                 tags,
                 tag_mode,
                 acl,
+                expected_timestamp_version,
                 ctx,
             )
             .await
@@ -771,6 +828,8 @@ pub(super) async fn dispatch(
             tags,
             read_content,
             events_time_decay_protection,
+            item,
+            args,
         } => {
             handlers::handle_find(
                 query,
@@ -785,6 +844,8 @@ pub(super) async fn dispatch(
                 tags,
                 read_content,
                 events_time_decay_protection,
+                item,
+                args,
                 ctx,
             )
             .await
@@ -805,6 +866,7 @@ pub(super) async fn dispatch(
             tags,
             read_content,
             events_time_decay_protection,
+            item,
             args,
         } => {
             handlers::handle_search(
@@ -823,6 +885,7 @@ pub(super) async fn dispatch(
                 tags,
                 read_content,
                 events_time_decay_protection,
+                item,
                 args,
                 ctx,
             )
@@ -839,6 +902,7 @@ pub(super) async fn dispatch(
             level_limit,
             tags,
             fields,
+            strict,
         } => {
             handlers::handle_grep(
                 uri,
@@ -851,6 +915,7 @@ pub(super) async fn dispatch(
                 level_limit,
                 tags,
                 fields,
+                strict,
                 ctx,
             )
             .await

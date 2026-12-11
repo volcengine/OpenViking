@@ -436,13 +436,13 @@ class ChannelsConfig(BaseModel):
 class CompileConfig(BaseModel):
     """Compile executor selection and complex-mode worker limits.
 
-    Limits apply to direct model jobs and agent jobs. Model calls across Compile
-    tasks also share the service-wide capacity from vlm.max_concurrent.
+    Map, Shuffle and Reduce have per-task concurrency limits. Model requests in
+    both modes share the service-wide capacity from vlm.max_concurrent.
     """
 
     mode: Literal["simple", "complex"] = Field(
         default="simple",
-        description="Compile executor: single AgentLoop or the existing target-specific workflow.",
+        description="Simple runs one AgentLoop per task. Complex runs one per pipeline assignment.",
     )
     map_concurrency: int | None = Field(
         default=None,

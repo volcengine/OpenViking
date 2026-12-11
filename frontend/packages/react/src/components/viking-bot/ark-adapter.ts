@@ -1,4 +1,4 @@
-import type { ActivityTimelineItem } from '@ark-design/ui/activity-timeline';
+import type { ActivityTimelineItem } from '@openviking/agentic-ui/activity-timeline';
 
 import type {
   VikingBotMessage,

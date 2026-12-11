@@ -1,6 +1,8 @@
-import { Button } from '../../shared/primitives/button/button.js';
-import { Bubble } from '@ark-design/ui/bubble';
-import { ErrorCard } from '@ark-design/ui/error-card';
+import { Button } from '@arco-design/web-react';
+
+import { Bubble } from '@openviking/agentic-ui/bubble';
+import { ErrorCard } from '@openviking/agentic-ui/error-card';
+import { readErrorDiagnostics } from '../../shared/feedback/copy-error.js';
 
 import { MessageBody } from './ark-message-body.js';
 import { messageText } from './message-groups.js';
@@ -32,7 +34,7 @@ function MessageActions({
           type="default"
           key={`${messageId}:${action.key}`}
           htmlType="button"
-          className={`ov-viking-bot__message-action${action.status === 'success' ? ' ov-viking-bot__message-action--success' : ''}${action.appearance === 'pill' ? ' ov-viking-bot__message-action--pill' : ''}`}
+          className={`ov-viking-bot__message-action ov-inline-button${action.status === 'success' ? ' ov-viking-bot__message-action--success' : ''}${action.appearance === 'pill' ? ' ov-viking-bot__message-action--pill' : ''}`}
           icon={action.icon}
           loading={action.loading}
           disabled={
@@ -60,6 +62,7 @@ export function VikingBotMessageRow({
   renderMessage,
   showTime,
   debugText,
+  debugSource,
   locale,
 }: {
   message: VikingBotMessage;
@@ -70,6 +73,7 @@ export function VikingBotMessageRow({
   renderMessage?: (message: VikingBotMessage) => React.ReactNode;
   showTime?: boolean;
   debugText?: () => string;
+  debugSource?: string;
   locale?: string;
 }) {
   if (renderMessage) {
@@ -79,6 +83,8 @@ export function VikingBotMessageRow({
   }
 
   if (message.role === 'system') {
+    const content = messageText(message);
+    const { requestId } = readErrorDiagnostics(message.clientError, content);
     return (
       <ErrorCard
         className={
@@ -86,7 +92,8 @@ export function VikingBotMessageRow({
             ? 'ov-viking-bot__notice ov-viking-bot__notice--error'
             : 'ov-viking-bot__notice'
         }
-        content={messageText(message)}
+        content={content}
+        requestId={requestId}
       />
     );
   }
@@ -98,6 +105,7 @@ export function VikingBotMessageRow({
     <MessageFooter
       message={message}
       debugText={debugText}
+      debugSource={debugSource}
       showTime={showTime || message.role === 'user'}
       labels={labels}
       locale={locale}

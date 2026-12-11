@@ -21,7 +21,6 @@ import re
 import time
 from dataclasses import replace
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Set, Tuple
-from urllib.parse import urlsplit
 
 import httpx
 
@@ -91,35 +90,21 @@ def _validate_tos_uri(
     *,
     allow_bucket_without_slash: bool = False,
 ) -> None:
-    """Validate a Connector TOS URI without exposing it in client errors."""
+    """Validate the bucket and URI shape while preserving the literal object key."""
     error = InvalidArgumentError(f"{field} must be a valid TOS URI.")
     if (
         not isinstance(value, str)
-        or value != value.strip()
         or not value.startswith("tos://")
-        or any(char in "?#%" or ord(char) < 0x20 or ord(char) == 0x7F for char in value)
+        or any(ord(char) < 0x20 or ord(char) == 0x7F for char in value)
     ):
         raise error
 
-    try:
-        parsed = urlsplit(value)
-        hostname = parsed.hostname
-        port = parsed.port
-    except ValueError:
-        raise error from None
+    # TOS keys are literal names: do not URL-decode them or reinterpret '?' and '#'.
+    bucket, separator, key = value[len("tos://") :].partition("/")
     if (
-        parsed.scheme != "tos"
-        or parsed.username is not None
-        or parsed.password is not None
-        or port is not None
-        or not hostname
-        or hostname != parsed.netloc
-        or not _TOS_BUCKET_PATTERN.fullmatch(hostname)
-        or (not parsed.path and not allow_bucket_without_slash)
-        or (parsed.path and not parsed.path.startswith("/"))
-        or parsed.path.startswith("//")
-        or parsed.query
-        or parsed.fragment
+        not _TOS_BUCKET_PATTERN.fullmatch(bucket)
+        or (not separator and not allow_bucket_without_slash)
+        or key.startswith("/")
     ):
         raise error
 
@@ -918,11 +903,11 @@ class ConnectorDelegate:
         status = str(info.get("Status") or info.get("status") or "").lower()
         if status in {"pending", "running"}:
             return active(status, stage=f"connector:{status}")
-        if status == "succeeded":
-            result: Dict[str, Any] = {
-                "connector_status": status,
-                "connector_task_key": external_task_id,
-            }
+        result: Dict[str, Any] = {
+            "connector_status": status,
+            "connector_task_key": external_task_id,
+        }
+        if status in {"succeeded", "failed"}:
             states = info.get("StreamStates")
             if states is None:
                 states = info.get("stream_states")
@@ -934,6 +919,7 @@ class ConnectorDelegate:
                         transient=False,
                     )
                 result["connector_states"] = states
+        if status == "succeeded":
             return ExternalTaskSnapshot(
                 status="completed", stage="connector:succeeded", result=result
             )
@@ -945,6 +931,7 @@ class ConnectorDelegate:
             return ExternalTaskSnapshot(
                 status=status,
                 stage=f"connector:{status}",
+                result=result if status == "failed" else None,
                 error_code="CONNECTOR_TASK_FAILED",
                 error_message=f"connector task {status}: {error}",
             )

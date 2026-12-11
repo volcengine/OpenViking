@@ -62,7 +62,7 @@ Configure `root_api_key` in `~/.openviking/ovcli.conf`:
 
 ## Account frozen file list
 
-An ADMIN can maintain a persistent frozen file list within its own account, containing up to ten file paths for ordinary USER identities (including agents). Operations only access account authorization metadata; they neither read the target file nor grant access to the user's data.
+An ADMIN can maintain a separate persistent frozen file list for each ordinary USER identity (including agents) in its own account, with at most ten paths per user. Storage, updates and quota checks operate on the target user's list. Operations only access authorization metadata; they neither read the target file nor grant access to the user's data.
 
 ```bash
 ov admin freeze-file acme agent-a skills/example/SKILL.md
@@ -74,11 +74,11 @@ All three CLI commands also accept a full user URI such as `viking://user/agent-
 
 ROOT can manage a specified account with `--sudo`. USER and GLOBAL cannot manage these rules; freezing requires a USER target. Server-side paths are relative to that user's root and use GLOBAL's strict literal path syntax: no globs, URIs, encoded escapes, traversal or storage-internal filenames, and at most 255 bytes per component. Matching, status and unfreezing are case-sensitive: `a.md` and `A.md` are separate entries.
 
-The file need not exist. Status only reports membership in the account frozen file list, without existence, content, size or summaries. Repeated freeze/unfreeze operations are idempotent; old rules can still be removed after the target user is deleted or changes role.
+The file need not exist. Status only reports membership in the target user's frozen file list, without existence, content, size or summaries. Repeated freeze/unfreeze operations are idempotent; rules can still be removed after a role change, and user deletion also removes its frozen configuration.
 
-Protection applies to writes, appends, deletes, moves, replacements, background writes and version restore. Removing/moving an ancestor or copying into a target subtree intersecting a blocked path is denied. Reads retain existing permissions; unfreezing grants no permissions. Business leases, `bypass_acl` and disabling automatic PathLock do not bypass protection. Authorized identity deletion removes all user data, including frozen files, through its dedicated cleanup task.
+Protection applies to writes, appends, deletes, moves, replacements, background writes and version restore. Checks load the list for the user owning the target path, including administrator operations on another user. Recursive operations covering multiple user roots check all affected rules. Removing/moving an ancestor or copying into a target subtree intersecting a blocked path is denied. Reads retain existing permissions; unfreezing grants no permissions. Business leases, `bypass_acl` and disabling automatic PathLock do not bypass protection. Authorized identity deletion removes all user data, including frozen files, through its dedicated cleanup task.
 
-Rules load on the first write check and are reused within that request or background execution; ordinary reads and authentication do not load them. With its watcher running, FileStore reads the in-memory list without a mutation lock. Otherwise FileStore and direct SQL providers cache successful empty snapshots for 60 seconds; Redis/MySQL reuses its configured cache TTL for a local empty snapshot confirmed by SQL. Empty-cache hits perform no storage IO or path matching and do not extend expiry. Each provider retains at most 1,024 empty account snapshots, and local freeze/unfreeze attempts invalidate the target snapshot. Nonempty lists retain the existing provider refresh/cache behavior. In-flight executions retain their loaded snapshot. When the empty snapshot expires, failed rule reads or invalid rules stop writes rather than being treated as an empty list. Cache propagation delay is intentional.
+GLOBAL and frozen rules are loaded lazily and independently by `UserDataPolicyService`, with the same 600-second TTL and a shared FIFO budget of 10,000 policy snapshots. Frozen snapshots, including empty lists, are cached per `(account_id, user_id)`; ordinary reads and authentication do not load them. FileStore persists each user's `frozen_files` field in the existing `users.json`; SQL providers use the user row. Storage providers do not maintain separate frozen policy caches. Local freeze/unfreeze attempts invalidate the target user's frozen snapshot, and completed identity deletion invalidates its policies. Other instances may retain cached rules until expiry. Cache hits perform no backend reads, and hits do not extend expiry. Failed backend reads or invalid frozen metadata stop writes instead of being interpreted as an empty list.
 
 | Method | Path | Parameters |
 |--------|------|------------|
@@ -87,7 +87,7 @@ Rules load on the first write check and are reused within that request or backgr
 
 The result contains `account_id`, `user_id`, `path`, and `frozen`. This is independent of the temporary lease reported by `stat.isLocked`. Rejected changes return `PERMISSION_DENIED` with `details.reason=admin_file_frozen`.
 
-MySQL/PostgreSQL deployments must apply `openviking/server/account_stores/sql/changes/0002_account_frozen_files.sql` once before starting the upgraded runtime. New MySQL databases execute `sql/init.sql` followed by the ordered `sql/changes/` migrations; new PostgreSQL databases execute `sql/postgres/init.sql` followed by `0002_account_frozen_files.sql` (the earlier list indexes are already in the PostgreSQL initial schema). Existing databases apply only unapplied migrations. Open-source and commercial deployments should record this migration in their existing DBA/deployment process; the runtime never adds columns. External account-store providers must implement this metadata capability to support the management commands.
+MySQL/PostgreSQL deployments must apply `openviking/server/account_stores/sql/changes/0002_user_frozen_files.sql` once before starting the upgraded runtime. New MySQL databases execute `sql/init.sql` followed by the ordered `sql/changes/` migrations; new PostgreSQL databases execute `sql/postgres/init.sql` followed by `0002_user_frozen_files.sql` (the earlier list indexes are already in the PostgreSQL initial schema). Existing databases apply only unapplied migrations. Open-source and commercial deployments should record this migration in their existing DBA/deployment process; the runtime never adds columns. External account-store providers must implement this metadata capability to support the management commands.
 
 ## Groups
 
@@ -1898,6 +1898,7 @@ Remove a user from a workspace. The user's API key is revoked immediately, and o
 - ADMIN can only remove users in their own account
 - Cannot delete the last admin user of an account
 - After deletion starts, the user key is invalid and list_users omits the user
+- Compile configurations and run history owned by the user are also removed for every `compile_store` provider
 - Vector deletion succeeds when the delete requests succeed, without waiting for remote index synchronization; counts and queries may briefly lag after the Task completes
 
 #### 3. Usage Examples
