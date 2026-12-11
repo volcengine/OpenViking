@@ -92,6 +92,12 @@ def _json_copy(value: Any) -> Any:
     return deepcopy(value) if value is not None else None
 
 
+def _post_outcome_auth(row_auth: Any) -> Dict[str, Any]:
+    """Keep only enqueue bookkeeping after a task records its outcome."""
+    markers = (row_auth or {}).get("enqueue_complete_work_ids")
+    return {"enqueue_complete_work_ids": deepcopy(markers)} if markers else {}
+
+
 def _utc_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -1344,13 +1350,10 @@ class SQLTaskWorkStore(TaskWorkStore):
                     values["status"] = task.status.value
                 events = task.execution_events
 
-            markers = (row.auth or {}).get("enqueue_complete_work_ids")
-            auth = _json_copy(row.auth) or {}
-            if markers:
-                auth["enqueue_complete_work_ids"] = deepcopy(markers)
-            else:
-                auth.pop("enqueue_complete_work_ids", None)
-            values["auth"] = auth
+            # Cancelled deliveries retain private context for recovery and cleanup,
+            # matching the file store and the shared terminal-state rules.
+            if next_status is not TaskStatus.CANCELLING:
+                values["auth"] = _post_outcome_auth(row.auth)
             await session.execute(
                 update(Task)
                 .where(*self._task_query(Task, task_id, account_id, user_id))
