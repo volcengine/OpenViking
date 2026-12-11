@@ -169,9 +169,12 @@ export function dshHomePath(root) {
   return path.join(root, 'dsh', 'home');
 }
 
-/** The only model-configuration document: `<DSH_HOME>/profiles/sdk/cordis.patch.yml`. */
-export function profilePatchPath(root) {
-  return path.join(dshHomePath(root), 'profiles', 'sdk', 'cordis.patch.yml');
+/**
+ * The only model-configuration document: `<DSH_HOME>/profiles/<profile>/cordis.patch.yml`.
+ * @param options.profile - profile name; defaults to the active one (`sdk-preset`).
+ */
+export function profilePatchPath(root, { profile = 'sdk-preset' } = {}) {
+  return path.join(dshHomePath(root), 'profiles', profile, 'cordis.patch.yml');
 }
 
 /** `<DSH_HOME>/.credentials.yaml`. */

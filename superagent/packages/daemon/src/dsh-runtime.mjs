@@ -15,16 +15,15 @@ import { DSH_HOME_SHARED, dshAgentsHomePath, dshHomePath, dshHostHome } from './
 
 const RUNTIME = getRuntimeDefinition('dsh');
 export const DSH_BRIDGE_PATH = fileURLToPath(new URL('./dsh-bridge.mjs', import.meta.url));
-// The oldest DSH the shared host was adapted to and tested on; older releases
-// are refused. There is no upper bound: a newer DSH that breaks the host plugin
-// is reported at start with DSH's own reason (see dsh-host/manager.mjs), so
-// the version number does not have to predict it.
-const DSH_MINIMUM = '0.2.2-rc.5';
-// Releases the live DSH suites (OV_SUPERAGENT_REQUIRE_DSH=1) passed on. Any
-// other release at or above the minimum starts with a warning.
-export const DSH_TESTED = Object.freeze(['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.4']);
-// What setup and the docs tell people to run: npm's current release, not a pin.
-export const DSH_INSTALL_COMMAND = 'npm i -g @deepseek-ai/dsh';
+// The native SDK composition (`dsh --profile sdk-preset`) exists from 0.3.0 on;
+// earlier lines carry a host-plane profile this daemon no longer drives.
+const DSH_SUPPORTED = Object.freeze(['0.3.0-alpha.1']);
+// The profile a session runs on. Every model settings document is stored per
+// profile, so the name is a parameter everywhere, never a path literal.
+export const DSH_PROFILE = 'sdk-preset';
+// The 0.2.x host profile. Only the settings migration reads it, as the source
+// document of a route the new profile does not have yet.
+export const DSH_LEGACY_PROFILE = 'sdk';
 // The full set DSH understands for a route (`llm-pi-ai/src/catalog.ts`); which
 // of them a model offers is answered per model by `superagent/llm/model/info`.
 export const DSH_EFFORTS = RUNTIME?.efforts
@@ -35,17 +34,22 @@ export const DSH_DEFAULT_MODEL = 'deepseek-official/deepseek-flash';
 
 // DSH's settings service writes this file; it is the single source of truth for
 // model configuration (design §1), so the daemon only ever reads it.
-const DSH_PROFILE_PATCH_SEGMENTS = Object.freeze(['profiles', 'sdk', 'cordis.patch.yml']);
+const DSH_PROFILE_PATCH_FILE = 'cordis.patch.yml';
+const PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
- * The `llm-pi-ai` settings document of one instance.
+ * The `llm-pi-ai` settings document of one profile in one instance.
  * @param {object} options
  * @param {string} options.dataDir - the instance data directory.
+ * @param {string} [options.profile] - profile name; defaults to the active one.
  * @returns {string} the absolute path, whether or not it exists yet.
  */
-export function dshProfilePatchPath({ dataDir, dshHomeMode = 'isolated', homeDir } = {}) {
+export function dshProfilePatchPath({ dataDir, dshHomeMode = 'isolated', homeDir, profile = DSH_PROFILE } = {}) {
+  if (typeof profile !== 'string' || !PROFILE_NAME.test(profile)) {
+    throw new Error(`invalid DSH profile name: ${String(profile)}`);
+  }
   const home = dshHomePath({ dataDir, mode: dshHomeMode, homeDir });
-  return path.join(home, ...DSH_PROFILE_PATCH_SEGMENTS);
+  return path.join(home, 'profiles', profile, DSH_PROFILE_PATCH_FILE);
 }
 
 /**
@@ -56,9 +60,9 @@ export function dshProfilePatchPath({ dataDir, dshHomeMode = 'isolated', homeDir
  * @param {string} options.dataDir - the instance data directory.
  * @returns {string|null} lowercase sha256 hex, or null when there is no document.
  */
-export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir } = {}) {
+export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir, profile = DSH_PROFILE } = {}) {
   try {
-    return createHash('sha256').update(fs.readFileSync(dshProfilePatchPath({ dataDir, dshHomeMode, homeDir }))).digest('hex');
+    return createHash('sha256').update(fs.readFileSync(dshProfilePatchPath({ dataDir, dshHomeMode, homeDir, profile }))).digest('hex');
   } catch {
     return null;
   }
@@ -68,11 +72,19 @@ export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir
 // v2 adds the model catalogue, model selection, the `llm-pi-ai` settings
 // document, and credential writes. Names live under `superagent/` so a future SDK
 // method with the same purpose can never be shadowed by this bridge.
+//
+// The daemon additionally speaks `ovsa/session/*`: a bind must precede every
+// session creation or resume, and a release seals it without disposing it. The
+// bridge advertises its routed methods by construction, so this list is the
+// handshake both sides compare against (never a version number alone).
 export const DSH_BRIDGE_ID = 'superagent-dsh-bridge';
 export const DSH_BRIDGE_VERSION = 2;
+export const DSH_SESSION_BIND_METHOD = 'ovsa/session/bind';
+export const DSH_SESSION_RELEASE_METHOD = 'ovsa/session/release';
 export const DSH_BRIDGE_DAEMON_METHODS = Object.freeze([
   'session/steer', 'session/cancel',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
+  DSH_SESSION_BIND_METHOD, DSH_SESSION_RELEASE_METHOD,
 ]);
 export const DSH_BRIDGE_CLI_METHODS = Object.freeze([
   ...DSH_BRIDGE_DAEMON_METHODS,
@@ -157,9 +169,7 @@ function numeric(value, version) {
 export function dshVersionText(stdout, stderr = '') {
   const direct = String(stdout ?? '').trim();
   if (direct) return direct;
-  // Any 0.x release, but never the tail of a longer dotted number such as a
-  // Chromium version, which the launcher may log beside it.
-  return String(stderr ?? '').match(/(?<![\w.])0\.\d+\.\d+(?:-[\w.]+)?\b/)?.[0] ?? '';
+  return String(stderr ?? '').match(/\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\b/)?.[0] ?? '';
 }
 
 export function parseDshVersion(value) {
@@ -203,14 +213,10 @@ export function compareDshVersions(left, right) {
 
 export function assertSupportedDshVersion(value) {
   const version = parseDshVersion(value);
-  if (compareDshVersions(version, DSH_MINIMUM) < 0) {
-    throw new Error(`unsupported DSH version ${version.raw}; requires ${DSH_MINIMUM} or newer (${DSH_INSTALL_COMMAND})`);
+  if (!DSH_SUPPORTED.includes(version.raw)) {
+    throw new Error(`unsupported DSH version ${version.raw}; tested versions: ${DSH_SUPPORTED.join(', ')}`);
   }
   return version.raw;
-}
-
-export function isTestedDshVersion(value) {
-  return DSH_TESTED.includes(String(value ?? '').trim());
 }
 
 export function assertDshNodeVersion(value = process.versions.node) {
@@ -268,9 +274,22 @@ export function escapeDshTemplate(text) {
   return String(text ?? '').replaceAll('{{', '{\u2060{');
 }
 
-export function dshCommand({ bin = 'dsh', patchPath }) {
+/**
+ * The launch arguments of one DSH process.
+ * @param options.profile - profile name; defaults to the active one.
+ * @param options.patchPath - the overlay document this process boots with.
+ * @returns the argument vector, without the executable.
+ */
+export function dshLaunchArgs({ profile = DSH_PROFILE, patchPath } = {}) {
   if (!patchPath) throw new Error('dsh patchPath is required');
-  return dshInvocation(bin, ['--profile', 'sdk', '--patch', patchPath]);
+  if (typeof profile !== 'string' || !PROFILE_NAME.test(profile)) {
+    throw new Error(`invalid DSH profile name: ${String(profile)}`);
+  }
+  return ['--profile', profile, '--patch', patchPath];
+}
+
+export function dshCommand({ bin = 'dsh', profile = DSH_PROFILE, patchPath }) {
+  return dshInvocation(bin, dshLaunchArgs({ profile, patchPath }));
 }
 
 // JSON is a YAML subset. Keeping this file generated and private prevents a

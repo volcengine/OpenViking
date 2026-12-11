@@ -18,18 +18,29 @@
 //
 // Environment:
 //   DSH_HOME                 required (or derivable from `--patch <dataDir>/dsh/run/…`)
-//   FAKE_DSH_VERSION         `--version` output (default 0.2.2-rc.5)
+//   FAKE_DSH_VERSION         `--version` output (default 0.3.0-alpha.1)
 //   FAKE_DSH_LOG             append JSONL of spawn/request/response events here
 //   FAKE_DSH_COLD_REFUSALS   answer this many service calls with -32002 first
 //   FAKE_DSH_DEBUG           print diagnostics to stderr
+//   FAKE_DSH_FAIL_RESUME     answer `session/resume` with an error
+//   FAKE_DSH_TURN_DELAY_MS   delay between a prompt's notifications (default 0)
+//   FAKE_DSH_CONFLICT_ONCE   answer the first `settings/mutate` with SETTINGS_CONFLICT
+//   FAKE_DSH_HIDE_ROUTE_MODELS  omit custom routes from `superagent/llm/models`
+//   FAKE_DSH_REQUIRE_BIND=0  accept session methods without `ovsa/session/bind`
+//
+// The session half mirrors DSH 0.3.0's native SDK server closely enough to drive
+// the daemon's client: `ovsa/session/bind` must precede a create or resume, a
+// create goes through `session/working-directory/get`, a prompt emits
+// `session.event`/`session.status` notifications, and `ovsa/session/release`
+// seals a session so later prompts/steers are refused while it stays resident.
 //
 // This is a fixture, not a DSH substitute: it does not run a model turn and it
-// implements exactly the methods superagent's control client depends on.
+// implements exactly the methods the daemon and its client depend on.
 
 import fs from 'node:fs';
 import path from 'node:path';
 
-const VERSION = process.env.FAKE_DSH_VERSION || '0.2.2-rc.5';
+const VERSION = process.env.FAKE_DSH_VERSION || '0.3.0-alpha.1';
 const CREDENTIAL_REF = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NOT_READY_CODE = -32002;
 const METHODS = Object.freeze([
@@ -37,6 +48,7 @@ const METHODS = Object.freeze([
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset',
+  'ovsa/session/bind', 'ovsa/session/release',
 ]);
 const SETTINGS_NS = 'llm-pi-ai';
 // Methods that resolve a DSH service, so they can be refused before the boot
@@ -48,7 +60,8 @@ const SERVICE_METHODS = new Set([
 ]);
 const PROVIDER_ENTRY_ID = 'llm-pi-ai';
 const PROVIDER_ENTRY_NAME = '@deepseek-ai/dsh-llm-pi-ai';
-const PATCH_RELATIVE = path.join('profiles', 'sdk', 'cordis.patch.yml');
+// The settings document is per profile, exactly as DSH's service stores it.
+const patchRelative = (profile) => path.join('profiles', profile || 'sdk', 'cordis.patch.yml');
 const CREDENTIALS_FILE = '.credentials.yaml';
 
 function debug(...args) {
@@ -227,7 +240,7 @@ function main() {
   }
   const options = parseArgs(argv);
   const dshHome = deriveDshHome(options.patch);
-  const patchPath = path.join(dshHome, PATCH_RELATIVE);
+  const patchPath = path.join(dshHome, patchRelative(options.profile));
   const credentialsPath = path.join(dshHome, CREDENTIALS_FILE);
   const logPath = process.env.FAKE_DSH_LOG || '';
   let coldRefusals = Math.max(0, Number.parseInt(process.env.FAKE_DSH_COLD_REFUSALS || '0', 10) || 0);
@@ -244,6 +257,14 @@ function main() {
   // A persisted document means a previous run wrote settings; starting at
   // revision 1 makes an edit to a non-empty document a change, not a no-op.
   let revision = Object.keys(providers).length > 0 ? 1 : 0;
+  // Sessions live for one process, like the native SDK server's table.
+  const sessions = new Map();
+  let sessionSeq = 0;
+  let messageSeq = 0;
+  const requireBind = process.env.FAKE_DSH_REQUIRE_BIND !== '0';
+  let conflictOnce = process.env.FAKE_DSH_CONFLICT_ONCE === '1';
+  const hideRouteModels = process.env.FAKE_DSH_HIDE_ROUTE_MODELS === '1';
+  const turnDelay = Math.max(0, Number.parseInt(process.env.FAKE_DSH_TURN_DELAY_MS || '0', 10) || 0);
 
   function log(event) {
     if (!logPath) return;
@@ -350,6 +371,48 @@ function main() {
     throw new Error('llm-pi-ai is not readable: the profile patch is malformed');
   }
 
+  function notify(method, params) {
+    write({ jsonrpc: '2.0', method, params });
+  }
+
+  function emit(session, type, data) {
+    sessionSeq += 1;
+    notify('session.event', { sessionId: session.id, event: { type, seq: sessionSeq, data } });
+  }
+
+  function sessionOf(params, { create = false } = {}) {
+    const id = typeof params?.sessionId === 'string' ? params.sessionId : '';
+    if (!id) throw invalid('sessionId must be a non-empty string');
+    const existing = sessions.get(id);
+    if (existing) return existing;
+    if (!create) throw new Error(`unknown SDK session: ${id}`);
+    const session = { id, bound: null, created: false, sealed: false };
+    sessions.set(id, session);
+    return session;
+  }
+
+  // The plugin refuses a session that has no bind, so the fixture does too.
+  function assertBound(session) {
+    if (requireBind && !session.bound) throw new Error(`session ${session.id} was used before ovsa/session/bind`);
+  }
+
+  function assertOpen(session) {
+    assertBound(session);
+    if (session.sealed) throw new Error(`session ${session.id} is sealed`);
+    if (!session.created) throw new Error(`unknown SDK session: ${session.id}`);
+  }
+
+  function runTurn(session, messageId, text) {
+    notify('session.status', { sessionId: session.id, status: 'running' });
+    emit(session, 'user/message', { id: messageId });
+    emit(session, 'assistant/message', {
+      message: { content: [{ type: 'text', text: `echo: ${text}` }] },
+      usage: { inputTokens: 3, outputTokens: 4, cacheReadTokens: 0, reasoningTokens: 0 },
+    });
+    emit(session, 'turn/end', { reason: { kind: 'completed' } });
+    notify('session.status', { sessionId: session.id, status: 'idle' });
+  }
+
   const handlers = {
     initialize: () => ({ serverInfo: { name: 'fake-dsh', version: VERSION } }),
     'superagent/hello': () => ({ bridge: 'superagent-dsh-bridge', version: 2, methods: [...METHODS] }),
@@ -364,6 +427,17 @@ function main() {
       if (ns !== SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
       if (!Array.isArray(params.ops) || params.ops.length === 0) throw invalid('ops must be a non-empty array');
       assertDocumentReadable();
+      if (conflictOnce) {
+        conflictOnce = false;
+        // A concurrent writer moved the document under the caller: the service
+        // answers with the revision it now has, exactly once.
+        const expected = params.expectedRevision ?? revision;
+        revision += 1;
+        throw Object.assign(
+          new Error(`settings namespace "${ns}" changed since it was read (expected revision ${expected}, now ${revision})`),
+          { expected, actual: revision },
+        );
+      }
       if (params.expectedRevision !== undefined && params.expectedRevision !== revision) {
         throw Object.assign(
           new Error(`settings namespace "${ns}" changed since it was read (expected revision ${params.expectedRevision}, now ${revision})`),
@@ -409,7 +483,7 @@ function main() {
       providers: [
         { provider: 'deepseek-official', name: 'DeepSeek', models: builtInModels('deepseek-official'), error: null, credential: null },
         { provider: 'deepseek-account', name: 'DeepSeek Account', models: [], error: null, credential: null },
-        ...Object.entries(providers).map(([route, profile]) => ({
+        ...(hideRouteModels ? [] : Object.entries(providers)).map(([route, profile]) => ({
           provider: route,
           name: profile?.displayName ?? route,
           models: presentModels(profile),
@@ -429,6 +503,74 @@ function main() {
       const result = modelInfo(provider, model);
       if (result.error) throw result.error;
       return result;
+    },
+    'session/working-directory/get': (params) => {
+      const session = sessionOf(params, { create: true });
+      assertBound(session);
+      if (session.sealed) throw new Error(`session ${session.id} is sealed`);
+      session.created = true;
+      return { cwd: session.bound?.cwd ?? process.cwd() };
+    },
+    'session/resume': (params) => {
+      const session = sessionOf(params, { create: true });
+      assertBound(session);
+      if (session.sealed) throw new Error(`session ${session.id} is sealed`);
+      if (process.env.FAKE_DSH_FAIL_RESUME === '1') throw new Error(`session ${session.id} could not be resumed`);
+      session.created = true;
+      return {};
+    },
+    'session/prompt': (params) => {
+      const session = sessionOf(params);
+      assertOpen(session);
+      const messageId = `msg-${++messageSeq}`;
+      const text = (params.contentBlocks ?? []).filter(block => block?.type === 'text').map(block => block.text).join('');
+      if (turnDelay > 0) {
+        const timer = setTimeout(() => runTurn(session, messageId, text), turnDelay);
+        timer.unref?.();
+      } else {
+        setImmediate(() => runTurn(session, messageId, text));
+      }
+      return { messageId };
+    },
+    'session/steer': (params) => {
+      const session = sessionOf(params);
+      assertOpen(session);
+      const messageId = `msg-${++messageSeq}`;
+      const text = (params.contentBlocks ?? []).filter(block => block?.type === 'text').map(block => block.text).join('');
+      setImmediate(() => {
+        emit(session, 'user/message', { id: messageId });
+        emit(session, 'assistant/message', { message: { content: [{ type: 'text', text: `echo: ${text}` }] } });
+        emit(session, 'turn/end', { reason: { kind: 'completed' } });
+      });
+      return { messageId };
+    },
+    'session/cancel': (params) => {
+      const session = sessionOf(params);
+      assertBound(session);
+      setImmediate(() => emit(session, 'turn/end', { reason: { kind: 'cancelled' } }));
+      return {};
+    },
+    'session/wait': (params) => {
+      const session = sessionOf(params);
+      assertBound(session);
+      return {};
+    },
+    'ovsa/session/bind': (params) => {
+      const id = typeof params.sessionId === 'string' ? params.sessionId : '';
+      if (!id) throw invalid('sessionId must be a non-empty string');
+      const spec = params.spec;
+      if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw invalid('spec must be an object');
+      const session = sessionOf({ sessionId: id }, { create: true });
+      if (session.bound) throw new Error(`session ${id} is already bound`);
+      if (session.sealed) throw new Error(`session ${id} is sealed`);
+      session.bound = clone(spec);
+      return {};
+    },
+    'ovsa/session/release': (params) => {
+      const session = sessionOf(params);
+      assertBound(session);
+      session.sealed = true;
+      return {};
     },
     'superagent/session/model/select': (params) => {
       if (typeof params.sessionId !== 'string' || !params.sessionId) throw invalid('sessionId must be a non-empty string');
@@ -516,7 +658,7 @@ function main() {
   }
 
   log({
-    event: 'spawn', argv, cwd: process.cwd(), dshHome, patchPath, credentialsPath,
+    event: 'spawn', argv, cwd: process.cwd(), dshHome, patchPath, credentialsPath, profile: options.profile,
     controlPatch: options.patch, version: VERSION,
     controlPatchExists: options.patch ? fs.existsSync(options.patch) : false,
   });

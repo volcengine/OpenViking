@@ -10,11 +10,10 @@ import test from 'node:test';
 import { supportsFileModes } from '../src/platform/index.mjs';
 import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_PATH, DSH_DEFAULT_MODEL,
-  DSH_EFFORTS, DSH_NOT_READY_CODE, DSH_TESTED, assertDshNodeVersion, assertSupportedDshVersion,
-  dshVersionText, isTestedDshVersion,
+  DSH_EFFORTS, DSH_LEGACY_PROFILE, DSH_NOT_READY_CODE, assertDshNodeVersion, assertSupportedDshVersion,
   bridgeHelloSupports, isDshNotReady, retryDshNotReady,
-  buildDshPatch, compareDshVersions, dshCommand, dshProfilePatchHash, dshProfilePatchPath,
-  escapeDshTemplate, parseDshModel, parseDshVersion, prepareDshEnvironment, sanitizeDshEnv,
+  buildDshPatch, compareDshVersions, dshCommand, dshLaunchArgs, dshProfilePatchHash, dshProfilePatchPath,
+  dshVersionText, escapeDshTemplate, parseDshModel, parseDshVersion, prepareDshEnvironment, sanitizeDshEnv,
   writeDshPatch,
 } from '../src/dsh-runtime.mjs';
 
@@ -25,36 +24,20 @@ function temp(t) {
   return directory;
 }
 
-test('DSH semver accepts the minimum and anything newer, and rejects older or malformed releases', () => {
-  assert.equal(assertSupportedDshVersion(' 0.2.2-rc.5\n'), '0.2.2-rc.5');
-  assert.equal(assertSupportedDshVersion('0.2.3-alpha.4'), '0.2.3-alpha.4');
-  // No upper bound: a release nobody has tested yet still starts.
-  for (const value of ['0.2.2-rc.10', '0.2.2', '0.3.0-rc.1', '0.3.0-rc.4', '0.3.0', '0.2.99+private', '1.0.0']) {
-    assert.equal(assertSupportedDshVersion(value), value);
-  }
-  assert.ok(compareDshVersions('0.2.2-rc.1', '0.2.2-alpha.11') > 0);
-  assert.ok(compareDshVersions('0.2.2-rc.1', '0.2.2') < 0);
-  assert.ok(compareDshVersions('0.2.2-rc.10', '0.2.2-rc.2') > 0);
-  assert.deepEqual(parseDshVersion('0.2.2-alpha.1').prerelease, ['alpha', 1]);
-  for (const value of ['0.2.2-rc.1', '0.2.2-rc.4', '0.2.1', '0.1.9', '', 'v0.2.2', '0.2', '0.2.2-01', '0.2.2-rc..1']) {
+test('DSH semver accepts prereleases and rejects out-of-range or malformed releases', () => {
+  // The native composition exists from 0.3.0-alpha.1 on; that one line only.
+  assert.equal(assertSupportedDshVersion(' 0.3.0-alpha.1\n'), '0.3.0-alpha.1');
+  assert.ok(compareDshVersions('0.3.0-alpha.1', '0.3.0-alpha.0') > 0);
+  assert.ok(compareDshVersions('0.3.0-alpha.1', '0.3.0') < 0);
+  assert.ok(compareDshVersions('0.3.0-alpha.10', '0.3.0-alpha.2') > 0);
+  assert.deepEqual(parseDshVersion('0.3.0-alpha.1').prerelease, ['alpha', 1]);
+  // The 0.2.x host profile is gone; a bare 0.3.0 and a newer prerelease are both refused.
+  for (const value of ['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.2', '0.3.0', '0.3.1-alpha.1', '0.3.99+private', '', 'v0.3.0', '0.3', '0.3.0-alpha.01', '1.0.0', '0.3.0-alpha..1']) {
     assert.throws(() => assertSupportedDshVersion(value));
   }
-  assert.throws(() => assertSupportedDshVersion('0.2.2-rc.4'), /requires 0\.2\.2-rc\.5 or newer \(npm i -g @deepseek-ai\/dsh\)/);
-});
-
-test('DSH tested releases are the ones the live suites passed on', () => {
-  for (const value of DSH_TESTED) assert.equal(isTestedDshVersion(value), true);
-  assert.equal(isTestedDshVersion(' 0.3.0-rc.4\n'), true);
-  assert.equal(isTestedDshVersion('0.3.0'), false);
-  assert.equal(isTestedDshVersion(''), false);
-});
-
-test('DSH version text falls back to a 0.x release on stderr, never to part of another number', () => {
-  assert.equal(dshVersionText('0.2.3-alpha.4\n', 'ignored 0.2.2-rc.5'), '0.2.3-alpha.4');
-  assert.equal(dshVersionText('', 'dsh 0.3.0-rc.4\n'), '0.3.0-rc.4');
-  assert.equal(dshVersionText('', 'launcher 0.2.2-rc.5 (node 24.22.3)\n'), '0.2.2-rc.5');
-  assert.equal(dshVersionText('', 'Chrome/130.0.6723.58 Electron/33.2.1\n'), '');
-  assert.equal(dshVersionText('', 'no version here\n'), '');
+  // Version text from stderr is read whatever the 0.x line is.
+  assert.equal(dshVersionText('', 'dsh 0.3.0-alpha.1 (node 24)'), '0.3.0-alpha.1');
+  assert.equal(dshVersionText('0.3.0-alpha.1\n', ''), '0.3.0-alpha.1');
 });
 
 test('DSH model parser preserves explicit provider routes', () => {
@@ -134,25 +117,34 @@ test('a setup skill selection replaces default discovery, including an empty sel
   });
 });
 
-test('the model settings document is DSH home profiles/sdk/cordis.patch.yml', t => {
+test('the model settings document is DSH home profiles/<profile>/cordis.patch.yml', t => {
   const dataDir = temp(t);
-  const expected = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
-  assert.equal(dshProfilePatchPath({ dataDir }), expected);
+  const active = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
+  const legacy = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+  // The active profile is a parameter, never a baked-in path literal.
+  assert.equal(dshProfilePatchPath({ dataDir }), active);
+  assert.equal(dshProfilePatchPath({ dataDir, profile: DSH_LEGACY_PROFILE }), legacy);
   // It is DSH's own file: the daemon names it but never creates or writes it.
-  assert.equal(fs.existsSync(expected), false);
+  assert.equal(fs.existsSync(active), false);
   assert.equal(dshProfilePatchHash({ dataDir }), null);
   assert.throws(() => dshProfilePatchPath({}), /dataDir/);
+  assert.throws(() => dshProfilePatchPath({ dataDir, profile: '../escape' }), /invalid DSH profile name/);
 
-  fs.mkdirSync(path.dirname(expected), { recursive: true });
-  fs.writeFileSync(expected, '- id: llm-pi-ai\n  config:\n    providers:\n');
+  fs.mkdirSync(path.dirname(active), { recursive: true });
+  fs.writeFileSync(active, '- id: llm-pi-ai\n  config:\n    providers:\n');
   const hash = dshProfilePatchHash({ dataDir });
   assert.match(hash, /^[0-9a-f]{64}$/);
   // Content, never mtime: a touched-but-identical document keeps its hash.
-  const before = fs.statSync(expected).mtimeMs;
-  fs.utimesSync(expected, before / 1000 + 5, before / 1000 + 5);
+  const before = fs.statSync(active).mtimeMs;
+  fs.utimesSync(active, before / 1000 + 5, before / 1000 + 5);
   assert.equal(dshProfilePatchHash({ dataDir }), hash);
-  fs.writeFileSync(expected, '- id: llm-pi-ai\n  config:\n    providers: {}\n');
+  fs.writeFileSync(active, '- id: llm-pi-ai\n  config:\n    providers: {}\n');
   assert.notEqual(dshProfilePatchHash({ dataDir }), hash);
+  // The legacy document is read only by the migration, and hashes separately.
+  fs.mkdirSync(path.dirname(legacy), { recursive: true });
+  fs.writeFileSync(legacy, '- id: llm-pi-ai\n');
+  assert.match(dshProfilePatchHash({ dataDir, profile: DSH_LEGACY_PROFILE }), /^[0-9a-f]{64}$/);
+  assert.notEqual(dshProfilePatchHash({ dataDir, profile: DSH_LEGACY_PROFILE }), dshProfilePatchHash({ dataDir }));
 });
 
 test('private DSH environment removes inherited DSH settings and pins Node', t => {
@@ -190,7 +182,7 @@ test('shared DSH environment uses host homes without creating or chmodding them'
   assert.equal(fs.existsSync(path.join(root, 'data', 'dsh', 'home')), false);
   assert.equal(fs.existsSync(path.join(root, 'data', 'dsh', 'agents')), false);
   assert.equal(dshProfilePatchPath({ dataDir: path.join(root, 'data'), dshHomeMode: 'shared', homeDir }),
-    path.join(homeDir, '.dsh', 'profiles', 'sdk', 'cordis.patch.yml'));
+    path.join(homeDir, '.dsh', 'profiles', 'sdk-preset', 'cordis.patch.yml'));
 });
 
 test('patch file is private JSON-compatible YAML with an absolute bridge', t => {
@@ -199,7 +191,12 @@ test('patch file is private JSON-compatible YAML with an absolute bridge', t => 
   if (supportsFileModes) assert.equal(fs.statSync(patchPath).mode & 0o077, 0);
   const patch = JSON.parse(fs.readFileSync(patchPath, 'utf8'));
   assert.equal(patch.find(row => row.insert).insert[0].name, DSH_BRIDGE_PATH);
-  assert.deepEqual(dshCommand({ bin: '/dsh', patchPath }), { command: '/dsh', args: ['--profile', 'sdk', '--patch', patchPath] });
+  assert.deepEqual(dshCommand({ bin: '/dsh', patchPath }), { command: '/dsh', args: ['--profile', 'sdk-preset', '--patch', patchPath] });
+  // A profile is always named explicitly; nothing else can become a path segment.
+  assert.deepEqual(dshLaunchArgs({ patchPath }), ['--profile', 'sdk-preset', '--patch', patchPath]);
+  assert.deepEqual(dshLaunchArgs({ profile: DSH_LEGACY_PROFILE, patchPath }), ['--profile', 'sdk', '--patch', patchPath]);
+  assert.throws(() => dshLaunchArgs({ profile: 'a/b', patchPath }), /invalid DSH profile name/);
+  assert.throws(() => dshLaunchArgs({}), /patchPath/);
 });
 
 test('bridge handshake requires the id, a v2+ version and every method the caller uses', () => {

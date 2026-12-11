@@ -4,8 +4,7 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 
 ## 安装与选择
 
-- 自行安装 `dsh`，装 npm 上的当前版本即可，建议用 Node 24.22.3：`npm i -g @deepseek-ai/dsh`。和 Claude Code、Codex 一样，`ovsa setup` 不下载 DSH。最低要求 `0.2.2-rc.5`，更老的版本会被拒绝；没有上限。实测通过的是 `0.2.2-rc.5`、`0.2.3-alpha.4`、`0.3.0-rc.4`，其他版本照常启动，setup 标成“未经测试”，daemon 日志记一条 `dsh_version_untested`。
-- 如果新版 DSH 加载不了 OVSA 的宿主插件，启动会立刻失败，报错以 `DSH did not load the OVSA host plugin:` 开头，后面是 DSH 给出的原因和实测过的版本，不会再等满启动超时。遇到这种情况先换回其中一个，例如 `npm i -g @deepseek-ai/dsh@0.3.0-rc.4`。
+- 自行安装 `dsh` `0.3.0-alpha.1`，建议用 Node 24.22.3：`npm i -g @deepseek-ai/dsh@0.3.0-alpha.1 --registry https://registry.npmjs.org`。和 Claude Code、Codex 一样，`ovsa setup` 不下载 DSH。当前只接受这个版本，其他版本会在启动或握手时被拒绝。用官方 registry：镜像源可能滞后，装这个版本时报 `notarget`。
 - setup 在 PATH 里找 `dsh`，也可以用 `DSH_BIN` 指定（manifest 的 `env` 或 shell 导出，shell 优先）。找不到或握手不通过时不能选 DSH。选好后用 `/runtime dsh` 也能切换。
 - 控制台保留一个独立的 DSH 配置 API（`/api/instances/<id>/dsh`），它会把固定版本下载到 `~/.ov-superagent/runtimes/dsh`，并在实例上写 `agents[].dshVersion`。之后再用 `ovsa setup` 保存这个实例会去掉 `dshVersion`，改用本机 dsh。
 - 每个实例使用独立的 DSH home（`<dataDir>/dsh/home`），不读 `~/.dsh` 里的路由和凭据。
@@ -23,7 +22,9 @@ ovsa dsh model --instance <实例>
 - `repair`：设置文档被改坏时恢复成最小文档，原文件先备份。
 - `import <models.json>`：一次性迁移旧版 `models.json`。
 
-模型设置写在 `<dataDir>/dsh/home/profiles/sdk/cordis.patch.yml`，密钥在同目录的 `.credentials.yaml`，都不写进 manifest。manifest 里的 model 写成 `dsh:<route>/<model>`。
+模型设置写在 `<dataDir>/dsh/home/profiles/sdk-preset/cordis.patch.yml`（DSH 按 profile 存文档，现在用的 profile 是 `sdk-preset`），密钥在 `<DSH_HOME>/.credentials.yaml`，按 home 共享、与 profile 无关，都不写进 manifest。manifest 里的 model 写成 `dsh:<route>/<model>`。
+
+从 0.2.x 升级的实例：旧的 `<DSH_HOME>/profiles/sdk/cordis.patch.yml` 不删不改，留作回滚；daemon 启动握手后、接受第一个会话前，如果 `sdk-preset` 里还没有任何路由，就通过 DSH 自己的 settings 服务把旧路由写过去，再用 `describe` 和 `llm/models` 校验，失败则拒绝启动并提示修复。新 profile 已有路由时跳过，重复启动不会重复写。`dshHomeMode=shared`（用户自己的 `~/.dsh`）不自动迁移，只在启动日志和 `ovsa dsh model` 里提示执行一次 `ovsa dsh model migrate`。
 
 默认模型是内置的 `deepseek-official/deepseek-flash`，需要 `DEEPSEEK_API_KEY`（进程环境、`~/.ov-superagent/secrets.env` 或 `ovsa dsh model key set`）。`OV_SUPERAGENT_DSH_EFFORT` 设置新实例的初始 effort，默认 `high`；`OV_SUPERAGENT_DSH_START_TIMEOUT_MS` 放宽启动超时（默认 30 秒）。两者都只从进程环境读取。
 
@@ -31,9 +32,13 @@ ovsa dsh model --instance <实例>
 
 `/model` 和 `/effort` 在当前会话里直接切换，不重启。改了模型路由后，router 在下一轮重连；如果还有 worker 在跑，会等它们结束再换新宿主，不会打断。改密钥不需要重启。
 
-## 共享宿主与 Worker
+## 会话、回收与 Worker
 
-每个实例最多一个 DSH 宿主进程，router 和 worker 各自通过通道连接，使用 `ovsa-router` 和 `ovsa-worker` 两个会话 preset。排队、任务状态、重试和消息投递仍由 SuperAgent 负责。取消一个任务只关闭它自己的通道，没有连接时宿主自动退出。
+每个实例最多一个 DSH 进程（`dsh --profile sdk-preset --patch <dataDir>/dsh/run/ovsa-overlay.json`），router 和 worker 都在这个进程里开会话，`ovsa-router` 和 `ovsa-worker` 两个 preset 由 overlay 声明。建会话和 resume 之前先 `ovsa/session/bind`，插件据此决定角色；会话 id 由 daemon 指定，resume 时 preset 从会话日志里恢复。
+
+DSH 的 release 只能封存：会话被 `tools.guard` 拒绝、子会话排空，但仍留在进程的表里，同进程也不能 resume。所以没有存活会话、且封存数达到阈值（默认 64）时，daemon 在空闲边界换一个新进程，正在跑的轮次不被打断。
+
+排队、任务状态、重试和消息投递仍由 SuperAgent 负责。崩溃时连接丢失会上报给 Engine，由它归类并重建会话。
 
 权限模式是 `danger-full-access`，不是 OS 沙箱：角色只限定可用工具，文件系统、外部 CLI 和模型凭据与运行账号相同。
 
