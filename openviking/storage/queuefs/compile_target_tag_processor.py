@@ -19,16 +19,22 @@ from openviking.service.task_work_index import (
     extract_task_metadata,
 )
 from openviking.storage.errors import HandoffRecoveryRequired
-from openviking.storage.pathlock_recovery import is_stale_compile_lease
+from openviking.storage.pathlock_recovery import (
+    is_compile_lock_conflict,
+    is_stale_compile_lease,
+)
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs import QueueManager, get_queue_manager
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
+from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
 ATTEMPT_TIMEOUT_SECONDS = 30.0
+# Lock contention waits indefinitely; other failures stop after this many attempts.
+MAX_RETRY_ATTEMPTS = 60
 
 
 class CompileTargetTagProcessor(DequeueHandlerBase):
@@ -87,6 +93,7 @@ class CompileTargetTagProcessor(DequeueHandlerBase):
         guard = PathLockGuard(agfs)
         try:
             with bind_task_context_from_message(data):
+                lock_wait = False
                 try:
                     async with timeout(ATTEMPT_TIMEOUT_SECONDS):
                         if handoff:
@@ -115,9 +122,31 @@ class CompileTargetTagProcessor(DequeueHandlerBase):
                         ):
                             return ProcessResult.success()
                 except Exception as exc:
-                    self._warn(payload, retry, exc)
+                    # Business/argument failures cannot converge by retrying.
+                    if isinstance(exc, InvalidArgumentError):
+                        self._log_terminal(payload, exc, "finalize")
+                        return ProcessResult.failed(
+                            f"Compile target tag failed: {type(exc).__name__}: {exc}"
+                        )
+                    # A reindex/refresh legitimately holds the tree; wait for it.
+                    lock_wait = is_compile_lock_conflict(exc)
+                    if not lock_wait and retry + 1 >= MAX_RETRY_ATTEMPTS:
+                        self._log_terminal(payload, exc, "finalize")
+                        return ProcessResult.failed(
+                            "Compile target tag retry limit reached: "
+                            f"{type(exc).__name__}"
+                        )
+                    self._warn(payload, retry, exc, "finalize")
+                if not lock_wait and retry + 1 >= MAX_RETRY_ATTEMPTS:
+                    self._log_terminal(payload, None, "index")
+                    return ProcessResult.failed(
+                        "Compile target tag retry limit reached: directory index not visible"
+                    )
+                delay_cap = 10.0 if lock_wait else 60.0
                 payload["retry_count"] = retry + 1
-                return await self._requeue(payload, min(60.0, 5.0 * 2 ** min(retry, 4)), guard)
+                return await self._requeue(
+                    payload, min(delay_cap, 5.0 * 2 ** min(retry, 4)), guard
+                )
         except CancelledError:
             if guard.lease is None and not guard.transferred:
                 await run_to_completion(lambda: self.on_cancelled(payload))
@@ -154,19 +183,31 @@ class CompileTargetTagProcessor(DequeueHandlerBase):
                     await self.on_cancelled(payload)
                 return ProcessResult.cancelled()
             except Exception as exc:
-                self._warn(payload, failures, exc)
+                self._warn(payload, failures, exc, "requeue")
                 if lease is not None and guard.lease is lease and is_stale_compile_lease(exc):
                     guard.detach()
                 failures += 1
                 delay = min(60.0, delay * 2)
 
     @staticmethod
-    def _warn(payload: dict, attempt: int, error: Exception) -> None:
-        """Log the first failure and exponentially spaced repeats without raw errors."""
-        if attempt == 0 or attempt & (attempt - 1) == 0:
-            logger.info(
-                "Compile target tag retry attempt=%d error_type=%s",
+    def _warn(payload: dict, attempt: int, error: Exception, stage: str) -> None:
+        """Log retryable failures without a stack; only terminal failures carry one."""
+        if attempt <= 3 or attempt & (attempt - 1) == 0:
+            logger.warning(
+                "Compile target tag retry attempt=%d stage=%s error_type=%s",
                 attempt + 1,
+                stage,
                 type(error).__name__,
                 extra=safe_log_fields({"task_id": payload.get("task_id")}),
             )
+
+    @staticmethod
+    def _log_terminal(payload: dict, error: Exception | None, stage: str) -> None:
+        """Log the one terminal failure with a safe stack."""
+        logger.error(
+            "Compile target tag terminal failure stage=%s error_type=%s",
+            stage,
+            type(error).__name__ if error is not None else "NotReady",
+            exc_info=(type(error), error, error.__traceback__) if error is not None else None,
+            extra=safe_log_fields({"task_id": payload.get("task_id")}),
+        )

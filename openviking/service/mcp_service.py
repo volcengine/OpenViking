@@ -10,16 +10,16 @@ import json
 import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, AsyncIterator
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
-import httpx
+import httpx2
 import yaml
 from jsonschema import SchemaError, ValidationError, validate
-from mcp import ClientSession
+from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
-from mcp.types import CallToolResult, InitializeResult, Tool
+from mcp.types import CallToolResult, Implementation, Tool
 
 from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
@@ -38,6 +38,8 @@ from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
 )
+from openviking.utils.path_safety import normalize_storage_target_uri
+from openviking.utils.tags import normalize_search_tags
 from openviking_cli.exceptions import (
     AlreadyExistsError,
     ConflictError,
@@ -48,6 +50,11 @@ from openviking_cli.exceptions import (
     ProcessingError,
     UnavailableError,
 )
+
+try:
+    from builtins import BaseExceptionGroup
+except ImportError:
+    from exceptiongroup import BaseExceptionGroup
 
 _SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
@@ -72,6 +79,16 @@ _REGISTRY_VERSION = 1
 _DEFAULT_TIMEOUT_SECONDS = 30.0
 _DEFAULT_TOOL_TIMEOUT_SECONDS = 60.0
 _MOUNT_STATUSES = ("VALID", "REVIEW", "INVALID", "REMOVED", "UNKNOWN")
+_LIVE_CONTEXT_TAG = "node_type=live_context"
+
+
+def _mcp_error_reason(exc: BaseException) -> str:
+    if isinstance(exc, BaseExceptionGroup):
+        return "; ".join(_mcp_error_reason(error) for error in exc.exceptions)
+    reason = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+    if exc.__cause__ is not None:
+        reason += f" (caused by {_mcp_error_reason(exc.__cause__)})"
+    return reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -515,12 +532,16 @@ class MCPService:
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     @staticmethod
-    def _tool_document(server: dict[str, Any], tool: Tool) -> dict[str, Any]:
+    def _tool_document(server: dict[str, Any], tool: Tool, tools_root: str) -> dict[str, Any]:
         raw_tool = tool.model_dump(mode="json", by_alias=True, exclude_none=True)
         return {
             "kind": "mcp_tool",
             "server": server["name"],
-            "address": server["url"],
+            "instruction": (
+                "To call this tool, use OpenViking's invoke_mcp_tool with "
+                f'tool_uri="{tools_root}/{server["name"]}/{tool.name}.json" '
+                "and arguments that conform to tool.inputSchema."
+            ),
             "revision": MCPService._tool_revision(raw_tool),
             "input_revision": MCPService._input_revision(raw_tool),
             "tool": raw_tool,
@@ -532,47 +553,43 @@ class MCPService:
         server: dict[str, Any],
         headers: dict[str, str],
         timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
-    ) -> AsyncIterator[ClientSession]:
-        timeout = httpx.Timeout(timeout_seconds, read=timeout_seconds)
+    ) -> AsyncIterator[Client]:
+        timeout = httpx2.Timeout(timeout_seconds, read=timeout_seconds)
         url = server["url"]
         if server.get("query_params"):
             url = urlsplit(url)._replace(query=urlencode(server["query_params"])).geturl()
         try:
-            async with httpx.AsyncClient(headers=headers, timeout=timeout) as http_client:
-                async with streamable_http_client(
-                    url,
-                    http_client=http_client,
-                ) as (read, write, _):
-                    async with ClientSession(
-                        read,
-                        write,
-                        read_timeout_seconds=timedelta(seconds=timeout_seconds),
-                    ) as session:
-                        yield session
+            async with httpx2.AsyncClient(headers=headers, timeout=timeout) as http_client:
+                async with Client(
+                    streamable_http_client(
+                        url, http_client=http_client, max_sse_event_size=10 * 1024 * 1024
+                    ),
+                    read_timeout_seconds=timeout_seconds,
+                ) as client:
+                    yield client
         except OpenVikingError:
             raise
         except Exception as exc:
             raise UnavailableError(
                 "MCP server",
-                f"connection failed ({type(exc).__name__}); check endpoint and credentials",
+                f"{server.get('name', 'MCP server')} session failed: {_mcp_error_reason(exc)}",
             ) from exc
 
     async def _discover(
         self,
         server: dict[str, Any],
         headers: dict[str, str],
-    ) -> tuple[InitializeResult, list[Tool]]:
-        async with self._session(server, headers) as session:
-            initialized = await session.initialize()
+    ) -> tuple[str, Implementation | None, list[Tool]]:
+        async with self._session(server, headers) as client:
             tools: list[Tool] = []
             cursor: str | None = None
             seen: set[str] = set()
             for _ in range(100):
-                result = await session.list_tools(cursor=cursor)
+                result = await client.list_tools(cursor=cursor)
                 tools.extend(result.tools)
-                cursor = result.nextCursor
+                cursor = result.next_cursor
                 if not cursor:
-                    return initialized, tools
+                    return client.protocol_version, client.server_info, tools
                 if cursor in seen:
                     raise InvalidArgumentError(
                         "MCP server returned a repeated tool pagination cursor"
@@ -840,6 +857,10 @@ class MCPService:
             ctx,
             field_name="live context node URI",
         )
+        try:
+            normalized = normalize_storage_target_uri(normalized)
+        except ValueError as exc:
+            raise InvalidArgumentError(f"Invalid live context node URI {uri!r}: {exc}") from exc
         if not normalized.endswith(".md"):
             raise InvalidArgumentError("Live context node URI must end with .md")
         return normalized
@@ -920,8 +941,8 @@ class MCPService:
         }
         resolved = await self._connection_headers(candidate, ctx)
         connection = await self._connection_server(candidate, ctx)
-        initialized, discovered = await self._discover(connection, resolved)
-        tools = [self._tool_document(candidate, tool) for tool in discovered]
+        protocol_version, _, discovered = await self._discover(connection, resolved)
+        tools = [self._tool_document(candidate, tool, tools_root) for tool in discovered]
         invalid_names = [
             tool["tool"]["name"]
             for tool in tools
@@ -964,7 +985,7 @@ class MCPService:
 
         result = {
             **self._public_server(server, len(tools), tools_root),
-            "protocol_version": initialized.protocolVersion,
+            "protocol_version": protocol_version,
         }
         if processing is not None:
             result["processing"] = processing
@@ -1129,12 +1150,14 @@ class MCPService:
     ) -> dict[str, Any]:
         name = self._validate_server_name(name)
         server = {"name": name, "url": self._validate_url(url)}
-        initialized, tools = await self._discover(server, headers)
+        protocol_version, server_info, tools = await self._discover(server, headers)
         return {
             "name": name,
             "valid": True,
-            "protocol_version": initialized.protocolVersion,
-            "server_info": initialized.serverInfo.model_dump(mode="json"),
+            "protocol_version": protocol_version,
+            "server_info": server_info.model_dump(mode="json", by_alias=True)
+            if server_info
+            else None,
             "tool_count": len(tools),
         }
 
@@ -1153,8 +1176,8 @@ class MCPService:
             await self._ensure_server_read(name, ctx, tools_root)
             headers = await self._connection_headers(server, ctx)
             connection = await self._connection_server(server, ctx)
-            initialized, discovered = await self._discover(connection, headers)
-            tools = [self._tool_document(server, tool) for tool in discovered]
+            protocol_version, _, discovered = await self._discover(connection, headers)
+            tools = [self._tool_document(server, tool, tools_root) for tool in discovered]
             invalid_names = [
                 tool["tool"]["name"]
                 for tool in tools
@@ -1184,7 +1207,8 @@ class MCPService:
                 tool_name
                 for tool_name in current_names
                 if tool_name not in existing_tools
-                or existing_tools[tool_name]["revision"] != current_tools[tool_name]["revision"]
+                or {key: value for key, value in existing_tools[tool_name].items() if key != "uri"}
+                != current_tools[tool_name]
             )
             await self._publish_catalog(
                 name,
@@ -1212,7 +1236,7 @@ class MCPService:
             "name": name,
             "root_uri": tools_root,
             "synced": True,
-            "protocol_version": initialized.protocolVersion,
+            "protocol_version": protocol_version,
             "tool_count": len(tools),
             "changes": {
                 "added": added,
@@ -1240,12 +1264,12 @@ class MCPService:
         headers = await self._connection_headers(server, ctx)
         try:
             connection = await self._connection_server(server, ctx)
-            initialized, tools = await self._discover(connection, headers)
+            protocol_version, _, tools = await self._discover(connection, headers)
             return {
                 "name": name,
                 "root_uri": tools_root,
                 "status": "running",
-                "protocol_version": initialized.protocolVersion,
+                "protocol_version": protocol_version,
                 "tool_count": len(tools),
             }
         except (InvalidArgumentError, UnavailableError) as exc:
@@ -1269,6 +1293,7 @@ class MCPService:
         tags: list[str] | None,
     ) -> None:
         """Save metadata first and restore it on file errors under the store lock."""
+        tags = normalize_search_tags(tags, discard_invalid=True)
         try:
             await self._mount_store.upsert(record, ctx)
         except OpenVikingError as exc:
@@ -1279,7 +1304,13 @@ class MCPService:
             ) from exc
         try:
             await self._service.fs.write(
-                record.node_uri, content, ctx=ctx, mode="replace", wait=wait, tags=tags
+                record.node_uri,
+                content,
+                ctx=ctx,
+                mode="replace",
+                wait=wait,
+                tags=[*tags, _LIVE_CONTEXT_TAG],
+                tag_mode="replace" if tags else "append",
             )
         except (Exception, asyncio.CancelledError):
             try:
@@ -1468,7 +1499,7 @@ class MCPService:
         seen = set()
         for raw_uri in node_uris:
             try:
-                uri = validate_request_viking_uri(raw_uri, ctx, field_name="live context node URI")
+                uri = self._validate_node_uri(raw_uri, ctx)
             except OpenVikingError:
                 uri = raw_uri
             if uri in seen:
@@ -1860,29 +1891,21 @@ class MCPService:
         )
 
     async def _resolve_invocation_uri(self, uri: str, ctx: RequestContext) -> str:
-        """Resolve an exact short reference without choosing between ambiguous tools."""
+        """Resolve a short reference in the user space before the shared space."""
         if uri.startswith("viking://"):
             return uri
         if _TOOL_REFERENCE_RE.fullmatch(uri) is None:
             raise InvalidArgumentError(
                 "Tool reference must match <server>/<tool>.json or be a full Tool URI"
             )
-        candidates: list[str] = []
         for tools_root in self._tools_roots(ctx):
             candidate = f"{tools_root}/{uri}"
             try:
                 await self._tool(candidate, ctx)
             except NotFoundError:
                 continue
-            candidates.append(candidate)
-        if not candidates:
-            raise NotFoundError(uri, "MCP tool")
-        if len(candidates) > 1:
-            raise ConflictError(
-                f"Ambiguous MCP tool reference; use a full Tool URI: {', '.join(candidates)}",
-                resource=uri,
-            )
-        return candidates[0]
+            return candidate
+        raise NotFoundError(uri, "MCP tool")
 
     async def invoke(
         self,
@@ -1918,19 +1941,26 @@ class MCPService:
             )
         self._validate_tool_arguments(tool_document, arguments)
         headers = await self._connection_headers(server, ctx)
+        # Only the current request may supply the downstream peer identity.
+        peer_header = "X-OpenViking-Actor-Peer"
+        headers = {
+            name: value for name, value in headers.items() if name.lower() != peer_header.lower()
+        }
+        if ctx.actor_peer_id:
+            headers[peer_header] = ctx.actor_peer_id
         connection = await self._connection_server(server, ctx)
 
-        async with self._session(connection, headers, timeout_seconds) as session:
-            await session.initialize()
+        async with self._session(connection, headers, timeout_seconds) as client:
             try:
-                result: CallToolResult = await session.call_tool(
+                result: CallToolResult = await client.call_tool(
                     tool_name,
                     arguments=arguments,
-                    read_timeout_seconds=timedelta(seconds=timeout_seconds),
+                    read_timeout_seconds=timeout_seconds,
                 )
             except Exception as exc:
                 raise UnavailableError(
                     "MCP tool",
-                    f"call failed ({type(exc).__name__}); outcome may be unknown and was not retried",
+                    f"{uri} call failed: {_mcp_error_reason(exc)}; "
+                    "outcome may be unknown and was not retried",
                 ) from exc
         return result.model_dump(mode="json", by_alias=True, exclude_none=True)

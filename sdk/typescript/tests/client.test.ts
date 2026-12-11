@@ -1192,14 +1192,14 @@ describe("OpenVikingClient", () => {
         .fn<typeof fetch>()
         .mockResolvedValueOnce(new Response("snapshot"))
         .mockResolvedValueOnce(ok({ temp_file_id: "upload" }))
-        .mockResolvedValueOnce(
-          ok({ uri: "viking://" }),
-        );
+        .mockResolvedValueOnce(ok({ uri: "viking://" }));
       const client = new OpenVikingClient({
         baseUrl: "https://example.com",
         fetch: fetcher,
       });
-      expect(await client.backupOVPack(directory, undefined, { type: "account" })).toBe(path);
+      expect(
+        await client.backupOVPack(directory, undefined, { type: "account" }),
+      ).toBe(path);
       expect(String(fetcher.mock.calls[0]![0])).toContain(
         "/api/v1/pack/backup",
       );

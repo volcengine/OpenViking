@@ -173,6 +173,43 @@ def _patch_semantic_config(monkeypatch, *, overview_sample_limit=32):
     )
 
 
+def test_rate_limit_recovery_uses_current_episode_not_historical_success(monkeypatch):
+    from openviking.utils import model_aimd
+
+    now = 1000.0
+    monkeypatch.setattr(model_aimd.time, "monotonic", lambda: now)
+    window = model_aimd.ModelAimd(1)
+    window._last_success_at = 0.0
+    window._limited(0, 0)
+    assert not window.recovery_exhausted(1, now)
+
+
+@pytest.mark.asyncio
+async def test_mixed_credential_rate_limit_retries_in_model_queue(monkeypatch):
+    from openviking.models.model_error import ModelError, ModelErrorKind
+    from openviking.utils.exceptions import AllCredentialsFailedError
+    from openviking.utils.model_aimd import OfflineModelQueue
+
+    monkeypatch.setattr("openviking.utils.model_aimd.MODEL_RATE_LIMIT_COOLDOWN_SECONDS", 0)
+    monkeypatch.setattr("openviking.utils.model_aimd.MODEL_RATE_LIMIT_PROBE_SECONDS", 0)
+    queue = OfflineModelQueue(1)
+    attempts = 0
+
+    async def invoke():
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            rate = ModelError(ModelErrorKind.RATE_LIMIT_ERROR, "429")
+            auth = ModelError(ModelErrorKind.AUTHENTICATION_ERROR, "401")
+            raise AllCredentialsFailedError(
+                [("primary", rate.kind, rate, 0), ("backup", auth.kind, auth, 1)]
+            )
+        return "ok"
+
+    assert await queue.call(invoke) == "ok"
+    assert attempts == 2
+
+
 @pytest.mark.asyncio
 async def test_semantic_executor_stats_collects_nodes(monkeypatch):
     root_uri = "viking://resources/root"

@@ -260,6 +260,13 @@ class PackTasks(DequeueHandlerBase):
                     if operation != "restore":
                         raise
                     vfs = None
+                    logger.warning(
+                        "OVPack restore without VikingFS skips .ovpack-write lock; "
+                        "serialize account restores and pause identity writers "
+                        "task_id=%s account_id=%s",
+                        task_id,
+                        ctx.account_id,
+                    )
                 if vfs is not None:
                     agfs = vfs._async_agfs
                     lock_path = vfs._uri_to_path("viking://temp/.ovpack-write", ctx=ctx)

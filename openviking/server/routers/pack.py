@@ -27,7 +27,11 @@ from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack_tasks import build_store_part_resolver
 from openviking.storage.ovpack.domains import normalize_backup_type
-from openviking.storage.ovpack.format import normalize_max_part_size
+from openviking.storage.ovpack.format import (
+    normalize_max_part_size,
+    normalize_on_conflict,
+    normalize_vector_mode,
+)
 from openviking_cli.exceptions import InvalidArgumentError
 
 router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
@@ -49,7 +53,7 @@ class BackupRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    include_vectors: bool = False
+    include_vectors: Optional[bool] = False
     wait: bool = True
     max_part_size: Optional[int] = None
     type: Literal["data", "account", "full"] = "data"
@@ -314,17 +318,26 @@ async def restore_ovpack(
     """Restore single backup .ovpack file or multi-part backup OVPack bundle."""
     service = get_service()
     is_bundle = _validate_pack_upload_input(body)
-    data_options = sorted(body.model_fields_set & {"on_conflict", "vector_mode"})
+    # Keep explicit null options non-None so inferred account packages reject them too.
+    options = {
+        name: normalize(getattr(body, name))
+        for name, normalize in (
+            ("on_conflict", normalize_on_conflict),
+            ("vector_mode", normalize_vector_mode),
+        )
+        if name in body.model_fields_set
+    }
     if body.type is not None:
         normalize_backup_type(body.type)
-    if body.type == "account" and data_options:
+    if body.type == "account" and options:
         raise InvalidArgumentError(
-            "Data options are not valid for type account: " + ", ".join(data_options)
+            "Data options are not valid for type account: " + ", ".join(sorted(options))
         )
     if not body.wait:
         args = body.model_dump(exclude={"wait", "type"}, exclude_none=True)
-        args["backup_type"] = body.type
-        args["data_options"] = data_options
+        args.update(options)
+        if body.type is not None:
+            args["backup_type"] = body.type
         result = await service.pack_tasks.submit("restore", args, ctx)
         return Response(status="ok", result=result)
 
@@ -340,10 +353,8 @@ async def restore_ovpack(
                 ctx=ctx,
                 resolve_part=part_resolver,
                 expected_part_count=len(body.part_temp_file_ids),
-                on_conflict=body.on_conflict,
-                vector_mode=body.vector_mode,
                 backup_type=body.type,
-                data_options=data_options,
+                **options,
             )
         finally:
             await manifest_resolved.cleanup()
@@ -355,10 +366,8 @@ async def restore_ovpack(
         result = await service.pack.restore_ovpack(
             resolved.local_path,
             ctx=ctx,
-            on_conflict=body.on_conflict,
-            vector_mode=body.vector_mode,
             backup_type=body.type,
-            data_options=data_options,
+            **options,
         )
     finally:
         await resolved.cleanup()

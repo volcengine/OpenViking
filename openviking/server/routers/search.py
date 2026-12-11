@@ -304,7 +304,7 @@ async def _inline_read_content(
         return result
 
     contents = await service.fs.read_visible_many(
-        [hit["uri"] for hit in hits], ctx=ctx, acl_checked=True
+        [hit["uri"] for hit in hits], ctx=ctx, bypass_acl=True
     )
     for hit in hits:
         content = contents.get(hit["uri"])

@@ -8,6 +8,7 @@ import tempfile
 import zipfile
 from contextlib import asynccontextmanager, nullcontext
 
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.ovpack.accounts import read_account_snapshot, write_account_snapshot
 from openviking.storage.ovpack.format import (
     OVPACK_IO_CHUNK_SIZE,
@@ -28,23 +29,33 @@ def normalize_backup_type(value):
     return value
 
 
-def restore_type(manifest, requested=None, data_options=()):
+def restore_type(manifest, *, backup_type=None, on_conflict=None, vector_mode=None):
     source = normalize_backup_type(manifest.get("type", "data"))
-    selected = source if requested is None else normalize_backup_type(requested)
-    if selected != source:
-        raise InvalidArgumentError(f"Cannot restore type {selected} from a {source} package")
-    if selected == "account" and data_options:
+    if backup_type is not None and normalize_backup_type(backup_type) != source:
         raise InvalidArgumentError(
-            "Data options are not valid for type account: " + ", ".join(data_options)
+            f"Requested restore type {backup_type!r} does not match manifest type {source!r}",
+            details={"requested_type": backup_type, "manifest_type": source},
         )
-    return selected
+    invalid_options = [
+        name
+        for name, value in (("on_conflict", on_conflict), ("vector_mode", vector_mode))
+        if value is not None
+    ]
+    if source == "account" and invalid_options:
+        raise InvalidArgumentError(
+            "Data options are not valid for type account: " + ", ".join(invalid_options)
+        )
+    return source
 
 
 @asynccontextmanager
 async def account_snapshot_file(snapshot):
     with tempfile.TemporaryDirectory(prefix="ovpack-account-") as directory:
-        path = await asyncio.to_thread(
-            write_account_snapshot, f"{directory}/account.jsonl", snapshot
+        # Keep the temporary directory alive until the worker finishes, even on cancellation.
+        path = await run_to_completion(
+            lambda: asyncio.to_thread(
+                write_account_snapshot, f"{directory}/account.jsonl", snapshot
+            )
         )
         yield path
 

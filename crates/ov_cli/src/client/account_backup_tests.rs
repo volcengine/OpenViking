@@ -56,6 +56,11 @@ async fn server(expected: Value) -> (HttpClient, tokio::task::JoinHandle<()>) {
 async fn backup_domains_share_one_request_and_one_file() {
     for (domain, vectors, expected) in [
         ("account", None, json!({"type": "account"})),
+        (
+            "account",
+            Some(false),
+            json!({"type": "account", "include_vectors": false}),
+        ),
         ("data", Some(true), json!({"include_vectors": true})),
         ("data", Some(false), json!({"include_vectors": false})),
         ("data", None, json!({})),
@@ -63,10 +68,18 @@ async fn backup_domains_share_one_request_and_one_file() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("backup.ovpack");
         let (client, task) = server(expected).await;
-        client
-            .backup_ovpack(Some(path.to_str().unwrap()), vectors, domain, None, false)
-            .await
-            .unwrap();
+        pack::backup(
+            &client,
+            Some(path.to_str().unwrap()),
+            vectors,
+            domain,
+            None,
+            true,
+            OutputFormat::Json,
+            false,
+        )
+        .await
+        .unwrap();
         task.await.unwrap();
         assert_eq!(std::fs::read(path).unwrap(), b"ovpack");
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
@@ -111,12 +124,10 @@ async fn account_rejects_explicit_vector_options_before_http() {
         false,
         None,
     );
-    for flag in [false, true] {
-        assert!(
-            matches!(pack::backup(&client, Some("a.ovpack"), Some(flag), "account", None, true, OutputFormat::Json, false).await,
-            Err(Error::Client(message)) if message.contains("--include-vectors"))
-        );
-    }
+    assert!(
+        matches!(pack::backup(&client, Some("a.ovpack"), Some(true), "account", None, true, OutputFormat::Json, false).await,
+        Err(Error::Client(message)) if message.contains("--include-vectors"))
+    );
     for (conflict, vectors) in [
         (Some("fail"), None),
         (Some("overwrite"), None),

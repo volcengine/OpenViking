@@ -535,12 +535,15 @@ class _AccessMixin:
         real_ctx = self._ctx_or_default(ctx)
         self._safe_uri_parts(uri)
         acl_ancestors(uri)
+        if not await self.acl_manager.is_enabled(real_ctx.account_id):
+            raise PermissionDeniedError(
+                f"ACL is disabled for account {real_ctx.account_id}", resource=uri
+            )
         if has_implicit_manage(real_ctx, uri):
             return real_ctx, None
-        if await self.acl_manager.is_enabled(real_ctx.account_id):
-            effective = await self.acl_manager.resolve(uri, real_ctx)
-            if acl_allows(effective, real_ctx, AclAction.MANAGE):
-                return real_ctx, effective
+        effective = await self.acl_manager.resolve(uri, real_ctx)
+        if acl_allows(effective, real_ctx, AclAction.MANAGE):
+            return real_ctx, effective
         raise PermissionDeniedError(
             f"ACL management denied for {uri}: manage permission required", resource=uri
         )

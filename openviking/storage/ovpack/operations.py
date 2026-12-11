@@ -1081,7 +1081,9 @@ async def _write_bundle_parts(
                 ctx,
                 set_part_scopes=(package_type == OVPACK_BACKUP_TYPE),
             )
-            archive_size, archive_sha256 = await asyncio.to_thread(sha256_file, part_path)
+            archive_size, archive_sha256 = await run_to_completion(
+                lambda: asyncio.to_thread(sha256_file, part_path)
+            )
             if account_path is not None and archive_size > part_limit:
                 # Do not publish an oversized candidate or include it in totals.
                 os.unlink(part_path)
@@ -1626,17 +1628,14 @@ async def restore_ovpack(
     vector_store=None,
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
-    backup_type: str | None = None,
     account_manager=None,
     account_ctx: RequestContext | None = None,
-    data_options=(),
+    backup_type: str | None = None,
 ) -> str:
     """Restore a single backup .ovpack package to the current account."""
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"File not found: {file_path}")
 
-    conflict_action = normalize_on_conflict(on_conflict)
-    vector_action_mode = normalize_vector_mode(vector_mode)
     root_uri = "viking://"
 
     with zipfile.ZipFile(file_path, "r") as zf:
@@ -1657,12 +1656,12 @@ async def restore_ovpack(
         backup_scopes = backup_scopes_from_manifest(manifest, manifest_entries)
         members = validated_import_members(infolist, base_name, root_uri)
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
-        selected_type = restore_type(manifest, backup_type, data_options)
+        selected_type = restore_type(
+            manifest, backup_type=backup_type, on_conflict=on_conflict, vector_mode=vector_mode
+        )
         if selected_type != "account" and viking_fs is None:
             raise NotInitializedError("VikingFS")
         if selected_type == "account":
-            if on_conflict is not None:
-                raise InvalidArgumentError("on_conflict is not supported for account restore")
             # Keep the validated reader alive until copying finishes, including
             # when cancellation arrives while its worker thread is still active.
             snapshot = await run_to_completion(
@@ -1683,6 +1682,8 @@ async def restore_ovpack(
             await account_restore.restore()
             return root_uri
 
+        conflict_action = normalize_on_conflict(on_conflict)
+        vector_action_mode = normalize_vector_mode(vector_mode)
         existing_roots = []
         for scope in backup_scopes:
             scope_uri = f"viking://{scope}"
@@ -1765,7 +1766,9 @@ async def _validate_bundle_parts(
     for part_info in bundle_manifest["parts"]:
         part_index = part_info["part_index"]
         async with resolve_part(part_index) as part_path:
-            actual_size, actual_sha256 = await asyncio.to_thread(sha256_file, part_path)
+            actual_size, actual_sha256 = await run_to_completion(
+                lambda: asyncio.to_thread(sha256_file, part_path)
+            )
             if actual_size != part_info["size"]:
                 raise InvalidArgumentError(
                     "ovpack part file size does not match bundle manifest",
@@ -2014,10 +2017,9 @@ async def restore_ovpack_bundle(
     vector_store=None,
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
-    backup_type: str | None = None,
     account_manager=None,
     account_ctx: RequestContext | None = None,
-    data_options=(),
+    backup_type: str | None = None,
 ) -> str:
     """Restore a multi-part backup OVPack v3 bundle to the current account."""
     if os.path.isdir(manifest_path):
@@ -2025,8 +2027,6 @@ async def restore_ovpack_bundle(
     if not os.path.isfile(manifest_path):
         raise FileNotFoundError(f"File not found: {manifest_path}")
 
-    conflict_action = normalize_on_conflict(on_conflict)
-    vector_action_mode = normalize_vector_mode(vector_mode)
     root_uri = "viking://"
 
     raw_manifest = await asyncio.to_thread(Path(manifest_path).read_bytes)
@@ -2046,7 +2046,9 @@ async def restore_ovpack_bundle(
             details={"root": base_name},
         )
     backup_scopes = backup_scopes_from_bundle_manifest(bundle_manifest)
-    selected_type = restore_type(bundle_manifest, backup_type, data_options)
+    selected_type = restore_type(
+        bundle_manifest, backup_type=backup_type, on_conflict=on_conflict, vector_mode=vector_mode
+    )
     if selected_type != "account" and viking_fs is None:
         raise NotInitializedError("VikingFS")
     part_resolver = resolve_part or _local_dir_part_resolver(
@@ -2059,12 +2061,12 @@ async def restore_ovpack_bundle(
         incoming,
     ):
         if selected_type == "account":
-            if on_conflict is not None:
-                raise InvalidArgumentError("on_conflict is not supported for account restore")
-            snapshot = await asyncio.to_thread(
-                read_archive_account,
-                [(paths[index], base_name, manifest) for index, manifest, _, _ in archives],
-                expected=bundle_manifest.get("account"),
+            snapshot = await run_to_completion(
+                lambda: asyncio.to_thread(
+                    read_archive_account,
+                    [(paths[index], base_name, manifest) for index, manifest, _, _ in archives],
+                    expected=bundle_manifest.get("account"),
+                )
             )
             if account_manager is None:
                 raise FailedPreconditionError("Account restore requires a configured account store")
@@ -2076,6 +2078,8 @@ async def restore_ovpack_bundle(
             )
             await account_restore.restore()
             return root_uri
+        conflict_action = normalize_on_conflict(on_conflict)
+        vector_action_mode = normalize_vector_mode(vector_mode)
         existing_roots = []
         for scope in backup_scopes:
             scope_uri = f"viking://{scope}"

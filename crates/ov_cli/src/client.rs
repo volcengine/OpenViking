@@ -3012,7 +3012,13 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(matches!(error, crate::error::Error::Api { status: Some(403), .. }));
+        assert!(matches!(
+            error,
+            crate::error::Error::Api {
+                status: Some(403),
+                ..
+            }
+        ));
         assert_eq!(std::fs::read_to_string(&destination).unwrap(), body);
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }

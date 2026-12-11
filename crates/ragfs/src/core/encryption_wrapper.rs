@@ -9,10 +9,11 @@
 //! to `self.inner` so plugin-native behavior/optimizations are preserved.
 
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use futures::{stream, FutureExt, StreamExt};
 use sha2::{Digest, Sha256};
 use tracing::{debug, warn};
 
@@ -21,13 +22,15 @@ use crate::crypto;
 use crate::lock::{AutoPathLockAction, PathLockKind, PathLockManager, PathLockRequest};
 use crate::shape::SHAPE_MANIFEST_PATH;
 
-use super::context::FsContextView;
+use super::context::{FsContextView, FS_CTX};
 use super::errors::{Error, Result};
 use super::filesystem::{
-    apply_read_dir_options, compile_grep_regex, normalize_prefix_path, paginate_entries, FileSystem,
+    apply_read_dir_options, compile_grep_regex, is_excluded_path, normalize_prefix_path,
+    paginate_entries, relative_depth, relative_match_file, FileSystem,
 };
+use super::grep::GrepThreadReservation;
 use super::types::{
-    FileInfo, GlobPage, GrepOptions, GrepResult, ListSortBy, SortOrder, TreeEntry, WriteFlag,
+    FileInfo, GlobPage, GrepMatch, GrepOptions, GrepResult, ListSortBy, SortOrder, TreeEntry, WriteFlag,
 };
 
 const SYSTEM_ACCOUNT_ID: &str = "_system";
@@ -43,7 +46,7 @@ pub struct EncryptionWrappedFS {
     /// Provider marker written into the envelope header (immutable).
     provider_type: u8,
     /// Lazily-derived Account Key cache, keyed by account_id.
-    account_keys: RwLock<HashMap<String, [u8; 32]>>,
+    account_keys: Arc<RwLock<HashMap<String, [u8; 32]>>>,
     /// Lazily-warmed temp root cache, keyed by temp_root path.
     temp_root_ready: RwLock<HashMap<String, Instant>>,
     /// PathLock manager for dual-path exact lock on encrypted writes.
@@ -70,7 +73,7 @@ impl EncryptionWrappedFS {
             inner,
             root_key,
             provider_type,
-            account_keys: RwLock::new(HashMap::new()),
+            account_keys: Arc::new(RwLock::new(HashMap::new())),
             temp_root_ready: RwLock::new(HashMap::new()),
             pathlock_manager,
             backend_prefix,
@@ -89,13 +92,15 @@ impl EncryptionWrappedFS {
         )
     }
 
-    /// Derive (and cache) the Account Key for `account_id` via HKDF (L2).
-    fn get_account_key(&self, account_id: &str) -> [u8; 32] {
-        if let Some(k) = self.account_keys.read().unwrap().get(account_id) {
+    /// Return the cached or derived key for `account_id` using `root_key` and `account_keys`.
+    fn get_account_key(
+        account_id: &str, root_key: &[u8; 32], account_keys: &RwLock<HashMap<String, [u8; 32]>>,
+    ) -> [u8; 32] {
+        if let Some(k) = account_keys.read().unwrap().get(account_id) {
             return *k;
         }
-        let k = crypto::hkdf_sha256(&self.root_key, account_id.as_bytes());
-        self.account_keys
+        let k = crypto::hkdf_sha256(root_key, account_id.as_bytes());
+        account_keys
             .write()
             .unwrap()
             .insert(account_id.to_string(), k);
@@ -111,9 +116,8 @@ impl EncryptionWrappedFS {
             .ok_or_else(|| Error::internal("account_id missing in FsContext"))
     }
 
-    /// Decrypt a full envelope blob into plaintext using the given account key.
-    fn decrypt_envelope(&self, account_id: &str, data: &[u8]) -> Result<Vec<u8>> {
-        let account_key = self.get_account_key(account_id);
+    /// Decrypt envelope `data` with `account_key`, returning plaintext or an envelope error.
+    fn decrypt_envelope(account_key: &[u8; 32], data: &[u8]) -> Result<Vec<u8>> {
         let (_p, enc_key, key_iv, data_iv, ct) = crypto::parse_envelope(data)?;
         let key_iv: &[u8; 12] = key_iv
             .try_into()
@@ -121,12 +125,36 @@ impl EncryptionWrappedFS {
         let data_iv: &[u8; 12] = data_iv
             .try_into()
             .map_err(|_| Error::internal("invalid data_iv length in envelope"))?;
-        let file_key_bytes = crypto::aes_gcm_decrypt(&account_key, key_iv, enc_key)?;
+        let file_key_bytes = crypto::aes_gcm_decrypt(account_key, key_iv, enc_key)?;
         let file_key: [u8; 32] = file_key_bytes
             .as_slice()
             .try_into()
             .map_err(|_| Error::internal("invalid file key length"))?;
         crypto::aes_gcm_decrypt(&file_key, data_iv, ct)
+    }
+
+    /// Decode `data` for `path` and `account_id` with `account_key`, returning readable bytes.
+    fn decrypt_content(
+        path: &str, account_id: &str, account_key: &[u8; 32], data: Vec<u8>,
+    ) -> Result<Vec<u8>> {
+        match Self::decrypt_envelope(account_key, &data) {
+            Ok(plaintext) => Ok(plaintext),
+            Err(err) => {
+                if !crypto::is_encrypted(&data) {
+                    // ponytail: retain plaintext fallback until existing files are migrated.
+                    return Ok(data);
+                }
+                warn!(
+                    path = %path,
+                    account_id = %account_id,
+                    ciphertext_len = data.len(),
+                    encrypted_magic = true,
+                    error = %err,
+                    "failed to decrypt encrypted RAGFS file"
+                );
+                Err(err)
+            }
+        }
     }
 
     /// Return true for virtual plugin control paths whose read/write payload is protocol data, not
@@ -301,6 +329,7 @@ fn slice_bytes(data: Vec<u8>, offset: u64, size: u64) -> Vec<u8> {
 impl FileSystem for EncryptionWrappedFS {
     // ── content methods: encryption logic ──
 
+    /// Read `path` at `offset` for `size` bytes, returning decrypted content.
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         if Self::should_passthrough_content(path) {
             return self.inner.read(path, offset, size).await;
@@ -311,25 +340,9 @@ impl FileSystem for EncryptionWrappedFS {
         // the startup probe, so this layer always expects ciphertext.
         let data = self.inner.read(path, 0, 0).await?;
         let account_id = self.require_account_id()?;
-        let plaintext = match self.decrypt_envelope(&account_id, &data) {
-            Ok(plaintext) => plaintext,
-            Err(err) => {
-                if !crypto::is_encrypted(&data) {
-                    // ponytail: transitional plaintext fallback for backends that enabled
-                    // encryption after plaintext files already existed; remove after migration.
-                    return Ok(slice_bytes(data, offset, size));
-                }
-                warn!(
-                    path = %path,
-                    account_id = %account_id,
-                    ciphertext_len = data.len(),
-                    encrypted_magic = true,
-                    error = %err,
-                    "failed to decrypt encrypted RAGFS file"
-                );
-                return Err(err);
-            }
-        };
+        let plaintext = Self::decrypt_content(
+            path, &account_id, &Self::get_account_key(&account_id, &self.root_key, &self.account_keys), data,
+        )?;
         Ok(slice_bytes(plaintext, offset, size))
     }
 
@@ -351,7 +364,7 @@ impl FileSystem for EncryptionWrappedFS {
             ));
         }
         let account_id = self.require_account_id()?;
-        let account_key = self.get_account_key(&account_id);
+        let account_key = Self::get_account_key(&account_id, &self.root_key, &self.account_keys);
 
         let file_key: [u8; 32] = rand::random();
         let data_iv: [u8; 12] = rand::random();
@@ -434,6 +447,7 @@ impl FileSystem for EncryptionWrappedFS {
         }
     }
 
+    /// Search `path` for `pattern` with `options`, returning ordered plaintext matches.
     async fn grep(
         &self,
         path: &str,
@@ -444,9 +458,6 @@ impl FileSystem for EncryptionWrappedFS {
             return self.inner.grep(path, pattern, options).await;
         }
 
-        // This layer only exists when encryption is on, so always traverse via the trait default
-        // grep_internal -> grep_file -> self.read (which decrypts). Never delegate to inner.grep:
-        // the plugin override would run the regex against raw ciphertext and miss every file.
         let re = compile_grep_regex(pattern, options.case_insensitive)?;
         let base = normalize_prefix_path(path);
         let excl = options.exclude_path.map(normalize_prefix_path);
@@ -455,8 +466,131 @@ impl FileSystem for EncryptionWrappedFS {
             ..options
         };
         let mut result = GrepResult::new();
-        self.grep_internal(&base, &base, &re, options, &mut result)
-            .await?;
+        let limit = options.node_limit.unwrap_or(usize::MAX);
+        if limit == 0 {
+            return Ok(result);
+        }
+        let base = base.as_str();
+        // Discover files lazily in the same DFS order as the trait default.
+        let files = stream::try_unfold(vec![(base.to_string(), None)], |mut stack| async move {
+            while let Some((path, is_dir)) = stack.pop() {
+                if options.exclude_path.is_some_and(|exclude| is_excluded_path(&path, exclude)) {
+                    continue;
+                }
+                let is_dir = match is_dir {
+                    Some(is_dir) => is_dir,
+                    None => self.stat(&path).await?.is_dir,
+                };
+                let depth = relative_depth(&relative_match_file(base, &path));
+                if is_dir {
+                    if (!options.recursive && path != base)
+                        || options.level_limit.is_some_and(|limit| depth >= limit)
+                    {
+                        continue;
+                    }
+                    let entries = self.read_dir(&path, None, None, None, None).await?;
+                    stack.extend(entries.into_iter().rev().map(|entry| {
+                        (format!("{}/{}", path.trim_end_matches('/'), entry.name), Some(entry.is_dir))
+                    }));
+                } else if !options.level_limit.is_some_and(|limit| depth > limit) {
+                    return Ok(Some((path, stack)));
+                }
+            }
+            Ok::<_, Error>(None)
+        }).boxed();
+        let before = options.before_context;
+        let after = options.after_context;
+        let account = Arc::new(OnceLock::new());
+        let ctx = FS_CTX.try_with(Arc::clone).ok();
+        let root_key = self.root_key;
+        let account_keys = Arc::clone(&self.account_keys);
+        let concurrency = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let concurrency = options.max_threads.unwrap_or(concurrency).clamp(1, concurrency);
+        let reservation = Arc::new(GrepThreadReservation::acquire(concurrency));
+        let parallelism = reservation.threads();
+        let matches = files.map(|path| {
+            let re = re.clone();
+            let account = Arc::clone(&account);
+            let inner = Arc::clone(&self.inner);
+            let ctx = ctx.clone();
+            let account_keys = Arc::clone(&account_keys);
+            let reservation = Arc::clone(&reservation);
+            async move {
+                let path = path?;
+                let file = relative_match_file(base, &path);
+                let read_path = path.clone();
+                let read_ctx = ctx.clone();
+                let mut read = Box::pin(async move {
+                    let read = inner.read(&read_path, 0, 0);
+                    match read_ctx {
+                        Some(ctx) => FS_CTX.scope(ctx, read).await,
+                        None => read.await,
+                    }
+                });
+                let work = move |data: Result<Vec<u8>>| {
+                    let _reservation = reservation;
+                    let data = data?;
+                    let account = if Self::should_passthrough_content(&path) {
+                        None
+                    } else {
+                        let cached = match account.get() {
+                            Some(cached) => cached,
+                            None => {
+                                let id = ctx.as_ref().map(|ctx| ctx.account_id())
+                                    .filter(|id| !id.is_empty())
+                                    .ok_or_else(|| Error::internal("account_id missing in FsContext"))?;
+                                account.get_or_init(|| {
+                                    let key = Self::get_account_key(id, &root_key, &account_keys);
+                                    Arc::new((id.to_string(), key))
+                                })
+                            }
+                        };
+                        Some(Arc::clone(cached))
+                    };
+                    let content = match account {
+                        Some(account) => Self::decrypt_content(&path, &account.0, &account.1, data)?,
+                        None => data,
+                    };
+                    let text = String::from_utf8_lossy(&content);
+                    let lines: Vec<_> = text.lines().collect();
+                    let mut result = GrepResult::new();
+                    for (index, line) in lines.iter().enumerate() {
+                        if result.count >= limit {
+                            break;
+                        }
+                        if re.is_match(line) {
+                            result.matches.push(GrepMatch::from_lines(
+                                file.clone(), &lines, index, before, after,
+                            ));
+                            result.count += 1;
+                        }
+                    }
+                    Ok::<_, Error>(result)
+                };
+                let worker_error = |err| Error::internal(format!("encrypted grep worker failed: {err}"));
+                match tokio::task::spawn_blocking(move || {
+                    // LocalFS reads finish on this worker; async backends must yield the pool.
+                    match read.as_mut().now_or_never() {
+                        Some(data) => Ok(work(data)),
+                        None => Err((read, work)),
+                    }
+                }).await.map_err(worker_error)? {
+                    Ok(result) => result,
+                    Err((read, work)) => {
+                        let data = read.await;
+                        tokio::task::spawn_blocking(move || work(data)).await.map_err(worker_error)?
+                    }
+                }
+            }
+        }).buffered(parallelism);
+        futures::pin_mut!(matches);
+        while let Some(file_result) = matches.next().await {
+            result.matches.extend(file_result?.matches.into_iter().take(limit - result.count));
+            result.count = result.matches.len();
+            if result.count >= limit {
+                break;
+            }
+        }
         Ok(result)
     }
 
@@ -733,6 +867,8 @@ mod tests {
     async fn grep_matches_encrypted_files() {
         let inner = memfs_stack().await;
         let manager = memfs_pathlock_manager(inner.clone()).await;
+        let inner = Arc::new(super::super::stats_wrapper::StatsWrappedFS::with_arc(inner));
+        let stats = inner.stats_collector();
         let enc = EncryptionWrappedFS::new(
             inner,
             [2u8; 32],
@@ -750,6 +886,7 @@ mod tests {
                 )
                 .await
                 .unwrap();
+                stats.reset().await;
                 let res = enc
                     .grep(
                         "/mem",
@@ -763,6 +900,7 @@ mod tests {
                     .unwrap();
                 assert_eq!(res.count, 1);
                 assert_eq!(res.matches[0].content, "NEEDLE here");
+                assert_eq!(stats.snapshot().await.get(super::super::stats::FsOperation::Stat).count, 1);
             })
             .await;
     }

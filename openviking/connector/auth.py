@@ -53,7 +53,6 @@ def validate_feishu_auth_args(args: Dict[str, Any]) -> None:
             "feishu_access_token",
             "feishu_refresh_token",
             "feishu_app_id",
-            "feishu_app_secret",
             "lark_file",
         )
     ):

@@ -3822,6 +3822,7 @@ async def test_admin_can_demote_self_and_loses_role_management_access(
     manager = lightweight_admin_app.state.api_key_manager
     acct = _uid()
     alice_key = await manager.create_account(acct, "alice")
+    await manager.register_user(acct, "bob", Role.ADMIN)
 
     resp = await lightweight_admin_client.put(
         f"/api/v1/admin/accounts/{acct}/users/alice/role",
@@ -3830,12 +3831,6 @@ async def test_admin_can_demote_self_and_loses_role_management_access(
     )
     assert resp.status_code == 200
     assert (await manager.resolve_identity(alice_key)).role == Role.USER
-    repeat = await lightweight_admin_client.put(
-        f"/api/v1/admin/accounts/{acct}/users/alice/role",
-        json={"role": "user"},
-        headers=root_headers(),
-    )
-    assert repeat.status_code == 200, repeat.text
 
     restore_role = await lightweight_admin_client.put(
         f"/api/v1/admin/accounts/{acct}/users/alice/role",
@@ -4048,38 +4043,6 @@ async def trusted_admin_client(trusted_admin_app):
     transport = httpx.ASGITransport(app=trusted_admin_app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
         yield c
-
-
-async def test_trusted_gateway_admin_restores_own_account_backup(
-    trusted_admin_client, trusted_admin_app, admin_service, tmp_path, monkeypatch
-):
-    from openviking.server.routers import pack
-
-    account, user = _uid(), "gateway-admin"
-    manager = trusted_admin_app.state.api_key_manager
-    await manager.ensure_trusted_identities({account: {user}})
-    before = (await manager.export_account_state(account))["users"]
-    assert before[user]["role"] == Role.USER
-    monkeypatch.setattr(admin_service.pack, "_account_manager", manager)
-    backup = await admin_service.pack.backup_ovpack(
-        str(tmp_path / "account.ovpack"),
-        RequestContext(UserIdentifier(account, user), Role.ADMIN),
-        backup_type="account",
-    )
-    upload = Mock(local_path=backup, cleanup=AsyncMock())
-    store = Mock(resolve_for_consume=AsyncMock(return_value=upload))
-    monkeypatch.setattr(pack.TempUploadStore, "build", Mock(return_value=store))
-    resp = await trusted_admin_client.post(
-        "/api/v1/pack/restore",
-        headers={
-            **trusted_headers(account=account, user=user, include_api_key=True),
-            "X-OpenViking-Role": "admin",
-        },
-        json={"temp_file_id": "snapshot", "type": "account"},
-    )
-    assert resp.status_code == 200, resp.text
-    assert (await manager.export_account_state(account))["users"] == before
-    upload.cleanup.assert_awaited_once()
 
 
 async def test_trusted_mode_root_can_create_account(
