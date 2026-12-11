@@ -65,6 +65,7 @@ class Pipeline:
         self.artifacts: list[Document] = []
         self.noop = False
         self.resume = None
+        self._history_reads: dict[str, tuple[asyncio.Task[str], int]] = {}
 
     @property
     def output_format(self):
@@ -174,6 +175,27 @@ class Pipeline:
         )
         return result
 
+    async def _history_hash(self, uri: str) -> str:
+        """Share overlapping dependency reads while leaving later revision checks fresh."""
+
+        async def read():
+            return content_hash(await self.client.download_bytes(uri))
+
+        entry = self._history_reads.get(uri)
+        task, waiters = entry if entry else (asyncio.create_task(read()), 0)
+        self._history_reads[uri] = (task, waiters + 1)
+        try:
+            return await asyncio.shield(task)
+        finally:
+            _, waiters = self._history_reads[uri]
+            if waiters == 1:
+                del self._history_reads[uri]
+                if not task.done():
+                    task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            else:
+                self._history_reads[uri] = (task, waiters - 1)
+
     async def generate(self, worker, instructions, data, source_refs, *, stage):
         """Run one file worker and collect only its completed Markdown output directory."""
         fields = {
@@ -185,7 +207,7 @@ class Pipeline:
             history = {}
             try:
                 for uri in data["historical_files"]:
-                    history[uri] = content_hash(await self.client.download_bytes(uri))
+                    history[uri] = await self._history_hash(uri)
             except (OpenVikingError, httpx.TransportError, OSError):
                 fields["dependencies"] = "unverified"
             else:
