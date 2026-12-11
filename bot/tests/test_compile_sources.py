@@ -307,7 +307,8 @@ async def test_pipeline_inventory_combines_full_files_and_every_diff_page(runtim
     )
     service = BotCompileService.__new__(BotCompileService)
     request = pipeline.request.model_copy(update={"changes": changes})
-    files = await service._list_pipeline_source_files(pipeline.client, request)
+    files, notices = await service._list_pipeline_source_files(pipeline.client, request)
+    assert notices == [{"uri": f"{root}/deleted.md", "change_type": "deleted"}]
     assert files == sorted([*uris, *full_files])
     assert pipeline.client.diff_paths.await_args_list == [
         call([root], base="base", head="head", offset=offset) for offset in (0, 100)
@@ -323,16 +324,23 @@ async def test_directory_plan_pipeline_seeds_every_file_before_planning(runtime)
         "TEST_STOP", "Planning reached", stage="pipeline"
     )
 
+    deleted = "viking://resources/cedar/deleted.md"
+    notices = []
+
     async def batches():
+        notices.append({"uri": deleted, "change_type": "deleted"})
         yield [part for uri in uris for part in split_source(uri, "fact", 40_000)]
 
     with pytest.raises(CompileFailure, match="Planning reached"):
-        await pipeline.run(batches())
-    assert {e["uri"] for e in pipeline.evidence.values()} == set(uris)
+        await pipeline.run(batches(), notices=notices)
+    assert {e["uri"] for e in pipeline.evidence.values()} == {*uris, deleted}
+    deleted_ref = next(ref for ref, row in pipeline.evidence.items() if row["uri"] == deleted)
+    assert pipeline.evidence[deleted_ref]["change_type"] == "deleted"
+    assert "Source deletion notice" in (await pipeline.files.get(f"sources/{deleted_ref}"))["text"]
     calls = pipeline.loop.provider._provider.chat.await_args_list
     assert len(calls) == 1
     planned = json.loads(calls[-1].kwargs["messages"][1]["content"])
-    assert planned["source_summary"]["file_count"] == 100
+    assert planned["source_summary"]["file_count"] == 101
 
 
 @pytest.mark.asyncio
