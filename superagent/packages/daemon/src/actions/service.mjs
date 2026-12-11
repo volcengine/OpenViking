@@ -1257,8 +1257,8 @@ export class ActionService {
     return { connector, owner };
   }
 
-  // An interim finding while the work on a request goes on:
-  // text, landing in the decision's own conversation (`convKey`: the chat, or
+  // An interim delivery while work on the request goes on or more parts follow:
+  // text or a sticker, landing in the decision's own conversation (`convKey`: the chat, or
   // the thread there; null when where it lands is unknown), where the target's
   // action `spec` allows one (a Lark document comment does not). It is not the
   // final delivery, so it records no decision and leaves the temporary OnIt
@@ -1269,7 +1269,9 @@ export class ActionService {
       throw blocked('unsupported', 'No interim message here: this conversation takes only the result. Do not send this message at all, '
         + `with or without interim; finish the work, then give the result in one final reply. ${NO_ACTION}`);
     }
-    if (input.markdown === undefined) throw blocked('invalid_input', `An interim message is text only: use markdown. ${NO_ACTION}`);
+    if (input.markdown === undefined && input.sticker === undefined) {
+      throw blocked('invalid_input', `An interim message requires markdown or a supported sticker. ${NO_ACTION}`);
+    }
     if (connector !== fence.connector_instance || !convKey || convKey !== fence.conv_key) {
       throw blocked('invalid_input', `An interim message goes only where decision_id is: the same chat, and inside its thread when it has one (reply to its message_id=). ${NO_ACTION}`);
     }

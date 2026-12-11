@@ -2288,7 +2288,7 @@ describe('staged replies', () => {
     assert.deepEqual(delivered, [row.conversationKey]);
   });
 
-  it('an interim message is text, lands where its decision is, inside its thread, and is never a mail draft', async (t) => {
+  it('an interim message validates the body type, lands where its decision is, inside its thread, and is never a mail draft', async (t) => {
     const { store, call, connectors, inbound, workspace } = setup(t, { ids: ['lark', 'email'] });
     inbound({ messageId: 'om_here123456789', chatId: 'oc_here123456789' });
     inbound({ messageId: 'om_there12345678', chatId: 'oc_there12345678' });
@@ -2298,11 +2298,11 @@ describe('staged replies', () => {
     const main = { decision_id: 'message:om_here123456789', interim: true };
     const thread = { decision_id: 'message:om_threadA123456', interim: true };
     fs.writeFileSync(path.join(workspace, 'report.txt'), 'x');
-    const textOnly = /text only: use markdown/;
+    const unsupportedBody = /requires markdown or a supported sticker/;
     const elsewhere = /goes only where decision_id is/;
     const refusals = [
-      ['send_message', { chat_id: 'oc_here123456789', file_path: 'report.txt', ...main }, textOnly],
-      ['send_message', { chat_id: 'oc_here123456789', choices: { prompt: 'A or B?', options: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }] }, ...main }, textOnly],
+      ['send_message', { chat_id: 'oc_here123456789', file_path: 'report.txt', ...main }, unsupportedBody],
+      ['send_message', { chat_id: 'oc_here123456789', choices: { prompt: 'A or B?', options: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }] }, ...main }, unsupportedBody],
       ['send_message', { chat_id: 'oc_there12345678', markdown: 'another chat', ...main }, elsewhere],
       ['reply_message', { message_id: 'om_there12345678', markdown: 'another chat', ...main }, elsewhere],
       // Where a reply to a message nobody has seen lands is unknown.
@@ -2323,6 +2323,30 @@ describe('staged replies', () => {
     await call('reply_message', { message_id: 'om_threadA123456', markdown: 'in its thread', reply_in_thread: true, ...thread });
     assert.equal(connectors.calls.length, 3);
   });
+
+  for (const [tool, action, destination, threadId] of [
+    ['send_message', 'message.send', { chat_id: 'oc_sticker123456' }, null],
+    ['reply_message', 'message.reply', { message_id: 'om_sticker123456', reply_in_thread: true }, 'omt_sticker123456'],
+  ]) {
+    it(`${tool} delivers interim stickers and settles only on the final sticker`, async (t) => {
+      const { store, call, connectors, inbound } = setup(t);
+      const row = inbound({ chatId: 'oc_sticker123456', messageId: 'om_sticker123456', threadId });
+      const input = { ...destination, decision_id: row.eventId };
+
+      await call(tool, { ...input, sticker: 'v3_firstSticker123', interim: true });
+      await call(tool, { ...input, sticker: 'v3_secondSticker123', interim: true });
+      assert.equal(store.decisionOutcome(row.seq), null);
+      assert.deepEqual(interimRows(store), ['[sticker]', '[sticker]']);
+
+      await call(tool, { ...input, sticker: 'v3_finalSticker123' });
+      assert.equal(store.decisionOutcome(row.seq), 'delivered');
+      assert.deepEqual(connectors.calls.map(({ action: operation, input: sent }) => [operation, sent.content]), [
+        [action, { type: 'sticker', key: 'v3_firstSticker123' }],
+        [action, { type: 'sticker', key: 'v3_secondSticker123' }],
+        [action, { type: 'sticker', key: 'v3_finalSticker123' }],
+      ]);
+    });
+  }
 
   it('a turn that ends takes every OnIt down, and forgets each before it returns', async (t) => {
     const { service, call, connectors, inbound } = setup(t, { run: reactions() });

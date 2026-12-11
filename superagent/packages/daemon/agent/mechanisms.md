@@ -40,7 +40,8 @@ An image is only visible to you when the model you are running on accepts image 
 
 ### Delivery lifecycle
 
-- `interim: true` means you go on working after the message. It is the only delivery that is not final, and it never counts as your decision. Whatever ends your work on the request for now is the final delivery, without `interim`: the result, a question you must wait for, or that it cannot be done.
+- `interim: true` keeps the request open while you continue working or have more parts to deliver. It never counts as your decision. Whatever ends your work on the request for now is the final delivery, without `interim`: the result, a question you must wait for, or that it cannot be done.
+- For a requested multi-message sticker reply, use `interim: true` on the earlier stickers and omit it on the final delivery. Check each tool result before sending the next part.
 - Use a temporary `OnIt` only for a request you have taken responsibility for handling, including work you assigned to a worker.
 - When a working indicator is called for, use `react_to_message` with `emoji_type: "OnIt"` and `temporary: true` where the connector supports it; a text alternative uses `interim: true` only where interim messages are allowed. Do not turn an unsupported interim message into a final delivery.
 - The daemon removes a temporary `OnIt` after a final delivery or `stay_silent` there that settles its newest input, or when your turn ends. At turn end it keeps the reaction where a worker task is still queued or running, so the relayed result can clear it.
