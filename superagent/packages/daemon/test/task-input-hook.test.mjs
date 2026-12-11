@@ -10,7 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { localSocketPath } from '../src/platform/index.mjs';
 import { TASK_INPUT_HOOK, taskInputHookOutput } from '../src/task-input-hook.mjs';
 
-const INPUTS = 'New inputs for your task, oldest first:\n[chat=oc_a msg=om_2 event=e2] 只看上周';
+const INPUTS = 'New inputs for your task, oldest first:\n[chat=oc_a message_id=om_2 event=e2] 只看上周';
 
 describe('task input hook (Claude Code / Codex workers)', () => {
   it('adds new task inputs after a tool call, and keeps a run that is about to end going', async () => {

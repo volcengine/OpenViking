@@ -1,18 +1,18 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
   DSH_BRIDGE_PATH, assertDshNodeVersion, assertSupportedDshVersion, dshCommand, sanitizeDshEnv, writeDshPatch,
 } from '../src/dsh-runtime.mjs';
+import { dshInvocation } from '../../../managed-dsh.cjs';
 import { DshBridgeFramer } from '../src/dsh-bridge/protocol.mjs';
 // The detach policy belongs to the platform adapter, exactly as in the product
 // code: `terminateProcessTree` signals the group on POSIX and the child on
 // Windows, so the fixture starts the child the way that signal expects.
-import { spawnDetached } from '../src/platform/index.mjs';
+import { spawn, spawnDetached } from '../src/platform/index.mjs';
 import { terminateProcessTree } from '../src/process-utils.mjs';
 
 // Helpers for tests that drive a real `dsh` process over the bridge.
@@ -50,7 +50,10 @@ function versionProbe(bin, timeoutMs) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(bin, ['--version'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      // A managed install is a JavaScript entry, so the version probe runs it
+      // with OVSA's Node exactly as the product does.
+      const invocation = dshInvocation(bin, ['--version']);
+      child = spawn(invocation.command, invocation.args, { stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (error) {
       resolve({ error });
       return;

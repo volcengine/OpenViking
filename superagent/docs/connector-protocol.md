@@ -38,9 +38,10 @@ The Core starts a Connector and calls these operations in order:
    mailbox reports none. It may also name the bot itself: `self: { id }`,
    where `id` is how the bot appears in an inbound event's `message.mentions`
    (Lark: the app's bot `open_id` from `/open-apis/bot/v3/info`; OneBot: the
-   account's QQ number). The Core then marks each chat input whose
-   mentions include anyone with `mention=me|other|mixed` by id, never by display
-   name. `self.id` identifies the inbound mention target. Connectors choose the
+   account's QQ number; Slack: the bot user id). The Core then marks each chat
+   input whose mentions include anyone with `mention=me|other|mixed` by id,
+   never by display name, and a group line with `mention=me` wakes the agent at
+   once (see [What wakes the agent in groups](usage-reference.md#what-wakes-the-agent-in-groups)). `self.id` identifies the inbound mention target. Connectors choose the
    outbound sender independently. Without `self` the mention field is left out.
    A failed lookup reports no
    `self` rather than failing `check`.
@@ -157,8 +158,13 @@ every delivery. Provider-native stable event ids are preferred when available.
 `occurred_at` is UTC epoch milliseconds. `subject.type` and `subject.id` are
 required; `actor`, `content.title`, `content.text`, and `content.attachments` are
 optional. `actor.name` is an optional display name as the Connector saw it: an
-untrusted label the Core shows as `from=` for connectors other than Lark (whose
-names come from the chat roster). An actor of type `bot` or `app` is another
+untrusted label the Core shows as `from=`. For Lark the chat member roster's
+name comes first, then the event's: Lark lists at most 100 users of a chat to a
+bot, so the Lark Connector reads each message's sender name back from the
+message (once per person; a line waits at most 3 s for it, and only its own
+chat waits behind it). An actor a Lark event does not name (a reaction, a card
+click, a recall, a name read that failed) gets the name the person last had in
+that Connector's events. An actor of type `bot` or `app` is another
 bot or app, shown to the model as `sender=bot`. Each attachment is a reference with `id` and `type`, not inline bytes.
 An event such as `reminder.due` can have no actor or text and still wake the agent.
 
@@ -183,6 +189,22 @@ Chat events additionally carry optional structured fields:
 `conversation.external: true` marks a conversation that includes people from
 outside the owner's organization (a Slack Connect channel); the model sees it as
 `external=true`.
+
+Two optional booleans in `data` tell the Core what only the Connector can see
+about a group line. The Core rejects an event whose value is not a boolean.
+
+- `data.addressed: true`: the line is addressed to the agent in a way that
+  `mentions` and `parent_id` do not show (DingTalk DWS: a quote of the
+  configured sender, whose sends return no message id the Core could match).
+  It wakes the agent at once.
+- `data.context_only: true`: the line must never wake the agent, at any level
+  (the account's own speech from another client on OneBot and DingTalk DWS, a
+  line for another program on the OneBot account). It is stored, synced to
+  OpenViking and shown as context like any other line.
+
+A Connector only admits or drops lines and sets these facts; it does not
+classify or batch them. Which group lines wake the agent, and when, is decided
+in the Core, the same for every Connector.
 
 A missing reply route means no automatic reply target exists; it does not mean
 that processing failed. A subject or actor id is never inferred to be a send
@@ -224,12 +246,12 @@ Generic runtime inputs retain the event semantics:
 [source=github instance=github-personal kind=issue.opened event=delivery-123 subject=issue:owner/repo#123 time=2026-10-09T10:00Z] title and body
 ```
 
-Chat input keeps `chat=`, `msg=`, thread, mentions and reply context, and also
+Chat input keeps `chat=`, `message_id=`, thread, mentions and reply context, and also
 carries `event=`. A non-chat event that can itself be answered (a mail) carries
-its reply target as `msg=` as well:
+its reply target as `message_id=` as well:
 
 ```text
-[source=email instance=email-gmail kind=email.received msg=mail:3f2a9c1b:1:18475 event=imap:3f2a9c1b:1:18475 subject=thread:gmail:1878… time=2026-10-13T08:17Z actor=email:alice@example.com] subject ⏎ From: … ⏎ [mail stored: viking://~/resources/emails/3f2a9c1b-1-18475/body.md; the first 500 of its 4210 characters are below] ⏎ [attachment 01 report.pdf (application/pdf, 1.2 MB): viking://…/attachments/01-report.pdf] ⏎ start of the body…
+[source=email instance=email-gmail kind=email.received message_id=mail:3f2a9c1b:1:18475 event=imap:3f2a9c1b:1:18475 subject=thread:gmail:1878… time=2026-10-13T08:17Z actor=email:alice@example.com] subject ⏎ From: … ⏎ [mail stored: viking://~/resources/emails/3f2a9c1b-1-18475/body.md; the first 500 of its 4210 characters are below] ⏎ [attachment 01 report.pdf (application/pdf, 1.2 MB): viking://…/attachments/01-report.pdf] ⏎ start of the body…
 ```
 The email Connector stores each mail in the owner's private OpenViking area
 before it reports it, so a mail line carries links and the start of the text;
@@ -252,7 +274,11 @@ same formatter, so native session recovery preserves event identity and subject.
 
 The Harness applies shared validation, filtering, persistence, and admission to
 all events. Only replyable direct text/post chat messages can execute slash
-commands. Only message events in a group are burst-batched; subject events are
+commands. Group message events then pass the listen gate before they are
+stored: `connector_events.listen` is null for a line handed to the model,
+`pending` while it waits for the group to be quiet, and `held` for a line kept
+as context only. Pending and held lines never make a reply stale. Only message
+events in a group are burst-batched; subject events are
 submitted immediately or queued when the runtime cannot accept them. Lark roster
 lookups require a Lark conversation. Failure retry retains the canonical event;
 an event without a reply route records `NO_TARGET` instead of attempting an IM
@@ -268,7 +294,7 @@ Every outbound action, whichever runtime asked, goes through one Core service
 and one SQLite `outbox` table:
 
 ```
-agent runtime ── MCP adapter (Codex, TraeX, Claude, Pi, OpenCode, Antigravity) ──> <dataDir>/actions.sock
+agent runtime ── MCP adapter (Codex, TraeX, Claude, Pi, DSH, OpenCode, Antigravity, Copilot, Droid, Qoder) ──> <dataDir>/actions.sock
                                                    │ Core ActionService
                                                    │  runtime authority
                                                    │  route to a Connector
@@ -292,7 +318,7 @@ cannot retract a delivery already submitted by Core. Outbox remains authoritativ
 for those outcomes, and a timeout must not be interpreted as proof of non-delivery.
 
 Every delivery names the input it acts on as `decision_id`: that input's
-`event=`, copied as the tag shows it; a `msg=` is never a reference, since one
+`event=`, copied as the tag shows it; a `message_id=` is never a reference, since one
 message can carry several events and a message id can equal another event's id.
 The Core resolves it to one accepted event `(instance, event_id, seq,
 scope_key)`. Event ids are unique only per instance, so an id accepted on
@@ -604,33 +630,23 @@ and split nothing, so there is no receiver lease; another client may share the
 account.
 
 Only connected chats exist: every group the account is in that the
-hand-edited `<dataDir>/onebot/config.json` does not set to `off` (its mode is
-the group's own entry, else `"*"`, else `"ambient"`; the connected modes are
-`"ambient"` and `"mention"`), and the owner's private chat, or every friend's
-under `"private": "friends"`. Other messages are dropped before anything is
-looked up or stored, and actions to other chats are refused. The mode is read
-from the current policy on every decision, and while the subscription runs the
-file is also looked at every 2 s. When the Connector sees a policy that
-disconnects a chat, the lines waiting there are deleted; when it sees one that
-sets a connected group to `mention`, that group's waiting ambient lines become
-context. Each admitted message is classified as `direct`, `ambient`, `context`
-or dropped, and held in the state database. A direct line releases its chat at
-once; an ambient line makes it due after `settleMs` (default 3 s) of quiet,
-held further until 20 s after the previous release unless the agent has sent
-there since, and never more than 45 s after the first waiting ambient line;
-context lines (at most 30 per chat, none older than 6 h) only ride along. A
-release emits all of the chat's lines in order, so the Core's group burst gives
-the model one input per batch, and the freshness fence is crossed once per
-batch rather than once per line. The Core submits private lines one by one,
-and a private chat holds only direct lines, so nothing there rides along. The
-Connector's own echoes are dropped: the echo of a send is recognised by the
-message id the send returned, once the send on the socket is answered, since
-the echo may arrive first. A group message sent from the same account by
-another client is kept as a context line with actor type `bot` and the
-account's name; in a private chat such a message is dropped, since it would
-cost a model turn of its own. A private `/` line from anyone but the owner is
-dropped, because the Core runs a leading `/` in any direct chat as a daemon
-command without an owner check.
+hand-edited `<dataDir>/onebot/config.json` does not set to `"off"` (the
+group's own entry, else `"*"`, else `"on"`), and the owner's private chat, or
+every friend's under `"private": "friends"`. Other messages are dropped before
+anything is looked up or stored, and actions to other chats are refused. The
+policy is read from the current file on every decision. Each admitted message
+is written to the state database and handed to the Core at once, in order;
+lines that arrive while the Connector is paused go at the next start, and those
+of a chat the policy has disconnected meanwhile are deleted. The Connector's
+own echoes are dropped: the echo of a send is recognised by the message id the
+send returned, once the send on the socket is answered, since the echo may
+arrive first. A group message sent from the same account by another client,
+and a group line that starts with a `commandPrefixes` entry, carry
+`data.context_only: true`; the former has actor type `bot` and the account's
+name. In a private chat a message from the account is dropped, since it would
+cost a model turn of its own, and so is a command line. A private `/` line from
+anyone but the owner is dropped, because the Core runs a leading `/` in any
+direct chat as a daemon command without an owner check.
 
 Ids are strings: a chat is `group:<number>` or `private:<number>`, a message
 `ob:<chat>:<message_id>` (NapCat's ids are signed 32-bit hashes; the sign is
@@ -671,7 +687,7 @@ at most 200 messages and 64 KiB. `chat.list` lists the groups from `get_group_li
 (asked at most once a minute) that the current policy does not set to `off`;
 `chat.messages` returns the newest 1–50 messages from
 `get_group_msg_history` / `get_friend_msg_history`, newest first, without a
-cursor, as context only; private history leaves out what classification drops
+cursor, as context only; private history leaves out what the Connector drops
 there live (command prefixes, the account's lines the Connector did not send,
 a stranger's `/`). There is no catch-up read after downtime.
 
@@ -679,10 +695,11 @@ a stranger's `/`). There is no catch-up read after downtime.
 
 DingTalk Stream receives internal group text that mentions the bot. The group
 policy can select DWS for ordinary group text and structured quotes, or turn a
-group off. DWS `ambient` releases ordinary messages in batches. DWS
-`reply-only` keeps ordinary text as context and releases replies quoting the
-configured sender in that group. The current DWS event format omits structured
-mentions. The [installation reference](installation-reference.md#dingtalk-group-setup)
+group off; a route has only a `channel`. DWS hands every admitted line to the
+Core at once. A quote of the configured sender in that group carries
+`data.addressed: true`, and a line the configured user sent from another client
+carries `data.context_only: true`. The current DWS event format omits
+structured mentions. The [installation reference](installation-reference.md#dingtalk-group-setup)
 describes the scope of opt-in `allGroups`.
 
 `message.send` and `message.reply` accept Markdown from Core. Robot sends and
@@ -691,13 +708,12 @@ replies create new group messages. Opt-in DWS user delivery sends Markdown on
 With DWS CLI 1.0.70, DWS groups with `sendAs: "user"` also accept Core
 file attachments. Both actions deliver a separate file message to the
 target group and require a confirmed DWS delivery receipt.
-`msg=dtm_<group>.<message>` carries both base64url DingTalk IDs. Owner notices and
+`message_id=dtm_<group>.<message>` carries both base64url DingTalk IDs. Owner notices and
 email approvals go to the primary IM.
 
 Stream commits each event to `<dataDir>/dingtalk/state.sqlite3` before
 acknowledging its callback and removes it after writing it to Core's pipe.
-DWS stages pending messages by configured profile and discards them when the
-profile changes. Transport recovery follows the existing Connector lifecycle.
+DWS writes each admitted line to Core's pipe as it arrives. Transport recovery follows the existing Connector lifecycle.
 DWS reconnection provides no missed-event replay guarantee.
 
 With DWS CLI 1.0.70, the Connector also exposes `chat.list`,

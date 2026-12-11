@@ -61,8 +61,7 @@ const inOrder = (a, b) => position(a).map((value, index) => value - position(b)[
 // S11C switches to a second Core-tool runtime: any the catalog declares, its CLI
 // taken to be named after it. Without --other the first one on PATH is taken,
 // these first and in this order, then the rest in the catalog's order; claude
-// comes last because it bills a subscription. A built-in runtime (durable) has
-// no CLI on PATH and needs a model route of its own, so it is never picked.
+// comes last because it bills a subscription.
 const SWITCH_PREFERENCE = ['pi', 'codex', 'traex', 'opencode', 'agy', 'dsh'];
 const SWITCH_LAST = ['claude'];
 // --no-image-input: the host states that the configured model reads no pictures (M3 is then blocked).

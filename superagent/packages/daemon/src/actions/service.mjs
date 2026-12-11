@@ -22,19 +22,22 @@ import {
   parseApprovalReply, settledApprovalCard,
 } from './approval.mjs';
 import { resolveContent } from './content.mjs';
+import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
+import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
+import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntime } from '../runtime-catalog.mjs';
+import { updateListenFile } from '../listen-config.mjs';
 
 const NO_ACTION = 'No action was taken.';
 // Replies to bot messages in one chat/thread with no person writing there,
 // after which the safety fuse holds further ones (OV_SUPERAGENT_BOT_REPLY_FUSE).
 const BOT_REPLY_FUSE = 20;
-// Calls in one turn that change nothing for the same input (a duplicate
-// stay_silent, send or timer) before the daemon ends that turn. One repeat is
-// a harmless retry; this many is a model that cannot stop.
+// Allow a retry, but end a turn that repeats the same call without progress.
 const LOOP_BREAK_AFTER = 3;
+const LOOP_END_NOTICE = 'The daemon is ending this turn now: do nothing more in it.';
 // A refusal quotes the last inputs there, each clipped: enough to reconsider
 // on, and all of it within the 2,000 characters the action API returns.
 const QUOTE_INPUTS = 5;
@@ -77,11 +80,54 @@ const HANDLERS = {
   openviking_add_resource: 'openvikingAddResource',
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
+  listen_set: 'listenSet',
 };
 
 // What answers for a task's report (workers scheduler): a final delivery or a
 // silence that names the task (task_ids) or is made on its origin.
 const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'stay_silent']);
+
+// A model id goes to a worker's CLI as an argument (task_create): never one
+// that reads as an option, and no longer than the tool's schema allows.
+const WORKER_MODEL = /^[A-Za-z0-9].{0,99}$/;
+
+// Why `runtime` cannot take `model` for a task's worker, or null, with what
+// the router does instead: the id rule /model applies to that runtime, then
+// the runtime catalogue. A runtime with a fixed catalogue takes its listed
+// models only; the others take any id, except a name the catalogue lists for
+// another runtime. That one is never a reason to pass a runtime the person
+// did not name.
+function workerModelProblem(model, runtime) {
+  if (!WORKER_MODEL.test(model) || modelIdProblem(model, runtime)) {
+    return `model must be a model id (letters, digits and ${modelIdSymbols(runtime).join('')}, starting with a letter or digit, at most 100 characters). Pass a model ${runtime} takes, or omit model for the workers' own`;
+  }
+  const definition = getRuntimeDefinition(runtime);
+  const owner = staticModelRuntime(model);
+  if (owner === runtime) return null;
+  const names = definition?.models ?? [];
+  if (definition?.capabilities.modelCatalog === 'static') return `${runtime} runs only ${names.join(', ')}; got "${model}". Pass one of those, or omit model for the workers' own`;
+  if (owner) {
+    return `"${model}" is a ${owner} model, and this task's worker runs on ${runtime}${names.length ? `, which names ${names.join(', ')} or takes a full model id` : ''}. Do not pass runtime ${owner} for it unless the person named that runtime: ask them whether to run it on ${owner}, or create the task without model and tell them ${runtime} does not run "${model}"`;
+  }
+  return null;
+}
+
+// The entry of a runtime's model list that `name` names: its id, in any
+// case, or for a provider/model id (Pi) the model part when only one
+// provider lists it.
+function listedModel(list, name) {
+  const wanted = String(name ?? '').toLowerCase();
+  if (!wanted) return null;
+  const exact = list.find((entry) => String(entry.id).toLowerCase() === wanted);
+  if (exact) return exact;
+  const tails = list.filter((entry) => String(entry.id).includes('/') && String(entry.id).split('/').slice(1).join('/').toLowerCase() === wanted);
+  return tails.length === 1 ? tails[0] : null;
+}
+
+// At most `count` names of a list, and how many there are in all.
+function someOf(names, count = 20) {
+  return names.length > count ? `${names.slice(0, count).join(', ')}, … (${names.length} in all)` : names.join(', ');
+}
 
 // A refusal the model can act on; `code` is what logs and activities record.
 // `detail` (an input it quotes) goes to the model after the message, never
@@ -96,8 +142,10 @@ function blocked(code, message, detail = null) {
 // counts only when the server took it (a task_id came back, or a preference
 // was stored or removed): the rest are reads, and a write that failed lands
 // nothing.
-const STATE_TOOLS = new Set(['stay_silent', 'create_timer', 'cancel_timer']);
+const STATE_TOOLS = new Set(['stay_silent', 'create_timer', 'cancel_timer', 'listen_set']);
 function changesState(tool, result) {
+  if (tool?.name === 'message_check') return result?.data?.delivered > 0;
+  if (tool?.name === 'task_create') return Boolean(result?.data?.task_id);
   if (tool?.name === 'finish_timer_occurrence') return result?.data?.completed === true;
   if (tool?.openviking) return Boolean(result?.data?.task_id || result?.data?.root_uri || result?.data?.stored || result?.data?.removed);
   return Boolean(tool?.action) || STATE_TOOLS.has(tool?.name);
@@ -158,23 +206,24 @@ export class ActionService {
     ovClient = null,
     ovTools = null,
     timers = null,
+    listen = null,
     clock = () => Date.now(),
     hasTurnInput = () => false,
     onTimersChanged = () => {},
     onPreferencesChanged = () => {},
     onNoProgress = null,
     onStaleDecision = null,
-    beforeFinalFreshnessCheck = null,
+    onDelivered = null,
     loopBreakAfter = LOOP_BREAK_AFTER,
     logger,
   }) {
     Object.assign(this, {
-      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
-      onNoProgress, onStaleDecision, beforeFinalFreshnessCheck, loopBreakAfter, logger,
+      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
+      onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
-    // Loop guard: duplicate outcomes per input in the current turn, cleared
+    // Loop guard: no-progress outcomes in the current turn, cleared
     // by resetLoopGuard() at every turn end.
-    this.duplicateCounts = new Map();
+    this.noProgressCounts = new Map();
     this.loopBroken = false;
     this.routerToolBudget = new RouterToolBudget();
     this.routerBudgetAuthority = null;
@@ -183,6 +232,8 @@ export class ActionService {
     this.temporaryReactions = new Map();
     // Removals of them still under way, which close() waits for.
     this.reactionRemovals = new Set();
+    // Cards on their way after an owner notice (ownerCard), waited for at close.
+    this.ownerCards = new Set();
     // Query context may identify a reply target, but never an input/decision.
     this.queryTargets = new Map();
     // The inbox scheduler's waiting inputs (inbox.mjs), attached once the
@@ -195,12 +246,48 @@ export class ActionService {
     this.inbox = inbox;
   }
 
-  // The workers scheduler's tasks (tasks.mjs), and the router's runtime, on
-  // which new tasks run.
-  attachTasks(tasks, { runtime = () => null, supports = () => false } = {}) {
+  // The workers scheduler's tasks (tasks.mjs), and the workers' runtime, on
+  // which new tasks run: `supports` whether workers run on a runtime,
+  // `available` whether it can start on this machine, `modelFor` the model
+  // and effort workers take on it, `models` (async) the models it lists here
+  // with their effort levels, or null where there is no full list.
+  attachTasks(tasks, { runtime = () => null, supports = () => false, available = () => true, modelFor = () => null, models = async () => null } = {}) {
     this.tasks = tasks;
     this.taskRuntime = runtime;
     this.taskRuntimeSupported = supports;
+    this.taskRuntimeAvailable = available;
+    this.taskModelFor = modelFor;
+    this.taskModels = models;
+  }
+
+  // The runtimes a task's worker may be asked onto: ones workers run on
+  // that can start here.
+  taskRuntimes() {
+    return WORKER_RUNTIMES.filter((id) => this.taskRuntimeSupported(id) && this.taskRuntimeAvailable(id));
+  }
+
+  // agents[].taskWorkerChoice: whether task_create may choose a task's own
+  // runtime, model and effort. Off, its schema has none of them.
+  choosesWorker() {
+    return this.config.taskWorkerChoice === true && Boolean(this.tasks);
+  }
+
+  // What task_create says of that choice where it is on: when to make it, the
+  // workers' own settings it would override, and the runtimes here with their
+  // effort levels. Read with each tool list, so a new router session sees the
+  // settings of its time.
+  workerChoiceNote() {
+    if (!this.choosesWorker()) return null;
+    const runtime = this.taskRuntime();
+    const own = runtime ? this.taskModelFor(runtime) : null;
+    const runtimes = this.taskRuntimes().map((id) => {
+      const levels = getRuntimeDefinition(id)?.efforts ?? [];
+      return `${id} (${levels.length ? `effort ${levels.join(', ')}` : 'no effort levels'})`;
+    });
+    return [
+      'Only the owner\'s request chooses them: when anyone else names one, create the task without it and tell them their choice is not applied. For the owner\'s request, pass the runtime, model or effort the owner names, and a model or effort on your own only when the work clearly needs more than the workers\' own (a hard problem) or far less (a trivial one); never pass a runtime the owner did not name, also not to make a model fit.',
+      `Workers run on ${runtime ?? 'no runtime'}${own ? ` (model ${own.model || 'its CLI default'}, effort ${own.effort || 'its CLI default'})` : ''}. Runtimes here: ${runtimes.join('; ') || 'none'}.`,
+    ].join(' ');
   }
 
   // The accepted inputs a router names by event=, oldest first.
@@ -234,11 +321,49 @@ export class ActionService {
 
   async taskCreate(input) {
     const tasks = this.requireTasks();
-    const runtime = this.taskRuntime();
-    if (!this.taskRuntimeSupported(runtime)) {
-      throw blocked('unsupported', `Workers run on pi, codex, traex, claude or agy; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
-    }
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
+    // The runtime, model and effort asked for this task's worker, over the
+    // workers' settings (agents[].taskWorkerChoice; call() refuses them where
+    // it is off). They spend the owner's quota: only the owner's request
+    // chooses them.
+    const askedRuntime = String(input.runtime ?? '').trim().toLowerCase();
+    let model = String(input.model ?? '').trim();
+    const effort = String(input.effort ?? '').trim();
+    if ((askedRuntime || model || effort) && !this.isOwnerEvent(this.store.inboundBySeq(rows[0].seq) ?? {})) {
+      throw blocked('not_owner', `Not created: only the owner may choose a task's worker runtime, model or effort, and this request is not the owner's. Create the task without them, and tell the person their choice is not applied. ${NO_ACTION}`);
+    }
+    const here = this.taskRuntimes();
+    if (askedRuntime && !here.includes(askedRuntime)) {
+      throw blocked('invalid_input', `Not created: workers cannot run on "${oneLine(askedRuntime)}" here. Pass one of ${here.join(', ') || 'none'}, or omit runtime for the workers' own, and tell the person if they named it. ${NO_ACTION}`);
+    }
+    const runtime = askedRuntime || this.taskRuntime();
+    if (!this.taskRuntimeSupported(runtime)) {
+      throw blocked('unsupported', `Workers run on ${WORKER_RUNTIMES.join(', ')}; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
+    }
+    // A model id as the worker's CLI takes it, one its runtime lists here
+    // when there is a full list; an effort the runtime has, and the model too
+    // when the list says which.
+    const modelProblem = model ? workerModelProblem(model, runtime) : null;
+    if (modelProblem) throw blocked('invalid_input', `Not created: ${modelProblem}. ${NO_ACTION}`);
+    let listed = null;
+    if (model || effort) {
+      try { listed = await this.taskModels(runtime); } catch { listed = null; }
+    }
+    let entry = null;
+    if (model && listed?.length) {
+      entry = listedModel(listed, model);
+      if (!entry) {
+        throw blocked('invalid_input', `Not created: ${runtime} here has no model "${oneLine(model)}"; it lists ${someOf(listed.map((item) => item.id))}. Pass one of those, or omit model for the workers' own, and tell the person if they named it. ${NO_ACTION}`);
+      }
+      model = entry.id;
+    } else if (listed?.length) {
+      entry = listedModel(listed, this.taskModelFor(runtime)?.model ?? '');
+    }
+    const levels = getRuntimeDefinition(runtime)?.efforts ?? [];
+    const efforts = entry?.efforts?.length ? levels.filter((level) => entry.efforts.includes(level)) : levels;
+    if (effort && !efforts.includes(effort)) {
+      throw blocked('invalid_input', `Not created: ${entry ? `${entry.id} on ${runtime}` : runtime} ${efforts.length ? `has effort ${efforts.join(', ')}` : 'takes no effort'}; got "${oneLine(effort)}". ${efforts.length ? 'Pass one of those, or omit' : 'Omit'} effort for the workers' own. ${NO_ACTION}`);
+    }
     // One request, one task: a line a live task already holds as its request
     // or a follow-up is not started a second time.
     for (const row of rows) {
@@ -247,12 +372,20 @@ export class ActionService {
         throw blocked('task_exists', `Not created: event=${row.event_id} is already part of ${holder}, which is still working on it. Leave it there, or task_route other lines to it. ${NO_ACTION}`);
       }
     }
-    if (input.follows && !tasks.get(input.follows)) throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION}`);
+    if (input.follows && !tasks.get(input.follows)) {
+      throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
+    }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
-    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null });
+    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
+      model: model || null, effort: effort || null, askedRuntime: askedRuntime || null });
     this.routedDecisions(rows);
+    // What was asked, and how the worker starts when that is not it: off a
+    // runtime that cannot serve now, it starts where a task leaving it would.
+    const asked = [askedRuntime && `runtime ${askedRuntime}`, task.asked_model && `model ${task.asked_model}`,
+      task.asked_effort && `effort ${task.asked_effort}`].filter(Boolean);
+    const unlike = tasks.workerLine(task);
     return {
-      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}. Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
+      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
       data: { task_id: task.id, status: task.status },
     };
   }
@@ -418,6 +551,7 @@ export class ActionService {
     if (tool.meetingNotes) return Boolean(this.config.meetingNotes);
     if (tool.openviking) return Boolean(this.ovTools || this.ovClient || this.config.openVikingConfigPath);
     if (tool.timer) return Boolean(this.timers);
+    if (tool.listen) return Boolean(this.listen);
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
     if (tool.router) return this.config.scheduler === 'workers';
     if (tool.worker) return false;
@@ -425,11 +559,16 @@ export class ActionService {
   }
 
   // The tools this authority may call: a worker's own set, or the instance's.
+  // Each carries the budget one call may take, so a host that can enforce a
+  // per-tool deadline has it from the tool surface rather than from a number of
+  // its own (api.mjs, toolCallTimeoutMs). A tool may declare its own instead.
   tools({ authority = null } = {}) {
+    const budget = toolCallTimeoutMs(this.config.sendTimeoutMs);
+    const publish = (tool) => ({ ...publicTool(this.definition(tool)), timeoutMs: tool.timeoutMs ?? budget });
     if (this.workerTask(authority)) {
-      return TOOLS.filter((tool) => this.workerMay(tool)).map((tool) => publicTool(this.definition(tool)));
+      return TOOLS.filter((tool) => this.workerMay(tool)).map(publish);
     }
-    return TOOLS.filter((tool) => this.offered(tool)).map((tool) => publicTool(this.definition(tool)));
+    return TOOLS.filter((tool) => this.offered(tool)).map(publish);
   }
 
   workerTask(authority) {
@@ -443,6 +582,7 @@ export class ActionService {
   definition(tool) {
     return toolDefinition(tool, {
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
+      workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
     });
   }
 
@@ -460,6 +600,13 @@ export class ActionService {
     try {
       caller.task = this.workerTask(authority);
       if (caller.task ? !this.workerMay(tool) : !tool || !this.offered(tool)) throw blocked('unknown_tool', `unknown tool: ${name}`);
+      // A worker choice on an instance that does not offer it: the schema
+      // would refuse the field; the router is told what to do instead.
+      const unchosen = tool.workerChoiceInput && !this.choosesWorker()
+        ? Object.keys(tool.workerChoiceInput).filter((key) => input?.[key] !== undefined) : [];
+      if (unchosen.length) {
+        throw blocked('worker_choice_off', `Not created: this agent does not let a task choose its worker's ${unchosen.join(', ')}. Create the task without ${unchosen.length > 1 ? 'them' : 'it'}, and tell the person their choice is not applied here. ${NO_ACTION}`);
+      }
       try { validateInput(this.definition(tool).inputSchema, input); } catch (error) { throw blocked('invalid_input', error.message); }
       this.assertAuthority(authority);
       if (caller.task) trace.task = caller.task;
@@ -470,6 +617,7 @@ export class ActionService {
         }
       }
       const taskIds = Array.isArray(input.task_ids) ? [...new Set(input.task_ids)] : [];
+      caller.taskIds = taskIds;
       if (taskIds.length && this.tasks && name !== 'stay_silent') {
         const working = this.tasks.working(taskIds);
         if (working.length) {
@@ -477,9 +625,10 @@ export class ActionService {
         }
       }
       let result = await this[HANDLERS[name]](input, caller);
-      if (this.tasks && SETTLING.has(name) && !trace.interim && !result.data?.dry_run) {
-        const settled = this.tasks.settleReports({ taskIds, seqs: caller.covers?.map((row) => row.seq) ?? [],
-          by: name, outboxId: name === 'stay_silent' ? null : trace.outboxId ?? result.outbox_id ?? null });
+      // A delivery settles reports as it enters the outbox (settleDecision).
+      if (this.tasks && silence) {
+        const settled = this.tasks.settleReports({ taskIds, seqs: caller.covers.map((row) => row.seq),
+          by: name, outboxId: null });
         if (settled) trace.settledReports = settled;
       }
       // Only a call that changed nothing says STOP: a success after a refused
@@ -488,15 +637,21 @@ export class ActionService {
         result = { ...result, text: `STOP: this stay_silent call changed nothing for this input. Do not call it again for it; decide any other input you still have, otherwise finish your turn. ${result.text}` };
       }
       trace.outcome = result.data?.dry_run ? 'dry_run' : result.data?.duplicate ? 'duplicate' : 'ok';
-      if (trace.outcome === 'duplicate') result = this.noteDuplicate(name, trace, result);
-      // Progress: a call that changed something clears every count. Reads
-      // neither count nor clear.
-      else if (changesState(tool, result)) this.duplicateCounts.clear();
+      const noProgressKey = trace.outcome === 'duplicate' ? trace.decisionSeq ?? `tool:${name}`
+        : name === 'message_check' && result.data?.delivered === 0
+          ? JSON.stringify([name, input.chat_id, input.thread_id, input.source]) : null;
+      if (noProgressKey !== null) {
+        if (this.noteNoProgress(name, trace, noProgressKey)) result = { ...result, text: `${result.text} ${LOOP_END_NOTICE}` };
+      } else if (changesState(tool, result)) this.noProgressCounts.clear();
       this.logger.info('agent_tool', { ...trace, durationMs: Date.now() - startedAt });
       return result;
     } catch (error) {
       trace.outcome = trace.invoked ? 'failed' : 'blocked';
       trace.code = error.code ?? (trace.invoked ? 'connector_failed' : 'error');
+      if (name === 'task_create' && error.code === 'unknown_task' && input.follows
+        && this.noteNoProgress(name, trace, `task_create:follows:${input.follows}`)) {
+        error.message += ` ${LOOP_END_NOTICE}`;
+      }
       this.logger.warn('agent_tool', { ...trace, durationMs: Date.now() - startedAt, error: safeError(error) });
       if (trace.outcome === 'blocked' && (tool?.action || silence)) {
         this.store.recordActivity({
@@ -510,21 +665,14 @@ export class ActionService {
     }
   }
 
-  // A call that changed nothing, because what it asks for is already done for
-  // that input. Repeating it is how a model that cannot finish its turn shows
-  // itself: the daemon's STOP text alone did not stop one (a model calling
-  // stay_silent for one decided input every few seconds, each time with new
-  // reason wording, while the turn held every later input). Counted per input
-  // (decision seq), whatever the arguments or tool, since the last call that
-  // changed anything: a retry after each real step (an interim message sent,
-  // then resent) never adds up. At the limit onNoProgress asks for the turn to
-  // end, once per turn.
-  noteDuplicate(name, trace, result) {
-    const key = trace.decisionSeq ?? `tool:${name}`;
-    const count = (this.duplicateCounts.get(key) ?? 0) + 1;
-    this.duplicateCounts.set(key, count);
-    trace.duplicates = count;
-    if (count < this.loopBreakAfter || this.loopBroken || !this.onNoProgress) return result;
+  // Count by decision, inbox scope, or missing parent since the last progress.
+  // At the limit onNoProgress asks for the turn to end once per turn.
+  noteNoProgress(name, trace, key) {
+    const count = (this.noProgressCounts.get(key) ?? 0) + 1;
+    this.noProgressCounts.set(key, count);
+    if (trace.outcome === 'duplicate') trace.duplicates = count;
+    else trace.noProgress = count;
+    if (count < this.loopBreakAfter || this.loopBroken || !this.onNoProgress) return false;
     let outcome = null;
     try {
       outcome = this.onNoProgress({ tool: name, decisionSeq: trace.decisionSeq ?? null, count, runtime: trace.runtime ?? null });
@@ -533,15 +681,15 @@ export class ActionService {
     }
     // A stop that cannot start right now (a /model or /runtime transition in
     // progress) is asked for again on the next repeat.
-    if (outcome?.action === 'skipped' && outcome.reason !== 'stop-in-flight') return result;
+    if (outcome?.action === 'skipped' && outcome.reason !== 'stop-in-flight') return false;
     this.loopBroken = true;
     trace.loopBreak = true;
-    return { ...result, text: `${result.text} The daemon is ending this turn now: do nothing more in it.` };
+    return true;
   }
 
   // Turn end: the next turn starts with no repeats counted.
   resetLoopGuard() {
-    this.duplicateCounts.clear();
+    this.noProgressCounts.clear();
     this.loopBroken = false;
     this.routerToolBudget.reset();
   }
@@ -607,15 +755,19 @@ export class ActionService {
   // Daemon-authored operational notice to the owner's primary IM. Unlike the
   // notify_owner tool this does not settle the affected input: a fallback
   // runtime still owns the user's decision after the notice is sent.
-  async notifyOwnerForEvent(event, text, purpose) {
+  // `card()` builds a card to follow the notice (ownerCard), which is not
+  // waited for: drawing one may read model catalogues, and the caller acts on
+  // the notice (a failure policy arms its mute).
+  async notifyOwnerForEvent(event, text, purpose, { card = null } = {}) {
     const connector = this.config.channel;
     const owner = this.connectors.owner?.(connector) ?? null;
     if (!owner?.target || !this.supporting('message.send', 'actions').includes(connector)) {
       return { ok: false, stage: 'no-target' };
     }
     const trace = { purpose, connector, action: 'message.send', inboundSeq: event?.seq };
+    let result;
     try {
-      const result = await this.deliver({
+      result = await this.deliver({
         caller: { trace }, connector, action: 'message.send',
         input: { ...owner.target, content: { type: 'markdown', text } },
         key: actionKey('daemon', purpose, eventIdentity(event), connector, owner.id),
@@ -625,18 +777,61 @@ export class ActionService {
         metadata: { notify: 'owner' },
       });
       this.logger.info('daemon_owner_notice', { ...trace, outcome: result.duplicate ? 'duplicate' : result.dry_run ? 'dry_run' : 'ok' });
-      return { ok: true };
     } catch (error) {
       this.logger.warn('daemon_owner_notice', { ...trace, outcome: 'failed', error: safeError(error) });
       return { ok: false, stage: 'send', error };
     }
+    if (card) {
+      const pending = this.ownerCard(event, result, card, { connector, owner, purpose });
+      this.ownerCards.add(pending);
+      void pending.finally(() => this.ownerCards.delete(pending));
+    }
+    return { ok: true };
+  }
+
+  // A card after an owner notice, in the direct chat the notice landed in, where
+  // the owner's IM takes cards there. It is registered as a command's card is,
+  // so a choice made on it comes back to this daemon, which acts on choices in
+  // a direct chat only: a chat the Core has no record of gets no card. Best
+  // effort; the notice says what to do without it.
+  async ownerCard(event, sent, build, { connector, owner, purpose }) {
+    const trace = { purpose: `${purpose}:card`, connector, action: 'message.send', inboundSeq: event?.seq, contentType: 'card' };
+    try {
+      const chatId = sent.chat_id;
+      if (sent.duplicate || sent.dry_run || !chatId || this.store.chatContext(connector, chatId)?.chat_type !== 'p2p'
+        || !this.actionSpec(connector, 'message.send', chatId)?.content?.includes('card')) return;
+      const card = await build();
+      if (!card) return;
+      const content = { type: 'card', card };
+      const result = await this.deliver({
+        caller: { trace }, connector, action: 'message.send',
+        input: { ...owner.target, content },
+        key: actionKey('daemon', trace.purpose, eventIdentity(event), connector, owner.id),
+        summary: `[card] ${card.header?.title?.content ?? ''}`.trim(),
+        scope: {},
+        inboundSeq: event?.seq ?? null,
+        metadata: { notify: 'owner' },
+      });
+      this.logger.info('daemon_owner_notice', { ...trace, outcome: result.duplicate ? 'duplicate' : result.dry_run ? 'dry_run' : 'ok' });
+      if (this.rememberCard(content, result, { connector, chatId, seen: [] })) this.logger.warn('daemon_owner_card_unregistered', trace);
+    } catch (error) {
+      this.logger.warn('daemon_owner_notice', { ...trace, outcome: 'failed', error: safeError(error) });
+    }
+  }
+
+  // A daemon-authored notice that answers no inbound event: one the console
+  // left when an upgrade or restart job ended (owner-notices.mjs). `ref`
+  // stands in for the event in the idempotency key, so sending it again after
+  // a crash is a duplicate, not a second message.
+  async notifyOwnerOf(ref, text, purpose) {
+    return this.notifyOwnerForEvent({ connectorInstance: 'owner-notice', eventId: String(ref) }, text, purpose);
   }
 
   // A removal a turn's end started is forgotten from temporaryReactions at once,
   // so it is waited for here: the Connectors stop right after.
   async close() {
     await this.clearTemporaryReactions('shutdown');
-    await Promise.allSettled([...this.reactionRemovals]);
+    await Promise.allSettled([...this.reactionRemovals, ...this.ownerCards]);
   }
 
   // A turn that ended is no longer working on anything, whatever it delivered:
@@ -703,7 +898,7 @@ export class ActionService {
   resolveDecision(input, caller, verb = 'Delivery blocked') {
     const rows = this.inputEvents(input.decision_id, input.decision_instance ?? null);
     if (rows.length === 0) {
-      throw blocked('unknown_decision', `${verb}: decision_id is not the event= of an accepted daemon-authenticated input (msg= is not accepted). ${NO_ACTION}`);
+      throw blocked('unknown_decision', `${verb}: decision_id is not the event= of an accepted daemon-authenticated input (message_id= is not accepted). ${NO_ACTION}`);
     }
     if (rows.length > 1) {
       throw blocked('decision_ambiguous', `${verb}: decision_id is an event on ${rows.length} instances. Pass that line's instance= (or source= when it has none) as decision_instance. ${NO_ACTION}`);
@@ -719,9 +914,9 @@ export class ActionService {
   // subject of a non-chat event).
   fence(input, caller) {
     const row = this.resolveDecision(input, caller);
-    if (!this.isTimerReminder(row)) this.assertFresh(row, caller);
     // Left out, covers is the input the delivery answers: attribution() sets it.
     caller.covers = input.covers === undefined ? null : this.resolveCovers(input, row);
+    if (!this.isTimerReminder(row)) this.assertFresh(row, caller);
     return row;
   }
 
@@ -822,6 +1017,13 @@ export class ActionService {
         if (created && previous === 'silent') caller.trace.overrode = 'silent';
       }
       if (covers.length !== 1 || covers[0].seq !== fence.seq) caller.trace.covers = covers.length;
+      if (this.tasks && SETTLING.has(caller.trace.tool) && caller.trace.outboxId != null) {
+        const settled = this.tasks.settleReports({
+          taskIds: caller.taskIds, seqs: covers.map((row) => row.seq),
+          by: caller.trace.tool, outboxId: caller.trace.outboxId,
+        });
+        if (settled) caller.trace.settledReports = settled;
+      }
     } catch (error) {
       // Bookkeeping only: it must never stop the delivery itself.
       this.logger.warn('decision_record_failed', { error: safeError(error) });
@@ -887,7 +1089,9 @@ export class ActionService {
     if (newerSeq !== null) {
       caller.trace.newerSeq = newerSeq;
       const next = this.saidThere(decision.scope_key, decision.seq, caller);
-      this.staleDecision(decision);
+      for (const row of new Map([decision, ...(caller.covers ?? [])].map((row) => [row.seq, row])).values()) {
+        this.staleDecision(row);
+      }
       throw blocked('stale_decision', `Delivery blocked: a newer authenticated input arrived in the same chat/thread, or about the same subject; reconsider it and list this input in covers if the new decision settles it too. ${next.text}`, next.quote);
     }
   }
@@ -905,7 +1109,7 @@ export class ActionService {
   // Where a refusal sends the model: inputs still waiting in the scope go to it
   // now; else those accepted there after `seq` are quoted (the last few), since
   // ones it was shown before are no longer in its inbox and no tool reads them
-  // back by event=. A quote has no msg=, which is never a decision_id.
+  // back by event=. A quote has no message_id=, which is never a decision_id.
   saidThere(scopeKey, seq, caller) {
     const waiting = this.deliverWaiting(scopeKey);
     if (waiting > 0) {
@@ -947,17 +1151,23 @@ export class ActionService {
   // The owner hears once per run of bot messages: the key names the person's
   // message the run follows, so a later run is told again.
   tellOwnerOfFuse(fence, person, answered) {
+    const where = `${fence.connector_instance} 的会话 ${fence.chat_id}${fence.thread_id ? `（线程 ${fence.thread_id}）` : ''}`;
+    this.tellOwner('bot-fuse', [fence.scope_key, person],
+      `${where}里我已经回应了 ${answered} 条 bot 消息，期间一直没有人说话。我先停下，不再回应那里的 bot；有人在那里说一句话就会恢复。`);
+  }
+
+  // A notice from the daemon to the owner, sent once per purpose and key
+  // (a list of parts).
+  tellOwner(purpose, key, text) {
     const connector = this.config.channel;
     const owner = connector ? this.connectors.owner?.(connector) : null;
     if (!owner) return;
-    const where = `${fence.connector_instance} 的会话 ${fence.chat_id}${fence.thread_id ? `（线程 ${fence.thread_id}）` : ''}`;
-    const text = `${where}里我已经回应了 ${answered} 条 bot 消息，期间一直没有人说话。我先停下，不再回应那里的 bot；有人在那里说一句话就会恢复。`;
     this.deliver({
-      caller: { trace: { purpose: 'bot-fuse' } }, connector, action: 'message.send',
+      caller: { trace: { purpose } }, connector, action: 'message.send',
       input: { ...owner.target, content: { type: 'markdown', text } },
-      key: actionKey('daemon', 'bot-fuse', fence.scope_key, person), summary: text, scope: {},
+      key: actionKey('daemon', purpose, ...key), summary: text, scope: {},
     }).catch((error) => {
-      if (error.code !== 'in_progress') this.logger.warn('bot_fuse_notice_failed', { error: safeError(error) });
+      if (error.code !== 'in_progress') this.logger.warn('owner_notice_failed', { purpose, error: safeError(error) });
     });
   }
 
@@ -1017,7 +1227,7 @@ export class ActionService {
   // message in the same chat asked for from a thread; add one if it is needed.
   assertStaysInThread(fence, connector, chatId) {
     if (!fence.thread_id || connector !== fence.connector_instance || chatId !== fence.chat_id) return;
-    // A card action's msg= is internal (ca_...); replies go to its card= id.
+    // A card action's message_id= is internal (ca_...); replies go to its card= id.
     const target = ['card_action', 'reaction'].includes(fence.message_type) ? fence.parent_id : fence.message_id;
     throw blocked('thread_target_mismatch',
       `Delivery blocked: decision_id is a message inside a thread, and send_message to its chat posts outside that thread. Answer inside the thread with reply_message, message_id=${target}, reply_in_thread=true. If this message does not answer that thread but carries out a request made in another conversation, decide on the newest input where that request was made instead. ${NO_ACTION}`);
@@ -1061,7 +1271,7 @@ export class ActionService {
     }
     if (input.markdown === undefined) throw blocked('invalid_input', `An interim message is text only: use markdown. ${NO_ACTION}`);
     if (connector !== fence.connector_instance || !convKey || convKey !== fence.conv_key) {
-      throw blocked('invalid_input', `An interim message goes only where decision_id is: the same chat, and inside its thread when it has one (reply to its msg=). ${NO_ACTION}`);
+      throw blocked('invalid_input', `An interim message goes only where decision_id is: the same chat, and inside its thread when it has one (reply to its message_id=). ${NO_ACTION}`);
     }
     caller.trace.interim = true;
     return true;
@@ -1092,6 +1302,13 @@ export class ActionService {
       if (mentions.length > 0) {
         content.payload.mentions = mentions;
         content.canonical = [...content.canonical, mentions];
+        // Keep optional roster enrichment out of the delivery key: a retry can
+        // see a different member list after the first send.
+        const text = input.markdown?.trim();
+        if (connector === 'lark' && chatId && text?.startsWith('@')
+          && this.roster?.placeGreetingMentions && mentions.some((mention) => !mention.name)) {
+          content.payload.mentions = await this.roster.placeGreetingMentions(chatId, text, mentions);
+        }
       }
       if (content.question) {
         content.question.answerer_id ||= answerer;
@@ -1134,7 +1351,6 @@ export class ActionService {
     // message or a runtime switch could have landed meanwhile. Re-check right
     // before the reservation, with no await in between.
     if (caller.authority) {
-      await this.beforeFinalFreshnessCheck?.({ action, decision: fence });
       this.assertAuthority(caller.authority);
       if (fence) {
         if (!this.isTimerReminder(fence)) this.assertFresh(fence, caller);
@@ -1179,6 +1395,12 @@ export class ActionService {
       throw error;
     }
     this.store.settleOutbox(reservation.id, 'SENT', { result });
+    // The agent answered in this conversation: the listen gate's grace after a
+    // release ends, and the chat must be quiet again before the next one. A
+    // reaction, a retract or an interim message is not that answer.
+    if (caller.authority && scope.convKey && final && (action === 'message.send' || action === 'message.reply')) {
+      this.onDelivered?.({ convKey: scope.convKey });
+    }
     this.liveness?.touch();
     return { ...result, outbox_id: reservation.id };
   }
@@ -1340,7 +1562,7 @@ export class ActionService {
   async proposeReply(input, caller, connector, fence) {
     const target = this.store.eventByMessageId(input.message_id, connector);
     if (!target || target.chat_id) {
-      throw blocked('invalid_target', `message_id must be a mail this daemon received (its msg= value). ${NO_ACTION}`);
+      throw blocked('invalid_target', `message_id must be a mail this daemon received (its message_id= value). ${NO_ACTION}`);
     }
     // The owner answers on their primary IM: a card where it can show one,
     // else a numbered message.
@@ -1556,7 +1778,7 @@ export class ActionService {
     const connector = this.route(caller, 'message.retract', 'actions', input.source, { messageId: input.message_id });
     // With decision_id the retraction is fenced and recorded like any other
     // final delivery.
-    if (input.decision_id === undefined && input.covers?.length) {
+    if (input.decision_id === undefined && input.covers !== undefined) {
       throw blocked('invalid_input', `Delivery blocked: covers needs decision_id. ${NO_ACTION}`);
     }
     const fence = input.decision_id === undefined ? null : this.fence(input, caller);
@@ -2130,6 +2352,76 @@ export class ActionService {
     }
     caller.trace.invoked = true;
     return await this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
+  }
+
+  // What wakes the agent in a group (listen.json). Only the owner may change
+  // it, by the connector's authenticated identity as with openviking_remember;
+  // the file is the only record and the gate reads it again on its next line.
+  listenSet(input, caller) {
+    const row = this.resolveDecision(input, caller, 'Not changed');
+    const event = normalizeEvent(JSON.parse(row.event_json));
+    if (!this.isOwnerEvent(event)) {
+      throw blocked('not_owner', `Not changed: only the owner may change what wakes you, and that input is not the owner's. ${NO_ACTION}`);
+    }
+    const chatId = input.chat_id ?? event.chatId;
+    const all = chatId === '*';
+    if (all ? input.focus !== undefined : input.names !== undefined) {
+      throw blocked('invalid_input', all ? 'focus belongs to one chat: pass its chat_id' : 'names apply to every group: pass chat_id "*"');
+    }
+    if (all && input.level === 'default') {
+      throw blocked('invalid_input', 'level "default" puts one chat back on the default: pass its chat_id');
+    }
+    if (['level', 'keywords', 'focus', 'names'].every((key) => input[key] === undefined)) {
+      throw blocked('invalid_input', 'Pass the level, keywords, focus or names to change');
+    }
+    // A group the daemon has a line from, or one list_chats or a history read
+    // found: a group just joined has no line yet.
+    const seen = !all && chatId ? this.store.connectorForChat(chatId) : null;
+    const known = seen ? this.store.chatContext(seen, chatId).chat_type === 'group' : Boolean(chatId && this.queryOwner('chat', chatId));
+    if (!all && !known) {
+      throw blocked('unknown_chat', `Not changed: ${chatId ? `chat_id=${chatId} is not a group chat this daemon has seen or listed` : 'that input is not from a chat'}. Pass a group's chat_id from list_chats, or "*" for the default. ${NO_ACTION}`);
+    }
+    // An empty list or text removes the key, so the file keeps only what is set.
+    const set = (target, key, value) => {
+      if (value === undefined) return;
+      if (value === '' || (Array.isArray(value) && value.length === 0)) delete target[key];
+      else target[key] = value;
+    };
+    try {
+      updateListenFile(this.listen.path, (value) => {
+        if (all) {
+          set(value, '*', input.level);
+          set(value, 'keywords', input.keywords);
+          set(value, 'names', input.names);
+          return;
+        }
+        const chats = value.chats ?? {};
+        const entry = typeof chats[chatId] === 'string' ? { level: chats[chatId] } : { ...chats[chatId] };
+        // "default" drops the chat's own level, so it follows "*" again.
+        set(entry, 'level', input.level === 'default' ? '' : input.level);
+        set(entry, 'keywords', input.keywords);
+        set(entry, 'focus', input.focus?.trim());
+        const keys = Object.keys(entry);
+        if (keys.length === 0) delete chats[chatId];
+        else chats[chatId] = keys.length === 1 && entry.level ? entry.level : entry;
+        value.chats = chats;
+      }, { judge: this.listen.judge });
+    } catch (error) {
+      throw blocked('invalid_listen', `Not changed: ${error.message}. ${NO_ACTION}`);
+    }
+    const list = (items) => (items.length ? items.join(', ') : 'none');
+    if (all) {
+      const level = this.listen.defaultLevel();
+      const { names, keywords } = this.listen.current().config;
+      return { text: `Groups without their own level now wake you at: ${level}. Names: ${list(names)}. Keywords: ${list(keywords)}.`,
+        data: { chat_id: '*', level, names, keywords } };
+    }
+    const own = this.listen.current().config.chats.get(chatId)?.level;
+    const level = this.listen.level(chatId);
+    const keywords = this.listen.keywords(chatId);
+    const focus = this.listen.focus(chatId);
+    return { text: `chat_id=${chatId} now wakes you at: ${level}${own ? '' : ' (the default)'}. Keywords: ${list(keywords)}.${focus ? ` Focus: ${JSON.stringify(focus)}.` : ''}`,
+      data: { chat_id: chatId, level, keywords, focus } };
   }
 
   // Whether the owner sent an event, by the connector's authenticated identity.

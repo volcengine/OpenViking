@@ -29,7 +29,7 @@ A case id says what the case is: a scenario letter, a number, and a trailing
 
 The product's delivery and decision rules are not part of this gate. They do
 not change with the runtime, so their cases are a suite of their own in
-`rules/` (ids `P1` to `P17`, `rules/CASES.md`). Run it with `--layer rules` on
+`rules/` (ids `P1` to `P20`, `rules/CASES.md`). Run it with `--layer rules` on
 one reference runtime when the policy text, the Core's delivery or decision
 code, or a tool changes.
 
@@ -80,7 +80,7 @@ has to be on that list.
 The shared Core runs with the legacy scheduler and takes the cases in id
 order. Then come the cases that need a Core of their own, each on one that
 boots once: W1 with the workers scheduler, the rules cases P16 and P17 with
-the inbox scheduler, U4C on a Core whose harness reads a config home the case
+the inbox scheduler (P18 to P20 follow them on a legacy Core of their own), U4C on a Core whose harness reads a config home the case
 planted, and F1C on one whose model endpoint is a gateway that fails.
 
 On a healthy runtime the core cases take about 15 minutes (two of them boot
@@ -193,6 +193,7 @@ evidence say which.
 | `support/instance.mjs` | one isolated Core: manifest, start, stop, kill, cleanup, raw channels |
 | `support/probe.mjs` | the probe Connector (External Connector, protocol 0.2), driven through files |
 | `support/ov-standin.mjs` | the local OpenViking stand-in |
+| `support/judge-standin.mjs` | the local listen judge every instance names (P20): `notify` or `ignore` by words the case gives it |
 | `support/host-ov.mjs`, `support/fake-mcp.mjs` | U4C: where each runtime reads an MCP server from, and the servers the case plants there |
 | `support/fault.mjs` | F1C: the gateway that fails, and how to point each runtime's model requests at it |
 | `support/selftest.mjs` | what `--selftest` checks of all of the above |
@@ -292,7 +293,7 @@ Ask of every case: if the runtime lost this mechanism, which line would fail?
 | `reactions(filter)`, `actions(filter)` | reactions with `removed`; every Connector action and query with input, result, error |
 | `activity(filter)`, `activities(filter)`, `turns()`, `seq(message)`, `logs(message)` | the activity feed; finished turns as `{ inboundSeqs, outcome, steered }`; the Core's log |
 | `command(text)`, `settings()`, `sessionId()` | a slash command's reply; the session, runtime, model and effort in force (`/help`) |
-| `rule(...)`, `release(gate)`, `world(patch)`, `ov`, `setSoul(text)` | make the Connector fail, delay or hold an action; what its queries answer; the stand-in's state; the owner's soul (`null`: the bench's own) |
+| `rule(...)`, `release(gate)`, `world(patch)`, `ov`, `judge`, `setSoul(text)` | make the Connector fail, delay or hold an action; what its queries answer; the OpenViking stand-in's state; the judge stand-in's (`wakeOn`, `requests`); the owner's soul (`null`: the bench's own) |
 | `promptInForce(session)` | the operator prompt and the soul both answer their check lines; `'fresh'` for a session that has just begun, `'resumed'` after a restart |
 | `live(send, during)` | the catalog's LIVE: hold the turn's `chat.messages` query, run `during`, release; `blocked` if the model skipped the query |
 | `restart({ hard })`, `fresh()`, `killHarness()` | same data directory after SIGTERM or SIGKILL; a new Core; SIGKILL the harness subtree |

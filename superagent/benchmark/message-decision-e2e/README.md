@@ -13,6 +13,11 @@ mock Lark ingress
 
 It sends no real chat messages and publishes nothing externally.
 
+The lines go to a group chat whose level is pinned to `all` in the run's own
+`listen.json`, so a line that does not call the agent reaches it once the chat
+has been quiet for 3 s. The `concurrent-update` update calls the agent by name
+and wakes it at once, while the turn is live.
+
 ## Scenarios
 
 - `combined`: one reply handles two inputs; the newest input is the fence and both inputs are covered.
@@ -46,6 +51,28 @@ node benchmark/message-decision-e2e/run.mjs \
 Run one scenario with `--scenario combined`. Override the local runtime with
 `--bin` and `--auth-file`.
 
+The defaults resolve `traecli` from `PATH` and credentials from the current
+user's `~/.trae/cli/auth.json`.
+
+The successive freshness-rejection scenario also checks the final message
+body for all five answers:
+
+```sh
+RUN_FRESHNESS_CHAIN=1 node --test benchmark/message-decision-e2e/freshness-chain.test.mjs
+```
+
+Its arrival injection wraps the action service only in a test fixture; the
+production delivery path has no test hook.
+
+Verify unrelated questions in one thread and separate answers across two
+threads in the same chat with the real model. A rejected attempt to send a thread
+answer to the main chat fails this check even if the Router later replies in the
+correct thread. The result file lists those attempts in `wrongThreadSends`.
+
+```sh
+RUN_TOPIC_BOUNDARIES=1 node --test benchmark/message-decision-e2e/topic-boundaries.test.mjs
+```
+
 ## Evidence
 
 The output root contains `summary.json`; each scenario contains `result.json`.
@@ -59,3 +86,7 @@ The scenario result preserves:
 
 The scorer does not use an LLM judge. A timeout or model transport error is
 saved with the evidence instead of discarding the run.
+
+The runner waits for the model turn to finish before taking its evidence.
+Every scenario checks answer content in confirmed sent outbox payloads;
+correct tool arguments and decision rows alone cannot make a run pass.

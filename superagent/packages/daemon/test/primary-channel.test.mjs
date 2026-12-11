@@ -23,6 +23,16 @@ const { loadDeploymentManifest, applyDeploymentAgentEnv } = require('../../../de
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 const ids = ['lark', 'weixin', 'telegram', 'slack', 'qq', 'onebot'];
 
+// The facts on a card's grey strip, as [label, value] pairs.
+function stripFacts(strip) {
+  assert.equal(strip.tag, 'column_set');
+  assert.equal(strip.background_style, 'grey');
+  return strip.columns.map((column) => {
+    const [, label, value] = /^<font color='grey'>(.*)<\/font>\n\*\*(.*)\*\*$/.exec(column.elements[0].content);
+    return [label, value];
+  });
+}
+
 function fixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-primary-'));
   const manifestPath = path.join(directory, 'custom-config.json');
@@ -74,8 +84,10 @@ test('every IM switches live through ingress/outbox and survive config reload wi
     const result = await f.receive(source, source === 'slack' ? ' /primary' : '/primary');
     if (source === 'lark') {
       assert.equal(result.reply.input.content.type, 'card');
-      assert.deepEqual(result.reply.input.content.card.body.elements[0].rows.map(({ value }) => value),
-        ['已切换，立即生效', '微信（weixin）', '飞书（lark）']);
+      const { card } = result.reply.input.content;
+      assert.deepEqual(card.header, { template: 'green', title: { tag: 'plain_text', content: '主 IM 已切换' } });
+      assert.deepEqual(stripFacts(card.body.elements[0]), [['原主 IM', '微信（weixin）'], ['当前主 IM', '飞书（lark）']]);
+      assert.match(card.body.elements.at(-1).text.content, /^立即生效。/);
     } else {
       assert.match(result.text, /立即生效，无需重启/);
     }
@@ -87,8 +99,8 @@ test('every IM switches live through ingress/outbox and survive config reload wi
     applyDeploymentAgentEnv(restarted, loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: f.manifestPath }), 'second');
     assert.equal(restarted.OV_SUPERAGENT_CHANNEL, source);
     const status = await f.receive(source, '/primary STATUS');
-    if (source === 'lark') assert.deepEqual(status.reply.input.content.card.body.elements[0].rows,
-      [{ label: '当前主 IM', value: '飞书（lark）' }, { label: '本次会话', value: '飞书（lark）' }]);
+    if (source === 'lark') assert.deepEqual(stripFacts(status.reply.input.content.card.body.elements[0]),
+      [['当前主 IM', '飞书（lark）'], ['本次会话', '飞书（lark）']]);
     else assert.match(status.text, new RegExp(`当前主 IM：.*（${source}）`));
 
     const notice = subjectEvent({ eventId: `notice-${source}` });

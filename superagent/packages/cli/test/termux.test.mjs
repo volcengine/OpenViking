@@ -12,7 +12,7 @@ import { autostartCommand, autostartEnabled } from '../src/autostart.mjs';
 import { pm2Defaults } from '../src/control.mjs';
 import { runitScript, serviceDirectory } from '../src/termux-autostart.mjs';
 import * as termux from '../../daemon/src/platform/termux.mjs';
-import { allowedPm2Environment } from '../../updater/src/pm2-platform.mjs';
+import { allowedPm2Environment } from '../../console/src/pm2-platform.mjs';
 
 const sourceRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
@@ -93,7 +93,7 @@ test('runit rejects relative service, release and PM2 paths before writing a ser
   assert.throws(() => runitScript({ homeDir: f.env.HOME, env: { ...f.env, PREFIX: 'relative' } }), /absolute PREFIX/);
   assert.throws(() => runitScript({ homeDir: f.env.HOME, env: { ...f.env, PM2_HOME: 'relative' } }), /PM2_HOME must be absolute/);
   assert.throws(() => runitScript({ homeDir: f.env.HOME,
-    env: { ...f.env, OV_SUPERAGENT_UPDATER_RELEASE_LINK: 'relative' } }), /release link must be absolute/);
+    env: { ...f.env, OV_SUPERAGENT_CONSOLE_RELEASE_LINK: 'relative' } }), /release link must be absolute/);
   await assert.rejects(autostartCommand(['enable'], { env: f.env, homeDir: f.env.HOME,
     platform: termux, output: f.output, execFileImpl: async () => assert.fail('must not invoke sv') }), /ENOENT/);
   assert.equal(fs.existsSync(serviceDirectory(f.env)), false);

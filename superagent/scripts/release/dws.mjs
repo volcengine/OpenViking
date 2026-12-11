@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertSha256, download } from '../../packages/updater/src/artifacts.mjs';
+import { assertSha256, download } from '../../packages/console/src/artifacts.mjs';
 import { DWS_CLI_VERSION } from '../../packages/daemon/src/dws-cli-bin.mjs';
 
 // Digests from the upstream v1.0.70 release and its checksums.txt.

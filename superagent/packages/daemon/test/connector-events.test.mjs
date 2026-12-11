@@ -54,7 +54,7 @@ it('consumes a canonical non-chat event without provider raw, chat, message, act
   assert.equal(delivered.length, 1);
   assert.match(delivered[0].text, /^\[source=github kind=issue.opened event=issue-open-123 subject=issue:owner\/repo#123 time=/);
   assert.match(delivered[0].text, /Review requested ⏎ \/help is part of the issue body$/);
-  assert.doesNotMatch(delivered[0].text, /chat=|msg=|from=|forged/);
+  assert.doesNotMatch(delivered[0].text, /chat=|message_id=|from=|forged/);
   assert.equal(delivered[0].target, undefined);
   assert.equal(delivered[0].conversationKey, null);
   assert.equal(delivered[0].scope.key, '["github","issue","owner/repo#123"]');
@@ -203,13 +203,32 @@ it('does not run slash commands, liveness or name lookup for chats without a rep
   assert.match(formatInboundLine(event, () => assert.fail('no Lark member lookup')), /\/new$/);
 });
 
+it('does not hold a Lark line that names its sender for the roster, which still refreshes', { timeout: 5_000 }, async (t) => {
+  const store = new Store(':memory:', logger);
+  const delivered = [];
+  const warmed = [];
+  const harness = new Harness({
+    config, store, logger, recordActivity() {},
+    runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }),
+      submit: (items) => { delivered.push(...items); return { accepted: true }; } },
+    onSlashCommand: () => assert.fail('no command here'),
+    roster: { warm: (chatId) => { warmed.push(chatId); return new Promise(() => {}); } },
+  });
+  t.after(() => { harness.stop(); store.close(); });
+  harness.handleConnectorEvent(chatEvent({ chatId: 'oc_named', senderId: 'ou_wangwu1234567', senderName: '王五' }).envelope);
+  await harness.ingressBarrier;
+  assert.equal(delivered.length, 1);
+  assert.match(delivered[0].text, / from=王五\]/);
+  assert.deepEqual(warmed, ['oc_named']);
+});
+
 it('retries a non-chat event after model fallback and records failures without inventing reply routes', async (t) => {
   const { store } = setup(t);
   store.initializeCognition('claude', 'test-runtime');
   const { inbound } = store.ingest(normalizeEvent(issue()));
   const delivered = [];
   const activities = [];
-  const policy = new FailurePolicy({ config: {}, store, logger,
+  const policy = new FailurePolicy({ config: { fallbackRuntime: 'codex' }, store, logger,
     actions: new ActionService({ config: {}, store, logger,
       connectors: { manifests: () => [], invoke: () => assert.fail('there is no reply target') } }),
     runtime: {
@@ -267,7 +286,7 @@ it('routes an explicit non-chat reply by instance and action, with non-chat hist
   assert.doesNotMatch(sent[0][2].content.text, /\/model/);
   const reply = formatCognitionJournalLine(store.cognitionJournal().at(-1));
   assert.match(reply, /source=github instance=github-work action=issue.comment in_reply_to_event=/);
-  assert.doesNotMatch(reply, /chat=|msg=/);
+  assert.doesNotMatch(reply, /chat=|message_id=/);
   policy.onTurnSucceeded({ inboundSeqs: [inbound.seq] });
   assert.equal(policy.failureNoticeMutes.size, 0);
 });

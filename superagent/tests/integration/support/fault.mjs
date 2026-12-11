@@ -27,6 +27,10 @@ import path from 'node:path';
 // Anthropic and an OpenAI-compatible endpoint at once. The message holds no
 // word the Core reads as recoverable ("rate limit", "too many requests",
 // "overloaded") and none it reads as final ("unauthorized", "forbidden").
+// Where a fault's configuration files go: /tmp where there is one (short
+// socket paths), else the host's temp folder (Windows).
+export const FAULT_DIR_PREFIX = path.join(fs.existsSync('/tmp') ? '/tmp' : os.tmpdir(), 'sa-it-fault-');
+
 export async function faultGateway({ status = 429, message = 'request rejected by the test gateway' } = {}) {
   const requests = [];
   const server = http.createServer(async (request, response) => {
@@ -104,14 +108,9 @@ export const MODEL_FAULT = {
     },
   },
   // A provider in pi's own models.json (`src/pi.mjs:57-66`), which the model
-  // id then names. durable reads the same file (`src/durable-models.mjs`).
+  // id then names.
   pi: {
-    breaks: ['pi', 'durable'],
-    how: 'a provider in models.json of a temporary PI_CODING_AGENT_DIR, named by the model id',
-    build: (gateway, dir) => piProvider(gateway, dir),
-  },
-  durable: {
-    breaks: ['pi', 'durable'],
+    breaks: ['pi'],
     how: 'a provider in models.json of a temporary PI_CODING_AGENT_DIR, named by the model id',
     build: (gateway, dir) => piProvider(gateway, dir),
   },
@@ -134,6 +133,35 @@ export const MODEL_FAULT = {
         '',
       ].join('\n'));
       return { env: { TRAE_HOME: dir, SA_IT_FAULT_KEY: 'sa-it-fault' } };
+    },
+  },
+  // DeerFlow reads its model endpoint from `config.yaml` (`$DEER_FLOW_HOME/config.yaml`
+  // when `DEER_FLOW_CONFIG_PATH` is cleared).
+  deerflow: {
+    breaks: ['deerflow'],
+    how: 'a model provider in config.yaml of a temporary DEER_FLOW_HOME',
+    build: (gateway, dir) => {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(dir, 'config.yaml'), [
+        'models:',
+        `  - name: ${PROVIDER}`,
+        `    display_name: ${PROVIDER}`,
+        '    use: langchain_openai:ChatOpenAI',
+        '    model: fault-model',
+        `    base_url: "${gateway.url}/v1"`,
+        '    api_key: "sa-it-fault"',
+        '    max_retries: 0',
+        '    timeout: 15.0',
+        'llm_call:',
+        '  retry_max_attempts: 1',
+        'sandbox:',
+        '  use: deerflow.sandbox.local:LocalSandboxProvider',
+        '',
+      ].join('\n'));
+      return {
+        env: { DEER_FLOW_HOME: dir, DEER_FLOW_CONFIG_PATH: '', DEERFLOW_CONFIG: '' },
+        model: PROVIDER,
+      };
     },
   },
   dsh: { blocked: 'its model routes live in a profile inside its own config home, written by `ovsa dsh model`, and the suite has not pinned the shape of that file' },
@@ -173,7 +201,7 @@ export async function injectModelFault(runtime) {
   if (recipe.breaks.includes(other.id)) {
     return { blocked: `the only fallback runtime on this host is ${other.id}, whose own model route this recipe breaks too (${recipe.how})` };
   }
-  const root = fs.mkdtempSync(path.join(fs.existsSync('/tmp') ? '/tmp' : os.tmpdir(), 'sa-it-fault-'));
+  const root = fs.mkdtempSync(FAULT_DIR_PREFIX);
   const gateway = await faultGateway();
   const { env, model } = recipe.build(gateway, path.join(root, 'config'));
   return {

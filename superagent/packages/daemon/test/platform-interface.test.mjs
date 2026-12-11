@@ -25,13 +25,13 @@ test('all OS implementations and the facade implement exactly the declared inter
 });
 
 test('preview product support has one immutable policy, independent of adapter selection', () => {
-  assert.deepEqual(capabilitiesFor({ ...posix, hostPlatformId: 'linux-x64' }), { updater: true, autostart: true, connectors: { email: true } });
+  assert.deepEqual(capabilitiesFor({ ...posix, hostPlatformId: 'linux-x64' }), { upgrade: true, autostart: true, connectors: { email: true } });
   // Windows x64 upgrades through the PowerShell installer its ZIP preview ships.
-  assert.deepEqual(capabilitiesFor({ ...windows, hostPlatformId: 'win32-x64' }), { updater: true, autostart: true, connectors: { email: true } });
-  assert.deepEqual(capabilitiesFor(termux), { updater: false, autostart: true, connectors: { email: true } });
-  assert.equal(capabilitiesFor({ ...posix, hostPlatformId: 'unknown-arm64' }).updater, false);
+  assert.deepEqual(capabilitiesFor({ ...windows, hostPlatformId: 'win32-x64' }), { upgrade: true, autostart: true, connectors: { email: true } });
+  assert.deepEqual(capabilitiesFor(termux), { upgrade: false, autostart: true, connectors: { email: true } });
+  assert.equal(capabilitiesFor({ ...posix, hostPlatformId: 'unknown-arm64' }).upgrade, false);
   const unsupported = capabilitiesFor({ ...windows, hostPlatformId: 'win32-arm64' });
-  assert.equal(unsupported.updater, false);
+  assert.equal(unsupported.upgrade, false);
   assert.ok(Object.isFrozen(unsupported));
   assert.ok(Object.isFrozen(unsupported.connectors));
 });
@@ -39,4 +39,10 @@ test('preview product support has one immutable policy, independent of adapter s
 test('file mode enforcement is a platform property: posix enforces it, win32 does not', () => {
   assert.equal(posix.supportsFileModes, true);
   assert.equal(windows.supportsFileModes, false);
+});
+
+test('managed runtime home prefers HOME over USERPROFILE on Windows', () => {
+  const env = { HOME: 'D:/custom', USERPROFILE: 'C:/Users/operator' };
+  assert.equal(windows.homeDir(env), 'D:/custom');
+  assert.equal(windows.homeDir({ USERPROFILE: 'C:/Users/operator' }), 'C:/Users/operator');
 });

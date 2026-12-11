@@ -3,7 +3,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { WorkerSettings, WORKER_RUNTIME_COOLDOWN_MS, classifyWorkerFailure } from '../src/worker-settings.mjs';
+import { WorkerSettings, WORKER_RUNTIME_COOLDOWN_MS, classifyWorkerFailure, refusedSetting } from '../src/worker-settings.mjs';
 import { applyWorkerSetting } from '../src/worker-settings-actions.mjs';
 import { applySettings, currentSettings } from '../src/settings-card.mjs';
 
@@ -51,6 +51,33 @@ describe('classifyWorkerFailure', () => {
   });
 });
 
+describe('refusedSetting', () => {
+  it('tells a CLI refusing the model or effort it was given from every other failure', () => {
+    const asked = { model: 'claude-opus-9', effort: 'minimal' };
+    for (const [message, given, expected] of [
+      // Claude Code and Codex on a model they do not run, naming it.
+      ['There\'s an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it. Run --model to pick a different model.', asked, 'model'],
+      ['The \'gpt-9-ultra-pro\' model is not supported when using Codex with a ChatGPT account.', { model: 'gpt-9-ultra-pro' }, 'model'],
+      // Codex relays the API refusing the effort for the model.
+      ['{"type":"error","error":{"message":"Unsupported value: \'minimal\' is not supported with the \'gpt-6-astra\' model. Supported values are: \'low\', \'medium\', \'high\', \'xhigh\', and \'max\'.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"},"status":400}', { model: 'gpt-6-astra', effort: 'minimal' }, 'effort'],
+      ['Model deepseek-flash does not support reasoning effort', { effort: 'max' }, 'effort'],
+      // An alias the CLI names by its full id is the model it was given;
+      // another model, or nothing given, is not.
+      ['There\'s an issue with the selected model (claude-opus-9). It may not exist.', { model: 'opus' }, 'model'],
+      ['There\'s an issue with the selected model (claude-opus-9). It may not exist.', { model: 'sonnet' }, null],
+      ['There\'s an issue with the selected model (claude-opus-9). It may not exist.', {}, null],
+      // Outages, quotas, rejected keys and the rest are never a refusal.
+      ['503 Service Unavailable: model claude-opus-9 is unavailable', asked, null],
+      ['401 Unauthorized: invalid api key for model claude-opus-9', asked, null],
+      ['Claude AI usage limit reached|1763600400', asked, null],
+      ['stopped', asked, null],
+      ['', asked, null],
+    ]) {
+      assert.equal(refusedSetting(message, given), expected, message);
+    }
+  });
+});
+
 describe('WorkerSettings', () => {
   it('follows the router until set, and takes the router\'s model only on the router\'s runtime', () => {
     const { settings, state } = settingsWith();
@@ -71,7 +98,7 @@ describe('WorkerSettings', () => {
     // A runtimes' bare alias as model is no model (the router's "codex").
     state.router = { runtime: 'codex', model: 'codex', effort: '' };
     assert.equal(settings.modelFor('codex').model, null);
-    assert.throws(() => settings.setRuntime('dsh'), /workers do not run on dsh/);
+    assert.throws(() => settings.setRuntime('opencode'), /workers do not run on opencode/);
   });
 
   it('runs workers on agy, whose model id names its effort', () => {
@@ -80,6 +107,17 @@ describe('WorkerSettings', () => {
     assert.equal(settings.preferred(), 'agy');
     assert.equal(settings.modelFor('agy').model, 'gemini-4-hydrogen-low');
     assert.deepEqual(settings.efforts('agy'), [], 'no effort apart from the model');
+  });
+
+  it('follows a Qoder router and permits Qoder as a worker runtime and fallback', () => {
+    const { settings } = settingsWith({ router: { runtime: 'qoder', model: 'auto', effort: '' }, config: { fallbackRuntime: 'pi' } });
+    assert.equal(settings.forNewWork(), 'qoder');
+    assert.equal(settings.modelFor('qoder').model, 'auto');
+    assert.deepEqual(settings.efforts('qoder'), []);
+    settings.setRuntime('pi');
+    settings.setFallback('qoder');
+    assert.equal(settings.fallback(), 'qoder');
+    assert.equal(settings.switchTarget('pi'), 'qoder');
   });
 
   it('sends new work and moving tasks past a runtime whose quota ran out, and back once the pause is over', () => {
@@ -105,11 +143,34 @@ describe('WorkerSettings', () => {
     settings.setRuntime('claude');
     assert.equal(settings.unavailable('claude'), null);
     // The fallback: the router's backup where workers run, set, or off.
-    assert.equal(settingsWith({ config: { fallbackRuntime: 'dsh' } }).settings.fallback(), null);
+    assert.equal(settingsWith({ config: { fallbackRuntime: 'dsh' } }).settings.fallback(), 'dsh');
     settings.setFallback('traex');
     assert.deepEqual([settings.fallback(), settings.fallbackSource(), settings.switchTarget('claude')], ['traex', 'set', 'traex']);
     settings.setFallback('off');
     assert.deepEqual([settings.fallback(), settings.fallbackSource(), settings.switchTarget('claude')], [null, 'off', null]);
+  });
+
+  it('lands a task asked onto a runtime that is out where a task leaving it would go', () => {
+    const { settings } = settingsWith({ config: { fallbackRuntime: 'pi' } });
+    for (const [out, expected] of [
+      [[], 'claude'],
+      // The workers' own first, though the fallback serves.
+      [['claude'], 'codex'],
+      [['claude', 'codex'], 'pi'],
+      // Nowhere to go: it stays, and fails there as any task would.
+      [['claude', 'codex', 'pi'], 'claude'],
+    ]) {
+      for (const runtime of ['claude', 'codex', 'pi']) settings.clearUnavailable(runtime);
+      for (const runtime of out) settings.markUnavailable(runtime, 'quota');
+      assert.equal(settings.forNewWork('claude'), expected, `out: ${out.join(', ')}`);
+    }
+    // Not a worker runtime: the workers' own rule.
+    settings.clearUnavailable('claude');
+    settings.clearUnavailable('codex');
+    assert.equal(settings.forNewWork('opencode'), 'codex');
+    // agents[].taskWorkerChoice, off unless set.
+    assert.equal(settings.taskChoice(), false);
+    assert.equal(settingsWith({ config: { taskWorkerChoice: true } }).settings.taskChoice(), true);
   });
 });
 
