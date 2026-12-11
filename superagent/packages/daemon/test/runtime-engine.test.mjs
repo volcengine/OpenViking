@@ -1253,7 +1253,8 @@ describe('SessionRuntime: losing the process, and stop', () => {
     env.children[0].exit(1, null);
     // The turn fails for what the transcript holds; the steer it never took is
     // not in the failure, it is queued again. The watermark stops at what the
-    // transcript has, and the session owes a catch-up for the rest.
+    // transcript has, and nothing is owed back: the queued steer carries the
+    // rest of the input itself, so no catch-up follows it.
     assert.deepEqual(env.failed, [{ inboundSeqs: [1, 2],
       error: 'dsh connection lost (code 1, signal null)' }]);
     assert.equal(env.store.published.syncedThroughSeq, 2, 'the journal is not behind the transcript');
