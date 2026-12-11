@@ -2,6 +2,7 @@ import { Coins, Database, Search } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
 import { useEffect, useRef } from 'react'
 
+import { ErrorMessage } from '#/shared/components/error-message'
 import { Skeleton } from '#/shared/ui/skeleton'
 
 import { DetailRow, Panel } from '#/features/workbench/home/components/panel'
@@ -27,16 +28,16 @@ function easeOutCubic(value: number): number {
 function MetricPanel({
   children,
   description,
+  error,
   icon: Icon,
-  isError,
   isLoading,
   title,
   value,
 }: {
   children?: ReactNode
   description: string
+  error: Error | null
   icon: ComponentType<{ className?: string }>
-  isError?: boolean
   isLoading?: boolean
   title: string
   value: string
@@ -45,7 +46,7 @@ function MetricPanel({
   const previousValueRef = useRef<string | null>(null)
 
   useEffect(() => {
-    if (isLoading || isError) return
+    if (isLoading || error) return
     const el = valueRef.current
     if (!el) return
 
@@ -87,7 +88,7 @@ function MetricPanel({
 
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [isError, isLoading, value])
+  }, [error, isLoading, value])
 
   return (
     <Panel className="flex min-h-[168px] flex-col p-4 sm:p-5">
@@ -106,8 +107,11 @@ function MetricPanel({
 
         {isLoading ? (
           <Skeleton className="mt-4 h-10 w-24" />
-        ) : isError ? (
-          <p className="mt-4 text-sm text-destructive">{value}</p>
+        ) : error ? (
+          <ErrorMessage
+            error={error.message.trim() ? error : value}
+            className="mt-4"
+          />
         ) : (
           <div className="mt-4 wrap-anywhere text-4xl font-bold leading-none tracking-normal tabular-nums text-foreground">
             <span ref={valueRef}>{value}</span>
@@ -115,7 +119,7 @@ function MetricPanel({
         )}
       </div>
 
-      {children && !isLoading && !isError ? (
+      {children && !isLoading && !error ? (
         <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-x-5 gap-y-1">
           {children}
         </div>
@@ -128,14 +132,14 @@ export function ContextDataPanel({
   data,
   disabled,
   disabledMessage,
-  isError,
+  error,
   isLoading,
   t,
 }: {
   data: ContextCounts | undefined
   disabled: boolean
   disabledMessage: string
-  isError: boolean
+  error: Error | null
   isLoading: boolean
   t: HomeT
 }) {
@@ -143,13 +147,11 @@ export function ContextDataPanel({
   return (
     <MetricPanel
       description={t('contextData.description')}
+      error={error}
       icon={Database}
-      isError={isError}
       isLoading={isLoading}
       title={t('contextData.title')}
-      value={
-        isError ? t('requestFailed') : disabled ? '—' : formatNumber(total)
-      }
+      value={error ? t('requestFailed') : disabled ? '—' : formatNumber(total)}
     >
       {disabled ? (
         <p className="text-xs text-muted-foreground">{disabledMessage}</p>
@@ -177,14 +179,14 @@ export function TodayTokensPanel({
   data,
   disabled,
   disabledMessage,
-  isError,
+  error,
   isLoading,
   t,
 }: {
   data: TokenCounts | undefined
   disabled: boolean
   disabledMessage: string
-  isError: boolean
+  error: Error | null
   isLoading: boolean
   t: HomeT
 }) {
@@ -192,13 +194,11 @@ export function TodayTokensPanel({
   return (
     <MetricPanel
       description={t('todayTokens.description')}
+      error={error}
       icon={Coins}
-      isError={isError}
       isLoading={isLoading}
       title={t('todayTokens.title')}
-      value={
-        isError ? t('requestFailed') : disabled ? '—' : formatNumber(total)
-      }
+      value={error ? t('requestFailed') : disabled ? '—' : formatNumber(total)}
     >
       {disabled ? (
         <p className="text-xs text-muted-foreground">{disabledMessage}</p>
@@ -226,14 +226,14 @@ export function TodayRetrievalsPanel({
   data,
   disabled,
   disabledMessage,
-  isError,
+  error,
   isLoading,
   t,
 }: {
   data: RetrievalCounts | undefined
   disabled: boolean
   disabledMessage: string
-  isError: boolean
+  error: Error | null
   isLoading: boolean
   t: HomeT
 }) {
@@ -241,13 +241,11 @@ export function TodayRetrievalsPanel({
   return (
     <MetricPanel
       description={t('todayRetrievals.description')}
+      error={error}
       icon={Search}
-      isError={isError}
       isLoading={isLoading}
       title={t('todayRetrievals.title')}
-      value={
-        isError ? t('requestFailed') : disabled ? '—' : formatNumber(total)
-      }
+      value={error ? t('requestFailed') : disabled ? '—' : formatNumber(total)}
     >
       {disabled ? (
         <p className="text-xs text-muted-foreground">{disabledMessage}</p>
