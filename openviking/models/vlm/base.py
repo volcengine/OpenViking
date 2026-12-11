@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional, Union
 
-from openviking.models.model_error import chat_finish_error, model_error_kind
+from openviking.models.model_error import ModelError, chat_finish_error, model_error_kind
 from openviking.telemetry import tracer
 from openviking.utils.exceptions import AllCredentialsFailedError
 from openviking.utils.model_retry import (
@@ -390,11 +390,18 @@ class VLMBase(ABC):
     def close(self) -> None:
         """Release provider resources, if any."""
 
-    def _handle_chat_completion(self, response, duration_seconds: float) -> None:
-        """Account for provider usage and surface a filtered choice before parsing it."""
-        choices = getattr(response, "choices", None)
-        finish_reason = getattr(choices[0], "finish_reason", None) if choices else None
-        error = chat_finish_error(finish_reason, self.provider)
+    def _handle_chat_completion(
+        self,
+        response,
+        duration_seconds: float,
+        *,
+        error: ModelError | None = None,
+    ) -> None:
+        """Account for provider usage and surface a terminal error before parsing output."""
+        if error is None:
+            choices = getattr(response, "choices", None)
+            finish_reason = getattr(choices[0], "finish_reason", None) if choices else None
+            error = chat_finish_error(finish_reason, self.provider)
         usage = getattr(response, "usage", None)
         if usage:
             tracer.info(f"response.usage={usage}")
