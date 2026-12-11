@@ -361,6 +361,9 @@ impl LocalFileSystem {
         if error.kind() == std::io::ErrorKind::NotFound {
             return Error::NotFound(path.to_string());
         }
+        if error.kind() == std::io::ErrorKind::IsADirectory {
+            return Error::plugin(format!("is a directory: {}", path));
+        }
         Error::plugin(format!("failed to read file: {}", error))
     }
 
@@ -1003,13 +1006,6 @@ impl FileSystem for LocalFileSystem {
 
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         let local_path = self.resolve_path(path)?;
-
-        // Check if exists and is not a directory
-        let metadata = fs::metadata(&local_path).map_err(|_| Error::NotFound(path.to_string()))?;
-
-        if metadata.is_dir() {
-            return Err(Error::plugin(format!("is a directory: {}", path)));
-        }
 
         // Read file
         let data = fs::read(&local_path).map_err(|e| Self::map_error(path, e))?;
