@@ -51,6 +51,7 @@ export default {
   "等待处理结果": "Awaiting an outcome",
   "已记录模型输入，尚未找到本轮结束记录。": "Model input recorded. No end of turn recorded yet.",
   "这条消息还在 Router 收件箱中排队。": "This message is queued in the Router inbox.",
+  "当前平台不支持自动升级，请重新运行安装程序后重启。": "Automatic upgrades are unavailable on this platform. Run the installer again, then restart.",
   "模型名称无效。": "Invalid model name.",
   "请选择当前 Runtime 的模型。": "Choose a model for the current runtime.",
   "模型名称匹配多个选项，请选择完整名称。": "Several models match. Choose the full model name.",

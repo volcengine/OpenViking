@@ -93,8 +93,10 @@ describe('module boundaries', () => {
     }
     assert.deepEqual(
       ecosystem.apps.map((app) => app.name),
-      // superagent-updater: the name a release from before the console starts it by.
-      ['superagent-alpha', 'superagent-beta', ...(capabilities.upgrade ? ['superagent-console', 'superagent-updater'] : [])],
+      ['superagent-alpha', 'superagent-beta',
+        ...(capabilities.console ? ['superagent-console'] : []),
+        // Compatibility entry for releases that predate the console rename.
+        ...(capabilities.console && capabilities.upgrade ? ['superagent-updater'] : [])],
     );
     const [alpha, beta, consoleApp] = ecosystem.apps;
     assert.match(alpha.script, /packages[\\/]daemon[\\/]src[\\/]main\.mjs$/);
@@ -123,7 +125,7 @@ describe('module boundaries', () => {
     assert.equal(beta.env.OV_SUPERAGENT_LARK_PROFILE, 'cli_beta');
     assert.equal(beta.env.OV_SUPERAGENT_MODEL, 'claude:sonnet');
     assert.equal(beta.env.OV_SUPERAGENT_CODEX_MODEL, undefined);
-    if (capabilities.upgrade) {
+    if (capabilities.console) {
       assert.match(consoleApp.script, /packages[\\/]console[\\/]src[\\/]main\.mjs$/);
       // POSIX names a socket file; Windows has none, so the same install
       // directory maps to one stable named pipe the CLI derives too.
@@ -140,17 +142,22 @@ describe('module boundaries', () => {
     const [manifestOnlyAlpha, , manifestOnlyConsole] = manifestOnlyEcosystem.apps;
     assert.equal(manifestOnlyAlpha.env.OV_SUPERAGENT_LOG_LEVEL, 'info');
     assert.equal(manifestOnlyAlpha.env.OV_SUPERAGENT_DRY_RUN, 'false');
-    if (capabilities.upgrade) {
+    if (capabilities.console) {
       assert.equal(manifestOnlyConsole.env.OV_SUPERAGENT_LOG_LEVEL, undefined);
       assert.equal(manifestOnlyConsole.env.OV_SUPERAGENT_DRY_RUN, undefined);
       // The console reads its targets from the manifest per request, not a list
       // frozen into its environment at start.
       assert.equal(consoleApp.env.OV_SUPERAGENT_CONSOLE_TARGETS_JSON, undefined);
       assert.equal(consoleApp.wait_ready, true);
-      assert.deepEqual(ecosystem.apps[3], { ...consoleApp, name: 'superagent-updater' });
     } else {
       assert.equal(consoleApp, undefined);
       assert.equal(manifestOnlyConsole, undefined);
+    }
+    const legacyConsole = ecosystem.apps.find((app) => app.name === 'superagent-updater');
+    if (capabilities.console && capabilities.upgrade) {
+      assert.deepEqual(legacyConsole, { ...consoleApp, name: 'superagent-updater' });
+    } else {
+      assert.equal(legacyConsole, undefined);
     }
     assert.equal(alpha.wait_ready, true);
     assert.equal(beta.wait_ready, true);

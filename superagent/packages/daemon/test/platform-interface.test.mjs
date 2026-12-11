@@ -24,21 +24,35 @@ test('all OS implementations and the facade implement exactly the declared inter
   for (const key of expected) assert.equal(facade[key], selected[key], key);
 });
 
-test('preview product support has one immutable policy, independent of adapter selection', () => {
-  assert.deepEqual(capabilitiesFor({ ...posix, hostPlatformId: 'linux-x64' }), { upgrade: true, autostart: true, connectors: { email: true } });
-  // Windows x64 upgrades through the PowerShell installer its ZIP preview ships.
-  assert.deepEqual(capabilitiesFor({ ...windows, hostPlatformId: 'win32-x64' }), { upgrade: true, autostart: true, connectors: { email: true } });
-  assert.deepEqual(capabilitiesFor(termux), { upgrade: false, autostart: true, connectors: { email: true } });
-  assert.equal(capabilitiesFor({ ...posix, hostPlatformId: 'unknown-arm64' }).upgrade, false);
-  const unsupported = capabilitiesFor({ ...windows, hostPlatformId: 'win32-arm64' });
-  assert.equal(unsupported.upgrade, false);
-  assert.ok(Object.isFrozen(unsupported));
-  assert.ok(Object.isFrozen(unsupported.connectors));
+test('console and upgrade availability follow independent platform policies', () => {
+  for (const hostPlatformId of ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64']) {
+    const implementation = hostPlatformId.startsWith('win32-') ? windows : posix;
+    const support = capabilitiesFor({ ...implementation, hostPlatformId });
+    assert.deepEqual(support, { console: true, upgrade: true, autostart: true, connectors: { email: true } }, hostPlatformId);
+    assert.ok(Object.isFrozen(support));
+    assert.ok(Object.isFrozen(support.connectors));
+  }
+  assert.deepEqual(capabilitiesFor({ ...termux, hostPlatformId: 'termux-arm64' }), { console: true, upgrade: false, autostart: true, connectors: { email: true } });
+  for (const hostPlatformId of ['unknown-arm64', 'win32-arm64', 'termux-x64', 'termux-arm']) {
+    const support = capabilitiesFor({ ...posix, hostPlatformId });
+    assert.equal(support.upgrade, false, hostPlatformId);
+    assert.equal(support.console, false, hostPlatformId);
+  }
 });
 
 test('file mode enforcement is a platform property: posix enforces it, win32 does not', () => {
   assert.equal(posix.supportsFileModes, true);
   assert.equal(windows.supportsFileModes, false);
+});
+
+test('console support does not depend on release upgrade requirements', () => {
+  for (const hostPlatformId of ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64']) {
+    const support = capabilitiesFor({ ...posix, hostPlatformId, supportsShellScripts: false });
+    assert.equal(support.upgrade, false, hostPlatformId);
+    assert.equal(support.console, true, hostPlatformId);
+  }
+  const unsupported = capabilitiesFor({ ...posix, hostPlatformId: 'unknown-arm64' });
+  assert.equal(unsupported.console, false);
 });
 
 test('managed runtime home prefers HOME over USERPROFILE on Windows', () => {

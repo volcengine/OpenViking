@@ -81,8 +81,8 @@ function defaults(options = {}) {
 export function appsFor(target, targets = loadTargets()) {
   const instances = Object.entries(targets).map(([id, spec]) => ({ id, ...spec }));
   const consoleApp = { id: 'console', app: CONSOLE_APP };
-  if (target === undefined) return [...instances, ...(capabilities.upgrade ? [consoleApp] : [])];
-  if (target === 'console' && !capabilities.upgrade) throw new Error('The console is not available on this platform.');
+  if (target === undefined) return [...instances, ...(capabilities.console ? [consoleApp] : [])];
+  if (target === 'console' && !capabilities.console) throw new Error('The console is not available on this platform.');
   if (target === 'console') return [consoleApp];
   const instance = instances.find((spec) => spec.id === target);
   if (!instance) {
@@ -268,7 +268,7 @@ export async function restartCommand(target, options) {
 // hand the restart to it as a job. Setup and login keep calling
 // restartCommand, which restarts in-process.
 export async function consoleRestartCommand(target, { wait = false, ...options } = {}) {
-  if (!capabilities.upgrade) return restartCommand(target, options);
+  if (!capabilities.console) return restartCommand(target, options);
   const context = defaults(options);
   appsFor(target, loadTargets(context.env));
   const token = await readConsoleToken(homeDir(context.env)).catch(() => '');

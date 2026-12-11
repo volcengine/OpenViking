@@ -18,9 +18,11 @@ test('ecosystem runs the console everywhere and preserves mixed-case Path', (t) 
     id: 'primary', displayName: 'Primary', profile: 'test', port: 3738, dataDir: path.join(home, 'data'),
     workspace: path.join(home, 'work'), ovConfig: path.join(home, 'ov.json'), model: 'pi',
   }] }));
-  for (const platform of ['linux', 'darwin', 'win32']) {
+  for (const platform of ['linux', 'darwin', 'win32', 'android']) {
     const output = execFileSync(process.execPath, ['-e', `
       Object.defineProperty(process, 'platform', {value: ${JSON.stringify(platform)}});
+      if (process.platform === 'win32') Object.defineProperty(process, 'arch', {value: 'x64'});
+      if (process.platform === 'android') Object.defineProperty(process, 'arch', {value: 'arm64'});
       const {buildEcosystem} = require(${JSON.stringify(ecosystem)});
       console.log(JSON.stringify(buildEcosystem({HOME: process.env.HOME, OV_SUPERAGENT_CONFIG: process.env.OV_SUPERAGENT_CONFIG, Path: 'inherited-path'})));
     `], { env: { ...process.env, HOME: home, OV_SUPERAGENT_CONFIG: config }, encoding: 'utf8' });
@@ -28,6 +30,7 @@ test('ecosystem runs the console everywhere and preserves mixed-case Path', (t) 
     // Windows upgrades through the PowerShell installer, so it runs there too.
     const consoleApp = apps.find(app => app.name === 'superagent-console');
     assert.ok(consoleApp, platform);
+    if (platform === 'android') assert.ok(!apps.some(app => app.name === 'superagent-updater'));
     if (platform === 'win32') {
       assert.match(consoleApp.env.OV_SUPERAGENT_CONSOLE_SOCKET, /^\\\\\.\\pipe\\superagent-updater-[0-9a-f]{24}$/);
     } else {
