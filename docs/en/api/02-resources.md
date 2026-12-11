@@ -213,7 +213,7 @@ This endpoint is the core entry point for resource management. It supports vario
 - `args.site=true/false` forces/opts out of whole-site (sitemap/RSS) ingestion, `args.max_pages` etc. override the `webfeed` config; the recursive web crawler accepts `args.depth`, `args.max_pages`, `args.include_paths`, `args.exclude_paths`, `args.allow_external_links`, `args.skip_download_links`.
 - Feishu user-token imports pass `args.feishu_access_token`.
 - Application imports accept only `args.feishu_app_id`. It requires a host-injected provider registered with `set_feishu_client_assertion_provider_factory`; standalone Core reports missing credentials if no provider is available. A request App ID never borrows an Account default Secret.
-- Explicit tenant tokens use `args.lark_file={"tenant_access_token":"..."}` for native document and directory fetching. User and tenant tokens are mutually exclusive. Tenant tokens support one-time ingestion only; use application credentials for Watches.
+- Explicit tenant tokens use `args.lark_file={"tenant_access_token":"..."}` for direct native document fetching. User and tenant tokens are mutually exclusive. Tenant tokens support one-time ingestion only; use application credentials for directories and Watches.
 - `feishu.oauth_base_url` selects the OAuth endpoint; Public domains use the SDK OAuth defaults; custom domains require an explicit OAuth base URL. Async jobs and Watches preserve application identity in private auth state and reacquire tokens when restored.
 - Core `add_resource` fields such as `path`, `to`, `watch_interval`, and `include` are not allowed inside `args`. Native imports also reject `args.exclude`; TOS Connector imports accept it with `args.tos_prefix`.
 

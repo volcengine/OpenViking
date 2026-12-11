@@ -165,6 +165,30 @@ def test_refresh_user_token_marks_invalid_client_as_permanent(monkeypatch):
     assert exc_info.value.permanent is True
 
 
+def test_assertion_watch_refresh_uses_sdk(monkeypatch):
+    from openviking.parse.accessors import feishu_auth
+    from openviking.parse.accessors.feishu_auth import FeishuClientAssertionBinding
+
+    binding = FeishuClientAssertionBinding(
+        SimpleNamespace(retrieve_token=lambda _: SimpleNamespace(value="assertion")), "runtime"
+    )
+    monkeypatch.setattr(feishu_auth, "_provider_factory", lambda _: binding)
+    refresh = MagicMock(
+        return_value=SimpleNamespace(access_token="u-new", refresh_token="r-new", expires_in=7200)
+    )
+    client = FeishuOAuthClient.from_config(FeishuConfig(), app_id="cli-test")
+    monkeypatch.setattr(
+        client,
+        "_get_client",
+        lambda: SimpleNamespace(access_token=SimpleNamespace(refresh=refresh)),
+    )
+
+    assert client._refresh_user_access_token_sync("refresh-old") == FeishuRefreshedToken(
+        access_token="u-new", refresh_token="r-new", expires_in=7200
+    )
+    refresh.assert_called_once_with(refresh_token="refresh-old")
+
+
 def test_refresh_user_token_keeps_legacy_endpoint_for_ur_tokens(monkeypatch):
     response = MagicMock()
     response.success.return_value = True
