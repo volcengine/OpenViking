@@ -2685,7 +2685,12 @@ class Session:
                 with bind_telemetry(telemetry):
                     ov_config = get_openviking_config()
                     effective_policy = MemoryPolicy.from_dict(memory_policy)
-                    extraction_batch_limits = resolve_extraction_batch_limits(auto_commit_policy)
+                    # Get the VLM config to determine the model's context window
+                    vlm_config = await self._get_vlm_config()
+                    context_window = vlm_config.context_window if vlm_config else 8192
+                    extraction_batch_limits = resolve_extraction_batch_limits(
+                        auto_commit_policy, context_window=context_window
+                    )
                     enable_working_memory = effective_policy.enable_working_memory
                     logger.debug(
                         "session commit processing task_id=%s archive=%s working_memory=%s",
