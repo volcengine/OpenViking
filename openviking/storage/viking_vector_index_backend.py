@@ -64,6 +64,7 @@ from openviking.storage.vectordb_adapters import create_collection_adapter
 from openviking.utils.tags import (
     merge_search_tags,
     normalize_search_tags,
+    preserve_internal_tags,
     preserve_memory_type_tag,
 )
 from openviking.utils.time_decay import parse_duration_ms
@@ -773,6 +774,10 @@ class _SingleAccountBackend:
                     payload["search_tags"] = merge_search_tags(
                         existing.get("search_tags"),
                         payload.get("search_tags"),
+                    )
+                elif payload.get("search_tags") is not None:
+                    payload["search_tags"] = preserve_internal_tags(
+                        existing.get("search_tags"), payload["search_tags"]
                     )
                 existing.update({k: v for k, v in payload.items() if v is not None})
                 payload = existing
@@ -1881,7 +1886,9 @@ class VikingVectorIndexBackend:
             existing_tags = full_record.get("search_tags")
             try:
                 next_tags = (
-                    merge_search_tags(existing_tags, tags) if mode == "append" else list(tags)
+                    merge_search_tags(existing_tags, tags)
+                    if mode == "append"
+                    else preserve_internal_tags(existing_tags, tags)
                 )
                 if full_record.get("context_type") == "memory":
                     next_tags = preserve_memory_type_tag(existing_tags, next_tags)

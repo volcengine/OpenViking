@@ -12,6 +12,34 @@ from typing import Any, Iterable
 from openviking_cli.exceptions import InvalidArgumentError
 
 logger = logging.getLogger(__name__)
+FILE_SIZE_TAG = "__file_size"
+
+
+def validate_user_tags(tags: Iterable[str] | None) -> None:
+    """Reserved tags may only be supplied by internal producers."""
+    for tag in tags or ():
+        if str(tag).strip().lower().split("=", 1)[0].startswith("__"):
+            raise InvalidArgumentError("Tags starting with '__' are reserved for internal use")
+
+
+def file_size_from_tags(tags: Iterable[str] | None) -> int | None:
+    for tag in normalize_search_tags(tags, discard_invalid=True):
+        key, value = tag.split("=", 1)
+        if key == FILE_SIZE_TAG:
+            return int(value) if value.isascii() and value.isdecimal() else None
+    return None
+
+
+def preserve_internal_tags(
+    existing: Iterable[str] | None, incoming: Iterable[str] | None
+) -> list[str]:
+    """Keep reserved values across replacement; trusted incoming values take precedence."""
+    internal = [
+        tag
+        for tag in normalize_search_tags(existing, discard_invalid=True)
+        if tag.split("=", 1)[0].startswith("__")
+    ]
+    return normalize_search_tags([*internal, *(incoming or ())], discard_invalid=True)
 
 
 def normalize_search_tag(tag: str) -> str:

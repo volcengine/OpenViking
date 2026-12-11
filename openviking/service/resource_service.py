@@ -1994,6 +1994,9 @@ class ResourceService:
             InvalidArgumentError: If the URI scope is not 'resources'
         """
         self._ensure_initialized()
+        from openviking.utils.tags import validate_user_tags
+
+        validate_user_tags(tags)
         if kwargs.get("as_item", False):
             await self.require_item_support(ctx)
         has_target = bool((to or "").strip() or (parent or "").strip())

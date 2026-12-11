@@ -115,6 +115,7 @@ from openviking.utils.tags import (
     merge_search_tags,
     normalize_search_tag,
     normalize_search_tags,
+    validate_user_tags,
 )
 from openviking_cli.exceptions import (
     ConflictError,
@@ -323,6 +324,7 @@ class ContentWriteCoordinator:
         defer_processing: bool = False,
         expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
+        validate_user_tags(tags)
         write = partial(
             self._write,
             uri=uri,
@@ -1286,6 +1288,7 @@ class ContentWriteCoordinator:
             if tags is not None and not namespace_policy.supports_tags:
                 raise InvalidArgumentError(f"tags are not supported for namespace: {uri}")
             tag_mode = raw.get("tag_mode", "replace")
+            validate_user_tags(tags)
             self._validate_tag_mode(tag_mode)
             ingest_options = IngestOptions.from_search_tags(tags, mode=tag_mode)
             if (acl := raw.get("acl")) is not None:
@@ -1525,6 +1528,7 @@ class ContentWriteCoordinator:
 
         try:
             self._validate_tag_mode(mode)
+            validate_user_tags(tags)
             if mode == "clear":
                 normalized_tags, storage_mode = [], "replace"
             elif mode == "append":

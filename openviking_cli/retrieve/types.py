@@ -294,6 +294,12 @@ class MatchedContext:
     item_attrs: Optional[Dict[str, str]] = None
     item_extra_info: Optional[Dict[str, Any]] = None
 
+    @property
+    def size(self) -> Optional[int]:
+        from openviking.utils.tags import file_size_from_tags
+
+        return None if self.item_uuid is not None else file_size_from_tags(self.search_tags)
+
 
 @dataclass
 class QueryResult:
@@ -386,6 +392,7 @@ class FindResult:
             "score": ctx.score,
             "abstract": ctx.abstract,
             "tags": normalize_search_tags(ctx.search_tags, discard_invalid=True),
+            "size": ctx.size,
         }
         if ctx.origin_score is not None:
             result["origin_score"] = ctx.origin_score

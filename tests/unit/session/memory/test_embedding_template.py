@@ -150,7 +150,8 @@ class TestEmbeddingTextConstruction:
             )
 
         embedding_msg = updater._vikingdb.enqueue_embedding_msg.await_args.args[0]
-        assert embedding_msg.context_data["search_tags"] == tags
+        size = len(updater._viking_fs.read_file.return_value.encode("utf-8"))
+        assert embedding_msg.context_data["search_tags"] == [*tags, f"__file_size={size}"]
         assert embedding_msg.context_data["_upsert_options"] == {"search_tag_mode": expected_mode}
 
     @pytest.mark.asyncio
@@ -197,7 +198,11 @@ class TestEmbeddingTextConstruction:
             )
 
         embedding_msg = updater._vikingdb.enqueue_embedding_msg.await_args.args[0]
-        assert embedding_msg.context_data["search_tags"] == [experience_source_tag(experience_uri)]
+        size = len(updater._viking_fs.read_file.return_value.encode("utf-8"))
+        assert embedding_msg.context_data["search_tags"] == [
+            experience_source_tag(experience_uri),
+            f"__file_size={size}",
+        ]
         assert embedding_msg.context_data["_upsert_options"] == {
             "search_tag_mode": "append",
             "extracted_memory_type": "trajectories",
@@ -222,8 +227,8 @@ class TestEmbeddingTextConstruction:
             )
         assert refreshed
         message = vikingdb.enqueue_embedding_msg.await_args.args[0]
-        assert "search_tags" not in message.context_data
-        assert "_upsert_options" not in message.context_data
+        assert message.context_data["search_tags"] == [f"__file_size={len('# Event body')}"]
+        assert message.context_data["_upsert_options"] == {"search_tag_mode": "append"}
 
     @pytest.mark.asyncio
     async def test_embedding_template_overrides_plain_content(self):

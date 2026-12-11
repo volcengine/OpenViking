@@ -133,6 +133,7 @@ class FindResult:
 ```python
 class MatchedContext:
     uri: str                         # Viking URI
+    size: Optional[int]              # 完整文件的明文字节数；未知或 Item 根为 None
     context_type: ContextType        # "resource"、"memory" 或 "skill"
     level: int                       # 层级 (0=L0, 1=L1, 2=L2)
     abstract: str                    # L0 内容
@@ -146,6 +147,8 @@ class MatchedContext:
 ```
 
 `score` 并非总在 `[0, 1]` 内，其尺度取决于后端、metric 和后处理。运行时 metric、纯 dense 尺度及其适用范围见 [observer.vikingdb](18-observer.md#observer-vikingdb)。
+
+`size` 从索引中的内部标签 `__file_size` 读取，检索时不额外读取文件；`0` 表示空文件，缺失为 `null`。L0/L1 对应 `.abstract.md` / `.overview.md` 的完整大小。存量记录可通过 reindex 回填，未变更的文件只更新标量，无需重新生成向量。MCP 将 skill 命中地址映射为 `SKILL.md` 时，若原命中不是该文件，大小返回 `null`。
 
 #### 3. 使用示例
 
@@ -216,6 +219,8 @@ curl -X POST http://localhost:1933/api/v1/search/find \
 ```
 
 Tags 必须使用严格的 `k=v` 字符串。传入多个 tags 时，`find()` 会要求全部命中；上面的例子只返回显式检索标签同时包含 `env=prod` 和 `team=search` 的上下文。
+
+以 `__` 开头的标签键保留给系统内部使用，公开写入接口会拒绝这些标签；替换或清空用户标签会保留已有的内部标签。
 
 完整索引记录写回或显式标签字段更新时，会丢弃存储中的遗留非法标签。读取只过滤非法标签，不修改存储。如需修复已知受影响的文件或目录，同时保留合法标签且不重新生成向量，可调用 `POST /api/v1/content/set_tags`，请求体为 `{"uri": "<affected-uri>", "tags": [], "mode": "append"}`。仅在需要同时修复目录后代时添加 `"recursive": true`。`default` 等裸值会被移除，不会通过猜测键名进行转换。
 

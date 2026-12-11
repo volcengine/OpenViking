@@ -45,6 +45,7 @@ from openviking.storage.viking_fs import LS_ALL_NODES, get_viking_fs
 from openviking.utils.embedding_input import truncate_embedding_input
 from openviking.utils.image_search import image_bytes_to_model_data_uri
 from openviking.utils.ingest_options import IngestOptions
+from openviking.utils.tags import FILE_SIZE_TAG, merge_search_tags
 from openviking.utils.time_utils import parse_iso_datetime
 from openviking_cli.utils import VikingURI, get_logger
 from openviking_cli.utils.config import get_openviking_config
@@ -62,6 +63,46 @@ logger = get_logger(__name__)
 # not retrievable). Cap it with headroom, mirroring
 # memory_updater._truncate_memory_abstract introduced for the memory path (#2774).
 _ABSTRACT_MAX_BYTES = 50_000
+
+
+async def _plaintext_file_size(
+    fs: Any, uri: str, ctx: RequestContext, content: bytes | None = None
+) -> tuple[bytes | None, int | None]:
+    """Reuse plaintext bytes, or stat storage only when it is unencrypted."""
+    if content is not None:
+        return content, len(content)
+    try:
+        fs = fs if fs is not None else get_viking_fs()
+        if getattr(fs, "_encryptor", None) is not None:
+            content = await fs.read_file_bytes(uri, ctx=ctx)
+            return content, len(content)
+        size = (await fs.stat_raw(uri, ctx=ctx)).get("size")
+        return None, size if isinstance(size, int) and size >= 0 else None
+    except Exception as exc:
+        logger.debug(
+            "file size unavailable uri=%s error_type=%s",
+            safe_uri_for_log(uri),
+            type(exc).__name__,
+        )
+        return None, None
+
+
+def _apply_file_size(msg: EmbeddingMsg, size: int | None) -> None:
+    if size is None:
+        return
+    tag = [f"{FILE_SIZE_TAG}={size}"]
+    patch = getattr(msg, "field_patch", None)
+    if patch is not None and "search_tags" in patch.values:
+        msg.payload.field_patch = FieldPatch(
+            {**patch.values, "search_tags": merge_search_tags(patch.values["search_tags"], tag)},
+            patch.modes,
+            patch.seed_fields,
+        )
+    else:
+        msg.context_data["search_tags"] = merge_search_tags(
+            msg.context_data.get("search_tags"), tag
+        )
+        msg.context_data.setdefault("_upsert_options", {}).setdefault("search_tag_mode", "append")
 
 
 def _truncate_abstract_bytes(abstract: str) -> str:
@@ -538,6 +579,9 @@ async def vectorize_directory_meta(
             _apply_ingest_options(msg, ingest_options)
             if not msg:
                 continue
+            sidecar = ".abstract.md" if level is ContextLevel.ABSTRACT else ".overview.md"
+            _, size = await _plaintext_file_size(viking_fs, f"{uri.rstrip('/')}/{sidecar}", ctx)
+            _apply_file_size(msg, size)
             if level is ContextLevel.ABSTRACT:
                 item_root = ingest_options.item_root if ingest_options else None
                 if item_root and item_root["uri"].rstrip("/") == uri.rstrip("/"):
@@ -615,6 +659,9 @@ async def vectorize_file(
 
         submit = write_embedding or queued_embedding_writer()
         resolved_fs = viking_fs if viking_fs is not None else get_viking_fs()
+        file_content, file_size = await _plaintext_file_size(
+            resolved_fs, file_path, ctx, file_content
+        )
 
         file_name = summary_dict.get("name") or os.path.basename(file_path)
         summary = summary_dict.get("summary", "")
@@ -812,6 +859,7 @@ async def vectorize_file(
                 file_content
             )[:VIKINGDB_CONTENT_MAX_SIZE]
         _apply_planned_field_patch(embedding_msg, field_patch)
+        _apply_file_size(embedding_msg, file_size)
         enqueued = await submit(embedding_msg)
         if not enqueued:
             return False

@@ -82,6 +82,55 @@ class DummyFS:
         return []
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw", [b"", "你好".encode("utf-8") * 30_000])
+async def test_encrypted_file_size_counts_full_plaintext_once(monkeypatch, raw):
+    fs = DummyFS(raw)
+    fs._encryptor = object()
+    queue = DummyQueue()
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="summary_first", max_input_tokens=100)
+        ),
+    )
+    await embedding_utils.vectorize_file(
+        file_path="viking://resources/a.md",
+        summary_dict={"summary": "short preview"},
+        parent_uri="viking://resources",
+        ctx=DummyReq(),
+        viking_fs=fs,
+        write_embedding=queue.enqueue,
+    )
+    assert fs.read_file_bytes_calls == 1
+    assert fs.read_file_calls == 0
+    assert queue.items[0].message == "short preview"
+    assert queue.items[0].context_data["search_tags"] == [f"__file_size={len(raw)}"]
+
+
+@pytest.mark.asyncio
+async def test_directory_size_counts_full_sidecar_before_preview_truncation():
+    body = "汉" * 30_000
+    raw = f"---\nmetadata: header\n---\n{body}".encode("utf-8")
+    fs = DummyFS(raw)
+    fs._encryptor = object()
+    queue = DummyQueue()
+    await embedding_utils.vectorize_directory_meta(
+        uri="viking://resources/demo",
+        abstract=body,
+        overview=body,
+        content_is_body=True,
+        ctx=DummyReq(),
+        viking_fs=fs,
+        write_embedding=queue.enqueue,
+    )
+    assert len(queue.items) == 2
+    for msg in queue.items:
+        assert len(msg.context_data["abstract"].encode("utf-8")) <= 50_000
+        assert msg.context_data["search_tags"] == [f"__file_size={len(raw)}"]
+
+
 class DummyUser:
     account_id = "default"
     user_id = "default"
