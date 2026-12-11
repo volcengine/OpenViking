@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 from dataclasses import dataclass
 from difflib import get_close_matches
 from pathlib import Path
@@ -13,6 +14,21 @@ from typing import Optional
 
 OPENVIKING_CLI_CONFIG_ENV = "OPENVIKING_CLI_CONFIG_FILE"
 DEFAULT_OVCLI_CONF = Path.home() / ".openviking" / "ovcli.conf"
+
+
+class _InheritView:
+    pass
+
+
+INHERIT_VIEW = _InheritView()
+
+
+def validate_view(name: object, *, optional: bool = True) -> Optional[str]:
+    if optional and name is None:
+        return None
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", name):
+        raise ValueError("Invalid view name")
+    return name
 
 
 @dataclass(frozen=True)
@@ -33,6 +49,7 @@ class ClientConfig:
     ldap_password: Optional[str]
     # OIDC authentication (None when auth mode is not OIDC)
     oidc_token: Optional[str]
+    view: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -55,6 +72,7 @@ class OVCLIConfig:
     ldap_password: Optional[str]
     # OIDC authentication
     oidc_token: Optional[str]
+    view: Optional[str] = None
 
 
 def _resolve_ovcli_config_path() -> Optional[Path]:
@@ -142,6 +160,7 @@ def load_ovcli_config(config_path: Optional[str] = None) -> Optional[OVCLIConfig
             "account",
             "user",
             "actor_peer_id",
+            "view",
             "agent_id",
             "timeout",
             "profile",
@@ -208,6 +227,7 @@ def load_ovcli_config(config_path: Optional[str] = None) -> Optional[OVCLIConfig
             account=_optional_string(data.get("account"), path="ovcli.account"),
             user=_optional_string(data.get("user"), path="ovcli.user"),
             actor_peer_id=actor_peer_id,
+            view=validate_view(data.get("view")),
             agent_id=agent_id,
             timeout=60.0 if timeout is None else timeout,
             profile=False if profile is None else profile,
@@ -241,6 +261,7 @@ def resolve_client_config(
     account: Optional[str] = None,
     user: Optional[str] = None,
     actor_peer_id: Optional[str] = None,
+    view: str | None | _InheritView = INHERIT_VIEW,
     timeout: Optional[float] = None,
     extra_headers: Optional[dict[str, str]] = None,
     profile_enabled: Optional[bool] = None,
@@ -335,6 +356,9 @@ def resolve_client_config(
         account=resolved_account,
         user=resolved_user,
         actor_peer_id=resolved_actor_peer_id,
+        view=(cli_config.view if cli_config else None)
+        if view is INHERIT_VIEW
+        else validate_view(view),
         timeout=resolved_timeout,
         profile_enabled=resolved_profile_enabled,
         extra_headers=resolved_extra_headers,

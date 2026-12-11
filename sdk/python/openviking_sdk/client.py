@@ -37,7 +37,7 @@ import httpx
 
 from ._utils import run_async
 from .actor_peer import _request_actor_peer_headers
-from .config import resolve_client_config
+from .config import INHERIT_VIEW, _InheritView, resolve_client_config, validate_view
 from .errors import (
     AbortedError,
     AlreadyExistsError,
@@ -371,6 +371,7 @@ class AsyncHTTPClient:
         ldap_password: Optional[str] = None,
         # OIDC parameters
         oidc_token: Optional[str] = None,
+        view: str | None | _InheritView = INHERIT_VIEW,
     ):
         if actor_peer_id and agent_id:
             raise ValueError("actor_peer_id cannot be used with agent_id")
@@ -382,6 +383,7 @@ class AsyncHTTPClient:
             account=account,
             user=effective_user,
             actor_peer_id=effective_actor,
+            view=view,
             timeout=timeout,
             extra_headers=extra_headers,
             profile_enabled=profile_enabled,
@@ -396,9 +398,12 @@ class AsyncHTTPClient:
         self._account = config.account
         self._user_id = config.user
         self._actor_peer_id = config.actor_peer_id
+        self._view = config.view
         self._gateway_token = config.gateway_token
         self._timeout = config.timeout
-        self._extra_headers = config.extra_headers
+        self._extra_headers = {
+            k: v for k, v in config.extra_headers.items() if k.lower() != "x-openviking-view"
+        }
         self._profile_enabled = config.profile_enabled
         self._upload_mode = config.upload_mode
         self._auth_mode = config.auth_mode
@@ -496,6 +501,12 @@ class AsyncHTTPClient:
         verb_method = getattr(self._http, method.lower())
         return await verb_method(url, **call_kwargs)
 
+    def _request_headers(self, url: str) -> Dict[str, str]:
+        headers = _request_actor_peer_headers()
+        if self._view and url != "/api/v1/views" and not url.startswith("/api/v1/views/"):
+            headers["X-OpenViking-View"] = self._view
+        return headers
+
     async def _stream_to_file(
         self,
         method: str,
@@ -509,7 +520,7 @@ class AsyncHTTPClient:
             raise RuntimeError("Client is not initialized")
 
         request_kwargs = dict(kwargs)
-        headers = _request_actor_peer_headers()
+        headers = self._request_headers(url)
         headers.update(dict(request_kwargs.pop("headers", {}) or {}))
         has_explicit_gateway_header = self._has_explicit_gateway_header(headers)
 
@@ -582,7 +593,7 @@ class AsyncHTTPClient:
             raise RuntimeError("Client is not initialized")
 
         request_kwargs = dict(kwargs)
-        headers = _request_actor_peer_headers()
+        headers = self._request_headers(url)
         if self._request_id:
             headers["X-Request-ID"] = self._request_id
         headers.update(dict(request_kwargs.pop("headers", {}) or {}))
@@ -611,7 +622,9 @@ class AsyncHTTPClient:
         retry_headers[GATEWAY_TOKEN_HEADER] = self._gateway_token
         return await self._send_http_request(method, url, retry_headers, request_kwargs)
 
-    def with_options(self, *, request_id: Optional[str] = None) -> "AsyncHTTPClient":
+    def with_options(
+        self, *, request_id: Optional[str] = None, view: str | None | _InheritView = INHERIT_VIEW
+    ) -> "AsyncHTTPClient":
         """Return a request-scoped view that shares this client's HTTP connection pool.
 
         A missing, empty, or whitespace-only request ID leaves the parent
@@ -623,6 +636,8 @@ class AsyncHTTPClient:
         normalized_request_id = request_id.strip() if request_id is not None else ""
         scoped = copy.copy(self)
         scoped._request_id = normalized_request_id or None
+        if view is not INHERIT_VIEW:
+            scoped._view = validate_view(view)
         scoped._owns_http = False
         scoped._observer = None
         scoped._snapshot = None
@@ -1337,6 +1352,47 @@ class AsyncHTTPClient:
             params["target_uri"] = VikingURI.normalize(target_uri)
         response = await self._request("GET", "/api/v1/mcps/mounts", params=params)
         return self._handle_response(response)
+
+    async def create_view(
+        self, view: Dict[str, Any], source_keys: Optional[List[str]] = None
+    ) -> Dict[str, Any]:
+        """Publish a personal view. Supply source credentials separately from the definition."""
+        if isinstance(source_keys, (str, bytes)):
+            raise ValueError("Supply source keys as a sequence, not a string")
+        keys = list(source_keys or [])
+        if any(not isinstance(key, str) or not key.strip() for key in keys):
+            raise ValueError("Expected a sequence of non-empty source keys")
+        body = {"view": view, "source_keys": keys}
+        response = await self._request("POST", "/api/v1/views", json=body)
+        if keys:
+            # A validation error or proxy can echo the entire request body.
+            if not response.is_success:
+                self._raise_exception(
+                    {
+                        "code": {400: "INVALID_ARGUMENT", 403: "PERMISSION_DENIED"}.get(
+                            response.status_code, "UNKNOWN"
+                        ),
+                        "message": f"View creation failed (HTTP {response.status_code})",
+                    }
+                )
+            if any(key in response.text for key in keys) or any(
+                key in str(response.json()) for key in keys
+            ):
+                raise OpenVikingError("Unsafe view creation response")
+        return self._handle_response(response)
+
+    async def list_views(self) -> List[str]:
+        return self._handle_response(await self._request("GET", "/api/v1/views"))
+
+    async def get_view(self, name: str) -> Dict[str, Any]:
+        return self._handle_response(
+            await self._request("GET", f"/api/v1/views/{validate_view(name, optional=False)}")
+        )
+
+    async def delete_view(self, name: str) -> str:
+        return self._handle_response(
+            await self._request("DELETE", f"/api/v1/views/{validate_view(name, optional=False)}")
+        )
 
     async def list_watches(
         self,
@@ -3166,11 +3222,13 @@ class SyncHTTPClient:
         run_async(self._async_client.close())
         self._initialized = False
 
-    def with_options(self, *, request_id: Optional[str] = None) -> "SyncHTTPClient":
+    def with_options(
+        self, *, request_id: Optional[str] = None, view: str | None | _InheritView = INHERIT_VIEW
+    ) -> "SyncHTTPClient":
         """Return a request-scoped view that shares this client's HTTP connection pool."""
         scoped = object.__new__(type(self))
         scoped.__dict__ = self.__dict__.copy()
-        scoped._async_client = self._async_client.with_options(request_id=request_id)
+        scoped._async_client = self._async_client.with_options(request_id=request_id, view=view)
         scoped._snapshot = None
         return scoped
 
@@ -3461,6 +3519,20 @@ class SyncHTTPClient:
                 target_uri=target_uri,
             )
         )
+
+    def create_view(
+        self, view: Dict[str, Any], source_keys: Optional[List[str]] = None
+    ) -> Dict[str, Any]:
+        return run_async(self._async_client.create_view(view, source_keys=source_keys))
+
+    def list_views(self) -> List[str]:
+        return run_async(self._async_client.list_views())
+
+    def get_view(self, name: str) -> Dict[str, Any]:
+        return run_async(self._async_client.get_view(name))
+
+    def delete_view(self, name: str) -> str:
+        return run_async(self._async_client.delete_view(name))
 
     def list_watches(
         self,
