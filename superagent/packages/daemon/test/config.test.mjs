@@ -229,6 +229,30 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.equal(getConfig().taskWorkerChoice, false);
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
   });
+  it('configures worker history limits and accepts zero to disable either limit', () => {
+    const messageLimit = 'OV_SUPERAGENT_WORKER_HISTORY_MESSAGES';
+    const characterLimit = 'OV_SUPERAGENT_WORKER_HISTORY_CHARS';
+    setEnv(messageLimit, undefined);
+    setEnv(characterLimit, undefined);
+    assert.equal(getConfig().workerHistoryMessages, 20);
+    assert.equal(getConfig().workerHistoryChars, 4000);
+    try {
+      setEnv(messageLimit, '0');
+      setEnv(characterLimit, '1600');
+      assert.equal(getConfig().workerHistoryMessages, 0);
+      assert.equal(getConfig().workerHistoryChars, 1600);
+      setEnv(messageLimit, '5');
+      setEnv(characterLimit, '0');
+      assert.equal(getConfig().workerHistoryMessages, 5);
+      assert.equal(getConfig().workerHistoryChars, 0);
+      setEnv(characterLimit, '-1');
+      assert.throws(() => getConfig(), /OV_SUPERAGENT_WORKER_HISTORY_CHARS must be an integer/);
+    } finally {
+      setEnv(messageLimit, undefined);
+      setEnv(characterLimit, undefined);
+    }
+  });
+
   it('takes the worker slots from the instance, the built-in counts by default', () => {
     setEnv('OV_SUPERAGENT_WORKER_SLOTS', undefined);
     setEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', undefined);

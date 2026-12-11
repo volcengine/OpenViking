@@ -496,6 +496,14 @@ tools after the restart, not its session. On:
   and why, for the router to tell the person. `/task` shows what was asked,
   what a CLI refused, and the moves.
 
+### Worker conversation context
+
+A worker's first brief, and any brief rebuilt after session loss, can include
+human messages recorded before the request in the same chat or thread. This
+history is quoted as context. Set `OV_SUPERAGENT_WORKER_HISTORY_MESSAGES`
+(default 20) and `OV_SUPERAGENT_WORKER_HISTORY_CHARS` (default 4000) in the
+daemon environment to adjust the limits. Set either to `0` to disable it.
+
 ### Slots
 
 `OV_SUPERAGENT_WORKER_SLOTS` worker turns run at once (3 by default), plus up

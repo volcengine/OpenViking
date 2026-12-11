@@ -476,6 +476,8 @@ export function getConfig() {
     // MAX_WORKER_SLOTS bounds both). Persisted slot settings override them for one
     // instance.
     workerSlots: intEnv('OV_SUPERAGENT_WORKER_SLOTS', 3, { min: 1, max: 64 }),
+    workerHistoryMessages: intEnv('OV_SUPERAGENT_WORKER_HISTORY_MESSAGES', 20),
+    workerHistoryChars: intEnv('OV_SUPERAGENT_WORKER_HISTORY_CHARS', 4000),
     workerReservedSlots: intEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', 1, { min: 0, max: 64 }),
     // Directories of ended worker tasks (<workspace>/tasks): dependency
     // folders are deleted after the first number of days, the whole directory

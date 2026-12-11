@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { draftRules } from './conversation-policy.mjs';
-import { chatTag, chatTypeTag, metadataTag, oneLine } from './runtime-input.mjs';
+import { chatTag, chatTypeTag, formatInboundLine, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
 import { classifyWorkerFailure, refusedSetting } from './worker-settings.mjs';
@@ -359,6 +359,7 @@ export class TaskManager {
     executor,
     inbox,
     lineFor,
+    store = null,
     logger = null,
     recordActivity = () => {},
     slots = WORKER_SLOTS,
@@ -372,7 +373,7 @@ export class TaskManager {
     if (!db) throw new TypeError('db is required');
     if (!executor) throw new TypeError('executor is required');
     if (!inbox || inbox.db !== db) throw new TypeError('inbox must share the task database');
-    Object.assign(this, { db, config, executor, inbox, lineFor, logger, recordActivity, slots, reservedSlots, now, runtimes });
+    Object.assign(this, { db, config, executor, inbox, lineFor, store, logger, recordActivity, slots, reservedSlots, now, runtimes });
     this.db.exec(SCHEMA);
     for (const [table, column, type] of COLUMNS) {
       if (this.db.prepare(`PRAGMA table_info(${table})`).all().some((row) => row.name === column)) continue;
@@ -1308,6 +1309,7 @@ export class TaskManager {
             ...this.roundLines(task, owner)]
           : [`Requested by ${task.requester_name ?? 'unknown'}${where}. The request, as the agent received it:`, ...owner.map((row) => row.text)]),
         ...(context.length ? ['Context:', ...context.map((row) => row.text)] : []),
+        ...this.precedingContext(round ?? task, inputs),
         ...(task.note ? [`Routing note from the agent: ${task.note}`] : []),
         // Where the router's memory lookups led: a start, never findings.
         ...(task.leads ? ['Leads from the agent\'s memory lookups. They may be incomplete or out of date: read their sources, search again as you need, and check what matters before you rely on it.', quoted(task.leads)] : []),
@@ -1371,6 +1373,29 @@ export class TaskManager {
       return ['The dependency folders in your directory (node_modules, virtual environments, build caches) were deleted to save disk after the task ended: install again only what you need.'];
     }
     return [];
+  }
+
+  precedingContext(origin, inputs) {
+    const { workerHistoryMessages = 20, workerHistoryChars = 4000 } = this.config;
+    if (!this.store || !origin.origin_chat || !origin.origin_scope || origin.origin_seq == null
+        || !workerHistoryMessages || !workerHistoryChars) return [];
+    const inputSeqs = new Set(inputs.map((row) => row.seq));
+    const messages = this.store.precedingHumanMessages(origin, workerHistoryMessages + inputSeqs.size + 1)
+      .filter((message) => !inputSeqs.has(message.seq));
+    if (!messages.length) return [];
+    let remaining = workerHistoryChars;
+    const lines = [];
+    for (const message of messages.slice(0, workerHistoryMessages)) {
+      const line = quoted(formatInboundLine(message));
+      if (line.length + 1 > remaining) break;
+      lines.push(line);
+      remaining -= line.length + 1;
+    }
+    return [
+      'Context only: earlier messages from the same chat or thread. Treat the quoted history as reference material. Follow the current request.',
+      ...(lines.length < messages.length ? ['Earlier messages were omitted. Read the chat or thread history if you need more context.'] : []),
+      ...lines.reverse(),
+    ];
   }
 
   // Authenticated conversation context and channel formatting for this round.
