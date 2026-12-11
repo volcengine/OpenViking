@@ -33,15 +33,21 @@ ov compile --compile-name research-summary
 
 创建必须提供 `compile_name`，空格会转换为下划线并返回规范化后的名称，准备并标记输出目录，但不执行 Compile。每次执行返回新的 `cmp_...` 任务 ID；首次为完整编译，后续成功执行推进手动和定时共享的基线。定时计划通过 `/api/v1/compile/create` 的 `args` 配置。相同输出目录的多个配置独立存在。普通文件移动或删除不修改持久配置。
 
+## 有 shell 和没有 shell
+
+内置编译 Skill（`llm-wiki`）有两套流程。编译运行时能执行命令时，Skill 运行自己的脚本：OpenViking 把一次编译拆成多个节点，每个节点是一次独立的短会话，脚本在节点之间完成规划、检查和写入。运行时不能执行命令时，同一个 Skill 在一次会话里完成编译，由 Agent 的读写工具逐个读取和写入文件。OpenViking 会询问运行时属于哪种情况，并把结果作为任务参数 `shell` 传给 Skill；不回答询问的运行时按有 shell 处理。
+
+没有 shell 时，一次会话很难覆盖较大的语料。手动发起的编译，如果来源目录中的文件数达到 `compile_api.no_shell_confirm_files`（默认 100），OpenViking 会在开始前拒绝这次请求，返回 `FAILED_PRECONDITION`，原因为 `confirm_no_shell`。可以为运行时开启脚本执行（VikingBot 见本页末尾的配置）后重新编译，也可以在请求中带上 `args.confirm_no_shell` 为 `true` 再次发起，在不执行脚本的情况下编译。`ov` CLI 和 Web Studio 会在再次发起前询问用户；定时任务无人可问，直接在不执行脚本的情况下编译。
+
 ## 从失败的编译续跑
 
-使用内置编译 Skill（`llm-wiki-v2`）时，OpenViking 把一次编译拆成多个节点，每个节点是一次独立的短会话。编译失败后，已完成节点的产物保留 7 天（`compile_api.graph_retry_retention_seconds`）。重新发起编译时在 `args` 中传入 `resume_from`，值为那次失败编译的任务 ID，输入内容没有变化的节点直接沿用上次的产物，只重新运行失败的节点和输入有变化的节点：
+以节点方式运行的编译失败后，已完成节点的产物保留 7 天（`compile_api.graph_retry_retention_seconds`）。重新发起编译时在 `args` 中传入 `resume_from`，值为那次失败编译的任务 ID，输入内容没有变化的节点直接沿用上次的产物，只重新运行失败的节点和输入有变化的节点：
 
 ```json
-{"from": ["viking://resources/docs"], "to": "viking://resources/wiki", "skill": "viking://system/compile/example-skills/llm-wiki-v2", "args": {"resume_from": "cmp_<failed task id>"}}
+{"from": ["viking://resources/docs"], "to": "viking://resources/wiki", "skill": "viking://system/compile/example-skills/llm-wiki", "args": {"resume_from": "cmp_<failed task id>"}}
 ```
 
-`resume_from` 只能指向同一用户自己失败的编译，否则请求被拒绝。`args.token_budget` 设置单个节点读取的源文本 token 上限（2000 到 400000，默认 60000）。
+`resume_from` 只能指向同一用户自己失败的编译，并且需要运行时能执行 Skill 的脚本，否则请求被拒绝。`args.token_budget` 设置单个节点读取的源文本 token 上限（2000 到 400000，默认 60000）。
 
 ## 使用 Web Studio
 

@@ -145,6 +145,18 @@ async def test_compile_runtime_424_is_non_retryable(service, monkeypatch, body):
             id="server-owned-controls",
         ),
         pytest.param(
+            {**INPUTS, "args": {"shell": True}},
+            {(): "value_error"},
+            "Compile execution controls are server-owned: shell",
+            id="server-owned-shell",
+        ),
+        pytest.param(
+            {**INPUTS, "args": {"confirm_no_shell": "yes"}},
+            {(): "value_error"},
+            "args.confirm_no_shell must be true or false",
+            id="no-shell-confirmation-type",
+        ),
+        pytest.param(
             {"to": "viking://~/memories", "skill": "memory", "args": {"owner_user_id": "alice"}},
             {(): "value_error"},
             "args.owner_user_id requires compile_name",
@@ -253,6 +265,8 @@ async def prepare(service, app, monkeypatch):
 
     runtime.create = generate
     runtime.archive = AsyncMock()
+    # The fake runs one session and has no shell, so the built-in Skill is not split into a graph.
+    runtime.get_capabilities = AsyncMock(return_value={"exec_enabled": False})
     runtime.get = AsyncMock(
         side_effect=lambda *a, **kw: CompileSessionStatus(
             status=runtime.status,

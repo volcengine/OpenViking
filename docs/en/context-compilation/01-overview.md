@@ -33,15 +33,21 @@ The command returns a `cmp_...` task ID immediately. Use `ov task status <id>` t
 
 Creation requires a caller-selected `compile_name`, converts spaces to underscores, returns the normalized name, prepares and tags the output directory, and does not execute Compile. Each execution returns a new `cmp_...` task ID. The first run is full; later successful runs advance a shared manual/scheduled baseline. Use `/api/v1/compile/create` with scheduling controls in `args` for recurring execution. Saved configurations are independent even when they share an output directory. Ordinary file moves and deletes never update saved configuration.
 
+## With a shell and without one
+
+The built-in compile Skill (`llm-wiki`) has two procedures. When the Compile Runtime can run commands, the Skill runs its scripts: OpenViking splits the compile into nodes, each run by its own short session, and the scripts plan, check and write between the nodes. When it cannot, the same Skill compiles in one session that reads and writes every file with the agent's tools. OpenViking asks the Runtime which case applies and passes the answer to the Skill as the `shell` task parameter. A Runtime that does not answer the question is treated as having a shell.
+
+Without a shell, one session cannot cover a large corpus well. Before a manual compile whose source directories hold at least `compile_api.no_shell_confirm_files` files (100 by default) starts, OpenViking refuses the request with `FAILED_PRECONDITION` and the reason `confirm_no_shell`. Enable script execution for the Runtime (for VikingBot, see the configuration at the end of this page) and compile again, or send the request again with `args.confirm_no_shell` set to `true` to compile without scripts. The `ov` CLI and Web Studio ask before they send it again. A scheduled run has nobody to ask and compiles without scripts.
+
 ## Resume a failed compile
 
-With the built-in compile Skill (`llm-wiki-v2`), OpenViking splits a compile into nodes, each run by its own short session. When a compile fails, what its finished nodes produced is kept for seven days (`compile_api.graph_retry_retention_seconds`). To continue from it, start the compile again and pass the failed task's ID as `resume_from` in `args`. A node whose input content has not changed takes the earlier output; only the failed nodes and those whose input changed run again:
+A compile that runs as nodes keeps what its finished nodes produced for seven days after it fails (`compile_api.graph_retry_retention_seconds`). To continue from it, start the compile again and pass the failed task's ID as `resume_from` in `args`. A node whose input content has not changed takes the earlier output; only the failed nodes and those whose input changed run again:
 
 ```json
-{"from": ["viking://resources/docs"], "to": "viking://resources/wiki", "skill": "viking://system/compile/example-skills/llm-wiki-v2", "args": {"resume_from": "cmp_<failed task id>"}}
+{"from": ["viking://resources/docs"], "to": "viking://resources/wiki", "skill": "viking://system/compile/example-skills/llm-wiki", "args": {"resume_from": "cmp_<failed task id>"}}
 ```
 
-`resume_from` must name a compile that failed under the same user; anything else is rejected. `args.token_budget` sets the maximum source tokens one node reads (2000 to 400000, 60000 by default).
+`resume_from` must name a compile that failed under the same user, and it needs a Runtime that can run the Skill's scripts; anything else is rejected. `args.token_budget` sets the maximum source tokens one node reads (2000 to 400000, 60000 by default).
 
 ## Use Web Studio
 

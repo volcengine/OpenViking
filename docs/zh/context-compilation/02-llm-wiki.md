@@ -56,7 +56,7 @@ ov skills list
 
 ## 第三步：执行编译
 
-LLM Wiki 在编译时通过随 Skill 安装的 `scripts/write_wiki.py` 保存每个页面，包括 `index.md`。使用 VikingBot 时，请先按[脚本执行配置](01-overview.md#使用-vikingbot-编译的-skill-里带有脚本时的特殊说明)选择 Direct 或 OpenSandbox，并确认脚本所在的宿主机或容器能运行 `python3` 和 `ov write`。
+LLM Wiki 有两套流程，按任务参数 `shell` 选择。编译运行时能执行命令时，它通过随 Skill 安装的 `scripts/write_wiki.py` 保存每个页面，包括 `index.md`；请先按[脚本执行配置](01-overview.md#使用-vikingbot-编译的-skill-里带有脚本时的特殊说明)选择 Direct 或 OpenSandbox，并确认脚本所在的宿主机或容器能运行 `python3` 和 `ov write`。运行时不能执行命令时，Skill 在一次会话里完成编译，改用 Agent 的文件写入工具保存页面。详见[有 shell 和没有 shell](01-overview.md#有-shell-和没有-shell)。
 
 ```bash
 ov compile create --compile-name research-wiki \

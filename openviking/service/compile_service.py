@@ -134,7 +134,7 @@ class CompileInputs(BaseModel):
             self.instruction.strip() if self.instruction and self.instruction.strip() else None
         )
         self.args = dict(self.args) if self.args else None
-        reserved = {"mode", "last_compile_time", "changes"}.intersection(self.args or {})
+        reserved = {"mode", "last_compile_time", "changes", "shell"}.intersection(self.args or {})
         if reserved:
             raise ValueError(
                 f"Compile execution controls are server-owned: {', '.join(sorted(reserved))}"
@@ -144,6 +144,8 @@ class CompileInputs(BaseModel):
         if "resume_from" in (self.args or {}):
             if not isinstance(self.args["resume_from"], str) or not compile_graph.TASK_ID_RE.fullmatch(self.args["resume_from"]):
                 raise ValueError("args.resume_from must be the task id of a failed compile")
+        if "confirm_no_shell" in (self.args or {}) and not isinstance(self.args["confirm_no_shell"], bool):
+            raise ValueError("args.confirm_no_shell must be true or false")
         if self.to is not None and not self.to:
             raise ValueError("to must not be empty")
         if not self.skill:
@@ -904,6 +906,7 @@ class CompileService:
             )
             if problem:
                 raise InvalidArgumentError(problem)
+        await self._check_runtime_scripts(normalized, connection, ctx, trigger)
         # Private task state retains the authenticated executor for asynchronous filesystem access.
         return await self._tasks.create(
             self.task_type,
@@ -1005,13 +1008,16 @@ class CompileService:
                     connection.get("task_owner_user_id") or connection.get("user_id") or ""
                 ),
             )
-        graph = await self._start_graph(payload, connection, ov_task_id, changes)
+        runs_scripts = await self._runtime_runs_scripts(connection)
+        graph = await self._start_graph(payload, connection, ov_task_id, changes, runs_scripts)
         if graph is not None:
             return graph
         if changes is not None:
             args = {**(args or {}), "changes": changes}
-        if args is not None:
-            request_payload["args"] = args
+        # The Skill is told whether this run can execute commands. The Runtime repeats in the
+        # task's parameters the fact it acts on, since it decides which tools exist.
+        args = {**(args or {}), "shell": runs_scripts}
+        request_payload["args"] = args
         accepted = await self._client().create(
             {"task_type": self.task_type, "payload": request_payload},
             connection=connection,
@@ -1094,7 +1100,7 @@ class CompileService:
                 bypass_acl=False,
             ),
             request=request,
-            scripts_dir=SYSTEM_ASSETS_DIR / "compile" / "example-skills" / "llm-wiki-v2" / "scripts",
+            scripts_dir=SYSTEM_ASSETS_DIR / "compile" / "example-skills" / "llm-wiki" / "scripts",
             concurrency=self._config.graph_concurrency,
             token_budget=compile_graph.token_budget_of(request.get("args"), self._config.graph_token_budget),
             retention_seconds=self._config.graph_retry_retention_seconds,
@@ -1106,15 +1112,16 @@ class CompileService:
         connection: Mapping[str, Any],
         task_id: str,
         changes: Mapping[str, Any] | None,
+        runs_scripts: bool,
     ) -> str | None:
         if not self._config.graph_enabled:
             return None
         graph = self._graph(task_id, payload, connection, changes)
         if graph is None:
             return None
-        if not await self._runtime_runs_scripts(connection):
+        if not runs_scripts:
             # Every node of the graph runs the Skill's scripts. An executor without a shell
-            # gets one session, and the executor substitutes the Skill's prompt-only fallback.
+            # gets one session, which follows the Skill's procedure for a run without a shell.
             return None
         try:
             resume_from = (payload.get("args") or {}).get("resume_from")
@@ -1132,14 +1139,88 @@ class CompileService:
         """Whether the Runtime can run a Skill's scripts.
 
         A Runtime that does not answer the capability query is assumed to run them: the
-        managed-agent runtime always has a shell, and it predates the query.
+        managed-agent runtime always has a shell, and it predates the query. The answer only
+        selects between two ways to run the same compile, so any failure to get it is logged
+        and treated as an answer.
         """
         try:
             capabilities = await self._client().get_capabilities(connection)
         except ExternalTaskError as exc:
             logger.info("Compile runtime capabilities unavailable error_code=%s", exc.code)
             return True
+        except Exception as exc:
+            logger.info(
+                "Compile runtime capabilities unavailable error_type=%s",
+                type(exc).__name__,
+                extra={"degraded": True},
+            )
+            return True
         return not (isinstance(capabilities, dict) and capabilities.get("exec_enabled") is False)
+
+    async def _check_runtime_scripts(
+        self,
+        request: CompileInputs,
+        connection: Mapping[str, Any],
+        ctx: RequestContext,
+        trigger: str,
+    ) -> None:
+        """Refuse, before a task exists, what a Runtime without a shell cannot do well.
+
+        Where the Runtime cannot run the packaged Skill's scripts, the compile is one session
+        that reads and writes every file through the agent's tools. Such a session cannot
+        continue a failed compile graph. It also covers a large corpus poorly, so a manual
+        compile whose source directories hold at least ``no_shell_confirm_files`` files is
+        refused until the caller confirms it with ``args.confirm_no_shell``. A scheduled run
+        has nobody to ask and simply proceeds.
+        """
+        if not compile_graph.uses_packaged_skill(request.skill):
+            return
+        args = request.args or {}
+        if args.get("resume_from"):
+            if not self._config.graph_enabled:
+                raise InvalidArgumentError("args.resume_from needs compile_api.graph_enabled")
+        if args.get("confirm_no_shell") or (trigger != "manual" and not args.get("resume_from")):
+            return
+        if await self._runtime_runs_scripts(connection):
+            return
+        if args.get("resume_from"):
+            raise InvalidArgumentError(
+                "args.resume_from needs a Compile Runtime that can run the Skill's scripts"
+            )
+        threshold = self._config.no_shell_confirm_files
+        if threshold <= 0:
+            return
+        count = await self._count_source_files(request.from_, ctx, threshold)
+        if count < threshold:
+            return
+        raise FailedPreconditionError(
+            f"This compile reads at least {count} source files and the Compile Runtime cannot run the "
+            "Skill's scripts, so the result may be poor. Enable script execution for the Compile "
+            "Runtime (for the built-in VikingBot, set bot.sandbox.backends.direct.allow_compile_exec "
+            "to true or select a sandbox backend) and compile again, or send the request again with "
+            "args.confirm_no_shell set to true to compile without scripts.",
+            details={
+                "reason": "confirm_no_shell",
+                "file_count": count,
+                "threshold": threshold,
+                "skill": request.skill,
+            },
+        )
+
+    async def _count_source_files(self, sources: list[str], ctx: RequestContext, stop_at: int) -> int:
+        """Files under the source directories, counted only until ``stop_at`` of them are found."""
+        count = 0
+        for uri in sources:
+            offset = 0
+            while count < stop_at:
+                page = await self._fs.tree(uri, ctx=ctx, node_limit=500, level_limit=None, offset=offset)
+                count += sum(
+                    1 for entry in page.entries if isinstance(entry, dict) and not entry.get("isDir")
+                )
+                offset += len(page.entries)
+                if not page.has_more or not page.entries:
+                    break
+        return count
 
     async def _advance_graph(
         self,

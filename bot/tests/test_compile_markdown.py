@@ -4,6 +4,7 @@ import asyncio
 import json
 import shlex
 import sys
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -31,7 +32,7 @@ from vikingbot.compile.pipeline_io import PipelineResume
 from vikingbot.compile.plan import Contract, PlanProposal, Routing, Transform, parse_plan
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.results import Document, Group, RouteResponse
-from vikingbot.compile.service import BotCompileService
+from vikingbot.compile.service import BotCompileService, _graph_node
 from vikingbot.compile.skill_resources import EvidenceReader
 from vikingbot.compile.sources import split_source
 from vikingbot.config.schema import Config, SessionKey
@@ -1247,6 +1248,10 @@ async def test_simple_task_with_packaged_script(
     )
     first_turn = loop.provider.chat.await_args_list[0].kwargs
     assert "Compile fixture V2" in first_turn["messages"][1]["content"]
+    assignment = json.loads(first_turn["messages"][1]["content"])
+    # The Skill is told whether this run can execute commands, and when the run started.
+    assert assignment["shell"] is exec_enabled
+    assert abs(assignment["time_unix"] - time.time()) < 60
     tools = first_turn["tools"]
     assert any(tool["function"]["name"] == "exec" for tool in tools) == exec_enabled
     if with_receipt:
@@ -1262,6 +1267,24 @@ async def test_simple_task_with_packaged_script(
         client.download_bytes.assert_awaited_once_with(script_uri)
     else:
         client.get_skill.assert_not_awaited()
+
+
+async def test_graph_node_fails_without_a_shell(pipeline, conversation_service):
+    """A node is one piece of a compile the kernel split for a run with scripts; it never runs without exec."""
+    service, request = conversation_service
+    pipeline.loop.config.sandbox.backends.direct.allow_compile_exec = False
+    node = {"task_id": "cmp_" + "a" * 32, "node_id": "n0003", "kind": "leaf"}
+    assert _graph_node(request) is None
+    request.args = {"compile_node": node}
+    assert _graph_node(request) == node
+    chat = AsyncMock()
+    pipeline.loop.provider.chat = chat
+
+    task = await run_conversation_task(service, request)
+
+    assert task.status == "failed"
+    assert task.error.code == "SKILL_REQUIRES_EXEC"
+    chat.assert_not_awaited()
 
 
 async def test_complex_resume_across_map_and_reduce_failures(

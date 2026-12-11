@@ -25,6 +25,7 @@ export function compileErrorKey(error: unknown) {
       return 'schedule.credentialInvalid'
     if (reason === 'COMPILE_CREDENTIAL_KEY_UNAVAILABLE')
       return 'schedule.credentialKeyUnavailable'
+    if (reason === 'confirm_no_shell') return 'errors.confirmNoShell'
   }
   const code =
     error && typeof error === 'object' && 'code' in error
@@ -35,17 +36,30 @@ export function compileErrorKey(error: unknown) {
     : 'errors.generic'
 }
 
+/**
+ * The kernel refused a large compile whose Runtime cannot run the Skill's scripts, until
+ * the caller confirms it with the argument `confirm_no_shell`.
+ */
+export function isNoShellConfirmation(error: unknown): boolean {
+  return (
+    compileErrorKey(error) === 'errors.confirmNoShell' &&
+    isOvClientError(error) &&
+    error.code === 'FAILED_PRECONDITION'
+  )
+}
+
 /** These responses confirm that this request was rejected before creation. */
 export function isRejectedCompileSubmission(error: unknown): boolean {
   return (
-    isOvClientError(error) &&
-    [
-      'INVALID_ARGUMENT',
-      'INVALID_URI',
-      'NOT_FOUND',
-      'PERMISSION_DENIED',
-      'UNAUTHENTICATED',
-      'CONFLICT',
-    ].includes(error.code)
+    isNoShellConfirmation(error) ||
+    (isOvClientError(error) &&
+      [
+        'INVALID_ARGUMENT',
+        'INVALID_URI',
+        'NOT_FOUND',
+        'PERMISSION_DENIED',
+        'UNAUTHENTICATED',
+        'CONFLICT',
+      ].includes(error.code))
   )
 }

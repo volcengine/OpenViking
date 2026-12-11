@@ -11,17 +11,20 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.service import compile_graph
+from openviking.service.external_task_service import ExternalTaskError
 from openviking_cli.session.user_id import UserIdentifier
 
 TASK = "cmp_" + "b" * 32
 ROOT = f"viking://temp/u1/compile/{TASK}"
 TO = "viking://resources/wiki"
-SCRIPTS = Path(__file__).resolve().parents[2] / "openviking" / "system_assets" / "compile" / "example-skills" / "llm-wiki-v2" / "scripts"
+SCRIPTS = Path(__file__).resolve().parents[2] / "openviking" / "system_assets" / "compile" / "example-skills" / "llm-wiki" / "scripts"
 
 
 def filler(seed: str, sentences: int = 24) -> str:
@@ -343,9 +346,11 @@ def test_a_wide_token_budget_must_be_an_integer_in_range():
 
 
 def test_only_the_packaged_skill_runs_as_a_graph():
+    assert compile_graph.PACKAGED_SKILL == "viking://system/compile/example-skills/llm-wiki"
     assert compile_graph.uses_packaged_skill(compile_graph.PACKAGED_SKILL)
-    assert not compile_graph.uses_packaged_skill("viking://system/compile/example-skills/llm-wiki")
+    assert compile_graph.uses_packaged_skill(compile_graph.PACKAGED_SKILL + "/SKILL.md")
     assert not compile_graph.uses_packaged_skill("viking://user/u1/skills/custom")
+    assert not compile_graph.uses_packaged_skill(compile_graph.PACKAGED_SKILL + "-v2")
 
 
 def test_a_waiting_node_becomes_ready_when_its_dependencies_finish():
@@ -391,11 +396,12 @@ class _RuntimeWithoutShell:
             raise self.capabilities
         return self.capabilities
 
+    async def create(self, request, *, connection, idempotency_key):
+        self.created = request
+        return SimpleNamespace(session_id="session-1")
+
 
 def compile_service(runtime):
-    from types import SimpleNamespace
-    from unittest.mock import AsyncMock
-
     from openviking.service.compile_service import CompileService
     from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 
@@ -408,28 +414,109 @@ def compile_service(runtime):
 
 REQUEST = {"skill": compile_graph.PACKAGED_SKILL, "from": ["viking://resources/src"], "to": TO, "instruction": "", "args": None}
 CONNECTION = {"account_id": "acct", "user_id": "u1"}
+CTX = RequestContext(user=UserIdentifier(account_id="acct", user_id="u1"), role=Role.USER)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("capabilities", [{"exec_enabled": False}, {"exec_enabled": True}, None])
-async def test_the_graph_waits_for_a_runtime_that_runs_scripts(capabilities):
-    service, graph = compile_service(_RuntimeWithoutShell(capabilities))
-    handle = await service._start_graph(REQUEST, CONNECTION, TASK, None)
-    if capabilities == {"exec_enabled": False}:
-        # Every node runs the Skill's scripts: without a shell the compile is one session,
-        # and the executor substitutes the Skill's prompt-only fallback.
-        assert handle is None and graph.start.await_count == 0
-    else:
+@pytest.mark.parametrize("runs_scripts", [False, True])
+async def test_the_graph_runs_only_where_the_runtime_runs_scripts(runs_scripts):
+    service, graph = compile_service(_RuntimeWithoutShell(None))
+    handle = await service._start_graph(REQUEST, CONNECTION, TASK, None, runs_scripts)
+    if runs_scripts:
         assert handle == compile_graph.graph_handle(TASK) and graph.start.await_count == 1
+    else:
+        # Every node runs the Skill's scripts: without a shell the compile is one session.
+        assert handle is None and graph.start.await_count == 0
 
 
 @pytest.mark.asyncio
-async def test_a_runtime_that_does_not_answer_the_capability_query_keeps_the_graph():
-    from openviking.service.external_task_service import ExternalTaskError
+@pytest.mark.parametrize(
+    "answer,runs_scripts",
+    [({"exec_enabled": True}, True), ({"exec_enabled": False}, False), (None, True), (ExternalTaskError("NOT_FOUND", "no such route", transient=False), True)],
+)
+async def test_a_runtime_that_does_not_answer_is_assumed_to_run_scripts(answer, runs_scripts):
+    service, _ = compile_service(_RuntimeWithoutShell(answer))
+    assert await service._runtime_runs_scripts(CONNECTION) is runs_scripts
 
-    service, graph = compile_service(_RuntimeWithoutShell(ExternalTaskError("NOT_FOUND", "no such route", transient=False)))
-    assert await service._start_graph(REQUEST, CONNECTION, TASK, None) == compile_graph.graph_handle(TASK)
-    assert graph.start.await_count == 1
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("runs_scripts", [False, True])
+async def test_a_single_session_is_told_whether_it_can_run_commands(runs_scripts):
+    # The Skill picks its procedure by this argument; a compile-graph node always has a shell.
+    runtime = _RuntimeWithoutShell({"exec_enabled": runs_scripts})
+    service, graph = compile_service(runtime)
+    service._config = service._config.model_copy(update={"graph_enabled": False})
+    assert await service.submit(TASK, REQUEST, {}, CONNECTION) == "session-1"
+    assert runtime.created["payload"]["args"] == {"shell": runs_scripts}
+    assert graph.start.await_count == 0
+
+
+def no_shell_request(args=None, skill=compile_graph.PACKAGED_SKILL):
+    return SimpleNamespace(skill=skill, from_=["viking://resources/src"], args=args)
+
+
+@pytest.mark.asyncio
+async def test_a_large_compile_without_scripts_is_refused_until_the_caller_confirms():
+    from openviking_cli.exceptions import FailedPreconditionError
+
+    service, _ = compile_service(_RuntimeWithoutShell({"exec_enabled": False}))
+    service._count_source_files = AsyncMock(return_value=100)
+    with pytest.raises(FailedPreconditionError) as refused:
+        await service._check_runtime_scripts(no_shell_request(), CONNECTION, CTX, "manual")
+    assert refused.value.details == {
+        "reason": "confirm_no_shell",
+        "file_count": 100,
+        "threshold": 100,
+        "skill": compile_graph.PACKAGED_SKILL,
+    }
+    assert service._count_source_files.await_args.args == (["viking://resources/src"], CTX, 100)
+    assert "confirm_no_shell" in str(refused.value) and "allow_compile_exec" in str(refused.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "args,trigger,files,skill",
+    [
+        ({"confirm_no_shell": True}, "manual", 100, compile_graph.PACKAGED_SKILL),  # confirmed
+        (None, "scheduled", 100, compile_graph.PACKAGED_SKILL),  # nobody to ask
+        (None, "manual", 99, compile_graph.PACKAGED_SKILL),  # a small corpus
+        (None, "manual", 100, "viking://user/u1/skills/custom"),  # another Skill
+    ],
+    ids=["confirmed", "scheduled", "small", "other-skill"],
+)
+async def test_the_refusal_applies_only_to_an_unconfirmed_large_manual_compile(args, trigger, files, skill):
+    service, _ = compile_service(_RuntimeWithoutShell({"exec_enabled": False}))
+    service._count_source_files = AsyncMock(return_value=files)
+    await service._check_runtime_scripts(no_shell_request(args, skill), CONNECTION, CTX, trigger)
+
+
+@pytest.mark.asyncio
+async def test_a_runtime_with_scripts_is_never_asked_to_confirm():
+    service, _ = compile_service(_RuntimeWithoutShell({"exec_enabled": True}))
+    service._count_source_files = AsyncMock()
+    await service._check_runtime_scripts(no_shell_request(), CONNECTION, CTX, "manual")
+    service._count_source_files.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "capabilities,enabled,problem",
+    [
+        ({"exec_enabled": False}, True, "needs a Compile Runtime that can run the Skill's scripts"),
+        ({"exec_enabled": True}, False, "needs compile_api.graph_enabled"),
+    ],
+    ids=["no-shell", "graph-disabled"],
+)
+async def test_a_resume_needs_the_compile_graph_and_a_runtime_that_runs_scripts(capabilities, enabled, problem):
+    from openviking_cli.exceptions import InvalidArgumentError
+
+    service, _ = compile_service(_RuntimeWithoutShell(capabilities))
+    service._config = service._config.model_copy(update={"graph_enabled": enabled})
+    with pytest.raises(InvalidArgumentError, match=problem):
+        await service._check_runtime_scripts(no_shell_request({"resume_from": TASK}), CONNECTION, CTX, "manual")
+    # A scheduled resume is checked too: it could not continue anything without the graph.
+    with pytest.raises(InvalidArgumentError):
+        await service._check_runtime_scripts(no_shell_request({"resume_from": TASK}), CONNECTION, CTX, "scheduled")
 
 
 @pytest.mark.asyncio
@@ -441,6 +528,9 @@ async def test_the_token_budget_of_the_request_reaches_the_plan_command(staged):
     await drive(graph, runtime)
     plan = runtime.requests[0]["payload"]
     assert plan["args"]["compile_node"]["kind"] == "plan"
+    # A node always has a shell, and the kernel's own arguments do not reach it.
+    assert plan["args"]["shell"] is True
+    assert not {"token_budget", "resume_from", "confirm_no_shell"} & set(plan["args"])
     # Both Stage 0 calls of the plan node cut nodes with the requested budget.
     assert plan["instruction"].count("--token-budget 90000") == 2
 

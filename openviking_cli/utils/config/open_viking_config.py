@@ -210,6 +210,9 @@ class CompileApiConfig(BaseModel):
     # How long the work of a failed compile graph is kept, so that a later compile can pass
     # args.resume_from and continue from its finished nodes.
     graph_retry_retention_seconds: int = 7 * 24 * 3600
+    # A manual compile of the packaged Skill that cannot run scripts asks for confirmation
+    # once its source directories hold at least this many files (0 never asks).
+    no_shell_confirm_files: int = 100
 
     @model_validator(mode="after")
     def _validate(self) -> "CompileApiConfig":
@@ -223,6 +226,8 @@ class CompileApiConfig(BaseModel):
             raise ValueError("compile_api.graph_token_budget must be between 2000 and 400000")
         if self.graph_retry_retention_seconds <= 0:
             raise ValueError("compile_api.graph_retry_retention_seconds must be > 0")
+        if self.no_shell_confirm_files < 0:
+            raise ValueError("compile_api.no_shell_confirm_files must be >= 0")
         if self.poll_interval_ms <= 0:
             raise ValueError("compile_api.poll_interval_ms must be > 0")
         self.base_url = self.base_url.rstrip("/")

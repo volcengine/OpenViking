@@ -35,7 +35,10 @@ import {
   compileCommand,
   parseArgs,
 } from '#/features/workbench/compile/lib/commands'
-import { isRejectedCompileSubmission } from '#/features/workbench/compile/lib/errors'
+import {
+  isNoShellConfirmation,
+  isRejectedCompileSubmission,
+} from '#/features/workbench/compile/lib/errors'
 import {
   locationLabel,
   sourceUris,
@@ -280,7 +283,7 @@ export function CompileForm({
       </p>
     ) : null
   }
-  function request(): CompileRequest {
+  function request(argsText = args): CompileRequest {
     const sources = [
       ...new Set(
         draft.sources
@@ -299,7 +302,7 @@ export function CompileForm({
       throw new Error(t('invalidUri'))
     let parsed: Record<string, unknown> | undefined
     try {
-      parsed = parseArgs(args)
+      parsed = parseArgs(argsText)
     } catch {
       throw new Error(t('argsError'))
     }
@@ -355,7 +358,7 @@ export function CompileForm({
       await navigate({ to: '/compile', search: { tab: 'schedules' } })
     }
   }
-  async function submit() {
+  async function submit(argsText = args) {
     if (
       busy ||
       (configId &&
@@ -384,7 +387,7 @@ export function CompileForm({
       }
       if (!submission.current && !validate()) return
       if (configId) {
-        const body = request()
+        const body = request(argsText)
         const saved = config.data!
         await finish(
           await updateCompileConfig({
@@ -440,7 +443,7 @@ export function CompileForm({
         scheduleSave.current = null
         return
       }
-      const body = submission.current?.request || request()
+      const body = submission.current?.request || request(argsText)
       if (!submission.current)
         submission.current = {
           key: recoverKey || `${Date.now()}:${createRandomUuid()}`,
@@ -470,6 +473,19 @@ export function CompileForm({
         // After reload the original args are unavailable. A rejection of the
         // reconstructed request does not prove the original was never created.
         if (restoredKey) submission.current = null
+        // The kernel created no task: the caller decides whether to go on without scripts.
+        if (
+          isNoShellConfirmation(cause) &&
+          window.confirm(t('errors.confirmNoShellPrompt'))
+        ) {
+          const confirmed = JSON.stringify(
+            { ...(parseArgs(argsText) || {}), confirm_no_shell: true },
+            null,
+            2,
+          )
+          setArgs(confirmed)
+          return await submit(confirmed)
+        }
         setError(cause)
         setUncertain(!definite && !!submission.current)
       }

@@ -1,4 +1,4 @@
-"""Regression tests for the llm-wiki-v2 deterministic gates.
+"""Regression tests for the llm-wiki deterministic gates.
 
 Covers the two defects that made incremental compiles either fail on legal output or
 silently drop content: coverage/citation checks keyed by physical sources instead of
@@ -16,7 +16,7 @@ SKILL_DIR = (
     / "system_assets"
     / "compile"
     / "example-skills"
-    / "llm-wiki-v2"
+    / "llm-wiki"
 )
 SCRIPTS_DIR = SKILL_DIR / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:

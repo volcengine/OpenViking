@@ -179,6 +179,10 @@ export default {
     conflict: 'This submission conflicts with an existing request.',
     network: 'Unable to reach the server. Check your connection and try again.',
     upgrade: 'Update OpenViking to use paginated task history.',
+    confirmNoShell:
+      "The sources hold many files and the Compile Runtime cannot run the Skill's scripts, so the result may be poor. Enable script execution for the Runtime and compile again, or confirm to compile without scripts.",
+    confirmNoShellPrompt:
+      "The sources hold many files and the Compile Runtime cannot run the Skill's scripts, so the result may be poor. Compile without scripts anyway? OK starts the compile; Cancel starts nothing.",
     details: 'Technical details',
   },
   argMode: 'Parameter editor mode',

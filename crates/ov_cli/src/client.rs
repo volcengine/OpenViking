@@ -162,21 +162,6 @@ pub struct CompileCreated {
     pub compile_name: String,
 }
 
-#[derive(serde::Serialize)]
-struct CompileCreateRequest<'a> {
-    // Only saved configurations carry a name; independent executions omit it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    compile_name: Option<&'a str>,
-    #[serde(rename = "from")]
-    from_uris: &'a [String],
-    to: &'a str,
-    skill: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    instruction: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    args: Option<&'a serde_json::Map<String, Value>>,
-}
-
 // ============ HttpClient ============
 
 /// High-level HTTP client for OpenViking API
@@ -434,14 +419,7 @@ impl HttpClient {
     ) -> Result<CompileCreated> {
         self.post(
             "/api/v1/compile/create",
-            &CompileCreateRequest {
-                compile_name: Some(compile_name),
-                from_uris,
-                to,
-                skill,
-                instruction,
-                args,
-            },
+            &Self::compile_inputs_body(Some(compile_name), from_uris, to, skill, instruction, args),
         )
         .await
     }
@@ -452,30 +430,43 @@ impl HttpClient {
         compile_name: &str,
         args: Option<&serde_json::Map<String, Value>>,
     ) -> Result<CompileAccepted> {
-        let mut body = serde_json::json!({"compile_name": compile_name});
-        if let Some(args) = args {
-            body["args"] = serde_json::json!(args);
-        }
-        self.post("/api/v1/compile", &body).await
+        self.post("/api/v1/compile", &Self::compile_run_body(compile_name, args))
+            .await
     }
 
-    pub async fn create_compile(
-        &self,
+    /// The body of complete inputs, saved under `compile_name` or executed once.
+    /// Crate-visible for a caller that sends the body itself.
+    pub(crate) fn compile_inputs_body(
+        compile_name: Option<&str>,
         from_uris: &[String],
         to: &str,
         skill: &str,
         instruction: Option<&str>,
         args: Option<&serde_json::Map<String, Value>>,
-    ) -> Result<CompileAccepted> {
-        let body = CompileCreateRequest {
-            compile_name: None,
-            from_uris,
-            to,
-            skill,
-            instruction,
-            args,
-        };
-        self.post("/api/v1/compile", &body).await
+    ) -> serde_json::Value {
+        let mut body = serde_json::json!({"from": from_uris, "to": to, "skill": skill});
+        if let Some(compile_name) = compile_name {
+            body["compile_name"] = serde_json::json!(compile_name);
+        }
+        if let Some(instruction) = instruction {
+            body["instruction"] = serde_json::json!(instruction);
+        }
+        if let Some(args) = args {
+            body["args"] = serde_json::json!(args);
+        }
+        body
+    }
+
+    /// The body of a run of saved inputs.
+    pub(crate) fn compile_run_body(
+        compile_name: &str,
+        args: Option<&serde_json::Map<String, Value>>,
+    ) -> serde_json::Value {
+        let mut body = serde_json::json!({"compile_name": compile_name});
+        if let Some(args) = args {
+            body["args"] = serde_json::json!(args);
+        }
+        body
     }
 
     pub async fn read(&self, uri: &str) -> Result<String> {

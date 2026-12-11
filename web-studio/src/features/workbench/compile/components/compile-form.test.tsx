@@ -491,6 +491,53 @@ it('submits over HTTP origins without crypto.randomUUID', async () => {
   )
 })
 
+it("asks before a large compile continues without the Skill's scripts", async () => {
+  const refusal = () =>
+    new OvClientError({
+      code: 'FAILED_PRECONDITION',
+      message: 'This compile reads at least 100 source files',
+      details: { reason: 'confirm_no_shell', file_count: 100 },
+    })
+  const confirm = vi.spyOn(window, 'confirm')
+
+  // Confirmed: the request is sent again with the confirmation and the caller's other arguments.
+  confirm.mockReturnValueOnce(true)
+  api.createCompile.mockRejectedValueOnce(refusal()).mockResolvedValueOnce(task)
+  let page = mountRestoredDraft()
+  page.container
+    .querySelector('details#compile-advanced')!
+    .setAttribute('open', '')
+  fireEvent.click(page.getByRole('button', { name: 'argRaw' }))
+  fireEvent.change(page.getByRole('textbox', { name: 'argRaw' }), {
+    target: { value: '{"loop_turn":5}' },
+  })
+  page.submit()
+  await waitFor(() => expect(api.createCompile).toHaveBeenCalledTimes(2))
+  expect(confirm).toHaveBeenCalledWith('errors.confirmNoShellPrompt')
+  expect(api.createCompile.mock.calls[0][0].args).toEqual({ loop_turn: 5 })
+  expect(api.createCompile.mock.calls[1][0].args).toEqual({
+    loop_turn: 5,
+    confirm_no_shell: true,
+  })
+  expect(page.getByRole('textbox', { name: 'argRaw' })).toHaveProperty(
+    'value',
+    JSON.stringify({ loop_turn: 5, confirm_no_shell: true }, null, 2),
+  )
+  await waitFor(() => expect(api.navigate).toHaveBeenCalledOnce())
+
+  // Declined: nothing is sent again, and no task is left to recover.
+  confirm.mockReturnValueOnce(false)
+  api.createCompile.mockClear()
+  api.navigate.mockClear()
+  api.createCompile.mockRejectedValueOnce(refusal())
+  page = mountRestoredDraft()
+  page.submit()
+  await waitFor(() => expect(api.createCompile).toHaveBeenCalledOnce())
+  expect(page.getByText('Submission error')).toBeTruthy()
+  expect(sessionStorage.getItem(storageKey)).toBeNull()
+  expect(api.navigate).not.toHaveBeenCalled()
+})
+
 it('recovers an accepted submission after response loss and reload without resubmitting missing args', async () => {
   api.createCompile.mockRejectedValueOnce(
     new OvClientError({ code: 'NETWORK_ERROR', message: 'Response lost' }),

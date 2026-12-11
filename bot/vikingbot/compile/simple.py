@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from bisect import bisect_right
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
@@ -77,6 +78,8 @@ from the task and the Skill. Use that path for the destination and resolve links
 Use openviking_write to save completed text outputs at their target-relative paths by default.
 If the request's to is a Skills root, prepare the complete Skill package in the workspace and
 publish it with openviking_add_skill, passing the package directory as path and the request's to as to.
+The task parameter shell says whether commands can be run in this task. When the Skill has
+separate procedures for the two values, follow the one that matches shell.
 If the Skill specifies a script for saving an output and exec is available, run that script
 with the destination required by the Skill. If the Skill specifies a write script but exec
 is unavailable, use write_file to produce the completed output in the workspace, then use
@@ -604,10 +607,7 @@ async def run(
     exec_enabled=False,
     skill_uri=None,
 ):
-    """Compile with task-scoped tools, retaining confirmed writes if a later turn fails.
-
-    ``skill_uri`` is the Skill that actually runs, when it differs from the requested one.
-    """
+    """Compile with task-scoped tools, retaining confirmed writes if a later turn fails."""
     skill_uri = skill_uri or request.skill
     changes = request.changes or {}
     incremental = (changes.get("execution") or {}).get("mode") == "incremental"
@@ -619,6 +619,10 @@ async def run(
         "instruction": request.instruction,
         "skill_uri": skill_uri,
         "skill": skill,
+        # Whether commands can be run in this task, for a Skill that has a procedure for each.
+        "shell": exec_enabled,
+        # Unix seconds at the start of this run, for the times a Skill's records need.
+        "time_unix": int(time.time()),
     }
     registry = ToolRegistry(config=loop.config)
     # Bind file paths to the same task workspace that exec uses.

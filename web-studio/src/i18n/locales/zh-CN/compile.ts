@@ -157,6 +157,10 @@ export default {
     conflict: '本次提交与已有请求冲突。',
     network: '无法连接服务器，请检查网络后重试。',
     upgrade: '请升级 OpenViking 后使用任务历史分页。',
+    confirmNoShell:
+      '来源文件较多，而编译运行时无法执行 Skill 的脚本，编译效果可能不佳。可以为运行时开启脚本执行后重新编译，也可以确认后在无脚本模式下编译。',
+    confirmNoShellPrompt:
+      '来源文件较多，而编译运行时无法执行 Skill 的脚本，编译效果可能不佳。仍要在无脚本模式下编译吗？选择“确定”开始编译，选择“取消”则不发起编译。',
     details: '技术详情',
   },
   argMode: '参数编辑方式',

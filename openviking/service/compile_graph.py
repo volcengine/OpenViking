@@ -50,7 +50,7 @@ from openviking_cli.utils import get_logger
 logger = get_logger(__name__)
 
 GRAPH_HANDLE = "graph:"
-PACKAGED_SKILL = "viking://system/compile/example-skills/llm-wiki-v2"
+PACKAGED_SKILL = "viking://system/compile/example-skills/llm-wiki"
 NODE_ATTEMPTS = 3
 GROUPING_SKIP_PAGES = 3
 MERGE_BATCH_BYTES = 18 * 1024
@@ -660,9 +660,14 @@ class CompileGraph:
     async def _session_request(self, node: dict) -> dict:
         """The Runtime task of one node: the same `from` (its access boundary), the node's output as `to`."""
         args = dict(self._request.get("args") or {})
-        for key in ("token_budget", "resume_from"):  # read by the kernel, not by a node
+        for key in ("token_budget", "resume_from", "confirm_no_shell", "shell"):  # read by the kernel, not by a node
             args.pop(key, None)
-        args.update(manifest_uri=node["manifest_uri"], compile_node={"task_id": self._task_id, "node_id": node["node_id"], "kind": node["kind"]})
+        # A graph runs only where the Runtime executes commands; every node says so for the Skill.
+        args.update(
+            shell=True,
+            manifest_uri=node["manifest_uri"],
+            compile_node={"task_id": self._task_id, "node_id": node["node_id"], "kind": node["kind"]},
+        )
         return {
             "task_type": "compile",
             "payload": {
