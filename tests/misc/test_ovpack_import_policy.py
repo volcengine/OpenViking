@@ -815,7 +815,7 @@ async def test_backup_restore_contract(
     )
     await source_mounts.upsert(replace(mounts[0], input_revision="foreign"), foreign_ctx)
     await PackService(backup_fs, mount_store=source_mounts).backup_ovpack(
-        str(temp_ovpack_path), ctx=admin_ctx
+        str(temp_ovpack_path), ctx=admin_ctx, include_live_context=True
     )
 
     with zipfile.ZipFile(temp_ovpack_path, "r") as zf:
@@ -878,7 +878,11 @@ async def test_backup_restore_contract(
     await target_mounts.upsert(stale_mount, foreign_ctx)
     assert (
         await PackService(fake_fs, mount_store=target_mounts).restore_ovpack(
-            str(temp_ovpack_path), ctx=admin_ctx, on_conflict="overwrite", backup_type="data"
+            str(temp_ovpack_path),
+            ctx=admin_ctx,
+            on_conflict="overwrite",
+            backup_type="data",
+            restore_live_context=True,
         )
         == "viking://"
     )
@@ -909,6 +913,7 @@ async def test_backup_restore_contract(
         ctx=admin_ctx,
         max_part_size=20,
         output_dir=str(bundle_dir),
+        include_live_context=True,
     )
     assert bundle_manifest["format_version"] == 3
     assert bundle_manifest["kind"] == "openviking.ovpack.bundle"
@@ -928,7 +933,11 @@ async def test_backup_restore_contract(
     bundle_restore_fs.rm = AsyncMock()
     assert (
         await PackService(bundle_restore_fs, mount_store=target_mounts).restore_ovpack_bundle(
-            str(bundle_dir), ctx=admin_ctx, on_conflict="overwrite", backup_type="data"
+            str(bundle_dir),
+            ctx=admin_ctx,
+            on_conflict="overwrite",
+            backup_type="data",
+            restore_live_context=True,
         )
         == "viking://"
     )
@@ -947,9 +956,9 @@ async def test_backup_restore_contract(
         pack = PackService(conflict_fs, mount_store=target_mounts)
         method = pack.restore_ovpack_bundle if bundle else pack.restore_ovpack
         before = await target_mounts.snapshot(admin_ctx)
-        await method(str(path), ctx=admin_ctx, on_conflict="skip")
+        await method(str(path), ctx=admin_ctx, on_conflict="skip", restore_live_context=True)
         with pytest.raises(operations.ConflictError):
-            await method(str(path), ctx=admin_ctx, on_conflict="fail")
+            await method(str(path), ctx=admin_ctx, on_conflict="fail", restore_live_context=True)
         assert await target_mounts.snapshot(admin_ctx) == before
         assert not conflict_fs.written_files
 
@@ -974,7 +983,11 @@ async def test_backup_restore_contract(
         before = await target_mounts.snapshot(admin_ctx)
         with pytest.raises(InvalidArgumentError):
             await PackService(fake_fs, mount_store=target_mounts).restore_ovpack(
-                str(invalid_path), admin_ctx, on_conflict="overwrite", on_write=on_write
+                str(invalid_path),
+                admin_ctx,
+                on_conflict="overwrite",
+                on_write=on_write,
+                restore_live_context=True,
             )
         on_write.assert_not_awaited()
         assert await target_mounts.snapshot(admin_ctx) == before
@@ -986,7 +999,7 @@ async def test_backup_restore_contract(
     before = await target_mounts.snapshot(admin_ctx)
     with pytest.raises(OSError, match="write failed"):
         await PackService(failed_fs, mount_store=target_mounts).restore_ovpack(
-            str(temp_ovpack_path), admin_ctx, on_conflict="overwrite"
+            str(temp_ovpack_path), admin_ctx, on_conflict="overwrite", restore_live_context=True
         )
     assert await target_mounts.snapshot(admin_ctx) == before
 
@@ -1012,18 +1025,48 @@ async def test_backup_restore_contract(
     on_write = AsyncMock()
     with pytest.raises(InvalidArgumentError, match="does not match its node"):
         await PackService(fake_fs, mount_store=target_mounts).restore_ovpack_bundle(
-            str(bundle_dir), admin_ctx, on_conflict="overwrite", on_write=on_write
+            str(bundle_dir),
+            admin_ctx,
+            on_conflict="overwrite",
+            on_write=on_write,
+            restore_live_context=True,
         )
     on_write.assert_not_awaited()
     assert await target_mounts.snapshot(admin_ctx) == before
     part_path.write_bytes(original_part)
     (bundle_dir / "manifest.json").write_text(json.dumps(bundle_manifest))
 
+    # Public data operations neither read mount snapshots nor replace the target index.
+    default_path = tmp_path / "default-data.ovpack"
+    default_bundle = tmp_path / "default-data-bundle"
+    before = await target_mounts.snapshot(admin_ctx)
+    with monkeypatch.context() as default_context:
+        read_mounts = AsyncMock(side_effect=AssertionError("default backup read mount index"))
+        write_mounts = AsyncMock(side_effect=AssertionError("default restore changed mount index"))
+        default_context.setattr(source_mounts, "snapshot", read_mounts)
+        default_context.setattr(target_mounts, "restore_snapshot", write_mounts)
+        default_pack = PackService(FakeBackupVikingFS(), mount_store=source_mounts)
+        await default_pack.backup_ovpack(str(default_path), admin_ctx)
+        await default_pack.backup_ovpack_bundle(admin_ctx, output_dir=str(default_bundle))
+        for bundle, path in ((False, temp_ovpack_path), (True, bundle_dir)):
+            default_restore = PackService(fake_fs, mount_store=target_mounts)
+            method = (
+                default_restore.restore_ovpack_bundle if bundle else default_restore.restore_ovpack
+            )
+            await method(str(path), admin_ctx, on_conflict="overwrite")
+        read_mounts.assert_not_awaited()
+        write_mounts.assert_not_awaited()
+    assert await target_mounts.snapshot(admin_ctx) == before
+    for path in (default_path, default_bundle / "part-0001.ovpack"):
+        with zipfile.ZipFile(path) as zf:
+            default_manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
+        assert all("live_context_mount" not in entry for entry in default_manifest["entries"])
+
     # Old data packages still restore, clearing obsolete bindings in replaced scopes.
     old_path = tmp_path / "old-data.ovpack"
     await PackService(FakeBackupVikingFS()).backup_ovpack(str(old_path), admin_ctx)
     await PackService(fake_fs, mount_store=target_mounts).restore_ovpack(
-        str(old_path), admin_ctx, on_conflict="overwrite"
+        str(old_path), admin_ctx, on_conflict="overwrite", restore_live_context=True
     )
     assert await target_mounts.snapshot(admin_ctx) == []
     assert await target_mounts.snapshot(foreign_ctx) == [stale_mount]
@@ -1040,6 +1083,12 @@ async def test_backup_restore_contract(
         acct_pack = PackService(None, mount_store=source_mounts)
         acct_pack.set_account_manager(mgr)
         acct_file, acct_bundle = tmp_path / "acct.ovpack", tmp_path / "acct-bundle"
+        for method, args in (
+            (acct_pack.backup_ovpack, (str(acct_file),)),
+            (acct_pack.backup_ovpack_bundle, ()),
+        ):
+            with pytest.raises(InvalidArgumentError, match="include_live_context"):
+                await method(*args, ctx=admin_ctx, backup_type="account", include_live_context=True)
         with pytest.raises(InvalidArgumentError, match="include_vectors"):
             await acct_pack.backup_ovpack(str(acct_file), admin_ctx, True, backup_type="account")
         await acct_pack.backup_ovpack(str(acct_file), admin_ctx, backup_type="account")
@@ -1055,6 +1104,12 @@ async def test_backup_restore_contract(
             admin_ctx, max_part_size=max_part, backup_type="account", output_dir=str(acct_bundle)
         )
         assert bman["total_parts"] >= 2
+        for method, path in (
+            (acct_pack.restore_ovpack, acct_file),
+            (acct_pack.restore_ovpack_bundle, acct_bundle),
+        ):
+            with pytest.raises(InvalidArgumentError, match="restore_live_context"):
+                await method(str(path), admin_ctx, restore_live_context=True)
         parts_jsonl = b""
         for part in bman["parts"]:
             with zipfile.ZipFile(acct_bundle / part["filename"]) as zf:

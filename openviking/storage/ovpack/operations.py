@@ -864,6 +864,8 @@ async def backup_ovpack(
 ) -> str:
     """Export account content as a single restore-only backup package."""
     _validate_backup_options(backup_type, account_snapshot, include_vectors)
+    if backup_type == "account" and mount_store is not None:
+        raise InvalidArgumentError("include_live_context is not valid for type account")
     base_name = OVPACK_BACKUP_NAME
     if os.path.isdir(to):
         to = os.path.join(to, f"{base_name}.ovpack")
@@ -1358,6 +1360,8 @@ async def backup_ovpack_bundle(
 ) -> dict[str, Any]:
     """Back up the current account as a multi-part OVPack v3 bundle."""
     _validate_backup_options(backup_type, account_snapshot, include_vectors)
+    if backup_type == "account" and mount_store is not None:
+        raise InvalidArgumentError("include_live_context is not valid for type account")
 
     async def empty_entries():
         if False:
@@ -1692,6 +1696,8 @@ async def restore_ovpack(
         if selected_type != "account" and viking_fs is None:
             raise NotInitializedError("VikingFS")
         if selected_type == "account":
+            if mount_store is not None:
+                raise InvalidArgumentError("restore_live_context is not valid for type account")
             # Keep the validated reader alive until copying finishes, including
             # when cancellation arrives while its worker thread is still active.
             snapshot = await run_to_completion(
@@ -2104,6 +2110,8 @@ async def restore_ovpack_bundle(
         incoming,
     ):
         if selected_type == "account":
+            if mount_store is not None:
+                raise InvalidArgumentError("restore_live_context is not valid for type account")
             snapshot = await run_to_completion(
                 lambda: asyncio.to_thread(
                     read_archive_account,
