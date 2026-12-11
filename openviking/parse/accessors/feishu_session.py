@@ -13,7 +13,6 @@ from openviking_cli.utils.config.parser_config import FeishuConfig
 
 from .feishu_auth import (
     FeishuAppCredentials,
-    get_feishu_tenant_token,
     resolve_feishu_app_credentials,
 )
 from .feishu_token import (
@@ -141,7 +140,6 @@ class FeishuApiSession:
     def tenant_token_cache_scope(self) -> Generator[None, None, None]:
         """Bind Account credentials while lark-oapi obtains a tenant token."""
         credentials = self.application_credentials()
-        get_feishu_tenant_token(credentials, self._tenant_token_cache)
         with self._tenant_token_cache.sdk_scope(
             app_id=credentials.app_id,
             app_secret=credentials.app_secret,

@@ -1229,21 +1229,17 @@ class ResourceService:
             )
             feishu_kwargs = dict(processor_kwargs)
             feishu_kwargs["feishu_config"] = feishu_config
-            from openviking.parse.accessors.feishu_auth import application_auth_state
+            from openviking.parse.accessors.feishu_auth import application_auth_state_for_request
             from openviking.parse.accessors.feishu_session import normalize_lark_file
 
             explicit_auth = normalize_lark_file(processor_kwargs) or {}
-            if not explicit_auth and (
-                processor_kwargs.get(FEISHU_APP_ID_ARG) is not None
-                or processor_kwargs.get(FEISHU_APP_SECRET_ARG) is not None
-                or (feishu_config.app_id and not feishu_config.app_secret)
-            ):
-                credentials = load_feishu_app_credentials(
-                    config=feishu_config,
-                    app_id=processor_kwargs.get(FEISHU_APP_ID_ARG),
-                    app_secret=processor_kwargs.get(FEISHU_APP_SECRET_ARG),
+            if not explicit_auth:
+                task_auth = (
+                    application_auth_state_for_request(
+                        config=feishu_config, app_id=processor_kwargs.get(FEISHU_APP_ID_ARG)
+                    )
+                    or task_auth
                 )
-                task_auth = application_auth_state(credentials)
             preflight = await FeishuAccessor().preflight_source(
                 path,
                 feishu_access_token=token.strip() if isinstance(token, str) else None,
@@ -1252,7 +1248,7 @@ class ResourceService:
                 **(
                     {
                         key: processor_kwargs[key]
-                        for key in (FEISHU_APP_ID_ARG, FEISHU_APP_SECRET_ARG)
+                        for key in (FEISHU_APP_ID_ARG,)
                         if key in processor_kwargs
                     }
                 ),
@@ -2253,7 +2249,9 @@ class ResourceService:
                 and watch_interval > 0
                 and FeishuAccessor._is_feishu_url(path)
             ):
-                from openviking.parse.accessors.feishu_auth import application_auth_state
+                from openviking.parse.accessors.feishu_auth import (
+                    application_auth_state_for_request,
+                )
                 from openviking.parse.accessors.feishu_session import normalize_lark_file
 
                 if not normalize_lark_file(kwargs):
@@ -2264,19 +2262,9 @@ class ResourceService:
                     config = await get_effective_feishu_config(
                         self._runtime_config_manager, ctx.account_id
                     )
-                    explicit_app = any(
-                        key in kwargs for key in (FEISHU_APP_ID_ARG, FEISHU_APP_SECRET_ARG)
+                    watch_auth_state = application_auth_state_for_request(
+                        config=config, app_id=kwargs.get(FEISHU_APP_ID_ARG)
                     )
-                    default_assertion = bool(config.app_id or os.getenv("FEISHU_APP_ID")) and not (
-                        config.app_secret or os.getenv("FEISHU_APP_SECRET")
-                    )
-                    if explicit_app or default_assertion:
-                        credentials = load_feishu_app_credentials(
-                            config=config,
-                            app_id=kwargs.get(FEISHU_APP_ID_ARG),
-                            app_secret=kwargs.get(FEISHU_APP_SECRET_ARG),
-                        )
-                        watch_auth_state = application_auth_state(credentials)
             if (
                 isinstance(watch_auth_state, dict)
                 and watch_auth_state.get("provider") == "feishu_application"
