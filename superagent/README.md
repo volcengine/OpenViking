@@ -16,11 +16,12 @@ Supports runtimes including **Claude Code**, **Codex**, **DeepSeek Harness**, an
   <img src="docs/images/architecture.png" alt="OpenViking SuperAgent Architecture" width="100%" />
 </p>
 
-OpenViking SuperAgent sits between your messaging channels and your local coding agent harness:
+An agent system has four parts: the agent, its channels, a context store, and a runtime. SuperAgent bridges the agent and its channels, OpenViking is the context store, and the runtime is yours:
 
-- **Chat & Event Entry**: Connects Feishu / Lark, WeChat, Slack, Telegram, QQ, DingTalk, and email into one unified daemon.
-- **SuperAgent Daemon + OpenViking Brain**: Decides when to reply vs. stay silent, enforces freshness checks, dispatches subagents, and isolates multiple daemons on the same host. Backed by OpenViking (`SOUL.md` persona, long-term preferences/rules/resources, and continuous session context across restarts or runtime switches).
-- **Agent Harness**: Drives your chosen local runtime (Claude Code, Codex, TraeX, Pi, OpenCode, Antigravity, GitHub Copilot, Factory Droid, Qoder, or DeepSeek Harness) directly inside your configured workspace.
+- **Channels**: Feishu / Lark, Slack, WeChat, Telegram, QQ, DingTalk, email, and a lightweight internal pipe for router-to-worker dispatch.
+- **SuperAgent (agent IM, real-time and lossy)**: Collects events from every channel, hands the agent a compact summary, and decides whether to reply and to whom. A freshness check blocks a reply when newer input arrived, so the agent rereads before it speaks. A router talks to people and dispatches heavy jobs to workers.
+- **OpenViking (context store, persistent and exact)**: Raw channel content (every message with its sender, full email bodies and attachments) lands here in near real time and is distilled into people, events, preferences, and rules. The agent reads exact context on demand, across sessions, harnesses, models, and restarts. Each agent brings its own OpenViking.
+- **Agent in your runtime**: Your chosen harness (Claude Code, Codex, TraeX, Pi, OpenCode, Antigravity, GitHub Copilot, Factory Droid, Qoder, or DeepSeek Harness) does the work in your workspace on a laptop, cloud VM, or container. What it can touch is set outside SuperAgent, by app scopes and the workspace directory.
 
 ---
 
