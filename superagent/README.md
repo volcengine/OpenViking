@@ -13,15 +13,19 @@ Supports runtimes including **Claude Code**, **Codex**, **DeepSeek Harness**, an
 ## Architecture
 
 <p align="center">
-  <img src="docs/images/architecture.png" alt="OpenViking SuperAgent Architecture" width="100%" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/images/superagent-overview-dark.png">
+    <img src="../docs/images/superagent-overview.png" alt="Chat and email connect to SuperAgent on your machine or cloud VM. Its main session and worker sessions both run on your own agent (Claude Code, Codex and others) and use your workspace tools, while OpenViking provides local or remote knowledge and memory." width="100%" />
+  </picture>
 </p>
 
-An agent system has four parts: the agent, its channels, a context store, and a runtime. SuperAgent bridges the agent and its channels, OpenViking is the context store, and the runtime is yours:
+SuperAgent runs on your machine or cloud VM and sits between your chats and your agent. OpenViking holds what the agent knows; SuperAgent decides what to say right now:
 
-- **Channels**: Feishu / Lark, Slack, WeChat, Telegram, QQ, DingTalk, email, and a lightweight internal pipe for router-to-worker dispatch.
-- **SuperAgent (agent IM, real-time and lossy)**: Collects events from every channel, hands the agent a compact summary, and decides whether to reply and to whom. A freshness check blocks a reply when newer input arrived, so the agent rereads before it speaks. A router talks to people and dispatches heavy jobs to workers.
-- **OpenViking (context store, persistent and exact)**: Raw channel content (every message with its sender, full email bodies and attachments) lands here in near real time and is distilled into people, events, preferences, and rules. The agent reads exact context on demand, across sessions, harnesses, models, and restarts. Each agent brings its own OpenViking.
-- **Agent in your runtime**: Your chosen harness (Claude Code, Codex, TraeX, Pi, OpenCode, Antigravity, GitHub Copilot, Factory Droid, Qoder, or DeepSeek Harness) does the work in your workspace on a laptop, cloud VM, or container. What it can touch is set outside SuperAgent, by app scopes and the workspace directory.
+- **Chats & email**: Feishu / Lark, Slack, Telegram, WeChat, QQ, DingTalk, and email, including groups, DMs, doc comments, and meeting notes.
+- **Main session**: Keeps every chat in one memory, decides whether to reply and to whom, and runs a freshness check so a newer message blocks a stale reply. It answers quick asks and hands longer work to workers.
+- **Worker sessions**: Take one task each, run several at once in the background, and report back through the main session. Only the main session talks to people.
+- **Your agent**: Both sessions run on the harness you pick (Claude Code, Codex, DeerFlow, Pi, TraeX, OpenCode, Antigravity, GitHub Copilot, Factory Droid, Qoder, or DeepSeek Harness) with your repos, files, and CLIs.
+- **OpenViking**: Local or remote memory, knowledge, and session context. Raw channel content is stored exactly and recalled on demand, across sessions, harnesses, models, and restarts.
 
 ---
 
