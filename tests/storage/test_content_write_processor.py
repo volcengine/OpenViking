@@ -197,3 +197,24 @@ async def test_compile_tag_requeues_and_reacquires_stale_lease(monkeypatch):
     assert (await worker.on_dequeue(retry)).outcome is ProcessOutcome.SUCCESS
     agfs.pathlock_reacquire_batch.assert_awaited_once_with(scope, "owner", timeout_secs=1.0)
     agfs.pathlock_release.assert_awaited_once_with({"lease_ref": "fresh"})
+
+
+@pytest.mark.asyncio
+async def test_malformed_durable_message_fails_delivery_instead_of_raising():
+    processor = ContentWriteProcessor(SimpleNamespace(_async_agfs=SimpleNamespace()))
+
+    # Missing required fields (e.g. a pre-upgrade payload predating the
+    # result/refresh contract): must fail the delivery, not raise out of
+    # on_dequeue - NamedQueue never ACKs deliveries whose handler raises,
+    # so an exception here would re-deliver the same poison message forever.
+    result = await processor.on_dequeue({"data": {"task_id": "t1"}})
+    assert result.outcome is ProcessOutcome.FAILED
+    assert result.error
+
+    # Truncated JSON payload.
+    result = await processor.on_dequeue({"data": '{"task_id": '})
+    assert result.outcome is ProcessOutcome.FAILED
+
+    # Payload that is not an object at all.
+    result = await processor.on_dequeue({"data": 42})
+    assert result.outcome is ProcessOutcome.FAILED
