@@ -18,6 +18,7 @@ from openviking.server.routers.content import (
     batch_write,
 )
 from openviking.service.task_tracker import get_task_tracker
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_api_resources import _wait_task_terminal
@@ -257,6 +258,34 @@ async def test_abstract_content(client_with_resource, service):
     body = resp.json()
     assert body["status"] == "ok"
     assert body["result"] == f"# {uri} [Directory abstract is not ready]"
+
+
+async def test_file_and_directory_abstract_with_real_index(client, service):
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    directory = "viking://resources/docs"
+    uri = f"{directory}/page.md"
+    await service.viking_fs.write_file(uri, "file body", ctx=ctx)
+    await service.viking_fs.write_file(f"{directory}/.abstract.md", "directory summary", ctx=ctx)
+    store = service.viking_fs._get_vector_store()
+    backend = await store.get_account_backend(ctx.account_id)
+    await store._upsert_many_raw(
+        [
+            {
+                "id": vector_record_id(ctx.account_id, uri, level=2),
+                "uri": uri,
+                "level": 2,
+                "abstract": "file summary",
+                "vector": [0.1] * backend.vector_dim,
+            }
+        ],
+        ctx=ctx,
+    )
+    response = await client.get("/api/v1/content/abstract", params={"uri": uri})
+    assert response.status_code == 200, response.text
+    assert response.json()["result"] == "file summary"
+    response = await client.get("/api/v1/content/abstract", params={"uri": directory})
+    assert response.status_code == 200, response.text
+    assert response.json()["result"] == "directory summary"
 
 
 async def test_overview_content(client_with_resource, service):

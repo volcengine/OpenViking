@@ -1489,7 +1489,7 @@ class FSService:
         return content
 
     async def abstract(self, uri: str, ctx: RequestContext) -> str:
-        """Read L0 abstract (.abstract.md)."""
+        """Read a directory's L0 summary or a file's stored index abstract."""
         viking_fs = self._ensure_initialized()
         if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
             await viking_fs._ensure_access(uri, ctx)
