@@ -729,6 +729,29 @@ export class SessionRuntime {
 
   // ---- losing the process ----------------------------------------------------
 
+  // Whether the runtime's own session outlives a turn this process left open.
+  // A runtime that declares `midTurnExit: 'resume'` repairs such a turn when
+  // the session is loaded again, so the session is worth keeping; for every
+  // other runtime whether the transcript took the input cannot be known, and
+  // the session is dropped in favour of a fresh one that reads the journal.
+  _sessionSurvives() {
+    return this.capabilities?.midTurnExit === 'resume';
+  }
+
+  // The inputs of a turn the CLI was seen to take, in the order it was given
+  // them: the prompt once it is in the transcript, then each steer it took. A
+  // steer after one it never took is not counted even if it was acknowledged:
+  // the transcript then has a gap, and nothing may be read as later than it.
+  _deliveredPrompts(turn) {
+    if (!turn.acknowledged) return [];
+    const prompts = [turn.prompt];
+    for (const steer of turn.steers) {
+      if (!steer.taken) break;
+      prompts.push(steer.prompt);
+    }
+    return prompts;
+  }
+
   // Fallback 6. A process the engine had not let go is gone.
   _processExited({ code, signal, error }) {
     this.process = null;
@@ -736,14 +759,33 @@ export class SessionRuntime {
     this.logger.warn(`${this.runtime}_disconnected`, { code, signal, error: error ? safe(error) : undefined });
     const turn = this.turn;
     this.turn = null;
-    // Mid-turn, whether the transcript took the input cannot be known: that
-    // session is never resumed, and a fresh one reads the journal again. An
-    // idle session is resumed as it is.
-    if (turn && this.ledger.published) this.ledger.loseSession();
+    // Mid-turn, a session that cannot repair its open turn is never resumed,
+    // and a fresh one reads the journal again; one that can is resumed as it
+    // is. An idle session is resumed as it is either way.
+    const survives = turn !== null && this._sessionSurvives();
+    if (turn && this.ledger.published && !survives) this.ledger.loseSession();
     this._connectionLost();
     if (turn) {
-      this._reportTurn(itemsOf(promptsOf(turn)),
-        error ?? new Error(`${this.runtime} connection lost (code ${code}, signal ${signal})`));
+      if (survives) {
+        // A steer the CLI never took is in no transcript and nobody else would
+        // send it again: it goes back to the head of the queue, to run as a turn
+        // of its own once the process is back (as a turn that ends does). Only
+        // the prompt and the steers it took are this turn's failure.
+        this._requeue(turn.steers.filter((steer) => !steer.taken));
+        if (this.ledger.published) {
+          const delivered = this._deliveredPrompts(turn);
+          // The watermark moves to what the transcript holds, and the steers it
+          // does not are queued to be sent again, so the journal only has to be
+          // read back for the prompt the CLI never took: that is the one input
+          // nothing else will hand it.
+          if (delivered.length > 0) this.ledger.accept(throughSeqOf(delivered));
+          if (!turn.acknowledged) this.ledger.catchUpOwed = true;
+        }
+      }
+      const reported = survives
+        ? [turn.prompt, ...turn.steers.filter((steer) => steer.taken).map((steer) => steer.prompt)]
+        : promptsOf(turn);
+      this._reportTurn(itemsOf(reported), error ?? new Error(`${this.runtime} connection lost (code ${code}, signal ${signal})`));
     }
   }
 
@@ -807,10 +849,25 @@ export class SessionRuntime {
     if (receiptIds(queued).length > 0) {
       this._failInputs(queued, new Error(`${this.runtime} stopped before queued work started`));
     }
+    // A stop queues nothing for the next start, and the catch-up it owes is a
+    // field of this process: it does not survive the restart. A session kept
+    // through a lost process may still owe one (a prompt the CLI never took),
+    // or hold the steers it queued again, with no turn open. So the session is
+    // kept only when it owes nothing and the transcript holds the whole turn,
+    // which is what a restart would otherwise have to read back into it.
+    // Anything else takes the session with it, and the next start reads the
+    // journal into a fresh one, as every runtime did before this existed.
+    const owes = this.ledger.catchUpOwed || queued.length > 0;
     if (turn) {
       this._reportTurn(itemsOf(promptsOf(turn)), new Error(`${this.runtime} stopped during an active turn`));
-      // Whether the transcript took the turn's input cannot be known: the
-      // next start opens a fresh session behind a catch-up.
+      const delivered = this.ledger.published && !owes && this._sessionSurvives()
+        ? this._deliveredPrompts(turn) : [];
+      if (delivered.length > 0 && delivered.length === promptsOf(turn).length) {
+        this.ledger.accept(throughSeqOf(delivered));
+      } else {
+        this.ledger.markUnresumable();
+      }
+    } else if (owes && this._sessionSurvives()) {
       this.ledger.markUnresumable();
     }
     return this._dropProcess();

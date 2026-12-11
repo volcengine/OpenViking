@@ -1125,6 +1125,7 @@ describe('SessionRuntime: losing the process, and stop', () => {
       { inboundSeqs: [1], receiptIds: ['r-1'], error: 'agy connection lost (code 1, signal null)' },
     ]);
     assert.equal(env.store.published.sessionReady, false, 'that session is never resumed');
+    assert.equal(env.store.published.syncedThroughSeq, 0, 'nothing here may read as delivered');
     assert.equal(env.runtime.state.connected, false);
 
     await open(env, 'ses-2');
@@ -1237,6 +1238,124 @@ describe('SessionRuntime: losing the process, and stop', () => {
     idle.runtime.submit([{ text: 'waiting', seq: 9 }]);
     await idle.runtime.stop();
     assert.deepEqual(idle.failed, []);
+  });
+
+  it('keeps the session of a runtime that repairs an open turn, and resumes it after an exit', async () => {
+    const env = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
+    await start(env);
+    const fetches = env.store.contextFetches;
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    (await env.script.next('prompt')).turn.acknowledged();
+    env.runtime.submit([{ text: 'a steer it took', seq: 2 }]);
+    (await env.script.next('steer')).steer.taken();
+    env.runtime.submit([{ text: 'a steer it never took', seq: 3 }]);
+    await env.script.next('steer');
+    env.children[0].exit(1, null);
+    // The turn fails for what the transcript holds; the steer it never took is
+    // not in the failure, it is queued again. The watermark stops at what the
+    // transcript has, and nothing is owed back: the queued steer carries the
+    // rest of the input itself, so no catch-up follows it.
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1, 2],
+      error: 'dsh connection lost (code 1, signal null)' }]);
+    assert.equal(env.store.published.syncedThroughSeq, 2, 'the journal is not behind the transcript');
+    assert.equal(env.store.published.sessionReady, true, 'the session that repairs the turn is kept');
+    assert.equal(env.store.published.sessionId, 'ses-1');
+
+    // The reconnect resumes it instead of opening a fresh one, so the turn the
+    // log left open is repaired in place and nothing is read back from the journal.
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    const resume = await env.script.next('resume');
+    assert.equal(resume.args[0], 'ses-1');
+    resume.resolve(session('ses-1'));
+    await until(() => env.runtime.state.connected);
+    // The steer nobody took runs as a turn of its own. The transcript holds
+    // everything else, so nothing has to be read back for it: a catch-up here
+    // would repeat in the prompt what the session already has.
+    const queued = await env.script.next('prompt');
+    assert.match(queued.body, /a steer it never took$/);
+    assert.equal(env.store.contextFetches, fetches, 'the session has the rest already');
+    queued.turn.ended({});
+    env.runtime.submit([{ text: 'four', seq: 4 }]);
+    assert.equal((await env.script.next('prompt')).body, 'four');
+    await env.runtime.stop();
+  });
+
+  // The other half of the same rule: a process that dies before the CLI took the
+  // prompt leaves nothing of that turn in the transcript.
+  it('keeps that session when the prompt was never acknowledged, and owes the catch-up too', async () => {
+    const env = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
+    await start(env);
+    const fetches = env.store.contextFetches;
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    await env.script.next('prompt');
+    env.children[0].exit(1, null);
+    // Nothing of that turn is in the transcript: the session stays, and the next
+    // prompt reads the journal again or the input would be gone for good.
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1], error: 'dsh connection lost (code 1, signal null)' }]);
+    assert.equal(env.store.published.syncedThroughSeq, 0);
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    const resume = await env.script.next('resume');
+    resume.resolve(session('ses-1'));
+    await until(() => env.runtime.state.connected);
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    assert.match((await env.script.next('prompt')).body, new RegExp(`${CATCH_UP}[^]*two$`));
+    assert.equal(env.store.contextFetches, fetches + 1);
+    await env.runtime.stop();
+  });
+
+  it('keeps a repaired session at stop only when the transcript holds the whole turn', async () => {
+    const env = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
+    (await env.script.next('prompt')).turn.acknowledged();
+    await env.runtime.stop();
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1], receiptIds: ['r-1'],
+      error: 'dsh stopped during an active turn' }]);
+    assert.equal(env.store.published.syncedThroughSeq, 1);
+    assert.equal(env.store.published.sessionReady, true, 'a stop inside a turn keeps a session that repairs it');
+
+    // A queue this stop empties only comes back through the catch-up of a fresh
+    // start, so that session goes with it.
+    const queued = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
+    await start(queued);
+    queued.runtime.submit([{ text: 'one', seq: 1 }]);
+    await queued.script.next('prompt');
+    queued.script.steerable = false;
+    queued.runtime.submit([{ text: 'two', seq: 2 }]);
+    await queued.runtime.stop();
+    assert.equal(queued.store.published.sessionReady, false);
+
+    // A steer the CLI never took is not in the transcript, and a stop cannot
+    // queue it for the next start: the catch-up that would carry it lives in
+    // this process, so a restart would resume a session missing its input.
+    const partial = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
+    await start(partial);
+    partial.runtime.submit([{ text: 'one', seq: 1 }]);
+    (await partial.script.next('prompt')).turn.acknowledged();
+    partial.runtime.submit([{ text: 'a steer it never took', seq: 2 }]);
+    await partial.script.next('steer');
+    await partial.runtime.stop();
+    assert.equal(partial.store.published.sessionReady, false, 'the transcript does not hold the whole turn');
+    assert.equal(partial.store.published.syncedThroughSeq, 0, 'and nothing may be read as delivered');
+
+    // A session a lost process left owing something only this process knows (the
+    // catch-up for a prompt it never took, or a steer queued to be sent again) is
+    // not resumable after a stop that comes before the next prompt pays it.
+    for (const steer of [false, true]) {
+      const lost = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
+      await start(lost);
+      lost.runtime.submit([{ text: 'one', seq: 1 }]);
+      const prompt = await lost.script.next('prompt');
+      if (steer) {
+        prompt.turn.acknowledged();
+        lost.runtime.submit([{ text: 'a steer it never took', seq: 2 }]);
+        await lost.script.next('steer');
+      }
+      lost.children[0].exit(1, null);
+      assert.equal(lost.store.published.sessionReady, true);
+      await lost.runtime.stop();
+      assert.equal(lost.store.published.sessionReady, false, steer ? 'the queued steer' : 'the owed catch-up');
+    }
   });
 });
 
