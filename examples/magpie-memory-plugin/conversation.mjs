@@ -25,8 +25,97 @@ export const codexContext = (message, protocol) => protocol === "responses" && m
   && Array.isArray(message.content) && message.content.length > 0
   && message.content.every((part) => part?.type === "input_text" && typeof part.text === "string" && codexFragment(part.text));
 
+// Paseo delivers subagent completions, scheduled triggers, and change-request
+// updates as length-framed `<paseo-message .../>` envelopes (or legacy
+// `<paseo-system ...>...</paseo-system>` blocks). Pure notification messages
+// are runtime events, not user turns; mixed batches keep only human text for recall.
+const PASEO_MARKER_START = "\n\n<paseo-message ";
+const PASEO_MARKER_RE = /^<paseo-message((?:\s+[a-z-]+="[^"<>]*")+)\/>$/;
+const PASEO_LEGACY_RE = /^<paseo-system((?:\s+[a-z-]+="[^"<>]*")+)>\n([\s\S]*)\n<\/paseo-system>$/;
+const PASEO_LEGACY_SCHED_RE = /^<paseo-system>\n([\s\S]*)\n<\/paseo-system>$/;
+const PASEO_MACHINE_KINDS = new Set(["agent-notification", "schedule", "change-request-update"]);
+
+function unescapeXmlAttr(value) {
+  if (/[<>]|&(?!amp;|lt;|gt;|quot;|apos;)/.test(value)) return null;
+  return value.replace(/&(amp|lt|gt|quot|apos);/g, (_, entity) => (
+    entity === "amp" ? "&" : entity === "lt" ? "<" : entity === "gt" ? ">" : entity === "quot" ? '"' : "'"
+  ));
+}
+
+function parsePaseoAttrs(raw) {
+  const attrs = new Map();
+  for (const match of raw.matchAll(/\s+([a-z-]+)="([^"<>]*)"/g)) {
+    const value = unescapeXmlAttr(match[2]);
+    if (value === null || attrs.has(match[1])) return null;
+    attrs.set(match[1], value);
+  }
+  return attrs;
+}
+
+export function parsePaseoMessages(text) {
+  if (typeof text !== "string" || !text) return null;
+  if (text.endsWith("/>")) {
+    const items = [];
+    let end = text.length;
+    while (end > 0) {
+      const markerAt = text.lastIndexOf(PASEO_MARKER_START, end - 1);
+      if (markerAt === -1) return null;
+      const marker = text.slice(markerAt + 2, end);
+      const matched = PASEO_MARKER_RE.exec(marker);
+      if (!matched) return null;
+      const attrs = parsePaseoAttrs(matched[1]);
+      if (!attrs) return null;
+      const kind = attrs.get("kind");
+      const lengthStr = attrs.get("length");
+      if (!kind || !lengthStr || !/^\d+$/.test(lengthStr)) return null;
+      const len = Number(lengthStr);
+      const bodyStart = markerAt - len;
+      if (bodyStart < 0) return null;
+      items.push({ kind, text: text.slice(bodyStart, markerAt) });
+      if (bodyStart === 0) { end = 0; break; }
+      if (bodyStart < 2 || text.slice(bodyStart - 2, bodyStart) !== "\n\n") return null;
+      end = bodyStart - 2;
+    }
+    if (items.length === 0) return null;
+    items.reverse();
+    return items;
+  }
+  if (text.startsWith("<paseo-system")) {
+    const legacy = PASEO_LEGACY_RE.exec(text);
+    if (legacy) {
+      const attrs = parsePaseoAttrs(legacy[1]);
+      if (attrs?.get("kind")) return [{ kind: attrs.get("kind"), text: legacy[2] }];
+    }
+    const sched = PASEO_LEGACY_SCHED_RE.exec(text);
+    if (sched) return [{ kind: "schedule", text: sched[1] }];
+  }
+  return null;
+}
+
+function isPurePaseoNotificationText(text) {
+  const parsed = parsePaseoMessages(typeof text === "string" ? text.trim() : "");
+  return parsed !== null && parsed.every((item) => PASEO_MACHINE_KINDS.has(item.kind) || !item.text.trim());
+}
+
+export function paseoNotificationContext(message, protocol) {
+  if (!object(message) || message.role !== "user") return false;
+  const content = protocol === "gemini" ? message.parts : message.content;
+  if (typeof content === "string") return isPurePaseoNotificationText(content);
+  if (!Array.isArray(content) || !content.length) return false;
+  return content.every((part) => typeof part?.text === "string" && isPurePaseoNotificationText(part.text));
+}
+
+export function cleanPaseoQuery(raw) {
+  const text = typeof raw === "string" ? raw : "";
+  const parsed = parsePaseoMessages(text.trim());
+  if (!parsed) return text;
+  return parsed.filter((item) => !PASEO_MACHINE_KINDS.has(item.kind) && item.text.trim())
+    .map((item) => item.text.trim())
+    .join("\n\n");
+}
+
 export const ordinaryUser = (message, protocol) => {
-  if (!object(message) || message.role !== "user" || codexContext(message, protocol)) return false;
+  if (!object(message) || message.role !== "user" || codexContext(message, protocol) || paseoNotificationContext(message, protocol)) return false;
   const content = protocol === "gemini" ? message.parts : message.content;
   if (typeof content === "string") return Boolean(content.trim());
   if (!Array.isArray(content)) return false;
@@ -190,10 +279,10 @@ export function describeConversation(body, protocol, { allowNativeContext = fals
   const users = exchanges.filter((exchange) => !exchange.auxiliary).map((exchange) => exchange.start);
   if (!users.length) return null;
   const latest = users.at(-1);
-  // A Responses settings item, or Codex context recorded after the accepted
-  // prompt (selected skills, changed environment), leaves the turn fresh.
+  // A Responses settings item, or Codex/Paseo runtime context recorded after the
+  // accepted prompt, leaves the turn fresh.
   const fresh = messages.slice(latest + 1).every((m) => ["system", "developer"].includes(m.role)
-    || m.type === "configuration_update" || codexContext(m, protocol));
+    || m.type === "configuration_update" || codexContext(m, protocol) || paseoNotificationContext(m, protocol));
   const prefix = { system: body.system, instructions: body.instructions, systemInstruction: body.systemInstruction };
   return { field, messages, users, latest, fresh, anchors: conversationAnchors(messages, prefix, protocol, exchanges) };
 }
