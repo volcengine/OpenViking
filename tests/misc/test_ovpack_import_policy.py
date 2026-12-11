@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,6 +23,7 @@ from openviking.server.store_assembly import build_api_key_manager
 from openviking.service.pack_service import PackService
 from openviking.storage.acl import AclManager, AclMode
 from openviking.storage.index_consistency import IndexConsistencyReport, IndexExpectation
+from openviking.storage.ovpack import operations
 from openviking.storage.ovpack.operations import (
     backup_ovpack,
     export_ovpack,
@@ -913,8 +915,50 @@ async def test_backup_restore_contract(
                 parts_jsonl += zf.read("openviking-backup/_ovpack/account.jsonl")
             assert (acct_bundle / part["filename"]).stat().st_size <= max_part
         assert parts_jsonl == single_jsonl
+        for bundle, path in ((False, acct_file), (True, acct_bundle)):
+            for api in (acct_pack, operations):
+                method = getattr(api, "restore_ovpack_bundle" if bundle else "restore_ovpack")
+                args = (str(path),) if api is acct_pack else (None, str(path))
+                for options in (
+                    {"on_conflict": "fail"},
+                    {"vector_mode": "auto"},
+                    {"vector_mode": "auto", "on_conflict": "skip"},
+                ):
+                    fields = ", ".join(sorted(options))
+                    with pytest.raises(InvalidArgumentError, match=f"type account: {fields}$"):
+                        await method(*args, ctx=admin_ctx, **options)
         assert await acct_pack.restore_ovpack(str(acct_file), ctx=admin_ctx) == "viking://"
         assert await acct_pack.restore_ovpack_bundle(str(acct_bundle), ctx=admin_ctx) == "viking://"
+        entered, release = threading.Event(), threading.Event()
+
+        def hold(sources, read=operations.read_archive_account, **kwargs):
+            entered.set()
+            assert release.wait(5)
+            return read(sources, **kwargs)
+
+        @asynccontextmanager
+        async def temporary_part(index):
+            path = acct_bundle / bman["parts"][index - 1]["filename"]
+            try:
+                yield str(path)
+            finally:
+                path.unlink()
+
+        monkeypatch.setattr(operations, "read_archive_account", hold)
+        restore = acct_pack.restore_ovpack_bundle
+        task = asyncio.create_task(
+            restore(str(acct_bundle), ctx=admin_ctx, resolve_part=temporary_part)
+        )
+        try:
+            assert await asyncio.to_thread(entered.wait, 5)
+            task.cancel()
+            await asyncio.sleep(0.01)
+            assert not task.done()
+        finally:
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert not list(acct_bundle.glob("*.ovpack"))
     finally:
         await mgr.close()
 

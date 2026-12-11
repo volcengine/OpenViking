@@ -28,16 +28,18 @@ def normalize_backup_type(value):
     return value
 
 
-def restore_type(manifest, requested=None, data_options=()):
+def restore_type(manifest, *, on_conflict=None, vector_mode=None):
     source = normalize_backup_type(manifest.get("type", "data"))
-    selected = source if requested is None else normalize_backup_type(requested)
-    if selected != source:
-        raise InvalidArgumentError(f"Cannot restore type {selected} from a {source} package")
-    if selected == "account" and data_options:
+    invalid_options = [
+        name
+        for name, value in (("on_conflict", on_conflict), ("vector_mode", vector_mode))
+        if value is not None
+    ]
+    if source == "account" and invalid_options:
         raise InvalidArgumentError(
-            "Data options are not valid for type account: " + ", ".join(data_options)
+            "Data options are not valid for type account: " + ", ".join(invalid_options)
         )
-    return selected
+    return source
 
 
 @asynccontextmanager

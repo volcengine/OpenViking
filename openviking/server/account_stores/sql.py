@@ -695,12 +695,12 @@ class SQLAccountStore(AccountStore):
         user_id: str,
         path: str,
         frozen: bool,
-        *,
-        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
     ) -> tuple[str, ...]:
         changes = [FrozenFileChange(user_id, path, frozen)]
         validate_frozen_file_changes(changes)
-        return (await self._set_frozen_files(account_id, changes, _policy=_policy))[user_id]
+        return (
+            await self._set_frozen_files(account_id, changes, _policy=_FrozenFilePolicy.USER_ONLY)
+        )[user_id]
 
     async def set_frozen_files(
         self,

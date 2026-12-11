@@ -345,11 +345,12 @@ class AccountRestore:
             await callback()
 
     async def _write_batches(self, write, records) -> None:
-        """Commit at most 100 records, then yield outside the transaction."""
+        """Commit at most 100 records; pause outside transactions only between batches."""
         for offset in range(0, len(records), ACCOUNT_WRITE_BATCH_SIZE):
             await self._before_mutation()
             await write(records[offset : offset + ACCOUNT_WRITE_BATCH_SIZE])
-            await asyncio.sleep(0.1)
+            if offset + ACCOUNT_WRITE_BATCH_SIZE < len(records):
+                await asyncio.sleep(0.1)
 
     async def restore_frozen_files(self, current_users: dict[str, AccountUserState]) -> None:
         """Remove obsolete restrictions before restoring missing paths in atomic batches."""

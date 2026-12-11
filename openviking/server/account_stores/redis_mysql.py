@@ -761,12 +761,10 @@ class RedisMySQLAccountStore(AccountStore):
         user_id: str,
         path: str,
         frozen: bool,
-        *,
-        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
     ) -> tuple[str, ...]:
         return await self._mutate_account(
             account_id,
-            lambda: self._mysql.set_frozen_file(account_id, user_id, path, frozen, _policy=_policy),
+            lambda: self._mysql.set_frozen_file(account_id, user_id, path, frozen),
             user_id=user_id,
         )
 
