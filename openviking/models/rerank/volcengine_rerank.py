@@ -213,6 +213,11 @@ class RerankClient(RerankBase):
 
             return JevRerankClient.from_config(config)
 
+        if provider == "gemini":
+            from openviking.models.rerank.gemini_rerank import GeminiRerankClient
+
+            return GeminiRerankClient.from_config(config)
+
         return cls(
             ak=config.ak,
             sk=config.sk,

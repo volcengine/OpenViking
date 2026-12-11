@@ -1194,7 +1194,7 @@ encryption behavior for custom configuration sources.
 ### rerank
 
 Reranking model for search result refinement. Supports VikingDB (Volcengine), Cohere,
-OpenAI-compatible APIs, LiteLLM, and Jev.
+OpenAI-compatible APIs, LiteLLM, Jev, and the Gemini Decisions API.
 
 **Volcengine (VikingDB):**
 
@@ -1226,18 +1226,31 @@ OpenAI-compatible APIs, LiteLLM, and Jev.
 }
 ```
 
+**Gemini Decisions API:**
+
+```json
+{
+  "rerank": {
+    "provider": "gemini",
+    "api_key": "${GEMINI_API_KEY}",
+    "model": "gemini-decision-1",
+    "threshold": 0.1
+  }
+}
+```
+
 **Parameters**
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `provider` | str | `"vikingdb"`, `"cohere"`, `"openai"`, `"litellm"`, or `"jev"`. Auto-detected if omitted. |
+| `provider` | str | `"vikingdb"`, `"cohere"`, `"openai"`, `"litellm"`, `"jev"`, or `"gemini"`. Auto-detected if omitted. |
 | `ak` | str | VikingDB Access Key (vikingdb provider only) |
 | `sk` | str | VikingDB Secret Key (vikingdb provider only) |
 | `model_name` | str | Model name (vikingdb provider only, default: `doubao-seed-rerank`) |
-| `api_key` | str | API key (for `openai`, `cohere`, or `jev` providers) |
-| `api_base` | str | Endpoint base (for `openai` or `jev`; Jev defaults to `https://api.typesafe.ai` and appends `/v1/systemone` when absent; Vercel uses `https://ai-gateway.vercel.sh/typesafe/v1/systemone`) |
+| `api_key` | str | API key (for `openai`, `cohere`, `jev`, or `gemini` providers) |
+| `api_base` | str | Endpoint base (for `openai` or `jev`; Jev defaults to `https://api.typesafe.ai` and appends `/v1/systemone` when absent; Vercel uses `https://ai-gateway.vercel.sh/typesafe/v1/systemone`; Gemini defaults to `https://generativelanguage.googleapis.com/v1beta` and appends `/decisions`) |
 | `api_url` | str or `null` | Jev only: complete request URL, used unchanged and taking precedence over `api_base`. Omission or `null` retains `api_base` behavior |
-| `model` | str | Model name for OpenAI-compatible, LiteLLM, or Jev providers |
+| `model` | str | Model name for OpenAI-compatible, LiteLLM, Jev, or Gemini providers (Gemini default: `gemini-decision-1`) |
 | `mode` | `"noul"`, `"choice"`, or `null` | Jev rerank mode. `null` and omission use `"noul"` |
 | `candidates_visible` | bool | Jev Noul only. Default: `false`, isolating each candidate in its own question. Explicit `true` shares candidates in state. Choice ignores this option. |
 | `timeout` | float | HTTP request timeout in seconds for HTTP rerank providers, including Jev. Default: `30.0` |
@@ -1252,6 +1265,7 @@ OpenAI-compatible APIs, LiteLLM, and Jev.
 - `openai`: OpenAI-compatible Rerank API
 - `litellm`: LiteLLM Rerank API
 - `jev`: Jev (TypeSafe System One) structured-decision API (see [Server Configuration](../configuration/01-server.md#rerank) for endpoint and mode details)
+- `gemini`: Gemini Decisions API, one calibrated yes/no question per candidate
 
 If rerank is not configured, search uses vector similarity only.
 

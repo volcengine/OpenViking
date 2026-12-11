@@ -276,6 +276,13 @@
         "model": "typesafe-ai/jev",
         "threshold": 0.1
     },
+    "rerank_gemini_example": {
+        "_comment": "For the Gemini Decisions API (Google AI Studio key):",
+        "provider": "gemini",
+        "api_key": "{your-gemini-api-key}",
+        "model": "gemini-decision-1",
+        "threshold": 0.1
+    },
     "rules": {
         "jev_rule_matcher": {
             "provider": "typesafe",
