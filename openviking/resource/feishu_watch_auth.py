@@ -8,6 +8,7 @@ import asyncio
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
+from urllib.parse import urlparse
 
 import httpx
 from lark_oapi.core.cache import ICache
@@ -249,7 +250,8 @@ class FeishuOAuthClient:
                     if self._credentials.oauth_base_url
                     else (
                         LARK_OAUTH_TOKEN_URL
-                        if "larksuite.com" in self._credentials.domain.lower()
+                        if (urlparse(self._credentials.domain).hostname or "").lower()
+                        == "open.larksuite.com"
                         else FEISHU_OAUTH_TOKEN_URL
                     )
                 ),

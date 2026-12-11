@@ -1234,21 +1234,10 @@ async def test_recursive_leaf_wiki_keeps_routable_resource(monkeypatch, content_
 
 
 @pytest.mark.asyncio
-async def test_recursive_wiki_uses_explicit_user_lark_auth(monkeypatch):
-    accessor, _ = wiki_accessor(monkeypatch)
-
-    def resolve_root(*args, **kwargs):
-        assert kwargs["feishu_access_token"] == "secret"
-        return _FeishuWikiTreeNode("leaf", "space", "Leaf", "docx", "leafdoc")
-
-    monkeypatch.setattr(accessor, "_resolve_wiki_tree_root", resolve_root)
-    resource = await accessor.access(
-        "https://example.feishu.cn/wiki/root",
-        feishu_recursive=True,
-        _feishu_use_understanding=True,
-        lark_file={"user_access_token": "secret"},
-    )
-    try:
-        assert resource.feishu_plan.entries[0].kind == "url"
-    finally:
-        resource.cleanup()
+async def test_recursive_wiki_rejects_explicit_user_lark_auth():
+    with pytest.raises(InvalidArgumentError, match="Feishu source preparation requires"):
+        await FeishuAccessor().access(
+            "https://example.feishu.cn/wiki/root",
+            feishu_recursive=True,
+            lark_file={"user_access_token": "secret"},
+        )
