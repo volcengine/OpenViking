@@ -177,16 +177,18 @@ class ApiKeyAuthPlugin(AuthPlugin):
     async def initialize(self, app, service, config) -> None:
         if not config.root_api_key or config.root_api_key == "":
             raise RuntimeError("api_key mode requires root_api_key")
+        cluster_config = get_openviking_config()
         manager = build_api_key_manager(
             root_key=config.root_api_key,
             viking_fs=service.viking_fs,
             api_key_hashing_enabled=config.api_key_hashing_enabled,
             service_name=app.state.service_name,
+            workspace=cluster_config.storage.workspace,
             account_store_provider=config.account_store.provider,
             account_store_params=config.account_store.params,
             account_store_watch_enabled=config.api_key_watch_enabled,
             account_store_watch_interval_seconds=config.api_key_watch_interval_seconds,
-            bootstrap_default_account=has_valid_cluster_resources(get_openviking_config()),
+            bootstrap_default_account=has_valid_cluster_resources(cluster_config),
             issue_user_keys=True,
         )
         await manager.load()
