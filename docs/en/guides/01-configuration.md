@@ -2098,7 +2098,7 @@ Vector database storage configuration
 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
-| `backend` | str | VectorDB backend: `local`, `http`, `volcengine`, `vikingdb`, `cuvs`, `opengauss`, or `pgvector` (PostgreSQL) | "local" |
+| `backend` | str | VectorDB backend: `local`, `http`, `volcengine`, `vikingdb`, `cuvs`, `opengauss`, `pgvector` (PostgreSQL), or `elasticsearch` (8.0+) | "local" |
 | `name` | str | VectorDB collection name | "context" |
 | `url` | str | Remote service URL for 'http' type (e.g., `http://localhost:5000`) | null |
 | `project_name` | str | Project name (alias project) | "default" |
@@ -2109,6 +2109,7 @@ Vector database storage configuration
 | `vikingdb` | object | 'vikingdb' type private deployment configuration | - |
 | `cuvs` | object | NVIDIA cuVS configuration for the 'cuvs' backend and the opt-in memory-aware auto mode on 'local'; see the [cuVS guide](./16-cuvs.md) | - |
 | `pgvector` | object | PostgreSQL connection pool and flat/HNSW settings; see the [pgvector guide](./25-pgvector.md) | - |
+| `elasticsearch` | object | Elasticsearch hosts, auth, `index_type`, HNSW build parameters and `num_candidates`; see the [Elasticsearch guide](./29-elasticsearch.md) | - |
 
 Default local mode
 ```

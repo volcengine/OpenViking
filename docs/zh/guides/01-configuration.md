@@ -2054,7 +2054,7 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 
 | 参数 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
-| `backend` | str | VectorDB 后端：`local`、`http`、`volcengine`、`vikingdb`、`cuvs`、`opengauss`、`pgvector`（PostgreSQL） | "local" |
+| `backend` | str | VectorDB 后端：`local`、`http`、`volcengine`、`vikingdb`、`cuvs`、`opengauss`、`pgvector`（PostgreSQL）、`elasticsearch`（8.0+） | "local" |
 | `name` | str | VectorDB 的集合名称 | "context" |
 | `url` | str | 'http' 类型的远程服务 URL（例如 `http://localhost:5000`） | null |
 | `project_name` | str | 项目名称（别名 project） | "default" |
@@ -2065,6 +2065,7 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 | `vikingdb` | object | 'vikingdb' 类型的私有部署配置 | - |
 | `cuvs` | object | NVIDIA cuVS 配置，也用于在 'local' 下显式开启显存感知自动模式，参见 [cuVS 使用指南](./16-cuvs.md) | - |
 | `pgvector` | object | PostgreSQL 连接池和 flat/HNSW 参数，参见 [pgvector 使用指南](./25-pgvector.md) | - |
+| `elasticsearch` | object | Elasticsearch 地址、认证、`index_type`、HNSW 建图参数和 `num_candidates`，参见 [Elasticsearch 使用指南](./29-elasticsearch.md) | - |
 
 默认使用本地模式
 ```
