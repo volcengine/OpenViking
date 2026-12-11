@@ -1099,7 +1099,8 @@ export class ActionService {
       for (const row of new Map([decision, ...(caller.covers ?? [])].map((row) => [row.seq, row])).values()) {
         this.staleDecision(row);
       }
-      throw blocked('stale_decision', `Delivery blocked: a newer authenticated input arrived in the same chat/thread, or about the same subject; reconsider it and list this input in covers if the new decision settles it too. ${next.text}`, next.quote);
+      const coverHint = caller.quoteReplyTargets ? '' : ' Reconsider it and list this input in covers if the new decision settles it too.';
+      throw blocked('stale_decision', `Delivery blocked: a newer authenticated input arrived in the same chat/thread, or about the same subject.${coverHint} ${next.text}`, next.quote);
     }
   }
 
@@ -1162,7 +1163,7 @@ export class ActionService {
     if (caller.quoteReplyTargets) {
       // The action API clips long errors. Put the latest instruction ahead of older context.
       return {
-        text: 'Read the updates below (newest first) and reconsider the draft. Use the relevant read tools first if a request needs verification. If you reply in the thread, set message_id to the message you mean to quote and decision_id to the newest event you considered. If the request you are answering is on a different line from the reply target, set response_to_id to that request’s event. Use covers only for inputs the action actually handles.',
+        text: 'Read the updates below (newest first) and reconsider the draft. Use the relevant read tools first if a request needs verification. If you reply in the thread, set message_id to the message you mean to quote and decision_id to the newest event you considered. If you quote a different message from the request you are answering, set response_to_id to the request’s event. Leave covers unset for a reply to one request. Record silence separately for messages that need no answer.',
         quote: rows.reverse().map(quote).join('\n'),
       };
     }
