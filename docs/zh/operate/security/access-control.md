@@ -140,7 +140,7 @@ ov cp -r viking://~/resources/cape-review \
 
 ACL 严格限定在单个账号内，`acme` 无法直接授权 `beta` 的用户。跨团队交付步骤：
 
-1. 通过团队约定渠道将确认后的文件（或通过 [OVPack 导入导出](../../guides/features/ovpack.md) 生成的导出包）交给目标团队维护人。
+1. 通过团队约定渠道将确认后的文件（或通过 [OVPack 导入导出](../../guides/ovpack.md) 生成的导出包）交给目标团队维护人。
 2. 在 `beta` 中开启 ACL、创建受限目录，并由 `beta` 成员以自己的凭据导入：
    ```bash
    ov config switch beta-admin
@@ -155,4 +155,4 @@ ACL 严格限定在单个账号内，`acme` 无法直接授权 `beta` 的用户�
 - [身份认证与租户管理](authentication.md)
 - [多租户与访问控制概念](../../concepts/multi-tenant-and-access.md)
 - [管理与 ACL API 参考](../../reference/api/acl.md)
-- [OVPack 导入导出](../../guides/features/ovpack.md)
+- [OVPack 导入导出](../../guides/ovpack.md)

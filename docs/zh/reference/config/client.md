@@ -8,7 +8,7 @@ description: 客户端配置文件（ovcli.conf）、Agent 记忆插件配置、
 
 > **完整 JSON Schema**：[`ovcli.conf.schema.json`](/schemas/ovcli.conf.schema.json)（由 `OVCLIConfig` 自动导出并受 CI 校验）。请通过编辑器的 `json.schemas` 关联，不要在 `ovcli.conf` 内联写入 `"$schema"`（严格校验器会拒绝未知顶层字段）。
 
-采用共享配置加载器的 Agent 记忆插件也会读取 `ovcli.conf` 中的 `plugin` 段、仓库级工作区配置文件以及 `OPENVIKING_*` 环境变量，以控制召回、会话捕获和诊断。各宿主支持范围见[Agent 集成](../../guides/agents/overview.md)。
+采用共享配置加载器的 Agent 记忆插件也会读取 `ovcli.conf` 中的 `plugin` 段、仓库级工作区配置文件以及 `OPENVIKING_*` 环境变量，以控制召回、会话捕获和诊断。各宿主支持范围见[Agent 集成](../../agents/overview.md)。
 
 可使用 `ov config` 管理 CLI 连接配置，使用 `ov config show` 查看脱敏后的当前配置。编辑或重命名配置时会保留 `plugin` 等额外顶层字段；切换配置时，若目标配置未定义 `plugin`，则保留当前生效文件中已有的插件配置。多环境管理与环境变量优先级详见[CLI 配置与多环境管理](../cli/cli-config.md)。
 
@@ -138,7 +138,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 
 许多插件项都有对应的 `OPENVIKING_*` 环境变量（例如 `OPENVIKING_RECALL_LIMIT` 对应 `recallLimit`、`OPENVIKING_CAPTURE_ASSISTANT_TURNS` 对应 `captureAssistantTurns`、`OPENVIKING_BYPASS_SESSION` 对应 `plugin.bypassSession`）。请勿将环境变量名直接写成 JSON 键。列表类选项（`bypassSessionPatterns`、`recallQueryFilters`、`captureFilters`）在 JSON 中为数组、在环境变量中为逗号分隔字符串，含字面逗号的值必须写在 JSON 数组中。
 
-优先级从高到低：环境变量 → [工作区各层](#工作区配置) → `plugin.<harness>` → `plugin` → `ov.conf` 旧版按宿主分块 → 内置默认值。独立启动的 hook 每次触发都会重新读盘；常驻插件和环境变量改动需重启宿主 Agent。运行 `ov-memory-doctor` 可查看最终解析值并提示拼写错误的键名。各宿主支持项见[插件开发与能力参考](../../guides/agents/plugin-development.md)。
+优先级从高到低：环境变量 → [工作区各层](#工作区配置) → `plugin.<harness>` → `plugin` → `ov.conf` 旧版按宿主分块 → 内置默认值。独立启动的 hook 每次触发都会重新读盘；常驻插件和环境变量改动需重启宿主 Agent。运行 `ov-memory-doctor` 可查看最终解析值并提示拼写错误的键名。各宿主支持项见[插件开发与能力参考](../../agents/plugin-development.md)。
 
 ### 提交配置
 

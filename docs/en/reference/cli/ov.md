@@ -157,7 +157,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 
 ### `ov mcps`
 
-Manage Streamable HTTP MCP servers, tool catalogs, and Live Context mounts (see [Live Context](../../guides/features/live-context.md)).
+Manage Streamable HTTP MCP servers, tool catalogs, and Live Context mounts (see [Live Context](../../guides/live-context.md)).
 
 | Command | Signature & Key Options | Purpose |
 |---|---|---|
@@ -173,7 +173,7 @@ Manage Streamable HTTP MCP servers, tool catalogs, and Live Context mounts (see 
 
 ### `ov compile`
 
-Run or save VikingBot Skill compilation jobs (see [Context Compilation](../../guides/features/context-compilation.md)).
+Run or save VikingBot Skill compilation jobs (see [Context Compilation](../../guides/context-compilation.md)).
 
 | Command | Signature & Key Options | Purpose |
 |---|---|---|

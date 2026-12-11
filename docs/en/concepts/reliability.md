@@ -117,7 +117,7 @@ Backend boundaries:
 | Crash after enqueue, before worker dequeue | Durable QueueFS backend (SQLite / Redis / Postgres) | Worker restart |
 | Orphan vector index entry | `rm` attempts vector cleanup even if FS file is already absent | On `rm` request |
 
-For snapshot-specific concurrency rules on missing targets, see [Snapshots Guide](../guides/features/snapshots.md).
+For snapshot-specific concurrency rules on missing targets, see [Snapshots Guide](../guides/snapshots.md).
 
 ## Related Documents
 

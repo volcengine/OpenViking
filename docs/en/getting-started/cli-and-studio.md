@@ -64,7 +64,7 @@ Search by meaning within a directory (if you have not imported the sample yet, s
 ov find "How should the first version of the Lighthouse project collect user feedback?" --uri viking://resources/lighthouse-demo
 ```
 
-To chat with server-side **VikingBot**, use `ov chat` (requires a server started with `--with-bot`; see [VikingBot](../guides/vikingbot.md)). For managed services without VikingBot, have your local coding agent run `ov find` and `ov read` directly.
+To chat with server-side **VikingBot**, use `ov chat` (requires a server started with `--with-bot`; see [VikingBot](../agents/vikingbot.md)). For managed services without VikingBot, have your local coding agent run `ov find` and `ov read` directly.
 
 ### Switch Connections and Config Files
 
@@ -77,7 +77,7 @@ ov config show
 ov health
 ```
 
-Sources stay on the service where they were imported; to copy data between instances, see [OVPack](../guides/features/ovpack.md).
+Sources stay on the service where they were imported; to copy data between instances, see [OVPack](../guides/ovpack.md).
 
 Two separate files store client vs. server settings (see [Client Configuration](../reference/config/client.md)):
 
@@ -145,7 +145,7 @@ Root/Admin keys are optional management credentials; everyday browsing and retri
 
 ![Home: context data volume, token usage, and retrieval calls](/quickstart/studio/home-en.jpg)
 
-Open **Filesystem** to expand `resources` (shared/project documents), `user` (user memories), and `agent` (shared skills and tools). Select any file to preview or inspect raw source, copy its `viking://` URI, upload new files via **Add resource**, or access [Snapshots](../guides/features/snapshots.md) and [OVPack](../guides/features/ovpack.md) from the toolbar:
+Open **Filesystem** to expand `resources` (shared/project documents), `user` (user memories), and `agent` (shared skills and tools). Select any file to preview or inspect raw source, copy its `viking://` URI, upload new files via **Add resource**, or access [Snapshots](../guides/snapshots.md) and [OVPack](../guides/ovpack.md) from the toolbar:
 
 ![Filesystem: reading the Lighthouse project resource](/quickstart/studio/files-en.jpg)
 
@@ -172,13 +172,13 @@ Open **Task Center** to monitor asynchronous resource imports, session commits, 
 
 | Page | Purpose | Learn More |
 | --- | --- | --- |
-| **Sessions** | Browse conversation records and memory changes from commits | [Memory and Sessions](../guides/features/memory-and-sessions.md) |
-| **VikingBot** | Chat with the built-in agent (requires `--with-bot`) | [VikingBot](../guides/vikingbot.md) |
-| **Skills** | Browse and manage reusable Agent Skills | [Skills](../guides/features/skills.md) |
-| **Compile** | Compile sources into Wikis or other outputs (requires Compile Runtime) | [Context Compilation](../guides/features/context-compilation.md) |
+| **Sessions** | Browse conversation records and memory changes from commits | [Memory and Sessions](../guides/memory-and-sessions.md) |
+| **VikingBot** | Chat with the built-in agent (requires `--with-bot`) | [VikingBot](../agents/vikingbot.md) |
+| **Skills** | Browse and manage reusable Agent Skills | [Skills](../guides/skills.md) |
+| **Compile** | Compile sources into Wikis or other outputs (requires Compile Runtime) | [Context Compilation](../guides/context-compilation.md) |
 | **Scheduled Sync** | Manage periodic resource watch jobs | [Resources & Content API](../reference/api/resources.md) |
 | **Request Logs / Monitoring** | Inspect requests, queue health, models, and storage status | [Monitoring](../operate/observability/monitoring.md) |
-| **Gateway** | Manage model upstreams, context profiles, and gateway keys | [Gateway Overview](../guides/gateway/overview.md) |
+| **Gateway** | Manage model upstreams, context profiles, and gateway keys | [Gateway Overview](../agents/gateway/overview.md) |
 
 Visible pages and data scopes depend on server configuration and permissions (see [Access Control](../operate/security/access-control.md)).
 
@@ -196,5 +196,5 @@ Visible pages and data scopes depend on server configuration and permissions (se
 ## Next Steps
 
 - Connect your coding agent in one prompt: [Agent Onboarding](agent-onboarding.md).
-- Import and organize your own project corpus: [Resources](../guides/features/resources.md).
-- Tune and evaluate retrieval quality: [Retrieval Guide](../guides/features/retrieval.md).
+- Import and organize your own project corpus: [Resources](../guides/resources.md).
+- Tune and evaluate retrieval quality: [Retrieval Guide](../guides/retrieval.md).

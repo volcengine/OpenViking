@@ -4,7 +4,7 @@ description: 选择部署路径、核对部署前检查单，并通过 Python、
 
 # 自建服务部署
 
-如果你已拿到服务地址和 API Key，直接前往 [CLI 与 Web Studio](../../getting-started/cli-and-studio.md) 或 [Agent 集成概览](../../guides/agents/overview.md)。本页面向需要选择服务方式或负责部署运维 OpenViking 服务端的人员。
+如果你已拿到服务地址和 API Key，直接前往 [CLI 与 Web Studio](../../getting-started/cli-and-studio.md) 或 [Agent 集成概览](../../agents/overview.md)。本页面向需要选择服务方式或负责部署运维 OpenViking 服务端的人员。
 
 ## 选择部署路径
 
@@ -143,7 +143,7 @@ docker run -d \
 
 - 同时启动 OpenViking HTTP 服务 + Web Studio（`/studio`，监听 `0.0.0.0:1933`）与 `vikingbot` gateway。
 - 由于容器绑定 `0.0.0.0`，**必须**在 `ov.conf` 中设置 `server.root_api_key`（或其他显式 `auth_mode`，见[身份认证](../security/authentication.md)）；dev 模式禁止绑定非回环地址。如需覆盖监听地址，设置 `OPENVIKING_SERVER_HOST`。
-- API Key 模式下，VikingBot 需要在 `bot.ov_server.api_key` 中配置合法的 User/Admin Key（不可把 `root_api_key` 当数据凭据，见 [VikingBot](../../guides/vikingbot.md)）。若仅运行 OpenViking Server，传入 `--without-bot` 或 `-e OPENVIKING_WITH_BOT=0`：
+- API Key 模式下，VikingBot 需要在 `bot.ov_server.api_key` 中配置合法的 User/Admin Key（不可把 `root_api_key` 当数据凭据，见 [VikingBot](../../agents/vikingbot.md)）。若仅运行 OpenViking Server，传入 `--without-bot` 或 `-e OPENVIKING_WITH_BOT=0`：
 
 ```bash
 docker run -d \
@@ -190,7 +190,7 @@ docker compose up -d
 - API 服务：`http://localhost:1933`
 - Web Studio：`http://localhost:1933/studio`
 - 旧版 Caddy 入口：`http://localhost:1934`（全部转发至 `1933`）
-- 内嵌 Gateway（启用时）：`http://localhost:1933/gateway/v1`（见[网关运维](../../guides/gateway/operations.md)）
+- 内嵌 Gateway（启用时）：`http://localhost:1933/gateway/v1`（见[网关运维](../../agents/gateway/operations.md)）
 
 ### 部署到 Railway
 

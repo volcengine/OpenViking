@@ -56,7 +56,7 @@ Follow this order before upgrading any self-hosted deployment:
 
 - Session commits still archive raw messages and extract long-term memories, but no longer generate Working Memory (WM) / checkpoint summaries by default.
 - Previously saved policies that omitted `WM=true` under the old serializer now resolve to `false`. Use the new per-commit `enable_working_memory` boolean to opt in selectively without replacing other policy fields.
-- **Action:** Upgrade installed agent plugins separately—automatic archive injection and takeover now default off so the host manages history/compaction (VikingBot continues explicitly requesting WM). See [Memory & Sessions](../../guides/features/memory-and-sessions.md).
+- **Action:** Upgrade installed agent plugins separately—automatic archive injection and takeover now default off so the host manages history/compaction (VikingBot continues explicitly requesting WM). See [Memory & Sessions](../../guides/memory-and-sessions.md).
 
 #### Policy booleans and external peer identity
 
@@ -72,14 +72,14 @@ Follow this order before upgrading any self-hosted deployment:
 | Default tools & headers | Accounts without a saved `default` profile (and management API calls omitting `disabled_tools`) now enable **all** OpenViking tools including `forget` and `set_acl`. `X-OpenViking-Context` can only narrow exclusions (`gateway_tools` cannot re-enable) | Set `default_profile.disabled_tools` or save a `default` profile to keep prior tool restrictions |
 | File request logs | `file` sink rotates hourly (`request_log_rotation_interval_hours`, keeping 168 files via `request_log_backup_count`) named `requests.jsonl.YYYY-MM-DD_HH` (UTC); `request_log_max_bytes` is ignored | Update log collector globs and delete legacy `requests.jsonl.1`–`.4` files manually |
 
-New optional Gateway features also include a standalone Helm chart (`deploy/helm/openviking-gateway`), Redis storage, `X-OpenViking-Upstream-URL`, 75s keep-alive, 15s SSE heartbeats, startup retries on public binds, and rejecting 402/403 keys. See [Gateway Operations](../../guides/gateway/operations.md) and [Studio Management](../../guides/gateway/studio-management.md).
+New optional Gateway features also include a standalone Helm chart (`deploy/helm/openviking-gateway`), Redis storage, `X-OpenViking-Upstream-URL`, 75s keep-alive, 15s SSE heartbeats, startup retries on public binds, and rejecting 402/403 keys. See [Gateway Operations](../../agents/gateway/operations.md) and [Studio Management](../../agents/gateway/studio-management.md).
 
 ### SDKs and Agent Plugins
 
 #### LangChain and LangGraph imports (breaking)
 
 - `openviking.integrations.langchain` has been removed from the server package with no compatibility stub.
-- **Action:** Install `langchain-openviking` (or `pip install "langchain-openviking[langgraph]"`) and rewrite imports from `openviking.integrations.langchain` to `langchain_openviking`. In LangGraph Store, non-semantic `search()` and `list_namespaces()` now propagate backend permission/availability errors (explicitly missing roots still return empty). See [Agent Frameworks](../../guides/agents/frameworks.md).
+- **Action:** Install `langchain-openviking` (or `pip install "langchain-openviking[langgraph]"`) and rewrite imports from `openviking.integrations.langchain` to `langchain_openviking`. In LangGraph Store, non-semantic `search()` and `list_namespaces()` now propagate backend permission/availability errors (explicitly missing roots still return empty). See [Agent Frameworks](../../agents/frameworks.md).
 
 #### Coding-agent plugins merged & peer derivation (breaking)
 

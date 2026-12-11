@@ -19,7 +19,7 @@ Each message (`msg_{UUID}`) carries a `role` (`user` or `assistant`), a creation
 | `ContextPart` | Referenced context (`uri`, `context_type`, `abstract`) | Tracks which contexts informed the turn |
 | `ToolPart` | Tool invocation input and output | Captures execution steps for cases and trajectories |
 
-For operational steps and SDK/HTTP calls, see [Memory & Sessions Guide](../guides/features/memory-and-sessions.md) and [Sessions & Memory API](../reference/api/sessions.md).
+For operational steps and SDK/HTTP calls, see [Memory & Sessions Guide](../guides/memory-and-sessions.md) and [Sessions & Memory API](../reference/api/sessions.md).
 
 ## Two-Phase Commit & Archiving
 
@@ -153,4 +153,4 @@ Use `viking://~/sessions/{session_id}` (expanded server-side to `viking://user/{
 - [Context Model](context-model.md) — Built-in memory types, `soul.md`, and L0/L1/L2 layers
 - [Viking URI](viking-uri.md) — User, peer, and session URI namespaces
 - [Reliability & Recovery](reliability.md) — Path locks, queue completion, and crash recovery
-- [Memory & Sessions Guide](../guides/features/memory-and-sessions.md) — End-to-end usage walkthrough
+- [Memory & Sessions Guide](../guides/memory-and-sessions.md) — End-to-end usage walkthrough

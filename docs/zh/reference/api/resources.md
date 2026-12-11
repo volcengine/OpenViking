@@ -712,4 +712,4 @@ curl -X POST "http://localhost:1933/api/v1/watches/trigger?to_uri=viking://resou
 ## 相关文档
 
 - [内容 API](content.md) · [HTTP API 与 SDK 约定](overview.md) · [系统与任务 API](system-and-ops.md)
-- [文件系统 API](filesystem.md) · [ACL API](acl.md) · [资源数据组织指南](../../guides/features/resources.md)
+- [文件系统 API](filesystem.md) · [ACL API](acl.md) · [资源数据组织指南](../../guides/resources.md)

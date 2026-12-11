@@ -61,7 +61,7 @@ The MCP SDK accepts `http://127.0.0.1` and `http://localhost` without HTTPS for 
   claude mcp add --transport http openviking https://my.ov/mcp \
     --header "Authorization: Bearer <api-key>"
   ```
-- **ChatGPT (Plus / Enterprise / Codex):** Create a custom App in developer mode with `https://my.ov/mcp` following [OpenAI's MCP App instructions](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt). See [Coding Agents](../../guides/agents/coding-agents.md) for Codex setup.
+- **ChatGPT (Plus / Enterprise / Codex):** Create a custom App in developer mode with `https://my.ov/mcp` following [OpenAI's MCP App instructions](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt). See [Coding Agents](../../agents/coding-agents.md) for Codex setup.
 - **Cursor:** Add `https://my.ov/mcp` in Cursor MCP settings; Cursor follows `401` + `WWW-Authenticate: Bearer resource_metadata=...` automatically.
 
 ## End-to-End Verification with `curl`
@@ -154,5 +154,5 @@ Security invariants:
 ## Related Documentation
 
 - [Encryption and Public Access](encryption-and-proxy.md) — HTTPS, Caddy, nginx, `OPENVIKING_PUBLIC_BASE_URL`
-- [MCP Integration](../../guides/agents/mcp.md)
+- [MCP Integration](../../agents/mcp.md)
 - [MCP Authorization Spec](https://modelcontextprotocol.io/specification/2025-03-26/basic/authorization) · [RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414) · [RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728) · [RFC 7591](https://datatracker.ietf.org/doc/html/rfc7591) · [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)

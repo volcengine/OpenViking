@@ -6,7 +6,7 @@ description: HTTP API reference for long-term memory storage, extraction diff sc
 
 Long-term memories are produced by [session commits](sessions.md), stored under canonical URI `viking://user/{user_id}/memories/` (URI-based APIs also accept the `viking://~/memories/` home alias; peer-enabled categories also store under `viking://user/{user_id}/peers/{peer_id}/memories/`), and read, edited, deleted, or searched via the [Content](content.md), [Filesystem](filesystem.md), and [Retrieval](retrieval.md) APIs.
 
-For authentication, standard response envelopes, and error codes, see [HTTP API & SDK Conventions](overview.md). For workflow guides and architecture details, see [Memory and Sessions](../../guides/features/memory-and-sessions.md) and [Sessions and Memory Concepts](../../concepts/sessions-and-memory.md).
+For authentication, standard response envelopes, and error codes, see [HTTP API & SDK Conventions](overview.md). For workflow guides and architecture details, see [Memory and Sessions](../../guides/memory-and-sessions.md) and [Sessions and Memory Concepts](../../concepts/sessions-and-memory.md).
 
 ## Endpoints
 
@@ -303,4 +303,4 @@ curl "http://localhost:1933/api/v1/agent-evolution/experiences/outcomes?experien
 - [Rules API (Beta)](rules.md)
 - [Content API](content.md)
 - [Admin API](admin.md)
-- [Memory and Sessions Guide](../../guides/features/memory-and-sessions.md)
+- [Memory and Sessions Guide](../../guides/memory-and-sessions.md)

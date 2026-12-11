@@ -22,7 +22,7 @@ OpenViking 与云平台的配合方式分为两种：直接将客户端连接到
 
 **连接编码 Agent：**
 
-Hermes 用户请参考 [Agent 框架集成](../../guides/agents/frameworks.md)。其他受支持 Agent（Claude Code、Codex、Cursor 等，需 macOS/Linux、Node.js 18+ 和 `curl`）可运行通用安装器：
+Hermes 用户请参考 [Agent 框架集成](../../agents/frameworks.md)。其他受支持 Agent（Claude Code、Codex、Cursor 等，需 macOS/Linux、Node.js 18+ 和 `curl`）可运行通用安装器：
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash

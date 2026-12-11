@@ -8,7 +8,7 @@ Package, migrate, back up, and restore OpenViking data with `.ovpack` archives, 
 
 - **Async execution**: All four `/api/v1/pack/*` endpoints wait by default (`wait=true`). Pass `"wait": false` to receive `result.task_id`, then poll `GET /api/v1/tasks/{task_id}` until `completed` (handle `failed`/`cancelled`). Async import/restore requires uploading archives with `upload_mode=shared` on `POST /api/v1/resources/temp_upload`. Completed export/backup artifacts are retained for 24 hours.
 - **Format & hidden files**: OVPack v3 ZIP archives store user files under `<root>/files/` and metadata under `<root>/_ovpack/` (`manifest.json`, `index_records.jsonl`, optional `dense.f32`). Runtime fields (`id`, `uri`, `account_id`, `created_at`, `updated_at`, `active_count`) regenerate on import. Hidden files in scope are preserved, while dot-prefixed files/subtrees skip vector checks, snapshots, and restore-time indexing (regular directories' `.abstract.md` and `.overview.md` still supply L0/L1).
-- **Conventions**: JSON responses follow [HTTP API & SDK Conventions](overview.md). Workflows: [OVPack Guide](../../guides/features/ovpack.md), [Backup & Restore Runbook](../../operate/storage/backup-and-restore.md), and [Resources Guide](../../guides/features/resources.md).
+- **Conventions**: JSON responses follow [HTTP API & SDK Conventions](overview.md). Workflows: [OVPack Guide](../../guides/ovpack.md), [Backup & Restore Runbook](../../operate/storage/backup-and-restore.md), and [Resources Guide](../../guides/resources.md).
 
 ## OVPack Transfer
 
@@ -409,9 +409,9 @@ curl -X POST http://localhost:1933/api/v1/openviking-assets/preflight \
 
 ## Related Documentation
 
-- [OVPack Guide](../../guides/features/ovpack.md)
+- [OVPack Guide](../../guides/ovpack.md)
 - [Backup & Restore Runbook](../../operate/storage/backup-and-restore.md)
-- [Resources & OpenViking Assets Guide](../../guides/features/resources.md)
+- [Resources & OpenViking Assets Guide](../../guides/resources.md)
 - [Resources & Content API](content.md)
 - [Background Tasks API](system-and-ops.md)
 - [HTTP API & SDK Conventions](overview.md)

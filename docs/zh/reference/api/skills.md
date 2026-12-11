@@ -8,7 +8,7 @@ OpenViking 负责存储、索引、检索和管理 Skill 包（任务指令与�
 
 技能存放在当前认证用户的私有根 `viking://user/{user_id}/skills/`（个人目录别名 `viking://~/skills/`）或账号共享根 `viking://agent/skills/`。新增目标优先级：请求 `target_uri` → 用户 `add_targets.skill_uri` → 服务端 `user_config_defaults.add_targets.skill_uri` → 用户私有根。不支持无 uid 的 `viking://user/skills/` 及 peer-scoped skill 根。
 
-`SKILL.md` 编写规范与使用流程见 [技能与 Agent 进化指南](../../guides/features/skills.md)；鉴权、SDK 初始化、标准响应格式和错误码见 [HTTP API 与 SDK 约定](overview.md)。
+`SKILL.md` 编写规范与使用流程见 [技能与 Agent 进化指南](../../guides/skills.md)；鉴权、SDK 初始化、标准响应格式和错误码见 [HTTP API 与 SDK 约定](overview.md)。
 
 ## 端点总览
 
@@ -437,10 +437,10 @@ curl "http://localhost:1933/api/v1/skills/search-web/audit?target_uri=viking://a
 
 ## 相关文档
 
-- [技能与 Agent 进化指南](../../guides/features/skills.md)
+- [技能与 Agent 进化指南](../../guides/skills.md)
 - [检索 API](retrieval.md)
 - [内容 API](content.md)
 - [文件系统与 WebDAV API](filesystem.md)
 - [会话 API](sessions.md)
 - [系统状态、任务与可观测 API](system-and-ops.md)
-- [MCP 集成](../../guides/agents/mcp.md)
+- [MCP 集成](../../agents/mcp.md)

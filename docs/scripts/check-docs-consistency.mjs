@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 // Deliberately checks files, structure, frontmatter, redirects, JSON blocks, and local links.
 // Run from any directory: node docs/scripts/check-docs-consistency.mjs
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const ALLOWED_TOP_DIRS = new Set(['getting-started', 'concepts', 'guides', 'operate', 'reference'])
+const ALLOWED_TOP_DIRS = new Set(['getting-started', 'concepts', 'agents', 'guides', 'operate', 'reference'])
 const ALLOWED_ROOT_FILES = new Set(['index.md', 'about-us.md'])
 const KEBAB_MD = /^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 const MAX_GETTING_STARTED = 4

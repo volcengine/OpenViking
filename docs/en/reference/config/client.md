@@ -8,7 +8,7 @@ description: Complete field reference for ovcli.conf, agent memory plugin settin
 
 > **Complete JSON Schema**: [`ovcli.conf.schema.json`](/schemas/ovcli.conf.schema.json) (auto-exported from `OVCLIConfig` and verified in CI). Map it via your editor's `json.schemas` setting rather than adding an inline `"$schema"` key to `ovcli.conf` (strict config loading rejects unknown top-level keys).
 
-Agent memory plugins built on the shared configuration loader also read the `plugin` section of `ovcli.conf`, repository workspace files, and `OPENVIKING_*` environment variables for recall, capture, and diagnostics. See [Agent Integrations](../../guides/agents/overview.md) for host-specific support.
+Agent memory plugins built on the shared configuration loader also read the `plugin` section of `ovcli.conf`, repository workspace files, and `OPENVIKING_*` environment variables for recall, capture, and diagnostics. See [Agent Integrations](../../agents/overview.md) for host-specific support.
 
 Use `ov config` to manage CLI profiles and `ov config show` to inspect the active file with secrets masked. Editing or renaming a profile preserves extra top-level keys such as `plugin`; switching profiles preserves the active file's `plugin` section whenever the incoming profile omits it. See [CLI Configuration and Profiles](../cli/cli-config.md) for profile management and environment-variable precedence.
 
@@ -138,7 +138,7 @@ Memory plugin defaults live under `plugin`. Direct keys apply to all plugins usi
 
 Many plugin settings map to `OPENVIKING_*` environment variables (for example `OPENVIKING_RECALL_LIMIT` → `recallLimit`, `OPENVIKING_CAPTURE_ASSISTANT_TURNS` → `captureAssistantTurns`, `OPENVIKING_BYPASS_SESSION` → `plugin.bypassSession`). Do not write environment variable names as JSON keys. List-valued settings (`bypassSessionPatterns`, `recallQueryFilters`, `captureFilters`) are JSON arrays here and comma-separated strings in environment variables, so entries containing a literal comma must be placed in the JSON array.
 
-Resolution order (highest first): environment variables → [workspace layers](#workspace-configuration) → `plugin.<harness>` → `plugin` → legacy per-harness block in `ov.conf` → built-in defaults. Separately launched hooks reread files on every invocation; persistent plugins and environment changes require restarting the host agent. Run `ov-memory-doctor` to inspect resolved values and detect misspelled keys. See [Plugin Development and Capabilities](../../guides/agents/plugin-development.md) for per-harness support.
+Resolution order (highest first): environment variables → [workspace layers](#workspace-configuration) → `plugin.<harness>` → `plugin` → legacy per-harness block in `ov.conf` → built-in defaults. Separately launched hooks reread files on every invocation; persistent plugins and environment changes require restarting the host agent. Run `ov-memory-doctor` to inspect resolved values and detect misspelled keys. See [Plugin Development and Capabilities](../../agents/plugin-development.md) for per-harness support.
 
 ### Commit Settings
 

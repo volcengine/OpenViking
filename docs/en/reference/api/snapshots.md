@@ -8,7 +8,7 @@ Manage immutable, account-scoped Git snapshots of `viking://` file trees. Snapsh
 
 - **Refs & OIDs**: `commit_oid` is a 40-character lowercase SHA-1; most endpoints accept abbreviated OID prefixes, branch names (default `main`), or tags.
 - **Scope & ACL**: `USER` and `ADMIN` callers must pass explicit scope (`paths`, `project_dir`, or `path`); account-wide scope without a path is reserved for local `ROOT` mode. Directory operations preflight ACLs across the entire scope and fail atomically if any descendant is denied without exposing denied URIs.
-- **Conventions**: JSON responses follow [HTTP API & SDK Conventions](overview.md). Workflows and concurrency semantics: [Snapshots Guide](../../guides/features/snapshots.md).
+- **Conventions**: JSON responses follow [HTTP API & SDK Conventions](overview.md). Workflows and concurrency semantics: [Snapshots Guide](../../guides/snapshots.md).
 
 ## Snapshots
 
@@ -475,7 +475,7 @@ curl -X DELETE http://localhost:1933/api/v1/snapshot/ignore \
 
 ## Related Documentation
 
-- [Snapshots Guide](../../guides/features/snapshots.md)
+- [Snapshots Guide](../../guides/snapshots.md)
 - [HTTP API & SDK Conventions](overview.md)
 - [Background Tasks API](system-and-ops.md)
 - [CLI Reference](../cli/ov.md)

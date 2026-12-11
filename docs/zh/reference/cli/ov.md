@@ -157,7 +157,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 
 ### `ov mcps`
 
-管理 Streamable HTTP MCP 服务端、工具目录与实时上下文挂载（详见[实时上下文](../../guides/features/live-context.md)）。
+管理 Streamable HTTP MCP 服务端、工具目录与实时上下文挂载（详见[实时上下文](../../guides/live-context.md)）。
 
 | 命令 | 语法与主要选项 | 用途 |
 |---|---|---|
@@ -173,7 +173,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 
 ### `ov compile`
 
-运行或保存 VikingBot 技能编译任务（详见[上下文编译](../../guides/features/context-compilation.md)）。
+运行或保存 VikingBot 技能编译任务（详见[上下文编译](../../guides/context-compilation.md)）。
 
 | 命令 | 语法与主要选项 | 用途 |
 |---|---|---|

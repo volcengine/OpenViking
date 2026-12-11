@@ -17,7 +17,7 @@ It targets four common problems when building agents:
 - **Opaque retrieval**: implicit retrieval chains are hard to inspect when results go wrong
 - **Limited memory iteration**: agents lack task memory that improves across sessions
 
-The application must wire retrieval and session submission; installing OpenViking alone does not automatically inject context into an agent. Start by [importing and searching a resource](../../getting-started/quickstart.md), then connect an [agent integration](../../guides/agents/overview.md) if needed.
+The application must wire retrieval and session submission; installing OpenViking alone does not automatically inject context into an agent. Start by [importing and searching a resource](../../getting-started/quickstart.md), then connect an [agent integration](../../agents/overview.md) if needed.
 
 ### How does OpenViking differ from a traditional vector database?
 

@@ -23,7 +23,7 @@ for (const locale of ['en', 'zh'] as Locale[]) {
 
     const sidebars = documentationSidebars(locale)
     const nav = documentationNav(locale)
-    assert.equal(nav.length, 6)
+    assert.equal(nav.length, 7)
     const aboutNav = nav.at(-1)!
     assert.equal(aboutNav.link, `/${locale}/about-us`)
     for (const page of pages) {
@@ -79,8 +79,9 @@ for (const locale of ['en', 'zh'] as Locale[]) {
         assert.ok(group.items.every(item => item.link && !item.items), group.text)
       }
     }
-    assert.equal(sectionForPage(`${locale}/guides/agents/coding-agents.md`)?.id, 'guides')
-    assert.equal(sectionForPage(`${locale}/guides/gateway/overview.md`)?.id, 'guides')
+    assert.equal(sectionForPage(`${locale}/agents/coding-agents.md`)?.id, 'agents')
+    assert.equal(sectionForPage(`${locale}/agents/gateway/overview.md`)?.id, 'agents')
+    assert.equal(sectionForPage(`${locale}/guides/resources.md`)?.id, 'guides')
     assert.equal(sectionForPage(`${locale}/operate/deployment/upgrade.md`)?.id, 'operate')
     assert.equal(sectionForPage(`${locale}/reference/api/overview.md`)?.id, 'reference')
     assert.equal(sectionForPage(`${locale}/reference/cli/ov.md`)?.id, 'reference')

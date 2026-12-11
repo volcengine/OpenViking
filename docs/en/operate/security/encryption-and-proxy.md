@@ -230,5 +230,5 @@ Because TLS terminates at your proxy/CDN, audit two ecosystem milestones:
 
 - [Security & Privacy Concepts](../../concepts/security-and-privacy.md)
 - [Authentication and Tenants](authentication.md) and [OAuth 2.1](oauth.md)
-- [Gateway Operations](../../guides/gateway/operations.md)
+- [Gateway Operations](../../agents/gateway/operations.md)
 - [Backup & Restore](../storage/backup-and-restore.md)

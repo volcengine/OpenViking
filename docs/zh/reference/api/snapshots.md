@@ -8,7 +8,7 @@ description: 版本快照提交、历史查询、差异对比、正向恢复与 
 
 - **引用与 OID**：`commit_oid` 为 40 位小写十六进制 SHA-1；多数接口支持缩写前缀、分支名（默认 `main`）或标签。
 - **范围与 ACL**：`USER` 和 `ADMIN` 必须显式传入范围参数（`paths`、`project_dir` 或 `path`）；不带范围的整账号操作仅限本地 `ROOT` 模式。目录级操作会对整个范围预先鉴权，任一子节点无权则整次失败且不暴露无权 URI。
-- **接口约定**：JSON 响应遵循[HTTP API 与 SDK 约定](overview.md)中的标准响应格式。完整流程与并发说明见[快照指南](../../guides/features/snapshots.md)。
+- **接口约定**：JSON 响应遵循[HTTP API 与 SDK 约定](overview.md)中的标准响应格式。完整流程与并发说明见[快照指南](../../guides/snapshots.md)。
 
 ## 快照操作
 
@@ -475,7 +475,7 @@ curl -X DELETE http://localhost:1933/api/v1/snapshot/ignore \
 
 ## 相关文档
 
-- [快照指南](../../guides/features/snapshots.md)
+- [快照指南](../../guides/snapshots.md)
 - [HTTP API 与 SDK 约定](overview.md)
 - [后台任务 API](system-and-ops.md)
 - [CLI 命令参考](../cli/ov.md)

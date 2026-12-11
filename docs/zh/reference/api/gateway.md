@@ -4,7 +4,7 @@ description: 管理网关上游、上下文配置、网关密钥、用量概览�
 
 # OpenViking 网关管理 API
 
-本页提供网关上游、上下文配置（`policies`）、网关密钥、权限、用量概览与请求日志的管理 HTTP 契约。所有路径以 `/gateway/admin/` 开头，嵌入 OpenViking 服务端时复用端口 `1933`，独立部署时使用网关端口 `1935`，直接返回 JSON 对象或数组（不使用 `{status, result}` 标准响应格式）。模型客户端调用 `/gateway/v1/*`、`/gateway/api/v3/*` 或 `/gateway/api/compatible/v1/*`（见[接入客户端](../../guides/gateway/connect-clients.md)）。
+本页提供网关上游、上下文配置（`policies`）、网关密钥、权限、用量概览与请求日志的管理 HTTP 契约。所有路径以 `/gateway/admin/` 开头，嵌入 OpenViking 服务端时复用端口 `1933`，独立部署时使用网关端口 `1935`，直接返回 JSON 对象或数组（不使用 `{status, result}` 标准响应格式）。模型客户端调用 `/gateway/v1/*`、`/gateway/api/v3/*` 或 `/gateway/api/compatible/v1/*`（见[接入客户端](../../agents/gateway/connect-clients.md)）。
 
 ## 认证与账号范围
 
@@ -1048,6 +1048,6 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/account/data?account_id=team
 ## 相关文档
 
 - [网关配置参考](../config/gateway.md)
-- [网关概览](../../guides/gateway/overview.md)
-- [Studio 网关管理](../../guides/gateway/studio-management.md)
-- [网关运维与排查](../../guides/gateway/operations.md)
+- [网关概览](../../agents/gateway/overview.md)
+- [Studio 网关管理](../../agents/gateway/studio-management.md)
+- [网关运维与排查](../../agents/gateway/operations.md)

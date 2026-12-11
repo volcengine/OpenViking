@@ -6,7 +6,7 @@ description: HTTP API and SDK reference for session lifecycle, messages, context
 
 Sessions store conversation messages, track context usage, and archive conversations for background long-term memory extraction. All session endpoints are scoped to the authenticated user under canonical URI `viking://user/{user_id}/sessions/{session_id}` (URI-based APIs also accept the `viking://~/sessions/{session_id}` home alias).
 
-For authentication, SDK setup, standard response envelopes, and error codes, see [HTTP API & SDK Conventions](overview.md). For workflow walkthroughs and Working Memory guidance, see [Memory and Sessions](../../guides/features/memory-and-sessions.md).
+For authentication, SDK setup, standard response envelopes, and error codes, see [HTTP API & SDK Conventions](overview.md). For workflow walkthroughs and Working Memory guidance, see [Memory and Sessions](../../guides/memory-and-sessions.md).
 
 ## Endpoints
 
@@ -656,5 +656,5 @@ curl --get http://localhost:1933/api/v1/sessions/a1b2c3d4/tool-results/tr_search
 - [HTTP API & SDK Conventions](overview.md)
 - [System, Tasks & Observability API](system-and-ops.md)
 - [Content API](content.md)
-- [Memory and Sessions Guide](../../guides/features/memory-and-sessions.md)
+- [Memory and Sessions Guide](../../guides/memory-and-sessions.md)
 - [CLI Command Reference](../cli/ov.md)

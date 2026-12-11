@@ -17,7 +17,7 @@ OpenViking 用文件系统组织 Agent 的资源、记忆和技能，支持按�
 - **检索过程黑盒**：召回异常时缺乏可观测手段定位原因
 - **记忆迭代受限**：缺少跨会话持续演进的任务记忆
 
-应用需要将检索与会话提交接入自己的执行链路；单纯部署服务端并不会自动为 Agent 注入上下文。建议先通过[快速开始](../../getting-started/quickstart.md)导入并检索一份资料，再按需参考 [Agent 集成概览](../../guides/agents/overview.md)。
+应用需要将检索与会话提交接入自己的执行链路；单纯部署服务端并不会自动为 Agent 注入上下文。建议先通过[快速开始](../../getting-started/quickstart.md)导入并检索一份资料，再按需参考 [Agent 集成概览](../../agents/overview.md)。
 
 ### OpenViking 和传统向量数据库有什么本质区别？
 

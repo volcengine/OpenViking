@@ -258,7 +258,7 @@ ov admin register-user default '<user-id>' --sudo
 ### 升级步骤
 
 1. **记录基线：** 保存配置目录、`ovadmin version --output json`、`ovadmin version --cluster`、CR 状态、workspace 清单与 License 状态，先修复异常项。
-2. **确认备份与恢复：** 备份 workspace 数据、外部数据库/HDFS、配置、密钥与 License 文件。[快照](../../guides/features/snapshots.md)不能代替外部基础设施备份。
+2. **确认备份与恢复：** 备份 workspace 数据、外部数据库/HDFS、配置、密钥与 License 文件。[快照](../../guides/snapshots.md)不能代替外部基础设施备份。
 3. **在新目录生成候选配置：** 用新版 `ovadmin init config` 生成到新目录，迁入 namespace、Registry、Secret、StorageClass、调度与已验收的资源规格（勿退回 2 CPU / 4 GiB 默认值，也勿跨交付组合混搭镜像）。
 4. **预览、执行与验收：** 执行 `check` 与 `setup apply --dry-run`，按随包 `viking-docs/Viking升级说明.md` 顺序升级，完成后重复 CR Ready、License、`doctor` 与 P0 验收。
 5. **回滚原则：** 升级失败立即中止并保留故障现场与集群事件。**镜像降级不保证数据兼容**，必要时结合数据备份恢复，切勿绕开 Operator 手动修改受管子资源。

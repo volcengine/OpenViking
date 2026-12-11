@@ -258,7 +258,7 @@ Deployment is complete when all items pass:
 ### Upgrade Procedure
 
 1. **Capture baseline:** Save config directory, `ovadmin version --output json`, `ovadmin version --cluster`, CR status, workspace list, and license state. Fix unhealthy states first.
-2. **Verify backups:** Back up workspace data, external databases/HDFS, configs, credentials, and license materials. [Snapshots](../../guides/features/snapshots.md) do not back up external infrastructure.
+2. **Verify backups:** Back up workspace data, external databases/HDFS, configs, credentials, and license materials. [Snapshots](../../guides/snapshots.md) do not back up external infrastructure.
 3. **Generate candidate config in a new directory:** Run the new delivery's `ovadmin init config` in a separate folder and port your namespaces, Registry, Secrets, StorageClass, scheduling, and approved resource sizing (do not regress to the 2 CPU / 4 GiB default or mix arbitrary image tags across release sets).
 4. **Preview, apply, and verify:** Run `check` and `setup apply --dry-run`, apply in the bundled upgrade order (`viking-docs/Viking升级说明.md`), and re-run CR Ready, license, `doctor`, and P0 acceptance checks.
 5. **Rollback discipline:** If an upgrade fails, stop immediately and keep failure events. **Image downgrade does not guarantee data compatibility**—restore backups as required and never manually edit Operator-managed child resources.

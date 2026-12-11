@@ -49,7 +49,7 @@ API key 是我在 OpenViking 控制台或工作台拿到的我自己的 key，�
 
 </AgentPrompt>
 
-在 Windows（Beta）上，Agent 会运行第 1 步中的 PowerShell 命令，其中 `--install-node` 允许安装器在缺少 Node.js 或版本低于 22 时自动安装 Node.js 22+。安装器会同时安装 `ov` 命令，并为本机检测到的所有受支持 Agent 安装插件（各 Agent 需各自重启生效）。若只想装给指定工具，可附加 `--harness` 参数（例如 `--harness claude,cli`，详见[编程 Agent 集成](../guides/agents/coding-agents.md#install)）。
+在 Windows（Beta）上，Agent 会运行第 1 步中的 PowerShell 命令，其中 `--install-node` 允许安装器在缺少 Node.js 或版本低于 22 时自动安装 Node.js 22+。安装器会同时安装 `ov` 命令，并为本机检测到的所有受支持 Agent 安装插件（各 Agent 需各自重启生效）。若只想装给指定工具，可附加 `--harness` 参数（例如 `--harness claude,cli`，详见[编程 Agent 集成](../agents/coding-agents.md#install)）。
 
 > **关于 API Key 安全**：在提示词中传入 `--api-key` 会使密钥出现在当前对话记录和 Agent 本地日志中。在 Codex（个人版）和团队版流程中，重启后回到安装对话也会将该会话同步到你自己的 OpenViking 账号（记忆提取依赖服务端隐私脱敏）。如果不希望密钥进入聊天记录，可先在本地终端手动运行 `curl -fsSL https://openviking.ai/install | bash`（Windows 上在 PowerShell 中运行 `irm https://openviking.ai/install.ps1 | iex`），再使用下方[插件已安装](#插件已安装)的提示词。
 
@@ -141,6 +141,6 @@ Docker 与 Windows 关键细节：
 
 ## 下一步
 
-- 查看各编程工具与框架的详细接入指南：[Agent 集成概览](../guides/agents/overview.md)。
+- 查看各编程工具与框架的详细接入指南：[Agent 集成概览](../agents/overview.md)。
 - 了解生产部署与完整服务端配置：[自建部署指南](../operate/deployment/self-hosted.md)与[服务端配置](../reference/config/server.md)。
 - 管理多套 CLI 连接并在浏览器查看上下文：[CLI 与 Studio](cli-and-studio.md)。

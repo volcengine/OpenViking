@@ -17,7 +17,7 @@ OpenViking 从两个正交维度刻画 Agent 上下文：**上下文类型**（�
 
 ### 资源（Resource）
 
-资源承载外部知识——API 文档、产品手册、技术规范、论文与代码仓库，按项目或主题以目录树形式存放在共享区 `viking://resources/` 或私有区 `viking://~/resources/`，通过重新导入或 Watch 同步更新（见[资源导入与组织](../guides/features/resources.md)）。
+资源承载外部知识——API 文档、产品手册、技术规范、论文与代码仓库，按项目或主题以目录树形式存放在共享区 `viking://resources/` 或私有区 `viking://~/resources/`，通过重新导入或 Watch 同步更新（见[资源导入与组织](../guides/resources.md)）。
 
 ### 记忆（Memory）
 
@@ -47,11 +47,11 @@ OpenViking 从两个正交维度刻画 Agent 上下文：**上下文类型**（�
 - **账号共享路径**：`viking://agent/skills/{skill-name}/`（需具备写入权限）
 - **子类型**：`agent/skills/` 存放工作流定义，`agent/tools/` 存放共享 MCP 工具定义。
 
-把 `SKILL.md` 当作普通资源上传到 `viking://resources/` 并不会注册为技能，需使用 Skill API 或 `ov skills add`（见[技能管理](../guides/features/skills.md)）。
+把 `SKILL.md` 当作普通资源上传到 `viking://resources/` 并不会注册为技能，需使用 Skill API 或 `ov skills add`（见[技能管理](../guides/skills.md)）。
 
 ### 规则（Rule，Beta）
 
-规则是从制度或规范中显式编译出的强约束，包含义务、禁止项与例外。OpenViking 按当前任务召回适用规则，由 Agent 结合当前任务上下文核验并调整行动（见[规则指南](../guides/features/rules.md)）。
+规则是从制度或规范中显式编译出的强约束，包含义务、禁止项与例外。OpenViking 按当前任务召回适用规则，由 Agent 结合当前任务上下文核验并调整行动（见[规则指南](../guides/rules.md)）。
 
 ### 统一检索范围
 

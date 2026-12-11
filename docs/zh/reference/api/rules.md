@@ -139,7 +139,7 @@ curl -X POST http://localhost:1933/api/v1/rules/search \
 
 ## 相关文档
 
-- [规则指南（Beta）](../../guides/features/rules.md)
+- [规则指南（Beta）](../../guides/rules.md)
 - [系统状态、任务与可观测 API](system-and-ops.md)
 - [服务端配置](../config/server.md)
 - [HTTP API 与 SDK 约定](overview.md)

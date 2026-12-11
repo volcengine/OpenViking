@@ -804,4 +804,4 @@ Violations return `400 INVALID_ARGUMENT` with `details` identifying field, reaso
 - [Admin API](admin.md)
 - [CLI Command Reference](../cli/ov.md)
 - [Security & Privacy](../../concepts/security-and-privacy.md)
-- [Gateway Overview](../../guides/gateway/overview.md)
+- [Gateway Overview](../../agents/gateway/overview.md)

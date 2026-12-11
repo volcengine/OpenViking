@@ -56,7 +56,7 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 
 - 会话 commit 仍保存原文并提取长期记忆，但默认不再生成 Working Memory（WM）/ checkpoint 摘要。
 - 旧版在序列化策略时会省略默认值 `WM=true`，因此这类历史策略在升级后将默认解析为 `false`；单次提交如需生成 WM，可通过新增的 `enable_working_memory` 布尔参数按需开启，无需修改其他策略字段。
-- **必做操作：** 需单独升级已安装的 Agent 插件——新版默认关闭归档摘要自动注入，也不再自动接管上下文历史与压缩，改由宿主自行管理（VikingBot 仍会显式请求 WM）。详见[记忆与会话](../../guides/features/memory-and-sessions.md)。
+- **必做操作：** 需单独升级已安装的 Agent 插件——新版默认关闭归档摘要自动注入，也不再自动接管上下文历史与压缩，改由宿主自行管理（VikingBot 仍会显式请求 WM）。详见[记忆与会话](../../guides/memory-and-sessions.md)。
 
 #### 策略布尔值与外部 Peer 身份标识
 
@@ -72,14 +72,14 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 | 默认工具与请求头 | 未保存 `default` Profile 的账号，以及省略 `disabled_tools` 的管理 API 请求，现默认启用**全部**工具（含 `forget`、`set_acl`）。`X-OpenViking-Context` 仅能收窄可用工具范围（`gateway_tools` 无法重新启用已禁用工具） | 设置 `default_profile.disabled_tools` 或保存 `default` Profile 以保留原有工具限制 |
 | 文件请求日志 | `file` 输出改为按小时轮转（`request_log_rotation_interval_hours`，`request_log_backup_count` 默认 168 份），命名格式 `requests.jsonl.YYYY-MM-DD_HH`（UTC）；忽略 `request_log_max_bytes` | 更新日志采集文件名匹配规则，并手动清理旧的 `requests.jsonl.1`–`.4` |
 
-其他新增能力包括独立 Helm Chart（`deploy/helm/openviking-gateway`）、Redis 存储、`X-OpenViking-Upstream-URL` 请求头、75 秒 keep-alive、15 秒 SSE 心跳、监听公网地址时的启动重试，以及拒绝返回 402/403 的无效密钥。详见[网关运维](../../guides/gateway/operations.md)与 [Studio 管理](../../guides/gateway/studio-management.md)。
+其他新增能力包括独立 Helm Chart（`deploy/helm/openviking-gateway`）、Redis 存储、`X-OpenViking-Upstream-URL` 请求头、75 秒 keep-alive、15 秒 SSE 心跳、监听公网地址时的启动重试，以及拒绝返回 402/403 的无效密钥。详见[网关运维](../../agents/gateway/operations.md)与 [Studio 管理](../../agents/gateway/studio-management.md)。
 
 ### SDK 与 Agent 插件
 
 #### LangChain 与 LangGraph 导入路径（不兼容变更）
 
 - 服务端已移除 `openviking.integrations.langchain` 且无兼容占位模块。
-- **必做操作：** 安装 `langchain-openviking`（LangGraph 使用 `pip install "langchain-openviking[langgraph]"`），将导入前缀从 `openviking.integrations.langchain` 改为 `langchain_openviking`。LangGraph Store 的非语义 `search()` 与 `list_namespaces()` 现会向上传播权限/不可用错误（缺失根路径仍返回空）。详见[Agent 框架集成](../../guides/agents/frameworks.md)。
+- **必做操作：** 安装 `langchain-openviking`（LangGraph 使用 `pip install "langchain-openviking[langgraph]"`），将导入前缀从 `openviking.integrations.langchain` 改为 `langchain_openviking`。LangGraph Store 的非语义 `search()` 与 `list_namespaces()` 现会向上传播权限/不可用错误（缺失根路径仍返回空）。详见[Agent 框架集成](../../agents/frameworks.md)。
 
 #### 编码 Agent 插件合并与工作区 Peer 派生（不兼容变更）
 

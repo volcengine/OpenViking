@@ -17,7 +17,7 @@ OpenViking models all agent context along two orthogonal dimensions: **context t
 
 ### Resource
 
-Resources store external reference material—API docs, manuals, specs, papers, and code repositories—organized into directory hierarchies under shared `viking://resources/` or private `viking://~/resources/`. Content changes through explicit re-import or scheduled Watch sync (see [Resources Guide](../guides/features/resources.md)).
+Resources store external reference material—API docs, manuals, specs, papers, and code repositories—organized into directory hierarchies under shared `viking://resources/` or private `viking://~/resources/`. Content changes through explicit re-import or scheduled Watch sync (see [Resources Guide](../guides/resources.md)).
 
 ### Memory
 
@@ -47,11 +47,11 @@ A Skill combines `SKILL.md` with optional scripts or reference files to define a
 - **Account-shared**: `viking://agent/skills/{skill-name}/` (requires write permission)
 - **Subtypes**: `agent/skills/` holds workflow definitions; `agent/tools/` holds shared MCP tool definitions.
 
-Uploading a `SKILL.md` file as an ordinary resource under `viking://resources/` does not register it as a Skill; use the Skill API or `ov skills add` (see [Skills Guide](../guides/features/skills.md)).
+Uploading a `SKILL.md` file as an ordinary resource under `viking://resources/` does not register it as a Skill; use the Skill API or `ov skills add` (see [Skills Guide](../guides/skills.md)).
 
 ### Rule (Beta)
 
-Rules represent mandatory obligations, prohibitions, and exceptions compiled from policies. OpenViking recalls applicable rules for a task so the agent can verify its evidence and actions against them (see [Rules Guide](../guides/features/rules.md)).
+Rules represent mandatory obligations, prohibitions, and exceptions compiled from policies. OpenViking recalls applicable rules for a task so the agent can verify its evidence and actions against them (see [Rules Guide](../guides/rules.md)).
 
 ### Unified Retrieval Scope
 

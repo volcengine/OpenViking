@@ -117,7 +117,7 @@ pending == 0 && processing == 0
 | 入队后、消费前崩溃 | 持久化 QueueFS（SQLite / Redis / Postgres） | Worker 重启后 |
 | 孤儿向量索引 | `rm` 对已缺失的文件系统路径仍尝试清理相关向量记录 | 触发 `rm` 请求时 |
 
-关于版本快照处理缺失目标路径时的并发规则，请参见[版本快照指南](../guides/features/snapshots.md)。
+关于版本快照处理缺失目标路径时的并发规则，请参见[版本快照指南](../guides/snapshots.md)。
 
 ## 相关文档
 

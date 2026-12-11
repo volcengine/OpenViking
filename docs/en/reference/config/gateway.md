@@ -4,7 +4,7 @@ description: Look up every OpenViking Gateway configuration field, environment v
 
 # OpenViking Gateway Configuration
 
-This reference covers every field in embedded (`ov.conf` `gateway` section) and standalone (`gateway.conf`) OpenViking Gateway deployments, environment-variable overrides, context profile fields, and upstream settings. For conceptual workflows and Studio instructions, see [Gateway Overview](../../guides/gateway/overview.md), [Studio Management](../../guides/gateway/studio-management.md), and [Gateway Operations](../../guides/gateway/operations.md).
+This reference covers every field in embedded (`ov.conf` `gateway` section) and standalone (`gateway.conf`) OpenViking Gateway deployments, environment-variable overrides, context profile fields, and upstream settings. For conceptual workflows and Studio instructions, see [Gateway Overview](../../agents/gateway/overview.md), [Studio Management](../../agents/gateway/studio-management.md), and [Gateway Operations](../../agents/gateway/operations.md).
 
 > **Complete JSON Schema**: [`gateway.conf.schema.json`](/schemas/gateway.conf.schema.json) for standalone deployments (or the `gateway` section in [`ov.conf.schema.json`](/schemas/ov.conf.schema.json) for embedded mode), auto-exported from Pydantic models and verified in CI. Map it via editor `json.schemas` settings rather than adding an inline `"$schema"` key to `gateway.conf`.
 
@@ -30,15 +30,15 @@ Embedded and standalone gateways share most fields; they differ in which file ho
 | `host` | Standalone | `127.0.0.1` | IP / hostname | Listen address |
 | `port` | Standalone | `1935` | `1`–`65535` | Listen port |
 | `workers` | Standalone | `1` | `1`–`64` | Worker processes |
-| `log_path` | Standalone | empty | File path | Write the application log in UTC text format to this rotating file (256 MiB, four backups) instead of stderr; requires `workers: 1`. See [Gateway Operations](../../guides/gateway/operations.md) |
+| `log_path` | Standalone | empty | File path | Write the application log in UTC text format to this rotating file (256 MiB, four backups) instead of stderr; requires `workers: 1`. See [Gateway Operations](../../agents/gateway/operations.md) |
 | `keep_alive_seconds` | Standalone | `75` | `> 0` | Seconds to keep an idle HTTP connection open; set above the load balancer's backend idle timeout |
 | `public_url` | Both | empty | HTTP(S) URL without `/gateway` | External address clients use (gateway appends `/gateway`). When empty, an embedded gateway uses `server.public_base_url`; with neither, setup guides use request origin and MCP file links require `mcp_file_links: "direct"` |
 | `mcp_file_links` | Both | `"proxy"` | `"proxy"`, `"direct"` | How MCP upload/download links reach clients. `"proxy"` rewrites links to `public_url` + `/gateway/uploads` or `/gateway/downloads` (needs `public_url`). `"direct"` passes OpenViking's links through (needs reachable `OPENVIKING_PUBLIC_BASE_URL` or `server.public_base_url`) |
 | `storage_path` | Both | `~/.openviking/gateway` | Directory path | Local SQLite storage directory |
 | `storage` | Both | Both ports `sqlite` | See [Storage providers](#storage) | Per-port storage providers and shared Redis connection |
-| `encryption` | Standalone | unset (plain text) | Same schema as `ov.conf` `encryption` | Encrypts stored data; see [Server Configuration](./server.md) and [Gateway Operations](../../guides/gateway/operations.md). Embedded gateways use the server's section |
+| `encryption` | Standalone | unset (plain text) | Same schema as `ov.conf` `encryption` | Encrypts stored data; see [Server Configuration](./server.md) and [Gateway Operations](../../agents/gateway/operations.md). Embedded gateways use the server's section |
 | `management_api` | Both | `true` | `true`, `false` | Registers gateway administration routes; disabling also removes the standalone OpenViking admin proxy and Studio while keeping model routes and `/health` |
-| `management_key` | Both | empty | `>= 32` characters | Optional gateway management key; see [Gateway Operations](../../guides/gateway/operations.md) |
+| `management_key` | Both | empty | `>= 32` characters | Optional gateway management key; see [Gateway Operations](../../agents/gateway/operations.md) |
 | `openviking_keys` | Both | `false` | `true`, `false` | Allow clients to authenticate with an OpenViking user API key using the account's default context profile and all enabled upstreams |
 | `tenancy` | Both | `"account"` | `"account"`, `"key"` | Partitions OpenViking-key requests by account or by key; `"key"` requires `management_api: false` |
 | `default_upstreams` | Both | `{}` | Map of stable ID → [upstream settings](#upstream-settings) | Upstreams used for OpenViking keys when the account stores none |
@@ -62,7 +62,7 @@ Embedded and standalone gateways share most fields; they differ in which file ho
 | `openviking_breaker_failures` | Both | `0` | `>= 0` | Consecutive unanswered OpenViking calls per account before tripping circuit breaker (`0` disables) |
 | `openviking_breaker_seconds` | Both | `30` | `> 0` | Duration OpenViking calls are skipped for a tripped account before a trial call |
 | `health_interval_seconds` | Both | `60` | `>= 1` | Interval between OpenViking health checks |
-| `openviking_auto_commit` | Both | `false` | `true`, `false` | Delegate committing saved conversations to OpenViking's session auto-commit (idle commit requires `memory.session_auto_commit.enabled: true` on the server). With it on, the records of OpenViking keys used directly store no key. See [Save conversations](../../guides/gateway/studio-management.md#save-conversations) |
+| `openviking_auto_commit` | Both | `false` | `true`, `false` | Delegate committing saved conversations to OpenViking's session auto-commit (idle commit requires `memory.session_auto_commit.enabled: true` on the server). With it on, the records of OpenViking keys used directly store no key. See [Save conversations](../../agents/gateway/studio-management.md#save-conversations) |
 | `max_inflight_requests` | Both | `0` | `>= 0` | Concurrent model request cap per process; excess requests get HTTP `503 gateway_overloaded` (`0` = unlimited) |
 | `client_rules` | Both | `{}` (packaged rules only) | See [Client rules](#client-rules) | Additions/removals to housekeeping, noise, and plugin detection rules |
 
@@ -112,7 +112,7 @@ Default storage is local SQLite with no external dependencies. `storage.kernel` 
 - `key_prefix` defaults to `"ovgw:"`, cannot contain `{`, `}`, `*`, `?`, `[`, `]`, or `\`, and prefixes every key with `<key_prefix>v1:`. Give separate deployments distinct prefixes.
 - `storage.redis` reuses OpenViking's `RedisCacheConfig` fields (`mode`, `endpoints`, `username`, `password_env`, legacy `password`, `db`, `pool_size`, `connect_timeout_ms`, `command_timeout_ms`, `default_ttl_seconds`, `tls_insecure_skip_verify`, plus Sentinel `master_name`, `sentinel_username`, `sentinel_password_env`, `sentinel_password`). `command_timeout_ms` defaults to `5000` (`> 0`); `default_ttl_seconds` does not govern gateway retention.
 - Use `mode: "cluster"`, multiple seed endpoints, and `db: 0` for Cluster. Use `rediss://` for TLS and `SSL_CERT_FILE` for a private CA.
-- Give the gateway a dedicated Redis instance with `volatile-lru` eviction and AOF; see [Gateway Operations](../../guides/gateway/operations.md).
+- Give the gateway a dedicated Redis instance with `volatile-lru` eviction and AOF; see [Gateway Operations](../../agents/gateway/operations.md).
 
 Create a minimal Redis ACL user (run on **every Cluster node**, as ACLs do not replicate):
 
@@ -143,7 +143,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | Target | Rule |
 | --- | --- |
 | `openviking_url`, `public_url` | HTTP(S) without credentials, query string, or fragment |
-| Upstream `base_url` | Follows upstream endpoint rules in [Studio Management](../../guides/gateway/studio-management.md) |
+| Upstream `base_url` | Follows upstream endpoint rules in [Studio Management](../../agents/gateway/studio-management.md) |
 | `management_key` | At least 32 characters after resolving `$VAR`; unresolved `$VAR` fails validation |
 | `tenancy` | `"key"` requires `management_api: false`; ignored when `openviking_keys` is `false` |
 | `client_rules` | Added patterns must be valid Python regexes; added tags start with an ASCII letter and contain only ASCII letters, digits, `_`, `.`, `:`, and `-` |
@@ -184,7 +184,7 @@ In Studio: **Profiles** → select a profile. Management API calls profiles `pol
 
 ### Secret Sealing {#profile-seal-secrets}
 
-See [Gateway Overview](../../guides/gateway/overview.md).
+See [Gateway Overview](../../agents/gateway/overview.md).
 
 | Studio Label | API Name | Default | Meaning |
 | --- | --- | --- | --- |
@@ -248,7 +248,7 @@ When `openviking_auto_commit: true`, the gateway passes these thresholds as the 
 
 ## Upstream Settings {#upstream-settings}
 
-In Studio: **Upstreams** → select an upstream. See [Studio Management](../../guides/gateway/studio-management.md) for usage details.
+In Studio: **Upstreams** → select an upstream. See [Studio Management](../../agents/gateway/studio-management.md) for usage details.
 
 ### Endpoint {#upstream-endpoint}
 
@@ -310,7 +310,7 @@ Accepted by both the upstream API and `default_upstreams`. All values are per mi
 
 ## Next Steps {#next-steps}
 
-- [Gateway Operations](../../guides/gateway/operations.md): standalone deployment, embedded enablement, Redis memory policy, and monitoring.
-- [Studio Management](../../guides/gateway/studio-management.md): configuring upstreams, context profiles, and gateway keys in Studio.
-- [Connect Clients](../../guides/gateway/connect-clients.md): client setup, OpenViking tools, and long conversations.
+- [Gateway Operations](../../agents/gateway/operations.md): standalone deployment, embedded enablement, Redis memory policy, and monitoring.
+- [Studio Management](../../agents/gateway/studio-management.md): configuring upstreams, context profiles, and gateway keys in Studio.
+- [Connect Clients](../../agents/gateway/connect-clients.md): client setup, OpenViking tools, and long conversations.
 - [Gateway API](../api/gateway.md): management API endpoints, access rules, and error codes.

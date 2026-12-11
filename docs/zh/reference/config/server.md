@@ -73,8 +73,8 @@ OpenViking 服务端在启动时读取 JSON 配置文件 `ov.conf`。首次配�
 | `telemetry` | object | 未启用 | OpenTelemetry 链路追踪 |
 | `oauth` | object | 未启用 | MCP OAuth 2.1；见[OAuth 认证](../../operate/security/oauth.md) |
 | `gateway` | object | 未启用 | 内嵌网关（严格校验字段）；见[网关配置](./gateway.md) |
-| `prompts` | object | 内置模板 | 自定义 Prompt 模板目录；见[Prompt 定制](../../guides/features/prompts.md) |
-| `ingest` | object | 内置默认值 | 对话日志导入；见[日志导入](../../guides/agents/log-ingestion.md) |
+| `prompts` | object | 内置模板 | 自定义 Prompt 模板目录；见[Prompt 定制](../../guides/prompts.md) |
+| `ingest` | object | 内置默认值 | 对话日志导入；见[日志导入](../../agents/log-ingestion.md) |
 
 已弃用的无效果兼容字段：`auto_generate_l0`、`auto_generate_l1`、`default_search_mode`、`default_search_limit`。
 
@@ -288,7 +288,7 @@ API 型 `embedding`、`vlm`、`query_planner` 和 `rerank` 共用部分字段（
 
 ### `rules`
 
-Compiled Rule（Beta）专用模型与生命周期配置，见[规则（Beta）](../../guides/features/rules.md)。`jev_rule_matcher` 未配置、不可用或失败时直接放行且不调 VLM（`decision=pass`/`judge=pass`，分数 `1.0`）。状态分为 `active`、`paused`（`PAUSE` 暂停检索且不过期）与 `archived`（`ARCHIVE` 开启保留计时）；空 `applies_when` 默认处处适用除非触发 `exception`。旧 `rule_matcher` 已移除。
+Compiled Rule（Beta）专用模型与生命周期配置，见[规则（Beta）](../../guides/rules.md)。`jev_rule_matcher` 未配置、不可用或失败时直接放行且不调 VLM（`decision=pass`/`judge=pass`，分数 `1.0`）。状态分为 `active`、`paused`（`PAUSE` 暂停检索且不过期）与 `archived`（`ARCHIVE` 开启保留计时）；空 `applies_when` 默认处处适用除非触发 `exception`。旧 `rule_matcher` 已移除。
 
 | 字段 | 类型 / 可选值 | 默认值 | 作用 |
 |---|---|---|---|

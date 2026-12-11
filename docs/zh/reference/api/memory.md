@@ -6,7 +6,7 @@ description: 长期记忆存储结构、记忆提取变更审计、旧版召回�
 
 长期记忆由[会话提交](sessions.md)触发记忆提取，存放在当前认证用户的规范 URI `viking://user/{user_id}/memories/` 下（基于 URI 的接口同样接受个人目录别名 `viking://~/memories/`；支持 Peer 的记忆类型也存放在 `viking://user/{user_id}/peers/{peer_id}/memories/` 下），直接读写与检索分别通过[内容 API](content.md)、[文件系统与 WebDAV API](filesystem.md) 和[检索 API](retrieval.md)完成。
 
-鉴权、标准响应格式和错误码见 [HTTP API 与 SDK 约定](overview.md)；操作指南与架构说明见 [记忆与会话指南](../../guides/features/memory-and-sessions.md) 与 [会话与记忆概念](../../concepts/sessions-and-memory.md)。
+鉴权、标准响应格式和错误码见 [HTTP API 与 SDK 约定](overview.md)；操作指南与架构说明见 [记忆与会话指南](../../guides/memory-and-sessions.md) 与 [会话与记忆概念](../../concepts/sessions-and-memory.md)。
 
 ## 端点总览
 
@@ -303,4 +303,4 @@ curl "http://localhost:1933/api/v1/agent-evolution/experiences/outcomes?experien
 - [规则 API（Beta）](rules.md)
 - [内容 API](content.md)
 - [管理 API](admin.md)
-- [记忆与会话指南](../../guides/features/memory-and-sessions.md)
+- [记忆与会话指南](../../guides/memory-and-sessions.md)

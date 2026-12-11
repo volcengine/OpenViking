@@ -731,8 +731,8 @@ curl -X POST http://localhost:1933/api/v1/mcps/batch-unmount \
 
 ## 相关文档
 
-- [实时上下文接入与编排](../../guides/features/live-context.md)
-- [MCP 客户端集成](../../guides/agents/mcp.md)
+- [实时上下文接入与编排](../../guides/live-context.md)
+- [MCP 客户端集成](../../agents/mcp.md)
 - [Privacy API](privacy.md)
 - [资源与内容 API](content.md)
 - [HTTP API 与 SDK 约定](overview.md)

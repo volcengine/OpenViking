@@ -8,7 +8,7 @@ OpenViking stores, indexes, retrieves, and manages Skill packages (task instruct
 
 Skills live under the authenticated user's private root `viking://user/{user_id}/skills/` (home alias `viking://~/skills/`) or the account-shared root `viking://agent/skills/`. Add target priority: request `target_uri` → user `add_targets.skill_uri` → server `user_config_defaults.add_targets.skill_uri` → user private root. Uid-less `viking://user/skills/` and peer-scoped skill roots are unsupported.
 
-For `SKILL.md` authoring and workflow walkthroughs, see [Skills and Agent Evolution](../../guides/features/skills.md). For authentication, SDK setup, standard response envelopes, and error codes, see [HTTP API & SDK Conventions](overview.md).
+For `SKILL.md` authoring and workflow walkthroughs, see [Skills and Agent Evolution](../../guides/skills.md). For authentication, SDK setup, standard response envelopes, and error codes, see [HTTP API & SDK Conventions](overview.md).
 
 ## Endpoints
 
@@ -437,10 +437,10 @@ curl "http://localhost:1933/api/v1/skills/search-web/audit?target_uri=viking://a
 
 ## Related Documentation
 
-- [Skills and Agent Evolution Guide](../../guides/features/skills.md)
+- [Skills and Agent Evolution Guide](../../guides/skills.md)
 - [Retrieval API](retrieval.md)
 - [Content API](content.md)
 - [Filesystem & WebDAV API](filesystem.md)
 - [Sessions API](sessions.md)
 - [System, Tasks & Observability API](system-and-ops.md)
-- [MCP Integration](../../guides/agents/mcp.md)
+- [MCP Integration](../../agents/mcp.md)

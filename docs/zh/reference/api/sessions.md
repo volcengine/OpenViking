@@ -6,7 +6,7 @@ description: 会话生命周期、消息写入、上下文用量、两阶段提�
 
 会话用于保存对话消息、统计上下文用量，并在提交归档后触发后台长期记忆提取。所有会话接口均按当前认证用户隔离，使用规范 URI `viking://user/{user_id}/sessions/{session_id}`（基于 URI 的接口同样接受个人目录别名 `viking://~/sessions/{session_id}`）。
 
-鉴权、SDK 初始化、标准响应格式和错误码见 [HTTP API 与 SDK 约定](overview.md)；操作流程与 Working Memory 说明见 [记忆与会话指南](../../guides/features/memory-and-sessions.md)。
+鉴权、SDK 初始化、标准响应格式和错误码见 [HTTP API 与 SDK 约定](overview.md)；操作流程与 Working Memory 说明见 [记忆与会话指南](../../guides/memory-and-sessions.md)。
 
 ## 端点总览
 
@@ -656,5 +656,5 @@ curl --get http://localhost:1933/api/v1/sessions/a1b2c3d4/tool-results/tr_search
 - [HTTP API 与 SDK 约定](overview.md)
 - [系统状态、任务与可观测 API](system-and-ops.md)
 - [内容 API](content.md)
-- [记忆与会话指南](../../guides/features/memory-and-sessions.md)
+- [记忆与会话指南](../../guides/memory-and-sessions.md)
 - [CLI 命令参考](../cli/ov.md)

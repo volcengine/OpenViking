@@ -147,4 +147,4 @@ Supported vector backends include `local` (local persistence), `http` (remote ve
 | [Multi-Tenant & Access](multi-tenant-and-access.md) | Accounts, users, peers, and hierarchical resource ACLs |
 | [Security & Privacy](security-and-privacy.md) | At-rest envelope encryption, key hierarchy, and privacy masking/restoration |
 | [Monitoring](../operate/observability/monitoring.md) | Prometheus `/metrics`, telemetry, and queue/storage observability |
-| [Rules (Beta)](../guides/features/rules.md) & [VikingBot](../guides/vikingbot.md) | Compiled policy rules and built-in multi-channel agent |
+| [Rules (Beta)](../guides/rules.md) & [VikingBot](../agents/vikingbot.md) | Compiled policy rules and built-in multi-channel agent |

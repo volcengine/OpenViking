@@ -106,7 +106,7 @@ openviking-server doctor [--config /path/to/ov.conf]
 
 ## 对话日志导入（`openviking-server ingest`）
 
-客户端命令，将本地 Agent 宿主的对话日志按游标增量回放到 OpenViking 服务端，游标默认存于 `~/.openviking/ingest`（或 `ov.conf` 的 `ingest.state_dir`）。宿主配置见[日志导入指南](../../guides/agents/log-ingestion.md)。
+客户端命令，将本地 Agent 宿主的对话日志按游标增量回放到 OpenViking 服务端，游标默认存于 `~/.openviking/ingest`（或 `ov.conf` 的 `ingest.state_dir`）。宿主配置见[日志导入指南](../../agents/log-ingestion.md)。
 
 ```bash
 openviking-server ingest <子命令> [选项]
@@ -159,4 +159,4 @@ openviking-gateway [--config /path/to/gateway.conf]
 - [网关配置](../config/gateway.md)
 - [`ov` CLI 参考](./ov.md)
 - [自托管部署](../../operate/deployment/self-hosted.md)
-- [VikingBot 使用指南](../../guides/vikingbot.md)
+- [VikingBot 使用指南](../../agents/vikingbot.md)

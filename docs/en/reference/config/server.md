@@ -73,8 +73,8 @@ Sections detailed below: `embedding`, `vlm`, `query_planner`, `rerank`, `rules`,
 | `telemetry` | object | disabled | OpenTelemetry tracing |
 | `oauth` | object | disabled | MCP OAuth 2.1; see [OAuth](../../operate/security/oauth.md) |
 | `gateway` | object | disabled | Embedded Gateway (strict schema); see [Gateway Configuration](./gateway.md) |
-| `prompts` | object | built-in | Custom prompt template directory; see [Prompts](../../guides/features/prompts.md) |
-| `ingest` | object | built-in defaults | Conversation log ingestion; see [Log Ingestion](../../guides/agents/log-ingestion.md) |
+| `prompts` | object | built-in | Custom prompt template directory; see [Prompts](../../guides/prompts.md) |
+| `ingest` | object | built-in defaults | Conversation log ingestion; see [Log Ingestion](../../agents/log-ingestion.md) |
 
 Deprecated no-op compatibility keys: `auto_generate_l0`, `auto_generate_l1`, `default_search_mode`, `default_search_limit`.
 
@@ -288,7 +288,7 @@ DashScope workspace-scoped example (legacy `https://dashscope.aliyuncs.com/compa
 
 ### `rules`
 
-Compiled Rules (Beta) models and retention controls; see [Rules](../../guides/features/rules.md). When `jev_rule_matcher` is unset, unavailable, or fails, judgments pass without calling a VLM (`decision=pass`/`judge=pass`, score `1.0`). Rule statuses are `active`, `paused` (`PAUSE` suspends retrieval without expiry), and `archived` (`ARCHIVE` starts retention); empty `applies_when` applies everywhere unless `exception` holds. Legacy `rule_matcher` is removed.
+Compiled Rules (Beta) models and retention controls; see [Rules](../../guides/rules.md). When `jev_rule_matcher` is unset, unavailable, or fails, judgments pass without calling a VLM (`decision=pass`/`judge=pass`, score `1.0`). Rule statuses are `active`, `paused` (`PAUSE` suspends retrieval without expiry), and `archived` (`ARCHIVE` starts retention); empty `applies_when` applies everywhere unless `exception` holds. Legacy `rule_matcher` is removed.
 
 | Field | Type / Values | Default | Purpose |
 |---|---|---|---|

@@ -90,7 +90,7 @@ OpenViking 自启动起便与高校和研究机构合作，共同探索面向 AI
 
 - **报告问题或提建议**：在 [GitHub Issues](https://github.com/volcengine/OpenViking/issues) 提供场景、版本和复现步骤。
 - **贡献代码或文档**：阅读[贡献指南](https://github.com/volcengine/OpenViking/blob/main/docs/repository/CONTRIBUTING_CN.md)，提交实现、测试、文档或翻译。
-- **开发集成插件**：参考[插件开发指南](guides/agents/plugin-development.md)为 Agent 工具或框架接入 OpenViking。
+- **开发集成插件**：参考[插件开发指南](agents/plugin-development.md)为 Agent 工具或框架接入 OpenViking。
 - **分享实践**：在 [GitHub Discussions](https://github.com/volcengine/OpenViking/discussions) 或社区群分享案例、排障经验并协助其他用户。
 
 希望开展技术合作或生态集成的研究机构与企业，可在 [GitHub Discussions](https://github.com/volcengine/OpenViking/discussions) 发起讨论，或通过飞书群联系团队。

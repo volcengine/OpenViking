@@ -8,7 +8,7 @@ description: OVPack 导出、导入、账号备份、恢复、异步下载以及
 
 - **异步执行**：四个 `/api/v1/pack/*` 接口默认等待完成（`wait=true`）。传入 `"wait": false` 立即返回 `result.task_id`，再通过 `GET /api/v1/tasks/{task_id}` 轮询至 `completed` 并处理 `failed`/`cancelled`。异步导入和恢复须在 `POST /api/v1/resources/temp_upload` 上传时指定 `upload_mode=shared`。异步导出/备份产物自任务完成起保留 24 小时。
 - **包格式与隐藏文件**：OVPack v3 ZIP 将用户文件存于 `<root>/files/`、元数据存于 `<root>/_ovpack/`（`manifest.json`、`index_records.jsonl` 与可选 `dense.f32`）。运行态字段（`id`、`uri`、`account_id`、`created_at`、`updated_at`、`active_count`）在导入时重新生成。导出与备份会保留范围内的隐藏文件，但以 `.` 开头的文件与目录子树跳过向量校验、快照和恢复期索引重建（普通目录下的 `.abstract.md` 与 `.overview.md` 仍用于 L0/L1）。
-- **接口约定**：JSON 响应遵循[HTTP API 与 SDK 约定](overview.md)中的标准响应格式。操作流程见[OVPack 指南](../../guides/features/ovpack.md)、[备份与恢复手册](../../operate/storage/backup-and-restore.md)和[资源指南](../../guides/features/resources.md)。
+- **接口约定**：JSON 响应遵循[HTTP API 与 SDK 约定](overview.md)中的标准响应格式。操作流程见[OVPack 指南](../../guides/ovpack.md)、[备份与恢复手册](../../operate/storage/backup-and-restore.md)和[资源指南](../../guides/resources.md)。
 
 ## OVPack 导出与导入
 
@@ -409,9 +409,9 @@ curl -X POST http://localhost:1933/api/v1/openviking-assets/preflight \
 
 ## 相关文档
 
-- [OVPack 指南](../../guides/features/ovpack.md)
+- [OVPack 指南](../../guides/ovpack.md)
 - [备份与恢复手册](../../operate/storage/backup-and-restore.md)
-- [资源与 OpenViking Assets 指南](../../guides/features/resources.md)
+- [资源与 OpenViking Assets 指南](../../guides/resources.md)
 - [资源与内容 API](content.md)
 - [后台任务 API](system-and-ops.md)
 - [HTTP API 与 SDK 约定](overview.md)

@@ -140,7 +140,7 @@ Server-side copy preserves existing vector records and refreshes parent summarie
 
 ACLs are strictly scoped to a single account—`acme` cannot grant `user:bob` access to someone in account `beta`. To share across accounts:
 
-1. Hand off the approved Markdown/source files (or export a package via [OVPack Import & Export](../../guides/features/ovpack.md)) to the destination account's maintainer.
+1. Hand off the approved Markdown/source files (or export a package via [OVPack Import & Export](../../guides/ovpack.md)) to the destination account's maintainer.
 2. In `beta`, enable ACLs, create a restricted target directory, and import under `beta`'s credentials:
    ```bash
    ov config switch beta-admin
@@ -155,4 +155,4 @@ Each account maintains its own independent copy. If subteams need to co-maintain
 - [Authentication and Tenants](authentication.md)
 - [Multi-Tenant & Access Control Concepts](../../concepts/multi-tenant-and-access.md)
 - [Admin & ACL API Reference](../../reference/api/acl.md)
-- [OVPack Import & Export](../../guides/features/ovpack.md)
+- [OVPack Import & Export](../../guides/ovpack.md)

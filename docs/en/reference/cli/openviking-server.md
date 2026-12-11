@@ -106,7 +106,7 @@ Unlike `ov health` (which probes a running HTTP server), `openviking-server doct
 
 ## Log Ingestion (`openviking-server ingest`)
 
-Client-side CLI that replays local agent-harness conversation logs into an OpenViking server using cursor checkpoints under `~/.openviking/ingest` (or `ingest.state_dir` in `ov.conf`). See [Log Ingestion](../../guides/agents/log-ingestion.md) for harness setup.
+Client-side CLI that replays local agent-harness conversation logs into an OpenViking server using cursor checkpoints under `~/.openviking/ingest` (or `ingest.state_dir` in `ov.conf`). See [Log Ingestion](../../agents/log-ingestion.md) for harness setup.
 
 ```bash
 openviking-server ingest <subcommand> [options]
@@ -159,4 +159,4 @@ Any `${NAME}` placeholder in `ov.conf` is expanded from the process environment 
 - [Gateway Configuration](../config/gateway.md)
 - [`ov` CLI Reference](./ov.md)
 - [Self-Hosted Deployment](../../operate/deployment/self-hosted.md)
-- [VikingBot Guide](../../guides/vikingbot.md)
+- [VikingBot Guide](../../agents/vikingbot.md)

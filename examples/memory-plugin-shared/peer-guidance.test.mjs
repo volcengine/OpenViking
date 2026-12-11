@@ -45,8 +45,8 @@ test("every surface that teaches the peer file quotes the same snippet", () => {
     ...REFERENCES,
     "docs/en/reference/config/client.md",
     "docs/zh/reference/config/client.md",
-    "docs/en/guides/agents/coding-agents.md",
-    "docs/zh/guides/agents/coding-agents.md",
+    "docs/en/agents/coding-agents.md",
+    "docs/zh/agents/coding-agents.md",
   ];
   for (const rel of carriers) {
     const text = readFileSync(join(ROOT, rel), "utf-8");

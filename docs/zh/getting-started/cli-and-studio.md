@@ -64,7 +64,7 @@ ov read "<文件 URI>"
 ov find "灯塔项目第一版怎样收集用户反馈？" --uri viking://resources/lighthouse-demo
 ```
 
-若服务端已通过 `--with-bot` 启用 **VikingBot**，可用 `ov chat` 直接提问（见 [VikingBot](../guides/vikingbot.md)）；托管云服务默认由本地 Agent 调用 `ov find` 与 `ov read` 完成问答。
+若服务端已通过 `--with-bot` 启用 **VikingBot**，可用 `ov chat` 直接提问（见 [VikingBot](../agents/vikingbot.md)）；托管云服务默认由本地 Agent 调用 `ov find` 与 `ov read` 完成问答。
 
 ### 多连接切换与配置文件
 
@@ -77,7 +77,7 @@ ov config show
 ov health
 ```
 
-各环境导入的资料各自保存在对应服务端中；如需跨实例迁移数据，请参考 [OVPack](../guides/features/ovpack.md)。
+各环境导入的资料各自保存在对应服务端中；如需跨实例迁移数据，请参考 [OVPack](../guides/ovpack.md)。
 
 客户端与服务端配置分别由两个文件维护（详见[客户端配置](../reference/config/client.md)）：
 
@@ -145,7 +145,7 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 
 ![首页：上下文数据量、Token 用量和检索次数](/quickstart/studio/home-zh.jpg)
 
-进入**文件系统**可展开 `resources`（共享与项目资料）、`user`（用户记忆）和 `agent`（共享技能与工具）。选中文件可切换预览或源码、复制完整 `viking://` URI、点击**添加资源**导入新资料，或在工具栏使用[版本快照](../guides/features/snapshots.md)与 [OVPack](../guides/features/ovpack.md)：
+进入**文件系统**可展开 `resources`（共享与项目资料）、`user`（用户记忆）和 `agent`（共享技能与工具）。选中文件可切换预览或源码、复制完整 `viking://` URI、点击**添加资源**导入新资料，或在工具栏使用[版本快照](../guides/snapshots.md)与 [OVPack](../guides/ovpack.md)：
 
 ![文件系统：展开灯塔项目目录并阅读资料原文](/quickstart/studio/files-zh.jpg)
 
@@ -172,13 +172,13 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 
 | 页面 | 功能 | 延伸阅读 |
 | --- | --- | --- |
-| **会话** | 浏览对话记录并查看会话提交带来的记忆更新 | [记忆与会话](../guides/features/memory-and-sessions.md) |
-| **VikingBot** | 与内置 Agent 对话并调用资料工具（需启用 `--with-bot`） | [VikingBot](../guides/vikingbot.md) |
-| **技能** | 浏览与管理可供 Agent 复用的技能（Skill） | [技能管理](../guides/features/skills.md) |
-| **编译** | 将资料整理为 Wiki 等产物（需配置 Compile Runtime） | [上下文编译](../guides/features/context-compilation.md) |
+| **会话** | 浏览对话记录并查看会话提交带来的记忆更新 | [记忆与会话](../guides/memory-and-sessions.md) |
+| **VikingBot** | 与内置 Agent 对话并调用资料工具（需启用 `--with-bot`） | [VikingBot](../agents/vikingbot.md) |
+| **技能** | 浏览与管理可供 Agent 复用的技能（Skill） | [技能管理](../guides/skills.md) |
+| **编译** | 将资料整理为 Wiki 等产物（需配置 Compile Runtime） | [上下文编译](../guides/context-compilation.md) |
 | **定时同步** | 管理周期性资源同步任务 | [资源与内容 API](../reference/api/content.md) |
 | **请求日志 / 监控** | 排查调用失败、查看队列、模型和存储状态 | [监控与观测](../operate/observability/monitoring.md) |
-| **网关** | 管理上游模型、上下文策略与网关密钥 | [网关概览](../guides/gateway/overview.md) |
+| **网关** | 管理上游模型、上下文策略与网关密钥 | [网关概览](../agents/gateway/overview.md) |
 
 页面可见功能与数据范围受服务端配置和身份权限控制，详见[访问控制](../operate/security/access-control.md)。
 
@@ -196,5 +196,5 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 ## 下一步
 
 - 一条提示词把 OpenViking 接入日常编程工具：[Agent 接入引导](agent-onboarding.md)。
-- 导入并组织自己的项目资料：[资料管理](../guides/features/resources.md)。
-- 在自己的语料上调优并评估召回效果：[检索指南](../guides/features/retrieval.md)。
+- 导入并组织自己的项目资料：[资料管理](../guides/resources.md)。
+- 在自己的语料上调优并评估召回效果：[检索指南](../guides/retrieval.md)。

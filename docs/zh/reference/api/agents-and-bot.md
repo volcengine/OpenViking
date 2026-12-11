@@ -1025,8 +1025,8 @@ curl -X POST http://localhost:1933/bot/v1/sessions/session-id/steer \
 
 ## 相关文档
 
-- [上下文编译指南](../../guides/features/context-compilation.md)
-- [VikingBot 使用指南](../../guides/vikingbot.md)
+- [上下文编译指南](../../guides/context-compilation.md)
+- [VikingBot 使用指南](../../agents/vikingbot.md)
 - [系统状态、任务与可观测 API](system-and-ops.md)
 - [Skill API](skills.md)
 - [HTTP API 与 SDK 约定](overview.md)

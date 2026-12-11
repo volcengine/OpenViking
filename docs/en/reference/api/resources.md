@@ -712,4 +712,4 @@ curl -X POST "http://localhost:1933/api/v1/watches/trigger?to_uri=viking://resou
 ## Related Documentation
 
 - [Content API](content.md) · [HTTP API & SDK Conventions](overview.md) · [System & Tasks API](system-and-ops.md)
-- [Filesystem API](filesystem.md) · [ACL API](acl.md) · [Resource Organization Guide](../../guides/features/resources.md)
+- [Filesystem API](filesystem.md) · [ACL API](acl.md) · [Resource Organization Guide](../../guides/resources.md)

@@ -6,17 +6,18 @@
 
 ## 目录分工
 
-`docs/<en|zh>/` 下的物理目录与文档站导航一一对应，固定为 **5 个一级目录 + 1 个关于页**（`about-us.md`）。
+`docs/<en|zh>/` 下的物理目录与文档站导航一一对应，固定为 **6 个一级目录 + 1 个关于页**（`about-us.md`）。
 
 | 目录 | 放什么 | 不放什么 |
 |---|---|---|
 | `getting-started/` | 从 0 跑通第一个结果的最小路径（严格 ≤ 4 篇） | 单功能完整手册、团队权限管理、生产部署细节 |
 | `concepts/` | 架构、上下文模型、核心处理机制（严格 ≤ 8 篇） | 命令行操作步骤、完整字段表、Beta/外围组件说明书 |
-| `guides/` | 具体场景的操作指引（`features/`、`agents/`、`gateway/`、`vikingbot.md`） | 全量配置字段枚举、全量 API 参数表、源码文件路径 |
+| `agents/` | Agent 生态：编程 Agent / 框架 / MCP 接入、插件开发、`gateway/` 网关、`vikingbot.md`（及未来 `superagent/`） | 核心服务端通用能力教程、全量 API 参数表 |
+| `guides/` | 核心能力使用指南（资源、检索、记忆会话、技能、编译、快照、OVPack、实时上下文、规则、Prompt） | Agent 宿主接入、全量配置字段枚举、全量 API 参数表 |
 | `operate/` | 生产部署、安全权限、存储后端、可观测性、版本升级迁移 | 云厂商控制台购买充值教程、一次性压测或验证记录 |
 | `reference/` | 查表手册：`api/`（HTTP 与 SDK 入口）、`cli/`（命令速查）、`config/`（配置字段） | 长篇背景介绍、跨语言完整初始化样板代码（归各自 `sdk/*/README`） |
 
-> `docs/images/agents/` 是借 VitePress `publicDir` 给前端 `AgentConnect` 组件与 `onboarding.md` 引导流托管 CDN 静态资源的目录，不属于文档站正文；面向人类阅读的接入文档统一放在 `docs/<en|zh>/guides/agents/`。
+> `docs/images/agents/` 是借 VitePress `publicDir` 给前端 `AgentConnect` 组件与 `onboarding.md` 引导流托管 CDN 静态资源的目录，不属于文档站正文；面向人类阅读的接入文档统一放在 `docs/<en|zh>/agents/`。
 
 ---
 

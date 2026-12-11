@@ -86,7 +86,7 @@ You can also join [Discord](https://discord.com/invite/eHvx8E9XF3) or follow pro
 
 - **Report issues or propose features**: include the use case, version, and reproduction steps in [GitHub Issues](https://github.com/volcengine/OpenViking/issues).
 - **Contribute code or docs**: read the [contribution guide](https://github.com/volcengine/OpenViking/blob/main/CONTRIBUTING.md) and submit code, tests, documentation, or translations.
-- **Build an integration**: create a plugin for an agent tool or framework using the [plugin development guide](guides/agents/plugin-development.md).
+- **Build an integration**: create a plugin for an agent tool or framework using the [plugin development guide](agents/plugin-development.md).
 - **Share experience**: post usage notes, troubleshooting guides, or help other users in [GitHub Discussions](https://github.com/volcengine/OpenViking/discussions) and community chat.
 
 Research institutions and companies interested in technical collaboration or ecosystem integrations can open a thread in [GitHub Discussions](https://github.com/volcengine/OpenViking/discussions) or contact the team via the Lark group.

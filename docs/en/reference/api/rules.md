@@ -139,7 +139,7 @@ curl -X POST http://localhost:1933/api/v1/rules/search \
 
 ## Related Documentation
 
-- [Rules Guide (Beta)](../../guides/features/rules.md)
+- [Rules Guide (Beta)](../../guides/rules.md)
 - [System, Tasks & Observability API](system-and-ops.md)
 - [Server Configuration](../config/server.md)
 - [HTTP API & SDK Conventions](overview.md)

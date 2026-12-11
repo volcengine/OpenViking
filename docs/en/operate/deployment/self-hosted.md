@@ -4,7 +4,7 @@ description: Choose a deployment path, complete pre-deployment checks, and run s
 
 # Self-Hosted Deployment
 
-If you already have a service URL and API key, skip directly to [CLI & Studio](../../getting-started/cli-and-studio.md) or [Agent Integrations](../../guides/agents/overview.md). This guide is for teams choosing a service option or deploying and operating self-hosted OpenViking.
+If you already have a service URL and API key, skip directly to [CLI & Studio](../../getting-started/cli-and-studio.md) or [Agent Integrations](../../agents/overview.md). This guide is for teams choosing a service option or deploying and operating self-hosted OpenViking.
 
 ## Choose a Deployment Path
 
@@ -143,7 +143,7 @@ Important container defaults:
 
 - Starts OpenViking HTTP API + Web Studio (`/studio`) on `0.0.0.0:1933` and the `vikingbot` gateway.
 - Because the container binds to `0.0.0.0`, you **must** configure `server.root_api_key` (or another explicit `auth_mode`; see [Authentication](../security/authentication.md)). Dev mode refuses to bind non-loopback addresses. Override the bind address with `OPENVIKING_SERVER_HOST` if needed.
-- With API key auth enabled, VikingBot needs a valid User/Admin key in `bot.ov_server.api_key` (never use `root_api_key` for data access; see [VikingBot](../../guides/vikingbot.md)). To run OpenViking Server without VikingBot, pass `--without-bot` or `-e OPENVIKING_WITH_BOT=0`:
+- With API key auth enabled, VikingBot needs a valid User/Admin key in `bot.ov_server.api_key` (never use `root_api_key` for data access; see [VikingBot](../../agents/vikingbot.md)). To run OpenViking Server without VikingBot, pass `--without-bot` or `-e OPENVIKING_WITH_BOT=0`:
 
 ```bash
 docker run -d \
@@ -190,7 +190,7 @@ After startup:
 - API service: `http://localhost:1933`
 - Web Studio: `http://localhost:1933/studio`
 - Legacy Caddy entry point: `http://localhost:1934` (proxies to `1933`)
-- Embedded Gateway (when enabled): `http://localhost:1933/gateway/v1` (see [Gateway Operations](../../guides/gateway/operations.md))
+- Embedded Gateway (when enabled): `http://localhost:1933/gateway/v1` (see [Gateway Operations](../../agents/gateway/operations.md))
 
 ### Railway
 

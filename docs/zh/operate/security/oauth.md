@@ -61,7 +61,7 @@ MCP SDK 允许 `http://127.0.0.1` 与 `http://localhost` 免 HTTPS 联调，适�
   claude mcp add --transport http openviking https://my.ov/mcp \
     --header "Authorization: Bearer <api-key>"
   ```
-- **ChatGPT（Plus / Enterprise / Codex）：** 在开发者模式中创建自定义 App 并填入 `https://my.ov/mcp`，参见 [OpenAI 官方接入说明](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)。Codex 插件配置见[编码 Agent 集成](../../guides/agents/coding-agents.md)。
+- **ChatGPT（Plus / Enterprise / Codex）：** 在开发者模式中创建自定义 App 并填入 `https://my.ov/mcp`，参见 [OpenAI 官方接入说明](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)。Codex 插件配置见[编码 Agent 集成](../../agents/coding-agents.md)。
 - **Cursor：** 在 MCP 设置中添加 `https://my.ov/mcp`，Cursor 收到 `401` + `WWW-Authenticate: Bearer resource_metadata=...` 后会自动发起 OAuth。
 
 ## 使用 `curl` 端到端验证
@@ -154,5 +154,5 @@ curl -fsS "$OV_OAUTH_ORIGIN/mcp" \
 ## 相关文档
 
 - [加密与公网访问](encryption-and-proxy.md) — HTTPS、Caddy、nginx 与 `OPENVIKING_PUBLIC_BASE_URL`
-- [MCP 集成](../../guides/agents/mcp.md)
+- [MCP 集成](../../agents/mcp.md)
 - [MCP Authorization 规范](https://modelcontextprotocol.io/specification/2025-03-26/basic/authorization) · [RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414) · [RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728) · [RFC 7591](https://datatracker.ietf.org/doc/html/rfc7591) · [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)

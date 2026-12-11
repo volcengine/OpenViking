@@ -201,7 +201,7 @@ ov chat -m "请只使用 viking://resources/lighthouse-demo 中的资料，先�
 | --- | --- |
 | 安装后找不到 `uv`、`node` 或 `ov` | 重新打开终端，检查对应可执行目录是否已加入 `PATH`。 |
 | `ov health` 连接失败 | 运行 `ov config` 核对 URL 和 API Key；本地服务需确认 `openviking-server` 正在运行。 |
-| Bot 健康检查返回 `503` | 确认以 `--with-bot` 启动服务，并查看 [VikingBot](../guides/vikingbot.md) 日志。 |
+| Bot 健康检查返回 `503` | 确认以 `--with-bot` 启动服务，并查看 [VikingBot](../agents/vikingbot.md) 日志。 |
 | 导入失败或检索无结果 | 用 `ov task status <task_id>` 检查任务状态、模型连通性与查询目录 URI。 |
 | 模型返回 `UnsupportedModel` | 核对 `ov.conf` 中的模型名、Endpoint 与套餐，见[云服务接入指南](../operate/deployment/cloud-providers.md)。 |
 | Agent 无法调用 `ov` | 在 Agent 所处终端执行 `ov --version` 和 `ov health`，必要时在该环境单独安装配置 `ov`。 |
@@ -210,4 +210,4 @@ ov chat -m "请只使用 viking://resources/lighthouse-demo 中的资料，先�
 
 - 管理多套连接并在界面中浏览与调试：[CLI 与 Studio](cli-and-studio.md)。
 - 一键接入 Claude Code、Codex、Cursor 等编程工具：[Agent 接入引导](agent-onboarding.md)。
-- 体验多文档管理与效果评估：[资料管理](../guides/features/resources.md)。
+- 体验多文档管理与效果评估：[资料管理](../guides/resources.md)。

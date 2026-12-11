@@ -147,4 +147,4 @@ RAGFS 提供 POSIX 风格接口并支持多种底层存储：
 | [多租户与访问控制](multi-tenant-and-access.md) | 账号（Account）、用户（User）、Peer 隔离模型与层次化资源 ACL |
 | [安全与隐私](security-and-privacy.md) | 基于信封加密的静态数据加密、密钥层次与隐私自动脱敏/还原 |
 | [监控与观测](../operate/observability/monitoring.md) | Prometheus `/metrics`、遥测与队列/存储观测 |
-| [规则（Beta）](../guides/features/rules.md) 与 [VikingBot](../guides/vikingbot.md) | 编译式强约束规则与内置多渠道 Agent |
+| [规则（Beta）](../guides/rules.md) 与 [VikingBot](../agents/vikingbot.md) | 编译式强约束规则与内置多渠道 Agent |

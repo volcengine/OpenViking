@@ -4,7 +4,7 @@ description: 语义查找（find）、会话感知与上下文组装检索（sea
 
 # 检索 API
 
-提供语义向量检索、BM25 关键词检索、按 token 预算组装上下文、Item 聚合检索、正则行匹配和通配符路径匹配的 HTTP 与 SDK 契约。所有接口均遵循[标准响应格式](overview.md)。调优方法与渐进式读取流程见[检索与召回指南](../../guides/features/retrieval.md)。
+提供语义向量检索、BM25 关键词检索、按 token 预算组装上下文、Item 聚合检索、正则行匹配和通配符路径匹配的 HTTP 与 SDK 契约。所有接口均遵循[标准响应格式](overview.md)。调优方法与渐进式读取流程见[检索与召回指南](../../guides/retrieval.md)。
 
 ## 端点总览
 
@@ -350,7 +350,7 @@ curl -X POST http://localhost:1933/api/v1/search/glob \
 
 ## 相关文档
 
-- [检索与召回指南](../../guides/features/retrieval.md)
+- [检索与召回指南](../../guides/retrieval.md)
 - [提取与检索机制](../../concepts/extraction-and-retrieval.md)
 - [资源与内容 API](content.md)
 - [会话与记忆 API](memory.md)

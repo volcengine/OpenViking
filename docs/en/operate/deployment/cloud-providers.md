@@ -22,7 +22,7 @@ OpenViking integrates with cloud platforms in two ways: connecting clients direc
 
 **Connect a coding agent:**
 
-For Hermes, follow [Agent Frameworks](../../guides/agents/frameworks.md). For supported agents (Claude Code, Codex, Cursor, and others on macOS/Linux with Node.js 18+ and `curl`), run:
+For Hermes, follow [Agent Frameworks](../../agents/frameworks.md). For supported agents (Claude Code, Codex, Cursor, and others on macOS/Linux with Node.js 18+ and `curl`), run:
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash

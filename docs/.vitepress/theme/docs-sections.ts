@@ -49,39 +49,47 @@ export const sections: DocSection[] = [
     ]
   },
   {
-    id: 'guides', en: 'Guides', zh: '使用指南',
-    enNote: 'Use core capabilities, connect agents, run the gateway, and build workflows.',
-    zhNote: '使用核心能力、接入 Agent 与框架、配置网关及 VikingBot。',
-    entry: 'guides/features/resources', aliases: ['agent-integrations', 'gateway', 'build', 'context-compilation'],
+    id: 'agents', en: 'Agents', zh: 'Agent 生态',
+    enNote: 'Connect coding agents, frameworks, MCP clients, Gateway, and VikingBot.',
+    zhNote: '接入编程 Agent、框架、MCP 客户端、OpenViking 网关与 VikingBot。',
+    entry: 'agents/overview', aliases: ['agent-integrations', 'gateway'],
     groups: [
-      g('Core features', '核心能力', [
-        p('guides/features/resources'),
-        p('guides/features/retrieval'),
-        p('guides/features/memory-and-sessions'),
-        p('guides/features/skills'),
-        p('guides/features/context-compilation'),
-        p('guides/features/snapshots'),
-        p('guides/features/ovpack'),
-        p('guides/features/live-context'),
-        p('guides/features/rules'),
-        p('guides/features/prompts')
-      ]),
       g('Agent integrations', 'Agent 接入', [
-        p('guides/agents/overview'),
-        p('guides/agents/coding-agents'),
-        p('guides/agents/frameworks'),
-        p('guides/agents/mcp'),
-        p('guides/agents/log-ingestion'),
-        p('guides/agents/plugin-development')
+        p('agents/overview'),
+        p('agents/coding-agents'),
+        p('agents/frameworks'),
+        p('agents/mcp'),
+        p('agents/log-ingestion'),
+        p('agents/plugin-development')
       ]),
       g('OpenViking Gateway', 'OpenViking 网关', [
-        p('guides/gateway/overview'),
-        p('guides/gateway/connect-clients'),
-        p('guides/gateway/studio-management'),
-        p('guides/gateway/operations')
+        p('agents/gateway/overview'),
+        p('agents/gateway/connect-clients'),
+        p('agents/gateway/studio-management'),
+        p('agents/gateway/operations')
       ]),
       g('VikingBot', 'VikingBot', [
-        p('guides/vikingbot')
+        p('agents/vikingbot')
+      ])
+    ]
+  },
+  {
+    id: 'guides', en: 'Guides', zh: '使用指南',
+    enNote: 'Manage resources, retrieval, sessions, memory, skills, compilation, and snapshots.',
+    zhNote: '使用资源管理、检索、会话记忆、技能、上下文编译与版本迁移等核心能力。',
+    entry: 'guides/resources', aliases: ['build', 'context-compilation'],
+    groups: [
+      g('Core features', '核心能力', [
+        p('guides/resources'),
+        p('guides/retrieval'),
+        p('guides/memory-and-sessions'),
+        p('guides/skills'),
+        p('guides/context-compilation'),
+        p('guides/snapshots'),
+        p('guides/ovpack'),
+        p('guides/live-context'),
+        p('guides/rules'),
+        p('guides/prompts')
       ])
     ]
   },

@@ -4,7 +4,7 @@ description: HTTP API reference for managing gateway upstreams, context profiles
 
 # OpenViking Gateway Management API
 
-HTTP contract for configuring gateway upstreams, context profiles (`policies`), gateway keys, permissions, usage overview, and request logs. Endpoints live under `/gateway/admin/` on the embedded OpenViking Server port (`1933`) or standalone gateway port (`1935`), and return direct JSON payloads (not the `{status, result}` envelope). Model clients instead call `/gateway/v1/*`, `/gateway/api/v3/*`, or `/gateway/api/compatible/v1/*` (see [Connect Clients](../../guides/gateway/connect-clients.md)).
+HTTP contract for configuring gateway upstreams, context profiles (`policies`), gateway keys, permissions, usage overview, and request logs. Endpoints live under `/gateway/admin/` on the embedded OpenViking Server port (`1933`) or standalone gateway port (`1935`), and return direct JSON payloads (not the `{status, result}` envelope). Model clients instead call `/gateway/v1/*`, `/gateway/api/v3/*`, or `/gateway/api/compatible/v1/*` (see [Connect Clients](../../agents/gateway/connect-clients.md)).
 
 ## Authentication & Scope
 
@@ -1048,6 +1048,6 @@ Gateway-generated errors on `/gateway/v1/*`, `/gateway/api/v3/*`, and `/gateway/
 ## Related Documentation
 
 - [Gateway Configuration](../config/gateway.md)
-- [Gateway Overview](../../guides/gateway/overview.md)
-- [Studio Management](../../guides/gateway/studio-management.md)
-- [Gateway Operations](../../guides/gateway/operations.md)
+- [Gateway Overview](../../agents/gateway/overview.md)
+- [Studio Management](../../agents/gateway/studio-management.md)
+- [Gateway Operations](../../agents/gateway/operations.md)

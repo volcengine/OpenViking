@@ -4,7 +4,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
 
 # OpenViking 网关配置
 
-本参考涵盖嵌入模式（`ov.conf` 中的 `gateway` 段）与独立模式（`gateway.conf`）的全部网关字段、环境变量覆盖规则、上下文配置字段与上游设置。概念说明和 Studio 操作见[网关概览](../../guides/gateway/overview.md)、[Studio 网关管理](../../guides/gateway/studio-management.md)与[网关运维](../../guides/gateway/operations.md)。
+本参考涵盖嵌入模式（`ov.conf` 中的 `gateway` 段）与独立模式（`gateway.conf`）的全部网关字段、环境变量覆盖规则、上下文配置字段与上游设置。概念说明和 Studio 操作见[网关概览](../../agents/gateway/overview.md)、[Studio 网关管理](../../agents/gateway/studio-management.md)与[网关运维](../../agents/gateway/operations.md)。
 
 > **完整 JSON Schema**：独立网关见 [`gateway.conf.schema.json`](/schemas/gateway.conf.schema.json)（嵌入模式见 [`ov.conf.schema.json`](/schemas/ov.conf.schema.json) 的 `gateway` 段），均由 Pydantic 模型自动导出并受 CI 校验。请通过编辑器 `json.schemas` 关联，不要在 `gateway.conf` 内联写入 `"$schema"`。
 
@@ -30,15 +30,15 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
 | `host` | 独立 | `127.0.0.1` | IP / 主机名 | 监听地址 |
 | `port` | 独立 | `1935` | `1`–`65535` | 监听端口 |
 | `workers` | 独立 | `1` | `1`–`64` | worker 进程数 |
-| `log_path` | 独立 | 空 | 文件路径 | 将应用日志以 UTC 文本格式写入轮转文件（256 MiB，保留 4 个旧文件）以替代 stderr；需 `workers: 1`，见[网关运维](../../guides/gateway/operations.md) |
+| `log_path` | 独立 | 空 | 文件路径 | 将应用日志以 UTC 文本格式写入轮转文件（256 MiB，保留 4 个旧文件）以替代 stderr；需 `workers: 1`，见[网关运维](../../agents/gateway/operations.md) |
 | `keep_alive_seconds` | 独立 | `75` | `> 0` | 空闲 HTTP 连接保活秒数，应大于负载均衡器的后端空闲超时 |
 | `public_url` | 两者 | 空 | 不带 `/gateway` 的 HTTP(S) URL | 客户端访问的对外地址（网关自动拼接 `/gateway`）。为空时嵌入网关沿用 `server.public_base_url`；均为空时接入指引取请求来源，MCP 文件链接需改用 `mcp_file_links: "direct"` |
 | `mcp_file_links` | 两者 | `"proxy"` | `"proxy"`、`"direct"` | MCP 上传/下载链接返回方式。`"proxy"` 改写为 `public_url` + `/gateway/uploads` 或 `/gateway/downloads`（需配 `public_url`）；`"direct"` 原样透传 OpenViking 链接（需服务端 `OPENVIKING_PUBLIC_BASE_URL` 或 `server.public_base_url` 对客户端可达） |
 | `storage_path` | 两者 | `~/.openviking/gateway` | 目录路径 | 本地 SQLite 存储目录 |
 | `storage` | 两者 | 两个后端均为 `sqlite` | 见[存储后端](#storage) | 分别选择后端并共用 Redis 连接配置 |
-| `encryption` | 独立 | 未设置（明文） | 同 `ov.conf` `encryption` 段 | 加密本地保存的数据；见[服务端配置](./server.md)与[网关运维](../../guides/gateway/operations.md)。嵌入网关沿用服务端配置 |
+| `encryption` | 独立 | 未设置（明文） | 同 `ov.conf` `encryption` 段 | 加密本地保存的数据；见[服务端配置](./server.md)与[网关运维](../../agents/gateway/operations.md)。嵌入网关沿用服务端配置 |
 | `management_api` | 两者 | `true` | `true`、`false` | 注册网关管理路由；关闭时同步移除独立网关的 OpenViking 管理代理与 Studio，保留模型路由和 `/health` |
-| `management_key` | 两者 | 空 | 至少 32 字符 | 可选网关管理密钥；见[网关运维](../../guides/gateway/operations.md) |
+| `management_key` | 两者 | 空 | 至少 32 字符 | 可选网关管理密钥；见[网关运维](../../agents/gateway/operations.md) |
 | `openviking_keys` | 两者 | `false` | `true`、`false` | 允许客户端直接使用 OpenViking 用户 API Key 访问网关，沿用账号默认上下文配置和全部已启用上游 |
 | `tenancy` | 两者 | `"account"` | `"account"`、`"key"` | 按账号或按密钥隔离 OpenViking 密钥请求；`"key"` 要求 `management_api: false` |
 | `default_upstreams` | 两者 | `{}` | 稳定 ID → [上游设置](#upstream-settings) | 账号尚未存储上游时供 OpenViking 密钥使用的默认上游 |
@@ -62,7 +62,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
 | `openviking_breaker_failures` | 两者 | `0` | `>= 0` | 单账号 OpenViking 调用连续无应答达到此次数后熔断（`0` 关闭） |
 | `openviking_breaker_seconds` | 两者 | `30` | `> 0` | 触发熔断后跳过 OpenViking 调用的冷却秒数，期满发一次试探调用 |
 | `health_interval_seconds` | 两者 | `60` | `>= 1` | OpenViking 健康检查间隔秒数 |
-| `openviking_auto_commit` | 两者 | `false` | `true`、`false` | 将保存对话的提交交给 OpenViking 会话自动提交（空闲提交需服务端开启 `memory.session_auto_commit.enabled: true`）。开启时，直接使用的 OpenViking 密钥记录不存密钥。见[保存对话](../../guides/gateway/studio-management.md#save-conversations) |
+| `openviking_auto_commit` | 两者 | `false` | `true`、`false` | 将保存对话的提交交给 OpenViking 会话自动提交（空闲提交需服务端开启 `memory.session_auto_commit.enabled: true`）。开启时，直接使用的 OpenViking 密钥记录不存密钥。见[保存对话](../../agents/gateway/studio-management.md#save-conversations) |
 | `max_inflight_requests` | 两者 | `0` | `>= 0` | 单进程并发模型请求上限，超出返回 HTTP `503 gateway_overloaded`（`0` 不限） |
 | `client_rules` | 两者 | `{}`（仅内置规则） | 见[客户端规则](#client-rules) | 在内置辅助请求、噪声文本与插件检测规则上增删条目 |
 
@@ -112,7 +112,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
 - `key_prefix` 默认 `"ovgw:"`，不可包含 `{`、`}`、`*`、`?`、`[`、`]`、`\`，所有键均以 `<key_prefix>v1:` 开头；不同部署请使用不同前缀。
 - `storage.redis` 复用 OpenViking 的 `RedisCacheConfig` 字段（`mode`、`endpoints`、`username`、`password_env`、旧式 `password`、`db`、`pool_size`、`connect_timeout_ms`、`command_timeout_ms`、`default_ttl_seconds`、`tls_insecure_skip_verify` 以及 Sentinel 字段 `master_name`、`sentinel_username`、`sentinel_password_env`、`sentinel_password`）。`command_timeout_ms` 默认 `5000`（`> 0`）；`default_ttl_seconds` 不控制网关数据保留期。
 - Cluster 模式设 `mode: "cluster"`、多种子节点与 `db: 0`。TLS 使用 `rediss://`，私有 CA 通过 `SSL_CERT_FILE` 指定。
-- 请为网关准备独立 Redis 实例，启用 `volatile-lru` 驱逐与 AOF；详见[网关运维](../../guides/gateway/operations.md)。
+- 请为网关准备独立 Redis 实例，启用 `volatile-lru` 驱逐与 AOF；详见[网关运维](../../agents/gateway/operations.md)。
 
 创建最小权限 Redis ACL 用户（Cluster 必须在**每个节点**分别执行，ACL 不自动同步）：
 
@@ -143,7 +143,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | 对象 | 规则 |
 | --- | --- |
 | `openviking_url`、`public_url` | 须为 HTTP(S)，不含凭据、查询参数与 fragment |
-| 上游 `base_url` | 按[Studio 网关管理](../../guides/gateway/studio-management.md)中的上游端点规则校验 |
+| 上游 `base_url` | 按[Studio 网关管理](../../agents/gateway/studio-management.md)中的上游端点规则校验 |
 | `management_key` | 展开 `$VAR` 后不少于 32 个字符；无法解析的 `$VAR` 直接报错 |
 | `tenancy` | `"key"` 要求 `management_api: false`；`openviking_keys` 关闭时不生效 |
 | `client_rules` | 新增模式须为合法 Python 正则；新增标签以英文字母开头，仅含字母、数字、`_`、`.`、`:`、`-` |
@@ -184,7 +184,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 
 ### 密钥封存 {#profile-seal-secrets}
 
-详见[网关概览](../../guides/gateway/overview.md)。
+详见[网关概览](../../agents/gateway/overview.md)。
 
 | Studio 名称 | API 名称 | 默认值 | 含义 |
 | --- | --- | --- | --- |
@@ -248,7 +248,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 
 ## 上游设置 {#upstream-settings}
 
-在 Studio 中：**上游** → 打开上游。使用说明见[Studio 网关管理](../../guides/gateway/studio-management.md)。
+在 Studio 中：**上游** → 打开上游。使用说明见[Studio 网关管理](../../agents/gateway/studio-management.md)。
 
 ### 接口 {#upstream-endpoint}
 
@@ -310,7 +310,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 
 ## 相关文档 {#next-steps}
 
-- [网关运维](../../guides/gateway/operations.md)：独立部署、嵌入启用、Redis 内存策略与监控。
-- [Studio 网关管理](../../guides/gateway/studio-management.md)：在 Studio 中配置上游、上下文配置与网关密钥。
-- [客户端接入](../../guides/gateway/connect-clients.md)：客户端配置、OpenViking 工具与长对话管理。
+- [网关运维](../../agents/gateway/operations.md)：独立部署、嵌入启用、Redis 内存策略与监控。
+- [Studio 网关管理](../../agents/gateway/studio-management.md)：在 Studio 中配置上游、上下文配置与网关密钥。
+- [客户端接入](../../agents/gateway/connect-clients.md)：客户端配置、OpenViking 工具与长对话管理。
 - [网关管理 API](../api/gateway.md)：完整管理接口、权限规则与错误码。

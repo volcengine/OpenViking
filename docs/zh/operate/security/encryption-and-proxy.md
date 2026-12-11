@@ -230,5 +230,5 @@ TLS 由入口反代/CDN 终结，建议定期核对两项 TLS 生态演进要求
 
 - [安全与隐私概念](../../concepts/security-and-privacy.md)
 - [身份认证与租户管理](authentication.md) 与 [MCP 客户端 OAuth 2.1](oauth.md)
-- [网关运维](../../guides/gateway/operations.md)
+- [网关运维](../../agents/gateway/operations.md)
 - [备份与恢复](../storage/backup-and-restore.md)

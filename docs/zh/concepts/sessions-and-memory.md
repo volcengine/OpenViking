@@ -19,7 +19,7 @@ description: 理解 OpenViking 的会话生命周期、两阶段提交归档、�
 | `ContextPart` | 上下文引用（`uri`、`context_type`、`abstract`） | 记录本轮回答实际引用了哪些上下文 |
 | `ToolPart` | 工具调用入参与输出 | 为任务案例（case）和执行轨迹（trajectory）提供依据 |
 
-具体使用步骤与接口参数见[记忆与会话指南](../guides/features/memory-and-sessions.md)和[会话与记忆 API](../reference/api/sessions.md)。
+具体使用步骤与接口参数见[记忆与会话指南](../guides/memory-and-sessions.md)和[会话与记忆 API](../reference/api/sessions.md)。
 
 ## 两阶段提交与归档
 
@@ -153,4 +153,4 @@ viking://user/{user_id}/sessions/{session_id}/
 - [上下文模型](context-model.md) — 内置记忆类型、`soul.md` 与 L0/L1/L2 分层
 - [Viking URI](viking-uri.md) — 用户、Peer 与会话命名空间规范
 - [可靠性与恢复](reliability.md) — 路径锁、队列完成语义与崩溃恢复
-- [记忆与会话指南](../guides/features/memory-and-sessions.md) — 端到端实操流程
+- [记忆与会话指南](../guides/memory-and-sessions.md) — 端到端实操流程

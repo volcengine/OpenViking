@@ -49,7 +49,7 @@ The API key is my own, from the OpenViking console or workbench; the installer s
 
 </AgentPrompt>
 
-On Windows (Beta), the agent runs the PowerShell command in step 1, where `--install-node` lets the installer install Node.js 22+ if it is missing or older than 22. The installer configures every supported agent it detects along with the `ov` CLI (each detected agent needs its own restart). To limit installation to specific tools, pass `--harness` with a comma-separated list (for example `--harness claude,cli`; see [Coding Agents](../guides/agents/coding-agents.md#install)).
+On Windows (Beta), the agent runs the PowerShell command in step 1, where `--install-node` lets the installer install Node.js 22+ if it is missing or older than 22. The installer configures every supported agent it detects along with the `ov` CLI (each detected agent needs its own restart). To limit installation to specific tools, pass `--harness` with a comma-separated list (for example `--harness claude,cli`; see [Coding Agents](../agents/coding-agents.md#install)).
 
 > **Handling your API key**: Passing `--api-key` in a prompt places the key in the chat transcript and local agent logs. In Codex (personal edition) and Team edition, resuming the install conversation after restart also saves that transcript to your own OpenViking account (relying on server-side privacy masking during memory extraction). To avoid putting your key in chat at all, run `curl -fsSL https://openviking.ai/install | bash` directly in a terminal (on Windows, `irm https://openviking.ai/install.ps1 | iex` in PowerShell), then use the prompt in [Already Installed](#already-installed).
 
@@ -141,6 +141,6 @@ Only add optional fields (`dimension`, `api_version`, `max_concurrent`, `tempera
 
 ## Next Steps
 
-- Browse per-agent integration guides in [Agent Integrations Overview](../guides/agents/overview.md).
+- Browse per-agent integration guides in [Agent Integrations Overview](../agents/overview.md).
 - Configure production servers in [Self-Hosted Deployment](../operate/deployment/self-hosted.md) and [Server Configuration](../reference/config/server.md).
 - Manage connections and browse context visually in [CLI & Studio](cli-and-studio.md).

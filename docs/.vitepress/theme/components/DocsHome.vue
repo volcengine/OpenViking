@@ -52,8 +52,8 @@ const total = computed(() => catalog[locale.value].reduce((n, section) => n + se
 const shown = computed(() => atlas.value.reduce((n, section) => n + section.pages.length, 0))
 const paths = computed(() => [
   { label: t('RETRIEVAL', '检索'), icon: '↗', title: t('Run your first retrieval', '完成第一次检索'), description: t('Connect to a service, import a document, and find what matters.', '连接服务，导入文档，找到所需的上下文。'), href: 'getting-started/quickstart', action: t('Start building', '开始使用'), primary: true },
-  { label: 'AGENT', icon: '⌘', title: t('Connect your agent', '接入你的 Agent'), description: t('Add OpenViking context to the tools you already use.', '为正在使用的工具接入 OpenViking 上下文。'), href: 'guides/agents/overview', action: t('Explore integrations', '查看接入指南') },
-  { label: t('BUILD', '开发'), icon: '{}', title: t('Build a context-aware application', '构建上下文感知应用'), description: t('Choose a workflow for retrieval, memory, skills, or compilation.', '从检索、记忆、技能或上下文编译开始。'), href: 'guides/features/resources', action: t('Explore guides', '查看使用指南') }
+  { label: 'AGENT', icon: '⌘', title: t('Connect your agent', '接入你的 Agent'), description: t('Add OpenViking context to the tools you already use.', '为正在使用的工具接入 OpenViking 上下文。'), href: 'agents/overview', action: t('Explore integrations', '查看接入指南') },
+  { label: t('BUILD', '开发'), icon: '{}', title: t('Build a context-aware application', '构建上下文感知应用'), description: t('Choose a workflow for retrieval, memory, skills, or compilation.', '从检索、记忆、技能或上下文编译开始。'), href: 'guides/resources', action: t('Explore guides', '查看使用指南') }
 ])
 const agents = [
   ['Claude Code', 'coding-agents#claude-code'],
@@ -115,7 +115,7 @@ const agents = [
 
       <section class="integration-strip" :aria-label="t('After the quick start', '首次体验之后')">
         <div><p class="eyebrow">{{ t('YOUR NEXT STEP', '体验之后') }}</p><h2>{{ t('Try it on your own work.', '示例跑通了，换成你的任务。') }}</h2><p>{{ t('Check retrieval, cross-session memory, or a compiled output with sources you know.', '用熟悉的资料，验证检索、跨会话记忆或编译结果。') }}</p></div>
-        <div class="agent-links"><a :href="link('guides/features/retrieval')">{{ t('Evaluate OpenViking on your tasks', '用你的任务验证效果') }}<span aria-hidden="true">↗</span></a></div>
+        <div class="agent-links"><a :href="link('guides/retrieval')">{{ t('Evaluate OpenViking on your tasks', '用你的任务验证效果') }}<span aria-hidden="true">↗</span></a></div>
       </section>
 
       <section class="concept-section" aria-labelledby="concept-title">
@@ -127,7 +127,7 @@ const agents = [
         </div>
       </section>
 
-      <section class="integration-strip" :aria-label="t('Agent integrations', 'Agent 接入')"><div><p class="eyebrow">03 — {{ t('INTEGRATIONS', 'Agent 接入') }}</p><h2>{{ t('Your agent. With memory.', '你的 Agent，有了记忆。') }}</h2><a :href="link('guides/agents/overview')">{{ t('All integrations', '全部接入方式') }} ↗</a></div><div class="agent-links"><a v-for="agent in agents" :key="agent[0]" :href="link(`guides/agents/${agent[1]}`)">{{ agent[0] }}<span aria-hidden="true">↗</span></a></div></section>
+      <section class="integration-strip" :aria-label="t('Agent integrations', 'Agent 接入')"><div><p class="eyebrow">03 — {{ t('INTEGRATIONS', 'Agent 生态') }}</p><h2>{{ t('Your agent. With memory.', '你的 Agent，有了记忆。') }}</h2><a :href="link('agents/overview')">{{ t('All integrations', '全部接入方式') }} ↗</a></div><div class="agent-links"><a v-for="agent in agents" :key="agent[0]" :href="link(`agents/${agent[1]}`)">{{ agent[0] }}<span aria-hidden="true">↗</span></a></div></section>
 
       <section class="integration-strip" :aria-label="t('Deployment and operations', '部署与运维')">
         <div><p class="eyebrow">04 — {{ t('DEPLOYMENT', '部署与运维') }}</p><h2>{{ t('Plan your deployment.', '准备部署。') }}</h2><a :href="link('operate/deployment/self-hosted')">{{ t('Deployment options', '选择部署方式') }} ↗</a></div>
@@ -142,7 +142,7 @@ const agents = [
       <section id="explore" class="explore-section" aria-labelledby="explore-title">
         <div class="section-intro"><p class="eyebrow">05 — {{ t('DOCUMENTATION ATLAS', '文档地图') }}</p><h2 id="explore-title">{{ t('Find your next step.', '按任务查找文档') }}</h2><p>{{ t('Choose a task, then follow the pages in reading order.', '先选任务，再按组内顺序阅读；接口与字段集中在参考手册。') }}</p></div>
         <div class="atlas-layout">
-          <aside class="atlas-aside"><label for="doc-filter">{{ t('Find a page', '查找页面') }}</label><div class="atlas-input"><span aria-hidden="true">⌕</span><input id="doc-filter" v-model="filter" type="search" :placeholder="t('Title or filename…', '标题或文件名…')" /></div><p class="atlas-count" role="status">{{ filter ? shown : total }} {{ t('pages', '篇文档') }} <span>/ {{ locale.toUpperCase() }}</span></p><nav :aria-label="t('Documentation sections', '文档章节')"><a v-for="section in atlas" :key="section.id" :href="`#section-${section.id}`" @click="openSection(`section-${section.id}`)">{{ section[locale] }}<span>{{ section.pages.length }} {{ t('pages', '篇') }}</span></a></nav><a class="atlas-machine" :href="withBase('/llms.txt')"><span>↳ llms.txt</span><span>{{ t('For your agent', '供 Agent 读取') }} ↗</span></a></aside>
+          <aside class="atlas-aside"><label for="doc-filter">{{ t('Find a page', '查找页面') }}</label><div class="atlas-input"><span aria-hidden="true">⌕</span><input id="doc-filter" v-model="filter" type="search" :placeholder="t('Title or filename…', '标题或文件名…')" /></div><p class="atlas-count" role="status">{{ filter ? shown : total }} {{ t('pages', '篇文档') }} <span>/ {{ locale.toUpperCase() }}</span></p><nav :aria-label="t('Documentation sections', '文档章节')"><a v-for="section in atlas" :key="section.id" :href="`#section-${section.id}`" @click="openSection(`section-${section.id}`)">{{ section[locale] }}<span>{{ section.pages.length }} {{ t('pages', '篇') }}</span></a><a :href="link('about-us')">{{ t('About Us', '关于我们') }}<span>↗</span></a></nav><a class="atlas-machine" :href="withBase('/llms.txt')"><span>↳ llms.txt</span><span>{{ t('For your agent', '供 Agent 读取') }} ↗</span></a></aside>
           <div class="atlas-tree"><p v-if="!atlas.length" class="atlas-empty">{{ t('No matching pages. Try “memory”, “API”, or a filename.', '没有匹配页面。试试“记忆”“API”或文件名。') }}</p><details v-for="section in atlas" :id="`section-${section.id}`" :key="`${locale}-${section.id}-${!!filter}`" :open="!!filter || expanded.has(section.id)" @toggle="toggleSection(section.id, $event)" class="atlas-group"><summary><span v-for="alias in section.aliases" :id="`section-${alias}`" :key="alias" /><span class="folder-glyph" aria-hidden="true">⌑</span><span><strong>{{ section[locale] }}</strong><small>{{ zh ? section.zhNote : section.enNote }}</small></span><span class="section-count">{{ section.pages.length }} {{ t('pages', '篇') }}</span><span class="expand-glyph" aria-hidden="true">+</span></summary><ul><template v-for="(page, index) in section.pages" :key="page.href"><li v-if="page.group && page.group !== section.pages[index - 1]?.group" class="atlas-subgroup">{{ page.group }}</li><li><a :href="withBase(page.href)"><span class="page-branch" aria-hidden="true">↳</span><span>{{ page.title }}</span><span class="page-arrow" aria-hidden="true">↗</span></a></li></template></ul></details></div>
         </div>
       </section>

@@ -804,4 +804,4 @@ curl -X POST http://localhost:1933/api/v1/privacy-configs/seal \
 - [管理 API](admin.md)
 - [CLI 命令参考](../cli/ov.md)
 - [安全与隐私](../../concepts/security-and-privacy.md)
-- [Gateway 概览](../../guides/gateway/overview.md)
+- [Gateway 概览](../../agents/gateway/overview.md)

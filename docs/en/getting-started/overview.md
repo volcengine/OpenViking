@@ -12,11 +12,11 @@ If you are trying OpenViking for the first time, run the [Quickstart](quickstart
 
 | Goal | What OpenViking Provides | Next Guide |
 | --- | --- | --- |
-| Answer questions over project docs or code | Ingest sources, retrieve relevant sections, and inspect original files | [Resources](../guides/features/resources.md) |
-| Carry user and task background across sessions | Record sessions, extract structured memory, and recall it in new sessions | [Memory and Sessions](../guides/features/memory-and-sessions.md) |
-| Reuse a repeatable workflow | Store and retrieve Skills so agents follow consistent procedures | [Skills](../guides/features/skills.md) |
-| Enforce mandatory constraints during tasks | Compile policies into Rules and recall applicable requirements | [Rules (Beta)](../guides/features/rules.md) |
-| Distill sources into readable knowledge | Compile sources into a wiki or other Skill-defined outputs | [Context Compilation](../guides/features/context-compilation.md) |
+| Answer questions over project docs or code | Ingest sources, retrieve relevant sections, and inspect original files | [Resources](../guides/resources.md) |
+| Carry user and task background across sessions | Record sessions, extract structured memory, and recall it in new sessions | [Memory and Sessions](../guides/memory-and-sessions.md) |
+| Reuse a repeatable workflow | Store and retrieve Skills so agents follow consistent procedures | [Skills](../guides/skills.md) |
+| Enforce mandatory constraints during tasks | Compile policies into Rules and recall applicable requirements | [Rules (Beta)](../guides/rules.md) |
+| Distill sources into readable knowledge | Compile sources into a wiki or other Skill-defined outputs | [Context Compilation](../guides/context-compilation.md) |
 
 ## Context Types
 
@@ -36,9 +36,9 @@ Every item is addressed by a `viking://` URI. Read directly when you know the pa
 | Entry Point | Best For |
 | --- | --- |
 | **CLI & Studio** | Terminal operations (`ov`) and visual browsing, retrieval inspection, and task monitoring in Studio. See [CLI & Studio](cli-and-studio.md). |
-| **Existing Agent** | Adding shared context and memory to coding agents and frameworks. Capture, commit, and recall behavior varies by plugin. See [Agent Onboarding](agent-onboarding.md) and [Agent Integrations](../guides/agents/overview.md). |
+| **Existing Agent** | Adding shared context and memory to coding agents and frameworks. Capture, commit, and recall behavior varies by plugin. See [Agent Onboarding](agent-onboarding.md) and [Agent Integrations](../agents/overview.md). |
 | **VikingBot** | Built-in agent for Q&A and tool tasks; used directly in the [Quickstart](quickstart.md). |
-| **Gateway** | Proxying model requests from API-key clients to add memory and OpenViking tools without writing a plugin. See [Gateway Overview](../guides/gateway/overview.md). |
+| **Gateway** | Proxying model requests from API-key clients to add memory and OpenViking tools without writing a plugin. See [Gateway Overview](../agents/gateway/overview.md). |
 | **SDK / HTTP** | Controlling ingestion, retrieval, sessions, and administration from your own application. See [API Overview](../reference/api/overview.md). |
 
 ## Deployment Modes
@@ -72,4 +72,4 @@ For private delivery with deployment packages and official support, submit the [
 - Run your first local workflow in the [Quickstart](quickstart.md).
 - Already have an OpenViking endpoint? Configure `ov` and open Studio in [CLI & Studio](cli-and-studio.md).
 - Connect your daily coding agent in [Agent Onboarding](agent-onboarding.md).
-- Evaluate retrieval quality on your own corpus in [Retrieval Guide](../guides/features/retrieval.md).
+- Evaluate retrieval quality on your own corpus in [Retrieval Guide](../guides/retrieval.md).
