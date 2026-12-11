@@ -47,6 +47,35 @@ function frameTrace(file, runtime, logger, authorityToken) {
   };
 }
 
+// The transport every CLI driver runs in today: one child process, the
+// RuntimeProcess of runtime-process.mjs, seen by the engine only through the
+// seam in contract.mjs. It is made where the engine makes it (before the
+// driver is attached and started), and the engine assigns the two callbacks
+// before start().
+export class RuntimeProcessTransport {
+  constructor({ runtime, logger, cwd, startTimeoutMs, startStabilityMs, spawn, terminateProcessTree }) {
+    this.onStdout = () => {};
+    this.onExit = () => {};
+    this.process = new RuntimeProcess({
+      runtime, logger, cwd, startTimeoutMs, startStabilityMs, spawn, terminateProcessTree,
+      onStdout: (chunk) => this.onStdout(chunk),
+      onExit: (exit) => this.onExit(exit),
+    });
+  }
+
+  get starting() { return this.process.starting; }
+
+  get running() { return this.process.running; }
+
+  start(launch, handshake) { return this.process.start(launch, handshake); }
+
+  write(text) { this.process.write(text); }
+
+  stop() { return this.process.terminate(); }
+
+  kill(error) { this.process.kill(error); }
+}
+
 // What a turn-end callback reports for `items`.
 function outcomeOf(items, error = null) {
   return withReceiptIds(
@@ -124,6 +153,11 @@ function outcomeOf(items, error = null) {
  *
  * `host` is `_host()` below: what happens inside a turn, for the activity log and `/status`, plus
  * `settingsChanged`, `openVikingLoaded` and `fatal`.
+ *
+ * A driver never touches the process: it is given `attach({write, trace})`, `receive` and
+ * `detach`, and the engine puts those on a `RuntimeTransport` (contract.mjs). One that owns a
+ * child process (every CLI but DSH) gets `RuntimeProcessTransport`, the default; DSH, which runs
+ * each session as a lease on one shared native client, is given one over its lease.
  */
 
 // The agent runtime contract (contract.mjs) over one CLI driver: everything
@@ -148,7 +182,8 @@ function outcomeOf(items, error = null) {
 export class SessionRuntime {
   // `createDriver({ config, logger, host, timeouts })` is one of
   // drivers/<cli>.mjs. `options` is the contract's, plus the test seams:
-  // `spawn`, `terminateProcessTree` and the five timings.
+  // `spawn`, `terminateProcessTree`, `createTransport` (contract.mjs
+  // RuntimeTransport, default RuntimeProcessTransport) and the five timings.
   constructor(config, store, logger, options, createDriver) {
     this.config = config;
     this.logger = logger;
@@ -183,6 +218,14 @@ export class SessionRuntime {
     this.definition = getRuntimeDefinition(this.driver.id);
     this.runtime = this.definition.id;
     this.trace = frameTrace(config.runtimeTraceFile, this.runtime, logger, () => this.ledger.authorityToken);
+    // The transport a driver runs in: a child process of its own by default.
+    // A caller that shares one native client (DSH) passes one over a lease.
+    this.createTransport = options.createTransport ?? (() => new RuntimeProcessTransport({
+      ...this.processOptions,
+      runtime: this.runtime,
+      logger,
+      cwd: config.workspace,
+    }));
     this.capabilities = this.definition.capabilities;
     // The policy names the runtime where its shell or its turns have rules of their own.
     this.systemPrompt = assembleConversationPolicy(config, { runtime: this.runtime, logger });
@@ -356,25 +399,20 @@ export class SessionRuntime {
       systemPrompt: this.systemPrompt,
       authorityToken: this.ledger.authorityToken,
     };
-    const runtimeProcess = new RuntimeProcess({
-      ...this.processOptions,
-      runtime: this.runtime,
-      logger: this.logger,
-      cwd: this.config.workspace,
-      onStdout: (chunk) => this.driver.receive(chunk),
-      onExit: (exit) => this._processExited(exit),
-    });
-    this.process = runtimeProcess;
-    this.driver.attach({ write: (text) => runtimeProcess.write(text), trace: this.trace });
+    const transport = this.createTransport();
+    this.process = transport;
+    transport.onStdout = (chunk) => this.driver.receive(chunk);
+    transport.onExit = (exit) => this._processExited(exit);
+    this.driver.attach({ write: (text) => transport.write(text), trace: this.trace });
     let opened;
     try {
-      await runtimeProcess.start(
+      await transport.start(
         (dir) => this.driver.launch({ dir, resume, ...params }),
-        async () => { opened = await this._handshake(runtimeProcess, resume, params); },
+        async () => { opened = await this._handshake(transport, resume, params); },
       );
     } catch (error) {
       // Unless stop() has let this process go already.
-      if (this.process === runtimeProcess) {
+      if (this.process === transport) {
         this.process = null;
         this.driver.detach(new Error(`${this.runtime} connection lost`));
       }
@@ -384,19 +422,19 @@ export class SessionRuntime {
     return opened;
   }
 
-  // The protocol start of one process: who the CLI is, its session, its
+  // The protocol start of one transport: who the CLI is, its session, its
   // settings. The ledger is not touched: this start can still fail, and the
   // next one resumes what the ledger held before.
-  async _handshake(runtimeProcess, resumeId, params) {
+  async _handshake(transport, resumeId, params) {
     // A start that has failed (timed out, its child gone, stopped) goes no
-    // further: the driver serves whichever process is attached now, maybe the
+    // further: the driver serves whichever transport is attached now, maybe the
     // next start's, and this one's settings are not that one's.
     const current = (value) => {
-      if (!runtimeProcess.starting) throw new Error(`${this.runtime} start abandoned`);
+      if (!transport.starting) throw new Error(`${this.runtime} start abandoned`);
       return value;
     };
     const { version, steer } = current(await this.driver.connect());
-    let session = resumeId ? current(await this._resume(runtimeProcess, resumeId, params)) : null;
+    let session = resumeId ? current(await this._resume(transport, resumeId, params)) : null;
     const resumed = session !== null;
     // The catch-up became owed just now (the transcript is gone, or empty), so
     // nothing has fetched its context. One owed before was prepared ahead of
@@ -418,7 +456,7 @@ export class SessionRuntime {
 
   // Fallback 1. Null when the transcript is gone: a fresh session, with the
   // full catch-up, takes its place.
-  async _resume(runtimeProcess, sessionId, params) {
+  async _resume(transport, sessionId, params) {
     try {
       const session = await this.driver.resume(sessionId, params);
       // agy 1.5.3 answers the load of an unknown id with success and no
@@ -432,7 +470,7 @@ export class SessionRuntime {
       // A process that is finished says nothing about the transcript; an
       // account that is not signed in would not get a fresh session either.
       if (error.relaunch) throw Object.assign(error, { relaunch: 'fresh' });
-      if (!runtimeProcess.starting || error.kind === 'auth') throw error;
+      if (!transport.starting || error.kind === 'auth') throw error;
       this.logger.warn(`${this.runtime}_session_load_failed_fresh_start`, { error: safe(error) });
       return null;
     }
@@ -821,14 +859,14 @@ export class SessionRuntime {
     }, this.backoffMs);
   }
 
-  // The engine lets its process go: the driver's pending work is rejected and
+  // The engine lets its transport go: the driver's pending work is rejected and
   // the child's tree is terminated.
   async _dropProcess() {
-    const runtimeProcess = this.process;
-    if (!runtimeProcess) return;
+    const transport = this.process;
+    if (!transport) return;
     this.process = null;
     this.driver.detach(new Error(`${this.runtime} process replaced`));
-    await runtimeProcess.terminate();
+    await transport.stop();
   }
 
   // ---- stop ------------------------------------------------------------------
