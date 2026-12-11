@@ -18,12 +18,18 @@ from openviking.server.account_stores.models import GroupCreate, UserCreate, Use
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
+from openviking.server.api_keys.key_mgr import APIKeyManager
+from openviking.server.identity import RequestContext, Role
+from openviking.storage.ovpack import accounts
+from openviking.storage.ovpack.accounts import AccountRestore
 from openviking_cli.exceptions import (
     AlreadyExistsError,
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
+    PermissionDeniedError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 from tests.server.account_store_fakes import InMemoryAGFS
 
 
@@ -53,6 +59,12 @@ class ReadSession:
     async def scalars(self, statement):
         self.queries.append(statement)
         return self.session.scalars(statement)
+
+    async def refresh(self, instance, attribute_names):
+        self.session.refresh(instance, attribute_names)
+
+    def add_all(self, instances):
+        self.session.add_all(instances)
 
     @asynccontextmanager
     async def begin(self):
@@ -164,8 +176,8 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
         if "frozen_files" not in statement.selected_columns.keys():
             return result
         rows = [
-            (user_id, role, frozen_files, int(deleting))
-            for user_id, role, frozen_files, deleting in result.all()
+            (user_id, role, frozen_files, int(deleting), user_pk)
+            for user_id, role, frozen_files, deleting, user_pk in result.all()
         ]
         return SimpleNamespace(all=lambda: rows)
 
@@ -232,7 +244,7 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["file", "sql"])
-async def test_typed_write_batches_validate_and_roll_back(authority, backend):
+async def test_typed_write_batches_validate_and_roll_back(authority, backend, monkeypatch):
     if backend == "file":
         store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
         await store.load()
@@ -328,6 +340,46 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend):
         assert (
             len((await store.export_account_state("acme"))["users"]) == len(before["users"]) + 100
         )
+        await store.set_roles("acme", [UserRoleChange("alice", "admin")])
+        await store.set_frozen_file("acme", "u0", "settings/old.md", True)
+        manager = APIKeyManager("root", store)
+        ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.ROOT)
+        snapshot = {
+            "version": 1,
+            "account_id": "acme",
+            "groups": [{"group_id": "team", "members": ["u0"]}],
+            "users": [{"user_id": "alice", "role": "user", "frozen_files": []}]
+            + [
+                {
+                    "user_id": user,
+                    "role": "admin",
+                    "frozen_files": ["viking://user/u0/settings/new.md"] if user == "u0" else [],
+                }
+                for user in [f"u{i}" for i in range(100)] + ["z-existing"]
+            ],
+        }
+        sleep = AsyncMock()
+        monkeypatch.setattr(accounts, "asyncio", SimpleNamespace(sleep=sleep))
+        manager.add_group_members = AsyncMock(side_effect=asyncio.CancelledError)
+        with pytest.raises(asyncio.CancelledError):
+            await AccountRestore(manager, ctx, snapshot).restore()
+        assert (await store.export_account_state("acme"))["users"]["alice"]["role"] == "user"
+        sleep.assert_awaited_once_with(0.1)
+        del manager.add_group_members
+        await AccountRestore(manager, ctx, snapshot).restore()
+        state = await store.export_account_state("acme")
+        assert state["groups"]["team"] == ["u0"]
+        assert state["users"]["u0"]["role"] == "admin"
+        assert state["users"]["u0"]["frozen_files"] == ("viking://user/u0/settings/new.md",)
+        with pytest.raises(PermissionDeniedError):
+            await manager.set_frozen_file("acme", "u0", "settings/extra.md", True)
+        await AccountRestore(manager, ctx, snapshot).restore()
+        assert await store.export_account_state("acme") == state
+        for user in snapshot["users"]:
+            user["role"] = "user"
+        with pytest.raises(FailedPreconditionError, match="last active account admin"):
+            await AccountRestore(manager, ctx, snapshot).restore()
+        assert await store.export_account_state("acme") == state
     finally:
         if backend == "file":
             await store.close()
@@ -367,7 +419,7 @@ async def test_group_memberships_keyset_pagination_and_empty_groups(authority, b
     for query in authority.queries[1:]:
         assert query._limit_clause.value == batch_size
         assert query._offset_clause is None
-        assert "credential" not in str(query).lower()
+        assert not any(word in str(query).lower() for word in ("credential", "join"))
     assert await authority.store.export_account_state("missing") is None
 
 

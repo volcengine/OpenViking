@@ -19,7 +19,9 @@ from sqlalchemy import text
 from openviking.server.account_stores.models import GroupCreate, UserCreate, UserRoleChange
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.mysql_schema import Account
+from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
+from openviking.storage.ovpack.accounts import AccountRestore, capture_account_snapshot
 from openviking_cli.exceptions import (
     AlreadyExistsError,
     FailedPreconditionError,
@@ -27,6 +29,7 @@ from openviking_cli.exceptions import (
     PermissionDeniedError,
     UnauthenticatedError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.fixture
@@ -218,6 +221,13 @@ async def test_mysql_concurrent_role_changes_preserve_last_admin(mysql_accounts)
     )
     assert sum(isinstance(result, FailedPreconditionError) for result in results) == 1
     assert (await manager.list_users_page("acme"))["manager_count"] == 1
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ROOT)
+    snapshot = await capture_account_snapshot(manager, ctx)
+    for user in snapshot["users"]:
+        user["role"] = "user" if user["role"] == "admin" else "admin"
+    await AccountRestore(manager, ctx, snapshot).restore()
+    assert (await manager.list_users_page("acme"))["manager_count"] == 1
+    assert manager._store._engine.pool.checkedout() == 0
 
 
 async def test_mysql_deletion_fences_cas_and_foreign_key_cascades(mysql_accounts, mysql_params):

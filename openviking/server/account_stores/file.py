@@ -26,14 +26,17 @@ from openviking.server.account_stores.models import (
     AccountSummary,
     AccountUserState,
     DeletionRecord,
+    FrozenFileChange,
     GroupCreate,
     GroupSummary,
     UserCreate,
     UserRoleChange,
     UsersPage,
     UserSummary,
+    _FrozenFilePolicy,
     frozen_file_uri,
     update_frozen_files,
+    validate_frozen_file_changes,
     validate_frozen_files,
     validate_write_batch,
 )
@@ -1280,7 +1283,8 @@ class FileStore(AccountStore):
         replace_existing: bool = False,
         expected_api_keys: dict[str, str] | None = None,
         lease_ref: object | None = None,
-        frozen_change: tuple[str, str, bool] | None = None,
+        frozen_changes: list[FrozenFileChange] | None = None,
+        frozen_policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
         credential_change: tuple[str, str, str, bool] | None = None,
     ) -> tuple[str, ...] | None:
         """Merge targeted user mutations, or initialize a newly created account."""
@@ -1310,7 +1314,7 @@ class FileStore(AccountStore):
                     current_user.get("key", ""), expected_key
                 ):
                     raise UnauthenticatedError("API key is no longer active")
-            if updated_users is None and frozen_change is None and credential_change is None:
+            if updated_users is None and frozen_changes is None and credential_change is None:
                 account = self._accounts.get(account_id)
                 if account is None:
                     return None
@@ -1347,26 +1351,33 @@ class FileStore(AccountStore):
                 else:
                     user_info.pop("key_prefix", None)
             paths = None
-            if frozen_change is not None:
-                user_id, uri, frozen = frozen_change
+            if frozen_changes is not None:
                 accounts = (await self._read_accounts_for_update()).get("accounts", {})
                 account_info = accounts.get(account_id)
                 if account_info is None:
                     raise NotFoundError(account_id, "account")
                 if account_info.get("deletion"):
                     raise FailedPreconditionError("Account deletion is in progress")
-                target_user = users.get(user_id)
-                if target_user is None:
-                    raise NotFoundError(user_id, "user")
-                if frozen:
-                    if target_user.get("deletion"):
-                        raise FailedPreconditionError("User deletion is in progress")
-                    if target_user.get("role", "user") != Role.USER:
-                        raise PermissionDeniedError("Frozen files require a USER target")
-                paths = update_frozen_files(
-                    target_user.get("frozen_files", []), user_id, uri, frozen
-                )
-                target_user["frozen_files"] = list(paths)
+                for change in frozen_changes:
+                    user_id, frozen = change.user_id, change.frozen
+                    target_user = users.get(user_id)
+                    if target_user is None:
+                        raise NotFoundError(user_id, "user")
+                    if frozen:
+                        if target_user.get("deletion"):
+                            raise FailedPreconditionError("User deletion is in progress")
+                        if (
+                            frozen_policy is not _FrozenFilePolicy.RESTORE
+                            and target_user.get("role", "user") != Role.USER
+                        ):
+                            raise PermissionDeniedError("Frozen files require a USER target")
+                    paths = update_frozen_files(
+                        target_user.get("frozen_files", []),
+                        user_id,
+                        frozen_file_uri(user_id, change.path),
+                        frozen,
+                    )
+                    target_user["frozen_files"] = list(paths)
             await self._write_json(path, data, lease_ref=lease)
 
             account = self._accounts.get(account_id)
@@ -1598,15 +1609,34 @@ class FileStore(AccountStore):
         }
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
     ) -> tuple[str, ...]:
         self._require_writable()
-        uri = frozen_file_uri(user_id, path)
+        changes = [FrozenFileChange(user_id, path, frozen)]
+        validate_frozen_file_changes(changes)
         if error := validate_account_id(account_id):
             raise InvalidArgumentError(error)
-        paths = await self._save_users_json(account_id, frozen_change=(user_id, uri, frozen))
+        paths = await self._save_users_json(account_id, frozen_changes=changes)
         assert paths is not None
         return paths
+
+    async def set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
+    ) -> None:
+        self._require_writable()
+        validate_frozen_file_changes(changes)
+        if error := validate_account_id(account_id):
+            raise InvalidArgumentError(error)
+        if changes:
+            await self._save_users_json(account_id, frozen_changes=changes, frozen_policy=_policy)
 
     def _account_summary(self, account_id: str, info: AccountInfo) -> AccountSummary:
         """Credential-free metadata for one in-memory account (O(1))."""

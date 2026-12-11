@@ -11,6 +11,7 @@ from openviking.server.account_stores.models import (
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
+    FrozenFileChange,
     GroupCreate,
     GroupSummary,
     TrustedAuthSnapshot,
@@ -18,6 +19,7 @@ from openviking.server.account_stores.models import (
     UserRoleChange,
     UsersPage,
     UserSummary,
+    _FrozenFilePolicy,
 )
 
 
@@ -65,12 +67,31 @@ class AccountStore(ABC):
         return {}
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
     ) -> tuple[str, ...]:
         """Atomically change one path; providers without this capability reject it."""
         from openviking_cli.exceptions import FailedPreconditionError
 
         raise FailedPreconditionError("Account store does not support frozen files")
+
+    async def set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
+    ) -> None:
+        """Apply at most 100 frozen-file changes atomically."""
+        from openviking.server.account_stores.models import validate_frozen_file_changes
+        from openviking_cli.exceptions import FailedPreconditionError
+
+        validate_frozen_file_changes(changes)
+        if changes:
+            raise FailedPreconditionError("Account store does not support frozen files")
 
     @abstractmethod
     async def create_account(

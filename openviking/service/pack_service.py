@@ -83,17 +83,17 @@ class PackService:
             raise FailedPreconditionError("Account backup requires a configured account store")
         return await capture_account_snapshot(self._account_manager, ctx)
 
+    def set_viking_fs(self, viking_fs: VikingFS) -> None:
+        """Set VikingFS instance (for deferred initialization)."""
+        self._viking_fs = viking_fs
+
     @staticmethod
     async def _restore_archive(operation, *args, **kwargs):
-        """Map ZIP errors without opening or reading the archive in the service."""
+        """Map ZIP errors from manifest inspection and payload validation alike."""
         try:
             return await operation(*args, **kwargs)
         except zipfile.BadZipFile as exc:
             raise InvalidArgumentError("Invalid OVPack ZIP archive.") from exc
-
-    def set_viking_fs(self, viking_fs: VikingFS) -> None:
-        """Set VikingFS instance (for deferred initialization)."""
-        self._viking_fs = viking_fs
 
     def set_dependencies(
         self,
@@ -304,6 +304,8 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
+            account_manager=self._account_manager,
+            account_ctx=ctx,
         )
 
     async def restore_ovpack_bundle(
@@ -331,4 +333,6 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
+            account_manager=self._account_manager,
+            account_ctx=ctx,
         )
