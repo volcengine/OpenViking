@@ -1478,6 +1478,18 @@ export class Store {
         AND kind NOT IN ('message.edited', 'message.task_edited')`).all(instance, messageId);
   }
 
+  // Return the newest preceding human messages first so the worker brief can
+  // apply its budget in receive order.
+  precedingHumanMessages({ origin_instance, origin_scope, origin_seq }, limit) {
+    return this.db.prepare(`
+      SELECT * FROM connector_events
+      WHERE scope_key = ? AND connector_instance = ? AND status = 'DONE' AND seq < ?
+        AND kind IN ('message.created', 'message.edited') AND chat_id IS NOT NULL AND message_id IS NOT NULL
+        AND (sender_type IS NULL OR sender_type NOT IN ('bot', 'app'))
+      ORDER BY seq DESC LIMIT ?
+    `).all(origin_scope, origin_instance, origin_seq, limit).map(rowToInbound);
+  }
+
   // The newest accepted inbound received after seq in that scope, if any. Core
   // receive order, never provider timestamps.
   // Reactions and revisions routed inside a task do not supersede chat

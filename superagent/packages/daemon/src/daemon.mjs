@@ -406,6 +406,7 @@ export class PersonalAgentDaemon {
         this.tasks = new TaskManager({
           runtimes: this.workerSettings,
           db: this.store.db,
+          store: this.store,
           config: this.config,
           slots: this.config.workerSlots,
           reservedSlots: this.config.workerReservedSlots,

@@ -12,6 +12,10 @@ describe('workers scheduler end to end', () => {
   it('hands a request to a worker and relays its report where the request was made', async () => {
     const env = await startMockEnv({ codex: { behavior: 'workers' }, config: { scheduler: 'workers' } });
     try {
+      env.receive(textMessage({ messageId: 'om-context', text: 'Use JSON for the configuration', chatId: 'oc-a' }));
+      await env.waitForCodexInput(/message_id=om-context/);
+      env.receive(textMessage({ messageId: 'om-unrelated', text: 'Use YAML for the configuration', chatId: 'oc-b' }));
+      await env.waitForCodexInput(/message_id=om-unrelated/);
       env.receive(textMessage({ messageId: 'om-task', text: 'TASK: look into the slowness', chatId: 'oc-a' }));
       await env.waitForReply(/worker result for: TASK: look into the slowness/, 20_000);
 
@@ -20,6 +24,8 @@ describe('workers scheduler end to end', () => {
       assert.match(brief.text, /^\[task t1\] mock task\nRequested by .* in chat=oc-a \(source=lark\)\./);
       assert.match(brief.text, /message_id=om-task .*TASK: look into the slowness/);
       assert.match(brief.text, /source=lark chat_type=p2p message_id=om-task/);
+      assert.match(brief.text, /\n\| \[.*message_id=om-context .*\] Use JSON for the configuration/);
+      assert.doesNotMatch(brief.text, /om-unrelated|Use YAML/);
       assert.match(brief.text, /Request context: source=lark chat_type=p2p/);
       const reports = input.filter((entry) => /\[task report\]/.test(entry.text));
       assert.equal(reports.length, 1);
@@ -31,6 +37,7 @@ describe('workers scheduler end to end', () => {
       assert.deepEqual(db.prepare('SELECT id, status, native_session FROM tasks').all().map((row) => ({ ...row })),
         [{ id: 't1', status: 'done', native_session: 'th-worker' }]);
       assert.equal(db.prepare('SELECT structured FROM task_reports').get().structured, 1);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_inputs').get().n, 1);
       assert.deepEqual(['task.created', 'task.turn_started', 'task.turn_completed', 'task.reported']
         .map((kind) => env.activities(kind).length), [1, 1, 1, 1]);
     } finally {
