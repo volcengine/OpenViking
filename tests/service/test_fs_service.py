@@ -581,8 +581,8 @@ async def test_read_visible_strips_supported_memory_metadata_trailers(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("with_meta", [False, True])
-@pytest.mark.parametrize("acl_checked", [False, True])
-async def test_read_visible_preserves_non_memory_content(request_context, with_meta, acl_checked):
+@pytest.mark.parametrize("bypass_acl", [False, True])
+async def test_read_visible_preserves_non_memory_content(request_context, with_meta, bypass_acl):
     raw = 'visible\n<!-- MEMORY_FIELDS {"example":true} -->'
     viking_fs = VikingFS(agfs=SimpleNamespace())
     viking_fs._async_agfs = SimpleNamespace(
@@ -610,7 +610,7 @@ async def test_read_visible_preserves_non_memory_content(request_context, with_m
         offset=1,
         limit=1,
         with_meta=with_meta,
-        acl_checked=acl_checked,
+        bypass_acl=bypass_acl,
     )
     assert (result.content if with_meta else result) == '<!-- MEMORY_FIELDS {"example":true} -->'
     viking_fs._async_agfs.stat.assert_awaited_once()
@@ -623,7 +623,7 @@ async def test_read_visible_preserves_non_memory_content(request_context, with_m
             "viking://resources/example.md",
             ctx=request_context,
             with_meta=with_meta,
-            acl_checked=acl_checked,
+            bypass_acl=bypass_acl,
         )
     assert exc.value.details["reason"] == "privacy_visible_read_limit_exceeded"
     service._privacy_sanitizer.sanitize.assert_awaited_once()

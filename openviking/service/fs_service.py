@@ -1271,12 +1271,12 @@ class FSService:
         ctx: RequestContext,
         *,
         max_bytes: int | None = None,
-        authorized: bool = False,
+        bypass_acl: bool = False,
         with_meta: bool = False,
     ) -> tuple[str, str, ReadMeta | None]:
         """Resolve the URI and read stored content without Privacy restoration."""
         viking_fs = self._ensure_initialized()
-        resolved_uri = uri if authorized else await self._resolve_uri(uri, ctx)
+        resolved_uri = uri if bypass_acl else await self._resolve_uri(uri, ctx)
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
         read_options = {}
@@ -1284,8 +1284,8 @@ class FSService:
             read_options["with_meta"] = True
         if max_bytes is not None:
             read_options["max_bytes"] = max_bytes
-        if authorized:
-            read_options["acl_checked"] = True
+        if bypass_acl:
+            read_options["bypass_acl"] = True
         try:
             content = await viking_fs.read_file(resolved_uri, ctx=ctx, **read_options)
         except Exception as exc:
@@ -1360,7 +1360,7 @@ class FSService:
         *,
         with_meta: bool = False,
         user_settings: ResolvedPrivacyConfig | None = None,
-        acl_checked: bool = False,
+        bypass_acl: bool = False,
     ) -> str | ReadResult:
         """Read public content with opt-in metadata, hiding reserved memory metadata.
         Accepts a Viking URI or a 32-char hex vector record id.
@@ -1370,7 +1370,7 @@ class FSService:
         viking_fs = self._ensure_initialized()
         resolved_uri = await self._resolve_uri(uri, ctx)
         ctx = viking_fs.authorize_read(ctx, [resolved_uri])
-        if acl_checked and not viking_fs._is_accessible(resolved_uri, ctx):
+        if bypass_acl and not viking_fs._is_accessible(resolved_uri, ctx):
             raise PermissionDeniedError(f"Access denied for {resolved_uri}", resource=resolved_uri)
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
@@ -1385,7 +1385,7 @@ class FSService:
                 resolved_uri,
                 ctx,
                 max_bytes=max_bytes,
-                authorized=acl_checked,
+                bypass_acl=bypass_acl,
                 with_meta=with_meta,
             )
         except ResourceExhaustedError as exc:
@@ -1409,7 +1409,7 @@ class FSService:
         ctx: RequestContext,
         *,
         concurrency: int = 10,
-        acl_checked: bool = False,
+        bypass_acl: bool = False,
     ) -> Dict[str, str]:
         """Read public content for multiple URIs, loading privacy settings once."""
         unique_uris = [
@@ -1437,7 +1437,7 @@ class FSService:
             async with semaphore:
                 try:
                     contents[uri] = await self.read_visible(
-                        uri, ctx, user_settings=user_settings, acl_checked=acl_checked
+                        uri, ctx=ctx, user_settings=user_settings, bypass_acl=bypass_acl
                     )
                 except Exception:
                     pass

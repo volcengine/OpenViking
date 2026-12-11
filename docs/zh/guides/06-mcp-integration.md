@@ -12,6 +12,8 @@ OpenViking Server 内置 [MCP (Model Context Protocol)](https://modelcontextprot
 
 MCP 端点位于 `http://<server>:1933/mcp`，与 REST API 同进程、同端口。
 
+端点通过 Python SDK v2 支持 MCP `2026-07-28`，并兼容 `2024-11-05`、`2025-03-26`、`2025-06-18` 和 `2025-11-25`。旧客户端继续使用初始化握手；`2026-07-28` 请求无状态，不需要初始化握手。
+
 ## 客户端接入
 
 下表列出已有接入配置。连接后，用当前客户端版本确认能发现工具，并读取一项有权限的数据：
@@ -117,6 +119,12 @@ claude mcp add --transport http openviking \
 - `OPENVIKING_PUBLIC_BASE_URL` 与 `oauth` 配置项
 - Token 模型（`ovat_` / `ovrt_` / `ovac_` 前缀）与撤销
 
+
+### 向上游 MCP 传递 Peer
+
+客户端可通过请求头 `X-OpenViking-Actor-Peer: alice` 指定当前交互对象。执行已注册的 MCP 工具时，OpenViking 将请求上下文中的 Peer 作为同名 HTTP Header 发送给上游 MCP；读取实时上下文触发的工具调用也遵循此规则。注册配置中的同名 Header（不区分大小写）会被覆盖；请求未指定 Peer 时，不发送该 Header。
+
+Peer 不改变 OpenViking 的认证用户，也不会自动从会话消息推导。若上游 MCP 使用该 Header 判断权限，应由可信 Bot 后端根据实际调用者设置 Peer，并由上游认证 OpenViking 的服务身份。
 
 ## 可用的 MCP 工具
 

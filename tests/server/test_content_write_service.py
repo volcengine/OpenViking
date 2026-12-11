@@ -241,21 +241,25 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
     uri = f"{parent_uri}/journal.md"
     everyone = [{"principal": "user:*", "level": "manage"}]
 
-    # Disabled ACL does not change access, but explicit inherited ACL must survive
-    # writes and retain the fixed root grant when the account enables enforcement.
+    # Disabled ACL does not enforce or accept ACL configuration, avoiding
+    # per-record ACL materialization scrolls while enforcement is off.
     off_file = "viking://resources/created_while_disabled.md"
-    await service.fs.write(
-        off_file,
-        "before",
-        ctx=admin,
-        wait=True,
-        acl={"entries": [{"principal": "user:reader", "level": "read"}]},
-    )
-    await service.fs.write(off_file, "after", ctx=admin, wait=True)
+    with pytest.raises(PermissionDeniedError, match="ACL is disabled"):
+        await service.fs.write(
+            off_file,
+            "before",
+            ctx=admin,
+            wait=True,
+            acl={"entries": [{"principal": "user:reader", "level": "read"}]},
+        )
 
-    # Content created with ACL disabled gains default management when enabled.
+    # Content created with ACL disabled gains default management when enabled,
+    # and skips ACL materialization scrolls while enforcement is off.
+    resolve_many = AsyncMock(wraps=service.viking_fs.acl_manager.resolve_many)
+    monkeypatch.setattr(service.viking_fs.acl_manager, "resolve_many", resolve_many)
     await service.fs.mkdir(public_uri, ctx=writer)
     await service.resources.wait_processed()
+    resolve_many.assert_not_awaited()
     with pytest.raises(PermissionDeniedError):
         await service.fs.get_acl(public_uri, ctx=outsider)
     await service.runtime_config_manager.patch_account(
@@ -264,6 +268,14 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
     assert (await service.fs.get_acl("viking://resources", ctx=outsider))[
         "direct_entries"
     ] == everyone
+    await service.fs.write(
+        off_file,
+        "before",
+        ctx=admin,
+        wait=True,
+        acl={"entries": [{"principal": "user:reader", "level": "read"}]},
+    )
+    await service.fs.write(off_file, "after", ctx=admin, wait=True)
     off_acl = await service.fs.get_acl(off_file, ctx=outsider)
     assert off_acl["direct_entries"] == [{"principal": "user:reader", "level": "read"}]
     assert off_acl["inherited_entries"] == everyone
@@ -349,6 +361,10 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
     for caller in (writer, reader, outsider):
         with pytest.raises(PermissionDeniedError):
             await service.viking_fs.read_file(children[0], ctx=caller)
+    resolve_many.reset_mock()
+    root_caller = RequestContext(user=UserIdentifier(admin.account_id, "root_ops"), role=Role.ROOT)
+    assert await service.viking_fs.read_file(children[0], ctx=root_caller)
+    resolve_many.assert_not_awaited()
 
     removed_acl = await service.fs.delete_acl(import_root, ctx=admin)
     assert removed_acl["acl_mode"] == "inherit"

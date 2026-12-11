@@ -2632,14 +2632,14 @@ class _OpsMixin:
         *,
         with_meta: bool = False,
         max_bytes: Optional[int] = None,
-        acl_checked: bool = False,
+        bypass_acl: bool = False,
     ) -> str | ReadResult:
         """Read text, optionally sliced by lines, with opt-in fresh metadata.
 
         Metadata is read before the body without locking writers. Its precision
         follows the backend's modification time.
 
-        ``acl_checked`` is for trusted internal callers that already checked the
+        ``bypass_acl`` is for trusted internal callers that already checked the
         resolved URI's ACL. Namespace visibility is still enforced.
         """
         if max_bytes is not None and max_bytes < 0:
@@ -2647,7 +2647,7 @@ class _OpsMixin:
         ctx = self._ctx_or_default(ctx)
         uri = await self.resolve_uri(uri, ctx)
         ctx = self.authorize_read(ctx, [uri])
-        if acl_checked:
+        if bypass_acl:
             if not self._is_accessible(uri, ctx):
                 raise PermissionDeniedError(f"Access denied for {uri}", resource=uri)
         else:

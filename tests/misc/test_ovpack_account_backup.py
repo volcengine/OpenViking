@@ -17,8 +17,9 @@ import pytest
 import pytest_asyncio
 
 from openviking.server.account_stores.models import FrozenFileChange, UserCreate
-from openviking.server.identity import Role
+from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
+from openviking.service.pack_service import PackService
 from openviking.storage.ovpack import operations
 from openviking.storage.ovpack.accounts import (
     AccountRestore,
@@ -31,17 +32,53 @@ from openviking_cli.exceptions import (
     InvalidArgumentError,
     PermissionDeniedError,
 )
-from tests.server import ovpack_test_helpers as account_fixtures
+from openviking_cli.session.user_id import UserIdentifier
 from tests.server.account_store_fakes import InMemoryAGFS
-from tests.server.ovpack_test_helpers import (
-    account_archive,
-    context,
-    pack_service,
-    seed_registry,
-)
 
-manager = account_fixtures.manager
-registry_fs = account_fixtures.registry_fs
+
+def context(account="default", user="operator", role=Role.ADMIN):
+    return RequestContext(user=UserIdentifier(account, user), role=role)
+
+
+@pytest.fixture
+def registry_fs():
+    return SimpleNamespace(agfs=InMemoryAGFS())
+
+
+@pytest_asyncio.fixture
+async def manager(registry_fs):
+    mgr = build_api_key_manager(root_key="root-secret", viking_fs=registry_fs)
+    await mgr.load()
+    await mgr.register_user("default", "operator", Role.ADMIN)
+    yield mgr
+    await mgr.close()
+
+
+async def seed_registry(mgr):
+    await mgr.register_user("default", "userA", Role.ADMIN)
+    await mgr.register_user("default", "reader", Role.USER)
+    await mgr.create_group("default", "team")
+    await mgr.add_group_members("default", "team", ["userA", "reader"])
+    await mgr.create_group("default", "empty")
+    await mgr.set_frozen_file("default", "reader", "settings/locked.md", True)
+
+
+def pack_service(fs, mgr, backend=None):
+    service = PackService(fs, vector_store=backend)
+    service.set_account_manager(mgr)
+    return service
+
+
+async def account_archive(service, directory, bundle=False):
+    if bundle:
+        directory = directory / "bundle"
+        await service.backup_ovpack_bundle(
+            context(), backup_type="account", max_part_size=1600, output_dir=str(directory)
+        )
+        return str(directory / "manifest.json")
+    return await service.backup_ovpack(
+        str(directory / "account.ovpack"), context(), backup_type="account"
+    )
 
 
 @pytest.mark.asyncio
