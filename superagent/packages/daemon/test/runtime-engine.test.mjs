@@ -1511,3 +1511,93 @@ describe('SessionRuntime: the transport seam', () => {
     await env.runtime.stop();
   });
 });
+
+describe('SessionRuntime: the turn watchdog', () => {
+  const wait = ms => new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
+  // Bounded: a watchdog that never fires must fail the case, not hang the suite.
+  async function within(condition, ms = 2_000) {
+    const started = Date.now();
+    while (!condition()) {
+      if (Date.now() - started > ms) throw new Error('the turn watchdog did not fire');
+      await wait(2);
+    }
+  }
+
+  it('is off by default: a silent turn is left alone', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    turn.acknowledged();
+    await wait(60);
+    assert.equal(env.runtime.turnInProgress, true);
+    assert.equal(env.failed.length, 0);
+    assert.equal(env.children[0].exitCode, null);
+    turn.ended({});
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1] }]);
+    await env.runtime.stop();
+  });
+
+  it('kills a turn that produces nothing, and the failure is fallback 6\'s', async () => {
+    const env = newRuntime({ turnWatchdog: { idleMs: 20 } });
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    turn.acknowledged();
+    await within(() => env.failed.length > 0);
+    assert.match(env.failed[0].error, /agy turn watchdog: no output for 20 ms/);
+    assert.equal(logged(env, 'agy_turn_watchdog').length, 1);
+    // The process was taken down, and the exit reported the watchdog's error.
+    assert.equal(env.children[0].exitCode, 137);
+    assert.equal(env.runtime.state.connected, false);
+    assert.equal(env.runtime.turnInProgress, false);
+    await env.runtime.stop();
+  });
+
+  it('resets the idle limit on every frame from the CLI', async () => {
+    const env = newRuntime({ turnWatchdog: { idleMs: 40 } });
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    turn.acknowledged();
+    for (let i = 0; i < 6; i += 1) {
+      await wait(15);
+      env.children[0].stdout.emit('data', `${JSON.stringify({ method: 'session.event', params: { sessionId: 'ses-1', event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'still here' }] } } } } })}\n`);
+    }
+    assert.equal(env.runtime.turnInProgress, true);
+    assert.equal(env.failed.length, 0);
+    turn.ended({});
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1] }]);
+    await env.runtime.stop();
+  });
+
+  it('bounds the whole turn as well, whatever the CLI prints', async () => {
+    const env = newRuntime({ turnWatchdog: { totalMs: 25 } });
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    turn.acknowledged();
+    const chatter = setInterval(() => {
+      env.children[0].stdout.emit('data', `${JSON.stringify({ method: 'session.event', params: { sessionId: 'ses-1', event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'x' }] } } } } })}\n`);
+    }, 5);
+    await within(() => env.failed.length > 0);
+    clearInterval(chatter);
+    assert.match(env.failed[0].error, /agy turn watchdog: turn exceeded 25 ms/);
+    assert.equal(env.runtime.state.connected, false);
+    await env.runtime.stop();
+  });
+
+  it('never fires after the turn it watched has ended', async () => {
+    const env = newRuntime({ turnWatchdog: { idleMs: 20 } });
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    turn.acknowledged();
+    turn.ended({});
+    await wait(60);
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1] }]);
+    assert.equal(env.failed.length, 0);
+    assert.equal(env.children[0].exitCode, null);
+    await env.runtime.stop();
+  });
+});
