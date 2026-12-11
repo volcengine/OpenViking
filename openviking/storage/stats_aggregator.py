@@ -68,6 +68,7 @@ class StatsAggregator:
         staleness = {
             "not_accessed_7d": 0,
             "not_accessed_30d": 0,
+            "never_retrieved": 0,
             "oldest_memory_age_days": 0,
         }
 
@@ -101,13 +102,20 @@ class StatsAggregator:
                 else:
                     hotness_dist["warm"] += 1
 
-                # Staleness: use updated_at for access tracking
-                if updated_at:
-                    age_days = (now - updated_at).total_seconds() / 86400.0
-                    if age_days > 7:
-                        staleness["not_accessed_7d"] += 1
-                    if age_days > 30:
-                        staleness["not_accessed_30d"] += 1
+                # Staleness: active_count is the only access signal we store, so
+                # "never served by retrieval" is the question these counters can
+                # actually answer. updated_at is the content write time and must
+                # not stand in for an access timestamp: a record written daily but
+                # never retrieved is stale, and one retrieved daily but never
+                # edited is not.
+                if not active_count:
+                    staleness["never_retrieved"] += 1
+                    if updated_at:
+                        age_days = (now - updated_at).total_seconds() / 86400.0
+                        if age_days > 7:
+                            staleness["not_accessed_7d"] += 1
+                        if age_days > 30:
+                            staleness["not_accessed_30d"] += 1
 
                 # Track oldest memory by created_at
                 if created_at:
