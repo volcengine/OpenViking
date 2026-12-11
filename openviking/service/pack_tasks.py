@@ -238,7 +238,7 @@ class PackTasks(DequeueHandlerBase):
         try:
             if task.stage in {"writing", "files_written"}:
                 raise FailedPreconditionError(
-                    "OVPack write was interrupted; submit a fresh overwrite task to retry."
+                    "OVPack write was interrupted; submit a fresh task with restore options to retry."
                 )
             if ctx.role != Role.ROOT and self.resolve_role is not None:
                 current_role = await self.resolve_role(ctx.account_id, ctx.user.user_id)

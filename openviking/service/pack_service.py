@@ -291,6 +291,8 @@ class PackService:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+        *,
+        backup_type: str | None = None,
     ) -> str:
         """Restore a single backup .ovpack file to its original public scope roots."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
@@ -306,6 +308,7 @@ class PackService:
             on_write=on_write,
             account_manager=self._account_manager,
             account_ctx=ctx,
+            backup_type=backup_type,
         )
 
     async def restore_ovpack_bundle(
@@ -318,6 +321,7 @@ class PackService:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+        backup_type: str | None = None,
     ) -> str:
         """Restore a multi-part backup OVPack v3 bundle to its original public scope roots."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
@@ -335,4 +339,5 @@ class PackService:
             on_write=on_write,
             account_manager=self._account_manager,
             account_ctx=ctx,
+            backup_type=backup_type,
         )

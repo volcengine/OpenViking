@@ -29,8 +29,13 @@ def normalize_backup_type(value):
     return value
 
 
-def restore_type(manifest, *, on_conflict=None, vector_mode=None):
+def restore_type(manifest, *, backup_type=None, on_conflict=None, vector_mode=None):
     source = normalize_backup_type(manifest.get("type", "data"))
+    if backup_type is not None and normalize_backup_type(backup_type) != source:
+        raise InvalidArgumentError(
+            f"Requested restore type {backup_type!r} does not match manifest type {source!r}",
+            details={"requested_type": backup_type, "manifest_type": source},
+        )
     invalid_options = [
         name
         for name, value in (("on_conflict", on_conflict), ("vector_mode", vector_mode))
