@@ -90,10 +90,10 @@ def _asserted_role_from_header(request: Request, *, allow_assertion: bool) -> Op
     return _TRUSTED_ASSERTABLE_ROLES[role]
 
 
-def _group_ids_from_header(request: Request) -> tuple[str, ...]:
+def _group_ids_from_header(request: Request) -> tuple[str, ...] | None:
     raw_groups = request.headers.get(_TRUSTED_GROUPS_HEADER)
     if raw_groups is None:
-        return ()
+        return None
     group_ids: list[str] = []
     seen: set[str] = set()
     for raw_group_id in raw_groups.split(","):
@@ -204,9 +204,9 @@ class TrustedAuthPlugin(AuthPlugin):
         auto_register = self.should_auto_register_trusted_identity(request)
         snapshot = None
         # Fully asserted identities need only the context's deletion check when
-        # registration is disabled. Empty groups still require the local fallback.
+        # registration is disabled. Only absent groups require the local fallback.
         if self._api_key_manager is not None and (
-            asserted_role is None or not group_ids or auto_register
+            asserted_role is None or group_ids is None or auto_register
         ):
             snapshot = await self._api_key_manager.get_trusted_auth_snapshot(
                 effective_account_id, effective_user_id
