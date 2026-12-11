@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import os
+import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
@@ -497,14 +498,68 @@ class OpenVikingService:
         return self._agfs_client
 
     @property
-    def async_agfs(self) -> Optional[AsyncAGFSClient]:
-        """Get shared async AGFS client."""
-        return self._async_agfs
-
-    @property
     def is_initialized(self) -> bool:
         """Return whether the service has completed initialization."""
         return self._initialized
+
+    async def check_readiness(self) -> dict[str, object]:
+        """Probe AGFS, VectorDB, embedding provider, and optional Ollama readiness."""
+        checks: dict[str, object] = {}
+        config = self._config
+        initialize_default = config.enable_default_resources
+        cluster_vectors = config.storage.vectordb
+
+        try:
+            if not initialize_default:
+                # Node probe has no Account context; check the shared mount.
+                await self._async_agfs.ls("/local")
+            else:
+                await self._viking_fs.ls("viking://", ctx=None)
+            checks["agfs"] = {"status": "ok", "checks": {"filesystem": "ok"}}
+        except Exception:
+            logger.debug("AGFS readiness check failed", exc_info=True)
+            checks["agfs"] = {"status": "error", "checks": {"filesystem": "error"}}
+
+        try:
+            if cluster_vectors is None or self._vikingdb_manager is None:
+                # Business collections are resolved by Account, not by this probe.
+                checks["vectordb"] = "not_configured"
+            else:
+                healthy = await self._vikingdb_manager.health_check()
+                checks["vectordb"] = "ok" if healthy else "unhealthy"
+        except Exception:
+            logger.debug("VectorDB readiness check failed", exc_info=True)
+            checks["vectordb"] = "error"
+
+        checks["embedding"] = "ok" if self._embedding_provider is not None else "not_initialized"
+
+        embedding = config.embedding
+        vlm = config.vlm
+        if (vlm is not None and vlm.model) or any(
+            getattr(embedding, mode, None) is not None for mode in ("dense", "sparse", "hybrid")
+        ):
+            try:
+                from openviking_cli.utils.config.open_viking_config import (
+                    OpenVikingConfigSingleton,
+                )
+                from openviking_cli.utils.ollama import (
+                    check_ollama_running,
+                    detect_ollama_in_config,
+                )
+
+                ov_config = OpenVikingConfigSingleton.get_instance()
+                uses_ollama, ollama_host, ollama_port = detect_ollama_in_config(ov_config)
+                if uses_ollama:
+                    checks["ollama"] = (
+                        "ok" if check_ollama_running(ollama_host, ollama_port) else "unreachable"
+                    )
+                else:
+                    checks["ollama"] = "not_configured"
+            except Exception:
+                logger.debug("Ollama readiness check failed", exc_info=True)
+                checks["ollama"] = "error"
+
+        return checks
 
     @property
     def viking_fs(self) -> Optional[VikingFS]:
@@ -825,10 +880,21 @@ class OpenVikingService:
             runtime_config_manager=self._runtime_config_manager,
         )
         await self._watch_manager.initialize()
+        leadership_candidate = (
+            self._async_agfs.leader_candidate(
+                "watch-scheduler",
+                str(uuid.uuid4()),
+                ttl_secs=WatchRuntime.LEADER_TTL,
+                renew_interval_secs=WatchRuntime.POLL_INTERVAL,
+                retry_interval_secs=WatchRuntime.POLL_INTERVAL,
+            )
+            if self._config.enable_watch_scheduler
+            else None
+        )
         self._watch_runtime = WatchRuntime(
             self._watch_manager,
-            async_agfs=self._async_agfs,
             leader_enabled=self._config.enable_watch_scheduler,
+            leadership_candidate=leadership_candidate,
         )
 
         # Wire up sub-services
@@ -857,6 +923,7 @@ class OpenVikingService:
             watch_manager=self._watch_manager,
             resource_memory_link_service=self._resource_memory_link_service,
             runtime_config_manager=self._runtime_config_manager,
+            privacy_config_service=self._privacy_config_service,
         )
         self._external_task_service.register(self._resource_service._connector)
         self._session_service.set_dependencies(
@@ -932,7 +999,10 @@ class OpenVikingService:
             compile_store = CompileStateStore(self._agfs_client)
             self.compile_config_cleanup = compile_store.delete_config
         compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
-        self._compile_service.configure_lifecycle(compile_lifecycle)
+        self._compile_service.configure_lifecycle(
+            compile_lifecycle,
+            embedding_provider=self._embedding_provider,
+        )
         get_task_tracker().compile_history_cleanup = compile_lifecycle.delete_expired
         if compile_config.scheduler_enabled:
             self._compile_scheduler = CompileScheduler(

@@ -5,8 +5,6 @@
 import asyncio
 import hashlib
 import json
-import shutil
-import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -32,14 +30,12 @@ from openviking.server.skill_history import (
     skill_history_summary,
     skill_package_hash,
 )
-from openviking.server.skill_package_update import clear_skill_package_contents
 from openviking.server.skill_source_metadata import (
     SOURCE_METADATA_FILENAME,
     read_skill_source_metadata,
 )
 from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload_store import TempUploadStore
-from openviking.service.skill_sources import resolve_skill_source
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.telemetry import TelemetryRequest
 from openviking.utils.skill_processor import validate_skill_name
@@ -517,7 +513,7 @@ async def _read_skill_detail(
         return result
 
     if include_integrity:
-        async with await service.viking_fs.acquire_tree_lock(root_uri, ctx=ctx, check_access=True):
+        async with service.fs.lock_tree(root_uri, ctx=ctx):
             return await read_fields()
     return await read_fields()
 
@@ -751,7 +747,6 @@ async def update_skill(
     """Replace an existing agent skill with new content."""
     service = get_service()
     root_uri = await _require_skill(service, _ctx, skill_name, request.target_uri)
-    before_hash = None
 
     data = request.data
     allow_local_path_resolution = False
@@ -793,149 +788,28 @@ async def update_skill(
     source_path_hint = resolved.original_filename if resolved else None
 
     async def _update() -> Dict[str, Any]:
-        skill_root_parent = root_uri.rsplit("/", 1)[0]
-        preparation = None
-        privacy = service.privacy_configs
-        viking_fs = service.viking_fs
-        update_guard = None
-        privacy_guard = None
-        task_id = str(uuid.uuid4())
         cleanup_warnings = []
-
-        def report_cleanup_failure(location: str, exc: Exception) -> None:
-            warning = f"Skill update cleanup failed at {location}: {exc}"
-            cleanup_warnings.append(warning)
-            logger.warning(warning, exc_info=True)
-
-        async def prepare_replacement() -> None:
-            nonlocal update_guard, privacy_guard, before_hash
-            update_guard = await viking_fs.acquire_tree_lock(root_uri, ctx=_ctx)
-            # Tree acquisition may recreate a missing directory for its token.
-            # Recheck the installed definition under the lock.
-            if not await viking_fs.exists(f"{root_uri}/SKILL.md", ctx=_ctx):
-                raise NotFoundError(root_uri, "skill")
-            before_hash = await skill_package_hash(viking_fs, _ctx, root_uri)
-            if privacy is not None:
-                # Always acquire package then config, and keep both locks
-                # until this update's writes have finished.
-                privacy_guard = await viking_fs.acquire_tree_lock(
-                    privacy.get_config_root(_ctx, "skill", skill_name),
-                    ctx=_ctx,
-                    timeout_secs=30.0,
-                )
-
-        async def release_update_locks() -> None:
-            try:
-                if privacy_guard is not None:
-                    try:
-                        # Deletion inside the update preserved the locked
-                        # directory. Remove an empty config only now, after
-                        # all possible config writes have ended.
-                        if (
-                            await privacy.get_meta(_ctx, "skill", skill_name) is None
-                            and await privacy.get_current(_ctx, "skill", skill_name) is None
-                            and not await privacy.list_versions(_ctx, "skill", skill_name)
-                        ):
-                            await viking_fs.rm(
-                                privacy.get_config_root(_ctx, "skill", skill_name),
-                                recursive=True,
-                                ctx=_ctx,
-                                lease_ref=privacy_guard.lease,
-                            )
-                    except Exception as exc:
-                        # Config writes have already finished.
-                        # Retain the result (or original error), but still
-                        # release both locks and report the leftover directory.
-                        report_cleanup_failure(
-                            privacy.get_config_root(_ctx, "skill", skill_name), exc
-                        )
-                    finally:
-                        await privacy_guard.close()
-            finally:
-                if update_guard is not None:
-                    await update_guard.close()
-
         try:
-            async with resolve_skill_source(
-                data,
+            result = await service.resources.update_skill(
+                skill_name=skill_name,
+                root_uri=root_uri,
+                data=data,
+                ctx=_ctx,
+                wait=request.wait,
                 allow_local_path_resolution=allow_local_path_resolution,
+                source_path_hint=source_path_hint,
                 source_metadata=source_metadata,
                 git_source=git_source,
-            ) as targets:
-                if len(targets) > 1:
-                    targets = [
-                        (item, metadata) for item, metadata in targets if item.name == skill_name
-                    ]
-                if len(targets) != 1:
-                    raise InvalidArgumentError("Update source must identify exactly one skill")
-                skill_data, skill_source = targets[0]
-                preparation = await service.resources.skill_processor.prepare_skill_processing(
-                    skill_data,
-                    ctx=_ctx,
-                    allow_local_path_resolution=isinstance(skill_data, Path),
-                    source_path_hint=source_path_hint,
-                )
-                expected_name = _validate_skill_name(skill_name)
-                if preparation.skill_dict.get("name") != expected_name:
-                    raise InvalidArgumentError(
-                        f"Skill name mismatch: path name is '{expected_name}', content name is '{preparation.skill_dict.get('name')}'",
-                        details={
-                            "expected": expected_name,
-                            "actual": preparation.skill_dict.get("name"),
-                        },
-                    )
-                await run_to_completion(prepare_replacement)
-                # All synchronous configuration changes must finish before the
-                # package can produce background summary or embedding work.
-                preparation.skill_dict = await run_to_completion(
-                    lambda: service.resources.skill_processor.apply_skill_privacy(
-                        preparation.skill_dict,
-                        preparation.privacy,
-                        _ctx,
-                        change_reason="auto-extracted from update_skill",
-                        owner_lease_ref=(
-                            privacy_guard.lease if privacy_guard is not None else None
-                        ),
-                    )
-                )
-                await run_to_completion(
-                    lambda: clear_skill_package_contents(
-                        viking_fs, root_uri, ctx=_ctx, lease_ref=update_guard.lease
-                    )
-                )
-                result = await service.resources.add_skill(
-                    data=preparation,
-                    ctx=_ctx,
-                    wait=request.wait,
-                    allow_local_path_resolution=False,
-                    source_path_hint=source_path_hint,
-                    apply_privacy=False,
-                    privacy_change_reason="auto-extracted from update_skill",
-                    target_uri=skill_root_parent,
-                    source_metadata=skill_source,
-                    task_id=task_id,
-                    owner_lease_ref=update_guard.lease,
-                    request_id=getattr(http_request.state, "request_id", None),
-                    before_hash=before_hash,
-                )
-        except BaseException:
-            await run_to_completion(
-                lambda: service.resources.cancel_skill_processing(task_id, _ctx)
+                request_id=getattr(http_request.state, "request_id", None),
             )
-            raise
-        else:
-            result["action"] = "update"
         finally:
-            try:
-                await run_to_completion(release_update_locks)
-            finally:
-                if preparation and preparation.cleanup_path:
-                    shutil.rmtree(preparation.cleanup_path, ignore_errors=True)
-                if resolved:
-                    try:
-                        await run_to_completion(resolved.cleanup)
-                    except Exception as exc:
-                        report_cleanup_failure(resolved.local_path, exc)
+            if resolved:
+                try:
+                    await run_to_completion(resolved.cleanup)
+                except Exception as exc:
+                    warning = f"Skill update cleanup failed at {resolved.local_path}: {exc}"
+                    cleanup_warnings.append(warning)
+                    logger.warning(warning, exc_info=True)
         if cleanup_warnings:
             result.setdefault("warnings", []).extend(cleanup_warnings)
         return result

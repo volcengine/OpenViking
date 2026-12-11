@@ -11,6 +11,7 @@ import contextlib
 import inspect
 import json
 import os
+import shutil
 import signal
 import time
 from collections.abc import Awaitable, Callable
@@ -64,10 +65,13 @@ from openviking.server.local_input_guard import (
     is_remote_resource_source,
     require_remote_resource_source,
 )
+from openviking.server.skill_history import skill_package_hash
+from openviking.server.skill_package_update import clear_skill_package_contents
 from openviking.server.user_config import (
     effective_resource_add_target,
     effective_skill_add_target,
 )
+from openviking.service.skill_sources import resolve_skill_source
 from openviking.service.task_domain import (
     TaskPatch,
     collect_queue_work_errors,
@@ -94,13 +98,18 @@ from openviking.utils.media_processor import _smart_stem
 from openviking.utils.network_guard import RequestValidator, ensure_public_remote_target
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking.utils.resource_processor import ResourceProcessor
-from openviking.utils.skill_processor import SkillProcessingPreparation, SkillProcessor
+from openviking.utils.skill_processor import (
+    SkillProcessingPreparation,
+    SkillProcessor,
+    validate_skill_name,
+)
 from openviking_cli.exceptions import (
     ConflictError,
     DeadlineExceededError,
     FailedPreconditionError,
     InternalError,
     InvalidArgumentError,
+    NotFoundError,
     NotInitializedError,
     OpenVikingError,
     UnimplementedError,
@@ -246,6 +255,7 @@ class ResourceService:
         resource_memory_link_service: Optional["ResourceMemoryLinkService"] = None,
         runtime_config_manager: Optional[Any] = None,
         watch_manager: Optional["WatchManager"] = None,
+        privacy_config_service: Optional[Any] = None,
     ):
         self._vikingdb = vikingdb
         self._viking_fs = viking_fs
@@ -254,6 +264,7 @@ class ResourceService:
         self._watch_manager = watch_manager
         self._resource_memory_link_service = resource_memory_link_service
         self._runtime_config_manager = runtime_config_manager
+        self._privacy_config_service = privacy_config_service
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._connector_delegate: Optional["ConnectorDelegate"] = None
 
@@ -266,6 +277,7 @@ class ResourceService:
         resource_memory_link_service: Optional["ResourceMemoryLinkService"] = None,
         runtime_config_manager: Optional[Any] = None,
         watch_manager: Optional["WatchManager"] = None,
+        privacy_config_service: Optional[Any] = None,
     ) -> None:
         """Set dependencies (for deferred initialization)."""
         self._vikingdb = vikingdb
@@ -275,10 +287,7 @@ class ResourceService:
         self._watch_manager = watch_manager
         self._resource_memory_link_service = resource_memory_link_service
         self._runtime_config_manager = runtime_config_manager
-
-    @property
-    def skill_processor(self) -> Optional[SkillProcessor]:
-        return self._skill_processor
+        self._privacy_config_service = privacy_config_service
 
     def _get_watch_manager(self) -> Optional["WatchManager"]:
         return self._watch_manager
@@ -3018,6 +3027,165 @@ class ResourceService:
             user_id=ctx.user.user_id,
         ):
             await asyncio.sleep(0.05)
+
+    async def update_skill(
+        self,
+        *,
+        skill_name: str,
+        root_uri: str,
+        data: Any,
+        ctx: RequestContext,
+        wait: bool = False,
+        allow_local_path_resolution: bool = False,
+        source_path_hint: Optional[str] = None,
+        source_metadata: Optional[Dict[str, Any]] = None,
+        git_source: Optional[Dict[str, Any]] = None,
+        request_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Atomically replace an installed skill under package and privacy tree locks."""
+        from openviking.concurrency import run_to_completion
+
+        self._ensure_initialized()
+        viking_fs = self._viking_fs
+        privacy = self._privacy_config_service
+        skill_root_parent = root_uri.rsplit("/", 1)[0]
+        preparation = None
+        update_guard = None
+        privacy_guard = None
+        before_hash = None
+        task_id = str(uuid4())
+        cleanup_warnings: List[str] = []
+
+        def report_cleanup_failure(location: str, exc: Exception) -> None:
+            warning = f"Skill update cleanup failed at {location}: {exc}"
+            cleanup_warnings.append(warning)
+            logger.warning(warning, exc_info=True)
+
+        async def prepare_replacement() -> None:
+            nonlocal update_guard, privacy_guard, before_hash
+            update_guard = await viking_fs.acquire_tree_lock(root_uri, ctx=ctx)
+            # Tree acquisition may recreate a missing directory for its token.
+            # Recheck the installed definition under the lock.
+            if not await viking_fs.exists(f"{root_uri}/SKILL.md", ctx=ctx):
+                raise NotFoundError(root_uri, "skill")
+            before_hash = await skill_package_hash(viking_fs, ctx, root_uri)
+            if privacy is not None:
+                # Always acquire package then config, and keep both locks
+                # until this update's writes have finished.
+                privacy_guard = await viking_fs.acquire_tree_lock(
+                    privacy.get_config_root(ctx, "skill", skill_name),
+                    ctx=ctx,
+                    timeout_secs=30.0,
+                )
+
+        async def release_update_locks() -> None:
+            try:
+                if privacy_guard is not None:
+                    try:
+                        # Deletion inside the update preserved the locked
+                        # directory. Remove an empty config only now, after
+                        # all possible config writes have ended.
+                        if (
+                            await privacy.get_meta(ctx, "skill", skill_name) is None
+                            and await privacy.get_current(ctx, "skill", skill_name) is None
+                            and not await privacy.list_versions(ctx, "skill", skill_name)
+                        ):
+                            await viking_fs.rm(
+                                privacy.get_config_root(ctx, "skill", skill_name),
+                                recursive=True,
+                                ctx=ctx,
+                                lease_ref=privacy_guard.lease,
+                            )
+                    except Exception as exc:
+                        # Config writes have already finished.
+                        # Retain the result (or original error), but still
+                        # release both locks and report the leftover directory.
+                        report_cleanup_failure(
+                            privacy.get_config_root(ctx, "skill", skill_name), exc
+                        )
+                    finally:
+                        await privacy_guard.close()
+            finally:
+                if update_guard is not None:
+                    await update_guard.close()
+
+        try:
+            async with resolve_skill_source(
+                data,
+                allow_local_path_resolution=allow_local_path_resolution,
+                source_metadata=source_metadata,
+                git_source=git_source,
+            ) as targets:
+                if len(targets) > 1:
+                    targets = [
+                        (item, metadata) for item, metadata in targets if item.name == skill_name
+                    ]
+                if len(targets) != 1:
+                    raise InvalidArgumentError("Update source must identify exactly one skill")
+                skill_data, skill_source = targets[0]
+                preparation = await self._skill_processor.prepare_skill_processing(
+                    skill_data,
+                    ctx=ctx,
+                    allow_local_path_resolution=isinstance(skill_data, Path),
+                    source_path_hint=source_path_hint,
+                )
+                expected_name = validate_skill_name(skill_name)
+                if preparation.skill_dict.get("name") != expected_name:
+                    raise InvalidArgumentError(
+                        f"Skill name mismatch: path name is '{expected_name}', content name is '{preparation.skill_dict.get('name')}'",
+                        details={
+                            "expected": expected_name,
+                            "actual": preparation.skill_dict.get("name"),
+                        },
+                    )
+                await run_to_completion(prepare_replacement)
+                # All synchronous configuration changes must finish before the
+                # package can produce background summary or embedding work.
+                preparation.skill_dict = await run_to_completion(
+                    lambda: self._skill_processor.apply_skill_privacy(
+                        preparation.skill_dict,
+                        preparation.privacy,
+                        ctx,
+                        change_reason="auto-extracted from update_skill",
+                        owner_lease_ref=(
+                            privacy_guard.lease if privacy_guard is not None else None
+                        ),
+                    )
+                )
+                await run_to_completion(
+                    lambda: clear_skill_package_contents(
+                        viking_fs, root_uri, ctx=ctx, lease_ref=update_guard.lease
+                    )
+                )
+                result = await self.add_skill(
+                    data=preparation,
+                    ctx=ctx,
+                    wait=wait,
+                    allow_local_path_resolution=False,
+                    source_path_hint=source_path_hint,
+                    apply_privacy=False,
+                    privacy_change_reason="auto-extracted from update_skill",
+                    target_uri=skill_root_parent,
+                    source_metadata=skill_source,
+                    task_id=task_id,
+                    owner_lease_ref=update_guard.lease,
+                    request_id=request_id,
+                    before_hash=before_hash,
+                )
+        except BaseException:
+            await run_to_completion(lambda: self.cancel_skill_processing(task_id, ctx))
+            raise
+        else:
+            result["action"] = "update"
+        finally:
+            try:
+                await run_to_completion(release_update_locks)
+            finally:
+                if preparation and preparation.cleanup_path:
+                    shutil.rmtree(preparation.cleanup_path, ignore_errors=True)
+        if cleanup_warnings:
+            result.setdefault("warnings", []).extend(cleanup_warnings)
+        return result
 
     async def build_index(
         self, resource_uris: List[str], ctx: RequestContext, **kwargs

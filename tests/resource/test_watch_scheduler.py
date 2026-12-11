@@ -59,11 +59,18 @@ async def make_runtime(watch_vfs, watch_tracker, service):
             resource_service=service,
         )
         await manager.initialize()
-        runtime = WatchRuntime(
-            manager,
-            async_agfs=watch_vfs._async_agfs,
-            **{"leader_enabled": False, **kwargs},
-        )
+        options = {"leader_enabled": False, **kwargs}
+        if options["leader_enabled"] and options.get("leadership_candidate") is None:
+            poll = options.get("poll_interval", WatchRuntime.POLL_INTERVAL)
+            ttl = options.get("leader_ttl", WatchRuntime.LEADER_TTL)
+            options["leadership_candidate"] = watch_vfs._async_agfs.leader_candidate(
+                "watch-scheduler",
+                "test-watch-scheduler",
+                ttl_secs=ttl,
+                renew_interval_secs=poll,
+                retry_interval_secs=poll,
+            )
+        runtime = WatchRuntime(manager, **options)
         await runtime.start()
         created.append(runtime)
         return runtime

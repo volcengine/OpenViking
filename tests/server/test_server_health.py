@@ -227,10 +227,8 @@ async def test_readiness_tracks_startup_and_filesystem_health(
     monkeypatch, enable_default_resources, explicit_cluster_resources, roles
 ):
     agfs_ls = AsyncMock(return_value=[])
-    filesystem = SimpleNamespace(
-        ls=AsyncMock(return_value=[]),
-        vector_store=SimpleNamespace(health_check=AsyncMock(return_value=True)),
-    )
+    filesystem = SimpleNamespace(ls=AsyncMock(return_value=[]))
+    vector_store = SimpleNamespace(health_check=AsyncMock(return_value=True))
     values = {"enable_default_resources": enable_default_resources}
     if explicit_cluster_resources:
         values["storage"] = {"vectordb": {"backend": "local"}}
@@ -238,12 +236,14 @@ async def test_readiness_tracks_startup_and_filesystem_health(
     service = SimpleNamespace(
         is_initialized=False,
         _config=config,
-        async_agfs=SimpleNamespace(ls=agfs_ls),
-        embedding_provider=object(),
+        _viking_fs=filesystem,
+        _async_agfs=SimpleNamespace(ls=agfs_ls),
+        _vikingdb_manager=vector_store,
+        _embedding_provider=object(),
     )
+    service.check_readiness = OpenVikingService.check_readiness.__get__(service)
     monkeypatch.setattr(OpenVikingConfigSingleton, "_instance", config)
     monkeypatch.setattr("openviking.server.dependencies._service", service)
-    monkeypatch.setattr("openviking.server.routers.system.get_viking_fs", lambda: filesystem)
     monkeypatch.setattr(
         "openviking_cli.utils.ollama.detect_ollama_in_config",
         lambda config: (False, None, None),
