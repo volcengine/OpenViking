@@ -114,7 +114,7 @@ test('bind validates the spec, refuses duplicates, and must precede the session'
   assert.equal(normalizeBindSpec(h.spec('worker', { cwd: 'rel' })).cwd, path.resolve('rel'));
 });
 
-test('an unbound root session is refused, so creation rolls back', async t => {
+test('an unbound root session is refused and never runs (0.3.0 keeps the id registered)', async t => {
   const h = await harness(t);
   await assert.rejects(
     h.dispatch('agent/created', { agent: makeAgent({ id: 'root' }).agent, source: 'startup' }),

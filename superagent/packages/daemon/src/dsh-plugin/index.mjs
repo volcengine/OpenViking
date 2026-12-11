@@ -227,7 +227,9 @@ export async function apply(ctx) {
     const rec = binds.get(agent.id);
     if (!rec) {
       if (header.origin !== 'subagent') {
-        // Refusing here rolls the creation back (SPEC §5.7.6).
+        // Refusing here aborts the creation: the session never runs. On 0.3.0
+        // the id stays registered (unusable); the invariant is "refused", not
+        // "removed" (SPEC §5.7.6, R7-G2 finding 4).
         throw new Error(`OVSA: refusing to create unbound root session ${agent.id}`);
       }
       const parent = binds.get(header.parentSession);
