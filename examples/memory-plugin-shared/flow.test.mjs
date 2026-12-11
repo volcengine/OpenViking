@@ -909,3 +909,46 @@ test("aborting an event awaiting its first batch ACK prevents the remaining batc
     }, { as });
   }
 });
+
+
+test("lazy-session recall never creates a session before capture", async (t) => {
+  let exists = false;
+  const lazy = { ...host, facts: { sessionOnCapture: true } };
+  await withFlow(t, {
+    [`GET ${SESSION}`]: () => exists ? { session_id: "ft-s1" } : 404,
+    [`POST ${SESSION}/messages/batch`]: () => { exists = true; return {}; },
+  }, async ({ run, say, seen, calls }) => {
+    await run("start");
+    assert.equal(calls(`GET ${SESSION}`).length, 0);
+    await run("prompt", { prompt: "recall before any captured message" });
+    const before = seen.filter(({ call }) => call === "POST /api/v1/search/search");
+    assert.ok(before.length > 0);
+    assert.ok(before.every(({ body }) => !body.session_id));
+    await run("end");
+    assert.equal(calls(`${SESSION}/commit`).length, 0);
+    assert.equal(calls(`${SESSION}/messages/batch`).length, 0);
+
+    say("user", "first captured message");
+    await run("stop");
+    seen.length = 0;
+    await run("prompt", { prompt: "recall after the first captured message" });
+    const after = seen.filter(({ call }) => call === "POST /api/v1/search/search");
+    assert.ok(after.length > 0);
+    assert.ok(after.every(({ body }) => body.session_id === "ft-s1"));
+  }, { as: lazy });
+});
+
+test("lazy-session recall retries transient read-only session lookups", async (t) => {
+  let status = 503;
+  const lazy = { ...host, facts: { sessionOnCapture: true } };
+  await withFlow(t, { [`GET ${SESSION}`]: () => status === 503 ? 503 : { session_id: "ft-s1" } }, async ({ run, seen }) => {
+    await run("prompt", { prompt: "query while session metadata is unavailable" });
+    assert.ok(seen.filter(({ call }) => call === "POST /api/v1/search/search").every(({ body }) => !body.session_id));
+    status = 200;
+    seen.length = 0;
+    await run("prompt", { prompt: "query after session metadata recovers" });
+    const recall = seen.filter(({ call }) => call === "POST /api/v1/search/search");
+    assert.ok(recall.length > 0);
+    assert.ok(recall.every(({ body }) => body.session_id === "ft-s1"));
+  }, { as: lazy });
+});

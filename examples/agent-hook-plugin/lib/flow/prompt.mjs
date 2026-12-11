@@ -4,6 +4,7 @@
  */
 
 import {
+  getAgentSession,
   readHookState,
   recallDetailsForPrompt,
   stableHash,
@@ -61,8 +62,13 @@ export async function promptSubmit(ctx) {
     };
     const recall = async () => {
       if (state.promptHash === promptHash && state.recallBlock) return state.recallBlock;
+      // Context recall can persist a dedup ledger. Hosts that open sessions
+      // lazily must not let this read create an otherwise empty session.
+      const sessionId = !host.facts?.sessionOnCapture
+        || await getAgentSession(ctx.fetchJSON, ctx.sessionId)
+        ? ctx.sessionId : "";
       const details = await recallDetailsForPrompt(ctx.fetchJSON, ctx.cfg, prompt, ctx.cwd, ctx.log, {
-        sessionId: ctx.sessionId,
+        sessionId,
         peer: ctx.peer,
         strictPeerScope: counterpart || host.facts?.strictPeerScope,
         runCompressor: await host.compress?.(ctx.cfg, ctx.log, ctx),
