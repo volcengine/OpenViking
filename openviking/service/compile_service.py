@@ -4,8 +4,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+import math
 import re
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -498,11 +500,19 @@ class CompileService:
         self._local_endpoint: _CompileEndpoint | None = None
         self._memory_runner: MemoryCompileRunner | None = None
         self._lifecycle: CompileLifecycle | None = None
+        self._embedding_provider: Any = None
         self._scheduler: Any = None
 
-    def configure_lifecycle(self, lifecycle: CompileLifecycle) -> None:
+    def configure_lifecycle(
+        self,
+        lifecycle: CompileLifecycle,
+        *,
+        embedding_provider: Any = None,
+    ) -> None:
         """Install persistent configurations and recoverable full/incremental execution."""
         self._lifecycle = lifecycle
+        if embedding_provider is not None:
+            self._embedding_provider = embedding_provider
 
     @property
     def lifecycle(self) -> CompileLifecycle | None:
@@ -1535,6 +1545,46 @@ class CompileService:
             error_code=error_code,
             error_message=error_message,
         )
+
+    async def embed_texts(
+        self,
+        target_uri: str,
+        texts: list[str],
+        *,
+        expected_model: str | None = None,
+        ctx: RequestContext,
+    ) -> dict[str, Any]:
+        """Embed task-local routing candidates without indexing or retaining their content."""
+        from openviking.models.embedder.base import embed_compat
+        from openviking.observability.reporting.token_sources import (
+            bind_dashboard_token_source_type,
+        )
+
+        target = validate_request_viking_uri(resolve_path_variables(target_uri), ctx)
+        classification = classify_uri(target)
+        if classification.context_type != "resource" and not classification.is_skill_namespace:
+            raise InvalidArgumentError(
+                "Compile embeddings require a resource or Skill namespace target"
+            )
+        await self._fs.stat(target, ctx=ctx)
+        embedder = self._embedding_provider.bind(ctx.account_id)
+        # The account's effective embedding settings identify task-local cached vectors.
+        model = (await self._embedding_provider.get_status(ctx.account_id)).fingerprint
+        if expected_model and expected_model != model:
+            raise InvalidArgumentError("Compile embedding model changed during the task")
+        # Small chunks also bound providers whose embed_async implementation has no limiter.
+        vectors = []
+        for start in range(0, len(texts), 4):
+            with bind_dashboard_token_source_type("compile"):
+                batch = await asyncio.gather(
+                    *(embed_compat(embedder, text) for text in texts[start : start + 4])
+                )
+            for result in batch:
+                vector = result.dense_vector
+                if not vector or len(vector) > 8192 or not all(math.isfinite(x) for x in vector):
+                    raise InvalidArgumentError("Compile requires finite dense embedding vectors")
+                vectors.append(vector)
+        return {"model": model, "vectors": vectors}
 
 
 __all__ = [

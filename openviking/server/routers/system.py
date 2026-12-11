@@ -10,12 +10,10 @@ from pydantic import BaseModel, Field
 
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
-from openviking.pyagfs import AsyncAGFSClient
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import AuthMode, RequestContext
 from openviking.server.models import Response
-from openviking.storage.viking_fs import get_viking_fs
 from openviking_cli.exceptions import UnauthenticatedError
 from openviking_cli.utils import get_logger
 
@@ -35,17 +33,6 @@ def _is_ready_check_ok(value) -> bool:
             return True
         return all(_is_ready_check_ok(item) for item in nested.values())
     return value in ("ok", "not_configured", "not_supported")
-
-
-async def _probe_agfs_readiness() -> dict[str, object]:
-    """Return structured AGFS filesystem readiness."""
-    viking_fs = get_viking_fs()
-    checks: dict[str, object] = {}
-
-    await viking_fs.ls("viking://", ctx=None)
-    checks["filesystem"] = "ok"
-
-    return {"status": "ok", "checks": checks}
 
 
 @router.get("/health", tags=["system"])
@@ -106,7 +93,7 @@ async def readiness_check(request: Request):
     # If service is still initializing, return 503 immediately
     try:
         service = get_service()
-        if not service._initialized:
+        if not service.is_initialized:
             return JSONResponse(
                 status_code=503,
                 content={"status": "not_ready", "reason": "initializing"},
@@ -118,83 +105,15 @@ async def readiness_check(request: Request):
             content={"status": "not_ready", "reason": "initializing"},
         )
 
-    checks = {}
-    config = getattr(service, "_config", None)
-    initialize_default = getattr(config, "enable_default_resources", True)
-    cluster_vectors = getattr(getattr(config, "storage", None), "vectordb", None)
+    checks = await service.check_readiness()
 
-    # 1. AGFS: probe filesystem access
-    try:
-        if not initialize_default:
-            # This node probe has no Account context; check the shared mount.
-            await AsyncAGFSClient(get_viking_fs().agfs).ls("/local")
-            checks["agfs"] = {"status": "ok", "checks": {"filesystem": "ok"}}
-        else:
-            checks["agfs"] = await _probe_agfs_readiness()
-    except Exception:
-        logger.debug("AGFS readiness check failed", exc_info=True)
-        checks["agfs"] = {"status": "error", "checks": {"filesystem": "error"}}
-
-    # 2. VectorDB: health_check()
-    try:
-        if cluster_vectors is None:
-            # Business collections are resolved by Account, not by this probe.
-            checks["vectordb"] = "not_configured"
-        else:
-            viking_fs = get_viking_fs()
-            storage = viking_fs._get_vector_store()
-            if storage:
-                healthy = await storage.health_check()
-                checks["vectordb"] = "ok" if healthy else "unhealthy"
-            else:
-                checks["vectordb"] = "not_configured"
-    except Exception:
-        logger.debug("VectorDB readiness check failed", exc_info=True)
-        checks["vectordb"] = "error"
-
-    # 3. APIKeyManager: check if loaded
+    # APIKeyManager lives on the HTTP app state rather than OpenVikingService.
     try:
         manager = getattr(request.app.state, "api_key_manager", None)
-        if manager is not None:
-            checks["api_key_manager"] = "ok"
-        else:
-            checks["api_key_manager"] = "not_configured"
+        checks["api_key_manager"] = "ok" if manager is not None else "not_configured"
     except Exception:
         logger.debug("API key manager readiness check failed", exc_info=True)
         checks["api_key_manager"] = "error"
-
-    # 4. Embedding: the provider is initialized by the service startup path.
-    # There is no Account context on an unauthenticated readiness probe, so do
-    # not create or probe a Cluster-scoped embedder here.
-    try:
-        embedding_provider = getattr(service, "embedding_provider", None)
-        checks["embedding"] = "ok" if embedding_provider is not None else "not_initialized"
-    except Exception:
-        logger.debug("Embedding readiness check failed", exc_info=True)
-        checks["embedding"] = "error"
-
-    # Probe explicitly configured Cluster models regardless of default-resource policy.
-    embedding = getattr(config, "embedding", None)
-    vlm = getattr(config, "vlm", None)
-    if (vlm is not None and vlm.model) or any(
-        getattr(embedding, mode, None) is not None for mode in ("dense", "sparse", "hybrid")
-    ):
-        try:
-            from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
-            from openviking_cli.utils.ollama import check_ollama_running, detect_ollama_in_config
-
-            ov_config = OpenVikingConfigSingleton.get_instance()
-            uses_ollama, ollama_host, ollama_port = detect_ollama_in_config(ov_config)
-            if uses_ollama:
-                if check_ollama_running(ollama_host, ollama_port):
-                    checks["ollama"] = "ok"
-                else:
-                    checks["ollama"] = "unreachable"
-            else:
-                checks["ollama"] = "not_configured"
-        except Exception:
-            logger.debug("Ollama readiness check failed", exc_info=True)
-            checks["ollama"] = "error"
 
     all_ok = all(_is_ready_check_ok(v) for v in checks.values())
     status_code = 200 if all_ok else 503
@@ -218,7 +137,7 @@ async def system_status(
     return Response(
         status="ok",
         result={
-            "initialized": service._initialized,
+            "initialized": service.is_initialized,
             "user": ctx.user.user_id,
         },
     )

@@ -2,16 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Compile task and routing embedding APIs."""
 
-import asyncio
-import math
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Path, Query, status
 from fastapi import Response as FastAPIResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from openviking.core.path_variables import resolve_path_variables
-from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
@@ -22,7 +18,6 @@ from openviking.service.compile_service import (
     CompileRequest,
 )
 from openviking.service.compile_targets import CompileName
-from openviking_cli.exceptions import InvalidArgumentError
 
 router = APIRouter(prefix="/api/v1", tags=["compile"])
 
@@ -197,33 +192,10 @@ async def compile_embeddings(
     The configured embedder supplies provider concurrency/rate controls. Only model
     identity and vectors cross the Bot/Server boundary; credentials never do.
     """
-    from openviking.core.namespace import classify_uri
-    from openviking.models.embedder.base import embed_compat
-    from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
-
-    target = validate_request_viking_uri(resolve_path_variables(request.target_uri), _ctx)
-    classification = classify_uri(target)
-    if classification.context_type != "resource" and not classification.is_skill_namespace:
-        raise InvalidArgumentError(
-            "Compile embeddings require a resource or Skill namespace target"
-        )
-    fs = get_service().viking_fs
-    await fs.stat(target, ctx=_ctx)
-    embedder = fs._get_embedder(_ctx)
-    # The account's effective embedding settings identify task-local cached vectors.
-    model = (await get_service().embedding_provider.get_status(_ctx.account_id)).fingerprint
-    if request.expected_model and request.expected_model != model:
-        raise InvalidArgumentError("Compile embedding model changed during the task")
-    # Small chunks also bound providers whose embed_async implementation has no limiter.
-    vectors = []
-    for start in range(0, len(request.texts), 4):
-        with bind_dashboard_token_source_type("compile"):
-            batch = await asyncio.gather(
-                *(embed_compat(embedder, text) for text in request.texts[start : start + 4])
-            )
-        for result in batch:
-            vector = result.dense_vector
-            if not vector or len(vector) > 8192 or not all(math.isfinite(x) for x in vector):
-                raise InvalidArgumentError("Compile requires finite dense embedding vectors")
-            vectors.append(vector)
-    return Response(status="ok", result={"model": model, "vectors": vectors}).model_dump()
+    result = await get_service().compile.embed_texts(
+        request.target_uri,
+        request.texts,
+        expected_model=request.expected_model,
+        ctx=_ctx,
+    )
+    return Response(status="ok", result=result).model_dump()

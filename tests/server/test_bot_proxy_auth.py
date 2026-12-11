@@ -33,7 +33,7 @@ from tests.utils.mock_agfs import MockLocalAGFS
 
 
 async def test_create_bot_proxy_client_disables_env_proxy():
-    async with bot_router_module._create_bot_proxy_client() as client:
+    async with bot_router_module.create_bot_proxy_client() as client:
         assert isinstance(client, httpx.AsyncClient)
         assert client._trust_env is False
 
@@ -69,7 +69,7 @@ async def test_feedback_proxy_forwards_request(monkeypatch):
     monkeypatch.setattr(bot_router_module, "BOT_API_URL", "http://127.0.0.1:18790")
     monkeypatch.setattr(bot_router_module, "BOT_API_KEY", "")
     bot_router_module.set_bot_api_key("gateway-secret")
-    monkeypatch.setattr(bot_router_module, "_create_bot_proxy_client", lambda: FakeClient())
+    monkeypatch.setattr(bot_router_module, "create_bot_proxy_client", lambda: FakeClient())
 
     app = FastAPI()
     app.state.config = SimpleNamespace(get_effective_auth_mode=lambda: AuthMode.DEV)
@@ -125,7 +125,7 @@ async def test_interrupt_proxy_forwards_session_interrupt(monkeypatch):
 
     monkeypatch.setattr(bot_router_module, "BOT_API_URL", "http://127.0.0.1:18790")
     monkeypatch.setattr(bot_router_module, "BOT_API_KEY", "gateway-secret")
-    monkeypatch.setattr(bot_router_module, "_create_bot_proxy_client", lambda: FakeClient())
+    monkeypatch.setattr(bot_router_module, "create_bot_proxy_client", lambda: FakeClient())
 
     app = FastAPI()
     app.state.config = SimpleNamespace(get_effective_auth_mode=lambda: AuthMode.DEV)
@@ -172,7 +172,7 @@ async def test_steer_proxy_forwards_message_body(monkeypatch):
 
     monkeypatch.setattr(bot_router_module, "BOT_API_URL", "http://127.0.0.1:18790")
     monkeypatch.setattr(bot_router_module, "BOT_API_KEY", "gateway-secret")
-    monkeypatch.setattr(bot_router_module, "_create_bot_proxy_client", lambda: FakeClient())
+    monkeypatch.setattr(bot_router_module, "create_bot_proxy_client", lambda: FakeClient())
 
     app = FastAPI()
     app.state.config = ServerConfig(
@@ -235,7 +235,7 @@ async def test_chat_proxy_attaches_authenticated_openviking_connection(monkeypat
 
     monkeypatch.setattr(bot_router_module, "BOT_API_URL", "http://127.0.0.1:18790")
     monkeypatch.setattr(bot_router_module, "BOT_API_KEY", "gateway-secret")
-    monkeypatch.setattr(bot_router_module, "_create_bot_proxy_client", lambda: FakeClient())
+    monkeypatch.setattr(bot_router_module, "create_bot_proxy_client", lambda: FakeClient())
 
     app = FastAPI()
     app.state.config = ServerConfig(
@@ -813,7 +813,7 @@ async def test_chat_proxy_strips_client_openviking_connection_in_dev_mode(monkey
 
     monkeypatch.setattr(bot_router_module, "BOT_API_URL", "http://127.0.0.1:18790")
     monkeypatch.setattr(bot_router_module, "BOT_API_KEY", "")
-    monkeypatch.setattr(bot_router_module, "_create_bot_proxy_client", lambda: FakeClient())
+    monkeypatch.setattr(bot_router_module, "create_bot_proxy_client", lambda: FakeClient())
 
     app = FastAPI()
     app.state.config = SimpleNamespace(get_effective_auth_mode=lambda: AuthMode.DEV)
@@ -874,7 +874,7 @@ async def test_chat_stream_proxy_preserves_sse_event_boundaries(monkeypatch):
             return FakeResponse()
 
     monkeypatch.setattr(bot_router_module, "BOT_API_URL", "http://127.0.0.1:18790")
-    monkeypatch.setattr(bot_router_module, "_create_bot_proxy_client", lambda: FakeClient())
+    monkeypatch.setattr(bot_router_module, "create_bot_proxy_client", lambda: FakeClient())
 
     app = FastAPI()
     app.state.config = SimpleNamespace(get_effective_auth_mode=lambda: AuthMode.DEV)

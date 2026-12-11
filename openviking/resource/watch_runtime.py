@@ -3,7 +3,6 @@
 """Leader-polled Watch triggers and observation of existing resource Tasks."""
 
 import asyncio
-import uuid
 from functools import partial
 from typing import Any, Optional
 
@@ -51,18 +50,7 @@ class WatchRuntime:
         self._dispatcher = OwnerLoopDispatcher()
         self._leadership_candidate = leadership_candidate
         if leader_enabled and leadership_candidate is None:
-            viking_fs = watch_manager._viking_fs
-            if viking_fs is None:
-                raise ValueError(
-                    "Watch leader election requires VikingFS or a leadership candidate"
-                )
-            self._leadership_candidate = viking_fs._async_agfs.leader_candidate(
-                "watch-scheduler",
-                str(uuid.uuid4()),
-                ttl_secs=leader_ttl,
-                renew_interval_secs=poll_interval,
-                retry_interval_secs=poll_interval,
-            )
+            raise ValueError("Watch leader election requires a leadership candidate")
         self._running = False
         self._is_leader = False
         self._loop_task: Optional[asyncio.Task] = None

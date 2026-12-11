@@ -43,6 +43,7 @@ from openviking.storage.acl import (
     normalize_acl_principal,
 )
 from openviking.storage.internal_names import is_storage_internal_name
+from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -710,6 +711,35 @@ class _AccessMixin:
         if not isinstance(ref, str) or not ref:
             raise ValueError("lease_ref must contain a non-empty lease_ref")
         return {"account_id": self._ctx_or_default(ctx).account_id, "lease_ref": ref}
+
+    async def acquire_tree_lock(
+        self,
+        uri: str,
+        ctx: Optional[RequestContext] = None,
+        *,
+        timeout_secs: float = 0.0,
+        check_access: bool = False,
+        action: AclAction = AclAction.READ,
+    ) -> PathLockGuard:
+        """Acquire a cancellation-safe tree lock on ``uri``."""
+        real_ctx = self._ctx_or_default(ctx)
+        if check_access:
+            await self._ensure_access(uri, real_ctx, action=action)
+        path = self._uri_to_path(uri, ctx=real_ctx)
+        fs_ctx = {"account_id": real_ctx.account_id}
+        guard = PathLockGuard(self._async_agfs)
+        try:
+            await guard.acquire(
+                lambda: self._async_agfs.pathlock_acquire_tree(
+                    path,
+                    timeout_secs=timeout_secs,
+                    fs_ctx=fs_ctx,
+                )
+            )
+        except BaseException:
+            await guard.close()
+            raise
+        return guard
 
     # ========== Tree Traversal (Refactored) ==========
 

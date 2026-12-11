@@ -14,7 +14,18 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Literal, Optional, Sequence
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Dict,
+    List,
+    Literal,
+    Optional,
+    Sequence,
+)
 
 from openviking.core.context import ContextLevel
 from openviking.core.item_search import (
@@ -230,6 +241,26 @@ class FSService:
         if not self._viking_fs:
             raise NotInitializedError("VikingFS")
         return self._viking_fs
+
+    @asynccontextmanager
+    async def lock_tree(
+        self,
+        uri: str,
+        ctx: RequestContext,
+        *,
+        action: AclAction = AclAction.READ,
+        timeout_secs: float = 0.0,
+    ) -> AsyncIterator[None]:
+        """Hold a cancellation-safe authorized tree lock on ``uri``."""
+        viking_fs = self._ensure_initialized()
+        async with await viking_fs.acquire_tree_lock(
+            uri,
+            ctx=ctx,
+            timeout_secs=timeout_secs,
+            check_access=True,
+            action=action,
+        ):
+            yield
 
     async def _resolve_uri(self, uri_or_id: str, ctx: RequestContext) -> str:
         """If ``uri_or_id`` is a 32-char hex vector record id, resolve it to the

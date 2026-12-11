@@ -1176,7 +1176,7 @@ class _OpsMixin:
                     fs_ctx=worker_fs_ctx,
                 )
             else:
-                await self._async_agfs._copy_file(
+                await self._async_agfs.copy_file(
                     entry.source_path,
                     entry.target_path,
                     fs_ctx=worker_fs_ctx,
