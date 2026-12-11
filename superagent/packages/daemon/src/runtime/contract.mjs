@@ -97,6 +97,9 @@ export const RUNTIME_METHODS = Object.freeze([
   // the CLI was seen to take. False while the turn is being cancelled. The action service uses it
   // to accept a decision only for input the model is answering now.
   'hasTurnInput',
+  // (seq) -> boolean, synchronous. The runtime still holds this input in its
+  // queue or is waiting for the CLI to accept its prompt or steer.
+  'hasPendingInput',
 ]);
 
 // The constructor callbacks. Every input a submit() accepted ends in exactly

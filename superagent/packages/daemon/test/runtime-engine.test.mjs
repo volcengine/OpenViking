@@ -727,8 +727,7 @@ describe('[contract] SessionRuntime: input during a live turn', () => {
   it('a failed steer does not release unread inbox inputs while the original turn is still live', async (t) => {
     const failed = [];
     const env = newRuntime({
-      onTurnFailed(info) { failed.push(info); inbox.turnEnded(); },
-      onTurnSucceeded() { inbox.turnEnded(); },
+      onTurnFailed(info) { failed.push(info); },
     });
     const db = new DatabaseSync(':memory:');
     const inbox = new MessageInbox({
@@ -736,7 +735,6 @@ describe('[contract] SessionRuntime: input during a live turn', () => {
       runtime: {
         snapshot: () => ({ work: { turnInProgress: env.runtime.turnInProgress } }),
         submit: (...args) => env.runtime.submit(...args),
-        hasTurnInput: seq => env.runtime.hasTurnInput(seq),
       },
     });
     t.after(async () => { inbox.stop(); await env.runtime.stop(); db.close(); });
@@ -746,7 +744,7 @@ describe('[contract] SessionRuntime: input during a live turn', () => {
     inbox.add({ seq: 2, text: 'queued correction', scopeKey: 'thread-1' });
     assert.equal(inbox.check().delivered, 1);
     await env.script.next('steer');
-    assert.equal(inbox.awaitingRuntimeInput('thread-1'), true);
+    assert.equal(env.runtime.hasPendingInput(2), true);
 
     t.mock.method(env.store, 'cognitionJournalSeqForInbound', seq => {
       if (seq === 3) throw new Error('journal unavailable');
@@ -755,12 +753,14 @@ describe('[contract] SessionRuntime: input during a live turn', () => {
     env.runtime.submit([{ seq: 3, text: 'an independent input' }]);
     assert.deepEqual(failed.map(info => info.inboundSeqs), [[3]]);
     assert.equal(env.runtime.hasTurnInput(1), true);
-    assert.equal(inbox.awaitingRuntimeInput('thread-1'), true);
+    assert.equal(env.runtime.hasPendingInput(2), true);
 
     turn.ended({});
-    await env.script.next('prompt');
+    const requeued = await env.script.next('prompt');
+    assert.equal(env.runtime.hasPendingInput(2), true);
+    requeued.turn.acknowledged();
     assert.equal(env.runtime.hasTurnInput(2), true);
-    assert.equal(inbox.awaitingRuntimeInput('thread-1'), false);
+    assert.equal(env.runtime.hasPendingInput(2), false);
   });
 
   it('steers into the live turn; the steer\'s inputs end with it once the CLI has taken it', async () => {

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ActionService } from '../src/actions/service.mjs';
+import { Harness } from '../src/harness.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { formatInboundLine } from '../src/runtime-input.mjs';
 import { Store } from '../src/store.mjs';
@@ -45,7 +46,7 @@ for (const activeInput of ['queue-next-turn', 'steer']) {
       // The runtime accepts the real inbox's submission before the model sees
       // it. A queued turn cannot steer; a steer may be consumed in parts.
       const taken = new Set([a.seq]);
-      service.hasTurnInput = seq => taken.has(seq);
+      service.hasPendingInput = seq => submissions.some(items => items.some(item => item.seq === seq)) && !taken.has(seq);
       let turnInProgress = true;
       const runtime = {
         snapshot: () => ({ work: { turnInProgress } }),
@@ -54,7 +55,6 @@ for (const activeInput of ['queue-next-turn', 'steer']) {
           submissions.push(items);
           return { accepted: true };
         },
-        hasTurnInput: seq => taken.has(seq),
       };
       const inbox = new MessageInbox({ db: store.db, runtime, capabilities: () => ({ agentTools: 'core', activeInput }) });
       service.attachInbox(inbox);
@@ -126,7 +126,6 @@ test('a reply interrupted during preparation quotes the new target before reserv
   const old = receive('original', 'Confirm the old schedule.');
   let newer;
   beforeFreshnessCheck(service, () => { newer = receive('late', 'Use the new schedule.'); });
-  service.hasTurnInput = seq => seq === newer?.seq;
   await assert.rejects(call('reply_message', {
     decision_id: old.eventId, message_id: old.messageId, markdown: 'Original draft.',
   }), error => {
@@ -153,19 +152,69 @@ test('a thread reply can quote an earlier message while settling just the reques
   assert.deepEqual([original, request, ack].map(row => store.decisionOutcome(row.seq)), [null, 'delivered', null]);
 });
 
+for (const tool of ['send_message', 'reply_message']) {
+  test(`${tool} quotes prior inputs after native session replacement resets its watermark`, async t => {
+    const { store, receive, call, connectors, outboxCount } = setup(t);
+    const original = receive('original', 'Confirm the old schedule.');
+    const update = receive('update', 'Confirm the new schedule here.');
+    const acknowledgment = receive('ack', 'Noted.');
+    const { epoch, runtime, authorityToken } = store.getCognitionState();
+    const owner = { epoch, runtime, authorityToken, policyHash: 'fixture' };
+    const acceptedThroughSeq = store.cognitionJournalSeqForInbound(acknowledgment.seq, epoch);
+    assert.ok(acceptedThroughSeq > 0);
+    assert.ok(store.publishOwnedSession({ ...owner, sessionId: 'before-reconnect', acceptedThroughSeq }));
+    const destination = tool === 'send_message' ? { chat_id: chatId } : { message_id: original.messageId };
+    const draft = { ...destination, decision_id: original.eventId, markdown: 'Original draft.' };
+    async function assertReview() {
+      await assert.rejects(call(tool, draft), error => {
+        assert.equal(error.code, 'stale_decision');
+        assert.match(error.message, /\breview_id=[\w-]+/);
+        assert.ok(error.detail.includes(`message_id=${update.messageId} event=${update.eventId}`));
+        return true;
+      });
+    }
+    await assertReview();
+    assert.ok(store.publishOwnedSession({ ...owner, sessionId: 'after-reconnect' }));
+    assert.equal(store.getGlobalSession().syncedThroughSeq, 0);
+    await assertReview();
+    assert.deepEqual(connectors.calls, []);
+    assert.equal(outboxCount(), 0);
+  });
+}
 
-test('a newer message still being prepared by ingress cannot supply sending IDs', async t => {
-  const { service, receive, call, connectors } = setup(t);
+test('a newer message in ingress or the group burst cannot supply sending IDs', async t => {
+  const { service, store, receive, call, connectors } = setup(t);
   const old = receive('original', 'Confirm the old schedule.');
-  const newer = receive('in_ingress', 'Use the new schedule.');
+  const prepared = Promise.withResolvers();
+  const delivered = [];
+  const harness = new Harness({
+    config: { maxEventBytes: 100_000, maxEventAgeMs: 60_000 }, store, logger, recordActivity() {},
+    runtime: {
+      snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }),
+      submit(items) { delivered.push(...items); return { accepted: true }; },
+    },
+    roster: { warm: () => prepared.promise },
+  });
+  t.after(() => harness.stop());
+  service.hasPendingInput = (seq, scope) => harness.hasPendingInput(seq, scope);
+  const event = chatEvent({ chatId, threadId, chatType: 'group', eventId: 'event-in-ingress', messageId: 'om_in_ingress', content: 'Use the new schedule.' });
+  harness.handleConnectorEvent(event.envelope);
+  const newer = store.inboundBySeq(old.seq + 1);
+  assert.equal(newer.eventId, event.eventId);
   const draft = { decision_id: old.eventId, message_id: old.messageId, markdown: 'Original draft.' };
-  await assert.rejects(call('reply_message', draft), error => {
+  const waitForInput = () => assert.rejects(call('reply_message', draft), error => {
     assert.equal(error.code, 'stale_decision');
     assert.match(error.message, /Wait for the newer input/);
     assert.equal(error.detail, undefined);
     return true;
   });
-  service.hasTurnInput = seq => seq === newer.seq;
+  await waitForInput();
+  prepared.resolve();
+  await harness.ingressBarrier;
+  assert.deepEqual(delivered, []);
+  await waitForInput();
+  harness.flushBufferedIngress();
+  assert.deepEqual(delivered.map(item => item.seq), [newer.seq]);
   await assert.rejects(call('reply_message', draft), error => {
     assert.equal(error.code, 'stale_decision');
     assert.ok(error.detail.includes(`message_id=${newer.messageId} event=${newer.eventId}`));

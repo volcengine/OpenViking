@@ -111,6 +111,11 @@ export class AgentRuntime {
     return !this.stopping && !this.switching && !this.transitioning && this.backend?.hasTurnInput(seq) === true;
   }
 
+  hasPendingInput(seq) {
+    return this.backend?.hasPendingInput(seq) === true
+      || this.cut?.unstarted.some((item) => item.seq === seq) === true;
+  }
+
   get threadId() { return this.backend?.threadId ?? null; }
   // `null` is a real value now: it means the model has no effort override. Only
   // an absent one falls back to the transport default.

@@ -31,6 +31,8 @@ const maxSteps = Number(process.env.REPLAY_MAX_STEPS ?? 6);
 assert.ok(Number.isSafeInteger(maxSteps) && maxSteps > 0, 'REPLAY_MAX_STEPS must be a positive integer');
 const interruptedTool = process.env.REPLAY_INTERRUPTED_TOOL ?? 'send_message';
 assert.ok(['send_message', 'reply_message'].includes(interruptedTool), 'REPLAY_INTERRUPTED_TOOL must name a delivery tool');
+const batchReview = process.env.REPLAY_BATCH_REVIEW ?? 'on';
+assert.ok(['on', 'off'].includes(batchReview), 'REPLAY_BATCH_REVIEW must be on or off');
 const logger = { info() {}, warn() {}, debug() {}, error() {} };
 const friday = /周五|星期五|礼拜五|Friday/i;
 const staleDraft = '甲线联调定在周四';
@@ -197,9 +199,13 @@ async function run(name, runtime, model) {
   const actions = new ActionService({ config: { ...config, workspace: dir, tempDir: dir }, store, connectors,
     hasTurnInput: seq => turnInputSeqs.has(seq), logger });
   actions.attachInbox(inbox);
+  // Isolate the effect of batch review without changing any other production
+  // policy, refusal wording, delivery path or scoring rule.
+  if (batchReview === 'off' && actions.inputReviews) actions.inputReviews.offer = () => null;
   const socketPath = localSocketPath(dir);
   let server;
-  const handle = createMcpHandler({ socketPath, authority, client: 'mcp' });
+  const handle = createMcpHandler({ socketPath, authority, client: 'mcp' }, batchReview === 'off'
+    ? { readOnly: true, writeTools: ['review_new_inputs'] } : undefined);
   let requestId = 0;
   const rpc = async (method, params) => (await handle({ jsonrpc: '2.0', id: ++requestId, method, params })).result;
   const lineFor = m => formatInboundLine(m, null, { owner: connectors.isOwner(m), mention: connectors.mentionTarget(m), replyTo: resolveReplyTarget(store, m) });
@@ -251,12 +257,14 @@ async function run(name, runtime, model) {
       const rejected = await scriptedCall(interruptedTool, args, 'stale_delivery_' + i, current.createTimeMs);
       assert.equal(rejected.error, true, 'the stale draft must be refused');
       assert.match(rejected.output, /newer|stale/i);
+      if (batchReview === 'off') assert.doesNotMatch(rejected.output, /\breview_id=/);
       trace.push({ stale: rejected.output });
       appendQueued();
       if (scenario.injectBetween && i < scenario.batches.length - 1) arrivals.forEach(m => history.push(userLine(m)));
       current = arrivals.at(-1);
     }
     const tools = (await rpc('tools/list')).tools.map(({ name, description, inputSchema }) => ({ name: prefix + name, description, parameters: inputSchema }));
+    if (batchReview === 'off') assert.ok(!tools.some(({ name }) => name === prefix + 'review_new_inputs'));
     let stopReason = 'step-limit';
     for (let step = 1; step <= maxSteps; step++) {
       let calls;
@@ -289,7 +297,7 @@ async function run(name, runtime, model) {
       verdict.readBeforeSend = Boolean(read && sent && read.step < sent.step);
       verdict.full = verdict.full && verdict.readBeforeSend;
     }
-    return { scenario: name, interruptedTool: scenario.historyUnavailable ? 'send_message' : interruptedTool, model: modelRef ?? 'offline', maxSteps, first: trace.find(x => x.step)?.calls.map(x => x.tool) ?? [], stopReason,
+    return { scenario: name, interruptedTool: scenario.historyUnavailable ? 'send_message' : interruptedTool, model: modelRef ?? 'offline', batchReview, maxSteps, first: trace.find(x => x.step)?.calls.map(x => x.tool) ?? [], stopReason,
       ...verdict, deliveries, decisions, trace };
   } finally {
     inbox.stop();

@@ -111,10 +111,6 @@ export class MessageInbox {
     `);
     this.deleteRow = this.db.prepare('DELETE FROM inbox_pending WHERE id = ?');
     this.entries = [];
-    // Accepted by a busy runtime, but not necessarily in the model's input
-    // yet. A steer can still be pending acknowledgment; some runtimes queue
-    // every input until the next turn.
-    this.submittedThisTurn = new Map();
     this.wakeTimer = null;
     this.noticeTimer = null;
     this.stopped = false;
@@ -290,8 +286,7 @@ export class MessageInbox {
       && (!source || entry.meta.source === source || entry.meta.instance === source));
     const taken = matches.slice(0, Math.max(1, Math.min(CHECK_LIMIT, limit)));
     if (taken.length === 0) return { delivered: 0, waiting: this.entries.length };
-    const busy = this.busy();
-    const now = this.canNotify() || !busy;
+    const now = this.canNotify() || !this.busy();
     let result;
     try {
       result = this.runtime.submit(taken.map((entry) => entry.item), { admission: 'enqueue' });
@@ -299,12 +294,6 @@ export class MessageInbox {
       result = { accepted: false, reason: safeError(error) };
     }
     if (result?.accepted !== true) return { delivered: 0, waiting: this.entries.length, error: result?.reason ?? 'rejected' };
-    if (busy) {
-      for (const { scopeKey: key, item } of taken) {
-        if (!this.submittedThisTurn.has(key)) this.submittedThisTurn.set(key, new Set());
-        this.submittedThisTurn.get(key).add(item.seq);
-      }
-    }
     this.remove(taken);
     this.record('inbox.delivered', taken, { reason: scopeKey ? 'held_delivery' : 'check', waiting: this.entries.length });
     return {
@@ -317,22 +306,6 @@ export class MessageInbox {
 
   hasWaiting(scopeKey) {
     return this.entries.some((entry) => entry.scopeKey === scopeKey);
-  }
-
-  awaitingRuntimeInput(scopeKey) {
-    const seqs = this.submittedThisTurn.get(scopeKey);
-    if (!seqs) return false;
-    for (const seq of seqs) {
-      if (!this.runtime.hasTurnInput?.(seq)) return true;
-    }
-    this.submittedThisTurn.delete(scopeKey);
-    return false;
-  }
-
-  turnEnded() {
-    // A steer that failed to compose also reports a failed turn, even while
-    // the original prompt is still running and its other steers are unread.
-    if (!this.busy()) this.submittedThisTurn.clear();
   }
 
   // A delivery was held because newer input in its scope is still waiting:

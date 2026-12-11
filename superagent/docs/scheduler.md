@@ -68,10 +68,12 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   releases that scope's waiting inputs to the runtime. A runtime that queues
   input for its next turn shows them then. The refusal provides no IDs for
   waiting messages. A `stay_silent` on a superseded input follows the same path.
-- **Interrupted Lark thread replies.** Once the runtime has taken the inputs,
-  a stale send or reply in the same thread can quote each newer replyable
-  message with its own message and event IDs. The Router can use the newest
-  event for freshness and choose which message, if any, to reply to.
+- **Interrupted Lark thread replies.** While a newer input is in ingress, the
+  inbox, or the runtime queue, the refusal asks the Router to wait for it. When
+  no newer input is still in flight, a stale send or reply can quote each newer
+  replyable message with its own message and event IDs, including after the
+  runtime starts a new session. The Router can use the newest event for
+  freshness and choose which message, if any, to reply to.
   When at least two newer messages and the original input are all visible and
   fit in the refusal as replyable text, the daemon can offer `review_new_inputs`.
   The Router classifies each row and can send one thread reply, selecting the

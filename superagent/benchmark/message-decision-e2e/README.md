@@ -142,6 +142,9 @@ reasoning and up to 3,500 tokens per response. Override the step budget with
 
 When a refusal contains `review_id=`, the model can call `review_new_inputs`.
 The scorer uses the final outbox and decision ledger for either recovery path.
+To measure the effect of batch review, run the same revision and fixtures again
+with `REPLAY_BATCH_REVIEW=off`. This hides the tool and suppresses its review ID
+while preserving the per-message hints and ordinary delivery tools.
 
 | Scenario | Behavior to check |
 | --- | --- |

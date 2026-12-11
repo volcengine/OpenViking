@@ -211,6 +211,7 @@ export class ActionService {
     listen = null,
     clock = () => Date.now(),
     hasTurnInput = () => false,
+    hasPendingInput = () => false,
     onTimersChanged = () => {},
     onPreferencesChanged = () => {},
     onNoProgress = null,
@@ -220,7 +221,7 @@ export class ActionService {
     logger,
   }) {
     Object.assign(this, {
-      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
+      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, clock, hasTurnInput, hasPendingInput, onTimersChanged, onPreferencesChanged,
       onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
     this.inputReviews = new InputReviews();
@@ -692,7 +693,6 @@ export class ActionService {
 
   // Turn end: the next turn starts with no repeats counted.
   resetLoopGuard() {
-    this.inbox?.turnEnded?.();
     this.noProgressCounts.clear();
     this.loopBroken = false;
     this.routerToolBudget.reset();
@@ -922,7 +922,6 @@ export class ActionService {
     caller.covers = input.covers === undefined ? null : this.resolveCovers(input, row);
     if (row.source === 'lark' && row.chat_type === 'group' && row.thread_id && caller.trace.connector === row.connector_instance
       && ['send_message', 'reply_message'].includes(caller.trace.tool)) {
-      caller.checkInputDelivery = true;
       caller.quoteReplyTargets = (caller.trace.tool === 'send_message' && input.chat_id === row.chat_id)
         || (caller.trace.tool === 'reply_message' && replyTarget?.conv_key === row.conv_key);
     }
@@ -1132,23 +1131,14 @@ export class ActionService {
     if (this.inbox?.hasWaiting(scopeKey)) {
       return { text: 'Newer input is still waiting in your inbox. Wait for it before deciding what to do.' };
     }
-    if (this.inbox?.awaitingRuntimeInput?.(scopeKey)) {
-      const when = this.inbox.canNotify() ? 'Wait for the incoming messages' : 'End this turn to receive them';
-      return { text: `The runtime is still holding newer input. ${when} and read it before deciding what to do.` };
-    }
     const { rows, total } = this.store.newerAccepted(scopeKey, seq, QUOTE_INPUTS);
     if (rows.length === 0) return { text: 'Decide on an input from there.' };
-    let wasDelivered;
-    if (caller.checkInputDelivery) {
-      // Ingress can still be preparing a line before it shows up in the inbox.
-      // The current turn or the session's accepted journal can confirm delivery.
-      const { epoch, syncedThroughSeq } = this.store.getGlobalSession();
-      wasDelivered = ({ seq: inboundSeq }) => {
-        if (this.hasTurnInput(inboundSeq)) return true;
-        const journalSeq = this.store.cognitionJournalSeqForInbound(inboundSeq, epoch);
-        return journalSeq > 0 && journalSeq <= syncedThroughSeq;
-      };
-      if (!rows.every(wasDelivered)) return { text: 'Wait for the newer input before deciding what to do.' };
+    // A session's journal cursor resets on reconnect or runtime change. Only
+    // a live pending input can arrive later; recover older rows via the quote.
+    if (rows.some((row) => this.hasPendingInput(row.seq, scopeKey))) {
+      const when = this.inbox?.usable() && !this.inbox.canNotify()
+        ? 'End this turn to receive the newer input' : 'Wait for the newer input';
+      return { text: `${when} and read it before deciding what to do.` };
     }
     const replyable = event => event?.source === 'lark' && event.chatType === 'group'
       && ['message.created', 'message.edited'].includes(event.kind) && Boolean(event.messageId)
@@ -1160,7 +1150,7 @@ export class ActionService {
       && rows.length >= 2 && rows.length === total) {
       const original = this.store.inboundBySeq(seq);
       const batch = [original, ...rows];
-      if (original && wasDelivered(original)
+      if (original && !this.hasPendingInput(seq, scopeKey)
         && batch.every(row => replyable(row) && !row.attachments?.length && row.threadId
           && row.scopeKey === scopeKey && row.connectorInstance === original.connectorInstance)
         && new Set(batch.map(row => row.messageId)).size === batch.length) {
