@@ -335,7 +335,7 @@ export class ConnectorProcess {
       // lookup. Core must not remove snapshots while this worker uses them.
       const count = new Set(input.content.card_images.map((image) => image.digest)).size;
       timeoutMs = (Math.min(count, 32) + 2) * timeoutMs + 1000;
-    } else if (this.type === 'lark' && input.content?.header_icon) {
+    } else if (this.type === 'lark' && (input.content?.header_icon || input.header_icon)) {
       // A first header icon upload runs before the send.
       timeoutMs = 2 * timeoutMs + 1000;
     } else if (this.type === 'lark' && input.content?.type === 'file' && isLarkVideo(input.content.path)) {
@@ -539,11 +539,22 @@ export class ConnectorManager {
     return Boolean(owner && event.senderId && owner.id === event.senderId);
   }
 
+  // The bot identity a Connector reported at check; without it the Core
+  // cannot tell an @mention of the bot.
+  self(id) {
+    return this.connectors.get(id)?.self ?? null;
+  }
+
   // Whom an event's @mentions call, against the bot identity its Connector
   // reported at check (see mentionTarget).
   mentionTarget(event) {
-    const self = this.connectors.get(event?.connectorInstance ?? event?.source)?.self;
-    return mentionTarget(event?.mentions, self?.id);
+    return mentionTarget(event?.mentions, this.self(event?.connectorInstance ?? event?.source)?.id);
+  }
+
+  // Whether an event @mentions the owner its Connector reported at check.
+  mentionsOwner(event) {
+    const owner = this.owner(event?.connectorInstance ?? event?.source);
+    return Boolean(owner && event.mentions?.some((mention) => mention?.id === owner.id));
   }
 
   get subscriptionRunning() {
@@ -569,6 +580,8 @@ export class ConnectorManager {
         running: state === 'running',
         capabilities: connector.manifest?.capabilities ?? [],
         version: connector.manifest?.version ?? null,
+        // Which bot account this Connector runs as, so the console can tell them apart.
+        account: connector.self?.id ?? null,
         ...(state === 'restarting' ? {
           failures: connector.failures,
           error: connector.lastError,
@@ -598,8 +611,8 @@ export class ConnectorManager {
     return this.invoke('lark', 'chat.get', { chat_id: chatId }, 15_000);
   }
 
-  updateCard(messageId, card) {
-    return this.invoke('lark', 'card.update', { message_id: messageId, card });
+  updateCard(messageId, card, headerIcon = null) {
+    return this.invoke('lark', 'card.update', { message_id: messageId, card, ...(headerIcon ? { header_icon: headerIcon } : {}) });
   }
 
   joinMeeting(input) { return this.invoke('lark', 'meeting.join', input); }

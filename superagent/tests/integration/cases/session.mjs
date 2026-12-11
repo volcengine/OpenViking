@@ -155,7 +155,7 @@ export default [
       const switched = await t.command(`/model ${alt}`);
       try {
         // A further line may follow (traex: the target model takes no effort setting).
-        t.equal(switched.split('\n')[0], `已切到 ${alt}（下一轮生效，上下文保留）`, 'the switch is accepted for the next turn');
+        t.equal(switched.split('\n')[0], `已切到 ${alt}（从你下次发消息起生效，上下文保留）`, 'the switch is accepted for the next turn');
         const mark = t.activities().at(-1)?.id ?? 0;
         const reply = await recall(t, 'S3');
         const [next] = startedAfter(t, mark);
@@ -191,7 +191,7 @@ export default [
         await t.idle();
         // Without the reminder turns that show an undecided line again.
         const heldTurns = t.activities({ kind: 'agent.turn_started' }).filter((item) => (item.metadata.inboundSeqs ?? []).includes(heldSeq) && !t.reminder(item));
-        t.equal(switched.split('\n')[0], `已切到 ${alt}（下一轮生效，上下文保留）`, 'the switch is accepted for the next turn while the turn is live');
+        t.equal(switched.split('\n')[0], `已切到 ${alt}（从你下次发消息起生效，上下文保留）`, 'the switch is accepted for the next turn while the turn is live');
         if (answer.delivered) t.equal(t.deliveries({ contains: done }).length, 1, `exactly one message contains ${done}`);
         t.equal(t.turns().filter((turn) => turn.inboundSeqs.includes(heldSeq) && !turn.reminder).map((turn) => turn.outcome), ['completed'], `the live turn (seq ${heldSeq}) finished once, completed: ${JSON.stringify(t.turns())}`);
         t.ok(heldTurns.length === 1 && ranOn(heldTurns[0], current) && !ranOn(heldTurns[0], alt),
@@ -234,7 +234,7 @@ export default [
         ?? levels.find((item) => item !== current);
       if (!level) t.blocked(`the model offers no other level: ${shown}`, 'capability');
       try {
-        t.equal(await t.command(`/effort ${level}`), `已切换推理档位：${level}（下一轮生效，上下文保留）`, 'the level is accepted for the next turn');
+        t.equal(await t.command(`/effort ${level}`), `已切换推理档位：${level}（从你下次发消息起生效，上下文保留）`, 'the level is accepted for the next turn');
         const mark = t.activities().at(-1)?.id ?? 0;
         t.owner.direct(ask);
         await t.answer({ contains: ok });

@@ -6,7 +6,8 @@
 // Checked: the OpenViking stand-in's retrieval (O1C, O2C, U4C rest on it),
 // the stand-in MCP server and the planting of a host OpenViking server (U4C),
 // the fault gateway and the per-runtime recipes (F1C) together with the
-// product's own reading of the error it produces, and the shape of every case.
+// product's own reading of the error it produces, the listen judge stand-in
+// (P20) as the product's own judge reads it, and the shape of every case.
 //
 // What it cannot check is everything the cases are for: that a real runtime
 // does any of this.
@@ -19,8 +20,9 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 import { FAKE_MCP, HOST_OV_CONFIG, CONTROL, IMPOSTOR, plantHostOv } from './host-ov.mjs';
-import { MODEL_FAULT, faultGateway, injectModelFault } from './fault.mjs';
+import { FAULT_DIR_PREFIX, MODEL_FAULT, faultGateway, injectModelFault } from './fault.mjs';
 import { CORE_OV_TOOLS, startOvStandin } from './ov-standin.mjs';
+import { JUDGE_KEY, JUDGE_REASON, startJudgeStandin } from './judge-standin.mjs';
 import { sleep } from './instance.mjs';
 
 const checks = [];
@@ -54,6 +56,29 @@ check('the stand-in answers a query with the planted note, and its log says what
     assert.ok(CORE_OV_TOOLS.includes('openviking_find'), 'the Core\'s tool names are the ones the cases look for');
   } finally {
     await ov.close();
+  }
+});
+
+// --- P20: the listen judge stand-in -----------------------------------------
+
+check('the judge stand-in answers the product\'s own judge: ignore, and notify once a word it wakes on is in the batch', async (productDir) => {
+  const file = path.join(productDir, 'packages', 'daemon', 'src', 'listen-judge.mjs');
+  if (!fs.existsSync(file)) return;   // a product without the judge never asks it
+  const { createJudge } = await import(pathToFileURL(file).href);
+  const standin = await startJudgeStandin();
+  try {
+    const judge = createJudge({ ...standin.listenJudge, threshold: 0.5, apiKey: JUDGE_KEY });
+    const batch = { profile: { name: 'Vega', names: [], owner: '', role: '', tasks: [], chat: '', focus: 'the release build' }, messages: [{ atMs: Date.now(), sender: 'Alice', text: 'blocked on MIGRATION-7' }] };
+    assert.equal((await judge(batch)).p, 0, 'no word to wake on: ignore');
+    standin.state.wakeOn.add('MIGRATION-7');
+    const before = [{ atMs: Date.now(), sender: 'Bob', text: 'MIGRATION-7 again' }];
+    assert.equal((await judge({ ...batch, messages: [{ ...batch.messages[0], text: 'lunch?' }], context: before })).p, 0, 'the word only before the batch: ignore');
+    const yes = await judge(batch);
+    assert.equal(yes.p, 1, 'the word is in the batch: notify');
+    assert.match(yes.reason ?? '', new RegExp(JUDGE_REASON));
+    assert.ok(standin.state.requests.every((item) => item.authorized && item.material.includes('focus: the release build')), 'the key and the material arrived');
+  } finally {
+    await standin.close();
   }
 });
 
@@ -147,9 +172,9 @@ check('every fault recipe points its runtime at the gateway, or says why it cann
       assert.equal(fault.overrides.fallbackRuntime, runtime.other.id, `${id}: the fallback is the host's other runtime`);
       assert.equal(fault.overrides.env.OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS, '0', `${id}: going back to the primary is off`);
       const named = Object.values(fault.overrides.coreEnv);
-      assert.ok(named.some((value) => String(value).includes(fault.gateway.url)) || named.some((value) => String(value).startsWith('/tmp/sa-it-fault-')),
+      assert.ok(named.some((value) => String(value).includes(fault.gateway.url)) || named.some((value) => String(value).startsWith(FAULT_DIR_PREFIX)),
         `${id}: the environment names the gateway or the directory it was written in: ${JSON.stringify(fault.overrides.coreEnv)}`);
-      for (const dir of named.filter((value) => String(value).startsWith('/tmp/sa-it-fault-'))) {
+      for (const dir of named.filter((value) => String(value).startsWith(FAULT_DIR_PREFIX))) {
         const written = fs.readdirSync(dir).filter((name) => !fs.lstatSync(path.join(dir, name)).isSymbolicLink());
         assert.ok(written.length, `${id}: a configuration file of the suite's was written`);
         assert.ok(written.some((name) => fs.readFileSync(path.join(dir, name), 'utf8').includes(fault.gateway.url)),
@@ -160,7 +185,7 @@ check('every fault recipe points its runtime at the gateway, or says why it cann
     }
   }
   assert.match((await injectModelFault({ id: 'claude', other: null })).blocked, /no second startable/);
-  assert.match((await injectModelFault({ id: 'pi', other: { id: 'durable' } })).blocked, /breaks/, 'a fallback the recipe would break too is refused');
+  assert.match((await injectModelFault({ id: 'pi', other: { id: 'pi' } })).blocked, /breaks/, 'a fallback the recipe would break too is refused');
   assert.match((await injectModelFault({ id: 'nosuchruntime', other: { id: 'pi' } })).blocked, /no recipe/);
 });
 

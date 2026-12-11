@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { probeAcp, probeAgyAcp, probeAppServer } from '../src/runtime-probe.mjs';
+import { COPILOT_HEADLESS_ARGS } from '../../daemon/src/copilot-runtime.mjs';
+import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotHeadless, probeDroidJsonRpc } from '../src/runtime-probe.mjs';
 
 // Windows terminates a process instead of delivering SIGKILL, so the probe's
 // timeout is observed as an exit rather than a signal there.
@@ -166,4 +167,95 @@ test('ACP probe rejects an initialize error', async (t) => {
   assert.equal(result.compatible, false);
   assert.match(result.reason, /ACP rejected initialize/);
   await Promise.all(f.closed);
+});
+
+// A Content-Length framed headless server that answers ping and auth.getStatus
+// and records how it was launched.
+const copilotServer = ({ protocolVersion = 4, authenticated = true } = {}) => `
+  const fs = require('node:fs');
+  fs.writeFileSync(process.env.HOME + '/launch', JSON.stringify({ args: process.argv.slice(2), home: process.env.COPILOT_HOME }));
+  const reply = (id, result) => {
+    const body = JSON.stringify({ jsonrpc: '2.0', id, result });
+    process.stdout.write('Content-Length: ' + Buffer.byteLength(body) + '\\r\\n\\r\\n' + body);
+  };
+  let buffer = Buffer.alloc(0);
+  process.stdin.on('data', (chunk) => {
+    buffer = Buffer.concat([buffer, chunk]);
+    for (;;) {
+      const head = buffer.indexOf('\\r\\n\\r\\n');
+      if (head < 0) return;
+      const length = Number(/Content-Length: (\\d+)/.exec(buffer.subarray(0, head).toString())[1]);
+      if (buffer.length < head + 4 + length) return;
+      const request = JSON.parse(buffer.subarray(head + 4, head + 4 + length).toString());
+      buffer = buffer.subarray(head + 4 + length);
+      if (request.method === 'ping') reply(request.id, { message: 'pong', protocolVersion: ${protocolVersion} });
+      else if (request.method === 'auth.getStatus') reply(request.id, { isAuthenticated: ${authenticated} });
+      else process.exit(3);
+    }
+  });
+`;
+
+test('Copilot probe: launched as the daemon launches it, in a throwaway COPILOT_HOME, it reports the login', async (t) => {
+  const signedIn = fixture(t, copilotServer());
+  assert.deepEqual(await probeCopilotHeadless(signedIn.bin, signedIn.options), { compatible: true, reason: '', loggedIn: true });
+  await Promise.all(signedIn.closed);
+  const launch = JSON.parse(fs.readFileSync(path.join(signedIn.dir, 'launch'), 'utf8'));
+  assert.deepEqual(launch.args, COPILOT_HEADLESS_ARGS);
+  assert.match(launch.home, /superagent-copilot-probe-/);
+  assert.equal(fs.existsSync(launch.home), false, 'the probe home is removed');
+
+  const signedOut = fixture(t, copilotServer({ authenticated: false }));
+  assert.deepEqual(await probeCopilotHeadless(signedOut.bin, signedOut.options), { compatible: true, reason: '', loggedIn: false });
+  await Promise.all(signedOut.closed);
+});
+
+test('Copilot probe: a server too old for the driver, or a CLI with no headless server, is incompatible', async (t) => {
+  const old = fixture(t, copilotServer({ protocolVersion: 2 }));
+  const tooOld = await probeCopilotHeadless(old.bin, old.options);
+  assert.equal(tooOld.compatible, false);
+  assert.match(tooOld.reason, /headless protocol 2 is older than 3; update GitHub Copilot CLI/);
+  await Promise.all(old.closed);
+
+  const silent = fixture(t, 'process.exit(0)');
+  const none = await probeCopilotHeadless(silent.bin, silent.options);
+  assert.equal(none.compatible, false);
+  assert.match(none.reason, /Copilot headless/);
+  await Promise.all(silent.closed);
+});
+
+// A droid in stream-jsonrpc mode that answers droid.initialize_session with
+// `result`, or with `error` under id null as for a frame it cannot read.
+const droidServer = (answer) => `
+  const fs = require('node:fs');
+  const readline = require('node:readline');
+  fs.writeFileSync(process.env.HOME + '/launch', JSON.stringify({ args: process.argv.slice(2), home: process.env.FACTORY_HOME_OVERRIDE }));
+  readline.createInterface({ input: process.stdin }).on('line', (line) => {
+    const request = JSON.parse(line);
+    if (request.method !== 'droid.initialize_session' || request.factoryApiVersion !== '1.0.0') process.exit(3);
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', type: 'response', ...${JSON.stringify(answer)}, id: ${answer.error ? 'null' : 'request.id'} }) + '\\n');
+  });
+`;
+
+test('Droid probe: a session call answered in a throwaway FACTORY_HOME_OVERRIDE is compatible', async (t) => {
+  const good = fixture(t, droidServer({ result: { sessionId: 'dr-1', availableModels: [{ id: 'gpt-6-sol' }] } }));
+  assert.deepEqual(await probeDroidJsonRpc(good.bin, good.options), { compatible: true, reason: '' });
+  await Promise.all(good.closed);
+  const launch = JSON.parse(fs.readFileSync(path.join(good.dir, 'launch'), 'utf8'));
+  assert.deepEqual(launch.args, ['exec', '--input-format', 'stream-jsonrpc', '--output-format', 'stream-jsonrpc', '--cwd', launch.home]);
+  assert.match(launch.home, /superagent-droid-probe-/);
+  assert.equal(fs.existsSync(launch.home), false, 'the probe home is removed');
+});
+
+test('Droid probe: a session without an id, or a request droid refuses, is incompatible', async (t) => {
+  const bad = fixture(t, droidServer({ result: { sessionId: '' } }));
+  const noSession = await probeDroidJsonRpc(bad.bin, bad.options);
+  assert.equal(noSession.compatible, false);
+  assert.match(noSession.reason, /initialize_session returned no sessionId/);
+  await Promise.all(bad.closed);
+
+  const refusing = fixture(t, droidServer({ error: { code: -32600, message: 'unsupported protocol version' } }));
+  const refused = await probeDroidJsonRpc(refusing.bin, refusing.options);
+  assert.equal(refused.compatible, false);
+  assert.match(refused.reason, /Droid rejected droid\.initialize_session: unsupported protocol version/);
+  await Promise.all(refusing.closed);
 });

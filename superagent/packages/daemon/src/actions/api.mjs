@@ -108,6 +108,24 @@ export function agentToolServer(config, authority) {
   };
 }
 
+// How long one call to these tools may run before the runtime is told to give
+// up: the connector budget plus a margin for the answer to travel, and never
+// under 10 s.
+//
+// The budget belongs to the tool surface, not to a runtime: `service.tools()`
+// stamps it on every tool it publishes (`timeoutMs`), so a host that can enforce
+// a per-tool deadline relays that field instead of keeping a number of its own
+// (dsh-host/plugin.mjs). A runtime whose CLI takes one number for the whole
+// server converts this one (runtime/drivers/app-server.mjs, pi.mjs,
+// opencode.mjs), so every runtime is asking the same source.
+//
+// It is a per-call bound, not a per-turn one: a model that makes ten slow calls
+// still holds the turn for ten budgets. What it reaches is a call that never
+// settles.
+export function toolCallTimeoutMs(sendTimeoutMs) {
+  return Math.max(10_000, (sendTimeoutMs ?? 30_000) + 5_000);
+}
+
 export function agentToolEnv(config, authority) {
   const dwsEnabled = agentCliCommands(config).some(({ name }) => name === 'dws');
   return {

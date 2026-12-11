@@ -11,7 +11,7 @@
 
 [English](../../README.md) / 中文 / [日本語](README_JA.md)
 
-<a href="https://www.openviking.ai">官网</a> · <a href="https://studio.openviking.ai">在线体验</a> · <a href="https://github.com/volcengine/OpenViking">GitHub</a> · <a href="https://github.com/volcengine/OpenViking/issues">问题反馈</a> · <a href="https://docs.openviking.ai/">文档</a> · <a href="https://blog.openviking.ai/">博客</a>
+<a href="https://www.openviking.ai">官网</a> · <a href="https://studio.openviking.ai">在线体验</a> · <a href="https://openviking.ai/superagent?lang=zh&amp;utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">SuperAgent</a> · <a href="https://github.com/volcengine/OpenViking">GitHub</a> · <a href="https://github.com/volcengine/OpenViking/issues">问题反馈</a> · <a href="https://docs.openviking.ai/">文档</a> · <a href="https://blog.openviking.ai/">博客</a>
 
 <p>
   <a href="https://github.com/volcengine/OpenViking/releases"><img src="https://img.shields.io/github/v/release/volcengine/OpenViking?color=369eff&labelColor=black&logo=github&style=flat-square" alt="release"></a>
@@ -320,6 +320,14 @@ Codex 首次启动会停在 `Hooks need review`，选 `Trust all and continue`�
 - [macOS Apple Silicon 版（arm64）](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7654844610543360265/420238785/0.0.19/darwin-arm64/openviking-helper-0.0.19-arm64.dmg)
 - [macOS Intel 版（x64）](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7654844610543360265/420238785/0.0.19/darwin-x64/openviking-helper-0.0.19-x64.dmg)
 - [Windows 版（x64）](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7654844610543360265/420238785/0.0.19/win32-x64/openviking-helper-0.0.19-x64.exe)
+
+## OpenViking SuperAgent
+
+**记得住团队的事，也懂得何时开口。** OpenViking SuperAgent 把你自己电脑或云主机上的 Agent（Claude Code、Codex 等）接进团队群聊。每个群、每个渠道里聊过的事都记进同一份 OpenViking，没人 @ 也会在有用时开口；重活交给你的 Agent，它用本机的文件和工具干完，再把结果发回来。
+
+<a href="https://openviking.ai/superagent?lang=zh&amp;utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/superagent-overview-dark.png"><img src="../images/superagent-overview.png" alt="聊天和邮件接入你本机或云主机上的 SuperAgent。它的主会话和 worker 会话都跑在你自己的 Agent（Claude Code、Codex 等）上，使用工作区工具；OpenViking 提供本地或远程的知识与记忆。" width="100%" /></picture></a>
+
+**[到官网看使用场景 →](https://openviking.ai/superagent?lang=zh&utm_source=github&utm_medium=referral&utm_campaign=readme)** · [安装（macOS、Linux、Windows）](../../superagent/install.md) · [文档](../../superagent/README.md) · 需要本地或远程的 OpenViking 服务。
 
 ## VikingBot
 

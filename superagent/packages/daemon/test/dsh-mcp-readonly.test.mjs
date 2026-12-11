@@ -39,6 +39,7 @@ const mcpPath = fileURLToPath(new URL('../src/actions/mcp.mjs', import.meta.url)
 const DEFAULT_WRITE_TOOLS = [
   'send_message', 'notify_owner', 'reply_message', 'react_to_message', 'retract_message',
   'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'read_meeting_inbox',
+  'listen_set',
 ];
 
 // Read tools every lark-only instance offers; none of them may be withheld.
@@ -121,8 +122,8 @@ describe('the read-only MCP instance a DSH child agent gets', () => {
     // The same request through the daemon's own surface is delivered: the
     // refusal above is the read-only boundary, not a broken tool.
     const delivered = await call({}, 4, 'send_message', send);
-    assert.match(delivered.result.content[0].text, /Delivered message/);
-    assert.equal(delivered.result.structuredContent.message_id, 'om_delivered123456');
+    assert.match(delivered.result.content[0].text, /Delivered message.* message_id=om_delivered123456/);
+    assert.equal(delivered.result.structuredContent, undefined, 'the text is the whole result');
     assert.equal(connectors.calls.length, 1);
   });
 

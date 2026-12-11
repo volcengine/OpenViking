@@ -1,8 +1,7 @@
 # Conversation policy priority
 
 Router prompts have five layers, in order: facts, system boundaries, capability
-mechanisms, natural-concept mappings, and the instance SOUL. Ark uses the same
-layers with its own available adapters. Worker execution uses a fixed local
+mechanisms, natural-concept mappings, and the instance SOUL. Worker execution uses a fixed local
 policy and shared system boundaries; it never loads the instance SOUL.
 
 The Router owns conversation, routing and presentation; Workers own authorized
@@ -49,7 +48,7 @@ substitute for this metadata.
 | Layer | Source | Responsibility |
 | --- | --- | --- |
 | Facts | `agent/facts.md` | Input grammar, fields and available kinds of capability |
-| Boundaries | `agent/boundaries.md`, `policy-priority.md`, generated Shell limits and addressed-only section | Identity, authority, privacy, participation limits and execution scope |
+| Boundaries | `agent/boundaries.md`, `policy-priority.md`, generated Shell limits | Identity, authority, privacy, participation limits and execution scope |
 | Mechanisms | `agent/mechanisms.md`, `events.md`, `openviking.md`, connectors, scheduler/runtime sections | Delivery lifecycle, memory lookup tools and capability workflows |
 | Natural concepts | `agent/concepts.md` | Translate human concepts into existing operations without granting permission |
 | SOUL | Active OV/local `SOUL.md` | Editable identity and default behavior |
@@ -59,7 +58,7 @@ substitute for this metadata.
 explicit in `conversation-policy.mjs`. Connector files retain channel formats
 and procedures; they cannot enable tools or override shared boundaries.
 
-SOUL is ordinary Markdown. Router and Ark load its full text after their system
+SOUL is ordinary Markdown. Router loads its full text after its system
 protocols, without filtering sections by runtime, connector, or scheduler.
 System policy defines the applicable inputs and available capabilities for
 channel- and tool-specific preferences; these constraints are not editable
@@ -71,8 +70,7 @@ Existing comment wrappers are treated as ordinary comments: their enclosed
 text is retained, and they no longer select which runtime receives a section.
 This changes prompt assembly without rewriting an existing SOUL in OpenViking.
 
-Worker policy projects shared system lines marked `<!-- worker -->`. Ark reuses
-the shared authorization and factual-reporting lines too, without gaining Core tools.
+Worker policy projects shared system lines marked `<!-- worker -->`.
 Channel draft rules marked `<!-- draft -->` carry channel limits and
 rendering requirements into the task brief. They keep Lark text compatible
 with its renderer and email drafts editable during approval.
@@ -210,14 +208,20 @@ written in ordinary language can still be a binding privacy or authorization rul
 the absence of implementation vocabulary does not make it an editable preference.
 
 
-`agents[].groupAddressedOnly: true` appears before the Soul and limits group
-replies to messages addressed to the agent. When the setting is off, the Soul
-may decide whether to take up eligible messages to the whole group and whether
-to participate in open group discussions. Authenticated mentions and replies
+The Soul decides whether to take up eligible messages to the whole group and
+whether to participate in open group discussions. Authenticated mentions and replies
 still determine whom a message is for. The agent leaves others' exchanges
 alone, subject to the verified correction exception in the system policy, and
 interprets group references using only the same chat or thread. Workers keep
 the shared privacy boundary and leave speaking decisions to the router.
+
+The daemon wakes the agent for some group messages and keeps the others as
+context; which ones is the instance's `listen` setting, not prompt text. The
+policy says the same at every setting: `[daemon context]` may include lines the
+agent was never woken for, its lines have no `event=`, are never a
+`decision_id` and need no decision, an earlier line is answered only when a new
+input calls for it, and `list_chat_messages` reads the lines its header says
+were left out. Being woken is not a request to reply.
 
 ## Reloading
 

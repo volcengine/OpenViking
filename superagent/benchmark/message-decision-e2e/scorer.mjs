@@ -41,7 +41,17 @@ export function assessScenario(scenario, evidence) {
     || (evidence.staleDecisions ?? []).some(({ event_id: eventId }) => eventId === scenario.requireStaleDecision);
 
   const checks = [
-    ...(evidence.error ? [{ name: 'run-completed', passed: false }] : []),
+    ...(evidence.error || evidence.turnInProgressAtCapture
+      || (evidence.activities ?? []).some((activity) => activity.kind === 'agent.turn_completed' && String(activity.status).toLowerCase() === 'failed')
+      ? [{ name: 'run-completed', passed: false }] : []),
+    ...(scenario.answers ? [{
+      name: 'answer-content',
+      passed: scenario.answers.every((answer) => (evidence.deliveries ?? []).some((delivery) => {
+        if (delivery.status !== 'SENT') return false;
+        const content = delivery.payload?.content;
+        return new RegExp(answer, 'i').test(typeof content === 'string' ? content : content?.text ?? '');
+      })),
+    }] : []),
     { name: 'tool-arguments', passed: Boolean(toolArguments) },
     { name: 'expected-decisions', passed: expectedDecisions.some((expected) => same(actualDecisions, expected)) },
     { name: 'undecided-inputs', passed: undecided },

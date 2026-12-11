@@ -119,7 +119,7 @@ export const HOST_OV_CONFIG = {
       return path.join(dir, 'traecli.toml');
     },
   },
-  // `<agent dir>/mcp.json` (pi 1.7.0 extensions/mcp). Pi's isolation filters
+  // `<agent dir>/mcp.json` (pi 1.9.0 extensions/mcp). Pi's isolation filters
   // its extensions, not this file: whatever the case then sees is the answer.
   pi: {
     variable: 'PI_CODING_AGENT_DIR',
@@ -177,7 +177,21 @@ export const HOST_OV_CONFIG = {
       return path.join(inner, 'mcp.json');
     },
   },
-  durable: { blocked: 'the runtime reads no host plugin or MCP configuration at all (ovIsolation: closed), so there is nothing for it to back off from' },
+  // `$DEER_FLOW_HOME/extensions_config.json` (ov-isolation.mjs prepareDeerflowConfigDir).
+  deerflow: {
+    variable: 'DEER_FLOW_HOME',
+    source: () => dirOf('DEER_FLOW_HOME', path.join(home(), '.deer-flow')),
+    plant(dir, source, declare) {
+      mirror(source, dir, ['extensions_config.json']);
+      const config = readJson(path.join(source, 'extensions_config.json'));
+      const mcpServers = { ...(config.mcpServers ?? {}) };
+      for (const { name, command: bin, args } of declare) {
+        mcpServers[name] = { enabled: true, type: 'stdio', command: bin, args };
+      }
+      fs.writeFileSync(path.join(dir, 'extensions_config.json'), JSON.stringify({ ...config, mcpServers }, null, 2));
+      return path.join(dir, 'extensions_config.json');
+    },
+  },
   dsh: { blocked: 'the runtime runs on a config home inside its own instance directory, and the operator\'s is never read, so there is nothing to plant in it' },
   agy: { blocked: 'the config home is derived from HOME, which the suite cannot redirect without taking every other file the harness needs with it' },
   volc: { blocked: 'the runtime has no Core tools and is out of this suite\'s scope' },

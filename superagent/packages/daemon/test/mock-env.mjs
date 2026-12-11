@@ -110,6 +110,8 @@ function fakeLarkSource(dir) {
     const REPLIES = ${JSON.stringify(path.join(dir, 'replies.ndjson'))};
     const SUBSCRIBER = ${JSON.stringify(path.join(dir, 'subscriber.pid'))};
     const CALLS = ${JSON.stringify(path.join(dir, 'lark-calls.ndjson'))};
+    // Sender names by message id, for messages read back with with_sender_name.
+    const SENDERS = ${JSON.stringify(path.join(dir, 'senders.json'))};
     const args = process.argv.slice(2);
     fs.appendFileSync(CALLS, JSON.stringify(args) + '\\n');
     if (args.includes('--version')) { console.log('lark-cli 1.0.56'); process.exit(0); }
@@ -153,6 +155,16 @@ function fakeLarkSource(dir) {
       console.log(JSON.stringify({ ok: true, data: { comment_id: 'c-e2e', reply_id: 'r-e2e-out' } }));
       process.exit(0);
     }
+    if (args.includes('/open-apis/im/v1/messages/mget')) {
+      const params = JSON.parse(args[args.indexOf('--params') + 1]);
+      let senders = {};
+      try { senders = JSON.parse(fs.readFileSync(SENDERS, 'utf8')); } catch {}
+      const items = params.with_sender_name ? params.message_ids.filter((id) => senders[id]).map((id) => ({
+        message_id: id, sender: { id: 'ou-e2e', id_type: 'open_id', sender_type: 'user', sender_name: senders[id] },
+      })) : [];
+      console.log(JSON.stringify({ ok: true, data: { items } }));
+      process.exit(0);
+    }
     if (args.includes('+chat-members-list')) {
       console.log(JSON.stringify({ ok: true, data: { users: [], bots: [] } }));
       process.exit(0);
@@ -186,7 +198,7 @@ function fakeLarkSource(dir) {
 // 'complete' | 'fail' (with FAIL_BLOB) | 'ack-only' | 'silent' (calls
 // stay_silent on the newest event= of the turn input over the daemon's agent
 // tool socket, as a real runtime's MCP adapter would, then completes) |
-// 'reply' (likewise answers the newest msg= with reply_message "mock reply") |
+// 'reply' (likewise answers the newest message_id= with reply_message "mock reply") |
 // 'covers-reply' (waits briefly for steered input, then answers the first
 // message with the newest event as decision_id and every event in covers) |
 // 'loop' (like 'silent', but a turn whose input says LOOP keeps calling
@@ -237,7 +249,7 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
     const logError = (error) => fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'tool-error', text: String(error.message) }) + '\\n');
     const replyToNewest = (text) => {
       const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
-      const target = [...text.matchAll(/ msg=(\\S+)/g)].at(-1)?.[1];
+      const target = [...text.matchAll(/ message_id=(\\S+)/g)].at(-1)?.[1];
       if (!decision) return Promise.resolve();
       return callTool(actionEndpoint('fake-codex'), 'reply_message', { decision_id: decision, message_id: target, markdown: 'mock reply' })
         .catch(logError);
@@ -271,7 +283,7 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
           send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } });
         } else if (BEHAVIOR === 'silent' || BEHAVIOR === 'reply') {
           const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
-          const target = [...text.matchAll(/ msg=(\\S+)/g)].at(-1)?.[1];
+          const target = [...text.matchAll(/ message_id=(\\S+)/g)].at(-1)?.[1];
           const done = () => send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } });
           if (!decision) { done(); return; }
           const [tool, input] = BEHAVIOR === 'silent' ? ['stay_silent', { decision_id: decision, reason: 'mock' }]
@@ -286,14 +298,14 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
           setTimeout(() => {
             const current = turnTexts.get(turnId) ?? text;
             const events = [...current.matchAll(/ event=(\\S+)/g)].map((match) => match[1]);
-            const targets = [...current.matchAll(/ msg=(\\S+)/g)].map((match) => match[1]);
+            const targets = [...current.matchAll(/ message_id=(\\S+)/g)].map((match) => match[1]);
             if (!events.length || !targets.length) { done(); return; }
             const input = {
               decision_id: events.at(-1),
               response_to_id: events[0],
               covers: [...new Set(events)],
               message_id: targets[0],
-              markdown: 'mock combined reply',
+              markdown: '2+2=4；3+3=6',
             };
             fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'action-call', tool: 'reply_message', input }) + '\\n');
             callTool(actionEndpoint('fake-codex'), 'reply_message', input)
@@ -304,7 +316,7 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
           }, 250);
         } else if (BEHAVIOR === 'loop' || BEHAVIOR === 'reply-loop') {
           const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
-          const target = [...text.matchAll(/ msg=(\\S+)/g)].at(-1)?.[1];
+          const target = [...text.matchAll(/ message_id=(\\S+)/g)].at(-1)?.[1];
           const done = (status) => send({ method: 'turn/completed', params: { turn: { id: turnId, status } } });
           if (!decision) { done('completed'); return; }
           const [tool, input] = BEHAVIOR === 'loop' ? ['stay_silent', { decision_id: decision }]
@@ -329,7 +341,7 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
           const endpoint = actionEndpoint('fake-codex');
           let work = Promise.resolve();
           if (text.includes('[task report]')) {
-            const [, msg, event] = /origin: .*msg=(\\S+) event=(\\S+)/.exec(text) ?? [];
+            const [, msg, event] = /origin: .*message_id=(\\S+) event=(\\S+)/.exec(text) ?? [];
             const draft = text.split('\\n').filter((line) => line.startsWith('| ')).map((line) => line.slice(2)).join('\\n');
             work = callTool(endpoint, 'reply_message', { message_id: msg, decision_id: event, markdown: draft });
           } else if (/TASK/.test(text)) {
@@ -337,8 +349,8 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
             work = callTool(endpoint, 'task_create', { trigger_ids: [decision], title: 'mock task' });
           }
           work.catch(logError).then(() => complete(turnId));
-        } else if (BEHAVIOR === 'inbox') {
-          if (/LONG/.test(text)) heldTurn = turnId;
+        } else if (BEHAVIOR === 'inbox' || BEHAVIOR === 'inbox-loop') {
+          if (/LONG/.test(text) && !text.startsWith('[daemon notice]')) heldTurn = turnId;
           else replyToNewest(text).then(() => complete(turnId));
         } else if (BEHAVIOR === 'switch') {
           // A turn whose input says HOLD works until it is interrupted; the
@@ -379,6 +391,10 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
           fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'turn/interrupt', text: msg.params.turnId }) + '\\n');
         }
         send({ id: msg.id, result: {} });
+        if (BEHAVIOR === 'inbox-loop' && heldTurn === msg.params.turnId) {
+          heldTurn = null;
+          send({ method: 'turn/completed', params: { turn: { id: msg.params.turnId, status: 'interrupted' } } });
+        }
         return;
       }
     });
@@ -419,6 +435,7 @@ export async function startMockEnv({
     ...getConfig(),
     projectDir,
     dataDir: path.join(dir, 'data'),
+    listenFile: path.join(dir, 'data', 'listen.json'),
     databasePath: path.join(dir, 'data', 'state.sqlite3'),
     lockPath: path.join(dir, 'data', 'daemon.lock'),
     // getConfig() derives the socket from the live dataDir; binding it would
@@ -478,11 +495,12 @@ export async function startMockEnv({
       return readLines(path.join(dir, 'codex-input.log')).map((line) => JSON.parse(line));
     },
 
-    // argv of every fake codex spawn (policy assertions live here:
-    // developer_instructions is a `-c` config override).
+    // thread/start and thread/resume params of every fake codex (policy
+    // assertions live here: the policy rides as developerInstructions).
     codexThreadParams() {
       return readLines(path.join(dir, 'codex-spawns.ndjson.threads')).map((line) => JSON.parse(line));
     },
+    // argv of every fake codex spawn.
     codexSpawnArgs() {
       return readLines(path.join(dir, 'codex-spawns.ndjson')).map((line) => JSON.parse(line));
     },

@@ -993,8 +993,8 @@ test('repair accepts a settings answer that says the document is unreadable', (t
 // document exactly as it was.
 test('a failed backup or write leaves the document untouched', {
   // chmod does not make a directory refuse new files on Windows, so the write
-  // cannot be failed that way there.
-  skip: process.platform === 'win32' ? 'a read-only directory needs POSIX permissions' : false,
+  // cannot be failed that way there. Root also bypasses these permissions.
+  skip: process.platform === 'win32' || process.getuid?.() === 0 ? 'requires an unprivileged POSIX user' : false,
 }, (t) => {
   const f = fixture(t);
   const document = settingsDocument(f);

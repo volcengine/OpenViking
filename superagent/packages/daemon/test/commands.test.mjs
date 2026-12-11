@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { chatEvent } from './event-fixture.mjs';
 import { describe, it } from 'node:test';
 import {
@@ -12,6 +15,10 @@ import {
   parseCommand,
 } from '../src/commands.mjs';
 import { RUNTIME_IDS } from '../src/runtime-catalog.mjs';
+import { PersonalAgentDaemon } from '../src/daemon.mjs';
+import { getConnectorManifest } from '../src/connectors/catalog.mjs';
+import { ListenFile } from '../src/listen-config.mjs';
+import { registerNameResolver } from '../src/roster.mjs';
 
 function fakeCodex(overrides = {}) {
   const calls = [];
@@ -45,9 +52,7 @@ function fakeCodex(overrides = {}) {
           switching: false,
         },
         capabilities: {
-          effortControl: this.runtime === 'volc'
-            ? 'remote-managed'
-            : 'selectable',
+          effortControl: 'selectable',
         },
         models,
       };
@@ -197,17 +202,30 @@ describe('matchPrefix', () => {
 });
 
 describe('executeCommand', () => {
-  it('shows current settings and distinct selectable and refused model IDs in tables', async () => {
+  it('shows current settings on a fact strip and distinct selectable and refused model IDs in tables', async () => {
     const runtime = fakeCodex({ model: 'model-a', listModels: async () => [
       { id: 'model-a', displayName: 'Model A', efforts: ['medium', 'high'] },
       { id: 'invalid?model' },
     ] });
     const model = await executeCommand(parseCommand('/model'), runtime);
+    const stripFacts = (strip) => {
+      assert.equal(strip.tag, 'column_set');
+      assert.equal(strip.background_style, 'grey');
+      return strip.columns.map((column) => column.elements[0].content);
+    };
+    assert.deepEqual(model.card.header, { template: 'indigo', title: { tag: 'plain_text', content: '模型' } });
+    assert.deepEqual(stripFacts(model.card.body.elements[0]),
+      ["<font color='grey'>Runtime</font>\n**codex**", "<font color='grey'>当前模型</font>\n**model-a**"]);
     const tables = model.card.body.elements.filter(({ tag }) => tag === 'table');
-    assert.deepEqual(tables[1].rows, [{ model: 'model-a', details: 'Model A' }]);
-    assert.equal(tables[2].rows[0].model, 'invalid?model');
+    assert.equal(tables.length, 2);
+    assert.deepEqual(tables[0].rows, [{ model: 'model-a', details: 'Model A' }]);
+    assert.deepEqual(tables[1].rows, [{ model: 'invalid?model', details: '含 ?' }]);
     const effort = await executeCommand(parseCommand('/effort'), runtime);
-    assert.deepEqual(effort.card.body.elements[1].rows, [{ level: 'medium', status: '当前' }, { level: 'high', status: '可切换' }]);
+    assert.deepEqual(effort.card.header, { template: 'indigo', title: { tag: 'plain_text', content: '推理档位' } });
+    assert.deepEqual(stripFacts(effort.card.body.elements[0]),
+      ["<font color='grey'>模型</font>\n**model-a**", "<font color='grey'>当前档位</font>\n**medium**"]);
+    // Every level on one line, the current one in bold.
+    assert.deepEqual(effort.card.body.elements[1], { tag: 'markdown', content: "<font color='grey'>可选</font>　**medium** · high" });
   });
 
   it('dispatches primary commands without reading or changing the runtime', async () => {
@@ -274,14 +292,15 @@ describe('executeCommand', () => {
     assert.match(outcome.text, /th-new/);
     assert.deepEqual(outcome.card.header, { template: 'indigo', title: { tag: 'plain_text', content: '新会话' } });
     assert.deepEqual(outcome.card.body.elements, [
-      { tag: 'column_set', flex_mode: 'none', background_style: 'grey', columns: [
+      { tag: 'column_set', flex_mode: 'none', background_style: 'grey', horizontal_spacing: '8px', columns: [
         { tag: 'column', width: 'weighted', weight: 1, elements: [{ tag: 'markdown', content: "<font color='grey'>Runtime</font>\n**codex**" }] },
         { tag: 'column', width: 'weighted', weight: 1, elements: [{ tag: 'markdown', content: "<font color='grey'>Model</font>\n**gpt-5.5**" }] },
       ] },
       { tag: 'div', text: { tag: 'plain_text', content: '会话 ID：th-new', text_size: 'notation', text_color: 'grey' } },
     ]);
     assert.deepEqual(codex.calls, [['interrupt'], ['rotate', { resume: false }]]);
-    assert.equal(outcome.cardIcon, 'ov-logo');
+    // The icon is the daemon's to add (COMMAND_CARD_ICON), the same on every command card.
+    assert.equal('cardIcon' in outcome, false);
   });
 
   it('new shows only the runtime and a reconnect note when model and session are unknown', async () => {
@@ -415,7 +434,7 @@ describe('executeCommand', () => {
   it('rejects cross-runtime model selectors without switching', async () => {
     const agent = fakeCodex({ runtime: 'claude', model: 'sonnet',
       listModels: async () => [{ id: 'sonnet', efforts: ['medium'] }] });
-    for (const arg of ['gpt-5.6-sol', 'codex:gpt-5.6-sol', 'pi', 'ark', 'traex']) {
+    for (const arg of ['gpt-5.6-sol', 'codex:gpt-5.6-sol', 'pi', 'traex']) {
       const result = await executeCommand({ name: 'model', arg }, agent);
       assert.equal(result.ok, false);
       assert.match(result.text, /\/runtime/);
@@ -429,7 +448,7 @@ describe('executeCommand', () => {
     const result = await executeCommand({ name: 'model', arg: 'claude:op' }, agent);
     assert.equal(result.ok, true);
     assert.deepEqual(agent.calls, [['setModel', 'opus']]);
-    assert.match(result.text, /下一轮生效，上下文保留/);
+    assert.match(result.text, /从你下次发消息起生效，上下文保留/);
     assert.doesNotMatch(result.text, /新会话/);
     assert.equal((await executeCommand({ name: 'model', arg: 'claude:' }, agent)).ok, false);
   });
@@ -450,26 +469,25 @@ describe('executeCommand', () => {
     const result = await executeCommand({ name: 'runtime', arg: '' }, agent);
     assert.match(result.text, /当前 Runtime：codex/);
     assert.match(result.text, /claude/);
-    assert.match(result.text, /ark/);
     assert.deepEqual(agent.calls, []);
   });
 
   it('lists the runtimes this machine can start, not the whole catalogue', async () => {
     const agent = fakeCodex();
-    const availability = Object.fromEntries(RUNTIME_IDS.map((id) => [id, { available: ['pi', 'durable', 'dsh'].includes(id) }]));
+    const availability = Object.fromEntries(RUNTIME_IDS.map((id) => [id, { available: ['pi', 'dsh'].includes(id) }]));
     const result = await executeCommand({ name: 'runtime', arg: '' }, agent, { availability });
 
-    assert.match(result.text, /^当前 Runtime：codex\n可选：pi、durable、dsh\n/);
-    assert.doesNotMatch(result.text, /traex|claude|ark|opencode/);
+    assert.match(result.text, /^当前 Runtime：codex\n可选：pi、dsh\n/);
+    assert.doesNotMatch(result.text, /traex|claude|opencode/);
   });
 
   it('selects runtime aliases and treats the current runtime as a no-op', async () => {
     const agent = fakeCodex();
-    const switched = await executeCommand({ name: 'runtime', arg: 'ark' }, agent);
+    const switched = await executeCommand({ name: 'runtime', arg: 'trae' }, agent);
     assert.equal(switched.ok, true);
-    assert.deepEqual(agent.calls, [['runtime', 'volc']]);
-    const repeated = await executeCommand({ name: 'runtime', arg: 'volcengine' }, agent);
-    assert.match(repeated.text, /当前已是 Runtime：volc（会话保留）/);
+    assert.deepEqual(agent.calls, [['runtime', 'traex']]);
+    const repeated = await executeCommand({ name: 'runtime', arg: 'traex' }, agent);
+    assert.match(repeated.text, /当前已是 Runtime：traex（会话保留）/);
     assert.equal((await executeCommand({ name: 'runtime', arg: 'unknown' }, agent)).ok, false);
     assert.equal(agent.calls.length, 2);
   });
@@ -492,15 +510,6 @@ describe('executeCommand', () => {
     }
   });
 
-  it('explains that Ark effort is managed remotely', async () => {
-    const agent = fakeCodex({ runtime: 'volc', model: 'ark', effort: 'managed' });
-    const { calls } = agent;
-    const result = await executeCommand({ name: 'effort', arg: 'high' }, agent);
-    assert.equal(result.ok, false);
-    assert.match(result.text, /远端 Agent/);
-    assert.equal(calls.some(([name]) => name === 'setEffort'), false);
-  });
-
   it('switches TraeX effort while preserving the session', async () => {
     const agent = fakeCodex({
       runtime: 'traex',
@@ -510,7 +519,7 @@ describe('executeCommand', () => {
     });
     const result = await executeCommand({ name: 'effort', arg: 'high' }, agent);
     assert.equal(result.ok, true);
-    assert.equal(result.text, '已切换推理档位：high（下一轮生效，上下文保留）');
+    assert.equal(result.text, '已切换推理档位：high（从你下次发消息起生效，上下文保留）');
     assert.deepEqual(agent.calls, [['setEffort', 'high']]);
     const repeated = await executeCommand({ name: 'effort', arg: 'high' }, agent);
     assert.equal(repeated.text, '当前已是推理档位：high（上下文保留）');
@@ -521,7 +530,7 @@ describe('executeCommand', () => {
     const codex = fakeCodex();
     const high = await executeCommand({ name: 'effort', arg: 'h' }, codex);
     assert.equal(high.ok, true);
-    assert.match(high.text, /下一轮生效，上下文保留/);
+    assert.match(high.text, /从你下次发消息起生效，上下文保留/);
     assert.deepEqual(codex.calls, [
       ['setEffort', 'high'],
     ]);
@@ -538,7 +547,7 @@ describe('executeCommand', () => {
   it('saves effort while disconnected without announcing a cleared session', async () => {
     const agent = fakeCodex({ state: { connected: false, activeTurn: 0, queued: 0 } });
     const result = await executeCommand({ name: 'effort', arg: 'high' }, agent);
-    assert.equal(result.text, '已切换推理档位：high（下一轮生效，上下文保留）');
+    assert.equal(result.text, '已切换推理档位：high（从你下次发消息起生效，上下文保留）');
     assert.deepEqual(agent.calls, [['setEffort', 'high']]);
   });
 
@@ -603,5 +612,102 @@ describe('executeCommand in a group', () => {
     const unknown = await executeCommand(parseCommand('/foo'), codex, { publicView: true });
     assert.match(unknown.text, /^未知命令：\/foo\n\n群里只能用/);
     assert.deepEqual(codex.calls, []);
+  });
+});
+
+describe('/status and listen', () => {
+  // The daemon's /status path with listen.json and the store stubbed.
+  function daemonWith(t, listen, { judge = null } = {}) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'status-listen-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const file = path.join(directory, 'listen.json');
+    fs.writeFileSync(file, JSON.stringify(listen));
+    const since = [];
+    const daemon = {
+      agentRuntime: { snapshot: async () => ({ runtime: 'pi', model: 'model-a', work: { working: false, connected: true, queued: 0 } }) },
+      connectors: {
+        isOwner: (event) => event.senderId === 'ou_owner',
+        manifests: () => ['lark', 'weixin', 'email'].map((id) => [id, getConnectorManifest(id)]),
+        self: (id) => (id === 'lark' ? { id: 'ou_bot' } : null),
+      },
+      store: {
+        heldCount: (sinceMs) => { since.push(sinceMs); return 5; },
+        chatName: (chatId) => (chatId === 'oc_release' ? '发版群' : null),
+      },
+      listenFile: new ListenFile({ file, judge: Boolean(judge) }),
+      harness: { listen: { judgeStatus: () => judge } },
+      listenStatus: PersonalAgentDaemon.prototype.listenStatus,
+      tasks: null, workerSettings: null, runtimesAvailableHere: () => null, recordSystemActivity() {},
+    };
+    const run = (event) => PersonalAgentDaemon.prototype.runCommand.call(daemon, parseCommand('/status'),
+      { senderType: 'user', ...event }, null, '/status');
+    return { run, file, since };
+  }
+
+  it('shows the owner every configured chat, what was held, a broken file and the instances blind to @mentions', async (t) => {
+    const { run, file, since } = daemonWith(t, { '*': 'mention', chats: { oc_release: 'all', oc_quiet: { keywords: ['x'] } } });
+    const before = Date.now();
+    const owner = await run({ chatType: 'p2p', chatId: 'oc_dm', senderId: 'ou_owner' });
+    assert.ok(since[0] >= before - 24 * 60 * 60 * 1_000 && since[0] <= Date.now() - 24 * 60 * 60 * 1_000 + 1_000);
+    assert.match(owner.text, /\n群里叫醒它：被找时（默认）\n单独设置的群：发版群 每条消息 · oc_quiet 被找时（默认）\n近 24 小时压下：5 条（只作上下文）\n看不到 @ 的实例：weixin$/);
+    // A card writes @ full width, so it can never mention anyone.
+    assert.match(JSON.stringify(owner.card), /看不到 ＠ 的实例/);
+    // A hand edit that broke the file keeps the last good config and says so.
+    fs.writeFileSync(file, '{"chat": {}}');
+    assert.match((await run({ chatType: 'p2p', chatId: 'oc_dm', senderId: 'ou_owner' })).text,
+      /listen\.json：有错误，仍用上一份：listen\.json key "chat" is unknown/);
+  });
+
+  it('shows the owner the judge backend and its last error', async (t) => {
+    const { run } = daemonWith(t, { '*': 'smart' }, { judge: { api: 'systemone', model: 'doubao-lite', error: 'systemone judge: HTTP 401 AuthenticationError' } });
+    const owner = await run({ chatType: 'p2p', chatId: 'oc_dm', senderId: 'ou_owner' });
+    assert.match(owner.text, /\n群里叫醒它：判断相关时（默认）\n/);
+    assert.match(owner.text, /\n判定后端：systemone · doubao-lite\n判定上次失败：systemone judge: HTTP 401 AuthenticationError\n/);
+    const group = await run({ chatType: 'group', chatId: 'oc_x', senderId: 'ou_owner' });
+    assert.doesNotMatch(group.text, /判定/, 'a group sees only its level');
+  });
+
+  it('shows a group only its own level, and someone else\'s direct chat nothing of it', async (t) => {
+    const { run } = daemonWith(t, { '*': 'all', chats: { oc_release: 'mention' } });
+    const group = await run({ chatType: 'group', chatId: 'oc_release', senderId: 'ou_lisi' });
+    assert.match(group.text, /\n本群叫醒它：被找时$/);
+    assert.doesNotMatch(group.text, /单独设置|压下|看不到/);
+    assert.match((await run({ chatType: 'group', chatId: 'oc_other', senderId: 'ou_owner' })).text, /\n本群叫醒它：每条消息$/);
+    assert.doesNotMatch((await run({ chatType: 'p2p', chatId: 'oc_dm2', senderId: 'ou_lisi' })).text, /叫醒/);
+  });
+});
+
+describe('the listen judge profile', () => {
+  it('names the agent, its owner, the soul, open tasks, the chat and its focus', async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-profile-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const file = path.join(directory, 'listen.json');
+    fs.writeFileSync(file, JSON.stringify({ names: ['小维'], chats: { oc_team: { level: 'smart', focus: '发版' } } }));
+    const tasks = [{ title: '修登录', status: 'running' }, { title: '旧的', status: 'done' }];
+    // The roster names a Lark member only once warmed for that chat.
+    const warmed = new Set();
+    registerNameResolver((chatId, id) => (warmed.has(chatId) && id === 'ou_owner' ? '王总' : null));
+    t.after(() => registerNameResolver(null));
+    const owners = { lark: 'ou_owner', weixin: 'wx_owner' };
+    const daemon = {
+      config: { agentName: 'Vika', soulText: '我是 Vika。\n\n第二段' },
+      connectors: { owner: (id) => (owners[id] ? { id: owners[id], target: {} } : null) },
+      store: {
+        chatName: (chatId) => (chatId === 'oc_team' ? '发版群' : null),
+        latestSenderName: (instance, id) => (instance === 'weixin' && id === 'wx_owner' ? '老王' : null),
+      },
+      roster: { warm: async (chatId) => { warmed.add(chatId); return true; } },
+      listenFile: new ListenFile({ file, judge: true }),
+      tasks: { workingSet: () => tasks, isLive: (task) => task.status !== 'done' },
+    };
+    const profile = (event) => PersonalAgentDaemon.prototype.judgeProfile.call(daemon, event);
+    assert.deepEqual(await profile({ connectorInstance: 'lark', source: 'lark', chatId: 'oc_team', chatType: 'group' }), {
+      name: 'Vika', names: ['小维'], owner: '王总', role: '我是 Vika。\n\n第二段', tasks: ['修登录'], chat: '发版群', focus: '发版',
+    });
+    const other = await profile({ connectorInstance: 'weixin', source: 'weixin', chatId: 'oc_x', chatType: 'group' });
+    assert.equal(other.owner, '老王', 'the name the owner\'s own lines carry');
+    assert.deepEqual([...warmed], ['oc_team'], 'only a Lark chat has a roster to warm');
+    assert.equal(other.chat, '');
+    assert.equal(other.focus, '');
   });
 });

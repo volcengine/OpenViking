@@ -11,6 +11,8 @@ import { sanitizeNonArkChildEnv } from '../src/process-utils.mjs';
 import { LARK_VIDEO_PREP_MS, LARK_VIDEO_STEP_TIMEOUT_MS, unsendableVideoError } from '../src/lark-video.mjs';
 import { LARK_AUDIO_PREP_MS, LARK_AUDIO_CONVERT_TIMEOUT_MS, isLarkAudio, needsOpusConversion, probeVoiceDurationMs } from '../src/lark-audio.mjs';
 import { ConnectorProcess } from '../src/connectors/process.mjs';
+import { normalizeLarkEvent } from '../src/connectors/lark-events.mjs';
+import { LarkSenderNames } from '../src/lark-sender-names.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -31,6 +33,120 @@ it('looks up changed Lark text with the unformatted millisecond timestamp', asyn
     id: 'om_edited', chatId: 'oc_1', updatedAt: 1796201234567, text: 'Updated line\nSecond line',
     mentions: [{ key: '@_user_1', id: 'ou_123', name: 'Alice' }],
   }]);
+});
+
+it('reads the senders of messages by name as the bot, in a chat of any size', async () => {
+  const client = new LarkClient({ profile: 'test', larkCliBin: '/fake/lark-cli', projectDir: '/tmp' }, {
+    async run(_command, args) {
+      assert.deepEqual(args, ['--profile', 'test', 'api', 'GET', '/open-apis/im/v1/messages/mget', '--as', 'bot',
+        '--params', '{"message_ids":["om_a","om_b","om_c"],"with_sender_name":true}', '--format', 'json']);
+      return { code: 0, stdout: JSON.stringify({ ok: true, data: { items: [
+        { message_id: 'om_a', sender: { id: 'ou_a', id_type: 'open_id', sender_type: 'user', sender_name: ' 张\n三 ' } },
+        { message_id: 'om_b', sender: { id: 'ou_b', id_type: 'open_id', sender_type: 'user', sender_name: '' } },
+      ] } }), stderr: '' };
+    },
+  }, quietLogger);
+  assert.deepEqual(await client.messageSenderNames(['om_a', 'om_b', 'om_c']), new Map([['om_a', '张 三']]));
+});
+
+describe('Lark sender names', () => {
+  const line = (messageId, chatId, senderId) => normalizeLarkEvent({
+    header: { event_id: `evt-${messageId}`, event_type: 'im.message.receive_v1' },
+    event: { sender: { sender_id: { open_id: senderId }, sender_type: 'user' }, message: {
+      message_id: messageId, chat_id: chatId, chat_type: 'group', message_type: 'text', content: JSON.stringify({ text: 'hi' }),
+    } },
+  });
+  const recall = (messageId) => normalizeLarkEvent({
+    header: { event_id: `evt-recall-${messageId}`, event_type: 'im.message.recalled_v1' },
+    event: { message_id: messageId, chat_id: 'oc_a', recall_time: String(Date.now()), recall_type: 'message_owner' },
+  });
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  function setup(options = {}) {
+    const reads = [];
+    const written = [];
+    const names = new LarkSenderNames({
+      read: (ids) => new Promise((resolve, reject) => reads.push({ ids, resolve, reject })),
+      write: (envelope) => written.push(envelope),
+      logger: quietLogger,
+      ...options,
+    });
+    const seen = () => written.map((envelope) => (envelope.kind === 'message.created'
+      ? [envelope.message.id, envelope.actor.name ?? null] : [`recall:${envelope.subject.id}`, null]));
+    return { names, reads, seen };
+  }
+
+  it('names a sender before the line goes out, reading each person once and holding only their own chat', async () => {
+    const { names, reads, seen } = setup();
+    names.emit(line('om_a1_000000', 'oc_a', 'ou_wang_0000001'));
+    names.emit(line('om_a2_000000', 'oc_a', 'ou_wang_0000001'));
+    names.emit(line('om_b1_000000', 'oc_b', 'ou_zoe_00000001'));
+    assert.deepEqual(seen(), []);
+    await tick();
+    // One read for both people; a person's second line is not read again.
+    assert.deepEqual(reads.map((read) => read.ids), [['om_a1_000000', 'om_b1_000000']]);
+    reads[0].resolve(new Map([['om_a1_000000', '王五'], ['om_b1_000000', 'Zoe']]));
+    await tick();
+    assert.deepEqual(seen().filter(([id]) => id.startsWith('om_a')), [['om_a1_000000', '王五'], ['om_a2_000000', '王五']]);
+    assert.deepEqual(seen().filter(([id]) => id.startsWith('om_b')), [['om_b1_000000', 'Zoe']]);
+    // A person already named goes out at once.
+    names.emit(line('om_a3_000000', 'oc_a', 'ou_wang_0000001'));
+    assert.deepEqual(seen().at(-1), ['om_a3_000000', '王五']);
+    // A new person holds their chat only: a known person waits behind them
+    // there and goes out at once elsewhere.
+    names.emit(line('om_a4_000000', 'oc_a', 'ou_new_00000001'));
+    names.emit(line('om_a5_000000', 'oc_a', 'ou_zoe_00000001'));
+    names.emit(line('om_b2_000000', 'oc_b', 'ou_zoe_00000001'));
+    assert.deepEqual(seen().at(-1), ['om_b2_000000', 'Zoe']);
+    await tick();
+    assert.deepEqual(reads.map((read) => read.ids).at(-1), ['om_a4_000000']);
+    // Lark gave no name: the line goes out without one.
+    reads[1].resolve(new Map());
+    await tick();
+    assert.deepEqual(seen().slice(-2), [['om_a4_000000', null], ['om_a5_000000', 'Zoe']]);
+    assert.equal(reads.length, 2);
+  });
+
+  it('sends a line unnamed when the read is slow or fails, and reads nobody for a while after a failure', async () => {
+    let nowMs = 1_000_000;
+    const { names, reads, seen } = setup({ waitMs: 20, now: () => nowMs });
+    names.emit(line('om_s1_000000', 'oc_a', 'ou_slow_0000001'));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.deepEqual(seen(), [['om_s1_000000', null]]);
+    // The late answer still names the person's next line.
+    reads[0].resolve(new Map([['om_s1_000000', 'Slow']]));
+    await tick();
+    names.emit(line('om_s2_000000', 'oc_a', 'ou_slow_0000001'));
+    assert.deepEqual(seen().at(-1), ['om_s2_000000', 'Slow']);
+    names.emit(line('om_f1_000000', 'oc_a', 'ou_fail_0000001'));
+    await tick();
+    reads[1].reject(new Error('lark-cli read sender names failed: permission denied'));
+    await tick();
+    assert.deepEqual(seen().at(-1), ['om_f1_000000', null]);
+    names.emit(line('om_f2_000000', 'oc_b', 'ou_other_000001'));
+    assert.deepEqual(seen().at(-1), ['om_f2_000000', null]);
+    await tick();
+    assert.equal(reads.length, 2);
+    nowMs += 61_000;
+    names.emit(line('om_f3_000000', 'oc_b', 'ou_other_000001'));
+    await tick();
+    assert.equal(reads.length, 3);
+  });
+
+  it('holds a recall behind the line it recalls, and drain() sends every waiting line at once', async () => {
+    const { names, reads, seen } = setup();
+    names.emit(line('om_r1_000000', 'oc_a', 'ou_wait_0000001'));
+    names.emit(recall('om_r1_000000'));
+    names.emit(recall('om_elsewhere0'));
+    assert.deepEqual(seen(), [['recall:om_elsewhere0', null]]);
+    await names.drain();
+    assert.deepEqual(seen(), [['recall:om_elsewhere0', null], ['om_r1_000000', null], ['recall:om_r1_000000', null]]);
+    // The read goes on: its answer names the person's next line.
+    await tick();
+    reads[0].resolve(new Map([['om_r1_000000', 'Late']]));
+    await tick();
+    names.emit(line('om_r2_000000', 'oc_a', 'ou_wait_0000001'));
+    assert.deepEqual(seen().at(-1), ['om_r2_000000', 'Late']);
+  });
 });
 
 // A minimal Ogg Opus file: the Opus identification header alone on the first

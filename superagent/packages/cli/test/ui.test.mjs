@@ -85,6 +85,7 @@ test('the banner is the 85-column shadow-font wordmark, and a 79-column cut of i
     assert.match(stripAnsi(lines[0]), /^OPENVIKING ━+$/);
     assert.equal(width(stripAnsi(lines[0])), span);
     assert.match(stripAnsi(lines.at(-1)), /v0\.4\.0-cdb22789fc75$/);
+    assert.match(stripAnsi(lines.at(-1)), /^Lark · WeChat · Slack · Telegram · QQ · DingTalk · Email +v/);
     // Solid cells are coloured spaces, not █, so no font can leave gaps
     // between them; the font's ╗║╝ strokes are the shadow.
     assert.doesNotMatch(lines.join('\n'), /VIKA|[▓▒░▀▄█]/);
