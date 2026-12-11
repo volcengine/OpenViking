@@ -250,6 +250,21 @@ test("shared, forwarded and unknown callers cannot receive owner memories", asyn
   assert.ok(await recallRequest(body(), context({ origin: "magpie-key" }), f.env));
 });
 
+test("recallMaxQueryChars caps real-time search query without splitting surrogate pairs", async (t) => {
+  const f = await fixture(t);
+  const longQuery = `deploy note 🎉 ${"x".repeat(2000)}`;
+  const ctx = context({
+    session: "capped-query",
+    query: longQuery,
+    options: { recallMaxQueryChars: 13 }, // lands inside 🎉 surrogate pair at indices 12-13
+  });
+  const out = await recallRequest(body(), ctx, f.env);
+  assert.ok(out);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].body.query, "deploy note");
+  assert.equal(f.calls[0].body.query.isWellFormed(), true);
+});
+
 for (const protocol of ["chat", "responses", "anthropic", "gemini"]) {
   test(`${protocol}: preserves system context, multimodal/tool data and avoids duplicate injection`, () => {
     const input = {
