@@ -51,14 +51,24 @@ class CallContext:
     """What OpenViking calls made while serving one gateway request carry."""
 
     request_id: str = ""
-    # The OpenViking account whose breaker circuit the calls consult and feed.
+    # The resource or OpenViking account whose breaker circuit the calls consult and feed.
     circuit: str | None = None
     # ``time.monotonic()`` by which the request's OpenViking calls must have answered.
     deadline: float | None = None
+    # The trusted resource ID: OpenViking servers behind one gateway list their own tools.
+    resource: str = ""
 
 
 # Set per request; tasks the request starts copy it, background work has none.
 CALL: ContextVar[CallContext | None] = ContextVar("openviking_call", default=None)
+# Resources whose MCP tool lists one process keeps.
+TOOL_SCOPES = 256
+
+
+def tool_scope():
+    """The resource whose MCP tool list a call reads; "" without one."""
+    call = CALL.get()
+    return call.resource if call else ""
 
 
 @contextmanager
@@ -88,6 +98,13 @@ def call_headers():
 def peer_argument(peer):
     """Keyword arguments for a call made for a peer; none without one."""
     return {"peer": peer} if peer else {}
+
+
+def bounded_put(entries, key, value):
+    entries[key] = value
+    entries.move_to_end(key)
+    while len(entries) > TOOL_SCOPES:
+        entries.popitem(last=False)
 
 
 class VikingError(Exception):
@@ -156,10 +173,12 @@ class VikingClient:
         self.breaker = Breaker(breaker_failures, breaker_seconds) if breaker_failures else None
         self.unavailable_reason = ""
         self.identities = TTLCache(ttl=30, capacity=4096)
-        # Every caller sees the same MCP tools; the last good list outlives failures.
-        self.tools_cache, self.last_tools = TTLCache(ttl=300, capacity=1), None
+        # Every caller of one resource sees the same MCP tools; per resource, the last good
+        # list outlives failures.
+        self.tools_cache = TTLCache(ttl=300, capacity=TOOL_SCOPES)
+        self.last_tools = OrderedDict()
         # Until a list has loaded once, a failed load is retried at most this often.
-        self.tools_retry_at = 0.0
+        self.tools_retry_at = OrderedDict()
 
     def budget(self, timeout):
         """``timeout``, cut to what is left of the request's OpenViking budget."""
@@ -388,6 +407,8 @@ class VikingClient:
         return supports(feature, (await self.health(key)).get("version"))
 
     async def tools(self, key):
+        scope = tool_scope()
+
         async def load():
             try:
                 result = await self.mcp("tools/list", key, timeout=self.budget(5))
@@ -399,18 +420,18 @@ class VikingClient:
                     for tool in tools
                 ):
                     raise VikingError("openviking_mcp_invalid_catalog")
-                self.last_tools = tools
+                bounded_put(self.last_tools, scope, tools)
             except VikingError as error:
-                if self.last_tools is None:
-                    # Only an OpenViking that did not answer blocks the load for every account.
+                if scope not in self.last_tools:
+                    # Only an OpenViking that did not answer blocks the load for all its accounts.
                     if unanswered(error):
-                        self.tools_retry_at = time.monotonic() + 30
+                        bounded_put(self.tools_retry_at, scope, time.monotonic() + 30)
                     raise
-            return self.last_tools
+            return self.last_tools[scope]
 
-        if self.last_tools is None and time.monotonic() < self.tools_retry_at:
+        if scope not in self.last_tools and time.monotonic() < self.tools_retry_at.get(scope, 0):
             raise VikingError("openviking_unavailable")
-        return await self.tools_cache.get("tools/list", load)
+        return await self.tools_cache.get(scope, load)
 
     async def mcp(self, method, key, params=None, timeout=120, peer=None):
         """Stateless Streamable HTTP MCP; accept both JSON and SSE responses."""

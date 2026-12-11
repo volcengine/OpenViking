@@ -53,6 +53,7 @@ REASONS = {
     "peer_invalid": Reason(400, "gateway", "config_error"),
     "policy_unavailable": Reason(403, "gateway", "config_error"),
     "upstream_url_not_allowed": Reason(403, "gateway", "gateway_internal"),
+    "upstream_address_blocked": Reason(403, "gateway", "config_error"),
     "no_matching_upstream": Reason(404, "gateway", "gateway_internal"),
     "upstream_endpoint_mismatch": Reason(404, "gateway", "config_error"),
     "response_unknown": Reason(404, "gateway", "config_error"),
@@ -105,9 +106,18 @@ HOST_HEADERS = {
     "resource_id": ("x-openviking-resource-id", re.compile(r"[A-Za-z0-9._:-]{1,128}")),
     "request_source": ("x-openviking-request-source", re.compile(r"[a-z0-9_-]{1,32}")),
 }
+# A host's connectivity check: a plain model call, nothing added or saved, recorded as ``probe``.
+PROBE_HEADER = "x-openviking-probe"
 # The cause is transient, so a client may retry at once. A host that would send the request
 # elsewhere reads X-OpenViking-Upstream-Attempted instead.
 RETRY_AFTER = {"store_unavailable", "gateway_overloaded"}
+
+
+def host_header(config, headers, field):
+    """A valid ``HOST_HEADERS`` value, honoured only with ``trusted_host_headers``."""
+    name, pattern = HOST_HEADERS[field]
+    value = headers.get(name)
+    return value if config.trusted_host_headers and value and pattern.fullmatch(value) else None
 
 
 class GatewayError(HTTPException):
@@ -220,6 +230,8 @@ class RequestRecord:
         self.app, self.recorded = app, recorded
         # Set right before the first upstream request, a compaction summary included.
         self.attempted = self.streaming = False
+        # A status the gateway produced itself, which no upstream answered.
+        self.refused = False
         self.stats = getattr(getattr(app, "state", None), "stats", None) if recorded else None
         if self.stats:
             self.stats.inflight_requests += 1
@@ -238,10 +250,11 @@ class RequestRecord:
                 self.metrics["request_id_rejected"] = True
         path = request.url.path.removeprefix(request.scope.get("root_path", ""))
         self.metrics.update(method=request.method, endpoint=endpoint(path))
-        if app.state.config.trusted_host_headers:
-            for field, (name, pattern) in HOST_HEADERS.items():
-                if (value := request.headers.get(name)) and pattern.fullmatch(value):
-                    self.metrics[field] = value
+        for field in HOST_HEADERS:
+            if value := host_header(app.state.config, request.headers, field):
+                self.metrics[field] = value
+        if app.state.config.trusted_host_headers and request.headers.get(PROBE_HEADER) == "true":
+            self.metrics["probe"] = True
 
     @contextlib.contextmanager
     def stage(self, name):
@@ -296,6 +309,8 @@ class RequestRecord:
         headers = {"X-OpenViking-Request-Id": self.metrics["request_id"]}
         if degradations := self.metrics.get("degradations"):
             headers["X-OpenViking-Degraded"] = ",".join(degradations)
+        if not (error or self.refused) and (upstream := self.metrics.get("upstream_id")):
+            headers["X-OpenViking-Upstream-Id"] = upstream
         if error:
             reason = self.metrics["error_reason"]
             headers.update(
@@ -317,6 +332,7 @@ class RequestRecord:
     def error_response(self, error):
         status, reason, origin, detail, headers = classify(error)
         self.fail(status, reason, origin)
+        self.refused = True
         body = {"reason": reason, "detail": detail, "request_id": self.metrics["request_id"]}
         if reason == "openviking_version_mismatch":
             body["required_version"] = self.app.state.config.min_server_version

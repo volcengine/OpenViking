@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import ValidationError
 
 from .capture import reset_capture
-from .client import VikingError
+from .client import CALL, CallContext, VikingError, tool_scope
 from .config import MOUNT_PATH
 from .costs import cost_summary, has_prices, row_cost
 from .models import (
@@ -27,15 +27,23 @@ from .models import (
     Policy,
     Upstream,
     UpstreamTestRequest,
+    egress_problem,
     validation_detail,
 )
+from .observe import host_header
 from .overview import overview_summary
-from .protocols import text_content
-from .proxy import default_policy, fill_key, upstream_headers, upstream_key, upstream_url
+from .proxy import (
+    UpstreamBlocked,
+    default_policy,
+    fill_key,
+    upstream_headers,
+    upstream_key,
+    upstream_url,
+)
 from .records import RecordKind as K
 from .storage import delete_account_data, delete_user_data, digest
 from .tool_catalog import select_tools
-from .tool_protocols import ResponseCapture, tool_protocol
+from .tool_protocols import tool_protocol
 
 PREFIX = "/admin"
 MANAGEMENT_HEADER = "x-openviking-gateway-management-key"
@@ -71,10 +79,16 @@ DETAILS = {
     "user_key_unreadable": "OpenViking stores only a hash of this user's API key; paste the key.",
     "unknown_policy": "The context profile does not exist.",
     "unknown_upstream": "An upstream does not exist.",
+    "upstream_address_blocked": "The gateway blocked this upstream address under its HTTPS egress policy.",
     "vlm_import_unavailable": "This gateway cannot read OpenViking model settings.",
     "vlm_import_forbidden": "Importing OpenViking model settings requires the management key "
     "or, without one, OpenViking root.",
 }
+
+
+def blocked_egress(app, base_url):
+    """Why upstream_egress refuses an upstream base_url; empty when it does not."""
+    return app.state.config.upstream_egress == "public" and egress_problem(base_url)
 
 
 def stored_upstream_request(upstream, url):
@@ -122,16 +136,25 @@ def upstream_test_payload(upstream, model, tools):
     return payload
 
 
-def upstream_test_output(protocol, body):
-    """Return whether a JSON body contains generated text for the protocol."""
+def upstream_test_reply(protocol, body):
+    """Return whether a JSON body is a reply of the protocol, whatever it holds.
+
+    A working model can answer the small test with reasoning only, a tool call or a
+    reply cut at the token limit; only errors and bodies of another shape fail.
+    """
     if not isinstance(body, dict) or body.get("error"):
         return False
-    try:
-        capture = ResponseCapture(protocol)
-        capture.nonstream(body)
-        return bool(capture.message and text_content(capture.message).strip())
-    except (AttributeError, KeyError, TypeError):
-        return False
+    if protocol == "chat":
+        choices = body.get("choices")
+        return (
+            isinstance(choices, list)
+            and bool(choices)
+            and isinstance(choices[0], dict)
+            and isinstance(choices[0].get("message"), dict)
+        )
+    if protocol == "responses":
+        return isinstance(body.get("output"), list)
+    return body.get("role") == "assistant" and isinstance(body.get("content"), list)
 
 
 def fail(status, reason, detail=None, **extra):
@@ -185,11 +208,14 @@ async def caller_tool_catalog(app, management, who):
         # Records saved under openviking_auto_commit hold no key: skip them.
         keys = await management.list(who.account_id, "keys")
         key = next(filter(None, (item.get("openviking_key") for item in keys)), "")
-    return await app.state.viking.tools(key) if key else app.state.viking.last_tools or []
+    viking = app.state.viking
+    return await viking.tools(key) if key else viking.last_tools.get(tool_scope(), [])
 
 
 async def caller(request, *, require_identity=True, write=False):
     state = request.app.state
+    # The resource's own OpenViking tool list, for routes that read it.
+    CALL.set(CallContext(resource=host_header(state.config, request.headers, "resource_id") or ""))
     configured = state.config.management_key
     supplied = request.headers.get(MANAGEMENT_HEADER)
     manager = bool(
@@ -296,6 +322,9 @@ async def import_vlm_objects(app, account_id):
         except ValueError:
             # Validation errors can include secrets from the input; never expose them.
             skipped.append({"id": identifier, "reason": "invalid_configuration"})
+            continue
+        if blocked_egress(app, value["base_url"]):
+            skipped.append({"id": identifier, "reason": "upstream_address_blocked"})
             continue
         await management.save(account_id, "upstreams", identifier, value)
         row = {"id": identifier, "name": value["name"]}
@@ -433,6 +462,8 @@ def register_management(app):
                 value = await read_body(
                     request, model, lambda payload: keep_upstream_secrets(payload, previous)
                 )
+                if problem := blocked_egress(app, value.base_url):
+                    fail(422, "upstream_address_blocked", problem)
             else:
                 value = await read_body(request, model)
             saved = await management.save(who.account_id, kind, identifier, value.model_dump())
@@ -597,7 +628,7 @@ def register_management(app):
                     pass
             payload = upstream_test_payload(upstream, data.model, tools)
         try:
-            async with app.state.http.request(
+            async with app.state.upstream_http.request(
                 "POST" if generating else "GET",
                 target,
                 data=orjson.dumps(payload) if payload is not None else None,
@@ -608,11 +639,9 @@ def register_management(app):
                 allow_redirects=False,
             ) as response:
                 status = response.status
-                # A model list is read whole, like the models route; a model reply is small.
-                limit = (
-                    UPSTREAM_TEST_RESPONSE_LIMIT if generating else UPSTREAM_MODELS_RESPONSE_LIMIT
-                )
-                raw, truncated = await read_limited(response, limit)
+                # Read whole, like the models route: a model list is long, and a Responses
+                # reply repeats the request's tool definitions. Only the echoed body is short.
+                raw, truncated = await read_limited(response, UPSTREAM_MODELS_RESPONSE_LIMIT)
                 shown = raw[:UPSTREAM_TEST_RESPONSE_LIMIT]
                 response_text = shown.decode("utf-8", errors="replace")
                 result = {
@@ -641,10 +670,10 @@ def register_management(app):
                         result["reason"] = "upstream_key_rejected" if failed else "invalid_response"
                 elif 200 <= status < 300:
                     try:
-                        body = json.loads(response_text) if not truncated else None
+                        body = json.loads(raw) if not truncated else None
                     except (TypeError, ValueError):
                         body = None
-                    valid = upstream_test_output(upstream["protocol"], body)
+                    valid = upstream_test_reply(upstream["protocol"], body)
                     result.update(
                         ok=valid,
                         reason="passed" if valid else "invalid_response",
@@ -673,6 +702,8 @@ def register_management(app):
                         **({"truncated": True} if len(shown) < len(raw) or truncated else {}),
                     }
                 return result
+        except UpstreamBlocked:
+            return {"ok": False, "reason": "upstream_address_blocked", "url": url, "kind": kind}
         except (aiohttp.ClientError, asyncio.TimeoutError):
             return {"ok": False, "reason": "upstream_unavailable", "url": url, "kind": kind}
 
@@ -696,7 +727,7 @@ def register_management(app):
                 raise
             return {**result, "reason": "upstream_key_missing"}
         try:
-            async with app.state.http.get(
+            async with app.state.upstream_http.get(
                 target,
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(
@@ -732,6 +763,8 @@ def register_management(app):
                 if body.get("has_more"):
                     result["truncated"] = True
                 return {**result, "ok": True, "reason": "passed", "models": list(models)}
+        except UpstreamBlocked:
+            return {**result, "reason": "upstream_address_blocked"}
         except (aiohttp.ClientError, asyncio.TimeoutError):
             return {**result, "reason": "upstream_unavailable"}
 

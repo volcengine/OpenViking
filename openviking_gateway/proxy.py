@@ -5,13 +5,17 @@
 import asyncio
 import json
 import logging
+import socket
 import time
+from contextlib import asynccontextmanager
 from typing import NamedTuple
 from urllib.parse import quote, unquote_plus
 
 import aiohttp
 import async_timeout
 import orjson
+from aiohttp.abc import AbstractResolver
+from aiohttp.resolver import DefaultResolver
 from fastapi import HTTPException
 from fastapi.responses import Response, StreamingResponse
 from pydantic import ValidationError
@@ -22,7 +26,7 @@ from openviking.observability.log_safety import short_hash
 from .billing import UpstreamBilling
 from .client import PEER_HEADER
 from .kernel import Budget
-from .models import KEY_PLACEHOLDER, Policy, validation_detail
+from .models import KEY_PLACEHOLDER, Policy, egress_problem, routable, validation_detail
 from .observe import GatewayError, RequestRecord, degrade, elapsed_ms, error_code
 from .protocols import HEARTBEAT_SECONDS, SSEDecoder, heartbeat, parse_body
 from .sealing import (
@@ -68,6 +72,58 @@ PRIMARY_PATH = {
 }
 
 
+class UpstreamBlocked(aiohttp.ClientError):
+    """An upstream address upstream_egress "public" refuses; no connection was made."""
+
+
+class PublicResolver(AbstractResolver):
+    """Require globally routable DNS answers except for operator-configured hostnames."""
+
+    def __init__(self, exempt_hosts: list[str]):
+        self.inner = DefaultResolver()
+        self.exempt_hosts = frozenset(exempt_hosts)
+
+    async def resolve(self, host, port=0, family=socket.AF_INET):
+        hosts = await self.inner.resolve(host, port, family)
+        if host.lower().removesuffix(".") not in self.exempt_hosts and not all(
+            routable(item["host"]) for item in hosts
+        ):
+            raise UpstreamBlocked(host)
+        return hosts
+
+    async def close(self):
+        await self.inner.close()
+
+
+async def refuse_private_literal(_session, _context, params):
+    # The connector resolves no IP literal, so PublicResolver never sees one; an upstream
+    # stored before the switch to "public" may still use http.
+    if egress_problem(str(params.url)):
+        raise UpstreamBlocked(params.url.raw_host)
+
+
+@asynccontextmanager
+async def upstream_session(config, http):
+    """The session for model upstreams: OpenViking's own unless upstream_egress is "public"."""
+    if config.upstream_egress == "any":
+        yield http
+        return
+    trace = aiohttp.TraceConfig()
+    trace.on_request_start.append(refuse_private_literal)
+    resolver = PublicResolver(config.upstream_egress_exempt_hosts)
+    try:
+        async with aiohttp.ClientSession(
+            auto_decompress=False,
+            trust_env=False,
+            connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512, resolver=resolver),
+            trace_configs=[trace],
+        ) as session:
+            yield session
+    finally:
+        # aiohttp closes only resolvers it creates itself.
+        await resolver.close()
+
+
 async def open_upstream(http, method, url, wait, total=None, **kwargs):
     """Start a model call that waits at most ``wait`` seconds at a time on the upstream.
 
@@ -84,6 +140,11 @@ async def open_upstream(http, method, url, wait, total=None, **kwargs):
 
 def upstream_failure(error):
     """The model-route error for a failed upstream call; never the exception's own text."""
+    if isinstance(error, UpstreamBlocked):
+        return GatewayError(
+            "upstream_address_blocked",
+            "Model upstream address is blocked by the gateway egress policy",
+        )
     # aiohttp's ServerTimeoutError is a ClientError too: the timeout check comes first.
     if isinstance(error, asyncio.TimeoutError):
         return GatewayError("upstream_timeout", "Model upstream did not answer in time")
@@ -251,6 +312,7 @@ def context_override(policy, header):
         raise context_error(validation_detail(error))
     # Tool access only narrows: the header cannot offer a tool the profile withholds.
     merged.gateway_tools = merged.gateway_tools and saved.gateway_tools
+    merged.tools_read_only = merged.tools_read_only or saved.tools_read_only
     merged.disabled_tools = list(dict.fromkeys([*saved.disabled_tools, *merged.disabled_tools]))
     return {**policy, **merged.model_dump()}, sorted(override)
 
@@ -307,10 +369,12 @@ def check_coding_plan(upstream):
 OVERDUE_CODES = {"AccountOverdueError", "OperationDenied.ServiceOverdue", "InvalidSubscription"}
 
 
-def failed_status(status, body=None):
-    """Provider failures that allow another upstream, before any client response starts."""
+def failed_status(status, body=None, unlisted=False):
+    """Provider failures that allow another upstream, before any client response starts.
+    An upstream serving a model it does not list answers 404 when it lacks the model."""
     return (
         status in {402, 429}
+        or (unlisted and status == 404)
         or 500 <= status < 600
         or (status == 403 and error_code(body) in OVERDUE_CODES)
     )
@@ -324,7 +388,16 @@ def failover_target(upstream):
     )
 
 
-def matches(upstream, protocol, model):
+def matches(upstream, protocol, model, unlisted=False):
+    """Whether the upstream serves the model: one it lists, or with ``unlisted``, one it
+    does not list but accepts. An empty list serves every model, or with ``accept_unlisted``
+    only as unlisted."""
+    listed = (
+        not model
+        or model in upstream.get("models", [])
+        or model in upstream.get("aliases", {})
+        or not (upstream.get("models") or upstream.get("accept_unlisted", False))
+    )
     return (
         upstream.get("enabled", True)
         and (
@@ -332,12 +405,7 @@ def matches(upstream, protocol, model):
             if protocol
             else upstream.get("append_endpoint_path", True)
         )
-        and (
-            not model
-            or not upstream.get("models")
-            or model in upstream["models"]
-            or model in upstream.get("aliases", {})
-        )
+        and (not listed and upstream.get("accept_unlisted", False) if unlisted else listed)
     )
 
 
@@ -458,7 +526,7 @@ class ProxyRequest:
             rest = self.fallbacks(self.upstream)
             try:
                 self.response = await open_upstream(
-                    self.app.state.http,
+                    self.app.state.upstream_http,
                     self.request.method,
                     self.target,
                     self.config.upstream_timeout_seconds,
@@ -472,7 +540,7 @@ class ProxyRequest:
                     content = None
                     if self.response.status == 403 and not stream:
                         content = await self.response.read()
-                    retry = failed_status(self.response.status, content)
+                    retry = failed_status(self.response.status, content, self.unlisted)
             except asyncio.CancelledError:
                 self.billing.end(self.model_call, error="client_disconnected")
                 raise
@@ -565,20 +633,25 @@ class ProxyRequest:
                 raise GatewayError("upstream_url_not_allowed", "Upstream URL is not allowed")
         # A stored response is pinned below; an exact responses endpoint may hold it.
         stored_response = self.path.startswith("/v1/responses/")
-        candidates = sorted(
-            [
-                u
-                for u in self.upstreams
-                if matches(u, self.protocol, self.model)
-                or (stored_response and matches(u, "responses", self.model))
-            ],
-            key=lambda u: (-u["priority"], u["id"]),
-        )
+        # Upstreams that accept unlisted models serve only a model none lists; failover
+        # stays among the tier that matched.
+        for unlisted in (False, True):
+            candidates = sorted(
+                [
+                    u
+                    for u in self.upstreams
+                    if matches(u, self.protocol, self.model, unlisted)
+                    or (stored_response and matches(u, "responses", self.model, unlisted))
+                ],
+                key=lambda u: (-u["priority"], u["id"]),
+            )
+            if candidates:
+                break
         if not candidates:
             raise GatewayError(
                 "no_matching_upstream", "No allowed upstream matches this protocol and model"
             )
-        self.upstream = candidates[0]
+        self.upstream, self.unlisted = candidates[0], unlisted
         if self.path.startswith("/v1/responses/"):
             identifier = digest(self.credential["id"] + self.path.split("/")[3])
             mapping = await self.management.get(self.credential["account"], "responses", identifier)
@@ -634,9 +707,12 @@ class ProxyRequest:
             )
             # Sealing copies only a body it changed.
             replaced = self.body is not original
+        # A host's connectivity check is a plain model call: the kernel adds nothing to
+        # it and keeps nothing of it, whatever conversation it names.
         if (
             self.protocol
             and self.body
+            and not self.metrics.get("probe")
             and tool_protocol(self.protocol).enhanced_supported(self.body)
             and not self.request.headers.get("content-encoding")
         ):
@@ -731,7 +807,7 @@ class ProxyRequest:
         value, status = None, None
         complete, failure = False, ""
         try:
-            async with self.app.state.http.post(
+            async with self.app.state.upstream_http.post(
                 target,
                 data=orjson.dumps(body),
                 headers=headers,
@@ -743,7 +819,7 @@ class ProxyRequest:
             ) as response:
                 status = response.status
                 # Every status but 403 qualifies on its own, so do not wait on its body.
-                if status >= 300 and failed_status(status):
+                if status >= 300 and failed_status(status, unlisted=self.unlisted):
                     raise SummaryError(f"summary_http_{status}", (status, "upstream_error"))
                 raw = await response.read()
                 try:
@@ -980,7 +1056,7 @@ class ProxyRequest:
                 "tool_continuation", self.upstream, payload, self.headers
             )
             return await open_upstream(
-                self.app.state.http,
+                self.app.state.upstream_http,
                 "POST",
                 self.target,
                 self.config.upstream_timeout_seconds,

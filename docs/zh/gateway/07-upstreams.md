@@ -38,6 +38,8 @@ description: 添加和配置 OpenViking 网关转发请求的模型服务地址�
 - 保持对象的 key（例如 `ark-chat`）稳定：它就是冻结到对话中、供后续轮次路由使用的上游 ID。
 - 托管凭证写成 `"api_key": "$ARK_API_KEY"`，Helm 部署通过 `extraEnv` 从 Secret 注入 `ARK_API_KEY`。网关加载文件时展开环境变量引用，不要把明文 API 密钥写进 ConfigMap。
 
+启用 `upstream_egress: public` 后，模型接口必须使用 HTTPS。如果受信服务商的域名解析到内网地址，运维可以把该域名加入部署配置 `upstream_egress_exempt_hosts`。例如，`["ark.cn-beijing.volces.com"]` 允许网关连接方舟的内网地址，并照常校验 TLS 证书。此设置对整个网关部署生效。见[上游地址](11-security-and-data.md#upstream-egress)。
+
 ## 添加上游 {#add-an-upstream}
 
 1. 在**上游**标签页点**添加上游**，打开**新建上游**编辑页。页面分为**接口**、**凭证**、**模型**和**路由**四部分。
@@ -195,6 +197,8 @@ Claude 订阅令牌（`sk-ant-oat…`）无论怎么勾选都会被拒绝，见[
 
 已启用且模型列表为空的上游接受任意模型名。如果下方还有已启用的同协议上游，Studio 会提示它可能接走下方上游的请求。提示按整个账号计算，某个密钥实际绑定的上游范围可能不同。
 
+设置了 `accept_unlisted: true`（仅 API）的上游，也接受其模型列表里没有的模型，但只在密钥绑定的已启用上游都没有列出所请求的模型、也没有接受任意模型时才用。模型列表为空且 `accept_unlisted: true` 的上游只作兜底，不会排在列出该模型的上游之前。此时网关在接受未列出模型的上游中按同样的顺序选择，[故障切换](#failover)也只在它们之间进行。
+
 其他接口（例如 embeddings）不补充记忆，会跨协议选用列表里第一个由密钥绑定、已启用、拼接接口路径且提供所请求模型的上游直接转发。模型列表接口由网关自己处理。
 
 API 仍用 `priority` 表示顺序：数值越大越靠前，相同时按上游 ID 的 Unicode 码点升序排列。Studio 在移动行时设置这些值，编辑页没有数字输入框。新建上游默认为 `0`，排在已经通过 Studio 调整过顺序的上游下方。见[修改何时生效](06-manage-in-studio.md#when-changes-take-effect)。
@@ -222,10 +226,11 @@ API 仍用 `priority` 表示顺序：数值越大越靠前，相同时按上游 
 | 连不上上游，或收到响应之前连接断开 | 是：`upstream_unreachable` 或 `upstream_disconnected` |
 | HTTP 402、429 或 5xx | 是：包括余额不足、额度耗尽、限流和服务商错误 |
 | HTTP 403 | 仅错误码为 `AccountOverdueError`、`OperationDenied.ServiceOverdue` 或 `InvalidSubscription` 时 |
+| HTTP 404 | 仅当没有上游列出所请求的模型、由[接受未列出模型](#routing)的上游处理时：这个上游没有该模型，另一个可能有 |
 | 超时（`upstream_timeout`） | 从不转移：上游可能仍在生成 |
 | 其他错误，包括其他 4xx 响应 | 否 |
 
-网关在转发任何响应之前，根据 HTTP 状态码（403 还要看响应体中的错误码）或连接失败做出判断。一旦开始转发响应，就不再切换上游。连接断开时请求可能已经到达原上游，因此两次尝试都可能消耗服务商额度。
+网关在转发任何响应之前，根据 HTTP 状态码（403 还要看响应体中的错误码，404 还要看模型是否未被列出）或连接失败做出判断。一旦开始转发响应，就不再切换上游。连接断开时请求可能已经到达原上游，因此两次尝试都可能消耗服务商额度。
 
 转移目标必须已启用、匹配 API 和模型、在客户端密钥可用的范围内，并且自己保存了 API Key。**每个客户端自带 API Key**的上游和被拦截的 Coding Plan 上游不能作为目标。网关不会把客户端的透传密钥发给另一个上游。`X-OpenViking-Upstream-URL` 的限制仍然生效。只有 Messages、Chat Completions 和 Responses 请求会转移。embeddings、文件上传等其他接口只转发一次。
 

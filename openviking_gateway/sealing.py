@@ -529,7 +529,8 @@ def parse_item(original, item, created):
 
 
 class SealCache:
-    """Per-instance results by (user, revision, text digest, enroll), bounded by size."""
+    """Per-instance results by (resource and user, revision, text digest, enroll), bounded
+    by size."""
 
     def __init__(self, max_bytes, max_users=65536):
         self.max_bytes, self.max_users = max_bytes, max_users
@@ -604,8 +605,13 @@ class SealSession:
         self.sealer, self.cache, self.metrics = sealer, sealer.cache, metrics
         self.key = credential["openviking_key"]
         self.user_id = credential["user_id"]
-        self.user = (
-            credential.get("openviking_account", credential["account"]) + "\0" + self.user_id
+        # The resource too: OpenViking servers behind one gateway may repeat account names.
+        self.user = "\0".join(
+            (
+                metrics.get("resource_id", ""),
+                credential.get("openviking_account", credential["account"]),
+                self.user_id,
+            )
         )
         # The revision a call made for this request reported, so later passes need none.
         self.checked = None

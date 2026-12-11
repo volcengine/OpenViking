@@ -50,14 +50,16 @@ An embedded and a standalone gateway share most fields; they differ in which fil
 | `request_log_backup_count` | Both | `168` | 0 or more | Old `file` sink files kept; `0` keeps all |
 | `request_log_limit` | Both | `10000` | 1 or more | Maximum records read for an overview; also Redis's retained request-log count per account. SQLite writes are not trimmed by this count. Each overview read scans the loaded records. For capacity planning, roughly 10 MB per 10,000 Redis records is a starting estimate; actual size depends on per-call metadata. Does not retain stdout/file logs |
 | `snapshot_interval_seconds` | Both | `0` | 0 or more | Seconds between [status lines](../guides/22-gateway-operations.md#status-line) with this process's counters. `0` writes none |
-| `trusted_host_headers` | Both | `false` | `true`, `false` | Record `X-OpenViking-Resource-Id` and `X-OpenViking-Request-Source` from a service in front of the gateway as `resource_id` and `request_source`; see [Host integration contract](../guides/22-gateway-operations.md#host-integration-contract). Turn it on only when clients cannot reach the gateway directly; see [Headers from a host](11-security-and-data.md#headers-from-a-host) |
+| `trusted_host_headers` | Both | `false` | `true`, `false` | Record `X-OpenViking-Resource-Id` and `X-OpenViking-Request-Source` from a service in front of the gateway as `resource_id` and `request_source`, and honour `X-OpenViking-Probe`; the resource ID also keys OpenViking circuits, the tool list and the sealed-secret cache; see [Host integration contract](../guides/22-gateway-operations.md#host-integration-contract). Turn it on only when clients cannot reach the gateway directly; see [Headers from a host](11-security-and-data.md#headers-from-a-host) |
 | `log_retention_days` | Both | `30` | 1 or more | Days to keep request logs in storage; stdout and file retention is managed by the log collector |
 | `max_body_bytes` | Both | `268435456` (256 MiB) | 1,024 or more | Size limit for requests and uploads, in bytes |
 | `upstream_timeout_seconds` | Both | `600` | More than 0 | Seconds the gateway waits on the provider: for a reply to start (connecting, sending the request, receiving the headers), and then for each further part of the reply. A reply that keeps arriving is not cut off, however long it runs. When the wait runs out the client gets 504 `upstream_timeout`, or an error event at the end of a stream that has started |
+| `upstream_egress` | Both | `any` | `any`, `public` | `public` requires HTTPS. It checks IP literals when saving upstreams and loading defaults, then checks the URL and DNS answers at connection time. A blocked model request returns 403 `upstream_address_blocked`. See [Upstream addresses](11-security-and-data.md#upstream-egress) |
+| `upstream_egress_exempt_hosts` | Both | `[]` | Array of exact ASCII DNS hostnames | In `public` mode, these names may resolve to non-public addresses. Matching ignores case and one trailing dot. Entries apply to the named host only. IP literals, wildcards, URLs and ports are invalid. A listed name is exempt on every port and for every address its DNS answer returns, loopback and link-local included, so list only names whose DNS you control. HTTPS and certificate verification still apply. |
 | `prepare_timeout_seconds` | Both | `0` | 0 or more | Seconds the gateway may spend adding memory to a request (session lookup, recall, profile, tools) before it forwards the request without memory, flagged `prepare_timeout`. A compaction summary call does not count. `0` means no limit |
 | `summary_timeout_seconds` | Both | `0` | 0 or more | Total seconds for one compaction summary call; see [How the summary is written](05-long-conversations.md#how-the-summary-is-written). `0` means `upstream_timeout_seconds` |
 | `openviking_budget_seconds` | Both | `0` | 0 or more | One deadline per request, counted from its arrival, for the key check, recall, the profile and the tool list; see [OpenViking is degraded](12-troubleshooting.md#openviking-is-degraded). `0` keeps each call's own timeout |
-| `openviking_breaker_failures` | Both | `0` | 0 or more | Consecutive unanswered OpenViking calls for one account after which its requests skip OpenViking for `openviking_breaker_seconds`; then one trial call decides. `0` turns this off |
+| `openviking_breaker_failures` | Both | `0` | 0 or more | Consecutive unanswered OpenViking calls for one account (one resource, with a trusted `X-OpenViking-Resource-Id`) after which its requests skip OpenViking for `openviking_breaker_seconds`; then one trial call decides. `0` turns this off |
 | `openviking_breaker_seconds` | Both | `30` | More than 0 | How long an account's OpenViking calls are skipped before a trial call |
 | `health_interval_seconds` | Both | `60` | 1 or more | Seconds between OpenViking status checks |
 | `openviking_auto_commit` | Both | `false` | `true`, `false` | Leave committing saved conversations to OpenViking's session auto-commit instead of the gateway; its idle commit needs `memory.session_auto_commit.enabled: true` on the OpenViking server. With it on, the records of OpenViking keys used directly store no key. See [Save conversations](08-context-profiles.md#save-conversations) |
@@ -135,6 +137,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 - A value in the file can also be a `"$VAR"` reference, resolved from the environment.
 - The `encryption` block can only be set in the file.
 - `client_rules`, `storage`, `default_upstreams` and `default_profile` take whole sections as JSON, for example `OPENVIKING_GATEWAY_CLIENT_RULES='{"auxiliary_patterns":{"add":["You are the Acme title writer"]}}'` or `OPENVIKING_GATEWAY_DEFAULT_PROFILE='{"max_tokens":2400}'`.
+- The `OPENVIKING_GATEWAY_UPSTREAM_EGRESS_EXEMPT_HOSTS` variable takes a JSON array, for example `["ark.cn-beijing.volces.com"]`.
 - Containers usually need no file: set the fields they need as variables.
 
 ## Validation {#validation}
@@ -252,6 +255,7 @@ Explained in [Choose tools](04-openviking-tools.md#choose-tools) and [Limits](04
 | --- | --- | --- | --- | --- |
 | OpenViking tools | `gateway_tools` | `true` | | Offer OpenViking tools for Chat Completions, full-history Responses and Anthropic Messages. |
 | Tools (unchecked boxes) | `disabled_tools` | `[]` (none) | OpenViking tool names, without `openviking_` | Tools new conversations do not get; every other available tool is offered, including ones added later. |
+| — (API only) | `tools_read_only` | `false` | | Offer only the tools OpenViking marks read-only (`readOnlyHint` and not `destructiveHint`). |
 | Show tool calls | `show_tool_calls` | `true` | | Add a one-line notice to the reply for each OpenViking tool call. |
 | Rounds per request | `tool_max_rounds` | `null` (no limit) | 1 or more | Tool rounds after which further OpenViking calls are refused. |
 | Time limit per call | `tool_timeout_seconds` | `30` (seconds) | More than 0, up to 120 | A slower call returns an error to the model. |
@@ -291,6 +295,7 @@ In Studio: **Upstreams** → an upstream. The tables follow the editor's four se
 | Studio label | API name | Default | Accepted values | Meaning |
 | --- | --- | --- | --- | --- |
 | Models | `models` | `[]` | Model names | Model names served; empty accepts any name. |
+| — (API only) | `accept_unlisted` | `false` | | Also serve models the list does not name, when no upstream lists the requested model; see [Routing](07-upstreams.md#routing). |
 | Model aliases | `aliases` | `{}` | Name clients use → model sent to the upstream | |
 | Context windows | `context_windows` | `{}` | Model → tokens, each at least 1,024 | Each model's context window; see [Set the model's context window](05-long-conversations.md#context-window). |
 
