@@ -444,26 +444,24 @@ class SemanticTreeExecutor:
                 self._stats.total_nodes = 1
                 self._stats.done_nodes = 1
                 return
-            if isinstance(entry, SemanticTreeEntry) and entry.kind == "file":
-                self._stats.total_nodes = 1
-                self._stats.in_progress_nodes = 1
-                # A file-root maintenance plan has no directory node or
-                # sidecars of its own. Execute its planned L2 work directly;
-                # the caller's parent freshness policy handles its parent.
-                previous_incremental = self._incremental_update
-                self._incremental_update = False
-                try:
-                    with (
-                        bind_ingestion_source_type(self._source_type),
-                        bind_dashboard_token_source_type(self._dashboard_source_type),
-                    ):
-                        await self._file_summary_task(root_uri, root_uri)
-                finally:
-                    self._incremental_update = previous_incremental
-                self._root_write_result = AbstractOverviewWriteResult(
-                    wrote=True, abstract_body_changed=True
-                )
-                return
+            file_root = isinstance(entry, SemanticTreeEntry) and entry.kind == "file"
+        else:
+            file_root = await self._root_is_file(root_uri)
+
+        if file_root:
+            # A file root has no directory node or sidecars of its own.
+            self._stats.total_nodes = 1
+            self._stats.in_progress_nodes = 1
+            previous_incremental = self._incremental_update
+            self._incremental_update = False
+            try:
+                await self.run_file(root_uri, root_uri)
+            finally:
+                self._incremental_update = previous_incremental
+            self._root_write_result = AbstractOverviewWriteResult(
+                wrote=True, abstract_body_changed=True
+            )
+            return
 
         self._root_done = asyncio.Event()
         try:
@@ -1001,6 +999,19 @@ class SemanticTreeExecutor:
             transfer_inputs_ready=not candidates or bool(selected),
             dispatched=True,
         )
+
+    async def _root_is_file(self, root_uri: str) -> bool:
+        """Report whether a planless semantic root points at a file rather than a directory."""
+        try:
+            stat = await self._viking_fs.stat(root_uri, ctx=self._ctx, skip_count=True)
+        except Exception as exc:
+            logger.debug(
+                "Could not stat semantic root %s: %s",
+                safe_uri_for_log(str(root_uri)),
+                type(exc).__name__,
+            )
+            return False
+        return isinstance(stat, dict) and stat.get("isDir", stat.get("is_dir")) is False
 
     async def _list_dir(self, uri: str, from_hint: str) -> tuple[list[str], list[str]]:
         """List directory entries and return (child_dirs, file_paths)."""
