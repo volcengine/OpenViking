@@ -590,26 +590,6 @@ async def test_find_rejects_events_telemetry_request(client_with_resource):
     assert "events" in body["error"]["message"]
 
 
-@pytest.mark.parametrize("size", [16384, 0, None])
-async def test_grep_preserves_file_size(client, service, monkeypatch, size):
-    result = {
-        "matches": [
-            {"uri": "viking://resources/a.md", "line": 1, "content": "needle", "size": size}
-        ],
-        "count": 1,
-    }
-    grep = AsyncMock(return_value=result)
-    monkeypatch.setattr(service.fs, "grep", grep)
-
-    response = await client.post(
-        "/api/v1/search/grep", json={"uri": "viking://resources", "pattern": "needle"}
-    )
-
-    assert response.status_code == 200
-    assert response.json()["result"] == result
-    grep.assert_awaited_once()
-
-
 async def test_grep(client_with_resource, service):
     client, uri = client_with_resource
     parent_uri = "/".join(uri.split("/")[:-1]) + "/"

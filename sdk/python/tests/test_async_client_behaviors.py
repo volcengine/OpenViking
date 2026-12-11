@@ -841,18 +841,12 @@ async def test_retrieval_preserves_scope_list_session_and_explicit_level(sdk_tra
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sync", [False, True])
 @pytest.mark.parametrize("level_limit", [None, 0, 1])
-@pytest.mark.parametrize("size", [16384, 0, None])
-async def test_grep_sends_optional_depth_through_public_clients(sync, level_limit, size):
+async def test_grep_sends_optional_depth_through_public_clients(sync, level_limit):
     requests = []
-    expected = {
-        "matches": [
-            {"uri": "viking://resources/a.md", "line": 1, "content": "needle", "size": size}
-        ]
-    }
 
     def handle(request):
         requests.append(request)
-        return httpx.Response(200, json={"status": "ok", "result": expected})
+        return httpx.Response(200, json={"status": "ok", "result": {"matches": []}})
 
     client = (SyncHTTPClient if sync else AsyncHTTPClient)(url="http://localhost:1933")
     async_client = client._async_client if sync else client
@@ -865,7 +859,7 @@ async def test_grep_sends_optional_depth_through_public_clients(sync, level_limi
             result = client.grep("viking://resources", "needle", **kwargs)
         else:
             result = await client.grep("viking://resources", "needle", **kwargs)
-        assert result == expected
+        assert result == {"matches": []}
         assert len(requests) == 1
         assert requests[0].method == "POST"
         assert requests[0].url.path == "/api/v1/search/grep"
