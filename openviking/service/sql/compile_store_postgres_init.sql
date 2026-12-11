@@ -12,6 +12,7 @@ CREATE TABLE ov_compile_configs (
     target_uri TEXT NOT NULL,
     skill_uri TEXT NOT NULL,
     instruction TEXT NULL,
+    exclude_patterns JSONB NOT NULL,
     args JSONB NOT NULL,
     auto_update BOOLEAN NOT NULL,
     schedule_frequency VARCHAR(6) COLLATE "C" NULL,

@@ -554,3 +554,21 @@ class TestGitignoreHandling:
         assert "keep.txt" in rel_paths
         assert "generated/skip.txt" not in rel_paths
         assert any("generated (gitignore)" in s for s in result.skipped)
+
+
+class TestMatchesPathExclude:
+    def test_prefix_and_basename(self) -> None:
+        from openviking.parse.directory_scan import matches_path_exclude
+
+        assert matches_path_exclude("drafts/notes.md", ["drafts/"])
+        assert matches_path_exclude("cache.tmp", ["*.tmp"])
+        assert not matches_path_exclude("readme.md", ["drafts/", "*.tmp"])
+
+    def test_semver_directory_glob(self) -> None:
+        from openviking.parse.directory_scan import matches_path_exclude
+
+        pattern = ["**/*-[0-9]*.[0-9]*.[0-9]*/**"]
+        assert matches_path_exclude("charts/foo/foo-1.2.3/Chart.yaml", pattern)
+        assert matches_path_exclude("charts/foo/foo-1.2.3", pattern)
+        assert not matches_path_exclude("charts/foo/values.yaml", pattern)
+        assert not matches_path_exclude("charts/foo/foo-main/Chart.yaml", pattern)

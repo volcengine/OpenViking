@@ -92,6 +92,7 @@ def make_compile_tables(
         Column("target_uri", Text, nullable=False),
         Column("skill_uri", Text, nullable=False),
         Column("instruction", mysql.LONGTEXT if is_mysql else Text),
+        Column("exclude_patterns", json_type, nullable=False),
         Column("args", json_type, nullable=False),
         Column("auto_update", Boolean, nullable=False),
         Column(
