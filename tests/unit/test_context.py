@@ -250,6 +250,26 @@ class TestContextDeriveCategory:
 
         assert ctx.category == "custom"
 
+    def test_memory_uri_under_user_namespace_derives_category(self):
+        """Memory context under a /memories/ segment derives exact category."""
+        ctx = Context(uri="viking://user/alice/memories/events/2026-12-03.md")
+
+        assert ctx.context_type == "memory"
+        assert ctx.category == "events"
+
+    def test_resource_and_skill_paths_do_not_derive_memory_category(self):
+        """Non-memory paths containing category-like names stay empty."""
+        for uri in (
+            "viking://resources/events/guide.md",
+            "viking://resources/memories/events/guide.md",
+            "viking://user/alice/skills/profile/demo/SKILL.md",
+            "viking://user/alice/resources/patterns/guide.md",
+            "viking://user/alice/memories/events_archive/item.md",
+            "viking://user/alice/memories/events-old/item.md",
+            "viking://user/alice/memories/custom/entities/item.md",
+        ):
+            assert Context(uri=uri).category == "", uri
+
 
 class TestContextMethods:
     """Test Context methods."""
