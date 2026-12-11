@@ -326,6 +326,9 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
+公开的数据备份不采集路径 ACL，也不开放 ACL 参数。完整 ACL 迁移需要编排 account 与 data；
+`type=full` 当前尚未实现。
+
 将当前账号的内容备份为只能通过 restore 恢复的 `.ovpack` 文件。备份包含
 `viking://resources`、所有 `viking://user/{user_id}` 和 `viking://agent`。Session 会通过 user 命名空间下的
 `user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据，也不包含
@@ -386,6 +389,8 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 ---
 
 ### restore_ovpack
+
+公开的数据恢复沿用目标 ACL，不开放 ACL 恢复参数。
 
 将 `backup_ovpack` 生成的备份包恢复到目标账号内对应的 URI 根目录。普通 import 不接受备份包。
 向量处理遵循 `vector_mode`；user 命名空间下的 session 文件只恢复文件状态，不触发向量化。

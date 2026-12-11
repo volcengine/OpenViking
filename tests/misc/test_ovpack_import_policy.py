@@ -898,11 +898,18 @@ async def test_backup_restore_contract(
         acct_file, acct_bundle = tmp_path / "acct.ovpack", tmp_path / "acct-bundle"
         with pytest.raises(InvalidArgumentError, match="include_vectors"):
             await acct_pack.backup_ovpack(str(acct_file), admin_ctx, True, backup_type="account")
+        for method, args in (
+            (acct_pack.backup_ovpack, (str(acct_file),)),
+            (acct_pack.backup_ovpack_bundle, ()),
+        ):
+            with pytest.raises(InvalidArgumentError, match="include_acl"):
+                await method(*args, ctx=admin_ctx, backup_type="account", include_acl=True)
         await acct_pack.backup_ovpack(str(acct_file), admin_ctx, backup_type="account")
         with zipfile.ZipFile(acct_file) as zf:
             acct_manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
             single_jsonl = zf.read("openviking-backup/_ovpack/account.jsonl")
         assert acct_manifest["type"] == "account" and len(acct_manifest["entries"]) == 1
+        assert "acl" not in acct_manifest
         assert acct_manifest["account"]["size"] == len(single_jsonl) > 0
         assert b"root-secret" not in single_jsonl and b"key_hash" not in single_jsonl
         max_part = acct_file.stat().st_size - 1
@@ -924,6 +931,8 @@ async def test_backup_restore_contract(
                     await method(*args, ctx=admin_ctx, on_conflict="fail")
                 with pytest.raises(InvalidArgumentError, match="type account: vector_mode$"):
                     await method(*args, ctx=admin_ctx, vector_mode="auto")
+                with pytest.raises(InvalidArgumentError, match="type account: acl_mode$"):
+                    await method(*args, ctx=admin_ctx, acl_mode="preserve")
                 with pytest.raises(
                     InvalidArgumentError, match="type account: on_conflict, vector_mode$"
                 ):
@@ -1701,8 +1710,9 @@ async def test_account_backup_includes_restricted_originals_without_crossing_acc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
 async def test_account_restore_overwrites_original_beneath_existing_restricted_root(
-    indexed_fs, tmp_path, monkeypatch
+    indexed_fs, tmp_path, monkeypatch, multipart
 ):
     fs, admin, reader, outsider, original = await _restricted_pack_source(indexed_fs)
     archive = tmp_path / "account.ovpack"
@@ -1738,6 +1748,68 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
     }
     _, backend = indexed_fs
     root = "viking://resources/repo"
+    acl_archive = tmp_path / ("acl-bundle" if multipart else "acl.ovpack")
+    pack = PackService(fs, vector_store=backend)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "openviking.storage.ovpack.operations.BackupAclSnapshot.create",
+            AsyncMock(side_effect=AssertionError("Default backup must not read ACL")),
+        )
+        if multipart:
+            default_archive = tmp_path / "default-bundle"
+            await pack.backup_ovpack_bundle(ctx=admin, output_dir=str(default_archive))
+            default_parts = list(default_archive.glob("*.ovpack"))
+        else:
+            default_archive = tmp_path / "default.ovpack"
+            await pack.backup_ovpack(str(default_archive), ctx=admin)
+            default_parts = [default_archive]
+        for part in default_parts:
+            with zipfile.ZipFile(part) as zf:
+                manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
+                assert "acl" not in manifest
+                assert all("acl" not in entry for entry in manifest["entries"])
+    if multipart:
+        await pack.backup_ovpack_bundle(
+            ctx=admin, output_dir=str(acl_archive), max_part_size=1, include_acl=True
+        )
+        parts = list(acl_archive.glob("*.ovpack"))
+    else:
+        await pack.backup_ovpack(str(acl_archive), ctx=admin, include_acl=True)
+        parts = [acl_archive]
+    saved = {}
+    for part in parts:
+        with zipfile.ZipFile(part) as zf:
+            manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
+            assert manifest["acl"] == {"version": 1, "enabled": True}
+            saved.update({entry["path"]: entry.get("acl") for entry in manifest["entries"]})
+    assert saved["resources/repo"] == {
+        "mode": "restricted",
+        "entries": [{"principal": "user:reader", "level": "read"}],
+    }
+    assert saved["resources/repo/nested/guide.md"] == {"mode": "inherit", "entries": []}
+    restore = pack.restore_ovpack_bundle if multipart else pack.restore_ovpack
+    subtree = tmp_path / "subtree.ovpack"
+    await pack.export_ovpack(root, str(subtree), ctx=admin)
+    with zipfile.ZipFile(subtree) as zf:
+        exported = json.loads(zf.read("repo/_ovpack/manifest.json"))
+        assert "acl" not in exported
+        assert all("acl" not in entry for entry in exported["entries"])
+    await fs.set_acl(root, entries=[], acl_mode=AclMode.NONE, ctx=admin)
+    before_acl = await backend.acl_manager.resolve(root, admin)
+    backend.acl_manager.set_principal_directory(
+        SimpleNamespace(get_user_membership=AsyncMock(return_value=None))
+    )
+    with pytest.raises(InvalidArgumentError, match="principal must exist"):
+        await restore(str(acl_archive), ctx=admin, on_conflict="overwrite", acl_mode="restore")
+    assert await backend.acl_manager.resolve(root, admin) == before_acl
+    backend.acl_manager.set_principal_directory(
+        SimpleNamespace(get_user_membership=AsyncMock(return_value={"user_id": "reader"}))
+    )
+    await restore(str(acl_archive), ctx=admin, on_conflict="overwrite", acl_mode="restore")
+    assert await fs.read_file_bytes(original, ctx=reader) == b"# Current operating guide\n"
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(original, ctx=outsider)
+    assert (await backend.acl_manager.resolve(original, admin)).mode == AclMode.INHERIT
     await backend.upsert(
         {"id": original, "uri": original, "account_id": "acct", "level": 2, "vector": [0.1] * 4},
         ctx=admin,

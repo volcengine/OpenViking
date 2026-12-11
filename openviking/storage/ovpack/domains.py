@@ -29,7 +29,7 @@ def normalize_backup_type(value):
     return value
 
 
-def restore_type(manifest, *, backup_type=None, on_conflict=None, vector_mode=None):
+def restore_type(manifest, *, backup_type=None, on_conflict=None, vector_mode=None, acl_mode=None):
     source = normalize_backup_type(manifest.get("type", "data"))
     if backup_type is not None and normalize_backup_type(backup_type) != source:
         raise InvalidArgumentError(
@@ -38,7 +38,11 @@ def restore_type(manifest, *, backup_type=None, on_conflict=None, vector_mode=No
         )
     invalid_options = [
         name
-        for name, value in (("on_conflict", on_conflict), ("vector_mode", vector_mode))
+        for name, value in (
+            ("on_conflict", on_conflict),
+            ("vector_mode", vector_mode),
+            ("acl_mode", acl_mode),
+        )
         if value is not None
     ]
     if source == "account" and invalid_options:
