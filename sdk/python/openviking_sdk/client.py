@@ -2594,12 +2594,17 @@ class AsyncHTTPClient:
         include_vectors: Optional[bool] = None,
         max_part_size: Optional[int] = None,
         type: Optional[str] = "data",
+        include_acl: bool = False,
     ) -> str:
         """Back up data or account metadata; reject unsupported types before download."""
         _validate_pack_type(type)
         if type == "account" and include_vectors is True:
             raise ValueError("include_vectors is not valid for type account")
+        if type == "account" and include_acl:
+            raise ValueError("include_acl is not valid for type account")
         request_data: Dict[str, Any] = {}
+        if include_acl:
+            request_data["include_acl"] = True
         if type is not None and type != "data":
             request_data["type"] = type
         if include_vectors is not None:
@@ -4136,6 +4141,7 @@ class SyncHTTPClient:
         include_vectors: Optional[bool] = None,
         max_part_size: Optional[int] = None,
         type: Optional[str] = "data",
+        include_acl: bool = False,
     ) -> str:
         return run_async(
             self._async_client.backup_ovpack(
@@ -4143,6 +4149,7 @@ class SyncHTTPClient:
                 include_vectors=include_vectors,
                 max_part_size=max_part_size,
                 type=type,
+                include_acl=include_acl,
             )
         )
 

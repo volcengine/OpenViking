@@ -898,6 +898,12 @@ async def test_backup_restore_contract(
         acct_file, acct_bundle = tmp_path / "acct.ovpack", tmp_path / "acct-bundle"
         with pytest.raises(InvalidArgumentError, match="include_vectors"):
             await acct_pack.backup_ovpack(str(acct_file), admin_ctx, True, backup_type="account")
+        for method, args in (
+            (acct_pack.backup_ovpack, (str(acct_file),)),
+            (acct_pack.backup_ovpack_bundle, ()),
+        ):
+            with pytest.raises(InvalidArgumentError, match="include_acl"):
+                await method(*args, ctx=admin_ctx, backup_type="account", include_acl=True)
         await acct_pack.backup_ovpack(str(acct_file), admin_ctx, backup_type="account")
         with zipfile.ZipFile(acct_file) as zf:
             acct_manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
@@ -967,10 +973,23 @@ async def test_backup_restore_contract(
                         body["include_vectors"] = value
                     response = await client.post("/api/v1/pack/backup", json=body)
                     assert response.status_code == (400 if value is True else 200), response.text
+                for include_acl in (False, True):
+                    response = await client.post(
+                        "/api/v1/pack/backup",
+                        json={"type": "account", "wait": wait, "include_acl": include_acl},
+                    )
+                    assert response.status_code == (400 if include_acl else 200), response.text
                 for name in ("on_conflict", "vector_mode", "acl_mode"):
                     body = {"type": "account", "temp_file_id": "upload", "wait": wait}
                     body[name] = None
                     assert (await client.post("/api/v1/pack/restore", json=body)).status_code == 400
+            for max_part_size in (None, 1024):
+                response = await client.post(
+                    "/api/v1/pack/backup",
+                    json={"wait": False, "max_part_size": max_part_size, "include_acl": True},
+                )
+                assert response.status_code == 200, response.text
+                assert submit.await_args.args[1]["include_acl"] is True
             store.resolve_for_consume.assert_not_awaited()
             owner = {"account_id": "acct", "user_id": "admin"}
             for bundle in (False, True):
@@ -1744,11 +1763,31 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
     root = "viking://resources/repo"
     acl_archive = tmp_path / ("acl-bundle" if multipart else "acl.ovpack")
     pack = PackService(fs, vector_store=backend)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "openviking.storage.ovpack.operations.BackupAclSnapshot.create",
+            AsyncMock(side_effect=AssertionError("Default backup must not read ACL")),
+        )
+        if multipart:
+            default_archive = tmp_path / "default-bundle"
+            await pack.backup_ovpack_bundle(ctx=admin, output_dir=str(default_archive))
+            default_parts = list(default_archive.glob("*.ovpack"))
+        else:
+            default_archive = tmp_path / "default.ovpack"
+            await pack.backup_ovpack(str(default_archive), ctx=admin)
+            default_parts = [default_archive]
+        for part in default_parts:
+            with zipfile.ZipFile(part) as zf:
+                manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
+                assert "acl" not in manifest
+                assert all("acl" not in entry for entry in manifest["entries"])
     if multipart:
-        await pack.backup_ovpack_bundle(ctx=admin, output_dir=str(acl_archive), max_part_size=1)
+        await pack.backup_ovpack_bundle(
+            ctx=admin, output_dir=str(acl_archive), max_part_size=1, include_acl=True
+        )
         parts = list(acl_archive.glob("*.ovpack"))
     else:
-        await pack.backup_ovpack(str(acl_archive), ctx=admin)
+        await pack.backup_ovpack(str(acl_archive), ctx=admin, include_acl=True)
         parts = [acl_archive]
     saved = {}
     for part in parts:

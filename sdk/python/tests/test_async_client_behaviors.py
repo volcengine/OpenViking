@@ -1168,7 +1168,11 @@ async def test_export_and_backup_ovpack_append_default_suffixes(tmp_path):
         fake_http.post.return_value = backup_response
         await client.backup_ovpack(backup_path, type=domain, include_vectors=vectors)
         assert fake_http.post.call_args.kwargs["json"] == expected
+    await client.backup_ovpack(backup_path, include_acl=True)
+    assert fake_http.post.call_args.kwargs["json"] == {"include_acl": True}
     calls = fake_http.post.await_count
+    with pytest.raises(ValueError, match="include_acl"):
+        await client.backup_ovpack(backup_path, type="account", include_acl=True)
     for domain, vectors in (("account", True), ("full", None), ("unknown", None)):
         with pytest.raises(ValueError, match="type"):
             await client.backup_ovpack(

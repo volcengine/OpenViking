@@ -29,19 +29,23 @@ checksum，保证包内容没有偏离 manifest；如果攻击者能同时篡改
 `backup/restore` 仅允许 ROOT 或 ADMIN 调用，并以账号为边界访问所有用户内容。备份包不包含
 用户账号和服务端 API Key 注册表（此处指数据备份）。用户文件仍属于内容树，包括可能存放外部凭证的 privacy 配置，因此需要保护归档。
 
-账号启用 ACL 时，单文件和分片数据备份默认保存资源 ACL，与向量快照无关。恢复默认沿用目标
-ACL，保持原有行为。需要迁移权限时，先启用目标账号 ACL，并注册授权中引用的用户和组，再执行：
+数据备份默认不保存 ACL，保持原有行为。显式传入 `--include-acl` 后，单文件和分片备份才会保存
+已启用 ACL 的账号的资源权限，与向量快照无关。恢复默认沿用目标 ACL。需要迁移权限时，先启用
+目标账号 ACL，并注册授权中引用的用户和组，再执行：
 
 ```bash
+ov backup ./backups/openviking.ovpack --include-acl
 ov restore ./backups/openviking.ovpack --on-conflict overwrite --acl-mode restore
 ```
 
 该选项恢复直接授权和限制模式，重新计算继承权限；旧包和未启用 ACL 的备份不支持该选项。
 `acl_mode` 只用于数据恢复；账号恢复会拒绝该参数，包括显式传入 `preserve`。
-Python SDK 使用 `acl_mode="restore"`，Go SDK 使用 `ACLMode: "restore"`，
+备份参数：Python 使用 `include_acl=True`，Go 使用 `IncludeACL: true`，TypeScript 使用
+`includeAcl: true`。账号备份拒绝启用 `include_acl`。
+恢复参数：Python SDK 使用 `acl_mode="restore"`，Go SDK 使用 `ACLMode: "restore"`，
 TypeScript SDK 使用 `aclMode: "restore"`。
 
-备份将 ACL 字段合并到原有的逐 URI 索引读取中，正常遍历不增加 ACL 查询。
+启用 `include_acl=true` 后，备份将 ACL 字段合并到原有的逐 URI 索引读取中，正常遍历不增加 ACL 查询。
 未建索引的节点使用父目录权限；目录 ACL 缓存跨分片共享，最多保留 4096 个目录，
 仅在父目录缺失或被淘汰时补查。ACL 读取失败会中止备份。
 

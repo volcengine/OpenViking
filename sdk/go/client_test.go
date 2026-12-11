@@ -1271,7 +1271,7 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	if matches, err := filepath.Glob(filepath.Join(directory, ".docs.ovpack-*.tmp")); err != nil || len(matches) != 0 {
 		t.Fatalf("temporary files = %v, err = %v", matches, err)
 	}
-	for _, opts := range []*PackOptions{{Type: "data"}, {Type: "account"}, {Type: "account", IncludeVectorsSet: true}} {
+	for _, opts := range []*PackOptions{{Type: "data"}, {Type: "data", IncludeACL: true}, {Type: "account"}, {Type: "account", IncludeVectorsSet: true}} {
 		if _, err := client.BackupOVPack(context.Background(), outPath, opts); err != nil {
 			t.Fatal(err)
 		}
@@ -1281,6 +1281,9 @@ func TestExportOVPackWritesFile(t *testing.T) {
 		}
 		if opts.IncludeVectorsSet {
 			want["include_vectors"] = false
+		}
+		if opts.IncludeACL {
+			want["include_acl"] = true
 		}
 		if !reflect.DeepEqual(backupBody, want) {
 			t.Fatalf("backup body = %v, want %v", backupBody, want)
@@ -1297,6 +1300,10 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	}
 	if _, err := client.RestoreOVPack(context.Background(), "missing.ovpack", &ImportPackOptions{Type: "account", OnConflict: "fail"}); err == nil || !strings.Contains(err.Error(), "type account") {
 		t.Fatalf("restore type error = %v", err)
+	}
+
+	if _, err := client.BackupOVPack(context.Background(), outPath, &PackOptions{Type: "account", IncludeACL: true}); err == nil || !strings.Contains(err.Error(), "include_acl") {
+		t.Fatalf("backup ACL error = %v", err)
 	}
 
 	// Multi-part bundle export + auto-detected bundle import.

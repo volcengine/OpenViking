@@ -34,6 +34,9 @@ func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOpt
 	if opts != nil && opts.Type != "" {
 		return "", fmt.Errorf("openviking: type is only valid for backup/restore, not export")
 	}
+	if opts != nil && opts.IncludeACL {
+		return "", fmt.Errorf("openviking: include_acl is only valid for backup")
+	}
 	includeVectors := opts != nil && opts.IncludeVectors
 	if opts != nil && opts.MaxPartSize > 0 {
 		return c.downloadPackBundle(ctx, "/api/v1/pack/export", map[string]any{
@@ -59,6 +62,12 @@ func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions)
 		}
 		if opts.Type == "account" && opts.IncludeVectors {
 			return "", fmt.Errorf("openviking: include_vectors is not valid for type account")
+		}
+		if opts.Type == "account" && opts.IncludeACL {
+			return "", fmt.Errorf("openviking: include_acl is not valid for type account")
+		}
+		if opts.IncludeACL {
+			payload["include_acl"] = true
 		}
 		if opts.Type != "data" {
 			setString(payload, "type", opts.Type)

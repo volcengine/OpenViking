@@ -340,6 +340,10 @@ ZIP 包含导出文件的内容，本身不提供备份加密。含 `agent` 的�
 POST /api/v1/pack/backup
 ```
 
+`include_acl` 是数据备份的布尔参数，默认 `false`。显式设为 `true` 后，单文件和分片备份才保存
+资源 ACL 模式和直接授权，与向量快照无关。账号备份拒绝启用 `include_acl`。
+默认不新增 ACL 元数据，也不为采集快照读取 ACL。
+
 ```bash
 curl -X POST http://localhost:1933/api/v1/pack/backup \
   -H "Content-Type: application/json" \
@@ -367,6 +371,7 @@ CLI：
 ```bash
 ov backup ./backups/openviking.ovpack
 ov backup ./backups/openviking.ovpack --include-vectors
+ov backup ./backups/openviking.ovpack --include-acl
 ```
 
 **响应**
@@ -391,8 +396,8 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 向量处理遵循 `vector_mode`；user 命名空间下的 session 文件只恢复文件状态，不触发向量化。
 该接口仅允许 ROOT 或 ADMIN 调用，并恢复当前账号下包内所有用户路径。
 
-启用 ACL 的账号默认将资源的 ACL 模式和直接授权保存到数据备份 manifest，是否包含向量不影响
-ACL 快照。`acl_mode=preserve`（默认）保持原有恢复行为，沿用目标 ACL；
+启用 ACL 的账号显式传入 `include_acl=true` 时，才将资源 ACL 模式和直接授权保存到数据备份
+manifest。`acl_mode=preserve`（默认）保持原有恢复行为，沿用目标 ACL；
 `acl_mode=restore` 显式恢复备份 ACL，并重新计算继承授权。目标账号必须启用 ACL，
 且所有被授权用户和组必须在恢复前注册。旧包或未启用 ACL 的备份不能显式恢复 ACL；
 默认恢复仍兼容这些包。数据恢复不恢复账号 ACL 开关、用户、组或 API Key。

@@ -183,12 +183,15 @@ class PackService:
         ctx: RequestContext,
         include_vectors: bool | None = None,
         backup_type: str = "data",
+        include_acl: bool = False,
     ) -> str:
         """Back up the current account as a single restore-only .ovpack file."""
         maintenance_ctx = self._account_maintenance_ctx(ctx)
         normalize_backup_type(backup_type)
         if backup_type == "account" and include_vectors:
             raise InvalidArgumentError("include_vectors is not valid for type account")
+        if backup_type == "account" and include_acl:
+            raise InvalidArgumentError("include_acl is not valid for type account")
         viking_fs = None if backup_type == "account" else self._ensure_initialized()
         snapshot = await self._capture_account(ctx) if backup_type == "account" else None
         return await local_backup_ovpack(
@@ -201,6 +204,7 @@ class PackService:
             max_single_file_bytes=self.max_single_file_bytes,
             backup_type=backup_type,
             account_snapshot=snapshot,
+            include_acl=include_acl,
         )
 
     async def backup_ovpack_bundle(
@@ -210,6 +214,7 @@ class PackService:
         max_part_size: Optional[int] = None,
         include_vectors: bool | None = None,
         backup_type: str = "data",
+        include_acl: bool = False,
         on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
         output_dir: str | None = None,
     ) -> dict[str, Any]:
@@ -218,6 +223,8 @@ class PackService:
         normalize_backup_type(backup_type)
         if backup_type == "account" and include_vectors:
             raise InvalidArgumentError("include_vectors is not valid for type account")
+        if backup_type == "account" and include_acl:
+            raise InvalidArgumentError("include_acl is not valid for type account")
         viking_fs = None if backup_type == "account" else self._ensure_initialized()
         snapshot = await self._capture_account(ctx) if backup_type == "account" else None
         return await local_backup_ovpack_bundle(
@@ -231,6 +238,7 @@ class PackService:
             output_dir=output_dir,
             backup_type=backup_type,
             account_snapshot=snapshot,
+            include_acl=include_acl,
         )
 
     async def import_ovpack(

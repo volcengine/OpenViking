@@ -50,6 +50,7 @@ pub async fn backup(
     client: &HttpClient,
     to: Option<&str>,
     include_vectors: Option<bool>,
+    include_acl: bool,
     backup_type: &str,
     max_part_size: Option<u64>,
     wait: bool,
@@ -61,6 +62,7 @@ pub async fn backup(
         .backup_ovpack(
             to,
             include_vectors,
+            include_acl,
             backup_type,
             max_part_size,
             matches!(format, OutputFormat::Table),

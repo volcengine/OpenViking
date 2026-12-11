@@ -1363,6 +1363,8 @@ export class OpenVikingClient {
       throw new TypeError(
         "OpenViking: type is only valid for backup/restore, not export",
       );
+    if (options.includeAcl !== undefined)
+      throw new TypeError("OpenViking: include_acl is only valid for backup");
     if (options.maxPartSize !== undefined) {
       return this.downloadPackBundle(
         "/api/v1/pack/export",
@@ -1391,7 +1393,12 @@ export class OpenVikingClient {
       throw new TypeError(
         "OpenViking: include_vectors is not valid for type account",
       );
+    if (options.type === "account" && options.includeAcl)
+      throw new TypeError(
+        "OpenViking: include_acl is not valid for type account",
+      );
     const body = compact({
+      include_acl: options.includeAcl || undefined,
       include_vectors: includeVectors,
       type: options.type === "data" ? undefined : options.type,
     });

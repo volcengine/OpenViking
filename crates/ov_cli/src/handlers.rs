@@ -373,6 +373,7 @@ pub async fn handle_export(
 pub async fn handle_backup(
     to: Option<String>,
     include_vectors: Option<bool>,
+    include_acl: bool,
     backup_type: String,
     max_part_size: Option<u64>,
     max_download_mbps: f64,
@@ -386,6 +387,7 @@ pub async fn handle_backup(
         &client,
         to.as_deref(),
         include_vectors,
+        include_acl,
         &backup_type,
         max_part_size,
         wait,

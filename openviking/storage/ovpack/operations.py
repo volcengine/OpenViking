@@ -733,9 +733,10 @@ async def _write_single_archive(
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
     backup_type: str | None = None,
     account_path: str | None = None,
+    include_acl: bool = False,
 ) -> str:
     acl_snapshot = None
-    if package_type == OVPACK_BACKUP_TYPE and account_path is None:
+    if include_acl and package_type == OVPACK_BACKUP_TYPE and account_path is None:
         vector_store = getattr(viking_fs, "vector_store", None) or vector_store
         acl_snapshot = await BackupAclSnapshot.create(vector_store, ctx)
     ensure_dir_exists(to)
@@ -871,13 +872,15 @@ async def export_ovpack(
     return to
 
 
-def _validate_backup_options(backup_type, account_snapshot, include_vectors) -> None:
+def _validate_backup_options(backup_type, account_snapshot, include_vectors, include_acl) -> None:
     normalize_backup_type(backup_type)
     if backup_type == "account":
         if account_snapshot is None:
             raise InvalidArgumentError("Account backup requires an account snapshot")
         if include_vectors:
             raise InvalidArgumentError("Account backup cannot include vectors")
+        if include_acl:
+            raise InvalidArgumentError("include_acl is not valid for type account")
     elif account_snapshot is not None:
         raise InvalidArgumentError("Data backup cannot contain an account snapshot")
 
@@ -892,9 +895,10 @@ async def backup_ovpack(
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
     backup_type: str = "data",
     account_snapshot: dict | None = None,
+    include_acl: bool = False,
 ) -> str:
     """Export account content as a single restore-only backup package."""
-    _validate_backup_options(backup_type, account_snapshot, include_vectors)
+    _validate_backup_options(backup_type, account_snapshot, include_vectors, include_acl)
     base_name = OVPACK_BACKUP_NAME
     if os.path.isdir(to):
         to = os.path.join(to, f"{base_name}.ovpack")
@@ -943,6 +947,7 @@ async def backup_ovpack(
             max_single_file_bytes=max_single_file_bytes,
             backup_type=backup_type,
             account_path=account_path,
+            include_acl=include_acl,
         )
     logger.debug("Backed up OpenViking account content to %s", type(to).__name__)
     return to
@@ -1025,6 +1030,7 @@ async def _write_bundle_archive(
     output_dir: str | None = None,
     backup_type: str | None = None,
     account_path: str | None = None,
+    include_acl: bool = False,
 ) -> dict[str, Any]:
     with _bundle_output_directory(output_dir) as staging:
         return await _write_bundle_parts(
@@ -1043,6 +1049,7 @@ async def _write_bundle_archive(
             output_dir=staging,
             backup_type=backup_type,
             account_path=account_path,
+            include_acl=include_acl,
         )
 
 
@@ -1063,9 +1070,10 @@ async def _write_bundle_parts(
     output_dir: str | None = None,
     backup_type: str | None = None,
     account_path: str | None = None,
+    include_acl: bool = False,
 ) -> dict[str, Any]:
     acl_snapshot = None
-    if package_type == OVPACK_BACKUP_TYPE and account_path is None:
+    if include_acl and package_type == OVPACK_BACKUP_TYPE and account_path is None:
         vector_store = getattr(viking_fs, "vector_store", None) or vector_store
         acl_snapshot = await BackupAclSnapshot.create(vector_store, ctx)
     part_limit = normalize_max_part_size(max_part_size) or OVPACK_DEFAULT_PART_SIZE_BYTES
@@ -1376,9 +1384,10 @@ async def backup_ovpack_bundle(
     output_dir: str | None = None,
     backup_type: str = "data",
     account_snapshot: dict | None = None,
+    include_acl: bool = False,
 ) -> dict[str, Any]:
     """Back up the current account as a multi-part OVPack v3 bundle."""
-    _validate_backup_options(backup_type, account_snapshot, include_vectors)
+    _validate_backup_options(backup_type, account_snapshot, include_vectors, include_acl)
 
     async def empty_entries():
         if False:
@@ -1405,6 +1414,7 @@ async def backup_ovpack_bundle(
             output_dir=output_dir,
             backup_type=backup_type,
             account_path=account_path,
+            include_acl=include_acl,
         )
 
 

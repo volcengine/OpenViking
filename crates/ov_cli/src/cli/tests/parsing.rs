@@ -712,12 +712,14 @@ fn cli_import_rejects_removed_force_flag() {
             max_download_mbps,
             backup_type,
             include_vectors,
+            include_acl,
             ..
         } => {
             assert_eq!(max_part_size, Some(268_435_456));
             assert_eq!(max_download_mbps, 0.0);
             assert_eq!(backup_type, "data");
             assert_eq!(include_vectors, None);
+            assert!(!include_acl);
         }
         _ => panic!("expected backup command"),
     }
@@ -728,10 +730,11 @@ fn cli_import_rejects_removed_force_flag() {
         "--type",
         "account",
         "--include-vectors=false",
+        "--include-acl",
     ])
     .unwrap();
     assert!(
-        matches!(account.command, Commands::Backup { backup_type, include_vectors: Some(false), .. } if backup_type == "account")
+        matches!(account.command, Commands::Backup { backup_type, include_vectors: Some(false), include_acl: true, .. } if backup_type == "account")
     );
     let restore = Cli::try_parse_from(["ov", "restore", "./out"]).unwrap();
     assert!(matches!(

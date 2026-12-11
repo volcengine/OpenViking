@@ -585,7 +585,9 @@ type PackOptions struct {
 	IncludeVectors bool
 	// IncludeVectorsSet distinguishes an explicitly supplied false from omission.
 	IncludeVectorsSet bool
-	MaxPartSize       int64
+	// IncludeACL saves resource permissions for data backup only; default false.
+	IncludeACL  bool
+	MaxPartSize int64
 }
 
 // ImportPackOptions controls ovpack import/restore.

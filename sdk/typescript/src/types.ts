@@ -47,6 +47,8 @@ export type UploadSource = string;
 
 /** Options shared by OVPack export and backup operations. */
 export interface ExportPackOptions extends RequestOptions {
+  /** Backup only; save resource permissions. Default false. */
+  includeAcl?: boolean;
   maxPartSize?: number;
   /** Backup only; export rejects this option. full is reserved and rejected locally. */
   type?: "data" | "account" | "full";

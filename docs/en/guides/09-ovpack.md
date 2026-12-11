@@ -35,22 +35,25 @@ Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
 user content within the current account. Data backup packages do not contain user
 accounts or the server API-key registry. User files, including privacy configuration containing external credentials, are still part of the content tree; treat the archive accordingly.
 
-Single-file and multipart data backups from ACL-enabled accounts save resource ACL
-independently of vectors. Restore retains target ACL by default, preserving existing
-behavior. To migrate permissions, first enable target ACL and register all users and
-groups referenced by grants, then run:
+Data backups omit ACL by default, matching the existing behavior. Pass `--include-acl`
+to save resource permissions from an ACL-enabled account, for single-file or multipart
+backups independently of vectors. Restore retains target ACL by default. To migrate
+permissions, enable target ACL and register all users and groups referenced by grants:
 
 ```bash
+ov backup ./backups/openviking.ovpack --include-acl
 ov restore ./backups/openviking.ovpack --on-conflict overwrite --acl-mode restore
 ```
 
 This restores direct grants and restricted modes and recalculates inheritance.
 `acl_mode` is a data restore option; account restores reject it, including `preserve`.
 Old packages and backups without enabled ACL do not support this option.
-Python SDK uses `acl_mode="restore"`, Go uses `ACLMode: "restore"`, and
+Backup uses `include_acl=True` in Python, `IncludeACL: true` in Go, and
+`includeAcl: true` in TypeScript. Account backups reject enabled `include_acl`.
+Python SDK restore uses `acl_mode="restore"`, Go uses `ACLMode: "restore"`, and
 TypeScript uses `aclMode: "restore"`.
 
-Backups include ACL fields in existing per-URI index reads, without additional ACL
+With `include_acl=true`, backups include ACL fields in existing per-URI index reads, without additional ACL
 queries during normal traversal. Unindexed nodes use parent permissions. A shared
 cache retains up to 4096 directory ACLs across parts; only missing or evicted parents
 require fallback queries. ACL read failures abort the backup.

@@ -347,6 +347,11 @@ Callers that require strict consistency should pause writes during the backup wi
 POST /api/v1/pack/backup
 ```
 
+`include_acl` is a boolean data-backup option, default `false`. Set it to `true`
+to save resource ACL modes and direct grants independently of vectors, for single-file
+and multipart backups. Account backups reject enabled `include_acl`. The default
+omits ACL metadata and does not read ACL for snapshot capture.
+
 ```bash
 curl -X POST http://localhost:1933/api/v1/pack/backup \
   -H "Content-Type: application/json" \
@@ -374,6 +379,7 @@ CLI:
 ```bash
 ov backup ./backups/openviking.ovpack
 ov backup ./backups/openviking.ovpack --include-vectors
+ov backup ./backups/openviking.ovpack --include-acl
 ```
 
 **Response**
@@ -400,8 +406,8 @@ roots in the target account. Regular import rejects backup packages. Vector hand
 vectorization. Only ROOT or ADMIN can call this endpoint, and it restores all
 packaged user paths in the current account.
 
-Data backups from ACL-enabled accounts save resource ACL modes and direct grants in the
-manifest independently of vectors. `acl_mode=preserve` (default) retains the existing
+Data backups created with `include_acl=true` from ACL-enabled accounts save resource
+ACL modes and direct grants in the manifest. `acl_mode=preserve` (default) retains the existing
 restore behavior and target ACL. `acl_mode=restore` explicitly restores the backup
 ACL and recalculates inheritance. Enable ACL in the target and register every granted
 user and group before restoring. Old packages and backups without enabled ACL cannot

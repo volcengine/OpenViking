@@ -55,6 +55,7 @@ class BackupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     include_vectors: Optional[bool] = False
+    include_acl: bool = False
     wait: bool = True
     max_part_size: Optional[int] = None
     type: Literal["data", "account", "full"] = "data"
@@ -203,12 +204,16 @@ async def backup_ovpack(
     )
     if backup_type == "account" and include_vectors:
         raise InvalidArgumentError("include_vectors is not valid for type account")
+    include_acl = body.include_acl if body is not None else False
+    if backup_type == "account" and include_acl:
+        raise InvalidArgumentError("include_acl is not valid for type account")
     wait = body.wait if body is not None else True
     max_part_size = normalize_max_part_size(body.max_part_size) if body is not None else None
 
     if max_part_size is not None:
         args = {
             "include_vectors": include_vectors,
+            "include_acl": include_acl,
             "max_part_size": max_part_size,
             "backup_type": backup_type,
         }
@@ -220,7 +225,13 @@ async def backup_ovpack(
 
     if not wait:
         result = await service.pack_tasks.submit(
-            "backup", {"include_vectors": include_vectors, "backup_type": backup_type}, ctx
+            "backup",
+            {
+                "include_vectors": include_vectors,
+                "include_acl": include_acl,
+                "backup_type": backup_type,
+            },
+            ctx,
         )
         return Response(status="ok", result=result)
 
@@ -232,6 +243,7 @@ async def backup_ovpack(
             temp_file,
             ctx=ctx,
             include_vectors=include_vectors,
+            include_acl=include_acl,
             backup_type=backup_type,
         )
 
