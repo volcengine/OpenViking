@@ -126,10 +126,7 @@ async def readiness_check(request: Request):
     try:
         if not initialize_default:
             # This node probe has no Account context; check the shared mount.
-            async_agfs = service.async_agfs
-            if async_agfs is None:
-                raise RuntimeError("AGFS client not initialized")
-            await async_agfs.ls("/local")
+            await service.async_agfs.ls("/local")
             checks["agfs"] = {"status": "ok", "checks": {"filesystem": "ok"}}
         else:
             checks["agfs"] = await _probe_agfs_readiness()

@@ -5,9 +5,9 @@
 import hashlib
 import inspect
 import re
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import contextmanager
 from dataclasses import replace
-from typing import Any, AsyncIterator, Callable, Dict, List, Mapping, Optional, Sequence, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
@@ -718,7 +718,6 @@ class _AccessMixin:
         ctx: Optional[RequestContext] = None,
         *,
         timeout_secs: float = 0.0,
-        owner_lease_ref: Optional[Dict[str, Any]] = None,
         check_access: bool = False,
         action: AclAction = AclAction.READ,
     ) -> PathLockGuard:
@@ -728,13 +727,12 @@ class _AccessMixin:
             await self._ensure_access(uri, real_ctx, action=action)
         path = self._uri_to_path(uri, ctx=real_ctx)
         fs_ctx = {"account_id": real_ctx.account_id}
-        guard = PathLockGuard(self._async_agfs, fs_ctx=fs_ctx)
+        guard = PathLockGuard(self._async_agfs)
         try:
             await guard.acquire(
                 lambda: self._async_agfs.pathlock_acquire_tree(
                     path,
                     timeout_secs=timeout_secs,
-                    owner_lease_ref=owner_lease_ref,
                     fs_ctx=fs_ctx,
                 )
             )
@@ -742,31 +740,6 @@ class _AccessMixin:
             await guard.close()
             raise
         return guard
-
-    @asynccontextmanager
-    async def lock_tree(
-        self,
-        uri: str,
-        ctx: Optional[RequestContext] = None,
-        *,
-        timeout_secs: float = 0.0,
-        owner_lease_ref: Optional[Dict[str, Any]] = None,
-        check_access: bool = False,
-        action: AclAction = AclAction.READ,
-    ) -> AsyncIterator[Dict[str, Any]]:
-        """Hold a cancellation-safe tree lock on ``uri`` and yield its lease."""
-        guard = await self.acquire_tree_lock(
-            uri,
-            ctx=ctx,
-            timeout_secs=timeout_secs,
-            owner_lease_ref=owner_lease_ref,
-            check_access=check_access,
-            action=action,
-        )
-        try:
-            yield guard.lease
-        finally:
-            await guard.close()
 
     # ========== Tree Traversal (Refactored) ==========
 

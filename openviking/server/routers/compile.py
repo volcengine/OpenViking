@@ -210,8 +210,6 @@ async def compile_embeddings(
     service = get_service()
     await service.viking_fs.stat(target, ctx=_ctx)
     provider = service.embedding_provider
-    if provider is None:
-        raise RuntimeError("Account embedding provider is not initialized")
     embedder = provider.bind(_ctx.account_id)
     # The account's effective embedding settings identify task-local cached vectors.
     model = (await provider.get_status(_ctx.account_id)).fingerprint

@@ -46,7 +46,6 @@ from openviking.utils.skill_processor import validate_skill_name
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotFoundError,
-    NotInitializedError,
     ResourceExhaustedError,
 )
 from openviking_cli.utils import get_logger
@@ -518,10 +517,7 @@ async def _read_skill_detail(
         return result
 
     if include_integrity:
-        viking_fs = service.viking_fs
-        if viking_fs is None:
-            raise NotInitializedError("VikingFS")
-        async with viking_fs.lock_tree(root_uri, ctx=ctx, check_access=True):
+        async with await service.viking_fs.acquire_tree_lock(root_uri, ctx=ctx, check_access=True):
             return await read_fields()
     return await read_fields()
 
@@ -801,8 +797,6 @@ async def update_skill(
         preparation = None
         privacy = service.privacy_configs
         viking_fs = service.viking_fs
-        if viking_fs is None:
-            raise NotInitializedError("VikingFS")
         update_guard = None
         privacy_guard = None
         task_id = str(uuid.uuid4())

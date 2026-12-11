@@ -277,10 +277,7 @@ class ResourceService:
         self._runtime_config_manager = runtime_config_manager
 
     @property
-    def skill_processor(self) -> SkillProcessor:
-        """Return the initialized SkillProcessor."""
-        if not self._skill_processor:
-            raise NotInitializedError("SkillProcessor")
+    def skill_processor(self) -> Optional[SkillProcessor]:
         return self._skill_processor
 
     def _get_watch_manager(self) -> Optional["WatchManager"]:

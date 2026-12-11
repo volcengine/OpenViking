@@ -1060,7 +1060,7 @@ class OpenVikingService:
                 if ttl_expiry_enabled:
                     self._ttl_adapter.install_expiry(self._expiry_runtime.scheduler)
                 if snapshot_expiry_enabled:
-                    if self._viking_fs is None or self._async_agfs is None:
+                    if self._viking_fs is None:
                         raise RuntimeError("Snapshot GC requires an initialized VikingFS")
                     reporter = self._expiry_runtime.install_snapshot_gc(self._async_agfs)
                     self._viking_fs.set_snapshot_gc_reporter(reporter)
@@ -1434,10 +1434,8 @@ class OpenVikingService:
                 f"Account workspace is busy and cannot be initialized now: {ctx.account_id}",
                 uri="viking://",
             ) from exc
-        try:
-            yield guard.lease
-        finally:
-            await guard.close()
+        async with guard as lease:
+            yield lease
 
     async def initialize_account_workspace(
         self,
@@ -1475,7 +1473,7 @@ class OpenVikingService:
     async def initialize_user_directories(self, ctx: RequestContext) -> int:
         """Initialize the user's preset directories under one user Tree lease."""
         self._ensure_initialized()
-        if not self._directory_initializer or not self._viking_fs:
+        if not self._directory_initializer:
             return 0
         uri = canonical_user_root(ctx)
         try:
@@ -1485,10 +1483,8 @@ class OpenVikingService:
                 f"User workspace is busy and cannot be initialized now: {ctx.user.user_id}",
                 uri=uri,
             ) from exc
-        try:
+        async with guard as lease:
             with bind_dashboard_token_source_type("register_user"):
                 return await self._directory_initializer.initialize_user_directories(
-                    ctx, lease_ref=guard.lease
+                    ctx, lease_ref=lease
                 )
-        finally:
-            await guard.close()
