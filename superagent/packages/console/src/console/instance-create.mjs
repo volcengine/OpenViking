@@ -508,7 +508,7 @@ export function createInstanceCreator({
       const detectedOv = { ...ovEntry.detected, identity: { mode: identityMode } };
 
       // Build candidate manifest and validate BEFORE touching disk or showing QR.
-      const candidatePort = await allocate(manifest);
+      const candidatePort = await allocate(manifest, env);
       const probeEnv = detectionEnv(env, manifest);
       const pinned = runtime.binEnv && runtime.bin ? { [runtime.binEnv]: runtime.bin } : {};
       const buildAgent = ({ ovConfig, port, bound = null }) => {
@@ -604,7 +604,7 @@ export function createInstanceCreator({
             if (body.revision && manifestRevision(latestManifest) !== body.revision) {
               throw new FlowError(409, 'manifest_conflict');
             }
-            const finalPort = await allocate(latestManifest);
+            const finalPort = await allocate(latestManifest, env);
             const finalAgent = buildAgent({ ovConfig: ownedOvConfig, port: finalPort, bound });
 
             // Move staged connector files into final dataDir and create workspace.

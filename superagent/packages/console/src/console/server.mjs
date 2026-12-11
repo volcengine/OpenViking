@@ -15,7 +15,9 @@
 // the page can load and ask for the key. Only a console with a key changes
 // anything (setup, stopping or upgrading an instance): reading on loopback is
 // what every user of the machine could do anyway, creating instances, typing
-// their secrets and taking one down is not.
+// their secrets and taking one down is not. The port is 3737 unless
+// OV_SUPERAGENT_CONSOLE_PORT says otherwise, in the environment or in
+// secrets.env, where `ovsa console auth --port` saves it.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
@@ -27,10 +29,9 @@ import { createConsoleApi } from './api.mjs';
 import { createRemoteSources } from './remote-sources.mjs';
 
 const require = createRequire(import.meta.url);
-const { loadSecretsFile, resolveDeploymentManifestPath } = require('../../../../deployment-config.cjs');
+const { DEFAULT_CONSOLE_PORT, consolePort, loadSecretsFile, resolveDeploymentManifestPath } = require('../../../../deployment-config.cjs');
 
-// Just below the instances, which count up from 3738.
-export const DEFAULT_CONSOLE_PORT = 3737;
+export { DEFAULT_CONSOLE_PORT, consolePort };
 const PUBLIC_DIR = fileURLToPath(new URL('../../console/', import.meta.url));
 
 const HEADERS = {
@@ -106,8 +107,8 @@ async function readFrontend(publicDir, pathname) {
 }
 
 export async function createConsoleServer({
-  port = Number(process.env.OV_SUPERAGENT_CONSOLE_PORT || DEFAULT_CONSOLE_PORT),
   env = process.env,
+  port = consolePort(env),
   apiKey = consoleAccess(env).apiKey,
   host = consoleAccess(env).host,
   fetchImpl = globalThis.fetch,

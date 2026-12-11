@@ -29,8 +29,8 @@ const commands = () => {
       ['restart', `${target} [--wait]`, t('交给升级服务重启并立即返回；--wait 等待结果', 'Restart through the console and return; --wait follows it to the end')],
       ['status', '', t('查看各进程状态和接入的 IM', 'Show each process and its IMs')],
       ['logs', t('[实例]', '[instance]'), t('查看日志', 'Show the logs')],
-      ['console auth', '[--key|--host|--show|--off]', t('给控制台设 API key，让别的机器不用 SSH 也能打开；--off 关掉',
-        'Give the console an API key so other machines can open it without SSH; --off turns it off')],
+      ['console auth', '[--key|--host|-p|--port|--show|--off]', t('给控制台设 API key，让别的机器不用 SSH 也能打开；--port 改端口，--off 关掉',
+        'Give the console an API key so other machines can open it without SSH; --port moves it, --off turns it off')],
     ]],
     [t('维护', 'Maintain'), [
       ['upgrade', t('[实例|all] [--wait]', '[instance|all] [--wait]'), t('升级到最新版本；不写时升级全部；--wait 等待结果', 'Upgrade to the latest release; everything when no instance is named; --wait follows it to the end')],
