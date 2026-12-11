@@ -8,6 +8,7 @@ import tempfile
 import zipfile
 from contextlib import asynccontextmanager, nullcontext
 
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.ovpack.accounts import read_account_snapshot, write_account_snapshot
 from openviking.storage.ovpack.format import (
     OVPACK_IO_CHUNK_SIZE,
@@ -45,8 +46,11 @@ def restore_type(manifest, *, on_conflict=None, vector_mode=None):
 @asynccontextmanager
 async def account_snapshot_file(snapshot):
     with tempfile.TemporaryDirectory(prefix="ovpack-account-") as directory:
-        path = await asyncio.to_thread(
-            write_account_snapshot, f"{directory}/account.jsonl", snapshot
+        # Keep the temporary directory alive until the worker finishes, even on cancellation.
+        path = await run_to_completion(
+            lambda: asyncio.to_thread(
+                write_account_snapshot, f"{directory}/account.jsonl", snapshot
+            )
         )
         yield path
 

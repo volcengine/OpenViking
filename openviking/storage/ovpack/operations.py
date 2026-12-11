@@ -1081,7 +1081,9 @@ async def _write_bundle_parts(
                 ctx,
                 set_part_scopes=(package_type == OVPACK_BACKUP_TYPE),
             )
-            archive_size, archive_sha256 = await asyncio.to_thread(sha256_file, part_path)
+            archive_size, archive_sha256 = await run_to_completion(
+                lambda: asyncio.to_thread(sha256_file, part_path)
+            )
             if account_path is not None and archive_size > part_limit:
                 # Do not publish an oversized candidate or include it in totals.
                 os.unlink(part_path)
@@ -1761,7 +1763,9 @@ async def _validate_bundle_parts(
     for part_info in bundle_manifest["parts"]:
         part_index = part_info["part_index"]
         async with resolve_part(part_index) as part_path:
-            actual_size, actual_sha256 = await asyncio.to_thread(sha256_file, part_path)
+            actual_size, actual_sha256 = await run_to_completion(
+                lambda: asyncio.to_thread(sha256_file, part_path)
+            )
             if actual_size != part_info["size"]:
                 raise InvalidArgumentError(
                     "ovpack part file size does not match bundle manifest",

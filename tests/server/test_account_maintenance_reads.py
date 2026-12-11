@@ -176,8 +176,8 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
         if "frozen_files" not in statement.selected_columns.keys():
             return result
         rows = [
-            (user_id, role, frozen_files, int(deleting))
-            for user_id, role, frozen_files, deleting in result.all()
+            (user_id, role, frozen_files, int(deleting), user_pk)
+            for user_id, role, frozen_files, deleting, user_pk in result.all()
         ]
         return SimpleNamespace(all=lambda: rows)
 
@@ -419,7 +419,7 @@ async def test_group_memberships_keyset_pagination_and_empty_groups(authority, b
     for query in authority.queries[1:]:
         assert query._limit_clause.value == batch_size
         assert query._offset_clause is None
-        assert "credential" not in str(query).lower()
+        assert not any(word in str(query).lower() for word in ("credential", "join"))
     assert await authority.store.export_account_state("missing") is None
 
 
